@@ -25,6 +25,23 @@ pub struct GoldenOptions {
     pub per_mille: Option<u32>,
 }
 
+impl GoldenOptions {
+    pub(crate) fn settings(options: Option<Self>) -> Result<(f64, GoldenTolerance)> {
+        let options = options.unwrap_or(Self {
+            scale: None,
+            channel: None,
+            per_mille: None,
+        });
+        let tolerance = GoldenTolerance {
+            channel: u8::try_from(options.channel.unwrap_or(0))
+                .map_err(|_| Error::from_reason("channel must be in 0..255"))?,
+            per_mille: u16::try_from(options.per_mille.unwrap_or(0))
+                .map_err(|_| Error::from_reason("perMille must be in 0..1000"))?,
+        };
+        Ok((options.scale.unwrap_or(1.), tolerance))
+    }
+}
+
 pub(crate) fn screenshot_result(
     frame: CapturedFrame,
     png_path: Option<String>,
@@ -82,18 +99,8 @@ impl Session {
     /// Compare against a PNG without transferring RGBA bytes to JavaScript.
     #[napi]
     pub fn match_golden(&mut self, path: String, options: Option<GoldenOptions>) -> Result<()> {
-        let options = options.unwrap_or(GoldenOptions {
-            scale: None,
-            channel: None,
-            per_mille: None,
-        });
-        let tolerance = GoldenTolerance {
-            channel: u8::try_from(options.channel.unwrap_or(0))
-                .map_err(|_| Error::from_reason("channel must be in 0..255"))?,
-            per_mille: u16::try_from(options.per_mille.unwrap_or(0))
-                .map_err(|_| Error::from_reason("perMille must be in 0..1000"))?,
-        };
-        self.capture_frame(options.scale.unwrap_or(1.))?
+        let (scale, tolerance) = GoldenOptions::settings(options)?;
+        self.capture_frame(scale)?
             .match_golden(path, tolerance)
             .map_err(|e| Error::from_reason(e.to_string()))
     }

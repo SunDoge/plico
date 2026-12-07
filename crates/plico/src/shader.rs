@@ -24,6 +24,9 @@ pub struct ShaderAsset {
     builtin: Option<ShaderBuiltin>,
 }
 impl ShaderAsset {
+    #[doc(hidden)]
+    pub const SKELETON: Self = crate::shader_asset!("../assets/materials/skeleton.wgsl");
+
     pub const fn new(source: &'static str) -> Self {
         Self {
             source,

@@ -2,6 +2,8 @@
 
 mod alert;
 mod calendar;
+#[cfg(feature = "gpu-tests")]
+mod capture;
 mod menu;
 mod pointer;
 mod sidebar;
@@ -465,37 +467,6 @@ impl TreeSession {
         self.apply(Command::PointerDown { x, y })?;
         self.apply(Command::PointerMove { x: to_x, y: to_y })?;
         self.apply(Command::PointerUp { x: to_x, y: to_y })
-    }
-}
-
-#[cfg(feature = "gpu-tests")]
-#[napi]
-impl TreeSession {
-    /// Capture the retained frame using the offscreen wgpu renderer.
-    #[napi]
-    pub fn screenshot(
-        &mut self,
-        options: Option<crate::capture::ScreenshotOptions>,
-    ) -> Result<crate::capture::Screenshot> {
-        let (width, height) = self.tester.viewport_size();
-        let scale = options
-            .as_ref()
-            .and_then(|options| options.scale)
-            .unwrap_or(1.);
-        let frame = self
-            .capture
-            .render(
-                &mut self.tester.source,
-                plico_desktop::CaptureOptions {
-                    width,
-                    height,
-                    scale,
-                    settle_passes: 0,
-                },
-            )
-            .map_err(|error| Error::from_reason(error.to_string()))?;
-        self.tester.frame();
-        crate::capture::screenshot_result(frame, options.and_then(|options| options.png_path))
     }
 }
 

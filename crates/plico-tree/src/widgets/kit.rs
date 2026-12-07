@@ -236,11 +236,23 @@ pub fn toast(ui: &mut Ui<'_>, tone: Tone, message: &str) {
     });
 }
 
-/// Rounded placeholder block for loading states.
+/// Rounded loading placeholder, with an optional shimmer driven by the UI clock.
 #[track_caller]
-#[rustfmt::skip]
-pub fn skeleton(ui: &mut Ui<'_>, width: f32, height: f32) {
-    ui.scope(|ui| {
-        box_().width(width).height(height).radius(6.).background(Color::Control).show(ui);
-    });
+pub fn skeleton(ui: &mut Ui<'_>, width: f32, height: f32, animated: bool) {
+    let animated = animated && !ui.display_preferences().reduce_motion;
+    let color = ui.theme().resolve(Color::Border);
+    let values = [
+        ((color >> 16) & 255) as f32 / 255.,
+        ((color >> 8) & 255) as f32 / 255.,
+        (color & 255) as f32 / 255.,
+        f32::from(animated),
+    ];
+    super::shader(&plico::ShaderAsset::SKELETON)
+        .size(width, height)
+        .radius(4.)
+        .clip(true)
+        .animated(animated)
+        .values(&values)
+        .show(ui)
+        .expect("valid skeleton shimmer WGSL");
 }

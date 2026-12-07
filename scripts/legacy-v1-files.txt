@@ -71,7 +71,6 @@ apps/gallery/src/component_preview/progress__sakuga_storm.rs
 apps/gallery/src/component_preview/radio__sakuga_pop.rs
 apps/gallery/src/component_preview/rating__sakuga_stars.rs
 apps/gallery/src/component_preview/router_navigation.rs
-apps/gallery/src/component_preview/skeleton.rs
 apps/gallery/src/component_preview/slide_to_confirm.rs
 apps/gallery/src/component_preview/slider__sakuga_speed.rs
 apps/gallery/src/component_preview/switch__sakuga_splash.rs
@@ -179,6 +178,7 @@ apps/gallery/src/component_preview_legacy/select__long_labels.rs
 apps/gallery/src/component_preview_legacy/settings.rs
 apps/gallery/src/component_preview_legacy/shader.rs
 apps/gallery/src/component_preview_legacy/sidebar.rs
+apps/gallery/src/component_preview_legacy/skeleton.rs
 apps/gallery/src/component_preview_legacy/slider.rs
 apps/gallery/src/component_preview_legacy/slider__range.rs
 apps/gallery/src/component_preview_legacy/slider__stepped.rs

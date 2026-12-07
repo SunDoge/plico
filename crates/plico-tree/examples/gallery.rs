@@ -247,8 +247,8 @@ impl Gallery {
             _ => {
                 empty_state(ui, "No background jobs", "Start a task to view progress here.", None);
                 panel(ui, Some("Loading Skeleton"), None, |ui| {
-                    skeleton(ui, 260., 16.);
-                    skeleton(ui, 180., 12.);
+                    skeleton(ui, 260., 16., true);
+                    skeleton(ui, 180., 12., true);
                 });
             }
         }
