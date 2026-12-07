@@ -65,6 +65,7 @@ pub mod text;
 mod time_input;
 pub mod toggle;
 pub(crate) mod toolbar;
+mod tree;
 mod virtual_list;
 
 pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
@@ -93,7 +94,10 @@ pub use form::{
 };
 pub use grid::{Grid, GridWidget, grid};
 pub use hosted::{Hosted, HostedWidget, hosted};
-pub use image::{BitmapView, BitmapWidget, ImageAssetWidget, ImageView, bitmap, image};
+pub use image::{
+    BitmapView, BitmapWidget, ImageAssetWidget, ImageView, NetImage, NetImageWidget, bitmap, image,
+    net_image,
+};
 pub use image_flight::SharedImage;
 pub use indicator::{
     MeterLevels, MeterOptions, ProgressOptions, meter, meter_with, progress, progress_bar,
@@ -103,19 +107,19 @@ pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
 };
 pub use kit::{
-    TableColumn, Tag, chip, empty_state, panel, skeleton, stat, table_header, table_row, tag,
-    toast, tree_item,
+    TableColumn, Tag, chip, empty_state, panel, skeleton, stat, table_header, table_row, tag, toast,
 };
 pub use loading::{LoadingIndicator, LoadingKind, LoadingOptions, loading_indicator};
 pub use menu::{Menu, MenuItem, menu};
 pub use native_menu::{NativeMenuButton, native_menu_button};
 pub use navigation::{
-    Breadcrumbs, Sidebar, SidebarChoice, SidebarEntry, SidebarSection, breadcrumbs,
-    navigation_entry, sidebar, sidebar_choice, sidebar_entry, sidebar_section,
+    Breadcrumbs, Sidebar, SidebarChoice, SidebarEntry, SidebarSection, back_button, breadcrumbs,
+    forward_button, nav_menu, navigation_entry, sidebar, sidebar_choice, sidebar_entry,
+    sidebar_section,
 };
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};
-pub use overlays::{ToggleButton, toast_host, toggle_button};
+pub use overlays::{ToggleButton, toast_host, toast_viewport, toggle_button};
 pub use popup::{AnchoredPopover, anchored_popover};
 pub use range_slider::{RangeSlider, range_slider};
 pub use scroll::{Scroll, ScrollAxis, ScrollWidget, scroll};
@@ -134,6 +138,7 @@ pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
 pub use time_input::{TimeInput, time_input};
 pub use toggle::{CheckboxValue, Toggle, ToggleWidget, checkbox, switch};
 pub use toolbar::{Toolbar, toolbar};
+pub use tree::{tree, tree_item};
 pub use virtual_list::virtual_list;
 
 pub mod web_view;

@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { widthOf, heightOf } from "../support/geometry";
 import { button, target } from "./fixtures";
 
 test("network image keeps its accessible box and bounds decoded thumbnails", () => {
-  const ui = mountPreview("net-image");
+  const ui = mountRetainedPreview("net-image");
   const photo = target("img", "Coast photograph");
   const thumbnail = target("img", "Coast thumbnail");
   const pending = ui.control(photo);
@@ -24,7 +24,7 @@ test("network image keeps its accessible box and bounds decoded thumbnails", () 
 });
 
 test("network SVG preserves its intrinsic dimensions under a bitmap size limit", () => {
-  const ui = mountPreview("net-image--vector");
+  const ui = mountRetainedPreview("net-image--vector");
   const logo = target("img", "Plico logo");
   const original = target("img", "Original logo");
   const pending = ui.control(logo);

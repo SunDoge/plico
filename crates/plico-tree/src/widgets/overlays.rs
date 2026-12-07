@@ -73,3 +73,84 @@ pub fn toast_host(ui: &mut Ui<'_>, toasts: &mut Vec<(Tone, String)>) {
         }
     });
 }
+
+/// Show `host`'s toasts near the bottom-right of the window, expiring timed
+/// entries and exposing polite live-region announcements via `Status`.
+#[track_caller]
+#[rustfmt::skip]
+pub fn toast_viewport(ui: &mut Ui<'_>, host: &mut plico::widgets::ToastHost) -> bool {
+    let now = ui.now();
+    let metrics = ui.theme().metrics;
+    let (frames, announcements) = host.step_frame(now, metrics.interaction_ms);
+    let mut close_ids = Vec::new();
+    let mut action_ids = Vec::new();
+    let mut held_now = false;
+    ui.local(
+        || (0u64, Vec::<(u64, String)>::new()),
+        |(seq, log), ui| {
+            for message in announcements {
+                let id = *seq;
+                *seq = seq.wrapping_add(1);
+                log.push((id, message));
+            }
+            if log.len() > 32 {
+                let drain = log.len() - 32;
+                log.drain(..drain);
+            }
+            column().position(crate::Position::Absolute).aria_log("Toasts").show(ui, |ui| {
+                for (id, message) in log.iter() {
+                    text(message.as_str()).key(*id).opacity(0.).show(ui);
+                }
+            });
+        },
+    );
+    if !frames.is_empty() {
+        column().position(crate::Position::Absolute).gap(8.).padding(16.).align(Align::End).justify(crate::Justify::End)
+            .show(ui, |ui| {
+                for frame in &frames {
+                    let card_resp = column().key(frame.key).gap(4.).padding_y(10.).padding_x(14.).radius(10.)
+                        .background(Color::Panel).border(1., Color::Border).width_full().max_width(360.)
+                        .opacity(frame.value).show(ui, |ui| {
+                            row().gap(8.).align(Align::Center).show(ui, |ui| {
+                                column().width(3.).height(if frame.description.is_some() { 32. } else { 16. })
+                                    .background(frame.accent).show(ui, |_| {});
+                                column().gap(2.).grow(1.).show(ui, |ui| {
+                                    text(frame.title.as_str()).font_size(f32::from(metrics.font_size)).weight(600)
+                                        .semantic_hidden().show(ui);
+                                    if let Some(description) = &frame.description {
+                                        text(description.as_str()).font_size(f32::from(
+                                            metrics.font_size.saturating_sub(1),
+                                        )).color(Color::Muted).semantic_hidden().show(ui);
+                                    }
+                                });
+                                if let Some(label) = &frame.action
+                                    && button(label.as_str()).show(ui).clicked()
+                                {
+                                    action_ids.push(frame.id.clone());
+                                }
+                                if button_base("Close toast").width(22.).height(22.).radius(6.)
+                                    .hover_background(Color::Control).show_children(ui, |ui| {
+                                        text("×").font_size(14.).color(Color::Muted).semantic_hidden().show(ui);
+                                    }).clicked()
+                                {
+                                    close_ids.push(frame.id.clone());
+                                }
+                            });
+                        }).response;
+                    if !frame.exiting && card_resp.hovered() {
+                        held_now = true;
+                    }
+                }
+            });
+    }
+    let result = host.finish_frame(now, held_now, &action_ids, &close_ids);
+    if result.state_changed {
+        ui.request_rebuild();
+    }
+    if result.animating {
+        ui.request_animation_frame();
+    } else if let Some(deadline) = result.next_expiry {
+        ui.request_rebuild_at(deadline);
+    }
+    result.has_visible
+}

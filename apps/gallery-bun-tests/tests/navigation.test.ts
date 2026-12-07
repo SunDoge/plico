@@ -40,7 +40,7 @@ test("virtual list mounts rows as the viewport scrolls", () => {
 });
 
 test("tree supports keyboard disclosure and pointer selection", () => {
-  const ui = mountPreview("tree");
+  const ui = mountRetainedPreview("tree");
   const folder = target("treeitem", "src");
   const file = target("treeitem", "widgets.rs");
   ui.focus(folder);

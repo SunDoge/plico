@@ -18,7 +18,7 @@ test("bulk inspection follows modal isolation and the order of exposed buttons",
 });
 
 test("an attached announcement channel drains new toast messages once", () => {
-  const ui = mountPreview("toast");
+  const ui = mountRetainedPreview("toast");
   const save = button("Save project");
   ui.click(save);
   expect(ui.takeAnnouncements()).toEqual([]);

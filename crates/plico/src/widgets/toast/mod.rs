@@ -277,6 +277,151 @@ impl ToastHost {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+
+    /// Snapshot of one visible or exiting toast for retained-tree viewports.
+    pub fn step_frame(
+        &mut self,
+        now: Duration,
+        interaction_ms: u16,
+    ) -> (Vec<ToastFrame>, Vec<String>) {
+        let announcements = std::mem::take(&mut self.announcements);
+        self.last_tick = Some(now);
+        self.motion_duration = Duration::from_millis(u64::from(interaction_ms));
+        for entry in self.entries.iter_mut().chain(&mut self.exiting) {
+            if let Some(motion) = &mut entry.motion {
+                motion.start.get_or_insert(now);
+                if self.motion_duration.is_zero() {
+                    motion.duration = Duration::ZERO;
+                }
+            }
+        }
+        self.exiting.retain(|entry| {
+            entry
+                .motion
+                .as_ref()
+                .is_some_and(|motion| motion.active(now))
+        });
+        let hidden = self.entries.len().saturating_sub(3);
+        for entry in &mut self.entries[..hidden] {
+            entry.motion = None;
+        }
+        let mut expired = Vec::new();
+        for entry in &mut self.entries {
+            let gap = entry
+                .counted_at
+                .replace(now)
+                .map_or(Duration::ZERO, |before| now.saturating_sub(before));
+            if !self.held {
+                entry.shown = entry.shown.saturating_add(gap);
+            }
+            if entry.toast.life().is_some_and(|life| entry.shown >= life) {
+                expired.push(entry.toast.id.clone());
+            }
+        }
+        for id in expired {
+            self.close_at(&id, Some(now));
+        }
+        let hidden = self.entries.len().saturating_sub(3);
+        for entry in &mut self.entries[hidden..] {
+            entry.motion.get_or_insert(ToastMotion {
+                from: 0.,
+                to: 1.,
+                start: Some(now),
+                duration: self.motion_duration,
+            });
+        }
+        let mut showing: Vec<_> = self.entries[hidden..]
+            .iter()
+            .map(|entry| (entry, false))
+            .chain(self.exiting.iter().map(|entry| (entry, true)))
+            .collect();
+        showing.sort_by_key(|(entry, _)| entry.key);
+        let frames = showing
+            .into_iter()
+            .map(|(entry, exiting)| ToastFrame {
+                key: entry.key,
+                id: entry.toast.id.clone(),
+                title: entry.toast.title.clone(),
+                description: entry.toast.description.clone(),
+                action: entry.toast.action.clone(),
+                accent: entry.toast.kind.accent(),
+                value: entry.motion.as_ref().map_or(1., |motion| motion.value(now)),
+                exiting,
+            })
+            .collect();
+        (frames, announcements)
+    }
+
+    /// Commit user interactions from the current frame and report whether motion
+    /// is still active and when the next expiration deadline occurs.
+    pub fn finish_frame(
+        &mut self,
+        now: Duration,
+        held_now: bool,
+        action_ids: &[String],
+        close_ids: &[String],
+    ) -> ToastFrameResult {
+        let state_changed =
+            self.held != held_now || !action_ids.is_empty() || !close_ids.is_empty();
+        self.held = held_now;
+        for id in action_ids {
+            if let Some(entry) = self.entries.iter_mut().find(|entry| entry.toast.id == *id)
+                && let Some(action) = entry.toast.on_action.take()
+            {
+                action();
+            }
+            self.close_at(id, Some(now));
+        }
+        for id in close_ids {
+            self.close_at(id, Some(now));
+        }
+        let next_expiry = (!self.held).then(|| {
+            self.entries
+                .iter()
+                .filter_map(|entry| {
+                    entry
+                        .toast
+                        .life()
+                        .map(|life| now.saturating_add(life.saturating_sub(entry.shown)))
+                })
+                .min()
+        });
+        let visible = &self.entries[self.entries.len().saturating_sub(3)..];
+        let animating = visible.iter().any(|entry| {
+            entry
+                .motion
+                .as_ref()
+                .is_some_and(|motion| motion.active(now))
+        }) || !self.exiting.is_empty();
+        ToastFrameResult {
+            state_changed,
+            animating,
+            next_expiry: next_expiry.flatten(),
+            has_visible: !self.entries.is_empty() || !self.exiting.is_empty(),
+        }
+    }
+}
+
+/// One toast entry rendered by a retained-tree viewport.
+#[derive(Debug, Clone)]
+pub struct ToastFrame {
+    pub key: u64,
+    pub id: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub action: Option<String>,
+    pub accent: Color,
+    pub value: f32,
+    pub exiting: bool,
+}
+
+/// Scheduling outcome from [`ToastHost::finish_frame`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ToastFrameResult {
+    pub state_changed: bool,
+    pub animating: bool,
+    pub next_expiry: Option<Duration>,
+    pub has_visible: bool,
 }
 
 // Toasts are transient runtime state, like hover and press: clones of the

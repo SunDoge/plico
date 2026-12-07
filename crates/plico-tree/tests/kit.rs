@@ -100,7 +100,7 @@ fn kit_controls_interact_end_to_end() {
     t.click("Renderer");
     assert_eq!(t.view().selected_row, 1);
     assert!(!t.has_text("lib.rs"));
-    t.click("src");
+    t.click("Expand");
     assert!(t.view().tree_open);
     assert!(t.has_text("lib.rs"));
 
