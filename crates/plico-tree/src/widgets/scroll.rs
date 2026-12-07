@@ -237,10 +237,14 @@ impl Widget for ScrollWidget {
             cursor += size.height;
         }
         self.content_extent = cursor + end + along_inset;
-        if self.fit_content {
+        if self.fit_content || !viewport.height.is_finite() {
+            let max_h = match self.style.max_height {
+                crate::Length::Px(px) => px.min(viewport.height),
+                _ => viewport.height,
+            };
             viewport.height = self
                 .content_extent
-                .clamp(axis.size(constraints.min).height, viewport.height);
+                .clamp(axis.size(constraints.min).height, max_h);
         }
         self.viewport_extent = viewport.height;
         let previous = self.offset;
@@ -400,7 +404,7 @@ impl Scroll {
         self
     }
 
-    pub(super) fn fit_content(mut self) -> Self {
+    pub fn fit_content(mut self) -> Self {
         self.fit_content = true;
         self
     }

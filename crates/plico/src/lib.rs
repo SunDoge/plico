@@ -100,16 +100,16 @@ pub use motion::OpticalSpring;
 pub use motion::ValueChannel;
 pub use motion::{
     Animation, CarouselMotion, ContentTransition, ContentTransitionFrame, DragBounds, DragMotion,
-    ListItemFrame, PinnedRect, SharedElementFrame, SharedElementGeometry, SharedElementMotion,
-    SpringOptions, SpringPhysics, nearest_snap, nearest_snap_point,
+    ListItemFrame, ListState, PinnedRect, SharedElementFrame, SharedElementGeometry,
+    SharedElementMotion, SpringOptions, SpringPhysics, nearest_snap, nearest_snap_point,
 };
 pub use scroll_state::{ScrollAlign, ScrollIntoViewOptions, ScrollPosition, ScrollState};
 #[doc(hidden)]
 pub use scroll_state::{ScrollRequest, TrackedScrollMotion};
 pub use timeline::{
     Keyframe, KeyframeOptions, KeyframePlayback, LoopPhase, Placement, Pulse, REPEAT_FOREVER,
-    Timeline, TimelineOffset, TimelineOptions, Tween, after_previous, at_label, at_time,
-    with_previous,
+    Timeline, TimelineOffset, TimelineOptions, TimelinePass, TimelinePlayhead, Tween,
+    after_previous, at_label, at_time, with_previous,
 };
 mod visibility;
 pub use visibility::VisibleRegion;

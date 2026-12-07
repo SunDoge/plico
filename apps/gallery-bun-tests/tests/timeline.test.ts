@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { button, target } from "./fixtures";
 
 test("the 870 ms intro pauses, plays, reverses and restarts all tracks together", () => {
-  const ui = mountPreview("timeline");
+  const ui = mountRetainedPreview("timeline");
   const at = (ms: number) => expect(ui.hasText(`${ms} / 870 ms`)).toBe(true);
   at(0);
   ui.advance(300_000_000);
@@ -24,7 +24,7 @@ test("the 870 ms intro pauses, plays, reverses and restarts all tracks together"
 });
 
 test("holding the scrubber seeks and releasing resumes from that position", () => {
-  const ui = mountPreview("timeline");
+  const ui = mountRetainedPreview("timeline");
   const seek = target("slider", "Playback position");
   const {left, top, right, bottom} = ui.control(seek).bounds;
   const x = (left + right) / 2, y = (top + bottom) / 2;
@@ -41,7 +41,7 @@ test("holding the scrubber seeks and releasing resumes from that position", () =
 });
 
 test("rows start 90 ms apart while the card follows the folded landing curve", () => {
-  const ui = mountPreview("timeline");
+  const ui = mountRetainedPreview("timeline");
   const top = (name: string) => ui.control(target("label", name)).bounds.top;
   const pose = () => ["Plan", "Build", "Ship"].map(name => top(name) - top("A timeline"));
   ui.advance(450_000_000);

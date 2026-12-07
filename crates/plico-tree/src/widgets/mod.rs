@@ -44,6 +44,7 @@ mod menu;
 pub(crate) mod native_menu;
 mod navigation;
 mod number_input;
+mod numeric_text;
 pub mod overlay;
 pub mod overlays;
 mod picture_motion;
@@ -118,6 +119,7 @@ pub use navigation::{
     sidebar_section,
 };
 pub use number_input::{NumberInput, number_input};
+pub use numeric_text::{numeric_text, numeric_text_with};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use overlays::{ToggleButton, toast_host, toast_viewport, toggle_button};
 pub use popup::{AnchoredPopover, anchored_popover};

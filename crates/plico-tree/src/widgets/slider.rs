@@ -145,7 +145,7 @@ impl Widget for SliderWidget {
                 }
                 PointerPhase::Up | PointerPhase::Cancel if self.dragging => {
                     self.dragging = false;
-                    EventResult::HANDLED
+                    EventResult::REBUILD
                 }
                 _ => EventResult::IGNORED,
             },
@@ -305,6 +305,7 @@ impl WidgetSpec for Slider<'_> {
             dirty,
             Response {
                 changed,
+                pressed: widget.dragging,
                 enabled: !self.style.disabled,
                 ..Response::default()
             },

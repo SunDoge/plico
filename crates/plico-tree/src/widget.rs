@@ -152,6 +152,7 @@ pub struct Response {
     pub(crate) choice_navigation: Option<crate::widgets::button::ChoiceNavigation>,
     pub(crate) changed: bool,
     pub(crate) hovered: bool,
+    pub(crate) pressed: bool,
     pub(crate) focused: bool,
     pub(crate) enabled: bool,
 }
@@ -170,6 +171,11 @@ impl Response {
     #[inline]
     pub const fn hovered(self) -> bool {
         self.hovered
+    }
+
+    #[inline]
+    pub const fn pressed(self) -> bool {
+        self.pressed
     }
 
     #[inline]

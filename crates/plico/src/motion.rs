@@ -5,7 +5,7 @@ use crate::Easing;
 use std::time::Duration;
 
 mod animated_list;
-pub use animated_list::ListItemFrame;
+pub use animated_list::{ListItemFrame, ListState};
 mod carousel;
 mod content;
 mod drag;
@@ -66,7 +66,7 @@ impl Animation {
         }
     }
 
-    pub(crate) fn validate(self) {
+    pub fn validate(self) {
         if self.duration.is_zero() {
             self.spring.physics();
         }

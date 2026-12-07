@@ -311,6 +311,65 @@ impl<'t> Ui<'t> {
         )
     }
 
+    /// Animate a declaration or layout value toward `target` with a curve, spring, or delay.
+    #[track_caller]
+    pub fn animate_to(&mut self, target: f32, animation: plico::Animation) -> f32 {
+        assert!(target.is_finite(), "animation target must be finite");
+        animation.validate();
+        let now = self.now();
+        let reduced = self.display_preferences().reduce_motion;
+        let (_, (value, active)) = self.widget(AnimateChannelSpec {
+            target,
+            animation,
+            now,
+            reduced,
+        });
+        if active {
+            self.request_animation_frame();
+        }
+        value
+    }
+
+    /// Animate ordered business keys and their extents on one axis, keeping
+    /// removed items mounted until their exit animation completes.
+    #[track_caller]
+    pub fn animated_list<K: Copy + Eq + Hash + 'static, R>(
+        &mut self,
+        targets: impl IntoIterator<Item = (K, f32)>,
+        animation: plico::Animation,
+        build: impl FnOnce(&mut Ui<'_>, f32, &[plico::ListItemFrame<K>]) -> R,
+    ) -> R {
+        animation.validate();
+        let now = self.now();
+        let reduced = self.display_preferences().reduce_motion;
+        self.local(plico::ListState::<K>::default, |state, ui| {
+            let (extent, active) = state.sample(targets, now, animation, reduced);
+            if active {
+                ui.request_animation_frame();
+            }
+            build(ui, extent, state.frames())
+        })
+    }
+
+    /// Run a coordinated multi-track timeline playhead on the injected frame clock.
+    #[track_caller]
+    pub fn timeline<R>(
+        &mut self,
+        options: plico::TimelineOptions,
+        build: impl FnOnce(&mut Ui<'_>, &mut plico::TimelinePass<'_>) -> R,
+    ) -> R {
+        let now = self.now();
+        let reduced = self.display_preferences().reduce_motion;
+        self.local(plico::TimelinePlayhead::default, |playhead, ui| {
+            let mut pass = playhead.begin(options, now, reduced);
+            let result = build(ui, &mut pass);
+            if pass.needs_animation_frame() {
+                ui.request_animation_frame();
+            }
+            result
+        })
+    }
+
     /// Reusable formatting buffer for zero-allocation `fmt!` text.
     #[inline]
     pub(crate) fn format_into(&mut self, args: std::fmt::Arguments<'_>) -> &str {
@@ -498,5 +557,51 @@ impl<'t> Ui<'t> {
         }
         let buf = std::mem::take(&mut self.new_children);
         self.tree.child_scratch.push(buf);
+    }
+}
+
+struct AnimateChannelWidget {
+    channel: plico::ValueChannel,
+}
+
+impl Widget for AnimateChannelWidget {
+    fn taffy_style(&self) -> taffy::Style {
+        taffy::Style {
+            display: taffy::Display::None,
+            ..taffy::Style::DEFAULT
+        }
+    }
+
+    fn layout(&mut self, _: &mut crate::LayoutCx<'_>, _: crate::BoxConstraints) -> crate::Size {
+        crate::Size::ZERO
+    }
+
+    fn paint(&self, _: &mut crate::PaintCx<'_>, _: &mut crate::Scene) {}
+
+    crate::impl_widget_any!();
+}
+
+struct AnimateChannelSpec {
+    target: f32,
+    animation: plico::Animation,
+    now: std::time::Duration,
+    reduced: bool,
+}
+
+impl WidgetSpec for AnimateChannelSpec {
+    type Widget = AnimateChannelWidget;
+    type Response = (f32, bool);
+
+    fn mount(self) -> (Self::Widget, Self::Response) {
+        let mut channel = plico::ValueChannel::new(self.target, self.now);
+        let sample = channel.sample(self.now, self.target, self.animation, self.reduced);
+        (AnimateChannelWidget { channel }, sample)
+    }
+
+    fn update(self, widget: &mut Self::Widget) -> (crate::DirtyFlags, Self::Response) {
+        let sample = widget
+            .channel
+            .sample(self.now, self.target, self.animation, self.reduced);
+        (crate::DirtyFlags::empty(), sample)
     }
 }

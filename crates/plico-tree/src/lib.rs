@@ -50,17 +50,21 @@ pub mod prelude {
             editable_text, empty_state, field, fieldset, find_bar, form, forward_button, grid,
             grid_view, hosted, icon, image, link, loading_indicator, menu, meter, meter_with,
             modal, native_menu_button, nav_menu, navigation_entry, net_image, notification,
-            number_input, outline_row, pagination, panel, progress, progress_bar, progress_ring,
-            progress_with, property_field, radio_group, range_slider, rating, row, ruby_text,
-            scroll, scroll_edge, search_field, segmented, select, settings_row, settings_section,
-            shader, sidebar, sidebar_choice, sidebar_entry, sidebar_section, skeleton, slider,
-            spacer, spinner, spinner_with, split_button, split_pane, stat, stepper, svg,
-            svg_source, switch, switch_base, table_header, table_row, tabs, tag, text, text_area,
-            text_fmt, text_input, time_input, toast, toast_host, toast_viewport, toggle_button,
-            token_field, toolbar, tree, tree_item, virtual_list, web_view,
+            number_input, numeric_text, numeric_text_with, outline_row, pagination, panel,
+            progress, progress_bar, progress_ring, progress_with, property_field, radio_group,
+            range_slider, rating, row, ruby_text, scroll, scroll_edge, search_field, segmented,
+            select, settings_row, settings_section, shader, sidebar, sidebar_choice, sidebar_entry,
+            sidebar_section, skeleton, slider, spacer, spinner, spinner_with, split_button,
+            split_pane, stat, stepper, svg, svg_source, switch, switch_base, table_header,
+            table_row, tabs, tag, text, text_area, text_fmt, text_input, time_input, toast,
+            toast_host, toast_viewport, toggle_button, token_field, toolbar, tree, tree_item,
+            virtual_list, web_view,
         },
     };
     pub use plico::materials::{BackdropBlur, ScrollEdgeSide};
     pub use plico::widgets::{NetImageOptions, NetImageSource, Toast, ToastHost};
-    pub use plico::{ImageFit, Route, Router};
+    pub use plico::{
+        Animation, Easing, ImageFit, ListItemFrame, Placement, Route, Router, SpringOptions,
+        TimelineOptions, Tween, after_previous, at_label, at_time, with_previous,
+    };
 }
