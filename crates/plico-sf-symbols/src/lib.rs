@@ -4,6 +4,9 @@
 use plico::{Bitmap, Color, SvgAsset, UiContext, component, widgets};
 use std::sync::OnceLock;
 
+mod retained;
+pub use retained::symbol;
+
 #[cfg(any(target_os = "macos", test))]
 mod cache;
 #[cfg(any(target_os = "macos", test))]
@@ -79,9 +82,25 @@ fn preferred<T>(name: &str, fill: bool, mut lookup: impl FnMut(&str) -> Option<T
     lookup(name)
 }
 
-/// Declare a named square image. A missing symbol retains its dimensions and accessible name.
+fn native_symbol(
+    name: &str,
+    side: f32,
+    scale: f64,
+    rgba: [u8; 4],
+    fill: bool,
+    drawing: Options,
+) -> Option<Bitmap> {
+    if side <= 0. || !available() {
+        return None;
+    }
+    let px = (f64::from(side) * if scale > 0. { scale } else { 1. }).ceil() as u32;
+    preferred(name, fill, |candidate| image(candidate, px, rgba, drawing))
+}
+
+/// Used by the legacy Gallery shell during its migration.
+#[doc(hidden)]
 #[component]
-pub fn symbol(cx: &mut UiContext, name: &str, options: SymbolOptions<'_>) {
+pub fn legacy_symbol(cx: &mut UiContext, name: &str, options: SymbolOptions<'_>) {
     let theme = cx.theme();
     let font_size = theme.metrics.font_size;
     let side = options
@@ -93,20 +112,14 @@ pub fn symbol(cx: &mut UiContext, name: &str, options: SymbolOptions<'_>) {
         })
         .max(0.);
     let color = options.color.unwrap_or(Color::Foreground);
-    let scale = cx.device_scale();
-    let px = (f64::from(side) * if scale > 0. { scale } else { 1. }).ceil() as u32;
-    let frame = (side > 0. && available())
-        .then(|| {
-            preferred(name, options.fill, |candidate| {
-                image(
-                    candidate,
-                    px,
-                    theme.resolve_rgba(color).to_be_bytes(),
-                    options.drawing,
-                )
-            })
-        })
-        .flatten();
+    let frame = native_symbol(
+        name,
+        side,
+        cx.device_scale(),
+        theme.resolve_rgba(color).to_be_bytes(),
+        options.fill,
+        options.drawing,
+    );
     widgets::column(cx)
         .width(side)
         .height(side)

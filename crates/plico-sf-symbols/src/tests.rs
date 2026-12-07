@@ -82,7 +82,7 @@ fn fallback_and_empty_symbol_preserve_size_and_accessible_image() {
         let mut engine = Engine::default();
         engine
             .frame_declarations(|cx| {
-                symbol(
+                legacy_symbol(
                     cx,
                     "plico.nonexistent.symbol",
                     SymbolOptions {
@@ -119,6 +119,68 @@ fn unsupported_hosts_have_no_system_catalog_or_artwork() {
     assert!(!available());
     assert!(names().is_empty());
     assert!(image("xmark", 32, [255; 4], Options::default()).is_none());
+}
+
+#[test]
+fn retained_missing_symbols_keep_their_image_identity_and_layout() {
+    use plico_renderer::{PaintCommand, SemanticRole};
+    use plico_tree::{TreeTester, TreeView, Ui, widgets::row};
+
+    struct View;
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            const WIDE: SvgAsset = SvgAsset::new(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 4"><rect width="8" height="4" fill="currentColor"/></svg>"#,
+            );
+            row().gap(4.).show(ui, |ui| {
+                symbol(
+                    ui,
+                    "plico.nonexistent.fallback",
+                    SymbolOptions {
+                        size: Some(28.),
+                        fallback: Some(&WIDE),
+                        ..Default::default()
+                    },
+                );
+                symbol(
+                    ui,
+                    "plico.nonexistent.empty",
+                    SymbolOptions {
+                        size: Some(32.),
+                        ..Default::default()
+                    },
+                );
+            });
+        }
+    }
+    let tester = TreeTester::new(View);
+    for (name, side) in [
+        ("plico.nonexistent.fallback", 28.),
+        ("plico.nonexistent.empty", 32.),
+    ] {
+        let node = tester.find(name).unwrap();
+        assert_eq!(node.role, SemanticRole::Image);
+        assert_eq!(
+            [
+                node.bounds[2] - node.bounds[0],
+                node.bounds[3] - node.bounds[1]
+            ],
+            [side; 2]
+        );
+    }
+    let scene = tester.scene.flattened();
+    let transforms: Vec<_> = scene
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            PaintCommand::Svg { transform, .. } => Some(transform.as_coeffs()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(transforms.len(), 1);
+    assert_eq!(transforms[0][0], 3.5);
+    assert_eq!(transforms[0][3], 3.5);
+    assert_eq!(transforms[0][5], 7.);
 }
 
 #[cfg(target_os = "macos")]
