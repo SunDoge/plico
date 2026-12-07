@@ -1,37 +1,66 @@
 #!/usr/bin/env python3
-"""Check component compilation and preserve errors independently of LSP results."""
+"""Compile the owned Tree example and check compiler diagnostics for invalid declarations."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 
-ROOT=Path(__file__).resolve().parents[2]
-build=subprocess.run(['cargo','build','-p','plico','--message-format=json','--quiet'],cwd=ROOT,capture_output=True,text=True,check=True)
-artifacts=[json.loads(line) for line in build.stdout.splitlines() if line.startswith('{')]
-def library(name, suffix):
-    return next(Path(file) for artifact in artifacts if artifact.get('reason')=='compiler-artifact' and artifact['target']['name']==name for file in artifact['filenames'] if file.endswith(suffix))
-plico=library('plico','.rlib')
-macros=next(Path(file) for artifact in artifacts if artifact.get('reason')=='compiler-artifact' and artifact['target']['name']=='plico_macros' for file in artifact['filenames'] if Path(file).suffix in ('.so','.dylib','.dll'))
-deps=plico.parent if plico.parent.name=='deps' else plico.parent/'deps'
-results=[]
-with tempfile.TemporaryDirectory(prefix='plico-component-compile-') as directory:
-    for name,path,expected in [
-        ('retired syntax rejected',ROOT/'scripts/experiments/fixtures/retired_children.rs',False),
-        ('native children',ROOT/'crates/plico/examples/native_children.rs',True),
-        ('operator children',ROOT/'crates/plico/examples/operator_layout.rs',True),
-        ('user unused locals remain diagnostics',ROOT/'scripts/experiments/fixtures/unused_component_local.rs',False),
-        ('attribute recovery keeps error',ROOT/'scripts/experiments/fixtures/missing_semicolon_component.rs',False),
-    ]:
-        result=subprocess.run(['rustc','--edition=2024','--crate-type=lib','--crate-name=component_probe',str(path),
-            '--extern',f'plico={plico}','--extern',f'plico_macros={macros}','-L',f'dependency={deps}',
-            '-o',str(Path(directory)/'probe.rlib')],cwd=ROOT,capture_output=True,text=True)
-        accepted=result.returncode==0
-        results.append({'syntax':name,'compiles':accepted,'stderr':result.stderr})
-        print(name+': '+('compiles' if accepted else 'rejected'))
-        assert accepted==expected,result.stderr
-        if name=='retired syntax rejected':assert 'layout;; children was removed' in result.stderr,result.stderr
-        if name=='user unused locals remain diagnostics':assert 'unused variable: `unused_local`' in result.stderr,result.stderr
-        if name=='attribute recovery keeps error':assert 'expected `;`' in result.stderr,result.stderr
-out=ROOT/'reports/macros/component-compilation.json'
-out.parent.mkdir(parents=True,exist_ok=True)
-out.write_text(json.dumps(results,indent=2)+'\n')
+ROOT = Path(__file__).resolve().parents[2]
+
+NEGATIVE = [
+    ("retired double semicolon", '#[component]\nfn invalid(ui: &mut Ui<\'_>) { column(ui);; { text(ui, "old"); } }', ["E0061"]),
+    ("retired operator children", 'fn invalid(_ui: &mut Ui<\'_>) { column() + |_: &mut Ui<\'_>| {}; }', ["E0369"]),
+    ("wrong closure arity", "fn invalid(ui: &mut Ui<'_>) { column().show(ui, || {}); }", ["E0593"]),
+    ("borrow outer context", 'fn invalid(ui: &mut Ui<\'_>) { column().show(ui, |_| { text("bad").show(ui); }); }', ["E0500", "E0501"]),
+    ("builder consumed by show", "fn invalid(ui: &mut Ui<'_>) { column().show(ui, |_| {}).padding(16.); }", ["E0599"]),
+    ("invalid widget argument", 'fn invalid(ui: &mut Ui<\'_>) { text("bad").font_size("large").show(ui); }', ["E0308"]),
+    ("unused local diagnostic", '#[component]\nfn invalid(ui: &mut Ui<\'_>) { let unused_local = 42; text("still valid").show(ui); }', ["unused variable: `unused_local`"]),
+    ("missing semicolon diagnostic", '#[component]\nfn invalid(ui: &mut Ui<\'_>) { text("First").show(ui) text("Second").show(ui); }', ["expected `;`", "found `text`"]),
+]
+
+
+def main():
+    example = (ROOT / "crates/plico-tree/examples/owned_children.rs").read_text()
+    cases = [
+        ("owned children in a component", example, []),
+        ("owned children in an ordinary function", example.replace("#[component]\n", ""), []),
+    ]
+    cases.extend(
+        (name, "#![deny(unused_variables)]\nuse plico_tree::prelude::*;\n" + body + "\nfn main() {}\n", errors)
+        for name, body, errors in NEGATIVE
+    )
+
+    results = []
+    with tempfile.TemporaryDirectory(prefix="plico-tree-typing-") as directory:
+        app = Path(directory)
+        (app / "src").mkdir()
+        manifest = app / "Cargo.toml"
+        manifest.write_text(
+            '[package]\nname = "plico-tree-typing-probe"\nversion = "0.0.0"\nedition = "2024"\n'
+            "[workspace]\n[dependencies]\n"
+            "plico-tree = { path = " + json.dumps(str(ROOT / "crates/plico-tree")) + " }\n"
+        )
+        env = dict(os.environ, CARGO_TARGET_DIR=str(ROOT / "target/tree-typing-probe"))
+        for name, source, errors in cases:
+            (app / "src/main.rs").write_text(source)
+            run = subprocess.run(
+                ["cargo", "check", "--offline", "--manifest-path", str(manifest)],
+                cwd=ROOT, env=env, capture_output=True, text=True,
+            )
+            ok = (
+                run.returncode == 0
+                if not errors
+                else run.returncode != 0 and any(error in run.stderr for error in errors)
+            )
+            results.append({"case": name, "passed": ok, "compiler_output": run.stderr})
+            print(f"{name}: {'passed' if ok else 'failed'}", flush=True)
+
+    report = ROOT / "reports/macros/component-compilation.json"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps(results, indent=2) + "\n")
+    assert all(result["passed"] for result in results), f"See {report}"
+
+
+if __name__ == "__main__":
+    main()

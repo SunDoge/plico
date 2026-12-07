@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+from time import sleep
 
 from lsp_probe import Analyzer, ROOT, completion_labels, position
 
@@ -79,6 +80,90 @@ def cases():
             yield label, path, source[:start] + prefix + source[end:], start + len(prefix), expected
 
 
+def editor_request(analyzer, method, params):
+    # rust-analyzer can invalidate a read while committing a document change.
+    for attempt in range(4):
+        try:
+            return analyzer.request(method, params)
+        except RuntimeError as error:
+            reason = error.args[0]
+            if not isinstance(reason, dict) or reason.get("code") != -32801 or attempt == 3:
+                raise
+            sleep(0.05)
+
+
+
+def owned_children_checks(analyzer):
+    path = ROOT / "crates/plico-tree/examples/owned_children.rs"
+    original = path.read_text()
+    uri = path.as_uri()
+    document = {"uri": uri}
+
+    def open_text(content):
+        analyzer.notify("textDocument/didOpen", {
+            "textDocument": {**document, "languageId": "rust", "version": 1, "text": content},
+        })
+
+    def query(method, content, offset):
+        return editor_request(analyzer, "textDocument/" + method, {
+            "textDocument": document, "position": position(content, offset),
+        })
+
+    def has_signature(result, name):
+        return any(
+            re.search(r"\b" + re.escape(name) + r"(?:<[^>]*>)?\(", signature["label"])
+            for signature in (result or {}).get("signatures", [])
+        )
+
+    for component in (True, False):
+        source = original if component else original.replace("#[component]\n", "")
+        prefix = "component" if component else "ordinary function"
+        anchor = source.index('text("Nested")')
+
+        open_text(source)
+        hover = query("hover", source, source.index(".show(inner);", anchor) + len(".show("))
+        definition = query("definition", source, anchor + 1)
+        yield {"case": f"{prefix}: nested context hover", "expected": "&mut Ui",
+               "found": "&mut Ui" in json.dumps(hover), "response": hover}
+        yield {"case": f"{prefix}: nested text definition", "expected": "definition",
+               "found": bool(definition), "response": definition}
+        analyzer.notify("textDocument/didClose", {"textDocument": document})
+
+        for location, insertion_at, binding in (
+            ("outer children", source.index("text(title)"), "ui"),
+            ("nested children", anchor, "inner"),
+        ):
+            for snippet, method, expected in (
+                ("te$;", "completion", "text"),
+                (f'text($"New").show({binding});', "signatureHelp", "text"),
+                ('text("New").show($);', "signatureHelp", "show"),
+                ('text("New").show($);', "completion", binding),
+            ):
+                cursor = snippet.index("$")
+                end = source.index(";", insertion_at) + 1
+                content = source[:insertion_at] + snippet.replace("$", "") + source[end:]
+                open_text(source)
+                analyzer.notify("textDocument/didChange", {
+                    "textDocument": {**document, "version": 2},
+                    "contentChanges": [{"text": content}],
+                })
+                result = query(method, content, insertion_at + cursor)
+                if method == "completion":
+                    labels = completion_labels(result)
+                    found = any(re.split(r"\(| = ", item, maxsplit=1)[0] == expected for item in labels)
+                else:
+                    labels = [signature["label"] for signature in (result or {}).get("signatures", [])]
+                    found = has_signature(result, expected)
+                yield {
+                    "case": f"{prefix}: {location} / {snippet} {method}",
+                    "expected": expected, "found": found, "labels": labels,
+                    # Macro-expanded argument positions can resolve to the enclosing show.
+                    "known_gap": component and method == "signatureHelp"
+                    and expected == "text" and not found and has_signature(result, "show"),
+                }
+                analyzer.notify("textDocument/didClose", {"textDocument": document})
+
+
 def main():
     probes = list(cases())
     results = []
@@ -88,13 +173,14 @@ def main():
             analyzer.notify("textDocument/didOpen", {
                 "textDocument": {"uri": uri, "languageId": "rust", "version": 1, "text": content},
             })
-            result = analyzer.request("textDocument/completion", {
+            result = editor_request(analyzer, "textDocument/completion", {
                 "textDocument": {"uri": uri}, "position": position(content, offset),
             })
             labels = completion_labels(result)
             found = any(re.split(r"\(| = ", item, maxsplit=1)[0] == expected for item in labels)
             results.append({"case": label, "expected": expected, "found": found, "labels": labels})
             analyzer.notify("textDocument/didClose", {"textDocument": {"uri": uri}})
+        results.extend(owned_children_checks(analyzer))
     report = {
         "server": subprocess.check_output(["rust-analyzer", "--version"], text=True).strip(),
         "cases": results,
@@ -103,10 +189,14 @@ def main():
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(report, indent=2) + "\n")
     failures = [case for case in results if not case["found"]]
-    print(f"{len(results) - len(failures)}/{len(results)} completions found")
+    print(f"{len(results) - len(failures)}/{len(results)} LSP checks passed")
     for case in failures:
-        print(f"{case['case']}: expected {case['expected']}, found {case['labels']}")
-    assert not failures, "completion regression"
+        status = "known gap" if case.get("known_gap") else "regression"
+        response = case.get("labels", case.get("response"))
+        if isinstance(response, list):
+            response = response[:10]
+        print(f"{status}: {case['case']}: expected {case['expected']}, found {response}")
+    assert all(case.get("known_gap") for case in failures), "LSP regression"
 
 
 if __name__ == "__main__":

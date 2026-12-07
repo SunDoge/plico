@@ -1,5 +1,7 @@
 # 原生 Rust `+ closure` children 实验
 
+> 历史实验记录。对应探针与示例保存在提交 `5e8339b0`。当前 Tree 使用 `.show(ui, |ui| { ... })`，验证入口是 [owned_children](../../crates/plico-tree/examples/owned_children.rs) 和 `scripts/check-lsp.py`。
+
 2026-10-21 验证后采用。已迁移 workspace 中 105 处双分号布局、生成模板和当前文档，旧语法不再支持。
 
 ```rust
@@ -22,7 +24,7 @@ fn settings(cx: &mut UiContext) {
 
 ## 已验证
 
-运行：
+在历史提交 `5e8339b0` 中运行：
 
 ```sh
 cargo run -p plico --example operator_children

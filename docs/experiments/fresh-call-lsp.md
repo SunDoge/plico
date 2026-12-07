@@ -1,6 +1,6 @@
 # 新调用的 LSP 恢复实验
 
-> 历史实验记录：双分号语法及旧 Python formatter 已移除，当前写法与验证见 [operator children](operator-children.md)。
+> 历史实验记录。当时的探针和示例可在提交 `5e8339b0` 复现。当前 Tree 使用拥有型 builder，见 [组件身份与格式化](../tree.md)。
 
 此前测试修改已有调用的函数名、方法名前缀，不能证明从空白位置开始写调用时也能补全。
 用户报告在裸尾随块 `view!` 中输入 `text(` 没有补全，追加实验复现了问题。
@@ -27,13 +27,21 @@ signatureHelp，在已有语句前插入八种编辑状态：`te`、`te;`、未�
 原生 children 在部分不完整调用状态会返回外层 children 的参数提示，作为基线记录；
 双分号路线的参数位置要求确实返回新 text 调用的签名。
 
-复现：
+复现历史样本（在 `5e8339b0` checkout 中运行）：
 
 ```sh
 python3 scripts/experiments/check-fresh-call-lsp.py
 python3 scripts/experiments/check-component-compilation.py
-cargo test -p plico --test component_children --test semi_children --test native_children
+cargo test -p plico --test component_children --test native_children
 ```
 
 这些测试直接请求语言服务器，没有验证具体编辑器的自动弹窗策略。
 生成报告留在忽略的 reports/ 中，不参与提交。
+
+
+当前 Tree 则运行：
+
+```sh
+python3 scripts/check-lsp.py
+python3 scripts/experiments/check-component-compilation.py
+```

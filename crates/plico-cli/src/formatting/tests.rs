@@ -178,11 +178,11 @@ fn simple_conditionals_pack_only_when_the_line_fits() {
 }
 
 #[test]
-fn gallery_nested_layouts_format_idempotently() {
+fn owned_children_format_idempotently() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("gallery.rs");
+    let path = dir.path().join("owned_children.rs");
     let mut formatter = Formatter::new(&path, "2024", 120).unwrap();
-    let input = include_bytes!("../../../../apps/gallery/src/layout_demo.rs");
+    let input = include_bytes!("../../../plico-tree/examples/owned_children.rs");
     let once = formatter.format(input).unwrap();
     assert_eq!(formatter.format(&once).unwrap(), once);
 }
