@@ -28,10 +28,6 @@ crates/plico-nsh/examples/update_cost.rs
 crates/plico-nsh/examples/vault_updates.rs
 crates/plico-tui/examples/queue.rs
 crates/plico-water/examples/water.rs
-crates/plico/examples/allocations.rs
-crates/plico/examples/declaration_churn.rs
-crates/plico/examples/memo_probe.rs
 crates/plico/examples/native_children.rs
 crates/plico/examples/operator_children.rs
 crates/plico/examples/operator_layout.rs
-crates/plico/examples/settings.rs

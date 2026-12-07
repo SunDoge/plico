@@ -140,7 +140,10 @@ Use `point` and `rect` for retained marks, and a canvas for line, area, or
 sector geometry. `inspect` adds normalized pointer events and can enable
 keyboard inspection without changing the plot layout.
 
-## Measured Performance (`bench_tree` vs v1 `memo_probe`, Release, 0 Allocs)
+## Historical Declaration Performance
+
+Release measurements for `bench_tree` and the former v1 `memo_probe`. The current
+`bench_tree` also covers the formatting and independent-tree workloads.
 
 | Scenario | Plico v1 (`memo_probe`) | `plico-tree` (`bench_tree`) | Speedup |
 | --- | ---: | ---: | ---: |

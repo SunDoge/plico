@@ -10,8 +10,8 @@ python3 scripts/check-memo-cost.py
 
 脚本先编译全部四个入口，然后顺序执行三轮，每个条件预热 16 次、采样 120 次。CSV 记录在本地 reports/memo-experiments，包含 p50/p95 和工作量；生成产物不提交。计时受系统负载、CPU 调频及条件执行顺序影响，没有 CPU 固定、随机顺序或统计置信区间，不据小幅差异推断优化效果。
 
-- `crates/plico/examples/memo_probe.rs`：无 renderer 的真实 Engine 声明；统计分配、节点访问、文本写入，以及声明闭包内外耗时。分配计数原子操作也包含在计时内。
-- `crates/plico/examples/declaration_churn.rs`：每帧全部样式变化、反转列表、插入/删除的退化检查；包含节点工作量断言。
+- `crates/plico-tree/examples/bench_tree.rs`：只执行 Tree 声明，统计分配、节点访问和声明闭包内外耗时。下文的 v1 文本写入计数来自历史探针。
+- `crates/plico-tree/examples/declaration_churn.rs`：每帧全部样式变化、反转列表、插入/删除的退化检查；包含节点工作量断言。
 - `crates/plico-markdown/examples/parse_cache_probe.rs`：使用真实 `Stream::show()`，比较保留解析缓存和每次重建 Stream。固定完成消息、关闭展示动画，包含富文本；不含布局。
 - `crates/plico-desktop/examples/memo_backend_probe.rs`：真实后端 retained scene 编码，虚拟时钟每次前进 16ms，比较重复声明、单节点颜色变化与宿主 opacity 动画。
 
@@ -178,5 +178,5 @@ Engine 提交。
 保留子树的身份和子节点顺序一致。
 
 ```sh
-cargo run --locked --release -p plico --example memo_probe
+cargo run --locked --release -p plico-tree --example bench_tree
 ```
