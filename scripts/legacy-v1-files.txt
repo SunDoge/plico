@@ -26,8 +26,6 @@ apps/gallery/src/effects.rs
 apps/gallery/src/game2048.rs
 apps/gallery/src/glass.rs
 apps/gallery/src/i18n.rs
-apps/gallery/src/images.rs
-apps/gallery/src/images/host.rs
 apps/gallery/src/layout_demo.rs
 apps/gallery/src/lib.rs
 apps/gallery/src/liquid_showcase.rs

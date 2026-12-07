@@ -58,6 +58,11 @@ impl RetainedGallery {
 
 #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
 impl RetainedGallery {
+    #[cfg(test)]
+    pub(crate) fn use_image_loader(&mut self, loader: crate::images::AnimationLoader) {
+        self.images.use_loader(loader);
+    }
+
     /// Shared image resource handle for the host and offline capture fixtures.
     pub fn images(&self) -> &crate::images::Images {
         &self.images.images

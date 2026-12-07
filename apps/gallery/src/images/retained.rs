@@ -4,21 +4,36 @@ use plico::Localizer;
 use plico_renderer::WakeCallback;
 use plico_tree::prelude::*;
 
-use super::{Format, ImageLoadStatus, Images, animation_loader};
+use super::{AnimationLoader, Format, ImageLoadStatus, Images, animation_loader};
 
 #[derive(Default)]
 pub(crate) struct ImagesPage {
     pub(crate) images: Images,
     observed_revision: u64,
+    #[cfg(test)]
+    loader: Option<AnimationLoader>,
 }
 
 impl ImagesPage {
+    fn loader(&self) -> &AnimationLoader {
+        #[cfg(test)]
+        if let Some(loader) = &self.loader {
+            return loader;
+        }
+        animation_loader()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn use_loader(&mut self, loader: AnimationLoader) {
+        self.loader = Some(loader);
+    }
+
     pub(crate) fn set_wake_callback(&self, wake: WakeCallback) {
         self.images.surface.set_wake_callback(wake);
     }
 
     pub(crate) fn poll_updates(&mut self) -> bool {
-        self.images.poll_requests(animation_loader());
+        self.images.poll_requests(self.loader());
         let revision = self.images.surface.revision();
         if revision == self.observed_revision {
             return false;
@@ -28,7 +43,7 @@ impl ImagesPage {
     }
 
     pub(crate) fn drop_memory(&self) {
-        animation_loader().drop_memory();
+        self.loader().drop_memory();
     }
 
     #[rustfmt::skip]
@@ -119,3 +134,6 @@ impl ImagesPage {
         )).font_size(12.).color(Color::Muted).show(ui);
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,8 +1,5 @@
-//! Network/decode jobs stay in GalleryHost. UI sends commands; the framework owns painting.
-mod host;
+//! Image loading and cache state shared by the Gallery page and capture tools.
 pub(crate) mod retained;
-pub use host::GalleryHost;
-use plico::prelude::*;
 use plico_netimage::{ImageLoadContext, ImageLoader, ImageOutcome, LoadedImage};
 use plico_renderer::{
     animated_image::{AnimatedImage, AnimationLimits},
@@ -143,84 +140,6 @@ impl Images {
             }
         });
     }
-    #[component]
-    #[rustfmt::skip]
-    pub fn show(&self, cx: &mut UiContext) {
-        let l = cx.localizer();
-        let format = self.inner.lock().unwrap().format;
-        if matches!(self.surface.status(), ImageLoadStatus::Idle) {
-            self.request(format, false);
-        }
-        let status = self.surface.status();
-        let ready = matches!(status, ImageLoadStatus::Ready { .. });
-        column(cx).gap(6) + |cx| {
-            text(cx, l.text("animated-images", "Animated images")).font_size(28).weight(700);
-            text(
-                cx,
-                l.text("real-webp-and-gif-loaded-from-the-network", "Real WebP and GIF, loaded from the network."),
-            ).color(Color::Muted);
-        };
-        row(cx).gap(8).wrap(true) + |cx| {
-            for (kind, label) in [(Format::WebP, "WebP"), (Format::Gif, "GIF")] {
-                if button(cx).key(label).text(label)
-                    .background(if format == kind { Color::Selection } else { Color::Control }).clicked()
-                {
-                    self.request(kind, false);
-                }
-            }
-            column(cx).grow(1.).children(|_| {});
-            if button(cx)
-                .text(if self.surface.paused() { l.text("play", "Play") } else { l.text("pause", "Pause") })
-                .disabled(!ready).clicked()
-            {
-                self.surface.set_paused(!self.surface.paused());
-            }
-            if button(cx).text(l.text("replay", "Replay")).disabled(!ready).clicked() {
-                self.surface.restart();
-            }
-            if button(cx).text(l.text("reload-from-network", "Reload from network")).clicked() {
-                self.request(format, true);
-            }
-        };
-        column(cx).key("image-preview").width_percent(100.).height(340.).clip(true).radius(14.).background(Color::Panel)
-            .align(Align::Center).justify(Justify::Center)
-            + |cx| match &status {
-                ImageLoadStatus::Loading => {
-                    text(cx, l.text("downloading-and-decoding", "Downloading and decoding…")).color(Color::Muted);
-                }
-                ImageLoadStatus::Failed(error) => {
-                    text(cx, l.text("could-not-load-the-image", "Could not load the image")).weight(600);
-                    text(cx, error).color(Color::Muted);
-                }
-                _ => {}
-            };
-        match status {
-            ImageLoadStatus::Ready {
-                size,
-                frames,
-                bytes,
-            } => {
-                text!(
-                    cx,
-                    "{} × {} px · {} frames · {:.1} MiB decoded",
-                    size[0],
-                    size[1],
-                    frames,
-                    bytes as f64 / 1048576.
-                ).weight(600);
-            }
-            ImageLoadStatus::Failed(_) => {
-                if button(cx).text("Retry").clicked() {
-                    self.request(format, true);
-                }
-            }
-            _ => {}
-        }
-        text(cx, format.url()).font_size(12).color(Color::Muted);
-        text(cx, l
-            .text("google-webp-animation-comparison-sample-local-disk-cache-original-aspect-ratio", "Google WebP animation comparison sample · local disk cache · original aspect ratio"),
-        ).font_size(12).color(Color::Muted);
-    }
 }
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 fn decode(format: Format, bytes: &[u8]) -> Result<Arc<AnimatedImage>, String> {
@@ -261,7 +180,7 @@ fn load(
         .load(cache, format.url(), refresh, |bytes| decode(format, bytes))
         .map_err(|e| e.to_string())
 }
-type AnimationLoader = ImageLoader<Format, LoadedImage<Arc<AnimatedImage>>>;
+pub(crate) type AnimationLoader = ImageLoader<Format, LoadedImage<Arc<AnimatedImage>>>;
 
 fn animation_loader() -> &'static AnimationLoader {
     static LOADER: OnceLock<AnimationLoader> = OnceLock::new();

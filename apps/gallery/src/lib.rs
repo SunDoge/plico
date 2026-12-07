@@ -150,9 +150,6 @@ pub struct Gallery {
     pub diff_viewer: diff_viewer::DiffViewer,
     #[serde(skip)]
     pub spring: SpringDemo,
-    #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
-    #[serde(skip)]
-    pub images: images::Images,
     pub game2048: game2048::Game,
     pub mines: mines::Mines,
     pub markdown_chat: markdown_chat::Chat,
@@ -288,7 +285,9 @@ impl Gallery {
                     Page::Glass => self.glass.show(ui),
                     Page::Calendar => calendar::page(ui),
                     Page::Localization => i18n::page(ui, self.language),
-                    Page::Images => self.images_page(ui),
+                    Page::Images => {
+                        text(ui, "Image playback runs on RetainedGallery.");
+                    }
                     Page::BlackHole => black_hole::page(ui, &mut self.black_hole),
                     Page::Patterns => {
                         patterns::page(ui, &mut self.patterns, &mut self.router)
@@ -315,18 +314,6 @@ impl Gallery {
         // last so its backdrop is everything painted before it.
         black_hole::overlay(ui, &mut self.black_hole);
     }
-    #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
-    fn images_page(&mut self, cx: &mut UiContext) {
-        self.images.show(cx);
-    }
-    #[cfg(not(all(feature = "host", not(target_arch = "wasm32"))))]
-    fn images_page(&mut self, cx: &mut UiContext) {
-        text(
-            cx,
-            "Network image playback is available in the desktop gallery.",
-        );
-    }
-
     #[component]
     #[rustfmt::skip]
     fn lists_page(&mut self, ui: &mut UiContext) {

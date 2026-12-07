@@ -1,11 +1,15 @@
 //! Exercise the resident host's normal poll/completion/wake path without external networking.
-use super::*;
-use plico_desktop::HostView;
-use plico_renderer::{AppLifecycleEvent, Widget, image_surface::ImageSurface};
+use crate::{
+    Page,
+    images::{Format, ImageLoadStatus, ImageLoader, decode},
+    retained_gallery::RetainedGallery,
+};
+use plico_renderer::{AppLifecycleEvent, FrameSource, UiEvent};
+use plico_tree::TreeSource;
 use std::{
     io::{BufRead, BufReader, Write},
     net::TcpListener,
-    sync::mpsc,
+    sync::{Arc, mpsc},
     time::Duration,
 };
 
@@ -47,31 +51,31 @@ fn visible_gallery_poll_loads_local_gif_and_memory_warning_releases_decoded_cach
         }
     });
     let cache = plico_netimage::NetImageCache::new(None);
-    let mut host = GalleryHost::new(crate::Gallery::default());
-    host.loader = ImageLoader::new(
+    let mut gallery = RetainedGallery::default();
+    gallery.use_image_loader(ImageLoader::new(
         move |&format, refresh, context| {
             context
                 .load(&cache, &url, refresh, |bytes| decode(format, bytes))
                 .map_err(|err| err.to_string())
         },
         |decoded| decoded.image.byte_len() as usize,
-    );
-    let surface = host.app.images.surface.clone();
-    let mut widget = ImageSurface::new(surface.clone());
+    ));
+    let surface = gallery.images().surface.clone();
+    let mut source = TreeSource::new(gallery);
     let (wake, events) = mpsc::channel();
-    widget.set_wake_callback(Arc::new(move || {
+    source.set_wake_callback(Arc::new(move || {
         let _ = wake.send(());
     }));
-    host.app.images.request(Format::Gif, false);
-    host.poll_updates();
+    source.view().images().request(Format::Gif, false);
+    source.poll_async();
     assert!(requests.try_recv().is_err());
-    host.app.router.go(crate::Page::Images);
+    source.update(|gallery| gallery.shell.navigation.go(Page::Images));
     for attempt in 0..2 {
         if attempt == 1 {
-            host.on_app_lifecycle(AppLifecycleEvent::MemoryWarning);
-            host.app.images.request(Format::Gif, false);
+            source.handle_event(UiEvent::AppLifecycle(AppLifecycleEvent::MemoryWarning));
+            source.view().images().request(Format::Gif, false);
         }
-        host.poll_updates();
+        source.poll_async();
         requests
             .recv_timeout(timeout)
             .expect("host scheduled HTTP worker");

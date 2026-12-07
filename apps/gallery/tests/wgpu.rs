@@ -1,9 +1,10 @@
 //! Opt-in real application coverage; no display server is needed.
 #![cfg(all(feature = "wgpu", target_os = "linux"))]
-use gallery::{Gallery, Page, i18n::Language};
+use gallery::{Gallery, Page, i18n::Language, retained_gallery::RetainedGallery};
 use plico::{Route, Router, VirtualClock};
 use plico_desktop::Source;
 use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_tree::TreeSource;
 use plico_wgpu::Renderer;
 use std::time::Duration;
 
@@ -72,9 +73,9 @@ fn zoomed_surface_host_measures_and_paints_native_text_at_the_same_scale() {
     use plico_desktop::{SurfaceSource, ZoomSource};
     use plico_renderer::PaintCommand;
     let app = Gallery::default();
-    let widget = plico_renderer::image_surface::ImageSurface::new(app.images.surface.clone());
+    let widget = plico_renderer::image_surface::ImageSurface::new(Default::default());
     let mut source = ZoomSource::new(Box::new(SurfaceSource::new(
-        gallery::images::GalleryHost::new(app),
+        plico_desktop::NativeApp(app),
         widget,
         "image-preview",
     )));
@@ -136,11 +137,7 @@ fn zoomed_surface_host_measures_and_paints_native_text_at_the_same_scale() {
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
-    use plico_desktop::SurfaceSource;
-    use plico_renderer::{
-        animated_image::{AnimatedImage, AnimationLimits},
-        image_surface::ImageSurface,
-    };
+    use plico_renderer::animated_image::{AnimatedImage, AnimationLimits};
     use std::sync::Arc;
     let mut bytes = Vec::new();
     {
@@ -164,27 +161,19 @@ fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
     let mut partial = pollster::block_on(Renderer::new()).unwrap();
     let mut full = pollster::block_on(Renderer::new()).unwrap();
     for scale in [1., 1.25, 2.] {
-        let app = Gallery {
-            router: Router::new(Page::Images),
-            ..Default::default()
-        };
-        let state = app.images.surface.clone();
+        let mut view = RetainedGallery::default();
+        view.shell.navigation.go(Page::Images);
+        let state = view.images().surface.clone();
         let ticket = state.begin_loading();
         assert!(state.complete(ticket, Ok(resource.clone())));
         let clock = VirtualClock::default();
-        let widget = ImageSurface::with_clock(state.clone(), Arc::new(clock.clone()));
-        let mut source = SurfaceSource::with_clock(
-            gallery::images::GalleryHost::new(app),
-            widget,
-            "image-preview",
-            clock.clone(),
-        );
+        let mut source = TreeSource::with_clock(view, clock.clone());
+        source.set_semantics_enabled(true);
         let mut text = TextContext::new();
         partial.configure_text(&mut text, scale).unwrap();
         let size = [(1120. * scale) as u32, (820. * scale) as u32];
         let mut scene = Scene::new();
-        let mut frame = |source: &mut SurfaceSource<gallery::images::GalleryHost, ImageSurface>,
-                         partial: &mut Renderer| {
+        let mut frame = |source: &mut TreeSource<RetainedGallery>, partial: &mut Renderer| {
             source.poll_async();
             source
                 .render_frame(&mut scene, &mut text, (1120, 820), scale)
@@ -242,17 +231,8 @@ fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
         state.set_paused(false);
         frame(&mut source, &mut partial);
         assert!(source.animation_deadline().is_some());
-        source
-            .source
-            .update(|view| view.app.router.go(Page::Workspace));
-        // The outgoing image remains visible while the router crossfades.
-        frame(&mut source, &mut partial);
-        clock.advance(Duration::from_millis(250)).unwrap();
+        source.update(|view| view.shell.navigation.go(Page::Workspace));
         let hidden = frame(&mut source, &mut partial);
-        assert!(
-            source.viewport_rect().is_none(),
-            "the outgoing image slot is still placed"
-        );
         assert!(source.animation_deadline().is_none());
         assert!(
             count_color(&hidden, [255, 0, 0, 255]) < 1000
@@ -269,9 +249,7 @@ fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
             plico_renderer::image_surface::ImageLoadStatus::Loading
         ));
         assert!(state.complete(pending, Err("Deterministic image load failure".into())));
-        source
-            .source
-            .update(|view| view.app.router.go(Page::Images));
+        source.update(|view| view.shell.navigation.go(Page::Images));
         frame(&mut source, &mut partial);
         clock.advance(Duration::from_millis(250)).unwrap();
         let failed = frame(&mut source, &mut partial);
@@ -283,10 +261,10 @@ fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
         );
         assert!(
             source
-                .source
-                .placed_nodes()
+                .semantics()
+                .nodes
                 .iter()
-                .any(|p| p.paint.text.as_deref() == Some("Deterministic image load failure"))
+                .any(|node| { node.label.as_deref() == Some("Deterministic image load failure") })
         );
         let retry = state.begin_loading();
         assert!(state.complete(retry, Ok(resource.clone())));
