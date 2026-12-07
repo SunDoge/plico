@@ -285,8 +285,10 @@ impl Widget for SplitWidget {
         opts.size(total, cross)
     }
 
-    fn pointer_priority_child(&self) -> Option<NodeId> {
-        self.children.map(|[_, handle, _]| handle)
+    fn pointer_priority_children(&self) -> &[NodeId] {
+        self.children
+            .as_ref()
+            .map_or(&[], |children| &children[1..2])
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {

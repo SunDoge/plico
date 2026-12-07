@@ -166,12 +166,18 @@ pub struct FlexWidget {
     semantics: Option<(SemanticRole, String)>,
     pub(crate) context_menu: Option<Box<super::context_menu::ContextTarget>>,
     track_hover: bool,
+    sticky_header: Option<f32>,
     pub(super) underline: Option<Box<super::selection::underline::Underline>>,
 }
 
 impl FlexWidget {
     pub fn direction(&self) -> FlexDirection {
         self.direction
+    }
+
+    pub(super) fn sticky_header_inset(&self) -> Option<f32> {
+        self.sticky_header
+            .filter(|_| self.style.position != crate::Position::Absolute)
     }
 
     pub fn box_style(&self) -> &BoxStyle {
@@ -310,12 +316,20 @@ pub struct Flex {
     tooltip: Option<String>,
     context_focusable: Option<bool>,
     track_hover: bool,
+    sticky_header: Option<f32>,
 }
 
 impl Flex {
     /// Receive hover changes in the declaration pass. The container becomes a pointer target.
     pub fn track_hover(mut self) -> Self {
         self.track_hover = true;
+        self
+    }
+
+    /// Pin this direct scroll child at the top or left edge of its viewport.
+    /// The header remains in the flow and the following header pushes it away.
+    pub fn sticky_header(mut self, inset: f32) -> Self {
+        self.sticky_header = inset.is_finite().then_some(inset.max(0.));
         self
     }
 
@@ -479,6 +493,7 @@ impl WidgetSpec for Flex {
                 semantics: self.semantics,
                 underline: None,
                 track_hover: self.track_hover,
+                sticky_header: self.sticky_header,
                 context_menu: self
                     .context_focusable
                     .filter(|_| enabled)
@@ -496,12 +511,14 @@ impl WidgetSpec for Flex {
         widget.style.cursor = self.style.cursor;
         widget.track_hover = self.track_hover;
         if widget.direction != self.direction
+            || widget.sticky_header != self.sticky_header
             || widget.style != self.style
             || widget.grid_cell != self.grid_cell
             || widget.basis != self.basis
             || widget.align_self != self.align_self
         {
             widget.direction = self.direction;
+            widget.sticky_header = self.sticky_header;
             widget.grid_cell = self.grid_cell;
             widget.basis = self.basis;
             widget.align_self = self.align_self;
@@ -578,6 +595,7 @@ impl BoxBuilder {
             tooltip: None,
             context_focusable: None,
             track_hover: false,
+            sticky_header: None,
         });
         ui.tree.text_selection.set_scope(id, false);
         resp
@@ -604,6 +622,7 @@ impl BoxBuilder {
                 tooltip: None,
                 context_focusable: None,
                 track_hover: false,
+                sticky_header: None,
             },
             children,
         );
@@ -628,6 +647,7 @@ pub fn column() -> Flex {
         tooltip: None,
         context_focusable: None,
         track_hover: false,
+        sticky_header: None,
     }
 }
 
@@ -647,6 +667,7 @@ pub fn row() -> Flex {
         tooltip: None,
         context_focusable: None,
         track_hover: false,
+        sticky_header: None,
     }
 }
 

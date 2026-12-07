@@ -821,7 +821,25 @@ impl TreeInner {
         }
         let depth = out.len();
         out.push(id);
-        for &(_, child) in pod.children.iter().rev() {
+        let promoted = pod
+            .widget
+            .as_deref()
+            .map_or(&[][..], Widget::pointer_priority_children);
+        for &child in promoted
+            .iter()
+            .rev()
+            .filter(|&&child| {
+                self.get_pod(child)
+                    .is_some_and(|pod| pod.parent == Some(id))
+            })
+            .chain(
+                pod.children
+                    .iter()
+                    .rev()
+                    .map(|(_, child)| child)
+                    .filter(|child| !promoted.contains(child)),
+            )
+        {
             self.wheel_path(child, point, out);
             if out.len() > depth + 1 {
                 return;
@@ -942,18 +960,19 @@ impl TreeInner {
         if let Some(cursor) = widget.pointer_overlay(pod.event_rect(), pod.event_point(point)) {
             return query(id, widget, Some(cursor));
         }
-        let priority = widget.pointer_priority_child().filter(|&child| {
-            self.get_pod(child)
+        let promoted = widget.pointer_priority_children();
+        for &child in promoted.iter().rev() {
+            if self
+                .get_pod(child)
                 .is_some_and(|pod| pod.parent == Some(id))
-        });
-        if let Some(child) = priority
-            && let Some(hit) = self.hit_node(child, point, query)
-        {
-            return Some(hit);
+                && let Some(hit) = self.hit_node(child, point, query)
+            {
+                return Some(hit);
+            }
         }
         // Reverse paint order (top-most child wins).
         for &(_, child) in pod.children.iter().rev() {
-            if Some(child) != priority
+            if !promoted.contains(&child)
                 && let Some(hit) = self.hit_node(child, point, query)
             {
                 return Some(hit);
@@ -1290,14 +1309,7 @@ impl TreeInner {
                 .as_any_mut()
                 .downcast_mut::<crate::widgets::ScrollWidget>()
         {
-            let shift = scroll.take_scroll_shift();
-            for child in self.children_of(id) {
-                let origin = self.pod(child).origin;
-                self.set_child_origin(
-                    child,
-                    Point::new(origin.x + shift.x as f32, origin.y + shift.y as f32),
-                );
-            }
+            scroll.move_content(self, id);
             self.placement_dirty = true;
             result.request_layout = false;
         }

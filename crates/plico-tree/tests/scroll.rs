@@ -296,3 +296,107 @@ fn zoomed_content_pans_to_both_edges_and_restores_the_fit_on_reset() {
         (2., 11., 196., 98.)
     );
 }
+
+#[test]
+fn sticky_section_headers_push_in_flow_and_keep_paint_and_input_aligned() {
+    struct View {
+        axis: ScrollAxis,
+        clicked: Option<&'static str>,
+    }
+
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            scroll().size(120., 120.).axis(self.axis).show(ui, |ui| {
+                for (label, body, color) in [
+                    ("First header", "First item", 0xd8293e),
+                    ("Second header", "Second item", 0x2e823d),
+                ] {
+                    let size = |along| match self.axis {
+                        ScrollAxis::Vertical => (100., along),
+                        ScrollAxis::Horizontal => (along, 100.),
+                    };
+                    let (w, h) = size(20.);
+                    column()
+                        .key(label)
+                        .size(w, h)
+                        .background(Color::Literal(color))
+                        .sticky_header(0.)
+                        .show(ui, |ui| {
+                            if button_base(label)
+                                .size_full()
+                                .show_children(ui, |_| {})
+                                .response
+                                .clicked()
+                            {
+                                self.clicked = Some(label);
+                            }
+                        });
+                    let (w, h) = size(80.);
+                    if button(body)
+                        .key(body)
+                        .size(w, h)
+                        .background(Color::Literal(0x3050e0))
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.clicked = Some(body);
+                    }
+                }
+                box_().size(100., 100.).show(ui);
+            });
+        }
+    }
+
+    for (axis, along) in [(ScrollAxis::Vertical, 1), (ScrollAxis::Horizontal, 0)] {
+        let mut ui = TreeTester::with_viewport(
+            View {
+                axis,
+                clicked: None,
+            },
+            Size::new(120., 120.),
+        );
+        let movement = |ui: &mut TreeTester<View>, delta| {
+            let (delta_x, delta_y) = if along == 1 { (0., delta) } else { (delta, 0.) };
+            let response = ui.source.dispatch(
+                &mut ui.text,
+                UiEvent::Wheel(WheelEvent {
+                    position: Point { x: 50., y: 50. },
+                    delta_x,
+                    delta_y,
+                    delta_mode: WheelDeltaMode::Pixel,
+                    phase: GesturePhase::Changed,
+                    modifiers: Modifiers::empty(),
+                }),
+            );
+            assert!(response.handled);
+            ui.frame();
+            assert_eq!(ui.source.tree.last_layout_runs(), 0);
+        };
+        let first = ui.find("First header").unwrap();
+        assert_eq!(first.bounds[along], 0.);
+        movement(&mut ui, 60.);
+        let pinned = ui.find("First header").unwrap();
+        assert_eq!(pinned.id, first.id);
+        assert_eq!(pinned.bounds[along], 0.);
+        let flat = ui.scene.flattened();
+        let header = peniko::Color::from_rgb8(0xd8, 0x29, 0x3e);
+        let item = peniko::Color::from_rgb8(0x30, 0x50, 0xe0);
+        let position = |color| {
+            flat.commands.iter().position(|command| {
+            matches!(command, plico_renderer::PaintCommand::Fill { brush: peniko::Brush::Solid(fill), .. } if *fill == color)
+        }).unwrap()
+        };
+        assert!(position(header) > position(item));
+        ui.click_point(10., 10.);
+        assert_eq!(ui.view().clicked, Some("First header"));
+
+        movement(&mut ui, 30.);
+        assert_eq!(ui.find("First header").unwrap().bounds[along], -10.);
+        assert_eq!(ui.find("Second header").unwrap().bounds[along], 10.);
+        movement(&mut ui, 20.);
+        assert_eq!(ui.find("Second header").unwrap().bounds[along], 0.);
+        movement(&mut ui, -110.);
+        assert_eq!(ui.find("First header").unwrap().bounds[along], 0.);
+        assert_eq!(ui.find("Second header").unwrap().bounds[along], 100.);
+    }
+}

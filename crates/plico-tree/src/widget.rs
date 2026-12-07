@@ -634,9 +634,9 @@ pub trait Widget: Any {
         None
     }
 
-    /// An overlapping child that receives pointer hit tests before its siblings.
-    fn pointer_priority_child(&self) -> Option<NodeId> {
-        None
+    /// Promoted children in paint order, above siblings in normal flow.
+    fn pointer_priority_children(&self) -> &[NodeId] {
+        &[]
     }
 
     /// Override the cursor while this widget owns the pressed pointer.

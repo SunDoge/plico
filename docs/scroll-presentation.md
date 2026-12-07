@@ -12,6 +12,14 @@ cargo run --locked --release -p plico-desktop --example wheel_work
 cargo test --locked -p plico-tree --test virtual_list
 ```
 
+Tree 版 `scroll_work` 覆盖偏移观察、粘滞分节标题、分栏、命中、文本选区、
+开关、滑块和输入框。每个采样都先发实际移动视口的像素滚轮事件，再测 CPU 帧。
+直接放在 `scroll()` 中的行或列可以用 `.sticky_header(inset)` 保持在视口的顶部
+或左侧，后续标题会推开前一项。滚动时绘制、命中和语义位置共享同一份放置结果。
+
+`scroll_work` 的旧版 CSV 使用的几何展开和控件指标来自旧运行时，下面保留为历史数据。
+当前 CSV 记录应用声明、布局和绘制次数，以及 Tree 构建和命中耗时。
+
 下文的历史样本来自旧运行时，包含直接滚动和平滑滚动两条路径。
 
 2026-10-21。参考本机 MyGO runtime 中“重新构建 view / 仅重绘已有内容”的分层，继续使用 Plico 原有 retained 节点、增量后端和注入时钟，没有引入信号、订阅图或 memo。

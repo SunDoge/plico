@@ -145,6 +145,13 @@ impl<V: TreeView> TreeSource<V> {
             .is_some_and(crate::Widget::accepts_text_input)
     }
 
+    /// Find the interactive node at a position in window-logical coordinates.
+    pub fn hit_test(&self, point: plico_renderer::Point) -> Option<NodeId> {
+        self.tree
+            .inner
+            .pointer_target(kurbo::Point::new(point.x, point.y))
+    }
+
     /// Current selection of the focused widget, if it exposes clipboard text.
     pub fn selected_text(&self) -> Option<String> {
         self.tree

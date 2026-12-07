@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod axis;
+mod sticky;
 pub use axis::ScrollAxis;
 
 /// A single-axis retained viewport. A scroll changes layout and paint without
@@ -33,6 +34,7 @@ pub struct ScrollWidget {
     axis: ScrollAxis,
     offset: f32,
     placed_offset: f32,
+    headers: sticky::Headers,
     content_extent: f32,
     viewport_extent: f32,
     pending_scroll: Option<ScrollRequest>,
@@ -216,10 +218,29 @@ impl ScrollWidget {
         }
     }
     /// Move the already laid-out content without measuring it again.
-    pub(crate) fn take_scroll_shift(&mut self) -> Vec2 {
-        let shift = f64::from(self.placed_offset - self.offset);
+    pub(crate) fn move_content(&mut self, tree: &mut crate::tree::TreeInner, id: crate::NodeId) {
+        let shift = self.axis.shift(f64::from(self.placed_offset - self.offset));
         self.placed_offset = self.offset;
-        self.axis.shift(shift)
+        for child in tree.children_of(id) {
+            let origin = tree.pod(child).origin;
+            tree.set_child_origin(
+                child,
+                crate::Point::new(origin.x + shift.x as f32, origin.y + shift.y as f32),
+            );
+        }
+        self.place_headers(tree);
+    }
+
+    fn place_headers(&self, tree: &mut crate::tree::TreeInner) {
+        let padding = self.style.padding;
+        let (_, trailing) = self.axis.orient(padding.right, padding.bottom);
+        self.headers.position(
+            tree,
+            self.axis,
+            self.offset,
+            self.style.border_width,
+            self.content_extent - trailing,
+        );
     }
 }
 
@@ -244,6 +265,10 @@ impl Widget for ScrollWidget {
 
     fn captured_cursor(&self) -> Option<crate::CursorStyle> {
         self.drag.as_ref().map(|_| crate::CursorStyle::Default)
+    }
+
+    fn pointer_priority_children(&self) -> &[crate::NodeId] {
+        self.headers.ids()
     }
 
     fn clips_children(&self) -> bool {
@@ -299,6 +324,7 @@ impl Widget for ScrollWidget {
         let mut measured = false;
         let mut cursor = start + along_inset;
         let mut content_cross = 0_f32;
+        self.headers.clear();
         for (index, child) in children.iter().copied().enumerate() {
             if index > 0 {
                 cursor += self.style.gap;
@@ -312,6 +338,16 @@ impl Widget for ScrollWidget {
             }
             if measure_cross && size.width.is_finite() {
                 content_cross = content_cross.max(size.width);
+            }
+            if let Some(inset) = cx
+                .tree
+                .pod(child)
+                .widget
+                .as_deref()
+                .and_then(|widget| widget.as_any().downcast_ref::<super::flex::FlexWidget>())
+                .and_then(super::flex::FlexWidget::sticky_header_inset)
+            {
+                self.headers.push(child, cursor, size.height, inset);
             }
             cx.place_child(child, axis.point(cross_start, cursor - self.offset));
             cursor += size.height;
@@ -358,6 +394,7 @@ impl Widget for ScrollWidget {
             }
         }
         self.placed_offset = self.offset;
+        self.place_headers(cx.tree);
         axis.size(viewport)
     }
 
@@ -369,7 +406,7 @@ impl Widget for ScrollWidget {
             self.style.corner_smoothing,
         );
         scene.push_clip_layer(Affine::IDENTITY, &clip_shape);
-        cx.paint_children(scene);
+        self.headers.paint(cx, scene);
 
         if let Some(bar) = self.scrollbar(cx.rect()) {
             let thumb = corner_shape(bar.thumb, CornerRadii::uniform(3.), 0.);
@@ -836,6 +873,7 @@ impl WidgetSpec for Scroll {
                 axis: self.axis,
                 offset: 0.,
                 placed_offset: 0.,
+                headers: Default::default(),
                 content_extent: 0.,
                 viewport_extent: 0.,
                 pending_scroll: self.request,
