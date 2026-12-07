@@ -732,25 +732,22 @@ Intel Vulkan、真实封面及歌词逐字高亮/滚动的一次离屏结果：
 未强制淘汰的 10,000 帧对照同样维持 2 个字体 ID，RSS 约 225 MiB。
 原生窗口仍须重启并在实际播放中观察，不能将旧进程的保留副本视为新版结果。
 
-## Flatten 阶段 profiling
-
-`profiling` feature 增加五个 `plico::layout` trace span：
-`layout.compute`（Taffy）、`layout.flatten`、`backend.index`、
-`backend.presentation`、`backend.selection`。不启用该 feature 时不创建这些 span。
-现有 `BackendStats::layout_micros` 是后端更新的宽泛计时，包含这些工作及其他
-步骤，不能直接当成 Taffy 或 flatten 时间，也不能与内部 span 相加。
+## Tree 帧与 Scene 展开 profiling
 
 ```sh
 cargo run --release -p plico-desktop --features profiling --example flatten_profile
+cargo run --release -p plico-desktop --example scroll_cost
 ```
 
-Rust 探针用虚拟时钟驱动静态、重新声明、单点颜色、透明度、位移、尺寸、
-非虚拟滚动、虚拟滚动和结构更新，并包含真实 Gallery 页面。CSV 中 Gallery 行使用新版 Tree，
-合并声明与布局的耗时列为 `tree_build_mean_us`。合成旧后端场景保留各旧阶段的计数。
-合成场景预热 40 帧、采样 120 帧；gallery 预热 60 帧、采样 120 帧。
-只订阅上述阶段，不记录每个节点的 span；数据是带少量 tracing 开销的阶段
-wall-time，不是硬件采样。帧总时间不包括输入事件处理、GPU 或窗口呈现。
-静态结果表示尝试构建一帧的成本，不意味着窗口空闲时应持续请求帧。
+`flatten_profile` 使用虚拟时钟驱动静态、重新声明、颜色、透明度、位移、尺寸、
+非虚拟滚动、虚拟滚动和结构更新，并包含真实 Gallery 页面。合成场景预热 40 帧，
+Gallery 预热 60 帧，默认各采样 120 帧。可以用 `--samples` 和 `--rows` 缩小范围。
+`frame.declare` 和 `frame.layout` span 计入各自阶段的实际耗时，两者属于
+`build_mean_us` 的一部分。Scene 克隆和显式展开在帧计时之外单独测量。
+帧总时间覆盖 Tree 构建与 CPU 绘制，输入分发、GPU 和窗口呈现另计。
+
+`scroll_cost` 分开测普通滚轮分发、普通滚轮加帧、固定行高虚拟列表和可变行高虚拟列表。
+两种虚拟列表都断言 100 万行时只声明当前窗口和缓冲范围，记录峰值行回调和保留节点数。
 
 旧版 immediate 后端的历史 release 样本（微秒）：
 

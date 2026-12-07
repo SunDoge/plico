@@ -1,9 +1,8 @@
-//! Run with cargo run --release -p plico-runtime --example scroll_cost.
-use plico::prelude::*;
+//! Run with cargo run --release -p plico-desktop --example scroll_cost.
 use plico_renderer::{
     FrameSource, GesturePhase, Point, Scene, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
 };
-use plico_runtime::{HostView, Source};
+use plico_tree::prelude::*;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -19,45 +18,36 @@ struct Rows {
     peak_row_builds: usize,
 }
 
-impl HostView for Rows {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
-        if self.list != List::Plain {
-            let mut built = 0;
-            let row = |cx: &mut UiContext<'_>, i: usize| {
-                let height = if self.list == List::Variable && i.is_multiple_of(2) {
-                    32.
-                } else {
-                    24.
-                };
-                text!(cx, "Row {i}").height(height).shrink(0.);
-                built += 1;
-            };
-            match self.list {
-                List::Fixed => virtual_list(cx, self.count, 24.)
-                    .width(320.)
-                    .height(240.)
-                    .rows(|i| i, row),
-                List::Variable => variable_virtual_list(cx, self.count, 28.)
-                    .width(320.)
-                    .height(240.)
-                    .rows(|i| i, row),
-                List::Plain => unreachable!(),
-            };
-            self.peak_row_builds = self.peak_row_builds.max(built);
-            return;
+impl TreeView for Rows {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        let mut built = 0;
+        let sample = |ui: &mut Ui<'_>, index: usize| {
+            built += 1;
+            if self.list == List::Variable {
+                let height = if index.is_multiple_of(2) { 32. } else { 24. };
+                column().height(height).shrink(0.).show(ui, |ui| {
+                    text_fmt(format_args!("Row {index}")).show(ui);
+                });
+            } else {
+                text_fmt(format_args!("Row {index}")).show(ui);
+            }
+        };
+        match self.list {
+            List::Fixed => virtual_list(ui, self.count, 24., 240., None, sample),
+            List::Variable => {
+                variable_virtual_list(ui, self.count, 28., 240., |i| i, sample);
+            }
+            List::Plain => {
+                scroll().size(320., 240.).show(ui, |ui| {
+                    for index in 0..self.count {
+                        column().key(index).height(24.).shrink(0.).show(ui, |ui| {
+                            text_fmt(format_args!("Row {index}")).show(ui);
+                        });
+                    }
+                });
+            }
         }
-        column(cx)
-            .width(320.)
-            .height(240.)
-            .scroll_y(true)
-            .children(|cx| {
-                for i in 0..self.count {
-                    cx.keyed(i as u64, |cx| {
-                        text!(cx, "Row {i}").height(24.).shrink(0.);
-                    });
-                }
-            });
+        self.peak_row_builds = self.peak_row_builds.max(built);
     }
 }
 
@@ -74,7 +64,7 @@ fn wheel(delta_y: f64) -> UiEvent {
 
 fn measure(rows: usize, present: bool, list: List) {
     let clock = plico::VirtualClock::default();
-    let mut source = Source::with_clock(
+    let mut source = TreeSource::with_clock(
         Rows {
             count: rows,
             list,
@@ -89,7 +79,7 @@ fn measure(rows: usize, present: bool, list: List) {
         .unwrap();
     let steps = if present { 64 } else { 4096 };
     let mut samples = Vec::new();
-    let mut peak_placed = 0;
+    let mut peak_nodes = 0;
     for batch in 0..10 {
         let start = Instant::now();
         for step in 0..steps {
@@ -101,16 +91,19 @@ fn measure(rows: usize, present: bool, list: List) {
             } else {
                 step % 2 == 0
             };
-            assert!(
-                source
-                    .handle_event(wheel(if forward { 24. } else { -24. }))
-                    .handled
-            );
+            let event = wheel(if forward { 24. } else { -24. });
             if present {
-                source
+                source.prepare_for_input(&mut text, &event).unwrap();
+            }
+            assert!(source.handle_event(event).handled);
+            if present {
+                let (nodes, _, _) = source
                     .render_frame(&mut scene, &mut text, (320, 240), 1.)
                     .unwrap();
-                peak_placed = peak_placed.max(source.placed_nodes().len());
+                peak_nodes = peak_nodes.max(nodes);
+                if list == List::Plain {
+                    assert_eq!(source.tree.last_layout_runs(), 0);
+                }
             }
         }
         let elapsed = start.elapsed();
@@ -131,8 +124,13 @@ fn measure(rows: usize, present: bool, list: List) {
         samples[samples.len() / 2]
     );
     if list != List::Plain {
+        assert!(
+            source.view().peak_row_builds < 32,
+            "rows outside the window were built"
+        );
+        assert!(peak_nodes < 80, "too many retained nodes for one window");
         println!(
-            "     peak {} row callbacks/declaration, {peak_placed} total placed nodes",
+            "     peak {} row callbacks/declaration, {peak_nodes} peak retained nodes",
             source.view().peak_row_builds
         );
     }

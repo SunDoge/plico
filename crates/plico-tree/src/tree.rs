@@ -1524,6 +1524,11 @@ impl Tree {
 
     /// Run layout for the entire tree within `viewport` (logical DIPs).
     pub fn layout(&mut self, text: &mut TextContext, viewport: Size) {
+        #[cfg(feature = "profiling")]
+        let span = tracing::trace_span!(target: "plico::perf", "frame.layout");
+        #[cfg(feature = "profiling")]
+        let _guard = span.enter();
+
         let fractional_layout = viewport.width.fract() != 0. || viewport.height.fract() != 0.;
         if fractional_layout != self.inner.fractional_layout {
             self.inner.fractional_layout = fractional_layout;
