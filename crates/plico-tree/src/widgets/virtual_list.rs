@@ -25,6 +25,36 @@ pub fn virtual_list(
     virtual_rows(ui, scroll, count, row_height, viewport_height.max(row_height.max(1.)), |index| index, render_row);
 }
 
+/// Virtualize fixed-height rows by business identity and animate moves of retained rows.
+/// Entering the overscan window mounts a row at rest. Ordinary scrolling only changes which
+/// rows are declared and does not start a transition.
+#[track_caller]
+#[rustfmt::skip]
+pub fn virtual_list_keyed<K: Hash>(
+    ui: &mut Ui<'_>,
+    count: usize,
+    row_height: f32,
+    viewport_height: f32,
+    row_key: impl Fn(usize) -> K,
+    animation: plico::Animation,
+    mut render_row: impl FnMut(&mut Ui<'_>, usize),
+) {
+    let row_height = row_height.max(1.);
+    virtual_rows(
+        ui,
+        scroll(),
+        count,
+        row_height,
+        viewport_height.max(row_height),
+        row_key,
+        |ui, index| {
+            let target = index as f32 * row_height;
+            let offset = ui.animate_to(target, animation) - target;
+            column().size_full().translate(0., offset).show(ui, |ui| render_row(ui, index));
+        },
+    );
+}
+
 #[track_caller]
 #[rustfmt::skip]
 pub(super) fn virtual_rows<K: Hash>(

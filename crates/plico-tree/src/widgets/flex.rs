@@ -153,7 +153,9 @@ pub struct FlexWidget {
     direction: FlexDirection,
     style: BoxStyle,
     presentation: Presentation,
-    grid_cell: Option<[i16; 2]>,
+    grid_cell: Option<([i16; 2], [u16; 2])>,
+    basis: Option<f32>,
+    align_self: Option<taffy::AlignSelf>,
     layout: TaffyLayout,
     semantics: Option<(SemanticRole, String)>,
     pub(crate) context_menu: Option<Box<super::context_menu::ContextTarget>>,
@@ -178,9 +180,15 @@ impl Widget for FlexWidget {
 
     fn taffy_style(&self) -> taffy::Style {
         let mut style = self.style.to_taffy_flex(self.direction);
-        if let Some([column, row]) = self.grid_cell {
+        style.align_self = self.align_self;
+        if let Some(basis) = self.basis {
+            style.flex_basis = length(basis);
+        }
+        if let Some(([column, row], [columns, rows])) = self.grid_cell {
             style.grid_column.start = line(column);
             style.grid_row.start = line(row);
+            style.grid_column.end = span(columns);
+            style.grid_row.end = span(rows);
         }
         style
     }
@@ -288,7 +296,9 @@ pub struct Flex {
     direction: FlexDirection,
     style: BoxStyle,
     presentation: Presentation,
-    grid_cell: Option<[i16; 2]>,
+    grid_cell: Option<([i16; 2], [u16; 2])>,
+    basis: Option<f32>,
+    align_self: Option<taffy::AlignSelf>,
     semantics: Option<(SemanticRole, String)>,
     selectable: bool,
     tooltip: Option<String>,
@@ -311,8 +321,26 @@ impl Flex {
     impl_box_style_methods!(style);
 
     /// Place the container in a cell of its parent's grid. Lines start at one.
-    pub fn grid_cell(mut self, column: i16, row: i16) -> Self {
-        self.grid_cell = (column != 0 && row != 0).then_some([column, row]);
+    pub fn grid_cell(self, column: i16, row: i16) -> Self {
+        self.grid_cell_span(column, row, 1, 1)
+    }
+
+    /// Place a container at one-based grid coordinates with explicit track spans.
+    pub fn grid_cell_span(mut self, column: i16, row: i16, columns: u16, rows: u16) -> Self {
+        self.grid_cell =
+            (column != 0 && row != 0).then_some(([column, row], [columns.max(1), rows.max(1)]));
+        self
+    }
+
+    /// Set the preferred size along the parent flex container's main axis.
+    pub fn flex_basis(mut self, basis: f32) -> Self {
+        self.basis = basis.is_finite().then_some(basis.max(0.));
+        self
+    }
+
+    /// Override cross-axis alignment in the parent flex container.
+    pub fn align_self(mut self, alignment: crate::Align) -> Self {
+        self.align_self = Some(crate::style::taffy_alignment(alignment));
         self
     }
 
@@ -429,6 +457,8 @@ impl WidgetSpec for Flex {
                 style: self.style,
                 presentation: self.presentation,
                 grid_cell: self.grid_cell,
+                basis: self.basis,
+                align_self: self.align_self,
                 layout: TaffyLayout::default(),
                 semantics: self.semantics,
                 underline: None,
@@ -452,9 +482,13 @@ impl WidgetSpec for Flex {
         if widget.direction != self.direction
             || widget.style != self.style
             || widget.grid_cell != self.grid_cell
+            || widget.basis != self.basis
+            || widget.align_self != self.align_self
         {
             widget.direction = self.direction;
             widget.grid_cell = self.grid_cell;
+            widget.basis = self.basis;
+            widget.align_self = self.align_self;
             widget.style = self.style;
             dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
@@ -521,6 +555,8 @@ impl BoxBuilder {
             style: self.style,
             presentation: Presentation::default(),
             grid_cell: None,
+            basis: None,
+            align_self: None,
             semantics: None,
             selectable: false,
             tooltip: None,
@@ -545,6 +581,8 @@ impl BoxBuilder {
                 style: self.style,
                 presentation: Presentation::default(),
                 grid_cell: None,
+                basis: None,
+                align_self: None,
                 semantics: None,
                 selectable: false,
                 tooltip: None,
@@ -567,6 +605,8 @@ pub fn column() -> Flex {
         style: BoxStyle::default(),
         presentation: Presentation::default(),
         grid_cell: None,
+        basis: None,
+        align_self: None,
         semantics: None,
         selectable: false,
         tooltip: None,
@@ -584,6 +624,8 @@ pub fn row() -> Flex {
         style: BoxStyle::default(),
         presentation: Presentation::default(),
         grid_cell: None,
+        basis: None,
+        align_self: None,
         semantics: None,
         selectable: false,
         tooltip: None,

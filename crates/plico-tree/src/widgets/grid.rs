@@ -62,6 +62,8 @@ pub struct GridWidget {
     style: BoxStyle,
     columns: Vec<Track>,
     rows: Vec<Track>,
+    column_gap: Option<f32>,
+    row_gap: Option<f32>,
     layout: super::flex::TaffyLayout,
 }
 
@@ -69,6 +71,8 @@ impl GridWidget {
     fn grid_taffy_style(&self) -> taffy::Style {
         let mut s = self.style.to_taffy_flex(FlexDirection::Column);
         s.display = taffy::Display::Grid;
+        s.gap.width = length(self.column_gap.unwrap_or(self.style.gap));
+        s.gap.height = length(self.row_gap.unwrap_or(self.style.gap));
         s.grid_template_columns = self
             .columns
             .iter()
@@ -125,6 +129,8 @@ pub struct Grid {
     style: BoxStyle,
     columns: Vec<Track>,
     rows: Vec<Track>,
+    column_gap: Option<f32>,
+    row_gap: Option<f32>,
 }
 
 impl Grid {
@@ -132,6 +138,16 @@ impl Grid {
 
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
+        self
+    }
+
+    pub fn column_gap(mut self, gap: f32) -> Self {
+        self.column_gap = gap.is_finite().then_some(gap.max(0.));
+        self
+    }
+
+    pub fn row_gap(mut self, gap: f32) -> Self {
+        self.row_gap = gap.is_finite().then_some(gap.max(0.));
         self
     }
 
@@ -171,6 +187,8 @@ impl WidgetSpec for Grid {
                 style: self.style,
                 columns: self.columns,
                 rows: self.rows,
+                column_gap: self.column_gap,
+                row_gap: self.row_gap,
                 layout: Default::default(),
             },
             Response {
@@ -182,11 +200,17 @@ impl WidgetSpec for Grid {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.style != self.style || widget.columns != self.columns || widget.rows != self.rows
+        if widget.style != self.style
+            || widget.columns != self.columns
+            || widget.rows != self.rows
+            || widget.column_gap != self.column_gap
+            || widget.row_gap != self.row_gap
         {
             widget.style = self.style;
             widget.columns = self.columns;
             widget.rows = self.rows;
+            widget.column_gap = self.column_gap;
+            widget.row_gap = self.row_gap;
             dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         (
@@ -207,5 +231,7 @@ pub fn grid() -> Grid {
         style: BoxStyle::default(),
         columns: Vec::new(),
         rows: Vec::new(),
+        column_gap: None,
+        row_gap: None,
     }
 }

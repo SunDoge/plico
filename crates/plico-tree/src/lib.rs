@@ -62,7 +62,7 @@ pub mod prelude {
             svg_source, switch, switch_base, table_header, table_row, tabs, tag, text, text_area,
             text_fmt, text_input, time_input, toast, toast_host, toast_viewport, toggle_button,
             token_field, toolbar, tree, tree_item, variable_virtual_list, virtual_grid_view,
-            virtual_list, web_view,
+            virtual_list, virtual_list_keyed, web_view,
         },
     };
     pub use plico::materials::{BackdropBlur, ScrollEdgeSide};

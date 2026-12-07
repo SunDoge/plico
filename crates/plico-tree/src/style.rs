@@ -26,6 +26,16 @@ pub enum FlexDirection {
     Row,
 }
 
+pub(crate) fn taffy_alignment(align: Align) -> taffy::AlignItems {
+    match align {
+        Align::Start => taffy::AlignItems::START,
+        Align::Center => taffy::AlignItems::CENTER,
+        Align::End => taffy::AlignItems::END,
+        Align::Stretch => taffy::AlignItems::STRETCH,
+        Align::Baseline => taffy::AlignItems::BASELINE,
+    }
+}
+
 /// Owned visual & layout style carried by container and control builders.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoxStyle {
@@ -171,14 +181,7 @@ impl BoxStyle {
             },
             flex_grow: self.grow,
             flex_shrink: self.shrink,
-            align_items: match self.align {
-                Some(Align::Start) => taffy::AlignItems::START,
-                Some(Align::Center) => taffy::AlignItems::CENTER,
-                Some(Align::End) => taffy::AlignItems::END,
-                Some(Align::Stretch) => taffy::AlignItems::STRETCH,
-                Some(Align::Baseline) => taffy::AlignItems::BASELINE,
-                None => taffy::AlignItems::default(),
-            },
+            align_items: self.align.map(taffy_alignment).unwrap_or_default(),
             justify_content: match self.justify {
                 Some(Justify::Start) => taffy::AlignContent::START,
                 Some(Justify::Center) => taffy::AlignContent::CENTER,

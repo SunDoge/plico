@@ -158,7 +158,7 @@ pub use toggle::{CheckboxValue, Toggle, ToggleWidget, checkbox, switch};
 pub use toolbar::{Toolbar, toolbar};
 pub use tree::{tree, tree_item, tree_with_label};
 pub use virtual_grid::{VirtualGridView, virtual_grid_view};
-pub use virtual_list::{variable_virtual_list, virtual_list};
+pub use virtual_list::{variable_virtual_list, virtual_list, virtual_list_keyed};
 
 pub mod web_view;
 pub use web_view::web_view;
