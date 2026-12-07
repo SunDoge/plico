@@ -6,6 +6,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use kurbo::{Affine, Rect as KurboRect};
+use plico::SpringOptions;
+use plico_motion::Animated;
 use plico_renderer::{
     GestureEvent, GesturePhase, PointerButton, PointerPhase, PointerType, SemanticNode,
     SemanticRole, UiEvent, platform::event::PointerId,
@@ -25,6 +27,7 @@ const DOUBLE_TAP_DISTANCE: f32 = 24.;
 struct ZoomInternal {
     state: ZoomState,
     pending: Option<ZoomState>,
+    motion: Option<[Animated; 3]>,
     last_pointer: Option<[f32; 2]>,
     touches: Vec<(PointerId, [f32; 2])>,
     pinch_distance: Option<f32>,
@@ -40,6 +43,7 @@ impl Default for ZoomInternal {
         Self {
             state: ZoomState::default(),
             pending: None,
+            motion: None,
             last_pointer: None,
             touches: Vec::new(),
             pinch_distance: None,
@@ -53,6 +57,22 @@ impl Default for ZoomInternal {
 }
 
 impl ZoomInternal {
+    fn presentation(&mut self, now: Duration, reduced: bool) -> ([f32; 3], bool) {
+        let target = [self.state.scale, self.state.x, self.state.y].map(f64::from);
+        let motion = self.motion.get_or_insert_with(|| target.map(Animated::new));
+        let mut active = false;
+        let mut sample = [0.; 3];
+        for ((axis, value), sample) in motion.iter_mut().zip(target).zip(&mut sample) {
+            axis.set_reduced(reduced);
+            if value != axis.target() {
+                axis.retarget_spring(now, value, SpringOptions::SNAPPY.physics());
+            }
+            *sample = axis.value(now) as f32;
+            active |= axis.active(now);
+        }
+        (sample, active)
+    }
+
     fn clamp(&mut self, min_scale: f32, max_scale: f32) {
         self.state.scale = self.state.scale.clamp(min_scale, max_scale);
         let max_x = (self.size[0] * (self.state.scale - 1.) * 0.5).max(0.);
@@ -110,20 +130,27 @@ pub fn zoomable(
     ui.local(
         || Rc::new(RefCell::new(ZoomInternal::default())),
         |internal_rc, ui| {
-            {
+            let ([scale, x, y], active) = {
                 let mut internal = internal_rc.borrow_mut();
                 if let Some(next) = internal.pending.take() {
                     *view = next;
                 } else {
                     internal.state = *view;
                 }
+                internal.presentation(ui.now(), ui.display_preferences().reduce_motion)
+            };
+            if active {
+                ui.request_animation_frame();
             }
             let (owner, ()) = ui.widget(ZoomSpec {
                 label: label.to_owned(),
                 options,
                 internal: Rc::clone(internal_rc),
             });
-            ui.with_parent(owner, content);
+            ui.with_parent(owner, |ui| {
+                crate::widgets::column().width_full().height_full().translate(x, y).scale(scale.max(f32::EPSILON))
+                    .show(ui, content);
+            });
         },
     );
 }
@@ -195,6 +222,10 @@ impl Widget for ZoomWidget {
     }
 
     fn interactive(&self) -> bool {
+        true
+    }
+
+    fn clips_children(&self) -> bool {
         true
     }
 

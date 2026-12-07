@@ -132,16 +132,22 @@ impl Track {
     }
 
     pub fn paint_thumb(&self, cx: &PaintCx<'_>, scene: &mut Scene, offset: f64) {
-        paint_thumb(cx, scene, self.center(offset), self.radius);
+        paint_thumb(cx, scene, self.center(offset), self.radius, 0.);
     }
 }
 
-pub(super) fn paint_thumb(cx: &PaintCx<'_>, scene: &mut Scene, center: Point, radius: f64) {
-    let thumb = Circle::new(center, radius);
+pub(super) fn paint_thumb(
+    cx: &PaintCx<'_>,
+    scene: &mut Scene,
+    center: Point,
+    radius: f64,
+    held: f64,
+) {
+    let thumb = Circle::new(center, radius * (1. + 0.35 * held));
     scene.fill(
         Fill::NonZero,
         Affine::IDENTITY,
-        peniko::Color::WHITE,
+        peniko::Color::WHITE.multiply_alpha((1. - held) as f32),
         None,
         &thumb,
     );

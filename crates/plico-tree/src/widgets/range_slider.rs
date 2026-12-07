@@ -64,7 +64,12 @@ impl Widget for RangeWidget {
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        self.drag_event(cx, event)
+        let held = self.drag.held();
+        let mut result = self.drag_event(cx, event);
+        if self.drag.held() != held {
+            result.request_rebuild = true;
+        }
+        result
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
@@ -124,7 +129,9 @@ impl RangeSlider<'_> {
             range,
             key: self.key,
         };
-        let (id, (range, pending)) = ui.widget(parent);
+        let (id, (range, pending, held)) = ui.widget(parent);
+        let now = ui.now();
+        let reduced = ui.display_preferences().reduce_motion;
         let thumbs = ui.with_parent(id, |ui| {
             Endpoint::ALL.map(|endpoint| {
                 ui.widget(ThumbSpec::new(
@@ -133,6 +140,7 @@ impl RangeSlider<'_> {
                     pending.clone(),
                     endpoint,
                     disabled,
+                    (held == Some(endpoint), now, reduced),
                 ))
                 .0
             })
@@ -167,7 +175,7 @@ struct RangeSpec<'a> {
 
 impl WidgetSpec for RangeSpec<'_> {
     type Widget = RangeWidget;
-    type Response = (NumericRange, Pending);
+    type Response = (NumericRange, Pending, Option<Endpoint>);
 
     fn explicit_key(&self) -> Option<Key> {
         self.key
@@ -184,7 +192,7 @@ impl WidgetSpec for RangeSpec<'_> {
                 thumbs: None,
                 drag: Drag::Idle,
             },
-            (self.range, pending),
+            (self.range, pending, None),
         )
     }
 
@@ -207,7 +215,10 @@ impl WidgetSpec for RangeSpec<'_> {
         if widget.label != self.label {
             self.label.clone_into(&mut widget.label);
         }
-        (dirty, (self.range, widget.pending.clone()))
+        (
+            dirty,
+            (self.range, widget.pending.clone(), widget.drag.held()),
+        )
     }
 }
 

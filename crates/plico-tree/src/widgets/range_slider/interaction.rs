@@ -1,4 +1,7 @@
-use plico::NumericRange;
+use std::time::Duration;
+
+use plico::{Easing, NumericRange};
+use plico_motion::Animated;
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
 };
@@ -11,7 +14,7 @@ use crate::{
 use super::{Pending, RangeWidget, Track};
 use crate::widgets::slider_track::paint_thumb;
 
-#[derive(Clone, Copy, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Endpoint {
     Low,
     High,
@@ -53,6 +56,16 @@ pub(super) enum Drag {
     Idle,
     Overlap { start: f64, offset: f64 },
     Thumb { endpoint: Endpoint, offset: f64 },
+}
+
+impl Drag {
+    pub(super) fn held(self) -> Option<Endpoint> {
+        match self {
+            Self::Idle => None,
+            Self::Overlap { .. } => Some(Endpoint::High),
+            Self::Thumb { endpoint, .. } => Some(endpoint),
+        }
+    }
 }
 
 impl RangeWidget {
@@ -153,6 +166,7 @@ pub(super) struct ThumbSpec<'a> {
     pending: Pending,
     endpoint: Endpoint,
     disabled: bool,
+    held: (bool, Duration, bool),
 }
 
 impl<'a> ThumbSpec<'a> {
@@ -162,6 +176,7 @@ impl<'a> ThumbSpec<'a> {
         pending: Pending,
         endpoint: Endpoint,
         disabled: bool,
+        held: (bool, Duration, bool),
     ) -> Self {
         Self {
             label,
@@ -169,6 +184,7 @@ impl<'a> ThumbSpec<'a> {
             pending,
             endpoint,
             disabled,
+            held,
         }
     }
 }
@@ -179,6 +195,7 @@ pub(super) struct Thumb {
     pending: Pending,
     endpoint: Endpoint,
     disabled: bool,
+    held: Animated,
 }
 
 impl Widget for Thumb {
@@ -192,11 +209,17 @@ impl Widget for Thumb {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let rect = cx.rect();
+        let now = cx.now();
+        let held = self.held.value(now);
+        if self.held.active(now) {
+            cx.repaint_next_frame();
+        }
         paint_thumb(
             cx,
             scene,
             rect.center(),
             (rect.width() * 0.5 - 0.75).max(0.),
+            held,
         );
     }
 
@@ -268,6 +291,7 @@ impl WidgetSpec for ThumbSpec<'_> {
                 pending: self.pending,
                 endpoint: self.endpoint,
                 disabled: self.disabled,
+                held: Animated::new(f64::from(self.held.0)),
             },
             (),
         )
@@ -279,6 +303,20 @@ impl WidgetSpec for ThumbSpec<'_> {
         if thumb.label != self.label {
             self.label.clone_into(&mut thumb.label);
         }
-        (DirtyFlags::empty(), ())
+        let (held, now, reduced) = self.held;
+        let before = thumb.held;
+        thumb.held.set_reduced(reduced);
+        thumb.held.retarget(
+            now,
+            f64::from(held),
+            Duration::from_millis(150),
+            Easing::EaseOut,
+        );
+        let dirty = if thumb.held == before {
+            DirtyFlags::empty()
+        } else {
+            DirtyFlags::PAINT
+        };
+        (dirty, ())
     }
 }
