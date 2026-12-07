@@ -15,11 +15,13 @@ mod alert_dialog;
 pub mod aspect_fit;
 mod avatar;
 pub mod button;
+mod calendar;
 mod canvas;
 mod checkbox_face;
 mod checkbox_group;
 pub mod composed;
 pub mod data;
+mod date_input;
 mod decimal_input;
 mod discrete_control;
 pub mod flex;
@@ -49,6 +51,7 @@ mod slider_track;
 mod suggestions;
 pub mod svg;
 pub mod text;
+mod time_input;
 pub mod toggle;
 mod virtual_list;
 
@@ -56,12 +59,14 @@ pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
 pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
 pub use avatar::{Avatar, avatar};
 pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
+pub use calendar::{Calendar, CalendarResponse, calendar};
 pub use canvas::{Canvas, CanvasFrame, canvas};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
 pub use composed::collapsible;
 pub use data::{
     grid_view, link, outline_row, pagination, ruby_text, settings_row, settings_section,
 };
+pub use date_input::{DateInput, date_input};
 pub use decimal_input::{DecimalInput, decimal_input};
 pub use discrete_control::{rating, stepper};
 pub use feedback::{Tone, alert, badge, notification};
@@ -80,9 +85,7 @@ pub use indicator::{
 pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
 };
-pub use inputs::{
-    calendar, calendar_with_week_start, color_picker, color_well, date_input, time_input,
-};
+pub use inputs::{color_picker, color_well};
 pub use kit::{
     TableColumn, accordion, breadcrumbs, chip, empty_state, panel, radio, sidebar, skeleton,
     split_pane, stat, table_header, table_row, tag, toast, toolbar, tree_item,
@@ -107,6 +110,7 @@ pub use suggestions::{
 };
 pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
 pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
+pub use time_input::{TimeInput, time_input};
 pub use toggle::{CheckboxValue, Toggle, ToggleWidget, checkbox, switch};
 pub use virtual_list::virtual_list;
 

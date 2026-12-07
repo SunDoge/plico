@@ -1,6 +1,7 @@
 //! Headless control matrices mounted directly in the retained tree.
 
 mod alert;
+mod calendar;
 mod menu;
 mod pointer;
 
@@ -35,6 +36,7 @@ pub struct SwitchConfig {
 
 enum Controls {
     Preview(PreviewView),
+    Calendar(calendar::Fixture),
     Alert(alert::Alert),
     Cursor(pointer::CursorDemo),
     Slider { config: SliderConfig, value: f64 },
@@ -65,6 +67,7 @@ impl TreeView for Controls {
         }
         column().align(Align::Start).show(ui, |ui| match self {
             Self::Preview(_) | Self::Alert(_) => unreachable!(),
+            Self::Calendar(fixture) => fixture.show(ui),
             Self::Cursor(cursor) => cursor.show(ui),
             Self::Slider { config, value } => {
                 let length = config.length as f32;

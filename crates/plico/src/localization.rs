@@ -202,6 +202,11 @@ impl TextEditMenuLabels {
     }
 }
 
+/// The English fallback used when a view has no localizer.
+pub fn english() -> &'static dyn Localizer {
+    &ENGLISH
+}
+
 pub(crate) struct English;
 pub(crate) static ENGLISH: English = English;
 impl Localizer for English {

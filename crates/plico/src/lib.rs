@@ -69,7 +69,7 @@ mod localization;
 mod masonry;
 mod memo;
 pub use localization::{
-    DayPeriods, DecimalValidation, Localizer, TextEditMenuLabels, TimeInputFormat,
+    DayPeriods, DecimalValidation, Localizer, TextEditMenuLabels, TimeInputFormat, english,
 };
 pub use masonry::{MasonryLayout, MasonrySlot};
 mod storage;

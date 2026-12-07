@@ -10,7 +10,6 @@ use crate::{
 
 mod accessibility;
 mod attachment;
-mod calendar;
 mod component_kit;
 mod mobile_back;
 mod mobile_navigation;

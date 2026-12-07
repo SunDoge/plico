@@ -10,17 +10,15 @@ struct InputsApp {
     editing: bool,
     tokens: Vec<String>,
     draft: String,
-    year: i32,
-    month: u8,
-    day: u8,
-    selected_day: Option<u8>,
-    hour: u8,
-    minute: u8,
+    day: plico::CalendarDate,
+    month: plico::CalendarState,
+    time: plico::TimeOfDay,
     color: u32,
 }
 
 impl Default for InputsApp {
     fn default() -> Self {
+        let day = plico::CalendarDate::new(2026, 12, 7).unwrap();
         Self {
             query: "hello".into(),
             find_query: "plico".into(),
@@ -31,12 +29,9 @@ impl Default for InputsApp {
             editing: false,
             tokens: vec!["rust".into()],
             draft: String::new(),
-            year: 2026,
-            month: 12,
-            day: 7,
-            selected_day: Some(7),
-            hour: 9,
-            minute: 30,
+            day,
+            month: plico::CalendarState::new(day).with_selected(day),
+            time: plico::TimeOfDay::new(9, 30).unwrap(),
             color: 0x3b82f6,
         }
     }
@@ -54,9 +49,9 @@ impl TreeView for InputsApp {
             number_input("Ratio", &mut self.ratio, 0. ..=1., 0.25).show(ui);
             self.editing = editable_text(&mut self.title).placeholder("Title").show(ui).editing;
             token_field("Tags", &mut self.tokens, &[]).query(&mut self.draft).show(ui);
-            date_input(ui, "Date", &mut self.year, &mut self.month, &mut self.day);
-            time_input(ui, "Time", &mut self.hour, &mut self.minute);
-            calendar(ui, &mut self.year, &mut self.month, &mut self.selected_day);
+            date_input("Date", &mut self.day).show(ui);
+            time_input("Time", &mut self.time).show(ui);
+            calendar(&mut self.month).show(ui);
             color_picker(ui, &mut self.color);
         });
     }
@@ -96,10 +91,13 @@ fn all_input_family_controls_work() {
     assert_eq!(t.view().tokens, vec!["gui"]);
 
     // Calendar: select day 15 & advance month
-    t.click("15");
-    assert_eq!(t.view().selected_day, Some(15));
+    t.click("2026-12-15");
+    assert_eq!(t.view().month.selected().unwrap().day(), 15);
     t.click("Next month");
-    assert_eq!((t.view().year, t.view().month), (2027, 1));
+    assert_eq!(
+        t.view().month.month(),
+        plico::CalendarDate::new(2027, 1, 1).unwrap()
+    );
 
     // Color picker preset
     t.click("#22C55E");

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use plico_renderer::platform::{EffectPayload, EffectQueue, EffectRequest};
-use plico_tree::{prelude::*, widgets::calendar_with_week_start};
+use plico_tree::prelude::*;
 
 #[derive(Default)]
 struct Counter {
@@ -21,19 +21,12 @@ struct Counter {
     increment_at: Option<Duration>,
 }
 
-struct Calendar {
-    year: i32,
-    month: u8,
-    selected: (i32, u8, u8),
-}
+struct Calendar(plico::CalendarState);
 
 impl Default for Calendar {
     fn default() -> Self {
-        Self {
-            year: 2026,
-            month: 11,
-            selected: (2026, 11, 18),
-        }
+        let day = plico::CalendarDate::new(2026, 11, 18).expect("valid calendar seed");
+        Self(plico::CalendarState::new(day).with_selected(day))
     }
 }
 
@@ -41,7 +34,7 @@ impl Counter {
     #[track_caller]
     #[rustfmt::skip]
     fn show_shaders(&mut self, ui: &mut Ui<'_>) {
-        segmented(ui, &mut self.effect, &["Orb", "Wave", "Edge"]);
+        segmented(&mut self.effect, &["Orb", "Wave", "Edge"]).show(ui);
         let asset = match self.effect {
             0 => plico::shader_asset!("../../gallery/assets/shaders/orb.wgsl"),
             1 => plico::effects::voice_wave(),
@@ -71,16 +64,8 @@ impl Counter {
         divider().show(ui);
         checkbox("Show calendar", &mut self.show_calendar).show(ui);
         if self.show_calendar {
-            let calendar = &mut self.calendar;
-            let (year, month, day) = calendar.selected;
-            let mut selected_day =
-                ((year, month) == (calendar.year, calendar.month)).then_some(day);
             column().align(Align::Center).show(ui, |ui| {
-                if calendar_with_week_start(ui, &mut calendar.year, &mut calendar.month, &mut selected_day,
-                    plico::WeekStart::Monday) && let Some(day) = selected_day
-                {
-                    calendar.selected = (calendar.year, calendar.month, day);
-                }
+                calendar(&mut self.calendar.0).browse(true).show(ui);
             });
         }
     }
@@ -141,7 +126,7 @@ impl TreeView for Counter {
             }
         }
         column().padding(24.).gap(12.).show(ui, |ui| {
-            segmented(ui, &mut self.page, &["Counter", "Components", "Shaders"]);
+            segmented(&mut self.page, &["Counter", "Components", "Shaders"]).show(ui);
             match self.page {
                 2 => self.show_shaders(ui),
                 1 => self.show_components(ui),
