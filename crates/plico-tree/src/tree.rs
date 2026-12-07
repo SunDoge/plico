@@ -211,6 +211,7 @@ pub(crate) struct TreeInner {
     pub(crate) option_focus: Option<NodeId>,
     pub(crate) focus_revision: u64,
     pub(crate) window_focused: bool,
+    pub(crate) focus_visible: bool,
     pub(crate) multi_click_settings: plico_renderer::MultiClickSettings,
     pub(crate) event_time: Duration,
     pub(crate) visited: usize,
@@ -271,6 +272,7 @@ impl TreeInner {
             option_focus: None,
             focus_revision: 0,
             window_focused: true,
+            focus_visible: true,
             multi_click_settings: Default::default(),
             event_time: Duration::ZERO,
             visited: 0,
@@ -994,6 +996,17 @@ impl TreeInner {
         self.focused
             .filter(|_| self.window_focused)
             .map(|id| self.pod(id))
+    }
+
+    fn set_focus_visible(&mut self, visible: bool) -> bool {
+        if self.focus_visible == visible {
+            return false;
+        }
+        self.focus_visible = visible;
+        if let Some(id) = self.focused {
+            self.mark_dirty(id, DirtyFlags::PAINT);
+        }
+        self.focused.is_some()
     }
 
     pub(crate) fn set_focus(&mut self, focus: Option<NodeId>) {
@@ -1854,6 +1867,7 @@ impl Tree {
                             }
                             return EventResult::IGNORED;
                         }
+                        self.inner.set_focus_visible(false);
                         let hover = self.inner.set_hovered(hit);
                         self.inner.pressed = hit;
                         if let Some(id) = hit {
@@ -1934,6 +1948,9 @@ impl Tree {
                 }
             }
             UiEvent::Key(ev) => {
+                if ev.phase == KeyPhase::Down && self.inner.set_focus_visible(true) {
+                    self.needs_paint = true;
+                }
                 if let Some(result) = self.menu_typeahead(ev) {
                     return result;
                 }

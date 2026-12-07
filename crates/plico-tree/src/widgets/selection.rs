@@ -5,10 +5,12 @@ use plico::Direction;
 use plico_renderer::SemanticRole;
 
 use crate::{
-    Ui,
+    DirtyFlags, Ui,
     style::{Align, Color, Elevation, Justify},
     widgets::{Button, Flex, box_, button::ChoiceNavigation, button_base, column, row, text},
 };
+
+pub(super) mod underline;
 
 #[derive(Clone, Copy)]
 enum Appearance {
@@ -152,16 +154,19 @@ impl<'a> Selection<'a> {
         let rtl = ui.env::<Direction>() == Some(&Direction::Rtl);
         let reverse_display =
             rtl && !matches!(self.appearance, Appearance::Radio { horizontal: false });
+        let display_index = |index| {
+            if reverse_display {
+                count - 1 - index
+            } else {
+                index
+            }
+        };
         let mut intent = None;
         let mut clicked = None;
         let mut ids = Vec::with_capacity(count);
-        track.show(ui, |ui| {
+        let (track_id, track) = track.show_id(ui, |ui| {
             for slot in 0..count {
-                let index = if reverse_display {
-                    count - 1 - slot
-                } else {
-                    slot
-                };
+                let index = display_index(slot);
                 let label = self.labels[index];
                 let active = selected == Some(index);
                 let item = button_base(label)
@@ -186,7 +191,22 @@ impl<'a> Selection<'a> {
                     clicked = Some(index);
                 }
             }
+            let indicator = &mut ui
+                .current_widget_mut::<super::flex::FlexWidget>()
+                .expect("selection track is a Flex")
+                .underline;
+            if underline {
+                let target = selected.map(|index| ids[display_index(index)]);
+                indicator
+                    .get_or_insert_with(Default::default)
+                    .set_target(target)
+            } else {
+                indicator.take().is_some()
+            }
         });
+        if track.inner {
+            ui.tree.mark_dirty(track_id, DirtyFlags::PAINT);
+        }
 
         let moved = intent.and_then(|(index, direction)| {
             let (start, reverse) = match direction {
@@ -209,12 +229,7 @@ impl<'a> Selection<'a> {
         });
         let chosen = moved.or(clicked);
         if let Some(index) = chosen {
-            let slot = if reverse_display {
-                count - 1 - index
-            } else {
-                index
-            };
-            ui.set_focus(ids[slot]);
+            ui.set_focus(ids[display_index(index)]);
         }
         let next = chosen.or(selected).unwrap_or(previous.min(count - 1));
         *self.value = next;

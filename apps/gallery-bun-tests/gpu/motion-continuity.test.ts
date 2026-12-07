@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview, mountRetainedPreview, type Session } from "../generated";
+import { mountRetainedPreview, type Session } from "../generated";
 import { checkFrames, checkHandoff } from "../support/frames";
 import { pixels } from "../support/pixels";
 import { button, hz120, target } from "../tests/fixtures";
@@ -13,7 +13,7 @@ function underlinePixels(ui: Pick<Session, "control" | "screenshot">) {
 }
 
 test("tab underline survives a mid-flight reversal and lands on its original pixels", () => {
-  const ui = mountPreview("tabs");
+  const ui = mountRetainedPreview("tabs");
   const first = target("tab", "Overview");
   const next = target("tab", "Activity");
   const sample = underlinePixels(ui);
@@ -50,7 +50,7 @@ test("popover reverses twice without dropping its painted surface", () => {
 });
 
 test("reduced motion paints the resting underline on the selection frame", () => {
-  const ui = mountPreview("tabs");
+  const ui = mountRetainedPreview("tabs");
   ui.setReducedMotion(true);
   const first = target("tab", "Overview");
   const next = target("tab", "Activity");

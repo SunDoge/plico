@@ -157,6 +157,7 @@ pub struct FlexWidget {
     layout: TaffyLayout,
     semantics: Option<(SemanticRole, String)>,
     pub(crate) context_menu: Option<Box<super::context_menu::ContextTarget>>,
+    pub(super) underline: Option<Box<super::selection::underline::Underline>>,
 }
 
 impl FlexWidget {
@@ -244,6 +245,9 @@ impl Widget for FlexWidget {
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         cx.paint_box(scene, &self.style);
         cx.paint_box_children(scene, &self.style);
+        if let Some(underline) = &self.underline {
+            underline.paint(cx, scene);
+        }
         if cx.focused() && self.focusable() {
             let outline = corner_shape(
                 cx.rect().inflate(1., 1.),
@@ -410,6 +414,7 @@ impl WidgetSpec for Flex {
                 grid_cell: self.grid_cell,
                 layout: TaffyLayout::default(),
                 semantics: self.semantics,
+                underline: None,
                 context_menu: self
                     .context_focusable
                     .filter(|_| enabled)

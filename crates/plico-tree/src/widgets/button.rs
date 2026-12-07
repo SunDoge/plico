@@ -255,7 +255,11 @@ impl Widget for ButtonWidget {
         cx.paint_box(scene, &style);
 
         // Focus ring
-        if cx.focused() && !style.disabled && !self.semantics.track_menu_hover {
+        if cx.focused()
+            && (!self.semantics.focus_visible_only || cx.tree.focus_visible)
+            && !style.disabled
+            && !self.semantics.track_menu_hover
+        {
             let focus_brush = resolve_color(cx.theme(), self.focus_ring_color);
             let gap = self.focus_ring_offset + 1.;
             let ring_rect = cx.rect().inflate(f64::from(gap), f64::from(gap));
@@ -268,24 +272,6 @@ impl Widget for ButtonWidget {
         }
 
         if self.variant == ButtonVariant::CustomBase {
-            if self.semantics.underline && style.selected {
-                let rect = cx.rect();
-                let space = f64::from(cx.theme().metrics.spacing);
-                let left = rect.x0 + space * 1.5;
-                let right = rect.x1 - space * 1.5;
-                if left < right {
-                    let height = space * 0.5;
-                    let line = kurbo::Rect::new(left, rect.y1 - height, right, rect.y1);
-                    let brush = resolve_color(cx.theme(), Color::Accent);
-                    scene.fill(
-                        peniko::Fill::NonZero,
-                        Affine::IDENTITY,
-                        brush,
-                        None,
-                        &corner_shape(line, CornerRadii::uniform((height * 0.5) as f32), 0.),
-                    );
-                }
-            }
             cx.paint_box_children(scene, &style);
             return;
         }
@@ -555,7 +541,7 @@ struct ButtonSemantics {
     group_tab_stop: Option<bool>,
     checked: Option<bool>,
     pressed: Option<bool>,
-    underline: bool,
+    focus_visible_only: bool,
     submenu: bool,
     disclosure: Option<bool>,
     current_page: bool,
@@ -658,8 +644,8 @@ impl<'t> Button<'t> {
         self
     }
 
-    pub(super) fn choice(mut self, role: SemanticRole, underline: bool) -> Self {
-        self.semantics.underline = underline;
+    pub(super) fn choice(mut self, role: SemanticRole, focus_visible_only: bool) -> Self {
+        self.semantics.focus_visible_only = focus_visible_only;
         self.semantics.role = Some(role);
         self
     }
