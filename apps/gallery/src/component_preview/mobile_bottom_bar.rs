@@ -1,17 +1,25 @@
 //! A destination bar with a count badge and platform-specific selection treatment.
 //! @family Navigation
-use plico::{
-    prelude::*,
-    widgets::mobile::{self, BottomBarOptions, Destination, Look},
-};
 
-#[component]
+use plico_tree::prelude::*;
+use plico_tree::widgets::mobile::{self, BottomBarOptions, Destination, Look};
+
+struct State {
+    platform: usize,
+    page: usize,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            platform: 1,
+            page: 0,
+        }
+    }
+}
+
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let platform = cx.state(|| 1);
-    let page = cx.state(|| 0);
-    let mut index = platform.get();
-    let mut selected = page.get();
+pub(super) fn preview(ui: &mut Ui<'_>) {
     let items = [
         Destination {
             label: "Folders",
@@ -29,19 +37,19 @@ pub(super) fn preview(cx: &mut UiContext) {
             badge: "",
         },
     ];
-    column(cx).width_percent(100.).max_width(px(440.)).gap(16) + |cx| {
-        segmented_control(cx, &mut index, &["Cupertino", "Material"]).label("Appearance").changed();
-        text(cx, items[selected].label).aria_heading(1).font_size(22).weight(600);
-        mobile::bottom_bar(
-            cx,
-            &mut selected,
-            &items,
-            BottomBarOptions {
-                label: Some("Destinations"),
-                look: if index == 0 { Look::Cupertino } else { Look::Material },
-            },
-        );
-    };
-    platform.set(index);
-    page.set(selected);
+    ui.local(State::default, |state, ui| {
+        column().width_percent(100.).max_width(px(440.)).gap(16.).show(ui, |ui| {
+            segmented(&mut state.platform, &["Cupertino", "Material"]).aria_label("Appearance").show(ui);
+            text(items[state.page].label).aria_heading(1).font_size(22.).weight(600).show(ui);
+            mobile::bottom_bar(
+                ui,
+                &mut state.page,
+                &items,
+                BottomBarOptions {
+                    label: Some("Destinations"),
+                    look: if state.platform == 0 { Look::Cupertino } else { Look::Material },
+                },
+            );
+        });
+    });
 }

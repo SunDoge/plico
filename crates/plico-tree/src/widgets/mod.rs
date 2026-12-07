@@ -46,6 +46,7 @@ pub mod kit;
 pub mod liquid;
 mod loading;
 mod menu;
+pub mod mobile;
 pub(crate) mod native_menu;
 mod navigation;
 mod number_input;

@@ -32,6 +32,7 @@ pub struct TextWidget {
     semantic_hidden: bool,
     status: bool,
     current_page: bool,
+    heading: Option<u8>,
     ellipsis: bool,
     last_max_width: Option<f32>,
     selection_layout: Option<Arc<parley::Layout<[u8; 4]>>>,
@@ -148,7 +149,10 @@ impl Widget for TextWidget {
         if self.semantic_hidden {
             return;
         }
-        node.role = if self.status {
+        node.role = if let Some(level) = self.heading {
+            node.states.heading_level = Some(usize::from(level));
+            plico_renderer::SemanticRole::Heading
+        } else if self.status {
             plico_renderer::SemanticRole::Status
         } else {
             plico_renderer::SemanticRole::Label
@@ -175,6 +179,7 @@ pub struct Text<'t> {
     semantic_hidden: bool,
     status: bool,
     current_page: bool,
+    heading: Option<u8>,
     ellipsis: bool,
 }
 
@@ -232,6 +237,11 @@ impl<'t> Text<'t> {
         self
     }
 
+    pub fn aria_heading(mut self, level: u8) -> Self {
+        self.heading = Some(level.clamp(1, 6));
+        self
+    }
+
     #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) {
         self.show_id(ui);
@@ -263,6 +273,7 @@ impl WidgetSpec for Text<'_> {
                 semantic_hidden: self.semantic_hidden,
                 status: self.status,
                 current_page: self.current_page,
+                heading: self.heading,
                 ellipsis: self.ellipsis,
                 font_size: self.font_size.unwrap_or(14.),
                 weight: self.weight,
@@ -287,10 +298,12 @@ impl WidgetSpec for Text<'_> {
         if widget.semantic_hidden != self.semantic_hidden
             || widget.status != self.status
             || widget.current_page != self.current_page
+            || widget.heading != self.heading
         {
             widget.semantic_hidden = self.semantic_hidden;
             widget.status = self.status;
             widget.current_page = self.current_page;
+            widget.heading = self.heading;
             dirty |= DirtyFlags::ACCESS;
         }
         if widget.content.as_str() != self.content.as_ref() {
@@ -324,6 +337,7 @@ pub struct FormattedText<'a> {
     color: Color,
     grow: f32,
     opacity: f32,
+    heading: Option<u8>,
     ellipsis: bool,
 }
 
@@ -364,6 +378,11 @@ impl<'a> FormattedText<'a> {
         self
     }
 
+    pub fn aria_heading(mut self, level: u8) -> Self {
+        self.heading = Some(level.clamp(1, 6));
+        self
+    }
+
     #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) {
         ui.format_into(self.args);
@@ -385,6 +404,7 @@ impl<'a> FormattedText<'a> {
             semantic_hidden: false,
             status: false,
             current_page: false,
+            heading: self.heading,
             ellipsis: self.ellipsis,
         };
         let _ = ui.widget(spec);
@@ -406,6 +426,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         semantic_hidden: false,
         status: false,
         current_page: false,
+        heading: None,
         ellipsis: false,
     }
 }
@@ -421,6 +442,7 @@ pub fn text_fmt(args: std::fmt::Arguments<'_>) -> FormattedText<'_> {
         color: Color::Foreground,
         grow: 0.,
         opacity: 1.,
+        heading: None,
         ellipsis: false,
     }
 }

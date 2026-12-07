@@ -1,12 +1,12 @@
 import { heightOf, widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
-import { mountMobileNavigation, mountPreview } from "../generated";
+import { mountMobileNavigation, mountPreview, mountRetainedPreview } from "../generated";
 import { combinations } from "../support/cases";
 import { button, radio, target } from "./fixtures";
 
 for (const [look, height] of [["Cupertino", 49], ["Material", 80]] as const) {
   test(look + " bottom bar shares width and switches destinations by pointer and keyboard", () => {
-    const ui = mountPreview("mobile-bottom-bar");
+    const ui = mountRetainedPreview("mobile-bottom-bar");
     ui.click(radio(look));
     const tabs = ["Folders", "Messages", "Archive"].map(label => target("tab", label));
     const [first, second, third] = tabs.map(tab => ui.control(tab).bounds);
@@ -23,7 +23,7 @@ for (const [look, height] of [["Cupertino", 49], ["Material", 80]] as const) {
 }
 
 test("the top bar keeps its actions when the title expands", () => {
-  const ui = mountPreview("mobile-top-bar");
+  const ui = mountRetainedPreview("mobile-top-bar");
   ui.click(button("Edit"));
   const title = target("heading", "Edit folders");
   const inline = ui.control(title).bounds;
@@ -57,7 +57,7 @@ test("the bottom safe area extends the surface and keyboard dismissal restores s
 });
 
 test("a narrow top bar centers the Cupertino title and aligns the Material title to the start", () => {
-  const ui = mountPreview("mobile-top-bar");
+  const ui = mountRetainedPreview("mobile-top-bar");
   ui.resize(325, 440);
   const heading = target("heading", "Folders");
   const centered = ui.control(heading).bounds;
@@ -75,7 +75,7 @@ test.each(combinations({
   look: ["Cupertino", "Material"],
   width: [320, 640],
 }))("floating action keeps a square hit target and activates once ($look, width $width)", ({ look, width }) => {
-  const ui = mountPreview("mobile-floating-button");
+  const ui = mountRetainedPreview("mobile-floating-button");
   ui.resize(width, 480);
   ui.click(radio(look));
   const action = button("Add folder");
@@ -87,7 +87,7 @@ test.each(combinations({
 });
 
 test("Material ink animates on contact and settles while the finger stays down", () => {
-  const ui = mountPreview("mobile-floating-button");
+  const ui = mountRetainedPreview("mobile-floating-button");
   ui.click(radio("Material"));
   ui.settle();
   const { left, top } = ui.control(button("Add folder")).bounds;

@@ -99,6 +99,14 @@ impl<V: TreeView> TreeTester<V> {
         self.source.has_anim()
     }
 
+    /// Update the simulated safe-area insets and render a frame.
+    pub fn set_safe_area(&mut self, insets: plico::Edges<f32>) {
+        if self.source.tree.set_safe_area(insets) {
+            self.source.tree.needs_rebuild = true;
+            self.frame();
+        }
+    }
+
     /// Drive at most `max_frames` at a fixed interval. Returns whether motion settled.
     pub fn settle_for(&mut self, max_frames: usize, frame_interval: Duration) -> bool {
         for _ in 0..max_frames {

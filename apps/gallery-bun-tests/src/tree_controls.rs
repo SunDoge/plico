@@ -567,6 +567,21 @@ impl TreeSession {
     }
 
     #[napi]
+    pub fn frame_pending(&self) -> bool {
+        self.tester.frame_pending()
+    }
+
+    #[napi]
+    pub fn set_safe_area(&mut self, top: f64, right: f64, bottom: f64, left: f64) {
+        self.tester.set_safe_area(plico::Edges {
+            top: top as f32,
+            right: right as f32,
+            bottom: bottom as f32,
+            left: left as f32,
+        });
+    }
+
+    #[napi]
     pub fn hover(&mut self, label: String) -> Result<()> {
         let snap = self.tester.semantics();
         let node = snap

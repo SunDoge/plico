@@ -956,6 +956,20 @@ impl TreeInner {
         }
     }
 
+    pub(crate) fn mark_press_observers(&mut self, parent: NodeId) {
+        let children: Vec<NodeId> = self.pod(parent).children.iter().map(|&(_, c)| c).collect();
+        for child in children {
+            if self
+                .pod(child)
+                .widget
+                .as_deref()
+                .is_some_and(Widget::observes_parent_press)
+            {
+                self.mark_dirty(child, DirtyFlags::PAINT);
+            }
+        }
+    }
+
     pub(crate) fn focused_widget(&self) -> Option<&WidgetPod> {
         self.focused
             .filter(|_| self.window_focused)
@@ -1784,6 +1798,9 @@ impl Tree {
                         }
                         let hover = self.inner.set_hovered(hit);
                         self.inner.pressed = hit;
+                        if let Some(id) = hit {
+                            self.inner.mark_press_observers(id);
+                        }
                         let mut result = hover;
                         if let Some(target) = hit {
                             if self
@@ -1812,6 +1829,9 @@ impl Tree {
                     }
                     PointerPhase::Up | PointerPhase::Cancel => {
                         let pressed = self.inner.pressed.take();
+                        if let Some(id) = pressed {
+                            self.inner.mark_press_observers(id);
+                        }
                         let target = pressed.or(hit);
                         let mut result =
                             target.map_or(EventResult::IGNORED, |target| EventResult {

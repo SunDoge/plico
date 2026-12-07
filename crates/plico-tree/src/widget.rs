@@ -693,6 +693,11 @@ pub trait Widget: Any {
         false
     }
 
+    /// Whether this widget repaints whenever its parent's pressed state changes (e.g. ink ripple).
+    fn observes_parent_press(&self) -> bool {
+        false
+    }
+
     /// Synchronize any text or layout caches needed by the next event.
     fn prepare_for_event(&mut self, _text: &mut TextContext) -> DirtyFlags {
         DirtyFlags::empty()
