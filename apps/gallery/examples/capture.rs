@@ -1,7 +1,7 @@
-//! Gallery verification tool; the application itself does not parse arguments.
-use gallery::{Gallery, Page};
-use plico_desktop::Source;
-use plico_renderer::{FrameSource, Scene, TextContext};
+//! Capture common Gallery states through the same tree as the desktop window.
+use gallery::{Page, retained_gallery::RetainedGallery};
+use plico_desktop::testing::Command;
+use plico_desktop::{CaptureError, PreviewError, PreviewScenario, PreviewStep, PreviewViewport};
 use snafu::{ResultExt, Snafu};
 use std::path::PathBuf;
 
@@ -64,7 +64,9 @@ enum Error {
     #[snafu(display("capture IO failed: {source}"))]
     Io { source: std::io::Error },
     #[snafu(display("capture failed: {source}"))]
-    Render { source: plico_shell::Error },
+    Render { source: PreviewError },
+    #[snafu(display("could not write the PNG: {source}"))]
+    Png { source: CaptureError },
     #[snafu(display("{message}"))]
     Input { message: String },
 }
@@ -101,18 +103,24 @@ fn run() -> Result<(), Error> {
     if let Some(parent) = options.out.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).context(IoSnafu)?;
     }
-    let mut app = Gallery {
-        dark: options.dark,
-        large: options.large,
-        expanded: options.expanded,
-        release_details: options.expanded,
-        compact: options.compact,
-        router: plico::Router::new(page),
-        ..Default::default()
+    let mut app = RetainedGallery::default();
+    app.shell.navigation.go(page);
+    app.shell.dark = options.dark;
+    app.shell.large = options.large;
+    app.shell.navigation.compact = options.compact;
+    let mut scenario = PreviewScenario::<()>::default();
+    scenario.viewport = PreviewViewport {
+        width: options.width,
+        height: options.height,
+        scale: 1.,
+    };
+    scenario.time_ms = if page == Page::Images {
+        options.image_ms
+    } else {
+        options.game_ms
     };
     if page == Page::Images {
         use gallery::images::Format;
-        use plico_renderer::image_surface::ImageSurface;
         let format = match options.image_format.as_str() {
             "webp" => Format::WebP,
             "gif" => Format::Gif,
@@ -122,59 +130,9 @@ fn run() -> Result<(), Error> {
                 });
             }
         };
-        app.images
+        app.images()
             .load_for_capture(format)
             .map_err(|message| Error::Input { message })?;
-        let clock = plico::VirtualClock::default();
-        let widget = ImageSurface::with_clock(
-            app.images.surface.clone(),
-            std::sync::Arc::new(clock.clone()),
-        );
-        let mut source = plico_desktop::SurfaceSource::new(
-            gallery::images::GalleryHost::new(app),
-            widget,
-            "image-preview",
-        );
-        let mut text = TextContext::new();
-        let nodes = source.build_frame(&mut text, options.width, options.height);
-        source.source.try_declare().map_err(|error| Error::Input {
-            message: error.to_string(),
-        })?;
-        let mut scene = Scene::new();
-        source.paint_scene(
-            &mut scene,
-            &nodes,
-            &mut text,
-            (options.width, options.height),
-            1.,
-        );
-        clock
-            .advance(std::time::Duration::from_millis(options.image_ms))
-            .map_err(|e| Error::Input {
-                message: e.to_string(),
-            })?;
-        let nodes = source.build_frame(&mut text, options.width, options.height);
-        source.source.try_declare().map_err(|error| Error::Input {
-            message: error.to_string(),
-        })?;
-        let mut scene = Scene::new();
-        source.paint_scene(
-            &mut scene,
-            &nodes,
-            &mut text,
-            (options.width, options.height),
-            1.,
-        );
-        plico_shell::renderer::render_to_png(
-            &scene,
-            options.width,
-            options.height,
-            source.base_color(),
-            &options.out.to_string_lossy(),
-        )
-        .context(RenderSnafu)?;
-        println!("wrote {}", options.out.display());
-        return Ok(());
     }
     if options.markdown_complete {
         app.markdown_chat.burst();
@@ -203,72 +161,63 @@ fn run() -> Result<(), Error> {
     if options.dirty {
         app.workspace.projects[0].draft.autosave = true;
     }
-    if options.modal {
-        app.dialog.open();
+    let mut click = |role: &str, label: &str| {
+        scenario.steps.push(PreviewStep {
+            after_ms: 0,
+            command: Command::Click {
+                role: role.into(),
+                label: label.into(),
+                occurrence: None,
+            },
+        });
+    };
+    if options.expanded {
+        match page {
+            Page::Motion => click("button", "Animate layout"),
+            Page::Controls => click("button", "Channel details"),
+            _ => {}
+        }
     }
-    if options.popover && page != Page::Calendar {
-        app.quick_settings.open();
+    if options.modal {
+        click("button", "Edit preferences");
+    }
+    if options.popover {
+        click(
+            "button",
+            if page == Page::Calendar {
+                "Pick a date"
+            } else {
+                "Quick settings"
+            },
+        );
     }
     if options.select {
-        app.channel_select.open();
+        click("combobox", "Channel");
     }
     if options.menu {
-        app.quick_settings.open();
-        app.action_menu.open();
-    }
-    if options.glass_off {
-        app.glass.enabled = false;
-    }
-    let clock = plico::VirtualClock::default();
-    let mut source = Source::with_clock(app, clock.clone());
-    let mut tcx = TextContext::new();
-    source.build_frame(&mut tcx, options.width, options.height);
-    if options.popover && page == Page::Calendar {
-        let target = source
-            .semantics()
-            .node_by_role(plico_renderer::SemanticRole::Button, "Pick a date", None)
-            .ok_or_else(|| Error::Input {
-                message: "calendar picker trigger missing".into(),
-            })?
-            .id;
-        source.handle_semantic_action(plico_renderer::SemanticAction::Click { target });
-        source.build_frame(&mut tcx, options.width, options.height);
+        if !options.popover {
+            click("button", "Quick settings");
+        }
+        click("button", "Actions");
     }
     if options.tooltip {
-        let tree = source.semantics();
-        let target = tree
-            .node_by_role(plico_renderer::SemanticRole::Button, "Increment", None)
-            .ok_or_else(|| Error::Input {
-                message: "tooltip capture needs the Controls page without an open popup".into(),
-            })?
-            .id;
-        source.handle_semantic_action(plico_renderer::SemanticAction::Focus { target });
+        scenario.steps.push(PreviewStep {
+            after_ms: 0,
+            command: Command::Focus {
+                role: "button".into(),
+                label: "Increment".into(),
+                occurrence: None,
+            },
+        });
     }
-    clock
-        .advance(std::time::Duration::from_millis(options.game_ms))
-        .map_err(|_| Error::Input {
-            message: "capture clock overflow".into(),
-        })?;
-    let nodes = source.build_frame(&mut tcx, options.width, options.height);
-    let mut scene = Scene::new();
-    source.paint_scene(
-        &mut scene,
-        &nodes,
-        &mut tcx,
-        (options.width, options.height),
-        1.,
-    );
-    let path = options.out.to_str().ok_or_else(|| Error::Input {
-        message: "output path must be UTF-8".into(),
-    })?;
-    plico_shell::renderer::render_to_png(
-        &scene,
-        options.width,
-        options.height,
-        source.base_color(),
-        path,
-    )
-    .context(RenderSnafu)?;
+    if options.glass_off {
+        app.set_glass_enabled(false);
+    }
+    scenario
+        .render_tree(|()| app)
+        .context(RenderSnafu)?
+        .write_png(&options.out)
+        .context(PngSnafu)?;
     println!("wrote {}", options.out.display());
     Ok(())
 }

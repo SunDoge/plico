@@ -49,6 +49,13 @@ pub struct RetainedGallery {
     mines_key: Option<String>,
 }
 
+impl RetainedGallery {
+    /// Configure the material laboratory for a capture or comparison.
+    pub fn set_glass_enabled(&mut self, enabled: bool) {
+        self.glass.enabled = enabled;
+    }
+}
+
 #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
 impl RetainedGallery {
     /// Shared image resource handle for the host and offline capture fixtures.

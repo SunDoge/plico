@@ -58,6 +58,7 @@ impl Playback {
             .map(|phase| phase.cycle);
         if self.phase != phase {
             let active = pulse.is_some();
+            super::trace_autoplay_phase(phase);
             self.phase = phase;
             self.demo.playing = false;
             self.demo.deployed = false;

@@ -100,6 +100,16 @@ impl DemoPopup {
     }
 }
 
+fn trace_autoplay_phase(_phase: Option<plico::LoopPhase>) {
+    #[cfg(feature = "profiling")]
+    tracing::trace!(
+        target: "plico::perf::showcase",
+        phase = if _phase.is_some_and(|phase| phase.index == 0) { "active" } else { "reset" },
+        cycle = _phase.map(|phase| phase.cycle),
+        "showcase.phase"
+    );
+}
+
 impl Autoplay {
     fn advance(&mut self, cx: &mut UiContext, columns: usize) -> Option<u64> {
         let phase = cx.loop_phases(
@@ -114,13 +124,7 @@ impl Autoplay {
         let phase_changed = phase != self.phase;
         self.phase = phase;
         if phase_changed {
-            #[cfg(feature = "profiling")]
-            tracing::trace!(
-                target: "plico::perf::showcase",
-                phase = if running { "active" } else { "reset" },
-                cycle = phase.map(|phase| phase.cycle),
-                "showcase.phase"
-            );
+            trace_autoplay_phase(phase);
             self.demo.playing = false;
             self.demo.deployed = false;
             self.demo.deployment_due = running.then(|| cx.now() + Duration::from_millis(1400));
