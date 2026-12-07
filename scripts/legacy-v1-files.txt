@@ -7,8 +7,6 @@ apps/gallery-bun-tests/src/components/selection.rs
 apps/gallery-bun-tests/src/components/shortcuts.rs
 apps/gallery-bun-tests/src/fixtures.rs
 apps/gallery/examples/diff_editor.rs
-apps/gallery/examples/rich_text.rs
-apps/gallery/examples/video_profile.rs
 apps/gallery/src/black_hole.rs
 apps/gallery/src/calendar.rs
 apps/gallery/src/charts.rs
@@ -75,8 +73,6 @@ crates/plico-render/examples/timeline.rs
 crates/plico-runtime/examples/scroll_cost.rs
 crates/plico-tree/examples/framebank.rs
 crates/plico-tui/examples/queue.rs
-crates/plico-video/examples/gstreamer_player.rs
-crates/plico-video/examples/player.rs
 crates/plico-water/examples/water.rs
 crates/plico-wgpu/examples/scene_counter.rs
 crates/plico/examples/allocations.rs

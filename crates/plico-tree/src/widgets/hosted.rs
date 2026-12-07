@@ -2,10 +2,11 @@
 //! surfaces (such as `plico-terminal` and `plico-editor`), letting them mount directly
 //! anywhere in the retained widget tree without a single-slot `SurfaceSource` wrapper.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use kurbo::Affine;
 use plico_renderer::{
@@ -30,8 +31,32 @@ pub struct HostedWidget<W: RendererWidget + 'static> {
     pub inner: Rc<RefCell<W>>,
     pub style: BoxStyle,
     revision: u64,
-    last_size: Size,
+    geometry: Option<WidgetGeometry>,
+    instance: u64,
+    // The native accessibility tree uses the exposed revision to identify text runs.
+    semantic_revision: Cell<Option<(u64, u64)>>,
+    services_installed: bool,
     focused: bool,
+}
+
+static NEXT_SEMANTIC_REVISION: AtomicU32 = AtomicU32::new(1);
+
+impl<W: RendererWidget + 'static> HostedWidget<W> {
+    fn expose_text_revision(&self, original: u64) -> u64 {
+        if let Some((previous, exposed)) = self.semantic_revision.get()
+            && previous == original
+        {
+            return exposed;
+        }
+        let exposed = u64::from(NEXT_SEMANTIC_REVISION.fetch_add(1, Ordering::Relaxed));
+        self.semantic_revision.set(Some((original, exposed)));
+        exposed
+    }
+
+    fn original_text_revision(&self, exposed: u64) -> Option<u64> {
+        let (original, current) = self.semantic_revision.get()?;
+        (current == exposed).then_some(original)
+    }
 }
 
 impl<W: RendererWidget + 'static> Drop for HostedWidget<W> {
@@ -86,6 +111,52 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         dirty_flags(self.inner.borrow_mut().prepare_for_event(text))
     }
 
+    fn install_host_services(
+        &mut self,
+        gpu: Option<plico_renderer::source::GpuContext>,
+        wake: Option<plico_renderer::WakeCallback>,
+        clicks: plico_renderer::MultiClickSettings,
+    ) {
+        let mut inner = self.inner.borrow_mut();
+        inner.set_gpu_context(gpu);
+        if let Some(wake) = wake {
+            inner.set_wake_callback(wake);
+        }
+        inner.set_multi_click_settings(clicks);
+        self.services_installed = true;
+    }
+
+    fn sync_hosted_geometry(&mut self, geometry: WidgetGeometry, time: crate::FrameTime) {
+        let mut inner = self.inner.borrow_mut();
+        inner.set_frame_time(time);
+        if self.geometry != Some(geometry) {
+            self.geometry = Some(geometry);
+            inner.layout_changed(geometry);
+        }
+    }
+
+    fn poll_hosted(&mut self) -> WidgetChanges {
+        self.inner.borrow_mut().poll_async_changes()
+    }
+
+    fn take_hosted_effect(&mut self) -> Option<(u64, plico_renderer::EffectRequest)> {
+        Some((self.instance, self.inner.borrow_mut().take_effect()?))
+    }
+
+    fn complete_hosted_effect(
+        &mut self,
+        instance: u64,
+        completion: plico_renderer::EffectCompletion,
+    ) {
+        if self.instance == instance {
+            self.inner.borrow_mut().complete_effect(completion);
+        }
+    }
+
+    fn prepare_for_key_event(&mut self, text: &mut TextContext, key: &plico_renderer::KeyEvent) {
+        self.inner.borrow_mut().prepare_for_key_event(text, key);
+    }
+
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let fallback_w = if constraints.max.width.is_finite() {
             constraints.max.width
@@ -132,19 +203,7 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
             ),
             None => Size::new(w, h),
         };
-        let final_size = constraints.constrain(target);
-        if (final_size.width - self.last_size.width).abs() > 0.01
-            || (final_size.height - self.last_size.height).abs() > 0.01
-        {
-            self.last_size = final_size;
-            self.inner.borrow_mut().layout_changed(WidgetGeometry {
-                content_size: [final_size.width, final_size.height],
-                device_scale: scale,
-                local_to_window: [1., 0., 0., 1., 0., 0.],
-                window_to_local: [1., 0., 0., 1., 0., 0.],
-            });
-        }
-        final_size
+        constraints.constrain(target)
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -208,6 +267,50 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         }
     }
 
+    fn semantic_text(
+        &self,
+        cx: &crate::AccessCx<'_>,
+    ) -> Option<plico_renderer::platform::accessibility::SemanticText> {
+        let inner = self.inner.borrow();
+        if inner.accessibility().value_is_sensitive {
+            return None;
+        }
+        let mut text = inner.accessible_text()?;
+        text.origin = [cx.rect.x0 as f32, cx.rect.y0 as f32];
+        text.revision = self.expose_text_revision(text.revision);
+        Some(text)
+    }
+
+    fn set_text_selection(&mut self, revision: u64, selection: [usize; 2]) -> EventResult {
+        if self
+            .original_text_revision(revision)
+            .is_some_and(|original| {
+                self.inner
+                    .borrow_mut()
+                    .set_accessible_text_selection(original, selection)
+            })
+        {
+            EventResult::REBUILD
+        } else {
+            EventResult::IGNORED
+        }
+    }
+
+    fn activate_text_link(&mut self, revision: u64, start: usize) -> EventResult {
+        if self
+            .original_text_revision(revision)
+            .is_some_and(|original| {
+                self.inner
+                    .borrow_mut()
+                    .activate_accessible_text_link(original, start)
+            })
+        {
+            EventResult::REBUILD
+        } else {
+            EventResult::IGNORED
+        }
+    }
+
     fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
         let accessibility = self.inner.borrow().accessibility();
         if let Some(role) = accessibility.role {
@@ -243,6 +346,7 @@ pub struct Hosted<W: RendererWidget + 'static> {
     inner: Rc<RefCell<W>>,
     style: BoxStyle,
     revision: u64,
+    request_focus: bool,
 }
 
 impl<W: RendererWidget + 'static> Hosted<W> {
@@ -266,9 +370,30 @@ impl<W: RendererWidget + 'static> Hosted<W> {
         self
     }
 
+    /// Focus the hosted widget once its declaration is reconciled.
+    pub fn request_focus(mut self, request: bool) -> Self {
+        self.request_focus = request;
+        self
+    }
+
     #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> Response {
+        let request = self.request_focus;
         let (id, mut resp) = ui.widget(self);
+        if let Some(widget) = ui
+            .tree
+            .pod_mut(id)
+            .widget
+            .as_deref_mut()
+            .and_then(|widget| widget.as_any_mut().downcast_mut::<HostedWidget<W>>())
+            && !widget.services_installed
+        {
+            ui.tree.register_hosted(id);
+            ui.tree.install_host_services_for(id);
+        }
+        if request {
+            ui.request_focus(id);
+        }
         resp.hovered = ui.is_hovered(id);
         resp.focused = ui.is_focused(id);
         resp
@@ -295,7 +420,10 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
                 inner: self.inner,
                 style: self.style,
                 revision: self.revision,
-                last_size: Size::ZERO,
+                geometry: None,
+                instance: 0,
+                semantic_revision: Cell::new(None),
+                services_installed: false,
                 focused: false,
             },
             Response {
@@ -322,7 +450,10 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
                 let _ = inner.visibility_changed(true);
                 let _ = inner.focus_changed(widget.focused);
             }
-            widget.last_size = Size::ZERO;
+            widget.geometry = None;
+            widget.semantic_revision.set(None);
+            widget.instance = widget.instance.wrapping_add(1);
+            widget.services_installed = false;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if widget.style != self.style {
@@ -357,5 +488,6 @@ pub fn hosted<W: RendererWidget + 'static>(widget: &Rc<RefCell<W>>) -> Hosted<W>
         inner: Rc::clone(widget),
         style: BoxStyle::default(),
         revision: 0,
+        request_focus: false,
     }
 }

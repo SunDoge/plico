@@ -767,6 +767,50 @@ pub trait Widget: Any {
         EventResult::IGNORED
     }
 
+    /// Install host services on an embedded renderer widget.
+    #[doc(hidden)]
+    fn install_host_services(
+        &mut self,
+        _gpu: Option<plico_renderer::source::GpuContext>,
+        _wake: Option<plico_renderer::WakeCallback>,
+        _clicks: plico_renderer::MultiClickSettings,
+    ) {
+    }
+
+    #[doc(hidden)]
+    fn sync_hosted_geometry(
+        &mut self,
+        _geometry: plico_renderer::WidgetGeometry,
+        _time: FrameTime,
+    ) {
+    }
+
+    #[doc(hidden)]
+    fn poll_hosted(&mut self) -> plico_renderer::WidgetChanges {
+        plico_renderer::WidgetChanges::empty()
+    }
+
+    #[doc(hidden)]
+    fn take_hosted_effect(&mut self) -> Option<(u64, plico_renderer::EffectRequest)> {
+        None
+    }
+
+    #[doc(hidden)]
+    fn complete_hosted_effect(
+        &mut self,
+        _instance: u64,
+        _completion: plico_renderer::EffectCompletion,
+    ) {
+    }
+
+    /// Prepare focused text geometry for navigation that depends on the incoming key.
+    fn prepare_for_key_event(&mut self, _text: &mut TextContext, _key: &plico_renderer::KeyEvent) {}
+
+    /// Activate a link in the current accessible text document.
+    fn activate_text_link(&mut self, _revision: u64, _start: usize) -> EventResult {
+        EventResult::IGNORED
+    }
+
     /// Set an accessible selection in a particular document revision.
     fn set_text_selection(&mut self, _revision: u64, _selection: [usize; 2]) -> EventResult {
         EventResult::IGNORED

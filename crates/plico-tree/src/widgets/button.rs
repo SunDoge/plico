@@ -146,6 +146,10 @@ impl Widget for ButtonWidget {
         !self.style.disabled && !self.is_select_option() && !self.semantics.keep_focus
     }
 
+    fn focus_on_pointer(&self) -> bool {
+        self.focusable() && !self.semantics.keep_pointer_focus
+    }
+
     fn interactive(&self) -> bool {
         !self.style.disabled
     }
@@ -401,7 +405,7 @@ impl Widget for ButtonWidget {
             UiEvent::Pointer(ev) => match ev.phase {
                 PointerPhase::Down if ev.button == Some(PointerButton::Primary) => {
                     self.pressed_inside = true;
-                    if self.focusable() {
+                    if self.focus_on_pointer() {
                         cx.focus_self();
                     }
                     EventResult {
@@ -566,6 +570,7 @@ impl Widget for ButtonWidget {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ButtonSemantics {
     keep_focus: bool,
+    keep_pointer_focus: bool,
     group_tab_stop: Option<bool>,
     checked: Option<bool>,
     pressed: Option<bool>,
@@ -719,6 +724,12 @@ impl<'t> Button<'t> {
 
     pub(super) fn split_segment(mut self, tab_stop: bool) -> Self {
         self.semantics.group_tab_stop = Some(tab_stop);
+        self
+    }
+
+    /// Activate with the pointer without taking focus from an editor.
+    pub fn keep_pointer_focus(mut self) -> Self {
+        self.semantics.keep_pointer_focus = true;
         self
     }
 

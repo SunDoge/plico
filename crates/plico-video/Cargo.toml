@@ -11,9 +11,9 @@ default = []
 ui = ["dep:plico-tree"]
 gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:url"]
 gstreamer-wgpu = ["gstreamer", "gstreamer-video/v1_18", "dep:plico-renderer", "dep:plico-wgpu", "dep:wgpu"]
-gstreamer-player = ["gstreamer-wgpu", "dep:plico-desktop"]
+gstreamer-player = ["ui", "gstreamer-wgpu", "dep:plico-desktop"]
 mpv = ["dep:libmpv2", "dep:libmpv2-sys", "dep:plico-renderer"]
-desktop-player = ["mpv", "dep:plico-desktop"]
+desktop-player = ["ui", "mpv", "dep:plico-desktop"]
 mpv-wgpu-gl = [
     "mpv",
     "dep:glow",

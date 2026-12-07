@@ -24,6 +24,11 @@ struct Target {
 
 enum Route {
     View(EffectId),
+    Hosted {
+        node: NodeId,
+        instance: u64,
+        original: EffectId,
+    },
     Menu(Target, Vec<String>),
     NativeMenu {
         anchor: NodeId,
@@ -171,6 +176,32 @@ impl<V: TreeView> TreeSource<V> {
         if let Some(effect) = self.effects.queued.pop_front() {
             return Some(effect);
         }
+        for index in 0..self.tree.inner.hosted.nodes.len() {
+            let node = self.tree.inner.hosted.nodes[index];
+            let Some((instance, mut effect)) = self
+                .tree
+                .inner
+                .pod_mut(node)
+                .widget
+                .as_deref_mut()
+                .and_then(Widget::take_hosted_effect)
+            else {
+                continue;
+            };
+            if let EffectPayload::ContextMenuShow(menu) = &mut effect.payload {
+                menu.window_id = self.effects.window;
+                effect.scope = EffectScope::Window(self.effects.window);
+            }
+            effect.id = self.effects.register(
+                effect.payload.op(),
+                Route::Hosted {
+                    node,
+                    instance,
+                    original: effect.id,
+                },
+            );
+            return Some(effect);
+        }
         let mut effect = self.view.take_effect()?;
         effect.id = self
             .effects
@@ -193,6 +224,24 @@ impl<V: TreeView> TreeSource<V> {
                 completion.id = original;
                 completion.result = result;
                 self.view.complete_effect(completion);
+            }
+            (
+                Route::Hosted {
+                    node,
+                    instance,
+                    original,
+                },
+                result,
+            ) => {
+                let tree = &mut self.tree.inner;
+                if tree.get_pod(node).is_some()
+                    && let Some(widget) = tree.pod_mut(node).widget.as_deref_mut()
+                {
+                    completion.id = original;
+                    completion.result = result;
+                    widget.complete_hosted_effect(instance, completion);
+                    self.poll_hosted_node(node);
+                }
             }
             (
                 Route::NativeMenu {

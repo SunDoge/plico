@@ -20,6 +20,7 @@ use crate::{
 };
 
 mod effects;
+pub(crate) mod hosted;
 
 /// Minimal application contract for `plico-tree` views.
 pub trait TreeView {
@@ -239,6 +240,7 @@ impl<V: TreeView> TreeSource<V> {
             self.tree.needs_rebuild |=
                 self.tree.inner.layout_needs_rebuild | self.tree.refresh_visibility();
         }
+        self.sync_hosted_geometry();
         if scrolled {
             self.tree.inner.retarget_selection_drag();
         }
@@ -246,7 +248,7 @@ impl<V: TreeView> TreeSource<V> {
 
     /// Dispatch a synthetic event and immediately re-settle (for headless tests).
     pub fn dispatch(&mut self, tcx: &mut TextContext, event: UiEvent) -> EventResponse {
-        let _ = self.prepare_for_event(tcx);
+        let _ = self.prepare_for_input(tcx, &event);
         let resp = self.handle_event(event);
         if self.tree.needs_rebuild {
             self.settle();
@@ -258,7 +260,15 @@ impl<V: TreeView> TreeSource<V> {
 
 impl<V: TreeView> FrameSource for TreeSource<V> {
     fn set_multi_click_settings(&mut self, settings: plico_renderer::MultiClickSettings) {
-        self.tree.inner.multi_click_settings = settings.normalized();
+        let settings = settings.normalized();
+        self.tree.inner.multi_click_settings = settings;
+        self.tree.inner.hosted.clicks = settings;
+        self.tree.inner.install_host_services();
+    }
+
+    fn set_gpu_context(&mut self, context: Option<plico_renderer::source::GpuContext>) {
+        self.tree.inner.hosted.gpu = context;
+        self.tree.inner.install_host_services();
     }
 
     fn prepare_for_event(&mut self, tcx: &mut TextContext) -> Result<(), FrameSourceError> {
@@ -285,6 +295,21 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         }
         if self.semantics_enabled && self.last_semantics.is_none() {
             self.last_semantics = Some(self.tree.build_semantic_snapshot());
+        }
+        Ok(())
+    }
+
+    fn prepare_for_input(
+        &mut self,
+        tcx: &mut TextContext,
+        event: &UiEvent,
+    ) -> Result<(), FrameSourceError> {
+        self.prepare_for_event(tcx)?;
+        if let UiEvent::Key(key) = event
+            && let Some(id) = self.tree.focused()
+            && let Some(widget) = self.tree.inner.pod_mut(id).widget.as_deref_mut()
+        {
+            widget.prepare_for_key_event(tcx, key);
         }
         Ok(())
     }
@@ -493,6 +518,13 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             } => self.edit_accessible_widget(target, |widget| {
                 widget.set_text_selection(revision, selection)
             }),
+            SemanticAction::ActivateTextLink {
+                target,
+                revision,
+                start,
+            } => self.edit_accessible_widget(target, |widget| {
+                widget.activate_text_link(revision, start)
+            }),
             SemanticAction::ReplaceText {
                 target,
                 range,
@@ -603,16 +635,15 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
 
     fn set_wake_callback(&mut self, wake: WakeCallback) {
         self.tree.inner.rebuild_inbox.set_wake(wake.clone());
+        self.tree.inner.hosted.wake = Some(wake.clone());
+        self.tree.inner.install_host_services();
         self.view.set_wake_callback(wake);
     }
 
     fn poll_async(&mut self) -> bool {
-        if self.tree.inner.rebuild_inbox.take() | self.view.poll_updates() {
-            self.tree.needs_rebuild = true;
-            true
-        } else {
-            false
-        }
+        let rebuilt = self.tree.inner.rebuild_inbox.take() | self.view.poll_updates();
+        self.tree.needs_rebuild |= rebuilt;
+        rebuilt | self.poll_hosted()
     }
 
     fn take_effect(&mut self) -> Option<EffectRequest> {

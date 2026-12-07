@@ -242,6 +242,7 @@ pub(crate) struct TreeInner {
     pub(crate) relocated_popups: HashMap<NodeId, NodeId>,
     pub(crate) native_menus: crate::widgets::native_menu::NativeMenus,
     pub(crate) embedded_views: crate::embedded_view::EmbeddedViews,
+    pub(crate) hosted: crate::source::hosted::HostedServices,
     pub(crate) semantics_revision: u64,
     pub(crate) announcements: Vec<String>,
     pub(crate) child_scratch: Vec<Vec<(Key, NodeId)>>,
@@ -307,6 +308,7 @@ impl TreeInner {
             overflow_openers: HashMap::new(),
             relocated_popups: HashMap::new(),
             native_menus: Default::default(),
+            hosted: Default::default(),
             embedded_views: Default::default(),
             semantics_revision: 0,
             announcements: Vec::new(),
@@ -446,6 +448,7 @@ impl TreeInner {
             self.image_flights.retain(|(node, _)| *node != id);
             self.pointer_paint.retain(|&node| node != id);
             self.visibility.remove(id);
+            self.hosted.nodes.retain(|&node| node != id);
             self.tooltips.remove(id);
             if self.native_menus.remove(id) {
                 self.tooltips.popup_closed(id);

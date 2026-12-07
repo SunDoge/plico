@@ -147,12 +147,13 @@ cargo test --locked --release -p plico --lib profile_uncached_bitmap_opacity -- 
 ```
 
 The Gallery's `video_profile` example exercises live GStreamer playback
-through a native layout slot and wgpu submission. Pass `--nv12` to compare the
-two-plane path with the default RGBA profile. It waits
-for each submission to complete against a 1:1 offscreen target and prints
-the media timestamps sampled. The elapsed time starts at delivery of a
-decoded bitmap. Software decode runs concurrently while the benchmark
-consumes the latest available frame.
+through a renderer widget in the retained tree and wgpu submission. Pass
+`--nv12` to compare the two-plane path with the default RGBA profile. The
+benchmark waits for each submission to complete against a 1:1 offscreen
+target and prints the media timestamps sampled. `media poll` measures the
+surface consuming the latest decoded frame and includes NV12 texture uploads.
+`--progress-update-ms` limits how often playback status requests a UI
+rebuild. Decoder work runs concurrently and is outside the reported CPU times.
 
 ```sh
 ffmpeg -f lavfi -i testsrc2=size=3840x2160:rate=60 -t 5 \
