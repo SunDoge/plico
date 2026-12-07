@@ -130,7 +130,7 @@ pub(crate) struct WidgetPod {
     pub(crate) layout_hidden: bool,
     pub(crate) world_rect: Rect,
     pub(crate) world_scale: f64,
-    presentation: crate::Presentation,
+    pub(crate) presentation: crate::Presentation,
     pub(crate) dirty: DirtyFlags,
     pub(crate) last_constraints: Option<BoxConstraints>,
     pub(crate) cached_scene: Option<Scene>,

@@ -378,7 +378,7 @@ impl Flex {
     }
 
     #[track_caller]
-    pub(super) fn show_id<R>(
+    pub fn show_id<R>(
         mut self,
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,

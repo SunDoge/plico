@@ -475,6 +475,50 @@ impl TreeSession {
     }
 
     #[napi]
+    pub fn touch_at(
+        &mut self,
+        phase: crate::gestures::TouchPhase,
+        x: f64,
+        y: f64,
+        contact: Option<u32>,
+        primary: Option<bool>,
+    ) -> Result<()> {
+        if !x.is_finite() || !y.is_finite() {
+            return Err(test_error(plico_runtime::testing::Error::PointerPosition));
+        }
+        let phase = match phase {
+            crate::gestures::TouchPhase::Down => plico_renderer::PointerPhase::Down,
+            crate::gestures::TouchPhase::Move => plico_renderer::PointerPhase::Move,
+            crate::gestures::TouchPhase::Up => plico_renderer::PointerPhase::Up,
+            crate::gestures::TouchPhase::Cancel => plico_renderer::PointerPhase::Cancel,
+        };
+        let is_primary = primary.unwrap_or(true);
+        let event = UiEvent::Pointer(plico_renderer::PointerEvent {
+            phase,
+            position: plico_renderer::Point { x, y },
+            button: is_primary.then_some(plico_renderer::PointerButton::Primary),
+            buttons: u32::from(matches!(
+                phase,
+                plico_renderer::PointerPhase::Down | plico_renderer::PointerPhase::Move
+            )),
+            modifiers: plico::Modifiers::empty(),
+            properties: plico_renderer::PointerProperties {
+                id: plico_renderer::PointerId {
+                    lo: contact.unwrap_or(1),
+                    hi: 0,
+                },
+                primary: is_primary,
+                pointer_type: plico_renderer::PointerType::Touch,
+                ..Default::default()
+            },
+        });
+        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
+        self.tester.source.dispatch(&mut self.tester.text, event);
+        self.tester.frame();
+        Ok(())
+    }
+
+    #[napi]
     pub fn drag(&mut self, x: f64, y: f64, to_x: f64, to_y: f64) -> Result<()> {
         if ![x, y, to_x, to_y].into_iter().all(f64::is_finite) {
             return Err(test_error(plico_runtime::testing::Error::PointerPosition));

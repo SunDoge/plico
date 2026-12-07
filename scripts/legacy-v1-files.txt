@@ -26,10 +26,10 @@ apps/gallery/src/component_preview/checkbox__sakuga_slash.rs
 apps/gallery/src/component_preview/cloth_surface.rs
 apps/gallery/src/component_preview_legacy/data_table.rs
 apps/gallery/src/component_preview_legacy/data_table__sectioned.rs
-apps/gallery/src/component_preview/drag_area.rs
-apps/gallery/src/component_preview/drag_area__task_board.rs
-apps/gallery/src/component_preview/draggable.rs
-apps/gallery/src/component_preview/draggable__free.rs
+apps/gallery/src/component_preview_legacy/drag_area.rs
+apps/gallery/src/component_preview_legacy/drag_area__task_board.rs
+apps/gallery/src/component_preview_legacy/draggable.rs
+apps/gallery/src/component_preview_legacy/draggable__free.rs
 apps/gallery/src/component_preview/game_view.rs
 apps/gallery/src/component_preview_legacy/grid_view.rs
 apps/gallery/src/component_preview/inspector.rs
