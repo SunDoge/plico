@@ -47,6 +47,7 @@ impl Patterns {
                     scrolling(ui, self);
                     fields::show(ui, self, view, history, &mut navigation);
                     drag_surface(ui, self);
+                    native_import(ui, self);
                     column().width_full().selectable(true).padding(12.).gap(8.).radius(10.).background(Color::Panel)
                         .show(ui, |ui| {
                         text("Text selection").font_size(16.).weight(650).show(ui);
@@ -318,4 +319,36 @@ fn drag_surface(ui: &mut Ui<'_>, state: &mut Patterns) {
             }
         },
     );
+}
+
+#[rustfmt::skip]
+fn native_import(ui: &mut Ui<'_>, state: &mut Patterns) {
+    use plico::{DropData, DropFormat};
+
+    panel(ui, Some("Import from another app"), None, |ui| {
+        native_drop_target(
+            &[
+                DropFormat::Text,
+                DropFormat::UriList,
+                DropFormat::Html,
+                DropFormat::Png,
+            ],
+            &[],
+        ).width_full().padding(12.).radius(8.).background(Color::Surface).show(ui, |ui, response| {
+            for drop in response.dropped {
+                if let Some(data) = drop.data.into_iter().next() {
+                    state.native_drop = Some(match data {
+                        DropData::Text(text) | DropData::Html(text) => text.to_string(),
+                        DropData::Uris(uris) => uris.join(", "),
+                        DropData::Png(bytes) => format!("PNG ({} bytes)", bytes.len()),
+                    });
+                }
+            }
+            if response.over.is_some() {
+                text("Release to import").color(Color::Accent).show(ui);
+            } else {
+                text(state.native_drop.as_deref().unwrap_or("Drop text, files, HTML or PNG")).ellipsis(true).show(ui);
+            }
+        });
+    });
 }

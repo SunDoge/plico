@@ -250,6 +250,7 @@ pub(crate) struct TreeInner {
     // A projected toolbar command opens its original menu from the visible overflow button.
     pub(crate) overflow_openers: HashMap<NodeId, NodeId>,
     pub(crate) relocated_popups: HashMap<NodeId, NodeId>,
+    pub(crate) native_drops: crate::native_drop::NativeDrops,
     pub(crate) native_menus: crate::widgets::native_menu::NativeMenus,
     pub(crate) embedded_views: crate::embedded_view::EmbeddedViews,
     pub(crate) hosted: crate::source::hosted::HostedServices,
@@ -318,6 +319,7 @@ impl TreeInner {
             menu_search: None,
             overflow_openers: HashMap::new(),
             relocated_popups: HashMap::new(),
+            native_drops: Default::default(),
             native_menus: Default::default(),
             hosted: Default::default(),
             embedded_views: Default::default(),
@@ -462,6 +464,7 @@ impl TreeInner {
             self.visibility.remove(id);
             self.hosted.nodes.retain(|&node| node != id);
             self.tooltips.remove(id);
+            self.native_drops.remove(id);
             if self.native_menus.remove(id) {
                 self.tooltips.popup_closed(id);
             }
@@ -1493,6 +1496,7 @@ impl Tree {
         self.inner.validate_modal_text_selection();
         if moved || self.inner.layout_runs != 0 {
             self.inner.refresh_tooltips();
+            self.inner.layout_needs_rebuild |= self.inner.refresh_native_drop();
         }
     }
 

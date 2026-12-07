@@ -386,7 +386,7 @@ Gallery 的 **Build table** 可切换单元格选择、表内重排和拖到接�
 按 Escape 取消时不会产生释放坐标。拖到滚动区边缘时，滚动会更新指针下的目标。
 Gallery 的 **Drag and drop** 展示普通控件之间的拖放。
 
-桌面组件可用 `cx.native_drop(formats, actions)` 接收系统拖入的纯文本、URI 列表、HTML 或 PNG。HTML 以字符串交付，PNG 保留编码后的字节。
+Tree 桌面组件可以用 `native_drop_target(formats, actions).show(ui, |ui, response| { … })` 接收系统拖入的纯文本、URI 列表、HTML 或 PNG。`response.over` 是当前悬停的拖放提议，`response.dropped` 交付本次声明收到的内容。HTML 以字符串交付，PNG 保留编码后的字节。旧 immediate API 的入口是 `cx.native_drop(formats, actions)`。
 `over` 提供格式和系统建议的操作。宿主在释放后读取匹配的表示，按接收方的
 格式顺序一次交付给接收控件。分段读取会等待后续数据，任一格式读取失败会放弃整次交付。
 释放时，系统报告的操作必须被目标接受，运行时从内向外寻找匹配的控件。

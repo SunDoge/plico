@@ -49,6 +49,7 @@ pub mod liquid;
 mod loading;
 mod menu;
 pub mod mobile;
+pub(crate) mod native_drop;
 pub(crate) mod native_menu;
 mod navigation;
 mod number_input;
@@ -134,6 +135,7 @@ pub use kit::{
 };
 pub use loading::{LoadingIndicator, LoadingKind, LoadingOptions, loading_indicator};
 pub use menu::{Menu, MenuItem, menu};
+pub use native_drop::{NativeDropTarget, NativeDropTargetResponse, native_drop_target};
 pub use native_menu::{NativeMenuButton, native_menu_button};
 pub use navigation::{
     Breadcrumbs, Sidebar, SidebarChoice, SidebarEntry, SidebarSection, back_button, breadcrumbs,

@@ -708,6 +708,13 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 };
             }
         }
+        if let UiEvent::NativeDrag(event) = event {
+            let response = self.tree.inner.handle_native_drop(event);
+            if response.request_redraw {
+                self.request_rebuild();
+            }
+            return response;
+        }
         if !cfg!(target_arch = "wasm32")
             && self.tree.context_menu_request(&event).is_none()
             && let Some(response) = self.open_text_menu(&event)
