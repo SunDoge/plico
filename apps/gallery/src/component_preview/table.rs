@@ -1,25 +1,31 @@
-use plico::{prelude::*, widgets::TableColumn};
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let selected = cx.state(|| "router");
-    let columns = [
-        TableColumn::new("Project", 2.),
-        TableColumn::new("Status", 1.),
-    ];
-    column(cx).width_percent(100.).max_width(Length::Px(420.)) + |cx| {
-        table_header(cx, &columns);
-        for (id, name, status) in [
-            ("router", "Router", "Active"),
-            ("cache", "Resource cache", "Review"),
-            ("editor", "Editor", "Paused"),
-        ] {
-            cx.keyed(id, |cx| {
-                if table_row(cx, name, selected.get() == id, &columns, &[name, status]).clicked() {
-                    selected.set(id);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || "router",
+        |selected, ui| {
+            let columns = [
+                TableColumn::new("Project", 2.),
+                TableColumn::new("Status", 1.),
+            ];
+            let mut next = *selected;
+            column().width_full().max_width(Length::Px(420.)).show(ui, |ui| {
+                table_header(ui, &columns);
+                for (id, name, status) in [
+                    ("router", "Router", "Active"),
+                    ("cache", "Resource cache", "Review"),
+                    ("editor", "Editor", "Paused"),
+                ] {
+                    if table_row(ui, id, next == id, &columns, &[name, status]) {
+                        next = id;
+                    }
                 }
             });
-        }
-    };
+            if next != *selected {
+                *selected = next;
+                ui.request_rebuild();
+            }
+        },
+    );
 }

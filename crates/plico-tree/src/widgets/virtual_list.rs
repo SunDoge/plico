@@ -55,3 +55,35 @@ pub(super) fn virtual_rows<K: Hash>(
         }
     })
 }
+
+/// Display a window of mixed-height rows measured as they become visible.
+#[track_caller]
+#[rustfmt::skip]
+pub fn variable_virtual_list<K: Hash>(
+    ui: &mut Ui<'_>,
+    count: usize,
+    estimated_height: f32,
+    viewport_height: f32,
+    row_key: impl Fn(usize) -> K,
+    mut render_row: impl FnMut(&mut Ui<'_>, usize),
+) {
+    const OVERSCAN: usize = 3;
+    let est = estimated_height.max(1.);
+    let viewport = viewport_height.max(est);
+    let window_rows = (viewport / est).ceil() as usize;
+    scroll().width_full().height(viewport).show_virtual(ui, est, |ui, first_visible| {
+        let first = first_visible.saturating_sub(OVERSCAN).min(count);
+        let end = first.saturating_add(window_rows.saturating_add(OVERSCAN * 2)).min(count);
+        if first != 0 {
+            box_().width_full().height(first as f32 * est).show(ui);
+        }
+        for index in first..end {
+            column().key(row_key(index)).width_full().show(ui, |ui| {
+                render_row(ui, index);
+            });
+        }
+        if end < count {
+            box_().width_full().height((count - end) as f32 * est).show(ui);
+        }
+    });
+}

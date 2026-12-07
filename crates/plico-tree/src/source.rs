@@ -269,6 +269,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 self.tree.needs_paint = true;
             }
         }
+        if self.semantics_enabled && self.last_semantics.is_none() {
+            self.last_semantics = Some(self.tree.build_semantic_snapshot());
+        }
         Ok(())
     }
 

@@ -31,7 +31,7 @@ apps/gallery/src/component_preview/drag_area__task_board.rs
 apps/gallery/src/component_preview/draggable.rs
 apps/gallery/src/component_preview/draggable__free.rs
 apps/gallery/src/component_preview/game_view.rs
-apps/gallery/src/component_preview/grid_view.rs
+apps/gallery/src/component_preview_legacy/grid_view.rs
 apps/gallery/src/component_preview/inspector.rs
 apps/gallery/src/component_preview/liquid_action.rs
 apps/gallery/src/component_preview/liquid_buttons.rs
@@ -71,14 +71,14 @@ apps/gallery/src/component_preview_legacy/router_navigation.rs
 apps/gallery/src/component_preview/slide_to_confirm.rs
 apps/gallery/src/component_preview/slider__sakuga_speed.rs
 apps/gallery/src/component_preview/switch__sakuga_splash.rs
-apps/gallery/src/component_preview/table.rs
+apps/gallery/src/component_preview_legacy/table.rs
 apps/gallery/src/component_preview/text_input__sakuga_dust.rs
 apps/gallery/src/component_preview_legacy/timeline.rs
 apps/gallery/src/component_preview_legacy/toast.rs
 apps/gallery/src/component_preview/toast__sakuga_streak.rs
 apps/gallery/src/component_preview/tooltip__sakuga_speech.rs
 apps/gallery/src/component_preview_legacy/tree.rs
-apps/gallery/src/component_preview/variable_virtual_list.rs
+apps/gallery/src/component_preview_legacy/variable_virtual_list.rs
 apps/gallery/src/component_preview/video.rs
 apps/gallery/src/component_preview/video/frames.rs
 apps/gallery/src/component_preview/video/gstreamer.rs

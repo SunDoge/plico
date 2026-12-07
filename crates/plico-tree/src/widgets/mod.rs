@@ -67,6 +67,7 @@ mod time_input;
 pub mod toggle;
 pub(crate) mod toolbar;
 mod tree;
+mod virtual_grid;
 mod virtual_list;
 
 pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
@@ -141,7 +142,8 @@ pub use time_input::{TimeInput, time_input};
 pub use toggle::{CheckboxValue, Toggle, ToggleWidget, checkbox, switch};
 pub use toolbar::{Toolbar, toolbar};
 pub use tree::{tree, tree_item};
-pub use virtual_list::virtual_list;
+pub use virtual_grid::{VirtualGridView, virtual_grid_view};
+pub use virtual_list::{variable_virtual_list, virtual_list};
 
 pub mod web_view;
 pub use web_view::web_view;

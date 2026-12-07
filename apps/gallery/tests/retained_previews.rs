@@ -104,6 +104,9 @@ fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
         ("tabs--sakuga-streak", "Project"),
         ("tooltip", "Export"),
         ("tooltip--popup", "Settings"),
+        ("grid-view", "Project 1"),
+        ("table", "Router"),
+        ("variable-virtual-list", "Build 1"),
         ("virtual-list", "Build 1"),
     ] {
         let preview = ComponentPreview::from_slug(slug).unwrap();
