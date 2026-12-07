@@ -117,3 +117,18 @@ fn reveal_and_truncation_recompute_the_window_in_the_same_frame() {
     assert_eq!(test.find("Row 0").unwrap().bounds[1], 0.);
     assert!(!test.has_text("Row 79"));
 }
+
+#[test]
+fn a_large_wheel_delta_replaces_the_visible_rows_without_mounting_the_list() {
+    let mut test = mount(None);
+    assert!(test.find("Row 0").is_some());
+
+    wheel(&mut test, 5_000.);
+    test.frame();
+
+    // A 5,000 px displacement lands partway into row 166 at 30 px per row.
+    let row = test.find("Row 167").unwrap();
+    assert_eq!(row.bounds[1], 10.);
+    assert!(test.find("Row 0").is_none());
+    assert!(test.semantics().nodes.len() < 32);
+}

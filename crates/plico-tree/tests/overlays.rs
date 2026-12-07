@@ -397,3 +397,71 @@ fn rtl_split_button_mirrors_navigation_and_can_disable_only_its_main_action() {
     t.press_key("ArrowDown");
     assert!(t.view().open);
 }
+
+#[test]
+fn pointer_events_show_and_hide_a_tooltip_from_an_anchor_descendant_without_redeclaring() {
+    use plico_renderer::{Point, PointerEvent, PointerPhase, SemanticRole, UiEvent};
+    use std::time::Duration;
+
+    #[derive(Default)]
+    struct Tooltips {
+        declarations: usize,
+    }
+
+    impl TreeView for Tooltips {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.declarations += 1;
+            column().size_full().padding(20.).show(ui, |ui| {
+                column()
+                    .size(140., 40.)
+                    .group("Tooltip anchor")
+                    .tooltip("Open the project")
+                    .show(ui, |ui| {
+                        button("Open").show(ui);
+                    });
+            });
+        }
+    }
+
+    let mut tester = TreeTester::new(Tooltips::default());
+    let open = tester.find("Open").unwrap().bounds;
+    let declarations = tester.view().declarations;
+    let tip_bounds = |tester: &TreeTester<Tooltips>| {
+        tester
+            .semantics()
+            .nodes
+            .iter()
+            .find(|node| node.role == SemanticRole::Tooltip)
+            .expect("tooltip is an accessible description")
+            .bounds
+    };
+    let send_move = |tester: &mut TreeTester<Tooltips>, x: f64, y: f64| {
+        tester.source.dispatch(
+            &mut tester.text,
+            UiEvent::Pointer(PointerEvent {
+                phase: PointerPhase::Move,
+                position: Point { x, y },
+                button: None,
+                buttons: 0,
+                modifiers: Default::default(),
+                properties: Default::default(),
+            }),
+        );
+        tester.frame();
+    };
+    assert_eq!(tip_bounds(&tester), [0.; 4]);
+    send_move(
+        &mut tester,
+        f64::from((open[0] + open[2]) * 0.5),
+        f64::from((open[1] + open[3]) * 0.5),
+    );
+    tester.advance(Duration::from_millis(599));
+    assert_eq!(tip_bounds(&tester), [0.; 4]);
+    tester.advance(Duration::from_millis(1));
+    let tip = tip_bounds(&tester);
+    assert!(tip[2] > tip[0] && tip[3] > tip[1]);
+
+    send_move(&mut tester, 650., 500.);
+    assert_eq!(tip_bounds(&tester), [0.; 4]);
+    assert_eq!(tester.view().declarations, declarations);
+}
