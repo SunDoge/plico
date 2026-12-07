@@ -74,24 +74,6 @@ pub(crate) fn impact_demo(ui: &mut Ui<'_>) {
     );
 }
 
-pub(crate) fn checkbox_demo(ui: &mut Ui<'_>) {
-    ui.local(
-        || (false, None::<Duration>),
-        |(checked, burst), ui| {
-            stage(ui, |ui| {
-                canvas((*burst, VIOLET), paint_burst)
-                    .size(WIDTH, HEIGHT)
-                    .absolute(0., 0.)
-                    .show(ui);
-                if checkbox("Remember me", &mut *checked).show(ui).changed() {
-                    *burst = Some(ui.now());
-                    ui.request_rebuild();
-                }
-            });
-        },
-    );
-}
-
 pub(crate) fn progress_demo(ui: &mut Ui<'_>) {
     ui.local(
         || (false, None::<Duration>, 0.0f64),

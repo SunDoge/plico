@@ -13,14 +13,15 @@ mod speed_slider;
 mod splash_switch;
 mod tooltip;
 
+pub(super) use checkbox::preview as retained_checkbox_demo;
 pub(super) use overlays::streak_toast;
 pub(super) use progress::storm_progress;
 pub(super) use retained_demos::{
-    checkbox_demo as retained_checkbox_demo, impact_demo as retained_impact_demo,
-    input_demo as retained_input_demo, progress_demo as retained_progress_demo,
-    radio_demo as retained_radio_demo, rating_demo as retained_rating_demo,
-    slider_demo as retained_slider_demo, switch_demo as retained_switch_demo,
-    toast_demo as retained_toast_demo, tooltip_demo as retained_tooltip_demo,
+    impact_demo as retained_impact_demo, input_demo as retained_input_demo,
+    progress_demo as retained_progress_demo, radio_demo as retained_radio_demo,
+    rating_demo as retained_rating_demo, slider_demo as retained_slider_demo,
+    switch_demo as retained_switch_demo, toast_demo as retained_toast_demo,
+    tooltip_demo as retained_tooltip_demo,
 };
 pub(super) use retained_tabs::preview as retained_tabs_demo;
 pub(super) use tooltip::speech_tooltip;

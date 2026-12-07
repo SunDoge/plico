@@ -4,7 +4,7 @@ use std::{borrow::Cow, cell::RefCell, hash::Hash, time::Duration};
 
 use kurbo::Affine;
 use plico::SvgAsset;
-use plico_renderer::{Scene, SemanticNode, SemanticRole, svg::SvgImage};
+use plico_renderer::{PictureSource, Scene, SemanticNode, SemanticRole, svg::SvgImage};
 
 use super::picture_motion::PictureMotion;
 
@@ -20,6 +20,7 @@ pub struct SvgWidget {
     width: f32,
     height: f32,
     width_full: bool,
+    rotation_ticks: u16,
     color: Color,
     cache: RefCell<Option<(u32, Option<SvgImage>)>>,
     motion: PictureMotion<SvgImage>,
@@ -100,7 +101,17 @@ impl Widget for SvgWidget {
                             None,
                         );
                     }
-                    scene.draw_svg(img.document().clone(), transform);
+                    let document = img.document().clone();
+                    if self.rotation_ticks == 0 {
+                        scene.draw_svg(document, transform);
+                    } else {
+                        scene.draw_filtered_picture(
+                            PictureSource::RotatedSvg(document, self.rotation_ticks),
+                            transform,
+                            None,
+                            false,
+                        );
+                    }
                     if alpha < 1. {
                         scene.pop_layer();
                     }
@@ -127,6 +138,7 @@ pub struct Svg<'t> {
     width: f32,
     height: f32,
     width_full: bool,
+    rotation_ticks: u16,
     color: Color,
     label: Option<String>,
     animate: bool,
@@ -148,6 +160,14 @@ impl<'t> Svg<'t> {
 
     pub fn width_full(mut self) -> Self {
         self.width_full = true;
+        self
+    }
+
+    /// Rotate artwork about its center without changing its layout bounds.
+    pub fn rotate(mut self, degrees: f32) -> Self {
+        if degrees.is_finite() {
+            self.rotation_ticks = (degrees.rem_euclid(360.) * 16.).round() as u16 % 5760;
+        }
         self
     }
 
@@ -189,6 +209,7 @@ impl WidgetSpec for Svg<'_> {
                 width: self.width,
                 height: self.height,
                 width_full: self.width_full,
+                rotation_ticks: self.rotation_ticks,
                 color: self.color,
                 cache: RefCell::default(),
                 motion: PictureMotion::default(),
@@ -221,6 +242,10 @@ impl WidgetSpec for Svg<'_> {
             widget.icon = self.icon;
             dirty |= DirtyFlags::PAINT;
         }
+        if widget.rotation_ticks != self.rotation_ticks {
+            widget.rotation_ticks = self.rotation_ticks;
+            dirty |= DirtyFlags::PAINT;
+        }
         if widget.label != self.label {
             widget.label = self.label;
             dirty |= DirtyFlags::ACCESS;
@@ -238,6 +263,7 @@ pub fn svg(asset: &SvgAsset) -> Svg<'static> {
         width: 16.,
         height: 16.,
         width_full: false,
+        rotation_ticks: 0,
         color: Color::Foreground,
         label: None,
         animate: false,
@@ -264,6 +290,7 @@ pub fn svg_source<'t>(source: impl Into<Cow<'t, str>>) -> Svg<'t> {
         width: 16.,
         height: 16.,
         width_full: false,
+        rotation_ticks: 0,
         color: Color::Foreground,
         label: None,
         animate: false,

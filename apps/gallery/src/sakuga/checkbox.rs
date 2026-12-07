@@ -1,5 +1,7 @@
 //! Checkbox timing and impact geometry from Sakuga VFX's checkbox.js and core.js.
 mod effects;
+mod retained;
+pub(crate) use retained::preview;
 
 use super::{
     INK, LAVENDER, PAPER, PINK,
@@ -38,16 +40,7 @@ pub(crate) fn slash_checkbox(cx: &mut UiContext, label: &str, checked: &mut bool
         checkbox_base(cx, label, checked).focus_ring(false).absolute(48., 93.).width(168.).height(46.)
             .children(|cx, response| {
             if response.changed() && !calm {
-                let previous = change.get();
-                let next = Change {
-                    at: now,
-                    checked: response.checked(),
-                    sequence: previous.map_or(1, |c| c.sequence.wrapping_add(1)),
-                    previous_reveal: previous.map_or(f64::from(!response.checked()), |c| {
-                        check_reveal(c, now.saturating_sub(c.at).as_secs_f64())
-                    }),
-                    velocity: previous.map_or(0., |c| checkbox_spring(c, now.saturating_sub(c.at)).1),
-                };
+                let next = Change::next(change.get(), response.checked(), now);
                 change.set(Some(next));
                 impacts.update(|active| active.push(next));
             }
@@ -85,6 +78,20 @@ pub(crate) fn slash_checkbox(cx: &mut UiContext, label: &str, checked: &mut bool
 }
 
 impl Change {
+    fn next(previous: Option<Self>, checked: bool, now: Duration) -> Self {
+        Self {
+            at: now,
+            checked,
+            sequence: previous.map_or(1, |change| change.sequence.wrapping_add(1)),
+            previous_reveal: previous.map_or(f64::from(!checked), |change| {
+                check_reveal(change, now.saturating_sub(change.at).as_secs_f64())
+            }),
+            velocity: previous.map_or(0., |change| {
+                checkbox_spring(change, now.saturating_sub(change.at)).1
+            }),
+        }
+    }
+
     fn life(self) -> f64 {
         if self.checked { 0.98 } else { 0.4 }
     }
@@ -109,34 +116,44 @@ fn impact(cx: &mut UiContext, change: Change) {
         return;
     };
     let mut art = Drawing::default();
-    if change.checked {
-        effects::slash(&mut art, Point::new(CENTER.x + 8., CENTER.y + 2.), 150., -0.42, 13., t / 0.5);
-        effects::slash(&mut art, Point::new(CENTER.x - 6., CENTER.y + 12.), 110., 2.72, 7., t / 0.55);
-        effects::speed_lines(&mut art, Point::new(CENTER.x - 34., CENTER.y + 26.), t, change.sequence);
-        effects::crystal_shards(&mut art, CENTER, t, change.sequence);
-        effects::sparkle(&mut art, Point::new(CENTER.x + 24., CENTER.y - 22.), t - 0.38);
-    } else {
-        Smoke {
-            size: 7.,
-            lobes: 3,
-            life: 0.4,
-            velocity: [0., -18.],
-        }.draw(&mut art, CENTER, t, change.sequence);
-    }
+    paint_impact(&mut art, change, t);
     column(cx).absolute(0., 0.).width(264.).height(218.).children(|cx| cx.draw(art));
     if change.checked && t < 0.95 {
         dotted_word(cx, t);
     }
 }
 
+#[rustfmt::skip]
+fn paint_impact(art: &mut Drawing, change: Change, t: f64) {
+    if change.checked {
+        effects::slash(art, Point::new(CENTER.x + 8., CENTER.y + 2.), 150., -0.42, 13., t / 0.5);
+        effects::slash(art, Point::new(CENTER.x - 6., CENTER.y + 12.), 110., 2.72, 7., t / 0.55);
+        effects::speed_lines(art, Point::new(CENTER.x - 34., CENTER.y + 26.), t, change.sequence);
+        effects::crystal_shards(art, CENTER, t, change.sequence);
+        effects::sparkle(art, Point::new(CENTER.x + 24., CENTER.y - 22.), t - 0.38);
+    } else {
+        Smoke {
+            size: 7.,
+            lobes: 3,
+            life: 0.4,
+            velocity: [0., -18.],
+        }.draw(art, CENTER, t, change.sequence);
+    }
+}
+
 fn face(scale: f64, reveal: f64, focused: bool) -> Drawing {
+    let mut art = Drawing::default();
+    paint_face(&mut art, scale, reveal, focused);
+    art
+}
+
+fn paint_face(art: &mut Drawing, scale: f64, reveal: f64, focused: bool) {
     let pose = Affine::translate((19., 19.))
         * Affine::rotate(((1. - scale) * 20.).to_radians())
         * Affine::scale(scale)
         * Affine::translate((-19., -19.));
     let outline =
         |inset: f64| Rect::new(inset, inset, 38. - inset, 38. - inset).to_rounded_rect(9. - inset);
-    let mut art = Drawing::default();
     art.fill(
         pose * Affine::translate((6., 7.)) * outline(0.).to_path(0.05),
         LAVENDER,
@@ -165,7 +182,6 @@ fn face(scale: f64, reveal: f64, focused: bool) -> Drawing {
         }
         art.stroke(tick, INK, 4.6 * 1.3 * scale);
     }
-    art
 }
 
 fn check_reveal(change: Change, age: f64) -> f64 {
@@ -195,14 +211,19 @@ fn check_reveal(change: Change, age: f64) -> f64 {
 #[component]
 #[rustfmt::skip]
 fn dotted_word(cx: &mut UiContext, t: f64) {
+    let [x, y, w, h, rotation] = word_pose(t);
+    column(cx).absolute(x - w / 2., y - h / 2.).width(w).height(h) + |cx| {
+        svg(cx, &DOTTED_ZUZA).size(w, h).rotate(rotation);
+    };
+}
+
+fn word_pose(t: f64) -> [f32; 5] {
     let (scale, _) = sample_spring([0.2, 0.], WORD_SPRING, 1., t);
     let fade = 1. - ((t / 0.95 - 0.86) / 0.14).clamp(0., 1.).powi(3);
     let s = 112. / 520. * scale * fade;
     let (w, h) = ((568. * s) as f32, (335. * s) as f32);
     let x = (CENTER.x + 30. + (t * 31.).sin() * 0.8) as f32;
     let y = (CENTER.y - 62. + (t * 27.).cos() * 0.8) as f32;
-    column(cx).absolute(x - w / 2., y - h / 2.).width(w).height(h) + |cx| {
-        let rotation = (-0.12 + (t * 6.).sin() * 0.03).to_degrees() as f32;
-        svg(cx, &DOTTED_ZUZA).size(w, h).rotate(rotation);
-    };
+    let rotation = (-0.12 + (t * 6.).sin() * 0.03).to_degrees() as f32;
+    [x, y, w, h, rotation]
 }

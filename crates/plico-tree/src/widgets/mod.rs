@@ -80,7 +80,9 @@ pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
 pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
 pub use avatar::{Avatar, avatar};
 pub use backdrop::{Backdrop, backdrop_blur, scroll_edge};
-pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base, switch_base};
+pub use button::{
+    Button, ButtonVariant, ButtonWidget, button, button_base, checkbox_base, switch_base,
+};
 pub use calendar::{Calendar, CalendarResponse, calendar};
 pub use canvas::{Canvas, CanvasFrame, canvas};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
