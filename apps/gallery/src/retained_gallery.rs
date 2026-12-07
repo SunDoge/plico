@@ -33,6 +33,9 @@ pub struct RetainedGallery {
     images: crate::images::retained::ImagesPage,
     pub game2048: crate::game2048::Game,
     pub mines: crate::mines::Mines,
+    pub markdown_chat: crate::markdown_chat::Chat,
+    #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+    effects_queue: plico_desktop::EffectQueue,
     pub node_editor: crate::node_editor_demo::NodeEditorDemo,
     mines_key: Option<String>,
 }
@@ -66,6 +69,15 @@ impl TreeView for RetainedGallery {
             self.images.drop_memory();
         }
         false
+    }
+
+    #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+    fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
+        if let Some(url) = self.markdown_chat.open_url.take() {
+            self.effects_queue
+                .push(plico_desktop::EffectPayload::OpenUrl { url });
+        }
+        self.effects_queue.pop()
     }
 
     fn on_unhandled_key(&mut self, event: &plico::KeyEvent) -> bool {
@@ -110,6 +122,7 @@ impl TreeView for RetainedGallery {
             Page::Layout => self.layout.show(ui, language),
             Page::Lists => self.lists.show(ui, language),
             Page::TreeView => self.tree.show(ui, language),
+            Page::Markdown => self.markdown_chat.show_retained(ui, language),
             Page::NodeEditor => self.node_editor.show_retained(ui),
             Page::DataTable => self.table.show_retained(ui, language),
             Page::Charts => self.charts.show(ui),

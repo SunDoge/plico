@@ -6,6 +6,8 @@ use plico_markdown::{
 };
 use std::time::Duration;
 
+mod retained;
+
 pub const REPLY: &str = "# A small interface, in motion\n\n> [!NOTE]\n> A good streaming reply should feel **calm and readable**, even when the network delivers a sudden burst. This paragraph keeps *emphasis* and `inline code` inside one shaped text node. [^reveal]\n\n[Go to the end](#%5Estream-end) · [Email example](mailto:hello@example.org?subject=Markdown)\n\n## Built for real text\n\n中文也可以逐步显示。组合字符 e\u{301} 和 emoji 👩‍💻 会以完整的字素显示，而不是拆成几个闪烁的字符。\n\n| [Check](https://commonmark.org/ \"CommonMark specification\") | During reveal | Samples |\n| :--- | :---: | ---: |\n| Paragraph layout | Stable | 6 |\n| **Unicode** boundaries | Preserved | 128 |\n| `inline code` | Preserved | 42 |\n\n- [x] Keep earlier paragraphs in place.\n- [ ] Let new content arrive at a steady pace.\n- Stop following when the reader scrolls up.\n\n```rust\nfn reply(cx: &mut UiContext, message: &mut Stream) {\n    message.show(cx);\n}\n```\n\n> ## When the stream ends\n>\n> The ~~first draft~~ edited reply keeps revealing until it catches up. The interface then rests: no background animation loop.\n\nYou can replay this answer, pause its arrival, or deliver the rest in one burst.\n\n[^reveal]: The host clock delivers complete graphemes.\n";
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -20,6 +22,8 @@ pub struct Chat {
     previous_offset: f32,
     previous_shown: usize,
     mode: usize,
+    #[serde(skip)]
+    pub(crate) open_url: Option<String>,
 }
 impl Default for Chat {
     fn default() -> Self {
@@ -33,6 +37,7 @@ impl Default for Chat {
             previous_offset: 0.,
             previous_shown: 0,
             mode: 0,
+            open_url: None,
         }
     }
 }
@@ -42,12 +47,7 @@ impl Chat {
         self.sent = REPLY.len();
         self.stream.finish();
     }
-    #[component]
-    #[rustfmt::skip]
-    pub fn show(&mut self, cx: &mut UiContext) {
-        let l = cx.localizer();
-        let now = cx.now();
-        let mut resume_follow = false;
+    fn advance_arrival(&mut self, now: Duration) {
         if let Some(last) = self.last
             && !self.paused
         {
@@ -67,6 +67,14 @@ impl Chat {
                 self.stream.finish();
             }
         }
+    }
+    #[component]
+    #[rustfmt::skip]
+    pub fn show(&mut self, cx: &mut UiContext) {
+        let l = cx.localizer();
+        let now = cx.now();
+        let mut resume_follow = false;
+        self.advance_arrival(now);
         text(cx, l.text("markdown-chat", "Markdown chat")).font_size(28).weight(750);
         text(
             cx,

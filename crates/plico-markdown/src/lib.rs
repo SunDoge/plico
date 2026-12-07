@@ -16,6 +16,7 @@ use blocks::parse;
 pub use link::{
     LinkHandler, LinkHandlers, LinkMenuHandler, LinkPreview, LinkPreviewContent, LinkPreviewFactory,
 };
+mod retained;
 mod table;
 mod task;
 pub use table::{Table, TableRow};
@@ -269,6 +270,8 @@ pub struct Stream {
     document: Document,
     #[serde(skip)]
     pending_anchor: Option<String>,
+    #[serde(skip)]
+    pending_reference: Option<usize>,
 }
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
@@ -300,6 +303,7 @@ impl TryFrom<StreamSnapshot> for Stream {
             reduced_motion: value.reduced_motion,
             document: Document::default(),
             pending_anchor: None,
+            pending_reference: None,
         })
     }
 }
@@ -315,6 +319,7 @@ impl Default for Stream {
             reduced_motion: false,
             document: Document::default(),
             pending_anchor: None,
+            pending_reference: None,
         }
     }
 }
@@ -387,11 +392,15 @@ impl Stream {
     }
     /// Advance using logical time. Network completion does not skip pending reveal.
     pub fn tick(&mut self, now: Duration) {
+        self.tick_with_motion_preference(now, false);
+    }
+
+    fn tick_with_motion_preference(&mut self, now: Duration, reduce_motion: bool) {
         let dt = self
             .last
             .map_or(0., |last| now.saturating_sub(last).as_secs_f64());
         self.last = Some(now);
-        if self.reduced_motion || self.unit == RevealUnit::AtOnce {
+        if reduce_motion || self.reduced_motion || self.unit == RevealUnit::AtOnce {
             self.shown = self.received.len();
         } else {
             let pending = &self.received[self.shown..];

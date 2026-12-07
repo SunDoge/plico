@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 plico.workspace = true
+plico-tree.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 unicode-segmentation = "1.12"
 unicode-general-category = "1.1"

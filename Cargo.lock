@@ -8430,6 +8430,7 @@ dependencies = [
  "plico-editor",
  "plico-renderer",
  "plico-runtime",
+ "plico-tree",
  "pulldown-cmark",
  "serde",
  "serde_json",

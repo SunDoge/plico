@@ -9,9 +9,9 @@ use std::{iter::Peekable, ops::Range, time::Duration};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct List {
-    start: Option<u64>,
-    delimiter: char,
-    tight: bool,
+    pub(super) start: Option<u64>,
+    pub(super) delimiter: char,
+    pub(super) tight: bool,
 }
 
 pub(super) fn parse<'a>(

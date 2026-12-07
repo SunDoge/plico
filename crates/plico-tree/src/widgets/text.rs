@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use kurbo::{Affine, Rect};
 use peniko::Fill;
+use plico::{InlineLink, InlineLinkActivation};
 use plico_renderer::{
-    Scene,
+    PointerButton, PointerPhase, Scene, UiEvent,
     paragraph::ParagraphLayout,
     style::TextAlign,
     text::{TextRun, brush_for_color, layout_text_styled_overflow, runs_for_spans},
@@ -17,7 +18,10 @@ use crate::{
     key::Key,
     style::{Color, resolve_color},
     ui::Ui,
-    widget::{BoxConstraints, DirtyFlags, LayoutCx, PaintCx, Size, Widget, WidgetSpec},
+    widget::{
+        BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Size, Widget,
+        WidgetSpec,
+    },
 };
 
 /// Retained text widget caching its string and style.
@@ -35,8 +39,57 @@ pub struct TextWidget {
     heading: Option<u8>,
     ellipsis: bool,
     spans: Box<[plico::TextSpan]>,
+    links: Option<Box<TextLinks>>,
     last_max_width: Option<f32>,
     selection_layout: Option<Arc<parley::Layout<[u8; 4]>>>,
+}
+
+struct TextLinks {
+    links: Box<[InlineLink]>,
+    regions: Vec<(usize, Rect)>,
+    pressed: Option<usize>,
+    activated: Option<usize>,
+}
+
+impl TextLinks {
+    fn new(links: &[InlineLink]) -> Option<Box<Self>> {
+        (!links.is_empty()).then(|| {
+            Box::new(Self {
+                links: links.into(),
+                regions: Vec::new(),
+                pressed: None,
+                activated: None,
+            })
+        })
+    }
+
+    fn at(&self, point: kurbo::Point) -> Option<usize> {
+        self.regions
+            .iter()
+            .find_map(|&(index, rect)| rect.contains(point).then_some(index))
+    }
+
+    fn layout(&mut self, layout: &ParagraphLayout, text: &str) {
+        self.regions.clear();
+        for (index, link) in self.links.iter().enumerate() {
+            let range = link.range();
+            if link.can_activate()
+                && !range.is_empty()
+                && text.is_char_boundary(range.start)
+                && text.is_char_boundary(range.end)
+            {
+                self.regions
+                    .extend(
+                        layout
+                            .selection_rects(range)
+                            .into_iter()
+                            .map(|[x0, y0, x1, y1]| {
+                                (index, Rect::new(x0.into(), y0.into(), x1.into(), y1.into()))
+                            }),
+                    );
+            }
+        }
+    }
 }
 
 impl TextWidget {
@@ -112,6 +165,9 @@ impl Widget for TextWidget {
             self.ellipsis,
         );
         let size = Size::new(layout.width().ceil(), layout.height().ceil());
+        if let Some(links) = &mut self.links {
+            links.layout(&ParagraphLayout::Parley(layout.clone()), &self.content);
+        }
         self.selection_layout = Some(layout);
         constraints.constrain(size)
     }
@@ -161,6 +217,39 @@ impl Widget for TextWidget {
         );
     }
 
+    fn pointer_overlay(&self, bounds: Rect, point: kurbo::Point) -> Option<crate::CursorStyle> {
+        self.links.as_ref()?.at(point - bounds.origin().to_vec2())?;
+        Some(crate::CursorStyle::Pointer)
+    }
+
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
+        let (Some(links), UiEvent::Pointer(pointer)) = (&mut self.links, event) else {
+            return EventResult::IGNORED;
+        };
+        let point = kurbo::Point::new(pointer.position.x, pointer.position.y)
+            - cx.rect().origin().to_vec2();
+        match pointer.phase {
+            PointerPhase::Down if pointer.button == Some(PointerButton::Primary) => {
+                links.pressed = links.at(point);
+                if links.pressed.is_some() {
+                    return EventResult::HANDLED;
+                }
+            }
+            PointerPhase::Up if pointer.button == Some(PointerButton::Primary) => {
+                let previous = links.pressed.take();
+                if previous.is_some() && previous == links.at(point) {
+                    links.activated = previous;
+                    return EventResult::REBUILD;
+                }
+            }
+            PointerPhase::Cancel => {
+                links.pressed = None;
+            }
+            _ => {}
+        }
+        EventResult::IGNORED
+    }
+
     fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
         if self.semantic_hidden {
             return;
@@ -198,6 +287,7 @@ pub struct Text<'t> {
     heading: Option<u8>,
     ellipsis: bool,
     spans: &'t [plico::TextSpan],
+    links: &'t [InlineLink],
 }
 
 impl<'t> Text<'t> {
@@ -255,6 +345,12 @@ impl<'t> Text<'t> {
         self
     }
 
+    /// Attach link actions to the same glyph positions as the shaped paragraph.
+    pub fn inline_links(mut self, links: &'t [InlineLink]) -> Self {
+        self.links = links;
+        self
+    }
+
     pub fn opacity(mut self, value: f32) -> Self {
         self.opacity = value.clamp(0., 1.);
         self
@@ -271,17 +367,26 @@ impl<'t> Text<'t> {
     }
 
     #[track_caller]
-    pub(super) fn show_id(mut self, ui: &mut Ui<'_>) -> crate::NodeId {
+    pub(super) fn show_id(self, ui: &mut Ui<'_>) -> crate::NodeId {
+        self.show_with_links(ui).0
+    }
+
+    /// Declare one paragraph and return the link activated since its last declaration.
+    #[track_caller]
+    pub fn show_with_links(
+        mut self,
+        ui: &mut Ui<'_>,
+    ) -> (crate::NodeId, Option<InlineLinkActivation>) {
         if self.font_size.is_none() {
             self.font_size = Some(f32::from(ui.theme().metrics.font_size));
         }
-        ui.widget(self).0
+        ui.widget(self)
     }
 }
 
 impl WidgetSpec for Text<'_> {
     type Widget = TextWidget;
-    type Response = ();
+    type Response = Option<InlineLinkActivation>;
 
     fn explicit_key(&self) -> Option<Key> {
         self.key
@@ -299,6 +404,7 @@ impl WidgetSpec for Text<'_> {
                 heading: self.heading,
                 ellipsis: self.ellipsis,
                 spans: self.spans.into(),
+                links: TextLinks::new(self.links),
                 font_size: self.font_size.unwrap_or(14.),
                 weight: self.weight,
                 color: self.color,
@@ -308,13 +414,27 @@ impl WidgetSpec for Text<'_> {
                 last_max_width: None,
                 selection_layout: None,
             },
-            (),
+            None,
         )
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         let font_size = self.font_size.unwrap_or(14.);
+        let activation = widget.links.as_mut().and_then(|links| {
+            links
+                .activated
+                .take()
+                .map(|index| links.links[index].activation())
+        });
+        let previous = widget
+            .links
+            .as_ref()
+            .map_or(&[][..], |links| links.links.as_ref());
+        if previous != self.links {
+            widget.links = TextLinks::new(self.links);
+            dirty |= DirtyFlags::LAYOUT;
+        }
         if widget.spans.as_ref() != self.spans {
             widget.spans = self.spans.into();
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
@@ -351,7 +471,7 @@ impl WidgetSpec for Text<'_> {
             widget.opacity = self.opacity;
             dirty |= DirtyFlags::PAINT;
         }
-        (dirty, ())
+        (dirty, activation)
     }
 }
 
@@ -435,6 +555,7 @@ impl<'a> FormattedText<'a> {
             heading: self.heading,
             ellipsis: self.ellipsis,
             spans: &[],
+            links: &[],
         };
         let _ = ui.widget(spec);
         ui.tree.format_buf = buf;
@@ -458,6 +579,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         heading: None,
         ellipsis: false,
         spans: &[],
+        links: &[],
     }
 }
 

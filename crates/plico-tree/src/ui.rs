@@ -94,6 +94,20 @@ impl<'t> Ui<'t> {
         self.tree.viewport.width
     }
 
+    /// Request the offset of the scroll container whose content is being declared.
+    /// The offset is clamped against the layout of the newly declared content.
+    pub fn scroll_content_to(&mut self, offset: f32) {
+        if offset.is_finite()
+            && let Some(scroll) = self.current_widget_mut::<crate::widgets::ScrollWidget>()
+        {
+            scroll.request_offset(offset);
+            self.tree.mark_dirty(
+                self.parent,
+                crate::DirtyFlags::LAYOUT | crate::DirtyFlags::PAINT,
+            );
+        }
+    }
+
     /// Observe how much of the current container is visible. Zero requires
     /// positive overlap. Margins expand the window and enclosing scrollports.
     /// The first declaration reads false until layout resolves visibility.
@@ -300,6 +314,11 @@ impl<'t> Ui<'t> {
     #[inline]
     pub fn is_focused(&self, id: NodeId) -> bool {
         self.tree.focused == Some(id)
+    }
+
+    /// Ask ancestor scroll containers to reveal a declared node after layout.
+    pub fn reveal_in_scroll(&mut self, id: NodeId) {
+        self.tree.scroll_reveal = self.tree.get_pod(id).map(|_| id);
     }
 
     /// Move keyboard focus to a mounted, focusable node and reveal it in its scroll container.

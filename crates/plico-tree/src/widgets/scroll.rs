@@ -41,6 +41,8 @@ pub struct ScrollWidget {
     drag: Option<ScrollbarDrag>,
     touch_drag: Option<TouchDrag>,
     declared_row: Option<(f32, usize)>,
+    track_offset: bool,
+    scrolled_toward_start: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -157,13 +159,19 @@ impl ScrollWidget {
         self.axis.shift(f64::from(self.offset - previous))
     }
 
+    pub(crate) fn request_offset(&mut self, offset: f32) {
+        self.pending_scroll = Some(ScrollRequest::Offset(offset));
+    }
+
     pub(crate) fn scroll_to(&mut self, offset: f32) -> EventResult {
         let next = offset.clamp(0., self.max_scroll());
         if (next - self.offset).abs() <= Self::OFFSET_EPSILON {
             return EventResult::IGNORED;
         }
+        self.scrolled_toward_start |= self.track_offset && next < self.offset;
         self.offset = next;
         EventResult {
+            request_rebuild: self.track_offset,
             request_paint: true,
             request_layout: true,
             ..EventResult::HANDLED
@@ -459,6 +467,7 @@ pub struct Scroll {
     axis: ScrollAxis,
     request: Option<ScrollRequest>,
     fit_content: bool,
+    track_offset: bool,
     zoomed_content: Option<ZoomedContent>,
     semantics: Option<(plico_renderer::SemanticRole, String)>,
 }
@@ -487,6 +496,12 @@ impl Scroll {
 
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
+        self
+    }
+
+    /// Request a declaration when interaction changes the scroll offset.
+    pub fn track_offset(mut self) -> Self {
+        self.track_offset = true;
         self
     }
 
@@ -559,6 +574,24 @@ impl Scroll {
         .2
     }
 
+    /// Declare content with its last laid-out offset, maximum offset, and backward scroll intent.
+    #[track_caller]
+    pub fn show_with_viewport<R>(
+        self,
+        ui: &mut Ui<'_>,
+        children: impl FnOnce(&mut Ui<'_>, f32, f32, bool) -> R,
+    ) -> R {
+        ui.container(self, |ui| {
+            let scroll = ui
+                .current_widget_mut::<ScrollWidget>()
+                .expect("mounted scroll");
+            let (offset, max) = (scroll.offset(), scroll.max_scroll());
+            let moved_back = std::mem::take(&mut scroll.scrolled_toward_start);
+            children(ui, offset, max, moved_back)
+        })
+        .2
+    }
+
     /// Build a window of fixed-height rows from the retained scroll offset.
     #[track_caller]
     pub(super) fn show_virtual(
@@ -603,6 +636,8 @@ impl WidgetSpec for Scroll {
                 drag: None,
                 touch_drag: None,
                 declared_row: None,
+                track_offset: self.track_offset,
+                scrolled_toward_start: false,
             },
             Response {
                 enabled,
@@ -634,6 +669,7 @@ impl WidgetSpec for Scroll {
             dirty |= DirtyFlags::ACCESS;
         }
         widget.declared_row = None;
+        widget.track_offset = self.track_offset;
         if self.style.disabled {
             widget.drag = None;
         }
@@ -660,6 +696,7 @@ pub fn scroll() -> Scroll {
         axis: ScrollAxis::Vertical,
         request: None,
         fit_content: false,
+        track_offset: false,
         zoomed_content: None,
         semantics: None,
     }
