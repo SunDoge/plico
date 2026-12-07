@@ -2,7 +2,7 @@
 
 use std::hash::Hash;
 
-use kurbo::Affine;
+use kurbo::{Affine, Stroke};
 use plico_renderer::{Scene, SemanticRole, corner_shape::corner_shape, style::CornerRadii};
 use taffy::prelude::*;
 
@@ -156,6 +156,7 @@ pub struct FlexWidget {
     grid_cell: Option<[i16; 2]>,
     layout: TaffyLayout,
     semantics: Option<(SemanticRole, String)>,
+    pub(crate) context_menu: Option<Box<super::context_menu::ContextTarget>>,
 }
 
 impl FlexWidget {
@@ -182,8 +183,20 @@ impl Widget for FlexWidget {
         style
     }
 
+    fn focusable(&self) -> bool {
+        !self.style.disabled
+            && self
+                .context_menu
+                .as_ref()
+                .is_some_and(|menu| menu.focusable)
+    }
+
     fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
         self.style.cursor.filter(|_| !self.style.disabled)
+    }
+
+    fn focus_ring_outset(&self) -> f64 {
+        if self.focusable() { 2. } else { 0. }
     }
 
     fn clips_children(&self) -> bool {
@@ -242,12 +255,24 @@ impl Widget for FlexWidget {
         } else {
             cx.paint_children(scene);
         }
+        if cx.focused() && self.focusable() {
+            let outline = corner_shape(
+                cx.rect().inflate(1., 1.),
+                CornerRadii::uniform(self.style.radius + 1.),
+                self.style.corner_smoothing,
+            );
+            let color = crate::style::resolve_color(cx.theme(), Color::Focus);
+            scene.stroke(&Stroke::new(2.), Affine::IDENTITY, color, None, &outline);
+        }
     }
 
     fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
         if let Some((role, label)) = &self.semantics {
             node.role = *role;
             node.label = Some(label.clone());
+            if self.context_menu.is_some() {
+                node.states.focus_target = self.focusable();
+            }
         }
     }
 
@@ -265,6 +290,7 @@ pub struct Flex {
     semantics: Option<(SemanticRole, String)>,
     selectable: bool,
     tooltip: Option<String>,
+    context_focusable: Option<bool>,
 }
 
 impl Flex {
@@ -301,6 +327,14 @@ impl Flex {
 
     pub fn key(self, key: impl Hash) -> Self {
         self.with_key(Key::of(key))
+    }
+
+    pub(super) fn with_context_menu(mut self, label: &str, focusable: bool) -> Self {
+        self.context_focusable = Some(focusable);
+        if focusable && self.semantics.is_none() {
+            self.semantics = Some((SemanticRole::Group, label.to_owned()));
+        }
+        self
     }
 
     pub(super) fn with_key(mut self, key: Key) -> Self {
@@ -387,6 +421,10 @@ impl WidgetSpec for Flex {
                 grid_cell: self.grid_cell,
                 layout: TaffyLayout::default(),
                 semantics: self.semantics,
+                context_menu: self
+                    .context_focusable
+                    .filter(|_| enabled)
+                    .map(|focusable| Box::new(super::context_menu::ContextTarget::new(focusable))),
             },
             Response {
                 enabled,
@@ -414,6 +452,21 @@ impl WidgetSpec for Flex {
         if widget.semantics != self.semantics {
             widget.semantics = self.semantics;
             dirty |= DirtyFlags::ACCESS;
+        }
+        match (
+            self.context_focusable.filter(|_| !self.style.disabled),
+            &mut widget.context_menu,
+        ) {
+            (Some(focusable), Some(menu)) => menu.focusable = focusable,
+            (Some(focusable), target @ None) => {
+                *target = Some(Box::new(super::context_menu::ContextTarget::new(focusable)));
+                dirty |= DirtyFlags::ACCESS;
+            }
+            (None, menu) => {
+                if menu.take().is_some() {
+                    dirty |= DirtyFlags::ACCESS;
+                }
+            }
         }
         (
             dirty,
@@ -458,6 +511,7 @@ impl BoxBuilder {
             semantics: None,
             selectable: false,
             tooltip: None,
+            context_focusable: None,
         });
         ui.tree.text_selection.set_scope(id, false);
         resp
@@ -480,6 +534,7 @@ impl BoxBuilder {
                 semantics: None,
                 selectable: false,
                 tooltip: None,
+                context_focusable: None,
             },
             children,
         );
@@ -500,6 +555,7 @@ pub fn column() -> Flex {
         semantics: None,
         selectable: false,
         tooltip: None,
+        context_focusable: None,
     }
 }
 
@@ -515,6 +571,7 @@ pub fn row() -> Flex {
         semantics: None,
         selectable: false,
         tooltip: None,
+        context_focusable: None,
     }
 }
 

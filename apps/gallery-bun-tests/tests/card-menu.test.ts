@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview, mountRetainedPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { button, target } from "./fixtures";
 
 test("pointer and keyboard card menus share pin, zoom, and command state", () => {
-  const ui = mountPreview("context-menu--card");
+  const ui = mountRetainedPreview("context-menu--card");
   ui.resize(660, 440);
   const card = target("group", "Card");
   const item = (name: string) => target("menuitem", name);
@@ -28,7 +28,8 @@ test("pointer and keyboard card menus share pin, zoom, and command state", () =>
   ui.focus(card);
   ui.key("F10", ["shift"]);
   ui.settle();
-  ui.hover("Zoom");
+  const zoomItem = ui.control(item("Zoom")).bounds;
+  ui.movePointer((zoomItem.left + zoomItem.right) / 2, (zoomItem.top + zoomItem.bottom) / 2);
   ui.settle();
   expect(ui.control(zoom("Large")).checked).toBe("on");
   ui.key("Escape");

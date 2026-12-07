@@ -3,13 +3,13 @@
 use std::{borrow::Cow, hash::Hash, time::Duration};
 
 use kurbo::{Point, Rect};
-use plico::{AttachmentPoint, Direction, Motion, SvgAsset, icons};
+use plico::{AttachmentPoint, Direction, Motion, Shortcut, SvgAsset, icons};
 use plico_renderer::{SemanticPopup, SemanticRole};
 
 use crate::{Align, Color, NodeId, Ui};
 
 use super::{
-    AnchoredPopover, anchored_popover, box_, button_base, column, divider, icon,
+    AnchoredPopover, anchored_popover, box_, button_base, column, icon,
     popup::{Placement, Portal},
     text,
 };
@@ -37,6 +37,8 @@ pub struct MenuItem<'a, A = &'a str> {
     icon_color: Option<Color>,
     disabled: bool,
     destructive: bool,
+    shortcut: Option<Shortcut>,
+    tooltip: Option<&'a str>,
 }
 
 impl<'a, A> MenuItem<'a, A> {
@@ -49,6 +51,8 @@ impl<'a, A> MenuItem<'a, A> {
             icon_color: None,
             disabled: false,
             destructive: false,
+            shortcut: None,
+            tooltip: None,
         }
     }
 
@@ -89,6 +93,16 @@ impl<'a, A> MenuItem<'a, A> {
         self
     }
 
+    pub fn shortcut(mut self, shortcut: Shortcut) -> Self {
+        self.shortcut = Some(shortcut);
+        self
+    }
+
+    pub fn tooltip(mut self, tooltip: &'a str) -> Self {
+        self.tooltip = Some(tooltip);
+        self
+    }
+
     pub fn destructive(mut self, destructive: bool) -> Self {
         self.destructive = destructive;
         self
@@ -119,6 +133,11 @@ impl<'a> Menu<'a> {
         self
     }
 
+    pub fn icon_trigger(mut self, asset: &SvgAsset) -> Self {
+        self.popup = self.popup.icon_trigger(asset);
+        self
+    }
+
     /// Returns the original command ID, including commands inside submenus.
     #[track_caller]
     pub fn show<A: Copy + Hash>(self, ui: &mut Ui<'_>, items: &[MenuItem<'_, A>]) -> Option<A> {
@@ -136,9 +155,9 @@ impl<'a> Menu<'a> {
 }
 
 #[derive(Clone, Copy)]
-struct MenuLayout {
-    direction: Direction,
-    width: f32,
+pub(super) struct MenuLayout {
+    pub(super) direction: Direction,
+    pub(super) width: f32,
 }
 
 #[derive(Default)]
@@ -211,7 +230,7 @@ struct Columns {
 }
 
 #[rustfmt::skip]
-fn show_level<A: Copy + Hash>(
+pub(super) fn show_level<A: Copy + Hash>(
     ui: &mut Ui<'_>,
     layout: MenuLayout,
     items: &[MenuItem<'_, A>],
@@ -234,7 +253,8 @@ fn show_level<A: Copy + Hash>(
             for (i, item) in items.iter().enumerate() {
                 match item.entry {
                     Entry::Separator => {
-                        divider().key(("separator", i)).background(Color::Border).show(ui);
+                        column().key(("separator", i)).named_semantics(SemanticRole::Separator, "").height(1.)
+                            .width_full().background(Color::Border).show(ui, |_| {});
                     }
                     Entry::Command(id) | Entry::Submenu(id, _) => {
                         let command = ui.keyed(id, |ui| {
@@ -274,6 +294,9 @@ fn show_item<A: Copy + Hash>(
         Some(Mark::Radio(selected)) => builder.menu_radio(selected),
         None => builder.menu_item(),
     };
+    let shortcut = item.shortcut.map(Shortcut::label);
+    let builder = if let Some(label) = shortcut.as_deref() { builder.aria_shortcut(label) } else { builder };
+    let builder = if let Some(tooltip) = item.tooltip { builder.tooltip(tooltip) } else { builder };
     let builder = if is_submenu {
         // The keyed row scope has exactly one content button; preserve its
         // expanded state across layout, input and rebuilds.
@@ -307,6 +330,9 @@ fn show_item<A: Copy + Hash>(
             }
         }
         text(item.label).grow(1.).ellipsis(true).font_size(columns.font).color(color).semantic_hidden().show(ui);
+        if let Some(label) = shortcut.as_deref() {
+            text(label).font_size(columns.font - 1.).color(Color::Muted).semantic_hidden().show(ui);
+        }
         if is_submenu {
             let arrow = if direction == Direction::Rtl { &icons::CHEVRON_LEFT } else { &icons::CHEVRON_RIGHT };
             glyph(ui, arrow, columns.slot, color);
@@ -360,6 +386,23 @@ fn show_item<A: Copy + Hash>(
         level.submenu = None;
     }
     chosen
+}
+
+pub(super) fn command_shortcuts<A: Copy>(items: &[MenuItem<'_, A>]) -> Vec<(Shortcut, A)> {
+    fn collect<A: Copy>(items: &[MenuItem<'_, A>], out: &mut Vec<(Shortcut, A)>) {
+        for item in items.iter().filter(|item| !item.disabled) {
+            match item.entry {
+                Entry::Command(action) => {
+                    out.extend(item.shortcut.map(|shortcut| (shortcut, action)))
+                }
+                Entry::Submenu(_, children) => collect(children, out),
+                Entry::Separator => {}
+            }
+        }
+    }
+    let mut bindings = Vec::new();
+    collect(items, &mut bindings);
+    bindings
 }
 
 fn glyph(ui: &mut Ui<'_>, asset: &SvgAsset, size: f32, color: Color) {

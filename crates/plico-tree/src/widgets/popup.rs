@@ -24,13 +24,19 @@ use crate::{
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Placement {
     pub(super) anchor: NodeId,
-    pub(super) target: Option<NodeId>,
+    pub(super) target: Option<PlacementTarget>,
     pub(super) points: [AttachmentPoint; 2],
     pub(super) direction: Direction,
     pub(super) width: Option<f32>,
     pub(super) height_limit: f32,
     pub(super) gap: f32,
     pub(super) margin: f32,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum PlacementTarget {
+    Node(NodeId),
+    Pointer(kurbo::Point),
 }
 
 struct PopupWidget {
@@ -118,7 +124,12 @@ impl Widget for PopupWidget {
         };
         let child = *child;
         let p = self.place;
-        let Some(bounds) = cx.tree.rect_of(p.target.unwrap_or(p.anchor)) else {
+        let bounds = match p.target {
+            Some(PlacementTarget::Node(target)) => cx.tree.rect_of(target),
+            Some(PlacementTarget::Pointer(point)) => Some(kurbo::Rect::from_points(point, point)),
+            None => cx.tree.rect_of(p.anchor),
+        };
+        let Some(bounds) = bounds else {
             return Size::ZERO;
         };
         let [a, b] = p.points.map(|point| point.fractions(p.direction));
@@ -311,6 +322,15 @@ impl<'a> AnchoredPopover<'a> {
         if width.is_finite() {
             self.width = width.max(0.);
         }
+        self
+    }
+
+    pub(super) fn icon_trigger(mut self, asset: &plico::SvgAsset) -> Self {
+        self.trigger = button("")
+            .aria_label(self.label.clone())
+            .icon(asset)
+            .ghost()
+            .padding(4.);
         self
     }
 

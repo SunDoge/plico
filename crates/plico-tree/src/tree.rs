@@ -23,6 +23,7 @@ use crate::{
     },
 };
 
+mod context_menu;
 mod menu_keyboard;
 mod toolbar_keyboard;
 
@@ -838,7 +839,7 @@ impl TreeInner {
             self.popup_controls.remove(&anchor);
             self.tooltips.popup_closed(anchor);
         }
-        self.modal_openers.remove(&popup);
+        let previous = self.modal_openers.remove(&popup);
         if self
             .menu_search
             .as_ref()
@@ -847,12 +848,14 @@ impl TreeInner {
             self.menu_search = None;
         }
         if self.focused.is_some_and(|id| self.contains_node(popup, id)) {
-            let restore = !self.is_inert(anchor)
-                && self
-                    .get_pod(anchor)
-                    .and_then(|pod| pod.widget.as_deref())
-                    .is_some_and(Widget::focusable);
-            self.set_focus(restore.then_some(anchor));
+            let restore = previous.into_iter().chain([anchor]).find(|&candidate| {
+                !self.is_inert(candidate)
+                    && self
+                        .get_pod(candidate)
+                        .and_then(|pod| pod.widget.as_deref())
+                        .is_some_and(Widget::focusable)
+            });
+            self.set_focus(restore);
         }
         if let Some(hovered) = self.hovered.filter(|&id| self.contains_node(popup, id)) {
             self.hovered = None;
@@ -1570,6 +1573,9 @@ impl Tree {
 
     /// Route a platform [`UiEvent`] through hit-testing, focus, and retained widgets.
     pub fn handle_event(&mut self, event: &UiEvent) -> EventResult {
+        if let Some(result) = self.open_context_menu(event) {
+            return result;
+        }
         let closed = self.light_dismiss_popups(event);
         if self.inner.tooltips.is_empty() {
             let mut result = self.handle_widget_event(event);
@@ -1625,10 +1631,11 @@ impl Tree {
             .iter()
             .filter_map(|(&anchor, &popup)| {
                 let inside = hit.is_some_and(|pane| self.inner.contains_node(popup, pane))
-                    || self
-                        .inner
-                        .rect_of(anchor)
-                        .is_some_and(|rect| rect.contains(point));
+                    || (self.inner.context_target(anchor).is_none()
+                        && self
+                            .inner
+                            .rect_of(anchor)
+                            .is_some_and(|rect| rect.contains(point)));
                 (!inside).then_some(popup)
             })
             .collect();
@@ -1854,7 +1861,14 @@ impl Tree {
                             if let Some(parent) = self.inner.containing_menu(opener) {
                                 current = parent;
                             } else {
-                                self.inner.set_focus(Some(opener));
+                                let restore = self
+                                    .inner
+                                    .modal_openers
+                                    .get(&menu)
+                                    .copied()
+                                    .filter(|&id| !self.inner.is_inert(id))
+                                    .unwrap_or(opener);
+                                self.inner.set_focus(Some(restore));
                                 self.needs_rebuild = true;
                                 break menu;
                             }
@@ -1879,6 +1893,7 @@ impl Tree {
                     self.needs_paint |= result.request_paint;
                     return result;
                 }
+                let mut result = EventResult::IGNORED;
                 if let Some(target) = self.inner.focused {
                     let r = self.inner.dispatch_to(target, event);
                     if r.request_rebuild {
@@ -1887,9 +1902,12 @@ impl Tree {
                     if r.request_paint {
                         self.needs_paint = true;
                     }
-                    return r;
+                    if r.handled {
+                        return r;
+                    }
+                    result = r;
                 }
-                EventResult::IGNORED
+                self.run_context_shortcut(ev).unwrap_or(result)
             }
             UiEvent::Wheel(ev) => {
                 let pt = KurboPoint::new(ev.position.x, ev.position.y);

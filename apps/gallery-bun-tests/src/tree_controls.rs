@@ -269,6 +269,23 @@ impl TreeSession {
     }
 
     #[napi]
+    pub fn secondary_click(
+        &mut self,
+        target: Target,
+        modifiers: Option<Vec<KeyModifier>>,
+    ) -> Result<()> {
+        let occurrence = target.occurrence();
+        self.apply_modified(
+            Command::SecondaryClick {
+                role: target.role,
+                label: target.label,
+                occurrence,
+            },
+            modifier_flags(modifiers),
+        )
+    }
+
+    #[napi]
     pub fn focus(&mut self, target: Target) -> Result<()> {
         let occurrence = target.occurrence();
         self.apply(Command::Focus {

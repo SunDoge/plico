@@ -73,6 +73,7 @@ pub struct ButtonWidget {
     pub label: String,
     pub aria_label: Option<String>,
     aria_value: Option<String>,
+    aria_shortcut: Option<String>,
     pub icon_source: Option<&'static str>,
     pub icon_size: f32,
     pub variant: ButtonVariant,
@@ -473,6 +474,11 @@ impl Widget for ButtonWidget {
         );
         node.disabled = self.style.disabled;
         node.value.clone_from(&self.aria_value);
+        if let Some(shortcut) = &self.aria_shortcut {
+            node.relations
+                .get_or_insert_with(Default::default)
+                .keyboard_shortcut = Some(shortcut.clone());
+        }
         if node.role == SemanticRole::ColorWell {
             node.relations
                 .get_or_insert_with(Default::default)
@@ -538,6 +544,7 @@ pub struct Button<'t> {
     label: Cow<'t, str>,
     aria_label: Option<Cow<'t, str>>,
     aria_value: Option<Cow<'t, str>>,
+    aria_shortcut: Option<Cow<'t, str>>,
     tooltip: Option<Cow<'t, str>>,
     semantics: ButtonSemantics,
     icon_source: Option<&'static str>,
@@ -576,6 +583,11 @@ impl<'t> Button<'t> {
 
     pub fn aria_label(mut self, label: impl Into<Cow<'t, str>>) -> Self {
         self.aria_label = Some(label.into());
+        self
+    }
+
+    pub(super) fn aria_shortcut(mut self, value: impl Into<Cow<'t, str>>) -> Self {
+        self.aria_shortcut = Some(value.into());
         self
     }
 
@@ -755,6 +767,7 @@ impl WidgetSpec for Button<'_> {
                 label: s,
                 aria_label: self.aria_label.map(Cow::into_owned),
                 aria_value: self.aria_value.map(Cow::into_owned),
+                aria_shortcut: self.aria_shortcut.map(Cow::into_owned),
                 icon_source: self.icon_source,
                 icon_size: self.icon_size,
                 variant: self.variant,
@@ -802,6 +815,10 @@ impl WidgetSpec for Button<'_> {
             widget.label.clear();
             widget.label.push_str(&self.label);
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if widget.aria_shortcut.as_deref() != self.aria_shortcut.as_deref() {
+            widget.aria_shortcut = self.aria_shortcut.map(Cow::into_owned);
+            dirty |= DirtyFlags::ACCESS;
         }
         if widget.aria_value.as_deref() != self.aria_value.as_deref() {
             widget.aria_value = self.aria_value.map(Cow::into_owned);
@@ -858,6 +875,7 @@ pub fn button<'t>(label: impl Into<Cow<'t, str>>) -> Button<'t> {
         label: label.into(),
         aria_label: None,
         aria_value: None,
+        aria_shortcut: None,
         tooltip: None,
         semantics: ButtonSemantics::default(),
         icon_source: None,
@@ -880,6 +898,7 @@ pub fn button_base<'t>(accessible_label: impl Into<Cow<'t, str>>) -> Button<'t> 
         label: accessible_label.into(),
         aria_label: None,
         aria_value: None,
+        aria_shortcut: None,
         tooltip: None,
         semantics: ButtonSemantics::default(),
         icon_source: None,

@@ -21,6 +21,7 @@ mod checkbox_face;
 mod checkbox_group;
 mod color_picker;
 pub mod composed;
+pub(crate) mod context_menu;
 pub mod data;
 mod date_input;
 mod decimal_input;
@@ -68,6 +69,7 @@ pub use canvas::{Canvas, CanvasFrame, canvas};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
 pub use color_picker::{ColorPicker, ColorWell, color_picker, color_well};
 pub use composed::collapsible;
+pub use context_menu::{ContextMenu, context_menu};
 pub use data::{
     grid_view, link, outline_row, pagination, ruby_text, settings_row, settings_section,
 };

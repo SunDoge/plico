@@ -363,12 +363,19 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     fn pointer_target(
         &self,
         position: RendererPoint,
-        _button: PointerButton,
+        button: PointerButton,
     ) -> Option<(u64, Option<u64>)> {
-        self.tree
-            .inner
-            .pointer_target(kurbo::Point::new(position.x, position.y))
-            .map(|hit| (hit.raw(), None))
+        let point = kurbo::Point::new(position.x, position.y);
+        let hit = self.tree.inner.pointer_target(point);
+        if button == PointerButton::Secondary
+            && let Some(owner) = self.tree.inner.context_at(point)
+        {
+            let hit = hit
+                .filter(|&id| self.tree.inner.contains_node(owner, id))
+                .unwrap_or(owner);
+            return Some((hit.raw(), Some(owner.raw())));
+        }
+        hit.map(|id| (id.raw(), None))
     }
 
     fn pointer_cursor(&self) -> plico::CursorStyle {
@@ -613,6 +620,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             }
         }
         if !cfg!(target_arch = "wasm32")
+            && self.tree.context_menu_request(&event).is_none()
             && let Some(response) = self.open_text_menu(&event)
         {
             return response;

@@ -41,6 +41,16 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 行为参考 MyGO `e577a4d7` 的 `ui/menu.go` 和 `ui/popovermenu.go`。
 [MyGO 许可证](../licenses/MyGo-MIT.txt) · [键盘和指针测试](../crates/plico-tree/tests/menu.rs) · [Gallery 行布局测试](../apps/gallery-bun-tests/tests/card-menu.test.ts)
 
+## Retained 右键菜单
+
+`context_menu(label).show(ui, target, items, children)` 使用与 `menu` 相同的
+`MenuItem` 定义。鼠标右键以指针位置打开菜单，macOS 也支持 Control-click。
+菜单键和 Shift+F10 从焦点所在的目标下方打开，关闭后恢复触发前的焦点。
+菜单项的快捷键只在对应目标或其后代获得焦点时有效，禁用命令不会注册快捷键。
+
+触发与定位参考 MyGO `e577a4d7` 的 `ui/popovermenu.go` 和 `ui/input.go`。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [指针与焦点测试](../crates/plico-tree/tests/context_menu.rs) · [Gallery 卡片交互测试](../apps/gallery-bun-tests/tests/card-menu.test.ts)
+
 ## Retained 工具栏
 
 `plico_tree::widgets::toolbar().show(ui, |ui| …)` 根据控件的固有宽度保留能放下的

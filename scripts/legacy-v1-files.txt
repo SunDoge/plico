@@ -32,8 +32,6 @@ apps/gallery/src/component_preview/cloth_surface.rs
 apps/gallery/src/component_preview/collapsible.rs
 apps/gallery/src/component_preview/command_palette.rs
 apps/gallery/src/component_preview/command_palette__recent.rs
-apps/gallery/src/component_preview/context_menu.rs
-apps/gallery/src/component_preview/context_menu__card.rs
 apps/gallery/src/component_preview/data_table.rs
 apps/gallery/src/component_preview/data_table__sectioned.rs
 apps/gallery/src/component_preview/drag_area.rs
@@ -146,6 +144,8 @@ apps/gallery/src/component_preview_legacy/checkbox_group.rs
 apps/gallery/src/component_preview_legacy/color_picker.rs
 apps/gallery/src/component_preview_legacy/color_well.rs
 apps/gallery/src/component_preview_legacy/combobox.rs
+apps/gallery/src/component_preview_legacy/context_menu.rs
+apps/gallery/src/component_preview_legacy/context_menu__card.rs
 apps/gallery/src/component_preview_legacy/date_input.rs
 apps/gallery/src/component_preview_legacy/decimal_input.rs
 apps/gallery/src/component_preview_legacy/editable_text.rs

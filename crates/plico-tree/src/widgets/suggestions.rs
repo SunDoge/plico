@@ -84,7 +84,7 @@ impl Suggestions {
             label,
             place: Placement {
                 anchor,
-                target,
+                target: target.map(super::popup::PlacementTarget::Node),
                 points: [AttachmentPoint::BottomStart, AttachmentPoint::TopStart],
                 direction: ui.env::<Direction>().copied().unwrap_or(Direction::Ltr),
                 width: None,
