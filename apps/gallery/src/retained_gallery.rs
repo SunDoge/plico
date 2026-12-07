@@ -37,6 +37,7 @@ pub struct RetainedGallery {
     #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
     effects_queue: plico_desktop::EffectQueue,
     pub node_editor: crate::node_editor_demo::NodeEditorDemo,
+    diff_viewer: crate::diff_viewer::DiffViewer,
     mines_key: Option<String>,
 }
 
@@ -123,6 +124,7 @@ impl TreeView for RetainedGallery {
             Page::Lists => self.lists.show(ui, language),
             Page::TreeView => self.tree.show(ui, language),
             Page::Markdown => self.markdown_chat.show_retained(ui, language),
+            Page::DiffViewer => self.diff_viewer.show_retained(ui),
             Page::NodeEditor => self.node_editor.show_retained(ui),
             Page::DataTable => self.table.show_retained(ui, language),
             Page::Charts => self.charts.show(ui),

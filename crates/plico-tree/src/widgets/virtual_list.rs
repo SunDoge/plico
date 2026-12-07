@@ -95,13 +95,29 @@ pub fn variable_virtual_list<K: Hash>(
     estimated_height: f32,
     viewport_height: f32,
     row_key: impl Fn(usize) -> K,
+    render_row: impl FnMut(&mut Ui<'_>, usize),
+) {
+    variable_virtual_list_reveal(ui, count, estimated_height, viewport_height, row_key, None, render_row);
+}
+
+/// Display a mixed-height list and optionally reveal a row by index.
+#[track_caller]
+#[rustfmt::skip]
+pub fn variable_virtual_list_reveal<K: Hash>(
+    ui: &mut Ui<'_>,
+    count: usize,
+    estimated_height: f32,
+    viewport_height: f32,
+    row_key: impl Fn(usize) -> K,
+    reveal: Option<usize>,
     mut render_row: impl FnMut(&mut Ui<'_>, usize),
 ) {
     const OVERSCAN: usize = 3;
     let est = estimated_height.max(1.);
     let viewport = viewport_height.max(est);
     let window_rows = (viewport / est).ceil() as usize;
-    scroll().width_full().height(viewport).show_virtual(ui, est, |ui, first_visible| {
+    scroll().width_full().height(viewport).reveal_item(reveal.filter(|&index| index < count), est)
+        .show_virtual(ui, est, |ui, first_visible| {
         let first = first_visible.saturating_sub(OVERSCAN).min(count);
         let end = first.saturating_add(window_rows.saturating_add(OVERSCAN * 2)).min(count);
         if first != 0 {

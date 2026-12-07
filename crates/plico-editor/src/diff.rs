@@ -1,6 +1,7 @@
 //! Source document comparison following MyGO's DiffView.
 pub(crate) mod background;
 mod incremental;
+pub mod retained;
 mod source;
 
 use std::borrow::Cow;
@@ -845,6 +846,17 @@ impl DiffState {
         true
     }
 
+    fn expand_gap(&mut self, hunk: usize, direction: Expand) {
+        let entry = self.expanded.entry(hunk).or_default();
+        let step = self.expansion_lines.max(1);
+        match direction {
+            Expand::Before => entry.bottom = entry.bottom.saturating_add(step),
+            Expand::After => entry.top = entry.top.saturating_add(step),
+            Expand::All => entry.top = usize::MAX,
+        }
+        self.prepared = None;
+    }
+
     fn prepare(&mut self) {
         let options = (self.layout, self.context_lines, self.expand_unchanged);
         if self
@@ -1281,14 +1293,7 @@ pub fn diff_view_with_annotations(
         }
     }
     if let Some((hunk, direction)) = expanded {
-        let entry = state.expanded.entry(hunk).or_default();
-        let step = state.expansion_lines.max(1);
-        match direction {
-            Expand::Before => entry.bottom = entry.bottom.saturating_add(step),
-            Expand::After => entry.top = entry.top.saturating_add(step),
-            Expand::All => entry.top = usize::MAX,
-        }
-        state.prepared = None;
+        state.expand_gap(hunk, direction);
     }
     if let Some((drag, line, extend)) = line_input.press {
         state.select_line(drag.side, line, extend);
@@ -1673,16 +1678,9 @@ enum Line<'a> {
     Message(&'a str),
 }
 
-#[component]
-fn diff_row(
-    cx: &mut UiContext<'_>,
-    state: &DiffState,
-    entry: Row,
-    active: bool,
-    input: &mut LineInput,
-) {
+fn source_cells(entry: Row) -> (Line<'static>, Line<'static>, bool) {
     const END: &str = "No newline at end of file";
-    let (old, new, changed) = match entry {
+    match entry {
         Row::Common { old, new } => (Line::Source(old, None), Line::Source(new, None), false),
         Row::Uncompared { old, new, .. } => (
             old.map_or(Line::Fill, |line| Line::Source(line, None)),
@@ -1705,7 +1703,18 @@ fn diff_row(
         ),
         Row::EditorEmpty => (Line::Fill, Line::Source(0, None), false),
         Row::Gap { .. } => unreachable!("gaps have their own layout"),
-    };
+    }
+}
+
+#[component]
+fn diff_row(
+    cx: &mut UiContext<'_>,
+    state: &DiffState,
+    entry: Row,
+    active: bool,
+    input: &mut LineInput,
+) {
+    let (old, new, changed) = source_cells(entry);
     let row = row(cx)
         .width_percent(100.)
         .min_height(22.)

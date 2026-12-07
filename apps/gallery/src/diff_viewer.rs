@@ -1,3 +1,5 @@
+mod retained;
+
 use plico::prelude::*;
 use plico_editor::{
     DiffAnnotation, DiffDocument, DiffLayout, DiffSide, DiffState, diff_view_with_annotations,

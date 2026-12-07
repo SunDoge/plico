@@ -1,0 +1,271 @@
+//! Retained presentation of source comparison, sharing the document and review model.
+
+use std::sync::{Arc, LazyLock};
+
+use plico::Color;
+use plico_tree::{prelude::*, widgets::variable_virtual_list_reveal};
+
+use super::{
+    Annotations, DiffAnnotation, DiffIndicators, DiffLayout, DiffReviewAction, DiffReviewRequest,
+    DiffSide, DiffState, DiffViewResponse, Expand, Line, Row, inline_spans, visible_line,
+};
+
+const ROW_HEIGHT: f32 = 22.;
+static CODE_FONT: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("monospace"));
+
+/// Show a bounded, virtualized comparison of two source documents.
+#[track_caller]
+pub fn diff_view(ui: &mut Ui<'_>, state: &mut DiffState, height: f32) -> DiffViewResponse {
+    diff_view_with_annotations(ui, state, height, &[], |_, _| {})
+}
+
+/// Show a comparison with application-provided content beneath expanded source rows.
+#[track_caller]
+#[rustfmt::skip]
+pub fn diff_view_with_annotations(
+    ui: &mut Ui<'_>,
+    state: &mut DiffState,
+    height: f32,
+    annotations: &[DiffAnnotation],
+    mut annotation: impl FnMut(&mut Ui<'_>, &DiffAnnotation),
+) -> DiffViewResponse {
+    state.refresh_document();
+    state.prepare();
+    if state.comparing() {
+        ui.request_rebuild_at(ui.now() + std::time::Duration::from_millis(32));
+    }
+    let annotations = Annotations::new(annotations);
+    let mut response = DiffViewResponse {
+        rendered: 0..0,
+        row_count: state.row_count(),
+        review: None,
+        selection_changed: false,
+    };
+    let mut expansion = None;
+    let mut selection = None;
+    column().width_full().show(ui, |ui| {
+        if state.hunk_actions {
+            response.review = review(ui, state);
+        } else if state.comparing() {
+            text("Comparing…").color(Color::Muted).show(ui);
+        }
+        let active = state.active_hunk().and_then(|index| state.hunk_rows.get(index));
+        let reveal = std::mem::take(&mut state.reveal_hunk).then(|| active.map(|rows| rows.start)).flatten();
+        variable_virtual_list_reveal(
+            ui,
+            response.row_count,
+            ROW_HEIGHT,
+            height,
+            |index| state.row(index).key(),
+            reveal,
+            |ui, index| {
+                if response.rendered.is_empty() {
+                    response.rendered.start = index;
+                }
+                response.rendered.end = index + 1;
+                let entry = state.row(index);
+                if let Row::Gap { hunk, count } = entry {
+                    if let Some(direction) = gap(ui, count, hunk == 0, hunk == state.document.hunks().len(),
+                        state.expansion_lines.max(1)) {
+                        expansion = Some((hunk, direction));
+                    }
+                } else {
+                    let highlighted =
+                        state.hunk_actions && active.is_some_and(|rows| rows.contains(&index));
+                    source_row(ui, state, entry, highlighted, &mut selection);
+                    let [old, new] = annotations.at(entry);
+                    if !old.is_empty() || !new.is_empty() {
+                        row().width_full().gap(1.).show(ui, |ui| {
+                            if state.layout == DiffLayout::Split {
+                                annotation_column(ui, old.iter(), &mut annotation);
+                                annotation_column(ui, new.iter(), &mut annotation);
+                            } else {
+                                annotation_column(ui, old.iter().chain(new), &mut annotation);
+                            }
+                        });
+                    }
+                }
+            },
+        );
+    });
+    if let Some((hunk, direction)) = expansion {
+        state.expand_gap(hunk, direction);
+        ui.request_rebuild();
+    }
+    if let Some((side, index)) = selection {
+        let before = state.selected_lines();
+        state.select_line(side, index, false);
+        response.selection_changed = state.selected_lines() != before;
+        if response.selection_changed {
+            ui.request_rebuild();
+        }
+    }
+    response
+}
+
+#[rustfmt::skip]
+fn review(ui: &mut Ui<'_>, state: &mut DiffState) -> Option<DiffReviewRequest> {
+    row().width_full().padding(6.).gap(6.).align(Align::Center).wrap(true).background(Color::Panel).show(ui, |ui| {
+        let count = state.document.hunks().len();
+        let active = state.active_hunk();
+        let previous = active.and_then(|i| i.checked_sub(1));
+        let next = active.filter(|&i| i + 1 < count).map(|i| i + 1);
+        if button("Previous change").ghost().disabled(previous.is_none()).show(ui).clicked()
+            && let Some(index) = previous
+        {
+            state.go_to_hunk(index);
+        }
+        if button("Next change").ghost().disabled(next.is_none()).show(ui).clicked()
+            && let Some(index) = next
+        {
+            state.go_to_hunk(index);
+        }
+        let active = state.active_hunk();
+        let status = active.map_or_else(
+            || {
+                if state.comparing() { "Comparing…" } else { "No changes" }.to_owned()
+            },
+            |i| format!("{} of {count}", i + 1),
+        );
+        text(status).color(Color::Muted).grow(1.).show(ui);
+        let keep = button("Keep").disabled(active.is_none()).show(ui).clicked();
+        let revert = button("Revert").disabled(active.is_none()).show(ui).clicked();
+        let action = if keep {
+            DiffReviewAction::Keep
+        } else if revert {
+            DiffReviewAction::Revert
+        } else {
+            return None;
+        };
+        state.review_request(active?, action)
+    }).inner
+}
+
+#[rustfmt::skip]
+fn gap(ui: &mut Ui<'_>, count: usize, first: bool, last: bool, step: usize) -> Option<Expand> {
+    row().width_full().height(32.).padding_x(6.).gap(4.).align(Align::Center).background(Color::Control).show(ui, |ui| {
+        let mut expansion = None;
+        if count > step {
+            if !first && button("Expand down").ghost().show(ui).clicked() {
+                expansion = Some(Expand::After);
+            }
+            if !last && button("Expand up").ghost().show(ui).clicked() {
+                expansion = Some(Expand::Before);
+            }
+        }
+        if button(format!("{count} unchanged lines")).ghost().show(ui).clicked() {
+            expansion = Some(Expand::All);
+        }
+        expansion
+    }).inner
+}
+
+#[rustfmt::skip]
+fn annotation_column<'a, 'b>(
+    ui: &mut Ui<'_>,
+    entries: impl IntoIterator<Item = &'a (usize, &'b DiffAnnotation)>,
+    annotation: &mut impl FnMut(&mut Ui<'_>, &DiffAnnotation),
+) where
+    'b: 'a,
+{
+    column().width(0.).grow(1.).gap(4.).show(ui, |ui| {
+        for (_, note) in entries {
+            column().key(&note.key).width_full().show(ui, |ui| annotation(ui, note));
+        }
+    });
+}
+
+#[rustfmt::skip]
+fn source_row(
+    ui: &mut Ui<'_>,
+    state: &DiffState,
+    entry: Row,
+    active: bool,
+    selection: &mut Option<(DiffSide, usize)>,
+) {
+    let (old, new, changed) = super::source_cells(entry);
+    let row = row().width_full().min_height(ROW_HEIGHT).align(Align::Stretch);
+    let row = if state.wrap { row } else { row.height(ROW_HEIGHT) };
+    row.show(ui, |ui| {
+        if state.hunk_actions {
+            box_().width(2.).shrink(0.).background(if active { Color::Accent } else { Color::Border }).show(ui);
+        }
+        if state.layout == DiffLayout::Split {
+            source_cell(ui, state, DiffSide::Old, old, changed, selection);
+            box_().width(1.).shrink(0.).background(Color::Border).show(ui);
+            source_cell(ui, state, DiffSide::New, new, changed, selection);
+        } else if matches!(new, Line::Fill) {
+            source_cell(ui, state, DiffSide::Old, old, changed, selection);
+        } else {
+            source_cell(ui, state, DiffSide::New, new, changed, selection);
+        }
+    });
+}
+
+#[rustfmt::skip]
+fn source_cell(
+    ui: &mut Ui<'_>,
+    state: &DiffState,
+    side: DiffSide,
+    line: Line<'_>,
+    changed: bool,
+    selection: &mut Option<(DiffSide, usize)>,
+) {
+    let theme = *ui.theme();
+    let accent = if side == DiffSide::Old { Color::Danger } else { Color::Success };
+    let tone = if theme.is_dark() { 0.20 } else { 0.12 };
+    let bg = if changed { theme.blend(Color::Surface, accent, tone) } else { Color::Surface };
+    let cell = row().width(0.).grow(1.).clip(true).align(Align::Center);
+    match line {
+        Line::Fill => {
+            cell.background(Color::Panel).show(ui, |_| {});
+        }
+        Line::Message(message) => {
+            cell.padding_x(10.).background(Color::Surface).show(ui, |ui| {
+                text(message).font_size(12.).color(Color::Muted).ellipsis(true).show(ui);
+            });
+        }
+        Line::Source(index, other) => {
+            let pane = usize::from(side == DiffSide::New);
+            let selected = state.selected_lines().is_some_and(|range| range.contains(side, index));
+            let bg = if selected { theme.blend(bg, Color::Accent, 0.18) } else { bg };
+            let source = if state.document.line_count(pane) == 0 {
+                std::borrow::Cow::Borrowed("")
+            } else {
+                state.document.line(pane, index)
+            };
+            let source = visible_line(&source);
+            let spans = other.map_or_else(Vec::new, |other| {
+                inline_spans(source, visible_line(&state.document.line(1 - pane, other)), state.inline, accent)
+            });
+            cell.background(bg).show(ui, |ui| {
+                if state.line_numbers {
+                    let number = (index + 1).to_string();
+                    if state.line_selection {
+                        let side_label = if side == DiffSide::Old { "Old" } else { "New" };
+                        if button(number).aria_label(format!("{side_label} line {}", index + 1)).ghost()
+                            .size(44., ROW_HEIGHT).show(ui).clicked()
+                        {
+                            *selection = Some((side, index));
+                        }
+                    } else {
+                        row().width(44.).shrink(0.).justify(Justify::End).padding_x(6.).show(ui, |ui| {
+                            text(number).color(Color::Muted).font_size(12.).show(ui);
+                        });
+                    }
+                }
+                if changed && state.indicators != DiffIndicators::None {
+                    if state.indicators == DiffIndicators::Bars {
+                        box_().width(3.).height(ROW_HEIGHT - 4.).shrink(0.).background(accent).show(ui);
+                    } else {
+                        text(if side == DiffSide::Old { "−" } else { "+" }).font_size(12.).color(accent).show(ui);
+                    }
+                }
+                row().width(0.).grow(1.).clip(true).padding_x(7.).show(ui, |ui| {
+                    text(source).font_family(CODE_FONT.clone()).font_size(13.).grow(1.).ellipsis(!state.wrap)
+                        .spans(&spans).show(ui);
+                });
+            });
+        }
+    }
+}

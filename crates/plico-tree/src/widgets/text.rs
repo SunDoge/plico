@@ -28,6 +28,7 @@ use crate::{
 pub struct TextWidget {
     pub content: String,
     pub font_size: f32,
+    font_family: Option<Arc<str>>,
     pub weight: u16,
     pub color: Color,
     pub grow: f32,
@@ -160,7 +161,7 @@ impl Widget for TextWidget {
             TextAlign::Start,
             rgba,
             runs,
-            None,
+            self.font_family.as_ref(),
             max_width,
             self.ellipsis,
         );
@@ -195,7 +196,7 @@ impl Widget for TextWidget {
             TextAlign::Start,
             rgba,
             runs,
-            None,
+            self.font_family.as_ref(),
             self.last_max_width,
             self.ellipsis,
         );
@@ -277,6 +278,7 @@ pub struct Text<'t> {
     key: Option<Key>,
     content: Cow<'t, str>,
     font_size: Option<f32>,
+    font_family: Option<Arc<str>>,
     weight: u16,
     color: Color,
     grow: f32,
@@ -298,6 +300,12 @@ impl<'t> Text<'t> {
 
     pub fn font_size(mut self, size: f32) -> Self {
         self.font_size = Some(size);
+        self
+    }
+
+    /// Override the paragraph's font family or fallback list.
+    pub fn font_family(mut self, family: impl Into<Arc<str>>) -> Self {
+        self.font_family = Some(family.into());
         self
     }
 
@@ -406,6 +414,7 @@ impl WidgetSpec for Text<'_> {
                 spans: self.spans.into(),
                 links: TextLinks::new(self.links),
                 font_size: self.font_size.unwrap_or(14.),
+                font_family: self.font_family,
                 weight: self.weight,
                 color: self.color,
                 grow: self.grow,
@@ -439,7 +448,8 @@ impl WidgetSpec for Text<'_> {
             widget.spans = self.spans.into();
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.ellipsis != self.ellipsis {
+        if widget.ellipsis != self.ellipsis || widget.font_family != self.font_family {
+            widget.font_family = self.font_family;
             widget.ellipsis = self.ellipsis;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
@@ -481,6 +491,7 @@ pub struct FormattedText<'a> {
     key: Option<Key>,
     args: std::fmt::Arguments<'a>,
     font_size: Option<f32>,
+    font_family: Option<Arc<str>>,
     weight: u16,
     color: Color,
     grow: f32,
@@ -497,6 +508,12 @@ impl<'a> FormattedText<'a> {
 
     pub fn font_size(mut self, size: f32) -> Self {
         self.font_size = Some(size);
+        self
+    }
+
+    /// Override the paragraph's font family or fallback list.
+    pub fn font_family(mut self, family: impl Into<Arc<str>>) -> Self {
+        self.font_family = Some(family.into());
         self
     }
 
@@ -545,6 +562,7 @@ impl<'a> FormattedText<'a> {
             key: Some(key),
             content: Cow::Borrowed(buf.as_str()),
             font_size: Some(font_size),
+            font_family: self.font_family,
             weight: self.weight,
             color: self.color,
             grow: self.grow,
@@ -569,6 +587,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         key: None,
         content: content.into(),
         font_size: None,
+        font_family: None,
         weight: 400,
         color: Color::Foreground,
         grow: 0.,
@@ -590,6 +609,7 @@ pub fn text_fmt(args: std::fmt::Arguments<'_>) -> FormattedText<'_> {
         key: None,
         args,
         font_size: None,
+        font_family: None,
         weight: 400,
         color: Color::Foreground,
         grow: 0.,
