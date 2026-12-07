@@ -817,6 +817,16 @@ pub trait Widget: Any {
     }
 
     #[doc(hidden)]
+    fn hosted_animation_deadline(&self) -> Option<web_time::Instant> {
+        None
+    }
+
+    #[doc(hidden)]
+    fn take_due_hosted_frame(&self, _now: web_time::Instant) -> bool {
+        false
+    }
+
+    #[doc(hidden)]
     fn take_hosted_effect(&mut self) -> Option<(u64, plico_renderer::EffectRequest)> {
         None
     }

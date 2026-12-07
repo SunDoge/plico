@@ -207,6 +207,7 @@ impl<V: TreeView> TreeSource<V> {
         tcx.set_native_paragraph_scale(scale);
         self.tree.set_device_scale(scale);
         let viewport = Size::new(width as f32, height as f32);
+        self.invalidate_due_hosted_frames();
         self.tree
             .paint_scene(scene, tcx, viewport, self.background.is_none());
     }
@@ -384,6 +385,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         let build_ms = start_build.elapsed().as_secs_f64() * 1000.;
 
         let start_paint = Instant::now();
+        self.invalidate_due_hosted_frames();
         self.tree
             .paint_scene(scene, tcx, self.viewport, self.background.is_none());
         let paint_ms = start_paint.elapsed().as_secs_f64() * 1000.;
@@ -674,9 +676,15 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             .into_iter()
             .chain(self.tree.paint_deadline())
             .chain(self.tree.inner.tooltips.deadline())
-            .min()?;
-        let now = self.clock.as_ref()?.now();
-        Instant::now().checked_add(deadline.saturating_sub(now))
+            .min()
+            .and_then(|deadline| {
+                let now = self.clock.as_ref()?.now();
+                Instant::now().checked_add(deadline.saturating_sub(now))
+            });
+        deadline
+            .into_iter()
+            .chain(self.hosted_animation_deadline())
+            .min()
     }
 
     fn set_wake_callback(&mut self, wake: WakeCallback) {

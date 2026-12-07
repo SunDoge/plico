@@ -5,6 +5,7 @@ use plico_renderer::{
     MultiClickSettings, TextContext, WakeCallback, WidgetChanges, WidgetGeometry,
     source::GpuContext,
 };
+use web_time::Instant;
 
 use crate::{DirtyFlags, NodeId, tree::TreeInner};
 
@@ -19,6 +20,13 @@ pub(crate) struct HostedServices {
 }
 
 impl TreeInner {
+    fn hosted_animation_deadline(&self, id: NodeId) -> Option<Instant> {
+        self.get_pod(id)?
+            .widget
+            .as_deref()?
+            .hosted_animation_deadline()
+    }
+
     pub(crate) fn register_hosted(&mut self, id: NodeId) {
         if !self.hosted.nodes.contains(&id) {
             self.hosted.nodes.push(id);
@@ -70,6 +78,34 @@ impl<V: TreeView> TreeSource<V> {
         }
     }
 
+    pub(super) fn hosted_animation_deadline(&self) -> Option<Instant> {
+        let tree = &self.tree.inner;
+        tree.hosted
+            .nodes
+            .iter()
+            .filter_map(|&id| tree.hosted_animation_deadline(id))
+            .min()
+    }
+
+    pub(super) fn invalidate_due_hosted_frames(&mut self) {
+        let tree = &mut self.tree.inner;
+        if tree.hosted.nodes.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        for index in 0..tree.hosted.nodes.len() {
+            let id = tree.hosted.nodes[index];
+            if tree
+                .get_pod(id)
+                .and_then(|pod| pod.widget.as_deref())
+                .is_some_and(|widget| widget.take_due_hosted_frame(now))
+            {
+                tree.mark_dirty(id, DirtyFlags::PAINT);
+                self.tree.needs_paint = true;
+            }
+        }
+    }
+
     pub(super) fn poll_hosted(&mut self) -> bool {
         let mut changed = false;
         for index in 0..self.tree.inner.hosted.nodes.len() {
@@ -105,5 +141,70 @@ impl<V: TreeView> TreeSource<V> {
         self.tree.needs_paint = true;
         self.last_semantics = None;
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{TreeTester, prelude::*};
+    use plico_renderer::{FrameSource, PaintContext, Widget};
+    use std::{cell::RefCell, rc::Rc, time::Duration};
+
+    #[derive(Default)]
+    struct Probe {
+        paints: usize,
+        deadlines: [Option<Instant>; 2],
+    }
+
+    impl Widget for Probe {
+        fn paint(&mut self, _: &mut PaintContext<'_>) {
+            self.paints += 1;
+        }
+
+        fn animation_deadline(&self) -> Option<Instant> {
+            self.deadlines.get(self.paints - 1).copied().flatten()
+        }
+    }
+
+    struct View {
+        animated: Rc<RefCell<Probe>>,
+        static_surface: Rc<RefCell<Probe>>,
+        declarations: usize,
+    }
+
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.declarations += 1;
+            row().show(ui, |ui| {
+                hosted(&self.animated).width(50.).height(50.).show(ui);
+                hosted(&self.static_surface).width(50.).height(50.).show(ui);
+            });
+        }
+    }
+
+    #[test]
+    fn hosted_timers_repaint_only_the_due_surface() {
+        let due = Instant::now();
+        let later = due + Duration::from_secs(60);
+        let animated = Rc::new(RefCell::new(Probe {
+            paints: 0,
+            deadlines: [Some(due), Some(later)],
+        }));
+        let static_surface = Rc::new(RefCell::new(Probe::default()));
+        let mut ui = TreeTester::new(View {
+            animated: animated.clone(),
+            static_surface: static_surface.clone(),
+            declarations: 0,
+        });
+        let declarations = ui.view().declarations;
+        assert_eq!(ui.source.animation_deadline(), Some(due));
+        assert_eq!(ui.source.animation_deadline(), Some(due));
+        ui.frame();
+        assert_eq!(ui.source.animation_deadline(), Some(later));
+        ui.frame();
+        assert_eq!(animated.borrow().paints, 2);
+        assert_eq!(static_surface.borrow().paints, 1);
+        assert_eq!(ui.view().declarations, declarations);
     }
 }

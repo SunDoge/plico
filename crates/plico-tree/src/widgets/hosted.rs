@@ -38,6 +38,8 @@ pub struct HostedWidget<W: RendererWidget + 'static> {
     // The native accessibility tree uses the exposed revision to identify text runs.
     semantic_revision: Cell<Option<(u64, u64)>>,
     services_installed: bool,
+    // Capture the timer after paint so repeated host polls cannot move it forward.
+    animation_deadline: Cell<Option<web_time::Instant>>,
     observe_layout: Option<LayoutObserver>,
     focused: bool,
 }
@@ -166,6 +168,23 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         self.inner.borrow_mut().poll_async_changes()
     }
 
+    fn hosted_animation_deadline(&self) -> Option<web_time::Instant> {
+        self.animation_deadline.get()
+    }
+
+    fn take_due_hosted_frame(&self, now: web_time::Instant) -> bool {
+        if self
+            .animation_deadline
+            .get()
+            .is_some_and(|deadline| deadline <= now)
+        {
+            self.animation_deadline.set(None);
+            true
+        } else {
+            false
+        }
+    }
+
     fn take_hosted_effect(&mut self) -> Option<(u64, plico_renderer::EffectRequest)> {
         Some((self.instance, self.inner.borrow_mut().take_effect()?))
     }
@@ -239,6 +258,7 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         let w = rect.width() as f32;
         let h = rect.height() as f32;
         if w <= 0. || h <= 0. {
+            self.animation_deadline.set(None);
             return;
         }
         let radii = CornerRadii::uniform(self.style.radius);
@@ -251,7 +271,9 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
             [1., 0., 0., 1., rect.x0, rect.y0],
             cx.text(),
         );
-        self.inner.borrow_mut().paint(&mut paint);
+        let mut inner = self.inner.borrow_mut();
+        inner.paint(&mut paint);
+        self.animation_deadline.set(inner.animation_deadline());
         let fragment = paint.finish();
         scene.append_cached_scene(fragment, Affine::translate((rect.x0, rect.y0)));
     }
@@ -462,6 +484,7 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
                 instance: 0,
                 semantic_revision: Cell::new(None),
                 services_installed: false,
+                animation_deadline: Cell::new(None),
                 observe_layout: self.observe_layout,
                 focused: false,
             },
@@ -491,6 +514,7 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
                 let _ = inner.focus_changed(widget.focused);
             }
             widget.geometry = None;
+            widget.animation_deadline.set(None);
             widget.semantic_revision.set(None);
             widget.instance = widget.instance.wrapping_add(1);
             widget.services_installed = false;
