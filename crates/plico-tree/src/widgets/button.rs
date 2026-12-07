@@ -138,7 +138,7 @@ impl Widget for ButtonWidget {
     }
 
     fn hover_changed(&mut self, _: bool) -> bool {
-        self.is_select_option() || self.semantics.track_menu_hover
+        self.is_select_option() || self.semantics.track_menu_hover || self.semantics.track_hover
     }
 
     fn focusable(&self) -> bool {
@@ -556,6 +556,7 @@ struct ButtonSemantics {
     current_page: bool,
     accordion_header: bool,
     track_menu_hover: bool,
+    track_hover: bool,
     role: Option<plico_renderer::SemanticRole>,
     popup: Option<(plico_renderer::SemanticPopup, bool)>,
     option_set: Option<(usize, usize)>,
@@ -635,6 +636,12 @@ impl<'t> Button<'t> {
     }
 
     /// Attach a delayed, accessible tooltip to this button.
+    /// Request a declaration when the pointer enters or leaves this button.
+    pub fn track_hover(mut self) -> Self {
+        self.semantics.track_hover = true;
+        self
+    }
+
     pub fn tooltip(mut self, message: impl Into<Cow<'t, str>>) -> Self {
         self.tooltip = Some(message.into());
         self.tooltip_immediate = false;

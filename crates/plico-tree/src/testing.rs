@@ -137,7 +137,9 @@ impl<V: TreeView> TreeTester<V> {
         self.source
             .render_frame(&mut self.scene, &mut self.text, size, 1.)
             .expect("TreeTester render_frame");
+        let explicit = self.source.take_accessibility_announcements();
         if let Some((regions, pending)) = &mut self.reader {
+            pending.polite.extend(explicit);
             let live = self
                 .source
                 .semantic_snapshot()

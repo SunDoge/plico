@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountGallery, mountRetainedPreview } from "../generated";
+import { mountRetainedGallery, mountRetainedPreview } from "../generated";
 import { button, target } from "./fixtures";
 
 test("bulk inspection follows modal isolation and the order of exposed buttons", () => {
@@ -42,7 +42,7 @@ test("an inline alert exposes its full message without moving keyboard focus", (
 });
 
 test("sidebar navigation announces the destination once and preserves focus", () => {
-  const ui = mountGallery();
+  const ui = mountRetainedGallery();
   ui.resize(1120, 820);
   ui.setAccessibilityEnabled(true);
   const sidebar = target("tree", "Navigation");

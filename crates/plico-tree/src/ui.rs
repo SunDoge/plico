@@ -101,6 +101,11 @@ impl<'t> Ui<'t> {
         self.tree.visibility.observe(self.parent, amount, margin)
     }
 
+    /// Queue a polite accessibility announcement for the host.
+    pub fn announce(&mut self, text: impl Into<String>) {
+        self.tree.announcements.push(text.into());
+    }
+
     /// Run another declaration pass after a local state transition.
     pub fn request_rebuild(&mut self) {
         self.tree.declaration_requested = true;

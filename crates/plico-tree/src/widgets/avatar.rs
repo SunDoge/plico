@@ -20,6 +20,8 @@ pub struct Avatar<'a> {
     image: Option<&'a ImageAsset>,
     tooltip: Option<Cow<'a, str>>,
     size: Option<f32>,
+    background: Option<Color>,
+    foreground: Color,
 }
 
 impl<'a> Avatar<'a> {
@@ -30,6 +32,13 @@ impl<'a> Avatar<'a> {
 
     pub fn size(mut self, size: f32) -> Self {
         self.size = Some(size);
+        self
+    }
+
+    /// Override the fallback initials and their background.
+    pub fn colors(mut self, background: Color, foreground: Color) -> Self {
+        self.background = Some(background);
+        self.foreground = foreground;
         self
     }
 
@@ -65,7 +74,7 @@ impl<'a> Avatar<'a> {
             frame = frame.tooltip(message.into_owned());
         }
         if self.image.is_none() {
-            frame = frame.background(avatar_color(&self.name));
+            frame = frame.background(self.background.unwrap_or_else(|| avatar_color(&self.name)));
         }
         frame.show(ui, |ui| {
             if let Some(asset) = self.image {
@@ -74,7 +83,7 @@ impl<'a> Avatar<'a> {
                 text(avatar_initials(&self.name))
                     .font_size(size * 0.4)
                     .weight(600)
-                    .color(Color::Literal(0xffffff))
+                    .color(self.foreground)
                     .semantic_hidden()
                     .show(ui);
             }
@@ -90,5 +99,7 @@ pub fn avatar<'a>(name: impl Into<Cow<'a, str>>) -> Avatar<'a> {
         image: None,
         tooltip: None,
         size: None,
+        background: None,
+        foreground: Color::Literal(0xffffff),
     }
 }

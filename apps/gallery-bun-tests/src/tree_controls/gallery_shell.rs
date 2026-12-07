@@ -14,6 +14,7 @@ pub(super) struct Fixture {
     browser: ComponentBrowser,
     workspace: Workspace,
     calendar: CalendarPage,
+    controls: gallery::retained_controls::ControlsPage,
 }
 
 impl Fixture {
@@ -22,6 +23,7 @@ impl Fixture {
             Page::Workspace => self.workspace.show_retained(ui, language),
             Page::ComponentBrowser => self.browser.show(ui, language),
             Page::Calendar => self.calendar.show(ui, language),
+            Page::Controls => self.controls.show(ui, language),
             _ => {}
         });
     }

@@ -359,6 +359,10 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         }
     }
 
+    fn take_accessibility_announcements(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.tree.inner.announcements)
+    }
+
     fn semantic_snapshot(&self) -> Option<Arc<SemanticSnapshot>> {
         self.last_semantics.clone()
     }

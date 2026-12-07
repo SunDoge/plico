@@ -100,7 +100,10 @@ impl Navigation {
                                         if sidebar_entry(name, self.page == page).key(page.id())
                                             .icon(route_icon(page)).label_opacity(reveal).show(ui).clicked()
                                         {
-                                            self.page = page;
+                                            if self.page != page {
+                                                self.page = page;
+                                                ui.announce(catalog.text(page.id(), page.label()));
+                                            }
                                         }
                                     }
                                 });
