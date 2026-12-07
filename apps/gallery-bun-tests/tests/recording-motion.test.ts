@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { recordFrames } from "../../../tools/recipes/src/recording";
 
 test("recording can wait for two live button transitions on the same clock", async () => {
-  const ui = mountPreview("button--appearances");
+  const ui = mountRetainedPreview("button--appearances");
   const standard = { role: "button", label: "Standard" };
   const primary = { role: "button", label: "Primary" };
   const a = ui.motionTarget(standard);
@@ -22,5 +22,6 @@ test("recording can wait for two live button transitions on the same clock", asy
     ]);
     expect(frames.at(-1)).toEqual([false, false]);
   });
+  expect(frames).toContainEqual([true, false]);
   expect(frames).toContainEqual([true, true]);
 });

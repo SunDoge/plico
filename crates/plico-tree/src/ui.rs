@@ -109,7 +109,23 @@ impl<'t> Ui<'t> {
     /// Request another animation frame from the host.
     #[inline]
     pub fn request_animation_frame(&mut self) {
+        self.track_animation();
+        self.request_untracked_animation_frame();
+    }
+
+    fn track_animation(&mut self) {
+        if self.tree.animation_owners.last() != Some(&self.parent) {
+            self.tree.animation_owners.push(self.parent);
+        }
+    }
+
+    pub(crate) fn request_untracked_animation_frame(&mut self) {
         self.tree.animation_requested = true;
+    }
+
+    fn request_animation_frame_at(&mut self, at: std::time::Duration) {
+        self.track_animation();
+        self.request_rebuild_at(at);
     }
 
     /// Request a rebuild at or after the given monotonic timestamp.
@@ -302,7 +318,7 @@ impl<'t> Ui<'t> {
             |playback, ui| {
                 let (value, deadline) = playback.update(now, frames, options, reduced);
                 match deadline {
-                    Some(at) if at > now => ui.request_rebuild_at(at),
+                    Some(at) if at > now => ui.request_animation_frame_at(at),
                     Some(_) => ui.request_animation_frame(),
                     None => {}
                 }

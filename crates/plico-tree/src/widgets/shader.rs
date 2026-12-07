@@ -147,7 +147,7 @@ impl<'a> Shader<'a> {
         let running = self.animated && !self.paused;
         let (_, result) = ui.widget(self);
         if running && result.is_ok() {
-            ui.request_animation_frame();
+            ui.request_untracked_animation_frame();
         }
         result
     }

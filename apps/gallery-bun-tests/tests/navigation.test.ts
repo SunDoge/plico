@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountGallery, mountPreview, mountRetainedPreview } from "../generated";
+import { mountGallery, mountRetainedPreview } from "../generated";
 import { checkFrames } from "../support/frames";
 import { hz120, target } from "./fixtures";
 

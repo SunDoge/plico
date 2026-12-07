@@ -400,6 +400,21 @@ impl<'a> PaintCx<'a> {
         }
     }
 
+    pub(crate) fn box_background(&self, style: &BoxStyle) -> Option<crate::Color> {
+        if style.disabled {
+            style.background
+        } else if self.pressed {
+            style
+                .pressed_background
+                .or(style.hover_background)
+                .or(style.background)
+        } else if self.hovered {
+            style.hover_background.or(style.background)
+        } else {
+            style.background
+        }
+    }
+
     /// Shared helper: paint layered elevation shadows, continuous-corner fill / material,
     /// and optional inside border.
     pub fn paint_box(&self, scene: &mut Scene, style: &BoxStyle) {
@@ -441,20 +456,7 @@ impl<'a> PaintCx<'a> {
                 scene.fill(Fill::NonZero, Affine::IDENTITY, fallback, None, &shape);
             }
         } else {
-            let bg = if style.disabled {
-                style.background
-            } else if self.pressed {
-                style
-                    .pressed_background
-                    .or(style.hover_background)
-                    .or(style.background)
-            } else if self.hovered {
-                style.hover_background.or(style.background)
-            } else {
-                style.background
-            };
-
-            if let Some(color) = bg {
+            if let Some(color) = self.box_background(style) {
                 let mut brush = resolve_color(self.theme, color);
                 if style.opacity < 1. {
                     brush = brush.multiply_alpha(style.opacity);

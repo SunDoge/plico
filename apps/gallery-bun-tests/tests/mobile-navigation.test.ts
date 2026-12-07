@@ -1,6 +1,6 @@
 import { heightOf, widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
-import { mountMobileNavigation, mountPreview, mountRetainedPreview } from "../generated";
+import { mountMobileNavigation, mountRetainedPreview } from "../generated";
 import { combinations } from "../support/cases";
 import { button, radio, target } from "./fixtures";
 

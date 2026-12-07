@@ -28,6 +28,9 @@ use crate::{
     },
 };
 
+mod face_motion;
+use face_motion::FaceMotion;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonVariant {
     #[default]
@@ -90,6 +93,7 @@ pub struct ButtonWidget {
     cached_icon_rgb: u32,
     cached_icon: Option<SvgImage>,
     children_layout: Option<Box<super::flex::TaffyLayout>>,
+    face_motion: Option<Box<FaceMotion>>,
 }
 
 impl ButtonWidget {
@@ -252,6 +256,11 @@ impl Widget for ButtonWidget {
             ButtonVariant::CustomBase => {}
         }
 
+        if let Some(motion) = &self.face_motion
+            && style.material.is_none()
+        {
+            motion.apply(cx, &mut style);
+        }
         cx.paint_box(scene, &style);
 
         // Focus ring
@@ -845,6 +854,8 @@ impl WidgetSpec for Button<'_> {
                 cached_icon_rgb: 0,
                 cached_icon: None,
                 children_layout: None,
+                face_motion: (self.variant != ButtonVariant::CustomBase)
+                    .then(|| Box::new(FaceMotion::default())),
             },
             Response {
                 enabled,
@@ -899,6 +910,10 @@ impl WidgetSpec for Button<'_> {
             || widget.font_size != font_size
             || widget.weight != self.weight
         {
+            if widget.variant != self.variant {
+                widget.face_motion = (self.variant != ButtonVariant::CustomBase)
+                    .then(|| Box::new(FaceMotion::default()));
+            }
             widget.variant = self.variant;
             widget.style = self.style;
             widget.font_size = font_size;

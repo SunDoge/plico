@@ -1,7 +1,7 @@
 use std::any::Any;
 
 use gallery::{Gallery, component_preview::ComponentPreview};
-use napi::bindgen_prelude::{Error, Result};
+use napi::bindgen_prelude::Result;
 use napi_derive::napi;
 use plico::{FrameTime, Theme, UiContext};
 use plico_app_host::NativeApp;
@@ -59,34 +59,6 @@ pub fn retained_preview_names() -> Vec<String> {
 }
 
 #[napi]
-pub fn mount_preview(slug: String) -> Result<Session> {
-    let preview = ComponentPreview::from_slug(&slug)
-        .ok_or_else(|| Error::from_reason(format!("unknown Gallery preview: {slug}")))?;
-    Session::mount(Fixture::Gallery(Box::new(NativeApp(Gallery {
-        component_preview: Some(preview),
-        ..Default::default()
-    }))))
-}
-
-#[napi]
 pub fn mount_gallery() -> Result<Session> {
     Session::mount(Fixture::Gallery(Box::new(NativeApp(Gallery::default()))))
-}
-
-#[napi]
-impl Session {
-    /// Apply the Gallery's large-text preference to a running preview.
-    #[napi]
-    pub fn set_gallery_large_text(&mut self, enabled: bool) -> Result<()> {
-        if !matches!(self.tester.view(), Fixture::Gallery(_)) {
-            return Err(Error::from_reason("large text requires a Gallery preview"));
-        }
-        self.tester
-            .update_view(|view| {
-                if let Fixture::Gallery(app) = view {
-                    app.0.large = enabled;
-                }
-            })
-            .map_err(crate::session::test_error)
-    }
 }

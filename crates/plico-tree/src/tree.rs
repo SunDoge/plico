@@ -247,6 +247,7 @@ pub(crate) struct TreeInner {
     pub(crate) safe_area: Edges<f32>,
     pub(crate) device_scale: f64,
     pub(crate) animation_requested: bool,
+    pub(crate) animation_owners: Vec<NodeId>,
     pub(crate) declaration_requested: bool,
     pub(crate) rebuild_at: Option<std::time::Duration>,
 }
@@ -307,6 +308,7 @@ impl TreeInner {
             safe_area: Edges::all(0.),
             device_scale: 1.,
             animation_requested: false,
+            animation_owners: Vec::new(),
             declaration_requested: false,
             rebuild_at: None,
         }
@@ -1298,6 +1300,30 @@ impl Tree {
         self.inner.animation_requested
     }
 
+    /// Whether a mounted semantic target or one of its descendants still has animation work.
+    /// Removed targets, timers, and independent redraws do not keep the target pending.
+    pub fn target_motion_pending(&self, semantic_id: u64) -> bool {
+        let Some(target) = NodeId::from_raw(semantic_id) else {
+            return false;
+        };
+        let contains = |mut id| {
+            while let Some(pod) = self.inner.get_pod(id) {
+                if id == target {
+                    return true;
+                }
+                let Some(parent) = pod.parent else { break };
+                id = parent;
+            }
+            false
+        };
+        self.inner.animation_owners.iter().copied().any(contains)
+            || self.inner.paint_deadlines.iter().any(|(&id, schedule)| {
+                schedule.next_frame
+                    && contains(id)
+                    && crate::visibility::is_visible(&self.inner, id)
+            })
+    }
+
     pub fn rebuild_at(&self) -> Option<std::time::Duration> {
         self.inner.rebuild_at
     }
@@ -1332,6 +1358,7 @@ impl Tree {
         self.inner.removed = 0;
         self.inner.duplicate_keys = 0;
         self.inner.animation_requested = false;
+        self.inner.animation_owners.clear();
         self.inner.declaration_requested = false;
         self.inner.rebuild_at = None;
         let root = self.inner.root;

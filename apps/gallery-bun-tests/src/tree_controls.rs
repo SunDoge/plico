@@ -139,6 +139,26 @@ pub struct TreeSession {
 }
 
 impl TreeSession {
+    fn with_target<T>(
+        &self,
+        target: Target,
+        read: impl FnOnce(&plico_renderer::SemanticSnapshot, &plico_renderer::SemanticNode) -> T,
+    ) -> Result<T> {
+        let role = SemanticRole::from_name(&target.role).ok_or_else(|| {
+            Error::from_reason(format!("unknown semantic role {:?}", target.role))
+        })?;
+        let snapshot = self.tester.semantics();
+        let node = snapshot
+            .node_by_role(role, &target.label, target.occurrence())
+            .ok_or_else(|| {
+                Error::from_reason(format!(
+                    "missing or ambiguous {} {:?}",
+                    target.role, target.label
+                ))
+            })?;
+        Ok(read(&snapshot, node))
+    }
+
     fn mount(tester: TreeTester<Controls>) -> Self {
         Self {
             tester,
@@ -248,19 +268,21 @@ impl TreeSession {
 
     #[napi]
     pub fn control(&self, target: Target) -> Result<ControlState> {
-        let role = SemanticRole::from_name(&target.role).ok_or_else(|| {
-            Error::from_reason(format!("unknown semantic role {:?}", target.role))
-        })?;
-        let snapshot = self.tester.semantics();
-        let node = snapshot
-            .node_by_role(role, &target.label, target.occurrence())
-            .ok_or_else(|| {
-                Error::from_reason(format!(
-                    "missing or ambiguous {} {:?}",
-                    target.role, target.label
-                ))
-            })?;
-        Ok(ControlState::from_node(&snapshot, node))
+        self.with_target(target, ControlState::from_node)
+    }
+
+    /// Pin an accessibility target to its current mounted node.
+    #[napi]
+    pub fn motion_target(&self, target: Target) -> Result<String> {
+        self.with_target(target, |_, node| node.id.to_string())
+    }
+
+    #[napi]
+    pub fn target_motion_pending(&self, id: String) -> Result<bool> {
+        let id = id
+            .parse::<u64>()
+            .map_err(|_| Error::from_reason("invalid motion target ID"))?;
+        Ok(self.tester.source.tree.target_motion_pending(id))
     }
 
     #[napi]

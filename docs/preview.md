@@ -100,7 +100,7 @@ bun scripts/record-gallery-motion.ts reports/buttons.mp4
 ```
 
 `recordFrames` 可以接入其他帧输出。Gallery 的 `recordMp4` 使用 GPU 测试插件采样并调用 FFmpeg。
-`waitForMotion` 用角色、标签和可选的 `occurrence` 固定目标身份，观察目标及其子树上的样式、声明、弹层、共享元素、图片和滚动动效。
+`waitForMotion` 用角色、标签和可选的 `occurrence` 固定目标身份，观察新树中目标及其子树上申请动画帧的声明和绘制，例如按钮背景、弹层和图片过渡。
 同一目标被重新设定时继续等它落位，目标退出 retained tree 后完成。
 如果关闭操作会立即从语义树隐藏目标，先取得等待 Promise，再触发关闭并 `await` 它。
 无关的背景刷新和自主 shader 循环不会阻塞等待。目标内部持续申请动画帧时会触发超时。

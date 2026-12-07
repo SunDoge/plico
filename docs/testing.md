@@ -75,10 +75,10 @@ Gallery suite. Reuse it for screenshot assertions with
 
 ```ts
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 
 test("select opens and closes", () => {
-  const ui = mountPreview("select--long-labels");
+  const ui = mountRetainedPreview("select--long-labels");
   const channel = { role: "combobox", label: "Release channel" };
   ui.click(channel);
   expect(ui.control(channel).expanded).toBe(true);
@@ -138,7 +138,7 @@ saves the actual frame beside the reference as `*.got.png`. Update a reference
 explicitly with `ui.writeGolden(path)`. A missing reference fails the test.
 
 ```ts
-const ui = mountPreview("skeleton");
+const ui = mountRetainedPreview("skeleton");
 ui.resize(280, 120);
 ui.matchGolden(referencePath, { channel: 2, perMille: 1 });
 ```
@@ -423,7 +423,7 @@ unlink "$alsa_config"
 
 ### Linux screen-reader announcements
 
-The desktop Gallery accepts the same component slugs as `mountPreview`.
+The desktop Gallery accepts the same component slugs as `mountRetainedPreview`.
 Open an individual variant with `cargo run -p gallery -- --component alert--activity-log`.
 The following optional test listens for actual AT-SPI announcement events on a
 private D-Bus session. It requires Xvfb, the AT-SPI registry, Python GI with
