@@ -72,7 +72,7 @@ fn nav_entry(ui: &mut Ui<'_>, router: &mut Router<Page>, page: Page, expand: f32
             if let Some(asset) = page.icon() {
                 svg(asset).size(16., 16.).show(ui);
             }
-            text(page.label()).weight(if selected { 600 } else { 400 }).font_size(f32::from(m.font_size))
+            text(page.label()).weight(if selected { 600 } else { 400 }).font_size(f32::from(m.font_size)).ellipsis(true)
                 .opacity(expand).color(if selected { Color::Accent } else { Color::Muted }).show(ui);
         }).clicked()
     {
@@ -188,7 +188,7 @@ impl ImmediateSettings {
             .show(ui, |ui| {
                 row().gap(8.).height(38.).align(Align::Center).show(ui, |ui| {
                     svg(&color_icons::APPS).size(26., 26.).show(ui);
-                    text("plico").font_size(23.).weight(700).opacity(expand).show(ui);
+                    text("plico").font_size(23.).weight(700).opacity(expand).ellipsis(true).show(ui);
                 });
                 column().width_full().gap(8.).show(ui, |ui| {
                     for &page in Page::ALL {
@@ -202,7 +202,7 @@ impl ImmediateSettings {
                 {
                     self.compact = !self.compact;
                 }
-                text("Backend playground").font_size(12.).color(Color::Muted).opacity(expand).show(ui);
+                text("Backend playground").font_size(12.).color(Color::Muted).ellipsis(true).opacity(expand).show(ui);
             });
     }
 
@@ -371,8 +371,8 @@ fn activity_row(
 ) {
     grid().width_full().grid_columns(tracks).gap(12.).padding(12.).shrink(0.)
         .background(if heading { Color::Control } else { Color::Panel }).show(ui, |ui| {
-            text(event).font_size(13.).weight(if heading { 600 } else { 400 }).show(ui);
-            text(project).font_size(13.).color(Color::Muted).show(ui);
+            text(event).font_size(13.).weight(if heading { 600 } else { 400 }).ellipsis(true).show(ui);
+            text(project).font_size(13.).color(Color::Muted).ellipsis(true).show(ui);
             text(state).font_size(13.).color(if heading { Color::Muted } else { Color::Accent }).show(ui);
         });
 }
