@@ -223,6 +223,7 @@ pub(crate) struct TreeInner {
     pub(crate) layout_needs_rebuild: bool,
     pub(crate) paint_runs: usize,
     pub(crate) paint_deadlines: HashMap<NodeId, PaintSchedule>,
+    pub(crate) pointer_paint: Vec<NodeId>,
     due_paint: Vec<NodeId>,
     pub(crate) overlays: Vec<NodeId>,
     pub(crate) image_flights: Vec<(NodeId, Scene)>,
@@ -286,6 +287,7 @@ impl TreeInner {
             layout_needs_rebuild: false,
             paint_runs: 0,
             paint_deadlines: HashMap::new(),
+            pointer_paint: Vec::new(),
             due_paint: Vec::new(),
             overlays: Vec::new(),
             image_flights: Vec::new(),
@@ -424,6 +426,7 @@ impl TreeInner {
             self.relocated_popups.retain(|_, anchor| *anchor != id);
             self.overlays.retain(|&oid| oid != id);
             self.image_flights.retain(|(node, _)| *node != id);
+            self.pointer_paint.retain(|&node| node != id);
             self.visibility.remove(id);
             self.tooltips.remove(id);
             if self.native_menus.remove(id) {
@@ -1686,14 +1689,39 @@ impl Tree {
         }
     }
 
+    fn update_pointer_position(&mut self, event: &UiEvent) -> bool {
+        let UiEvent::Pointer(event) = event else {
+            return false;
+        };
+        let position = (!matches!(event.phase, PointerPhase::Leave | PointerPhase::Cancel))
+            .then_some(KurboPoint::new(event.position.x, event.position.y));
+        if self.inner.pointer_position == position {
+            return false;
+        }
+        self.inner.pointer_position = position;
+        if self.inner.pointer_paint.is_empty() {
+            return false;
+        }
+        let nodes = std::mem::take(&mut self.inner.pointer_paint);
+        for &node in &nodes {
+            self.inner.mark_dirty(node, DirtyFlags::PAINT);
+        }
+        self.inner.pointer_paint = nodes;
+        self.needs_paint = true;
+        true
+    }
+
     /// Route a platform [`UiEvent`] through hit-testing, focus, and retained widgets.
     pub fn handle_event(&mut self, event: &UiEvent) -> EventResult {
-        if let Some(result) = self.open_context_menu(event) {
+        let pointer_redraw = self.update_pointer_position(event);
+        if let Some(mut result) = self.open_context_menu(event) {
+            result.request_paint |= pointer_redraw;
             return result;
         }
         let closed = self.light_dismiss_popups(event);
         if self.inner.tooltips.is_empty() {
             let mut result = self.handle_widget_event(event);
+            result.request_paint |= pointer_redraw;
             result.request_rebuild |= closed;
             return result;
         }
@@ -1724,6 +1752,7 @@ impl Tree {
             };
         }
         let mut result = self.handle_widget_event(event);
+        result.request_paint |= pointer_redraw;
         result.request_rebuild |= closed;
         result.request_paint |= self.inner.refresh_tooltips();
         self.needs_paint |= result.request_paint;
@@ -1834,8 +1863,6 @@ impl Tree {
         match event {
             UiEvent::Pointer(ev) => {
                 let pt = KurboPoint::new(ev.position.x, ev.position.y);
-                self.inner.pointer_position =
-                    (!matches!(ev.phase, PointerPhase::Leave | PointerPhase::Cancel)).then_some(pt);
                 if let Some(result) = self.inner.select_with_pointer(ev, pt) {
                     self.needs_paint |= result.request_paint;
                     if result.handled || self.inner.pointer_target(pt).is_none() {

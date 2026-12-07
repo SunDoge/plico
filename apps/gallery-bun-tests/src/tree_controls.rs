@@ -64,6 +64,13 @@ impl TreeView for Controls {
         }
     }
 
+    fn on_unhandled_key(&mut self, key: &plico::KeyEvent) -> bool {
+        match self {
+            Self::Gallery(view) => view.on_unhandled_key(key),
+            _ => false,
+        }
+    }
+
     fn show(&mut self, ui: &mut Ui<'_>) {
         if let Self::Preview(view) = self {
             view.show(ui);

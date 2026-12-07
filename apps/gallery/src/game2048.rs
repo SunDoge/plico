@@ -1,4 +1,6 @@
 //! 2048 rules and clock-driven tile presentation, inspired by the local MyGo demo.
+mod retained;
+
 use plico::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -355,15 +357,25 @@ fn position(tile: &Tile, elapsed: f32) -> [f32; 2] {
         tile.from[1] + (tile.row as f32 - tile.from[1]) * t,
     ]
 }
-#[component]
-#[rustfmt::skip]
-fn tile_view(cx: &mut UiContext, tile: &Tile, cell: f32, gap: f32, elapsed: f32, ghost: bool) {
+struct TileFrame {
+    rest: [f32; 4],
+    shown: [f32; 4],
+    scale: f32,
+    background: Color,
+    font: f32,
+}
+
+fn tile_frame(tile: &Tile, cell: f32, gap: f32, elapsed: f32, ghost: bool) -> TileFrame {
     let pos = position(tile, elapsed);
     let p = ((elapsed - 0.1) / 0.2).clamp(0., 1.);
     let k = if !tile.fresh || ghost {
         1.
     } else if tile.merged {
-        if p < 0.5 { p * 2.4 } else { 1.2 - (p - 0.5) * 0.4 }
+        if p < 0.5 {
+            p * 2.4
+        } else {
+            1.2 - (p - 0.5) * 0.4
+        }
     } else {
         p * p * (3. - 2. * p)
     };
@@ -371,7 +383,10 @@ fn tile_view(cx: &mut UiContext, tile: &Tile, cell: f32, gap: f32, elapsed: f32,
         0xeee4da, 0xede0c8, 0xf2b179, 0xf59563, 0xf67c5f, 0xf65e3b, 0xedcf72, 0xedcc61, 0xedc850,
         0xedc53f, 0xedc22e,
     ];
-    let bg = colors.get(tile.value.ilog2().saturating_sub(1) as usize).copied().unwrap_or(0x3c3a32);
+    let bg = colors
+        .get(tile.value.ilog2().saturating_sub(1) as usize)
+        .copied()
+        .unwrap_or(0x3c3a32);
     let digits = tile.value.to_string().len();
     let font = match digits {
         1..=2 => 55.,
@@ -395,6 +410,25 @@ fn tile_view(cx: &mut UiContext, tile: &Tile, cell: f32, gap: f32, elapsed: f32,
         size,
         size,
     ];
+    TileFrame {
+        rest,
+        shown,
+        scale: k,
+        background: Color::Literal(bg),
+        font,
+    }
+}
+
+#[component]
+#[rustfmt::skip]
+fn tile_view(cx: &mut UiContext, tile: &Tile, cell: f32, gap: f32, elapsed: f32, ghost: bool) {
+    let TileFrame {
+        rest,
+        shown,
+        background,
+        font,
+        ..
+    } = tile_frame(tile, cell, gap, elapsed, ghost);
     let pose = PinnedRect::new(rest, shown);
     let node = column(cx).key(tile.id);
     let node = if let Some(pose) = pose {
@@ -402,7 +436,7 @@ fn tile_view(cx: &mut UiContext, tile: &Tile, cell: f32, gap: f32, elapsed: f32,
     } else {
         node.absolute(rest[0], rest[1]).width(cell).height(cell).opacity(0.)
     };
-    node.radius(3.).clip(true).justify(Justify::Center).align(Align::Center).background(Color::Literal(bg)) + |cx| {
+    node.radius(3.).clip(true).justify(Justify::Center).align(Align::Center).background(background) + |cx| {
         plico::text!(cx, "{}", tile.value).font_size((font as u16).max(1)).weight(750)
             .color(if tile.value <= 4 { INK } else { LIGHT });
     };

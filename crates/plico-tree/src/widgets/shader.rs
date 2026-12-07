@@ -20,6 +20,7 @@ pub struct Shader<'a> {
     key: Option<Key>,
     style: BoxStyle,
     values: &'a [f32],
+    pointer_uniforms: bool,
     outset: f32,
     animated: bool,
     paused: bool,
@@ -32,6 +33,7 @@ pub struct ShaderWidget {
     source: Result<ShaderEffectSource, String>,
     style: BoxStyle,
     values: Arc<[f32]>,
+    pointer_uniforms: bool,
     outset: f32,
     elapsed: Duration,
     sampled_at: Duration,
@@ -66,6 +68,10 @@ impl Widget for ShaderWidget {
         self.style.resolve_size(constraints, 0., 0.)
     }
 
+    fn tracks_world_rect(&self) -> bool {
+        self.pointer_uniforms
+    }
+
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         cx.paint_box(scene, &self.style);
         let Ok(source) = &self.source else {
@@ -80,6 +86,23 @@ impl Widget for ShaderWidget {
             size.height + self.outset * 2.,
         );
         let scale = cx.device_scale();
+        let uniforms = if self.pointer_uniforms {
+            let pointer = cx
+                .tree
+                .pointer_position()
+                .map(|point| {
+                    let pod = cx.tree.pod(cx.node_id);
+                    let local = pod.world_to_local(point);
+                    [local.x as f32 + self.outset, local.y as f32 + self.outset]
+                })
+                .unwrap_or([-1., -1.]);
+            pointer
+                .into_iter()
+                .chain(self.values.iter().copied())
+                .collect::<Arc<[f32]>>()
+        } else {
+            self.values.clone()
+        };
         let text = cx.text();
         let mut paint = PaintContext::new(size.width, size.height, scale, text);
         if self.style.clip {
@@ -94,7 +117,7 @@ impl Widget for ShaderWidget {
             self.id,
             source.clone(),
             self.elapsed.as_secs_f32(),
-            self.values.clone(),
+            uniforms,
         );
         scene.append_scene(paint.finish(), Affine::translate((rect.x0, rect.y0)));
         if self.style.clip {
@@ -123,6 +146,13 @@ impl<'a> Shader<'a> {
         self
     }
 
+    /// Prefix the supplied uniforms with the cursor position in surface-local logical pixels.
+    /// The prefix is `[-1., -1.]` when the cursor is outside the window.
+    pub fn pointer_uniforms(mut self) -> Self {
+        self.pointer_uniforms = true;
+        self
+    }
+
     /// Expand shader coverage beyond the widget's layout bounds in DIPs.
     pub fn paint_outset(mut self, value: f32) -> Self {
         self.outset = if value.is_finite() { value.max(0.) } else { 0. };
@@ -145,7 +175,16 @@ impl<'a> Shader<'a> {
         self.now = ui.now();
         self.paused |= ui.display_preferences().reduce_motion;
         let running = self.animated && !self.paused;
-        let (_, result) = ui.widget(self);
+        let pointer_uniforms = self.pointer_uniforms;
+        let (id, result) = ui.widget(self);
+        let observers = &mut ui.tree.pointer_paint;
+        if pointer_uniforms && result.is_ok() {
+            if !observers.contains(&id) {
+                observers.push(id);
+            }
+        } else {
+            observers.retain(|&node| node != id);
+        }
         if running && result.is_ok() {
             ui.request_untracked_animation_frame();
         }
@@ -171,6 +210,7 @@ impl WidgetSpec for Shader<'_> {
                 source,
                 style: self.style,
                 values: self.values.into(),
+                pointer_uniforms: self.pointer_uniforms,
                 outset: self.outset,
                 elapsed: Duration::ZERO,
                 sampled_at: self.now,
@@ -201,6 +241,10 @@ impl WidgetSpec for Shader<'_> {
             widget.outset = self.outset;
             dirty |= DirtyFlags::PAINT;
         }
+        if widget.pointer_uniforms != self.pointer_uniforms {
+            widget.pointer_uniforms = self.pointer_uniforms;
+            dirty |= DirtyFlags::PAINT;
+        }
         if widget.values.as_ref() != self.values {
             widget.values = self.values.into();
             dirty |= DirtyFlags::PAINT;
@@ -216,6 +260,7 @@ pub fn shader(asset: &ShaderAsset) -> Shader<'_> {
         key: None,
         style: BoxStyle::default(),
         values: &[],
+        pointer_uniforms: false,
         outset: 0.,
         animated: false,
         paused: false,

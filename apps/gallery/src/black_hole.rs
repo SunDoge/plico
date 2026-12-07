@@ -3,6 +3,7 @@
 //! The overlay declares a backdrop-reading shader surface sized to the
 //! window; the pointer flows through the declaration-time query.
 use crate::heading;
+pub(crate) mod retained;
 use plico::prelude::*;
 
 #[cfg(not(target_arch = "wasm32"))]

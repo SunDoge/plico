@@ -23,11 +23,20 @@ pub struct RetainedGallery {
     charts: ChartPage,
     localization: LocalizationPage,
     glass: Glass,
+    black_hole: bool,
+    pub game2048: crate::game2048::Game,
 }
 
 impl TreeView for RetainedGallery {
     fn theme(&self) -> Theme {
         self.shell.theme()
+    }
+
+    fn on_unhandled_key(&mut self, event: &plico::KeyEvent) -> bool {
+        self.shell.navigation.page == Page::Game2048
+            && event.phase == plico::KeyPhase::Down
+            && event.modifiers.is_empty()
+            && self.game2048.key(event.key.as_str())
     }
 
     fn show(&mut self, ui: &mut Ui<'_>) {
@@ -43,7 +52,10 @@ impl TreeView for RetainedGallery {
             Page::Charts => self.charts.show(ui),
             Page::Localization => self.localization.show(ui, language),
             Page::Glass => self.glass.show_retained(ui, language),
+            Page::BlackHole => crate::black_hole::retained::page(ui, &mut self.black_hole),
+            Page::Game2048 => self.game2048.show_retained(ui, language),
             _ => {}
         });
+        crate::black_hole::retained::overlay(ui, self.black_hole);
     }
 }
