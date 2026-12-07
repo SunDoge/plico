@@ -45,6 +45,7 @@ pub(crate) struct Tooltips {
 }
 
 impl Tooltips {
+    #[inline]
     pub(crate) fn set(&mut self, anchor: NodeId, message: Option<&str>) {
         if let Some(message) = message.filter(|message| !message.is_empty()) {
             let tip = self.tips.entry(anchor).or_insert_with(|| Tip {
@@ -54,7 +55,7 @@ impl Tooltips {
             if tip.message.as_ref() != message {
                 tip.message = Arc::from(message);
             }
-        } else {
+        } else if !self.tips.is_empty() {
             self.remove(anchor);
         }
     }
