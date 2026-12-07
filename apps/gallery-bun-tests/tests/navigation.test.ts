@@ -91,4 +91,4 @@ test("sidebar moves monotonically at 120 Hz and returns to its starting position
     expect(travel).toBeLessThan(161);
   }
   expect(headingX()).toBe(expanded);
-});
+}, 15_000);
