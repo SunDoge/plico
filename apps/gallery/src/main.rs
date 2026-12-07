@@ -63,7 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let scenario = scenario()?;
         if let Some(view) = tree_preview(&scenario.state) {
             scenario.record_tree_mp4(output, options.fps, |_| view)?;
-        } else if let Some(view) = exhibition_preview(&scenario.state) {
+        } else if let Some(view) = retained_scenario(&scenario.state) {
             scenario.record_tree_mp4(output, options.fps, |_| view)?;
         } else {
             scenario.record_mp4(output, options.fps, plico_desktop::NativeApp)?;
@@ -84,7 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let scenario = scenario()?;
             captured = Some(if let Some(view) = tree_preview(&scenario.state) {
                 scenario.render_tree_in(&mut session, |_| view)?
-            } else if let Some(view) = exhibition_preview(&scenario.state) {
+            } else if let Some(view) = retained_scenario(&scenario.state) {
                 scenario.render_tree_in(&mut session, |_| view)?
             } else {
                 scenario.render_in(&mut session, plico_desktop::NativeApp)?
@@ -157,11 +157,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             plico::SystemClock::default(),
         ))
     } else {
-        let widget = plico_renderer::image_surface::ImageSurface::new(app.images.surface.clone());
-        Box::new(plico_desktop::SurfaceSource::new(
-            gallery::images::GalleryHost::new(app),
-            widget,
-            "image-preview",
+        Box::new(plico_tree::TreeSource::with_clock(
+            gallery::retained_gallery::RetainedGallery::default(),
+            plico::SystemClock::default(),
         ))
     };
     plico_desktop::run_source(
@@ -183,13 +181,14 @@ fn tree_preview(app: &gallery::Gallery) -> Option<gallery::component_preview::Pr
     not(target_arch = "wasm32"),
     any(feature = "desktop", feature = "wgpu")
 ))]
-fn exhibition_preview(
-    app: &gallery::Gallery,
-) -> Option<gallery::retained_gallery::RetainedGallery> {
+fn retained_scenario(app: &gallery::Gallery) -> Option<gallery::retained_gallery::RetainedGallery> {
     let page = app.router.current();
     if !matches!(
         page,
-        gallery::Page::MotionWall | gallery::Page::LiquidGlass | gallery::Page::LiquidGlassShowcase
+        gallery::Page::MotionWall
+            | gallery::Page::LiquidGlass
+            | gallery::Page::LiquidGlassShowcase
+            | gallery::Page::Patterns
     ) {
         return None;
     }
@@ -200,6 +199,7 @@ fn exhibition_preview(
     view.shell.navigation.collapsed = app.sidebar_collapsed;
     view.shell.dark = app.dark;
     view.shell.large = app.large;
+    view.patterns = app.patterns.clone();
     view.motion_wall = app.motion_wall.clone();
     view.liquid_showcase = app.liquid_showcase.clone();
     Some(view)

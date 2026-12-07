@@ -79,6 +79,18 @@ impl Navigation {
         self.router.go(page);
     }
 
+    pub(crate) fn history_available(&self) -> [bool; 2] {
+        [self.router.can_back(), self.router.can_forward()]
+    }
+
+    pub(crate) fn back(&mut self) {
+        self.router.back();
+    }
+
+    pub(crate) fn forward(&mut self) {
+        self.router.forward();
+    }
+
     pub(crate) fn handle_key(&mut self, event: &plico::KeyEvent) -> bool {
         self.router.handle_key_event(event)
     }

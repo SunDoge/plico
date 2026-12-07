@@ -38,7 +38,7 @@ pub struct EditableTextResponse {
     pub clicked: bool,
 }
 
-/// Display text that enters inline editing on a double click or Enter.
+/// Display text that enters inline editing on a double click, Enter, or F2.
 pub fn editable_text(value: &mut String) -> EditableText<'_> {
     EditableText {
         value,
@@ -215,7 +215,10 @@ impl Widget for RenameLabel {
             return EventResult::IGNORED;
         }
         match event {
-            UiEvent::Key(event) if event.phase == KeyPhase::Down && event.key == "Enter" => {
+            UiEvent::Key(event)
+                if event.phase == KeyPhase::Down
+                    && matches!(event.key.as_str(), "Enter" | "F2") =>
+            {
                 self.pending.editing = true;
                 EventResult::REBUILD
             }

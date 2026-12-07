@@ -2,6 +2,9 @@
 //! breadcrumbs, indicators, steppers, split panes, a source list, a search
 //! field, radios, links, router history, date and time inputs, and a find bar
 //! (the shared widgets in plico::widgets, MyGO semantics).
+mod retained;
+pub(crate) use retained::NavigationAction;
+
 use crate::heading;
 use plico::{ContextMenuItem, prelude::*};
 

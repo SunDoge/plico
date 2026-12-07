@@ -751,13 +751,17 @@ impl TreeInner {
         {
             return;
         }
+        let depth = out.len();
         out.push(id);
         for &(_, child) in pod.children.iter().rev() {
-            let before = out.len();
             self.hit_path(child, point, out);
-            if out.len() > before {
+            if out.len() > depth + 1 {
                 return;
             }
+        }
+        if !pod.widget.as_deref().is_some_and(Widget::interactive) {
+            // Paint-only siblings and transparent scopes must not intercept wheel input.
+            out.pop();
         }
     }
 

@@ -43,6 +43,11 @@ pub struct ScrollWidget {
     declared_row: Option<(f32, usize)>,
     track_offset: bool,
     scrolled_toward_start: bool,
+    snap_interval: Option<f32>,
+    snap_at: Option<std::time::Duration>,
+    pull_to_refresh: bool,
+    pull_start: Option<(plico_renderer::PointerId, f64)>,
+    refresh_requested: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -114,6 +119,14 @@ impl ScrollWidget {
 
     fn first_visible_row(&self, height: f32) -> usize {
         (self.offset / height).floor() as usize
+    }
+
+    fn defer_snap(&mut self, now: std::time::Duration, mut result: EventResult) -> EventResult {
+        if result.handled && self.snap_interval.is_some() {
+            self.snap_at = Some(now + std::time::Duration::from_millis(120));
+            result.request_rebuild = true;
+        }
+        result
     }
 
     fn scrollbar(&self, rect: Rect) -> Option<ScrollbarGeometry> {
@@ -352,19 +365,41 @@ impl Widget for ScrollWidget {
                     (event.delta_x, event.delta_y)
                 };
                 let (_, delta) = self.axis.orient(x, y);
-                self.scroll_to(self.offset + delta as f32)
+                let result = self.scroll_to(self.offset + delta as f32);
+                self.defer_snap(cx.now, result)
             }
             UiEvent::Pointer(event) => {
                 let point = kurbo::Point::new(event.position.x, event.position.y);
                 let (_, along) = self.axis.orient(point.x, point.y);
+                if let Some((pointer, start)) = self.pull_start
+                    && pointer == event.properties.id
+                {
+                    match event.phase {
+                        PointerPhase::Move if along >= start => return EventResult::HANDLED,
+                        PointerPhase::Up | PointerPhase::Cancel => {
+                            self.pull_start = None;
+                            if event.phase == PointerPhase::Up && along - start >= 56. {
+                                self.refresh_requested = true;
+                                return EventResult::REBUILD;
+                            }
+                            return EventResult::HANDLED;
+                        }
+                        _ => {}
+                    }
+                }
                 match event.phase {
                     PointerPhase::Down if event.button == Some(PointerButton::Primary) => {
                         let Some(bar) = self
                             .scrollbar(cx.rect())
                             .filter(|bar| bar.track.contains(point))
                         else {
+                            if self.pull_to_refresh && self.offset <= Self::OFFSET_EPSILON {
+                                self.pull_start = Some((event.properties.id, along));
+                                return EventResult::HANDLED;
+                            }
                             return EventResult::IGNORED;
                         };
+                        self.snap_at = None;
                         let thumb = self.axis.rect(bar.thumb);
                         if along >= thumb.y0 && along < thumb.y1 {
                             self.drag = Some(ScrollbarDrag {
@@ -375,10 +410,14 @@ impl Widget for ScrollWidget {
                         } else {
                             let page = self.viewport_extent * 0.9;
                             let delta = if along < thumb.y0 { -page } else { page };
-                            EventResult {
-                                handled: true,
-                                ..self.scroll_to(self.offset + delta)
-                            }
+                            let result = self.scroll_to(self.offset + delta);
+                            self.defer_snap(
+                                cx.now,
+                                EventResult {
+                                    handled: true,
+                                    ..result
+                                },
+                            )
                         }
                     }
                     PointerPhase::Down
@@ -436,7 +475,7 @@ impl Widget for ScrollWidget {
                         }
                     }
                     PointerPhase::Up | PointerPhase::Cancel if self.drag.take().is_some() => {
-                        EventResult::HANDLED
+                        self.defer_snap(cx.now, EventResult::HANDLED)
                     }
                     PointerPhase::Up | PointerPhase::Cancel
                         if self
@@ -446,7 +485,7 @@ impl Widget for ScrollWidget {
                     {
                         let was_active = self.touch_drag.take().is_some_and(|t| t.active);
                         if was_active {
-                            EventResult::HANDLED
+                            self.defer_snap(cx.now, EventResult::HANDLED)
                         } else {
                             EventResult::IGNORED
                         }
@@ -470,6 +509,8 @@ pub struct Scroll {
     request: Option<ScrollRequest>,
     fit_content: bool,
     track_offset: bool,
+    snap_interval: Option<f32>,
+    pull_to_refresh: bool,
     zoomed_content: Option<ZoomedContent>,
     semantics: Option<(plico_renderer::SemanticRole, String)>,
 }
@@ -504,6 +545,18 @@ impl Scroll {
     /// Request a declaration when interaction changes the scroll offset.
     pub fn track_offset(mut self) -> Self {
         self.track_offset = true;
+        self
+    }
+
+    /// Snap equal-spaced content after a scroll gesture comes to rest.
+    pub fn snap_interval(mut self, interval: f32) -> Self {
+        self.snap_interval = (interval.is_finite() && interval > 0.).then_some(interval);
+        self
+    }
+
+    /// Report a click response when a pull from the leading edge passes the threshold and releases.
+    pub fn track_pull_to_refresh(mut self) -> Self {
+        self.pull_to_refresh = true;
         self
     }
 
@@ -562,7 +615,32 @@ impl Scroll {
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> InnerResponse<R> {
-        let (_id, response, inner) = ui.container(self, children);
+        let snap = self.snap_interval;
+        let (_id, response, inner) = ui.container(self, |ui| {
+            if let Some(interval) = snap {
+                let now = ui.now();
+                let scroll = ui
+                    .current_widget_mut::<ScrollWidget>()
+                    .expect("mounted scroll");
+                if let Some(deadline) = scroll.snap_at {
+                    if now >= deadline {
+                        scroll.snap_at = None;
+                        let offset = scroll.offset;
+                        let end = scroll.max_scroll();
+                        let nearest = ((offset / interval).round() * interval).min(end);
+                        let target = if (end - offset).abs() < (nearest - offset).abs() {
+                            end
+                        } else {
+                            nearest
+                        };
+                        ui.scroll_content_to(target);
+                    } else {
+                        ui.request_rebuild_at(deadline);
+                    }
+                }
+            }
+            children(ui)
+        });
         InnerResponse { inner, response }
     }
 
@@ -646,6 +724,11 @@ impl WidgetSpec for Scroll {
                 declared_row: None,
                 track_offset: self.track_offset,
                 scrolled_toward_start: false,
+                snap_interval: self.snap_interval,
+                snap_at: None,
+                pull_to_refresh: self.pull_to_refresh,
+                pull_start: None,
+                refresh_requested: false,
             },
             Response {
                 enabled,
@@ -678,6 +761,14 @@ impl WidgetSpec for Scroll {
         }
         widget.declared_row = None;
         widget.track_offset = self.track_offset;
+        if widget.snap_interval != self.snap_interval {
+            widget.snap_interval = self.snap_interval;
+            widget.snap_at = None;
+        }
+        widget.pull_to_refresh = self.pull_to_refresh;
+        if !widget.pull_to_refresh || self.style.disabled {
+            widget.pull_start = None;
+        }
         if self.style.disabled {
             widget.drag = None;
         }
@@ -689,6 +780,7 @@ impl WidgetSpec for Scroll {
             dirty,
             Response {
                 enabled: !self.style.disabled,
+                clicked: std::mem::take(&mut widget.refresh_requested) && !self.style.disabled,
                 ..Response::default()
             },
         )
@@ -705,6 +797,8 @@ pub fn scroll() -> Scroll {
         request: None,
         fit_content: false,
         track_offset: false,
+        snap_interval: None,
+        pull_to_refresh: false,
         zoomed_content: None,
         semantics: None,
     }

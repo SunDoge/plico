@@ -38,6 +38,7 @@ pub struct RetainedGallery {
     #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
     effects_queue: plico_desktop::EffectQueue,
     pub liquid_showcase: crate::liquid_showcase::Showcase,
+    pub patterns: crate::patterns::Patterns,
     pub motion_wall: crate::motion_wall::MotionWall,
     pub node_editor: crate::node_editor_demo::NodeEditorDemo,
     #[cfg(not(target_arch = "wasm32"))]
@@ -127,6 +128,8 @@ impl TreeView for RetainedGallery {
             return;
         }
         let collapsed = self.shell.navigation.collapsed;
+        let history = self.shell.navigation.history_available();
+        let mut pattern_action = None;
         self.shell.show(ui, |ui, page, language| match page {
             Page::Workspace => self.workspace.show_retained(ui, language),
             Page::ComponentBrowser => self.browser.show(ui, language),
@@ -156,6 +159,7 @@ impl TreeView for RetainedGallery {
             }
             Page::ShaderPlayground => self.shaders.show(ui),
             Page::Motion => self.motion.show(ui, language),
+            Page::Patterns => pattern_action = self.patterns.show_retained(ui, history),
             Page::LiquidGlass | Page::LiquidGlassShowcase => {
                 let sidebar = if collapsed { 64. } else { 224. };
                 let inset = f32::from(ui.theme().metrics.spacing) * 12.;
@@ -189,8 +193,23 @@ impl TreeView for RetainedGallery {
                 )
                 .show(ui);
             }
-            _ => {}
         });
+        if let Some(action) = pattern_action {
+            use crate::patterns::NavigationAction;
+            match action {
+                NavigationAction::OpenWorkspace => self.shell.navigation.go(Page::Workspace),
+                NavigationAction::Back => self.shell.navigation.back(),
+                NavigationAction::Forward => self.shell.navigation.forward(),
+                NavigationAction::OpenRepository => {
+                    #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+                    self.effects_queue
+                        .push(plico_desktop::EffectPayload::OpenUrl {
+                            url: "https://github.com/SunDoge/plico".into(),
+                        });
+                }
+            }
+            ui.request_rebuild();
+        }
         crate::black_hole::retained::overlay(ui, self.black_hole);
     }
 }
