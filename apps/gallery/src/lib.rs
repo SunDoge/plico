@@ -136,11 +136,8 @@ pub struct Gallery {
     pub effects: effects::Effects,
     #[serde(default)]
     pub liquid_showcase: liquid_showcase::Showcase,
-    pub component_kit: component_kit::ComponentKit,
-    pub cui_showcase: cui_showcase::CuiShowcase,
     #[serde(skip)]
     pub spring: SpringDemo,
-    pub mines: mines::Mines,
     pub markdown_chat: markdown_chat::Chat,
     pub glass: glass::Glass,
     pub count: u32,
@@ -168,25 +165,12 @@ pub struct Gallery {
 }
 
 impl App for Gallery {
-    fn set_frame_time(&mut self, time: plico::FrameTime) {
-        self.mines.time = time.now;
-    }
     fn on_key_event(&mut self, event: &plico::KeyEvent) -> bool {
         #[cfg(feature = "inspector")]
         if self.inspector.handle_key(event) {
             return true;
         }
-        if self.router.handle_key_event(event) {
-            return true;
-        }
-        if !event.modifiers.is_empty() {
-            return false;
-        }
-        let key = event.key.as_str();
-        match key {
-            _ if self.router.show(Page::Mines) => self.mines.key(key),
-            _ => false,
-        }
+        self.router.handle_key_event(event)
     }
     fn theme(&self) -> Theme {
         let mut theme = if self.dark {
@@ -248,10 +232,8 @@ impl Gallery {
                     Page::Layout => self.layout_page(ui),
                     Page::Controls => self.controls_page(ui),
                     Page::Motion => self.motion_page(ui),
-                    Page::Mines => self.mines.show(ui, self.sidebar_collapsed),
                     Page::Markdown => self.markdown_chat.show(ui),
                     Page::Glass => self.glass.show(ui),
-                    Page::Calendar => calendar::page(ui),
                     Page::Images => {
                         text(ui, "Image playback runs on RetainedGallery.");
                     }
@@ -272,11 +254,13 @@ impl Gallery {
                     | Page::Localization
                     | Page::BlackHole
                     | Page::Game2048
+                    | Page::Mines
+                    | Page::Calendar
+                    | Page::ComponentKit
+                    | Page::CuiShowcase
                     | Page::ShaderPlayground => {}
                     Page::SakugaVfx => sakuga::page(ui),
                     Page::Effects => effects::page(ui, &mut self.effects),
-                    Page::ComponentKit => component_kit::page(ui, &mut self.component_kit),
-                    Page::CuiShowcase => cui_showcase::page(ui, &mut self.cui_showcase),
                 });
             })
         };

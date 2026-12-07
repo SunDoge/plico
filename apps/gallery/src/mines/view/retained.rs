@@ -42,7 +42,7 @@ impl Mines {
     fn retained_board(&mut self, ui: &mut Ui<'_>, width: f32, height: f32) {
         let board = Board::fit(width, height, self.columns, self.rows);
         let now = self.time.as_secs_f64();
-        let result = self.ended() && now >= self.result_at;
+        let result = self.ended() && (self.reduced_motion || now >= self.result_at);
         if self.ended() && !result {
             ui.request_rebuild_at(Duration::from_secs_f64(self.result_at));
         }

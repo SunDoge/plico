@@ -183,7 +183,7 @@ fn schedule_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
                 for (index, slot) in
                     ["09:00", "11:30", "14:00", "16:30"].into_iter().enumerate()
                 {
-                    let item = button(slot).key(slot).width_full();
+                    let item = button(slot).key(slot).width_full().selected(state.selected_slot == index);
                     let item = if state.selected_slot == index { item.primary() } else { item };
                     if item.show(ui).clicked() {
                         state.selected_slot = index;

@@ -1,7 +1,7 @@
 //! Opt-in real application coverage; no display server is needed.
 #![cfg(all(feature = "wgpu", target_os = "linux"))]
 use gallery::{Gallery, Page, i18n::Language, retained_gallery::RetainedGallery};
-use plico::{Route, Router, VirtualClock};
+use plico::{Route, VirtualClock};
 use plico_desktop::Source;
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::TreeSource;
@@ -274,19 +274,15 @@ fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
 
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
-fn mines_reveal_reuses_native_paragraphs_and_partial_pixels_match_full() {
+fn mines_reveal_reuses_positioned_glyphs_and_partial_pixels_match_full() {
     let clock = VirtualClock::default();
     let mut game = gallery::mines::Mines::default();
     game.configure(16, 16, 40);
     game.reveal(8 * 16 + 8);
-    let mut source = Source::with_clock(
-        Gallery {
-            router: Router::new(Page::Mines),
-            mines: game,
-            ..Default::default()
-        },
-        clock.clone(),
-    );
+    let mut view = RetainedGallery::default();
+    view.shell.navigation.go(Page::Mines);
+    view.mines = game;
+    let mut source = TreeSource::with_clock(view, clock.clone());
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut full = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
@@ -299,7 +295,11 @@ fn mines_reveal_reuses_native_paragraphs_and_partial_pixels_match_full() {
     renderer
         .render_scene(&scene, [1120, 820], [1.; 4], true)
         .unwrap();
-    let mut misses = None;
+    let cached = renderer.positioned_glyph_cache_stats();
+    assert!(
+        cached.2 > 0,
+        "retained board must actually populate the glyph cache"
+    );
     for ms in [350, 367, 400, 450, 500, 600] {
         clock.set(Duration::from_millis(ms)).unwrap();
         source
@@ -312,11 +312,12 @@ fn mines_reveal_reuses_native_paragraphs_and_partial_pixels_match_full() {
             .render_scene(&scene, [1120, 820], [1.; 4], false)
             .unwrap();
         assert_eq!(actual, expected, "partial replay at {ms} ms");
-        let current = renderer.paragraph_cache_stats().misses;
-        if let Some(misses) = misses {
-            assert_eq!(current, misses, "animation reshaped native text at {ms} ms");
-        }
-        misses = Some(current);
+        assert_eq!(source.tree.last_layout_runs(), 0, "reveal at {ms} ms");
+        assert_eq!(
+            renderer.positioned_glyph_cache_stats(),
+            cached,
+            "reveal grew the glyph cache at {ms} ms"
+        );
     }
 }
 

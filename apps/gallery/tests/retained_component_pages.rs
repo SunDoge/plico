@@ -90,6 +90,15 @@ fn cui_workspace_supports_existing_release_controls() {
     activate(&mut tester, SemanticRole::Button, "Hide registration token");
     assert!(!tester.has_text("ck_live_A7y3QZx92M"));
     tester.click_button("14:00");
+    assert_eq!(
+        tester
+            .semantics()
+            .node_by_role(SemanticRole::Button, "14:00", None)
+            .unwrap()
+            .states
+            .selected,
+        Some(true)
+    );
     activate(&mut tester, SemanticRole::RadioButton, "Public");
     let semantics = tester.semantics();
     assert_eq!(
@@ -109,6 +118,35 @@ fn cui_workspace_supports_existing_release_controls() {
         .unwrap();
     let [left, top, right, bottom] = day.bounds;
     assert_eq!((right - left, bottom - top), (28., 28.));
+    assert_eq!(day.states.selected, Some(true));
+    use plico::drawing::Rect;
+    use plico_renderer::{PaintCommand, PrimitiveShape};
+    let bounds = Rect::new(left.into(), top.into(), right.into(), bottom.into());
+    assert!(tester.scene.flattened().commands.iter().any(|command| {
+        matches!(command, PaintCommand::Fill { transform, shape, .. }
+            if matches!(shape.primitive(), Some(PrimitiveShape::RoundedRect(rect))
+                if rect.radii().as_single_radius() == Some(14.)
+                    && transform.transform_rect_bbox(rect.rect()) == bounds))
+    }));
+}
+
+#[test]
+fn cui_reselecting_the_active_segment_keeps_layout_and_text_geometry() {
+    let mut tester = page(Page::CuiShowcase);
+    let before = tester
+        .semantics()
+        .node_by_role(SemanticRole::RadioButton, "Team only", None)
+        .unwrap()
+        .clone();
+    assert_eq!(before.states.selected, Some(true));
+    activate(&mut tester, SemanticRole::RadioButton, "Team only");
+    let after = tester
+        .semantics()
+        .node_by_role(SemanticRole::RadioButton, "Team only", None)
+        .unwrap()
+        .clone();
+    assert_eq!((after.id, after.bounds), (before.id, before.bounds));
+    assert_eq!(tester.source.tree.last_layout_runs(), 0);
 }
 
 #[test]
