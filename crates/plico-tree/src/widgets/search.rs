@@ -20,6 +20,7 @@ pub struct SearchField<'a> {
     query: &'a mut String,
     placeholder: Cow<'a, str>,
     width: Length,
+    request_focus: bool,
 }
 
 pub fn search_field<'a>(label: impl Into<Cow<'a, str>>, query: &'a mut String) -> SearchField<'a> {
@@ -28,6 +29,7 @@ pub fn search_field<'a>(label: impl Into<Cow<'a, str>>, query: &'a mut String) -
         query,
         placeholder: "Search…".into(),
         width: Length::Percent(100.),
+        request_focus: false,
     }
 }
 
@@ -39,6 +41,11 @@ impl<'a> SearchField<'a> {
 
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.width = width.into();
+        self
+    }
+
+    pub fn request_focus(mut self, request: bool) -> Self {
+        self.request_focus = request;
         self
     }
 
@@ -58,6 +65,7 @@ impl<'a> SearchField<'a> {
                 magnifier(ui);
                 let (input, mut response) = text_input(self.label, self.query)
                     .placeholder(self.placeholder)
+                    .request_focus(self.request_focus)
                     .width(0.)
                     .grow(1.)
                     .min_width(0.)

@@ -1,5 +1,11 @@
 //! Stillroom — calm Liquid Glass reference wall & single-pass `aspect_fit` photo viewer on `plico-tree`.
 use super::*;
+use plico_tree::widgets::glass_surface;
+
+#[path = "stillroom/inspector.rs"]
+mod inspector;
+#[path = "stillroom/wall.rs"]
+mod wall;
 
 const BASE: Color = Color::Literal(0x141820);
 const SURFACE: Color = Color::Literal(0x202732);
@@ -46,7 +52,6 @@ fn glass(intensity: f32) -> LiquidGlass {
 #[derive(Default)]
 pub(super) struct PreviewState {
     pub(super) immersive: bool,
-    pub(super) inspector_open: bool,
 }
 
 impl PreviewState {
@@ -66,108 +71,147 @@ impl PreviewState {
 impl Library {
     #[rustfmt::skip]
     pub(super) fn draw_stillroom(&mut self, ui: &mut Ui<'_>) {
-        let [width, _height] = ui.viewport_size();
+        let width = ui.viewport_width();
         column().size_full().background(BASE).clip(true).show(ui, |ui| {
-            row().width_full().height(HEADER).padding_x(20.).gap(12.).align(Align::Center).shrink(0.)
-                .material(glass(0.82)).border(1., LINE).show(ui, |ui| {
-                    text("Stillroom").font_size(20.).weight(700).color(TEXT).show(ui);
-                    if self.selected.is_some() {
-                        if button("Wall").icon(&ARROW_LEFT).ghost().show(ui).clicked() {
-                            self.back();
-                        }
-                        spacer().show(ui);
-                        if button(if self.stillroom.immersive { "Fit" } else { "Immersive" }).icon(&MAXIMIZE)
-                            .ghost().show(ui).clicked()
-                        {
-                            self.stillroom.toggle_immersive();
-                        }
-                        if button("Info").icon(&INFO).ghost().show(ui).clicked() {
-                            self.stillroom.inspector_open = !self.stillroom.inspector_open;
-                        }
-                    } else {
-                        row().gap(6.).align(Align::Center).show(ui, |ui| {
-                            for filter in
-                                [Filter::All, Filter::Photo, Filter::Video, Filter::Favorites]
-                            {
-                                if chip(ui, filter.label(), self.filter == filter) {
-                                    self.filter = filter;
-                                }
-                            }
-                        });
-                        spacer().show(ui);
-                        search_field("Search Stillroom", &mut self.query).placeholder("Filter wall…").show(ui);
-                    }
-                });
             if let Some(asset) = self.selected.and_then(|id| self.assets.iter().find(|a| a.id == id)).cloned() {
-                let (w, h) = asset.dimensions;
-                let ratio = (w as f32 / h.max(1) as f32).max(0.2);
-                row().width_full().height(0.).grow(1.).padding(if self.stillroom.immersive { 0. } else { 24. })
-                    .gap(16.).align(Align::Stretch).show(ui, |ui| {
-                        aspect_fit(ratio).grow(1.).show(ui, |ui| {
-                            if button_base("Toggle immersive zoom").size_full()
-                                .radius(if self.stillroom.immersive { 0. } else { RADIUS }).clip(true)
-                                .show_children(ui, |ui| {
-                                    image(&asset.poster).size_full().cover(self.stillroom.immersive).show(ui);
-                                }).clicked()
-                            {
-                                self.stillroom.toggle_immersive();
-                            }
-                        });
-                        if self.stillroom.inspector_open {
-                            column().width(260.).height_full().padding(16.).gap(10.).radius(RADIUS)
-                                .material(glass(0.86)).border(1., LINE).show(ui, |ui| {
-                                    text(asset.title.as_str()).font_size(18.).weight(700).color(TEXT).show(ui);
-                                    divider().show(ui);
-                                    property_field("Collection", asset.group).show(ui);
-                                    property_field("Format", asset.format.as_str()).show(ui);
-                                    property_field(
-                                        "Dimensions",
-                                        format!(
-                                    "{} × {}",
-                                    asset.dimensions.0, asset.dimensions.1
-                                ),
-                                    ).show(ui);
-                                    property_field("Size", byte_label(asset.bytes)).show(ui);
-                                    spacer().show(ui);
-                                    if button(if asset.favorite { "Favorited" } else { "Favorite" }).icon(&STAR)
-                                        .primary().width_full().show(ui).clicked()
-                                    {
-                                        self.favorite(asset.id);
-                                    }
-                                });
-                        }
-                    });
+                self.stillroom_preview(ui, &asset, width);
             } else {
-                let cols = if width >= 1080. {
-                    4
-                } else if width >= 720. { 3 } else { 2 };
-                let results: Vec<Asset> = self.filtered().into_iter().cloned().collect();
-                let mut open_id = None;
-                scroll().width_full().height(0.).grow(1.).padding(20.).gap(16.).show(ui, |ui| {
-                    grid_view(ui, cols, results.len(), |ui, i| {
-                        let asset = &results[i];
-                        if button_base(asset.title.as_str()).width_full().height(210.).radius(RADIUS).clip(true)
-                            .background(SURFACE).border(1., LINE).show_children(ui, |ui| {
-                                column().size_full().show(ui, |ui| {
-                                    image(&asset.wall_preview).width_full().height(164.).cover(true).show(ui);
-                                    row().width_full().height(46.).padding_x(12.).align(Align::Center)
-                                        .justify(Justify::SpaceBetween).show(ui, |ui| {
-                                            text(asset.title.as_str()).font_size(13.).weight(600).color(TEXT)
-                                                .show(ui);
-                                            text(asset.format.as_str()).font_size(11.).color(MUTED).show(ui);
-                                        });
-                                });
-                            }).clicked()
-                        {
-                            open_id = Some(asset.id);
-                        }
-                    });
-                });
-                if let Some(id) = open_id {
-                    self.select(id);
-                }
+                self.stillroom_header(ui);
+                self.stillroom_wall(ui, width);
             }
         });
+    }
+
+    #[rustfmt::skip]
+    fn stillroom_header(&mut self, ui: &mut Ui<'_>) {
+        row().width_full().height(HEADER).padding_x(20.).gap(12.).align(Align::Center).shrink(0.).show(ui, |ui| {
+            let _ = glass_surface(ui, glass(0.82), 0., 1.);
+            text("Stillroom").font_size(20.).weight(700).color(TEXT).show(ui);
+            for filter in [Filter::All, Filter::Photo, Filter::Video, Filter::Favorites] {
+                if chip(ui, filter.label(), self.filter == filter) {
+                    self.filter = filter;
+                }
+            }
+            spacer().show(ui);
+            search_field("Search Stillroom", &mut self.query).placeholder("Filter wall…").width(220.)
+                .request_focus(std::mem::take(&mut self.search_focus)).show(ui);
+            if button("Import").icon(&PLUS).primary().disabled(self.importing).show(ui).clicked() {
+                self.effects.push_back(Effect::Import);
+            }
+        });
+    }
+
+    #[rustfmt::skip]
+    fn stillroom_preview(&mut self, ui: &mut Ui<'_>, asset: &Asset, width: f32) {
+        let inspector_width = if width >= 1080. { 284. } else { 236. };
+        row().height(0.).grow(1.).width_full().padding(14.).gap(14.).align(Align::Stretch).show(ui, |ui| {
+            column().width(0.).min_width(0.).height_full().grow(1.).gap(10.).show(ui, |ui| {
+                self.stillroom_toolbar(ui, asset);
+                self.stillroom_picture(ui, asset);
+                if asset.kind == Kind::Video {
+                    self.video_controls(ui, asset);
+                }
+                self.stillroom_strip(ui, asset.id, width - inspector_width - 42.);
+            });
+            self.stillroom_inspector(ui, asset, inspector_width);
+        });
+    }
+
+    #[rustfmt::skip]
+    fn stillroom_toolbar(&mut self, ui: &mut Ui<'_>, asset: &Asset) {
+        row().height(48.).width_full().shrink(0.).padding_x(14.).gap(8.).align(Align::Center).show(ui, |ui| {
+            let _ = glass_surface(ui, glass(0.72), 24., 0.);
+            if icon_button(ui, "Back to library", &ARROW_LEFT, false) {
+                self.back();
+            }
+            text(asset.title.as_str()).font_size(15.).weight(700).color(TEXT).grow(1.).ellipsis(true).show(ui);
+            let count = self.filtered();
+            if let Some(index) = count.iter().position(|candidate| candidate.id == asset.id) {
+                text(format!("{} / {}", index + 1, count.len())).font_size(12.).color(MUTED).show(ui);
+            }
+            if asset.kind == Kind::Photo
+                && button(if self.stillroom.immersive { "Fit" } else { "Fill" }).icon(&MAXIMIZE).ghost().height(34.)
+                    .radius(9.).show(ui).clicked()
+            {
+                self.stillroom.toggle_immersive();
+            }
+            if icon_button(ui, "Open original file", &EXTERNAL_LINK,
+                asset.path.is_none() && asset.kind == Kind::Photo) {
+                self.effects.push_back(Effect::Open(asset.path.clone().unwrap_or_default()));
+            }
+            if icon_button(ui, if asset.favorite { "Remove favorite" } else { "Add favorite" }, &STAR, false) {
+                self.favorite(asset.id);
+            }
+        });
+    }
+
+    #[rustfmt::skip]
+    fn stillroom_picture(&mut self, ui: &mut Ui<'_>, asset: &Asset) {
+        let (w, h) = asset.dimensions;
+        let ratio = w.max(1) as f32 / h.max(1) as f32;
+        if asset.kind == Kind::Video {
+            aspect_fit(ratio).show(ui, |ui| {
+                column().size_full().radius(RADIUS).clip(true).show(ui, |ui| {
+                    if let Some(frame) = &self.video_frame {
+                        bitmap(frame).size_full().show(ui);
+                    } else {
+                        image(&asset.poster).size_full().content_transition().show(ui);
+                    }
+                });
+            });
+            return;
+        }
+        let mut toggle = false;
+        let draw = |ui: &mut Ui<'_>, fill: bool| {
+            button_base("Toggle immersive zoom").size_full().radius(RADIUS).clip(true).show_children(ui, |ui| {
+                image(&asset.poster).size_full().cover(fill).content_transition().show(ui);
+            }).clicked()
+        };
+        if self.stillroom.immersive {
+            column().width_full().height(0.).grow(1.).show(ui, |ui| toggle = draw(ui, true));
+        } else {
+            toggle = aspect_fit(ratio).show(ui, |ui| draw(ui, false));
+        }
+        if toggle {
+            self.stillroom.toggle_immersive();
+        }
+    }
+
+    #[rustfmt::skip]
+    fn stillroom_strip(&mut self, ui: &mut Ui<'_>, active: u64, width: f32) {
+        let mut target = None;
+        let mut advance = None;
+        let assets = self.filtered();
+        let limit = ((width - 110.) / 59.).floor().max(1.) as usize;
+        let position = assets.iter().position(|asset| asset.id == active).unwrap_or_default();
+        let start = position.saturating_sub(limit / 2).min(assets.len().saturating_sub(limit));
+        row().height(50.).width_full().shrink(0.).padding_x(6.).gap(4.).align(Align::Center).justify(Justify::Center)
+            .show(ui, |ui| {
+                let _ = glass_surface(ui, glass(0.75), RADIUS, 1.);
+                if icon_button(ui, "Previous asset", &CHEVRON_LEFT, position == 0) {
+                    advance = Some(false);
+                }
+                for asset in assets.iter().skip(start).take(limit) {
+                    let selected = asset.id == active;
+                    if button_base(asset.title.as_str()).key(asset.id).selected(selected).width(55.).height(39.)
+                        .shrink(0.).radius(8.).clip(true).border(2., if selected { Color::Accent } else { LINE })
+                        .show_children(ui, |ui| {
+                            image(&asset.thumbnail).size_full().cover(true).show(ui)
+                        }).clicked()
+                    {
+                        target = Some(asset.id);
+                    }
+                }
+                if icon_button(ui, "Next asset", &CHEVRON_RIGHT, position + 1 >= assets.len()) {
+                    advance = Some(true);
+                }
+            });
+        if let Some(advance) = advance {
+            self.move_selection(advance);
+        }
+        if let Some(id) = target {
+            self.select(id);
+        }
     }
 }
 
