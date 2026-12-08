@@ -237,6 +237,19 @@ impl Scene {
         self.fill_paint_shape(Fill::NonZero, transform, color, None, shape);
     }
 
+    /// Clip later draws to a box while preserving its analytical geometry.
+    pub fn push_box_clip(
+        &mut self,
+        transform: Affine,
+        rect: Rect,
+        radii: CornerRadii,
+        smoothing: f32,
+    ) {
+        let shape = continuous_box(rect, radii, smoothing, 0.)
+            .unwrap_or_else(|| corner_shape(rect, radii, smoothing));
+        self.push_clip_shape(transform, shape);
+    }
+
     /// Draw a uniform border inside the same contour as the fill.
     /// `width` is the resolved logical width for the target pixel density.
     pub fn draw_inside_border(
@@ -2339,6 +2352,35 @@ fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) ->
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn box_clip_retains_continuous_geometry_and_the_original_fallback_path() {
+        use super::{Affine, CornerRadii, Rect, Scene, corner_shape};
+        use crate::PaintCommand;
+
+        let rect = Rect::new(15.25, 8.5, 215.25, 408.5);
+        let radii = CornerRadii::uniform(8.);
+        let transform = Affine::scale(2.);
+        let mut scene = Scene::new();
+        scene.push_box_clip(transform, rect, radii, 1.);
+        let [
+            PaintCommand::PushClip {
+                transform: actual,
+                clip,
+            },
+        ] = scene.commands.as_slice()
+        else {
+            panic!("expected one clip command");
+        };
+        assert_eq!(*actual, transform);
+        let geometry = clip.continuous_geometry().expect("retained box geometry");
+        assert_eq!(geometry.rect, rect);
+        assert_eq!(geometry.radius, 8.);
+        assert_eq!(
+            clip.clone().into_bez_path(),
+            corner_shape(rect, radii, 1.).into_bez_path()
+        );
+    }
+
     #[test]
     fn editing_shared_widget_commands_discards_only_the_edited_ink_bounds() {
         let bounds = super::Rect::new(-5., 0., 10., 20.);

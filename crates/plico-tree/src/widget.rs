@@ -412,12 +412,12 @@ impl<'a> PaintCx<'a> {
             if self.rect.is_zero_area() {
                 return;
             }
-            let shape = corner_shape(
+            scene.push_box_clip(
+                Affine::IDENTITY,
                 self.rect,
                 CornerRadii::uniform(style.radius),
                 style.corner_smoothing,
             );
-            scene.push_clip_layer(Affine::IDENTITY, &shape);
         }
         self.paint_children(scene);
         if style.clip {
