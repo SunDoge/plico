@@ -407,9 +407,16 @@ fn incremental_repaint_preserves_a_fractionally_cropped_continuous_clip() {
         if damage > 0. && damage < 1. {
             partial_frames += 1;
         }
-        let difference = actual
-            .chunks_exact(4)
-            .zip(expected.chunks_exact(4))
+        let (actual_pixels, []) = actual.as_chunks::<4>() else {
+            panic!("incomplete RGBA8 pixel in incremental render");
+        };
+        let (expected_pixels, []) = expected.as_chunks::<4>() else {
+            panic!("incomplete RGBA8 pixel in full render");
+        };
+        assert_eq!(actual_pixels.len(), expected_pixels.len());
+        let difference = actual_pixels
+            .iter()
+            .zip(expected_pixels)
             .position(|(actual, expected)| actual != expected);
         assert_eq!(difference, None, "quad x={x}, damage={damage}");
     }
