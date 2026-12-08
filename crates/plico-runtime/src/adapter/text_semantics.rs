@@ -2,7 +2,7 @@ use super::*;
 use kurbo::{Affine, Rect};
 use plico::TextInputCharacterRect;
 use plico_renderer::platform::accessibility::{
-    SemanticText, SemanticTextGeometry, SemanticTextLayout, SemanticTextRun, plain_text_runs,
+    SemanticText, SemanticTextRun, TextCharacterGeometry, plain_text_runs, positioned_text_runs,
 };
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -115,7 +115,8 @@ impl Adapter {
                             .expect("the buffer layout came from this input")
                             .visit_accessible_characters(value, key, |byte, line, bounds, rtl| {
                                 let line = line.to_bits() as usize;
-                                characters.insert(byte, Character { line, bounds, rtl });
+                                characters
+                                    .insert(byte, TextCharacterGeometry { line, bounds, rtl });
                             });
                         characters
                     }
@@ -124,7 +125,7 @@ impl Adapter {
                         transform,
                     } => client_characters(value, rectangles, *transform),
                 };
-                visible_runs(&document.text.runs, &template, &characters)
+                positioned_text_runs(&document.text.runs, &template, &characters)
             } else {
                 Vec::new()
             };
@@ -134,17 +135,11 @@ impl Adapter {
     }
 }
 
-struct Character {
-    line: usize,
-    bounds: [f32; 4],
-    rtl: bool,
-}
-
 fn client_characters(
     value: &str,
     rectangles: &[TextInputCharacterRect],
     transform: Affine,
-) -> BTreeMap<usize, Character> {
+) -> BTreeMap<usize, TextCharacterGeometry> {
     let positions: BTreeMap<_, _> = rectangles.iter().map(|rect| (rect.offset, rect)).collect();
     let Some((&last, _)) = positions.last_key_value() else {
         return BTreeMap::new();
@@ -167,7 +162,7 @@ fn client_characters(
                 if bounds.iter().all(|axis| axis.is_finite()) {
                     characters.insert(
                         byte,
-                        Character {
+                        TextCharacterGeometry {
                             line: rect.line,
                             bounds,
                             rtl: rect.right_to_left ^ mirrored,
@@ -179,85 +174,6 @@ fn client_characters(
         offset += grapheme.encode_utf16().count();
     }
     characters
-}
-
-fn visible_runs(
-    logical: &[SemanticTextRun],
-    template: &SemanticTextRun,
-    characters: &BTreeMap<usize, Character>,
-) -> Vec<SemanticTextLayout> {
-    let mut byte = 0;
-    let mut visible = Vec::new();
-    for (index, run) in logical.iter().enumerate() {
-        let end = byte + run.value.len();
-        if characters.range(byte..end).next().is_some() {
-            visible.push(SemanticTextLayout {
-                replaces: index..index + 1,
-                runs: position_run(run, template, characters, byte).into(),
-                offset_y: 0.,
-            });
-        }
-        byte = end;
-    }
-    visible
-}
-
-fn position_run(
-    logical: &SemanticTextRun,
-    template: &SemanticTextRun,
-    characters: &BTreeMap<usize, Character>,
-    origin: usize,
-) -> Vec<SemanticTextRun> {
-    let mut output = Vec::new();
-    let mut run = SemanticTextRun {
-        start: logical.start,
-        ..template.clone()
-    };
-    let mut rectangles = Vec::new();
-    let mut span = None::<(usize, bool)>;
-    let mut byte = 0;
-    let mut scalar = logical.start;
-    let mut words = logical.word_starts.iter().copied().peekable();
-    for (index, &length) in logical.character_lengths.iter().enumerate() {
-        let position = characters.get(&(origin + byte));
-        let key = position.map(|character| (character.line, character.rtl));
-        if key != span && !run.character_lengths.is_empty() {
-            run.ends_line = span.zip(key).is_some_and(|(old, new)| old.0 != new.0);
-            run.geometry = SemanticTextGeometry::from_rects(
-                rectangles.iter().copied(),
-                span.is_some_and(|(_, rtl)| rtl),
-            );
-            output.push(run);
-            run = SemanticTextRun {
-                start: scalar,
-                ..template.clone()
-            };
-            rectangles.clear();
-        }
-        span = key;
-        if let Some(character) = position {
-            rectangles.push(character.bounds);
-        }
-        if words.next_if_eq(&(index as u8)).is_some() {
-            run.word_starts.push(run.character_lengths.len() as u8);
-        }
-        let end = byte + usize::from(length);
-        let value = &logical.value[byte..end];
-        run.value.push_str(value);
-        run.character_lengths.push(length);
-        scalar += value.chars().count();
-        byte = end;
-    }
-    run.ends_line = logical.ends_line
-        || span
-            .zip(characters.get(&(origin + byte)))
-            .is_some_and(|((line, _), next)| line != next.line);
-    run.geometry = SemanticTextGeometry::from_rects(
-        rectangles.iter().copied(),
-        span.is_some_and(|(_, rtl)| rtl),
-    );
-    output.push(run);
-    output
 }
 
 pub(super) fn utf16_to_scalar(text: &str, offset: usize) -> usize {

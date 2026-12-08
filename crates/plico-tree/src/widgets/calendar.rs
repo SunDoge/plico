@@ -101,7 +101,6 @@ impl<'a> Calendar<'a> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> CalendarResponse {
         let state = *self.state;
         ui.local(|| Cursor::new(state), |cursor, ui| self.declare(ui, cursor))

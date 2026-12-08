@@ -48,7 +48,7 @@ impl<'a> TokenField<'a> {
     }
 
     /// Returns whether the token list changed.
-    #[track_caller]
+
     pub fn show(mut self, ui: &mut Ui<'_>) -> bool {
         ui.local(
             <(String, Suggestions)>::default,

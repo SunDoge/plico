@@ -1,6 +1,7 @@
 //! Contiguous command runs for backends that replay expanded paint streams.
 
 use super::{Affine, Arc, CommandBuffer, PaintCommand, Scene};
+use kurbo::Vec2;
 use std::sync::Weak;
 
 /// An expanded command stream with an optional immutable prefix borrowed from
@@ -57,10 +58,11 @@ impl PreparedCommands {
         previous: Option<(&Scene, &Self, std::ops::RangeInclusive<usize>)>,
         retain_runs: bool,
     ) -> Self {
-        if !scene
-            .commands
-            .iter()
-            .any(|command| matches!(command, PaintCommand::Fragment { .. }))
+        if scene.text_motion == Vec2::ZERO
+            && !scene
+                .commands
+                .iter()
+                .any(|command| matches!(command, PaintCommand::Fragment { .. }))
         {
             return Self::from(scene);
         }
@@ -75,10 +77,10 @@ impl PreparedCommands {
         let previous_source = previous.map(|(source, _, _)| source);
         if retain_runs {
             let mut scan = ReplayProjection::new(skip, None);
-            if scan.visit(scene, previous_source, Affine::IDENTITY) {
+            if scan.visit(scene, previous_source, Affine::IDENTITY, Vec2::ZERO) {
                 let mut tail = Vec::new();
                 let mut projection = ReplayProjection::new(skip, Some(&mut tail));
-                projection.visit(scene, previous_source, Affine::IDENTITY);
+                projection.visit(scene, previous_source, Affine::IDENTITY, Vec2::ZERO);
                 debug_assert_eq!(projection.skip, 0);
                 return Self {
                     leading,
@@ -89,7 +91,7 @@ impl PreparedCommands {
         if leading.is_some() {
             let mut tail = Vec::new();
             let mut skip = skip;
-            expand_suffix(scene, Affine::IDENTITY, &mut skip, &mut tail);
+            expand_suffix(scene, Affine::IDENTITY, Vec2::ZERO, &mut skip, &mut tail);
             debug_assert_eq!(skip, 0);
             return Self {
                 leading,
@@ -222,7 +224,14 @@ impl<'a> ReplayProjection<'a> {
     }
 
     /// Returns true only when probing and a retained run was found.
-    fn visit(&mut self, scene: &Scene, previous: Option<&Scene>, transform: Affine) -> bool {
+    fn visit(
+        &mut self,
+        scene: &Scene,
+        previous: Option<&Scene>,
+        transform: Affine,
+        inherited_motion: Vec2,
+    ) -> bool {
+        let motion = scene.accumulated_text_motion(transform, inherited_motion);
         for (index, command) in scene.commands.iter().enumerate() {
             if let PaintCommand::Fragment {
                 scene: child,
@@ -247,6 +256,8 @@ impl<'a> ReplayProjection<'a> {
                     && expanded.scope_depth == 0
                     && expanded.scope_floor == 0;
                 let retain = self.skip == 0
+                    && motion == Vec2::ZERO
+                    && child.text_motion == Vec2::ZERO
                     && effective == Affine::IDENTITY
                     && (isolated_body
                         || self.depth == 0
@@ -266,7 +277,7 @@ impl<'a> ReplayProjection<'a> {
                         || expanded.scope_depth != 0
                         || !expanded.local_draws
                         || previous_child.is_some() && expanded.commands >= 128;
-                    if visit_child && self.visit(child, previous_child, effective) {
+                    if visit_child && self.visit(child, previous_child, effective, motion) {
                         return true;
                     }
                     continue;
@@ -285,10 +296,12 @@ impl<'a> ReplayProjection<'a> {
                 _ => {}
             }
             if let Some(output) = self.output.as_mut() {
-                output.push(if transform == Affine::IDENTITY {
+                output.push(if transform == Affine::IDENTITY && motion == Vec2::ZERO {
                     command.clone()
                 } else {
-                    command.clone().transformed(transform)
+                    command
+                        .clone()
+                        .transformed_with_text_motion(transform, motion)
                 });
             }
         }
@@ -336,7 +349,14 @@ fn retained_prefix(current: &Scene, previous: &Scene, limit: usize) -> usize {
     count
 }
 
-fn expand_suffix(scene: &Scene, transform: Affine, skip: &mut usize, out: &mut Vec<PaintCommand>) {
+fn expand_suffix(
+    scene: &Scene,
+    transform: Affine,
+    inherited_motion: Vec2,
+    skip: &mut usize,
+    out: &mut Vec<PaintCommand>,
+) {
+    let motion = scene.accumulated_text_motion(transform, inherited_motion);
     for command in &scene.commands {
         match command {
             PaintCommand::Fragment {
@@ -350,11 +370,17 @@ fn expand_suffix(scene: &Scene, transform: Affine, skip: &mut usize, out: &mut V
                         continue;
                     }
                 }
-                expand_suffix(scene, transform * *local, skip, out);
+                expand_suffix(scene, transform * *local, motion, skip, out);
             }
             _ if *skip > 0 => *skip -= 1,
-            command if transform == Affine::IDENTITY => out.push(command.clone()),
-            command => out.push(command.clone().transformed(transform)),
+            command if transform == Affine::IDENTITY && motion == Vec2::ZERO => {
+                out.push(command.clone())
+            }
+            command => out.push(
+                command
+                    .clone()
+                    .transformed_with_text_motion(transform, motion),
+            ),
         }
     }
 }

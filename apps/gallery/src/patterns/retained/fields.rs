@@ -1,6 +1,7 @@
 use super::*;
 
 #[rustfmt::skip]
+#[plico_tree::component]
 pub(super) fn show(
     ui: &mut Ui<'_>,
     state: &mut Patterns,
@@ -10,7 +11,7 @@ pub(super) fn show(
 ) {
     source_list(ui, state);
     form_fields(ui, state);
-    panel(ui, Some("Radios, links and history"), None, |ui| {
+    panel(Some("Radios, links and history"), None, |ui| {
         let sizes = ["Small", "Medium", "Large"];
         let mut selected = sizes.iter().position(|size| *size == state.size).unwrap_or(1);
         if radio_group(&mut selected, &sizes).show(ui) {
@@ -31,8 +32,8 @@ pub(super) fn show(
                 *action = Some(NavigationAction::Forward);
             }
         });
-    });
-    panel(ui, Some("Date input"), None, |ui| {
+    }).show(ui);
+    panel(Some("Date input"), None, |ui| {
         date_input("Birthday", &mut state.birthday).show(ui);
         text_fmt(format_args!(
             "Chosen {}-{:02}-{:02}",
@@ -40,9 +41,9 @@ pub(super) fn show(
             state.birthday.month(),
             state.birthday.day()
         )).color(Color::Muted).show(ui);
-    });
+    }).show(ui);
     find(ui, state);
-    panel(ui, Some("Alert dialog"), None, |ui| {
+    panel(Some("Alert dialog"), None, |ui| {
         if button("Delete notes…").ghost().show(ui).clicked() {
             view.alert = true;
         }
@@ -50,8 +51,8 @@ pub(super) fn show(
             "Deleted {} times; dismissed {} times",
             state.deleted, state.dismissed
         )).color(Color::Muted).show(ui);
-    });
-    panel(ui, Some("Accordion"), None, |ui| {
+    }).show(ui);
+    panel(Some("Accordion"), None, |ui| {
         accordion().show(ui, |ui| {
             accordion_item("General", &mut state.general_open).show(ui, |ui| {
                 text("General settings live here.").color(Color::Muted).show(ui);
@@ -60,22 +61,22 @@ pub(super) fn show(
                 text("Privacy settings live here.").color(Color::Muted).show(ui);
             });
         });
-    });
+    }).show(ui);
     panel(
-        ui,
         Some("Time input"),
         Some("Use Left and Right to select a segment, Up and Down to step it, or type digits."),
         |ui| {
             time_input("Meeting", &mut state.meeting).show(ui);
             text_fmt(format_args!("Meeting at {}", state.meeting)).color(Color::Muted).show(ui);
         },
-    );
+    ).show(ui);
     shader_panel(ui, view);
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn source_list(ui: &mut Ui<'_>, state: &mut Patterns) {
-    panel(ui, Some("Source list and search"), None, |ui| {
+    panel(Some("Source list and search"), None, |ui| {
         row().gap(16.).wrap(true).align(Align::Start).show(ui, |ui| {
             sidebar().width(220.).height(200.).show(ui, |ui| {
                 sidebar_section("Mailboxes").disclosure(&mut state.mail_open).show(ui, |ui| {
@@ -96,8 +97,8 @@ fn source_list(ui: &mut Ui<'_>, state: &mut Patterns) {
                 text_fmt(format_args!("Mailbox: {}", state.mailbox)).color(Color::Muted).show(ui);
             });
         });
-    });
-    panel(ui, Some("Tree"), None, |ui| {
+    }).show(ui);
+    panel(Some("Tree"), None, |ui| {
         tree(ui, |ui| {
             let branch = tree_item(
                 ui,
@@ -126,13 +127,13 @@ fn source_list(ui: &mut Ui<'_>, state: &mut Patterns) {
             }
         });
         text_fmt(format_args!("Selected: {}", state.file)).color(Color::Muted).show(ui);
-    });
+    }).show(ui);
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn form_fields(ui: &mut Ui<'_>, state: &mut Patterns) {
     panel(
-        ui,
         Some("Color picker"),
         Some("Adjust hue, saturation, brightness and opacity, or enter a hex color."),
         |ui| {
@@ -147,9 +148,8 @@ fn form_fields(ui: &mut Ui<'_>, state: &mut Patterns) {
                 });
             });
         },
-    );
+    ).show(ui);
     panel(
-        ui,
         Some("Form fields"),
         Some("Click a label to focus its field. Help and validation appear under the control."),
         |ui| {
@@ -208,13 +208,14 @@ fn form_fields(ui: &mut Ui<'_>, state: &mut Patterns) {
                 });
             });
         },
-    );
+    ).show(ui);
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn find(ui: &mut Ui<'_>, state: &mut Patterns) {
     const SAMPLE: &str = "the quick brown fox jumps over the lazy dog; the fox naps";
-    panel(ui, Some("Find bar"), None, |ui| {
+    panel(Some("Find bar"), None, |ui| {
         if button(if state.finding { "Close find bar" } else { "Open find bar" }).ghost().show(ui).clicked() {
             state.finding = !state.finding;
             ui.request_rebuild();
@@ -244,12 +245,13 @@ fn find(ui: &mut Ui<'_>, state: &mut Patterns) {
                 state.find_current + 1
             )).color(Color::Muted).show(ui);
         }
-    });
+    }).show(ui);
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn shader_panel(ui: &mut Ui<'_>, view: &mut ViewState) {
-    panel(ui, Some("Custom shader"), None, |ui| {
+    panel(Some("Custom shader"), None, |ui| {
         row().gap(8.).align(Align::Center).wrap(true).show(ui, |ui| {
             text("Exposure").font_size(12.).color(Color::Muted).show(ui);
             slider("Exposure", &mut view.exposure, -1.0..=1.).step(0.05).width(120.).show(ui);
@@ -260,5 +262,5 @@ fn shader_panel(ui: &mut Ui<'_>, view: &mut ViewState) {
         });
         let _ = shader(&crate::AURORA).width_full().height(110.).values(&[view.exposure as f32])
             .animated(!view.shader_paused).show(ui);
-    });
+    }).show(ui);
 }

@@ -1,4 +1,4 @@
-use crate::session::{Bounds, Session, Target, test_error};
+use crate::session::Bounds;
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico_renderer::{
@@ -114,41 +114,5 @@ impl ControlState {
             focused: tree.focus == Some(node.id),
             text_selection: text.map(|text| text.selection.map(|offset| offset as u32).to_vec()),
         }
-    }
-}
-
-#[napi]
-impl Session {
-    #[napi]
-    pub fn control(&self, target: Target) -> Result<ControlState> {
-        let node = self.find(&target).map_err(test_error)?;
-        Ok(ControlState::from_node(
-            &self.tester.shared_snapshot(),
-            &node,
-        ))
-    }
-
-    /// Inspect the exposed semantic tree in source order, optionally filtering by role.
-    #[napi]
-    pub fn controls(&self, role: Option<String>) -> Result<Vec<ControlState>> {
-        ControlState::from_snapshot(&self.tester.shared_snapshot(), role.as_deref())
-    }
-
-    /// Attach or detach the test screen reader.
-    #[napi]
-    pub fn set_accessibility_enabled(&mut self, enabled: bool) {
-        self.tester.set_accessibility_enabled(enabled);
-    }
-
-    /// Drain explicit application announcements and polite live-region updates.
-    #[napi]
-    pub fn take_announcements(&mut self) -> Vec<String> {
-        self.tester.take_accessibility_announcements()
-    }
-
-    /// Drain assertive live-region updates without consuming polite messages.
-    #[napi]
-    pub fn take_alerts(&mut self) -> Vec<String> {
-        self.tester.take_accessibility_alerts()
     }
 }

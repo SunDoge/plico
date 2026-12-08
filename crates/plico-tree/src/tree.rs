@@ -2,15 +2,15 @@
 //! true O(1) `memo`, Taffy + custom layout, hit-testing, focus, and Scene painting.
 
 use std::any::{Any, TypeId};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use kurbo::{Affine, Point as KurboPoint, Rect};
 use peniko::Fill;
 use plico::{CursorStyle, DisplayPreferences, Edges, widgets::PrefixSearch};
 use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, SemanticSnapshot,
-    SemanticStates, TextContext, UiEvent,
+    KeyPhase, PointerButton, PointerEvent, PointerPhase, PointerProperties, Scene, SemanticNode,
+    SemanticRole, SemanticSnapshot, SemanticStates, TextContext, UiEvent,
 };
 use std::sync::Arc;
 
@@ -25,7 +25,10 @@ use crate::{
 
 mod context_menu;
 mod menu_keyboard;
+mod placement;
+mod scrollbar_hover;
 mod toolbar_keyboard;
+mod wheel_motion;
 
 /// Transparent root container widget.
 struct RootWidget;
@@ -65,7 +68,6 @@ impl Widget for RootWidget {
 
 /// Transparent scope / memo / local-state wrapper widget.
 pub(crate) struct PassThroughWidget {
-    pub(crate) dep_type: Option<TypeId>,
     pub(crate) dep: Option<Box<dyn Any>>,
     pub(crate) local_type: Option<TypeId>,
     pub(crate) local: Option<Box<dyn Any>>,
@@ -74,7 +76,6 @@ pub(crate) struct PassThroughWidget {
 impl PassThroughWidget {
     pub(crate) fn scope() -> Self {
         Self {
-            dep_type: None,
             dep: None,
             local_type: None,
             local: None,
@@ -83,7 +84,6 @@ impl PassThroughWidget {
 
     pub(crate) fn local<L: 'static>(val: L) -> Self {
         Self {
-            dep_type: None,
             dep: None,
             local_type: Some(TypeId::of::<L>()),
             local: Some(Box::new(val)),
@@ -131,13 +131,16 @@ impl Widget for PassThroughWidget {
 /// Retained slot for one mounted [`Widget`] node.
 pub(crate) struct WidgetPod {
     id: NodeId,
+    pub(crate) key: Key,
     pub(crate) parent: Option<NodeId>,
     pub(crate) widget_type: TypeId,
     pub(crate) widget: Option<Box<dyn Widget>>,
     pub(crate) children: Vec<(Key, NodeId)>,
+    pub(crate) duplicate_children: bool,
     pub(crate) origin: Point,
     pub(crate) size: Size,
     pub(crate) layout_hidden: bool,
+    pub(crate) style_motion_active: bool,
     pub(crate) world_rect: Rect,
     pub(crate) world_scale: f64,
     pub(crate) presentation: crate::Presentation,
@@ -147,8 +150,22 @@ pub(crate) struct WidgetPod {
     pub(crate) last_paint_state: (bool, bool, bool),
 }
 
+pub(crate) fn hint_glyphs_at_scale(scale: f64) -> bool {
+    (scale - 1.).abs() < 1e-9
+}
+
+fn append_presented(scene: &mut Scene, content: Scene, transform: Affine, opacity: f32) {
+    if opacity == 1. {
+        scene.append_cached_scene(content, transform);
+    } else if opacity > 0. {
+        scene.push_opacity_layer(opacity);
+        scene.append_cached_scene(content, transform);
+        scene.pop_layer();
+    }
+}
+
 impl WidgetPod {
-    fn placement(&self) -> Affine {
+    pub(crate) fn placement(&self) -> Affine {
         self.presentation.placement(self.origin, self.size)
     }
 
@@ -214,21 +231,34 @@ struct SecondaryPress {
 }
 
 /// Internal storage of [`Tree`], borrowed by [`LayoutCx`] and [`PaintCx`].
+pub(crate) type LayoutObserver = Box<dyn Fn(&TreeInner) -> bool>;
+
 pub(crate) struct TreeInner {
     pods: Vec<Option<WidgetPod>>,
     free: Vec<usize>,
     pub(crate) root: NodeId,
+    pub(crate) storage: Option<Box<plico::StateStorage>>,
+    pub(crate) memo_generation: u64,
+    pub(crate) inspector_picker: Option<crate::widgets::inspector::picker::PickerTarget>,
     pub(crate) hovered: Option<NodeId>,
     pub(crate) pressed: Option<NodeId>,
+    pressed_pointer: PointerProperties,
     secondary_pressed: Option<SecondaryPress>,
     pointer_position: Option<KurboPoint>,
+    scrollbar_hover: Vec<NodeId>,
+    scrollbar_hover_scratch: Vec<NodeId>,
     pub(crate) focused: Option<NodeId>,
+    pub(crate) focus_restored_from_popup: Option<NodeId>,
     pub(crate) scoped_shortcuts: HashMap<NodeId, &'static [plico::Shortcut]>,
+    pub(crate) accessibility: crate::accessibility::Accessibility,
     pub(crate) pending_shortcut: Option<(NodeId, plico::Shortcut)>,
+    pub(crate) pending_inline_event: Option<NodeId>,
+    pub(crate) pending_urls: std::collections::VecDeque<String>,
     focus_reveal: Option<NodeId>,
     pub(crate) scroll_reveal: Option<(NodeId, Option<[f32; 2]>)>,
     pub(crate) option_focus: Option<NodeId>,
     pub(crate) focus_revision: u64,
+    pub(crate) focus_rebuild_revision: u64,
     pub(crate) window_focused: bool,
     pub(crate) focus_visible: bool,
     pub(crate) multi_click_settings: plico_renderer::MultiClickSettings,
@@ -237,16 +267,28 @@ pub(crate) struct TreeInner {
     pub(crate) created: usize,
     pub(crate) removed: usize,
     pub(crate) duplicate_keys: usize,
+    pub(crate) first_duplicate: Option<(NodeId, Key, &'static str)>,
+    pub(crate) svg_cache: plico_renderer::svg::SvgCache,
     pub(crate) layout_runs: usize,
-    measurements: HashMap<(NodeId, [u32; 4]), Size>,
-    placement_dirty: bool,
+    measurements: HashMap<NodeId, crate::layout_measurements::LayoutMeasurements>,
+    measuring: bool,
+    deferred_placements: usize,
+    placement_roots: HashSet<NodeId>,
+    placement_visits: usize,
+    pub(crate) style_motions: HashMap<NodeId, crate::style_motion::StyleMotion>,
     pub(crate) presentation_motions: HashMap<NodeId, crate::presentation::PlacementMotion>,
+    pub(crate) animate_scroll: bool,
+    wheel_motions: HashSet<NodeId>,
     pub(crate) layout_needs_rebuild: bool,
+    pub(crate) layout_observers: Vec<LayoutObserver>,
+    layout_observers_pending: bool,
     pub(crate) paint_runs: usize,
     pub(crate) paint_deadlines: HashMap<NodeId, PaintSchedule>,
     pub(crate) pointer_paint: Vec<NodeId>,
     due_paint: Vec<NodeId>,
     pub(crate) overlays: Vec<NodeId>,
+    overlay_target_rects: HashMap<NodeId, Option<Rect>>,
+    overlay_layout_runs: usize,
     pub(crate) image_flights: Vec<(NodeId, Scene)>,
     pub(crate) modal_openers: HashMap<NodeId, NodeId>,
     pub(crate) popup_controls: HashMap<NodeId, NodeId>,
@@ -288,22 +330,34 @@ impl TreeInner {
             pods: vec![Some(Self::new_pod(
                 root,
                 None,
+                Key::pos(0),
                 TypeId::of::<RootWidget>(),
                 Box::new(RootWidget),
             ))],
             free: Vec::new(),
             root,
+            storage: None,
+            memo_generation: 0,
+            inspector_picker: None,
             hovered: None,
             pressed: None,
+            pressed_pointer: PointerProperties::default(),
             secondary_pressed: None,
             pointer_position: None,
+            scrollbar_hover: Vec::new(),
+            scrollbar_hover_scratch: Vec::new(),
             focused: None,
+            focus_restored_from_popup: None,
             scoped_shortcuts: HashMap::new(),
+            accessibility: Default::default(),
             pending_shortcut: None,
+            pending_inline_event: None,
+            pending_urls: Default::default(),
             focus_reveal: None,
             scroll_reveal: None,
             option_focus: None,
             focus_revision: 0,
+            focus_rebuild_revision: 0,
             window_focused: true,
             focus_visible: true,
             multi_click_settings: Default::default(),
@@ -312,16 +366,28 @@ impl TreeInner {
             created: 0,
             removed: 0,
             duplicate_keys: 0,
+            first_duplicate: None,
+            svg_cache: Default::default(),
             layout_runs: 0,
             measurements: HashMap::new(),
-            placement_dirty: false,
+            measuring: false,
+            deferred_placements: 0,
+            placement_roots: HashSet::new(),
+            placement_visits: 0,
             presentation_motions: HashMap::new(),
+            style_motions: HashMap::new(),
+            animate_scroll: false,
+            wheel_motions: HashSet::new(),
             layout_needs_rebuild: false,
+            layout_observers: Vec::new(),
+            layout_observers_pending: false,
             paint_runs: 0,
             paint_deadlines: HashMap::new(),
             pointer_paint: Vec::new(),
             due_paint: Vec::new(),
             overlays: Vec::new(),
+            overlay_target_rects: HashMap::new(),
+            overlay_layout_runs: 0,
             image_flights: Vec::new(),
             modal_openers: HashMap::new(),
             popup_controls: HashMap::new(),
@@ -359,13 +425,14 @@ impl TreeInner {
     pub(crate) fn alloc_pod(
         &mut self,
         parent: Option<NodeId>,
+        key: Key,
         widget_type: TypeId,
         widget: Box<dyn Widget>,
     ) -> NodeId {
         self.created += 1;
         let slot = self.free.pop().unwrap_or(self.pods.len());
         let id = NodeId::allocate(slot);
-        let pod = Self::new_pod(id, parent, widget_type, widget);
+        let pod = Self::new_pod(id, parent, key, widget_type, widget);
         if slot == self.pods.len() {
             self.pods.push(Some(pod));
         } else {
@@ -377,19 +444,23 @@ impl TreeInner {
     fn new_pod(
         id: NodeId,
         parent: Option<NodeId>,
+        key: Key,
         widget_type: TypeId,
         widget: Box<dyn Widget>,
     ) -> WidgetPod {
         WidgetPod {
             id,
+            key,
             parent,
             widget_type,
             presentation: widget.presentation(),
             widget: Some(widget),
             children: Vec::new(),
+            duplicate_children: false,
             origin: Point::ZERO,
             size: Size::ZERO,
             layout_hidden: false,
+            style_motion_active: false,
             world_rect: Rect::ZERO,
             world_scale: 1.,
             dirty: DirtyFlags::ALL,
@@ -404,10 +475,13 @@ impl TreeInner {
         if pod.presentation == value {
             return;
         }
+        let repositioned = !pod.presentation.same_transform(value);
         pod.presentation = value;
         let parent = pod.parent;
-        self.placement_dirty = true;
-        // Only the parent assembles the relocated fragment. Its child's local scene stays cached.
+        if repositioned {
+            self.placement_roots.insert(id);
+        }
+        // The parent assembles the positioned or faded fragment; the local paint stays cached.
         if let Some(parent) = parent {
             self.mark_dirty(parent, DirtyFlags::PAINT);
         }
@@ -417,7 +491,7 @@ impl TreeInner {
     pub(crate) fn mark_dirty(&mut self, id: NodeId, mut flags: DirtyFlags) {
         if flags.contains(DirtyFlags::PLACEMENT) {
             flags.remove(DirtyFlags::PLACEMENT);
-            self.presentation_motions.remove(&id);
+            self.cancel_presentation_motion(id);
             if let Some(widget) = self.pod(id).widget.as_deref() {
                 let presentation = widget.presentation();
                 self.apply_presentation(id, presentation);
@@ -431,6 +505,9 @@ impl TreeInner {
             let Some(pod) = self.pods.get_mut(nid.slot()).and_then(Option::as_mut) else {
                 break;
             };
+            if flags.contains(DirtyFlags::LAYOUT) {
+                self.measurements.remove(&nid);
+            }
             let prev = pod.dirty;
             pod.dirty.insert(flags);
             if flags.contains(DirtyFlags::PAINT) {
@@ -449,9 +526,21 @@ impl TreeInner {
     }
 
     pub(crate) fn remove_subtree(&mut self, id: NodeId) {
+        if self
+            .inspector_picker
+            .as_ref()
+            .is_some_and(|(root, _)| *root == id)
+        {
+            self.inspector_picker = None;
+        }
         if let Some(pod) = self.pods[id.slot()].take() {
+            self.measurements.remove(&id);
             self.removed += 1;
             self.presentation_motions.remove(&id);
+            if pod.style_motion_active {
+                self.style_motions.remove(&id);
+            }
+            self.wheel_motions.remove(&id);
             self.text_selection.set_scope(id, false);
             if !self.paint_deadlines.is_empty() {
                 self.paint_deadlines.remove(&id);
@@ -478,9 +567,11 @@ impl TreeInner {
             self.relocated_popups.remove(&id);
             self.relocated_popups.retain(|_, anchor| *anchor != id);
             self.overlays.retain(|&oid| oid != id);
+            self.overlay_target_rects.remove(&id);
             self.image_flights.retain(|(node, _)| *node != id);
             self.pointer_paint.retain(|&node| node != id);
             self.visibility.remove(id);
+            self.accessibility.remove(id);
             self.hosted.nodes.retain(|&node| node != id);
             self.tooltips.remove(id);
             self.scoped_shortcuts.remove(&id);
@@ -625,26 +716,48 @@ impl TreeInner {
         }
     }
 
+    pub(crate) fn is_measuring(&self) -> bool {
+        self.measuring
+    }
+
+    /// A widget used only the intrinsic constraints to report its size.
+    /// A final placement may still be needed with identical constraints.
+    pub(crate) fn defer_intrinsic_placement(&mut self) {
+        self.deferred_placements += 1;
+    }
+
     pub(crate) fn measure_node(
         &mut self,
         id: NodeId,
         constraints: BoxConstraints,
         text: &mut TextContext,
         theme: &Theme,
-    ) -> Size {
-        let axes = [
-            constraints.min.width,
-            constraints.min.height,
-            constraints.max.width,
-            constraints.max.height,
-        ];
-        let key = (id, axes.map(f32::to_bits));
-        if let Some(&size) = self.measurements.get(&key) {
+    ) -> crate::layout_measurements::LayoutMeasurement {
+        if self.pod(id).dirty.contains(DirtyFlags::LAYOUT) {
+            self.measurements.remove(&id);
+        } else if let Some(size) = self
+            .measurements
+            .get(&id)
+            .and_then(|measurements| measurements.get(constraints))
+        {
             return size;
         }
+        let previous = std::mem::replace(&mut self.measuring, true);
         let size = self.layout_node(id, constraints, text, theme);
-        self.measurements.insert(key, size);
-        size
+        self.measuring = previous;
+        let result = crate::layout_measurements::LayoutMeasurement {
+            size,
+            baselines: self
+                .pod(id)
+                .widget
+                .as_deref()
+                .map_or([None; 2], Widget::layout_baselines),
+        };
+        self.measurements
+            .entry(id)
+            .or_default()
+            .insert(constraints, result);
+        result
     }
 
     pub(crate) fn layout_node(
@@ -685,6 +798,7 @@ impl TreeInner {
             .widget
             .take()
             .expect("re-entrant widget layout");
+        let deferred_placements = self.deferred_placements;
         let size = {
             let mut cx = LayoutCx {
                 tree: self,
@@ -694,6 +808,7 @@ impl TreeInner {
             };
             widget.layout(&mut cx, constraints)
         };
+        let needs_final_layout = deferred_placements != self.deferred_placements;
         let pod = self.pod_mut(id);
         pod.widget = Some(widget);
         if pod.size != size {
@@ -701,45 +816,9 @@ impl TreeInner {
             pod.dirty.insert(DirtyFlags::PAINT);
         }
         pod.size = size;
-        pod.last_constraints = Some(constraints);
+        pod.last_constraints = (!needs_final_layout).then_some(constraints);
         pod.dirty.remove(DirtyFlags::LAYOUT);
         size
-    }
-
-    fn compute_world_rects(&mut self, id: NodeId, parent: Affine) {
-        let (transform, children, repaint) = {
-            let pod = self.pod_mut(id);
-            let transform = parent * pod.placement();
-            let [scale, _, _, _, x, y] = transform.as_coeffs();
-            let bounds = Rect::new(
-                x,
-                y,
-                x + f64::from(pod.size.width) * scale,
-                y + f64::from(pod.size.height) * scale,
-            );
-            let repaint = bounds != pod.world_rect
-                && pod.widget.as_deref().is_some_and(Widget::tracks_world_rect);
-            pod.world_rect = bounds;
-            pod.world_scale = scale;
-            let children: Vec<NodeId> = pod.children.iter().map(|&(_, c)| c).collect();
-            (transform, children, repaint)
-        };
-        if repaint {
-            self.mark_dirty(id, DirtyFlags::PAINT);
-        }
-        for child in children {
-            let pod = self.pod(child);
-            if pod.layout_hidden || self.relocated_popups.contains_key(&child) {
-                continue;
-            }
-            if let Some(widget) = pod.widget.as_deref().filter(|widget| widget.is_overlay()) {
-                if widget.overlay_present() && !self.is_inert(id) {
-                    self.overlays.push(child);
-                }
-            } else {
-                self.compute_world_rects(child, transform);
-            }
-        }
     }
 
     pub(crate) fn paint_node(
@@ -776,17 +855,31 @@ impl TreeInner {
             self.pressed == Some(id),
             self.focused == Some(id),
         );
-        let (transform, size) = {
+        let (transform, size, opacity, text_motion) = {
             let pod = self.pod(id);
+            if pod.world_scale == 0. {
+                return;
+            }
+            let text_motion = self
+                .presentation_motions
+                .get(&id)
+                .map_or(kurbo::Vec2::ZERO, |motion| {
+                    motion.text_motion(pod.presentation)
+                });
             let transform = parent_transform * pod.placement();
             if !pod.dirty.contains(DirtyFlags::PAINT)
                 && pod.last_paint_state == state
                 && let Some(cached) = &pod.cached_scene
             {
-                scene.append_cached_scene(cached.clone(), transform);
+                append_presented(
+                    scene,
+                    cached.clone().with_text_motion(text_motion),
+                    transform,
+                    pod.presentation.opacity,
+                );
                 return;
             }
-            (transform, pod.size)
+            (transform, pod.size, pod.presentation.opacity, text_motion)
         };
 
         self.paint_runs += 1;
@@ -813,7 +906,12 @@ impl TreeInner {
             };
             widget.paint(&mut cx, &mut local_scene);
         }
-        scene.append_cached_scene(local_scene.clone(), transform);
+        append_presented(
+            scene,
+            local_scene.clone().with_text_motion(text_motion),
+            transform,
+            opacity,
+        );
 
         let pod = self.pod_mut(id);
         pod.widget = Some(widget);
@@ -871,28 +969,35 @@ impl TreeInner {
 
     pub(crate) fn pointer_target(&self, point: KurboPoint) -> Option<NodeId> {
         self.hit_at(point, |id, widget, overlay| {
-            (overlay.is_some() || widget.interactive()).then_some(id)
+            (overlay.is_some() || widget.interactive() || self.caption_control(id).is_some())
+                .then_some(id)
         })
     }
 
     pub(crate) fn pointer_cursor(&self) -> CursorStyle {
+        if self.inspector_picker.as_ref().is_some_and(|(_, picker)| {
+            let state = picker.get();
+            state.active && state.hovered.is_some()
+        }) {
+            return CursorStyle::Crosshair;
+        }
         if let Some(cursor) = self
             .pressed
             .and_then(|id| self.get_pod(id)?.widget.as_deref()?.captured_cursor())
         {
             return cursor;
         }
-        if self.text_selection.dragging()
-            || self
-                .pointer_position
-                .is_some_and(|point| self.selection_hit(point).is_some())
-        {
+        if self.text_selection.dragging() {
             return CursorStyle::Text;
         }
         self.pointer_position
             .and_then(|point| {
-                self.hit_at(point, |_, widget, overlay| {
-                    overlay.or_else(|| widget.pointer_cursor())
+                let selectable = self.selection_hit(point);
+                self.hit_at(point, |id, widget, overlay| {
+                    overlay
+                        .or_else(|| (selectable == Some(id)).then_some(CursorStyle::Text))
+                        .or_else(|| self.caption_control(id).map(|_| CursorStyle::Pointer))
+                        .or_else(|| widget.pointer_cursor())
                 })
             })
             .unwrap_or_default()
@@ -945,13 +1050,42 @@ impl TreeInner {
         }
         let (hover, inline) = self
             .pointer_position
+            .filter(|_| self.window_focused)
             .and_then(|point| self.tooltip_at(point))
             .map_or((None, None), |(id, inline)| (Some(id), inline));
         let inline_changed = self.tooltips.set_inline_hover(inline, self.event_time);
-        let focus = self
-            .focused
-            .filter(|id| self.window_focused && self.tooltips.contains(*id));
-        self.tooltips.refresh(hover, focus, self.event_time) || inline_changed
+        let focused_inline = self.focused_inline_tip();
+        let focus_changed = self.tooltips.set_inline_focus(focused_inline);
+        let focus = self.focused.filter(|&id| {
+            self.window_focused
+                && self.tooltips.contains(id)
+                && !self.is_inert(id)
+                && self.in_active_modal(id)
+        });
+        let changed = self.tooltips.refresh(hover, focus, self.event_time);
+        if (inline_changed || focus_changed)
+            && let Some(layer) = self.tooltips.inline_preview_node()
+            && self.get_pod(layer).is_some()
+        {
+            self.mark_dirty(layer, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
+        }
+        changed || inline_changed || focus_changed
+    }
+
+    fn focused_inline_tip(&self) -> Option<crate::tooltip::InlineTip> {
+        use crate::widgets::TextWidget;
+        let id = self.focused?;
+        let pod = self.focused_widget()?;
+        let index = TextWidget::focused_inline_index(pod.widget.as_deref()?)?;
+        let paragraph = self
+            .get_pod(pod.parent?)?
+            .widget
+            .as_deref()?
+            .as_any()
+            .downcast_ref::<TextWidget>()?;
+        let rect =
+            crate::visibility::clipped_bounds(self, id, pod.world_rect, crate::Edges::all(0.))?;
+        paragraph.inline_tip_for_index(id, index, rect)
     }
 
     fn hit_node<T>(
@@ -1008,8 +1142,10 @@ impl TreeInner {
         }
     }
 
-    pub(crate) fn close_popup(&mut self, popup: NodeId, anchor: NodeId) {
-        if self.popup_controls.get(&anchor) == Some(&popup) {
+    pub(crate) fn close_overlay(&mut self, popup: NodeId, anchor: Option<NodeId>) {
+        if let Some(anchor) = anchor
+            && self.popup_controls.get(&anchor) == Some(&popup)
+        {
             self.popup_controls.remove(&anchor);
             self.tooltips.popup_closed(anchor);
         }
@@ -1021,8 +1157,10 @@ impl TreeInner {
         {
             self.menu_search = None;
         }
-        if self.focused.is_some_and(|id| self.contains_node(popup, id)) {
-            let restore = previous.into_iter().chain([anchor]).find(|&candidate| {
+        let had_focus = self.focused.is_some_and(|id| self.contains_node(popup, id));
+        let empty_modal = anchor.is_none() && self.focused.is_none();
+        if had_focus || empty_modal {
+            let restore = previous.into_iter().chain(anchor).find(|&candidate| {
                 !self.is_inert(candidate)
                     && self
                         .get_pod(candidate)
@@ -1030,6 +1168,7 @@ impl TreeInner {
                         .is_some_and(Widget::focusable)
             });
             self.set_focus(restore);
+            self.focus_restored_from_popup = restore;
         }
         if let Some(hovered) = self.hovered.filter(|&id| self.contains_node(popup, id)) {
             self.hovered = None;
@@ -1049,6 +1188,19 @@ impl TreeInner {
             child = parent;
         }
         true
+    }
+
+    pub(crate) fn active_modal(&self) -> Option<NodeId> {
+        self.overlays.iter().rev().copied().find(|&id| {
+            self.get_pod(id)
+                .and_then(|pod| pod.widget.as_deref())
+                .is_some_and(Widget::is_modal)
+        })
+    }
+
+    pub(crate) fn in_active_modal(&self, id: NodeId) -> bool {
+        self.active_modal()
+            .is_none_or(|modal| self.contains_node(modal, id))
     }
 
     pub(crate) fn select_option_anchor(&self, id: NodeId) -> Option<NodeId> {
@@ -1074,11 +1226,41 @@ impl TreeInner {
 
     pub(crate) fn collect_focusable(&self, id: NodeId, out: &mut Vec<NodeId>) {
         let pod = self.pod(id);
-        if pod.layout_hidden || pod.widget.as_deref().is_some_and(Widget::is_inert) {
+        if pod.layout_hidden
+            || pod.world_scale == 0.
+            || pod.widget.as_deref().is_some_and(Widget::is_inert)
+        {
+            return;
+        }
+        if let Some(tree) = pod
+            .widget
+            .as_deref()
+            .and_then(|widget| widget.as_any().downcast_ref::<crate::widgets::TreeWidget>())
+        {
+            out.extend(tree.tab_entry(self));
             return;
         }
         if let Some(toolbar) = self.toolbar_widget(id) {
-            out.extend(self.toolbar_tab_entry(id, toolbar));
+            out.extend(self.roving_tab_entry(id, toolbar.last_focus));
+            return;
+        }
+        if let Some(group) = self.toggle_group(id) {
+            if !group.disabled {
+                out.extend(self.roving_tab_entry(id, group.last_focus));
+            }
+            return;
+        }
+        if pod
+            .widget
+            .as_deref()
+            .and_then(|widget| widget.as_any().downcast_ref::<crate::widgets::FlexWidget>())
+            .is_some_and(crate::widgets::FlexWidget::is_choice_group)
+            && let Some(current) = self.focused.filter(|&id| !self.is_inert(id))
+            && let Some(child) = self.get_pod(current)
+            && child.parent == Some(id)
+            && child.widget.as_deref().is_some_and(Widget::focusable)
+        {
+            out.push(current);
             return;
         }
         if pod
@@ -1138,6 +1320,8 @@ impl TreeInner {
             request_focus: &mut request_focus,
             multi_click_settings,
             now,
+            wheel_route: None,
+            smooth_wheel: false,
         };
         widget.observe_pointer_down(&mut cx, ev);
         self.pod_mut(id).widget = Some(widget);
@@ -1149,7 +1333,7 @@ impl TreeInner {
             .map(|id| self.pod(id))
     }
 
-    fn set_focus_visible(&mut self, visible: bool) -> bool {
+    pub(crate) fn set_focus_visible(&mut self, visible: bool) -> bool {
         if self.focus_visible == visible {
             return false;
         }
@@ -1170,7 +1354,14 @@ impl TreeInner {
         self.focused = focus;
         self.focus_revision = self.focus_revision.wrapping_add(1);
         if let Some(id) = focus {
-            self.remember_toolbar_focus(id);
+            self.remember_roving_focus(id);
+            if let Some(row) = self.pod(id).widget.as_deref().and_then(|widget| {
+                widget
+                    .as_any()
+                    .downcast_ref::<crate::widgets::TreeItemWidget>()
+            }) {
+                row.remember_focus(id);
+            }
             self.notify_focus(id, self.window_focused);
         }
     }
@@ -1217,16 +1408,19 @@ impl TreeInner {
             let pod = self.pod(node);
             let scale = pod.world_scale;
             let viewport = Affine::scale(1. / scale).transform_rect_bbox(pod.world_rect);
-            let Some(scroll) = self
-                .pod_mut(node)
+            if !pod
                 .widget
-                .as_deref_mut()
-                .and_then(|widget| widget.as_any_mut().downcast_mut::<ScrollWidget>())
-            else {
+                .as_deref()
+                .is_some_and(|widget| widget.as_any().is::<ScrollWidget>())
+            {
                 continue;
-            };
+            }
+            let mut widget = self.pod_mut(node).widget.take().unwrap();
+            let scroll = widget.as_any_mut().downcast_mut::<ScrollWidget>().unwrap();
             let local_bounds = Affine::scale(1. / scale).transform_rect_bbox(bounds);
-            let moved = scroll.reveal_focus(local_bounds, viewport, ring / scale);
+            let moved = scroll.reveal_focus(local_bounds, viewport, ring / scale)
+                + scroll.apply_focus_snap(Some(target), self, node);
+            self.pod_mut(node).widget = Some(widget);
             if moved != kurbo::Vec2::ZERO {
                 bounds = bounds - moved * scale;
                 self.mark_dirty(node, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
@@ -1259,21 +1453,39 @@ impl TreeInner {
     }
 
     fn notify_focus(&mut self, id: NodeId, focused: bool) {
-        let dirty = self
+        let (dirty, rebuild) = self
             .pod_mut(id)
             .widget
             .as_deref_mut()
-            .map_or(DirtyFlags::empty(), |widget| widget.focus_changed(focused));
+            .map_or((DirtyFlags::empty(), false), |widget| {
+                (widget.focus_changed(focused), widget.rebuild_on_focus())
+            });
+        if rebuild {
+            self.focus_rebuild_revision = self.focus_rebuild_revision.wrapping_add(1);
+        }
         self.mark_dirty(id, dirty | DirtyFlags::PAINT);
     }
 
     pub(crate) fn dispatch_to(&mut self, id: NodeId, event: &UiEvent) -> EventResult {
+        self.dispatch_with_wheel_route(id, event, None)
+    }
+
+    fn dispatch_with_wheel_route(
+        &mut self,
+        id: NodeId,
+        event: &UiEvent,
+        mut route: Option<&mut crate::widget::WheelRoute>,
+    ) -> EventResult {
         if self.is_inert(id) {
             return EventResult::IGNORED;
         }
         let pod = self.pod(id);
         let rect = pod.event_rect();
-        let normalized = if pod.world_scale != 1. {
+        let scale = pod.world_scale;
+        if scale == 0. {
+            return EventResult::IGNORED;
+        }
+        let normalized = if scale != 1. {
             let point = |p: plico_renderer::Point| {
                 let local = pod.event_point(KurboPoint::new(p.x, p.y));
                 plico_renderer::Point {
@@ -1288,8 +1500,8 @@ impl TreeInner {
                 }
                 UiEvent::Wheel(mut ev) => {
                     ev.position = point(ev.position);
-                    ev.delta_x /= pod.world_scale;
-                    ev.delta_y /= pod.world_scale;
+                    ev.delta_x /= scale;
+                    ev.delta_y /= scale;
                     Some(UiEvent::Wheel(ev))
                 }
                 _ => None,
@@ -1312,17 +1524,33 @@ impl TreeInner {
                 request_focus: &mut request_focus,
                 multi_click_settings: self.multi_click_settings,
                 now: self.event_time,
+                wheel_route: route.as_deref_mut(),
+                smooth_wheel: self.animate_scroll && !self.display_preferences.reduce_motion,
             };
             widget.on_event(&mut cx, event)
         };
-        if result.request_layout
-            && let Some(scroll) = widget
-                .as_any_mut()
-                .downcast_mut::<crate::widgets::ScrollWidget>()
+        if let Some(route) = route {
+            route.remaining = route.remaining.map(|delta| delta * scale);
+        }
+        if result.request_rebuild
+            && crate::widgets::TextWidget::is_inline_event_target(widget.as_ref())
         {
-            scroll.move_content(self, id);
-            self.placement_dirty = true;
-            result.request_layout = false;
+            self.pending_inline_event = Some(id);
+        }
+        if let Some(scroll) = widget
+            .as_any_mut()
+            .downcast_mut::<crate::widgets::ScrollWidget>()
+        {
+            if scroll.scroll_motion_scheduled() {
+                self.wheel_motions.insert(id);
+            } else {
+                self.wheel_motions.remove(&id);
+            }
+            if result.request_layout {
+                scroll.move_content(self, id);
+                self.placement_roots.insert(id);
+                result.request_layout = false;
+            }
         }
         let pod = self.pod_mut(id);
         pod.widget = Some(widget);
@@ -1357,6 +1585,7 @@ pub struct Tree {
     pub(crate) inner: TreeInner,
     pub(crate) theme: Theme,
     requested_theme: Theme,
+    text_generation: Option<usize>,
     pub(crate) time: FrameTime,
     pub(crate) needs_rebuild: bool,
     pub(crate) needs_paint: bool,
@@ -1374,6 +1603,7 @@ impl Tree {
             inner: TreeInner::new(),
             theme: Theme::light(),
             requested_theme: Theme::light(),
+            text_generation: None,
             time: FrameTime {
                 now: Duration::ZERO,
                 delta: Duration::ZERO,
@@ -1387,8 +1617,21 @@ impl Tree {
         self.requested_theme = theme;
         let effective = theme.follow_preferences(self.inner.display_preferences);
         if self.theme != effective {
+            let metrics_changed = self.theme.metrics != effective.metrics;
+            let delay_changed =
+                self.theme.metrics.tooltip_delay_ms != effective.metrics.tooltip_delay_ms;
             self.theme = effective;
-            self.invalidate_paint();
+            if delay_changed {
+                self.inner
+                    .tooltips
+                    .set_delay(effective.metrics.tooltip_delay_ms);
+                self.advance_tooltip_clock();
+            }
+            if metrics_changed {
+                self.invalidate_layout();
+            } else {
+                self.invalidate_paint();
+            }
         }
     }
 
@@ -1399,6 +1642,9 @@ impl Tree {
             return false;
         }
         self.inner.display_preferences = preferences;
+        if preferences.reduce_motion && !previous.reduce_motion {
+            self.inner.sample_wheel_motions(self.time.now);
+        }
         self.set_theme(self.requested_theme);
         if previous.reduce_transparency != preferences.reduce_transparency
             || previous.reduce_motion != preferences.reduce_motion
@@ -1438,12 +1684,47 @@ impl Tree {
         }
     }
 
+    /// Report each painted, still-mounted invalid SVG source and color once.
+    pub fn svg_diagnostics(&self) -> impl Iterator<Item = Arc<str>> + '_ {
+        let mut seen = HashSet::new();
+        self.inner.pods.iter().flatten().filter_map(move |pod| {
+            let widget = pod
+                .widget
+                .as_deref()?
+                .as_any()
+                .downcast_ref::<crate::widgets::SvgWidget>()?;
+            let (color, error) = widget.parse_error(&self.theme)?;
+            seen.insert((widget.markup(), color)).then_some(error)
+        })
+    }
+
+    /// Report invalid declarations on mounted shader surfaces.
+    pub fn shader_diagnostics(&self) -> impl Iterator<Item = &str> {
+        self.inner.pods.iter().flatten().filter_map(|pod| {
+            pod.widget
+                .as_deref()?
+                .as_any()
+                .downcast_ref::<crate::widgets::ShaderWidget>()?
+                .diagnostic()
+        })
+    }
+
     pub fn last_created_nodes(&self) -> usize {
         self.inner.created
     }
 
     pub fn last_layout_runs(&self) -> usize {
         self.inner.layout_runs
+    }
+
+    /// World geometry visited during the last layout and presentation sample.
+    pub fn last_placement_visits(&self) -> usize {
+        self.inner.placement_visits
+    }
+
+    /// Cumulative count of overlay roots whose layout callback ran.
+    pub fn overlay_layout_runs(&self) -> usize {
+        self.inner.overlay_layout_runs
     }
 
     pub fn last_paint_runs(&self) -> usize {
@@ -1457,6 +1738,20 @@ impl Tree {
     pub fn set_time(&mut self, time: FrameTime) {
         self.inner.event_time = time.now;
         self.time = time;
+        if self
+            .inner
+            .tooltips
+            .deadline()
+            .is_some_and(|deadline| time.now >= deadline)
+        {
+            self.advance_tooltip_clock();
+        }
+    }
+
+    fn advance_tooltip_clock(&mut self) {
+        let previous = self.inner.tooltips.shown_custom();
+        self.needs_paint |= self.inner.tooltips.advance(self.time.now);
+        self.needs_rebuild |= previous != self.inner.tooltips.shown_custom();
     }
 
     pub fn set_viewport(&mut self, viewport: Size) {
@@ -1488,12 +1783,19 @@ impl Tree {
                 .inner
                 .presentation_motions
                 .keys()
+                .chain(self.inner.style_motions.keys())
                 .copied()
                 .any(contains)
+            || self
+                .inner
+                .wheel_motions
+                .iter()
+                .copied()
+                .any(|id| contains(id) && self.inner.is_wheel_moving(id))
             || self.inner.paint_deadlines.iter().any(|(&id, schedule)| {
                 schedule.next_frame
                     && contains(id)
-                    && crate::visibility::is_visible(&self.inner, id)
+                    && crate::visibility::is_paint_visible(&self.inner, id)
             })
     }
 
@@ -1519,6 +1821,12 @@ impl Tree {
         self.inner.rect_of(id)
     }
 
+    /// Portion of a mounted node inside the viewport and its clipping ancestors.
+    /// Returns `None` before layout, for removed nodes, and for fully clipped nodes.
+    pub fn visible_rect_of(&self, id: NodeId) -> Option<Rect> {
+        crate::visibility::clipped_bounds(&self.inner, id, self.rect_of(id)?, crate::Edges::all(0.))
+    }
+
     /// Execute one immediate declaration pass against the retained tree.
     pub fn declare(&mut self, build: impl FnOnce(&mut Ui<'_>)) -> TreeFrameStats {
         #[cfg(feature = "profiling")]
@@ -1530,18 +1838,33 @@ impl Tree {
         self.inner.created = 0;
         self.inner.removed = 0;
         self.inner.duplicate_keys = 0;
+        self.inner.first_duplicate = None;
         self.inner.animation_requested = false;
         self.inner.animation_owners.clear();
         self.inner.declaration_requested = false;
+        self.inner.layout_observers.clear();
+        self.inner.focus_restored_from_popup = None;
         self.inner.rebuild_at = None;
         let root = self.inner.root;
         let scratch = self.inner.child_scratch.pop().unwrap_or_default();
         let mut ui = Ui::new(&mut self.inner, &self.theme, self.time, root, scratch);
         build(&mut ui);
         ui.finish_parent();
+        self.inner.layout_observers_pending = !self.inner.layout_observers.is_empty();
+        self.inner.resolve_captions();
+        self.inner.tooltips.finish_preview_declaration();
         self.inner.pending_shortcut = None;
+        self.inner.pending_inline_event = None;
         self.inner.refresh_text_selection();
-        self.needs_rebuild = self.inner.declaration_requested;
+        let storage_changed = self
+            .inner
+            .storage
+            .as_ref()
+            .is_some_and(|storage| storage.take_changed());
+        if storage_changed || self.inner.duplicate_keys != 0 {
+            self.inner.memo_generation = self.inner.memo_generation.wrapping_add(1);
+        }
+        self.needs_rebuild = self.inner.declaration_requested || storage_changed;
         self.needs_paint = true;
         TreeFrameStats {
             visited: self.inner.visited,
@@ -1559,17 +1882,28 @@ impl Tree {
         let _guard = span.enter();
 
         self.inner.sample_presentations(self.time.now);
+        self.needs_paint |= self.inner.sample_styles(self.time.now, &self.theme);
         let fractional_layout = viewport.width.fract() != 0. || viewport.height.fract() != 0.;
+        self.sync_text_geometry(text);
         if fractional_layout != self.inner.fractional_layout {
             self.inner.fractional_layout = fractional_layout;
-            for pod in self.inner.pods.iter_mut().flatten() {
-                pod.dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-            }
+            self.invalidate_layout();
         }
         self.inner.layout_runs = 0;
+        self.inner.placement_visits = 0;
         self.inner.layout_needs_rebuild = false;
-        let moved = self.inner.placement_dirty;
+        let moved = !self.inner.placement_roots.is_empty();
         self.layout_geometry(text, viewport);
+        let wheel_moved = self.inner.sample_wheel_motions(self.time.now);
+        if wheel_moved {
+            self.needs_paint = true;
+            self.layout_geometry(text, viewport);
+        }
+        if self.inner.focused.is_some_and(|id| {
+            self.inner.pod(id).world_scale == 0. || !self.inner.in_active_modal(id)
+        }) {
+            self.inner.set_focus(None);
+        }
         let changed = self.inner.reveal_focused_widget();
         let revealed = self
             .inner
@@ -1580,7 +1914,20 @@ impl Tree {
             self.layout_geometry(text, viewport);
         }
         self.inner.validate_modal_text_selection();
-        if moved || self.inner.layout_runs != 0 {
+        if std::mem::take(&mut self.inner.layout_observers_pending)
+            || moved
+            || wheel_moved
+            || changed
+            || revealed
+            || self.inner.layout_runs != 0
+        {
+            let mut observed = false;
+            for observe in &self.inner.layout_observers {
+                observed |= observe(&self.inner);
+            }
+            self.inner.layout_needs_rebuild |= observed;
+        }
+        if moved || wheel_moved || self.inner.layout_runs != 0 {
             let previous_tip = self.inner.tooltips.shown_custom();
             self.inner.refresh_tooltips();
             self.inner.layout_needs_rebuild |= previous_tip != self.inner.tooltips.shown_custom();
@@ -1588,10 +1935,29 @@ impl Tree {
         }
     }
 
+    pub(crate) fn sync_text_geometry(&mut self, text: &TextContext) {
+        let generation = text.cache_generation();
+        if self
+            .text_generation
+            .replace(generation)
+            .is_some_and(|previous| previous != generation)
+        {
+            self.invalidate_layout();
+        }
+    }
+
+    fn invalidate_layout(&mut self) {
+        self.needs_paint = true;
+        self.inner.measurements.clear();
+        for pod in self.inner.pods.iter_mut().flatten() {
+            pod.dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+    }
+
     pub(crate) fn geometry_dirty(&self) -> bool {
         self.inner.focus_reveal.is_some()
             || self.inner.scroll_reveal.is_some()
-            || self.inner.placement_dirty
+            || !self.inner.placement_roots.is_empty()
             || self
                 .inner
                 .pod(self.inner.root)
@@ -1600,23 +1966,27 @@ impl Tree {
     }
 
     fn layout_geometry(&mut self, text: &mut TextContext, viewport: Size) {
-        // Intrinsic probes only share results within this geometry pass. Final
-        // placement still lays out each child at its allocated size.
-        self.inner.measurements.clear();
         let before = self.inner.layout_runs;
         let root = self.inner.root;
         let constraints = BoxConstraints::tight(viewport);
         self.inner
             .layout_node_direct(root, constraints, text, &self.theme);
-        let moved = std::mem::take(&mut self.inner.placement_dirty);
-        if self.inner.layout_runs == before && !moved {
-            return;
+        if self.inner.layout_runs == before {
+            if self.inner.placement_roots.is_empty() {
+                return;
+            }
+            // An anchored overlay may need layout after its anchor moves.
+            if self.inner.overlays.is_empty() && self.inner.relocated_popups.is_empty() {
+                self.inner.refresh_moved_subtrees();
+                return;
+            }
         }
+        self.inner.placement_roots.clear();
 
         // The layout callbacks may skip cached subtrees. Collect portal roots
         // while refreshing world geometry so cached siblings stay in paint order.
         self.inner.overlays.clear();
-        self.inner.compute_world_rects(root, Affine::IDENTITY);
+        self.inner.compute_world_rects(root, Affine::IDENTITY, true);
         let relocated = self
             .inner
             .relocated_popups
@@ -1636,25 +2006,29 @@ impl Tree {
         self.inner.overlays.extend(relocated);
         let mut index = 0;
         while let Some(overlay_id) = self.inner.overlays.get(index).copied() {
-            self.inner.set_child_origin(overlay_id, Point::ZERO);
-            if self
-                .inner
-                .pod(overlay_id)
-                .widget
-                .as_deref()
-                .and_then(Widget::overlay_anchor)
-                .is_some()
-            {
-                // The anchor can move with unchanged portal constraints.
-                self.inner
-                    .pod_mut(overlay_id)
-                    .dirty
-                    .insert(DirtyFlags::LAYOUT);
+            let widget = self.inner.pod(overlay_id).widget.as_deref();
+            let origin = widget.map_or(Point::ZERO, Widget::overlay_origin);
+            let target = widget.and_then(Widget::overlay_layout_target);
+            // Ancestors may have assigned a local origin while they were laying out.
+            self.inner.set_child_origin(overlay_id, origin);
+            if let Some(target) = target {
+                let bounds = self.inner.rect_of(target);
+                if self.inner.overlay_target_rects.insert(overlay_id, bounds) != Some(bounds) {
+                    self.inner
+                        .pod_mut(overlay_id)
+                        .dirty
+                        .insert(DirtyFlags::LAYOUT);
+                }
             }
+            let before = self.inner.layout_runs;
             self.inner
                 .layout_node_direct(overlay_id, constraints, text, &self.theme);
+            if self.inner.layout_runs != before {
+                self.inner.overlay_layout_runs += 1;
+            }
             // Discover nested portals after the already queued sibling portals.
-            self.inner.compute_world_rects(overlay_id, Affine::IDENTITY);
+            self.inner
+                .compute_world_rects(overlay_id, Affine::IDENTITY, true);
             index += 1;
         }
     }
@@ -1671,14 +2045,14 @@ impl Tree {
             .paint_deadlines
             .iter()
             .filter_map(|(&id, schedule)| {
-                crate::visibility::is_visible(&self.inner, id).then_some(schedule.at)
+                crate::visibility::is_paint_visible(&self.inner, id).then_some(schedule.at)
             })
             .min()
     }
 
     pub(crate) fn paint_frame_requested(&self) -> bool {
         self.inner.paint_deadlines.iter().any(|(&id, schedule)| {
-            schedule.next_frame && crate::visibility::is_visible(&self.inner, id)
+            schedule.next_frame && crate::visibility::is_paint_visible(&self.inner, id)
         })
     }
 
@@ -1701,8 +2075,9 @@ impl Tree {
                 .paint_deadlines
                 .iter()
                 .filter_map(|(&id, schedule)| {
-                    (schedule.at <= self.time.now && crate::visibility::is_visible(&self.inner, id))
-                        .then_some(id)
+                    (schedule.at <= self.time.now
+                        && crate::visibility::is_paint_visible(&self.inner, id))
+                    .then_some(id)
                 }),
         );
         for id in due.drain(..) {
@@ -1745,7 +2120,7 @@ impl Tree {
         self.inner
             .paint_node_direct(root, transform, scene, text, &self.theme);
         for (id, image) in &self.inner.image_flights {
-            if crate::visibility::is_visible(&self.inner, *id) {
+            if crate::visibility::is_paint_visible(&self.inner, *id) {
                 scene.append_cached_scene(image.clone(), transform);
             }
         }
@@ -1754,7 +2129,6 @@ impl Tree {
             self.inner
                 .paint_node_direct(overlay_id, transform, scene, text, &self.theme);
         }
-        self.inner.tooltips.advance(self.time.now);
         if let Some(anchor) = self.inner.tooltips.shown().and_then(|id| {
             self.inner
                 .tooltips
@@ -1786,12 +2160,13 @@ impl Tree {
                 break;
             }
         }
-        self.project_semantics(self.inner.root, &mut nodes, &mut root_children);
+        self.project_semantics(self.inner.root, false, &mut nodes, &mut root_children);
         for &overlay in &self.inner.overlays {
             if self.inner.relocated_popups.contains_key(&overlay) {
-                self.project_semantics(overlay, &mut nodes, &mut root_children);
+                self.project_semantics(overlay, false, &mut nodes, &mut root_children);
             }
         }
+        self.inner.project_accessible_relations(&mut nodes);
         let input_text = nodes
             .iter()
             .filter(|node| node.role == SemanticRole::TextInput)
@@ -1821,11 +2196,15 @@ impl Tree {
     fn project_semantics(
         &self,
         id: NodeId,
+        inherited_disabled: bool,
         nodes: &mut Vec<SemanticNode>,
         parent_children: &mut Vec<u64>,
     ) {
         let pod = self.inner.pod(id);
-        if pod.layout_hidden || pod.widget.as_deref().is_some_and(Widget::is_inert) {
+        if pod.layout_hidden
+            || pod.world_scale == 0.
+            || pod.widget.as_deref().is_some_and(Widget::is_inert)
+        {
             return;
         }
         let sem_id = id.raw();
@@ -1860,6 +2239,8 @@ impl Tree {
             };
             widget.accessibility(&cx, &mut node);
         }
+        node.disabled |= inherited_disabled;
+        let disabled = node.disabled;
         if self.inner.native_menus.open.contains(&id) {
             node.states.expanded = Some(true);
         }
@@ -1877,7 +2258,7 @@ impl Tree {
             let mut child_ids = Vec::new();
             for &(_, child) in &pod.children {
                 if !self.inner.relocated_popups.contains_key(&child) {
-                    self.project_semantics(child, nodes, &mut child_ids);
+                    self.project_semantics(child, disabled, nodes, &mut child_ids);
                 }
             }
             if let Some(tip) = tip {
@@ -1889,7 +2270,7 @@ impl Tree {
             let mut child_ids = Vec::new();
             for &(_, child) in &pod.children {
                 if !self.inner.relocated_popups.contains_key(&child) {
-                    self.project_semantics(child, nodes, &mut child_ids);
+                    self.project_semantics(child, disabled, nodes, &mut child_ids);
                 }
             }
             parent_children.extend(child_ids);
@@ -1920,11 +2301,37 @@ impl Tree {
 
     /// Route a platform [`UiEvent`] through hit-testing, focus, and retained widgets.
     pub fn handle_event(&mut self, event: &UiEvent) -> EventResult {
+        let revision = self.inner.focus_rebuild_revision;
+        let mut result = self.dispatch_event(event);
+        result.request_rebuild |= revision != self.inner.focus_rebuild_revision;
+        result
+    }
+
+    fn dispatch_event(&mut self, event: &UiEvent) -> EventResult {
         self.inner.release_native_drag_press(event);
         if matches!(event, UiEvent::Focus(false))
             || matches!(event, UiEvent::Pointer(ev) if ev.phase == PointerPhase::Cancel)
         {
             self.inner.secondary_pressed = None;
+        }
+        if matches!(event, UiEvent::Focus(false)) {
+            self.cancel_caption_press();
+        }
+        // The active IME client gets Escape before transient overlays.
+        if matches!(event, UiEvent::Key(key) if key.phase == KeyPhase::Down && key.key == "Escape")
+            && let Some(target) = self.inner.focused
+            && self
+                .inner
+                .focused_widget()
+                .and_then(|pod| pod.widget.as_deref())
+                .is_some_and(Widget::ime_composing)
+        {
+            let result = self.inner.dispatch_to(target, event);
+            if result.handled {
+                self.needs_paint |= result.request_paint;
+                self.needs_rebuild |= result.request_rebuild;
+                return result;
+            }
         }
         let pointer_redraw = self.update_pointer_position(event);
         if let Some(mut result) = self.open_context_menu(event) {
@@ -2137,6 +2544,19 @@ impl Tree {
         result
     }
 
+    pub(crate) fn blocks_predictive_back(&self) -> bool {
+        if self.top_interactive_overlay().is_some() {
+            return true;
+        }
+        let escape = plico::KeyEvent::logical(KeyPhase::Down, "Escape", plico::Modifiers::empty());
+        std::iter::successors(self.inner.focused, |&id| self.inner.pod(id).parent).any(|id| {
+            self.inner
+                .scoped_shortcuts
+                .get(&id)
+                .is_some_and(|keys| keys.iter().any(|key| key.matches(&escape)))
+        })
+    }
+
     fn activate_scoped_shortcut(&mut self, key: &plico::KeyEvent) -> bool {
         if self.inner.scoped_shortcuts.is_empty() || !self.inner.window_focused {
             return false;
@@ -2186,14 +2606,34 @@ impl Tree {
                 if ev.button == Some(PointerButton::Secondary) {
                     return self.handle_secondary_pointer(event, ev.phase, pt);
                 }
+                if let Some(result) = self.caption_pointer(ev, pt) {
+                    return result;
+                }
                 if let Some(result) = self.inner.select_with_pointer(ev, pt) {
+                    self.needs_rebuild |= result.request_rebuild;
                     self.needs_paint |= result.request_paint;
                     if result.handled || self.inner.pointer_target(pt).is_none() {
                         return result;
                     }
                 }
                 let hit = self.inner.pointer_target(pt);
-                match ev.phase {
+                let scrollbar_redraw = match ev.phase {
+                    PointerPhase::Leave | PointerPhase::Cancel => {
+                        self.inner.update_scrollbar_hover(None)
+                    }
+                    PointerPhase::Down
+                        if ev.properties.pointer_type == plico_renderer::PointerType::Touch =>
+                    {
+                        self.inner.update_scrollbar_hover(None)
+                    }
+                    PointerPhase::Move | PointerPhase::Enter | PointerPhase::Down
+                        if ev.properties.pointer_type != plico_renderer::PointerType::Touch =>
+                    {
+                        self.inner.update_scrollbar_hover(hit.map(|id| (id, pt)))
+                    }
+                    _ => false,
+                };
+                let mut result = match ev.phase {
                     PointerPhase::Move => {
                         let mut result = self.inner.set_hovered(hit);
                         if let Some(target) = self.inner.pressed.or(hit) {
@@ -2249,6 +2689,7 @@ impl Tree {
                         self.inner.set_focus_visible(false);
                         let hover = self.inner.set_hovered(hit);
                         self.inner.pressed = hit;
+                        self.inner.pressed_pointer = ev.properties;
                         self.inner.arm_native_drag(ev);
                         if let Some(id) = hit {
                             self.inner.mark_press_observers(id);
@@ -2325,7 +2766,10 @@ impl Tree {
                         result
                     }
                     PointerPhase::Enter => EventResult::IGNORED,
-                }
+                };
+                result.request_paint |= scrollbar_redraw;
+                self.needs_paint |= scrollbar_redraw;
+                result
             }
             UiEvent::Key(ev) => {
                 if ev.phase == KeyPhase::Down && self.inner.set_focus_visible(true) {
@@ -2379,30 +2823,35 @@ impl Tree {
                             return result;
                         }
                     }
-                    let menu = self.focused_menu().map(|mut current| {
-                        loop {
-                            let (menu, opener) = current;
-                            if let Some(widget) = self.inner.pod_mut(menu).widget.as_deref_mut() {
-                                widget.dismiss_overlay();
+                    let popup = self
+                        .focused_menu()
+                        .map(|mut current| {
+                            loop {
+                                let (menu, opener) = current;
+                                if let Some(widget) = self.inner.pod_mut(menu).widget.as_deref_mut()
+                                {
+                                    widget.dismiss_overlay();
+                                }
+                                if let Some(parent) = self.inner.containing_menu(opener) {
+                                    current = parent;
+                                } else {
+                                    let restore = self
+                                        .inner
+                                        .modal_openers
+                                        .get(&menu)
+                                        .copied()
+                                        .filter(|&id| !self.inner.is_inert(id))
+                                        .unwrap_or(opener);
+                                    self.inner.set_focus(Some(restore));
+                                    self.needs_rebuild = true;
+                                    break menu;
+                                }
                             }
-                            if let Some(parent) = self.inner.containing_menu(opener) {
-                                current = parent;
-                            } else {
-                                let restore = self
-                                    .inner
-                                    .modal_openers
-                                    .get(&menu)
-                                    .copied()
-                                    .filter(|&id| !self.inner.is_inert(id))
-                                    .unwrap_or(opener);
-                                self.inner.set_focus(Some(restore));
-                                self.needs_rebuild = true;
-                                break menu;
-                            }
-                        }
-                    });
-                    let mut moved = self.move_focus(ev.modifiers.shift(), None, menu);
-                    if menu.is_some() {
+                        })
+                        .or_else(|| self.dismiss_dialog_popover_on_tab());
+                    let mut moved = self.move_focus(ev.modifiers.shift(), None, popup);
+                    if popup.is_some() {
+                        self.needs_rebuild = true;
                         moved.handled = true;
                         moved.request_rebuild = true;
                     }
@@ -2410,7 +2859,7 @@ impl Tree {
                         return moved;
                     }
                 }
-                if self.move_toolbar_focus(ev) {
+                if self.move_roving_focus(ev) {
                     return EventResult {
                         request_paint: true,
                         ..EventResult::HANDLED
@@ -2442,6 +2891,9 @@ impl Tree {
                 }
                 if let Some(r) = self.run_context_shortcut(ev) {
                     return r;
+                }
+                if let Some(reply) = self.dispatch_scroll_key(event) {
+                    return reply;
                 }
                 let mut key_targets = Vec::new();
                 self.inner
@@ -2484,27 +2936,66 @@ impl Tree {
                 if path.is_empty() {
                     self.inner.wheel_path(self.inner.root, pt, &mut path);
                 }
+                let mut wheel = *ev;
+                let mut route = crate::widget::WheelRoute::default();
+                let mut result = EventResult::IGNORED;
                 for target in path.into_iter().rev() {
-                    let r = self.inner.dispatch_to(target, event);
-                    if r.handled {
-                        if r.request_rebuild {
-                            self.needs_rebuild = true;
-                        }
-                        if r.request_paint || r.request_layout {
-                            self.needs_paint = true;
-                        }
-                        return r;
+                    let reply = self.inner.dispatch_with_wheel_route(
+                        target,
+                        &UiEvent::Wheel(wheel),
+                        Some(&mut route),
+                    );
+                    if !reply.handled {
+                        continue;
                     }
+                    result.handled = true;
+                    result.request_rebuild |= reply.request_rebuild;
+                    result.request_paint |= reply.request_paint;
+                    result.request_layout |= reply.request_layout;
+                    result.consume_key_text |= reply.consume_key_text;
+                    result.clipboard = reply.clipboard.or(result.clipboard);
+                    let Some(remaining) = route.remaining.take() else {
+                        break;
+                    };
+                    if remaining == kurbo::Vec2::ZERO {
+                        break;
+                    }
+                    route.axes_resolved = true;
+                    wheel.delta_x = remaining.x;
+                    wheel.delta_y = remaining.y;
                 }
-                EventResult::IGNORED
+                self.needs_rebuild |= result.request_rebuild;
+                self.needs_paint |= result.request_paint || result.request_layout;
+                result
             }
             UiEvent::EmbeddedViewTabExit(exit) => {
                 self.move_focus(exit.backwards, Some(exit.key), None)
             }
             UiEvent::Focus(focused) if *focused != self.inner.window_focused => {
                 self.inner.window_focused = *focused;
+                let mut result = EventResult::IGNORED;
                 if !focused {
+                    self.needs_paint |= self.inner.update_scrollbar_hover(None);
                     self.inner.text_selection.cancel_drag();
+                    if let Some(pressed) = self.inner.pressed.take() {
+                        self.inner.mark_press_observers(pressed);
+                        let position = self.inner.pointer_position.unwrap_or_default();
+                        result = self.inner.dispatch_to(
+                            pressed,
+                            &UiEvent::Pointer(PointerEvent {
+                                phase: PointerPhase::Cancel,
+                                position: plico_renderer::Point {
+                                    x: position.x,
+                                    y: position.y,
+                                },
+                                button: None,
+                                buttons: 0,
+                                modifiers: plico::Modifiers::empty(),
+                                properties: self.inner.pressed_pointer,
+                            }),
+                        );
+                        result.request_paint = true;
+                    }
                 }
                 let mut notified = false;
                 if let Some(id) = self.inner.focused {
@@ -2520,15 +3011,11 @@ impl Tree {
                         notified = true;
                     }
                 }
-                if notified {
-                    self.needs_paint = true;
-                    return EventResult {
-                        request_rebuild: true,
-                        request_paint: true,
-                        ..EventResult::IGNORED
-                    };
-                }
-                EventResult::IGNORED
+                result.request_rebuild |= notified;
+                result.request_paint |= notified;
+                self.needs_rebuild |= result.request_rebuild;
+                self.needs_paint |= result.request_paint;
+                result
             }
             UiEvent::Gesture(_) => {
                 let target = self.inner.hovered.or(self.inner.pressed).or_else(|| {
@@ -2572,20 +3059,7 @@ impl Tree {
         from: Option<plico::EmbeddedViewKey>,
         skip: Option<NodeId>,
     ) -> EventResult {
-        let focus_root = self
-            .inner
-            .overlays
-            .iter()
-            .rev()
-            .copied()
-            .find(|&id| {
-                self.inner
-                    .pod(id)
-                    .widget
-                    .as_deref()
-                    .is_some_and(Widget::is_modal)
-            })
-            .unwrap_or(self.inner.root);
+        let focus_root = self.inner.active_modal().unwrap_or(self.inner.root);
         let mut focusables = Vec::new();
         self.inner.collect_focusable(focus_root, &mut focusables);
         if let Some(skip) = skip {
@@ -2605,11 +3079,24 @@ impl Tree {
                 .focused
                 .and_then(|id| focusables.iter().position(|&entry| entry == id))
         };
-        let next = match current {
-            Some(index) if backwards => (index + focusables.len() - 1) % focusables.len(),
-            Some(index) => (index + 1) % focusables.len(),
-            None if backwards => focusables.len() - 1,
-            None => 0,
+        // A programmatically focused page or group is an anchor in the Tab
+        // order even when it has intentionally opted out of sequential focus.
+        let first_child = current
+            .is_none()
+            .then(|| {
+                let focused = self.inner.focused?;
+                focusables
+                    .iter()
+                    .position(|&id| self.inner.contains_node(focused, id))
+            })
+            .flatten();
+        let count = focusables.len();
+        let next = match (current, first_child, backwards) {
+            (Some(index), _, true) | (None, Some(index), true) => (index + count - 1) % count,
+            (Some(index), _, false) => (index + 1) % count,
+            (None, Some(index), false) => index,
+            (None, None, true) => count - 1,
+            (None, None, false) => 0,
         };
         self.inner.focus_with_reveal(focusables[next]);
         self.needs_paint = true;
@@ -2622,6 +3109,18 @@ impl Tree {
     /// Internal mount root used by backends projecting the widget hierarchy.
     pub fn root(&self) -> NodeId {
         self.inner.root
+    }
+
+    /// Whether the last declaration requested another pass.
+    pub fn declaration_requested(&self) -> bool {
+        self.needs_rebuild
+    }
+
+    /// Identity scopes do not create a host layout element.
+    pub fn is_projection_scope(&self, id: NodeId) -> bool {
+        self.inner
+            .get_pod(id)
+            .is_some_and(|pod| pod.widget_type == TypeId::of::<PassThroughWidget>())
     }
 
     /// Read a mounted widget for a host-owned native projection.

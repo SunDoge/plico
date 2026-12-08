@@ -1,9 +1,9 @@
 //! Repeatable application previews: typed fixture state, scripted input, virtual time.
 mod recording;
-use crate::{CaptureOptions, CaptureSession, CapturedFrame, HostView, Source};
+use crate::{CaptureOptions, CaptureSession, CapturedFrame};
 use plico::{ClockError, VirtualClock};
+use plico_renderer::testing::{Command, dispatch};
 use plico_renderer::{FrameSource, TextContext};
-use plico_runtime::testing::{Command, dispatch};
 pub use recording::MotionBlur;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
@@ -19,7 +19,7 @@ pub enum PreviewError {
     Version { version: u32 },
     #[snafu(display("preview input or declaration failed: {source}"))]
     Input {
-        source: plico_runtime::testing::Error,
+        source: plico_renderer::testing::Error,
     },
     #[snafu(display("preview capture failed: {source}"))]
     Capture { source: crate::CaptureError },
@@ -136,45 +136,9 @@ pub trait PreviewSource: FrameSource {
     }
 }
 
-impl<V: HostView> PreviewSource for Source<V> {
-    fn prepare_preview(
-        &mut self,
-        text: &mut TextContext,
-        viewport: PreviewViewport,
-    ) -> Result<(), PreviewError> {
-        self.prepare_layout(text, (viewport.width, viewport.height))
-            .map_err(declaration_error)
-    }
-}
-
-impl<V: HostView, W: plico_renderer::Widget> PreviewSource for plico_runtime::SurfaceSource<V, W> {
-    fn prepare_preview(
-        &mut self,
-        text: &mut TextContext,
-        viewport: PreviewViewport,
-    ) -> Result<(), PreviewError> {
-        self.source.prepare_preview(text, viewport)
-    }
-
-    fn dispatch_preview(
-        &mut self,
-        text: &mut TextContext,
-        command: &Command,
-    ) -> Result<(), PreviewError> {
-        self.source.dispatch_preview(text, command)
-    }
-}
-
 impl<V: plico_tree::TreeView> PreviewSource for plico_tree::TreeSource<V> {}
 
 impl<S> PreviewScenario<S> {
-    pub fn render<V: HostView>(
-        self,
-        create: impl FnOnce(S) -> V,
-    ) -> Result<CapturedFrame, PreviewError> {
-        self.render_in(&mut CaptureSession::default(), create)
-    }
-
     /// Render a `plico-tree` view into an offscreen PNG-ready [`CapturedFrame`].
     pub fn render_tree<V: plico_tree::TreeView>(
         self,
@@ -204,15 +168,6 @@ impl<S> PreviewScenario<S> {
         self.render_source_in(&mut CaptureSession::default(), create)
     }
 
-    pub fn render_in<V: HostView>(
-        self,
-        session: &mut CaptureSession,
-        create: impl FnOnce(S) -> V,
-    ) -> Result<CapturedFrame, PreviewError> {
-        self.render_source_in(session, |state, clock| {
-            Source::with_clock(create(state), clock)
-        })
-    }
     pub fn render_source_in<F: PreviewSource>(
         self,
         session: &mut CaptureSession,
@@ -283,13 +238,13 @@ fn clock_error(_: ClockError) -> PreviewError {
 
 fn timeline_overflow() -> PreviewError {
     PreviewError::Input {
-        source: plico_runtime::testing::Error::Clock,
+        source: plico_renderer::testing::Error::Clock,
     }
 }
 
 fn declaration_error(error: impl std::fmt::Display) -> PreviewError {
     PreviewError::Input {
-        source: plico_runtime::testing::Error::Declaration {
+        source: plico_renderer::testing::Error::Declaration {
             message: error.to_string(),
         },
     }

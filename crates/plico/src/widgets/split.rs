@@ -167,7 +167,7 @@ pub struct SplitPane<'u, 'e, 'v> {
 
 /// Configure a split pane while keeping its controlled size in application state.
 /// The default value is the first pane's width in logical pixels.
-#[track_caller]
+
 pub fn split_pane<'u, 'e, 'v>(
     cx: &'u mut UiContext<'e>,
     value: &'v mut f32,
@@ -429,7 +429,7 @@ fn pane<'u, 'e>(
 }
 
 /// Split side by side, with a logical-pixel leading pane size.
-#[track_caller]
+
 pub fn split(
     cx: &mut UiContext,
     size: &mut f32,
@@ -440,7 +440,7 @@ pub fn split(
 }
 
 /// Split with the first pane above the second.
-#[track_caller]
+
 pub fn split_vertical(
     cx: &mut UiContext,
     size: &mut f32,
@@ -451,7 +451,7 @@ pub fn split_vertical(
 }
 
 /// Split side by side, with a proportional leading pane size.
-#[track_caller]
+
 pub fn split_percent(
     cx: &mut UiContext,
     percent: &mut f32,
@@ -462,7 +462,7 @@ pub fn split_percent(
 }
 
 /// Split vertically, with a proportional top pane size.
-#[track_caller]
+
 pub fn split_vertical_percent(
     cx: &mut UiContext,
     percent: &mut f32,

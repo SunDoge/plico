@@ -1,5 +1,7 @@
 //! Platform contracts shared by Plico hosts.
 pub mod app_dirs;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod background;
 pub mod effect;
 mod effect_protocol;
 pub mod embedded_view;

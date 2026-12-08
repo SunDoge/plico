@@ -126,6 +126,10 @@ test("toggle activates on release and exposes persistent pressed state", () => {
   expect(ui.toggleGroupState().bold).toBe(false);
   ui.keyUp(" ");
   expect(ui.toggleGroupState().bold).toBe(true);
+  ui.keyDown(" ");
+  ui.key("ArrowRight");
+  ui.keyUp(" ");
+  expect(ui.toggleGroupState()).toMatchObject({ bold: true, italics: false });
   const bold = ui.control(button("Bold"));
   const italics = ui.control(button("Italic style"));
   const action = ui.control(button("Reset"));

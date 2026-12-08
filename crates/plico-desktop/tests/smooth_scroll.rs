@@ -1,316 +1,272 @@
 #[path = "../../../tests/support/wheel.rs"]
 mod wheel_events;
-use plico::prelude::*;
-use plico::{Clock, VirtualClock};
-use plico_desktop::{HostView, Source};
-use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, TextContext, UiEvent, WheelDeltaMode,
-};
+
 use std::time::Duration;
+
+use kurbo::Shape;
+use plico_renderer::{
+    FrameSource, GesturePhase, Modifiers, PaintCommand, Point, PointerButton, PointerEvent,
+    PointerPhase, SemanticAction, SemanticRole, UiEvent, WheelDeltaMode,
+};
+use plico_tree::{
+    Size, TreeTester,
+    prelude::*,
+    widgets::ScrollAxis::{Horizontal, Vertical},
+};
+
+const HALF: Duration = Duration::from_millis(80);
+const FULL: Duration = Duration::from_millis(160);
+
 struct Demo {
     count: usize,
     built: Vec<usize>,
 }
-impl HostView for Demo {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
+
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         self.built.clear();
-        virtual_list(cx, self.count, 40.)
-            .width(240.)
-            .height(180.)
-            .rows(
-                |i| i as u64,
-                |cx, i| {
-                    self.built.push(i);
-                    text!(cx, "Item {i}");
-                },
-            );
+        column().align(Align::Start).show(ui, |ui| {
+            column().width(240.).show(ui, |ui| {
+                virtual_list(ui, self.count, 40., 180., None, |ui, index| {
+                    self.built.push(index);
+                    text(format!("Item {index}")).show(ui);
+                });
+            });
+        });
     }
 }
-fn wheel(delta: f64) -> UiEvent {
-    wheel_events::scroll(Point { x: 20., y: 20. }, [0., delta], WheelDeltaMode::Line)
-}
-fn offset(s: &Source<Demo>) -> f32 {
-    s.placed_nodes()
-        .iter()
-        .find(|p| p.scroll.port[3] == 180. && p.parent_node_id.is_some())
-        .unwrap()
-        .scroll
-        .offset[1]
-}
-fn setup() -> (Source<Demo>, VirtualClock, TextContext) {
-    let clock = VirtualClock::default();
-    let mut s = Source::with_clock(
+
+fn setup() -> TreeTester<Demo> {
+    TreeTester::with_viewport(
         Demo {
             count: 10_000,
-            built: vec![],
+            built: Vec::new(),
         },
-        clock.clone(),
-    );
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 300);
-    (s, clock, tcx)
+        Size::new(400., 300.),
+    )
 }
-fn settle_scrollbar_fade<V: HostView>(
-    source: &mut Source<V>,
-    clock: &VirtualClock,
-    text: &mut TextContext,
-) {
-    // Overall animation includes the overlay scrollbar's 800ms hold + 200ms fade.
-    clock.advance(Duration::from_millis(1001)).unwrap();
-    source.build_frame(text, 400, 300);
-    assert!(!source.has_anim());
+
+fn event(delta: f64, mode: WheelDeltaMode) -> UiEvent {
+    wheel_events::scroll(Point { x: 20., y: 20. }, [0., delta], mode)
 }
+
+fn notch(delta: f64) -> UiEvent {
+    event(delta, WheelDeltaMode::Line)
+}
+
+fn send<V: TreeView>(ui: &mut TreeTester<V>, event: UiEvent) -> bool {
+    ui.source.prepare_for_input(&mut ui.text, &event).unwrap();
+    ui.source.handle_event(event).handled
+}
+
+fn offset<V: TreeView>(ui: &TreeTester<V>) -> f32 {
+    ui.scroll_offsets(Vertical)[0]
+}
+
 #[test]
 fn clock_samples_visible_rows_pauses_and_finishes_exactly() {
-    let (mut s, clock, mut tcx) = setup();
-    assert!(s.handle_event(wheel(4000.)).handled);
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 0.);
-    assert!(s.has_anim());
-    clock.advance(Duration::from_millis(80)).unwrap();
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 3500.);
-    assert_eq!(s.view().built.first(), Some(&85));
-    assert!(s.placed_nodes().len() < 25);
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 3500.);
-    clock.advance(Duration::from_millis(80)).unwrap();
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 4000.);
-    assert_eq!(s.view().built.first(), Some(&98));
-    assert_eq!(clock.now(), Duration::from_millis(160));
-    settle_scrollbar_fade(&mut s, &clock, &mut tcx);
-    assert_eq!(offset(&s), 4000.);
+    let mut ui = setup();
+    assert!(send(&mut ui, notch(4000.)));
+    ui.frame();
+    assert_eq!(offset(&ui), 0.);
+    assert!(ui.frame_pending());
+    ui.advance(HALF);
+    assert_eq!(offset(&ui), 3500.);
+    assert_eq!(ui.view().built.first(), Some(&84));
+    assert!(ui.semantics().nodes.len() < 25);
+    ui.frame();
+    assert_eq!(offset(&ui), 3500.);
+    ui.advance(HALF);
+    assert_eq!(offset(&ui), 4000.);
+    assert_eq!(ui.view().built.first(), Some(&97));
+    assert!(!ui.frame_pending());
 }
+
 #[test]
 fn successive_wheels_accumulate_and_can_reverse_without_jumping() {
-    let (mut s, clock, mut tcx) = setup();
-    s.handle_event(wheel(400.));
-    clock.advance(Duration::from_millis(80)).unwrap();
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 350.);
-    s.handle_event(wheel(400.));
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 350.);
-    clock.advance(Duration::from_millis(160)).unwrap();
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 800.);
-    s.handle_event(wheel(-600.));
-    clock.advance(Duration::from_millis(80)).unwrap();
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 275.);
-    s.handle_event(wheel(-1000.));
-    clock.advance(Duration::from_millis(160)).unwrap();
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 0.);
-    settle_scrollbar_fade(&mut s, &clock, &mut tcx);
-    assert!(!s.handle_event(wheel(-40.)).handled);
+    let mut ui = setup();
+    assert!(send(&mut ui, notch(400.)));
+    ui.advance(HALF);
+    assert_eq!(offset(&ui), 350.);
+    assert!(send(&mut ui, notch(400.)));
+    ui.frame();
+    assert_eq!(offset(&ui), 350.);
+    ui.advance(FULL);
+    assert_eq!(offset(&ui), 800.);
+
+    assert!(send(&mut ui, notch(400.)));
+    ui.advance(HALF);
+    assert_eq!(offset(&ui), 1150.);
+    assert!(send(&mut ui, notch(-600.)));
+    ui.frame();
+    assert_eq!(offset(&ui), 1150.);
+    ui.advance(HALF);
+    assert_eq!(offset(&ui), 625.);
+    ui.advance(HALF);
+    assert_eq!(offset(&ui), 550., "reversal starts at the visible position");
+    assert!(send(&mut ui, notch(-1000.)));
+    ui.advance(FULL);
+    assert_eq!(offset(&ui), 0.);
+    assert!(!ui.frame_pending());
+    assert!(!send(&mut ui, notch(-40.)));
 }
+
 #[test]
 fn reduced_motion_snaps_pending_target_and_future_wheels() {
-    let (mut s, clock, mut tcx) = setup();
-    s.handle_event(wheel(4000.));
-    clock.advance(Duration::from_millis(40)).unwrap();
-    s.build_frame(&mut tcx, 400, 300);
-    s.set_reduced_motion(true);
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 4000.);
-    settle_scrollbar_fade(&mut s, &clock, &mut tcx);
-    s.handle_event(wheel(200.));
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 4200.);
-    settle_scrollbar_fade(&mut s, &clock, &mut tcx);
+    let mut ui = setup();
+    assert!(send(&mut ui, notch(4000.)));
+    ui.advance(Duration::from_millis(40));
+    ui.source
+        .tree
+        .set_display_preferences(plico::DisplayPreferences {
+            reduce_motion: true,
+            ..Default::default()
+        });
+    assert_eq!(offset(&ui), 4000.);
+    // Preference changes and the next wheel event can arrive in one batch.
+    assert!(ui.source.handle_event(notch(200.)).handled);
+    ui.frame();
+    assert_eq!(offset(&ui), 4200.);
+    assert!(!ui.frame_pending());
 }
+
 #[test]
 fn shrinking_content_cancels_out_of_range_motion() {
-    let (mut s, clock, mut tcx) = setup();
-    s.handle_event(wheel(4000.));
-    clock.advance(Duration::from_millis(40)).unwrap();
-    s.build_frame(&mut tcx, 400, 300);
-    s.update(|view| view.count = 1);
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 0.);
-    assert!(!s.has_anim());
-    clock.advance(Duration::from_millis(200)).unwrap();
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 0.);
+    let mut ui = setup();
+    assert!(send(&mut ui, notch(4000.)));
+    ui.advance(Duration::from_millis(40));
+    ui.source.update(|view| view.count = 1);
+    ui.frame();
+    assert_eq!(offset(&ui), 0.);
+    assert!(!ui.frame_pending());
+    ui.advance(FULL);
+    assert_eq!(offset(&ui), 0.);
 }
 
 #[test]
 fn grabbing_thumb_interrupts_animation_and_dragging_is_direct() {
-    use plico_renderer::{PointerButton, PointerEvent, PointerPhase};
-    let (mut s, clock, mut tcx) = setup();
-    s.handle_event(wheel(4000.));
-    clock.advance(Duration::from_millis(80)).unwrap();
-    s.build_frame(&mut tcx, 400, 300);
-    let port = s
-        .placed_nodes()
-        .iter()
-        .find(|p| p.scroll.scrollable[1])
-        .unwrap();
-    let thumb =
-        plico_renderer::scrollbar::thumb(port, plico_renderer::scrollbar::ScrollAxis::Vertical)
-            .unwrap();
-    let position = Point {
-        x: (thumb.x0 + thumb.x1) / 2.,
-        y: (thumb.y0 + thumb.y1) / 2.,
+    let mut ui = setup();
+    assert!(send(&mut ui, notch(4000.)));
+    ui.advance(HALF);
+    let scene = ui.scene.project_scroll_paint().unwrap();
+    let marker = scene.scroll_paint().unwrap();
+    let [
+        PaintCommand::Fill {
+            transform, shape, ..
+        },
+    ] = &scene.commands[marker.overlay..marker.horizontal_overlay]
+    else {
+        panic!("missing vertical thumb");
     };
-    let pointer = |phase, position| {
+    let position = transform.transform_rect_bbox(shape.bounding_box()).center();
+    let pointer = |phase, y| {
         UiEvent::Pointer(PointerEvent {
             phase,
-            position,
-            button: Some(PointerButton::Primary),
-            buttons: 1,
+            position: Point { x: position.x, y },
+            button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+            buttons: u32::from(phase != PointerPhase::Up),
             modifiers: Modifiers::empty(),
             properties: Default::default(),
         })
     };
-    assert!(
-        s.handle_event(pointer(PointerPhase::Down, position))
-            .handled
-    );
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offset(&s), 3500.);
-    assert!(!s.has_anim());
-    assert!(
-        s.handle_event(pointer(
-            PointerPhase::Move,
-            Point {
-                y: position.y + 10.,
-                ..position
-            }
-        ))
-        .handled
-    );
-    s.build_frame(&mut tcx, 400, 300);
-    assert!(offset(&s) > 3500.);
-    assert!(!s.has_anim());
+    assert!(send(&mut ui, pointer(PointerPhase::Down, position.y)));
+    ui.frame();
+    assert_eq!(offset(&ui), 3500.);
+    assert!(!ui.frame_pending());
+    assert!(send(&mut ui, pointer(PointerPhase::Move, position.y + 10.)));
+    ui.frame();
+    assert!(offset(&ui) > 3500.);
+    assert!(!ui.frame_pending());
 }
 
 #[test]
 fn nested_smooth_ports_chain_to_ancestors_and_settle() {
     struct Nested;
-    impl HostView for Nested {
-        #[component]
-        fn show(&mut self, cx: &mut UiContext) {
-            column(cx)
-                .width(240.)
-                .height(180.)
-                .scroll_y(true)
-                .children(|cx| {
-                    text(cx, "Before").height(100.).motion(Motion::None);
-                    column(cx)
-                        .height(120.)
-                        .shrink(0.)
-                        .scroll_y(true)
-                        .children(|cx| {
-                            for i in 0..10u64 {
-                                cx.keyed(i, |cx| {
-                                    text(cx, "Inside").height(40.).motion(Motion::None);
-                                });
-                            }
-                        });
-                    text(cx, "After").height(300.).motion(Motion::None);
-                })
+    impl TreeView for Nested {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().align(Align::Start).show(ui, |ui| {
+                scroll().size(240., 180.).show(ui, |ui| {
+                    box_().height(100.).show(ui);
+                    scroll().size(220., 120.).show(ui, |ui| {
+                        for index in 0..10 {
+                            box_().key(index).height(40.).show(ui);
+                        }
+                    });
+                    box_().height(300.).show(ui);
+                });
+            });
         }
     }
-    let clock = VirtualClock::default();
-    let mut s = Source::with_clock(Nested, clock.clone());
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 300);
-    let UiEvent::Wheel(mut event) = wheel(1000.) else {
-        unreachable!()
-    };
-    event.position.y = 110.;
-    assert!(s.handle_event(UiEvent::Wheel(event)).handled);
-    clock.advance(Duration::from_millis(160)).unwrap();
-    s.build_frame(&mut tcx, 400, 300);
-    let ports: Vec<_> = s
-        .placed_nodes()
-        .iter()
-        .filter(|p| p.scroll.scrollable[1])
-        .collect();
-    assert_eq!(ports.len(), 2);
-    for port in ports {
-        assert_eq!(port.scroll.offset[1], port.scroll.range[1]);
-    }
-    assert_eq!(s.frame_diagnostics().backend.layout_runs, 0);
-    settle_scrollbar_fade(&mut s, &clock, &mut tcx);
+    let mut ui = TreeTester::with_viewport(Nested, Size::new(400., 300.));
+    let event = wheel_events::scroll(Point { x: 20., y: 110. }, [0., 320.], WheelDeltaMode::Line);
+    assert!(send(&mut ui, event));
+    ui.frame();
+    assert_eq!(ui.scroll_offsets(Vertical), [0., 0.]);
+    ui.advance(HALF);
+    assert_eq!(ui.scroll_offsets(Vertical), [35., 245.]);
+    ui.advance(HALF);
+    assert_eq!(ui.scroll_offsets(Vertical), [40., 280.]);
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+    assert!(!ui.frame_pending());
 }
 
 #[test]
 fn focusing_a_control_cancels_scroll_and_reveals_it_immediately() {
-    use plico_renderer::{SemanticAction, SemanticRole};
     struct FocusDemo;
-    impl HostView for FocusDemo {
-        #[component]
-        fn show(&mut self, cx: &mut UiContext) {
-            column(cx)
-                .height(180.)
-                .width(240.)
-                .scroll_y(true)
-                .children(|cx| {
-                    for i in 0..20u64 {
-                        cx.keyed(i, |cx| {
-                            button(cx)
-                                .text(format!("Item {i}"))
-                                .height(40.)
-                                .motion(Motion::None);
-                        });
+    impl TreeView for FocusDemo {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().align(Align::Start).show(ui, |ui| {
+                scroll().size(240., 180.).show(ui, |ui| {
+                    for index in 0..20 {
+                        button(format!("Item {index}"))
+                            .key(index)
+                            .height(40.)
+                            .show(ui);
                     }
-                })
+                });
+            });
         }
     }
-    let clock = VirtualClock::default();
-    let mut s = Source::with_clock(FocusDemo, clock.clone());
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 300);
-    s.handle_event(wheel(400.));
-    assert!(s.has_anim());
-    let target = s
+
+    let mut ui = TreeTester::with_viewport(FocusDemo, Size::new(400., 300.));
+    assert!(send(&mut ui, notch(400.)));
+    assert!(ui.frame_pending());
+    let target = ui
         .semantics()
         .node_by_role(SemanticRole::Button, "Item 19", None)
         .unwrap()
         .id;
-    assert!(s.handle_semantic_action(SemanticAction::Focus { target }));
-    s.build_frame(&mut tcx, 400, 300);
-    let port = s
-        .placed_nodes()
-        .iter()
-        .find(|p| p.scroll.scrollable[1])
-        .unwrap();
-    assert_eq!(port.scroll.offset[1], port.scroll.range[1]);
-    settle_scrollbar_fade(&mut s, &clock, &mut tcx);
+    assert!(
+        ui.source
+            .handle_semantic_action(SemanticAction::Focus { target })
+    );
+    ui.frame();
+    let (_, offset, range) = ui.scroll_viewports(Vertical)[0];
+    assert_eq!(offset, range);
+    // The focus ring can still animate after the viewport has settled.
+    ui.advance(HALF);
+    assert_eq!(ui.scroll_offsets(Vertical), [range]);
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+    ui.advance(Duration::from_secs(1));
+    assert_eq!(ui.scroll_offsets(Vertical), [range]);
+    assert!(!ui.frame_pending());
 }
 
-fn precise_wheel(delta: f64) -> UiEvent {
-    let UiEvent::Wheel(mut event) = wheel(delta) else {
-        unreachable!()
-    };
-    event.delta_mode = WheelDeltaMode::Pixel;
-    UiEvent::Wheel(event)
-}
 #[test]
 fn precise_trackpad_deltas_follow_fingers_without_extra_interpolation() {
-    let (mut s, clock, mut tcx) = setup();
+    let mut ui = setup();
     let mut expected = 0.;
     for delta in [20.5, 1.25, -0.5, 40.] {
-        assert!(s.handle_event(precise_wheel(delta)).handled);
+        assert!(send(&mut ui, event(delta, WheelDeltaMode::Pixel)));
         expected += delta as f32;
-        s.build_frame(&mut tcx, 400, 300);
-        assert_eq!(offset(&s), expected);
-        clock.advance(Duration::from_millis(16)).unwrap();
-        s.build_frame(&mut tcx, 400, 300);
-        assert_eq!(
-            offset(&s),
-            expected,
-            "native momentum must not gain a second glide"
-        );
+        ui.frame();
+        assert_eq!(offset(&ui), expected);
+        ui.advance(Duration::from_millis(16));
+        assert_eq!(offset(&ui), expected);
+        assert!(!ui.frame_pending());
     }
-    settle_scrollbar_fade(&mut s, &clock, &mut tcx);
-    assert_eq!(offset(&s), expected);
 }
+
 #[test]
 fn touching_trackpad_cancels_wheel_glide_at_the_visible_offset() {
     for (delta, phase) in [
@@ -319,92 +275,129 @@ fn touching_trackpad_cancels_wheel_glide_at_the_visible_offset() {
         (20., GesturePhase::Changed),
         (-20., GesturePhase::Changed),
     ] {
-        let (mut s, clock, mut tcx) = setup();
-        s.handle_event(wheel(400.));
-        clock.advance(Duration::from_millis(80)).unwrap();
-        s.build_frame(&mut tcx, 400, 300);
-        assert_eq!(offset(&s), 350.);
-        let UiEvent::Wheel(mut contact) = precise_wheel(delta) else {
+        let mut ui = setup();
+        assert!(send(&mut ui, notch(400.)));
+        ui.advance(HALF);
+        assert_eq!(offset(&ui), 350.);
+        let UiEvent::Wheel(mut contact) = event(delta, WheelDeltaMode::Pixel) else {
             unreachable!();
         };
         contact.phase = phase;
-        assert!(s.handle_event(UiEvent::Wheel(contact)).handled);
-        s.build_frame(&mut tcx, 400, 300);
-        assert_eq!(offset(&s), 350. + delta as f32);
-        clock.advance(Duration::from_millis(200)).unwrap();
-        s.build_frame(&mut tcx, 400, 300);
-        assert_eq!(
-            offset(&s),
-            350. + delta as f32,
-            "old wheel target must stay cancelled"
-        );
-        settle_scrollbar_fade(&mut s, &clock, &mut tcx);
+        assert!(send(&mut ui, UiEvent::Wheel(contact)));
+        ui.frame();
+        assert_eq!(offset(&ui), 350. + delta as f32);
+        ui.advance(FULL);
+        assert_eq!(offset(&ui), 350. + delta as f32);
+        assert!(!ui.frame_pending());
     }
 }
 
 #[test]
 fn precise_contact_stops_both_axes_of_only_the_port_under_the_pointer() {
     struct Ports;
-    impl HostView for Ports {
-        #[component]
-        fn show(&mut self, cx: &mut UiContext) {
-            row(cx).gap(12).children(|cx| {
+    impl TreeView for Ports {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            row().gap(12.).show(ui, |ui| {
                 for key in ["left", "right"] {
-                    column(cx)
+                    scroll()
                         .key(key)
-                        .width(120.)
-                        .height(120.)
-                        .scroll_x(true)
-                        .scroll_y(true)
-                        .children(|cx| {
-                            column(cx)
-                                .width(820.)
-                                .height(820.)
-                                .shrink(0.)
-                                .children(|_| {});
+                        .size(120., 120.)
+                        .both_axes()
+                        .show(ui, |ui| {
+                            box_().size(820., 820.).show(ui);
                         });
                 }
             });
         }
     }
-    let clock = VirtualClock::default();
-    let mut s = Source::with_clock(Ports, clock.clone());
-    let mut tcx = TextContext::new();
-    let offsets = |s: &Source<Ports>| {
-        s.placed_nodes()
-            .iter()
-            .filter(|node| node.scroll.scrollable == [true, true])
-            .map(|node| node.scroll.offset)
-            .collect::<Vec<_>>()
-    };
-    s.build_frame(&mut tcx, 400, 300);
-    let UiEvent::Wheel(mut event) = wheel(400.) else {
+
+    let mut ui = TreeTester::with_viewport(Ports, Size::new(400., 300.));
+    let UiEvent::Wheel(mut wheel) = notch(400.) else {
         unreachable!();
     };
-    event.delta_x = 240.;
-    assert!(s.handle_event(UiEvent::Wheel(event)).handled);
-    event.position.x = 160.;
-    assert!(s.handle_event(UiEvent::Wheel(event)).handled);
-    clock.advance(Duration::from_millis(80)).unwrap();
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offsets(&s), [[210., 350.]; 2]);
+    wheel.delta_x = 240.;
+    assert!(send(&mut ui, UiEvent::Wheel(wheel)));
+    wheel.position.x = 160.;
+    assert!(send(&mut ui, UiEvent::Wheel(wheel)));
+    ui.advance(HALF);
+    assert_eq!(ui.scroll_offsets(Horizontal), [210., 210.]);
+    assert_eq!(ui.scroll_offsets(Vertical), [350., 350.]);
 
-    // Trailing zero-delta notifications are not a new gesture.
-    event.delta_x = 0.;
-    event.delta_y = 0.;
-    event.delta_mode = WheelDeltaMode::Pixel;
+    wheel.delta_x = 0.;
+    wheel.delta_y = 0.;
+    wheel.delta_mode = WheelDeltaMode::Pixel;
     for phase in [GesturePhase::Ended, GesturePhase::Cancelled] {
-        event.phase = phase;
-        assert!(!s.handle_event(UiEvent::Wheel(event)).handled);
+        wheel.phase = phase;
+        assert!(!send(&mut ui, UiEvent::Wheel(wheel)));
     }
-    event.position.x = 20.;
-    event.phase = GesturePhase::Started;
-    assert!(s.handle_event(UiEvent::Wheel(event)).handled);
-    assert!(!s.handle_event(UiEvent::Wheel(event)).handled);
-    event.phase = GesturePhase::Changed;
-    event.delta_x = 1.5;
-    assert!(s.handle_event(UiEvent::Wheel(event)).handled);
-    clock.advance(Duration::from_millis(100)).unwrap();
-    s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(offsets(&s), [[211.5, 350.], [240., 400.]]);
+    wheel.position.x = 20.;
+    wheel.phase = GesturePhase::Started;
+    assert!(send(&mut ui, UiEvent::Wheel(wheel)));
+    assert!(!send(&mut ui, UiEvent::Wheel(wheel)));
+    wheel.phase = GesturePhase::Changed;
+    wheel.delta_x = 1.5;
+    assert!(send(&mut ui, UiEvent::Wheel(wheel)));
+    ui.advance(HALF);
+    assert_eq!(ui.scroll_offsets(Horizontal), [211.5, 240.]);
+    assert_eq!(ui.scroll_offsets(Vertical), [350., 400.]);
+    assert!(!ui.frame_pending());
+}
+
+#[test]
+fn event_preparation_commits_the_final_position_even_when_input_hits_nothing() {
+    use plico::VirtualClock;
+    use plico_renderer::{Scene, TextContext};
+    use plico_tree::{TreeSource, widgets::ScrollWidget};
+
+    struct Port;
+    impl TreeView for Port {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().align(Align::Start).show(ui, |ui| {
+                scroll().size(240., 180.).show(ui, |ui| {
+                    box_().height(800.).show(ui);
+                });
+            });
+        }
+    }
+
+    let clock = VirtualClock::default();
+    let mut source = TreeSource::with_clock(Port, clock.clone());
+    let mut text = TextContext::new();
+    let mut scene = Scene::new();
+    source
+        .render_frame(&mut scene, &mut text, (600, 400), 1.)
+        .unwrap();
+    assert!(source.handle_event(notch(480.)).handled);
+    clock.advance(FULL).unwrap();
+    source.prepare_for_event(&mut text).unwrap();
+    let id = source.tree.find_widget::<ScrollWidget>(|_| true).unwrap();
+    let scroll = source
+        .tree
+        .mounted_widget(id)
+        .unwrap()
+        .as_any()
+        .downcast_ref::<ScrollWidget>()
+        .unwrap();
+    assert_eq!(scroll.offset(), 480.);
+    assert_eq!(source.tree.last_layout_runs(), 0);
+    assert!(!source.has_anim());
+    let result = source.handle_event(UiEvent::Pointer(PointerEvent {
+        phase: PointerPhase::Move,
+        position: Point { x: 550., y: 350. },
+        button: None,
+        buttons: 0,
+        modifiers: Modifiers::empty(),
+        properties: Default::default(),
+    }));
+    assert!(!result.handled);
+    assert!(result.request_redraw);
+    source
+        .render_frame(&mut scene, &mut text, (600, 400), 1.)
+        .unwrap();
+    let hint = scene
+        .project_scroll_paint()
+        .unwrap()
+        .scroll_paint()
+        .unwrap();
+    assert_eq!(hint.offset, [0., -480.]);
 }

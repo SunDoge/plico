@@ -4,7 +4,7 @@ use std::hash::Hash;
 
 use kurbo::{Affine, Stroke};
 use plico_renderer::{Scene, SemanticRole, corner_shape::corner_shape, style::CornerRadii};
-use taffy::prelude::*;
+use taffy::{prelude::*, util::ResolveOrZero};
 
 use crate::{
     Presentation, impl_box_style_methods,
@@ -22,6 +22,7 @@ pub(crate) struct TaffyLayout {
     taffy: TaffyTree<NodeId>,
     child_taffy_ids: Vec<(NodeId, taffy::NodeId)>,
     child_ids_buf: Vec<taffy::NodeId>,
+    pub(super) baselines: [Option<f32>; 2],
 }
 
 impl Default for TaffyLayout {
@@ -30,6 +31,7 @@ impl Default for TaffyLayout {
             taffy: TaffyTree::new(),
             child_taffy_ids: Vec::new(),
             child_ids_buf: Vec::new(),
+            baselines: [None; 2],
         }
     }
 }
@@ -55,7 +57,9 @@ impl TaffyLayout {
             taffy,
             child_taffy_ids,
             child_ids_buf,
+            baselines,
         } = self;
+        *baselines = [None; 2];
         // Whole-DIP rounding can drop the last physical pixel in an export.
         if cx.tree.fractional_layout {
             taffy.disable_rounding();
@@ -73,15 +77,29 @@ impl TaffyLayout {
             }
         }
         let mut root_style = root_style;
+        let mut content_insets = taffy::Size::ZERO;
+        if root_style.box_sizing == taffy::BoxSizing::ContentBox {
+            let parent_width = constraints
+                .max
+                .width
+                .is_finite()
+                .then_some(constraints.max.width);
+            let padding = root_style.padding.resolve_or_zero(parent_width, |_, _| 0.);
+            let border = root_style.border.resolve_or_zero(parent_width, |_, _| 0.);
+            content_insets.width = padding.horizontal_axis_sum() + border.horizontal_axis_sum();
+            content_insets.height = padding.vertical_axis_sum() + border.vertical_axis_sum();
+        }
         if constraints.max.width.is_finite()
             && (constraints.max.width - constraints.min.width).abs() < 0.01
         {
-            root_style.size.width = taffy::Dimension::length(constraints.max.width);
+            root_style.size.width =
+                taffy::Dimension::length((constraints.max.width - content_insets.width).max(0.));
         }
         if constraints.max.height.is_finite()
             && (constraints.max.height - constraints.min.height).abs() < 0.01
         {
-            root_style.size.height = taffy::Dimension::length(constraints.max.height);
+            root_style.size.height =
+                taffy::Dimension::length((constraints.max.height - content_insets.height).max(0.));
         }
         let Ok(root_tid) = taffy.new_with_children(root_style, child_ids_buf) else {
             return constraints.min;
@@ -124,17 +142,23 @@ impl TaffyLayout {
                     );
                     let min_w = inputs.known_dimensions.width.unwrap_or(0.);
                     let min_h = inputs.known_dimensions.height.unwrap_or(0.);
-                    let measured = cx.measure_child(
+                    let measured = cx.measure_child_layout(
                         child_id,
                         BoxConstraints {
                             min: Size::new(min_w, min_h),
                             max: Size::new(max_w, max_h),
                         },
                     );
-                    taffy::LayoutOutput::from_outer_size(taffy::Size {
-                        width: measured.width,
-                        height: measured.height,
-                    })
+                    taffy::LayoutOutput {
+                        baselines: taffy::Baselines {
+                            first: measured.baselines[0],
+                            last: measured.baselines[1],
+                        },
+                        ..taffy::LayoutOutput::from_outer_size(taffy::Size {
+                            width: measured.size.width,
+                            height: measured.size.height,
+                        })
+                    }
                 },
             );
 
@@ -143,6 +167,21 @@ impl TaffyLayout {
                 let final_size = Size::new(layout.size.width, layout.size.height);
                 cx.layout_child(child_id, BoxConstraints::tight(final_size));
                 cx.place_child(child_id, Point::new(layout.location.x, layout.location.y));
+                let child = cx.tree.pod(child_id);
+                if let Some(widget) = child.widget.as_deref()
+                    && !widget.is_overlay()
+                    && taffy
+                        .style(tid)
+                        .is_ok_and(|style| style.position != taffy::Position::Absolute)
+                {
+                    let [first, last] = widget.layout_baselines();
+                    if let Some(first) = first {
+                        baselines[0].get_or_insert(first + layout.location.y);
+                    }
+                    if let Some(last) = last.or(first) {
+                        baselines[1] = Some(last + layout.location.y);
+                    }
+                }
             }
         }
 
@@ -154,6 +193,8 @@ impl TaffyLayout {
     }
 }
 
+use super::panel_glass::{PanelGlass, paint_panel};
+
 /// Retained Flexbox container widget with persistent `TaffyTree` buffer.
 pub struct FlexWidget {
     direction: FlexDirection,
@@ -161,13 +202,18 @@ pub struct FlexWidget {
     presentation: Presentation,
     animated_placement: bool,
     grid_cell: Option<([i16; 2], [u16; 2])>,
+    grid_area: Option<Line<GridPlacement>>,
+    grid_column_span: Option<u16>,
     basis: Option<f32>,
     align_self: Option<taffy::AlignSelf>,
     layout: TaffyLayout,
+    glass: Option<Box<PanelGlass>>,
     semantics: Option<(SemanticRole, String)>,
     pub(crate) context_menu: Option<Box<super::context_menu::ContextTarget>>,
     track_hover: bool,
     sticky_header: Option<f32>,
+    snap_align: Option<crate::Align>,
+    pub(crate) toggle_group: Option<Box<super::toggle_group::GroupFocus>>,
     pub(super) underline: Option<Box<super::selection::underline::Underline>>,
 }
 
@@ -176,9 +222,19 @@ impl FlexWidget {
         self.direction
     }
 
+    pub(crate) fn is_choice_group(&self) -> bool {
+        self.semantics.as_ref().is_some_and(|(role, _)| {
+            matches!(role, SemanticRole::RadioGroup | SemanticRole::TabList)
+        })
+    }
+
     pub(super) fn sticky_header_inset(&self) -> Option<f32> {
         self.sticky_header
             .filter(|_| self.style.position != crate::Position::Absolute)
+    }
+
+    pub(super) fn scroll_snap_align(&self) -> Option<crate::Align> {
+        self.snap_align
     }
 
     pub fn box_style(&self) -> &BoxStyle {
@@ -187,8 +243,20 @@ impl FlexWidget {
 }
 
 impl Widget for FlexWidget {
+    fn animated_box_style(&mut self) -> Option<&mut BoxStyle> {
+        Some(&mut self.style)
+    }
+
     fn presentation(&self) -> Presentation {
-        self.presentation
+        if self.animated_placement {
+            self.presentation
+        } else {
+            self.presentation.with_opacity(self.style.opacity)
+        }
+    }
+
+    fn layout_baselines(&self) -> [Option<f32>; 2] {
+        self.layout.baselines
     }
 
     fn taffy_style(&self) -> taffy::Style {
@@ -202,6 +270,13 @@ impl Widget for FlexWidget {
             style.grid_row.start = line(row);
             style.grid_column.end = span(columns);
             style.grid_row.end = span(rows);
+        }
+        if let Some(span_columns) = self.grid_column_span {
+            style.grid_column.end = span(span_columns);
+        }
+        if let Some(area) = &self.grid_area {
+            style.grid_column.clone_from(area);
+            style.grid_row.clone_from(area);
         }
         style
     }
@@ -239,7 +314,11 @@ impl Widget for FlexWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        if !cx.has_children() {
+        if !cx.has_children()
+            && self.style.box_sizing == plico::BoxSizing::BorderBox
+            && self.style.aspect_ratio.is_none()
+        {
+            self.layout.baselines = [None; 2];
             // Empty boxes still participate in manual layout (e.g. scroll spacers).
             let style = &self.style;
             let size = |preferred: Length, min, max, available, padding: f32| {
@@ -273,8 +352,12 @@ impl Widget for FlexWidget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_box(scene, &self.style);
-        cx.paint_box_children(scene, &self.style);
+        let style = BoxStyle {
+            opacity: 1.,
+            ..self.style
+        };
+        paint_panel(self.glass.as_deref(), style, cx, scene);
+        cx.paint_box_children(scene, &style);
         if let Some(underline) = &self.underline {
             underline.paint(cx, scene);
         }
@@ -292,7 +375,9 @@ impl Widget for FlexWidget {
     fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
         if let Some((role, label)) = &self.semantics {
             node.role = *role;
-            node.label = Some(label.clone());
+            if *role != SemanticRole::ListItem || !label.is_empty() {
+                node.label = Some(label.clone());
+            }
             if self.context_menu.is_some() {
                 node.states.focus_target = self.focusable();
             }
@@ -308,23 +393,53 @@ pub struct Flex {
     key: Option<Key>,
     direction: FlexDirection,
     style: BoxStyle,
+    style_animation: Option<plico::Animation>,
     presentation: Presentation,
     animated_placement: bool,
     grid_cell: Option<([i16; 2], [u16; 2])>,
+    grid_area: Option<Line<GridPlacement>>,
+    grid_column_span: Option<u16>,
     basis: Option<f32>,
     align_self: Option<taffy::AlignSelf>,
     semantics: Option<(SemanticRole, String)>,
     selectable: bool,
+    font_size: Option<f32>,
+    text_color: Option<Color>,
+    copy_provider: Option<crate::selection::CopyProvider>,
     tooltip: Option<String>,
     context_focusable: Option<bool>,
     track_hover: bool,
     sticky_header: Option<f32>,
+    snap_align: Option<crate::Align>,
+    toggle_group_equal: Option<bool>,
 }
 
 impl Flex {
+    /// Animate compatible layout lengths, padding, gap, and surface paint.
+    /// Frames are sampled by the host and run layout only when geometry changes.
+    pub fn animate_style(mut self, animation: plico::Animation) -> Self {
+        animation.validate();
+        self.style_animation = Some(plico::Animation {
+            non_motion: false,
+            ..animation
+        });
+        self
+    }
+
+    pub(super) fn with_toggle_group(mut self, equal: bool) -> Self {
+        self.toggle_group_equal = Some(equal);
+        self
+    }
+
     /// Receive hover changes in the declaration pass. The container becomes a pointer target.
     pub fn track_hover(mut self) -> Self {
         self.track_hover = true;
+        self
+    }
+
+    /// Mark this container as a resting position on the enclosing scrollport's primary axis.
+    pub fn snap_align(mut self, align: crate::Align) -> Self {
+        self.snap_align = Some(align);
         self
     }
 
@@ -349,8 +464,36 @@ impl Flex {
 
     /// Place a container at one-based grid coordinates with explicit track spans.
     pub fn grid_cell_span(mut self, column: i16, row: i16, columns: u16, rows: u16) -> Self {
+        self.grid_area = None;
+        self.grid_column_span = None;
         self.grid_cell =
             (column != 0 && row != 0).then_some(([column, row], [columns.max(1), rows.max(1)]));
+        self
+    }
+
+    pub fn column_span(mut self, columns: u16) -> Self {
+        self.grid_area = None;
+        self.grid_column_span = Some(columns.max(1));
+        self
+    }
+
+    pub fn grid_area(mut self, name: &str) -> Self {
+        self.grid_cell = None;
+        self.grid_column_span = None;
+        self.grid_area = Some(Line {
+            start: GridPlacement::NamedLine(format!("{name}-start"), 1),
+            end: GridPlacement::NamedLine(format!("{name}-end"), 1),
+        });
+        self
+    }
+
+    pub fn reverse(mut self, reverse: bool) -> Self {
+        self.direction = match (self.direction, reverse) {
+            (FlexDirection::Row | FlexDirection::RowReverse, true) => FlexDirection::RowReverse,
+            (FlexDirection::Row | FlexDirection::RowReverse, false) => FlexDirection::Row,
+            (_, true) => FlexDirection::ColumnReverse,
+            (_, false) => FlexDirection::Column,
+        };
         self
     }
 
@@ -376,6 +519,18 @@ impl Flex {
     pub fn scale(mut self, scale: f32) -> Self {
         self.presentation = self.presentation.scaled(scale);
         self
+    }
+
+    /// Place this container at its resting layout rectangle and paint it at the
+    /// sampled rectangle, preserving fractional motion relative to layout.
+    pub fn pinned_rect(self, pose: plico::PinnedRect) -> Self {
+        let [left, top] = pose.layout_origin();
+        let [width, height] = pose.layout_size();
+        let [x, y] = pose.translation();
+        self.absolute(left, top)
+            .size(width, height)
+            .translate(x, y)
+            .scale(pose.scale())
     }
 
     /// Set the cursor without making this container intercept clicks.
@@ -406,6 +561,11 @@ impl Flex {
         self.named_semantics(SemanticRole::Group, label)
     }
 
+    /// Expose a list item whose accessible content comes from its children.
+    pub fn aria_list_item(self) -> Self {
+        self.named_semantics(SemanticRole::ListItem, "")
+    }
+
     /// Expose an assertive live-region message without taking focus.
     pub fn aria_alert(self, message: impl Into<String>) -> Self {
         self.named_semantics(SemanticRole::Alert, message)
@@ -431,14 +591,44 @@ impl Flex {
         self
     }
 
+    /// Set the inherited font size for this container's labels and icons.
+    pub fn font_size(mut self, size: f32) -> Self {
+        self.font_size = (size.is_finite() && size > 0.).then_some(size);
+        self
+    }
+
+    /// Set the inherited foreground for this container's labels and icons.
+    pub fn text_color(mut self, color: Color) -> Self {
+        self.text_color = Some(color);
+        self
+    }
+
     /// Let users select and copy this container's text across paragraphs.
     pub fn selectable(mut self, enabled: bool) -> Self {
         self.selectable = enabled;
         self
     }
 
+    /// Enable text selection and supply rich clipboard formats for this container.
+    pub fn copy_selection(
+        mut self,
+        source_menu_label: impl Into<String>,
+        format: impl Fn(
+            &[plico::SelectedText<'_>],
+            plico::SelectionCopyMode,
+        ) -> Option<plico::ClipboardContent>
+        + 'static,
+    ) -> Self {
+        self.selectable = true;
+        self.copy_provider = Some(crate::selection::CopyProvider {
+            format: Box::new(format),
+            source_label: source_menu_label.into(),
+        });
+        self
+    }
+
     /// Submit this container and build its children.
-    #[track_caller]
+
     pub fn show<R>(
         self,
         ui: &mut Ui<'_>,
@@ -447,23 +637,32 @@ impl Flex {
         self.show_id(ui, children).1
     }
 
-    #[track_caller]
     pub fn show_id<R>(
         mut self,
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> (crate::NodeId, InnerResponse<R>) {
         let selectable = self.selectable;
+        let copy_provider = self.copy_provider.take();
         let tooltip = self.tooltip.take();
-        let (id, mut response, inner) = ui.container(self, children);
+        let mut style = ui.label_style;
+        style.font_size = self.font_size.unwrap_or(style.font_size);
+        style.color = self.text_color.unwrap_or(style.color);
+        let (id, mut response, inner) =
+            ui.container(self, |ui| ui.with_label_style(style, children));
         finish_flex(ui, id, &mut response, selectable, tooltip.as_deref());
+        if let Some(provider) = copy_provider {
+            ui.tree.text_selection.copy_providers.insert(id, provider);
+        } else if selectable {
+            ui.tree.text_selection.copy_providers.remove(&id);
+        }
         (id, InnerResponse { inner, response })
     }
 
-    /// Animate changes to the container's translation and scale between declarations.
+    /// Animate translation, scale and group opacity between declarations.
     /// The first placement appears at its target. Subsequent frames sample the
-    /// active transform without redeclaring the view or laying out its children.
-    #[track_caller]
+    /// active presentation without redeclaring the view or laying out its children.
+
     pub fn show_animated<R>(
         mut self,
         ui: &mut Ui<'_>,
@@ -472,14 +671,23 @@ impl Flex {
     ) -> InnerResponse<R> {
         animation.validate();
         let selectable = self.selectable;
+        let copy_provider = self.copy_provider.take();
         let tooltip = self.tooltip.take();
-        let target = self.presentation;
+        let target = self.presentation.with_opacity(self.style.opacity);
         self.animated_placement = true;
+        let mut style = ui.label_style;
+        style.font_size = self.font_size.unwrap_or(style.font_size);
+        style.color = self.text_color.unwrap_or(style.color);
         let (id, mut response) = ui.widget(self);
         let now = ui.now();
         ui.tree.animate_presentation(id, target, animation, now);
-        let inner = ui.with_parent(id, children);
+        let inner = ui.with_parent(id, |ui| ui.with_label_style(style, children));
         finish_flex(ui, id, &mut response, selectable, tooltip.as_deref());
+        if let Some(provider) = copy_provider {
+            ui.tree.text_selection.copy_providers.insert(id, provider);
+        } else if selectable {
+            ui.tree.text_selection.copy_providers.remove(&id);
+        }
         InnerResponse { inner, response }
     }
 }
@@ -500,26 +708,45 @@ impl WidgetSpec for Flex {
     type Widget = FlexWidget;
     type Response = Response;
 
+    fn style_animation(&self) -> Option<plico::Animation> {
+        self.style_animation
+    }
+
     fn explicit_key(&self) -> Option<Key> {
         self.key
     }
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let enabled = !self.style.disabled;
+        let style = BoxStyle {
+            opacity: if self.animated_placement {
+                1.
+            } else {
+                self.style.opacity
+            },
+            ..self.style
+        };
         (
             FlexWidget {
                 direction: self.direction,
-                style: self.style,
-                presentation: self.presentation,
+                style,
+                presentation: self.presentation.with_opacity(self.style.opacity),
                 animated_placement: self.animated_placement,
                 grid_cell: self.grid_cell,
+                grid_area: self.grid_area,
+                grid_column_span: self.grid_column_span,
                 basis: self.basis,
                 align_self: self.align_self,
                 layout: TaffyLayout::default(),
+                glass: PanelGlass::for_material(style.material),
                 semantics: self.semantics,
                 underline: None,
+                toggle_group: self
+                    .toggle_group_equal
+                    .map(|equal| Box::new(super::toggle_group::GroupFocus::new(equal, self.style))),
                 track_hover: self.track_hover,
                 sticky_header: self.sticky_header,
+                snap_align: self.snap_align,
                 context_menu: self
                     .context_focusable
                     .filter(|_| enabled)
@@ -534,30 +761,75 @@ impl WidgetSpec for Flex {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        widget.style.cursor = self.style.cursor;
+        let style = BoxStyle {
+            opacity: if self.animated_placement {
+                1.
+            } else {
+                self.style.opacity
+            },
+            ..self.style
+        };
+        let presentation = self.presentation.with_opacity(self.style.opacity);
+        widget.style.cursor = style.cursor;
         widget.track_hover = self.track_hover;
         if widget.direction != self.direction
             || widget.sticky_header != self.sticky_header
-            || widget.style != self.style
+            || widget.snap_align != self.snap_align
             || widget.grid_cell != self.grid_cell
+            || widget.grid_area != self.grid_area
+            || widget.grid_column_span != self.grid_column_span
             || widget.basis != self.basis
             || widget.align_self != self.align_self
         {
             widget.direction = self.direction;
             widget.sticky_header = self.sticky_header;
+            widget.snap_align = self.snap_align;
             widget.grid_cell = self.grid_cell;
+            widget.grid_area = self.grid_area;
+            widget.grid_column_span = self.grid_column_span;
             widget.basis = self.basis;
             widget.align_self = self.align_self;
-            widget.style = self.style;
             dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
+        if !self.animated_placement && widget.style.opacity != style.opacity {
+            dirty |= DirtyFlags::PLACEMENT;
+        }
+        if widget.style != style {
+            PanelGlass::update(&mut widget.glass, style.material);
+            // A color change inside an existing box does not affect its size or
+            // whether the box covers an embedded view.
+            let same_background_coverage =
+                widget.style.background.is_some() == style.background.is_some();
+            let recolored = BoxStyle {
+                background: style.background,
+                hover_background: style.hover_background,
+                pressed_background: style.pressed_background,
+                border_color: style.border_color,
+                opacity: style.opacity,
+                ..widget.style
+            };
+            dirty |= DirtyFlags::PAINT;
+            if !same_background_coverage || recolored != style {
+                dirty |= DirtyFlags::LAYOUT;
+            }
+            widget.style = style;
+        }
         if !self.animated_placement
-            && (widget.animated_placement || widget.presentation != self.presentation)
+            && (widget.animated_placement || widget.presentation != presentation)
         {
             dirty |= DirtyFlags::PLACEMENT;
         }
         widget.animated_placement = self.animated_placement;
-        widget.presentation = self.presentation;
+        widget.presentation = presentation;
+        match (self.toggle_group_equal, &mut widget.toggle_group) {
+            (Some(equal), Some(group)) => group.configure(equal, self.style),
+            (Some(equal), group @ None) => {
+                *group = Some(Box::new(super::toggle_group::GroupFocus::new(
+                    equal, self.style,
+                )));
+            }
+            (None, group) => *group = None,
+        }
         if widget.semantics != self.semantics {
             widget.semantics = self.semantics;
             dirty |= DirtyFlags::ACCESS;
@@ -609,30 +881,38 @@ impl BoxBuilder {
     }
 
     /// Submit an empty box (no `|_| {}` closure needed!).
-    #[track_caller]
+
     pub fn show(self, ui: &mut Ui<'_>) -> Response {
         let (id, resp) = ui.widget(Flex {
             key: self.key,
             direction: FlexDirection::Column,
             style: self.style,
+            style_animation: None,
             presentation: Presentation::default(),
             animated_placement: false,
             grid_cell: None,
+            grid_area: None,
+            grid_column_span: None,
             basis: None,
             align_self: None,
             semantics: None,
             selectable: false,
+            font_size: None,
+            text_color: None,
+            copy_provider: None,
             tooltip: None,
             context_focusable: None,
             track_hover: false,
             sticky_header: None,
+            snap_align: None,
+            toggle_group_equal: None,
         });
         ui.tree.text_selection.set_scope(id, false);
         resp
     }
 
     /// Submit a box that also wraps child content.
-    #[track_caller]
+
     pub fn with<R>(
         self,
         ui: &mut Ui<'_>,
@@ -643,17 +923,25 @@ impl BoxBuilder {
                 key: self.key,
                 direction: FlexDirection::Column,
                 style: self.style,
+                style_animation: None,
                 presentation: Presentation::default(),
                 animated_placement: false,
                 grid_cell: None,
+                grid_area: None,
+                grid_column_span: None,
                 basis: None,
                 align_self: None,
                 semantics: None,
                 selectable: false,
+                font_size: None,
+                text_color: None,
+                copy_provider: None,
                 tooltip: None,
                 context_focusable: None,
                 track_hover: false,
                 sticky_header: None,
+                snap_align: None,
+                toggle_group_equal: None,
             },
             children,
         );
@@ -669,17 +957,25 @@ pub fn column() -> Flex {
         key: None,
         direction: FlexDirection::Column,
         style: BoxStyle::default(),
+        style_animation: None,
         presentation: Presentation::default(),
         animated_placement: false,
         grid_cell: None,
+        grid_area: None,
+        grid_column_span: None,
         basis: None,
         align_self: None,
         semantics: None,
         selectable: false,
+        font_size: None,
+        text_color: None,
+        copy_provider: None,
         tooltip: None,
         context_focusable: None,
         track_hover: false,
         sticky_header: None,
+        snap_align: None,
+        toggle_group_equal: None,
     }
 }
 
@@ -690,17 +986,25 @@ pub fn row() -> Flex {
         key: None,
         direction: FlexDirection::Row,
         style: BoxStyle::default(),
+        style_animation: None,
         presentation: Presentation::default(),
         animated_placement: false,
         grid_cell: None,
+        grid_area: None,
+        grid_column_span: None,
         basis: None,
         align_self: None,
         semantics: None,
         selectable: false,
+        font_size: None,
+        text_color: None,
+        copy_provider: None,
         tooltip: None,
         context_focusable: None,
         track_hover: false,
         sticky_header: None,
+        snap_align: None,
+        toggle_group_equal: None,
     }
 }
 

@@ -199,6 +199,7 @@ pub struct TextContext {
     native: Option<Box<dyn crate::paragraph::ParagraphEngine>>,
     native_error: Option<String>,
     font_assets: Vec<FontAsset>,
+    default_font_family: Option<Arc<str>>,
     paragraph_revision: u64,
     cache_generation: usize,
     /// Font discovery and fallback database shared by layouts.
@@ -211,7 +212,7 @@ pub struct TextContext {
     intrinsic_width_cache: LruCache<(TextLayoutKey, bool), [f32; 2]>,
     ellipsis_cache: LruCache<TextLayoutKey, Arc<Layout<[u8; 4]>>>,
     clamp_cache: LruCache<TextClampCacheKey, SharedTextLayout>,
-    glyph_cache: LruCache<(usize, u64, bool), GlyphSceneEntry>,
+    glyph_cache: LruCache<(usize, u64, bool, bool), GlyphSceneEntry>,
     glyph_windows: LruCache<(usize, u64), GlyphWindowEntry>,
     positioned_ink: Option<Box<InkMeasure>>,
 }
@@ -328,6 +329,7 @@ impl TextContext {
             native: None,
             native_error: None,
             font_assets: Vec::new(),
+            default_font_family: None,
             paragraph_revision: 0,
             cache_generation: next_cache_generation(),
             font_cx,
@@ -342,6 +344,15 @@ impl TextContext {
             glyph_windows: LruCache::new(NonZeroUsize::new(4).unwrap()),
             positioned_ink: None,
         }
+    }
+
+    /// Set the fallback used when a widget supplies no explicit family.
+    pub fn set_default_font_family(&mut self, family: Option<&Arc<str>>) {
+        if self.default_font_family.as_ref() == family {
+            return;
+        }
+        self.default_font_family = family.cloned();
+        self.clear_caches();
     }
 
     /// Run a text shaping/measurement closure with OpenType tabular figures (`tnum`)
@@ -378,6 +389,11 @@ impl TextContext {
     ) -> Option<crate::paragraph::ParagraphRequest> {
         let mut request = crate::paragraph::ParagraphRequest::from_paint(paint, width)?;
         request.font_revision = self.paragraph_revision;
+        if paint.font_family.is_none()
+            && let Some(family) = &self.default_font_family
+        {
+            request.family = family.clone();
+        }
         Some(request)
     }
     /// Whether ordinary text uses a host-native paragraph implementation.
@@ -385,7 +401,7 @@ impl TextContext {
         self.native.is_some()
     }
     /// Select the same paragraph backend for measurement, hit testing and paint.
-    pub(crate) fn uses_native_paragraph(&self, paint: &crate::style::Paint) -> bool {
+    pub fn uses_native_paragraph(&self, paint: &crate::style::Paint) -> bool {
         // Host paragraph rasterizers do not yet expose tabular figures or span decorations.
         self.has_native_paragraphs()
             && !paint.flags.contains(crate::style::PaintFlags::TABULAR_NUMS)
@@ -595,6 +611,15 @@ impl TextContext {
         self.glyph_scene_scaled(layout, 1.0)
     }
 
+    /// Encode reusable layout-local glyphs with the selected grid-fitting policy.
+    pub fn glyph_scene_with_hinting(
+        &mut self,
+        layout: &Arc<Layout<[u8; 4]>>,
+        hint: bool,
+    ) -> Arc<Scene> {
+        self.glyph_scene_scaled_with_policy(layout, 1., hint, true)
+    }
+
     /// Encode glyphs at the target device scale.
     ///
     /// Outline glyphs can be scaled after encoding without losing detail, but
@@ -607,7 +632,7 @@ impl TextContext {
         layout: &Arc<Layout<[u8; 4]>>,
         device_scale: f64,
     ) -> Arc<Scene> {
-        self.glyph_scene_scaled_with_policy(layout, device_scale, true)
+        self.glyph_scene_scaled_with_policy(layout, device_scale, true, true)
     }
 
     /// Encode ordinary UI text without geometric synthetic emboldening and
@@ -617,18 +642,19 @@ impl TextContext {
         layout: &Arc<Layout<[u8; 4]>>,
         device_scale: f64,
     ) -> Arc<Scene> {
-        self.glyph_scene_scaled_with_policy(layout, device_scale, false)
+        self.glyph_scene_scaled_with_policy(layout, device_scale, true, false)
     }
 
     fn glyph_scene_scaled_with_policy(
         &mut self,
         layout: &Arc<Layout<[u8; 4]>>,
         device_scale: f64,
+        hint: bool,
         allow_synthetic_embolden: bool,
     ) -> Arc<Scene> {
         let device_scale = device_scale.max(f64::EPSILON);
         let id = Arc::as_ptr(layout) as usize;
-        let key = (id, device_scale.to_bits(), allow_synthetic_embolden);
+        let key = (id, device_scale.to_bits(), hint, allow_synthetic_embolden);
         if let Some((cached_layout, scene)) = self.glyph_cache.get(&key)
             && cached_layout
                 .upgrade()
@@ -661,7 +687,7 @@ impl TextContext {
             layout,
             device_scale,
             Affine::IDENTITY,
-            true,
+            hint,
             allow_synthetic_embolden,
         );
         let scene = Arc::new(scene);
@@ -910,7 +936,9 @@ pub fn layout_text_styled_with_spacing(
     }));
     builder.push_default(StyleProperty::LetterSpacing(letter_spacing));
     builder.push_default(StyleProperty::FontFamily(parley::FontFamily::from(
-        font_family.map_or(DEFAULT_UI_FONT_FAMILY, |family| family.as_ref()),
+        font_family
+            .or(tcx.default_font_family.as_ref())
+            .map_or(DEFAULT_UI_FONT_FAMILY, |family| family.as_ref()),
     )));
     if tcx.tabular_nums {
         builder.push_default(StyleProperty::FontFeatures(parley::FontFeatures::from(

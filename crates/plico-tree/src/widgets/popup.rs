@@ -1,25 +1,33 @@
 //! Attached non-modal portals following the MyGO popup placement rules.
 
-use std::{borrow::Cow, time::Duration};
+use std::time::Duration;
 
 use kurbo::Affine;
 use peniko::BlendMode;
 
-use plico::{
-    Animation, AttachmentPoint, Direction, Easing, Motion, ValueChannel,
-    popup_attachment::place_axis,
-};
-use plico_renderer::{KeyPhase, Scene, SemanticNode, SemanticPopup, SemanticRole, UiEvent};
+use plico::{AttachmentPoint, Direction, Motion, popup_attachment::place_axis};
+use plico_renderer::{KeyPhase, Scene, SemanticNode, SemanticRole, UiEvent};
 
 use crate::{
     LiquidGlass, NodeId, Ui,
-    style::{Color, Elevation},
+    style::{BoxStyle, Color, Elevation},
     widget::{
         AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Point, Size,
         Widget, WidgetSpec,
     },
-    widgets::{Button, button, column, glass_surface, scroll},
+    widgets::{button, column, scroll},
 };
+
+use super::{
+    overlay_presence::Presence,
+    panel_glass::{PanelGlass, paint_panel},
+};
+
+mod anchored;
+mod glass;
+
+pub use anchored::{AnchoredPopover, anchored_popover, popover_at};
+use glass::GlassPopup;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Placement {
@@ -39,41 +47,92 @@ pub(super) enum PlacementTarget {
     Pointer(kurbo::Point),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct PanelGeometry {
+    height: Option<f32>,
+    scale: f32,
+    attached_origin: bool,
+    stretch_glass: bool,
+    fit_width: bool,
+}
+
+impl PanelGeometry {
+    pub(super) fn fit_width(mut self, enabled: bool) -> Self {
+        self.fit_width = enabled;
+        self
+    }
+
+    pub(super) fn stretch_glass(enabled: bool) -> Self {
+        Self {
+            stretch_glass: enabled,
+            ..Self::default()
+        }
+    }
+}
+
+impl Default for PanelGeometry {
+    fn default() -> Self {
+        Self {
+            height: None,
+            scale: 1.,
+            attached_origin: false,
+            stretch_glass: false,
+            fit_width: false,
+        }
+    }
+}
+
 struct PopupWidget {
     label: String,
     place: Placement,
+    geometry: PanelGeometry,
+    origin: Point,
     role: SemanticRole,
     dismissed: bool,
     open: bool,
+    preview: bool,
+    dismiss_on_tab: bool,
     presence: Presence,
+    glass: Option<Box<GlassPopup>>,
+    material: Option<LiquidGlass>,
+    material_face: Option<Box<PanelGlass>>,
+    flipped: bool,
 }
 
-/// Sample the same scalar channel used by the declaration runtime. Retargeting
-/// takes the current sampled opacity, so reopening continues the fade in place.
-struct Presence {
-    channel: ValueChannel,
-    motion: Motion,
-    exit_at: Option<Duration>,
-}
+struct PopupListOwner(Option<NodeId>);
 
-impl Presence {
-    fn set_open(&mut self, now: Duration, open: bool, motion: Motion) {
-        self.motion = motion;
-        self.exit_at = (!open && motion != Motion::None)
-            .then(|| now.saturating_add(Duration::from_millis(u64::from(motion.duration_ms()))));
-        self.channel.sample(
-            now,
-            f32::from(open),
-            self.settings(),
-            motion == Motion::None,
-        );
+pub(super) fn register_popup_rows(ui: &mut Ui<'_>, list: NodeId) {
+    let Some(owner) = ui.env::<PopupListOwner>().and_then(|owner| owner.0) else {
+        return;
+    };
+    if let Some(popup) = ui
+        .tree
+        .pod_mut(owner)
+        .widget
+        .as_deref_mut()
+        .and_then(|widget| widget.as_any_mut().downcast_mut::<PopupWidget>())
+        && let Some(glass) = &mut popup.glass
+    {
+        glass.rows = Some(list);
     }
+}
 
-    fn settings(&self) -> Animation {
-        Animation::tween(
-            Duration::from_millis(u64::from(self.motion.duration_ms())),
-            Easing::EaseOut,
-        )
+struct GlassPaint {
+    anchor_id: NodeId,
+    flipped: bool,
+    menu: bool,
+    open: bool,
+}
+
+fn panel_radius(metrics: crate::Metrics, role: SemanticRole, stretch: bool, centered: bool) -> f32 {
+    if stretch {
+        if centered && !matches!(role, SemanticRole::Menu | SemanticRole::ListBox) {
+            26.
+        } else {
+            glass::RADIUS
+        }
+    } else {
+        f32::from(metrics.panel_radius())
     }
 }
 
@@ -87,15 +146,31 @@ impl Widget for PopupWidget {
     }
 
     fn is_inert(&self) -> bool {
-        !self.open
+        !self.open || self.preview
     }
 
     fn overlay_anchor(&self) -> Option<NodeId> {
         Some(self.place.anchor)
     }
 
+    fn overlay_origin(&self) -> Point {
+        self.origin
+    }
+
+    fn overlay_layout_target(&self) -> Option<NodeId> {
+        match self.place.target {
+            Some(PlacementTarget::Node(target)) => Some(target),
+            Some(PlacementTarget::Pointer(_)) => None,
+            None => Some(self.place.anchor),
+        }
+    }
+
     fn dismiss_overlay(&mut self) {
         self.dismissed = true;
+    }
+
+    fn dismisses_on_tab(&self) -> bool {
+        self.dismiss_on_tab
     }
 
     fn is_menu_overlay(&self) -> bool {
@@ -140,7 +215,17 @@ impl Widget for PopupWidget {
         };
         let x = [bounds.x0 as f32, bounds.x1 as f32];
         let y = [bounds.y0 as f32, bounds.y1 as f32];
-        let preferred_width = p.width.unwrap_or_else(|| bounds.width() as f32);
+        let block = place_axis(y, [a[1], b[1]], 0., p.gap, edges(viewport.height));
+        let max_height = block.available.min(p.height_limit);
+        let mut preferred_width = p.width.unwrap_or_else(|| bounds.width() as f32);
+        if self.geometry.fit_width {
+            let [left, right] = edges(viewport.width);
+            let intrinsic = cx.measure_child(
+                child,
+                BoxConstraints::loose(Size::new(right - left, max_height)),
+            );
+            preferred_width = preferred_width.max(intrinsic.width);
+        }
         let inline = place_axis(
             x,
             [a[0], b[0]],
@@ -149,50 +234,92 @@ impl Widget for PopupWidget {
             edges(viewport.width),
         );
         let width = preferred_width.min(inline.available);
-        let block = place_axis(y, [a[1], b[1]], 0., p.gap, edges(viewport.height));
+        let height = self.geometry.height.map(|height| height.min(max_height));
         let size = cx.layout_child(
             child,
             BoxConstraints {
-                min: Size::new(width, 0.),
-                max: Size::new(width, block.available.min(p.height_limit)),
+                min: Size::new(width, height.unwrap_or(0.)),
+                max: Size::new(width, height.unwrap_or(max_height)),
             },
         );
-        let y = place_axis(y, [a[1], b[1]], size.height, p.gap, edges(viewport.height)).start;
+        let block = place_axis(y, [a[1], b[1]], size.height, p.gap, edges(viewport.height));
         cx.place_child(child, Point::ZERO);
-        cx.tree
-            .set_child_origin(cx.node_id, Point::new(inline.start, y));
+        self.origin = Point::new(inline.start, block.start);
+        self.flipped = block.flipped;
+        cx.tree.set_child_origin(cx.node_id, self.origin);
+        let scale = self.geometry.scale;
+        let [dx, dy] = if self.geometry.attached_origin {
+            [
+                (inline.origin - 0.5) * size.width * (1. - scale),
+                (block.origin - 0.5) * size.height * (1. - scale),
+            ]
+        } else {
+            [0., 0.]
+        };
+        cx.tree.apply_presentation(
+            cx.node_id,
+            crate::Presentation::default()
+                .scaled(scale)
+                .translated(dx, dy),
+        );
         size
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        let now = cx.now();
-        let mut channel = self.presence.channel;
-        let (opacity, moving) = channel.sample(
-            now,
-            f32::from(self.open),
-            self.presence.settings(),
-            cx.display_preferences().reduce_motion,
-        );
-        if moving {
-            cx.repaint_next_frame();
+        if let Some(glass) = &self.glass
+            && let Some(anchor) = cx.tree.rect_of(self.place.anchor)
+        {
+            let origin = kurbo::Vec2::new(f64::from(self.origin.x), f64::from(self.origin.y));
+            glass.paint(
+                cx,
+                scene,
+                anchor - origin,
+                GlassPaint {
+                    anchor_id: self.place.anchor,
+                    flipped: self.flipped,
+                    menu: self.role == SemanticRole::Menu,
+                    open: self.open,
+                },
+            );
+            return;
         }
+        let opacity = self.presence.sample(cx, self.open);
         if opacity <= 0. {
             return;
         }
-        if opacity >= 1. {
-            cx.paint_children(scene);
-            return;
+        if opacity < 1. {
+            // Include panel elevation in the group fade.
+            scene.push_layer(
+                BlendMode::default(),
+                opacity,
+                Affine::IDENTITY,
+                &cx.rect().inset(36.),
+                None,
+            );
         }
-        // Include the panel elevation in the group fade.
-        scene.push_layer(
-            BlendMode::default(),
-            opacity,
-            Affine::IDENTITY,
-            &cx.rect().inset(36.),
-            None,
-        );
+        if let Some(material) = self.material {
+            let radius = panel_radius(
+                cx.theme().metrics,
+                self.role,
+                self.geometry.stretch_glass,
+                self.place.points == [AttachmentPoint::Center; 2],
+            );
+            paint_panel(
+                self.material_face.as_deref(),
+                BoxStyle {
+                    radius,
+                    material: Some(material),
+                    elevation: Some(Elevation::FLOATING),
+                    ..BoxStyle::default()
+                },
+                cx,
+                scene,
+            );
+        }
         cx.paint_children(scene);
-        scene.pop_layer();
+        if opacity < 1. {
+            scene.pop_layer();
+        }
     }
 
     fn on_event(&mut self, _cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -207,6 +334,9 @@ impl Widget for PopupWidget {
 
     fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = self.role;
+        if self.role == SemanticRole::Dialog {
+            node.states.modal = Some(false);
+        }
         node.label = Some(self.label.clone());
     }
 
@@ -216,10 +346,15 @@ impl Widget for PopupWidget {
 struct PopupSpec<'a> {
     label: &'a str,
     place: Placement,
+    geometry: PanelGeometry,
     role: SemanticRole,
     open: bool,
+    preview: bool,
+    dismiss_on_tab: bool,
     now: Duration,
     motion: Motion,
+    material: Option<LiquidGlass>,
+    glass: Option<(LiquidGlass, bool)>,
 }
 
 struct PopupState {
@@ -235,25 +370,34 @@ impl WidgetSpec for PopupSpec<'_> {
     type Response = PopupState;
 
     fn mount(self) -> (PopupWidget, Self::Response) {
-        let mut presence = Presence {
-            channel: ValueChannel::new(0., self.now),
-            motion: self.motion,
-            exit_at: None,
-        };
-        if self.open {
-            presence.set_open(self.now, true, self.motion);
-        }
+        let presence = Presence::new(self.now, self.open, self.motion);
+        let glass = self.glass.map(|(material, centered)| {
+            let mut list = GlassPopup::new(material, centered, self.now, false);
+            list.set_open(self.now, self.open);
+            Box::new(list)
+        });
         (
             PopupWidget {
                 label: self.label.into(),
                 place: self.place,
+                geometry: self.geometry,
+                origin: Point::ZERO,
                 role: self.role,
                 dismissed: false,
                 open: self.open,
+                preview: self.preview,
+                dismiss_on_tab: self.dismiss_on_tab,
                 presence,
+                glass,
+                material: self.material,
+                material_face: (self.open
+                    && self.glass.is_none()
+                    && self.material.is_some_and(|glass| glass.enabled))
+                .then(|| Box::new(PanelGlass::new())),
+                flipped: false,
             },
             PopupState {
-                opened: self.open,
+                opened: self.open && !self.preview,
                 closed: false,
                 presence_changed: self.open,
                 dismissed: false,
@@ -269,16 +413,47 @@ impl WidgetSpec for PopupSpec<'_> {
             widget.role = self.role;
             dirty |= DirtyFlags::ACCESS;
         }
-        if widget.place != self.place {
+        if widget.place != self.place || widget.geometry != self.geometry {
             widget.place = self.place;
+            widget.geometry = self.geometry;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
+        let was_interactive = widget.open && !widget.preview;
+        let interactive = self.open && !self.preview;
+        if widget.preview != self.preview {
+            widget.preview = self.preview;
+            dirty |= DirtyFlags::ACCESS;
+        }
+        widget.dismiss_on_tab = self.dismiss_on_tab;
         let opened = self.open && !widget.open;
         let closed = !self.open && widget.open;
         let was_present = widget.overlay_present();
+        let old_glass = widget
+            .glass
+            .as_ref()
+            .map(|glass| (glass.material, glass.centered()));
+        if old_glass != self.glass {
+            match (&mut widget.glass, self.glass) {
+                (Some(glass), Some((material, centered))) if glass.centered() == centered => {
+                    glass.material = material;
+                }
+                (_, glass) => {
+                    widget.glass = glass.map(|(material, centered)| {
+                        Box::new(GlassPopup::new(material, centered, self.now, widget.open))
+                    });
+                }
+            }
+            dirty |= DirtyFlags::PAINT;
+        }
+        if let Some(glass) = &mut widget.glass {
+            glass.set_open(self.now, self.open);
+        }
         if opened || closed || widget.presence.motion != self.motion {
             widget.open = self.open;
             widget.presence.set_open(self.now, self.open, self.motion);
+            if closed && let Some(glass) = &widget.glass {
+                widget.presence.exit_at = Some(self.now.saturating_add(glass.exit_duration()));
+            }
             if !was_present && !self.open {
                 widget.presence.exit_at = None;
             }
@@ -291,11 +466,23 @@ impl WidgetSpec for PopupSpec<'_> {
         if presence_changed {
             dirty |= DirtyFlags::LAYOUT;
         }
+        if self.open && widget.material != self.material {
+            widget.material = self.material;
+            dirty |= DirtyFlags::PAINT;
+        }
+        let needs_face = widget.overlay_present()
+            && widget.glass.is_none()
+            && widget.material.is_some_and(|glass| glass.enabled);
+        if needs_face && widget.material_face.is_none() {
+            widget.material_face = Some(Box::new(PanelGlass::new()));
+        } else if !needs_face {
+            widget.material_face = None;
+        }
         (
             dirty,
             PopupState {
-                opened,
-                closed,
+                opened: interactive && !was_interactive,
+                closed: !interactive && was_interactive,
                 presence_changed,
                 dismissed: std::mem::take(&mut widget.dismissed),
                 exit_at: widget.presence.exit_at,
@@ -304,137 +491,24 @@ impl WidgetSpec for PopupSpec<'_> {
     }
 }
 
-/// A button and attached portal. The caller owns the panel's open state.
-#[must_use = "call .show(ui, |ui| ...) to render"]
-pub struct AnchoredPopover<'a> {
-    label: Cow<'a, str>,
-    trigger: Button<'a>,
-    open: &'a mut bool,
-    points: [AttachmentPoint; 2],
-    width: f32,
-    gap: f32,
-    margin: f32,
-    motion: Motion,
-    material: Option<LiquidGlass>,
-    focus_on_open: bool,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PopupAccess {
+    Focus,
+    PreserveFocus,
+    Preview,
+    Dialog {
+        focus_on_open: bool,
+        dismiss_on_tab: bool,
+    },
 }
 
-impl<'a> AnchoredPopover<'a> {
-    pub fn width(mut self, width: f32) -> Self {
-        if width.is_finite() {
-            self.width = width.max(0.);
+impl PopupAccess {
+    fn interactive(focus_on_open: bool) -> Self {
+        if focus_on_open {
+            Self::Focus
+        } else {
+            Self::PreserveFocus
         }
-        self
-    }
-
-    /// Supply a standard button with custom styling or an icon for the anchor.
-    pub fn trigger(mut self, trigger: Button<'a>) -> Self {
-        self.trigger = trigger;
-        self
-    }
-
-    /// Keep the existing keyboard focus when opening programmatically.
-    pub fn focus_on_open(mut self, focus: bool) -> Self {
-        self.focus_on_open = focus;
-        self
-    }
-
-    pub fn material(mut self, material: LiquidGlass) -> Self {
-        self.material = Some(material);
-        self
-    }
-
-    pub(super) fn icon_trigger(mut self, asset: &plico::SvgAsset) -> Self {
-        self.trigger = button("")
-            .aria_label(self.label.clone())
-            .icon(asset)
-            .ghost()
-            .padding(4.);
-        self
-    }
-
-    pub(super) fn preferred_width(&self) -> f32 {
-        self.width
-    }
-
-    pub fn attachment(mut self, target: AttachmentPoint, panel: AttachmentPoint) -> Self {
-        self.points = [target, panel];
-        self
-    }
-
-    pub fn gap(mut self, gap: f32) -> Self {
-        if gap.is_finite() {
-            self.gap = gap.max(0.);
-        }
-        self
-    }
-
-    pub fn edge_margin(mut self, margin: f32) -> Self {
-        if margin.is_finite() {
-            self.margin = margin.max(0.);
-        }
-        self
-    }
-
-    pub fn motion(mut self, motion: Motion) -> Self {
-        self.motion = motion;
-        self
-    }
-
-    pub fn tooltip(mut self, tooltip: impl Into<Cow<'a, str>>) -> Self {
-        self.trigger = self.trigger.tooltip(tooltip);
-        self
-    }
-
-    #[track_caller]
-    pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> Option<R> {
-        self.show_popup(ui, SemanticPopup::Dialog, |ui| (body(ui), false))
-    }
-
-    #[track_caller]
-    pub(super) fn show_popup<R>(
-        self,
-        ui: &mut Ui<'_>,
-        kind: SemanticPopup,
-        body: impl FnOnce(&mut Ui<'_>) -> (R, bool),
-    ) -> Option<R> {
-        ui.scope(|ui| {
-            let (anchor, response) = self.trigger.popup(kind, *self.open).show_id(ui);
-            if response.clicked() {
-                *self.open = !*self.open;
-                ui.request_rebuild();
-            }
-            let menu = kind == SemanticPopup::Menu;
-            let place = Placement {
-                anchor,
-                target: None,
-                points: self.points,
-                width: Some(self.width),
-                height_limit: f32::INFINITY,
-                margin: self.margin,
-                gap: self.gap,
-                direction: ui.env::<Direction>().copied().unwrap_or(Direction::Ltr),
-            };
-            let role = if menu {
-                SemanticRole::Menu
-            } else {
-                SemanticRole::Dialog
-            };
-            Portal {
-                label: &self.label,
-                place,
-                role,
-                motion: self.motion,
-                keyboard: response.keyboard_activation,
-            }
-            .show_surface(
-                ui,
-                self.open,
-                self.focus_on_open || response.clicked(),
-                self.material,
-                body,
-            )
-        })
     }
 }
 
@@ -447,7 +521,6 @@ pub(super) struct Portal<'a> {
 }
 
 impl Portal<'_> {
-    #[track_caller]
     pub(super) fn show<R>(
         self,
         ui: &mut Ui<'_>,
@@ -457,7 +530,6 @@ impl Portal<'_> {
         self.show_with_focus(ui, open, true, body)
     }
 
-    #[track_caller]
     pub(super) fn show_with_focus<R>(
         self,
         ui: &mut Ui<'_>,
@@ -468,13 +540,31 @@ impl Portal<'_> {
         self.show_surface(ui, open, focus_on_open, None, body)
     }
 
-    #[track_caller]
     pub(super) fn show_surface<R>(
-        mut self,
+        self,
         ui: &mut Ui<'_>,
         open: &mut bool,
         focus_on_open: bool,
         material: Option<LiquidGlass>,
+        body: impl FnOnce(&mut Ui<'_>) -> (R, bool),
+    ) -> Option<R> {
+        self.show_configured(
+            ui,
+            open,
+            PopupAccess::interactive(focus_on_open),
+            material,
+            PanelGeometry::default(),
+            body,
+        )
+    }
+
+    pub(super) fn show_configured<R>(
+        mut self,
+        ui: &mut Ui<'_>,
+        open: &mut bool,
+        access: PopupAccess,
+        material: Option<LiquidGlass>,
+        geometry: PanelGeometry,
         body: impl FnOnce(&mut Ui<'_>) -> (R, bool),
     ) -> Option<R> {
         let trigger = self.place.anchor;
@@ -492,18 +582,54 @@ impl Portal<'_> {
         let anchor = self.place.anchor;
         let menu = self.role == SemanticRole::Menu;
         let compact = menu || self.role == SemanticRole::ListBox;
+        let preferences = ui.display_preferences();
+        let centered = self.place.points == [AttachmentPoint::Center; 2];
+        let glass = material.filter(|glass| {
+            geometry.stretch_glass
+                && glass.enabled
+                && !glass.reduce_motion
+                && !preferences.reduce_transparency
+                && !preferences.reduce_motion
+                && self.motion != Motion::None
+                && !moved_to_toolbar
+        });
         let (popup, status) = ui.widget(PopupSpec {
             label: self.label,
             place: self.place,
+            geometry,
             role: self.role,
             open: *open,
+            preview: access == PopupAccess::Preview,
+            dismiss_on_tab: matches!(
+                access,
+                PopupAccess::Dialog {
+                    dismiss_on_tab: true,
+                    ..
+                }
+            ),
             now: ui.tree.event_time,
+            glass: glass.map(|material| (material, centered)),
+            material,
             motion: if moved_to_toolbar || ui.display_preferences().reduce_motion {
                 Motion::None
             } else {
                 self.motion
             },
         });
+        if geometry.stretch_glass {
+            let hide_anchor = glass.is_some() && centered && (*open || status.exit_at.is_some());
+            if let Some(button) = ui
+                .tree
+                .pod_mut(anchor)
+                .widget
+                .as_deref_mut()
+                .and_then(|widget| widget.as_any_mut().downcast_mut::<super::ButtonWidget>())
+                && button.popup_morphing != hide_anchor
+            {
+                button.popup_morphing = hide_anchor;
+                ui.tree.mark_dirty(anchor, DirtyFlags::PAINT);
+            }
+        }
         let relocated = overflow.is_some() && (*open || status.exit_at.is_some());
         if relocated {
             ui.tree.relocated_popups.insert(popup, anchor);
@@ -520,7 +646,7 @@ impl Portal<'_> {
                     .tree
                     .focused
                     .is_some_and(|id| ui.tree.contains_node(popup, id));
-            ui.tree.close_popup(popup, anchor);
+            ui.tree.close_overlay(popup, Some(anchor));
             if restore {
                 ui.set_focus(trigger);
             }
@@ -543,25 +669,36 @@ impl Portal<'_> {
             }
             return None;
         }
+        let previous_focus = ui.tree.focused;
         let (inner, selected) = ui.with_parent(popup, |ui| {
             let spacing = f32::from(ui.theme().metrics.spacing);
-            let radius = f32::from(ui.theme().metrics.panel_radius());
+            let radius = panel_radius(
+                ui.theme().metrics,
+                self.role,
+                geometry.stretch_glass,
+                centered,
+            );
             let content = scroll()
                 .fit_content()
                 .width_full()
                 .padding(if compact { spacing } else { spacing * 3. })
                 .gap(if compact { spacing * 0.5 } else { spacing * 2. })
                 .radius(radius);
-            if let Some(material) = material {
-                column()
-                    .width_full()
-                    .radius(radius)
-                    .elevation(Elevation::FLOATING)
-                    .show(ui, |ui| {
-                        let _ = glass_surface(ui, material, radius, 1.);
-                        content.show(ui, body).inner
-                    })
-                    .inner
+            let content = if geometry.fit_width {
+                content.fit_cross_axis()
+            } else {
+                content
+            };
+            let body = |ui: &mut Ui<'_>| {
+                let owner = (glass.is_some() && !centered).then_some(popup);
+                if owner.is_some() || ui.env::<PopupListOwner>().is_some() {
+                    ui.provide(PopupListOwner(owner), body)
+                } else {
+                    body(ui)
+                }
+            };
+            if material.is_some() {
+                content.show(ui, body).inner
             } else {
                 content
                     .border(1., Color::Border)
@@ -573,9 +710,33 @@ impl Portal<'_> {
         });
         if status.opened {
             ui.tree.popup_controls.insert(anchor, popup);
-            ui.tree.modal_openers.insert(popup, anchor);
+            let is_dialog = self.role == SemanticRole::Dialog;
+            let opener = previous_focus
+                .filter(|&id| is_dialog && !ui.tree.contains_node(popup, id))
+                .unwrap_or(anchor);
+            ui.tree.modal_openers.insert(popup, opener);
             ui.tree.tooltips.popup_opened(anchor);
-            if menu && (focus_on_open || self.keyboard.is_some()) {
+            if matches!(
+                access,
+                PopupAccess::Dialog {
+                    focus_on_open: true,
+                    ..
+                }
+            ) && ui.tree.focused == previous_focus
+            {
+                let entries = ui.tree.menu_entries(popup);
+                let first_input = entries.iter().copied().find(|&id| {
+                    ui.tree
+                        .pod(id)
+                        .widget
+                        .as_deref()
+                        .is_some_and(Widget::accepts_text_input)
+                });
+                if let Some(entry) = first_input.or_else(|| entries.first().copied()) {
+                    ui.tree.focus_with_reveal(entry);
+                }
+            }
+            if menu && (access == PopupAccess::Focus || self.keyboard.is_some()) {
                 let items = ui.tree.menu_entries(popup);
                 let entry = if self.keyboard == Some(plico::MenuKeyboardFocus::Last) {
                     items.last()
@@ -595,28 +756,8 @@ impl Portal<'_> {
     }
 }
 
-/// Declare a naturally sized trigger and a portal below it, flipping at the window edge.
-pub fn anchored_popover<'a>(
-    label: impl Into<Cow<'a, str>>,
-    open: &'a mut bool,
-) -> AnchoredPopover<'a> {
-    let label = label.into();
-    AnchoredPopover {
-        trigger: button(label.clone()),
-        label,
-        open,
-        points: [AttachmentPoint::Bottom, AttachmentPoint::Top],
-        width: 220.,
-        gap: 8.,
-        margin: 12.,
-        motion: Motion::Quick,
-        material: None,
-        focus_on_open: true,
-    }
-}
-
 /// Declare the indexed actions of a split control.
-#[track_caller]
+
 pub(super) fn menu_items(ui: &mut Ui<'_>, items: &[&str]) -> Option<usize> {
     let mut selected = None;
     column().gap(2.).show(ui, |ui| {

@@ -160,7 +160,6 @@ impl WidgetSpec for Square {
     }
 }
 
-#[track_caller]
 pub(super) fn channel_slider(
     ui: &mut Ui<'_>,
     label: &str,
@@ -292,7 +291,6 @@ pub(super) struct Swatch {
 }
 
 impl Swatch {
-    #[track_caller]
     pub(super) fn show(self, ui: &mut Ui<'_>) {
         ui.widget(self);
     }

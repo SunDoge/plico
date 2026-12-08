@@ -115,7 +115,7 @@ fn elastic(value: f32, min: f32, max: f32, span: f32) -> f32 {
 
 /// Slide the content to reveal its leading or trailing actions. Activating an action
 /// returns its side and index and closes the row.
-#[track_caller]
+#[crate::component]
 #[rustfmt::skip]
 pub fn swipe_row(
     ui: &mut Ui<'_>,

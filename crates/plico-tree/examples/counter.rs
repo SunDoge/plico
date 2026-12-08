@@ -10,7 +10,6 @@ struct CounterApp {
     global: i32,
 }
 
-#[track_caller]
 #[rustfmt::skip]
 fn counter(ui: &mut Ui<'_>, title: &str, count: &mut i32) {
     ui.scope(|ui| {

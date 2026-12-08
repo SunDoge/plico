@@ -15,6 +15,8 @@ use super::{
     popup::{Placement, Portal},
 };
 
+pub(super) struct ToolbarButtons;
+
 #[must_use = "call .show(ui, |ui| ...) to render"]
 pub struct Toolbar {
     label: String,
@@ -47,7 +49,7 @@ impl Toolbar {
 
     /// Keep controls mounted when they move into or out of the overflow menu.
     /// Configure `.wrap(true)` to keep all controls inline across multiple rows.
-    #[track_caller]
+
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         ui.local(|| false, |open, ui| self.declare(ui, open, body))
     }
@@ -64,7 +66,7 @@ impl Toolbar {
         let chevron = if direction == Direction::Rtl { &icons::CHEVRONS_LEFT } else { &icons::CHEVRONS_RIGHT };
         let disabled = self.style.disabled;
         let (bar, (), (result, anchor, response)) = ui.container(self, |ui| {
-            let result = body(ui);
+            let result = ui.provide(ToolbarButtons, body);
             let (anchor, response) = button("").aria_label("More").icon(chevron).ghost().shrink(0.).disabled(disabled)
                 .popup(SemanticPopup::Menu, *open).show_id(ui);
             (result, anchor, response)

@@ -6,8 +6,7 @@ use plico_tree::TreeTester;
 fn preview(slug: &str) -> TreeTester<gallery::component_preview::PreviewView> {
     let view = ComponentPreview::from_slug(slug)
         .unwrap()
-        .tree_view(Theme::dark())
-        .expect("preview must use the retained tree");
+        .tree_view(Theme::dark());
     TreeTester::new(view)
 }
 

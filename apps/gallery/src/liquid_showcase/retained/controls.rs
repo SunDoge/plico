@@ -1,6 +1,6 @@
 use super::*;
 
-use plico::{AttachmentPoint, SvgAsset};
+use plico::SvgAsset;
 
 #[rustfmt::skip]
 pub(super) fn controls(
@@ -131,8 +131,7 @@ fn alarm(ui: &mut Ui<'_>, demo: &mut Showcase, width: f32, compact: bool) {
             button("Snooze").width(track).height(height).radius(height * 0.5).background(Color::Literal(0xf97316))
                 .text_color(Color::Literal(0xffffff)).pressed_background(Color::Literal(0xea580c)).show(ui);
             let state = if demo.confirmed { liquid::ActionState::Success } else { liquid::ActionState::Idle };
-            if liquid::slide_to_confirm_xl(ui, if demo.confirmed { "Stopped" } else { "Slide to stop" }, state,
-                track) {
+            if liquid::slide_to_confirm_xl(ui, "Slide to stop", state, track) {
                 demo.confirmed = true;
                 demo.alarm_reset = Some(now + Duration::from_millis(2600));
                 ui.request_rebuild();
@@ -176,8 +175,8 @@ fn delivery(ui: &mut Ui<'_>, demo: &mut Showcase, preview: Option<u64>, width: f
     ];
     column().width(width).gap(8.).show(ui, |ui| {
         text("Delivery").font_size(14.).weight(500).show(ui);
-        select("Delivery", &mut demo.delivery, &options).width(width).placeholder("Choose a speed")
-            .material(LiquidGlass::regular()).preview(preview).show(ui);
+        select("Delivery", &mut demo.delivery, &options).width(width).placeholder("Choose a speed").glass()
+            .preview(preview).show(ui);
     });
 }
 
@@ -219,7 +218,7 @@ fn message_group(
                 demo.action = "Snooze".into();
             }
         });
-        popup.preview(preview);
+        let preview = popup.preview(preview);
         let items = [
             MenuItem::new("Mark as read", "Mark as read").icon(&crate::icons::MAIL_OPEN),
             MenuItem::new("Add label", "Add label").icon(&crate::icons::TAG),
@@ -228,8 +227,8 @@ fn message_group(
             MenuItem::new("Delete", "Delete").icon(&crate::icons::TRASH).destructive(true),
         ];
         row().width(36.).height(36.).show(ui, |ui| {
-            if let Some(action) = menu("More", &mut popup.open).icon_trigger(&crate::icons::ELLIPSIS).over_anchor(true)
-                .focus_on_open(popup.preview.is_none()).material(white).show(ui, &items)
+            if let Some(action) = menu("More", &mut popup.open).glass().icon_trigger(&crate::icons::ELLIPSIS)
+                .over_anchor(true).preview(preview).material(white).show(ui, &items)
             {
                 demo.action = action.into();
             }
@@ -237,7 +236,6 @@ fn message_group(
     });
 }
 
-#[track_caller]
 #[rustfmt::skip]
 fn message_button(
     ui: &mut Ui<'_>,
@@ -269,10 +267,10 @@ fn command_menus(ui: &mut Ui<'_>, demo: &mut Showcase, panels: &mut Panels, prev
             ("Options", &mut panels.options, true),
             ("Actions", &mut panels.actions, false),
         ] {
-            popup.preview(if centered { preview } else { None });
+            let preview = popup.preview(if centered { preview } else { None });
             row().key(label).width(84.).height(36.).show(ui, |ui| {
-                if let Some(action) = menu(label, &mut popup.open).over_anchor(centered)
-                    .focus_on_open(popup.preview.is_none()).material(LiquidGlass::regular()).show(ui, &items)
+                if let Some(action) = menu(label, &mut popup.open).glass().over_anchor(centered).preview(preview)
+                    .show(ui, &items)
                 {
                     demo.action = action.into();
                 }
@@ -289,10 +287,9 @@ fn reminder(ui: &mut Ui<'_>, demo: &mut Showcase, popup: &mut Popup, preview: Op
         ("Tomorrow morning", &crate::icons::SUNRISE),
     ];
     let label = demo.reminder_choice.and_then(|index| times.get(index)).map_or("Remind me", |(label, _)| *label);
-    popup.preview(preview);
-    let choice = anchored_popover(label, &mut popup.open).width(288.).gap(0.)
-        .trigger(button(label).icon(&crate::icons::ALARM_CLOCK))
-        .attachment(AttachmentPoint::Center, AttachmentPoint::Center).material(LiquidGlass::regular()).show(ui, |ui| {
+    let preview = popup.preview(preview);
+    let choice = anchored_popover(label, &mut popup.open).width(288.).glass_centered().preview(preview)
+        .trigger(button(label).icon(&crate::icons::ALARM_CLOCK)).show(ui, |ui| {
             text("Remind me").font_size(16.).weight(600).show(ui);
             text("We will send one notification, then leave you alone.").font_size(14.).color(Color::Muted).show(ui);
             let mut choice = None;
@@ -312,6 +309,8 @@ fn reminder(ui: &mut Ui<'_>, demo: &mut Showcase, popup: &mut Popup, preview: Op
     }
 }
 
+const DISTANCE_SLOTS: [[u8; 7]; 4] = [*b"    8.4", *b"   52.1", *b"  214  ", *b"2,480  "];
+
 #[rustfmt::skip]
 fn distance(ui: &mut Ui<'_>, transition: &mut ContentTransition<usize>, tab: usize) {
     let frame = transition.advance(ui.now(), ui.display_preferences().reduce_motion, tab, Duration::from_millis(900));
@@ -324,8 +323,8 @@ fn distance(ui: &mut Ui<'_>, transition: &mut ContentTransition<usize>, tab: usi
     } else {
         (1. - (-t).exp() * (1. + t + t * t / 2. + t * t * t / 6.)).min(1.)
     };
-    let old = super::super::DISTANCE_SLOTS[frame.from];
-    let new = super::super::DISTANCE_SLOTS[frame.to];
+    let old = DISTANCE_SLOTS[frame.from];
+    let new = DISTANCE_SLOTS[frame.to];
     row().align(Align::Baseline).show(ui, |ui| {
         for (place, (a, b)) in old.into_iter().zip(new).enumerate() {
             let width = if place == 1 || place == 5 { 15. } else { 37. };

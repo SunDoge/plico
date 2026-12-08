@@ -1,6 +1,6 @@
 //! Cached Markdown paragraphs and a clock-driven append stream. No runtime or renderer.
 //! The open top-level block is reparsed; reference syntax conservatively reparses all.
-use plico::{InlineLink, InlineLinkActivation, TextSpan, prelude::*};
+use plico::{Color, InlineLink, TextSpan};
 use pulldown_cmark::{Event, LinkType, Options, Tag, TagEnd};
 use std::{ops::Range, sync::Arc, time::Duration};
 
@@ -16,9 +16,9 @@ use blocks::parse;
 pub use link::{
     LinkHandler, LinkHandlers, LinkMenuHandler, LinkPreview, LinkPreviewContent, LinkPreviewFactory,
 };
-mod retained;
 mod table;
 mod task;
+mod view;
 pub use table::{Table, TableRow};
 pub use task::TaskChange;
 use unicode_segmentation::UnicodeSegmentation;
@@ -325,13 +325,15 @@ impl Default for Stream {
 }
 /// Interaction options for a Markdown view.
 #[derive(Default)]
-pub struct ViewOptions<'links, 'tasks> {
+pub struct ViewOptions<'links, 'view> {
     pub links: LinkHandlers<'links>,
     /// Called after activation of a task checkbox. The source owns the value.
-    pub on_task: Option<&'tasks mut dyn FnMut(TaskChange)>,
+    pub on_task: Option<&'view mut dyn FnMut(TaskChange)>,
     /// Resolve a fragment against the displayed document before trying headings.
     /// The name is percent-decoded, without its hash, and keeps its original case.
-    pub anchor_block: Option<AnchorResolver<'tasks>>,
+    pub anchor_block: Option<AnchorResolver<'view>>,
+    /// Override the host's default handling of allowed external URLs.
+    pub on_open_url: Option<&'view mut dyn FnMut(String)>,
 }
 
 impl Stream {
@@ -446,107 +448,5 @@ impl Stream {
             };
         }
         self.document.update(&self.received[..self.shown], now);
-    }
-    /// Declare one text node per paragraph, preserving shaping across inline spans.
-    #[component]
-    pub fn show(&mut self, cx: &mut UiContext) {
-        self.show_with_links(cx, LinkHandlers::default());
-    }
-
-    /// Show the same preview with application-owned link activation handlers.
-    pub fn show_with_links(&mut self, cx: &mut UiContext, links: LinkHandlers<'_>) {
-        self.show_with_options(
-            cx,
-            ViewOptions {
-                links,
-                ..ViewOptions::default()
-            },
-        );
-    }
-
-    /// Show the preview with optional task and link handlers.
-    pub fn show_with_options(&mut self, cx: &mut UiContext, options: ViewOptions<'_, '_>) {
-        let ViewOptions {
-            links: mut handlers,
-            on_task,
-            anchor_block,
-        } = options;
-        self.tick(cx.now());
-        let now = cx.now();
-        let mut fading = false;
-        let copy_source = cx.tr("markdown-copy-source", "Copy as Markdown");
-        column(cx)
-            .gap(14)
-            .width_percent(100.)
-            .copy_selection({
-                // The provider belongs to this declaration. A weak reference
-                // lets streaming appends retain the existing source buffer.
-                let source = Arc::downgrade(&self.document.source);
-                move |parts, mode| copy::payload(source.upgrade()?.as_str(), parts, mode)
-            })
-            .copy_source_menu_label(copy_source)
-            .children(|cx| {
-                let mut reference = None;
-                for activation in cx.take_inline_link_actions() {
-                    let destination = match activation {
-                        InlineLinkActivation::Destination(destination) => destination,
-                        InlineLinkActivation::DocumentReference(offset) => {
-                            reference = Some(offset);
-                            continue;
-                        }
-                    };
-                    if let Some(handle) = &mut handlers.on_link {
-                        handle(&destination);
-                        cx.request_rebuild();
-                    } else if link::anchor_destination(&destination) {
-                        reference = None;
-                        self.reveal_anchor(&destination);
-                    } else if let Some(navigate) = &mut handlers.on_route
-                        && link::route_destination(&destination)
-                    {
-                        navigate(&destination);
-                        cx.request_rebuild();
-                    }
-                }
-                let link_policy = link::Policy::from(&handlers);
-                if let Some(build) = handlers.menu.take() {
-                    cx.inline_link_menu(build);
-                }
-                if let Some(handle) = handlers.on_menu_command {
-                    for selection in cx.take_inline_link_menu_selections() {
-                        handle(&selection.destination, &selection.command);
-                        cx.request_rebuild();
-                    }
-                }
-                if let Some(preview) = handlers.preview_content {
-                    cx.inline_link_preview(preview);
-                }
-                let anchor_target = if let Some(offset) = reference {
-                    self.pending_anchor = None;
-                    footnotes::definitions(self.document.blocks())
-                        .into_iter()
-                        .find(|block| block.source.start == offset)
-                        .map(anchor::Target::from)
-                } else {
-                    self.anchor_target(anchor_block)
-                };
-                let mut view = blocks::View {
-                    now,
-                    open_end: (self.is_receiving() || self.is_revealing())
-                        .then(|| self.document.source().len()),
-                    reduced_motion: self.reduced_motion,
-                    anchor: anchor_target,
-                    links: link_policy,
-                    source: self.document.source(),
-                    on_task,
-                    fading: false,
-                    body_font: blocks::FONT,
-                };
-                view.show(cx, self.document.blocks());
-                fading = view.fading;
-            });
-        if self.is_revealing() || fading {
-            cx.request_animation_frame();
-        }
     }
 }

@@ -1,11 +1,13 @@
 //! Owned CSS Grid container (`grid()`) backed by Taffy Grid layout.
 
-use std::hash::Hash;
+use std::{collections::BTreeMap, hash::Hash};
 
-use kurbo::Affine;
-use plico::{Track, TrackSize};
-use plico_renderer::{Scene, corner_shape::corner_shape, style::CornerRadii};
-use taffy::prelude::*;
+use plico::{GridFlow, GridTemplate, Track, TrackSize};
+use plico_renderer::Scene;
+use taffy::{
+    prelude::*,
+    style::{GridTemplateArea, GridTemplateAreas},
+};
 
 use crate::{
     impl_box_style_methods,
@@ -57,14 +59,50 @@ fn to_grid_track(track: Track) -> TrackSizingFunction {
     }
 }
 
+fn named_areas(template: &GridTemplate) -> Option<GridTemplateAreas<String>> {
+    if template.areas.is_empty() {
+        return None;
+    }
+    let mut areas = BTreeMap::new();
+    let mut columns = 0;
+    for (y, row) in template.areas.iter().enumerate() {
+        for (x, name) in row.split_whitespace().enumerate() {
+            columns = columns.max(x + 1);
+            if name == "." {
+                continue;
+            }
+            let row = y as u16 + 1;
+            let column = x as u16 + 1;
+            let area = areas.entry(name).or_insert_with(|| GridTemplateArea {
+                name: name.into(),
+                row_start: row,
+                row_end: row + 1,
+                column_start: column,
+                column_end: column + 1,
+            });
+            area.row_end = row + 1;
+            area.column_end = area.column_end.max(column + 1);
+        }
+    }
+    Some(GridTemplateAreas {
+        areas: areas.into_values().collect(),
+        row_count: template.areas.len() as u16,
+        column_count: columns as u16,
+    })
+}
+
+use super::panel_glass::{PanelGlass, paint_panel};
+
 /// Retained CSS Grid container widget with persistent `TaffyTree` buffer.
 pub struct GridWidget {
     style: BoxStyle,
-    columns: Vec<Track>,
-    rows: Vec<Track>,
+    template: GridTemplate,
+    flow: GridFlow,
     column_gap: Option<f32>,
     row_gap: Option<f32>,
     layout: super::flex::TaffyLayout,
+    named_areas: Option<GridTemplateAreas<String>>,
+    glass: Option<Box<PanelGlass>>,
 }
 
 impl GridWidget {
@@ -74,22 +112,49 @@ impl GridWidget {
         s.gap.width = length(self.column_gap.unwrap_or(self.style.gap));
         s.gap.height = length(self.row_gap.unwrap_or(self.style.gap));
         s.grid_template_columns = self
+            .template
             .columns
             .iter()
             .copied()
             .map(|t| taffy::GridTemplateComponent::Single(to_grid_track(t)))
             .collect();
         s.grid_template_rows = self
+            .template
             .rows
             .iter()
             .copied()
             .map(|t| taffy::GridTemplateComponent::Single(to_grid_track(t)))
             .collect();
+        s.grid_auto_columns = self
+            .template
+            .auto_columns
+            .iter()
+            .copied()
+            .map(to_grid_track)
+            .collect();
+        s.grid_auto_rows = self
+            .template
+            .auto_rows
+            .iter()
+            .copied()
+            .map(to_grid_track)
+            .collect();
+        s.grid_template_areas.clone_from(&self.named_areas);
+        s.grid_auto_flow = match self.flow {
+            GridFlow::Row => taffy::GridAutoFlow::Row,
+            GridFlow::Column => taffy::GridAutoFlow::Column,
+            GridFlow::RowDense => taffy::GridAutoFlow::RowDense,
+            GridFlow::ColumnDense => taffy::GridAutoFlow::ColumnDense,
+        };
         s
     }
 }
 
 impl Widget for GridWidget {
+    fn layout_baselines(&self) -> [Option<f32>; 2] {
+        self.layout.baselines
+    }
+
     fn taffy_style(&self) -> taffy::Style {
         self.grid_taffy_style()
     }
@@ -104,19 +169,8 @@ impl Widget for GridWidget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_box(scene, &self.style);
-        if self.style.clip {
-            let shape = corner_shape(
-                cx.rect(),
-                CornerRadii::uniform(self.style.radius),
-                self.style.corner_smoothing,
-            );
-            scene.push_clip_layer(Affine::IDENTITY, &shape);
-            cx.paint_children(scene);
-            scene.pop_layer();
-        } else {
-            cx.paint_children(scene);
-        }
+        paint_panel(self.glass.as_deref(), self.style, cx, scene);
+        cx.paint_box_children(scene, &self.style);
     }
 
     crate::impl_widget_any!();
@@ -127,8 +181,8 @@ impl Widget for GridWidget {
 pub struct Grid {
     key: Option<Key>,
     style: BoxStyle,
-    columns: Vec<Track>,
-    rows: Vec<Track>,
+    template: GridTemplate,
+    flow: GridFlow,
     column_gap: Option<f32>,
     row_gap: Option<f32>,
 }
@@ -152,16 +206,39 @@ impl Grid {
     }
 
     pub fn grid_columns(mut self, tracks: impl IntoIterator<Item = Track>) -> Self {
-        self.columns = tracks.into_iter().collect();
+        self.template.columns = tracks.into_iter().collect();
         self
     }
 
     pub fn grid_rows(mut self, tracks: impl IntoIterator<Item = Track>) -> Self {
-        self.rows = tracks.into_iter().collect();
+        self.template.rows = tracks.into_iter().collect();
         self
     }
 
-    #[track_caller]
+    pub fn grid_auto_rows(mut self, tracks: impl IntoIterator<Item = Track>) -> Self {
+        self.template.auto_rows = tracks.into_iter().collect();
+        self
+    }
+
+    pub fn grid_auto_columns(mut self, tracks: impl IntoIterator<Item = Track>) -> Self {
+        self.template.auto_columns = tracks.into_iter().collect();
+        self
+    }
+
+    pub fn grid_flow(mut self, flow: GridFlow) -> Self {
+        self.flow = flow;
+        self
+    }
+
+    /// Apply a validated grid template, including named areas.
+    pub fn grid_template(mut self, template: GridTemplate) -> Option<Self> {
+        if !template.valid() {
+            return None;
+        }
+        self.template = template;
+        Some(self)
+    }
+
     pub fn show<R>(
         self,
         ui: &mut Ui<'_>,
@@ -185,8 +262,10 @@ impl WidgetSpec for Grid {
         (
             GridWidget {
                 style: self.style,
-                columns: self.columns,
-                rows: self.rows,
+                glass: PanelGlass::for_material(self.style.material),
+                named_areas: named_areas(&self.template),
+                template: self.template,
+                flow: self.flow,
                 column_gap: self.column_gap,
                 row_gap: self.row_gap,
                 layout: Default::default(),
@@ -201,14 +280,18 @@ impl WidgetSpec for Grid {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         if widget.style != self.style
-            || widget.columns != self.columns
-            || widget.rows != self.rows
+            || widget.template != self.template
+            || widget.flow != self.flow
             || widget.column_gap != self.column_gap
             || widget.row_gap != self.row_gap
         {
+            PanelGlass::update(&mut widget.glass, self.style.material);
             widget.style = self.style;
-            widget.columns = self.columns;
-            widget.rows = self.rows;
+            if widget.template != self.template {
+                widget.named_areas = named_areas(&self.template);
+                widget.template = self.template;
+            }
+            widget.flow = self.flow;
             widget.column_gap = self.column_gap;
             widget.row_gap = self.row_gap;
             dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
@@ -229,8 +312,8 @@ pub fn grid() -> Grid {
     Grid {
         key: None,
         style: BoxStyle::default(),
-        columns: Vec::new(),
-        rows: Vec::new(),
+        template: GridTemplate::default(),
+        flow: GridFlow::Row,
         column_gap: None,
         row_gap: None,
     }

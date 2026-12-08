@@ -3,7 +3,9 @@
 
 #![warn(missing_docs)]
 
+mod cache;
 mod network;
+pub use cache::SvgCache;
 pub use network::NetworkSvgError;
 
 use std::fmt;

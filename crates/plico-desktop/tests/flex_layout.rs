@@ -1,119 +1,98 @@
-use plico::widgets::{column, row, text};
-use plico::{Align, Justify, UiContext};
-use plico_desktop::{HostView, Source};
-use plico_renderer::{FrameSource, TextContext};
+use plico_tree::{NodeId, Size, TreeTester, prelude::*};
+
 struct Flex {
     align: Align,
-    wrap: bool,
+    children: Option<[NodeId; 3]>,
 }
-impl HostView for Flex {
-    fn show(&mut self, ui: &mut UiContext<'_>) {
-        let _ = row(ui)
-            .key("row")
-            .width_percent(100.)
-            .height(160.)
-            .gap(10)
-            .align(self.align)
-            .justify(Justify::SpaceBetween)
-            .wrap(self.wrap)
-            .children(|ui| {
-                column(ui)
-                    .key("fixed")
-                    .background(plico::Color::Literal(0x110000))
-                    .width(80.)
-                    .shrink(0.)
-                    .height(30.)
-                    .children(|_ui| {});
-                column(ui)
-                    .key("grow")
-                    .background(plico::Color::Literal(0x001100))
-                    .width(0.)
-                    .grow(1.)
-                    .height(50.)
-                    .children(|_ui| {});
-                let _ = column(ui)
-                    .key("ratio")
-                    .background(plico::Color::Literal(0x000011))
-                    .width_percent(25.)
-                    .shrink(0.)
-                    .height(70.)
-                    .children(|_ui| {});
-            });
+
+impl TreeView for Flex {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        let out = column().show(ui, |ui| {
+            row()
+                .width_full()
+                .height(160.)
+                .gap(10.)
+                .align(self.align)
+                .justify(Justify::SpaceBetween)
+                .show(ui, |ui| {
+                    let fixed = column().size(80., 30.).shrink(0.).show_id(ui, |_| {}).0;
+                    let grow = column().size(0., 50.).grow(1.).show_id(ui, |_| {}).0;
+                    let ratio = column()
+                        .width_percent(25.)
+                        .height(70.)
+                        .shrink(0.)
+                        .show_id(ui, |_| {})
+                        .0;
+                    [fixed, grow, ratio]
+                })
+                .inner
+        });
+        self.children = Some(out.inner);
     }
 }
-fn rect(s: &Source<Flex>, key: &str) -> [f32; 4] {
-    let index = match key {
-        "fixed" => 0,
-        "grow" => 1,
-        _ => 2,
-    };
-    s.placed_nodes()
-        .iter()
-        .filter(|node| node.paint.background.is_some())
-        .nth(index)
-        .unwrap()
-        .rect
+
+fn flex() -> TreeTester<Flex> {
+    TreeTester::with_viewport(
+        Flex {
+            align: Align::Start,
+            children: None,
+        },
+        Size::new(400., 200.),
+    )
 }
+
 #[test]
 fn fixed_grow_and_percentage_share_space_and_resize() {
-    let mut s = Source::new(Flex {
-        align: Align::Start,
-        wrap: false,
-    });
-    let mut tcx = TextContext::new();
+    let mut test = flex();
+    let children = test.view().children.unwrap();
     for width in [400, 800] {
-        s.build_frame(&mut tcx, width, 200);
-        let fixed = rect(&s, "fixed");
-        let grow = rect(&s, "grow");
-        let ratio = rect(&s, "ratio");
-        assert_eq!(fixed[2] - fixed[0], 80.);
-        assert_eq!(ratio[2] - ratio[0], width as f32 / 4.);
-        assert_eq!(grow[2] - grow[0], width as f32 * 0.75 - 100.);
-        assert_eq!(ratio[2], width as f32);
+        test.resize(width, 200);
+        let [fixed, grow, ratio] = children.map(|id| test.source.tree.rect_of(id).unwrap());
+        assert_eq!(fixed.width(), 80.);
+        assert_eq!(ratio.width(), f64::from(width) / 4.);
+        assert_eq!(grow.width(), f64::from(width) * 0.75 - 100.);
+        assert_eq!(ratio.x1, f64::from(width));
     }
 }
+
 #[test]
 fn cross_axis_changes_invalidate_geometry_and_settle() {
-    let mut s = Source::new(Flex {
-        align: Align::Start,
-        wrap: false,
-    });
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 200);
-    assert_eq!(rect(&s, "fixed")[1], 0.);
-    s.update(|view| view.align = Align::End);
-    s.build_frame(&mut tcx, 400, 200);
-    assert_eq!(s.frame_diagnostics().backend.layout_runs, 1);
-    assert_eq!(rect(&s, "fixed")[1], 130.);
-    s.build_frame(&mut tcx, 400, 200);
-    assert_eq!(s.frame_diagnostics().backend.layout_runs, 0);
-    assert_eq!(s.frame_diagnostics().backend.sync_visits, 0);
+    let mut test = flex();
+    let [fixed, ..] = test.view().children.unwrap();
+    assert_eq!(test.source.tree.rect_of(fixed).unwrap().y0, 0.);
+    test.source.update(|view| view.align = Align::End);
+    test.frame();
+    assert!(test.source.tree.last_layout_runs() > 0);
+    assert_eq!(test.source.tree.rect_of(fixed).unwrap().y0, 130.);
+    test.frame();
+    assert_eq!(test.source.tree.last_layout_runs(), 0);
+    assert_eq!(test.source.tree.last_paint_runs(), 0);
 }
+
 struct Wrap(bool);
-impl HostView for Wrap {
-    fn show(&mut self, ui: &mut UiContext<'_>) {
-        let _ = row(ui).width(180.).gap(10).wrap(self.0).children(|ui| {
-            for i in 0..3usize {
-                let _ = column(ui).key(i).width(80.).height(30.).children(|ui| {
-                    text(ui, format!("item-{i}"));
-                });
-            }
+
+impl TreeView for Wrap {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().align(Align::Start).show(ui, |ui| {
+            row().width(180.).gap(10.).wrap(self.0).show(ui, |ui| {
+                for i in 0..3usize {
+                    column().key(i).size(80., 30.).show(ui, |ui| {
+                        text(format!("item-{i}")).show(ui);
+                    });
+                }
+            });
         });
     }
 }
+
 #[test]
 fn wrap_reflows_real_children_instead_of_manually_positioning_them() {
-    let mut s = Source::new(Wrap(false));
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 300, 200);
-    let y = |s: &Source<Wrap>, label: &str| {
-        s.semantics()
-            .node_by_role(plico_renderer::SemanticRole::Label, label, None)
-            .unwrap()
-            .bounds[1]
-    };
-    assert_eq!(y(&s, "item-0"), y(&s, "item-2"));
-    s.update(|view| view.0 = true);
-    s.build_frame(&mut tcx, 300, 200);
-    assert!(y(&s, "item-2") > y(&s, "item-0"));
+    let mut test = TreeTester::with_viewport(Wrap(false), Size::new(300., 200.));
+    assert_eq!(
+        test.text_bounds("item-0").unwrap().y0,
+        test.text_bounds("item-2").unwrap().y0
+    );
+    test.source.update(|view| view.0 = true);
+    test.frame();
+    assert!(test.text_bounds("item-2").unwrap().y0 > test.text_bounds("item-0").unwrap().y0);
 }

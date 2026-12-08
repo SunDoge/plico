@@ -41,7 +41,6 @@ impl<T: PartialEq + 'static> Canvas<T> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) {
         ui.widget(self);
     }

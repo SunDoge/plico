@@ -51,7 +51,20 @@ pub(super) fn translated(previous: &PaintCommand, current: &PaintCommand, delta:
         ) => {
             blend == other_blend
                 && alpha == other_alpha
-                && same_shape(clip, delta * *transform, other_clip, *other_transform)
+                && match (clip, other_clip) {
+                    (Some(clip), Some(other)) => {
+                        same_shape(clip, delta * *transform, other, *other_transform)
+                    }
+                    (None, None) => true,
+                    _ => false,
+                }
+        }
+        (GlyphRun { .. }, GlyphRun { .. }) => {
+            let mut shifted = previous.clone();
+            if let GlyphRun { transform, .. } = &mut shifted {
+                *transform = delta * *transform;
+            }
+            shifted == *current
         }
         (PopLayer, PopLayer) => true,
         (

@@ -19,7 +19,17 @@ pub struct ControlsPage {
 }
 
 impl ControlsPage {
+    pub(crate) fn preferences(&self) -> (bool, bool) {
+        (self.preferences.notifications, self.preferences.autosave)
+    }
+
+    pub(crate) fn restore_preferences(&mut self, notifications: bool, autosave: bool) {
+        self.preferences.notifications = notifications;
+        self.preferences.autosave = autosave;
+    }
+
     #[rustfmt::skip]
+    #[component]
     pub fn show(&mut self, ui: &mut Ui<'_>, language: i18n::Language) {
         let locale = i18n::catalog(language);
         let space = f32::from(ui.theme().metrics.spacing);
@@ -31,19 +41,19 @@ impl ControlsPage {
         });
         scroll().width_full().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
             column().width_full().gap(space * 4.).padding_top(space * 3.).padding_right(space * 6.).show(ui, |ui| {
-                self.activation_panel(ui, locale, language);
-                self.counter_panel(ui, locale, language);
-                self.preferences.show(ui, locale);
-                self.release_channel(ui, locale, space);
-                examples(ui, locale, space);
+                ui.component(|ui| self.activation_panel(ui, locale, language));
+                ui.component(|ui| self.counter_panel(ui, locale, language));
+                ui.component(|ui| self.preferences.show(ui, locale));
+                ui.component(|ui| self.release_channel(ui, locale, space));
+                ui.component(|ui| examples(ui, locale, space));
             });
         });
     }
 
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn activation_panel(&mut self, ui: &mut Ui<'_>, l: &dyn Localizer, language: i18n::Language) {
         panel(
-            ui,
             Some(&l.text("hover-and-activation", "Hover and activation")),
             None,
             |ui| {
@@ -61,14 +71,14 @@ impl ControlsPage {
                 text(hint).font_size(12.).color(Color::Muted).show(ui);
                 text(i18n::count_message(language, "activated-count", self.activations.into())).weight(600).show(ui);
             },
-        );
+        ).show(ui);
     }
 
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn counter_panel(&mut self, ui: &mut Ui<'_>, l: &dyn Localizer, language: i18n::Language) {
         let before = self.count;
         panel(
-            ui,
             Some(&l.text("buttons-feedback", "Buttons & feedback")),
             None,
             |ui| {
@@ -127,16 +137,17 @@ impl ControlsPage {
                     }
                 });
             },
-        );
+        ).show(ui);
         if self.count != before {
             ui.request_rebuild();
         }
     }
 
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn release_channel(&mut self, ui: &mut Ui<'_>, l: &dyn Localizer, space: f32) {
         let before = self.channel;
-        panel(ui, None, None, |ui| {
+        panel(None, None, |ui| {
             row().gap(space * 2.).align(Align::Center).wrap(true).show(ui, |ui| {
                 text(l.text("release-channel", "Release channel")).font_size(17.).weight(650).grow(1.).show(ui);
                 let label = if self.channel == 0 {
@@ -165,7 +176,7 @@ impl ControlsPage {
                 progress(ui, &l.text("validation-coverage", "Validation coverage"), coverage);
                 text(description).font_size(12.).color(Color::Muted).show(ui);
             });
-        });
+        }).show(ui);
         if self.channel != before {
             ui.request_rebuild();
         }
@@ -173,9 +184,9 @@ impl ControlsPage {
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn examples(ui: &mut Ui<'_>, l: &dyn Localizer, space: f32) {
     panel(
-        ui,
         Some(&l.text("avatars-ruby-text", "Avatars & ruby text")),
         None,
         |ui| {
@@ -190,8 +201,8 @@ fn examples(ui: &mut Ui<'_>, l: &dyn Localizer, space: f32) {
                 ruby_text("へ").font_size(28.).show(ui);
             });
         },
-    );
-    panel(ui, Some("Icon & label alignment"), None, |ui| {
+    ).show(ui);
+    panel(Some("Icon & label alignment"), None, |ui| {
         row().gap(space * 2.).align(Align::Center).wrap(true).show(ui, |ui| {
             action("Save changes", &icons::SAVE).show(ui);
             action("保存更改", &icons::SAVE).show(ui);
@@ -200,7 +211,7 @@ fn examples(ui: &mut Ui<'_>, l: &dyn Localizer, space: f32) {
         });
         text("Icons keep their size; constrained action labels truncate without losing their accessible name.")
             .color(Color::Muted).show(ui);
-    });
+    }).show(ui);
 }
 
 fn action<'a>(

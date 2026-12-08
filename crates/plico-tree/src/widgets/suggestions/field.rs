@@ -84,7 +84,6 @@ impl<'a> SuggestionField<'a> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> SuggestionResponse {
         ui.local(State::default, |state, ui| self.declare(ui, state))
     }

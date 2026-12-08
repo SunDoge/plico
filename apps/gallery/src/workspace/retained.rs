@@ -44,11 +44,12 @@ impl Workspace {
     }
 
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn show_projects(&mut self, ui: &mut Ui<'_>, locale: &dyn Localizer, space: f32, size: f32) {
         column().gap(space * 3.).show(ui, |ui| {
             text(locale.text("projects", "Projects")).font_size(size + 2.).weight(650).show(ui);
             if self.projects.iter().all(|p| p.archived) {
-                panel(ui, None, None, |ui| {
+                panel(None, None, |ui| {
                     column().gap(space * 3.).padding(space * 3.).show(ui, |ui| {
                         icon(&icons::FOLDER).size(28., 28.).color(Color::Muted).show(ui);
                         text(locale.text("no-active-projects", "No active projects")).font_size(size + 2.).weight(600)
@@ -69,7 +70,7 @@ impl Workspace {
                             ui.request_rebuild();
                         }
                     });
-                });
+                }).show(ui);
                 return;
             }
 

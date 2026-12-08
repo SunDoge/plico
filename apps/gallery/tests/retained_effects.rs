@@ -79,6 +79,7 @@ fn material_effects_keep_profiles_prefilter_comparison_and_inset_shadows() {
                 .any(|c| matches!(c, PaintCommand::Shader { effect, .. }
             if effect.values().first() == Some(&24.) && effect.values().get(13) == Some(&kind)))
         );
+        assert_eq!(tester.view().effects.glass_style, label.to_lowercase());
         assert!(tester.view().effects.paused);
     }
     set_value(&mut tester, "Pane clarity", 0.8);
@@ -168,9 +169,38 @@ fn glass_controls_keep_guarded_slide_confirmation_and_anchored_choices() {
         assert_eq!(tester.view().effects.controls.confirmed, confirmed);
     }
     activate(&mut tester, SemanticRole::Button, "Actions");
+    tester.advance(Duration::from_millis(45));
+    let mut halves = Vec::new();
+    for command in &tester.scene.flattened().commands {
+        if let PaintCommand::Shader { effect, .. } = command
+            && let Some(&side) = effect.values().get(39)
+            && side != 0.
+        {
+            assert!(effect.values()[38] > 0.);
+            halves.push(side);
+        }
+    }
+    halves.sort_by(f32::total_cmp);
+    assert_eq!(halves, [-1., 1.]);
+    tester.advance(Duration::from_millis(800));
     activate(&mut tester, SemanticRole::MenuItem, "Reset intensity");
     assert_eq!(tester.view().effects.controls.level, 0.);
+    tester.advance(Duration::from_millis(350));
     activate(&mut tester, SemanticRole::ComboBox, "Mode");
+    tester.advance(Duration::from_millis(45));
+    assert_eq!(
+        tester
+            .scene
+            .flattened()
+            .commands
+            .iter()
+            .filter(|command| {
+                matches!(command, PaintCommand::Shader { effect, .. }
+                if effect.values().get(39).is_some_and(|side| *side != 0.))
+            })
+            .count(),
+        2,
+    );
     activate(&mut tester, SemanticRole::Option, "Clear glass");
     assert_eq!(tester.view().effects.controls.mode, 1);
 }
@@ -180,15 +210,20 @@ fn glass_controls_keep_guarded_slide_confirmation_and_anchored_choices() {
 #[ignore = "requires a working wgpu adapter"]
 fn full_effects_page_renders_through_wgpu() {
     let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
-    let tester = viewer();
-    let pixels = renderer
-        .render_scene(&tester.scene, [1440, 1500], [1.; 4], false)
-        .unwrap();
-    let pixel = |x: usize, y: usize| {
-        let offset = (y * 1440 + x) * 4;
-        &pixels[offset..offset + 3]
+    let mut tester = viewer();
+    let mut render = |tester: &TreeTester<RetainedGallery>| {
+        renderer
+            .render_scene(&tester.scene, [1440, 1500], [1.; 4], false)
+            .unwrap()
     };
-    assert_ne!(pixel(360, 370), pixel(5, 370));
+    let pixels = render(&tester);
+    let pixel_at = |x: usize, y: usize| (y * 1440 + x) * 4;
+    let contents = pixel_at(360, 370);
+    let outside = pixel_at(5, 370);
+    assert_ne!(pixels[contents..contents + 4], pixels[outside..outside + 4]);
+    activate(&mut tester, SemanticRole::Button, "Actions");
+    tester.advance(Duration::from_millis(45));
+    assert_ne!(render(&tester), pixels);
 }
 
 #[test]
@@ -225,5 +260,25 @@ fn material_buttons_keep_their_intrinsic_size_at_the_capture_viewport() {
             assert_eq!(pair[0][1], pair[1][1]);
             assert!(pair[0][2] < pair[1][0]);
         }
+    }
+}
+
+#[test]
+fn glass_switch_commits_indicator_drag_on_release_and_cancels_without_changing_value() {
+    let mut tester = viewer();
+    let bounds = tester
+        .semantics()
+        .node_by_role(SemanticRole::Switch, "Highlight", None)
+        .unwrap()
+        .bounds;
+    let start = bounds[0] + 9.;
+    let y = (bounds[1] + bounds[3]) * 0.5;
+    for (phase, checked) in [(PointerPhase::Cancel, false), (PointerPhase::Up, true)] {
+        pointer(&mut tester, PointerPhase::Down, start, y, true);
+        pointer(&mut tester, PointerPhase::Move, start + 24., y, true);
+        tester.advance(Duration::from_millis(100));
+        assert!(!tester.view().effects.controls.enabled);
+        pointer(&mut tester, phase, start + 24., y, false);
+        assert_eq!(tester.view().effects.controls.enabled, checked);
     }
 }

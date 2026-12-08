@@ -44,10 +44,7 @@ fn pointer(test: &mut TreeTester<App>, phase: PointerPhase, x: f64, id: u32) -> 
             buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
             modifiers: Default::default(),
             properties: PointerProperties {
-                id: PointerId {
-                    lo: id.into(),
-                    hi: 0,
-                },
+                id: PointerId { lo: id, hi: 0 },
                 ..Default::default()
             },
         }),

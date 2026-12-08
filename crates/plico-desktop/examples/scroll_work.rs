@@ -27,7 +27,7 @@ impl Demo {
                 .track_offset()
                 .show_with_viewport(ui, |ui, offset, maximum, _| {
                     std::hint::black_box((offset, maximum));
-                    self.rows(ui);
+                    ui.component(|ui: &mut Ui<'_>| self.rows(ui));
                 });
         } else {
             viewport.show(ui, |ui| {
@@ -35,15 +35,14 @@ impl Demo {
                     column()
                         .width_full()
                         .selectable(true)
-                        .show(ui, |ui| self.rows(ui));
+                        .show(ui, |ui| ui.component(|ui: &mut Ui<'_>| self.rows(ui)));
                 } else {
-                    self.rows(ui);
+                    ui.component(|ui: &mut Ui<'_>| self.rows(ui));
                 }
             });
         }
     }
 
-    #[component]
     #[rustfmt::skip]
     fn rows(&mut self, ui: &mut Ui<'_>) {
         let count = if self.split { 120 } else { self.labels.len() };
@@ -79,7 +78,7 @@ impl TreeView for Demo {
         self.calls += 1;
         if self.split {
             row().show(ui, |ui| {
-                self.scrolling_list(ui);
+                ui.component(|ui: &mut Ui<'_>| self.scrolling_list(ui));
                 column().size(250., 240.).shrink(0.).clip(true).show(ui, |ui| {
                     for (id, label) in self.labels.iter().enumerate().skip(120) {
                         column().key(id).height(24.).shrink(0.).show(ui, |ui| {
@@ -89,7 +88,9 @@ impl TreeView for Demo {
                 });
             });
         } else {
-            column().align(Align::Start).show(ui, |ui| self.scrolling_list(ui));
+            column().align(Align::Start).show(ui, |ui| {
+                ui.component(|ui: &mut Ui<'_>| self.scrolling_list(ui))
+            });
         }
     }
 }

@@ -89,7 +89,7 @@ impl<'a> DateInput<'a> {
     }
 
     /// Returns true when the selected date changed.
-    #[track_caller]
+
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         let day = *self.date;
         ui.local(|| State::new(day), |state, ui| self.declare(ui, state))
@@ -186,7 +186,6 @@ impl<'a> DateInput<'a> {
     }
 }
 
-#[track_caller]
 fn calendar_icon(ui: &mut Ui<'_>, size: f32) {
     canvas(size, draw_calendar_icon)
         .size(size, size)

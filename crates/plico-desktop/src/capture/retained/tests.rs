@@ -189,14 +189,15 @@ fn nested_external_surface_updates_even_with_an_unchanged_handle_and_revision() 
 #[ignore = "requires a working wgpu adapter"]
 fn equal_shader_commands_are_submitted_each_time() {
     struct Shader;
-    impl crate::HostView for Shader {
-        fn show(&mut self, cx: &mut plico::UiContext<'_>) {
-            plico::widgets::shader(cx, &plico::effects::fluid_dots())
-                .width(16.)
-                .height(16.);
+    impl plico_tree::TreeView for Shader {
+        fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
+            plico_tree::widgets::shader(&plico::effects::fluid_dots())
+                .size(16., 16.)
+                .show(ui)
+                .unwrap();
         }
     }
-    let mut source = crate::Source::with_clock(Shader, plico::VirtualClock::default());
+    let mut source = plico_tree::TreeSource::with_clock(Shader, plico::VirtualClock::default());
     let mut session = CaptureSession::default();
     for _ in 0..2 {
         session

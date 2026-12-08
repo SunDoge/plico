@@ -6,11 +6,11 @@ use std::{hash::Hash, time::Duration};
 use kurbo::{Affine, Rect};
 use peniko::{ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageSampler};
 use plico::{
-    Bitmap, ImageAsset, ImageFit,
+    Bitmap, ImageAsset, ImageFit, ImagePlacement,
     widgets::{NetImageOptions, NetImageSource, image_fade_opacity},
 };
 use plico_renderer::{
-    Scene, SemanticNode, SemanticRole,
+    PictureSource, Scene, SemanticNode, SemanticRole,
     corner_shape::corner_shape,
     image::{DecodeLimits, RasterImage},
     style::CornerRadii,
@@ -42,29 +42,22 @@ fn paint_image_data(
     scene: &mut Scene,
     image_data: &ImageData,
     style: &BoxStyle,
-    cover: bool,
+    placement: ImagePlacement,
     rect: Rect,
     alpha: f32,
 ) {
-    let iw = f64::from(image_data.width);
-    let ih = f64::from(image_data.height);
-    if iw <= 0. || ih <= 0. {
-        return;
+    let art = [image_data.width as f32, image_data.height as f32];
+    if let Some(content) = placement.destination(rect, art) {
+        paint_image_rects(
+            scene,
+            image_data,
+            style,
+            rect,
+            content,
+            alpha,
+            placement.grayscale,
+        );
     }
-    let rw = rect.width();
-    let rh = rect.height();
-    let scale = if cover {
-        (rw / iw).max(rh / ih)
-    } else {
-        (rw / iw).min(rh / ih)
-    };
-    let dw = iw * scale;
-    let dh = ih * scale;
-    let dx = rect.x0 + (rw - dw) * 0.5;
-    let dy = rect.y0 + (rh - dh) * 0.5;
-
-    let content = Rect::new(dx, dy, dx + dw, dy + dh);
-    paint_image_rects(scene, image_data, style, rect, content, alpha);
 }
 
 fn paint_image_rects(
@@ -74,37 +67,73 @@ fn paint_image_rects(
     rect: Rect,
     content: Rect,
     alpha: f32,
+    grayscale: bool,
 ) {
-    let clip = corner_shape(
-        rect,
-        CornerRadii::uniform(style.radius),
-        style.corner_smoothing,
-    );
-    scene.push_clip_layer(Affine::IDENTITY, &clip);
+    let visible = rect.intersect(content);
+    if visible.width() <= 0. || visible.height() <= 0. {
+        return;
+    }
+    let clipped = visible != content || style.radius > 0.;
+    if clipped {
+        let clip = corner_shape(
+            visible,
+            CornerRadii::uniform(style.radius),
+            style.corner_smoothing,
+        );
+        scene.push_clip_layer(Affine::IDENTITY, &clip);
+    }
     let transform = Affine::translate(content.origin().to_vec2())
         * Affine::scale_non_uniform(
             content.width() / f64::from(image_data.width),
             content.height() / f64::from(image_data.height),
         );
-    scene.draw_image(
-        ImageBrush {
-            image: image_data,
-            sampler: ImageSampler {
-                alpha,
-                ..ImageSampler::default()
-            },
+    let brush = ImageBrush {
+        image: image_data,
+        sampler: ImageSampler {
+            alpha,
+            ..ImageSampler::default()
         },
-        transform,
-    );
-    scene.pop_layer();
+    };
+    if grayscale {
+        scene.draw_grayscale_picture(PictureSource::Bitmap(brush.to_owned()), transform);
+    } else {
+        scene.draw_image(brush, transform);
+    }
+    if clipped {
+        scene.pop_layer();
+    }
 }
+
+macro_rules! picture_placement_methods {
+    () => {
+        /// Scale or crop the artwork within its layout bounds.
+        pub fn fit(mut self, fit: plico::ImageFit) -> Self {
+            self.placement.fit = fit;
+            self
+        }
+
+        /// Set the placement of the artwork within its layout bounds.
+        pub fn object_position(mut self, x: f32, y: f32) -> Self {
+            self.placement.position = [x, y];
+            self
+        }
+
+        /// Convert the sampled colors to grayscale while preserving alpha.
+        pub fn grayscale(mut self, grayscale: bool) -> Self {
+            self.placement.grayscale = grayscale;
+            self
+        }
+    };
+}
+
+pub(super) use picture_placement_methods;
 
 pub struct BitmapWidget {
     bitmap: Bitmap,
     image_data: ImageData,
     label: Option<String>,
     style: BoxStyle,
-    cover: bool,
+    placement: ImagePlacement,
 }
 
 impl Widget for BitmapWidget {
@@ -123,7 +152,7 @@ impl Widget for BitmapWidget {
             scene,
             &self.image_data,
             &self.style,
-            self.cover,
+            self.placement,
             cx.rect(),
             1.,
         );
@@ -146,7 +175,7 @@ pub struct BitmapView<'a> {
     bitmap: &'a Bitmap,
     label: Option<String>,
     style: BoxStyle,
-    cover: bool,
+    placement: ImagePlacement,
 }
 
 impl<'a> BitmapView<'a> {
@@ -157,9 +186,14 @@ impl<'a> BitmapView<'a> {
         self
     }
 
-    pub fn cover(mut self, cover: bool) -> Self {
-        self.cover = cover;
-        self
+    picture_placement_methods!();
+
+    pub fn cover(self, cover: bool) -> Self {
+        self.fit(if cover {
+            ImageFit::Cover
+        } else {
+            ImageFit::Contain
+        })
     }
 
     pub fn aria_label(mut self, label: impl Into<String>) -> Self {
@@ -167,7 +201,6 @@ impl<'a> BitmapView<'a> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) {
         let _ = ui.widget(self);
     }
@@ -189,7 +222,7 @@ impl WidgetSpec for BitmapView<'_> {
                 image_data,
                 label: self.label,
                 style: self.style,
-                cover: self.cover,
+                placement: self.placement,
             },
             (),
         )
@@ -198,6 +231,9 @@ impl WidgetSpec for BitmapView<'_> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         if widget.bitmap != *self.bitmap {
+            if widget.bitmap.dimensions() != self.bitmap.dimensions() {
+                dirty |= DirtyFlags::LAYOUT;
+            }
             widget.bitmap = self.bitmap.clone();
             widget.image_data = make_image_data(self.bitmap);
             dirty |= DirtyFlags::PAINT;
@@ -206,10 +242,13 @@ impl WidgetSpec for BitmapView<'_> {
             widget.label = self.label;
             dirty |= DirtyFlags::ACCESS;
         }
-        if widget.style != self.style || widget.cover != self.cover {
+        if widget.style != self.style {
             widget.style = self.style;
-            widget.cover = self.cover;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if widget.placement != self.placement {
+            widget.placement = self.placement;
+            dirty |= DirtyFlags::PAINT;
         }
         (dirty, ())
     }
@@ -223,7 +262,7 @@ pub fn bitmap(frame: &Bitmap) -> BitmapView<'_> {
         bitmap: frame,
         label: None,
         style: BoxStyle::default(),
-        cover: false,
+        placement: ImagePlacement::default(),
     }
 }
 
@@ -235,7 +274,7 @@ pub struct ImageAssetWidget {
     shared_revision: u64,
     label: Option<String>,
     style: BoxStyle,
-    cover: bool,
+    placement: ImagePlacement,
 }
 
 impl ImageAssetWidget {
@@ -268,10 +307,18 @@ impl Widget for ImageAssetWidget {
         if let Some(shared) = &self.shared
             && let Some(data) = &self.image_data
             && let Some((clip, content)) =
-                shared.sample(cx, [data.width as f32, data.height as f32], self.cover)
+                shared.sample(cx, [data.width as f32, data.height as f32], self.placement)
         {
             let mut flight = Scene::new();
-            paint_image_rects(&mut flight, data, &self.style, clip, content, 1.);
+            paint_image_rects(
+                &mut flight,
+                data,
+                &self.style,
+                clip,
+                content,
+                1.,
+                self.placement.grayscale,
+            );
             cx.paint_image_flight(flight);
             return;
         }
@@ -281,7 +328,7 @@ impl Widget for ImageAssetWidget {
             self.image_data.as_ref(),
             false,
             |scene, data, bounds, alpha, _| {
-                paint_image_data(scene, data, &self.style, self.cover, bounds, alpha);
+                paint_image_data(scene, data, &self.style, self.placement, bounds, alpha);
             },
         );
     }
@@ -302,7 +349,7 @@ pub struct ImageView<'a> {
     key: Option<Key>,
     asset: &'a ImageAsset,
     style: BoxStyle,
-    cover: bool,
+    placement: ImagePlacement,
     label: Option<String>,
     shared: Option<SharedImage>,
     animate: bool,
@@ -317,9 +364,14 @@ impl<'a> ImageView<'a> {
         self
     }
 
-    pub fn cover(mut self, cover: bool) -> Self {
-        self.cover = cover;
-        self
+    picture_placement_methods!();
+
+    pub fn cover(self, cover: bool) -> Self {
+        self.fit(if cover {
+            ImageFit::Cover
+        } else {
+            ImageFit::Contain
+        })
     }
 
     pub fn aria_label(mut self, label: impl Into<String>) -> Self {
@@ -339,13 +391,12 @@ impl<'a> ImageView<'a> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) {
         self.show_id(ui);
     }
 
     /// Mount the image and return its layout identity for geometry queries.
-    #[track_caller]
+
     pub fn show_id(mut self, ui: &mut Ui<'_>) -> crate::NodeId {
         self.now = ui.now();
         ui.widget(self).0
@@ -371,7 +422,7 @@ impl WidgetSpec for ImageView<'_> {
                 shared: self.shared,
                 label: self.label,
                 style: self.style,
-                cover: self.cover,
+                placement: self.placement,
             },
             (),
         )
@@ -400,10 +451,13 @@ impl WidgetSpec for ImageView<'_> {
             widget.label = self.label;
             dirty |= DirtyFlags::ACCESS;
         }
-        if widget.style != self.style || widget.cover != self.cover {
+        if widget.style != self.style {
             widget.style = self.style;
-            widget.cover = self.cover;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if widget.placement != self.placement {
+            widget.placement = self.placement;
+            dirty |= DirtyFlags::PAINT;
         }
         (dirty, ())
     }
@@ -416,7 +470,7 @@ pub fn image(asset: &ImageAsset) -> ImageView<'_> {
         key: None,
         asset,
         style: BoxStyle::default(),
-        cover: false,
+        placement: ImagePlacement::default(),
         label: None,
         shared: None,
         animate: false,
@@ -506,27 +560,19 @@ impl Widget for NetImageWidget {
             scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, color, None, &shape);
             return;
         };
-        let cover = self.options.fit == ImageFit::Cover;
+        let placement = ImagePlacement {
+            fit: self.options.fit,
+            ..ImagePlacement::default()
+        };
         match decoded {
             DecodedNetImage::Raster(data) => {
-                paint_image_data(scene, data, &self.style, cover, rect, self.opacity);
+                paint_image_data(scene, data, &self.style, placement, rect, self.opacity);
             }
             DecodedNetImage::Svg(svg) => {
-                let [iw, ih] = svg.size();
-                if iw <= 0. || ih <= 0. {
+                let size = svg.size();
+                let Some(content) = placement.destination(rect, size) else {
                     return;
-                }
-                let rw = rect.width();
-                let rh = rect.height();
-                let scale = if cover {
-                    (rw / f64::from(iw)).max(rh / f64::from(ih))
-                } else {
-                    (rw / f64::from(iw)).min(rh / f64::from(ih))
                 };
-                let dw = f64::from(iw) * scale;
-                let dh = f64::from(ih) * scale;
-                let dx = rect.x0 + (rw - dw) * 0.5;
-                let dy = rect.y0 + (rh - dh) * 0.5;
                 let clip = corner_shape(
                     rect,
                     CornerRadii::uniform(self.style.radius),
@@ -542,7 +588,11 @@ impl Widget for NetImageWidget {
                         None,
                     );
                 }
-                let transform = Affine::translate((dx, dy)) * Affine::scale(scale);
+                let transform = Affine::translate(content.origin().to_vec2())
+                    * Affine::scale_non_uniform(
+                        content.width() / f64::from(size[0]),
+                        content.height() / f64::from(size[1]),
+                    );
                 scene.draw_svg(svg.document().clone(), transform);
                 if self.opacity < 1. {
                     scene.pop_layer();
@@ -587,7 +637,6 @@ impl<'a> NetImage<'a> {
         self
     }
 
-    #[track_caller]
     pub fn show(mut self, ui: &mut Ui<'_>) {
         let opacity = self
             .source

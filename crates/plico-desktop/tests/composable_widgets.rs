@@ -2,12 +2,13 @@
 mod key_events;
 #[path = "../../../tests/support/pointer.rs"]
 mod pointer_events;
-use plico::prelude::*;
-use plico_desktop::{HostView, Source};
+use kurbo::Shape;
+use plico::SvgAsset;
 use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
-    TextContext, UiEvent,
+    FrameSource, Modifiers, PaintCommand, Point, PointerButton, PointerPhase, Scene,
+    SemanticAction, SemanticRole, TextContext, UiEvent,
 };
+use plico_tree::prelude::*;
 static ICON: SvgAsset = SvgAsset::new(
     r##"<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"><path d="M1 1h16v16H1Z" fill="#ffffff"/></svg>"##,
 );
@@ -16,24 +17,24 @@ struct Demo {
     count: usize,
     disabled: bool,
 }
-impl HostView for Demo {
-    #[component]
-    fn show(&mut self, ui: &mut UiContext) {
-        if button(ui)
-            .text("Save")
-            .primary()
-            .disabled(self.disabled)
-            .children(|ui| {
-                svg(ui, &ICON).size(18., 18.);
-                text(ui, "Save content");
-            })
-            .response
-            .clicked()
-        {
-            self.count += 1;
-        }
-        button_base(ui, "Bare action").children(|ui| {
-            text(ui, "Bare content");
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().align(Align::Start).show(ui, |ui| {
+            if button("Save")
+                .primary()
+                .disabled(self.disabled)
+                .show_children(ui, |ui| {
+                    svg(&ICON).size(18., 18.).show(ui);
+                    text("Save content").show(ui);
+                })
+                .response
+                .clicked()
+            {
+                self.count += 1;
+            }
+            button_base("Bare action").show_children(ui, |ui| {
+                text("Bare content").show(ui);
+            });
         });
     }
 }
@@ -51,17 +52,22 @@ fn key(value: &str) -> UiEvent {
 }
 #[test]
 fn clicking_an_svg_child_and_keyboard_activation_target_the_composite_parent() {
-    let mut s = Source::new(Demo::default());
+    let mut s = TreeSource::new(Demo::default());
+    s.set_semantics_enabled(true);
     let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 320, 200);
-    let icon = s
-        .placed_nodes()
+    let mut scene = Scene::new();
+    s.render_frame(&mut scene, &mut tcx, (320, 200), 1.)
+        .unwrap();
+    let flattened = scene.flattened();
+    let transform = flattened
+        .commands
         .iter()
-        .find(|n| n.paint.svg.is_some())
-        .unwrap()
-        .rect;
-    let x = ((icon[0] + icon[2]) / 2.) as f64;
-    let y = ((icon[1] + icon[3]) / 2.) as f64;
+        .find_map(|command| match command {
+            PaintCommand::Svg { transform, .. } => Some(*transform),
+            _ => None,
+        })
+        .unwrap();
+    let kurbo::Point { x, y } = transform * kurbo::Point::new(9., 9.);
     s.handle_event(pointer(PointerPhase::Down, x, y));
     s.handle_event(pointer(PointerPhase::Up, x, y));
     s.build_frame(&mut tcx, 320, 200);
@@ -95,27 +101,31 @@ fn clicking_an_svg_child_and_keyboard_activation_target_the_composite_parent() {
 }
 #[test]
 fn headless_button_has_no_implicit_background_or_control_padding() {
-    let mut s = Source::new(Demo::default());
+    let mut s = TreeSource::new(Demo::default());
+    s.set_semantics_enabled(true);
     let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 320, 200);
+    let mut scene = Scene::new();
+    s.render_frame(&mut scene, &mut tcx, (320, 200), 1.)
+        .unwrap();
     let semantics = s.semantics();
-    let bare = semantics
-        .node_by_role(SemanticRole::Button, "Bare action", None)
-        .unwrap();
-    let p = s
-        .placed_nodes()
-        .iter()
-        .find(|p| p.rect == bare.bounds && p.depth == 1)
-        .unwrap();
-    assert!(p.paint.background.is_none());
-    assert!(p.rect[3] - p.rect[1] < 36.);
-    let text = s
-        .placed_nodes()
-        .iter()
-        .find(|n| n.paint.text.as_deref() == Some("Save content"))
-        .unwrap();
-    assert_eq!(
-        text.paint.text_color,
-        peniko::Color::from_rgb8(255, 255, 255)
-    );
+    let bounds = |label| {
+        let [x0, y0, x1, y1] = semantics
+            .node_by_role(SemanticRole::Button, label, None)
+            .unwrap()
+            .bounds;
+        kurbo::Rect::new(x0.into(), y0.into(), x1.into(), y1.into())
+    };
+    let bare = bounds("Bare action");
+    let save = bounds("Save");
+    let commands = scene.flattened().commands;
+    assert!(bare.height() < 36.);
+    assert!(!commands.iter().any(|command| {
+        matches!(command, PaintCommand::Fill { transform, shape, .. }
+            if transform.transform_rect_bbox(shape.bounding_box()) == bare)
+    }));
+    let on_accent = plico_tree::style::resolve_color(s.tree.theme(), Color::OnAccent);
+    assert!(commands.iter().any(|command| {
+        matches!(command, PaintCommand::GlyphRun { transform, brush: peniko::Brush::Solid(color), .. }
+            if *color == on_accent && save.contains(*transform * kurbo::Point::ORIGIN))
+    }));
 }

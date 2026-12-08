@@ -60,7 +60,6 @@ fn write_buffer(buffer: &TextBuffer, text: &str) {
     }
 }
 
-#[track_caller]
 fn suggestions(
     cx: &mut UiContext<'_>,
     label: &str,

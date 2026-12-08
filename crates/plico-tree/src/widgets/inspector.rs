@@ -1,19 +1,25 @@
 //! Docked element inspector panel for `plico-tree`.
 
-use std::cell::Cell;
-use std::rc::Rc;
+mod diagnostics;
+mod outline;
+pub(crate) mod picker;
 
-use plico::{Color, CursorStyle, Position};
+use std::{cell::Cell, collections::HashMap, rc::Rc};
+
+use outline::Outline;
+use picker::Picker;
+
+use plico::{Color, CursorStyle, Direction, KeyEvent, Modifiers, Position, Shortcut};
 use plico_renderer::{PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 use taffy::{
     Dimension, Display as TaffyDisplay, FlexDirection, LengthPercentageAuto,
     Position as TaffyPosition, Style as TaffyStyle,
 };
 
-use crate::widgets::{column, row, tabs, text, toggle_button, tree_item, tree_with_label};
+use crate::widgets::{column, row, tabs, toggle_button, tree_with_label};
 use crate::{
-    AccessCx, Align, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Scene,
-    Size, Ui, Widget, WidgetSpec,
+    AccessCx, Align, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, NodeId, PaintCx,
+    Scene, Size, Ui, Widget, WidgetSpec,
 };
 
 const MIN_PANEL: f32 = 260.;
@@ -25,9 +31,9 @@ struct InspectorState {
     requested_width: Rc<Cell<f32>>,
     tab: usize,
     rtl: bool,
-    picking: bool,
-    selected: usize,
-    root_open: bool,
+    picker: Rc<Cell<Picker>>,
+    selected: Option<NodeId>,
+    expanded: HashMap<NodeId, bool>,
 }
 
 impl Default for InspectorState {
@@ -36,9 +42,9 @@ impl Default for InspectorState {
             requested_width: Rc::new(Cell::new(DEFAULT_WIDTH)),
             tab: 0,
             rtl: false,
-            picking: false,
-            selected: 0,
-            root_open: true,
+            picker: Rc::default(),
+            selected: None,
+            expanded: HashMap::new(),
         }
     }
 }
@@ -51,85 +57,158 @@ fn panel_width(available: f32, requested: f32) -> f32 {
     }
 }
 
+/// Window-level shortcuts for a docked inspector.
+#[derive(Default)]
+pub struct InspectorControls {
+    open: bool,
+    toggle_picker: bool,
+}
+
+impl InspectorControls {
+    pub fn handle_key(&mut self, event: &KeyEvent) -> bool {
+        let toggle = if cfg!(target_os = "macos") {
+            Shortcut::new("i", Modifiers::META.union(Modifiers::ALT))
+        } else {
+            Shortcut::primary("i").shift()
+        };
+        if Shortcut::new("F12", Modifiers::empty()).matches(event) || toggle.matches(event) {
+            self.open = !self.open;
+            self.toggle_picker = false;
+        } else if Shortcut::primary("c").shift().matches(event) {
+            self.open = true;
+            self.toggle_picker = !self.toggle_picker;
+        } else {
+            return false;
+        }
+        true
+    }
+
+    pub fn show<R>(&mut self, ui: &mut Ui<'_>, content: impl FnOnce(&mut Ui<'_>) -> R) -> R {
+        dock(
+            ui,
+            self.open,
+            std::mem::take(&mut self.toggle_picker),
+            content,
+        )
+    }
+}
+
 /// Declare a bounded content area with an optional docked element inspector.
-#[track_caller]
-#[rustfmt::skip]
+
 pub fn inspector<R>(ui: &mut Ui<'_>, open: bool, content: impl FnOnce(&mut Ui<'_>) -> R) -> R {
+    dock(ui, open, false, content)
+}
+
+#[rustfmt::skip]
+fn dock<R>(
+    ui: &mut Ui<'_>,
+    open: bool,
+    toggle_picker: bool,
+    content: impl FnOnce(&mut Ui<'_>) -> R,
+) -> R {
     let available = ui.viewport_size()[0].max(1.);
     ui.local(InspectorState::default, |state, ui| {
         let requested_handle = Rc::clone(&state.requested_width);
         let width = panel_width(available, state.requested_width.get());
         let leading = (available - width).max(0.);
         row().size_full().align(Align::Stretch).position(Position::Relative).show(ui, |ui| {
-            let result = column().grow(1.).width(0.).min_width(0.).clip(true).show(ui, content).inner;
-            if open {
-                column().shrink(0.).width(width).min_width(0.).padding(8.).gap(6.).background(Color::Panel)
-                    .show(ui, |ui| {
-                        row().gap(6.).align(Align::Center).show(ui, |ui| {
-                            if toggle_button("Pick element", &mut state.picking).show(ui)
-                                && state.picking
-                            {
-                                state.tab = 0;
-                            }
-                            toggle_button("RTL", &mut state.rtl).show(ui);
-                        });
-                        tabs(&mut state.tab, &["Elements", "Performance", "Issues"]).show(ui);
-                        match state.tab {
-                            0 => {
-                                tree_with_label(ui, "Elements", |ui| {
-                                    if tree_item(
-                                        ui,
-                                        "Root",
-                                        state.selected == 0,
-                                        Some(&mut state.root_open),
-                                        0,
-                                        |ui| {
-                                            text("Root").show(ui);
-                                        },
-                                    ).clicked()
-                                    {
-                                        state.selected = 0;
-                                    }
-                                    if state.root_open
-                                        && tree_item(
-                                            ui,
-                                            "Content",
-                                            state.selected == 1,
-                                            None,
-                                            1,
-                                            |ui| {
-                                                text("Content").show(ui);
-                                            },
-                                        ).clicked()
-                                    {
-                                        state.selected = 1;
-                                    }
-                                });
-                            }
-                            1 => {
-                                column().gap(6.).padding(4.).show(ui, |ui| {
-                                    text("Waiting for frame samples").color(Color::Muted).show(ui);
-                                    text("Slowest").weight(600).show(ui);
-                                });
-                            }
-                            _ => {
-                                column().gap(6.).padding(4.).show(ui, |ui| {
-                                    text("No issues so far.").color(Color::Muted).show(ui);
-                                });
-                            }
+            let inherited = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+            let direction = if open && state.rtl { Direction::Rtl } else { inherited };
+            let (root, result) = column().grow(1.).width(0.).min_width(0.).clip(true).direction(direction)
+                .show_id(ui, |ui| ui.provide(direction, content));
+            if !open {
+                if ui.tree.inspector_picker.as_ref().is_some_and(|(id, _)| *id == root) {
+                    ui.tree.inspector_picker = None;
+                }
+                state.picker.set(Picker::default());
+                state.selected = None;
+                state.expanded.clear();
+                return result.inner;
+            }
+
+            let mut pick = state.picker.get();
+            if toggle_picker {
+                pick.active = !pick.active;
+                pick.hovered = None;
+                state.tab = 0;
+            }
+            let outline = Outline::snapshot(ui.tree, root, true);
+            state.expanded.retain(|id, _| ui.tree.get_pod(*id).is_some());
+            state.selected = state.selected.filter(|id| ui.tree.contains_node(root, *id));
+            if let Some(target) = pick.selected.take()
+                && let Some(outline) = &outline
+                && outline.reveal(target, &mut state.expanded)
+            {
+                state.selected = Some(target);
+            }
+            highlight(ui, root, pick.hovered.or(state.selected));
+            column().shrink(0.).width(width).min_width(0.).padding(8.).gap(6.).background(Color::Panel)
+                .show(ui, |ui| {
+                    row().gap(6.).align(Align::Center).show(ui, |ui| {
+                        if toggle_button("Pick element", &mut pick.active).show(ui) {
+                            state.tab = 0;
+                            pick.hovered = None;
+                            ui.request_rebuild();
+                        }
+                        if toggle_button("RTL", &mut state.rtl).show(ui) {
+                            ui.request_rebuild();
                         }
                     });
-                if available >= NARROW {
-                    ui.widget(InspectorDividerSpec {
-                        available,
-                        leading,
-                        requested: requested_handle,
-                    });
-                }
+                    tabs(&mut state.tab, &["Elements", "Performance", "Issues"]).show(ui);
+                    match state.tab {
+                        0 => {
+                            crate::widgets::scroll().grow(1.).width_full().show(ui, |ui| {
+                                tree_with_label(ui, "Elements", |ui| {
+                                    if let Some(outline) = &outline {
+                                        outline.show(ui, &mut state.selected, &mut state.expanded, 0);
+                                    }
+                                });
+                            });
+                            if let Some(target) = state.selected
+                                && let Some(node) =
+                                    outline.as_ref().and_then(|outline| outline.find(target))
+                            {
+                                diagnostics::selection(ui, target, &node.name);
+                            }
+                        }
+                        1 => diagnostics::performance(ui, root),
+                        _ => diagnostics::issues(ui, root),
+                    }
+                });
+            state.picker.set(pick);
+            if pick.active {
+                ui.tree.inspector_picker = Some((root, Rc::clone(&state.picker)));
+            } else if ui.tree.inspector_picker.as_ref().is_some_and(|(id, _)| *id == root) {
+                ui.tree.inspector_picker = None;
             }
-            result
+            if available >= NARROW {
+                ui.widget(InspectorDividerSpec {
+                    available,
+                    leading,
+                    requested: requested_handle,
+                });
+            }
+            result.inner
         }).inner
     })
+}
+
+fn highlight(ui: &mut Ui<'_>, root: NodeId, target: Option<NodeId>) {
+    let Some(target) = target else { return };
+    let (Some(bounds), Some(content), Some(dock)) =
+        (ui.rect_of(target), ui.rect_of(root), ui.rect_of(ui.parent))
+    else {
+        return;
+    };
+    let rect = bounds.intersect(content);
+    if rect.width() > 0. && rect.height() > 0. {
+        column()
+            .key("inspector-highlight")
+            .absolute((rect.x0 - dock.x0) as f32, (rect.y0 - dock.y0) as f32)
+            .size(rect.width() as f32, rect.height() as f32)
+            .border(1.5, Color::Accent)
+            .show(ui, |_| {});
+    }
 }
 
 struct InspectorDividerSpec {

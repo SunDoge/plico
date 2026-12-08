@@ -15,10 +15,6 @@ impl ComponentPreview {
         PREVIEWS.iter().map(|(slug, _)| *slug)
     }
 
-    pub fn retained_slugs() -> impl ExactSizeIterator<Item = &'static str> {
-        Self::slugs()
-    }
-
     pub fn labels() -> &'static [&'static str] {
         LABELS
     }
@@ -47,14 +43,14 @@ impl ComponentPreview {
     }
 
     /// Owned-tree view used by standalone desktop and Web previews.
-    pub fn tree_view(self, theme: Theme) -> Option<PreviewView> {
-        Some(PreviewView {
-            preview: PREVIEWS[self.0].1,
+    pub fn tree_view(self, theme: Theme) -> PreviewView {
+        PreviewView {
+            preview: self,
             theme,
-        })
+        }
     }
 
-    pub fn show_retained(self, ui: &mut plico_tree::Ui<'_>) {
+    pub fn show(self, ui: &mut plico_tree::Ui<'_>) {
         use plico_tree::prelude::*;
         column()
             .size_full()
@@ -67,7 +63,7 @@ impl ComponentPreview {
 }
 
 pub struct PreviewView {
-    preview: TreePreviewFn,
+    preview: ComponentPreview,
     theme: Theme,
 }
 
@@ -83,13 +79,6 @@ impl plico_tree::TreeView for PreviewView {
     }
 
     fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
-        use plico_tree::prelude::*;
-        column()
-            .size_full()
-            .padding(16.)
-            .align(Align::Center)
-            .justify(Justify::Center)
-            .background(Color::Surface)
-            .show(ui, self.preview);
+        self.preview.show(ui);
     }
 }

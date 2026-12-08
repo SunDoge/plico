@@ -54,7 +54,7 @@ impl<'a> NativeMenuButton<'a> {
     }
 
     /// The item factory runs only on activation. Emits a command once when it is selected.
-    #[track_caller]
+
     pub fn show(
         self,
         ui: &mut Ui<'_>,

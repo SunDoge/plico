@@ -201,6 +201,12 @@ fn native_menu_preserves_an_existing_selection_and_rejects_stale_copy() {
     assert!(copy_enabled(&stale));
     test.source.update(|view| view.updated = true);
     test.frame();
+    assert!(test.source.selected_text().is_none());
+    // A fresh selection in the replaced document still cannot service the old menu.
+    for _ in 0..2 {
+        send(&mut test, PointerPhase::Down, word);
+        send(&mut test, PointerPhase::Up, word);
+    }
     assert_eq!(test.source.selected_text().as_deref(), Some("Omega"));
     complete(&mut test, stale, "copy");
     assert!(test.source.take_effect().is_none());

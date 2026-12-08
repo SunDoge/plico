@@ -10,6 +10,7 @@ use crate::{
     widgets::{Button, Flex, box_, button::ChoiceNavigation, button_base, column, row, text},
 };
 
+mod glass_tabs;
 pub(super) mod underline;
 
 #[derive(Clone, Copy)]
@@ -84,7 +85,7 @@ impl<'a> Selection<'a> {
     }
 
     /// Render the themed group and report a committed change.
-    #[track_caller]
+
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
@@ -104,12 +105,22 @@ impl<'a> Selection<'a> {
             Appearance::Radio { horizontal: false } => column().gap(spacing * 2.),
         };
         let track = if self.glass_width.is_some() {
+            let contrast = if ui.theme().surface & 255 < 128 {
+                0.08
+            } else {
+                0.05
+            };
             row()
                 .height(48.)
                 .padding(4.)
                 .gap(4.)
                 .radius(24.)
-                .background(ui.theme().with_alpha(Color::Foreground, 0.08))
+                .background(ui.theme().with_alpha(Color::Foreground, contrast))
+        } else {
+            track
+        };
+        let track = if self.equal {
+            track.width_full()
         } else {
             track
         };
@@ -121,7 +132,10 @@ impl<'a> Selection<'a> {
                 track,
                 &mut |item, active| {
                     if let Some(width) = glass_width {
-                        item.width(width).height(40.).radius(20.)
+                        item.width(width)
+                            .height(40.)
+                            .radius(20.)
+                            .track_horizontal_drag()
                     } else {
                         themed_item(item, appearance, active, spacing, radius, direction)
                     }
@@ -150,7 +164,8 @@ impl<'a> Selection<'a> {
 
     /// Supply the track, item style, and item content while keeping standard
     /// selection, disabled handling, accessibility, and keyboard navigation.
-    #[track_caller]
+    /// An equal distribution uses the width set by the custom track.
+
     pub fn show_custom(
         self,
         ui: &mut Ui<'_>,
@@ -164,7 +179,7 @@ impl<'a> Selection<'a> {
     fn declare(
         self,
         ui: &mut Ui<'_>,
-        mut track: Flex,
+        track: Flex,
         style_item: &mut dyn FnMut(Button<'a>, bool) -> Button<'a>,
         content: &mut dyn FnMut(&mut Ui<'_>, &'a str, bool),
         underline: bool,
@@ -180,13 +195,10 @@ impl<'a> Selection<'a> {
             .chain(0..selected)
             .find(|&index| enabled(index));
         let (group_role, item_role) = self.appearance.roles();
-        track = track
+        let track = track
             .named_semantics(group_role, self.aria_label)
             .align(Align::Stretch)
             .shrink(0.);
-        if self.equal {
-            track = track.width_full();
-        }
         let rtl = ui.env::<Direction>() == Some(&Direction::Rtl);
         let reverse_display =
             rtl && !matches!(self.appearance, Appearance::Radio { horizontal: false });
@@ -201,16 +213,11 @@ impl<'a> Selection<'a> {
         let mut clicked = None;
         let mut ids = Vec::with_capacity(count);
         let (track_id, track) = track.show_id(ui, |ui| {
-            if let (Some(width), Some(selected)) = (self.glass_width, selected) {
-                let target = display_index(selected) as f32 * (width + 4.);
-                let position = ui.animate_to(target, plico::Animation::SNAPPY);
-                row()
-                    .absolute(4., 4.)
-                    .size(width, 40.)
-                    .radius(20.)
-                    .translate(position, 0.)
-                    .material(crate::LiquidGlass::regular())
-                    .show(ui, |_| {});
+            let lens = self.glass_width.map(|width| {
+                glass_tabs::Lens::sample(ui, width, count, selected.map(display_index))
+            });
+            if let Some(lens) = &lens {
+                lens.background(ui);
             }
             for slot in 0..count {
                 let index = display_index(slot);
@@ -238,20 +245,25 @@ impl<'a> Selection<'a> {
                     clicked = Some(index);
                 }
             }
+            if let Some(lens) = &lens {
+                lens.overlay(ui);
+            }
+            let release = lens.and_then(|lens| lens.released);
             let indicator = &mut ui
                 .current_widget_mut::<super::flex::FlexWidget>()
                 .expect("selection track is a Flex")
                 .underline;
-            if underline {
+            let paint_changed = if underline {
                 let target = selected.map(|index| ids[display_index(index)]);
                 indicator
                     .get_or_insert_with(Default::default)
                     .set_target(target)
             } else {
                 indicator.take().is_some()
-            }
+            };
+            (paint_changed, release)
         });
-        if track.inner {
+        if track.inner.0 {
             ui.tree.mark_dirty(track_id, DirtyFlags::PAINT);
         }
 
@@ -274,7 +286,12 @@ impl<'a> Selection<'a> {
                 })
                 .find(|&index| enabled(index))
         });
-        let chosen = moved.or(clicked);
+        let dropped = track.inner.1.and_then(|target| {
+            (0..count)
+                .filter(|&index| enabled(index))
+                .min_by_key(|&index| display_index(index).abs_diff(target))
+        });
+        let chosen = moved.or(dropped).or(clicked);
         if let Some(index) = chosen {
             ui.set_focus(ids[display_index(index)]);
         }
@@ -353,7 +370,7 @@ fn themed_label(ui: &mut Ui<'_>, label: &str, appearance: Appearance, active: bo
     }
 }
 
-fn selection_shadow(opacity: f32) -> Elevation {
+pub(super) fn selection_shadow(opacity: f32) -> Elevation {
     Elevation {
         contact: Some(plico::BoxShadow {
             offset_x: 0.,

@@ -44,7 +44,7 @@ struct InheritedLook(Look);
 struct CloseModalFlag(Rc<Cell<bool>>);
 
 /// Override the inherited mobile appearance for descendant mobile widgets.
-#[track_caller]
+
 pub fn with_look<R>(ui: &mut Ui<'_>, look: Look, content: impl FnOnce(&mut Ui<'_>) -> R) -> R {
     ui.provide(InheritedLook(look), content)
 }
@@ -81,7 +81,7 @@ pub(crate) fn is_cupertino(ui: &Ui<'_>, look: Look) -> bool {
 }
 
 /// Screen title with slots for navigation and actions at the two ends.
-#[track_caller]
+
 #[rustfmt::skip]
 pub fn top_bar(
     ui: &mut Ui<'_>,
@@ -112,7 +112,7 @@ pub fn top_bar(
 }
 
 /// Destination strip extending into the bottom safe area. Returns `true` on selection change.
-#[track_caller]
+
 #[rustfmt::skip]
 pub fn bottom_bar(
     ui: &mut Ui<'_>,
@@ -152,9 +152,9 @@ pub fn bottom_bar(
             let is_selected = index == current;
             let color = if is_selected { Color::Accent } else { Color::Muted };
             let indicator = !apple && is_selected;
-            let resp = button_base(item.label).choice(SemanticRole::Tab, false).selected(is_selected).grow(1.).width(0.)
-                .min_width(0.).height(if apple { 49. } else { 80. }).align(Align::Center).justify(Justify::Center)
-                .show_children(ui, |ui| {
+            let resp = button_base(item.label).key(index).choice(SemanticRole::Tab, false).selected(is_selected)
+                .grow(1.).width(0.).min_width(0.).height(if apple { 49. } else { 80. }).align(Align::Center)
+                .justify(Justify::Center).show_children(ui, |ui| {
                 column().align(Align::Center).justify(Justify::Center).gap(2.).show(ui, |ui| {
                     let holder = column().align(Align::Center).justify(Justify::Center)
                         .position(Position::Relative);
@@ -226,8 +226,8 @@ impl BottomBarListWidget {
                 ..plico::Edges::all(0.)
             },
             margin: plico::Edges {
-                bottom: -self.bottom,
-                ..plico::Edges::all(0.)
+                bottom: plico::Length::Px(-self.bottom),
+                ..plico::Edges::all(plico::Length::Px(0.))
             },
             ..crate::BoxStyle::default()
         }
@@ -314,7 +314,7 @@ impl Widget for BottomBarListWidget {
 }
 
 /// A 56-point floating action with platform-specific shape and touch feedback.
-#[track_caller]
+
 #[rustfmt::skip]
 pub fn floating_button(ui: &mut Ui<'_>, label: &str, asset: Option<&SvgAsset>, look: Look) -> bool {
     let apple = is_cupertino(ui, look);
@@ -355,7 +355,7 @@ impl Ripple {
 }
 
 /// Draw Material ink feedback inside a pressable parent container.
-#[track_caller]
+
 pub fn ink(ui: &mut Ui<'_>) {
     ui.widget(InkSpec);
 }
@@ -477,9 +477,16 @@ impl Widget for InkWidget {
 }
 
 /// Platform-sized switch with an animated track and thumb. Returns `true` on value change.
-#[track_caller]
+pub fn mobile_switch<'a>(
+    label: &'a str,
+    on: &'a mut bool,
+    look: Look,
+) -> impl crate::Component<Response = bool> + 'a {
+    crate::component_view(move |ui| show_mobile_switch(ui, label, on, look))
+}
+
 #[rustfmt::skip]
-pub fn mobile_switch(ui: &mut Ui<'_>, label: &str, on: &mut bool, look: Look) -> bool {
+fn show_mobile_switch(ui: &mut Ui<'_>, label: &str, on: &mut bool, look: Look) -> bool {
     let apple = is_cupertino(ui, look);
     let (width, height) = if apple { (51., 31.) } else { (52., 32.) };
     let progress = ui.animate_to(f32::from(*on), Animation::tween(Duration::from_millis(180), Easing::EaseOut));

@@ -12,6 +12,7 @@ pub struct ListsPage {
 
 impl ListsPage {
     #[rustfmt::skip]
+    #[plico_tree::component]
     pub fn show(&mut self, ui: &mut Ui<'_>, language: i18n::Language) {
         let l = i18n::catalog(language);
         column().gap(8.).show(ui, |ui| {
@@ -22,7 +23,6 @@ impl ListsPage {
             )).color(Color::Muted).show(ui);
         });
         panel(
-            ui,
             Some(&l.text("virtual-rows", "10,000 virtual rows")),
             Some(&l.text("only-the-visible-rows-are-built-scroll-to-explore",
                 "Only the visible rows are built. Scroll to explore.")),
@@ -49,6 +49,6 @@ impl ListsPage {
                     },
                 );
             },
-        );
+        ).show(ui);
     }
 }

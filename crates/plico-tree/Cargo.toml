@@ -10,8 +10,10 @@ kurbo.workspace = true
 parley.workspace = true
 peniko.workspace = true
 plico.workspace = true
+plico-macros = { path = "../plico-macros" }
 plico-motion.workspace = true
 plico-renderer.workspace = true
+serde.workspace = true
 taffy.workspace = true
 tracing = { workspace = true, optional = true }
 web-time = "1.1"

@@ -49,7 +49,6 @@ impl<'a> SearchField<'a> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> TextInputResponse {
         let radius = f32::from(ui.theme().metrics.radius);
         row()
@@ -126,7 +125,6 @@ pub fn find_bar(query: &mut String, current: usize, total: usize) -> FindBar<'_>
 }
 
 impl FindBar<'_> {
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> Option<FindAction> {
         use plico_renderer::SemanticRole;
         let spacing = f32::from(ui.theme().metrics.spacing);
@@ -200,7 +198,6 @@ impl FindBar<'_> {
     }
 }
 
-#[track_caller]
 fn magnifier(ui: &mut Ui<'_>) {
     canvas((), draw_magnifier)
         .size(16., 16.)

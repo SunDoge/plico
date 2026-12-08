@@ -2,33 +2,29 @@
 
 use std::sync::Arc;
 
-use plico::{InlineLink, InlineLinkMenuBuilder, UiContext};
+use plico::{InlineLink, InlineLinkMenuBuilder};
 
 pub type LinkHandler<'a> = &'a mut dyn FnMut(&str);
 pub type LinkMenuHandler<'a> = &'a mut dyn FnMut(&str, &str);
 pub type LinkPreview<'a> = &'a dyn Fn(&str) -> Option<String>;
-pub type LinkPreviewContent<'a> = Box<dyn FnOnce(&mut UiContext<'_>, &str) + 'a>;
+pub type LinkPreviewContent<'a> = Box<dyn FnOnce(&mut plico_tree::Ui<'_>, &str) + 'a>;
 pub type LinkPreviewFactory<'a> = &'a dyn Fn(&str) -> Option<LinkPreviewContent<'a>>;
 
-/// Optional activation, menu and preview callbacks for a Markdown view.
+/// Link activation, context menu and preview callbacks for a Markdown view.
 #[derive(Default)]
 pub struct LinkHandlers<'a> {
-    /// Handle every destination, including anchors and external links.
+    /// Receive every destination, including anchors, in place of default activation.
     pub on_link: Option<LinkHandler<'a>>,
-    /// Handle relative paths and queries. External URLs and fragment-only
-    /// links retain their default behavior.
+    /// Receive relative paths and queries. Anchors and external URLs use their default behavior.
     pub on_route: Option<LinkHandler<'a>>,
-    /// Build custom context menu items for a complete, non-fragment link.
-    /// The preview appends the standard editing commands.
-    pub menu: Option<InlineLinkMenuBuilder>,
-    /// Receive the destination and the selected custom command ID.
-    pub on_menu_command: Option<LinkMenuHandler<'a>>,
-    /// Supply custom tooltip text for a complete link. Returning None keeps
-    /// its title or default destination tip.
+    /// Override the visible tooltip without changing the link's accessible description.
     pub preview: Option<LinkPreview<'a>>,
-    /// Build an overlay from ordinary Plico widgets while the link is previewed.
-    /// Returning None falls back to the text tip.
+    /// Build a non-interactive tooltip from ordinary widgets. None preserves the text tip.
     pub preview_content: Option<LinkPreviewFactory<'a>>,
+    /// Build an inline link's context menu before the standard copy commands.
+    pub menu: Option<InlineLinkMenuBuilder>,
+    /// Receive the destination and original ID of a selected command.
+    pub on_menu_command: Option<LinkMenuHandler<'a>>,
 }
 
 #[derive(Clone, Copy)]

@@ -6,6 +6,7 @@ use crate::i18n;
 
 impl Game {
     #[rustfmt::skip]
+    #[component]
     pub(crate) fn show_retained(&mut self, ui: &mut Ui<'_>, language: i18n::Language) {
         let locale = i18n::catalog(language);
         self.time = ui.now();
@@ -26,8 +27,8 @@ impl Game {
                     row().justify(Justify::SpaceBetween).align(Align::Center).show(ui, |ui| {
                         text("2048").font_size(80. * scale).weight(800).color(INK).show(ui);
                         row().gap(6.).show(ui, |ui| {
-                            score(ui, "SCORE", self.score, scale, self.gained, elapsed);
-                            score(ui, "BEST", self.best, scale, 0, elapsed);
+                            ui.component(|ui| score(ui, "SCORE", self.score, scale, self.gained, elapsed));
+                            ui.component(|ui| score(ui, "BEST", self.best, scale, 0, elapsed));
                         });
                     });
                     row().justify(Justify::SpaceBetween).align(Align::Center).gap(10.).show(ui, |ui| {

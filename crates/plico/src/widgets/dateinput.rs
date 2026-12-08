@@ -15,7 +15,7 @@ struct DateEntry {
 /// Navigate the calendar without changing the bound date, or confirm a day
 /// to update it and close the popup. This entry point uses the regional week
 /// start. Use [`date_input_with`] to supply it explicitly.
-#[track_caller]
+
 pub fn date_input<'s>(
     cx: &mut UiContext,
     label: &'s str,
@@ -26,7 +26,7 @@ pub fn date_input<'s>(
 }
 
 /// [`date_input`] with an explicit first day of the week.
-#[track_caller]
+
 pub fn date_input_with<'s>(
     cx: &mut UiContext,
     label: &'s str,
@@ -39,7 +39,7 @@ pub fn date_input_with<'s>(
 
 /// A compact date button with an application-formatted caption and a stable
 /// accessible label. Browsing preserves the value; picking a new day closes it.
-#[track_caller]
+
 pub fn date_picker_button(
     cx: &mut UiContext,
     label: &str,
@@ -57,7 +57,6 @@ pub fn date_picker_button(
     )
 }
 
-#[track_caller]
 fn picker(
     cx: &mut UiContext,
     label: &str,

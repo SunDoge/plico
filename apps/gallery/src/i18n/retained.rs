@@ -20,6 +20,7 @@ impl Default for LocalizationPage {
 
 impl LocalizationPage {
     #[rustfmt::skip]
+    #[plico_tree::component]
     pub(crate) fn show(&mut self, ui: &mut Ui<'_>, language: Language) {
         let l = catalog(language);
         let third = CalendarDate::new(2026, 11, 3).unwrap();
@@ -32,7 +33,7 @@ impl LocalizationPage {
         });
         scroll().width_full().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
             column().width_full().gap(16.).padding_right(24.).show(ui, |ui| {
-                panel(ui, None, None, |ui| {
+                panel(None, None, |ui| {
                     let mut args = FluentArgs::new();
                     args.set("name", "Plico");
                     text(l.format("i18n-greeting", Some(&args)).expect("valid greeting")).font_size(24.).weight(650)
@@ -55,15 +56,15 @@ impl LocalizationPage {
                     text(l.number(1_234_567)).font_size(22.).weight(600).show(ui);
                     text(l.text("i18n-date", "Formatted date")).color(Color::Muted).show(ui);
                     text(l.date(third)).font_size(22.).weight(600).show(ui);
-                });
-                panel(ui, None, None, |ui| {
+                }).show(ui);
+                panel(None, None, |ui| {
                     text(l.text("i18n-scope", "A nested English scope")).font_size(17.).weight(600).show(ui);
                     calendar(&mut self.calendar).locale(catalog(Language::English)).week_start(WeekStart::Sunday)
                         .today(third).show(ui);
                     text(l.text("i18n-scope-description",
                         "This calendar stays English; the surrounding page follows your selection."))
                         .color(Color::Muted).show(ui);
-                });
+                }).show(ui);
             });
         });
     }

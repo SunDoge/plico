@@ -4,9 +4,7 @@ use plico_renderer::{EffectCompletion, EffectRequest};
 
 /// Adapt an ordinary application view to the native host contract.
 ///
-/// Most applications use this implicitly through their backend's `run_view`
-/// entry point. Implement [`HostView`] directly only when the application owns
-/// host capabilities such as services or native wakeups.
+/// Used by the v1 runtime to adapt a `plico::View` to [`HostView`].
 pub struct NativeView<V>(pub V);
 
 impl<V: plico::View> HostView for NativeView<V> {
@@ -22,7 +20,7 @@ impl<V: plico::View> HostView for NativeView<V> {
 /// Advanced host contract for native windows and retained frame sources.
 ///
 /// Ordinary applications implement `plico::View`; `plico-app-host` adapts
-/// `plico_dev::App` without coupling this runtime to the development protocol.
+/// the application’s view without coupling this runtime to the development protocol.
 /// `HostView` adds host effects and native wakeups.
 /// Consuming an event automatically requests a settling declaration.
 pub trait HostView {

@@ -4,10 +4,11 @@
 //! GPU, OS focus, pixel coordinates or sleeps are needed.
 mod clipboard;
 mod menu;
-pub use clipboard::TestClipboard;
-use clipboard::route_event;
-pub use menu::{native_menu_choice, native_menu_labels};
-use plico::ClipboardContent;
+pub use plico_renderer::testing::{
+    Command, Error, TestClipboard, dispatch, dispatch_with_modifiers, native_menu_choice,
+    native_menu_labels,
+};
+use plico_renderer::testing::{match_role, target_point};
 
 use crate::{HostView, Source};
 use plico::{ViewNode, VirtualClock};
@@ -16,12 +17,10 @@ use plico_renderer::platform::{
     event::{PointerId, PointerType},
 };
 use plico_renderer::{
-    EventResponse, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent,
-    PointerPhase, PointerProperties, Scene, SemanticAction, SemanticNode, SemanticRole,
-    SemanticSnapshot, TextContext, UiEvent, layout::PlacedNode,
+    EventResponse, FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
+    PointerProperties, Scene, SemanticNode, SemanticRole, SemanticSnapshot, TextContext, UiEvent,
+    layout::PlacedNode,
 };
-use serde::{Deserialize, Serialize};
-use snafu::Snafu;
 use std::{cell::RefCell, sync::Arc, time::Duration};
 
 fn is_control_role(role: SemanticRole) -> bool {
@@ -49,445 +48,6 @@ fn is_control_role(role: SemanticRole) -> bool {
             | SemanticRole::ColumnHeader
             | SemanticRole::ColorWell
     )
-}
-
-/// Value-only commands for a test transport. They never contain arena handles.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Command {
-    Snapshot,
-    /// Move the primary mouse pointer in window-logical pixels.
-    PointerMove {
-        x: f64,
-        y: f64,
-    },
-    /// Press the primary pointer at window-logical coordinates; release separately.
-    PointerDown {
-        x: f64,
-        y: f64,
-    },
-    /// Release the primary pointer, allowing intermediate pressed-state captures.
-    PointerUp {
-        x: f64,
-        y: f64,
-    },
-    /// Remove the pointer from the window (clears hover and pointer queries).
-    PointerLeave,
-    Click {
-        role: String,
-        label: String,
-        #[serde(default)]
-        occurrence: Option<usize>,
-    },
-    /// Primary mouse activation at the center of a named control. Unlike
-    /// [`Self::Click`], this validates that hit testing reaches that control.
-    PointerClick {
-        role: String,
-        label: String,
-        #[serde(default)]
-        occurrence: Option<usize>,
-    },
-    /// Secondary mouse activation at the center of a named control. Uses the
-    /// actual hit-testing route, never translates into a primary semantic click.
-    SecondaryClick {
-        role: String,
-        label: String,
-        #[serde(default)]
-        occurrence: Option<usize>,
-    },
-    Focus {
-        role: String,
-        label: String,
-        #[serde(default)]
-        occurrence: Option<usize>,
-    },
-    SetValue {
-        label: String,
-        value: f64,
-    },
-    SetExpanded {
-        label: String,
-        expanded: bool,
-    },
-    Text {
-        text: String,
-    },
-    Key {
-        key: String,
-    },
-    /// Full keyboard input for combinations, physical codes and repeat tests.
-    KeyEvent {
-        event: KeyEvent,
-    },
-}
-#[derive(Debug, Snafu)]
-pub enum Error {
-    #[snafu(display("{message}"))]
-    Menu { message: String },
-    #[snafu(display("unknown semantic role: {role}"))]
-    UnknownRole { role: String },
-    #[snafu(display(
-        "target {role} {label:?}: found {matches} matches (specify occurrence for repeated labels)"
-    ))]
-    Target {
-        role: String,
-        label: String,
-        matches: usize,
-    },
-    #[snafu(display("control rejected the requested action: {label}"))]
-    Rejected { label: String },
-    #[snafu(display("UI declaration failed: {message}"))]
-    Declaration { message: String },
-    #[snafu(display("invalid test viewport; dimensions must be nonzero"))]
-    Viewport,
-    #[snafu(display("pointer coordinates must be finite"))]
-    PointerPosition,
-    #[snafu(display("IME offset {offset} must be a UTF-16 character boundary inside the preedit"))]
-    ImeOffset { offset: usize },
-    #[snafu(display(
-        "target {role} {label:?} is not hit-testable at ({x:.1}, {y:.1}); hit {hit:?}"
-    ))]
-    PointerTarget {
-        role: String,
-        label: String,
-        x: f64,
-        y: f64,
-        hit: Option<u64>,
-    },
-    #[snafu(display("UI did not settle after {frames} deterministic frames"))]
-    DidNotSettle { frames: usize },
-    #[snafu(display("{contract} failed at frame {frame} (+{elapsed:?}): {detail}"))]
-    FrameContract {
-        contract: String,
-        frame: usize,
-        elapsed: Duration,
-        detail: String,
-    },
-    #[snafu(display("virtual clock overflow"))]
-    Clock,
-    #[snafu(display("incremental/full-replay mismatch in {surface}: {detail}"))]
-    Mismatch { surface: String, detail: String },
-}
-
-fn find_target<'a>(
-    tree: &'a SemanticSnapshot,
-    role: &str,
-    label: &str,
-    occurrence: Option<usize>,
-) -> Result<&'a SemanticNode, Error> {
-    let role =
-        SemanticRole::from_name(role).ok_or_else(|| Error::UnknownRole { role: role.into() })?;
-    find_by_role(tree, role, label, occurrence)
-}
-
-fn find_by_role<'a>(
-    tree: &'a SemanticSnapshot,
-    role: SemanticRole,
-    label: &str,
-    occurrence: Option<usize>,
-) -> Result<&'a SemanticNode, Error> {
-    match_role(tree.exposed_nodes().into_iter(), role, label, occurrence)
-}
-
-fn match_role<'a>(
-    nodes: impl Iterator<Item = &'a SemanticNode>,
-    role: SemanticRole,
-    label: &str,
-    occurrence: Option<usize>,
-) -> Result<&'a SemanticNode, Error> {
-    let mut matches =
-        nodes.filter(|node| node.role == role && node.label.as_deref() == Some(label));
-    let mut count = 0;
-    let mut first = None;
-    for node in &mut matches {
-        if occurrence == Some(count) {
-            return Ok(node);
-        }
-        first.get_or_insert(node);
-        count += 1;
-    }
-    if let Some(node) = first
-        && occurrence.is_none()
-        && count == 1
-    {
-        return Ok(node);
-    }
-    Err(Error::Target {
-        role: role.as_str().into(),
-        label: label.into(),
-        matches: count,
-    })
-}
-
-fn input_semantics(source: &impl FrameSource) -> Result<Arc<SemanticSnapshot>, Error> {
-    source.input_semantics().ok_or_else(|| Error::Declaration {
-        message: "a laid-out semantic snapshot is required to find the input target".into(),
-    })
-}
-
-fn target_point(
-    source: &impl FrameSource,
-    node: &SemanticNode,
-    button: PointerButton,
-) -> Result<Point, Error> {
-    let bounds = node.bounds;
-    let position = Point {
-        x: (f64::from(bounds[0]) + f64::from(bounds[2])) / 2.,
-        y: (f64::from(bounds[1]) + f64::from(bounds[3])) / 2.,
-    };
-    let valid_bounds = bounds.iter().all(|value| value.is_finite())
-        && bounds[2] > bounds[0]
-        && bounds[3] > bounds[1];
-    let hit = valid_bounds
-        .then(|| source.pointer_target(position, button))
-        .flatten();
-    if !hit.is_some_and(|(hit, owner)| hit == node.id || owner == Some(node.id)) {
-        return Err(Error::PointerTarget {
-            role: node.role.as_str().into(),
-            label: node.label.clone().unwrap_or_default(),
-            x: position.x,
-            y: position.y,
-            hit: hit.map(|(hit, _)| hit),
-        });
-    }
-    Ok(position)
-}
-
-fn pointer_click(
-    source: &mut impl FrameSource,
-    clipboard: &mut Option<&mut TestClipboard>,
-    role: &str,
-    label: &str,
-    occurrence: Option<usize>,
-    button: PointerButton,
-    modifiers: Modifiers,
-) -> Result<(), Error> {
-    let tree = input_semantics(source)?;
-    let target = find_target(&tree, role, label, occurrence)?;
-    let position = target_point(source, target, button)?;
-    route_event(
-        source,
-        clipboard,
-        UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Move,
-            position,
-            button: None,
-            buttons: 0,
-            modifiers,
-            properties: PointerProperties::default(),
-        }),
-    );
-    for phase in [PointerPhase::Down, PointerPhase::Up] {
-        route_event(
-            source,
-            clipboard,
-            UiEvent::Pointer(PointerEvent {
-                phase,
-                position,
-                button: Some(button),
-                buttons: if phase == PointerPhase::Down {
-                    match button {
-                        PointerButton::Primary => 1,
-                        PointerButton::Secondary => 2,
-                        _ => 0,
-                    }
-                } else {
-                    0
-                },
-                modifiers,
-                properties: PointerProperties::default(),
-            }),
-        );
-    }
-    Ok(())
-}
-
-/// Apply a shared command to an existing source, including the development host.
-/// The caller builds the resulting frame and owns transport/serialization.
-pub fn dispatch(
-    source: &mut impl FrameSource,
-    text: &mut TextContext,
-    command: &Command,
-) -> Result<(), Error> {
-    dispatch_with_modifiers(source, text, command, Modifiers::empty())
-}
-
-/// Apply a script command with modifiers attached to synthetic pointer events.
-pub fn dispatch_with_modifiers(
-    source: &mut impl FrameSource,
-    text: &mut TextContext,
-    command: &Command,
-    modifiers: Modifiers,
-) -> Result<(), Error> {
-    dispatch_with_pointer_modifiers(source, text, command, modifiers, &mut None)
-}
-
-fn dispatch_with_pointer_modifiers(
-    source: &mut impl FrameSource,
-    text: &mut TextContext,
-    command: &Command,
-    modifiers: Modifiers,
-    clipboard: &mut Option<&mut TestClipboard>,
-) -> Result<(), Error> {
-    source
-        .prepare_for_event(text)
-        .map_err(|error| Error::Declaration {
-            message: error.to_string(),
-        })?;
-    match command {
-        Command::Snapshot => {}
-        Command::PointerMove { x, y } => {
-            if !x.is_finite() || !y.is_finite() {
-                return Err(Error::PointerPosition);
-            }
-            route_event(
-                source,
-                clipboard,
-                UiEvent::Pointer(PointerEvent {
-                    phase: PointerPhase::Move,
-                    position: Point { x: *x, y: *y },
-                    button: None,
-                    buttons: u32::from(source.has_primary_pointer_capture()),
-                    modifiers,
-                    properties: PointerProperties::default(),
-                }),
-            );
-        }
-        Command::PointerDown { x, y } | Command::PointerUp { x, y } => {
-            if !x.is_finite() || !y.is_finite() {
-                return Err(Error::PointerPosition);
-            }
-            let down = matches!(command, Command::PointerDown { .. });
-            route_event(
-                source,
-                clipboard,
-                UiEvent::Pointer(PointerEvent {
-                    phase: if down {
-                        PointerPhase::Down
-                    } else {
-                        PointerPhase::Up
-                    },
-                    position: Point { x: *x, y: *y },
-                    button: Some(PointerButton::Primary),
-                    buttons: u32::from(down),
-                    modifiers,
-                    properties: PointerProperties::default(),
-                }),
-            );
-        }
-        Command::PointerLeave => {
-            route_event(
-                source,
-                clipboard,
-                UiEvent::Pointer(PointerEvent {
-                    phase: PointerPhase::Leave,
-                    position: Point { x: 0., y: 0. },
-                    button: None,
-                    buttons: 0,
-                    modifiers,
-                    properties: PointerProperties::default(),
-                }),
-            );
-        }
-        Command::SecondaryClick {
-            role,
-            label,
-            occurrence,
-        } => {
-            pointer_click(
-                source,
-                clipboard,
-                role,
-                label,
-                *occurrence,
-                PointerButton::Secondary,
-                modifiers,
-            )?;
-        }
-        Command::PointerClick {
-            role,
-            label,
-            occurrence,
-        } => {
-            pointer_click(
-                source,
-                clipboard,
-                role,
-                label,
-                *occurrence,
-                PointerButton::Primary,
-                modifiers,
-            )?;
-        }
-        Command::Click {
-            role,
-            label,
-            occurrence,
-        }
-        | Command::Focus {
-            role,
-            label,
-            occurrence,
-        } => {
-            let target = find_target(&*input_semantics(source)?, role, label, *occurrence)?.id;
-            let action = if matches!(command, Command::Click { .. }) {
-                SemanticAction::Click { target }
-            } else {
-                SemanticAction::Focus { target }
-            };
-            if !source.handle_semantic_action(action) {
-                return Err(Error::Rejected {
-                    label: label.clone(),
-                });
-            }
-        }
-        Command::SetValue { label, value } => {
-            let tree = input_semantics(source)?;
-            let mut target = find_by_role(&tree, SemanticRole::Slider, label, None);
-            for role in [SemanticRole::Separator, SemanticRole::SpinButton] {
-                if !matches!(target, Err(Error::Target { matches: 0, .. })) {
-                    break;
-                }
-                target = find_by_role(&tree, role, label, None);
-            }
-            let target = target?.id;
-            if !source.handle_semantic_action(SemanticAction::SetNumericValue {
-                target,
-                value: *value,
-            }) {
-                return Err(Error::Rejected {
-                    label: label.clone(),
-                });
-            }
-        }
-        Command::SetExpanded { label, expanded } => {
-            let target = find_target(&*input_semantics(source)?, "treeitem", label, None)?.id;
-            if !source.handle_semantic_action(SemanticAction::SetExpanded {
-                target,
-                expanded: *expanded,
-            }) {
-                return Err(Error::Rejected {
-                    label: label.clone(),
-                });
-            }
-        }
-        Command::Text { text } => {
-            route_event(source, clipboard, UiEvent::TextInput(text.clone()));
-        }
-        Command::KeyEvent { event } => {
-            route_event(source, clipboard, UiEvent::Key(event.clone()));
-        }
-        Command::Key { key } => {
-            for phase in [KeyPhase::Down, KeyPhase::Up] {
-                route_event(
-                    source,
-                    clipboard,
-                    UiEvent::Key(KeyEvent::logical(phase, key.clone(), Modifiers::empty())),
-                );
-            }
-        }
-    }
-    Ok(())
 }
 
 /// A headless application with an explicitly advanced clock. Layout and input
@@ -861,7 +421,11 @@ impl<V: HostView> Tester<V> {
             .map_err(|error| Error::Declaration {
                 message: error.to_string(),
             })?;
-        let response = route_event(&mut self.source, &mut self.clipboard.as_mut(), event);
+        let response = if let Some(clipboard) = &mut self.clipboard {
+            clipboard.dispatch_event(&mut self.source, event)
+        } else {
+            self.source.handle_event(event)
+        };
         self.frame()?;
         Ok(response)
     }
@@ -908,13 +472,11 @@ impl<V: HostView> Tester<V> {
         command: &Command,
         modifiers: Modifiers,
     ) -> Result<(), Error> {
-        dispatch_with_pointer_modifiers(
-            &mut self.source,
-            &mut self.text,
-            command,
-            modifiers,
-            &mut self.clipboard.as_mut(),
-        )?;
+        if let Some(clipboard) = &mut self.clipboard {
+            clipboard.dispatch(&mut self.source, &mut self.text, command, modifiers)?;
+        } else {
+            dispatch_with_modifiers(&mut self.source, &mut self.text, command, modifiers)?;
+        }
         self.frame()
     }
     pub fn snapshot(&self) -> SemanticSnapshot {

@@ -108,8 +108,21 @@ fn horizontal_scroll_snaps_once_after_the_gesture() {
         "pointer {p:?}, start {start}, wheel {after_wheel}, response {response:?}"
     );
     test.advance(Duration::from_millis(140));
+    assert_eq!(test.text_bounds("Page 2").unwrap().x0, after_wheel);
+    test.advance(Duration::from_millis(10));
+    assert!(
+        test.frame_pending(),
+        "the snap should start after the quiet interval"
+    );
+
+    test.advance(Duration::from_millis(80));
+    let halfway = test.text_bounds("Page 2").unwrap().x0;
+    assert!(halfway < after_wheel && halfway > start - 212.);
+    test.advance(Duration::from_millis(80));
     let end = test.text_bounds("Page 2").unwrap().x0;
     assert!((start - end - 212.).abs() < 1., "start {start}, end {end}");
+    test.advance(Duration::from_millis(160));
+    assert_eq!(test.text_bounds("Page 2").unwrap().x0, end);
 }
 
 #[test]

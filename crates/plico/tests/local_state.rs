@@ -30,6 +30,7 @@ fn local_state_survives_frames_is_keyed_and_unmount_resets_it() {
 }
 #[test]
 fn conditional_state_call_does_not_shift_following_slot() {
+    #[component]
     fn show(cx: &mut UiContext, extra: bool, out: &mut i32) {
         if extra {
             let _ = cx.state(String::new);

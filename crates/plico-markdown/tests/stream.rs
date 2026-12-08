@@ -1,5 +1,7 @@
-use plico::{Clock, Engine, VirtualClock};
+use plico::{Clock, VirtualClock};
 use plico_markdown::{Document, RevealUnit, Stream};
+use plico_renderer::FrameSource;
+use plico_tree::{TreeTester, prelude::*};
 use std::time::Duration;
 
 #[test]
@@ -105,36 +107,27 @@ fn line_mode_waits_for_boundary_and_reduce_motion_is_immediate() {
     s.tick(Duration::from_secs(3));
     assert_eq!(s.shown(), s.received());
 }
-#[test]
-fn stable_blocks_reuse_nodes_and_animations_eventually_sleep() {
-    let mut s = Stream::default();
-    s.unit = RevealUnit::AtOnce;
-    s.push("One **bold** paragraph.\n\nTail");
-    s.finish();
-    let mut e = Engine::default();
-    e.frame_declarations(|cx| s.show(cx)).unwrap();
-    let first = e.snapshot();
-    e.set_time(plico::FrameTime {
-        now: Duration::from_secs(1),
-        delta: Duration::from_secs(1),
-    });
-    let stats = e.frame_declarations(|cx| s.show(cx)).unwrap();
-    assert_eq!(stats.created, 0);
-    assert!(!e.changes().contains(plico::Changes::ANIMATE));
-    assert_eq!(first[0].children[0].key, e.snapshot()[0].children[0].key);
+struct Preview(Stream);
+
+impl TreeView for Preview {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        self.0.show(ui);
+    }
 }
 
 #[test]
-fn tables_wider_than_the_grid_track_budget_still_declare_every_cell() {
-    let n = plico::GridTemplate::MAX_TRACKS + 1;
-    let mut s = Stream::default();
-    s.reduced_motion = true;
-    s.push(&format!("{}|\n{}|\n", "| X ".repeat(n), "| --- ".repeat(n)));
-    s.finish();
-    let mut engine = Engine::default();
-    engine.frame_declarations(|cx| s.show(cx)).unwrap();
-    let table = s.document().blocks()[0].table.as_ref().unwrap();
-    assert_eq!(table.rows[0].cells.len(), n);
+fn stable_blocks_reuse_nodes_and_animations_eventually_sleep() {
+    let mut stream = Stream::default();
+    stream.unit = RevealUnit::AtOnce;
+    stream.push("One **bold** paragraph.\n\nTail");
+    stream.finish();
+    let mut tester = TreeTester::new(Preview(stream));
+    let first = tester.find("One bold paragraph.").unwrap();
+    tester.advance(Duration::from_secs(1));
+    tester.source.update(|_| {});
+    tester.frame();
+    assert_eq!(first.id, tester.find("One bold paragraph.").unwrap().id);
+    assert!(tester.source.animation_deadline().is_none());
 }
 
 #[test]

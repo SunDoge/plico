@@ -9,6 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 NEGATIVE = [
+    ("mount outside a component declaration", "fn invalid(ui: &mut Ui<'_>) { ui.component(component_view(|_| ())); }", ["E0599"]),
     ("retired double semicolon", '#[component]\nfn invalid(ui: &mut Ui<\'_>) { column(ui);; { text(ui, "old"); } }', ["E0061"]),
     ("retired operator children", 'fn invalid(_ui: &mut Ui<\'_>) { column() + |_: &mut Ui<\'_>| {}; }', ["E0369"]),
     ("wrong closure arity", "fn invalid(ui: &mut Ui<'_>) { column().show(ui, || {}); }", ["E0593"]),
@@ -24,7 +25,10 @@ def main():
     example = (ROOT / "crates/plico-tree/examples/owned_children.rs").read_text()
     cases = [
         ("owned children in a component", example, []),
-        ("owned children in an ordinary function", example.replace("#[component]\n", ""), []),
+        ("owned children in an ordinary function", example.replace("#[component]\n", "").replace(
+            "ui.component(|ui: &mut Ui<'_>| settings(ui, self.expanded, &self.order, &mut self.count));",
+            "settings(ui, self.expanded, &self.order, &mut self.count);",
+        ), []),
     ]
     cases.extend(
         (name, "#![deny(unused_variables)]\nuse plico_tree::prelude::*;\n" + body + "\nfn main() {}\n", errors)

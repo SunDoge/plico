@@ -43,7 +43,6 @@ impl LoadingIndicator<'_> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) {
         let now = ui.now();
         ui.local(

@@ -1,11 +1,11 @@
-use plico::prelude::*;
-use plico_markdown::{Stream, TaskChange, ViewOptions};
+use plico_markdown::ViewOptions;
+use plico_markdown::{Stream, TaskChange};
 use plico_renderer::{
     ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
     PointerEvent, PointerPhase, SemanticAction, SemanticNode, SemanticRole, SemanticToggleState,
-    TextContext, UiEvent, scene::layout_node_paragraph,
+    TextContext, UiEvent,
 };
-use plico_runtime::{HostView, Source};
+use plico_tree::prelude::*;
 
 struct Preview {
     stream: Stream,
@@ -14,12 +14,12 @@ struct Preview {
     events: Vec<TaskChange>,
 }
 
-impl HostView for Preview {
-    fn show(&mut self, cx: &mut UiContext<'_>) {
+impl TreeView for Preview {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         let mut changed = Vec::new();
         let mut on_task = |event| changed.push(event);
         self.stream.show_with_options(
-            cx,
+            ui,
             ViewOptions {
                 on_task: self.interactive.then_some(&mut on_task),
                 ..ViewOptions::default()
@@ -34,12 +34,12 @@ impl HostView for Preview {
     }
 }
 
-fn preview(input: &str, interactive: bool, apply: bool) -> (Source<Preview>, TextContext) {
+fn preview(input: &str, interactive: bool, apply: bool) -> (TreeSource<Preview>, TextContext) {
     let mut stream = Stream::default();
     stream.reduced_motion = true;
     stream.push(input);
     stream.finish();
-    let mut source = Source::new(Preview {
+    let mut source = TreeSource::new(Preview {
         stream,
         interactive,
         apply,
@@ -51,7 +51,7 @@ fn preview(input: &str, interactive: bool, apply: bool) -> (Source<Preview>, Tex
     (source, text)
 }
 
-fn task(source: &Source<Preview>, name: &str) -> SemanticNode {
+fn task(source: &TreeSource<Preview>, name: &str) -> SemanticNode {
     source
         .semantic_snapshot()
         .unwrap()
@@ -60,7 +60,7 @@ fn task(source: &Source<Preview>, name: &str) -> SemanticNode {
         .clone()
 }
 
-fn press(source: &mut Source<Preview>, name: &str) -> bool {
+fn press(source: &mut TreeSource<Preview>, name: &str) -> bool {
     source
         .handle_event(UiEvent::Key(KeyEvent::logical(
             KeyPhase::Down,
@@ -70,7 +70,7 @@ fn press(source: &mut Source<Preview>, name: &str) -> bool {
         .handled
 }
 
-fn pointer(source: &mut Source<Preview>, x: f64, y: f64) {
+fn pointer(source: &mut TreeSource<Preview>, x: f64, y: f64) {
     for phase in [PointerPhase::Down, PointerPhase::Up] {
         source.handle_event(UiEvent::Pointer(PointerEvent {
             phase,
@@ -83,7 +83,7 @@ fn pointer(source: &mut Source<Preview>, x: f64, y: f64) {
     }
 }
 
-fn click(source: &mut Source<Preview>, task: &SemanticNode) {
+fn click(source: &mut TreeSource<Preview>, task: &SemanticNode) {
     let [l, t, r, b] = task.bounds.map(f64::from);
     pointer(source, (l + r) * 0.5, (t + b) * 0.5);
 }
@@ -100,14 +100,14 @@ fn pointer_semantics_and_keyboard_emit_source_changes_for_nested_tasks() {
     assert!(!first.states.read_only);
 
     assert!(press(&mut source, "Tab"));
-    assert_eq!(source.semantic_snapshot().unwrap().focus, Some(first.id));
+    assert_eq!(source.semantics().focus, Some(first.id));
     assert!(press(&mut source, " "));
     source.build_frame(&mut text, 500, 400);
     assert_eq!(
         task(&source, "First").states.checked,
         Some(SemanticToggleState::On)
     );
-    assert_eq!(source.semantic_snapshot().unwrap().focus, Some(first.id));
+    assert_eq!(source.semantics().focus, Some(first.id));
 
     assert!(press(&mut source, "Enter"));
     source.build_frame(&mut text, 500, 400);
@@ -177,21 +177,13 @@ fn checked_marker_stays_in_markdown_clipboard_but_out_of_selected_text() {
     let alpha = task(&source, "Alpha");
     click(&mut source, &alpha);
     source.build_frame(&mut text, 500, 400);
-    let label = source
-        .placed_nodes()
-        .iter()
-        .find(|node| node.paint.text.as_deref() == Some("Alpha"))
-        .unwrap();
-    let origin = label.content_origin;
-    let rect = layout_node_paragraph(&mut text, label)
+    let [left, top, right, bottom] = source
+        .semantics()
+        .node_by_role(SemanticRole::Label, "Alpha", None)
         .unwrap()
-        .caret_rect(2)
-        .unwrap();
-    pointer(
-        &mut source,
-        f64::from(origin[0] + rect[0]) + 0.1,
-        f64::from(origin[1] + (rect[1] + rect[3]) / 2.),
-    );
+        .bounds
+        .map(f64::from);
+    pointer(&mut source, (left + 10.).min(right), (top + bottom) * 0.5);
     let shortcut = if cfg!(target_os = "macos") {
         Modifiers::META
     } else {

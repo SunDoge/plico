@@ -1,13 +1,17 @@
 //! Headless control matrices mounted directly in the retained tree.
 
+mod accessibility;
 mod alert;
+mod attachment;
 mod calendar;
 #[cfg(feature = "gpu-tests")]
 mod capture;
 mod gallery_shell;
 mod menu;
+mod mobile_back;
 mod mobile_navigation;
 mod pointer;
+mod selection;
 mod shortcuts;
 mod sidebar;
 mod toolbar;
@@ -15,8 +19,8 @@ mod toolbar;
 use gallery::component_preview::{ComponentPreview, PreviewView};
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
+use plico_renderer::testing::{Command, TestClipboard};
 use plico_renderer::{FrameSource, ImeEvent, SemanticRole, UiEvent};
-use plico_runtime::testing::{Command, TestClipboard};
 use plico_tree::{TreeTester, prelude::*};
 
 use crate::{
@@ -48,7 +52,12 @@ enum Controls {
     Sidebar(sidebar::Fixture),
     Toolbar(toolbar::Fixture),
     MobileNavigation(mobile_navigation::Navigation),
+    MobileBack(mobile_back::Screen),
     Alert(alert::Alert),
+    Checkout(accessibility::Checkout),
+    Attachment(attachment::AttachmentView),
+    Segments(selection::Segments),
+    ToggleGroup(selection::Format),
     Cursor(pointer::CursorDemo),
     ScopedShortcuts(shortcuts::Scopes),
     Slider { config: SliderConfig, value: f64 },
@@ -71,6 +80,19 @@ impl TreeView for Controls {
     fn on_unhandled_key(&mut self, key: &plico::KeyEvent, now: std::time::Duration) -> bool {
         match self {
             Self::Gallery(view) => view.on_unhandled_key(key, now),
+            Self::MobileBack(view) => view.on_unhandled_key(key, now),
+            _ => false,
+        }
+    }
+
+    fn on_back_gesture(
+        &mut self,
+        event: plico::BackGesture,
+        now: std::time::Duration,
+        preferences: plico::DisplayPreferences,
+    ) -> bool {
+        match self {
+            Self::MobileBack(view) => view.on_back_gesture(event, now, preferences),
             _ => false,
         }
     }
@@ -88,12 +110,22 @@ impl TreeView for Controls {
             alert.show(ui);
             return;
         }
+        if let Self::Attachment(view) = self {
+            view.show(ui);
+            return;
+        }
         column().align(Align::Start).show(ui, |ui| match self {
-            Self::Preview(_) | Self::Gallery(..) | Self::Alert(_) => unreachable!(),
+            Self::Preview(_) | Self::Gallery(..) | Self::Alert(_) | Self::Attachment(_) => {
+                unreachable!()
+            }
+            Self::Checkout(fixture) => fixture.show(ui),
+            Self::Segments(fixture) => fixture.show(ui),
+            Self::ToggleGroup(fixture) => fixture.show(ui),
             Self::Calendar(fixture) => fixture.show(ui),
             Self::Sidebar(fixture) => fixture.show(ui),
             Self::Toolbar(fixture) => fixture.show(ui),
             Self::MobileNavigation(navigation) => navigation.show(ui),
+            Self::MobileBack(screen) => screen.show(ui),
             Self::Cursor(cursor) => cursor.show(ui),
             Self::ScopedShortcuts(scopes) => scopes.show(ui),
             Self::Slider { config, value } => {
@@ -395,7 +427,7 @@ impl TreeSession {
         if self.tester.settle_for(120, frame_interval(frame_ns)?) {
             return Ok(());
         }
-        Err(test_error(plico_runtime::testing::Error::DidNotSettle {
+        Err(test_error(plico_renderer::testing::Error::DidNotSettle {
             frames: 120,
         }))
     }
@@ -525,7 +557,7 @@ impl TreeSession {
         primary: Option<bool>,
     ) -> Result<()> {
         if !x.is_finite() || !y.is_finite() {
-            return Err(test_error(plico_runtime::testing::Error::PointerPosition));
+            return Err(test_error(plico_renderer::testing::Error::PointerPosition));
         }
         let phase = match phase {
             crate::gestures::TouchPhase::Down => plico_renderer::PointerPhase::Down,
@@ -624,15 +656,10 @@ impl TreeSession {
 
     #[napi]
     pub fn system_back(&mut self) -> bool {
-        let ev = UiEvent::Key(plico_renderer::KeyEvent::logical(
-            plico_renderer::KeyPhase::Down,
-            "Escape",
-            plico_renderer::Modifiers::empty(),
-        ));
         let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
-        let handled = self.tester.source.dispatch(&mut self.tester.text, ev);
+        let handled = self.tester.source.system_back();
         self.tester.frame();
-        handled.handled
+        handled
     }
 
     #[napi]
@@ -699,7 +726,7 @@ impl TreeSession {
     #[napi]
     pub fn drag_by(&mut self, label: String, dx: f64, dy: f64) -> Result<()> {
         if !dx.is_finite() || !dy.is_finite() {
-            return Err(test_error(plico_runtime::testing::Error::PointerPosition));
+            return Err(test_error(plico_renderer::testing::Error::PointerPosition));
         }
         let snap = self.tester.semantics();
         let node = snap
@@ -715,7 +742,7 @@ impl TreeSession {
     #[napi]
     pub fn drag(&mut self, x: f64, y: f64, to_x: f64, to_y: f64) -> Result<()> {
         if ![x, y, to_x, to_y].into_iter().all(f64::is_finite) {
-            return Err(test_error(plico_runtime::testing::Error::PointerPosition));
+            return Err(test_error(plico_renderer::testing::Error::PointerPosition));
         }
         self.apply(Command::PointerMove { x, y })?;
         self.apply(Command::PointerDown { x, y })?;
@@ -727,7 +754,7 @@ impl TreeSession {
 #[napi]
 pub fn mount_retained_preview(slug: String) -> Result<TreeSession> {
     let view = ComponentPreview::from_slug(&slug)
-        .and_then(|preview| preview.tree_view(Theme::light()))
+        .map(|preview| preview.tree_view(Theme::light()))
         .ok_or_else(|| Error::from_reason(format!("unknown Gallery preview: {slug}")))?;
     Ok(TreeSession::mount(TreeTester::new(Controls::Preview(view))))
 }

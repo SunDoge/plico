@@ -1,11 +1,9 @@
-use plico::{VirtualClock, prelude::*};
-use plico_markdown::{LinkHandlers, LinkPreviewContent, Stream};
+use plico_markdown::{LinkHandlers, LinkPreviewContent, Stream, ViewOptions};
 use plico_renderer::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerEvent, PointerPhase, SemanticRole,
-    TextContext, UiEvent, layout::PlacedNode, scene::layout_node_paragraph,
+    FrameSource, Point, PointerButton, PointerEvent, PointerPhase, SemanticRole, UiEvent,
 };
-use plico_runtime::{HostView, Source};
-use std::time::Duration;
+use plico_tree::{Size, TreeTester, prelude::*, widgets::TextWidget};
+use std::{cell::Cell, time::Duration};
 
 const FIRST_TITLE: &str = "First destination";
 const SECOND_URL: &str = "https://second.example/";
@@ -15,130 +13,139 @@ const MARKDOWN: &str = concat!(
     "<https://automatic.example/>\n\n# Heading\n",
 );
 
+fn stream(content: &str) -> Stream {
+    let mut stream = Stream::default();
+    stream.reduced_motion = true;
+    stream.push(content);
+    stream.finish();
+    stream
+}
+
 struct Preview {
     stream: Stream,
     preview: Option<String>,
     shows: usize,
+    decline_component: bool,
 }
 
-impl HostView for Preview {
-    fn show(&mut self, cx: &mut UiContext<'_>) {
+impl TreeView for Preview {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         self.shows += 1;
         let preview = |url: &str| (url == SECOND_URL).then(|| self.preview.clone()).flatten();
-        self.stream.show_with_links(
-            cx,
-            LinkHandlers {
-                preview: Some(&preview),
-                ..LinkHandlers::default()
+        let decline = |_: &str| -> Option<LinkPreviewContent<'_>> { None };
+        self.stream.show_with_options(
+            ui,
+            ViewOptions {
+                links: LinkHandlers {
+                    preview: Some(&preview),
+                    preview_content: self.decline_component.then_some(&decline),
+                    ..LinkHandlers::default()
+                },
+                on_open_url: Some(&mut |_| {}),
+                ..ViewOptions::default()
             },
         );
     }
 }
 
-fn setup(content: &str, preview: Option<&str>) -> (Source<Preview>, TextContext, VirtualClock) {
-    let clock = VirtualClock::default();
-    let mut stream = Stream::default();
-    stream.reduced_motion = true;
-    stream.push(content);
-    stream.finish();
-    let mut source = Source::with_clock(
+fn setup(content: &str, preview: Option<&str>) -> TreeTester<Preview> {
+    TreeTester::with_viewport(
         Preview {
-            stream,
+            stream: stream(content),
             preview: preview.map(str::to_owned),
             shows: 0,
+            decline_component: false,
         },
-        clock.clone(),
-    );
-    let mut text = TextContext::new();
-    source.set_semantics_enabled(true);
-    source.build_frame(&mut text, 500, 300);
-    (source, text, clock)
+        Size::new(500., 300.),
+    )
 }
 
-fn hover(source: &mut Source<Preview>, position: Point) {
+fn pointer(phase: PointerPhase, position: Point) -> UiEvent {
+    UiEvent::Pointer(PointerEvent {
+        phase,
+        position,
+        button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
+            .then_some(PointerButton::Primary),
+        buttons: u32::from(phase == PointerPhase::Down),
+        modifiers: Default::default(),
+        properties: Default::default(),
+    })
+}
+
+fn hover<V: TreeView>(ui: &mut TreeTester<V>, position: Point) {
     assert!(
-        source
-            .handle_event(UiEvent::Pointer(PointerEvent {
-                phase: PointerPhase::Move,
-                position,
-                button: None,
-                buttons: 0,
-                modifiers: Modifiers::empty(),
-                properties: Default::default(),
-            }))
+        ui.source
+            .handle_event(pointer(PointerPhase::Move, position))
             .request_redraw
     );
+    ui.frame();
 }
 
-fn link_center(source: &Source<Preview>, name: &str) -> Point {
-    let snapshot = source.semantic_snapshot().unwrap();
-    let bounds = snapshot
+fn link_bounds<V: TreeView>(ui: &TreeTester<V>, name: &str) -> [f32; 4] {
+    ui.semantics()
         .node_by_role(SemanticRole::Link, name, None)
         .unwrap()
-        .bounds;
+        .bounds
+}
+
+fn link_center<V: TreeView>(ui: &TreeTester<V>, name: &str) -> Point {
+    let [left, top, right, bottom] = link_bounds(ui, name).map(f64::from);
     Point {
-        x: f64::from(bounds[0] + bounds[2]) / 2.,
-        y: f64::from(bounds[1] + bounds[3]) / 2.,
+        x: (left + right) * 0.5,
+        y: (top + bottom) * 0.5,
     }
 }
 
-fn tip<'a>(nodes: &'a [PlacedNode], label: &str) -> Option<&'a PlacedNode> {
-    nodes
+fn tip<V: TreeView>(ui: &TreeTester<V>, label: &str) -> Option<[f32; 4]> {
+    ui.semantics()
+        .nodes
         .iter()
-        .find(|node| node.paint.text.as_deref() == Some(label))
+        .find(|node| {
+            node.role == SemanticRole::Tooltip
+                && node.label.as_deref() == Some(label)
+                && node.bounds[2] > node.bounds[0]
+        })
+        .map(|node| node.bounds)
 }
 
 #[test]
 fn hover_is_delayed_then_transfers_between_two_links_in_one_paragraph() {
-    let (mut source, mut text, clock) = setup(MARKDOWN, None);
-    let first_center = link_center(&source, "First");
-    let mut scene = plico_renderer::Scene::new();
-    let mut present_tip_count = |source: &mut Source<Preview>, text: &mut TextContext| {
-        let (nodes, _, _) = source
-            .render_frame(&mut scene, text, (500, 300), 1.)
-            .unwrap();
-        nodes - source.placed_nodes().len()
-    };
-    hover(&mut source, first_center);
-    assert_eq!(present_tip_count(&mut source, &mut text), 0);
-    let shows = source.view().shows;
-    assert_eq!(source.wake_delay(), Some(Duration::from_millis(600)));
-    clock.advance(Duration::from_millis(599)).unwrap();
-    assert_eq!(present_tip_count(&mut source, &mut text), 0);
-    clock.advance(Duration::from_millis(1)).unwrap();
-    assert_eq!(present_tip_count(&mut source, &mut text), 1);
-    assert_eq!(source.view().shows, shows);
-    let first = source.build_frame(&mut text, 500, 300);
-    assert!(tip(&first, FIRST_TITLE).is_some());
+    let mut ui = setup(MARKDOWN, None);
+    let first = link_center(&ui, "First");
+    hover(&mut ui, first);
+    assert!(tip(&ui, FIRST_TITLE).is_none());
+    let shows = ui.view().shows;
+    assert!(ui.source.animation_deadline().is_some());
+    ui.advance(Duration::from_millis(599));
+    assert!(tip(&ui, FIRST_TITLE).is_none());
+    ui.advance(Duration::from_millis(1));
+    assert!(tip(&ui, FIRST_TITLE).is_some());
+    assert_eq!(ui.view().shows, shows);
 
-    let second_center = link_center(&source, "Second");
-    hover(&mut source, second_center);
-    let second = source.build_frame(&mut text, 500, 300);
-    assert!(tip(&second, FIRST_TITLE).is_none());
-    assert!(tip(&second, SECOND_URL).is_some());
-    assert_eq!(source.wake_delay(), None);
+    let second = link_center(&ui, "Second");
+    hover(&mut ui, second);
+    assert!(tip(&ui, FIRST_TITLE).is_none());
+    assert!(tip(&ui, SECOND_URL).is_some());
+    assert!(ui.source.animation_deadline().is_none());
 
     for name in ["Top", "https://automatic.example/"] {
-        let center = link_center(&source, name);
-        hover(&mut source, center);
-        let nodes = source.build_frame(&mut text, 500, 300);
-        assert!(tip(&nodes, SECOND_URL).is_none());
-        assert!(tip(&nodes, "#heading").is_none());
-        assert_eq!(nodes.len(), source.placed_nodes().len());
-        assert_eq!(source.wake_delay(), None);
+        let center = link_center(&ui, name);
+        ui.source.handle_event(pointer(PointerPhase::Move, center));
+        ui.frame();
+        assert!(tip(&ui, SECOND_URL).is_none());
+        assert!(tip(&ui, "#heading").is_none());
+        assert!(ui.source.animation_deadline().is_none());
     }
 }
 
 #[test]
 fn custom_preview_updates_without_losing_link_focus_or_accessible_description() {
-    let (mut source, mut text, _) = setup(MARKDOWN, Some("App preview"));
-    let key = |name| UiEvent::Key(KeyEvent::logical(KeyPhase::Down, name, Modifiers::empty()));
-    source.handle_event(key("Tab"));
-    assert!(tip(&source.build_frame(&mut text, 500, 300), FIRST_TITLE).is_some());
-    source.handle_event(key("Tab"));
-    let nodes = source.build_frame(&mut text, 500, 300);
-    assert!(tip(&nodes, "App preview").is_some());
-    let snapshot = source.semantic_snapshot().unwrap();
+    let mut ui = setup(MARKDOWN, Some("App preview"));
+    ui.press_key("Tab");
+    assert!(tip(&ui, FIRST_TITLE).is_some());
+    ui.press_key("Tab");
+    assert!(tip(&ui, "App preview").is_some());
+    let snapshot = ui.semantics();
     let second = snapshot
         .node_by_role(SemanticRole::Link, "Second", None)
         .unwrap();
@@ -149,208 +156,130 @@ fn custom_preview_updates_without_losing_link_focus_or_accessible_description() 
         Some(SECOND_URL)
     );
 
-    source.update(|view| view.preview = Some("Updated preview".into()));
-    let nodes = source.build_frame(&mut text, 500, 300);
-    assert!(tip(&nodes, "App preview").is_none());
-    assert!(tip(&nodes, "Updated preview").is_some());
-    assert_eq!(source.semantic_snapshot().unwrap().focus, Some(id));
-    assert!(source.handle_event(key("Escape")).handled);
-    assert!(tip(&source.build_frame(&mut text, 500, 300), "Updated preview").is_none());
+    ui.source
+        .update(|view| view.preview = Some("Updated preview".into()));
+    ui.frame();
+    assert!(tip(&ui, "App preview").is_none());
+    assert!(tip(&ui, "Updated preview").is_some());
+    assert_eq!(ui.semantics().focus, Some(id));
+    ui.press_key("Escape");
+    assert!(tip(&ui, "Updated preview").is_none());
 }
 
 #[test]
 fn wrapped_link_tooltip_uses_the_fragment_under_the_pointer() {
     let label = "A long link label that wraps across several lines in a narrow preview";
     let markdown = format!("[{label}](https://example.org/ \"Wrapped tooltip\")");
-    let (mut source, mut text, clock) = setup(&markdown, None);
-    source.build_frame(&mut text, 155, 300);
-    let paragraph = source
-        .placed_nodes()
-        .iter()
-        .find(|node| node.paint.text.as_deref() == Some(label))
-        .unwrap();
-    let origin = paragraph.content_origin;
-    let fragments = layout_node_paragraph(&mut text, paragraph)
-        .unwrap()
-        .selection_rects(0..label.len());
+    let mut ui = setup(&markdown, None);
+    ui.resize(155, 300);
+    let fragments = ui.text_fragments(label, 0..label.len()).unwrap();
     assert!(fragments.len() >= 3);
-    let point = |fragment: [f32; 4]| Point {
-        x: f64::from(origin[0] + (fragment[0] + fragment[2]) / 2.),
-        y: f64::from(origin[1] + (fragment[1] + fragment[3]) / 2.),
+    let point = |index: usize| {
+        let center = fragments[index].center();
+        Point {
+            x: center.x,
+            y: center.y,
+        }
     };
-    hover(&mut source, point(fragments[0]));
-    source.build_frame(&mut text, 155, 300);
-    clock.advance(Duration::from_millis(600)).unwrap();
-    let first = source.build_frame(&mut text, 155, 300);
-    let first_rect = tip(&first, "Wrapped tooltip").unwrap().rect;
-    hover(&mut source, point(fragments[1]));
-    let next = source.build_frame(&mut text, 155, 300);
-    let next_rect = tip(&next, "Wrapped tooltip").unwrap().rect;
-    assert_ne!(next_rect, first_rect);
+    hover(&mut ui, point(0));
+    ui.advance(Duration::from_millis(600));
+    let first = tip(&ui, "Wrapped tooltip").unwrap();
+    hover(&mut ui, point(1));
+    let next = tip(&ui, "Wrapped tooltip").unwrap();
+    assert_ne!(first, next);
 }
 
 #[test]
 fn component_preview_mounts_lazily_through_memos_and_passes_input_to_the_link() {
-    use plico_renderer::{PointerButton, platform::EffectPayload};
-    use std::cell::Cell;
-
     struct Components {
         stream: Stream,
         builds: Cell<usize>,
+        opened: Vec<String>,
     }
-    impl HostView for Components {
-        fn show(&mut self, cx: &mut UiContext<'_>) {
+
+    impl TreeView for Components {
+        fn show(&mut self, ui: &mut Ui<'_>) {
             let content = |destination: &str| -> Option<LinkPreviewContent<'_>> {
                 if destination != SECOND_URL {
                     return None;
                 }
                 let count = &self.builds;
-                Some(Box::new(move |cx, destination| {
+                Some(Box::new(move |ui, destination| {
                     count.set(count.get() + 1);
-                    column(cx)
-                        .gap(4)
-                        .padding(12)
+                    column()
+                        .gap(4.)
+                        .padding(12.)
                         .background(Color::Panel)
-                        .children(|cx| {
-                            text(cx, "Component preview").weight(700);
-                            text(cx, destination);
+                        .show(ui, |ui| {
+                            text("Component preview").weight(700).show(ui);
+                            text(destination).show(ui);
                         });
                 }))
             };
-            cx.memo((), |cx| {
-                self.stream.show_with_links(
-                    cx,
-                    LinkHandlers {
-                        preview_content: Some(&content),
-                        ..LinkHandlers::default()
+            ui.memo((), |ui| {
+                self.stream.show_with_options(
+                    ui,
+                    ViewOptions {
+                        links: LinkHandlers {
+                            preview_content: Some(&content),
+                            ..LinkHandlers::default()
+                        },
+                        on_open_url: Some(&mut |url| self.opened.push(url)),
+                        ..ViewOptions::default()
                     },
                 );
             });
         }
     }
 
-    let clock = VirtualClock::default();
-    let mut stream = Stream::default();
-    stream.reduced_motion = true;
-    stream.push(MARKDOWN);
-    stream.finish();
-    let mut source = Source::with_clock(
+    let mut ui = TreeTester::with_viewport(
         Components {
-            stream,
+            stream: stream(MARKDOWN),
             builds: Cell::new(0),
+            opened: Vec::new(),
         },
-        clock.clone(),
+        Size::new(500., 300.),
     );
-    let mut text = TextContext::new();
-    let mut scene = plico_renderer::Scene::new();
-    let mut render = |source: &mut Source<Components>| {
-        source
-            .render_frame(&mut scene, &mut text, (500, 300), 1.)
-            .unwrap();
+    let bottom = f64::from(link_bounds(&ui, "Second")[3]);
+    let anchor = link_center(&ui, "Second");
+    hover(&mut ui, anchor);
+    ui.advance(Duration::from_millis(599));
+    assert_eq!(ui.view().builds.get(), 0);
+    ui.advance(Duration::from_millis(1));
+    assert_eq!(ui.view().builds.get(), 1, "mount on the deadline frame");
+
+    let find_preview = |ui: &TreeTester<Components>| {
+        ui.source
+            .tree
+            .find_widget::<TextWidget>(|text| text.content == "Component preview")
+            .and_then(|id| ui.source.tree.rect_of(id))
     };
-    source.set_semantics_enabled(true);
-    render(&mut source);
-    let semantic = source.semantic_snapshot().unwrap();
-    let [l, t, r, b] = semantic
-        .node_by_role(SemanticRole::Link, "Second", None)
-        .unwrap()
-        .bounds;
-    let anchor = Point {
-        x: f64::from(l + r) * 0.5,
-        y: f64::from(t + b) * 0.5,
-    };
-    let dispatch = |source: &mut Source<Components>, phase, button| {
-        source.handle_event(UiEvent::Pointer(PointerEvent {
-            phase,
-            position: anchor,
-            button,
-            buttons: u32::from(phase == PointerPhase::Down),
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        }));
-    };
-    dispatch(&mut source, PointerPhase::Move, None);
-    render(&mut source);
-    clock.advance(Duration::from_millis(599)).unwrap();
-    render(&mut source);
-    assert_eq!(source.view().builds.get(), 0);
-    clock.advance(Duration::from_millis(1)).unwrap();
-    render(&mut source);
+    assert!(find_preview(&ui).unwrap().y0 > bottom);
     assert!(
-        source.has_anim(),
-        "a preview request must schedule a declaration"
-    );
-    render(&mut source);
-    assert_eq!(source.view().builds.get(), 1);
-    let visible = tip(source.placed_nodes(), "Component preview").unwrap();
-    assert_eq!(visible.world_opacity, 1.);
-    assert!(source.visual_bounds(visible.node_id).unwrap()[1] > b);
-    assert!(
-        source
-            .semantic_snapshot()
-            .unwrap()
+        ui.semantics()
             .nodes
             .iter()
-            .all(|node| { node.label.as_deref() != Some("Component preview") })
+            .all(|node| node.label.as_deref() != Some("Component preview"))
     );
-    render(&mut source);
-    assert_eq!(source.view().builds.get(), 1);
-    assert!(!source.has_anim());
+    ui.frame();
+    assert_eq!(ui.view().builds.get(), 1);
+    assert!(!ui.frame_pending());
 
-    dispatch(
-        &mut source,
-        PointerPhase::Down,
-        Some(PointerButton::Primary),
-    );
-    dispatch(&mut source, PointerPhase::Up, Some(PointerButton::Primary));
-    assert!(matches!(
-        source.take_effect().unwrap().payload,
-        EffectPayload::OpenUrl { url } if url == SECOND_URL
-    ));
-    render(&mut source);
-    assert!(
-        tip(source.placed_nodes(), "Component preview").is_none_or(|node| node.world_opacity == 0.)
-    );
-    render(&mut source);
-    assert!(tip(source.placed_nodes(), "Component preview").is_none());
+    ui.source.handle_event(pointer(PointerPhase::Down, anchor));
+    ui.source.handle_event(pointer(PointerPhase::Up, anchor));
+    assert_eq!(ui.view().opened, [SECOND_URL]);
+    ui.frame();
+    assert!(find_preview(&ui).is_none());
 }
 
 #[test]
 fn declining_a_component_preview_preserves_the_keyboard_text_tip() {
-    struct Fallback(Stream);
-    impl HostView for Fallback {
-        fn show(&mut self, cx: &mut UiContext<'_>) {
-            self.0.show_with_links(
-                cx,
-                LinkHandlers {
-                    preview_content: Some(&|_| None),
-                    ..LinkHandlers::default()
-                },
-            );
-        }
-    }
-    let mut stream = Stream::default();
-    stream.reduced_motion = true;
-    stream.push(MARKDOWN);
-    stream.finish();
-    let mut source = Source::new(Fallback(stream));
-    let mut text = TextContext::new();
-    source.build_frame(&mut text, 500, 300);
-    source.handle_event(UiEvent::Key(KeyEvent::logical(
-        KeyPhase::Down,
-        "Tab",
-        Modifiers::empty(),
-    )));
-    source.build_frame(&mut text, 500, 300);
-    assert!(tip(&source.build_frame(&mut text, 500, 300), FIRST_TITLE).is_some());
-    assert!(
-        source
-            .handle_event(UiEvent::Key(KeyEvent::logical(
-                KeyPhase::Down,
-                "Escape",
-                Modifiers::empty()
-            )))
-            .handled
-    );
-    assert!(tip(&source.build_frame(&mut text, 500, 300), FIRST_TITLE).is_none());
+    let mut ui = setup(MARKDOWN, None);
+    ui.source.update(|view| view.decline_component = true);
+    ui.frame();
+    ui.press_key("Tab");
+    ui.frame();
+    assert!(tip(&ui, FIRST_TITLE).is_some());
+    ui.press_key("Escape");
+    assert!(tip(&ui, FIRST_TITLE).is_none());
 }

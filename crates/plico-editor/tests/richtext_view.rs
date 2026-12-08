@@ -4,10 +4,7 @@ mod ime_geometry;
 mod pointer_events;
 #[path = "richtext_view/scroll_profile.rs"]
 mod scroll_profile;
-use plico::{
-    KeyEvent, KeyPhase, Modifiers, Theme,
-    prelude::{UiContext, button_base, column},
-};
+use plico::{KeyEvent, KeyPhase, Modifiers, Theme};
 use plico_editor::richtext::{
     Attachment, Attributes, Document, InlineFormat, ListKind, Paragraph, ParagraphStyle,
     RichTextEditor, Run, Text,
@@ -16,7 +13,11 @@ use plico_renderer::{
     FrameSource, ImeEvent, PaintCommand, Scene, SemanticAction, SemanticRole, TextContext, UiEvent,
     Widget, WidgetGeometry, WidgetHarness, WidgetRasterImage,
 };
-use plico_runtime::{HostView, SurfaceSource};
+use plico_tree::{
+    TreeSource, TreeView, Ui,
+    widgets::{button_base, column, hosted},
+};
+use std::{cell::RefCell, rc::Rc};
 
 fn key(key: &str, modifiers: Modifiers) -> UiEvent {
     UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, modifiers))
@@ -464,28 +465,35 @@ fn whole_paragraph_selection_only_paints_visible_rows() {
     }
 }
 
-const SLOT: &str = "rich-text";
+struct Host {
+    editor: Rc<RefCell<RichTextEditor>>,
+    revision: u64,
+}
 
-struct Host;
-
-impl HostView for Host {
-    fn show(&mut self, cx: &mut UiContext<'_>) {
-        button_base(cx, "Format")
-            .width(84.)
-            .height(32.)
-            .keep_pointer_focus()
-            .children(|_| {});
-        column(cx)
-            .key(SLOT)
-            .aria_label("Note")
-            .width(360.)
-            .height(160.)
-            .end();
-        button_base(cx, "After")
-            .width(84.)
-            .height(32.)
-            .children(|_| {});
+impl TreeView for Host {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().size_full().show(ui, |ui| {
+            button_base("Format")
+                .width(84.)
+                .height(32.)
+                .keep_pointer_focus()
+                .show(ui);
+            hosted(&self.editor)
+                .aria_label("Note")
+                .width(360.)
+                .height(160.)
+                .revision(self.revision)
+                .show(ui);
+            button_base("After").width(84.).height(32.).show(ui);
+        });
     }
+}
+
+fn host(editor: RichTextEditor) -> TreeSource<Host> {
+    TreeSource::new(Host {
+        editor: Rc::new(RefCell::new(editor)),
+        revision: 0,
+    })
 }
 
 #[test]
@@ -493,7 +501,7 @@ fn hosted_read_only_editor_keeps_focusable_multiline_semantics_and_tab_order() {
     let document = Document::new(Text::from_markdown("- [ ] Test\n- [x] Done"));
     let mut editor = RichTextEditor::new(document.clone());
     editor.set_read_only(true);
-    let mut host = SurfaceSource::new(Host, editor, SLOT);
+    let mut host = host(editor);
     host.set_semantics_enabled(true);
     let mut text = TextContext::new();
     let mut scene = Scene::new();
@@ -506,7 +514,7 @@ fn hosted_read_only_editor_keeps_focusable_multiline_semantics_and_tab_order() {
     assert!(note.states.multiline && note.states.read_only);
     assert!(!note.disabled);
     assert!(host.handle_semantic_action(SemanticAction::Focus { target: note.id }));
-    assert_eq!(host.semantic_snapshot().unwrap().focus, Some(note.id));
+    assert_eq!(host.semantics().focus, Some(note.id));
     assert!(host.ime_state().is_none());
     assert_eq!(
         host.handle_event(key("Tab", Modifiers::empty())).text_input,
@@ -525,7 +533,7 @@ fn hosted_read_only_editor_keeps_focusable_multiline_semantics_and_tab_order() {
 fn hosted_editor_focus_routes_key_and_exposes_current_value() {
     let document = Document::new(Text::new("selected"));
     document.set_selection(0, 8);
-    let mut host = SurfaceSource::new(Host, RichTextEditor::new(document.clone()), SLOT);
+    let mut host = host(RichTextEditor::new(document.clone()));
     host.set_semantics_enabled(true);
     let mut text = TextContext::new();
     let mut scene = Scene::new();
@@ -539,8 +547,7 @@ fn hosted_editor_focus_routes_key_and_exposes_current_value() {
         .clone();
     assert!(host.handle_semantic_action(SemanticAction::Focus { target: note.id }));
     let format = host
-        .semantic_snapshot()
-        .unwrap()
+        .semantics()
         .node_by_role(SemanticRole::Button, "Format", None)
         .unwrap()
         .bounds;
@@ -714,7 +721,7 @@ fn a_click_opens_a_link_but_dragging_or_clicking_after_the_text_does_not() {
 #[test]
 fn tab_follows_window_order_and_list_indentation_stays_in_the_editor() {
     let document = Document::new(Text::new("Note"));
-    let mut host = SurfaceSource::new(Host, RichTextEditor::new(document.clone()), SLOT);
+    let mut host = host(RichTextEditor::new(document.clone()));
     host.set_semantics_enabled(true);
     let mut tcx = TextContext::new();
     let size = (400, 260);
@@ -743,7 +750,7 @@ fn tab_follows_window_order_and_list_indentation_stays_in_the_editor() {
     let response = host.handle_event(key("Tab", Modifiers::empty()));
     assert!(response.handled && response.text_input == Some(true));
     assert_eq!(document.text().paragraph(0).unwrap().style.indent, 1);
-    assert_eq!(host.widget.ime_state().unwrap().surrounding_text, "Note");
+    assert_eq!(host.ime_state().unwrap().surrounding_text, "Note");
 }
 
 #[test]
@@ -791,7 +798,7 @@ fn hosted_rich_clipboard_dispatch_preserves_html_and_rejects_stale_paste() {
 
     let doc = Document::new(Text::new("alpha").format(0..5, |a| a.weight = 700));
     doc.set_selection(0, 5);
-    let mut host = SurfaceSource::new(Host, RichTextEditor::new(doc.clone()), SLOT);
+    let mut host = host(RichTextEditor::new(doc.clone()));
     host.set_semantics_enabled(true);
     let mut scene = Scene::new();
     let mut tcx = TextContext::new();
@@ -818,7 +825,7 @@ fn hosted_rich_clipboard_dispatch_preserves_html_and_rejects_stale_paste() {
     assert!(content.html.unwrap().contains("<strong>"));
     assert_eq!(content.formats["text/markdown"], b"**alpha**");
 
-    let complete_paste = |host: &mut SurfaceSource<Host, RichTextEditor>, modifiers, stale| {
+    let complete_paste = |host: &mut TreeSource<Host>, modifiers, stale| {
         assert!(host.handle_event(key("v", modifiers)).handled);
         let request = host.take_effect().unwrap();
         if modifiers.contains(Modifiers::SHIFT) {
@@ -1044,7 +1051,7 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
     };
 
     let document = Document::new(Text::new("alpha beta").format(0..5, |a| a.weight = 700));
-    let mut host = SurfaceSource::new(Host, RichTextEditor::new(document.clone()), SLOT);
+    let mut host = host(RichTextEditor::new(document.clone()));
     let owner = initial_window_resource_key(2);
     host.handle_event(UiEvent::WindowMetrics(WindowMetrics {
         window_key: owner,
@@ -1062,15 +1069,15 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
         .unwrap()
         .id;
     assert!(host.handle_semantic_action(SemanticAction::Focus { target }));
-    let [left, top, _, _] = host.viewport_rect().unwrap();
-    let mut caret_position = |host: &mut SurfaceSource<Host, RichTextEditor>, offset| {
+    let mut caret_position = |host: &mut TreeSource<Host>, offset| {
         document.set_selection(offset, offset);
+        host.update(|view| view.revision += 1);
         host.render_frame(&mut scene, &mut text, (400, 260), 1.)
             .unwrap();
-        let [x, y, _, bottom] = host.widget.ime_cursor_area().unwrap();
+        let [x, y, _, bottom] = host.ime_state().unwrap().cursor_area;
         Point {
-            x: f64::from(left + x),
-            y: f64::from(top + (y + bottom) * 0.5),
+            x,
+            y: (y + bottom) * 0.5,
         }
     };
     let inside = caret_position(&mut host, 2);
@@ -1151,7 +1158,7 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
     assert_eq!(document.text().to_string(), "alpha be!ta");
 
     host.handle_event(UiEvent::Focus(true));
-    host.widget.set_read_only(true);
+    host.view().editor.borrow_mut().set_read_only(true);
     assert!(host.handle_event(key("F10", Modifiers::SHIFT)).handled);
     let request = host.take_effect().unwrap();
     let EffectPayload::ContextMenuShow(menu) = &request.payload else {
@@ -1198,37 +1205,36 @@ fn hosted_edit_menu_follows_the_slot_catalog_when_the_language_changes() {
         }
     }
 
-    #[derive(Default)]
     struct LocalizedHost {
-        localized: std::cell::Cell<bool>,
+        localized: bool,
+        editor: Rc<RefCell<RichTextEditor>>,
     }
-    impl HostView for LocalizedHost {
-        fn show(&mut self, cx: &mut UiContext<'_>) {
-            let show_slot = |cx: &mut UiContext<'_>| {
-                column(cx)
-                    .key(SLOT)
+
+    impl TreeView for LocalizedHost {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let show_editor = |ui: &mut Ui<'_>| {
+                hosted(&self.editor)
                     .aria_label("Note")
-                    .direction(if self.localized.get() {
-                        Direction::Rtl
-                    } else {
-                        Direction::Ltr
-                    })
                     .width(360.)
                     .height(160.)
-                    .end();
+                    .show(ui);
             };
-            if self.localized.get() {
-                cx.localized(&Catalog, show_slot);
+            if self.localized {
+                ui.provide(Rc::new(Catalog) as Rc<dyn Localizer>, |ui| {
+                    ui.provide(Direction::Rtl, show_editor);
+                });
             } else {
-                show_slot(cx);
+                show_editor(ui);
             }
         }
     }
 
     let document = Document::new(Text::new("Alpha"));
     document.set_selection(0, 5);
-    let editor = RichTextEditor::new(document);
-    let mut host = SurfaceSource::new(LocalizedHost::default(), editor, SLOT);
+    let mut host = TreeSource::new(LocalizedHost {
+        localized: false,
+        editor: Rc::new(RefCell::new(RichTextEditor::new(document))),
+    });
     host.set_semantics_enabled(true);
     let mut scene = Scene::new();
     let mut text = TextContext::new();
@@ -1237,8 +1243,7 @@ fn hosted_edit_menu_follows_the_slot_catalog_when_the_language_changes() {
         (true, "نسخ", "تحديد الكل"),
         (false, "Copy", "Select All"),
     ] {
-        host.source.view().localized.set(localized);
-        host.source.request_rebuild();
+        host.update(|view| view.localized = localized);
         host.render_frame(&mut scene, &mut text, (400, 260), 1.)
             .unwrap();
         let target = host
@@ -1353,10 +1358,11 @@ fn hosted_rich_text_uses_event_time_without_requiring_a_new_frame() {
     let document = Document::new(Text::new("alpha beta"));
     document.set_selection(8, 8);
     let clock = plico::VirtualClock::default();
-    let mut host = SurfaceSource::with_clock(
-        Host,
-        RichTextEditor::new(document.clone()),
-        SLOT,
+    let mut host = TreeSource::with_clock(
+        Host {
+            editor: Rc::new(RefCell::new(RichTextEditor::new(document.clone()))),
+            revision: 0,
+        },
         clock.clone(),
     );
     host.set_semantics_enabled(true);
@@ -1376,7 +1382,7 @@ fn hosted_rich_text_uses_event_time_without_requiring_a_new_frame() {
         x,
         y: (top + bottom) * 0.5,
     };
-    let click = |host: &mut SurfaceSource<Host, RichTextEditor>, point| {
+    let click = |host: &mut TreeSource<Host>, point| {
         host.handle_event(selection_pointer(point, PointerPhase::Down));
         host.handle_event(selection_pointer(point, PointerPhase::Up));
     };
@@ -1508,7 +1514,7 @@ fn hosted_rich_text_pages_beyond_the_viewport_with_exact_column_and_shift_anchor
     let document = Document::new(Text::new(row.repeat(400)));
     let start = 7 * row.len() + 5;
     document.set_selection(start, start);
-    let mut host = SurfaceSource::new(Host, RichTextEditor::new(document.clone()), SLOT);
+    let mut host = host(RichTextEditor::new(document.clone()));
     host.set_semantics_enabled(true);
     let mut text = TextContext::new();
     let mut scene = Scene::new();
@@ -1543,14 +1549,18 @@ fn accessible_rich_text_exposes_graphemes_formats_and_revision_checked_selection
     }));
     let mut editor = RichTextEditor::new(document.clone());
     editor.set_read_only(true);
-    let mut host = SurfaceSource::new(Host, editor, SLOT);
+    let mut host = host(editor);
     host.set_semantics_enabled(true);
     let mut scene = Scene::new();
     let mut text = TextContext::new();
     host.render_frame(&mut scene, &mut text, (400, 260), 1.)
         .unwrap();
     let snapshot = host.semantic_snapshot().unwrap();
-    let (target, accessible) = snapshot.hosted_text.as_ref().unwrap();
+    let target = snapshot
+        .node_by_role(SemanticRole::TextInput, "Note", None)
+        .unwrap()
+        .id;
+    let accessible = &snapshot.input_text[&target];
     let values: String = accessible
         .runs
         .iter()
@@ -1564,14 +1574,14 @@ fn accessible_rich_text_exposes_graphemes_formats_and_revision_checked_selection
     assert_eq!(accessible.runs[2].character_lengths, [3, 1]);
 
     let select = |revision| SemanticAction::SetTextSelection {
-        target: *target,
+        target,
         revision,
         selection: [4, 1],
     };
     assert!(host.handle_semantic_action(select(accessible.revision)));
     assert_eq!(document.selection(), [4, 1]);
-    let updated = host.semantic_snapshot().unwrap();
-    let updated = &updated.hosted_text.as_ref().unwrap().1;
+    let updated = host.semantics();
+    let updated = &updated.input_text[&target];
     assert_eq!(updated.selection, [4, 1]);
     assert!(std::sync::Arc::ptr_eq(&accessible.runs, &updated.runs));
 

@@ -97,8 +97,19 @@ fn with_margin(rect: Rect, margin: Edges<f32>) -> Rect {
     )
 }
 
-pub(crate) fn is_visible(tree: &TreeInner, node: NodeId) -> bool {
-    visible_fraction(tree, node, Edges::all(0.)) > 0.
+pub(crate) fn is_paint_visible(tree: &TreeInner, node: NodeId) -> bool {
+    let Some(pod) = tree.get_pod(node) else {
+        return false;
+    };
+    let [x, y] = pod
+        .widget
+        .as_deref()
+        .map_or([0.; 2], crate::Widget::paint_outset);
+    let bounds = pod.world_rect.inflate(
+        f64::from(x) * pod.world_scale,
+        f64::from(y) * pod.world_scale,
+    );
+    clipped_bounds(tree, node, bounds, Edges::all(0.)).is_some()
 }
 
 fn visible_fraction(tree: &TreeInner, node: NodeId, margin: Edges<f32>) -> f64 {

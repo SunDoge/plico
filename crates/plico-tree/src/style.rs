@@ -3,8 +3,8 @@
 //! Defaults follow Plico's continuous-corner convention (`corner_smoothing = 1.0`).
 
 pub use plico::{
-    AUTO, Align, Color, CursorStyle, Edges, Elevation, FrameTime, Justify, Length, LiquidGlass,
-    Metrics, Position, Theme, fr, px,
+    AUTO, Align, BoxSizing, Color, CursorStyle, Edges, Elevation, FrameTime, Justify, Length,
+    LiquidGlass, Metrics, Position, Theme, fr, px,
 };
 
 /// Resolved peniko RGBA color helper from a Plico theme token.
@@ -23,7 +23,9 @@ pub fn resolve_color(theme: &Theme, color: Color) -> peniko::Color {
 pub enum FlexDirection {
     #[default]
     Column,
+    ColumnReverse,
     Row,
+    RowReverse,
 }
 
 pub(crate) fn taffy_alignment(align: Align) -> taffy::AlignItems {
@@ -46,7 +48,9 @@ pub struct BoxStyle {
     pub max_width: Length,
     pub max_height: Length,
     pub padding: Edges<f32>,
-    pub margin: Edges<f32>,
+    pub margin: Edges<Length>,
+    pub box_sizing: BoxSizing,
+    pub aspect_ratio: Option<f32>,
     pub gap: f32,
     pub grow: f32,
     pub shrink: f32,
@@ -66,6 +70,7 @@ pub struct BoxStyle {
     pub inset_left: Length,
     pub inset_right: Length,
     pub inset_top: Length,
+    pub inset_bottom: Length,
     pub elevation: Option<Elevation>,
     pub material: Option<LiquidGlass>,
     pub opacity: f32,
@@ -85,7 +90,9 @@ impl Default for BoxStyle {
             max_width: Length::Auto,
             max_height: Length::Auto,
             padding: Edges::all(0.),
-            margin: Edges::all(0.),
+            margin: Edges::all(Length::Px(0.)),
+            box_sizing: BoxSizing::BorderBox,
+            aspect_ratio: None,
             gap: 0.,
             grow: 0.,
             shrink: 1.,
@@ -104,6 +111,7 @@ impl Default for BoxStyle {
             inset_left: Length::Auto,
             inset_right: Length::Auto,
             inset_top: Length::Auto,
+            inset_bottom: Length::Auto,
             elevation: None,
             material: None,
             opacity: 1.0,
@@ -152,10 +160,14 @@ impl BoxStyle {
             Length::Percent(v) => taffy::LengthPercentageAuto::percent(v / 100.0),
         };
         let to_lp = |v: f32| taffy::LengthPercentage::length(v);
-        let to_lpa = |v: f32| taffy::LengthPercentageAuto::length(v);
 
         taffy::Style {
             display: taffy::Display::Flex,
+            box_sizing: match self.box_sizing {
+                BoxSizing::BorderBox => taffy::BoxSizing::BorderBox,
+                BoxSizing::ContentBox => taffy::BoxSizing::ContentBox,
+            },
+            aspect_ratio: self.aspect_ratio,
             direction: match self.direction {
                 plico::Direction::Ltr => taffy::Direction::Ltr,
                 plico::Direction::Rtl => taffy::Direction::Rtl,
@@ -168,11 +180,13 @@ impl BoxStyle {
                 left: to_lpa_len(self.inset_left),
                 top: to_lpa_len(self.inset_top),
                 right: to_lpa_len(self.inset_right),
-                bottom: taffy::LengthPercentageAuto::auto(),
+                bottom: to_lpa_len(self.inset_bottom),
             },
             flex_direction: match direction {
                 FlexDirection::Column => taffy::FlexDirection::Column,
                 FlexDirection::Row => taffy::FlexDirection::Row,
+                FlexDirection::RowReverse => taffy::FlexDirection::RowReverse,
+                FlexDirection::ColumnReverse => taffy::FlexDirection::ColumnReverse,
             },
             flex_wrap: if self.wrap {
                 taffy::FlexWrap::Wrap
@@ -211,10 +225,10 @@ impl BoxStyle {
                 left: to_lp(self.padding.left),
             },
             margin: taffy::Rect {
-                top: to_lpa(self.margin.top),
-                right: to_lpa(self.margin.right),
-                bottom: to_lpa(self.margin.bottom),
-                left: to_lpa(self.margin.left),
+                top: to_lpa_len(self.margin.top),
+                right: to_lpa_len(self.margin.right),
+                bottom: to_lpa_len(self.margin.bottom),
+                left: to_lpa_len(self.margin.left),
             },
             border: taffy::Rect {
                 top: to_lp(self.border_width),
@@ -304,6 +318,21 @@ macro_rules! impl_box_style_methods {
             self
         }
 
+        pub fn box_sizing(mut self, sizing: plico::BoxSizing) -> Self {
+            self.$field.box_sizing = sizing;
+            self
+        }
+
+        pub fn aspect_ratio(mut self, ratio: f32) -> Self {
+            self.$field.aspect_ratio = (ratio.is_finite() && ratio > 0.).then_some(ratio);
+            self
+        }
+
+        pub fn padding_edges(mut self, padding: $crate::Edges<f32>) -> Self {
+            self.$field.padding = padding;
+            self
+        }
+
         pub fn padding(mut self, value: f32) -> Self {
             self.$field.padding = $crate::Edges::all(value);
             self
@@ -341,34 +370,45 @@ macro_rules! impl_box_style_methods {
             self
         }
 
-        pub fn margin(mut self, value: f32) -> Self {
+        pub fn margin(mut self, value: impl Into<$crate::Length>) -> Self {
+            let value = value.into();
             self.$field.margin = $crate::Edges::all(value);
             self
         }
 
-        pub fn margin_x(mut self, value: f32) -> Self {
+        pub fn margin_x(mut self, value: impl Into<$crate::Length>) -> Self {
+            let value = value.into();
             self.$field.margin.left = value;
             self.$field.margin.right = value;
             self
         }
 
-        pub fn margin_y(mut self, value: f32) -> Self {
+        pub fn margin_y(mut self, value: impl Into<$crate::Length>) -> Self {
+            let value = value.into();
             self.$field.margin.top = value;
             self.$field.margin.bottom = value;
             self
         }
 
-        pub fn margin_left(mut self, value: f32) -> Self {
+        pub fn margin_left(mut self, value: impl Into<$crate::Length>) -> Self {
+            let value = value.into();
             self.$field.margin.left = value;
             self
         }
 
-        pub fn margin_top(mut self, value: f32) -> Self {
+        pub fn margin_right(mut self, value: impl Into<$crate::Length>) -> Self {
+            self.$field.margin.right = value.into();
+            self
+        }
+
+        pub fn margin_top(mut self, value: impl Into<$crate::Length>) -> Self {
+            let value = value.into();
             self.$field.margin.top = value;
             self
         }
 
-        pub fn margin_bottom(mut self, value: f32) -> Self {
+        pub fn margin_bottom(mut self, value: impl Into<$crate::Length>) -> Self {
+            let value = value.into();
             self.$field.margin.bottom = value;
             self
         }
@@ -461,6 +501,7 @@ macro_rules! impl_box_style_methods {
             self.$field.inset_left = x.into();
             self.$field.inset_right = $crate::Length::Auto;
             self.$field.inset_top = y.into();
+            self.$field.inset_bottom = $crate::Length::Auto;
             self
         }
 
@@ -474,6 +515,21 @@ macro_rules! impl_box_style_methods {
             self.$field.inset_left = $crate::Length::Auto;
             self.$field.inset_right = right.into();
             self.$field.inset_top = top.into();
+            self.$field.inset_bottom = $crate::Length::Auto;
+            self
+        }
+
+        /// Position an overlay relative to the right and bottom edges.
+        pub fn absolute_bottom_right(
+            mut self,
+            right: impl Into<$crate::Length>,
+            bottom: impl Into<$crate::Length>,
+        ) -> Self {
+            self.$field.position = $crate::Position::Absolute;
+            self.$field.inset_left = $crate::Length::Auto;
+            self.$field.inset_right = right.into();
+            self.$field.inset_top = $crate::Length::Auto;
+            self.$field.inset_bottom = bottom.into();
             self
         }
 

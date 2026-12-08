@@ -1,5 +1,5 @@
 //! Minimal closed-loop verification for `plico-tree`:
-//! - Zero-macro `#[track_caller]` identity across `if` branches & repeated helpers
+//! - Compile-time component identity across branches and repeated helpers
 //! - True O(1) hierarchical `ui.memo` (0 descendant visits)
 //! - Owned builders + pointer/keyboard interaction (`button`, `switch`, `text_input`)
 //! - Single-pass open custom `Widget::layout` (`form`, `aspect_fit`)
@@ -45,9 +45,8 @@ fn click_at(source: &mut TreeSource<impl TreeView>, tcx: &mut TextContext, x: f3
     );
 }
 
-#[track_caller]
-fn counter_card(ui: &mut Ui<'_>, title: &str, count: &mut i32) {
-    ui.scope(|ui| {
+fn counter_card<'a>(title: &'a str, count: &'a mut i32) -> impl Component<Response = ()> + 'a {
+    component_view(move |ui| {
         column()
             .padding(16.)
             .gap(12.)
@@ -70,12 +69,13 @@ fn counter_card(ui: &mut Ui<'_>, title: &str, count: &mut i32) {
                     }
                 });
             });
-    });
+    })
 }
 
 #[test]
-fn track_caller_identity_survives_branches_and_reuse() {
+fn component_identity_survives_branches_and_reuse() {
     let mut tree = Tree::new();
+    #[component]
     fn show(ui: &mut Ui<'_>, expanded: bool) {
         if expanded {
             text("Expanded Details").show(ui);
@@ -83,8 +83,8 @@ fn track_caller_identity_survives_branches_and_reuse() {
         button("Sibling").show(ui);
         let mut a = 0;
         let mut b = 0;
-        counter_card(ui, "Counter A", &mut a);
-        counter_card(ui, "Counter B", &mut b);
+        counter_card("Counter A", &mut a).show(ui);
+        counter_card("Counter B", &mut b).show(ui);
     }
 
     tree.declare(|ui| show(ui, false));
@@ -97,10 +97,7 @@ fn track_caller_identity_survives_branches_and_reuse() {
         .find_widget::<ButtonWidget>(|b| b.label == "Sibling")
         .unwrap();
 
-    assert_eq!(
-        sib1, sib2,
-        "sibling identity preserved across if-branch without macros!"
-    );
+    assert_eq!(sib1, sib2);
 }
 
 #[test]
@@ -418,20 +415,12 @@ fn grid_slider_and_scroll_without_rebuild() {
 fn duplicate_key_diagnostics_and_clean_frame_layout_paint_cache() {
     use plico_renderer::Scene;
 
-    // 1. Duplicate key detection when a helper forgets #[track_caller]
-    fn unannotated_helper(ui: &mut Ui<'_>, label: &str) {
-        text(label).show(ui);
-    }
-
     let mut dup_tree = Tree::new();
     let stats = dup_tree.declare(|ui| {
-        unannotated_helper(ui, "A");
-        unannotated_helper(ui, "B");
+        text("A").key("duplicate").show(ui);
+        text("B").key("duplicate").show(ui);
     });
-    assert_eq!(
-        stats.duplicate_keys, 1,
-        "calling an unannotated helper twice in the same parent must report duplicate_keys"
-    );
+    assert_eq!(stats.duplicate_keys, 1);
 
     // 2. Clean-frame layout & paint caching + sparse hover repaint
     let mut tcx = TextContext::new();

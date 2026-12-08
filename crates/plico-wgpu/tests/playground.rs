@@ -1,9 +1,8 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 //! Real GPU conformance for the reusable shader studies (not screenshot hashes).
-use plico::prelude::*;
 use plico::{ShaderAsset, VirtualClock};
 use plico_renderer::{FrameSource, Scene, TextContext};
-use plico_runtime::{NativeView, Source};
+use plico_tree::prelude::*;
 use plico_wgpu::Renderer;
 
 struct Study {
@@ -11,32 +10,31 @@ struct Study {
     values: Vec<f32>,
     time: f32,
 }
-impl plico::View for Study {
+impl TreeView for Study {
     fn theme(&self) -> Theme {
         Theme::light()
     }
-    fn show(&mut self, cx: &mut UiContext<'_>) {
-        column(cx)
-            .width(320.)
-            .height(240.)
-            .position(Position::Relative)
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column()
+            .size_full()
             .background(Color::Literal(0x15253b))
-            .children(|cx| {
+            .show(ui, |ui| {
                 for i in 0..8 {
-                    column(cx)
+                    box_()
+                        .key(i)
                         .absolute(i as f32 * 40., 0.)
-                        .width(20.)
-                        .height(240.)
+                        .size(20., 240.)
                         .background(Color::Literal(0xe9b257))
-                        .children(|_| {});
+                        .show(ui);
                 }
-                shader(cx, &self.asset)
+                shader(&self.asset)
                     .absolute(0., 0.)
-                    .width(320.)
-                    .height(240.)
+                    .size_full()
                     .values(&self.values)
                     .time(self.time)
-                    .paused(true);
+                    .paused(true)
+                    .show(ui)
+                    .unwrap();
             });
     }
 }
@@ -47,12 +45,12 @@ fn render(
     time: f32,
     scale: f64,
 ) -> Vec<u8> {
-    let mut source = Source::with_clock(
-        NativeView(Study {
+    let mut source = TreeSource::with_clock(
+        Study {
             asset,
             values: values.to_vec(),
             time,
-        }),
+        },
         VirtualClock::default(),
     );
     let mut text = TextContext::new();
@@ -61,7 +59,7 @@ fn render(
     source
         .render_frame(&mut scene, &mut text, (320, 240), scale)
         .unwrap();
-    assert_eq!(source.shader_diagnostics().count(), 0);
+    assert_eq!(source.tree.shader_diagnostics().count(), 0);
     renderer
         .render_scene(
             &scene,

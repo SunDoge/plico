@@ -266,6 +266,14 @@ impl<'a> LayoutCx<'a> {
     /// Read a Taffy measurement without discarding geometry from the final
     /// placement pass when an ancestor repeats the same intrinsic query.
     pub(crate) fn measure_child(&mut self, child: NodeId, constraints: BoxConstraints) -> Size {
+        self.measure_child_layout(child, constraints).size
+    }
+
+    pub(crate) fn measure_child_layout(
+        &mut self,
+        child: NodeId,
+        constraints: BoxConstraints,
+    ) -> crate::layout_measurements::LayoutMeasurement {
         self.tree
             .measure_node(child, constraints, self.text, self.theme)
     }
@@ -401,6 +409,9 @@ impl<'a> PaintCx<'a> {
 
     pub(crate) fn paint_box_children(&mut self, scene: &mut Scene, style: &BoxStyle) {
         if style.clip {
+            if self.rect.is_zero_area() {
+                return;
+            }
             let shape = corner_shape(
                 self.rect,
                 CornerRadii::uniform(style.radius),
@@ -439,16 +450,25 @@ impl<'a> PaintCx<'a> {
             for shadow in [elevation.ambient, elevation.contact].into_iter().flatten() {
                 let mut brush = resolve_color(self.theme, shadow.color);
                 brush = brush.multiply_alpha(shadow.opacity);
-                let srect = self
-                    .rect
-                    .inflate(f64::from(shadow.spread), f64::from(shadow.spread))
-                    + kurbo::Vec2::new(f64::from(shadow.offset_x), f64::from(shadow.offset_y));
+                let scale = self.device_scale();
+                let rect = plico_renderer::scene::snap_box(self.rect, scale);
+                let spread = f64::from(shadow.spread);
+                let offset =
+                    kurbo::Vec2::new(f64::from(shadow.offset_x), f64::from(shadow.offset_y));
+                let srect =
+                    plico_renderer::scene::snap_box(rect.inflate(spread, spread) + offset, scale);
                 let profile = plico_renderer::ShadowProfile {
                     radius: f64::from((style.radius + shadow.spread).max(0.)),
                     std_dev: f64::from(shadow.blur.max(0.)) * 0.5,
                     corner_smoothing: style.corner_smoothing,
                 };
-                scene.draw_box_shadow_profile(Affine::IDENTITY, srect, brush, profile);
+                scene.draw_outer_box_shadow(
+                    Affine::IDENTITY,
+                    &corner_shape(rect, radii, style.corner_smoothing),
+                    srect,
+                    brush,
+                    profile,
+                );
             }
         }
 
@@ -488,16 +508,24 @@ impl<'a> PaintCx<'a> {
             if style.opacity < 1. {
                 brush = brush.multiply_alpha(style.opacity);
             }
-            let inset = f64::from(style.border_width) * 0.5;
-            let stroke = Stroke::new(f64::from(style.border_width));
-            let shape = corner_shape(
-                self.rect.inset(-inset),
-                CornerRadii::uniform((style.radius - style.border_width * 0.5).max(0.)),
+            let width =
+                plico_renderer::scene::snap_border_width(style.border_width, self.device_scale());
+            scene.draw_inside_border(
+                Affine::IDENTITY,
+                self.rect,
+                radii,
                 style.corner_smoothing,
+                width,
+                brush,
             );
-            scene.stroke(&stroke, Affine::IDENTITY, brush, None, &shape);
         }
     }
+}
+
+#[derive(Default)]
+pub(crate) struct WheelRoute {
+    pub(crate) axes_resolved: bool,
+    pub(crate) remaining: Option<kurbo::Vec2>,
 }
 
 /// Event dispatch context passed to [`Widget::on_event`].
@@ -508,6 +536,8 @@ pub struct EventCx<'a> {
     pub(crate) request_focus: &'a mut Option<NodeId>,
     pub(crate) multi_click_settings: plico_renderer::MultiClickSettings,
     pub(crate) now: std::time::Duration,
+    pub(crate) wheel_route: Option<&'a mut WheelRoute>,
+    pub(crate) smooth_wheel: bool,
 }
 
 impl<'a> EventCx<'a> {
@@ -555,9 +585,25 @@ pub struct AccessCx<'a> {
 /// `Form`, `AspectFit`) and user/framework widgets (`Editor`, `Terminal`, `Chart`)
 /// all implement this single trait.
 pub trait Widget: Any {
+    #[doc(hidden)]
+    fn inspection_type(&self) -> &'static str {
+        std::any::type_name::<Self>()
+    }
+
     /// Optional presentation transform, outside layout and the local scene.
     fn presentation(&self) -> crate::Presentation {
         crate::Presentation::default()
+    }
+
+    /// First and last alphabetic baselines relative to the top of the last layout.
+    fn layout_baselines(&self) -> [Option<f32>; 2] {
+        [None; 2]
+    }
+
+    /// Style sampled by the retained host for opt-in style animation.
+    #[doc(hidden)]
+    fn animated_box_style(&mut self) -> Option<&mut crate::BoxStyle> {
+        None
     }
 
     /// Return a `taffy::Style` if this widget supplies Flex/Grid item properties
@@ -571,6 +617,11 @@ pub trait Widget: Any {
         false
     }
 
+    /// Keyboard focus owner to use when assistive technology focuses this widget.
+    fn accessibility_focus_proxy(&self) -> Option<NodeId> {
+        None
+    }
+
     /// Return the current committed text if this widget accepts IME input when focused.
     fn ime_text(&self) -> Option<&str> {
         None
@@ -579,6 +630,11 @@ pub trait Widget: Any {
     /// Whether the focused widget accepts platform text entry.
     fn accepts_text_input(&self) -> bool {
         self.ime_text().is_some()
+    }
+
+    /// Whether a platform text composition currently owns keyboard input.
+    fn ime_composing(&self) -> bool {
+        false
     }
 
     /// Text that the focused widget can offer to its host clipboard.
@@ -606,6 +662,11 @@ pub trait Widget: Any {
     /// Notify the widget when keyboard focus changes, including window activation.
     fn focus_changed(&mut self, _focused: bool) -> DirtyFlags {
         DirtyFlags::empty()
+    }
+
+    /// Whether focus changes are consumed by the declaration.
+    fn rebuild_on_focus(&self) -> bool {
+        false
     }
 
     /// Update retained hover interest. Return true when the declaration
@@ -669,6 +730,16 @@ pub trait Widget: Any {
         false
     }
 
+    /// Whether changing between resting and scaled glyphs invalidates local paint.
+    fn tracks_glyph_hinting(&self) -> bool {
+        false
+    }
+
+    /// Extra painted area on each horizontal and vertical edge, in logical pixels.
+    fn paint_outset(&self) -> [f32; 2] {
+        [0.; 2]
+    }
+
     /// Whether descendants are clipped to this widget's layout box.
     fn clips_children(&self) -> bool {
         false
@@ -700,8 +771,23 @@ pub trait Widget: Any {
         None
     }
 
+    /// Last window-relative origin produced by this overlay's layout.
+    fn overlay_origin(&self) -> Point {
+        Point::ZERO
+    }
+
+    /// Node whose position determines this portal's layout.
+    fn overlay_layout_target(&self) -> Option<NodeId> {
+        self.overlay_anchor()
+    }
+
     /// Ask a light-dismiss popup to close.
     fn dismiss_overlay(&mut self) {}
+
+    /// Whether Tab dismisses this non-modal dialog and resumes at its anchor.
+    fn dismisses_on_tab(&self) -> bool {
+        false
+    }
 
     /// Whether this overlay routes arrow keys between menu items.
     fn is_menu_overlay(&self) -> bool {
@@ -742,6 +828,11 @@ pub trait Widget: Any {
     /// Invoke this widget from its native projection or accessibility action.
     fn activate(&mut self) -> EventResult {
         EventResult::IGNORED
+    }
+
+    /// Focus this control on an assistive click without interpreting it as pointer input.
+    fn focus_only_on_semantic_click(&self) -> bool {
+        false
     }
 
     /// Opt in to a secondary pointer press that starts on this widget.
@@ -899,8 +990,14 @@ pub trait WidgetSpec: Sized {
     type Widget: Widget;
     type Response;
 
-    /// Optional explicit key overriding `#[track_caller]` identity (for dynamic lists).
+    /// Optional explicit identity for dynamic lists and reordered children.
     fn explicit_key(&self) -> Option<crate::Key> {
+        None
+    }
+
+    /// Opt in to retained interpolation of this declaration's box style.
+    #[doc(hidden)]
+    fn style_animation(&self) -> Option<plico::Animation> {
         None
     }
 

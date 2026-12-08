@@ -139,3 +139,197 @@ fn reduced_motion_closes_a_fading_menu_immediately() {
             .is_some()
     );
 }
+
+#[derive(Default)]
+struct GlassMenu {
+    open: bool,
+    declarations: usize,
+}
+
+impl TreeView for GlassMenu {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        self.declarations += 1;
+        column().align(Align::Start).padding(20.).show(ui, |ui| {
+            liquid::dropdown_menu(
+                ui,
+                "Glass",
+                &mut self.open,
+                &[
+                    MenuItem::new("copy", "Copy"),
+                    MenuItem::new("share", "Share"),
+                ],
+            );
+        });
+    }
+}
+
+fn glass_halves(ui: &TreeTester<GlassMenu>) -> Vec<(plico_renderer::ShaderEffectId, [f32; 12])> {
+    ui.scene
+        .flattened()
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            PaintCommand::Shader { effect, .. } => Some((
+                effect.id(),
+                effect.values().get(28..40)?.try_into().unwrap(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn stretched_glass_retargets_at_current_pose_and_animates_only_paint() {
+    let mut ui = TreeTester::new(GlassMenu::default());
+    ui.click("Glass");
+    let declarations = ui.view().declarations;
+    let entry_id = ui.find("Copy").unwrap().id;
+    ui.advance(Duration::from_millis(45));
+    let first = glass_halves(&ui);
+    assert_eq!(first.len(), 2);
+    assert_eq!([first[0].1[11], first[1].1[11]], [-1., 1.]);
+    assert!(first[0].1[10] > 0.);
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+    assert_eq!(ui.view().declarations, declarations);
+    ui.press_key("Escape");
+    assert_eq!(glass_halves(&ui), first);
+    assert!(ui.find("Copy").is_none());
+    ui.advance(Duration::from_millis(8));
+    let leaving = glass_halves(&ui);
+    assert_eq!(leaving.len(), 2);
+    assert_ne!(leaving[1].1, first[1].1);
+
+    ui.click("Glass");
+    assert_eq!(glass_halves(&ui), leaving);
+    assert_eq!(ui.find("Copy").unwrap().id, entry_id);
+    ui.advance(Duration::from_secs(1));
+    assert!(glass_halves(&ui).is_empty());
+    assert!(!ui.frame_pending());
+}
+
+#[test]
+fn switching_to_reduced_motion_keeps_open_menu_and_draws_only_settled_glass() {
+    let mut ui = TreeTester::new(GlassMenu::default());
+    ui.click("Glass");
+    ui.advance(Duration::from_millis(50));
+    assert_eq!(glass_halves(&ui).len(), 2);
+    ui.source
+        .handle_event(UiEvent::WindowMetrics(WindowMetrics {
+            reduced_motion: true,
+            ..WindowMetrics::default()
+        }));
+    ui.frame();
+    assert_eq!(glass_halves(&ui).len(), 0);
+    assert!(ui.find("Copy").is_some());
+    assert!(!ui.frame_pending());
+}
+
+#[test]
+fn stretched_glass_staggers_rows_without_redeclaring_the_menu() {
+    let mut ui = TreeTester::new(GlassMenu::default());
+    ui.click("Glass");
+    let declarations = ui.view().declarations;
+    let alpha = |ui: &TreeTester<GlassMenu>| {
+        ui.scene
+            .flattened()
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                PaintCommand::PushLayer {
+                    alpha,
+                    filter: None,
+                    ..
+                } => Some(*alpha),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    ui.advance(Duration::from_millis(350));
+    let first = alpha(&ui);
+    assert_eq!(first.len(), 1);
+    ui.advance(Duration::from_millis(45));
+    let both = alpha(&ui);
+    assert_eq!(both.len(), 2);
+    assert!(both[0] > both[1] && both[0] > first[0]);
+    assert_eq!(ui.view().declarations, declarations);
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+
+    ui.advance(Duration::from_millis(500));
+    assert!(alpha(&ui).is_empty());
+    ui.press_key("Escape");
+    ui.advance(Duration::from_millis(200));
+    assert_eq!(alpha(&ui).len(), 1);
+    ui.advance(Duration::from_millis(160));
+    assert!(alpha(&ui).is_empty());
+    assert!(glass_halves(&ui).is_empty());
+}
+
+#[test]
+fn glass_select_keeps_layout_still_while_the_shader_canvas_changes() {
+    #[derive(Default)]
+    struct GlassSelect {
+        value: usize,
+        builds: usize,
+    }
+    impl TreeView for GlassSelect {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.builds += 1;
+            column().align(Align::Start).padding(24.).show(ui, |ui| {
+                text("Backdrop").show(ui);
+                select(
+                    "Delivery",
+                    &mut self.value,
+                    &[
+                        SelectOption::new("regular", 0, "Regular"),
+                        SelectOption::new("express", 1, "Express"),
+                        SelectOption::new("overnight", 2, "Overnight"),
+                    ],
+                )
+                .glass()
+                .show(ui);
+            });
+        }
+    }
+
+    let mut ui = TreeTester::new(GlassSelect::default());
+    ui.click("Delivery");
+    let bounds = ui
+        .semantics()
+        .node_by_role(SemanticRole::ListBox, "Delivery", None)
+        .unwrap()
+        .bounds;
+    let builds = ui.view().builds;
+    let mut prior_canvas = None;
+    let mut varied = false;
+    for dt in [64, 110, 16, 16, 16, 16, 16] {
+        ui.advance(Duration::from_millis(dt));
+        let canvas = ui
+            .scene
+            .flattened()
+            .commands
+            .iter()
+            .find_map(|command| {
+                if let PaintCommand::Shader { effect, .. } = command
+                    && effect.values().get(39) == Some(&1.)
+                {
+                    Some(effect.logical_size())
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        if let Some(prior) = prior_canvas.replace(canvas) {
+            varied |= prior != canvas;
+        }
+        assert_eq!(ui.source.tree.last_layout_runs(), 0);
+        assert_eq!(ui.view().builds, builds);
+        assert_eq!(
+            ui.semantics()
+                .node_by_role(SemanticRole::ListBox, "Delivery", None)
+                .unwrap()
+                .bounds,
+            bounds
+        );
+    }
+    assert!(varied);
+}

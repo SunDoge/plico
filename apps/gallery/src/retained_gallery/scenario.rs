@@ -32,6 +32,8 @@ pub struct ScenarioState {
     sidebar_collapsed: bool,
     black_hole: bool,
     count: u32,
+    notifications: bool,
+    autosave: bool,
     release_channel: usize,
     motion_shader: ShaderSettings,
     effects: Effects,
@@ -50,15 +52,19 @@ pub struct ScenarioState {
 #[serde(default, deny_unknown_fields)]
 struct InitialRoute {
     current: Page,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    history: Option<plico::Router<Page>>,
 }
 
 impl RetainedGallery {
     /// Capture scene inputs for restoring the selected page in a fresh Gallery.
     pub fn scenario_state(&self) -> ScenarioState {
         let navigation = &self.shell.navigation;
+        let (notifications, autosave) = self.controls.preferences();
         ScenarioState {
             router: InitialRoute {
                 current: navigation.page(),
+                history: Some(navigation.history_snapshot()),
             },
             language: navigation.language,
             dark: self.shell.dark,
@@ -67,6 +73,8 @@ impl RetainedGallery {
             sidebar_collapsed: navigation.collapsed,
             black_hole: self.black_hole,
             count: self.controls.count,
+            notifications,
+            autosave,
             release_channel: self.controls.channel,
             motion_shader: self.motion.shader_settings,
             effects: self.effects.clone(),
@@ -102,6 +110,9 @@ impl ScenarioState {
             ..Default::default()
         };
         gallery.controls.count = self.count;
+        gallery
+            .controls
+            .restore_preferences(self.notifications, self.autosave);
         gallery.controls.channel = self.release_channel.min(2);
         gallery.motion.shader_settings = self.motion_shader;
         gallery
@@ -109,9 +120,7 @@ impl ScenarioState {
 
     /// Apply the scenario's display settings to a standalone component.
     pub fn preview(&self, component: ComponentPreview) -> crate::component_preview::PreviewView {
-        component
-            .tree_view(self.shell().theme())
-            .expect("registered preview")
+        component.tree_view(self.shell().theme())
     }
 
     fn shell(&self) -> Shell {
@@ -123,6 +132,9 @@ impl ScenarioState {
         shell.navigation.language = self.language;
         shell.navigation.compact = self.compact;
         shell.navigation.collapsed = self.sidebar_collapsed;
+        if let Some(history) = &self.router.history {
+            shell.navigation.restore_history(history.clone());
+        }
         shell.navigation.go(self.router.current);
         shell
     }

@@ -1,7 +1,7 @@
-use plico::drawing::{Drawing, Point, Rect, RoundedRect};
-use plico::prelude::*;
+use plico::drawing::{Point, Rect, RoundedRect};
 use plico_game::{Camera, integer_fit};
 use plico_render::{Composition, still};
+use plico_tree::prelude::*;
 
 #[test]
 fn fit_uses_whole_device_pixels_even_when_the_canvas_overflows() {
@@ -36,21 +36,32 @@ fn snaps_tiles_to_pixels_and_clips_rotated_drawings() {
     let viewport = Rect::new(4., 4., 100., 100.);
     let world = Rect::new(0., 0., 16., 16.);
     let draw = |camera: Camera, rect: Rect| {
-        let mut comp = Composition::new(208, 208, 1, move |cx: &mut UiContext, _| {
-            column(cx)
-                .width(104.)
-                .height(104.)
-                .background(Color::Literal(0x000000))
-                .children(|cx| {
-                    let mut d = Drawing::default();
-                    camera.draw(&mut d, viewport, cx.device_scale(), |d| {
+        let Camera {
+            position,
+            zoom,
+            rotation,
+        } = camera;
+        let mut comp = Composition::new(208, 208, 1, move |ui: &mut Ui<'_>, _| {
+            canvas(
+                (position, zoom, rotation, viewport, rect),
+                |&(position, zoom, rotation, viewport, rect), frame, d| {
+                    Camera {
+                        position,
+                        zoom,
+                        rotation,
+                    }
+                    .draw(d, viewport, frame.device_scale, |d| {
                         d.fill_rounded_rect(
                             RoundedRect::from_rect(rect, 0.),
                             Color::Literal(0xff0000),
                         );
                     });
-                    cx.draw(d);
-                });
+                    false
+                },
+            )
+            .size(104., 104.)
+            .background(Color::Literal(0x000000))
+            .show(ui);
         })
         .scale(2.);
         still(&mut comp, 0).unwrap()

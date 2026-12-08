@@ -1,5 +1,5 @@
 //! Drive composition through the same events and queries as a window host.
-use crate::session::{Bounds, Session, test_error};
+use crate::session::Bounds;
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico_renderer::platform::event::{ImeEvent, UiEvent};
@@ -52,30 +52,6 @@ pub(crate) fn preedit_event(text: String, selection: Option<ImeSelection>) -> Re
         None => None,
     };
     Ok(UiEvent::Ime(ImeEvent::Preedit { text, cursor }))
-}
-
-#[napi]
-impl Session {
-    #[napi]
-    pub fn ime_preedit(&mut self, text: String, selection: Option<ImeSelection>) -> Result<()> {
-        self.tester
-            .dispatch_event(preedit_event(text, selection)?)
-            .map(drop)
-            .map_err(test_error)
-    }
-
-    #[napi]
-    pub fn ime_commit(&mut self, text: String) -> Result<()> {
-        self.tester
-            .dispatch_event(UiEvent::Ime(ImeEvent::Commit(text)))
-            .map(drop)
-            .map_err(test_error)
-    }
-
-    #[napi]
-    pub fn ime_state(&self) -> Option<ImeSnapshot> {
-        self.tester.ime_state().map(Into::into)
-    }
 }
 
 impl From<plico_renderer::ImeState> for ImeSnapshot {

@@ -1,8 +1,7 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
-use plico::prelude::*;
 use plico::{ShaderAsset, VirtualClock};
 use plico_renderer::{FrameSource, Scene, TextContext};
-use plico_runtime::{NativeView, Source};
+use plico_tree::prelude::*;
 use plico_wgpu::Renderer;
 use std::time::Duration;
 static EFFECT: ShaderAsset = ShaderAsset::new(
@@ -30,11 +29,11 @@ impl Default for Demo {
         }
     }
 }
-impl plico::View for Demo {
+impl TreeView for Demo {
     fn theme(&self) -> Theme {
         Theme::light()
     }
-    fn show(&mut self, cx: &mut UiContext<'_>) {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         self.shows += 1;
         if self.present {
             let asset = if self.invalid {
@@ -53,18 +52,19 @@ struct Uniforms { header: vec4f, enabled: u32 };
             } else {
                 &EFFECT
             };
-            shader(cx, asset)
-                .width(32.)
-                .height(32.)
-                .radius(0.)
-                .values(&[self.green])
-                .animated(true)
-                .paused(self.paused);
+            column().show(ui, |ui| {
+                let _ = shader(asset)
+                    .size(32., 32.)
+                    .values(&[self.green])
+                    .animated(true)
+                    .paused(self.paused)
+                    .show(ui);
+            });
         }
     }
 }
 fn render(
-    source: &mut Source<NativeView<Demo>>,
+    source: &mut TreeSource<Demo>,
     renderer: &mut Renderer,
     text: &mut TextContext,
     scale: f64,
@@ -73,12 +73,12 @@ fn render(
     source
         .render_frame(&mut scene, text, (64, 64), scale)
         .unwrap();
-    if !source.view().0.invalid {
+    if !source.view().invalid {
         assert_eq!(
-            source.shader_diagnostics().count(),
+            source.tree.shader_diagnostics().count(),
             0,
             "{:?}",
-            source.shader_diagnostics().collect::<Vec<_>>()
+            source.tree.shader_diagnostics().collect::<Vec<_>>()
         );
     }
     let size = (64. * scale) as u32;
@@ -92,7 +92,7 @@ fn render(
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn public_effect_api_uses_virtual_time_pause_values_and_last_valid_source() {
     let clock = VirtualClock::default();
-    let mut source = Source::with_clock(NativeView(Demo::default()), clock.clone());
+    let mut source = TreeSource::with_clock(Demo::default(), clock.clone());
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.).unwrap();
@@ -102,13 +102,13 @@ fn public_effect_api_uses_virtual_time_pause_values_and_last_valid_source() {
     );
     assert!(source.has_anim());
     assert_eq!(renderer.effect_cache_stats(), (1, 32 * 32 * 4, 1));
-    let shows = source.view().0.shows;
+    let shows = source.view().shows;
     clock.advance(Duration::from_millis(500)).unwrap();
     let pixel = render(&mut source, &mut renderer, &mut text, 1.);
     assert!(pixel[0].abs_diff(128) <= 1);
     assert_eq!(pixel[1], 64);
     assert_eq!(
-        source.view().0.shows,
+        source.view().shows,
         shows,
         "time-only effect redeclared the UI"
     );
@@ -116,26 +116,26 @@ fn public_effect_api_uses_virtual_time_pause_values_and_last_valid_source() {
         renderer.scene_damage_coverage([64, 64]) < 0.5,
         "local WGSL surface damaged the entire window"
     );
-    source.update(|view| view.0.paused = true);
+    source.update(|view| view.paused = true);
     let frozen = render(&mut source, &mut renderer, &mut text, 1.);
     clock.advance(Duration::from_secs(3)).unwrap();
     assert_eq!(render(&mut source, &mut renderer, &mut text, 1.), frozen);
     assert_eq!(renderer.scene_damage_coverage([64, 64]), 0.);
     assert!(!source.has_anim());
-    source.update(|view| view.0.green = 0.75);
+    source.update(|view| view.green = 0.75);
     assert_eq!(render(&mut source, &mut renderer, &mut text, 1.)[1], 191);
-    source.update(|view| view.0.invalid = true);
+    source.update(|view| view.invalid = true);
     assert_eq!(render(&mut source, &mut renderer, &mut text, 1.)[1], 191);
-    let diagnostic = source.shader_diagnostics().next().unwrap();
+    let diagnostic = source.tree.shader_diagnostics().next().unwrap();
     assert!(
         diagnostic.starts_with("effects/invalid-uniform.wgsl:"),
         "{diagnostic}"
     );
     assert!(diagnostic.contains("only f32"), "{diagnostic}");
-    assert_eq!(source.shader_diagnostics().count(), 1);
+    assert_eq!(source.tree.shader_diagnostics().count(), 1);
     renderer.configure_text(&mut text, 1.25).unwrap();
     assert_eq!(render(&mut source, &mut renderer, &mut text, 1.25)[1], 191);
-    source.update(|view| view.0.present = false);
+    source.update(|view| view.present = false);
     render(&mut source, &mut renderer, &mut text, 1.25);
     assert!(!source.has_anim());
     assert_eq!(
@@ -423,39 +423,40 @@ struct U { size: vec2f, time: f32, progress: f32, color: vec3f, alpha: f32 };
         progress: f32,
         raw: bool,
     }
-    impl plico::View for Named {
+    impl TreeView for Named {
         fn theme(&self) -> Theme {
             Theme::light()
         }
-        fn show(&mut self, cx: &mut UiContext<'_>) {
-            let builder = shader(cx, &MODULE)
-                .width(32.)
-                .height(32.)
-                .radius(0.)
-                .param("progress", 0.1)
-                .param("progress", self.progress)
-                .param("alpha", 1.0);
-            let builder = if self.raw {
-                builder.values(&[1.])
-            } else {
-                builder
-            };
-            if self.bad {
-                builder.param("color", [0.25, 0.5]);
-            } else {
-                builder.param("color", [0.25, 0.5, 0.75]);
-            }
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().show(ui, |ui| {
+                let builder = shader(&MODULE)
+                    .size(32., 32.)
+                    .param("progress", 0.1)
+                    .param("progress", self.progress)
+                    .param("alpha", 1.0);
+                let builder = if self.raw {
+                    builder.values(&[1.])
+                } else {
+                    builder
+                };
+                let builder = if self.bad {
+                    builder.param("color", [0.25, 0.5])
+                } else {
+                    builder.param("color", [0.25, 0.5, 0.75])
+                };
+                let _ = builder.show(ui);
+            });
         }
     }
-    let mut source = Source::new(NativeView(Named {
+    let mut source = TreeSource::new(Named {
         bad: false,
         progress: 0.5,
         raw: false,
-    }));
+    });
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.).unwrap();
-    let mut draw = |source: &mut Source<NativeView<Named>>| {
+    let mut draw = |source: &mut TreeSource<Named>| {
         let mut scene = Scene::new();
         source
             .render_frame(&mut scene, &mut text, (64, 64), 1.)
@@ -467,34 +468,35 @@ struct U { size: vec2f, time: f32, progress: f32, color: vec3f, alpha: f32 };
     };
     assert_eq!(draw(&mut source), [32, 64, 96, 255]);
     source.update(|s| {
-        s.0.bad = true;
-        s.0.progress = 1.;
+        s.bad = true;
+        s.progress = 1.;
     });
     assert_eq!(
         draw(&mut source),
         [32, 64, 96, 255],
         "invalid parameters changed the last valid uniforms"
     );
-    let error = source.shader_diagnostics().next().unwrap();
+    let error = source.tree.shader_diagnostics().next().unwrap();
     assert!(
         error.starts_with("named.wgsl:") && error.contains("expects 3"),
         "{error}"
     );
-    source.update(|s| s.0.bad = false);
+    source.update(|s| s.bad = false);
     assert_eq!(draw(&mut source), [64, 128, 191, 255]);
-    assert!(source.shader_diagnostics().next().is_none());
-    source.update(|s| s.0.raw = true);
+    assert!(source.tree.shader_diagnostics().next().is_none());
+    source.update(|s| s.raw = true);
     assert_eq!(draw(&mut source), [64, 128, 191, 255]);
     assert!(
         source
+            .tree
             .shader_diagnostics()
             .next()
             .unwrap()
             .contains("not both")
     );
-    source.update(|s| s.0.raw = false);
+    source.update(|s| s.raw = false);
     assert_eq!(draw(&mut source), [64, 128, 191, 255]);
-    assert!(source.shader_diagnostics().next().is_none());
+    assert!(source.tree.shader_diagnostics().next().is_none());
 }
 
 #[test]
@@ -636,7 +638,7 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
         smoothing: f32,
     }
 
-    impl plico::View for Pane {
+    impl TreeView for Pane {
         fn theme(&self) -> Theme {
             Theme {
                 surface: 0,
@@ -644,18 +646,28 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
             }
         }
 
-        fn show(&mut self, cx: &mut UiContext<'_>) {
-            let capsule = column(cx)
-                .absolute(16., 12.2)
-                .width(120.)
-                .height(37.)
-                .radius(self.radius)
-                .corner_smoothing(self.smoothing);
-            if let Some(material) = self.material {
-                capsule.material(material).end();
-            } else {
-                capsule.background(Color::Literal(0xffffff)).end();
-            }
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().show(ui, |ui| {
+                column().absolute(16., 12.2).size(120., 37.).show(ui, |ui| {
+                    if let Some(material) = self.material {
+                        plico_tree::widgets::glass_surface(
+                            ui,
+                            material,
+                            self.radius,
+                            self.smoothing,
+                        )
+                        .unwrap();
+                    } else {
+                        box_()
+                            .absolute(0., 0.)
+                            .size_full()
+                            .radius(self.radius)
+                            .corner_smoothing(self.smoothing)
+                            .background(Color::Literal(0xffffff))
+                            .show(ui);
+                    }
+                });
+            });
         }
     }
 
@@ -665,16 +677,16 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut draw = |material, radius, smoothing, with_backdrop| {
-        let mut source = Source::new(NativeView(Pane {
+        let mut source = TreeSource::new(Pane {
             material,
             radius,
             smoothing,
-        }));
+        });
         let mut pane = Scene::new();
         source
             .render_frame(&mut pane, &mut text, viewport, scale)
             .unwrap();
-        assert_eq!(source.shader_diagnostics().count(), 0);
+        assert_eq!(source.tree.shader_diagnostics().count(), 0);
         let mut scene = Scene::new();
         if with_backdrop {
             let gradient = Gradient::new_linear((20., 40.), (175., 55.)).with_stops([

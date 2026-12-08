@@ -717,7 +717,6 @@ dependencies = [
  "plico-example-icons",
  "plico-motion",
  "plico-renderer",
- "plico-runtime",
  "plico-shell",
  "plico-tree",
  "snafu",
@@ -3457,7 +3456,6 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-dev",
- "plico-runtime",
  "plico-tree",
 ]
 
@@ -3811,8 +3809,8 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-example-icons",
+ "plico-platform",
  "plico-renderer",
- "plico-runtime",
  "plico-tree",
  "plico-video",
  "rfd",
@@ -4022,7 +4020,6 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-renderer",
- "plico-runtime",
  "plico-tree",
 ]
 
@@ -8219,9 +8216,7 @@ dependencies = [
  "plico",
  "plico-dev",
  "plico-renderer",
- "plico-runtime",
  "plico-tree",
- "serde",
  "serde_json",
 ]
 
@@ -8282,11 +8277,9 @@ dependencies = [
  "peniko",
  "plico",
  "plico-app-host",
- "plico-dev",
  "plico-example-icons",
  "plico-platform",
  "plico-renderer",
- "plico-runtime",
  "plico-shell",
  "plico-tree",
  "plico-wgpu",
@@ -8312,7 +8305,6 @@ dependencies = [
  "serde_bytes",
  "serde_json",
  "snafu",
- "zeroize",
 ]
 
 [[package]]
@@ -8327,8 +8319,8 @@ dependencies = [
  "parley 0.12.0",
  "peniko",
  "plico",
+ "plico-platform",
  "plico-renderer",
- "plico-runtime",
  "plico-tree",
  "pulldown-cmark",
  "serde",
@@ -8362,6 +8354,7 @@ version = "0.7.2"
 dependencies = [
  "plico",
  "plico-render",
+ "plico-tree",
 ]
 
 [[package]]
@@ -8430,7 +8423,6 @@ dependencies = [
  "plico",
  "plico-editor",
  "plico-renderer",
- "plico-runtime",
  "plico-tree",
  "pulldown-cmark",
  "serde",
@@ -8535,8 +8527,7 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "objc2-ui-kit 0.3.2",
  "objc2-user-notifications 0.3.2",
- "plico",
- "plico-runtime",
+ "plico-tree",
  "snafu",
  "windows-sys 0.61.2",
 ]
@@ -8756,8 +8747,10 @@ dependencies = [
  "peniko",
  "plico",
  "plico-desktop",
+ "plico-macros",
  "plico-motion",
  "plico-renderer",
+ "serde",
  "taffy 0.16.1",
  "tracing",
  "web-time",
@@ -8870,7 +8863,6 @@ dependencies = [
  "plico",
  "plico-native",
  "plico-renderer",
- "plico-runtime",
  "plico-tree",
  "pollster 1.0.1",
  "raw-window-handle",

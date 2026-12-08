@@ -22,7 +22,7 @@ struct Session {
 }
 
 /// Declare a searchable modal palette and return the activated command ID once.
-#[track_caller]
+
 pub fn command_palette(
     ui: &mut Ui<'_>,
     state: &mut CommandPalette,
@@ -98,7 +98,7 @@ impl Session {
                         viewport,
                         results.len(),
                         row_height,
-                        height,
+                        Some(height),
                         |index| items[results[index]].id.as_str(),
                         |ui, index| {
                             let item = &items[results[index]];

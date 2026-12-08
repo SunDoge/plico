@@ -69,20 +69,29 @@ impl Mines {
     }
 
     #[rustfmt::skip]
+    #[component]
     fn retained_toolbar(&mut self, ui: &mut Ui<'_>, compact: bool, width: f32) {
         row().width_full().height(40.).align(Align::Center).justify(Justify::SpaceBetween).show(ui, |ui| {
-            if action(ui, if compact { "←" } else { "←  Sizes" }, if compact { 40. } else { 96. }, 40., false) {
+            if ui.component(|ui| {
+                action(ui, if compact { "←" } else { "←  Sizes" }, if compact { 40. } else { 96. }, 40., false)
+            }) {
                 self.playing = false;
                 ui.request_rebuild();
             }
             row().gap(10.).show(ui, |ui| {
-                chip(ui, &FLAG, &format!("{}", self.mine_count as isize - self.flags() as isize),
-                    if compact { 76. } else { 96. });
+                ui.component(|ui| {
+                    chip(ui, &FLAG, &format!("{}", self.mine_count as isize - self.flags() as isize),
+                        if compact { 76. } else { 96. })
+                });
                 if width > 350. {
-                    chip(ui, &CLOCK, &stamp(self.elapsed().as_secs()), if compact { 94. } else { 106. });
+                    ui.component(|ui| {
+                        chip(ui, &CLOCK, &stamp(self.elapsed().as_secs()), if compact { 94. } else { 106. })
+                    });
                 }
             });
-            if action(ui, if compact { "↻" } else { "New game" }, if compact { 40. } else { 116. }, 40., false) {
+            if ui.component(|ui| {
+                action(ui, if compact { "↻" } else { "New game" }, if compact { 40. } else { 116. }, 40., false)
+            }) {
                 self.restart();
                 ui.request_rebuild();
             }
@@ -203,6 +212,7 @@ impl Mines {
     }
 
     #[rustfmt::skip]
+    #[component]
     fn retained_result(&mut self, ui: &mut Ui<'_>, board: Board, width: f32) {
         let progress = effects::result_progress(ui, self.result_at);
         box_().absolute(0., 0.).size(board.width, board.height).radius(16.).background(PAGE).opacity(progress * 0.86)
@@ -223,11 +233,15 @@ impl Mines {
                 self.mine_count
             )).font_size(12.).color(MUTED).show(ui);
                 row().gap(10.).show(ui, |ui| {
-                    if action(ui, "Change size", (card_width - 50.) / 2., 40., false) {
+                    if ui.component(|ui| {
+                        action(ui, "Change size", (card_width - 50.) / 2., 40., false)
+                    }) {
                         self.playing = false;
                         ui.request_rebuild();
                     }
-                    if action(ui, "Play again", (card_width - 50.) / 2., 40., true) {
+                    if ui.component(|ui| {
+                        action(ui, "Play again", (card_width - 50.) / 2., 40., true)
+                    }) {
                         self.restart();
                         ui.request_rebuild();
                     }

@@ -1,5 +1,6 @@
-use plico::{ImageAsset, prelude::*};
-use plico_renderer::FrameSource as _;
+use plico::{Bitmap, ImageAsset, ImageFit};
+use plico_renderer::{FrameSource as _, SemanticRole};
+use plico_tree::{Size, TreeTester, prelude::*};
 
 fn test_png() -> &'static ImageAsset {
     use std::sync::OnceLock;
@@ -17,30 +18,44 @@ fn test_png() -> &'static ImageAsset {
 
 #[test]
 fn embedded_image_reaches_offscreen_pixels() {
-    use plico_desktop::{HostView, Source};
-    use plico_renderer::TextContext;
     struct App;
-    impl HostView for App {
-        #[component]
-        fn show(&mut self, cx: &mut UiContext) {
-            column(cx).padding(30.).children(|cx| {
-                image(cx, test_png()).size(40., 40.);
+    impl TreeView for App {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().padding(30.).show(ui, |ui| {
+                image(test_png())
+                    .size(40., 40.)
+                    .aria_label("Embedded image")
+                    .show(ui);
             });
         }
     }
-    let mut source = Source::new(App);
-    let mut tcx = TextContext::new();
-    let nodes = source.build_frame(&mut tcx, 100, 100);
-    let image_nodes: Vec<_> = nodes.iter().filter(|n| n.paint.image.is_some()).collect();
-    assert_eq!(image_nodes.len(), 1);
-    assert_eq!(
-        image_nodes[0].paint.image.as_ref().unwrap().size(),
-        [1., 1.]
-    );
-    let mut scene = plico_renderer::Scene::new();
-    source.paint_scene(&mut scene, &nodes, &mut tcx, (100, 100), 1.);
-    let img =
-        plico_shell::renderer::render_to_image(&scene, 100, 100, source.base_color()).unwrap();
+    let ui = TreeTester::with_viewport(App, Size::new(100., 100.));
+    let semantics = ui.semantics();
+    let image = semantics
+        .node_by_role(SemanticRole::Image, "Embedded image", None)
+        .unwrap();
+    assert_eq!(image.bounds, [30., 30., 70., 70.]);
+    let raster_sizes: Vec<_> = ui
+        .scene
+        .flattened()
+        .commands
+        .iter()
+        .filter_map(|command| {
+            if let plico_renderer::PaintCommand::Fill {
+                brush: peniko::Brush::Image(brush),
+                ..
+            } = command
+            {
+                Some([brush.image.width, brush.image.height])
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(raster_sizes, [[1, 1]]);
+
+    let img = plico_shell::renderer::render_to_image(&ui.scene, 100, 100, ui.source.base_color())
+        .unwrap();
     let center = img.get_pixel(50, 50).0;
     assert!(center[0] > 200, "center pixel should be red: {center:?}");
     assert!(
@@ -51,30 +66,31 @@ fn embedded_image_reaches_offscreen_pixels() {
 
 #[test]
 fn named_avatar_center_crops_a_wide_photo_and_exposes_one_image() {
-    use plico_desktop::{HostView, Source};
-    use plico_renderer::{SemanticRole, TextContext};
     struct App(ImageAsset);
-    impl HostView for App {
-        fn show(&mut self, cx: &mut UiContext) {
-            row(cx).padding(8.).children(|cx| {
-                avatar(cx).name("Ada Lovelace").image(&self.0).size(40.);
+    impl TreeView for App {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            row().padding(8.).show(ui, |ui| {
+                avatar("Ada Lovelace").image(&self.0).size(40.).show(ui);
             });
         }
     }
     // The square center is green, with red and blue outer thirds.
-    let photo = image::RgbImage::from_fn(120, 40, |x, _| {
-        image::Rgb(match x {
+    let photo = ::image::RgbImage::from_fn(120, 40, |x, _| {
+        ::image::Rgb(match x {
             0..40 => [255, 0, 0],
             40..80 => [0, 255, 0],
             _ => [0, 0, 255],
         })
     });
     let mut bytes = std::io::Cursor::new(Vec::new());
-    photo.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
-    let mut source = Source::new(App(ImageAsset::from_bytes(bytes.get_ref())));
-    let mut tcx = TextContext::new();
-    let nodes = source.build_frame(&mut tcx, 64, 64);
-    let semantic = source.semantics();
+    photo
+        .write_to(&mut bytes, ::image::ImageFormat::Png)
+        .unwrap();
+    let ui = TreeTester::with_viewport(
+        App(ImageAsset::from_bytes(bytes.get_ref())),
+        Size::new(64., 64.),
+    );
+    let semantic = ui.semantics();
     assert!(
         semantic
             .node_by_role(SemanticRole::Image, "Ada Lovelace", None)
@@ -82,9 +98,8 @@ fn named_avatar_center_crops_a_wide_photo_and_exposes_one_image() {
             .children
             .is_empty()
     );
-    let mut scene = plico_renderer::Scene::new();
-    source.paint_scene(&mut scene, &nodes, &mut tcx, (64, 64), 1.);
-    let img = plico_shell::renderer::render_to_image(&scene, 64, 64, source.base_color()).unwrap();
+    let img =
+        plico_shell::renderer::render_to_image(&ui.scene, 64, 64, ui.source.base_color()).unwrap();
     for (x, y) in [(12, 28), (44, 28), (28, 12), (28, 44)] {
         assert_eq!(img.get_pixel(x, y).0, [0, 255, 0, 255]);
     }
@@ -93,8 +108,6 @@ fn named_avatar_center_crops_a_wide_photo_and_exposes_one_image() {
 
 #[test]
 fn svg_and_bitmap_share_fit_position_and_clipping() {
-    use plico_desktop::{HostView, Source};
-    use plico_renderer::TextContext;
     static SVG: plico::SvgAsset = plico::SvgAsset::new(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="8"><path fill="#ff0000" d="M0 0h8v8H0z"/><path fill="#00ff00" d="M8 0h8v8H8z"/><path fill="#0000ff" d="M16 0h8v8h-8z"/></svg>"##,
     );
@@ -104,42 +117,46 @@ fn svg_and_bitmap_share_fit_position_and_clipping() {
         position: [f32; 2],
         size: f32,
     }
-    impl HostView for App {
-        fn show(&mut self, cx: &mut UiContext) {
-            row(cx)
+    impl TreeView for App {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            row()
                 .padding(4.)
                 .gap(4.)
                 .align(Align::Start)
                 .background(Color::Literal(0))
-                .children(|cx| {
+                .show(ui, |ui| {
                     let [x, y] = self.position;
                     let radius = if self.fit == ImageFit::Cover {
                         self.size / 2.
                     } else {
                         0.
                     };
-                    image(cx, &self.asset)
+                    image(&self.asset)
                         .size(self.size, self.size)
                         .fit(self.fit)
                         .object_position(x, y)
-                        .radius(radius);
-                    svg(cx, &SVG)
+                        .radius(radius)
+                        .show(ui);
+                    svg(&SVG)
                         .size(self.size, self.size)
                         .fit(self.fit)
                         .object_position(x, y)
-                        .radius(radius);
+                        .radius(radius)
+                        .show(ui);
                 });
         }
     }
-    let bitmap = image::RgbImage::from_fn(24, 8, |x, _| {
-        image::Rgb(match x {
+    let bitmap = ::image::RgbImage::from_fn(24, 8, |x, _| {
+        ::image::Rgb(match x {
             0..8 => [255, 0, 0],
             8..16 => [0, 255, 0],
             _ => [0, 0, 255],
         })
     });
     let mut png = std::io::Cursor::new(Vec::new());
-    bitmap.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    bitmap
+        .write_to(&mut png, ::image::ImageFormat::Png)
+        .unwrap();
     let asset = ImageAsset::from_bytes(png.get_ref());
     let black = [0, 0, 0];
     let red = [255, 0, 0];
@@ -183,21 +200,24 @@ fn svg_and_bitmap_share_fit_position_and_clipping() {
             [(1, 1, black), (4, 4, black), (6, 6, black)],
         ),
     ] {
-        let mut source = Source::new(App {
-            asset: asset.clone(),
-            fit,
-            position,
-            size: size as f32,
-        });
-        let mut tcx = TextContext::new();
         let width = 2 * size + 12;
         let height = size + 8;
-        let nodes = source.build_frame(&mut tcx, width, height);
-        let mut scene = plico_renderer::Scene::new();
-        source.paint_scene(&mut scene, &nodes, &mut tcx, (width, height), 1.);
-        let rendered =
-            plico_shell::renderer::render_to_image(&scene, width, height, source.base_color())
-                .unwrap();
+        let ui = TreeTester::with_viewport(
+            App {
+                asset: asset.clone(),
+                fit,
+                position,
+                size: size as f32,
+            },
+            Size::new(width as f32, height as f32),
+        );
+        let rendered = plico_shell::renderer::render_to_image(
+            &ui.scene,
+            width,
+            height,
+            ui.source.base_color(),
+        )
+        .unwrap();
         for offset in [4, size + 8] {
             for (x, y, expected) in samples {
                 assert_eq!(
@@ -213,36 +233,39 @@ fn svg_and_bitmap_share_fit_position_and_clipping() {
 
 #[test]
 fn an_unsized_picture_tracks_its_source_dimensions() {
-    use plico_desktop::{HostView, Source};
-    use plico_renderer::TextContext;
     struct Pics {
         wide: bool,
     }
-    impl HostView for Pics {
-        fn show(&mut self, cx: &mut UiContext) {
-            row(cx).align(Align::Start).children(|cx| {
-                image(cx,test_png());
+    impl TreeView for Pics {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            row().align(Align::Start).show(ui, |ui| {
+                image(test_png()).aria_label("Raster").show(ui);
                 let width = if self.wide { 31 } else { 12 };
-                svg_source(cx,format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="9"><rect width="10" height="9"/></svg>"#));
+                svg_source(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="9"><rect width="10" height="9"/></svg>"#))
+                    .aria_label("Vector").show(ui);
             });
         }
     }
-    let mut source = Source::new(Pics { wide: false });
-    let mut tcx = TextContext::new();
+    let mut ui = TreeTester::with_viewport(Pics { wide: false }, Size::new(120., 80.));
     for (wide, expected) in [(false, 12.), (true, 31.)] {
-        source.update(|view| view.wide = wide);
-        let nodes = source.build_frame(&mut tcx, 120, 80);
-        let bitmap = nodes.iter().find(|n| n.paint.image.is_some()).unwrap();
-        assert_eq!(bitmap.content_size, [1., 1.]);
-        let svg = nodes.iter().find(|n| n.paint.svg.is_some()).unwrap();
-        assert_eq!(svg.content_size, [expected, 9.]);
+        ui.source.update(|view| view.wide = wide);
+        ui.frame();
+        let semantics = ui.semantics();
+        let size = |name| {
+            let [left, top, right, bottom] = semantics
+                .node_by_role(SemanticRole::Image, name, None)
+                .unwrap()
+                .bounds;
+            [right - left, bottom - top]
+        };
+        assert_eq!(size("Raster"), [1., 1.]);
+        assert_eq!(size("Vector"), [expected, 9.]);
     }
 }
 
 #[cfg(feature = "wgpu")]
 #[test]
 fn grayscale_preserves_alpha_and_reuses_the_color_texture() {
-    use plico_desktop::{HostView, Source};
     static SVG: plico::SvgAsset = plico::SvgAsset::new(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="red" fill-opacity=".5"/></svg>"#,
     );
@@ -250,40 +273,45 @@ fn grayscale_preserves_alpha_and_reuses_the_color_texture() {
         asset: ImageAsset,
         gray: bool,
     }
-    impl HostView for Pictures {
-        #[component]
-        fn show(&mut self, cx: &mut UiContext) {
-            row(cx).gap(0.).children(|cx| {
-                image(cx, &self.asset).size(12., 12.).grayscale(self.gray);
-                svg(cx, &SVG).size(12., 12.).grayscale(self.gray);
-                icon(cx, &SVG)
+    impl TreeView for Pictures {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            row().gap(0.).show(ui, |ui| {
+                image(&self.asset)
+                    .size(12., 12.)
+                    .grayscale(self.gray)
+                    .show(ui);
+                svg(&SVG).size(12., 12.).grayscale(self.gray).show(ui);
+                icon(&SVG)
                     .size(12., 12.)
                     .color(Color::Literal(0x00ff00))
-                    .grayscale(self.gray);
-                image(cx, &self.asset).size(12., 12.);
+                    .grayscale(self.gray)
+                    .show(ui);
+                image(&self.asset).size(12., 12.).show(ui);
             });
         }
     }
-    let bitmap = image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 128]));
+    let bitmap = ::image::RgbaImage::from_pixel(1, 1, ::image::Rgba([255, 0, 0, 128]));
     let mut png = std::io::Cursor::new(Vec::new());
-    bitmap.write_to(&mut png, image::ImageFormat::Png).unwrap();
-    let mut source = Source::new(Pictures {
-        asset: ImageAsset::from_bytes(png.get_ref()),
-        gray: false,
-    })
-    .with_background(peniko::Color::TRANSPARENT);
-    let mut text = plico_renderer::TextContext::new();
+    bitmap
+        .write_to(&mut png, ::image::ImageFormat::Png)
+        .unwrap();
+    let mut ui = TreeTester::with_viewport(
+        Pictures {
+            asset: ImageAsset::from_bytes(png.get_ref()),
+            gray: false,
+        },
+        Size::new(48., 12.),
+    );
+    ui.source = ui.source.with_background(peniko::Color::TRANSPARENT);
     let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
     let mut uploads = None;
     for general in [true, false] {
         renderer.force_general_pipelines(general);
         for gray in [false, true, false] {
-            source.update(|app| app.gray = gray);
-            let nodes = source.build_frame(&mut text, 48, 12);
-            let mut scene = plico_renderer::Scene::new();
-            source.paint_scene(&mut scene, &nodes, &mut text, (48, 12), 1.);
+            ui.source.update(|app| app.gray = gray);
+            ui.frame();
             let pixels = renderer
-                .render_scene(&scene, [48, 12], [0.; 4], true)
+                .render_scene(&ui.scene, [48, 12], [0.; 4], true)
                 .unwrap();
             for x in [6, 18, 30, 42] {
                 let i = 4 * (48 * 6 + x);
@@ -313,19 +341,23 @@ fn grayscale_preserves_alpha_and_reuses_the_color_texture() {
 #[cfg(feature = "wgpu")]
 #[test]
 fn streaming_bitmap_updates_pixels_and_reuses_unchanged_uploads() {
-    use plico_desktop::{HostView, Source};
     struct Video {
         picture: Bitmap,
     }
-    impl HostView for Video {
-        fn show(&mut self, cx: &mut UiContext) {
-            bitmap(cx, &self.picture).size(8., 8.).aria_label("Camera");
+    impl TreeView for Video {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            bitmap(&self.picture)
+                .size(8., 8.)
+                .aria_label("Camera")
+                .show(ui);
         }
     }
-    let mut source = Source::new(Video {
-        picture: Bitmap::from_rgba(1, 1, vec![255, 0, 0, 255]).unwrap(),
-    });
-    let mut text = plico_renderer::TextContext::new();
+    let mut ui = TreeTester::with_viewport(
+        Video {
+            picture: Bitmap::from_rgba(1, 1, vec![255, 0, 0, 255]).unwrap(),
+        },
+        Size::new(8., 8.),
+    );
     let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
     let mut bindings = 0;
     for (i, color) in [
@@ -338,13 +370,12 @@ fn streaming_bitmap_updates_pixels_and_reuses_unchanged_uploads() {
     .enumerate()
     {
         if i >= 2 {
-            source.update(|app| app.picture.update_rgba(1, 1, color.to_vec()).unwrap());
+            ui.source
+                .update(|app| app.picture.update_rgba(1, 1, color.to_vec()).unwrap());
         }
-        let nodes = source.build_frame(&mut text, 8, 8);
-        let mut scene = plico_renderer::Scene::new();
-        source.paint_scene(&mut scene, &nodes, &mut text, (8, 8), 1.);
+        ui.frame();
         let pixels = renderer
-            .render_scene(&scene, [8, 8], [0.; 4], false)
+            .render_scene(&ui.scene, [8, 8], [0.; 4], false)
             .unwrap();
         assert_eq!(&pixels[4 * 36..4 * 37], &color);
         assert_eq!(renderer.image_cache_stats().2, [1, 1, 2, 3][i]);

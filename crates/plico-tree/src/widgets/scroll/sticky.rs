@@ -44,6 +44,7 @@ impl Headers {
         offset: f32,
         border: f32,
         content_end: f32,
+        right_edge: Option<f32>,
     ) {
         let mut end = content_end - offset;
         for (&id, header) in self.ids.iter().zip(&self.geometry).rev() {
@@ -52,6 +53,7 @@ impl Headers {
             let along = leading.min((end - header.extent).max(natural));
             let origin = tree.pod(id).origin;
             let (cross, _) = axis.orient(origin.x, origin.y);
+            let along = right_edge.map_or(along, |edge| edge - along - header.extent);
             tree.set_child_origin(id, axis.point(cross, along));
             end = natural;
         }

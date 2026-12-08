@@ -1,11 +1,14 @@
 //! Editor text, selection and caret using the renderer's shared shaping cache.
 
-use std::{cell::OnceCell, rc::Rc, sync::Arc};
+use std::{cell::OnceCell, collections::BTreeMap, rc::Rc, sync::Arc};
 
 use kurbo::{Affine, Line, Rect, Stroke};
 use plico_renderer::{
     Scene,
     paragraph::{ParagraphLayout, ParagraphRequest, VisualCaret, VisualCarets},
+    platform::accessibility::{
+        SemanticTextLayout, SemanticTextRun, TextCharacterGeometry, positioned_text_runs,
+    },
     style::{Paint, TextAlign},
     text::{brush_for_color, layout_text_styled, single_line_text_metrics},
 };
@@ -20,6 +23,13 @@ pub(super) struct InputLayout {
     text: Arc<str>,
     visual: OnceCell<VisualCarets>,
     offset: [f64; 2],
+    viewport_height: f32,
+    semantic_layout: Option<Box<SemanticLayout>>,
+}
+
+struct SemanticLayout {
+    template: SemanticTextRun,
+    visible: Vec<SemanticTextLayout>,
 }
 
 impl TextInputWidget {
@@ -60,7 +70,7 @@ impl TextInputWidget {
         let foreground = resolve_color(cx.theme(), color);
         let (layout, native_request) = shape(
             cx.text(),
-            secret,
+            secret && self.password_visible,
             content.clone(),
             self.font_size,
             foreground,
@@ -79,6 +89,8 @@ impl TextInputWidget {
                 text: content,
                 visual: OnceCell::new(),
                 offset: [0.; 2],
+                viewport_height: 0.,
+                semantic_layout: None,
             });
         }
         let hit = cached.as_mut().expect("shaped input");
@@ -163,10 +175,11 @@ impl TextInputWidget {
             }
         }
         if cx.focused() && !style.disabled {
-            let caret_x = (caret.x0 + caret.x1) * 0.5;
+            let caret_width = 1. / cx.device_scale();
+            let caret_x = caret.x0 + caret_width * 0.5;
             let caret_line = Line::new((caret_x, caret.y0), (caret_x, caret.y1));
             scene.stroke(
-                &Stroke::new(1.),
+                &Stroke::new(caret_width),
                 Affine::IDENTITY,
                 resolve_color(cx.theme(), Color::Accent),
                 None,
@@ -175,7 +188,7 @@ impl TextInputWidget {
             let caret_area = [
                 caret.x0 as f32,
                 caret.y0 as f32,
-                caret.x1 as f32,
+                (caret.x0 + caret_width) as f32,
                 caret.y1 as f32,
             ];
             if secret {
@@ -185,7 +198,12 @@ impl TextInputWidget {
                     .set_host_caret_box(self.buffer.revision(), Some(caret_area));
             }
         }
-        hit.offset = [x, y];
+        let viewport_height = rect.height() as f32;
+        if hit.offset != [x, y] || hit.viewport_height != viewport_height {
+            hit.offset = [x, y];
+            hit.viewport_height = viewport_height;
+            hit.semantic_layout = None;
+        }
         if self.buffer.is_empty() && presentation.is_none() {
             *cached = None;
         }
@@ -195,7 +213,7 @@ impl TextInputWidget {
 
 fn shape(
     text: &mut plico_renderer::TextContext,
-    secret: bool,
+    revealed_password: bool,
     content: Arc<str>,
     size: f32,
     color: peniko::Color,
@@ -203,7 +221,7 @@ fn shape(
 ) -> (ParagraphLayout, Option<Arc<ParagraphRequest>>) {
     // Canvas2D provides text ink, but its prefix widths do not expose the
     // visual ordering of bidi graphemes. Use the Web host's Parley fallback.
-    if !secret
+    if !revealed_password
         && !cfg!(target_arch = "wasm32")
         && text.has_native_editing()
         && let Some(request) = text.paragraph_request(
@@ -292,6 +310,45 @@ impl InputLayout {
             InputEdit::Select(self.layout.hit_test(x, y), extend)
         };
         Some((edit, x))
+    }
+
+    pub(super) fn semantic_runs(
+        &mut self,
+        value: &str,
+        runs: &[SemanticTextRun],
+        template: &SemanticTextRun,
+    ) -> Vec<SemanticTextLayout> {
+        // IME preedit and placeholder glyphs are not part of the committed document.
+        if self.text.as_ref() != value {
+            return Vec::new();
+        }
+        if let Some(cached) = &self.semantic_layout
+            && cached.template == *template
+        {
+            return cached.visible.clone();
+        }
+        let [x, y] = self.offset.map(|position| position as f32);
+        let mut characters = BTreeMap::new();
+        self.layout.visit_visible_characters(
+            value,
+            -y..self.viewport_height - y,
+            |byte, [left, top, right, bottom], rtl| {
+                characters.insert(
+                    byte,
+                    TextCharacterGeometry {
+                        line: top.to_bits() as usize,
+                        bounds: [left + x, top + y, right + x, bottom + y],
+                        rtl,
+                    },
+                );
+            },
+        );
+        let visible = positioned_text_runs(runs, template, &characters);
+        self.semantic_layout = Some(Box::new(SemanticLayout {
+            template: template.clone(),
+            visible: visible.clone(),
+        }));
+        visible
     }
 
     pub(super) fn carets(&self) -> &VisualCarets {

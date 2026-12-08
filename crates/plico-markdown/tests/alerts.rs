@@ -1,10 +1,9 @@
-use plico::prelude::*;
 use plico_markdown::{AlertKind, BlockKind, Document, Stream};
 use plico_renderer::{
-    ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
-    PointerEvent, PointerPhase, TextContext, UiEvent, scene::layout_node_paragraph,
+    ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, PaintCommand, Point,
+    PointerButton, PointerEvent, PointerPhase, UiEvent,
 };
-use plico_runtime::{HostView, Source};
+use plico_tree::{Size, TreeTester, prelude::*};
 use std::time::Duration;
 
 #[test]
@@ -54,74 +53,74 @@ fn only_top_level_quotes_with_a_recognized_marker_and_body_become_alerts() {
     assert_eq!(doc.blocks()[0].children[0].text, "lazy line.");
 }
 
-struct Preview(Stream);
-impl HostView for Preview {
-    fn show(&mut self, cx: &mut UiContext<'_>) {
-        self.0.show(cx);
+struct Preview {
+    stream: Stream,
+    theme: Theme,
+}
+
+impl TreeView for Preview {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        self.stream.show(ui);
+    }
+
+    fn theme(&self) -> Theme {
+        self.theme
     }
 }
 
-fn preview(input: &str, finished: bool) -> (Source<Preview>, TextContext) {
+fn preview(input: &str, finished: bool) -> TreeTester<Preview> {
     let mut stream = Stream::default();
     stream.reduced_motion = true;
     stream.push(input);
     if finished {
         stream.finish();
     }
-    let mut source = Source::new(Preview(stream));
-    let mut text = TextContext::new();
-    source.build_frame(&mut text, 500, 350);
-    (source, text)
+    TreeTester::with_viewport(
+        Preview {
+            stream,
+            theme: Theme::default(),
+        },
+        Size::new(500., 350.),
+    )
 }
 
-fn has_text(source: &Source<Preview>, text: &str) -> bool {
-    source
-        .placed_nodes()
-        .iter()
-        .any(|node| node.paint.text.as_deref() == Some(text))
+fn has_text(ui: &TreeTester<Preview>, text: &str) -> bool {
+    ui.text_bounds(text).is_some()
 }
 
 #[test]
 fn streamed_marker_previews_alert_until_body_arrives_or_stream_finishes() {
-    let (mut source, mut text) = preview("> [!CAUT", false);
-    assert!(!has_text(&source, "Caution"));
-    source.update(|view| view.0.push("ION]"));
-    source.build_frame(&mut text, 500, 350);
-    assert!(has_text(&source, "Caution"));
-    assert!(!has_text(&source, "[!CAUTION]"));
-    source.update(|view| view.0.finish());
-    source.build_frame(&mut text, 500, 350);
-    assert!(!has_text(&source, "Caution"));
-    assert!(has_text(&source, "[!CAUTION]"));
+    let mut ui = preview("> [!CAUT", false);
+    assert!(!has_text(&ui, "Caution"));
+    ui.source.update(|view| view.stream.push("ION]"));
+    ui.frame();
+    assert!(has_text(&ui, "Caution"));
+    assert!(!has_text(&ui, "[!CAUTION]"));
+    ui.source.update(|view| view.stream.finish());
+    ui.frame();
+    assert!(!has_text(&ui, "Caution"));
+    assert!(has_text(&ui, "[!CAUTION]"));
 
-    let (mut source, mut text) = preview("> [!WARNING]", false);
-    source.update(|view| view.0.push("\n> Watch the **gap**."));
-    source.build_frame(&mut text, 500, 350);
-    assert!(has_text(&source, "Warning"));
-    assert!(has_text(&source, "Watch the gap."));
-    assert!(!has_text(&source, "[!WARNING]"));
+    let mut ui = preview("> [!WARNING]", false);
+    ui.source
+        .update(|view| view.stream.push("\n> Watch the **gap**."));
+    ui.frame();
+    assert!(has_text(&ui, "Warning"));
+    assert!(has_text(&ui, "Watch the gap."));
+    assert!(!has_text(&ui, "[!WARNING]"));
 }
 
 #[test]
 fn alert_copy_keeps_its_semantics_and_omits_the_generated_title_from_plain_text() {
     let input = "> [!NOTE]\n>\n> Save **first**.\n\n> [!TIP]\n> - Continue\n\nTail.";
-    let (mut source, mut text) = preview(input, true);
-    let paragraph = source
-        .placed_nodes()
-        .iter()
-        .find(|node| node.paint.text.as_deref() == Some("Save first."))
-        .unwrap();
-    let origin = paragraph.content_origin;
-    let rect = layout_node_paragraph(&mut text, paragraph)
-        .unwrap()
-        .caret_rect(2)
-        .unwrap();
+    let mut ui = preview(input, true);
+    let rect = ui.text_caret("Save first.", 2).unwrap();
     for phase in [PointerPhase::Down, PointerPhase::Up] {
-        source.handle_event(UiEvent::Pointer(PointerEvent {
+        ui.source.handle_event(UiEvent::Pointer(PointerEvent {
             phase,
             position: Point {
-                x: f64::from(origin[0] + rect[0]) + 0.1,
-                y: f64::from(origin[1] + (rect[1] + rect[3]) / 2.),
+                x: rect.x0 + 0.1,
+                y: rect.center().y,
             },
             button: Some(PointerButton::Primary),
             buttons: u32::from(phase == PointerPhase::Down),
@@ -134,12 +133,12 @@ fn alert_copy_keeps_its_semantics_and_omits_the_generated_title_from_plain_text(
     } else {
         Modifiers::CONTROL
     };
-    source.handle_event(UiEvent::Key(KeyEvent::logical(
+    ui.source.handle_event(UiEvent::Key(KeyEvent::logical(
         KeyPhase::Down,
         "a",
         primary,
     )));
-    let response = source.handle_event(UiEvent::Key(KeyEvent::logical(
+    let response = ui.source.handle_event(UiEvent::Key(KeyEvent::logical(
         KeyPhase::Down,
         "c",
         primary,
@@ -167,6 +166,22 @@ fn alert_copy_keeps_its_semantics_and_omits_the_generated_title_from_plain_text(
     );
 }
 
+fn icon_tinted(group: &plico_renderer::svg::usvg::Group, expected: u32) -> bool {
+    use plico_renderer::svg::usvg::{Node, Paint};
+    let matches = |paint: &Paint| {
+        matches!(paint, Paint::Color(color)
+        if u32::from_be_bytes([0, color.red, color.green, color.blue]) == expected)
+    };
+    group.children().iter().any(|node| match node {
+        Node::Group(group) => icon_tinted(group, expected),
+        Node::Path(path) => {
+            path.stroke().is_some_and(|stroke| matches(stroke.paint()))
+                || path.fill().is_some_and(|fill| matches(fill.paint()))
+        }
+        _ => false,
+    })
+}
+
 #[test]
 fn five_alerts_color_the_marker_and_title_in_both_themes() {
     let input = concat!(
@@ -186,28 +201,30 @@ fn five_alerts_color_the_marker_and_title_in_both_themes() {
             [0x4493f8, 0x3fb950, 0xab7df8, 0xd29922, 0xf85149],
         ),
     ] {
-        let mut stream = Stream::default();
-        stream.reduced_motion = true;
-        stream.push(input);
-        stream.finish();
-        let mut engine = plico::Engine::default();
-        engine.set_theme(theme);
-        engine.frame_declarations(|cx| stream.show(cx)).unwrap();
-        let snapshot = engine.snapshot();
-        assert_eq!(snapshot[0].children.len(), 5);
-        for ((block, name), color) in snapshot[0]
-            .children
-            .iter()
-            .zip(["Note", "Tip", "Important", "Warning", "Caution"])
+        let mut ui = preview(input, true);
+        ui.source.update(|view| view.theme = theme);
+        ui.frame();
+        let scene = ui.scene.flattened();
+        for (name, color) in ["Note", "Tip", "Important", "Warning", "Caution"]
+            .into_iter()
             .zip(colors)
         {
-            let color = Color::Literal(color);
-            assert_eq!(block.children[0].style.background, Some(color));
-            let title = &block.children[1].children[0];
-            assert_eq!(title.children[0].kind, plico::Kind::Svg);
-            assert_eq!(title.children[0].style.foreground, color);
-            assert_eq!(title.children[1].text, name);
-            assert_eq!(title.children[1].style.foreground, color);
+            assert!(has_text(&ui, name));
+            let brush = plico_tree::style::resolve_color(&theme, Color::Literal(color)).into();
+            let glyphs = scene.commands.iter().filter(|command| {
+                matches!(command, PaintCommand::GlyphRun { brush: actual, .. } if *actual == brush)
+            }).count();
+            let shapes = scene.commands.iter().filter(|command| {
+                matches!(command, PaintCommand::Fill { brush: actual, .. } | PaintCommand::Stroke { brush: actual, .. } if *actual == brush)
+            }).count();
+            let icon = scene.commands.iter().any(|command| {
+                matches!(command,
+                PaintCommand::Svg { document, .. } if icon_tinted(document.0.root(), color))
+            });
+            assert!(
+                icon && glyphs > 0 && shapes > 0,
+                "{name}: {glyphs} glyph runs, {shapes} shapes"
+            );
         }
     }
 }

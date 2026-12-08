@@ -48,7 +48,7 @@ impl std::fmt::Debug for NumberEntry {
 ///     update(copies);
 /// }
 /// ```
-#[track_caller]
+
 pub fn number_input(
     cx: &mut UiContext,
     label: &str,

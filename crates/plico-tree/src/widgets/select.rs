@@ -3,6 +3,8 @@
 
 use std::{borrow::Cow, hash::Hash, time::Duration};
 
+mod search;
+
 use plico::{AttachmentPoint, LiquidGlass, Motion};
 use plico_renderer::SemanticRole;
 
@@ -11,7 +13,7 @@ use crate::{
     style::{Align, Color, Justify, Length},
     widgets::{
         box_, button_base, column, icon,
-        popup::{Placement, Portal},
+        popup::{PanelGeometry, Placement, PopupAccess, Portal},
         row,
         select_input::{Direction, SelectInput, Trigger, TriggerSpec},
         text,
@@ -49,13 +51,16 @@ struct State {
     previewing: bool,
     active: Option<Key>,
     hovered: Option<Key>,
+    viewport: [f32; 2],
     prefix: String,
     typed: Duration,
+    search_had_focus: bool,
 }
 
 impl State {
     fn set_open(&mut self, open: bool, committed: Option<Key>) {
         self.open = open;
+        self.search_had_focus = false;
         self.active = open.then_some(committed).flatten();
         self.hovered = None;
         self.prefix.clear();
@@ -127,10 +132,13 @@ pub struct Select<'a, T> {
     options: &'a [SelectOption<'a, T>],
     placeholder: Cow<'a, str>,
     material: Option<LiquidGlass>,
+    stretch_glass: bool,
     preview_token: Option<u64>,
     width: Option<f32>,
     checkmarks: bool,
     disabled: bool,
+    motion: Motion,
+    search: Option<&'a mut String>,
     key: Option<Key>,
 }
 
@@ -142,6 +150,13 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
 
     pub fn material(mut self, material: LiquidGlass) -> Self {
         self.material = Some(material);
+        self
+    }
+
+    /// Use a refractive list that stretches from the trigger.
+    pub fn glass(mut self) -> Self {
+        self.stretch_glass = true;
+        self.material = Some(LiquidGlass::regular());
         self
     }
 
@@ -169,12 +184,22 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         self
     }
 
+    /// Add an editable filter to the popup. The caller owns the committed query.
+    pub fn searchable(mut self, query: &'a mut String) -> Self {
+        self.search = Some(query);
+        self
+    }
+
+    pub fn motion(mut self, motion: Motion) -> Self {
+        self.motion = motion;
+        self
+    }
+
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         if let Some(key) = self.key {
             return ui.keyed(key, |ui| {
@@ -184,7 +209,9 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         ui.local(State::default, |state, ui| self.declare(ui, state))
     }
 
-    fn declare(self, ui: &mut Ui<'_>, state: &mut State) -> bool {
+    fn declare(mut self, ui: &mut Ui<'_>, state: &mut State) -> bool {
+        let was_open = state.open && !state.previewing;
+        let searchable = self.search.is_some();
         let selection = self
             .options
             .iter()
@@ -214,6 +241,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             state.preview_token = self.preview_token;
         }
         if state.open
+            && !searchable
             && !self
                 .options
                 .iter()
@@ -224,9 +252,13 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
 
         let metrics = ui.theme().metrics;
         let space = f32::from(metrics.spacing);
-        let width = self.width.unwrap_or(space * 35.);
+        let intrinsic = self.width.is_none() && !self.stretch_glass;
+        let width = self
+            .width
+            .or_else(|| self.stretch_glass.then_some(space * 35.));
         let mut visual = button_base(self.label.as_ref())
-            .width(width)
+            .width(width.map_or(Length::Auto, Length::Px))
+            .min_width(if intrinsic { space * 35. } else { 0. })
             .max_width(Length::Percent(100.))
             .padding_x(if self.checkmarks { 10. } else { space * 2.5 })
             .padding_y(if self.checkmarks { 6. } else { space * 1.5 })
@@ -246,7 +278,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         let (anchor, input, _) = ui.container(
             TriggerSpec {
                 button: visual,
-                open: state.open,
+                open: state.open && !state.previewing,
                 value,
             },
             |ui| {
@@ -259,9 +291,21 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             },
         );
         let mut chosen = None;
-        if let Some(input) = input.filter(|_| !disabled) {
-            state.previewing = false;
+        let focus_inside_popup = searchable
+            && ui.tree.popup_controls.get(&anchor).is_some_and(|&popup| {
+                ui.tree
+                    .focused
+                    .is_some_and(|id| ui.tree.contains_node(popup, id))
+            });
+        if let Some(input) = input.filter(|input| {
+            !disabled && !(matches!(input, SelectInput::Close) && focus_inside_popup)
+        }) {
+            if state.previewing {
+                state.previewing = false;
+                state.set_open(false, committed);
+            }
             let before = (state.open, state.active);
+            let committed = if searchable { None } else { committed };
             chosen = state.input(input, committed, self.options);
             if before != (state.open, state.active) {
                 ui.request_rebuild();
@@ -280,6 +324,8 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             .copied()
             .unwrap_or(plico::Direction::Ltr);
         let mut open = state.open;
+        let focus_search = open && !state.previewing && !was_open;
+        let mut search_editor = None;
         let details = Portal {
             label: &self.label,
             place: Placement {
@@ -287,25 +333,61 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
                 target: None,
                 points: [AttachmentPoint::BottomStart, AttachmentPoint::TopStart],
                 direction,
-                width: Some(width),
-                height_limit: f32::INFINITY,
-                gap: if self.checkmarks { 4. } else { space },
+                width,
+                height_limit: if searchable { 280. } else { f32::INFINITY },
+                gap: if self.stretch_glass {
+                    12.
+                } else if self.checkmarks {
+                    4.
+                } else {
+                    space
+                },
                 margin: 8.,
             },
             role: SemanticRole::ListBox,
-            motion: Motion::Quick,
+            motion: self.motion,
             keyboard: None,
         }
-        .show_surface(ui, &mut open, !state.previewing, self.material, |ui| {
-            let (active_node, choice) =
-                options(ui, self.options, state, self.value, self.checkmarks, space);
-            ((active_node, choice), choice.is_some())
-        });
+        .show_configured(
+            ui,
+            &mut open,
+            if state.previewing {
+                PopupAccess::Preview
+            } else {
+                PopupAccess::PreserveFocus
+            },
+            self.material,
+            PanelGeometry::stretch_glass(self.stretch_glass).fit_width(intrinsic),
+            |ui| {
+                let search = self
+                    .search
+                    .take()
+                    .map(|query| search::show(ui, state, self.options, query, focus_search));
+                search_editor = search.as_ref().map(|result| result.editor);
+                let entries = search
+                    .as_ref()
+                    .map_or(Options::All(self.options), |result| {
+                        Options::Filtered(&result.options)
+                    });
+                let (active_node, choice) = options_panel(
+                    ui,
+                    entries,
+                    state,
+                    self.value,
+                    self.checkmarks,
+                    space,
+                    self.stretch_glass,
+                );
+                let choice = choice.or_else(|| search.as_ref().and_then(|result| result.choice));
+                let dismissed = search.is_some_and(|result| result.dismissed);
+                ((active_node, choice), dismissed || choice.is_some())
+            },
+        );
 
         state.open = open;
         let (node, picked) = details.unwrap_or_default();
         chosen = chosen.or(picked);
-        let active = node.filter(|_| state.open);
+        let active = node.filter(|_| state.open && !state.previewing);
         if let Some(trigger) = ui
             .tree
             .pod_mut(anchor)
@@ -313,11 +395,15 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             .as_deref_mut()
             .and_then(|widget| widget.as_any_mut().downcast_mut::<Trigger>())
         {
-            trigger.highlight(active);
+            trigger.highlight(
+                active,
+                search_editor.filter(|_| state.open && !state.previewing),
+            );
         }
+        let viewport = ui.viewport_size();
+        let viewport_changed = std::mem::replace(&mut state.viewport, viewport) != viewport;
         if let Some(active) = active
-            && !state.previewing
-            && Some(active) != old_focus
+            && (Some(active) != old_focus || viewport_changed)
         {
             ui.reveal_in_scroll(active);
         }
@@ -334,21 +420,44 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
     }
 }
 
-fn options<T: PartialEq>(
+enum Options<'a, T> {
+    All(&'a [SelectOption<'a, T>]),
+    Filtered(&'a [&'a SelectOption<'a, T>]),
+}
+
+impl<T> Options<'_, T> {
+    fn len(&self) -> usize {
+        match self {
+            Self::All(items) => items.len(),
+            Self::Filtered(items) => items.len(),
+        }
+    }
+
+    fn get(&self, index: usize) -> &SelectOption<'_, T> {
+        match self {
+            Self::All(items) => &items[index],
+            Self::Filtered(items) => items[index],
+        }
+    }
+}
+
+fn options_panel<T: PartialEq>(
     ui: &mut Ui<'_>,
-    options: &[SelectOption<'_, T>],
+    options: Options<'_, T>,
     state: &mut State,
     value: &T,
     checkmarks: bool,
     space: f32,
+    glass: bool,
 ) -> (Option<NodeId>, Option<Key>) {
     let mut hovered = None;
     let mut active_node = None;
     let mut chosen = None;
     let mut commanded = None;
-    column().width_full().show(ui, |ui| {
+    let (list, _) = column().width_full().show_id(ui, |ui| {
         let radius = f32::from(ui.theme().metrics.radius);
-        for (index, option) in options.iter().enumerate() {
+        for index in 0..options.len() {
+            let option = options.get(index);
             ui.keyed(option.key, |ui| {
                 let active = state.active == Some(option.key);
                 let color = if active {
@@ -356,7 +465,7 @@ fn options<T: PartialEq>(
                 } else {
                     Color::Foreground
                 };
-                let (id, response) = button_base(option.label)
+                let button = button_base(option.label)
                     .select_option(index, options.len())
                     .selected(active)
                     .disabled(option.disabled)
@@ -368,31 +477,36 @@ fn options<T: PartialEq>(
                         Color::Accent
                     } else {
                         Color::Surface
-                    })
-                    .show_children_id(ui, |ui| {
-                        row()
-                            .gap(space * 2.)
-                            .width_full()
-                            .align(Align::Center)
-                            .show(ui, |ui| {
-                                if checkmarks {
-                                    if &option.value == value {
-                                        icon(&plico::icons::CHECK)
-                                            .size(16., 16.)
-                                            .color(color)
-                                            .show(ui);
-                                    } else {
-                                        box_().width(16.).show(ui);
-                                    }
-                                }
-                                text(option.label)
-                                    .grow(1.)
-                                    .ellipsis(true)
-                                    .color(if option.disabled { Color::Muted } else { color })
-                                    .semantic_hidden()
-                                    .show(ui);
-                            });
                     });
+                let button = if glass {
+                    button.height(40.).padding_y(0.).radius(18.)
+                } else {
+                    button
+                };
+                let (id, response) = button.show_children_id(ui, |ui| {
+                    row()
+                        .gap(space * 2.)
+                        .width_full()
+                        .align(Align::Center)
+                        .show(ui, |ui| {
+                            if checkmarks {
+                                if &option.value == value {
+                                    icon(&plico::icons::CHECK)
+                                        .size(16., 16.)
+                                        .color(color)
+                                        .show(ui);
+                                } else {
+                                    box_().width(16.).show(ui);
+                                }
+                            }
+                            text(option.label)
+                                .grow(1.)
+                                .ellipsis(true)
+                                .color(if option.disabled { Color::Muted } else { color })
+                                .semantic_hidden()
+                                .show(ui);
+                        });
+                });
                 if active {
                     active_node = Some(id);
                 }
@@ -411,6 +525,9 @@ fn options<T: PartialEq>(
             });
         }
     });
+    if glass {
+        super::popup::register_popup_rows(ui, list);
+    }
     let entered = (hovered != state.hovered).then_some(hovered).flatten();
     state.hovered = hovered;
     if let Some(key) = commanded
@@ -435,10 +552,13 @@ pub fn select<'a, T>(
         options,
         placeholder: Cow::Borrowed(""),
         material: None,
+        stretch_glass: false,
         preview_token: None,
         width: None,
         checkmarks: false,
         disabled: false,
+        motion: Motion::Quick,
+        search: None,
         key: None,
     }
 }

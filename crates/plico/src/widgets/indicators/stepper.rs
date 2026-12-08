@@ -25,7 +25,7 @@ struct StepHold {
 /// Home/End. The accessibility tree exposes one spin button with a range.
 ///
 /// See [`stepper_labeled`] to name the control for assistive technology.
-#[track_caller]
+
 pub fn stepper(
     cx: &mut UiContext,
     value: &mut f64,
@@ -36,7 +36,7 @@ pub fn stepper(
 }
 
 /// [`stepper`] with an application-specific accessible name.
-#[track_caller]
+
 pub fn stepper_labeled(
     cx: &mut UiContext,
     label: &str,

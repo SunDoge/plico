@@ -11,7 +11,7 @@ mod input_text;
 mod live;
 mod model;
 
-pub use input_text::plain_text_runs;
+pub use input_text::{TextCharacterGeometry, plain_text_runs, positioned_text_runs};
 pub use live::{LiveAnnouncements, LiveRegions};
 pub use model::{
     SemanticAction, SemanticCurrent, SemanticNode, SemanticPopup, SemanticRelations, SemanticRole,

@@ -21,18 +21,19 @@ struct Families {
 
 impl TreeView for Families {
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().padding(20.).gap(12.).show(ui, |ui| {
             text("MyGO component families").show(ui);
             row().gap(24.).align(Align::Start).show(ui, |ui| {
                 column().width(320.).gap(12.).show(ui, |ui| {
-                    panel(ui, None, None, |ui| {
+                    panel(None, None, |ui| {
                         tree_item(ui, "src", false, Some(&mut self.tree_open), 0, |ui| {
                             tree_item(ui, "main.rs", true, None, 1, |_| {});
                             tree_item(ui, "lib.rs", false, None, 1, |_| {});
                         });
                         tree_item(ui, "Cargo.toml", false, None, 0, |_| {});
-                    });
+                    }).show(ui);
                     accordion().show(ui, |ui| {
                         accordion_item("General", &mut self.general_open).show(ui, |ui| {
                             text("Shared settings").show(ui);

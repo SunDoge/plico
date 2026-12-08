@@ -1,5 +1,5 @@
 //! Typed access to each mounted test window's virtual clipboard.
-use crate::{session::Session, tree_controls::TreeSession};
+use crate::tree_controls::TreeSession;
 use napi::bindgen_prelude::{Error, Result, Uint8Array};
 use napi_derive::napi;
 use plico::ClipboardContent;
@@ -20,42 +20,6 @@ pub struct ClipboardData {
     pub formats: Option<BTreeMap<String, Uint8Array>>,
     pub files: Option<Vec<String>>,
     pub image: Option<ClipboardPixels>,
-}
-
-#[napi]
-impl Session {
-    /// Read the plain-text representation (empty for a clipboard without text).
-    #[napi]
-    pub fn clipboard(&self) -> String {
-        self.tester
-            .clipboard()
-            .and_then(|data| data.text.clone())
-            .unwrap_or_default()
-    }
-
-    /// Replace every representation with new plain text.
-    #[napi]
-    pub fn set_clipboard(&mut self, text: String) {
-        self.tester.set_clipboard(ClipboardContent {
-            text: Some(text),
-            ..Default::default()
-        });
-    }
-
-    #[napi]
-    pub fn clipboard_data(&self) -> ClipboardData {
-        let data = self
-            .tester
-            .clipboard()
-            .expect("Session owns an in-memory clipboard");
-        data.into()
-    }
-
-    #[napi]
-    pub fn set_clipboard_data(&mut self, data: ClipboardData) -> Result<()> {
-        self.tester.set_clipboard(data.try_into()?);
-        Ok(())
-    }
 }
 
 #[napi]

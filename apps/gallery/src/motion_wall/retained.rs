@@ -116,7 +116,6 @@ impl Default for MotionState {
 }
 
 impl MotionWall {
-    #[track_caller]
     pub fn show_retained(&mut self, ui: &mut Ui<'_>, width: f32) {
         ui.local(MotionState::default, |state, ui| {
             self.show_wall(ui, width, state)

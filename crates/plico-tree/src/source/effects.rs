@@ -173,6 +173,10 @@ impl<V: TreeView> TreeSource<V> {
                 },
             );
         }
+        while let Some(url) = self.tree.inner.pending_urls.pop_front() {
+            self.effects
+                .enqueue(EffectPayload::OpenUrl { url }, Route::Internal);
+        }
         if let Some(effect) = self.effects.queued.pop_front() {
             return Some(effect);
         }
@@ -271,8 +275,7 @@ impl<V: TreeView> TreeSource<V> {
                             .native_menus
                             .selections
                             .insert(anchor, command);
-                        self.settle();
-                        self.settle();
+                        let _ = self.settle_after_input();
                     }
                     self.tree.inner.refresh_tooltips();
                     self.tree.needs_paint = true;
@@ -307,16 +310,37 @@ impl<V: TreeView> TreeSource<V> {
                 Route::SelectionMenu(menu, epoch),
                 EffectResult::ContextMenuSelection(Some(command)),
             ) if epoch == self.effects.epoch => match command.as_str() {
-                "copy" => {
-                    if let Some(text) = self.tree.inner.selection_menu_copy(menu) {
-                        self.effects
-                            .enqueue(EffectPayload::ClipboardWrite { text }, Route::Internal);
+                "copy" | "copy-source" => {
+                    let mode = if command == "copy" {
+                        plico::SelectionCopyMode::Display
+                    } else {
+                        plico::SelectionCopyMode::Source
+                    };
+                    let request = self.tree.inner.selection_menu_copy(menu, mode);
+                    let payload = match request {
+                        Some(ClipboardRequest::Write(text)) => {
+                            Some(EffectPayload::ClipboardWrite { text })
+                        }
+                        Some(ClipboardRequest::WriteContent(content)) => {
+                            Some(EffectPayload::ClipboardWriteContent(*content))
+                        }
+                        _ => None,
+                    };
+                    if let Some(payload) = payload {
+                        self.effects.enqueue(payload, Route::Internal);
                     }
                 }
-                "selectAll" => {
+                "selectAll" | "select-all" => {
                     self.tree.needs_paint |= self.tree.inner.selection_menu_select_all(menu);
                 }
-                _ => {}
+                _ => {
+                    if self.tree.needs_rebuild && self.settle().is_err() {
+                        return;
+                    }
+                    if self.tree.inner.selection_menu_command(menu, &command) {
+                        let _ = self.settle();
+                    }
+                }
             },
             (Route::Paste(target), EffectResult::ClipboardText(Some(text)))
                 if !text.is_empty() && self.menu_target_current(target) =>
@@ -365,7 +389,11 @@ impl<V: TreeView> TreeSource<V> {
             && input.menu_revision() == Some(target.revision)
     }
 
-    pub(super) fn open_text_menu(&mut self, event: &UiEvent) -> Option<EventResponse> {
+    pub(super) fn open_text_menu(
+        &mut self,
+        event: &UiEvent,
+        has_explicit_menu: bool,
+    ) -> Option<EventResponse> {
         let pointer = match event {
             UiEvent::Pointer(pointer) if pointer.phase == PointerPhase::Up => {
                 let (id, mut menu) = self.effects.selection_press.take()?;
@@ -373,7 +401,10 @@ impl<V: TreeView> TreeSource<V> {
                     self.effects.selection_press = Some((id, menu));
                     return None;
                 }
-                if !self.tree.inner.selection_menu_current(&menu) {
+                let at = kurbo::Point::new(pointer.position.x, pointer.position.y);
+                if !self.tree.inner.selection_menu_current(&menu)
+                    || !self.tree.inner.selection_menu_release_matches(&menu, at)
+                {
                     return None;
                 }
                 menu.position.x = pointer.position.x;
@@ -419,12 +450,16 @@ impl<V: TreeView> TreeSource<V> {
             Some(point) => self.tree.inner.pointer_target(point),
             None => self.tree.focused(),
         };
-        if let Some(id) = input
+        if !has_explicit_menu
+            && let Some(id) = input
             && let Some(response) = self.open_input_menu(id, position)
         {
             return Some(response);
         }
-        let menu = self.tree.inner.prepare_selection_menu(position)?;
+        let menu = self
+            .tree
+            .inner
+            .prepare_selection_menu(position, has_explicit_menu)?;
         self.tree.needs_paint = true;
         self.last_semantics = None;
         if let Some((_, id)) = pointer.filter(|_| cfg!(target_os = "windows")) {
@@ -436,7 +471,7 @@ impl<V: TreeView> TreeSource<V> {
         Some(selection_menu_response())
     }
 
-    fn enqueue_selection_menu(&mut self, menu: SelectionMenu) {
+    fn enqueue_selection_menu(&mut self, mut menu: SelectionMenu) {
         self.effects.epoch = self.effects.epoch.wrapping_add(1);
         self.effects.enqueue_menu(
             menu.position,
@@ -461,7 +496,7 @@ impl<V: TreeView> TreeSource<V> {
             self.tree.inner.set_focus(Some(id));
         }
         if old_focus != self.tree.focused() {
-            self.settle();
+            self.settle().ok()?;
         }
         self.tree.inner.get_pod(id)?;
         let widget = self.tree.inner.pod_mut(id).widget.as_deref_mut()?;

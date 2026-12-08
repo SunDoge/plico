@@ -37,7 +37,7 @@ impl ComponentBrowser {
                     .min_height(0.)
                     .grow(1.)
                     .show(ui, |ui| {
-                        ui.keyed(preview.slug(), |ui| preview.show_retained(ui));
+                        ui.keyed(preview.slug(), |ui| preview.show(ui));
                     });
             }
         });

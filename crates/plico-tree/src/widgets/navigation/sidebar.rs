@@ -47,7 +47,6 @@ impl Sidebar {
         self
     }
 
-    #[track_caller]
     pub fn show<R>(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
@@ -162,6 +161,10 @@ impl Widget for SidebarWidget {
     }
     fn is_inert(&self) -> bool {
         self.style.disabled
+    }
+
+    fn rebuild_on_focus(&self) -> bool {
+        true
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {

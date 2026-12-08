@@ -16,12 +16,18 @@ use plico_renderer::{
 };
 
 use crate::{
-    BoxConstraints, DirtyFlags, LayoutCx, NodeId, PaintCx, Point, Size, Widget, WidgetSpec,
+    Key, NodeId, Size,
     style::{Color, Theme, resolve_color},
 };
 
+mod inline_preview;
+mod layer;
+
+pub(crate) use layer::TooltipLayer;
+pub(crate) use layer::TooltipPlacement;
+use layer::text_rect;
+
 const DELAY: Duration = Duration::from_millis(600);
-const WARM: Duration = Duration::from_millis(400);
 
 #[derive(PartialEq)]
 pub(crate) struct InlineTip {
@@ -29,13 +35,16 @@ pub(crate) struct InlineTip {
     pub(crate) index: usize,
     pub(crate) rect: Rect,
     pub(crate) message: Arc<str>,
+    pub(crate) preview: Option<(Key, Arc<str>)>,
 }
 
 struct Tip {
     id: NodeId,
     message: Arc<str>,
     immediate: bool,
-    custom_bounds: Option<Rect>,
+    attached: bool,
+    custom: Option<TooltipPlacement>,
+    custom_rect: Option<Rect>,
 }
 
 #[derive(Default)]
@@ -43,6 +52,9 @@ pub(crate) struct Tooltips {
     tips: HashMap<NodeId, Tip>,
     inline_anchors: HashSet<NodeId>,
     inline: Option<(InlineTip, Tip)>,
+    inline_focus: Option<(InlineTip, Tip)>,
+    declared_preview: Option<(NodeId, Key)>,
+    mounted_preview: Option<(NodeId, Key, NodeId)>,
     hover: Option<NodeId>,
     focus: Option<NodeId>,
     hover_since: Duration,
@@ -54,6 +66,7 @@ pub(crate) struct Tooltips {
     bounds: Option<Rect>,
     last_hidden: Option<Duration>,
     deadline: Option<Duration>,
+    themed_delay: Option<Duration>,
 }
 
 impl Tooltips {
@@ -62,25 +75,58 @@ impl Tooltips {
         self.set_surface(anchor, message, false, None);
     }
 
+    pub(crate) fn set_delay(&mut self, milliseconds: i32) {
+        self.themed_delay =
+            (milliseconds != 0).then(|| Duration::from_millis(milliseconds.max(0) as u64));
+    }
+
     pub(crate) fn set_surface(
         &mut self,
         anchor: NodeId,
         message: Option<&str>,
         immediate: bool,
-        custom_bounds: Option<Rect>,
+        custom: Option<TooltipPlacement>,
+    ) {
+        if !self.tips.get(&anchor).is_some_and(|tip| tip.attached) {
+            self.register(anchor, message, immediate, custom, false);
+        }
+    }
+
+    pub(crate) fn attach(
+        &mut self,
+        anchor: NodeId,
+        message: &str,
+        custom: Option<TooltipPlacement>,
+    ) {
+        self.register(anchor, Some(message), false, custom, true);
+    }
+
+    fn register(
+        &mut self,
+        anchor: NodeId,
+        message: Option<&str>,
+        immediate: bool,
+        custom: Option<TooltipPlacement>,
+        attached: bool,
     ) {
         if let Some(message) = message.filter(|message| !message.is_empty()) {
             let tip = self.tips.entry(anchor).or_insert_with(|| Tip {
                 id: NodeId::allocate(anchor.slot()),
                 message: Arc::from(message),
                 immediate,
-                custom_bounds,
+                attached,
+                custom,
+                custom_rect: None,
             });
             if tip.message.as_ref() != message {
                 tip.message = Arc::from(message);
             }
             tip.immediate = immediate;
-            tip.custom_bounds = custom_bounds;
+            tip.attached = attached;
+            if tip.custom != custom {
+                tip.custom_rect = None;
+                tip.custom = custom;
+            }
         } else if !self.tips.is_empty() {
             self.remove(anchor);
         }
@@ -111,36 +157,34 @@ impl Tooltips {
             self.hover_since = now;
         }
 
-        let previous = self.inline.take();
-        self.inline = next.map(|next| {
-            let id = previous
-                .filter(|(previous, _)| {
-                    previous.anchor == next.anchor && previous.index == next.index
-                })
-                .map_or_else(|| NodeId::allocate(next.anchor.slot()), |(_, tip)| tip.id);
-            let tip = Tip {
-                id,
-                message: Arc::clone(&next.message),
-                immediate: false,
-                custom_bounds: None,
-            };
-            (next, tip)
-        });
+        update_inline_tip(&mut self.inline, next);
         true
     }
 
-    pub(crate) fn inline_rect(&self, anchor: NodeId) -> Option<Rect> {
+    pub(crate) fn set_inline_focus(&mut self, next: Option<InlineTip>) -> bool {
+        if self.inline_focus.as_ref().map(|(inline, _)| inline) == next.as_ref() {
+            return false;
+        }
+        update_inline_tip(&mut self.inline_focus, next);
+        true
+    }
+
+    fn inline_entry(&self, anchor: NodeId) -> Option<&(InlineTip, Tip)> {
         self.inline
             .as_ref()
-            .filter(|(inline, _)| inline.anchor == anchor)
-            .map(|(inline, _)| inline.rect)
+            .into_iter()
+            .chain(self.inline_focus.as_ref())
+            .find(|(inline, _)| inline.anchor == anchor)
+    }
+
+    pub(crate) fn inline_rect(&self, anchor: NodeId) -> Option<Rect> {
+        self.inline_entry(anchor).map(|(inline, _)| inline.rect)
     }
 
     fn tip(&self, anchor: NodeId) -> Option<&Tip> {
-        self.tips.get(&anchor).or_else(|| {
-            let (inline, tip) = self.inline.as_ref()?;
-            (inline.anchor == anchor).then_some(tip)
-        })
+        self.tips
+            .get(&anchor)
+            .or_else(|| self.inline_entry(anchor).map(|(_, tip)| tip))
     }
 
     pub(crate) fn remove(&mut self, anchor: NodeId) {
@@ -152,7 +196,21 @@ impl Tooltips {
         {
             self.inline = None;
         }
+        if self
+            .inline_focus
+            .as_ref()
+            .is_some_and(|(inline, _)| inline.anchor == anchor)
+        {
+            self.inline_focus = None;
+        }
         self.tips.remove(&anchor);
+        if self.hover == Some(anchor) {
+            self.hover = None;
+            self.deadline = None;
+        }
+        if self.focus == Some(anchor) {
+            self.focus = None;
+        }
         self.dismissed.remove(&anchor);
         if self.shown == Some(anchor) {
             self.shown = None;
@@ -176,13 +234,22 @@ impl Tooltips {
         self.shown
     }
 
-    pub(crate) fn custom_bounds(&self, anchor: NodeId) -> Option<Rect> {
-        self.tip(anchor)?.custom_bounds
+    pub(crate) fn custom_placement(&self, anchor: NodeId) -> Option<TooltipPlacement> {
+        self.tip(anchor)?.custom
     }
 
-    pub(crate) fn shown_custom(&self) -> Option<NodeId> {
-        self.shown
-            .filter(|&id| self.tip(id).is_some_and(|tip| tip.custom_bounds.is_some()))
+    pub(crate) fn set_custom_rect(&mut self, anchor: NodeId, rect: Rect) {
+        if let Some(tip) = self.tips.get_mut(&anchor) {
+            tip.custom_rect = Some(rect);
+        }
+    }
+
+    pub(crate) fn shown_custom(&self) -> Option<(NodeId, Option<Key>)> {
+        if let Some((anchor, key, _)) = self.inline_preview_request() {
+            return Some((anchor, Some(key)));
+        }
+        let anchor = self.shown?;
+        self.custom_placement(anchor).map(|_| (anchor, None))
     }
 
     pub(crate) fn semantic_focus(&mut self) {
@@ -279,14 +346,15 @@ impl Tooltips {
             if focus.is_some() && (hover.is_none() || self.focus_since >= self.hover_since) {
                 (focus, None)
             } else if let Some(hover) = hover {
+                let delay = self.themed_delay.unwrap_or(DELAY);
                 let warm = self.shown.is_some()
-                    || self
-                        .last_hidden
-                        .is_some_and(|hidden| self.hover_since <= hidden.saturating_add(WARM));
+                    || self.last_hidden.is_some_and(|hidden| {
+                        self.hover_since <= hidden.saturating_add(delay * 2 / 3)
+                    });
                 let delay = if self.tip(hover).is_some_and(|t| t.immediate) {
                     Duration::ZERO
                 } else {
-                    DELAY
+                    delay
                 };
                 let ready = self.hover_since.saturating_add(delay);
                 if warm || now >= ready {
@@ -311,9 +379,12 @@ impl Tooltips {
 
     pub(crate) fn describe(&self, anchor: NodeId, node: &mut SemanticNode) -> Option<SemanticNode> {
         let tip = self.tip(anchor)?;
+        if tip.message.is_empty() {
+            return None;
+        }
         node.described_by.push(tip.id.raw());
         let rect = if self.shown == Some(anchor) {
-            self.bounds.unwrap_or_default()
+            tip.custom_rect.or(self.bounds).unwrap_or_default()
         } else {
             Rect::ZERO
         };
@@ -354,12 +425,24 @@ impl Tooltips {
         let Some(tip) = self.shown.and_then(|id| self.tip(id)) else {
             return;
         };
-        if let Some(bounds) = tip.custom_bounds {
-            self.bounds = Some(custom_rect(bounds, anchor, viewport));
+        if let Some((anchor, key, _)) = self.inline_preview_request()
+            && (self.declared_preview != Some((anchor, key))
+                || self
+                    .mounted_preview
+                    .is_some_and(|(id, active, _)| (id, active) == (anchor, key)))
+        {
+            self.bounds = None;
+            return;
+        }
+        if tip.message.is_empty() {
+            self.bounds = None;
+            return;
+        }
+        if tip.custom.is_some() {
             return;
         }
         let unit = f64::from(theme.metrics.spacing);
-        let (pad_x, pad_y, gap) = (2. * unit, 1.25 * unit, 1.5 * unit);
+        let (pad_x, pad_y) = (2. * unit, 1.25 * unit);
         let max_w = f64::from(viewport.width);
         let max_h = f64::from(viewport.height);
         let width = (unit * 80.).min(max_w - 2. * (unit + pad_x));
@@ -382,15 +465,8 @@ impl Tooltips {
         );
         let w = f64::from(layout.width().ceil()).min(width) + 2. * pad_x;
         let h = (f64::from(layout.height().ceil()) + 2. * pad_y).min(max_h - 2. * unit);
-        let x = (anchor.center().x - w / 2.).clamp(unit, (max_w - unit - w).max(unit));
-        let above = anchor.y0 - gap - h;
-        let y = if above >= unit {
-            above
-        } else {
-            anchor.y1 + gap
-        }
-        .clamp(unit, max_h - h - unit);
-        let rect = Rect::new(x, y, x + w, y + h);
+        let rect = text_rect(kurbo::Size::new(w, h), anchor, viewport, unit);
+        let (x, y) = (rect.x0, rect.y0);
         self.bounds = Some(rect);
         let radius = 1.25 * unit;
         let shape = corner_shape(rect, CornerRadii::uniform(radius as f32), 1.);
@@ -418,78 +494,20 @@ impl Tooltips {
     }
 }
 
-fn custom_rect(bounds: Rect, anchor: Rect, viewport: Size) -> Rect {
-    let x = (anchor.x0 + bounds.x0).clamp(0., (f64::from(viewport.width) - bounds.width()).max(0.));
-    let y =
-        (anchor.y0 + bounds.y0).clamp(0., (f64::from(viewport.height) - bounds.height()).max(0.));
-    Rect::from_origin_size((x, y), bounds.size())
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) struct TooltipLayer {
-    pub(crate) anchor: NodeId,
-    pub(crate) bounds: Rect,
-}
-
-impl Widget for TooltipLayer {
-    fn is_overlay(&self) -> bool {
-        true
-    }
-
-    fn is_inert(&self) -> bool {
-        true
-    }
-
-    fn overlay_anchor(&self) -> Option<NodeId> {
-        Some(self.anchor)
-    }
-
-    fn taffy_style(&self) -> taffy::Style {
-        taffy::Style {
-            display: taffy::Display::None,
-            ..taffy::Style::DEFAULT
-        }
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let Some(anchor) = cx.tree.rect_of(self.anchor) else {
-            return Size::ZERO;
+fn update_inline_tip(slot: &mut Option<(InlineTip, Tip)>, next: Option<InlineTip>) {
+    let previous = slot.take();
+    *slot = next.map(|next| {
+        let reused =
+            previous.filter(|(old, _)| old.anchor == next.anchor && old.index == next.index);
+        let id = reused.map_or_else(|| NodeId::allocate(next.anchor.slot()), |(_, tip)| tip.id);
+        let tip = Tip {
+            id,
+            message: Arc::clone(&next.message),
+            immediate: false,
+            attached: false,
+            custom: None,
+            custom_rect: None,
         };
-        let rect = custom_rect(self.bounds, anchor, constraints.max);
-        let size = Size::new(rect.width() as f32, rect.height() as f32);
-        for child in cx.children() {
-            cx.layout_child(child, BoxConstraints::tight(size));
-            cx.place_child(child, Point::ZERO);
-        }
-        cx.tree
-            .set_child_origin(cx.node_id, Point::new(rect.x0 as f32, rect.y0 as f32));
-        size
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        if cx.size() != Size::ZERO {
-            cx.paint_children(scene);
-        }
-    }
-
-    crate::impl_widget_any!();
-}
-
-impl WidgetSpec for TooltipLayer {
-    type Widget = Self;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (self, ())
-    }
-
-    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let dirty = if self == *widget {
-            DirtyFlags::empty()
-        } else {
-            DirtyFlags::LAYOUT | DirtyFlags::PAINT
-        };
-        *widget = self;
-        (dirty, ())
-    }
+        (next, tip)
+    });
 }

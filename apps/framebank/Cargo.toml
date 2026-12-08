@@ -16,7 +16,7 @@ open.workspace = true
 plico.workspace = true
 plico-tree.workspace = true
 plico-example-icons.workspace = true
-plico-runtime.workspace = true
+plico-platform = { path = "../../crates/plico-platform" }
 plico-desktop = { path = "../../crates/plico-desktop", default-features = false, features = ["wgpu"] }
 plico-video = { path = "../../crates/plico-video", optional = true }
 rfd.workspace = true

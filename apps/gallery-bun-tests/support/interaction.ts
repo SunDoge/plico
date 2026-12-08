@@ -1,20 +1,20 @@
 import { expect } from "bun:test";
 import { centerOf, type MeasuredBox } from "./geometry";
-import type { Session, Target } from "../generated";
+import type { TreeSession, Target } from "../generated";
 
 /** Assert against the current semantic tree, including the target in failures. */
-export function expectFocus(ui: Pick<Session, "control">, target: Target) {
+export function expectFocus(ui: Pick<TreeSession, "control">, target: Target) {
   expect(ui.control(target).focused, `focus on ${target.role} "${target.label}"`).toBe(true);
 }
 
 /** One ordinary keystroke followed by its expected focus destination. */
-export function keyTo(ui: Pick<Session, "key" | "control">, key: string, target: Target) {
+export function keyTo(ui: Pick<TreeSession, "key" | "control">, key: string, target: Target) {
   ui.key(key);
   expectFocus(ui, target);
 }
 
 /** Press and release at the same measured point, without a preceding hover. */
-export function tapCenter(ui: Pick<Session, "pressAt" | "releaseAt">, box: MeasuredBox) {
+export function tapCenter(ui: Pick<TreeSession, "pressAt" | "releaseAt">, box: MeasuredBox) {
   const point = centerOf(box);
   ui.pressAt(...point);
   ui.releaseAt(...point);
@@ -30,7 +30,7 @@ type DragOptions = {
 
 /** Move in equal steps. Advance before each move, then hold and inspect before lifting. */
 export function drag(
-  ui: Pick<Session, "touchAt" | "pressAt" | "advance" | "movePointer" | "releaseAt">,
+  ui: Pick<TreeSession, "touchAt" | "pressAt" | "advance" | "movePointer" | "releaseAt">,
   from: Point,
   to: Point,
   options: DragOptions = {},

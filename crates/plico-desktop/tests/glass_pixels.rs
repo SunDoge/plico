@@ -54,7 +54,7 @@ impl Glass {
         .expect("offscreen render")
     }
 
-    fn card_bounds(&self) -> Rect {
+    fn card_bounds(&self, expected_passes: usize) -> Rect {
         let scene = self.scene.flattened();
         let mut passes = scene.commands.iter().filter_map(|command| {
             if let PaintCommand::Shader { effect, transform } = command
@@ -72,12 +72,19 @@ impl Glass {
             }
         });
         let card = passes.next().expect("glass pass");
-        assert!(passes.next().is_none(), "expected one glass pass");
+        // The theme reveal paints both endpoints into the same card footprint.
+        for _ in 1..expected_passes {
+            assert_eq!(passes.next(), Some(card));
+        }
+        assert!(
+            passes.next().is_none(),
+            "expected {expected_passes} glass passes"
+        );
         card
     }
 
-    fn allowed_regions(&mut self) -> [Rect; 2] {
-        let card = self.card_bounds();
+    fn allowed_regions(&mut self, expected_passes: usize) -> [Rect; 2] {
+        let card = self.card_bounds(expected_passes);
         let checkbox = self
             .source
             .semantics()
@@ -89,8 +96,8 @@ impl Glass {
     }
 }
 
-fn assert_confined(on: &mut Glass, off: &Glass) {
-    let regions = on.allowed_regions();
+fn assert_confined(on: &mut Glass, off: &Glass, expected_passes: usize) {
+    let regions = on.allowed_regions(expected_passes);
     let actual = on.image(&on.scene);
     let unblurred = off.image(&off.scene);
     assert_eq!(actual.dimensions(), unblurred.dimensions());
@@ -116,14 +123,14 @@ fn blur_only_changes_pixels_inside_the_glass_card() {
         let mut off = Glass::new(dark, false, 1.);
         on.frame(1000);
         off.frame(1000);
-        assert_confined(&mut on, &off);
+        assert_confined(&mut on, &off, 1);
     }
 }
 
 #[test]
 fn blur_tracks_the_moving_background_across_frames() {
     let mut glass = Glass::new(false, true, 1.);
-    let rect = glass.card_bounds();
+    let rect = glass.card_bounds(1);
     let probe = (rect.center().x as u32, (rect.y1 - 15.) as u32);
     let mut seen = HashSet::new();
     for _ in 0..12 {
@@ -143,7 +150,7 @@ fn blur_stays_inside_the_card_at_hidpi() {
         let mut off = Glass::new(dark, false, 2.);
         on.frame(1000);
         off.frame(1000);
-        assert_confined(&mut on, &off);
+        assert_confined(&mut on, &off, 1);
     }
 }
 
@@ -172,7 +179,7 @@ fn blur_stays_confined_when_theme_changes_during_motion() {
     for _ in 0..3 {
         on.frame(40);
         off.frame(40);
-        assert_confined(&mut on, &off);
+        assert_confined(&mut on, &off, 2);
     }
 }
 
@@ -180,7 +187,7 @@ fn blur_stays_confined_when_theme_changes_during_motion() {
 fn backdrop_shader_clip_matches_the_glass_card_extent() {
     let mut glass = Glass::new(false, true, 1.);
     glass.frame(1000);
-    let card = glass.card_bounds();
+    let card = glass.card_bounds(1);
     let scene = glass.scene.flattened();
     let clip = scene
         .commands

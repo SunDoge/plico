@@ -73,6 +73,24 @@ impl Tree {
         })
     }
 
+    /// Leave dialogs through their original Tab position, skipping their whole subtree.
+    pub(super) fn dismiss_dialog_popover_on_tab(&mut self) -> Option<NodeId> {
+        let focused = self.inner.focused?;
+        let (popup, anchor) = self.inner.overlays.iter().rev().find_map(|&popup| {
+            let widget = self.inner.pod(popup).widget.as_deref()?;
+            let anchor = widget.overlay_anchor()?;
+            (widget.dismisses_on_tab()
+                && !self.inner.is_inert(popup)
+                && (focused == anchor || self.inner.contains_node(popup, focused)))
+            .then_some((popup, anchor))
+        })?;
+        if let Some(widget) = self.inner.pod_mut(popup).widget.as_deref_mut() {
+            widget.dismiss_overlay();
+        }
+        self.inner.set_focus(Some(anchor));
+        Some(popup)
+    }
+
     pub(super) fn move_submenu_focus(&mut self, key: &KeyEvent) -> Option<EventResult> {
         if key.phase != KeyPhase::Down || !key.modifiers.is_empty() {
             return None;

@@ -222,7 +222,6 @@ impl Form {
         self
     }
 
-    #[track_caller]
     pub fn show<R>(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         ui.container(self, children).2
     }
@@ -267,7 +266,6 @@ impl<'t> Field<'t> {
         self
     }
 
-    #[track_caller]
     pub fn show<R>(mut self, ui: &mut Ui<'_>, control: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         if self.font_size.is_none() {
             self.font_size = Some(f32::from(ui.theme().metrics.font_size));
@@ -387,7 +385,6 @@ pub fn fieldset(legend: &str) -> Fieldset<'_> {
 }
 
 impl Fieldset<'_> {
-    #[track_caller]
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         let spacing = f32::from(ui.theme().metrics.spacing) * 3.;
         crate::widgets::column()
@@ -421,7 +418,6 @@ pub fn property_field<'a>(
 }
 
 impl PropertyField<'_> {
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) {
         crate::widgets::row()
             .width_full()

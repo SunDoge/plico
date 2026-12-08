@@ -37,8 +37,7 @@ fn video_pixel(scene: &Scene) -> Option<[u8; 3]> {
 fn native_gallery_preview_prerolls_and_plays_real_video() {
     let view = ComponentPreview::from_slug("video")
         .unwrap()
-        .tree_view(Theme::light())
-        .unwrap();
+        .tree_view(Theme::light());
     let mut source = TreeSource::new(view);
     source.set_semantics_enabled(true);
     source.handle_event(UiEvent::WindowMetrics(WindowMetrics {

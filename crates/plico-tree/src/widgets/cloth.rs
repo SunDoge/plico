@@ -6,7 +6,7 @@ use crate::{
 };
 
 /// Declare a clipped sheet and deform its content with the shared cloth shader.
-#[track_caller]
+
 #[rustfmt::skip]
 pub fn cloth_surface(
     ui: &mut Ui<'_>,

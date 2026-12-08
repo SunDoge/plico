@@ -1,7 +1,6 @@
 use super::{Action, Permission, PermissionRow, Status, permission_list};
 use crate::{Cancellation, Error, check, guide_with, request_with_cancel};
-use plico::{RebuildHandle, UiContext};
-use std::cell::RefCell;
+use plico_tree::{RebuildHandle, Ui, widgets::text};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
@@ -13,6 +12,7 @@ enum Message {
 
 struct System {
     rows: Vec<PermissionRow>,
+    wake: RebuildHandle,
     sender: Sender<Message>,
     receiver: Receiver<Message>,
     cancel: Cancellation,
@@ -21,10 +21,11 @@ struct System {
 }
 
 impl System {
-    fn new() -> Self {
+    fn new(wake: RebuildHandle) -> Self {
         let (sender, receiver) = mpsc::channel();
         Self {
             rows: Vec::new(),
+            wake,
             sender,
             receiver,
             cancel: Cancellation::default(),
@@ -38,9 +39,10 @@ impl System {
             .then_some(Duration::ZERO),
         }
     }
-    fn refresh(&mut self, wake: RebuildHandle) {
+    fn refresh(&mut self) {
         self.refreshing = true;
         let sender = self.sender.clone();
+        let wake = self.wake.clone();
         std::thread::spawn(move || {
             let permissions = if cfg!(any(target_os = "ios", target_os = "android")) {
                 &Permission::MOBILE[..]
@@ -60,7 +62,7 @@ impl System {
             }
         });
     }
-    fn send(&mut self, action: Action, wake: RebuildHandle, locale: String) {
+    fn send(&mut self, action: Action, locale: String) {
         let p = match action {
             Action::Request(p) | Action::Guide(p) => p,
         };
@@ -69,6 +71,7 @@ impl System {
         }
         let cancel = self.cancel.clone();
         let sender = self.sender.clone();
+        let wake = self.wake.clone();
         std::thread::spawn(move || {
             let result = match action {
                 Action::Request(_) => request_with_cancel(p, &cancel),
@@ -137,33 +140,28 @@ impl Drop for System {
 
 /// Mount the permission list for the current system. Checks run off the UI
 /// thread and pending guides stop when their owning view unmounts.
-#[track_caller]
-pub fn system_permissions(cx: &mut UiContext) {
-    let state = cx.state(|| RefCell::new(System::new()));
-    let state = state.read();
-    let mut system = state.borrow_mut();
-    let now = cx.now();
-    system.receive(now);
-    if !cx.window_occluded()
-        && !system.refreshing
-        && let Some(next) = system.next_refresh
-    {
-        if now >= next {
-            system.refresh(cx.rebuild_handle());
-        } else {
-            cx.request_rebuild_at(next);
+
+pub fn system_permissions(ui: &mut Ui<'_>) {
+    ui.local_async(System::new, |system, ui| {
+        let now = ui.now();
+        system.receive(now);
+        if !ui.window_occluded()
+            && !system.refreshing
+            && let Some(next) = system.next_refresh
+        {
+            if now >= next {
+                system.refresh();
+            } else {
+                ui.request_rebuild_at(next);
+            }
         }
-    }
-    if system.refreshing && system.rows.is_empty() {
-        plico::widgets::text(cx, "Checking permissions…");
-        return;
-    }
-    if let Some(action) = permission_list(cx, &system.rows) {
-        system.send(
-            action,
-            cx.rebuild_handle(),
-            cx.localizer().locale().to_owned(),
-        );
-        cx.request_rebuild();
-    }
+        if system.refreshing && system.rows.is_empty() {
+            text("Checking permissions…").show(ui);
+            return;
+        }
+        if let Some(action) = permission_list(ui, &system.rows) {
+            system.send(action, ui.localizer().locale().to_owned());
+            ui.request_rebuild();
+        }
+    });
 }

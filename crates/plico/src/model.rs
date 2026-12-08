@@ -1736,12 +1736,6 @@ bitflags::bitflags! {
     }
 }
 
-/// Path-addressed input events no declaration consumed in a settled pass.
-#[derive(Debug, Default)]
-pub struct UnmatchedPaths {
-    pub clicks: Vec<Vec<crate::PathKey>>,
-    pub values: Vec<(Vec<crate::PathKey>, f64)>,
-}
 /// Final per-node invalidation after one declaration, before host reconciliation.
 #[derive(Debug, Clone, Copy)]
 pub struct NodeChange {

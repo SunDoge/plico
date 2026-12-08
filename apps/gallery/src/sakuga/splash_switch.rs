@@ -1,5 +1,6 @@
 use super::{PAPER, VIOLET};
-use plico::{ImageAsset, prelude::*};
+use plico::ImageAsset;
+use plico_tree::prelude::*;
 use std::time::Duration;
 
 static SHEET: ImageAsset = ImageAsset::new(include_bytes!("../../assets/sakuga/toggle.webp"));
@@ -19,7 +20,7 @@ struct Playback {
 
 impl Playback {
     fn frame(self, now: Duration) -> u32 {
-        let steps = ((now - self.start).as_nanos() * FPS / 1_000_000_000)
+        let steps = (now.saturating_sub(self.start).as_nanos() * FPS / 1_000_000_000)
             .min(u128::from(self.first.abs_diff(self.last))) as u32;
         if self.first <= self.last {
             self.first + steps
@@ -29,52 +30,46 @@ impl Playback {
     }
 }
 
-#[component]
 #[rustfmt::skip]
-pub(crate) fn splash_switch(cx: &mut UiContext, label: &str, checked: &mut bool) {
-    let playback = cx.state(|| None::<Playback>);
-    let now = cx.now();
-    let calm = cx.display_preferences().reduce_motion;
-    let before = *checked;
-    let current = playback.get().filter(|_| !calm);
-    column(cx).width(198.).height(218.).position(Position::Relative).background(PAPER).radius(14.) + |cx| {
-        switch_base(cx, label, checked).width(108.).height(54.).absolute(45., 92.).radius(27.)
-            .children(|cx, response| {
-            let rest = if response.checked() { LAST } else { 0 };
-            let mut clip = current;
-            if calm || (!response.changed() && clip.is_some_and(|play| play.last != rest)) {
-                clip = None;
-            } else if response.changed() {
-                let displayed =
-                    current.map_or(if before { LAST } else { 0 }, |play| play.frame(now));
-                clip = Some(Playback {
-                    start: now,
-                    first: if response.checked() { displayed } else { displayed.min(REVERSE_LAST) },
-                    last: rest,
-                });
-            }
-            let frame = clip.map_or(rest, |play| play.frame(now));
-            if let Some(play) = clip.filter(|play| frame != play.last) {
-                let steps = u128::from(frame.abs_diff(play.first)) + 1;
-                let nanos = (steps * 1_000_000_000).div_ceil(FPS);
-                cx.request_rebuild_at(play.start + Duration::from_nanos(nanos as u64));
-            } else {
-                clip = None;
-            }
-            playback.set(clip);
-
-            column(cx).width(CELL_W).height(CELL_H).absolute(-21., -88.6).clip(true) + |cx| {
-                let width = CELL_W * COLUMNS as f32;
-                let height = CELL_H * 6.;
-                column(cx).width(width).height(height).absolute(-CELL_W * (frame % COLUMNS) as f32,
-                    -CELL_H * (frame / COLUMNS) as f32) + |cx|
+pub(crate) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || (false, None::<Playback>),
+        |(checked, playback), ui| {
+            column().size(198., 218.).background(PAPER).radius(14.).show(ui, |ui| {
+                let now = ui.now();
+                let calm = ui.display_preferences().reduce_motion;
+                let rest = if *checked { LAST } else { 0 };
+                let frame = if calm { rest } else { playback.map_or(rest, |clip| clip.frame(now)) };
+                if let Some(clip) = playback.filter(|clip| !calm && frame != clip.last) {
+                    let steps = u128::from(frame.abs_diff(clip.first)) + 1;
+                    let nanos = (steps * 1_000_000_000).div_ceil(FPS);
+                    ui.request_rebuild_at(clip.start + Duration::from_nanos(nanos as u64));
+                } else {
+                    *playback = None;
+                }
+                if switch_base("Notifications", *checked).size(108., 54.).absolute(45., 92.).radius(27.)
+                    .focus_ring_color(VIOLET).show_children(ui, |ui| {
+                        column().size(CELL_W, CELL_H).absolute(-21., -88.6).clip(true).show(ui, |ui| {
+                            let width = CELL_W * COLUMNS as f32;
+                            let height = CELL_H * 6.;
+                            column().absolute(0., 0.).size(width, height).translate(
+                                -CELL_W * (frame % COLUMNS) as f32,
+                                -CELL_H * (frame / COLUMNS) as f32,
+                            ).show(ui, |ui| {
+                                image(&SHEET).size(width, height).show(ui);
+                            });
+                        });
+                    }).clicked()
                 {
-                    image(cx, &SHEET).size(width, height);
-                };
-            };
-            if response.focused() {
-                column(cx).width(116.).height(62.).absolute(-4., -4.).radius(31.).border(2., VIOLET).end();
-            }
-        });
-    };
+                    *checked = !*checked;
+                    *playback = (!calm).then_some(Playback {
+                        start: now,
+                        first: if *checked { frame } else { frame.min(REVERSE_LAST) },
+                        last: if *checked { LAST } else { 0 },
+                    });
+                    ui.request_rebuild();
+                }
+            });
+        },
+    );
 }

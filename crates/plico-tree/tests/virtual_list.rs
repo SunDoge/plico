@@ -174,6 +174,18 @@ fn growing_split_column_keeps_virtual_list_geometry_and_scrollbar_finite() {
     );
     let row = ui.find("Row 0").unwrap();
     assert_eq!([row.bounds[0], row.bounds[2]], [224., 960.]);
+    ui.source.dispatch(
+        &mut ui.text,
+        UiEvent::Pointer(PointerEvent {
+            phase: PointerPhase::Move,
+            position: Point { x: 260., y: 30. },
+            button: None,
+            buttons: 0,
+            modifiers: Modifiers::empty(),
+            properties: PointerProperties::default(),
+        }),
+    );
+    ui.frame();
     let scene = ui.scene.flattened();
     let mut thumb = None;
     for command in &scene.commands {

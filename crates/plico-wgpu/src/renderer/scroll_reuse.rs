@@ -2,6 +2,7 @@
 use super::{Renderer, Target};
 use kurbo::{Affine, Rect, Shape};
 use plico_renderer::damage::{DamageRegion, SceneDamageTracker};
+use plico_renderer::paint::prepared::PreparedCommands;
 use plico_renderer::{PaintCommand, PaintShape, PrimitiveShape, Scene};
 use std::ops::Range;
 
@@ -13,7 +14,7 @@ pub(crate) struct ScrollFrame {
     close: usize,
     retained: Option<(Scene, [f64; 2])>,
     port: [u32; 4],
-    overlay_start: [f64; 2],
+    overlay_insets: [u32; 3],
     offset: [f64; 2],
     size: [u32; 2],
     background: [f32; 4],
@@ -25,6 +26,51 @@ impl ScrollFrame {
         size: [u32; 2],
         background: [f32; 4],
         damage: Option<&SceneDamageTracker>,
+        submitted: Option<&Self>,
+    ) -> Option<Self> {
+        let bounds =
+            |index| damage.map_or(DamageRegion::Full, |tracker| tracker.command_bounds(index));
+        Self::from_scene(
+            scene,
+            size,
+            background,
+            damage.is_some().then_some(&bounds),
+            submitted,
+        )
+    }
+
+    pub(crate) fn from_nested_scroll(
+        scene: &Scene,
+        commands: &PreparedCommands,
+        size: [u32; 2],
+        background: [f32; 4],
+        damage: &SceneDamageTracker,
+        submitted: Option<&Self>,
+    ) -> Option<Self> {
+        let scene = scene.project_scroll_paint()?;
+        // Replay may retain an identity fragment. Its conservative ink is a
+        // bound for every expanded command in that same range.
+        let mut ends = Vec::with_capacity(commands.len());
+        let mut end = 0;
+        for index in 0..commands.len() {
+            end += match commands.get(index)? {
+                PaintCommand::Fragment { scene, .. } => scene.expanded_command_count(),
+                _ => 1,
+            };
+            ends.push(end);
+        }
+        if end != scene.commands.len() {
+            return None;
+        }
+        let bounds = |index| damage.command_bounds(ends.partition_point(|&end| end <= index));
+        Self::from_scene(&scene, size, background, Some(&bounds), submitted)
+    }
+
+    fn from_scene(
+        scene: &Scene,
+        size: [u32; 2],
+        background: [f32; 4],
+        damage: Option<&dyn Fn(usize) -> DamageRegion>,
         submitted: Option<&Self>,
     ) -> Option<Self> {
         let commands = &scene.commands[..];
@@ -101,9 +147,9 @@ impl ScrollFrame {
             return None;
         }
 
-        // Reserve the trailing strip for each scrollbar, including its AA
-        // fringe. The orthogonal bar never contributes to that strip.
-        let mut overlay_start = [x1, y1];
+        // Exclude both frames' scrollbar coverage, including its AA fringe.
+        // The vertical bar may occupy either side in a right-to-left viewport.
+        let mut overlay_insets = [0_u32; 3];
         for (index, command) in commands.get(overlay..close)?.iter().enumerate() {
             let PaintCommand::Fill {
                 transform,
@@ -122,11 +168,14 @@ impl ScrollFrame {
             if bounds.is_zero_area() {
                 continue;
             }
-            if overlay + index < horizontal_overlay {
-                overlay_start[0] = overlay_start[0].min(bounds.x0.floor());
+            let (side, extent) = if overlay + index >= horizontal_overlay {
+                (2, y1 - bounds.y0)
+            } else if bounds.x0 - x0 < x1 - bounds.x1 {
+                (0, bounds.x1 - x0)
             } else {
-                overlay_start[1] = overlay_start[1].min(bounds.y0.floor());
-            }
+                (1, x1 - bounds.x0)
+            };
+            overlay_insets[side] = overlay_insets[side].max(extent.ceil() as u32);
         }
         Some(Self {
             source: scene.clone(),
@@ -134,7 +183,7 @@ impl ScrollFrame {
             close,
             retained,
             port: [x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32],
-            overlay_start,
+            overlay_insets,
             offset,
             size,
             background,
@@ -161,14 +210,18 @@ impl ScrollFrame {
         {
             return None;
         }
-        let mut port = self.port;
-        for axis in 0..2 {
-            let start = self.overlay_start[axis].min(previous.overlay_start[axis]);
-            let extent = start - f64::from(port[axis]);
-            if extent <= 0. || delta[axis].fract() != 0. || delta[axis].abs() * 4. > extent {
+        let overlay_insets = std::array::from_fn(|side| {
+            self.overlay_insets[side].max(previous.overlay_insets[side])
+        });
+        let [left, right, bottom] = overlay_insets;
+        let [x, y, width, height] = self.port;
+        let width = width.checked_sub(left.checked_add(right)?)?;
+        let height = height.checked_sub(bottom)?;
+        let port = [x + left, y, width, height];
+        for (axis, extent) in delta.into_iter().zip([width, height]) {
+            if extent == 0 || axis.fract() != 0. || axis.abs() * 4. > f64::from(extent) {
                 return None;
             }
-            port[axis + 2] = extent as u32;
         }
         if u64::from(port[2]) * u64::from(port[3]) * 4 > SCRATCH_BUDGET_BYTES {
             return None;
@@ -192,7 +245,7 @@ impl ScrollFrame {
         moved.then_some(ScrollShift {
             port,
             delta: delta.map(|axis| axis as i32),
-            overlay_extent: [self.port[2] - port[2], self.port[3] - port[3]],
+            overlay_insets,
         })
     }
 }
@@ -224,7 +277,7 @@ fn static_span(
     range: Range<usize>,
     port: Rect,
     background: bool,
-    damage: Option<&SceneDamageTracker>,
+    damage: Option<&dyn Fn(usize) -> DamageRegion>,
 ) -> bool {
     range.into_iter().all(|index| {
         let command = &commands[index];
@@ -234,11 +287,7 @@ fn static_span(
         let Some(damage) = damage else {
             return false;
         };
-        let outside = || {
-            !damage
-                .command_bounds(index)
-                .intersects(DamageRegion::Rect(port))
-        };
+        let outside = || !damage(index).intersects(DamageRegion::Rect(port));
         match command {
             PaintCommand::PushClip { transform, clip } => {
                 // A clip crossing the port can vary the coverage of copied pixels.
@@ -332,8 +381,10 @@ fn independent(commands: &[PaintCommand]) -> bool {
             } if blend.mix == peniko::Mix::Normal
                 && blend.compose == peniko::Compose::SrcOver
                 && (0. ..=1.).contains(alpha)
-                && rectangular_shape(clip)
-                    .is_some_and(|rect| axis_rect(*transform, rect).is_some())
+                && clip.as_ref().is_none_or(|clip| {
+                    rectangular_shape(clip)
+                        .is_some_and(|rect| axis_rect(*transform, rect).is_some())
+                })
                 && transform.as_coeffs()[0] == transform.as_coeffs()[3] =>
             {
                 depth += 1;
@@ -355,12 +406,12 @@ fn independent(commands: &[PaintCommand]) -> bool {
 pub(crate) struct ScrollShift {
     port: [u32; 4],
     delta: [i32; 2],
-    overlay_extent: [u32; 2],
+    overlay_insets: [u32; 3],
 }
 
 impl ScrollShift {
     pub(crate) fn repaint_regions(self) -> Vec<[u32; 4]> {
-        let mut regions = Vec::with_capacity(4);
+        let mut regions = Vec::with_capacity(5);
         let mut remaining = self.port;
         for (axis, delta) in self.delta.into_iter().enumerate() {
             if delta == 0 {
@@ -379,7 +430,10 @@ impl ScrollShift {
         }
 
         let [x, y, width, height] = self.port;
-        let [right, bottom] = self.overlay_extent;
+        let [left, right, bottom] = self.overlay_insets;
+        if left > 0 {
+            regions.push([x - left, y, left, height + bottom]);
+        }
         if right > 0 {
             regions.push([x + width, y, right, height + bottom]);
         }

@@ -31,7 +31,7 @@ impl<'a> Breadcrumbs<'a> {
     }
 
     /// Returns the ancestor the user activated, including repeated activations.
-    #[track_caller]
+
     pub fn show(self, ui: &mut Ui<'_>) -> Option<usize> {
         let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
         let locale = ui.env::<Rc<dyn Localizer>>().cloned();
@@ -121,6 +121,7 @@ pub fn navigation_entry<'a>(label: impl Into<Cow<'a, str>>, selected: bool) -> B
         .min_width(0.)
         .shrink(0.)
         .selected(selected)
+        .navigation_selection()
         .padding_x(8.)
         .padding_y(6.)
         .gap(8.)
@@ -136,7 +137,7 @@ pub fn navigation_entry<'a>(label: impl Into<Cow<'a, str>>, selected: bool) -> B
 }
 
 /// Navigate back in router history, or open a context menu of earlier entries.
-#[track_caller]
+
 pub fn back_button<R: Copy + Eq>(
     ui: &mut Ui<'_>,
     router: &mut plico::Router<R>,
@@ -145,7 +146,7 @@ pub fn back_button<R: Copy + Eq>(
 }
 
 /// Navigate forward in router history, or open a context menu of later entries.
-#[track_caller]
+
 pub fn forward_button<R: Copy + Eq>(
     ui: &mut Ui<'_>,
     router: &mut plico::Router<R>,
@@ -153,7 +154,6 @@ pub fn forward_button<R: Copy + Eq>(
     history_button(ui, router, true)
 }
 
-#[track_caller]
 fn history_button<R: Copy + Eq>(
     ui: &mut Ui<'_>,
     router: &mut plico::Router<R>,
@@ -205,7 +205,7 @@ fn history_button<R: Copy + Eq>(
 }
 
 /// Render selectable navigation buttons for all routes registered in `router`.
-#[track_caller]
+
 pub fn nav_menu<R: plico::Route + Copy + Eq>(ui: &mut Ui<'_>, router: &mut plico::Router<R>) {
     let locale = ui.env::<Rc<dyn Localizer>>().cloned();
     let current = router.current();

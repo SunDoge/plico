@@ -71,6 +71,7 @@ test("dragging the horizontal scrollbar scrolls the cards and clamps at both end
   const start = card().left;
   const x = viewport.left + 15;
   const y = viewport.bottom - 6;
+  ui.movePointer(x, y);
   ui.pressAt(x, y);
   ui.movePointer(viewport.right + 80, y);
   const last = ui.control(target("label", "Card 8")).bounds;

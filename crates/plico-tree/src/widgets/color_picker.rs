@@ -62,7 +62,7 @@ impl State {
 
 impl ColorPicker<'_> {
     /// Returns whether the displayed color changed.
-    #[track_caller]
+
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         let rgba = ui.theme().resolve_rgba(*self.color);
         ui.local(
@@ -116,7 +116,6 @@ impl ColorPicker<'_> {
     }
 }
 
-#[track_caller]
 fn square(
     ui: &mut Ui<'_>,
     locale: &dyn Localizer,
@@ -150,7 +149,6 @@ fn square(
     }
 }
 
-#[track_caller]
 fn hex_field(ui: &mut Ui<'_>, locale: &dyn Localizer, state: &mut State, color: &mut Color) {
     let metrics = ui.theme().metrics;
     let spacing = f32::from(metrics.spacing);
@@ -198,7 +196,6 @@ fn hex_field(ui: &mut Ui<'_>, locale: &dyn Localizer, state: &mut State, color: 
     });
 }
 
-#[track_caller]
 fn swatches(ui: &mut Ui<'_>, locale: &dyn Localizer, current: u32) -> Option<u32> {
     let metrics = ui.theme().metrics;
     let spacing = f32::from(metrics.spacing);
@@ -251,7 +248,6 @@ pub fn color_well<'a>(label: impl Into<Cow<'a, str>>, color: &'a mut Color) -> C
 }
 
 impl ColorWell<'_> {
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         ui.local(|| false, |open, ui| self.declare(ui, open))
     }

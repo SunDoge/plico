@@ -113,7 +113,6 @@ impl WebView {
         self
     }
 
-    #[track_caller]
     pub fn show<R>(
         self,
         ui: &mut Ui<'_>,

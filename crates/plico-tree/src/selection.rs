@@ -7,7 +7,9 @@ use std::{
 };
 
 use kurbo::{Point, Rect};
-use plico::{StandardShortcut, grapheme_floor, unit_range};
+use plico::{
+    ClipboardContent, SelectedText, SelectionCopyMode, StandardShortcut, grapheme_floor, unit_range,
+};
 use plico_renderer::{
     ClipboardRequest, KeyEvent, KeyPhase, PointerButton, PointerEvent, PointerId, PointerPhase,
 };
@@ -19,6 +21,7 @@ use crate::{
 };
 
 mod edge_scroll;
+mod inline_menu;
 mod menu;
 pub(crate) use menu::SelectionMenu;
 
@@ -41,11 +44,22 @@ struct Drag {
     edge: Option<edge_scroll::DragPoint>,
     initial: Span,
     unit: u8,
+    link: Option<crate::Key>,
+    moved: bool,
+}
+
+type FormatCopy = Box<dyn Fn(&[SelectedText<'_>], SelectionCopyMode) -> Option<ClipboardContent>>;
+
+pub(crate) struct CopyProvider {
+    pub(crate) format: FormatCopy,
+    pub(crate) source_label: String,
 }
 
 #[derive(Default)]
 pub(crate) struct Selection {
     scopes: HashSet<NodeId>,
+    pub(crate) copy_providers: HashMap<NodeId, CopyProvider>,
+    inline_menus: inline_menu::InlineMenus,
     span: Option<Span>,
     ranges: HashMap<NodeId, Range<usize>>,
     drag: Option<Drag>,
@@ -59,11 +73,25 @@ impl Selection {
             self.scopes.insert(scope);
         } else if !self.scopes.is_empty() {
             self.scopes.remove(&scope);
+            self.copy_providers.remove(&scope);
+            self.inline_menus.remove(scope);
         }
     }
 
     pub(crate) fn range(&self, id: NodeId) -> Option<Range<usize>> {
         self.ranges.get(&id).cloned()
+    }
+
+    /// A replaced paragraph cannot keep byte offsets from its old text.
+    pub(crate) fn paragraph_replaced(&mut self, id: NodeId) {
+        if self
+            .span
+            .is_some_and(|span| span.anchor.node == id || span.head.node == id)
+            || self.ranges.contains_key(&id)
+        {
+            self.span = None;
+            self.cancel_drag();
+        }
     }
 
     pub(crate) fn dragging(&self) -> bool {
@@ -97,10 +125,14 @@ impl Selection {
             return None;
         }
         tree.hit_at(point, |id, widget, overlay| {
-            if overlay.is_some() || blocks_selection(widget) {
+            if let Some(text) = widget.as_any().downcast_ref::<TextWidget>() {
+                if text.selectable && !text.content.is_empty() {
+                    self.scope_of(tree, id).map(|scope| Some((scope, id)))
+                } else {
+                    None
+                }
+            } else if overlay.is_some() || blocks_selection(widget) {
                 Some(None)
-            } else if widget.as_any().is::<TextWidget>() {
-                Some(self.scope_of(tree, id).map(|scope| (scope, id)))
             } else {
                 None
             }
@@ -123,8 +155,10 @@ impl Selection {
             {
                 continue;
             }
-            if widget.as_any().is::<TextWidget>() {
-                paragraphs.push(id);
+            if let Some(text) = widget.as_any().downcast_ref::<TextWidget>() {
+                if text.selectable && !text.content.is_empty() {
+                    paragraphs.push(id);
+                }
             } else {
                 nodes.extend(pod.children.iter().rev().map(|&(_, id)| id));
             }
@@ -141,7 +175,7 @@ impl Selection {
             let allowed = self.scopes.contains(&span.scope)
                 && self.scope_of(tree, span.anchor.node) == Some(span.scope)
                 && self.scope_of(tree, span.head.node) == Some(span.scope)
-                && in_active_modal(tree, span.scope);
+                && tree.in_active_modal(span.scope);
             if allowed {
                 let paragraphs = self.paragraphs(tree, span.scope);
                 if let Some((start, end)) = indexed_span(&paragraphs, span) {
@@ -189,6 +223,7 @@ impl Selection {
         event: &PointerEvent,
         point: Point,
     ) -> Option<EventResult> {
+        let mut activated = false;
         match event.phase {
             PointerPhase::Down if event.button == Some(PointerButton::Primary) => {
                 let Some((scope, node)) = self.hit(tree, point) else {
@@ -230,6 +265,8 @@ impl Selection {
                     edge: None,
                     initial: span,
                     unit,
+                    link: inline_link_at(tree, node, point).map(|(_, key)| key),
+                    moved: false,
                 });
                 tree.set_focus(Some(node));
                 tree.pressed = None;
@@ -239,6 +276,7 @@ impl Selection {
                     .drag
                     .as_mut()
                     .filter(|drag| drag.pointer == event.properties.id)?;
+                drag.moved |= drag.origin.distance(point) > tree.multi_click_settings.distance;
                 drag.edge = Some(edge_scroll::DragPoint {
                     position: point,
                     last_tick: tree.event_time,
@@ -250,9 +288,29 @@ impl Selection {
                     .drag
                     .as_ref()
                     .filter(|drag| drag.pointer == event.properties.id)?;
-                if event.phase == PointerPhase::Cancel
-                    || drag.origin.distance(point) > tree.multi_click_settings.distance
+                let moved =
+                    drag.moved || drag.origin.distance(point) > tree.multi_click_settings.distance;
+                if event.phase == PointerPhase::Up
+                    && drag.unit == 1
+                    && !moved
+                    && self.span.is_some_and(|span| span.anchor == span.head)
+                    && let Some(link) = drag.link
+                    && let Some((_, node)) = self.hit(tree, point)
+                    && drag.initial.head.node == node
+                    && let Some((index, key)) = inline_link_at(tree, node, point)
+                    && key == link
+                    && let Some(text) = tree
+                        .pod_mut(node)
+                        .widget
+                        .as_deref_mut()
+                        .and_then(|widget| widget.as_any_mut().downcast_mut::<TextWidget>())
                 {
+                    activated = text.activate_inline(index);
+                    if activated {
+                        tree.pending_inline_event = Some(node);
+                    }
+                }
+                if event.phase == PointerPhase::Cancel || moved {
                     self.cancel_drag();
                 } else {
                     self.drag = None;
@@ -265,7 +323,10 @@ impl Selection {
             _ => return None,
         }
         self.update_ranges(tree);
-        Some(redraw())
+        Some(EventResult {
+            request_rebuild: activated,
+            ..redraw()
+        })
     }
 
     fn extend_drag(&mut self, tree: &TreeInner, point: Point) -> Option<()> {
@@ -294,7 +355,7 @@ impl Selection {
         let span = self.span?;
         (tree.window_focused
             && self.scope_of(tree, tree.focused?) == Some(span.scope)
-            && in_active_modal(tree, span.scope))
+            && tree.in_active_modal(span.scope))
         .then_some(span)
     }
 
@@ -305,6 +366,36 @@ impl Selection {
             .filter_map(|id| text_widget(tree, id)?.content.get(self.range(id)?))
             .collect();
         (!parts.is_empty()).then(|| parts.join("\n"))
+    }
+
+    fn copy(
+        &self,
+        tree: &TreeInner,
+        scope: NodeId,
+        mode: SelectionCopyMode,
+    ) -> Option<ClipboardRequest> {
+        if let Some(provider) = self.copy_providers.get(&scope) {
+            let parts = self
+                .paragraphs(tree, scope)
+                .into_iter()
+                .enumerate()
+                .filter_map(|(index, id)| {
+                    Some(SelectedText {
+                        index,
+                        text: &text_widget(tree, id)?.content,
+                        range: self.range(id)?,
+                    })
+                })
+                .collect::<Vec<_>>();
+            if let Some(content) = (provider.format)(&parts, mode) {
+                return Some(ClipboardRequest::WriteContent(Box::new(content)));
+            }
+        }
+        if mode == SelectionCopyMode::Display {
+            self.selected_text(tree, scope).map(ClipboardRequest::Write)
+        } else {
+            None
+        }
     }
 
     fn select_all(&mut self, tree: &TreeInner, scope: NodeId) -> Option<()> {
@@ -330,12 +421,19 @@ impl Selection {
             return None;
         }
         let span = self.focused_span(tree)?;
-        if event.matches_standard_shortcut(StandardShortcut::Copy) {
+        let copy_source = self.copy_providers.contains_key(&span.scope)
+            && event.modifiers.primary_shortcut()
+            && event.modifiers.shift()
+            && event.key_without_modifiers.eq_ignore_ascii_case("c");
+        if copy_source || event.matches_standard_shortcut(StandardShortcut::Copy) {
+            let mode = if copy_source {
+                SelectionCopyMode::Source
+            } else {
+                SelectionCopyMode::Display
+            };
             return Some(EventResult {
                 consume_key_text: true,
-                clipboard: self
-                    .selected_text(tree, span.scope)
-                    .map(ClipboardRequest::Write),
+                clipboard: self.copy(tree, span.scope, mode),
                 ..EventResult::HANDLED
             });
         }
@@ -361,7 +459,18 @@ impl Selection {
 impl TreeInner {
     pub(crate) fn selected_static_text(&self) -> Option<String> {
         let scope = self.text_selection.focused_span(self)?.scope;
-        self.text_selection.selected_text(self, scope)
+        match self
+            .text_selection
+            .copy(self, scope, SelectionCopyMode::Display)?
+        {
+            ClipboardRequest::Write(text) => Some(text),
+            ClipboardRequest::WriteContent(content) => content.text,
+            _ => None,
+        }
+    }
+
+    pub(crate) fn selection_scope(&self, node: NodeId) -> Option<NodeId> {
+        self.text_selection.scope_of(self, node)
     }
 
     pub(crate) fn selection_hit(&self, point: Point) -> Option<NodeId> {
@@ -404,7 +513,7 @@ impl TreeInner {
         if self
             .text_selection
             .span
-            .is_some_and(|span| !in_active_modal(self, span.scope))
+            .is_some_and(|span| !self.in_active_modal(span.scope))
         {
             self.refresh_text_selection();
         }
@@ -424,6 +533,11 @@ fn blocks_selection(widget: &dyn Widget) -> bool {
 
 fn text_widget(tree: &TreeInner, id: NodeId) -> Option<&TextWidget> {
     tree.get_pod(id)?.widget.as_deref()?.as_any().downcast_ref()
+}
+
+fn inline_link_at(tree: &TreeInner, node: NodeId, point: Point) -> Option<(usize, crate::Key)> {
+    let point = tree.get_pod(node)?.world_to_local(point);
+    text_widget(tree, node)?.inline_link_at(Point::ORIGIN + point)
 }
 
 fn hit_endpoint(tree: &TreeInner, id: NodeId, point: Point) -> Option<Endpoint> {
@@ -496,22 +610,4 @@ fn visible_bounds(tree: &TreeInner, id: NodeId) -> Option<Rect> {
         current = pod.parent;
     }
     (!rect.is_zero_area()).then_some(rect)
-}
-
-fn in_active_modal(tree: &TreeInner, id: NodeId) -> bool {
-    let modal = tree.overlays.iter().rev().copied().find(|&overlay| {
-        tree.get_pod(overlay)
-            .and_then(|pod| pod.widget.as_deref())
-            .is_some_and(Widget::is_modal)
-    });
-    modal.is_none_or(|modal| {
-        let mut current = Some(id);
-        while let Some(node) = current {
-            if node == modal {
-                return true;
-            }
-            current = tree.get_pod(node).and_then(|pod| pod.parent);
-        }
-        false
-    })
 }

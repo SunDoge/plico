@@ -98,9 +98,15 @@ fn accordion_arrows_skip_disabled_headers_and_leave_panel_tab_order_intact() {
     );
     ui.press_key("Tab");
     focused(&ui, "First");
+    ui.press_key("ArrowUp");
+    focused(&ui, "First");
     ui.press_key("ArrowDown");
     focused(&ui, "Last");
     ui.press_key("ArrowDown");
+    focused(&ui, "Last");
+    ui.press_key("Home");
+    focused(&ui, "First");
+    ui.press_key("End");
     focused(&ui, "Last");
     ui.press_key("Home");
     focused(&ui, "First");

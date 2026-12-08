@@ -21,7 +21,6 @@ pub fn choice<'a, T: PartialEq>(label: &'a str, selected: &'a mut T, value: T) -
 }
 
 impl<T: PartialEq> Choice<'_, T> {
-    #[track_caller]
     #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         let metrics = ui.theme().metrics;

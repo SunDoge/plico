@@ -15,6 +15,7 @@ struct KitDemo {
 
 impl TreeView for KitDemo {
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().size_full().padding(16.).gap(12.).show(ui, |ui| {
             tabs(&mut self.tab, &["Overview", "Data", "Overlays"]).show(ui);
@@ -24,12 +25,11 @@ impl TreeView for KitDemo {
             match self.tab {
                 0 => {
                     panel(
-                        ui,
                         Some("Controls"),
                         Some("Composed from owned builders"),
                         |ui| {
                             row().gap(8.).align(Align::Center).show(ui, |ui| {
-                                if chip(ui, "Pinned", self.chip_active) {
+                                if chip("Pinned", self.chip_active).show(ui) {
                                     self.chip_active = !self.chip_active;
                                 }
                                 tag("v2").show(ui);
@@ -39,7 +39,7 @@ impl TreeView for KitDemo {
                             stepper(ui, "Workers", &mut self.step_value, 0. ..=8., 1.);
                             alert(ui, Tone::Info, "Ready", "Zero extra widget kinds.");
                         },
-                    );
+                    ).show(ui);
                 }
                 1 => {
                     let cols = [TableColumn::new("Name", 1.), TableColumn::new("State", 0.6)];
@@ -68,7 +68,7 @@ impl TreeView for KitDemo {
                         text("Popover content").show(ui);
                     });
                     toast(ui, Tone::Success, "Saved");
-                    empty_state(ui, "Nothing here", "Add items to begin.", None);
+                    empty_state("Nothing here", "Add items to begin.", None).show(ui);
                 }
             }
         });

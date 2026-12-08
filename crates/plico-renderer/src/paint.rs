@@ -143,7 +143,7 @@ pub enum PaintCommand {
         transform: Affine,
         offset: [f64; 2],
     },
-    /// Begin an isolated, clipped layer.
+    /// Begin an isolated layer.
     PushLayer {
         /// Compositing mode.
         blend: BlendMode,
@@ -151,8 +151,8 @@ pub enum PaintCommand {
         alpha: f32,
         /// Clip transform.
         transform: Affine,
-        /// Clip outline.
-        clip: PaintShape,
+        /// Optional outline. Without one the group inherits the current clip.
+        clip: Option<PaintShape>,
         /// Optional Gaussian filter applied to this layer.
         filter: Option<crate::filter::GaussianBlur>,
     },
@@ -248,6 +248,27 @@ impl PaintCommand {
         self
     }
 
+    fn transformed_with_text_motion(self, parent: Affine, motion: kurbo::Vec2) -> Self {
+        let mut command = self.transformed(parent);
+        if motion != kurbo::Vec2::ZERO {
+            match command {
+                Self::Paragraph { request, transform } if !request.raster_unhinted => {
+                    command = Self::MovingParagraph {
+                        request,
+                        transform,
+                        offset: [motion.x, motion.y],
+                    };
+                }
+                Self::MovingParagraph { ref mut offset, .. } => {
+                    offset[0] += motion.x;
+                    offset[1] += motion.y;
+                }
+                _ => {}
+            }
+        }
+        command
+    }
+
     fn apply_transform(&mut self, parent: Affine) {
         if let Self::MovingParagraph { offset, .. } = self {
             let [a, b, c, d, _, _] = parent.as_coeffs();
@@ -256,7 +277,6 @@ impl PaintCommand {
         }
         let transform = match self {
             Self::Fragment { transform, .. }
-            | Self::PushLayer { transform, .. }
             | Self::PushClip { transform, .. }
             | Self::Stroke { transform, .. }
             | Self::Fill { transform, .. }
@@ -270,7 +290,13 @@ impl PaintCommand {
             | Self::ExternalSurface { transform, .. }
             | Self::Paragraph { transform, .. }
             | Self::MovingParagraph { transform, .. } => transform,
-            Self::PopLayer => return,
+            Self::PushLayer {
+                clip: None,
+                filter: None,
+                ..
+            }
+            | Self::PopLayer => return,
+            Self::PushLayer { transform, .. } => transform,
         };
         *transform = parent * *transform;
     }
@@ -392,7 +418,7 @@ impl CommandBuffer {
                         scene: b,
                         transform: tb,
                     },
-                ) => ta == tb && a.commands.matches_retained(&b.commands),
+                ) => ta == tb && a.matches_retained_commands(b),
                 _ => a == b,
             })
     }
@@ -467,6 +493,7 @@ pub struct ScrollPaint {
 pub struct Scene {
     tolerance: f64,
     pub(crate) scroll_paint: Option<ScrollPaint>,
+    text_motion: kurbo::Vec2,
     /// Recorded paint commands.
     pub commands: CommandBuffer,
 }
@@ -476,6 +503,7 @@ impl Default for Scene {
         Self {
             tolerance: 0.1,
             scroll_paint: None,
+            text_motion: kurbo::Vec2::ZERO,
             commands: CommandBuffer::default(),
         }
     }
@@ -501,10 +529,134 @@ impl Scene {
         self.scroll_paint
     }
 
-    /// Whether two retained snapshots share the immutable command storage.
+    /// Record the moving body and fixed scrollbar spans in this local fragment.
+    #[doc(hidden)]
+    pub fn mark_scroll_paint(&mut self, paint: ScrollPaint) {
+        self.scroll_paint = Some(paint);
+    }
+
+    /// Translate a retained fragment's native text while sampling glyph coverage
+    /// at the original position. The displacement is in fragment-local pixels.
+    #[doc(hidden)]
+    pub fn with_text_motion(mut self, offset: kurbo::Vec2) -> Self {
+        self.text_motion = offset;
+        self
+    }
+
+    fn accumulated_text_motion(&self, output: Affine, inherited: kurbo::Vec2) -> kurbo::Vec2 {
+        if self.text_motion == kurbo::Vec2::ZERO {
+            return inherited;
+        }
+        let [a, b, c, d, _, _] = output.as_coeffs();
+        inherited
+            + kurbo::Vec2::new(
+                a * self.text_motion.x + c * self.text_motion.y,
+                b * self.text_motion.x + d * self.text_motion.y,
+            )
+    }
+
+    /// Project a single marked scrollport into output coordinates for a pixel-copy proof.
+    /// Leave the retained command stream available for ordinary replay.
+    #[doc(hidden)]
+    pub fn project_scroll_paint(&self) -> Option<Self> {
+        if !self.has_scroll_paint() {
+            return None;
+        }
+        let mut output = Self::with_tolerance(self.tolerance);
+        let mut commands = Vec::with_capacity(self.expanded_command_count());
+        self.project_scroll_commands(
+            Affine::IDENTITY,
+            kurbo::Vec2::ZERO,
+            &mut commands,
+            &mut output.scroll_paint,
+        )?;
+        output.commands = commands.into();
+        output.scroll_paint?;
+        Some(output)
+    }
+
+    fn has_scroll_paint(&self) -> bool {
+        self.scroll_paint.is_some()
+            || self.commands.iter().any(|command| {
+                matches!(command, PaintCommand::Fragment { scene, .. } if scene.has_scroll_paint())
+            })
+    }
+
+    fn project_scroll_commands(
+        &self,
+        transform: Affine,
+        inherited_motion: kurbo::Vec2,
+        output: &mut Vec<PaintCommand>,
+        projected: &mut Option<ScrollPaint>,
+    ) -> Option<()> {
+        let motion = self.accumulated_text_motion(transform, inherited_motion);
+        let mut markers = [usize::MAX; 4];
+        if let Some(paint) = self.scroll_paint {
+            if projected.is_some() {
+                return None;
+            }
+            markers = [
+                paint.clip,
+                paint.overlay,
+                paint.horizontal_overlay,
+                paint.close,
+            ];
+            let [a, b, c, d, _, _] = transform.as_coeffs();
+            if b != 0. || c != 0. || !a.is_finite() || !d.is_finite() || a <= 0. || d <= 0. {
+                return None;
+            }
+            let [x, y] = paint.offset;
+            *projected = Some(ScrollPaint {
+                offset: [a * x, d * y],
+                ..paint
+            });
+        }
+
+        let mut indices = [usize::MAX; 4];
+        for (index, command) in self.commands.iter().enumerate() {
+            for (marker, projected) in markers.into_iter().zip(&mut indices) {
+                if index == marker {
+                    *projected = output.len();
+                }
+            }
+            match command {
+                PaintCommand::Fragment {
+                    scene,
+                    transform: local,
+                } => {
+                    scene.project_scroll_commands(transform * *local, motion, output, projected)?;
+                }
+                command => output.push(
+                    command
+                        .clone()
+                        .transformed_with_text_motion(transform, motion),
+                ),
+            }
+        }
+        if self.scroll_paint.is_some() {
+            let [clip, overlay, horizontal_overlay, close] = indices;
+            if close == usize::MAX
+                || !(clip < overlay && overlay <= horizontal_overlay && horizontal_overlay <= close)
+            {
+                return None;
+            }
+            let hint = projected.as_mut()?;
+            (hint.clip, hint.overlay, hint.horizontal_overlay, hint.close) =
+                (clip, overlay, horizontal_overlay, close);
+        }
+        Some(())
+    }
+
+    /// Number of commands after expanding all retained fragments.
+    #[doc(hidden)]
+    pub fn expanded_command_count(&self) -> usize {
+        self.commands.expanded_size().commands
+    }
+
+    /// Whether two snapshots share command storage and the same text displacement.
     /// Retain the snapshot itself when caching: a bare pointer is not a version.
     pub fn shares_commands_with(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.commands.0, &other.commands.0)
+        self.text_motion == other.text_motion && Arc::ptr_eq(&self.commands.0, &other.commands.0)
     }
 
     /// Lookup hint for a snapshot held alive by the cache entry. Confirm by
@@ -517,7 +669,7 @@ impl Scene {
     /// Compare a retained render snapshot without visiting shared subtrees.
     #[doc(hidden)]
     pub fn matches_retained_commands(&self, other: &Self) -> bool {
-        self.commands.matches_retained(&other.commands)
+        self.text_motion == other.text_motion && self.commands.matches_retained(&other.commands)
     }
 
     /// A sufficiently large run with no painter state of its own.
@@ -600,31 +752,37 @@ impl Scene {
     /// Expand retained subtree references into the ordinary flat command stream.
     pub fn flattened(&self) -> Self {
         let mut commands = Vec::with_capacity(self.commands.expanded_size().commands);
-        Self::expand_commands(&self.commands, &mut commands, Affine::IDENTITY);
+        self.expand_commands(&mut commands, Affine::IDENTITY, kurbo::Vec2::ZERO);
         Self {
             tolerance: self.tolerance,
             commands: commands.into(),
             scroll_paint: None,
+            text_motion: kurbo::Vec2::ZERO,
         }
     }
 
     fn expand_commands(
-        commands: &[PaintCommand],
+        &self,
         output: &mut Vec<PaintCommand>,
         transform: Affine,
+        inherited_motion: kurbo::Vec2,
     ) {
-        for command in commands {
+        let motion = self.accumulated_text_motion(transform, inherited_motion);
+        for command in &self.commands {
             match command {
                 PaintCommand::Fragment {
                     scene,
                     transform: local,
-                } => Self::expand_commands(&scene.commands, output, transform * *local),
-                command if transform == Affine::IDENTITY => output.push(command.clone()),
-                command => {
-                    // Transform in place so the full command is written to the
-                    // output only once.
+                } => scene.expand_commands(output, transform * *local, motion),
+                command if transform == Affine::IDENTITY && motion == kurbo::Vec2::ZERO => {
                     output.push(command.clone());
-                    output.last_mut().unwrap().apply_transform(transform);
+                }
+                command => {
+                    output.push(
+                        command
+                            .clone()
+                            .transformed_with_text_motion(transform, motion),
+                    );
                 }
             }
         }
@@ -635,6 +793,7 @@ impl Scene {
         Self {
             tolerance,
             scroll_paint: None,
+            text_motion: kurbo::Vec2::ZERO,
             commands: CommandBuffer::default(),
         }
     }
@@ -875,6 +1034,7 @@ impl Scene {
     pub fn reset(&mut self) {
         self.commands.clear();
         self.scroll_paint = None;
+        self.text_motion = kurbo::Vec2::ZERO;
     }
 
     /// Push an isolated clipped layer.
@@ -890,8 +1050,19 @@ impl Scene {
             blend: blend.into(),
             alpha,
             transform,
-            clip: PaintShape::record(clip, self.tolerance),
+            clip: Some(PaintShape::record(clip, self.tolerance)),
             filter,
+        });
+    }
+
+    /// Composite a group at the given opacity using the current output clip.
+    pub fn push_opacity_layer(&mut self, alpha: f32) {
+        self.commands.push(PaintCommand::PushLayer {
+            blend: BlendMode::default(),
+            alpha,
+            transform: Affine::IDENTITY,
+            clip: None,
+            filter: None,
         });
     }
 
@@ -1063,14 +1234,11 @@ impl Scene {
 
     /// Append a retained fragment under `transform`.
     pub fn append_scene(&mut self, scene: Scene, transform: Affine) {
-        let commands = match Arc::try_unwrap(scene.commands.0) {
-            Ok(storage) => storage.commands,
-            Err(shared) => {
-                Self::expand_commands(&shared.commands, &mut self.commands, transform);
-                return;
-            }
-        };
-        for command in commands {
+        if scene.text_motion != kurbo::Vec2::ZERO || Arc::strong_count(&scene.commands.0) != 1 {
+            scene.expand_commands(&mut self.commands, transform, kurbo::Vec2::ZERO);
+            return;
+        }
+        for command in scene.commands {
             match command {
                 PaintCommand::Fragment {
                     scene: fragment,

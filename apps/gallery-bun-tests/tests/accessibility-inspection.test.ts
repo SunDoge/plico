@@ -121,14 +121,14 @@ test("the find bar announces each changed match count in navigation order", () =
 test("Inspector switches between the element tree and frame diagnostics", () => {
   const ui = mountRetainedPreview("inspector");
   ui.click(target("tab", "Performance"));
-  expect(ui.hasText("Waiting for frame samples")).toBe(true);
-  expect(ui.hasText("Slowest")).toBe(true);
+  expect(ui.hasText("Content subtree")).toBe(true);
+  expect(ui.hasText("Cached paint fragments")).toBe(true);
   const rtl = button("RTL");
   expect(ui.control(rtl).pressed).toBe("off");
   ui.click(rtl);
   expect(ui.control(rtl).pressed).toBe("on");
   ui.click(target("tab", "Issues"));
-  expect(ui.hasText("No issues so far.")).toBe(true);
+  expect(ui.hasText("No invalid layout bounds.")).toBe(true);
   const picker = button("Pick element");
   ui.click(picker);
   expect(ui.control(picker).pressed).toBe("on");

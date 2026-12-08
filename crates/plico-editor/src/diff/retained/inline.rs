@@ -21,7 +21,7 @@ pub struct InlineEditor {
 
 /// Enable inline editing on a comparison created with `DiffState::from_editor`.
 pub fn inline_editor(state: &mut DiffState) -> Option<InlineEditor> {
-    let (editor, projection) = state.attach_inline_editor(None)?;
+    let (editor, projection) = state.attach_inline_editor()?;
     Some(InlineEditor {
         editor: Rc::new(RefCell::new(editor)),
         projection,
@@ -46,7 +46,6 @@ impl InlineEditor {
         Some((row, caret.region.map(|region| [region.start, region.end])))
     }
 
-    #[track_caller]
     pub(super) fn show(&self, ui: &mut Ui<'_>, list: NodeId, cells: Vec<Cell>, height: f32) {
         let projection = self.projection.clone();
         let measured = self.measured.clone();
@@ -55,24 +54,11 @@ impl InlineEditor {
             .width_full()
             .height(height)
             .observe_layout(move |rect| {
-                let mut measurement = [Sideways::default(); 2];
-                for cell in &cells {
-                    if let (Some(node), Some(viewport)) = (cell.content, rect(cell.node)) {
-                        let pane = &mut measurement[cell.pane];
-                        pane.viewport = (viewport.width() as f32 - 14.).max(1.);
-                        if let Some(content) = rect(node) {
-                            pane.content = pane.content.max(content.width() as f32);
-                        }
-                    }
-                }
-                let previous = measured.replace(measurement);
-                let mut changes = WidgetChanges::empty();
-                if (0..2).any(|pane| {
-                    (measurement[pane].viewport - previous[pane].viewport).abs() >= 0.5
-                        || measurement[pane].content > previous[pane].content + 0.5
-                }) {
-                    changes |= WidgetChanges::HOST_VIEW;
-                }
+                let changes = if measure_horizontal(&cells, &measured, rect) {
+                    WidgetChanges::HOST_VIEW
+                } else {
+                    WidgetChanges::empty()
+                };
                 let mut projection = projection.0.lock().unwrap();
                 let lines = rect(list).into_iter().flat_map(|viewport| {
                     cells
@@ -125,6 +111,28 @@ pub(super) struct Cell {
     pub horizontal: f32,
 }
 
+pub(super) fn measure_horizontal(
+    cells: &[Cell],
+    measured: &SharedCell<[Sideways; 2]>,
+    rect: &dyn Fn(NodeId) -> Option<kurbo::Rect>,
+) -> bool {
+    let mut measurement = [Sideways::default(); 2];
+    for cell in cells {
+        if let (Some(node), Some(viewport)) = (cell.content, rect(cell.node)) {
+            let pane = &mut measurement[cell.pane];
+            pane.viewport = (viewport.width() as f32 - 14.).max(1.);
+            if let Some(content) = rect(node) {
+                pane.content = pane.content.max(content.width() as f32);
+            }
+        }
+    }
+    let previous = measured.replace(measurement);
+    (0..2).any(|pane| {
+        (measurement[pane].viewport - previous[pane].viewport).abs() >= 0.5
+            || measurement[pane].content > previous[pane].content + 0.5
+    })
+}
+
 pub(super) fn has_horizontal_bars(state: &DiffState) -> bool {
     !state.wrap
         && (state.horizontal[1].limit() > 0.
@@ -171,21 +179,24 @@ fn horizontal_bar(
     gutter: f32,
     height: f32,
 ) -> Option<f32> {
+    // The scrollbar viewport can snap to an adjacent logical pixel during flex layout.
+    const SCROLL_ROUNDING: f32 = 1.01;
     column().width(0.).grow(1.).height(height).padding_left(gutter).padding_right(7.).background(Color::Surface)
         .show(ui, |ui| {
-            if pane.limit() <= 0. {
+            let limit = pane.limit();
+            if limit <= 0. {
                 return None;
             }
             scroll().axis(ScrollAxis::Horizontal).width_full().height(height).track_offset().aria_label(label)
-                .show_with_viewport(ui, |ui, offset, _, _| {
-                let offset = offset.clamp(0., pane.limit());
-                let changed = (offset - pane.bar_observed).abs() > 0.5;
+                .show_with_viewport(ui, |ui, offset, max, _| {
+                let offset = if max > 0. { offset / max * limit } else { 0. };
+                let changed = (offset - pane.bar_observed).abs() > SCROLL_ROUNDING;
                 pane.bar_observed = offset;
                 let mut moved = None;
-                if (pane.offset - pane.bar_offset).abs() > 0.5 {
-                    ui.scroll_content_to(pane.offset);
+                if (pane.offset - pane.bar_offset).abs() > SCROLL_ROUNDING {
+                    ui.scroll_content_to(pane.offset / limit * max);
                     pane.bar_offset = pane.offset;
-                } else if changed && (offset - pane.bar_offset).abs() > 0.5 {
+                } else if changed && (offset - pane.bar_offset).abs() > SCROLL_ROUNDING {
                     pane.bar_offset = offset;
                     moved = Some(offset);
                 }

@@ -5,14 +5,15 @@ use std::time::Duration;
 use kurbo::{Affine, Vec2};
 use plico::{Animation, ValueChannel};
 
-use crate::{NodeId, Point, Size, tree::TreeInner};
+use crate::{DirtyFlags, NodeId, Point, Size, tree::TreeInner};
 
-/// Positive uniform scaling about the node's center and translation in
-/// logical pixels. Layout keeps using the node's untransformed size.
+/// Translation, uniform center scaling and group opacity in the paint tree.
+/// Layout keeps using the node's untransformed size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Presentation {
     translation: [f32; 2],
     scale: f32,
+    pub(crate) opacity: f32,
 }
 
 impl Default for Presentation {
@@ -20,6 +21,7 @@ impl Default for Presentation {
         Self {
             translation: [0.; 2],
             scale: 1.,
+            opacity: 1.,
         }
     }
 }
@@ -33,10 +35,21 @@ impl Presentation {
     }
 
     pub fn scaled(mut self, scale: f32) -> Self {
-        if scale.is_finite() && scale > 0. {
+        if scale.is_finite() && scale >= 0. {
             self.scale = scale;
         }
         self
+    }
+
+    pub fn with_opacity(mut self, value: f32) -> Self {
+        if value.is_finite() {
+            self.opacity = value.clamp(0., 1.);
+        }
+        self
+    }
+
+    pub(crate) fn same_transform(self, other: Self) -> bool {
+        self.translation == other.translation && self.scale == other.scale
     }
 
     pub(crate) fn placement(self, origin: Point, size: Size) -> Affine {
@@ -57,7 +70,8 @@ impl Presentation {
 
 /// Active channels live beside the arena only while a declared pose is moving.
 pub(crate) struct PlacementMotion {
-    channels: [ValueChannel; 3],
+    channels: [ValueChannel; 4],
+    resting_translation: [f32; 2],
     target: Presentation,
     animation: Animation,
 }
@@ -66,23 +80,42 @@ impl PlacementMotion {
     fn new(from: Presentation, target: Presentation, animation: Animation, now: Duration) -> Self {
         let [x, y] = from.translation;
         Self {
-            channels: [x, y, from.scale].map(|value| ValueChannel::new(value, now)),
+            channels: [x, y, from.scale, from.opacity].map(|value| ValueChannel::new(value, now)),
+            resting_translation: from.translation,
             target,
             animation,
         }
     }
 
+    pub(crate) fn text_motion(&self, presentation: Presentation) -> Vec2 {
+        if presentation.scale != 1. {
+            return Vec2::ZERO;
+        }
+        let [x, y] = presentation.translation;
+        let [rest_x, rest_y] = self.resting_translation;
+        Vec2::new(
+            f64::from(x) - f64::from(rest_x),
+            f64::from(y) - f64::from(rest_y),
+        )
+    }
+
     fn sample(&mut self, now: Duration, reduced: bool) -> (Presentation, bool) {
         let [x, y] = self.target.translation;
-        let [horizontal, vertical, scale] = &mut self.channels;
-        let (x, tx) = horizontal.sample(now, x, self.animation, reduced);
-        let (y, ty) = vertical.sample(now, y, self.animation, reduced);
-        let (scale, ts) = scale.sample(now, self.target.scale, self.animation, reduced);
-        let moving = tx || ty || ts;
+        let [horizontal, vertical, scale, opacity] = &mut self.channels;
+        let spatial = Animation {
+            non_motion: false,
+            ..self.animation
+        };
+        let (x, tx) = horizontal.sample(now, x, spatial, reduced);
+        let (y, ty) = vertical.sample(now, y, spatial, reduced);
+        let (scale, ts) = scale.sample(now, self.target.scale, spatial, reduced);
+        let (opacity, ta) = opacity.sample(now, self.target.opacity, self.animation, reduced);
+        let moving = tx || ty || ts || ta;
         let value = if moving {
             Presentation::default()
                 .translated(x, y)
-                .scaled(scale.max(0.001))
+                .scaled(scale.max(0.))
+                .with_opacity(opacity)
         } else {
             self.target
         };
@@ -95,13 +128,12 @@ impl TreeInner {
         &mut self,
         id: NodeId,
         target: Presentation,
-        mut animation: Animation,
+        animation: Animation,
         now: Duration,
     ) {
         let reduced = self.display_preferences.reduce_motion;
-        animation.non_motion = false;
-        if reduced {
-            self.presentation_motions.remove(&id);
+        if reduced && !animation.non_motion {
+            self.cancel_presentation_motion(id);
             self.apply_presentation(id, target);
             return;
         }
@@ -115,11 +147,26 @@ impl TreeInner {
             .or_insert_with(|| PlacementMotion::new(current, target, animation, now));
         motion.target = target;
         motion.animation = animation;
-        let (value, moving) = motion.sample(now, false);
+        let (value, moving) = motion.sample(now, reduced);
         if !moving {
-            self.presentation_motions.remove(&id);
+            self.cancel_presentation_motion(id);
         }
         self.apply_presentation(id, value);
+    }
+
+    pub(crate) fn cancel_presentation_motion(&mut self, id: NodeId) {
+        if let Some(motion) = self.presentation_motions.remove(&id) {
+            self.invalidate_text_phase(id, &motion);
+        }
+    }
+
+    fn invalidate_text_phase(&mut self, id: NodeId, motion: &PlacementMotion) {
+        let pod = self.pod(id);
+        if motion.text_motion(pod.presentation) != Vec2::ZERO
+            && let Some(parent) = pod.parent
+        {
+            self.mark_dirty(parent, DirtyFlags::PAINT);
+        }
     }
 
     pub(crate) fn sample_presentations(&mut self, now: Duration) {
@@ -130,6 +177,9 @@ impl TreeInner {
         let mut motions = std::mem::take(&mut self.presentation_motions);
         motions.retain(|&id, motion| {
             let (value, moving) = motion.sample(now, reduced);
+            if !moving && self.pod(id).presentation == value {
+                self.invalidate_text_phase(id, motion);
+            }
             self.apply_presentation(id, value);
             moving
         });

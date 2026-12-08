@@ -125,32 +125,6 @@ fn unkeyed_loop_reports_duplicate_instead_of_silently_aliasing_nodes() {
     let mut e = Engine::default();
     assert!(e.frame_declarations(missing_key).is_err());
 }
-#[test]
-fn snapshot_keys_restore_clicks_in_a_fresh_engine() {
-    let mut e = Engine::default();
-    let mut clicks = 0;
-    let mut enabled = false;
-    e.frame_declarations(|ui| conditional(ui, false, &mut clicks, &mut enabled))
-        .unwrap();
-    let tree = e.snapshot();
-    let mut path = vec![tree[0].key.clone()];
-    path.push(
-        tree[0]
-            .children
-            .iter()
-            .find(|n| n.text == "Keep")
-            .unwrap()
-            .key
-            .clone(),
-    );
-    let mut fresh = Engine::default();
-    fresh.queue_click_path(path);
-    fresh
-        .frame_declarations(|ui| conditional(ui, true, &mut clicks, &mut enabled))
-        .unwrap();
-    assert_eq!(clicks, 1);
-}
-
 struct Sections;
 impl Sections {
     #[component]

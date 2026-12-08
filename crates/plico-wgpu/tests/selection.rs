@@ -3,127 +3,100 @@
 mod key_events;
 #[path = "../../../tests/support/pointer.rs"]
 mod pointer_events;
-use plico::VirtualClock;
-use plico::prelude::*;
+
 use plico_renderer::{
-    ClipboardRequest, FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point,
-    PointerButton, PointerPhase, Scene, TextContext, UiEvent,
+    ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
+    PointerPhase, UiEvent,
 };
-use plico_runtime::{HostView, Source};
+use plico_tree::{Size, TreeTester, prelude::*};
+use plico_wgpu::Renderer;
 use std::time::Duration;
+
+const PARAGRAPH: &str = "one two three\n中文与日本語 · e\u{301} · 👩‍💻";
+const VIEWPORT: (u32, u32) = (400, 180);
+
 struct Demo {
     shows: usize,
 }
-impl HostView for Demo {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext<'_>) {
+
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         self.shows += 1;
-        column(cx).padding(20).selectable(true).children(|cx| {
-            text(cx, "one two three\n中文与日本語 · e\u{301} · 👩‍💻").font_size(20);
+        column().padding(20.).selectable(true).show(ui, |ui| {
+            text(PARAGRAPH).font_size(20.).show(ui);
         });
     }
 }
+
+fn render_pixels(renderer: &mut Renderer, test: &mut TreeTester<Demo>, scale: f64) -> Vec<u8> {
+    test.source
+        .render_frame(&mut test.scene, &mut test.text, VIEWPORT, scale)
+        .unwrap();
+    let size = [
+        (f64::from(VIEWPORT.0) * scale) as u32,
+        (f64::from(VIEWPORT.1) * scale) as u32,
+    ];
+    renderer
+        .render_scene(&test.scene, size, [1.; 4], true)
+        .unwrap()
+}
+
 #[test]
-#[ignore = "requires a working wgpu adapter and Pango system fonts"]
-fn native_word_selection_highlights_and_copies_at_fractional_dpi() {
-    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+#[ignore = "requires a working wgpu adapter and system fonts"]
+fn tree_word_selection_highlights_and_copies_at_fractional_dpi() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for scale in [1., 1.25, 2.] {
-        let clock = VirtualClock::default();
-        let mut source = Source::with_clock(Demo { shows: 0 }, clock.clone());
-        let mut text = TextContext::new();
-        renderer.configure_text(&mut text, scale).unwrap();
-        let mut scene = Scene::new();
-        let size = [(400. * scale) as u32, (180. * scale) as u32];
-        source
-            .render_frame(&mut scene, &mut text, (size[0], size[1]), scale)
-            .unwrap();
-        let before = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-        let nodes = source.build_frame(&mut text, size[0], size[1]);
-        let node = nodes
-            .iter()
-            .find(|n| {
-                n.paint
-                    .text
-                    .as_deref()
-                    .is_some_and(|s| s.starts_with("one two"))
-            })
-            .unwrap();
-        let layout = plico_renderer::scene::layout_node_paragraph(&mut text, node).unwrap();
+        let viewport = Size::new(VIEWPORT.0 as f32, VIEWPORT.1 as f32);
+        let mut test = TreeTester::with_viewport(Demo { shows: 0 }, viewport);
+        renderer.configure_text(&mut test.text, scale).unwrap();
+        let before = render_pixels(&mut renderer, &mut test, scale);
+        let fragments = test.text_fragments(PARAGRAPH, 4..7).unwrap();
+        assert!(!fragments.is_empty());
         assert!(
-            !layout.selection_rects(4..7).is_empty(),
-            "native paragraph returned no selection geometry"
-        );
-        assert!(
-            layout
-                .selection_rects(4..7)
+            fragments
                 .iter()
-                .all(|r| r[2] > r[0] && r[3] > r[1]),
-            "selection rectangle used width/height as right/bottom"
+                .all(|rect| rect.width() > 0. && rect.height() > 0.)
         );
-        let caret = layout.caret_rect(5).unwrap();
-        let position = Point {
-            x: f64::from(node.content_origin[0] + caret[0]) + 0.1,
-            y: f64::from(node.content_origin[1] + (caret[1] + caret[3]) * 0.5),
+        let caret = test.text_caret(PARAGRAPH, 5).unwrap();
+        let point = Point {
+            x: caret.x0 + 0.1,
+            y: caret.center().y,
         };
-        let shows = source.view().shows;
+        let shows = test.view().shows;
         for _ in 0..2 {
             for phase in [PointerPhase::Down, PointerPhase::Up] {
-                source.handle_event(pointer_events::event(
+                test.source.handle_event(pointer_events::event(
                     phase,
-                    position,
+                    point,
                     Some(PointerButton::Primary),
                     u32::from(phase == PointerPhase::Down),
                     Modifiers::empty(),
                 ));
             }
-            clock.advance(Duration::from_millis(100)).unwrap();
+            test.advance(Duration::from_millis(100));
         }
         assert_eq!(
-            source.selected_text().as_deref(),
+            test.source.selected_text().as_deref(),
             Some("two"),
             "scale={scale}"
         );
-        source
-            .render_frame(&mut scene, &mut text, (size[0], size[1]), scale)
-            .unwrap();
-        let after = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-        let backend = source.frame_diagnostics().backend;
-        assert!(
-            before != after,
-            "selection did not paint at scale={scale}; visits={} writes={} builds={} reuses={} commands={}",
-            backend.selection_visits,
-            backend.paint_writes,
-            backend.scene_builds,
-            backend.scene_reuses,
-            scene.flattened().commands.len()
-        );
-        assert_eq!(
-            source.view().shows,
-            shows,
-            "selection reran application declarations"
-        );
-        let response = source.handle_event(UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: "c".into(),
-            code: "KeyC".into(),
-            key_without_modifiers: "c".into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: KeyLocation::Standard,
-            modifiers: Modifiers::CONTROL,
-            repeat: false,
-            synthetic: false,
-        }));
-        assert!(matches!(response.clipboard, Some(ClipboardRequest::Write(s)) if s == "two"));
-        source.handle_event(key_events::press("Escape", Modifiers::empty()));
-        source
-            .render_frame(&mut scene, &mut text, (size[0], size[1]), scale)
-            .unwrap();
-        let cleared = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
+        let after = render_pixels(&mut renderer, &mut test, scale);
+        assert_ne!(before, after, "selection was not painted at scale={scale}");
+        assert_eq!(test.view().shows, shows, "selection reran declarations");
+        let response = test.source.handle_event(UiEvent::Key(KeyEvent::logical(
+            KeyPhase::Down,
+            "c",
+            Modifiers::CONTROL,
+        )));
+        assert!(matches!(response.clipboard, Some(ClipboardRequest::Write(text)) if text == "two"));
+
+        test.source
+            .handle_event(key_events::press("Escape", Modifiers::empty()));
+        let cleared = render_pixels(&mut renderer, &mut test, scale);
         assert!(
             before == cleared,
             "clearing selection left stale pixels at scale={scale}"
         );
-        assert_eq!(source.view().shows, shows);
+        assert_eq!(test.view().shows, shows);
     }
 }

@@ -99,7 +99,6 @@ impl Frame<'_> {
         }
     }
 
-    #[track_caller]
     pub fn sequence(
         self,
         ui: &mut Ui<'_>,

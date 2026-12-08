@@ -12,30 +12,33 @@ struct Demo {
 impl TreeView for Demo {
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.calls += 1;
-        let progress = ui.animate_to(
-            f32::from(self.changed),
-            Animation::tween(Duration::from_millis(200), Easing::EaseInOut),
-        );
+        let animation = Animation::tween(Duration::from_millis(200), Easing::EaseInOut);
         column().show(ui, |ui| {
             for (id, label) in self.labels.iter().enumerate() {
-                let width = if id == 0 && self.layout {
-                    100. + (300. - 100.) * progress
+                let width = if id == 0 && self.layout && self.changed {
+                    300.
                 } else {
                     100.
                 };
-                let opacity = if id == 0 && !self.layout {
-                    1. - 0.8 * progress
+                let opacity = if id == 0 && !self.layout && self.changed {
+                    0.2
                 } else {
                     1.
                 };
-                row()
+                let row = row()
                     .key(id)
                     .width(width)
                     .height(24.)
                     .shrink(0.)
-                    .show(ui, |ui| {
-                        text(label.as_str()).opacity(opacity).show(ui);
-                    });
+                    .opacity(opacity);
+                let row = if id == 0 {
+                    row.animate_style(animation)
+                } else {
+                    row
+                };
+                row.show(ui, |ui| {
+                    text(label.as_str()).show(ui);
+                });
             }
         });
     }
@@ -67,8 +70,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 source.render_frame(&mut scene, &mut text, (800, 30000), 1.)?;
             let layout_runs = source.tree.last_layout_runs();
             let paint_runs = source.tree.last_paint_runs();
-            let app_calls = source.view.calls;
-            if phase == "half" {
+            let app_calls = source.view().calls;
+            if matches!(phase, "half" | "end") {
+                assert_eq!(app_calls, previous_calls);
                 assert_eq!(layout_runs > 0, layout);
                 assert!(paint_runs > 0);
             }

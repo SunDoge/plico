@@ -89,13 +89,15 @@ impl MotionPage {
                     ui.request_rebuild();
                 }
             });
-            let t = ui.animate_to(f32::from(self.expanded),
-                Animation::tween(Duration::from_millis(240), Easing::EaseInOut));
-            let tint = |from: f32, to: f32| (from + (to - from) * t).round() as u8;
-            let background = Color::rgba(tint(32., 34.), tint(126., 89.), tint(153., 201.), 255);
+            let (width, height, padding, radius, background, opacity) = if self.expanded {
+                (320., 110., 22., 24., Color::Literal(0x2259c9), 1.)
+            } else {
+                (200., 62., 12., 8., Color::Literal(0x207e99), 0.7)
+            };
+            let animation = Animation::tween(Duration::from_millis(240), Easing::EaseInOut);
             column().height(150.).justify(Justify::Center).show(ui, |ui| {
-                column().size(200. + 120. * t, 62. + 48. * t).padding(12. + 10. * t).radius(8. + 16. * t)
-                    .background(background).opacity(0.7 + 0.3 * t).group("Animated layout").show(ui, |ui| {
+                column().size(width, height).padding(padding).radius(radius).background(background).opacity(opacity)
+                    .animate_style(animation).group("Animated layout").show(ui, |ui| {
                         text(l.text("a-little-more-room", "A little more room.")).font_size(17.).weight(600)
                             .color(Color::Literal(0xffffff)).show(ui);
                     });

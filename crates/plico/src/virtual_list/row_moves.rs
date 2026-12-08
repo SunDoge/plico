@@ -41,7 +41,6 @@ pub(super) struct Window {
 }
 
 impl RowMoves {
-    #[track_caller]
     pub(super) fn begin<K: Into<Key>>(
         cx: &mut UiContext<'_>,
         animation: Animation,

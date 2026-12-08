@@ -11,7 +11,7 @@ pub use plico::Tone;
 /// A compact status pill. Neutral styling follows MyGO's badge.
 ///
 /// Geometry adapted from MyGO `ui/sidebar.go` at `e577a4d7` (MIT).
-#[track_caller]
+
 #[rustfmt::skip]
 pub fn badge(ui: &mut Ui<'_>, label: &str, tone: Tone) {
     let theme = *ui.theme();
@@ -25,7 +25,7 @@ pub fn badge(ui: &mut Ui<'_>, label: &str, tone: Tone) {
 }
 
 /// A titled inline message announced without moving keyboard focus.
-#[track_caller]
+
 #[rustfmt::skip]
 pub fn alert(ui: &mut Ui<'_>, tone: Tone, title: &str, message: &str) {
     let label = match (title.is_empty(), message.is_empty()) {
@@ -50,7 +50,7 @@ pub fn alert(ui: &mut Ui<'_>, tone: Tone, title: &str, message: &str) {
 }
 
 /// A dismissible message. Returns true when the user dismisses it.
-#[track_caller]
+
 #[rustfmt::skip]
 pub fn notification(ui: &mut Ui<'_>, message: &str, visible: &mut bool, tone: Tone) -> bool {
     if !*visible {

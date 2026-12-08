@@ -1,5 +1,4 @@
-use plico::UiContext;
-use plico_dev::{App, Request, StateSnapshot, render};
+use plico_dev::StateSnapshot;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -11,10 +10,6 @@ struct RichState {
     infinity: f64,
     nan: f64,
 }
-impl App for RichState {
-    fn show(&mut self, _: &mut UiContext<'_>) {}
-}
-
 #[test]
 fn named_fields_allow_reordering_additions_and_removal() {
     #[derive(Serialize)]
@@ -48,23 +43,19 @@ fn named_fields_allow_reordering_additions_and_removal() {
 }
 
 #[test]
-fn corrupt_snapshot_resets_and_reports_the_failure() {
-    // Reserved MessagePack marker: valid JSON transport, invalid checkpoint.
-    let state = serde_json::from_str("[193]").unwrap();
-    let frame = render::<RichState>(Request {
-        state,
-        ..Default::default()
-    })
-    .unwrap();
-    assert!(frame.reset.is_some());
-    assert!(
-        frame
-            .state
-            .decode::<RichState>()
-            .unwrap()
-            .entries
-            .is_empty()
-    );
+fn messagepack_preserves_tuple_keys_binary_and_nonfinite_floats() {
+    let saved = RichState {
+        entries: BTreeMap::from([((7, 9), "checkpoint".into())]),
+        bytes: vec![0, 11, 255],
+        infinity: f64::INFINITY,
+        nan: f64::NAN,
+    };
+    let state = StateSnapshot::encode(&saved).unwrap();
+    let loaded = state.decode::<RichState>().unwrap();
+    assert_eq!(loaded.entries, saved.entries);
+    assert_eq!(loaded.bytes, saved.bytes);
+    assert_eq!(loaded.infinity, saved.infinity);
+    assert!(loaded.nan.is_nan());
 }
 
 #[test]

@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountRetainedPreview, previewNames, retainedPreviewNames } from "../generated";
+import { mountRetainedPreview, previewNames } from "../generated";
 import { checkFrames } from "../support/frames";
 import { centerOf } from "../support/geometry";
 import { target } from "./fixtures";
 
 const slugs = previewNames();
-const retained = new Set(retainedPreviewNames());
 
 test("Gallery exposes preview slugs and variants", () => {
   expect(slugs).toContain("select--long-labels");
@@ -17,7 +16,6 @@ test("Gallery exposes preview slugs and variants", () => {
 
 for (const slug of slugs) {
   test(`mounts preview ${slug}`, () => {
-    expect(retained.has(slug)).toBe(true);
     expect(mountRetainedPreview(slug)).toBeDefined();
   });
 }

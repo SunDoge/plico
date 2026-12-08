@@ -1,11 +1,11 @@
 //! Owned `slider(...)` controlled numeric widget with pointer drag & keyboard stepping.
 
-use std::borrow::Cow;
 use std::hash::Hash;
 use std::ops::RangeInclusive;
+use std::{borrow::Cow, cell::RefCell, time::Duration};
 
 use kurbo::Rect;
-use plico::NumericRange;
+use plico::{Animation, Easing, NumericRange, ValueChannel};
 use plico_renderer::{KeyPhase, PointerButton, PointerPhase, PointerType, Scene, UiEvent};
 
 use super::slider_track::{Track, cross_size};
@@ -30,10 +30,19 @@ pub struct SliderWidget {
     pub style: BoxStyle,
     vertical: bool,
     channel_inset: Option<f32>,
+    grab_width: Option<f32>,
     unstyled: bool,
     dragging: bool,
+    drag_anchor: Option<DragAnchor>,
     touch_pending: Option<(f64, f64)>,
     pending_value: Option<f64>,
+    press_motion: RefCell<Option<Box<ValueChannel>>>,
+}
+
+struct DragAnchor {
+    origin: f64,
+    fraction: f64,
+    length: f64,
 }
 
 impl SliderWidget {
@@ -45,6 +54,29 @@ impl SliderWidget {
         } else {
             clamped
         }
+    }
+
+    // MyGO ui/widgets.go at e577a4d76f94326295a74b8d543c10faebe784f0 (MIT).
+    fn held(&self, cx: &mut PaintCx<'_>) -> f64 {
+        let target = f32::from(self.dragging);
+        let mut motion = self.press_motion.borrow_mut();
+        if target == 0. && motion.is_none() {
+            return 0.;
+        }
+        let now = cx.now();
+        let channel = motion.get_or_insert_with(|| Box::new(ValueChannel::new(0., now)));
+        let (value, active) = channel.sample(
+            now,
+            target,
+            Animation::tween(Duration::from_millis(150), Easing::EaseOut),
+            cx.display_preferences().reduce_motion,
+        );
+        if active {
+            cx.repaint_next_frame();
+        } else if target == 0. {
+            *motion = None;
+        }
+        f64::from(value)
     }
 
     fn range(&self) -> NumericRange {
@@ -60,6 +92,12 @@ impl SliderWidget {
     }
 
     fn pointer_value(&self, rect: Rect, position: plico_renderer::Point) -> f64 {
+        if let Some(anchor) = &self.drag_anchor {
+            let delta = self.pointer_axis(position) - anchor.origin;
+            return self.clamp_and_step(
+                self.min + (anchor.fraction + delta / anchor.length) * (self.max - self.min),
+            );
+        }
         let track = Track::new(rect, self.vertical, self.range().tick_count());
         let track = if let Some(inset) = self.channel_inset {
             track.with_inset(f64::from(inset))
@@ -69,9 +107,44 @@ impl SliderWidget {
         let fraction = track.fraction(track.offset(position.x, position.y));
         self.clamp_and_step(self.min + fraction * (self.max - self.min))
     }
+
+    fn pointer_axis(&self, position: plico_renderer::Point) -> f64 {
+        if self.vertical {
+            -position.y
+        } else {
+            position.x
+        }
+    }
+
+    fn start_pointer(&mut self, rect: Rect, position: plico_renderer::Point) -> f64 {
+        let track = Track::new(rect, self.vertical, self.range().tick_count());
+        if let Some(width) = self.grab_width
+            && track.length > 0.
+        {
+            let coordinate = track.offset(position.x, position.y);
+            let fraction = self.range().fraction();
+            let half = (f64::from(width) * 0.5).min(track.length * 0.5);
+            let center = (fraction * track.length).clamp(half, track.length - half);
+            let fraction = if (coordinate - center).abs() <= half {
+                fraction
+            } else {
+                (coordinate / track.length).clamp(0., 1.)
+            };
+            self.drag_anchor = Some(DragAnchor {
+                origin: self.pointer_axis(position),
+                fraction,
+                length: track.length,
+            });
+        }
+        self.pointer_value(rect, position)
+    }
 }
 
 impl Widget for SliderWidget {
+    fn focus_only_on_semantic_click(&self) -> bool {
+        true
+    }
+
     fn taffy_style(&self) -> taffy::Style {
         self.style.to_taffy_flex(crate::style::FlexDirection::Row)
     }
@@ -105,7 +178,8 @@ impl Widget for SliderWidget {
         let range = self.range();
         let track = Track::new(cx.rect(), self.vertical, range.tick_count());
         track.paint(cx, scene, range);
-        track.paint_thumb(cx, scene, track.position(range.fraction()));
+        let held = self.held(cx);
+        track.paint_thumb(cx, scene, track.position(range.fraction()), held);
     }
 
     fn set_numeric_value(&mut self, value: f64) -> EventResult {
@@ -113,7 +187,7 @@ impl Widget for SliderWidget {
             return EventResult::IGNORED;
         }
         let value = self.clamp_and_step(value);
-        if value == self.value {
+        if value == self.pending_value.unwrap_or(self.value) {
             EventResult::HANDLED
         } else {
             self.pending_value = Some(value);
@@ -123,7 +197,8 @@ impl Widget for SliderWidget {
 
     fn step_numeric_value(&mut self, increase: bool) -> EventResult {
         let step = self.range().increment();
-        self.set_numeric_value(self.value + if increase { step } else { -step })
+        let current = self.pending_value.unwrap_or(self.value);
+        self.set_numeric_value(current + if increase { step } else { -step })
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -131,66 +206,74 @@ impl Widget for SliderWidget {
             return EventResult::IGNORED;
         }
         match event {
-            UiEvent::Pointer(ev) => match ev.phase {
-                PointerPhase::Down if ev.button == Some(PointerButton::Primary) => {
-                    cx.focus_self();
-                    if ev.properties.pointer_type == PointerType::Touch {
-                        self.touch_pending = Some((ev.position.x, ev.position.y));
-                        EventResult::HANDLED
-                    } else {
-                        self.dragging = true;
+            UiEvent::Pointer(ev) if ev.position.x.is_finite() && ev.position.y.is_finite() => {
+                match ev.phase {
+                    PointerPhase::Down if ev.button == Some(PointerButton::Primary) => {
+                        cx.focus_self();
+                        if ev.properties.pointer_type == PointerType::Touch {
+                            self.touch_pending = Some((ev.position.x, ev.position.y));
+                            EventResult::HANDLED
+                        } else {
+                            self.dragging = true;
+                            let next = self.start_pointer(cx.rect(), ev.position);
+                            self.pending_value = Some(next);
+                            EventResult::REBUILD
+                        }
+                    }
+                    PointerPhase::Move if let Some((sx, sy)) = self.touch_pending => {
+                        let dx = ev.position.x - sx;
+                        let dy = ev.position.y - sy;
+                        let (main, cross) = if self.vertical { (dy, dx) } else { (dx, dy) };
+                        if cross.abs() > 8. && cross.abs() > main.abs() {
+                            self.touch_pending = None;
+                            return EventResult::IGNORED;
+                        }
+                        if main.abs() > 8. {
+                            self.touch_pending = None;
+                            self.dragging = true;
+                            let start = plico_renderer::Point { x: sx, y: sy };
+                            self.start_pointer(cx.rect(), start);
+                            self.pending_value = Some(self.pointer_value(cx.rect(), ev.position));
+                            return EventResult::REBUILD;
+                        }
+                        EventResult::IGNORED
+                    }
+                    PointerPhase::Move if self.dragging => {
                         let next = self.pointer_value(cx.rect(), ev.position);
+                        if (next - self.pending_value.unwrap_or(self.value)).abs() > f64::EPSILON {
+                            self.pending_value = Some(next);
+                            EventResult::REBUILD
+                        } else {
+                            EventResult::HANDLED
+                        }
+                    }
+                    PointerPhase::Up if self.touch_pending.take().is_some() => {
+                        let next = self.start_pointer(cx.rect(), ev.position);
+                        self.drag_anchor = None;
                         self.pending_value = Some(next);
                         EventResult::REBUILD
                     }
-                }
-                PointerPhase::Move if let Some((sx, sy)) = self.touch_pending => {
-                    let dx = ev.position.x - sx;
-                    let dy = ev.position.y - sy;
-                    let (main, cross) = if self.vertical { (dy, dx) } else { (dx, dy) };
-                    if cross.abs() > 8. && cross.abs() > main.abs() {
-                        self.touch_pending = None;
-                        return EventResult::IGNORED;
-                    }
-                    if main.abs() > 8. {
-                        self.touch_pending = None;
-                        self.dragging = true;
-                        let next = self.pointer_value(cx.rect(), ev.position);
-                        self.pending_value = Some(next);
-                        return EventResult::REBUILD;
-                    }
-                    EventResult::IGNORED
-                }
-                PointerPhase::Move if self.dragging => {
-                    let next = self.pointer_value(cx.rect(), ev.position);
-                    if (next - self.value).abs() > f64::EPSILON {
-                        self.pending_value = Some(next);
-                        EventResult::REBUILD
-                    } else {
+                    PointerPhase::Cancel if self.touch_pending.take().is_some() => {
                         EventResult::HANDLED
                     }
+                    PointerPhase::Up | PointerPhase::Cancel if self.dragging => {
+                        self.dragging = false;
+                        self.drag_anchor = None;
+                        EventResult::REBUILD
+                    }
+                    _ => EventResult::IGNORED,
                 }
-                PointerPhase::Up if self.touch_pending.take().is_some() => {
-                    let next = self.pointer_value(cx.rect(), ev.position);
-                    self.pending_value = Some(next);
-                    EventResult::REBUILD
-                }
-                PointerPhase::Cancel if self.touch_pending.take().is_some() => EventResult::HANDLED,
-                PointerPhase::Up | PointerPhase::Cancel if self.dragging => {
-                    self.dragging = false;
-                    EventResult::REBUILD
-                }
-                _ => EventResult::IGNORED,
-            },
+            }
             UiEvent::Key(ev)
                 if cx.focused() && ev.phase == KeyPhase::Down && ev.modifiers.is_empty() =>
             {
                 let page = ((self.max - self.min) * 0.1).max(self.range().increment());
+                let current = self.pending_value.unwrap_or(self.value);
                 let next = match ev.key.as_str() {
                     "ArrowRight" | "ArrowUp" => return self.step_numeric_value(true),
                     "ArrowLeft" | "ArrowDown" => return self.step_numeric_value(false),
-                    "PageUp" => Some(self.clamp_and_step(self.value + page)),
-                    "PageDown" => Some(self.clamp_and_step(self.value - page)),
+                    "PageUp" => Some(self.clamp_and_step(current + page)),
+                    "PageDown" => Some(self.clamp_and_step(current - page)),
                     "Home" => Some(self.min),
                     "End" => Some(self.max),
                     _ => None,
@@ -212,6 +295,7 @@ impl Widget for SliderWidget {
         node.min_numeric_value = Some(self.min);
         node.max_numeric_value = Some(self.max);
         node.numeric_value_step = Some(self.range().increment());
+        node.states.slider_vertical = Some(self.vertical);
         node.disabled = self.style.disabled;
     }
 
@@ -230,6 +314,7 @@ pub struct Slider<'t> {
     style: BoxStyle,
     vertical: bool,
     channel_inset: Option<f32>,
+    grab_width: Option<f32>,
     unstyled: bool,
     retain_value_while_pressed: bool,
 }
@@ -271,7 +356,12 @@ impl<'t> Slider<'t> {
         self
     }
 
-    #[track_caller]
+    /// Enable a custom thumb grab zone and map dragging to the full track.
+    pub fn grab_width(mut self, width: f32) -> Self {
+        self.grab_width = (width.is_finite() && width > 0.).then_some(width);
+        self
+    }
+
     pub fn show(self, ui: &mut Ui<'_>) -> Response {
         let (id, mut resp) = ui.widget(self);
         resp.hovered = ui.is_hovered(id);
@@ -300,10 +390,13 @@ impl WidgetSpec for Slider<'_> {
                 style: self.style,
                 vertical: self.vertical,
                 channel_inset: self.channel_inset,
+                grab_width: self.grab_width,
                 unstyled: self.unstyled,
                 dragging: false,
+                drag_anchor: None,
                 touch_pending: None,
                 pending_value: None,
+                press_motion: RefCell::new(None),
             },
             Response {
                 enabled,
@@ -354,12 +447,17 @@ impl WidgetSpec for Slider<'_> {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         widget.channel_inset = self.channel_inset;
+        widget.grab_width = self.grab_width;
         if widget.unstyled != self.unstyled {
             widget.unstyled = self.unstyled;
+            *widget.press_motion.get_mut() = None;
             dirty |= DirtyFlags::PAINT;
         }
         if widget.style.disabled {
             widget.dragging = false;
+            widget.drag_anchor = None;
+            widget.touch_pending = None;
+            *widget.press_motion.get_mut() = None;
         }
         (
             dirty,
@@ -390,6 +488,7 @@ pub fn slider<'t>(
         step: 0.,
         vertical: false,
         channel_inset: None,
+        grab_width: None,
         unstyled: false,
         retain_value_while_pressed: false,
         style: BoxStyle::default(),

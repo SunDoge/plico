@@ -1,135 +1,126 @@
-//! Frame-by-frame inspection of a compact-metrics toggle: consecutive
-//! rendered scenes must never present an intermediate state (sizes from the
-//! old metrics with paint from the new, or vice versa).
-use plico::prelude::*;
-use plico_desktop::{HostView, Source};
-use plico_renderer::{FrameSource, TextContext};
-use std::sync::Arc;
+//! The host must publish compact metrics, geometry and content in the same frame.
 use std::time::Duration;
 
+use plico::{Metrics, VirtualClock};
+use plico_renderer::{FrameSource, PaintCommand, Scene, SemanticRole, TextContext};
+use plico_tree::prelude::*;
+
+const COMPACT_MARKER: Color = Color::Literal(0x2368a2);
+
+#[derive(Default)]
 struct App {
     compact: bool,
+    declarations: usize,
 }
-impl HostView for App {
-    fn theme(&self) -> plico::Theme {
-        let mut theme = plico::Theme::light();
+
+impl TreeView for App {
+    fn theme(&self) -> Theme {
+        let mut theme = Theme::light();
         if self.compact {
-            theme.metrics = plico::Metrics::compact();
+            theme.metrics = Metrics::compact();
         }
         theme
     }
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).width_percent(100.).height_percent(100.).gap(10.)
-            + |cx| {
-                text(cx, "Regular label").font_size(16);
-                text(cx, "Second label").font_size(16);
-                if self.compact {
-                    text(cx, "Only when compact").font_size(16);
-                }
-            };
-    }
-}
 
-#[test]
-fn compact_toggle_is_atomic_across_frames() {
-    let clock = Arc::new(plico::VirtualClock::default());
-    let mut s = Source::with_clock(App { compact: false }, clock.clone());
-    let mut tcx = TextContext::new();
-    let before = s.build_frame(&mut tcx, 400, 300);
-    let before_text: Vec<_> = before.iter().filter_map(|n| n.paint.text.clone()).collect();
-    // Toggle and advance one tick, like a vsync-driven redraw would.
-    s.update(|view| view.compact = true);
-    clock.advance(Duration::from_millis(16)).unwrap();
-    let after = s.build_frame(&mut tcx, 400, 300);
-    let after_text: Vec<_> = after.iter().filter_map(|n| n.paint.text.clone()).collect();
-    // The new node must appear in the SAME frame as the metric change — no
-    // intermediate frame with old layout + new text set.
-    assert!(after_text.iter().any(|t| &**t == "Only when compact"));
-    assert_eq!(before_text.len(), 2);
-    assert_eq!(after_text.len(), 3);
-    // And geometry must be self-consistent: every placed node has positive
-    // size (no zero-height stragglers from a half-applied metrics change).
-    for n in &after {
-        assert!(n.rect[2] > n.rect[0], "{:?}", n.rect);
-        assert!(n.rect[3] > n.rect[1], "{:?}", n.rect);
-    }
-    // A second frame must be pixel-stable (no continuing churn).
-    let settled = s.build_frame(&mut tcx, 400, 300);
-    assert_eq!(
-        after_text,
-        settled
-            .iter()
-            .filter_map(|n| n.paint.text.clone())
-            .collect::<Vec<_>>()
-    );
-}
-
-#[test]
-fn compact_toggle_settles_within_one_frame() {
-    let clock = Arc::new(plico::VirtualClock::default());
-    let mut s = Source::with_clock(App { compact: false }, clock.clone());
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 300);
-    s.update(|view| view.compact = true);
-    // Advance several vsyncs; after the first, every subsequent frame must
-    // be identical (scene bytes AND stats) — continuing churn is what reads
-    // as flicker.
-    let mut previous = None;
-    let mut churn = 0;
-    for tick in 0..6 {
-        clock.advance(Duration::from_millis(16)).unwrap();
-        let mut scene = plico_renderer::Scene::new();
-        let nodes = s.build_frame(&mut tcx, 400, 300);
-        plico_renderer::scene::build_scene(&mut scene, &nodes, &mut tcx, 400, 300, s.base_color());
-        let stats = s.frame_diagnostics().backend;
-        if tick > 0 {
-            // After the toggle frame, stats must be all-zero (steady state).
-            if stats.paint_writes > 0 || stats.style_writes > 0 || stats.flatten_visits > 0 {
-                churn += 1;
-                eprintln!(
-                    "tick {tick}: paint={} style={} flatten={} layout={}",
-                    stats.paint_writes, stats.style_writes, stats.flatten_visits, stats.layout_runs
-                );
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        self.declarations += 1;
+        let height = f32::from(ui.theme().metrics.control_height);
+        column().size_full().gap(10.).show(ui, |ui| {
+            button("Regular label").height(height).show(ui);
+            button("Second label").height(height).show(ui);
+            if self.compact {
+                button("Only when compact")
+                    .height(height)
+                    .background(COMPACT_MARKER)
+                    .show(ui);
             }
-        }
-        if let Some(previous) = &previous {
-            assert_eq!(
-                &scene.commands, previous,
-                "tick {tick}: scene changed after settling"
-            );
-        }
-        previous = Some(scene.commands.clone());
+        });
     }
-    assert_eq!(churn, 0, "backend keeps rewriting after the compact toggle");
+}
+
+fn frame(source: &mut TreeSource<App>, text: &mut TextContext) -> Scene {
+    let mut scene = Scene::new();
+    source
+        .render_frame(&mut scene, text, (400, 300), 1.)
+        .unwrap();
+    scene
 }
 
 #[test]
-fn compact_toggle_is_atomic_on_the_host_paint_path() {
-    let clock = Arc::new(plico::VirtualClock::default());
-    let mut s = Source::with_clock(App { compact: false }, clock.clone());
-    let mut tcx = TextContext::new();
-    let mut scene = plico_renderer::Scene::new();
-    s.try_build_and_paint(&mut scene, &mut tcx, 400, 300, 1.)
+fn compact_toggle_publishes_geometry_and_paint_on_the_same_frame() {
+    let clock = VirtualClock::default();
+    let mut source = TreeSource::with_clock(App::default(), clock.clone());
+    source.set_semantics_enabled(true);
+    let mut text = TextContext::new();
+    let initial = frame(&mut source, &mut text);
+    let semantics = source.semantics();
+    let regular = semantics
+        .node_by_role(SemanticRole::Button, "Regular label", None)
         .unwrap();
-    s.update(|view| view.compact = true);
-    let mut snapshots = Vec::new();
-    for _ in 0..4 {
+    assert_eq!(
+        regular.bounds[3] - regular.bounds[1],
+        f32::from(Theme::light().metrics.control_height)
+    );
+    assert!(
+        semantics
+            .node_by_role(SemanticRole::Button, "Only when compact", None)
+            .is_none()
+    );
+
+    for compact in [true, false] {
+        source.update(|view| view.compact = compact);
         clock.advance(Duration::from_millis(16)).unwrap();
-        let mut scene = plico_renderer::Scene::new();
-        s.try_build_and_paint(&mut scene, &mut tcx, 400, 300, 1.)
-            .unwrap();
-        snapshots.push((
-            s.frame_diagnostics().backend.paint_writes,
-            s.frame_diagnostics().backend.style_writes,
-            s.frame_diagnostics().backend.flatten_visits,
-            s.frame_diagnostics().backend.scene_builds,
-            s.frame_diagnostics().backend.scene_reuses,
-        ));
+        let next = frame(&mut source, &mut text);
+        let semantics = source.semantics();
+        let expected_height = f32::from(
+            if compact {
+                Metrics::compact()
+            } else {
+                Theme::light().metrics
+            }
+            .control_height,
+        );
+        let buttons: Vec<_> = semantics
+            .nodes
+            .iter()
+            .filter(|node| node.role == SemanticRole::Button)
+            .collect();
+        assert_eq!(buttons.len(), if compact { 3 } else { 2 });
+        for button in buttons {
+            assert_eq!(button.bounds[3] - button.bounds[1], expected_height);
+            assert!(button.bounds[2] > button.bounds[0]);
+        }
+        let labels = next.flattened();
+        let marker = plico_tree::style::resolve_color(source.tree.theme(), COMPACT_MARKER);
+        let painted_compact_control = labels.commands.iter().any(|command| {
+            matches!(command, PaintCommand::Fill { brush: peniko::Brush::Solid(color), .. } if *color == marker)
+        });
+        assert_eq!(painted_compact_control, compact);
+        if compact {
+            assert_ne!(initial.flattened().commands, labels.commands);
+        } else {
+            assert_eq!(initial.flattened().commands, labels.commands);
+        }
     }
-    // Frame 0 does the work; frames 1..3 must be fully retained.
-    for (i, stats) in snapshots.iter().enumerate().skip(1) {
-        assert_eq!(stats.0, 0, "tick {i}: paint churn {stats:?}");
-        assert_eq!(stats.1, 0, "tick {i}: style churn {stats:?}");
+}
+
+#[test]
+fn compact_toggle_leaves_the_following_vsyncs_idle() {
+    let clock = VirtualClock::default();
+    let mut source = TreeSource::with_clock(App::default(), clock.clone());
+    let mut text = TextContext::new();
+    frame(&mut source, &mut text);
+    source.update(|view| view.compact = true);
+    clock.advance(Duration::from_millis(16)).unwrap();
+    let settled = frame(&mut source, &mut text);
+    let declarations = source.view().declarations;
+
+    for tick in 1..6 {
+        clock.advance(Duration::from_millis(16)).unwrap();
+        let next = frame(&mut source, &mut text);
+        assert_eq!(source.view().declarations, declarations, "tick {tick}");
+        assert_eq!(source.tree.last_layout_runs(), 0, "tick {tick}");
+        assert_eq!(source.tree.last_paint_runs(), 0, "tick {tick}");
+        assert_eq!(next.commands, settled.commands, "tick {tick}");
     }
 }

@@ -11,7 +11,7 @@ use crate::{
     widgets::{ScrollAxis, ScrollWidget},
 };
 
-use super::{Selection, in_active_modal, visible_bounds};
+use super::{Selection, visible_bounds};
 
 pub(super) struct DragPoint {
     pub position: Point,
@@ -23,7 +23,7 @@ impl Selection {
         let drag = self.drag.as_ref()?;
         let point = drag.edge.as_ref()?.position;
         let node = drag.initial.anchor.node;
-        if !in_active_modal(tree, node) {
+        if !tree.in_active_modal(node) {
             return None;
         }
         let mut current = tree.get_pod(node)?.parent;
@@ -39,8 +39,9 @@ impl Selection {
                     ScrollAxis::Horizontal => (point.x, bounds.x0, bounds.x1),
                     ScrollAxis::Vertical => (point.y, bounds.y0, bounds.y1),
                 };
-                let speed =
-                    edge_scroll_speed(position as f32, start as f32, end as f32).clamp(-16., 16.);
+                let speed = scroll.logical_delta(
+                    edge_scroll_speed(position as f32, start as f32, end as f32).clamp(-16., 16.),
+                );
                 if scroll.can_scroll_towards(speed) {
                     return Some((id, speed));
                 }

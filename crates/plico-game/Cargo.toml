@@ -10,3 +10,4 @@ plico.workspace = true
 
 [dev-dependencies]
 plico-render = { path = "../plico-render" }
+plico-tree.workspace = true

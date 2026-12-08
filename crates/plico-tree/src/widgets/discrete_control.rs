@@ -304,7 +304,6 @@ impl WidgetSpec for Spec<'_> {
     }
 }
 
-#[track_caller]
 fn show(ui: &mut Ui<'_>, label: &str, value: &mut f64, range: NumericRange, face: Face) -> bool {
     let metrics = ui.theme().metrics;
     let size = face.size(metrics);
@@ -332,15 +331,38 @@ fn show(ui: &mut Ui<'_>, label: &str, value: &mut f64, range: NumericRange, face
 }
 
 /// A row of vector stars exposed as one named slider. Selecting its current star clears it.
-#[track_caller]
+
 pub fn rating(ui: &mut Ui<'_>, label: &str, value: &mut usize, max: u8) -> bool {
-    let mut numeric = (*value).min(usize::from(max)) as f64;
     let metrics = ui.theme().metrics;
     let face = Face::Rating {
         count: max,
         side: f64::from(metrics.font_size) * 1.25,
         gap: f64::from(metrics.spacing) * 0.5,
+        unstyled: false,
     };
+    show_rating(ui, label, value, max, face)
+}
+
+/// A rating hit region for caller-drawn stars with evenly sized cells.
+
+pub fn rating_base(
+    ui: &mut Ui<'_>,
+    label: &str,
+    value: &mut usize,
+    max: u8,
+    cell_size: f32,
+) -> bool {
+    let face = Face::Rating {
+        count: max,
+        side: f64::from(cell_size.max(1.)),
+        gap: 0.,
+        unstyled: true,
+    };
+    show_rating(ui, label, value, max, face)
+}
+
+fn show_rating(ui: &mut Ui<'_>, label: &str, value: &mut usize, max: u8, face: Face) -> bool {
+    let mut numeric = (*value).min(usize::from(max)) as f64;
     let range = range(numeric, 0. ..=f64::from(max), 1.);
     show(ui, label, &mut numeric, range, face);
     let previous = std::mem::replace(value, numeric as usize);
@@ -348,7 +370,7 @@ pub fn rating(ui: &mut Ui<'_>, label: &str, value: &mut usize, max: u8) -> bool 
 }
 
 /// A pair of step arrows with one keyboard focus stop and held-pointer repetition.
-#[track_caller]
+
 pub fn stepper(
     ui: &mut Ui<'_>,
     label: &str,

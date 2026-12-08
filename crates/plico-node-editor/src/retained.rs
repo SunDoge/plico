@@ -24,7 +24,7 @@ enum Toolbar {
 }
 
 /// Draw a reusable graph canvas with drag, selection, and port connection controls.
-#[track_caller]
+
 #[rustfmt::skip]
 pub fn node_editor(
     ui: &mut Ui<'_>,

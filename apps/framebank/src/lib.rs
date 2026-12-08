@@ -8,7 +8,7 @@ use media::{Asset, Catalog, IMAGES, MediaError, VIDEOS};
 use plico_desktop::{
     EffectPayload, EffectQueue, EffectRequest, KeyEvent, WakeCallback, WindowOptions,
 };
-use plico_runtime::background::Worker;
+use plico_platform::background::Worker;
 use plico_tree::{Theme, TreeView, Ui};
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;

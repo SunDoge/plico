@@ -11,6 +11,13 @@ pub enum ScrollAxis {
 }
 
 impl ScrollAxis {
+    pub(super) fn other(self) -> Self {
+        match self {
+            Self::Vertical => Self::Horizontal,
+            Self::Horizontal => Self::Vertical,
+        }
+    }
+
     pub(super) fn orient<T>(self, x: T, y: T) -> (T, T) {
         match self {
             Self::Vertical => (x, y),
@@ -44,5 +51,28 @@ impl ScrollAxis {
             Self::Vertical => FlexDirection::Column,
             Self::Horizontal => FlexDirection::Row,
         }
+    }
+}
+
+impl super::ScrollWidget {
+    pub(super) fn horizontal_rtl(&self) -> bool {
+        self.axis == ScrollAxis::Horizontal && self.rtl()
+    }
+
+    pub(super) fn rtl(&self) -> bool {
+        self.style.direction == plico::Direction::Rtl
+    }
+
+    pub(super) fn axis_delta(&self, axis: ScrollAxis, delta: f32) -> f32 {
+        if axis == ScrollAxis::Horizontal && self.rtl() {
+            -delta
+        } else {
+            delta
+        }
+    }
+
+    /// Convert a physical-axis displacement to a logical distance from the leading edge.
+    pub(crate) fn logical_delta(&self, delta: f32) -> f32 {
+        self.axis_delta(self.axis, delta)
     }
 }

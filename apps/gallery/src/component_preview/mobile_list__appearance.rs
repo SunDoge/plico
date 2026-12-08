@@ -21,6 +21,7 @@ impl Default for State {
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(State::default, |state, ui| {
         column().width_percent(100.).gap(12.).show(ui, |ui| {
@@ -29,7 +30,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             mobile::with_look(ui, look, |ui| {
                 row().align(Align::Center).gap(8.).show(ui, |ui| {
                     text("Notifications").show(ui);
-                    mobile::mobile_switch(ui, "Allow notifications", &mut state.online, Look::Automatic);
+                    mobile::mobile_switch("Allow notifications", &mut state.online, Look::Automatic).show(ui);
                 });
                 mobile::with_look(ui, Look::Material, |ui| {
                     mobile::list_row(ui, "Material example", RowOptions::default(), |_| {}, |_| {});

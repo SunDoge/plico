@@ -40,7 +40,7 @@ impl<'a> DecimalInput<'a> {
     }
 
     /// Return true when the exact numeric value changes.
-    #[track_caller]
+
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         ui.local(State::default, |state, ui| {
             if state.min != self.min || state.max != self.max || state.step != self.step {

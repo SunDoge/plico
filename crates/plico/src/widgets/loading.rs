@@ -114,7 +114,7 @@ impl LoadingClock {
 }
 
 /// Declare an indeterminate progress indicator with an accessible label.
-#[track_caller]
+
 pub fn loading_indicator(
     cx: &mut UiContext,
     kind: LoadingKind,
@@ -133,7 +133,7 @@ pub fn loading_indicator(
 impl LoadingKind {
     /// Paint into the current layout container. The indicator keeps its
     /// aspect ratio and centers in the space allocated by the layout.
-    #[track_caller]
+
     pub fn paint(self, cx: &mut UiContext, options: LoadingOptions) {
         let now = cx.now();
         let timer = cx.state(|| Cell::new(LoadingClock::new(now)));

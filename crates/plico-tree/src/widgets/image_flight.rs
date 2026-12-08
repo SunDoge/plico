@@ -4,7 +4,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use kurbo::Rect;
-use plico::{Animation, SharedElementGeometry, SharedElementMotion, SpringOptions};
+use plico::{Animation, ImagePlacement, SharedElementGeometry, SharedElementMotion, SpringOptions};
 
 use crate::{Edges, NodeId, PaintCx, Ui, visibility};
 
@@ -75,27 +75,14 @@ impl SharedImage {
         &self,
         cx: &mut PaintCx<'_>,
         art: [f32; 2],
-        cover: bool,
+        placement: ImagePlacement,
     ) -> Option<(Rect, Rect)> {
         let bounds = cx.tree.rect_of(cx.node_id)?;
         let visible = visibility::clipped_bounds(cx.tree, cx.node_id, bounds, Edges::all(0.))?;
-        let clip = rect_parts(bounds);
-        let mut target = if cover {
-            SharedElementGeometry::cover(clip, art)
-        } else {
-            let scale = (clip[2] / art[0]).min(clip[3] / art[1]);
-            let (w, h) = (art[0] * scale, art[1] * scale);
-            SharedElementGeometry {
-                clip,
-                content: [
-                    clip[0] + (clip[2] - w) * 0.5,
-                    clip[1] + (clip[3] - h) * 0.5,
-                    w,
-                    h,
-                ],
-            }
+        let target = SharedElementGeometry {
+            clip: rect_parts(visible),
+            content: rect_parts(placement.destination(bounds, art)?),
         };
-        target.clip = rect_parts(visible);
         let mut flight = self.0.borrow_mut();
         let key = plico::Key::from(0_u64);
         let now = cx.now();

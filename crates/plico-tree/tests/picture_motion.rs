@@ -68,7 +68,11 @@ fn icon_scales(tester: &TreeTester<Demo>) -> Vec<f64> {
         .commands
         .iter()
         .filter_map(|command| match command {
-            PaintCommand::Svg { transform, .. } => Some(transform.as_coeffs()[0]),
+            PaintCommand::FilteredPicture {
+                source: plico_renderer::PictureSource::Svg(_),
+                transform,
+                ..
+            } => Some(transform.as_coeffs()[0]),
             _ => None,
         })
         .collect()

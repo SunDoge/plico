@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountRetainedPreview, type Session } from "../generated";
+import { mountRetainedPreview, type TreeSession } from "../generated";
 import { checkFrames, checkHandoff } from "../support/frames";
 import { pixels } from "../support/pixels";
 import { button, hz120, target } from "../tests/fixtures";
 
-function underlinePixels(ui: Pick<Session, "control" | "screenshot">) {
+function underlinePixels(ui: Pick<TreeSession, "control" | "screenshot">) {
   const left = ui.control(target("tab", "Overview")).bounds;
   const right = ui.control(target("tab", "Activity")).bounds;
   const x = Math.ceil(left.left);

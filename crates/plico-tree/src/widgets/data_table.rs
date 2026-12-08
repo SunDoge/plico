@@ -735,7 +735,6 @@ impl DataTable {
         self
     }
 
-    #[track_caller]
     #[expect(
         clippy::too_many_arguments,
         reason = "Collection rendering keeps its data callbacks explicit"
@@ -934,7 +933,6 @@ impl Outline {
         self
     }
 
-    #[track_caller]
     #[expect(
         clippy::too_many_arguments,
         reason = "Collection rendering keeps its data callbacks explicit"
@@ -1130,7 +1128,6 @@ impl OutlineTable {
         self
     }
 
-    #[track_caller]
     #[expect(
         clippy::too_many_arguments,
         reason = "Collection rendering keeps its data callbacks explicit"

@@ -2,8 +2,8 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
+use plico_platform::background::{Context, Worker};
 use plico_renderer::WakeCallback;
-use plico_runtime::background::{Context, Worker};
 
 use super::{DiffDocument, PendingComparison, SourceText};
 
@@ -104,10 +104,13 @@ impl ComparisonService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CodeEditorState, DiffLayout, DiffReviewAction, DiffState, diff_view};
-    use plico::{UiContext, VirtualClock};
+    use crate::{
+        CodeEditorState, DiffLayout, DiffReviewAction, DiffState,
+        retained_diff::{InlineEditor, editable_diff_view, inline_editor},
+    };
+    use plico::VirtualClock;
     use plico_renderer::{FrameSource, TextContext};
-    use plico_runtime::{HostView, SurfaceSource};
+    use plico_tree::{TreeSource, TreeView, Ui};
     use std::{sync::mpsc, time::Duration};
 
     const TIMEOUT: Duration = Duration::from_secs(3);
@@ -142,11 +145,11 @@ mod tests {
         }
     }
 
-    struct View(DiffState);
+    struct View(DiffState, InlineEditor);
 
-    impl HostView for View {
-        fn show(&mut self, ui: &mut UiContext<'_>) {
-            diff_view(ui, &mut self.0, 200.);
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            editable_diff_view(ui, &mut self.0, &self.1, 200.);
         }
     }
 
@@ -161,10 +164,9 @@ mod tests {
             worker.service.clone(),
         );
         worker.started.recv_timeout(TIMEOUT).unwrap();
-        let widget = diff.inline_editor("inline").unwrap();
+        let widget = inline_editor(&mut diff).unwrap();
         diff.hunk_actions = true;
-        let mut source =
-            SurfaceSource::with_clock(View(diff), widget, "inline", VirtualClock::default());
+        let mut source = TreeSource::with_clock(View(diff, widget), VirtualClock::default());
         let (notify, wake) = mpsc::channel();
         source.set_wake_callback(Arc::new(move || {
             let _ = notify.send(());
@@ -172,7 +174,7 @@ mod tests {
         let mut text = TextContext::new();
         source.build_frame(&mut text, 660, 320);
 
-        let diff = &source.source.view().0;
+        let diff = &source.view().0;
         assert!(diff.comparing());
         assert!(diff.rows.is_empty());
         assert_eq!(diff.row_count(), SYNC_LINES + 2);
@@ -181,12 +183,11 @@ mod tests {
 
         // This simulates an edit from another surface while the diff is still open.
         editor.insert("later\n");
-        source.source.request_rebuild();
+        source.request_rebuild();
         source.build_frame(&mut text, 660, 320);
-        assert!(source.source.view().0.comparing());
+        assert!(source.view().0.comparing());
         assert!(
             source
-                .source
                 .view()
                 .0
                 .document()
@@ -198,7 +199,7 @@ mod tests {
         wake.recv_timeout(TIMEOUT).unwrap();
         assert!(source.poll_async());
         source.build_frame(&mut text, 660, 320);
-        let diff = &source.source.view().0;
+        let diff = &source.view().0;
         assert!(!diff.comparing());
         assert_eq!(diff.document().new_text(), editor.text());
         assert_eq!(diff.document().hunks()[0].new, 0..2);

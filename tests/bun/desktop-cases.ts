@@ -10,18 +10,18 @@ export const desktopCases: Selection[] = [
   {
     title: "retained tree identity, layout, input, and rendering",
     package: "plico-tree",
-    targets: [{ test: "closed_loop" }, { test: "component" }, { test: "presentation" }],
+    targets: [{ test: "closed_loop" }, { test: "component" }, { test: "presentation" }, { test: "popup_motion" }],
   },
   {
     title: "desktop SVG lifetimes and toggle behavior",
     package: "plico-desktop",
-    targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }],
+    targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }, { test: "source_transaction" }],
   },
   {
     title: "desktop Gallery host, navigation, sidebar motion, and hosted editor input and zoom",
     package: "gallery",
     directory: "apps",
-    targets: ["lib", { test: "sidebar" }, { test: "component_state" }, { test: "theme_transition" }, { example: "code_editor" }, { example: "zoom" }],
+    targets: ["lib", { test: "sidebar" }, { test: "component_state" }, { test: "retained_controls" }, { test: "retained_effects" }, { test: "retained_liquid_showcase" }, { test: "theme_transition" }, { example: "code_editor" }, { example: "zoom" }],
   },
   {
     title: "desktop controller state and connection lifetimes",

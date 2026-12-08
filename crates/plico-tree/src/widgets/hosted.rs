@@ -34,6 +34,7 @@ pub struct HostedWidget<W: RendererWidget + 'static> {
     pub style: BoxStyle,
     revision: u64,
     geometry: Option<WidgetGeometry>,
+    frame_time: crate::FrameTime,
     instance: u64,
     // The native accessibility tree uses the exposed revision to identify text runs.
     semantic_revision: Cell<Option<(u64, u64)>>,
@@ -103,6 +104,13 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         self.inner.borrow().accepts_text_input()
     }
 
+    fn ime_composing(&self) -> bool {
+        self.inner
+            .borrow()
+            .ime_state()
+            .is_some_and(|state| state.marked_range_utf16.is_some())
+    }
+
     fn ime_state(&self) -> Option<WidgetImeState> {
         self.inner.borrow().ime_state()
     }
@@ -146,6 +154,7 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
     fn sync_hosted_geometry(&mut self, geometry: WidgetGeometry, time: crate::FrameTime) {
         let mut inner = self.inner.borrow_mut();
         inner.set_frame_time(time);
+        self.frame_time = time;
         if self.geometry != Some(geometry) {
             self.geometry = Some(geometry);
             inner.layout_changed(geometry);
@@ -298,7 +307,14 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
             }
             other => other.clone(),
         };
-        let res = self.inner.borrow_mut().handle_event(&local_event);
+        let res = {
+            let mut inner = self.inner.borrow_mut();
+            if self.frame_time.now != cx.now() {
+                self.frame_time.now = cx.now();
+                inner.set_frame_time(self.frame_time);
+            }
+            inner.handle_event(&local_event)
+        };
         let changes = res.changes();
         let dirty = dirty_flags(changes);
         EventResult {
@@ -436,9 +452,16 @@ impl<W: RendererWidget + 'static> Hosted<W> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> Response {
         let request = self.request_focus;
+        {
+            let mut inner = self.inner.borrow_mut();
+            if inner.has_text_edit_menu() {
+                let labels = plico::TextEditMenuLabels::localized(ui.localizer());
+                let rtl = ui.env::<plico::Direction>() == Some(&plico::Direction::Rtl);
+                inner.set_text_edit_menu(&labels, rtl);
+            }
+        }
         let (id, mut resp) = ui.widget(self);
         if let Some(widget) = ui
             .tree
@@ -481,6 +504,7 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
                 style: self.style,
                 revision: self.revision,
                 geometry: None,
+                frame_time: crate::FrameTime::default(),
                 instance: 0,
                 semantic_revision: Cell::new(None),
                 services_installed: false,

@@ -19,6 +19,7 @@ impl TreeView for Controls {
             column().padding(20.).gap(8.).show(ui, |ui| {
                 rating(ui, "Rating", &mut self.rating, 5);
                 stepper(ui, "Quantity", &mut self.quantity, 0. ..=5., 0.5);
+                button("After").show(ui);
             });
         });
     }
@@ -116,4 +117,55 @@ fn stepper_repeats_on_the_frame_clock_and_stops_on_leave_and_at_the_limit() {
     tester.frame();
     assert!(tester.source.animation_deadline().is_none());
     assert_eq!(tester.view().quantity, 5.);
+}
+
+#[test]
+fn rating_and_stepper_each_have_one_tab_stop_with_range_keys() {
+    let mut tester = TreeTester::new(Controls {
+        rating: 0,
+        quantity: 2.,
+        direction: Direction::Ltr,
+    });
+    let rating = node(&tester, SemanticRole::Slider, "Rating");
+    let stepper = node(&tester, SemanticRole::SpinButton, "Quantity");
+    let after = node(&tester, SemanticRole::Button, "After");
+    let snapshot = tester.semantics();
+    assert_eq!(
+        snapshot
+            .nodes
+            .iter()
+            .filter(|node| node.role == SemanticRole::Button)
+            .count(),
+        1
+    );
+    assert_eq!(
+        snapshot
+            .nodes
+            .iter()
+            .filter(|node| node.role == SemanticRole::SpinButton)
+            .count(),
+        1
+    );
+
+    tester.press_key("Tab");
+    assert_eq!(tester.semantics().focus, Some(rating.id));
+    for (key, expected) in [("ArrowRight", 1), ("ArrowUp", 2), ("End", 5), ("Home", 0)] {
+        tester.press_key(key);
+        assert_eq!(tester.view().rating, expected);
+    }
+
+    tester.press_key("Tab");
+    assert_eq!(tester.semantics().focus, Some(stepper.id));
+    for (key, expected) in [
+        ("ArrowUp", 2.5),
+        ("ArrowLeft", 2.),
+        ("End", 5.),
+        ("Home", 0.),
+    ] {
+        tester.press_key(key);
+        assert_eq!(tester.view().quantity, expected);
+    }
+
+    tester.press_key("Tab");
+    assert_eq!(tester.semantics().focus, Some(after.id));
 }

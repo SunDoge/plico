@@ -206,7 +206,12 @@ fn authored_link_preview_is_delayed_and_anchored_at_the_link() {
     test.click_button("Send remaining");
     assert!(test.settle_for(120, Duration::from_millis(16)));
 
-    let link = test.text_bounds("Check").unwrap();
+    let [left, top, right, bottom] = test
+        .semantics()
+        .node_by_role(SemanticRole::Link, "Check", None)
+        .expect("laid-out inline link")
+        .bounds;
+    let link = plico::drawing::Rect::new(left.into(), top.into(), right.into(), bottom.into());
     let move_pointer = |test: &mut plico_tree::TreeTester<_>, position| {
         test.source.dispatch(
             &mut test.text,

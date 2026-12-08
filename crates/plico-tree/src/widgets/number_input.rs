@@ -28,7 +28,7 @@ pub struct NumberInput<'a> {
 impl NumberInput<'_> {
     /// Declare the field and report whether the application value changed.
     /// Invalid drafts stay visible until submission or loss of focus.
-    #[track_caller]
+
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         let Some(format) = NumberFormat::new(*self.range.start(), *self.range.end(), self.step)
         else {

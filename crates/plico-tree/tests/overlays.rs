@@ -539,3 +539,35 @@ fn custom_tooltip_escapes_its_scroll_clip_and_passes_pointer_input_through() {
     ui.click_point(60., 25.);
     assert!(ui.view().clicked);
 }
+
+#[test]
+fn an_anchor_relayout_keeps_the_cached_popover_at_the_same_position() {
+    struct View {
+        label: &'static str,
+        open: bool,
+    }
+
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().size_full().padding(48.).show(ui, |ui| {
+                anchored_popover("Details", &mut self.open)
+                    .trigger(button(self.label).size(180., 30.))
+                    .motion(plico::Motion::None)
+                    .show(ui, |ui| text("Popover body").show(ui));
+            });
+        }
+    }
+
+    let mut tester = TreeTester::new(View {
+        label: "Open",
+        open: true,
+    });
+    let before = tester.find("Details").unwrap().bounds;
+    let layouts = tester.source.tree.overlay_layout_runs();
+    tester.view_mut().label = "Open with a longer label";
+    tester.source.request_rebuild();
+    tester.frame();
+
+    assert_eq!(tester.find("Details").unwrap().bounds, before);
+    assert_eq!(tester.source.tree.overlay_layout_runs(), layouts);
+}

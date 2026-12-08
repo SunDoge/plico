@@ -31,7 +31,7 @@ fn pill(ui: &TreeTester<PreviewView>) -> (f64, f64) {
 #[test]
 fn streak_tabs_retarget_without_a_jump_and_paint_without_layout() {
     let preview = ComponentPreview::from_slug("tabs--sakuga-streak").unwrap();
-    let mut ui = TreeTester::new(preview.tree_view(Theme::light()).unwrap());
+    let mut ui = TreeTester::new(preview.tree_view(Theme::light()));
     let before = pill(&ui);
     assert_eq!(before.1, 76.);
     ui.click("Files");

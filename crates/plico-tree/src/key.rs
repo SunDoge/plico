@@ -2,7 +2,6 @@
 
 use std::hash::{Hash, Hasher};
 use std::num::NonZeroU64;
-use std::panic::Location;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Identity of one mounted widget. Use its business [`Key`] to match declarations
@@ -48,7 +47,7 @@ impl NodeId {
 
 /// Child matching key within a parent container.
 ///
-/// Uses bit 0 to separate positional keys (0) from caller/explicit hash keys (1).
+/// Uses bit 0 to separate positional keys (0) from generated and business keys (1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Key(pub(crate) u64);
 
@@ -59,14 +58,9 @@ impl Key {
         Self((index as u64) << 1)
     }
 
-    /// Zero-macro call-site identity derived from `#[track_caller]`.
     #[inline]
-    pub fn caller(loc: &'static Location<'static>) -> Self {
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        loc.file().hash(&mut h);
-        loc.line().hash(&mut h);
-        loc.column().hash(&mut h);
-        Self((h.finish() << 1) | 1)
+    pub(crate) const fn generated(site: u64) -> Self {
+        Self((site << 1) | 1)
     }
 
     /// Explicit business key for dynamic lists.

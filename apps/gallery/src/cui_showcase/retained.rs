@@ -6,6 +6,7 @@ use super::CuiShowcase;
 
 impl CuiShowcase {
     #[rustfmt::skip]
+    #[plico_tree::component]
     pub(crate) fn show_retained(&mut self, ui: &mut Ui<'_>) {
         scroll().size_full().show(ui, |ui| {
             column().width_full().padding_right(24.).gap(16.).show(ui, |ui| {
@@ -17,14 +18,14 @@ impl CuiShowcase {
                 row().width_full().gap(16.).wrap(true).align(Align::Start).show(ui, |ui| {
                     column().width(300.).grow(1.).min_width(280.).gap(16.).show(ui, |ui| {
                         runner_card(ui, self);
-                        panel(ui, Some("Email me when"), None, |ui| {
+                        panel(Some("Email me when"), None, |ui| {
                             setting_toggle(ui, "A build fails", "Only for branches you pushed to", &mut self
                                 .build_fails);
                             setting_toggle(ui, "A build recovers", "After at least one failure", &mut self
                                 .build_recovers);
                             setting_toggle(ui, "The nightly report is ready", "Every weekday at 07:00", &mut self
                                 .nightly_report);
-                        });
+                        }).show(ui);
                         cache_card(ui);
                     });
                     column().width(420.).grow(1.35).min_width(360.).gap(16.).show(ui, |ui| {
@@ -47,9 +48,9 @@ impl CuiShowcase {
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn runner_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
     panel(
-        ui,
         Some("Add a runner"),
         Some("Runners pick up jobs for the platforms you choose."),
         |ui| {
@@ -66,9 +67,9 @@ fn runner_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
                     row().height(f32::from(metrics.control_height)).padding_x(12.).grow(1.).min_width(0.)
                         .align(Align::Center).radius(f32::from(metrics.radius)).background(Color::Control)
                         .border(1., Color::Border).show(ui, |ui| {
-                            text(if state.token_visible { "ck_live_A7y3QZx92M" } else { "••••••••••••••••••" })
-                                .show(ui);
-                        });
+                        text(if state.token_visible { "ck_live_A7y3QZx92M" } else { "••••••••••••••••••" })
+                            .show(ui);
+                    });
                     let label = if state.token_visible { "Hide" } else { "Show" };
                     if button(label).aria_label(format!("{label} registration token")).ghost().show(ui)
                         .clicked()
@@ -80,7 +81,7 @@ fn runner_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
             });
             button("Add runner").primary().width_full().show(ui);
         },
-    );
+    ).show(ui);
 }
 
 #[rustfmt::skip]
@@ -97,8 +98,9 @@ fn setting_toggle(ui: &mut Ui<'_>, title: &str, subtitle: &str, value: &mut bool
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn cache_card(ui: &mut Ui<'_>) {
-    panel(ui, Some("Build cache"), None, |ui| {
+    panel(Some("Build cache"), None, |ui| {
         row().width_full().justify(Justify::SpaceBetween).show(ui, |ui| {
             text("Used").weight(550).show(ui);
             text("68.4 / 100 GB").color(Color::Muted).show(ui);
@@ -106,7 +108,7 @@ fn cache_card(ui: &mut Ui<'_>) {
         row().width_full().height(8.).radius(4.).background(Color::Control).show(ui, |ui| {
             box_().width_percent(68.4).height_full().radius(4.).background(Color::Foreground).show(ui);
         });
-    });
+    }).show(ui);
 }
 
 #[rustfmt::skip]
@@ -120,6 +122,7 @@ fn metric_cards(ui: &mut Ui<'_>) {
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn metric(
     ui: &mut Ui<'_>,
     title: &str,
@@ -130,7 +133,7 @@ fn metric(
     bars: [f32; 10],
 ) {
     column().key(title).width(0.).grow(1.).show(ui, |ui| {
-        panel(ui, Some(title), None, |ui| {
+        panel(Some(title), None, |ui| {
             row().gap(8.).align(Align::End).show(ui, |ui| {
                 text(value).font_size(27.).weight(650).show(ui);
                 text(change).font_size(12.).weight(650).color(tone).show(ui);
@@ -140,13 +143,14 @@ fn metric(
                     box_().key(index).width(0.).grow(1.).height(value.max(3.)).radius(2.).background(fill).show(ui);
                 }
             });
-        });
+        }).show(ui);
     });
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn schedule_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
-    panel(ui, Some("November 2026"), None, |ui| {
+    panel(Some("November 2026"), None, |ui| {
         row().width_full().gap(20.).wrap(true).align(Align::Start).show(ui, |ui| {
             grid().width(210.).grid_columns([fr(1.); 7]).column_gap(3.).row_gap(4.).show(ui, |ui| {
                 for label in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
@@ -192,13 +196,13 @@ fn schedule_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
                 }
             });
         });
-    });
+    }).show(ui);
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn build_chart(ui: &mut Ui<'_>) {
     panel(
-        ui,
         Some("Build minutes"),
         Some("Linux and Windows runners · last 7 days"),
         |ui| {
@@ -218,18 +222,18 @@ fn build_chart(ui: &mut Ui<'_>) {
                 ] {
                     column().key(day).width(0.).grow(1.).height_full().justify(Justify::End).gap(6.)
                         .align(Align::Center).show(ui, |ui| {
-                            row().width_full().height(160.).align(Align::End).gap(3.).show(ui, |ui| {
-                                box_().width(0.).grow(1.).height(linux).radius(4.).background(Color::Accent)
-                                    .show(ui);
-                                box_().width(0.).grow(1.).height(windows).radius(4.).background(Color::Warning)
-                                    .show(ui);
-                            });
-                            text(day).font_size(11.).color(Color::Muted).show(ui);
+                        row().width_full().height(160.).align(Align::End).gap(3.).show(ui, |ui| {
+                            box_().width(0.).grow(1.).height(linux).radius(4.).background(Color::Accent)
+                                .show(ui);
+                            box_().width(0.).grow(1.).height(windows).radius(4.).background(Color::Warning)
+                                .show(ui);
                         });
+                        text(day).font_size(11.).color(Color::Muted).show(ui);
+                    });
                 }
             });
         },
-    );
+    ).show(ui);
 }
 
 #[rustfmt::skip]
@@ -241,8 +245,9 @@ fn legend(ui: &mut Ui<'_>, label: &str, color: Color) {
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn reviewers_card(ui: &mut Ui<'_>) {
-    panel(ui, Some("Reviewers"), None, |ui| {
+    panel(Some("Reviewers"), None, |ui| {
         for (name, email, role) in [
             ("Jonas Berg", "jonas@northlight.io", "Required"),
             ("Priya Nair", "priya@harbor.dev", "Required"),
@@ -257,13 +262,13 @@ fn reviewers_card(ui: &mut Ui<'_>) {
                 button(role).show(ui);
             });
         }
-    });
+    }).show(ui);
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn release_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
     panel(
-        ui,
         Some("Release candidate"),
         Some("Builds for all three platforms, signed."),
         |ui| {
@@ -271,12 +276,13 @@ fn release_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
             segmented(&mut state.release_access, &["Public", "Team only"]).aria_label("Release visibility")
                 .fill_equally().show(ui);
         },
-    );
+    ).show(ui);
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn coverage_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
-    panel(ui, None, None, |ui| {
+    panel(None, None, |ui| {
         row().gap(14.).align(Align::Center).show(ui, |ui| {
             column().position(Position::Relative).size(76., 76.).show(ui, |ui| {
                 progress_ring_sized(ui, 0.763, 76., 7., Color::Foreground, Color::Border);
@@ -296,22 +302,23 @@ fn coverage_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
         if slider("Fail below", &mut state.coverage_floor, 0.0..=100.0).width_full().show(ui).changed() {
             ui.request_rebuild();
         }
-    });
+    }).show(ui);
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn matrix_card(ui: &mut Ui<'_>, matrix: &mut [bool; 6]) {
-    panel(ui, Some("Build matrix"), None, |ui| {
+    panel(Some("Build matrix"), None, |ui| {
         row().gap(8.).wrap(true).show(ui, |ui| {
             for (label, selected) in ["x86-64", "ARM64", "Debug", "Release", "ASan", "MinGW"].into_iter().zip(matrix)
             {
                 ui.keyed(label, |ui| {
-                    if chip(ui, label, *selected) {
+                    if chip(label, *selected).show(ui) {
                         *selected = !*selected;
                         ui.request_rebuild();
                     }
                 });
             }
         });
-    });
+    }).show(ui);
 }

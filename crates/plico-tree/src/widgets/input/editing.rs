@@ -426,14 +426,21 @@ impl TextInputWidget {
             foreground: [color.r, color.g, color.b, color.a],
             ..Default::default()
         };
+        let runs = plain_text_runs(&value, template.clone());
+        let visible = self
+            .hit_layout
+            .borrow_mut()
+            .as_mut()
+            .filter(|hit| hit.revision == self.buffer.value_revision())
+            .map_or_else(Vec::new, |hit| hit.semantic_runs(&value, &runs, &template));
         Some(SemanticText {
             revision: SemanticText::INPUT_REVISION | revision,
             selection,
-            runs: plain_text_runs(&value, template).into(),
+            runs: runs.into(),
             origin: [cx.rect.x0 as f32, cx.rect.y0 as f32],
             scale: 1.,
             custom_links: false,
-            visible: Vec::new(),
+            visible,
         })
     }
 }

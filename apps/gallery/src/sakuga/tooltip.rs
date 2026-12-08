@@ -25,7 +25,6 @@ const PRESS_SPRING: SpringOptions = SpringOptions {
 };
 static KACHI: plico::SvgAsset = plico::svg_asset!("../../assets/sakuga/kachi-hollow.svg");
 
-#[component]
 #[rustfmt::skip]
 pub(crate) fn speech_tooltip(ui: &mut Ui<'_>) {
     ui.local(BubbleMotion::default, |motion, ui| {
@@ -99,7 +98,6 @@ impl BubbleMotion {
     }
 }
 
-#[component]
 #[rustfmt::skip]
 fn speech_bubble(ui: &mut Ui<'_>, anchor: plico_tree::NodeId, motion: &mut BubbleMotion) {
     let open = ui.tooltip_open(anchor);
@@ -135,7 +133,7 @@ fn speech_bubble(ui: &mut Ui<'_>, anchor: plico_tree::NodeId, motion: &mut Bubbl
         let age = now.saturating_sub(at).as_secs_f64();
         (age < 0.8).then_some((age, scale))
     });
-    if scale > 0.003 || effect.is_some() {
+    if open || scale > 0.003 || effect.is_some() {
         ui.tooltip_layer(anchor, |ui| {
             column().size_full().show(ui, |ui| {
                 if scale > 0.003 {
@@ -246,7 +244,6 @@ fn paint_effects(&(t, launch_scale): &(f64, f64), _: CanvasFrame, art: &mut Draw
     false
 }
 
-#[component]
 #[rustfmt::skip]
 fn bubble_effects(ui: &mut Ui<'_>, t: f64, launch_scale: f64) {
     canvas((t, launch_scale), paint_effects).absolute(0., 0.).size(WIDTH as f32, HEIGHT as f32).show(ui);

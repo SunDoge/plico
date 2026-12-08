@@ -1396,7 +1396,7 @@ impl<V: HostView> FrameSource for Source<V> {
             self.transition.compose(
                 scene,
                 self.engine.theme(),
-                (width as f32, height as f32, scale),
+                (width, height, scale),
                 self.frame_time.saturating_duration_since(self.clock_epoch),
             );
         }

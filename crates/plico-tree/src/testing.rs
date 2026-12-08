@@ -249,6 +249,83 @@ impl<V: TreeView> TreeTester<V> {
             .flatten()
     }
 
+    /// Returns each scrollport, offset, and maximum offset along an axis, in tree order.
+    pub fn scroll_viewports(
+        &self,
+        axis: crate::widgets::ScrollAxis,
+    ) -> Vec<(kurbo::Rect, f32, f32)> {
+        let tree = &self.source.tree.inner;
+        let mut nodes = vec![tree.root];
+        let mut viewports = Vec::new();
+        while let Some(id) = nodes.pop() {
+            let Some(pod) = tree.get_pod(id) else {
+                continue;
+            };
+            if let Some(scroll) = pod
+                .widget
+                .as_deref()
+                .and_then(|widget| {
+                    widget
+                        .as_any()
+                        .downcast_ref::<crate::widgets::ScrollWidget>()
+                })
+                .and_then(|scroll| scroll.position(axis))
+            {
+                viewports.push((pod.world_rect, scroll.offset, scroll.range()));
+            }
+            nodes.extend(pod.children.iter().rev().map(|&(_, child)| child));
+        }
+        viewports
+    }
+
+    /// Returns offsets of scroll containers along an axis, in tree order.
+    pub fn scroll_offsets(&self, axis: crate::widgets::ScrollAxis) -> Vec<f32> {
+        self.scroll_viewports(axis)
+            .into_iter()
+            .map(|(_, offset, _)| offset)
+            .collect()
+    }
+
+    /// Returns a UTF-8 caret rectangle from the paragraph's actual shaped layout.
+    pub fn text_caret(&self, label: &str, byte: usize) -> Option<kurbo::Rect> {
+        let (pod, layout) = self.shaped_text(label)?;
+        Some(text_world_rect(pod, layout.caret_rect(byte)?))
+    }
+
+    /// Returns the shaped fragments spanned by a UTF-8 range.
+    pub fn text_fragments(
+        &self,
+        label: &str,
+        range: std::ops::Range<usize>,
+    ) -> Option<Vec<kurbo::Rect>> {
+        let (pod, layout) = self.shaped_text(label)?;
+        Some(
+            layout
+                .selection_rects(range)
+                .into_iter()
+                .map(|bounds| text_world_rect(pod, bounds))
+                .collect(),
+        )
+    }
+
+    fn shaped_text(
+        &self,
+        label: &str,
+    ) -> Option<(
+        &crate::tree::WidgetPod,
+        plico_renderer::paragraph::ParagraphLayout,
+    )> {
+        let tree = &self.source.tree;
+        let id = tree.find_widget::<crate::widgets::TextWidget>(|text| text.content == label)?;
+        let pod = tree.inner.get_pod(id)?;
+        let text = pod
+            .widget
+            .as_deref()?
+            .as_any()
+            .downcast_ref::<crate::widgets::TextWidget>()?;
+        Some((pod, text.selection_layout()?))
+    }
+
     pub fn has_text(&self, label: &str) -> bool {
         self.find(label).is_some()
     }
@@ -298,4 +375,13 @@ impl<V: TreeView> TreeTester<V> {
             self.press_key(s);
         }
     }
+}
+
+fn text_world_rect(
+    pod: &crate::tree::WidgetPod,
+    [left, top, right, bottom]: [f32; 4],
+) -> kurbo::Rect {
+    let top_left = pod.local_to_world(kurbo::Vec2::new(left.into(), top.into()));
+    let bottom_right = pod.local_to_world(kurbo::Vec2::new(right.into(), bottom.into()));
+    kurbo::Rect::from_points(top_left, bottom_right)
 }

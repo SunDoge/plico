@@ -1,13 +1,15 @@
 use plico_tree::{NodeId, Size, TreeTester, component, prelude::*};
 
-#[component]
 fn label(ui: &mut Ui<'_>, caption: &str) -> NodeId {
     text(caption).key("name").show_with_links(ui).0
 }
 
 #[component]
 fn pair(ui: &mut Ui<'_>, captions: [&str; 2]) -> [NodeId; 2] {
-    [label(ui, captions[0]), label(ui, captions[1])]
+    [
+        ui.component(|ui| label(ui, captions[0])),
+        ui.component(|ui: &mut Ui<'_>| label(ui, captions[1])),
+    ]
 }
 
 #[derive(Default)]
@@ -17,13 +19,18 @@ struct Layout {
 }
 
 impl TreeView for Layout {
+    #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().gap(8.).show(ui, |ui| {
             if self.show_previous {
-                pair(ui, ["Previous 1", "Previous 2"]);
+                ui.component(|ui: &mut Ui<'_>| pair(ui, ["Previous 1", "Previous 2"]));
             }
-            self.ids[0] = pair(ui, ["First 1", "First 2"]).map(Some);
-            self.ids[1] = pair(ui, ["Second 1", "Second 2"]).map(Some);
+            self.ids[0] = ui
+                .component(|ui: &mut Ui<'_>| pair(ui, ["First 1", "First 2"]))
+                .map(Some);
+            self.ids[1] = ui
+                .component(|ui: &mut Ui<'_>| pair(ui, ["Second 1", "Second 2"]))
+                .map(Some);
         });
     }
 }
@@ -58,9 +65,8 @@ struct Counters {
     items: Vec<&'static str>,
 }
 
-impl Counters {
-    #[component]
-    fn item(&self, ui: &mut Ui<'_>, name: &str) {
+fn counter(name: &str) -> impl Component<Response = ()> + '_ {
+    component_view(move |ui| {
         ui.local(
             || 0usize,
             |count, ui| {
@@ -70,18 +76,19 @@ impl Counters {
                 }
             },
         );
-    }
+    })
 }
 
 impl TreeView for Counters {
+    #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().gap(8.).show(ui, |ui| {
             if self.items.is_empty() {
-                self.item(ui, "First");
-                self.item(ui, "Second");
+                counter("First").show(ui);
+                counter("Second").show(ui);
             } else {
                 for &name in &self.items {
-                    row().key(name).show(ui, |ui| self.item(ui, name));
+                    row().key(name).show(ui, |inner| counter(name).show(inner));
                 }
             }
         });
@@ -118,11 +125,28 @@ fn separate_component_calls_keep_independent_local_state() {
     assert!(test.has_text("Second: 1"));
 }
 
+struct Readout<'a> {
+    label: &'a str,
+    value: &'a str,
+}
+
+impl Component for Readout<'_> {
+    type Response = [NodeId; 2];
+
+    fn show(self, ui: &mut Ui<'_>) -> Self::Response {
+        let caption = text(self.label).show_with_links(ui).0;
+        let value = text(self.value).show_with_links(ui).0;
+        [caption, value]
+    }
+}
+
+fn readout<'a>(label: &'a str, value: &'a str) -> impl Component<Response = [NodeId; 2]> + 'a {
+    Readout { label, value }
+}
+
 #[component]
-fn readout(ui: &mut Ui<'_>, label: &str, value: &str) -> [NodeId; 2] {
-    let caption = text(label).show_with_links(ui).0;
-    let value = text(value).show_with_links(ui).0;
-    [caption, value]
+fn show_readout(ui: &mut Ui<'_>, label: Result<&str, ()>) -> Result<[NodeId; 2], ()> {
+    Ok(readout(label?, "30%").show(ui))
 }
 
 #[derive(Default)]
@@ -132,10 +156,16 @@ struct Readouts {
 }
 
 impl TreeView for Readouts {
+    #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().show(ui, |ui| {
-            self.ids[0] = readout(ui, "CPU", if self.updated { "45%" } else { "30%" }).map(Some);
-            self.ids[1] = readout(ui, "Memory", "60%").map(Some);
+            if self.updated {
+                readout("Disk", "15%").show(ui);
+            }
+            let cpu = if self.updated { "45%" } else { "30%" };
+            self.ids[0] = readout("CPU", cpu).show(ui).map(Some);
+            let memory = readout("Memory", "60%");
+            self.ids[1] = memory.show(ui).map(Some);
         });
     }
 }
@@ -154,6 +184,62 @@ fn component_keeps_instance_and_internal_call_sites_distinct_without_explicit_ke
     test.source.update(|view| view.updated = true);
     test.frame();
     assert_eq!(test.view().ids, before);
-    assert_eq!(test.source.tree.last_created_nodes(), 0);
+    assert_eq!(test.source.tree.last_created_nodes(), 2);
     assert!(test.has_text("45%"));
+}
+
+#[test]
+fn component_factory_arguments_can_return_from_the_caller() {
+    struct View;
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            assert_eq!(show_readout(ui, Err(())), Err(()));
+            assert!(show_readout(ui, Ok("CPU")).is_ok());
+        }
+    }
+    let test = TreeTester::new(View);
+    assert!(test.has_text("CPU"));
+    assert_eq!(test.source.tree.last_created_nodes(), 2);
+}
+
+#[test]
+fn retained_hooks_keep_their_slots_when_a_conditional_hook_unmounts() {
+    struct View {
+        extra: bool,
+        count: u32,
+        memo_runs: u32,
+    }
+
+    impl TreeView for View {
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            if self.extra {
+                ui.local(String::new, |_, _| {});
+            }
+            ui.local(
+                || 0u32,
+                |count, _| {
+                    *count += 1;
+                    self.count = *count;
+                },
+            );
+            ui.memo((), |ui| {
+                self.memo_runs += 1;
+                text("Memoized").show(ui);
+            });
+        }
+    }
+
+    let mut test = TreeTester::new(View {
+        extra: true,
+        count: 0,
+        memo_runs: 0,
+    });
+    let original = test.find("Memoized").unwrap().id;
+    let count = test.view().count;
+    test.source.update(|view| view.extra = false);
+    test.frame();
+    assert_eq!(test.view().count, count + 1);
+    assert_eq!(test.view().memo_runs, 1);
+    assert_eq!(test.find("Memoized").unwrap().id, original);
 }

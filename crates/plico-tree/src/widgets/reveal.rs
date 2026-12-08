@@ -46,7 +46,6 @@ impl Reveal {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>)) {
         ui.container(self, body);
     }

@@ -155,6 +155,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn invalid_checkpoint_resets_counter_and_reports_the_failure() {
+        // Reserved MessagePack marker in an otherwise valid checkpoint envelope.
+        let state = serde_json::from_str("[193]").unwrap();
+        let reply = render(Input {
+            state,
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(reply.reset.is_some());
+        assert_eq!(reply.state.decode::<Counter>().unwrap().count, 0);
+    }
+
+    #[test]
     fn typed_services_stay_out_of_the_application_checkpoint() {
         let reply = render(Input {
             services: protocol::ServiceSnapshot {

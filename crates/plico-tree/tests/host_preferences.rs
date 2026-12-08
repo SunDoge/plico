@@ -57,10 +57,18 @@ fn shader_seconds(tester: &TreeTester<Demo>) -> f32 {
         .commands
         .iter()
         .find_map(|command| match command {
-            PaintCommand::Shader { effect, .. } => Some(effect.uniform_words()[2]),
+            PaintCommand::Shader { effect, .. } if !effect.reads_backdrop() => {
+                Some(effect.uniform_words()[2])
+            }
             _ => None,
         })
         .expect("shader should paint")
+}
+
+fn has_backdrop_material(tester: &TreeTester<Demo>) -> bool {
+    tester.scene.flattened().commands.iter().any(
+        |command| matches!(command, PaintCommand::Shader { effect, .. } if effect.reads_backdrop()),
+    )
 }
 
 #[test]
@@ -69,6 +77,7 @@ fn window_metrics_reach_the_retained_view_and_update_cached_materials() {
     let theme = tester.view().applied_theme.unwrap();
     assert!(tester.frame_pending());
     assert!(!is_opaque_fallback(&tester));
+    assert!(has_backdrop_material(&tester));
     tester.advance(Duration::from_secs(1));
     assert_eq!(shader_seconds(&tester), 1.);
 
@@ -91,6 +100,7 @@ fn window_metrics_reach_the_retained_view_and_update_cached_materials() {
         theme.follow_preferences(metrics.display_preferences())
     );
     assert!(is_opaque_fallback(&tester));
+    assert!(!has_backdrop_material(&tester));
     assert!(!tester.frame_pending());
 
     tester.advance(Duration::from_secs(3));
@@ -106,6 +116,7 @@ fn window_metrics_reach_the_retained_view_and_update_cached_materials() {
     assert_eq!(tester.view().applied_theme, Some(theme));
     assert_eq!(tester.view().insets, Edges::all(0.));
     assert!(!is_opaque_fallback(&tester));
+    assert!(has_backdrop_material(&tester));
     assert!(tester.frame_pending());
     tester.advance(Duration::from_secs(1));
     assert_eq!(shader_seconds(&tester), 2.);

@@ -63,7 +63,6 @@ impl<'a> SplitButton<'a> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>, items: &[&str]) -> Option<SplitAction> {
         ui.local(
             || false,

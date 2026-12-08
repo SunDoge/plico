@@ -66,7 +66,6 @@ swash = "0.2.10"
 [dev-dependencies]
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 plico.workspace = true
-plico-runtime.workspace = true
 plico-tree.workspace = true
 winit.workspace = true
 raw-window-handle = "0.6"

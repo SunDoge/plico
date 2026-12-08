@@ -95,9 +95,7 @@ impl Gallery {
             .transpose()?;
         let clock = VirtualClock::default();
         if let Some(preview) = component_preview {
-            let view = preview
-                .tree_view(plico::Theme::light())
-                .expect("registered preview");
+            let view = preview.tree_view(plico::Theme::light());
             let mut source = TreeSource::with_clock(view, clock.clone());
             source.set_semantics_enabled(true);
             let host = WebHost::with_source(canvas, source, clock, backend).await?;

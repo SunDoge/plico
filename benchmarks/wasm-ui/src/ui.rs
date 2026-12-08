@@ -1,10 +1,10 @@
-// Tree formats include the archived ViewNode payload.
+// Each reader payload has its own ABI.
 #[cfg(any(target_arch = "wasm32", feature = "wasm-host"))]
 pub const ABI: u32 =
     16 + if cfg!(feature = "tree-patch") {
-        65
+        67
     } else if cfg!(feature = "tree") {
-        64
+        66
     } else {
         1
     } + if cfg!(feature = "reader-service") {

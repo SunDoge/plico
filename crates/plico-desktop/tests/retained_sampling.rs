@@ -1,8 +1,8 @@
-use plico::widgets::button;
-use plico::{Theme, UiContext, VirtualClock};
-use plico_desktop::{HostView, Source};
-use plico_renderer::{FrameSource, Scene, SemanticAction, SemanticRole, TextContext};
 use std::time::Duration;
+
+use plico::VirtualClock;
+use plico_renderer::{FrameSource, PaintCommand, Scene, SemanticAction, SemanticRole, TextContext};
+use plico_tree::prelude::*;
 
 #[derive(Default)]
 struct Demo {
@@ -10,37 +10,41 @@ struct Demo {
     count: usize,
     incoming: Option<usize>,
     dark: bool,
-    invalid: bool,
     logical_animation: bool,
     fade: bool,
 }
-impl HostView for Demo {
-    fn show(&mut self, ui: &mut UiContext<'_>) {
+
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         self.calls += 1;
-        plico::text!(ui, "Count {}", self.count)
-            .key("label")
-            .opacity(if self.invalid {
-                -1.
-            } else if self.fade {
-                0.2
-            } else {
-                1.
-            })
-            .transition(200);
-        if button(ui).text("Increment").key("increment").clicked() {
-            self.count += 1;
-        }
+        column().align(Align::Start).show(ui, |ui| {
+            column()
+                .opacity(if self.fade { 0.2 } else { 1. })
+                .show_animated(
+                    ui,
+                    Animation::tween(Duration::from_millis(200), Easing::Linear),
+                    |ui| {
+                        text_fmt(format_args!("Count {}", self.count)).show(ui);
+                    },
+                );
+            if button("Increment").show(ui).clicked() {
+                self.count += 1;
+                ui.request_rebuild();
+            }
+        });
         if self.logical_animation && ui.now() < Duration::from_millis(100) {
             ui.request_animation_frame();
         }
     }
+
     fn theme(&self) -> Theme {
         if self.dark {
             Theme::dark()
         } else {
-            Theme::default()
+            Theme::light()
         }
     }
+
     fn poll_updates(&mut self) -> bool {
         if let Some(value) = self.incoming.take() {
             self.count = value;
@@ -50,39 +54,70 @@ impl HostView for Demo {
         }
     }
 }
-fn sample(source: &mut Source<Demo>, text: &mut TextContext, size: (u32, u32), scale: f64) {
+
+fn source(clock: &VirtualClock) -> TreeSource<Demo> {
+    let mut source = TreeSource::with_clock(Demo::default(), clock.clone());
+    source.set_semantics_enabled(true);
     source
-        .render_frame(&mut Scene::new(), text, size, scale)
-        .unwrap();
 }
+
+fn sample(
+    source: &mut TreeSource<Demo>,
+    text: &mut TextContext,
+    size: (u32, u32),
+    scale: f64,
+) -> Scene {
+    let mut scene = Scene::new();
+    source.render_frame(&mut scene, text, size, scale).unwrap();
+    scene
+}
+
+fn root_fragment(scene: &Scene) -> &Scene {
+    scene
+        .commands
+        .iter()
+        .find_map(|command| match command {
+            PaintCommand::Fragment { scene, .. } => Some(scene),
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn count_label(source: &mut TreeSource<Demo>, value: usize) -> [f32; 4] {
+    let label = format!("Count {value}");
+    source
+        .semantics()
+        .node_by_role(SemanticRole::Label, &label, None)
+        .unwrap()
+        .bounds
+}
+
 #[test]
-fn native_idle_samples_reuse_declarations_while_snapshot_api_still_evaluates() {
+fn native_idle_and_layout_samples_share_the_retained_tree() {
     let clock = VirtualClock::default();
-    let mut source = Source::with_clock(Demo::default(), clock.clone());
+    let mut source = source(&clock);
     let mut text = TextContext::new();
-    sample(&mut source, &mut text, (400, 300), 1.);
-    let before = source.batch_stats();
+    let initial = sample(&mut source, &mut text, (400, 300), 1.);
+    let fragment = root_fragment(&initial).commands.as_ptr();
     let calls = source.view().calls;
     for _ in 0..120 {
         clock.advance(Duration::from_millis(16)).unwrap();
-        sample(&mut source, &mut text, (400, 300), 1.);
-        assert_eq!(source.frame_diagnostics().declaration.visited, 0);
-        assert_eq!(source.frame_diagnostics().declaration_micros, 0);
-        assert_eq!(source.frame_diagnostics().backend.layout_runs, 0);
-        assert_eq!(source.frame_diagnostics().backend.scene_reuses, 1);
+        let scene = sample(&mut source, &mut text, (400, 300), 1.);
+        assert_eq!(source.tree.last_layout_runs(), 0);
+        assert_eq!(source.tree.last_paint_runs(), 0);
+        assert_eq!(source.tree.last_placement_visits(), 0);
+        assert_eq!(root_fragment(&scene).commands.as_ptr(), fragment);
     }
-    let after = source.batch_stats();
     assert_eq!(source.view().calls, calls);
-    assert_eq!(after.retained_samples - before.retained_samples, 120);
-    assert_eq!(after.backend_commits, before.backend_commits);
-    assert_eq!(after.declaration_batches, before.declaration_batches);
     assert!(!source.has_anim());
-    source.build_frame(&mut text, 400, 300);
-    assert_eq!(source.view().calls, calls + 1);
+    assert!(source.build_frame(&mut text, 400, 300).is_empty());
+    assert_eq!(source.view().calls, calls);
+    assert_eq!(count_label(&mut source, 0)[0], 0.);
 }
+
 #[test]
 fn inputs_services_resize_theme_and_font_changes_invalidate_native_samples() {
-    let mut source = Source::with_clock(Demo::default(), VirtualClock::default());
+    let mut source = source(&VirtualClock::default());
     let mut text = TextContext::new();
     sample(&mut source, &mut text, (400, 300), 1.);
     let target = source
@@ -93,31 +128,38 @@ fn inputs_services_resize_theme_and_font_changes_invalidate_native_samples() {
     assert!(source.handle_semantic_action(SemanticAction::Click { target }));
     sample(&mut source, &mut text, (400, 300), 1.);
     assert_eq!(source.view().count, 1);
-    assert!(
-        source
-            .placed_nodes()
-            .iter()
-            .any(|n| n.paint.text.as_deref() == Some("Count 1"))
-    );
+    count_label(&mut source, 1);
     let mut calls = source.view().calls;
     source.update(|view| view.incoming = Some(42));
     assert!(source.poll_async());
     sample(&mut source, &mut text, (400, 300), 1.);
     assert_eq!(source.view().calls, calls + 1);
+    count_label(&mut source, 42);
     calls += 1;
     sample(&mut source, &mut text, (500, 300), 1.);
     assert_eq!(source.view().calls, calls + 1);
     calls += 1;
-    sample(&mut source, &mut text, (500, 300), 2.);
-    assert_eq!(source.view().calls, calls); // DPI-only changes still re-encode the scene.
-    assert_eq!(source.frame_diagnostics().backend.scene_builds, 1);
+
+    let dpi = sample(&mut source, &mut text, (500, 300), 2.);
+    let PaintCommand::Fragment { transform, .. } = &dpi.commands[1] else {
+        panic!("expected root scene fragment");
+    };
+    assert_eq!(transform.as_coeffs()[0], 2.);
+    assert_eq!(source.view().calls, calls);
+
     source.update(|view| view.dark = true);
     sample(&mut source, &mut text, (500, 300), 2.);
     assert_eq!(source.view().calls, calls + 1);
+    assert_eq!(
+        source.base_color(),
+        plico_tree::style::resolve_color(&Theme::dark(), Color::Surface)
+    );
     calls += 1;
+    let before = count_label(&mut source, 42);
     source.set_font_family("monospace");
     sample(&mut source, &mut text, (500, 300), 2.);
     assert_eq!(source.view().calls, calls + 1);
+    assert_ne!(count_label(&mut source, 42), before);
     calls += 1;
     for _ in 0..100 {
         source.request_rebuild();
@@ -125,16 +167,12 @@ fn inputs_services_resize_theme_and_font_changes_invalidate_native_samples() {
     sample(&mut source, &mut text, (500, 300), 2.);
     assert_eq!(source.view().calls, calls + 1);
 }
+
 #[test]
 fn logical_animation_rebuilds_until_finished_and_host_animation_does_not() {
     let clock = VirtualClock::default();
-    let mut source = Source::with_clock(
-        Demo {
-            logical_animation: true,
-            ..Default::default()
-        },
-        clock.clone(),
-    );
+    let mut source = source(&clock);
+    source.update(|view| view.logical_animation = true);
     let mut text = TextContext::new();
     sample(&mut source, &mut text, (400, 300), 1.);
     let calls = source.view().calls;
@@ -154,57 +192,30 @@ fn logical_animation_rebuilds_until_finished_and_host_animation_does_not() {
         clock.advance(Duration::from_millis(100)).unwrap();
         sample(&mut source, &mut text, (400, 300), 1.);
         assert_eq!(source.view().calls, calls);
+        assert_eq!(source.tree.last_layout_runs(), 0);
     }
     assert!(!source.has_anim());
-    assert_eq!(source.frame_diagnostics().backend.scene_reuses, 1);
-}
-#[test]
-fn failed_declarations_retry_and_can_recover_without_reusing_a_partial_frame() {
-    let mut source = Source::with_clock(
-        Demo {
-            invalid: true,
-            ..Default::default()
-        },
-        VirtualClock::default(),
-    );
-    let mut text = TextContext::new();
-    for _ in 0..2 {
-        assert!(
-            source
-                .render_frame(&mut Scene::new(), &mut text, (400, 300), 1.)
-                .is_err()
-        );
-    }
-    assert_eq!(source.view().calls, 2);
-    source.update(|view| view.invalid = false);
-    source
-        .render_frame(&mut Scene::new(), &mut text, (400, 300), 1.)
-        .unwrap();
-    assert_eq!(source.view().calls, 3);
+    assert_eq!(source.tree.last_paint_runs(), 0);
 }
 
 #[test]
-fn manually_committed_declarations_are_synced_without_being_executed_again() {
-    let mut source = Source::with_clock(Demo::default(), VirtualClock::default());
+fn preparing_input_commits_geometry_without_executing_the_view_again_on_paint() {
+    let mut source = source(&VirtualClock::default());
     let mut text = TextContext::new();
-    sample(&mut source, &mut text, (400, 300), 1.);
+    let old = sample(&mut source, &mut text, (400, 300), 1.);
     source.update(|view| view.count = 123);
-    source.try_declare().unwrap();
+    source.prepare_for_event(&mut text).unwrap();
     let calls = source.view().calls;
-    sample(&mut source, &mut text, (400, 300), 1.);
+    count_label(&mut source, 123);
+    let new = sample(&mut source, &mut text, (400, 300), 1.);
     assert_eq!(source.view().calls, calls);
-    assert!(
-        source
-            .placed_nodes()
-            .iter()
-            .any(|n| n.paint.text.as_deref() == Some("Count 123"))
-    );
-    assert_eq!(source.frame_diagnostics().backend.sync_visits, 1);
+    assert_eq!(source.tree.last_layout_runs(), 0);
+    assert_ne!(root_fragment(&old).commands, root_fragment(&new).commands);
 }
 
 #[test]
 fn external_updates_run_every_operation_but_coalesce_into_one_declaration() {
-    let mut source = Source::with_clock(Demo::default(), VirtualClock::default());
+    let mut source = source(&VirtualClock::default());
     let mut text = TextContext::new();
     sample(&mut source, &mut text, (400, 300), 1.);
     let calls = source.view().calls;
@@ -214,10 +225,5 @@ fn external_updates_run_every_operation_but_coalesce_into_one_declaration() {
     assert_eq!(source.view().count, 100);
     sample(&mut source, &mut text, (400, 300), 1.);
     assert_eq!(source.view().calls, calls + 1);
-    assert!(
-        source
-            .placed_nodes()
-            .iter()
-            .any(|n| n.paint.text.as_deref() == Some("Count 100"))
-    );
+    count_label(&mut source, 100);
 }

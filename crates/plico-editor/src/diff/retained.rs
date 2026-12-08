@@ -1,6 +1,10 @@
 //! Retained presentation of source comparison, sharing the document and review model.
 
-use std::sync::{Arc, LazyLock};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    sync::{Arc, LazyLock},
+};
 
 use plico::Color;
 use plico_tree::{
@@ -22,13 +26,13 @@ const ROW_HEIGHT: f32 = 22.;
 static CODE_FONT: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("monospace"));
 
 /// Show a bounded, virtualized comparison of two source documents.
-#[track_caller]
+
 pub fn diff_view(ui: &mut Ui<'_>, state: &mut DiffState, height: f32) -> DiffViewResponse {
     diff_view_with_annotations(ui, state, height, &[], |_, _| {})
 }
 
 /// Display one comparison with an editor covering its new-side source rows.
-#[track_caller]
+
 pub fn editable_diff_view(
     ui: &mut Ui<'_>,
     state: &mut DiffState,
@@ -39,7 +43,7 @@ pub fn editable_diff_view(
 }
 
 /// Show a comparison with application-provided content beneath expanded source rows.
-#[track_caller]
+
 #[rustfmt::skip]
 pub fn diff_view_with_annotations(
     ui: &mut Ui<'_>,
@@ -51,7 +55,6 @@ pub fn diff_view_with_annotations(
     show_diff(ui, state, height, None, annotations, annotation)
 }
 
-#[track_caller]
 #[rustfmt::skip]
 fn show_diff(
     ui: &mut Ui<'_>,
@@ -63,8 +66,11 @@ fn show_diff(
 ) -> DiffViewResponse {
     state.refresh_document();
     state.prepare();
-    if state.comparing() {
-        ui.request_rebuild_at(ui.now() + std::time::Duration::from_millis(32));
+    if let Some(live) = &state.live
+        && live.pending.is_some()
+    {
+        let delay = if live.comparisons.has_wake_callback() { 100 } else { 32 };
+        ui.request_rebuild_at(ui.now() + std::time::Duration::from_millis(delay));
     }
     let caret = editor.and_then(|editor| editor.reveal(state));
     let annotations = Annotations::new(annotations);
@@ -76,9 +82,12 @@ fn show_diff(
     };
     let mut expansion = None;
     let gutter = ui.local(
-        || None,
-        |list, ui| {
-            let has_bars = editor.is_some() && inline::has_horizontal_bars(state);
+        || (None, Rc::new(Cell::new([super::Sideways::default(); 2]))),
+        |(list, measured), ui| {
+            if editor.is_none() && !state.wrap {
+                state.update_horizontal_measurements(measured.get());
+            }
+            let has_bars = inline::has_horizontal_bars(state);
             if has_bars && let Some(node) = *list {
                 for (cross, delta) in ui.take_cross_scroll(node) {
                     let pane = state.pane(usize::from(cross >= 0.5));
@@ -103,8 +112,12 @@ fn show_diff(
                     track_cross_scroll: has_bars,
                     keep_row: state.line_drag.map(|drag| drag.row),
                     scroll_by,
+                    snap: Default::default(),
                 };
-                let mut source_cells = editor.map(|_| Vec::new());
+                let mut source_cells = SourceCells {
+                    editable: editor.is_some(),
+                    observed: Vec::new(),
+                };
                 let (node, rendered) = column().width_full().show(ui, |ui| {
                     let (node, rendered) = variable_virtual_list_with_options(
                         ui,
@@ -130,18 +143,28 @@ fn show_diff(
                                 if !old.is_empty() || !new.is_empty() {
                                     row().width_full().gap(1.).show(ui, |ui| {
                                         if state.layout == DiffLayout::Split {
-                                            annotation_column(ui, old.iter(), &mut annotation);
-                                            annotation_column(ui, new.iter(), &mut annotation);
+                                            annotation_column(ui, Some(DiffSide::Old), old.iter(), &mut annotation);
+                                            annotation_column(ui, Some(DiffSide::New), new.iter(), &mut annotation);
+                                        } else if old.is_empty() || new.is_empty() {
+                                            annotation_column(ui, None, old.iter().chain(new), &mut annotation);
                                         } else {
-                                            annotation_column(ui, old.iter().chain(new), &mut annotation);
+                                            let mut notes =
+                                                old.iter().chain(new).collect::<Vec<_>>();
+                                            notes.sort_unstable_by_key(|(order, _)| *order);
+                                            annotation_column(ui, None, notes, &mut annotation);
                                         }
                                     });
                                 }
                             }
                         },
                     );
-                    if let (Some(editor), Some(cells)) = (editor, source_cells) {
-                        editor.show(ui, node, cells, viewport);
+                    if let Some(editor) = editor {
+                        editor.show(ui, node, source_cells.observed, viewport);
+                    } else if !source_cells.observed.is_empty() {
+                        let measured = measured.clone();
+                        ui.observe_layout(move |rect| {
+                            inline::measure_horizontal(&source_cells.observed, &measured, rect)
+                        });
                     }
                     (node, rendered)
                 }).inner;
@@ -225,16 +248,22 @@ fn gap(ui: &mut Ui<'_>, count: usize, first: bool, last: bool, step: usize) -> O
 #[rustfmt::skip]
 fn annotation_column<'a, 'b>(
     ui: &mut Ui<'_>,
+    side: Option<DiffSide>,
     entries: impl IntoIterator<Item = &'a (usize, &'b DiffAnnotation)>,
     annotation: &mut impl FnMut(&mut Ui<'_>, &DiffAnnotation),
 ) where
     'b: 'a,
 {
-    column().width(0.).grow(1.).gap(4.).show(ui, |ui| {
+    column().key(side).width(0.).grow(1.).gap(4.).show(ui, |ui| {
         for (_, note) in entries {
-            column().key(note.key).width_full().show(ui, |ui| annotation(ui, note));
+            column().key((note.side, note.key)).width_full().show(ui, |ui| annotation(ui, note));
         }
     });
+}
+
+struct SourceCells {
+    editable: bool,
+    observed: Vec<inline::Cell>,
 }
 
 #[rustfmt::skip]
@@ -244,7 +273,7 @@ fn source_row(
     entry: Row,
     active: bool,
     selection: &mut GutterInput,
-    source_cells: &mut Option<Vec<inline::Cell>>,
+    source_cells: &mut SourceCells,
 ) {
     let (old, new, changed) = super::source_cells(entry);
     let row = row().width_full().min_height(ROW_HEIGHT).align(Align::Stretch);
@@ -273,13 +302,13 @@ fn source_cell(
     line: Line<'_>,
     changed: bool,
     selection: &mut GutterInput,
-    source_cells: &mut Option<Vec<inline::Cell>>,
+    source_cells: &mut SourceCells,
 ) {
     let theme = *ui.theme();
     let accent = if side == DiffSide::Old { Color::Danger } else { Color::Success };
     let tone = if theme.is_dark() { 0.20 } else { 0.12 };
     let bg = if changed { theme.blend(Color::Surface, accent, tone) } else { Color::Surface };
-    let cell = row().width(0.).grow(1.).clip(true).align(Align::Center);
+    let cell = row().key(side).width(0.).grow(1.).clip(true).align(Align::Center);
     match line {
         Line::Fill => {
             cell.background(Color::Panel).show(ui, |_| {});
@@ -328,14 +357,13 @@ fn source_cell(
                         text(if side == DiffSide::Old { "−" } else { "+" }).font_size(12.).color(accent).show(ui);
                     }
                 }
-                let edit = source_cells.is_some() && side == DiffSide::New;
-                let measured = source_cells.is_some() && !state.wrap;
-                let font = if source_cells.is_some() { f32::from(crate::projection::FONT) } else { 13. };
+                let edit = source_cells.editable && side == DiffSide::New;
+                let font = if source_cells.editable { f32::from(crate::projection::FONT) } else { 13. };
                 let pane = state.pane(pane);
                 let horizontal = if state.wrap { 0. } else { state.horizontal[pane].offset };
                 let (text_cell, content) = row().width(0.).grow(1.).clip(true).padding_x(7.).show_id(ui, |ui| {
                     let label = text(source).font_family(CODE_FONT.clone()).font_size(font).spans(&spans);
-                    if measured {
+                    if !state.wrap {
                         let (node, _) = row().shrink(0.).translate(-horizontal, 0.)
                             .show_id(ui, |ui| label.wrap(false).show(ui));
                         Some(node)
@@ -344,8 +372,8 @@ fn source_cell(
                         None
                     }
                 });
-                if let Some(cells) = source_cells {
-                    cells.push(inline::Cell {
+                if edit || !state.wrap {
+                    source_cells.observed.push(inline::Cell {
                         node: text_cell,
                         content: content.inner,
                         pane,

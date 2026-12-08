@@ -89,22 +89,6 @@ impl MotionBlur {
     }
 }
 impl<S> PreviewScenario<S> {
-    /// Sample a script at a fixed frame rate and send its premultiplied frames
-    /// to a caller-owned sink. Commands run on their exact virtual timestamps.
-    pub fn record_frames<V: HostView>(
-        self,
-        fps: u32,
-        create: impl FnOnce(S) -> V,
-        emit: impl FnMut(Duration, CapturedFrame) -> Result<(), PreviewError>,
-    ) -> Result<(), PreviewError> {
-        self.record_source_frames_in(
-            &mut CaptureSession::default(),
-            fps,
-            |state, clock| Source::with_clock(create(state), clock),
-            emit,
-        )
-    }
-
     /// Record an owned-tree preview with the same timeline used by screenshots.
     pub fn record_tree_frames<V: plico_tree::TreeView>(
         self,
@@ -183,19 +167,6 @@ impl<S> PreviewScenario<S> {
             emit(timestamp.min(end), image)?;
         }
         Ok(())
-    }
-
-    /// Encode a scripted recording to H.264 MP4 with the installed FFmpeg.
-    /// A failed script or encoder leaves an existing destination intact.
-    pub fn record_mp4<V: HostView>(
-        self,
-        output: impl AsRef<Path>,
-        fps: u32,
-        create: impl FnOnce(S) -> V,
-    ) -> Result<(), PreviewError> {
-        self.record_source_mp4(output, fps, |state, clock| {
-            Source::with_clock(create(state), clock)
-        })
     }
 
     /// Encode an owned-tree preview with the installed FFmpeg.

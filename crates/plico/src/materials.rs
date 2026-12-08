@@ -11,6 +11,15 @@ static LIQUID_GLASS: crate::ShaderAsset =
         .prefilter_backdrop(128.)
         .builtin(crate::ShaderBuiltin::LiquidGlass);
 
+static ACTION_ICON: crate::ShaderAsset =
+    crate::shader_asset!("../assets/materials/action_icon.wgsl");
+
+/// Embedded animated icon for glass actions.
+#[doc(hidden)]
+pub const fn action_icon_shader() -> &'static crate::ShaderAsset {
+    &ACTION_ICON
+}
+
 /// Embedded material source for renderer validation and backend conformance tests.
 /// Applications should normally use `Layout::material` instead of raw uniforms.
 pub const fn liquid_glass_shader() -> crate::ShaderAsset {
@@ -118,6 +127,14 @@ struct Droplet {
     grow: [f32; 2],
     shape: [f32; 3],
 }
+
+mod popup_list;
+#[doc(hidden)]
+pub use popup_list::{PopupList, PopupListPose};
+
+mod popup_morph;
+#[doc(hidden)]
+pub use popup_morph::{PopupMorph, PopupMorphPose};
 
 impl LiquidGlass {
     /// Native accessibility requests take precedence over material options.
@@ -227,6 +244,109 @@ impl LiquidGlass {
             [radius, corner_smoothing],
             Some([hover, press]),
             None,
+            None,
+        )
+    }
+
+    /// Resolve the trigger and panel faces of an attached, stretched glass menu.
+    #[doc(hidden)]
+    pub fn popup_shader_surfaces(self, theme: &Theme, radii: [f32; 2]) -> [GlassShaderSurface; 2] {
+        let glass = self.validated();
+        [GlassFace::Trigger, GlassFace::SelectPanel].map(|face| {
+            let radius = if matches!(face, GlassFace::Trigger) {
+                radii[0]
+            } else {
+                radii[1]
+            };
+            glass.resolve_surface(theme, [0.; 2], [radius, 0.], None, None, Some(face))
+        })
+    }
+
+    #[doc(hidden)]
+    pub fn popup_morph_surface(self, theme: &Theme, radius: f32) -> GlassShaderSurface {
+        self.validated().resolve_surface(
+            theme,
+            [0.; 2],
+            [radius, 1.],
+            None,
+            None,
+            Some(GlassFace::MorphPanel),
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn button_group_shader_surface(
+        self,
+        theme: &Theme,
+        radius: f32,
+        vertical: bool,
+        feedback: [f32; 2],
+    ) -> GlassShaderSurface {
+        self.validated().resolve_surface(
+            theme,
+            [0.; 2],
+            [radius, 0.],
+            Some(feedback),
+            None,
+            Some(GlassFace::Group(vertical)),
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn clear_button_shader_surface(
+        self,
+        theme: &Theme,
+        radius: f32,
+        growth: [f32; 2],
+        press: f32,
+    ) -> GlassShaderSurface {
+        self.validated().resolve_surface(
+            theme,
+            [0.; 2],
+            [radius, 0.],
+            None,
+            None,
+            Some(GlassFace::ClearButton { growth, press }),
+        )
+    }
+
+    /// Resolve a deformable slider or switch lens.
+    #[doc(hidden)]
+    pub fn control_lens_shader_surface(
+        self,
+        theme: &Theme,
+        radius: f32,
+        deformation: f32,
+    ) -> GlassShaderSurface {
+        self.validated().resolve_surface(
+            theme,
+            [0.; 2],
+            [radius, 0.],
+            None,
+            None,
+            Some(GlassFace::ControlLens(deformation)),
+        )
+    }
+
+    /// Resolve the connected lenses of a glass action control.
+    #[doc(hidden)]
+    pub fn droplet_shader_surface(
+        self,
+        theme: &Theme,
+        separation: f32,
+        grow: [f32; 2],
+        shape: [f32; 3],
+    ) -> GlassShaderSurface {
+        self.validated().resolve_surface(
+            theme,
+            [0.; 2],
+            [24., 0.],
+            None,
+            Some(Droplet {
+                separation,
+                grow,
+                shape,
+            }),
             None,
         )
     }
@@ -507,7 +627,8 @@ impl Elevation {
         contact: Some(shadow(1., 3., 0., 0.06, 0)),
         ambient: Some(shadow(12., 32., -4., 0.12, 0)),
     };
-    pub(crate) const LIQUID_POPUP: Self = Self {
+    #[doc(hidden)]
+    pub const LIQUID_POPUP: Self = Self {
         contact: Some(shadow(3., 5., 0., 0.045, 0)),
         ambient: Some(shadow(20., 24., 0., 0.105, 0)),
     };

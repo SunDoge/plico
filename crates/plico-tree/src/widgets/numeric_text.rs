@@ -69,7 +69,6 @@ impl NumericText<'_> {
         self
     }
 
-    #[track_caller]
     pub fn show(mut self, ui: &mut Ui<'_>) {
         self.animation.validate();
         self.now = ui.now();

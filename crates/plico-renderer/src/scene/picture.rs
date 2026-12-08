@@ -77,7 +77,7 @@ fn draw_artwork(
     device_scale: f64,
     art: Artwork<'_>,
 ) {
-    let (size, placement) = if let Some(svg) = art.svg {
+    let (size, mut placement) = if let Some(svg) = art.svg {
         (svg.size(), svg.placement)
     } else if let Some(image) = art.image {
         (image.size(), image.placement)
@@ -87,29 +87,15 @@ fn draw_artwork(
     let [w, h] = size.map(f64::from);
     let [x, y] = node.content_origin.map(f64::from);
     let [width, height] = node.content_size.map(f64::from);
-    if w <= 0. || h <= 0. || width <= 0. || height <= 0. {
-        return;
+    let bounds = Rect::new(x, y, x + width, y + height);
+    if node.paint.flags.contains(PaintFlags::IMAGE_COVER) {
+        placement.fit = plico::ImageFit::Cover;
     }
-    let fit = if node.paint.flags.contains(PaintFlags::IMAGE_COVER) {
-        plico::ImageFit::Cover
-    } else {
-        placement.fit
+    let Some(destination) = placement.destination(bounds, size) else {
+        return;
     };
-    let sx = width / w;
-    let sy = height / h;
-    let [sx, sy] = match fit {
-        plico::ImageFit::FillBox => [sx, sy],
-        plico::ImageFit::Contain => [sx.min(sy); 2],
-        plico::ImageFit::Cover => [sx.max(sy); 2],
-        plico::ImageFit::ScaleDown => [sx.min(sy).min(1.); 2],
-        plico::ImageFit::NaturalSize => [1.; 2],
-    };
-    let (dw, dh) = (w * sx, h * sy);
-    let [px, py] = placement.position.map(f64::from);
-    let left = x + (width - dw) * px;
-    let top = y + (height - dh) * py;
-    let destination = snap_box(Rect::new(left, top, left + dw, top + dh), device_scale);
-    let bounds = snap_box(Rect::new(x, y, x + width, y + height), device_scale);
+    let destination = snap_box(destination, device_scale);
+    let bounds = snap_box(bounds, device_scale);
     let visible = destination.intersect(bounds);
     if visible.width() <= 0. || visible.height() <= 0. {
         return;

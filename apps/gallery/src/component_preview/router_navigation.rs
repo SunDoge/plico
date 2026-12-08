@@ -6,18 +6,22 @@ use plico_tree::prelude::*;
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(Router::<Page>::default, |router, ui| {
-        let previous = router.current();
+        let previous = router.history.current();
         column().gap(12.).show(ui, |ui| {
             row().gap(6.).wrap(true).show(ui, |ui| {
-                back_button(ui, router);
-                forward_button(ui, router);
+                back_button(ui, &mut router.history);
+                forward_button(ui, &mut router.history);
             });
             row().gap(8.).show(ui, |ui| {
-                nav_menu(ui, router);
+                nav_menu(ui, &mut router.history);
             });
-            text(if router.current() == Page::Overview { "Project overview" } else { "Recent activity" }).show(ui);
+            column().size(280., 68.).show(ui, |ui| {
+                router.show(ui, |ui, page| {
+                    text(if page == Page::Overview { "Project overview" } else { "Recent activity" }).show(ui);
+                });
+            });
         });
-        if router.current() != previous {
+        if router.history.current() != previous {
             ui.request_rebuild();
         }
     });

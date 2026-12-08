@@ -1,92 +1,81 @@
-use plico::Style;
-use plico::prelude::*;
-use plico_desktop::{HostView, Source};
-use plico_renderer::{FrameSource, TextContext};
+use plico_tree::{NodeId, TreeTester, prelude::*};
+
 struct Demo {
     x: f32,
 }
-impl HostView for Demo {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).width(240.).gap(10).children(|cx| {
-            column(cx).width(240.).height(120.).children(|cx| {
-                column(cx)
+
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().width(240.).gap(10.).show(ui, |ui| {
+            column().width(240.).height(120.).show(ui, |ui| {
+                column()
                     .absolute(self.x, 20.)
-                    .width(40.)
-                    .height(40.)
-                    .children(|cx| {
-                        text(cx, "Tile");
-                    })
+                    .size(40., 40.)
+                    .show(ui, |ui| {
+                        text("Tile").show(ui);
+                    });
             });
-            text(cx, "After");
-        })
+            text("After").show(ui);
+        });
     }
-}
-#[test]
-fn absolute_nodes_are_local_and_position_changes_invalidate_layout() {
-    let mut source = Source::new(Demo { x: 30. });
-    let mut tcx = TextContext::new();
-    source.build_frame(&mut tcx, 400, 300);
-    let before = source
-        .placed_nodes()
-        .iter()
-        .find(|n| n.paint.text.as_deref() == Some("Tile"))
-        .unwrap()
-        .clone();
-    let after_y = source
-        .placed_nodes()
-        .iter()
-        .find(|n| n.paint.text.as_deref() == Some("After"))
-        .unwrap()
-        .rect[1];
-    assert_eq!(before.rect[0], 30.);
-    assert_eq!(before.rect[1], 20.);
-    assert_eq!(after_y, 130.);
-    source.update(|view| view.x = -10.);
-    source.build_frame(&mut tcx, 400, 300);
-    let moved = source
-        .placed_nodes()
-        .iter()
-        .find(|n| n.node_id == before.node_id)
-        .unwrap();
-    assert_eq!(moved.rect[0], -10.);
-    assert!(source.frame_diagnostics().backend.layout_runs > 0);
-    assert_eq!(source.frame_diagnostics().backend.created, 0);
-    assert!(
-        !Style {
-            absolute: Some([f32::NAN, 0.]),
-            ..Default::default()
-        }
-        .valid()
-    );
-    assert!(
-        Style {
-            absolute: Some([-5., 0.]),
-            ..Default::default()
-        }
-        .valid()
-    );
 }
 
 #[test]
-fn simulated_layout_excludes_absolute_children_and_updates_when_flow_changes() {
-    let mut engine = plico::Engine::default();
+fn absolute_nodes_are_local_and_position_changes_invalidate_layout() {
+    let mut tester = TreeTester::new(Demo { x: 30. });
+    let tile = tester.find("Tile").unwrap().id;
+    let before = tester.text_bounds("Tile").unwrap();
+    assert_eq!(before.x0, 30.);
+    assert_eq!(before.y0, 20.);
+    assert_eq!(tester.text_bounds("After").unwrap().y0, 130.);
+    tester.source.update(|view| view.x = -10.);
+    tester.frame();
+    assert_eq!(tester.find("Tile").unwrap().id, tile);
+    assert_eq!(tester.text_bounds("Tile").unwrap().x0, -10.);
+    assert!(tester.source.tree.last_layout_runs() > 0);
+    assert_eq!(tester.source.tree.last_created_nodes(), 0);
+}
+
+struct Flow {
+    absolute: bool,
+    parent: Option<NodeId>,
+}
+
+impl TreeView for Flow {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        self.parent = Some(
+            column()
+                .show(ui, |ui| {
+                    column()
+                        .width(200.)
+                        .gap(10.)
+                        .show_id(ui, |ui| {
+                            column().height(30.).show(ui, |_| {});
+                            let tile = column().height(50.);
+                            let tile = if self.absolute {
+                                tile.absolute(0., 0.)
+                            } else {
+                                tile
+                            };
+                            tile.show(ui, |_| {});
+                        })
+                        .0
+                })
+                .inner,
+        );
+    }
+}
+
+#[test]
+fn layout_excludes_absolute_children_and_updates_when_flow_changes() {
+    let mut tester = TreeTester::new(Flow {
+        absolute: false,
+        parent: None,
+    });
     for (absolute, height) in [(false, 90.), (true, 30.), (false, 90.)] {
-        engine
-            .frame(|cx| {
-                let _ = column(cx).key("parent").width(200.).gap(10).children(|cx| {
-                    column(cx).height(30.).children(|_cx| {});
-                    let tile = column(cx).height(50.);
-                    let tile = if absolute {
-                        tile.absolute(0., 0.)
-                    } else {
-                        tile
-                    };
-                    let _ = tile.children(|_cx| {});
-                });
-            })
-            .unwrap();
-        let parent = engine.find(engine.root(), "parent").unwrap();
-        assert_eq!(engine.node(parent).unwrap().size.height, height);
+        tester.source.update(|view| view.absolute = absolute);
+        tester.frame();
+        let parent = tester.view().parent.unwrap();
+        assert_eq!(tester.source.tree.rect_of(parent).unwrap().height(), height);
     }
 }

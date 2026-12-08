@@ -111,6 +111,7 @@ impl TreeView for ImmediateSettings {
     }
 
     #[rustfmt::skip]
+    #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.animations.advance(ui.now());
         self.animations.set_reduced(self.reduced_motion || ui.display_preferences().reduce_motion);
@@ -125,7 +126,7 @@ impl TreeView for ImmediateSettings {
                 && ui.viewport_width() >= 1000.,
         );
         row().size_full().align(Align::Stretch).background(Color::Surface).show(ui, |ui| {
-            self.sidebar(ui);
+            ui.component(|ui| self.sidebar(ui));
             column().width(0.).grow(1.).min_width(0.).height_full().padding(20.).gap(18.).show(ui, |ui| {
                 row().width_full().gap(10.).align(Align::Center).wrap(true).show(ui, |ui| {
                     text("PLICO / WORKSPACE").font_size(12.).color(Color::Muted).grow(1.).show(ui);
@@ -157,11 +158,11 @@ impl TreeView for ImmediateSettings {
                     }
                 });
                 match self.router.current() {
-                    Page::Overview => self.overview(ui),
-                    Page::Activity => self.activity(ui),
+                    Page::Overview => ui.component(|ui| self.overview(ui)),
+                    Page::Activity => ui.component(|ui| self.activity(ui)),
                     Page::Preferences => {
                         scroll().width_full().height(0.).grow(1.).gap(18.).show(ui, |ui| {
-                            self.preferences(ui);
+                            ui.component(|ui| self.preferences(ui));
                         });
                     }
                 }
@@ -207,6 +208,7 @@ impl ImmediateSettings {
     }
 
     #[rustfmt::skip]
+    #[component]
     fn overview(&mut self, ui: &mut Ui<'_>) {
         let content = ui.viewport_width() - self.animations.sidebar() - 40.;
         scroll().width_full().height(0.).grow(1.).gap(18.).show(ui, |ui| {
@@ -214,9 +216,9 @@ impl ImmediateSettings {
                 3
             } else if content >= 400. { 2 } else { 1 };
             grid().width_full().grid_columns(std::iter::repeat_n(Track::Fr(1.), tracks)).gap(12.).show(ui, |ui| {
-                stat(ui, "PROJECTS", "12", Some("4 workspaces active"));
-                stat(ui, "STORAGE", "2.4 GB", Some("Local demo data"));
-                stat(ui, "SYNC HEALTH", "98.6%", Some("Simulated workload"));
+                stat("PROJECTS", "12", Some("4 workspaces active")).show(ui);
+                stat("STORAGE", "2.4 GB", Some("Local demo data")).show(ui);
+                stat("SYNC HEALTH", "98.6%", Some("Simulated workload")).show(ui);
             });
             row().width_full().gap(16.).align(Align::Stretch).min_height(286.).show(ui, |ui| {
                 column().width(0.).grow(1.).min_width(0.).padding(18.).gap(14.).background(Color::Panel)
@@ -266,7 +268,7 @@ impl ImmediateSettings {
                         });
                 }
             });
-            panel(ui, None, None, |ui| {
+            panel(None, None, |ui| {
                 row().width_full().gap(10.).align(Align::Center).wrap(true).show(ui, |ui| {
                     text("Sync preview").font_size(18.).weight(650).grow(1.).show(ui);
                     if button("Run preview").icon(&icons::PLAY).primary().show(ui).clicked() {
@@ -282,7 +284,7 @@ impl ImmediateSettings {
                 progress_bar(ui, self.animations.progress());
                 fmt!("{}% complete", (self.animations.progress() * 100.).round() as u32).font_size(13.)
                     .color(Color::Muted).show(ui);
-            });
+            }).show(ui);
         });
     }
 
@@ -316,8 +318,9 @@ impl ImmediateSettings {
     }
 
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn preferences(&mut self, ui: &mut Ui<'_>) {
-        panel(ui, Some("Profile / 工作区"), None, |ui| {
+        panel(Some("Profile / 工作区"), None, |ui| {
             text("Workspace name").show(ui);
             text_input("Workspace name", &mut self.name).placeholder("Enter a name").width_full().height(36.).show(ui);
             fmt!("Current name: {}", self.name).color(Color::Muted).show(ui);
@@ -333,7 +336,7 @@ impl ImmediateSettings {
                     });
                 });
             }
-        });
+        }).show(ui);
         row().width_full().gap(12.).align(Align::Center).wrap(true).show(ui, |ui| {
             checkbox("Dark theme", &mut self.dark).show(ui);
             button("Disabled action").disabled(true).show(ui);

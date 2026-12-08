@@ -384,7 +384,8 @@ impl ValueChannel {
         self.moving || self.pending.is_some()
     }
 
-    pub(crate) fn velocity(self) -> f32 {
+    #[doc(hidden)]
+    pub fn velocity(self) -> f32 {
         self.velocity as f32
     }
 

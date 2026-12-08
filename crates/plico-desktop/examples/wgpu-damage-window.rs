@@ -63,7 +63,6 @@ impl TreeView for Demo {
     }
 }
 
-#[track_caller]
 #[rustfmt::skip]
 fn spinner(ui: &mut Ui<'_>, seconds: f64) {
     row().size(36., 36.).show(ui, |ui| {

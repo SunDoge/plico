@@ -133,7 +133,7 @@ impl WidgetSpec for Symbol<'_> {
 
 /// Declare a named square image at the current display's scale.
 /// An unavailable symbol draws the optional SVG or leaves the named box empty.
-#[track_caller]
+
 pub fn symbol(ui: &mut Ui<'_>, name: &str, options: SymbolOptions<'_>) {
     let font_size = ui.theme().metrics.font_size;
     let side = options

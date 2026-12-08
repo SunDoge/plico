@@ -29,10 +29,11 @@ impl Shell {
     }
 
     #[rustfmt::skip]
+    #[component]
     pub fn show(&mut self, ui: &mut Ui<'_>, page: impl FnOnce(&mut Ui<'_>, Page, i18n::Language)) {
         let before = (self.dark, self.large);
         row().size_full().align(Align::Stretch).show(ui, |ui| {
-            self.navigation.show(ui);
+            ui.component(|ui| self.navigation.show(ui));
             let catalog = i18n::catalog(self.navigation.language);
             let space = f32::from(ui.theme().metrics.spacing);
             column().width(0.).min_width(0.).grow(1.).padding_left(space * 6.).padding_y(space * 6.).gap(space * 4.)

@@ -162,3 +162,78 @@ fn submenu_preserves_a_diagonal_pointer_path_for_its_grace_period() {
         Some(control(&ui, SemanticRole::MenuItem, "Duplicate").id)
     );
 }
+
+#[test]
+fn menu_skips_disabled_commands_wraps_and_restores_focus_after_activation() {
+    use plico_renderer::{FrameSource, SemanticAction};
+
+    let mut ui = TreeTester::with_viewport(Demo::default(), Size::new(600., 400.));
+    let target = control(&ui, SemanticRole::Button, "Actions").id;
+    assert!(
+        ui.source
+            .handle_semantic_action(SemanticAction::Focus { target })
+    );
+    ui.frame();
+
+    for (opening_key, label) in [("ArrowDown", "Export"), ("ArrowUp", "Duplicate")] {
+        ui.press_key(opening_key);
+        let _ = control(&ui, SemanticRole::Menu, "Actions");
+        assert_eq!(
+            ui.semantics().focus,
+            Some(control(&ui, SemanticRole::MenuItem, label).id)
+        );
+        ui.press_key("Home");
+        ui.press_key("ArrowUp");
+        assert_eq!(
+            ui.semantics().focus,
+            Some(control(&ui, SemanticRole::MenuItem, "Duplicate").id)
+        );
+        assert_duplicate_highlight_paints_legibly(&mut ui);
+        ui.press_key("Enter");
+        assert_eq!(ui.view().chosen, Some("duplicate"));
+        assert!(!ui.view().open);
+        assert_eq!(ui.semantics().focus, Some(target));
+    }
+}
+
+fn assert_duplicate_highlight_paints_legibly(ui: &mut TreeTester<Demo>) {
+    use kurbo::{Point, Rect};
+    use peniko::Brush;
+    use plico_renderer::PaintCommand;
+    use plico_tree::style::resolve_color;
+
+    ui.advance(Duration::from_millis(350));
+    let [left, top, right, bottom] = control(ui, SemanticRole::MenuItem, "Duplicate")
+        .bounds
+        .map(f64::from);
+    let row = Rect::new(left, top, right, bottom);
+    let theme = ui.source.tree.theme();
+    let ink = resolve_color(theme, Color::OnAccent);
+    assert!(theme.contrast_ratio(Color::Accent, Color::OnAccent) >= 4.5);
+    assert!(
+        ui.scene
+            .flattened()
+            .commands
+            .iter()
+            .any(|command| match command {
+                PaintCommand::Paragraph { request, .. } => {
+                    request.text.as_ref() == "Duplicate"
+                        && request.color == ink.to_rgba8().to_u8_array()
+                }
+                PaintCommand::GlyphRun {
+                    brush: Brush::Solid(color),
+                    transform,
+                    glyphs,
+                    ..
+                } => {
+                    *color == ink
+                        && glyphs.first().is_some_and(|glyph| {
+                            row.contains(
+                                *transform * Point::new(f64::from(glyph.x), f64::from(glyph.y)),
+                            )
+                        })
+                }
+                _ => false,
+            })
+    );
+}

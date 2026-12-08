@@ -20,7 +20,7 @@ pub enum StorageError {
     Duplicate { name: String },
 }
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct StorageKey {
+pub struct StorageKey {
     pub path: Vec<PathKey>,
     pub scope: u64,
     pub name: String,
@@ -65,7 +65,7 @@ enum Slot {
     Transient(Box<dyn Any>),
 }
 #[derive(Default)]
-pub(crate) struct StateStorage {
+pub struct StateStorage {
     slots: HashMap<StorageKey, Slot>,
     changed: Rc<Cell<bool>>,
     resets: Vec<String>,
@@ -135,23 +135,32 @@ impl StateStorage {
         self.changed.replace(false)
     }
     pub fn snapshot(&self) -> Result<StateStorageSnapshot, StorageError> {
-        let entries = self
-            .slots
-            .iter()
-            .filter_map(|(key, slot)| {
-                let bytes = match slot {
-                    Slot::Saved(bytes) => bytes.clone(),
-                    Slot::Live(value) => value.encode().ok()?,
-                    Slot::Transient(_) => return None,
-                };
-                Some((key.clone(), bytes))
-            })
-            .collect::<Vec<_>>();
+        let mut entries = Vec::new();
+        for (key, slot) in &self.slots {
+            let bytes = match slot {
+                Slot::Saved(bytes) => bytes.clone(),
+                Slot::Live(value) => value.encode()?,
+                Slot::Transient(_) => continue,
+            };
+            entries.push((key.clone(), bytes));
+        }
         Ok(StateStorageSnapshot {
             version: 1,
             entries,
         })
     }
+    /// Export durable bytes after all slots are successfully encoded.
+    pub fn dump(&self) -> Result<Vec<u8>, StorageError> {
+        rmp_serde::to_vec_named(&self.snapshot()?).map_err(|source| StorageError::Encode { source })
+    }
+
+    /// Decode and validate bytes before replacing the live slots.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), StorageError> {
+        let snapshot =
+            rmp_serde::from_slice(bytes).map_err(|source| StorageError::Decode { source })?;
+        self.restore(snapshot)
+    }
+
     pub fn restore(&mut self, snapshot: StateStorageSnapshot) -> Result<(), StorageError> {
         if snapshot.version != 1 {
             return Err(StorageError::Version {

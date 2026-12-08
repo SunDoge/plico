@@ -215,7 +215,7 @@ impl GlassControls {
             liquid::tabs(ui, &mut self.tab, &["Overview", "Details", "Activity"], 88.);
             row().wrap(true).align(Align::Center).gap(12.).show(ui, |ui| {
                 liquid::glass_checkbox(ui, "Show labels", &mut self.checked);
-                switch("Highlight", &mut self.enabled).show(ui);
+                liquid::glass_switch(ui, "Highlight", &mut self.enabled);
                 liquid::glass_slider(ui, "Intensity", &mut self.level, 0.0..=100., 1., 164.);
             });
             row().wrap(true).align(Align::Center).gap(8.).show(ui, |ui| {

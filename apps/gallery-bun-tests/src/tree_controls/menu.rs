@@ -2,12 +2,12 @@
 
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
+use plico_renderer::testing::{native_menu_choice, native_menu_labels};
 use plico_renderer::{
     EffectCompletion, EffectRequest, FrameSource, SemanticAction, SemanticNode, SemanticRole,
     SemanticSnapshot,
     platform::{EffectPayload, EffectResult},
 };
-use plico_runtime::testing::{native_menu_choice, native_menu_labels};
 
 use super::{TreeSession, test_error};
 

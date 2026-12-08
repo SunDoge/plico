@@ -105,7 +105,6 @@ impl RangeSlider<'_> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> Response {
         let label = self.label;
         let before = (*self.low, *self.high);

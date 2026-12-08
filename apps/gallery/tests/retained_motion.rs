@@ -128,3 +128,29 @@ fn spring_overshoots_and_reduced_motion_places_share_tile_immediately() {
     assert!(right[0] > left[0]);
     assert!((width(right) - 120.).abs() < 0.01);
 }
+
+#[test]
+fn expanded_motion_card_fits_compact_viewport_with_large_text() {
+    for viewport_width in [640., 920.] {
+        let mut gallery = RetainedGallery::default();
+        gallery.shell.large = true;
+        gallery.shell.navigation.go(Page::Motion);
+        let mut ui = TreeTester::with_viewport(gallery, Size::new(viewport_width, 780.));
+        ui.click_button("Animate layout");
+        ui.advance(Duration::from_millis(240));
+
+        let (_, bounds) = geometry(&ui, "Animated layout");
+        assert!(bounds.iter().all(|value| value.is_finite()));
+        assert_eq!(width(bounds), 320.);
+        assert!(bounds[0] >= 0. && bounds[2] <= viewport_width, "{bounds:?}");
+
+        let tree = &ui.source.tree;
+        let mut mounted = vec![tree.root()];
+        while let Some(id) = mounted.pop() {
+            if let Some(rect) = tree.rect_of(id) {
+                assert!(rect.is_finite(), "{rect:?}");
+            }
+            mounted.extend(tree.mounted_children(id));
+        }
+    }
+}

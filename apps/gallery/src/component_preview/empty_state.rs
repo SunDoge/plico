@@ -4,6 +4,7 @@
 use plico_tree::prelude::*;
 
 #[rustfmt::skip]
+#[plico_tree::component]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(
         || false,
@@ -12,7 +13,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 text("Project created").show(ui);
             } else {
                 let clicked = column().width_full().max_width(350.).show(ui, |ui| {
-                    empty_state(ui, "No projects", "Start by adding a project.", Some("Add project"))
+                    empty_state("No projects", "Start by adding a project.", Some("Add project")).show(ui)
                 }).inner;
                 if clicked {
                     *created = true;

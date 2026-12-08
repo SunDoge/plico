@@ -6,7 +6,7 @@ use crate::{
 };
 
 /// Paint a glass backdrop that fills its enclosing positioned widget.
-#[track_caller]
+
 #[rustfmt::skip]
 pub fn glass_surface(
     ui: &mut Ui<'_>,
@@ -19,7 +19,6 @@ pub fn glass_surface(
     })
 }
 
-#[track_caller]
 pub(super) fn glass_control_surface(
     ui: &mut Ui<'_>,
     glass: LiquidGlass,
@@ -32,9 +31,8 @@ pub(super) fn glass_control_surface(
     })
 }
 
-#[track_caller]
 #[rustfmt::skip]
-fn paint_glass(
+pub(super) fn paint_glass(
     ui: &mut Ui<'_>,
     glass: LiquidGlass,
     radius: f32,
@@ -50,7 +48,7 @@ fn paint_glass(
         }
         let surface = resolve(ui, glass);
         let asset = liquid_glass_shader().prefilter_backdrop(surface.blur_sigma);
-        shader(&asset).absolute(0., 0.).size_full().paint_outset(surface.outset).animated(surface.animated)
-            .values(&surface.values).show(ui)
+        shader(&asset).absolute(0., 0.).size_full().paint_outset(surface.outset, surface.outset)
+            .animated(surface.animated).values(&surface.values).show(ui)
     }).inner
 }

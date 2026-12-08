@@ -12,14 +12,21 @@ use crate::{
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Face {
-    Rating { count: u8, side: f64, gap: f64 },
+    Rating {
+        count: u8,
+        side: f64,
+        gap: f64,
+        unstyled: bool,
+    },
     Stepper,
 }
 
 impl Face {
     pub(super) fn size(self, metrics: Metrics) -> Size {
         match self {
-            Self::Rating { count, side, gap } => Size::new(
+            Self::Rating {
+                count, side, gap, ..
+            } => Size::new(
                 (f64::from(count) * side + f64::from(count.saturating_sub(1)) * gap) as f32,
                 side as f32,
             ),
@@ -35,7 +42,9 @@ impl Face {
             return None;
         }
         match self {
-            Self::Rating { count, side, gap } => {
+            Self::Rating {
+                count, side, gap, ..
+            } => {
                 let pitch = side + gap;
                 let index = (point.x / pitch).floor() as u8;
                 if index >= count || point.x - f64::from(index) * pitch >= side {
@@ -51,7 +60,10 @@ impl Face {
     pub(super) fn paint(self, cx: &PaintCx<'_>, scene: &mut Scene, control: &DiscreteControl) {
         let rect = cx.rect();
         match self {
-            Self::Rating { count, side, gap } => {
+            Self::Rating { unstyled: true, .. } => {}
+            Self::Rating {
+                count, side, gap, ..
+            } => {
                 let hovered = control.hovered.filter(|_| cx.hovered());
                 let filled = hovered.unwrap_or(control.range.value as u8);
                 let ink = resolve_color(cx.theme(), Color::Warning)

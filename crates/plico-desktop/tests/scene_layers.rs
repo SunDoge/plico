@@ -1,108 +1,135 @@
-use plico::prelude::*;
-use plico_desktop::{HostView, Source};
+use plico::materials::BackdropBlur;
 use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_tree::prelude::*;
 
 struct Layers {
     changed: bool,
 }
-impl HostView for Layers {
-    #[component]
-    #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).width(300).height(200).clip(true).opacity(0.8) + |cx| {
-            row(cx).width(200).height(60).clip(true).opacity(0.7)
-                .background(if self.changed { Color::Accent } else { Color::Panel }) + |cx|
-            {
-                text(cx, "Nested text");
-            };
-            text(cx, "Sibling inside outer clip");
-        };
-        text(cx, "Outside both clips");
+
+impl TreeView for Layers {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().show(ui, |ui| {
+            column()
+                .size(300., 200.)
+                .clip(true)
+                .opacity(0.8)
+                .show(ui, |ui| {
+                    row()
+                        .size(200., 60.)
+                        .clip(true)
+                        .opacity(0.7)
+                        .background(if self.changed {
+                            Color::Accent
+                        } else {
+                            Color::Panel
+                        })
+                        .show(ui, |ui| {
+                            text("Nested text").show(ui);
+                        });
+                    text("Sibling inside outer clip").show(ui);
+                });
+            text("Outside both clips").show(ui);
+        });
     }
 }
 
 #[test]
 fn scene_rebuilds_preserve_nested_layers_and_siblings() {
-    let mut source = Source::with_clock(Layers { changed: false }, plico::VirtualClock::default());
+    const SIZE: (u32, u32) = (480, 360);
+    let mut source = TreeSource::new(Layers { changed: false });
     let mut text = TextContext::new();
     let mut rebuilt = Scene::new();
     source
-        .render_frame(&mut rebuilt, &mut text, (480, 360), 1.)
+        .render_frame(&mut rebuilt, &mut text, SIZE, 1.)
         .unwrap();
-    for (index, scale) in [1., 2., 2., 1.].into_iter().enumerate() {
+    let before =
+        plico_shell::renderer::render_to_image(&rebuilt, SIZE.0, SIZE.1, source.base_color())
+            .unwrap();
+    for scale in [1., 2., 2., 1.] {
         source.update(|view| view.changed = !view.changed);
         source
-            .render_frame(&mut rebuilt, &mut text, (480, 360), scale)
+            .render_frame(&mut rebuilt, &mut text, SIZE, scale)
             .unwrap();
-        if matches!(index, 1 | 3) {
-            assert_eq!(
-                source.frame_diagnostics().backend.scene_builds,
-                1,
-                "DPI changed"
-            );
-        }
-        let nodes = source.build_frame(&mut text, 480, 360);
+        assert!(source.tree.last_paint_runs() > 0);
+
         let mut reference = Scene::new();
-        plico_renderer::scene::build_scene_scaled_layers(
-            &mut reference,
-            &[&nodes],
-            &mut text,
-            480,
-            360,
-            source.base_color(),
-            scale,
+        TreeSource::new(Layers {
+            changed: source.view().changed,
+        })
+        .render_frame(&mut reference, &mut TextContext::new(), SIZE, scale)
+        .unwrap();
+        let topology = |scene: &Scene| {
+            scene
+                .flattened()
+                .commands
+                .iter()
+                .map(std::mem::discriminant)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(topology(&rebuilt), topology(&reference));
+        let (width, height) = (
+            (SIZE.0 as f64 * scale) as u32,
+            (SIZE.1 as f64 * scale) as u32,
         );
-        assert_eq!(rebuilt.commands.as_slice(), reference.commands.as_slice());
-        let actual =
-            plico_shell::renderer::render_to_image(&rebuilt, 480, 360, source.base_color())
-                .unwrap();
-        let expected =
-            plico_shell::renderer::render_to_image(&reference, 480, 360, source.base_color())
-                .unwrap();
-        assert_eq!(actual.as_raw(), expected.as_raw());
+        let render = |scene: &Scene| {
+            plico_shell::renderer::render_to_image(scene, width, height, source.base_color())
+                .unwrap()
+        };
+        assert_eq!(render(&rebuilt).as_raw(), render(&reference).as_raw());
     }
+    let after =
+        plico_shell::renderer::render_to_image(&rebuilt, SIZE.0, SIZE.1, source.base_color())
+            .unwrap();
+    assert_eq!(after.as_raw(), before.as_raw());
 }
 
 #[test]
-fn unchanged_backdrop_is_reencoded_when_its_prefix_changes() {
+fn unchanged_backdrop_samples_the_updated_prefix() {
     struct Backdrop(bool);
-    impl HostView for Backdrop {
-        fn show(&mut self, cx: &mut UiContext) {
-            column(cx)
-                .width(80)
-                .height(40)
-                .background(if self.0 { Color::Accent } else { Color::Panel })
-                .children(|_| {});
-            column(cx)
-                .width(80)
-                .height(40)
-                .backdrop_blur(8.)
-                .children(|cx| {
-                    text(cx, "Glass");
+    impl TreeView for Backdrop {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().size(200., 200.).show(ui, |ui| {
+                box_()
+                    .absolute(0., 0.)
+                    .size(68., 90.)
+                    .background(if self.0 { Color::Accent } else { Color::Panel })
+                    .show(ui);
+                backdrop_blur(BackdropBlur {
+                    radius: 8.,
+                    tint: Color::Surface,
+                    tint_opacity: 0.,
+                })
+                .absolute(30., 20.)
+                .size(100., 40.)
+                .show(ui)
+                .unwrap();
+                row().absolute(40., 28.).show(ui, |ui| {
+                    text("Glass").show(ui);
                 });
+            });
         }
     }
-    let mut source = Source::with_clock(Backdrop(false), plico::VirtualClock::default());
+
+    let mut source = TreeSource::new(Backdrop(false));
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     source
         .render_frame(&mut scene, &mut text, (200, 200), 1.)
         .unwrap();
+    let before = scene.clone();
     source.update(|view| view.0 = true);
     source
         .render_frame(&mut scene, &mut text, (200, 200), 1.)
         .unwrap();
-    assert_eq!(source.frame_diagnostics().backend.scene_builds, 1);
-    let nodes = source.build_frame(&mut text, 200, 200);
+    assert_eq!(source.tree.last_layout_runs(), 0);
     let mut full = Scene::new();
-    plico_renderer::scene::build_scene_scaled_layers(
-        &mut full,
-        &[&nodes],
-        &mut text,
-        200,
-        200,
-        source.base_color(),
-        1.,
-    );
-    assert_eq!(scene.commands.as_slice(), full.commands.as_slice());
+    TreeSource::new(Backdrop(true))
+        .render_frame(&mut full, &mut TextContext::new(), (200, 200), 1.)
+        .unwrap();
+    let render = |scene: &Scene| {
+        plico_shell::renderer::render_to_image(scene, 200, 200, source.base_color()).unwrap()
+    };
+    let actual = render(&scene);
+    assert_eq!(actual.as_raw(), render(&full).as_raw());
+    assert_ne!(actual.get_pixel(70, 45), render(&before).get_pixel(70, 45));
 }

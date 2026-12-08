@@ -77,6 +77,8 @@ pub use masonry::{MasonryLayout, MasonrySlot};
 mod storage;
 pub use calendar::{CalendarDate, CalendarMode, CalendarState, WeekStart};
 pub use local::LocalState;
+#[doc(hidden)]
+pub use storage::{StateStorage, StorageKey};
 pub use storage::{StateStorageSnapshot, StorageError};
 mod calendar;
 pub mod effects;
@@ -116,6 +118,8 @@ pub use visibility::VisibleRegion;
 mod virtual_list;
 #[doc(hidden)]
 pub use virtual_list::VariableHeights;
+#[doc(hidden)]
+pub use virtual_list::row_snap::{RowSnapGeometry, SnapTargets};
 pub use virtual_list::{VariableVirtualList, VirtualList, VirtualListResponse};
 mod decimal;
 pub use decimal::DecimalDraft;
@@ -158,11 +162,13 @@ pub use model::{
     Align, BoxShadow, Changes, Color, CornerRadii, CubicBezier, Easing, FocusAxis, FontFamily,
     FrameDelta, FrameError, FrameStats, ImplicitKey, Justify, Key, Kind, LinearGradient, Motion,
     NodeChange, NodeRef, Presentation, Size, SliderSpec, SliderThumb, Snap, Style, StyleDiff,
-    StyleProperties, TextSpan, UnmatchedPaths, WidgetRole,
+    StyleProperties, TextSpan, WidgetRole,
 };
 #[doc(hidden)]
 pub use model::{JoinedEdge, TableColumnControl};
-pub use plico_macros::{Route, component, text};
+#[doc(hidden)]
+pub use plico_macros::legacy_component as component;
+pub use plico_macros::{Route, text};
 pub use router::{BackGesture, DEFAULT_HISTORY_LIMIT, Route, Router, RouterTransition, RouterView};
 pub use snapshot::{PathKey, ViewNode};
 pub use theme::{Metrics, Theme, Tone};

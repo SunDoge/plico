@@ -25,8 +25,8 @@ struct ViewState {
 }
 
 impl Patterns {
-    #[track_caller]
     #[rustfmt::skip]
+    #[plico_tree::component]
     pub(crate) fn show_retained(
         &mut self,
         ui: &mut Ui<'_>,
@@ -59,7 +59,7 @@ impl Patterns {
                     });
                 });
             });
-            toast_viewport(ui, &mut self.toasts);
+            toast_viewport(&mut self.toasts).show(ui);
             let choices = ["Cancel", "Delete"].map(AlertButton::new);
             match alert_dialog(ui, &mut view.alert, "Delete notes?", "You can't undo this.", &choices) {
                 Some(AlertChoice::Action(1)) => { self.deleted += 1; ui.request_rebuild(); }
@@ -72,6 +72,7 @@ impl Patterns {
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn actions(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
     use plico::widgets::ToastKind;
     use plico::{ContextMenuCommand, ContextMenuItem};
@@ -152,7 +153,7 @@ fn actions(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
             }
         }
     });
-    panel(ui, Some("Formatting toolbar"), None, |ui| {
+    panel(Some("Formatting toolbar"), None, |ui| {
         toolbar().aria_label("Formatting").show(ui, |ui| {
             toggle_button("Bold", &mut state.formatting.0).show(ui);
             toggle_button("Accent", &mut state.formatting.1).show(ui);
@@ -162,9 +163,10 @@ fn actions(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
             text("The quick brown fox jumps over the lazy dog.").weight(if state.formatting.0 { 700 } else { 400 })
                 .color(if state.formatting.1 { Color::Accent } else { Color::Foreground }).show(ui);
         }
-    });
+    }).show(ui);
 }
 
+#[plico_tree::component]
 fn overview(ui: &mut Ui<'_>, state: &Patterns) {
     let [title, body] = match state.tab {
         1 => [
@@ -180,12 +182,13 @@ fn overview(ui: &mut Ui<'_>, state: &Patterns) {
             "Click a tab above to switch between the desktop patterns.",
         ],
     };
-    panel(ui, Some(title), Some(body), |_| {});
+    panel(Some(title), Some(body), |_| {}).show(ui);
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn indicators(ui: &mut Ui<'_>, state: &mut Patterns) {
-    panel(ui, Some("Navigation and indicators"), None, |ui| {
+    panel(Some("Navigation and indicators"), None, |ui| {
         if let Some(chosen) = breadcrumbs(&["Macintosh HD", "Users", "ada", "Documents"]).show(ui) {
             state.crumb = chosen;
             ui.request_rebuild();
@@ -222,12 +225,13 @@ fn indicators(ui: &mut Ui<'_>, state: &mut Patterns) {
             stepper(ui, "Copies", &mut state.copies, 1.0..=99., 1.);
             text_fmt(format_args!("{:.0} copies", state.copies)).show(ui);
         });
-    });
+    }).show(ui);
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn scrolling(ui: &mut Ui<'_>, state: &mut Patterns) {
-    panel(ui, Some("Sticky header"), None, |ui| {
+    panel(Some("Sticky header"), None, |ui| {
         column().width_full().gap(2.).show(ui, |ui| {
             row().width_full().height(28.).padding_x(8.).align(Align::Center).background(Color::Control).show(ui, |ui| {
                 text("Pinned section").weight(650).show(ui);
@@ -240,20 +244,19 @@ fn scrolling(ui: &mut Ui<'_>, state: &mut Patterns) {
                 }
             });
         });
-    });
-    panel(ui, Some("Scroll snapping"), None, |ui| {
-        scroll().axis(ScrollAxis::Horizontal).width_full().height(96.).gap(12.).snap_interval(212.)
+    }).show(ui);
+    panel(Some("Scroll snapping"), None, |ui| {
+        scroll().axis(ScrollAxis::Horizontal).width_full().height(96.).gap(12.).snap(Snap::Mandatory)
             .aria_label("Snap pages").show(ui, |ui| {
-                for page in 0..6 {
-                    column().key(page).size(200., 80.).padding(12.).radius(8.).background(Color::Control)
-                        .show(ui, |ui| {
-                            text_fmt(format_args!("Page {}", page + 1)).weight(650).show(ui);
-                        });
-                }
-            });
-    });
+            for page in 0..6 {
+                column().key(page).size(200., 80.).padding(12.).radius(8.).background(Color::Control)
+                    .snap_align(Align::Start).show(ui, |ui| {
+                    text_fmt(format_args!("Page {}", page + 1)).weight(650).show(ui);
+                });
+            }
+        });
+    }).show(ui);
     panel(
-        ui,
         Some("Pull to refresh"),
         Some("Pull down from the top of the list, then release."),
         |ui| {
@@ -277,9 +280,8 @@ fn scrolling(ui: &mut Ui<'_>, state: &mut Patterns) {
                 });
             }
         },
-    );
+    ).show(ui);
     panel(
-        ui,
         Some("Resizable split"),
         Some("Drag or use the arrow keys. Double-click the divider to reset."),
         |ui| {
@@ -297,31 +299,32 @@ fn scrolling(ui: &mut Ui<'_>, state: &mut Patterns) {
                 },
             );
         },
-    );
+    ).show(ui);
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn drag_surface(ui: &mut Ui<'_>, state: &mut Patterns) {
     panel(
-        ui,
         Some("Drag surface"),
         Some("Hold the pointer down and move it: the dot follows the drag."),
         |ui| {
             let drag = drag_area("Move marker").width_full().height(120.).radius(8.).background(Color::Surface)
                 .align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                    row().size(14., 14.).radius(7.).background(Color::Accent)
-                        .translate(state.dot.0 as f32, state.dot.1 as f32).show(ui, |_| {});
-                });
+                row().size(14., 14.).radius(7.).background(Color::Accent)
+                    .translate(state.dot.0 as f32, state.dot.1 as f32).show(ui, |_| {});
+            });
             if drag.delta != (0., 0.) {
                 state.dot.0 += drag.delta.0;
                 state.dot.1 += drag.delta.1;
                 ui.request_rebuild();
             }
         },
-    );
+    ).show(ui);
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn native_transfer(ui: &mut Ui<'_>, state: &mut Patterns) {
     use plico::{DropData, DropFormat, NativeDragOptions, NativeDragOutcome, transfer};
     use std::sync::OnceLock;
@@ -335,20 +338,20 @@ fn native_transfer(ui: &mut Ui<'_>, state: &mut Patterns) {
         transfer::Data::new([transfer::Item::new([text, html]).unwrap()])
     });
 
-    panel(ui, Some("Drag between applications"), None, |ui| {
+    panel(Some("Drag between applications"), None, |ui| {
         row().width_full().gap(8.).show(ui, |ui| {
             drag_area("Drag to another app").padding(12.).radius(8.).background(Color::Control)
                 .native_drag(notes.clone(), NativeDragOptions::default()).show(ui, |ui, response| {
-                    if let Some(outcome) = response.outcome {
-                        state.native_drag_result = Some(match outcome {
-                            NativeDragOutcome::Dropped(_) => "Release notes sent".into(),
-                            NativeDragOutcome::Canceled => "Drag canceled".into(),
-                            NativeDragOutcome::Failed(error) => error,
-                        });
-                    }
-                    text("Drag to another app").color(if response.dragging { Color::Muted } else { Color::Foreground })
-                        .show(ui);
-                });
+                if let Some(outcome) = response.outcome {
+                    state.native_drag_result = Some(match outcome {
+                        NativeDragOutcome::Dropped(_) => "Release notes sent".into(),
+                        NativeDragOutcome::Canceled => "Drag canceled".into(),
+                        NativeDragOutcome::Failed(error) => error,
+                    });
+                }
+                text("Drag to another app").color(if response.dragging { Color::Muted } else { Color::Foreground })
+                    .show(ui);
+            });
             native_drop_target(
                 &[
                     DropFormat::Text,
@@ -379,5 +382,5 @@ fn native_transfer(ui: &mut Ui<'_>, state: &mut Patterns) {
         if let Some(status) = &state.native_drag_result {
             text(status.as_str()).ellipsis(true).color(Color::Muted).show(ui);
         }
-    });
+    }).show(ui);
 }

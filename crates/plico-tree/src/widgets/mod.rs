@@ -43,7 +43,8 @@ mod image_flight;
 mod indicator;
 pub mod input;
 mod inset_shadow;
-mod inspector;
+pub(crate) mod inspector;
+mod intrinsic_table;
 pub mod kit;
 pub mod liquid;
 mod loading;
@@ -55,7 +56,9 @@ mod navigation;
 mod number_input;
 mod numeric_text;
 pub mod overlay;
+mod overlay_presence;
 pub mod overlays;
+mod panel_glass;
 mod picture_motion;
 mod popup;
 mod range_slider;
@@ -75,6 +78,7 @@ pub mod svg;
 pub mod text;
 mod time_input;
 pub mod toggle;
+pub(crate) mod toggle_group;
 pub(crate) mod toolbar;
 mod tree;
 mod virtual_grid;
@@ -101,7 +105,7 @@ pub use data_table::{DataTable, Outline, OutlineTable, data_table, outline, outl
 pub use date_input::{DateInput, date_input};
 pub use decimal_input::{DecimalInput, decimal_input};
 pub use disclosure::{Accordion, Disclosure, accordion, accordion_item, collapsible};
-pub use discrete_control::{rating, stepper};
+pub use discrete_control::{rating, rating_base, stepper};
 pub use drag::{
     DragArea, DragAreaResponse, DragEnd, DragSource, DraggableBox, DropTargetResponse,
     NativeDragArea, SpringDragState, drag_area, drag_drop_scope, drag_source, draggable_box,
@@ -130,7 +134,10 @@ pub use input::{
     text_input,
 };
 pub use inset_shadow::{InsetShadow, inset_shadow};
-pub use inspector::inspector;
+pub use inspector::{InspectorControls, inspector};
+pub use intrinsic_table::{
+    IntrinsicTable, IntrinsicTableCells, IntrinsicTableRows, intrinsic_table,
+};
 pub use kit::{
     TableColumn, Tag, chip, empty_state, panel, skeleton, stat, table_header, table_row, tag, toast,
 };
@@ -147,10 +154,10 @@ pub use number_input::{NumberInput, number_input};
 pub use numeric_text::{NumericText, numeric_text};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use overlays::{ToggleButton, toast_host, toast_viewport, toggle_button};
-pub use popup::{AnchoredPopover, anchored_popover};
+pub use popup::{AnchoredPopover, anchored_popover, popover_at};
 pub use range_slider::{RangeSlider, range_slider};
 pub use reveal::{Reveal, reveal};
-pub use scroll::{Scroll, ScrollAxis, ScrollWidget, scroll};
+pub use scroll::{Scroll, ScrollAxis, ScrollWidget, VirtualListSnap, VirtualSnapTargets, scroll};
 pub use search::{FindAction, FindBar, SearchField, find_bar, search_field};
 pub use select::{Select, SelectOption, select};
 pub use selection::{Selection, radio_group, segmented, tabs};
@@ -165,12 +172,14 @@ pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
 pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
 pub use time_input::{TimeInput, time_input};
 pub use toggle::{CheckboxValue, Toggle, ToggleWidget, checkbox, switch};
+pub use toggle_group::{ToggleGroup, toggle_group};
 pub use toolbar::{Toolbar, toolbar};
+pub(crate) use tree::{TreeItemWidget, TreeWidget};
 pub use tree::{tree, tree_item, tree_with_label};
 pub use virtual_grid::{VirtualGridView, virtual_grid_view};
 pub use virtual_list::{
     VariableVirtualListOptions, variable_virtual_list, variable_virtual_list_with_options,
-    virtual_list, virtual_list_keyed,
+    virtual_list, virtual_list_fill, virtual_list_keyed, virtual_list_with_snap,
 };
 
 pub mod web_view;

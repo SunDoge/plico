@@ -67,7 +67,7 @@ impl ContextMenu<'_> {
     }
 
     /// Declare the target and return a command selected by menu or scoped shortcut.
-    #[track_caller]
+
     pub fn show<A: Copy + Hash, R>(
         self,
         ui: &mut Ui<'_>,
@@ -142,6 +142,7 @@ impl ContextMenu<'_> {
                         MenuLayout {
                             direction,
                             width: self.width,
+                            glass: false,
                         },
                         items,
                     );

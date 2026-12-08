@@ -64,7 +64,6 @@ impl<'a> EditableText<'a> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> EditableTextResponse {
         let key = self.key;
         if let Some(key) = key {
@@ -74,7 +73,6 @@ impl<'a> EditableText<'a> {
         }
     }
 
-    #[track_caller]
     fn show_local(self, ui: &mut Ui<'_>) -> EditableTextResponse {
         ui.local(Edit::default, |state, ui| {
             if self.disabled {

@@ -2,7 +2,6 @@
 #![cfg(all(feature = "wgpu", target_os = "linux"))]
 use gallery::{Page, i18n::Language, retained_gallery::RetainedGallery};
 use plico::{Route, VirtualClock};
-use plico_desktop::Source;
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::TreeSource;
 use plico_wgpu::Renderer;
@@ -458,47 +457,170 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn liquid_controls_present_while_the_lenses_are_deforming() {
-    use plico::{UiContext, widgets::liquid};
+    use plico_renderer::{
+        Modifiers, PaintCommand, Point, PointerButton, PointerEvent, PointerPhase,
+        PointerProperties, SemanticRole, UiEvent,
+    };
+    use plico_tree::{Size, TreeTester, prelude::*};
+
     struct Controls {
         action: liquid::ActionState,
         level: f64,
     }
-    impl plico_desktop::HostView for Controls {
-        fn show(&mut self, cx: &mut UiContext) {
-            liquid::action_button(cx, "Deploy", self.action);
-            liquid::glass_slider(cx, "Brightness", &mut self.level, 0.0..=100., 1., 200.);
+
+    impl TreeView for Controls {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column()
+                .size_full()
+                .padding(16.)
+                .gap(12.)
+                .align(Align::Start)
+                .show(ui, |ui| {
+                    liquid::action_button(ui, "Deploy", self.action);
+                    liquid::glass_slider(ui, "Brightness", &mut self.level, 0.0..=100., 1., 200.);
+                });
         }
     }
-    let clock = VirtualClock::default();
-    let mut source = Source::with_clock(
+
+    let mut ui = TreeTester::with_viewport(
         Controls {
             action: liquid::ActionState::Idle,
             level: 40.,
         },
-        clock.clone(),
+        Size::new(360., 190.),
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut text = TextContext::new();
-    renderer.configure_text(&mut text, 1.).unwrap();
-    let mut scene = Scene::new();
-    for (action, level) in [
-        (liquid::ActionState::Idle, 40.),
-        (liquid::ActionState::Idle, 90.),
-        (liquid::ActionState::Pending, 90.),
-        (liquid::ActionState::Success, 90.),
-    ] {
-        source.update(|view| {
-            view.action = action;
-            view.level = level;
-        });
-        for delta in [0, 12, 24, 48, 300] {
-            clock.advance(Duration::from_millis(delta)).unwrap();
-            source
-                .render_frame(&mut scene, &mut text, (320, 160), 1.)
-                .unwrap();
-            renderer
-                .render_scene(&scene, [320, 160], [1.; 4], true)
-                .unwrap();
-        }
+    renderer.configure_text(&mut ui.text, 1.).unwrap();
+    ui.frame();
+
+    let render = |renderer: &mut Renderer, scene: &Scene| {
+        renderer
+            .render_scene(scene, [360, 190], [1.; 4], true)
+            .unwrap()
+    };
+    let slider = |ui: &mut TreeTester<Controls>| {
+        ui.semantics()
+            .node_by_role(SemanticRole::Slider, "Brightness", None)
+            .unwrap()
+            .clone()
+    };
+    let thumb = |scene: &Scene| {
+        scene
+            .flattened()
+            .commands
+            .into_iter()
+            .find_map(|command| match command {
+                PaintCommand::Shader { effect, transform }
+                    if effect.values().get(13) == Some(&7.) =>
+                {
+                    Some((
+                        transform.as_coeffs()[4],
+                        effect.logical_size(),
+                        effect.values()[23],
+                    ))
+                }
+                _ => None,
+            })
+            .expect("glass slider control-lens draw")
+    };
+    let optics = |scene: &Scene| {
+        scene
+            .flattened()
+            .commands
+            .into_iter()
+            .find_map(|command| match command {
+                PaintCommand::Shader { effect, .. } if effect.values().get(24) == Some(&1.) => {
+                    Some(effect.values()[11])
+                }
+                _ => None,
+            })
+            .expect("glass action droplet draw")
+    };
+    let initial = render(&mut renderer, &ui.scene);
+    let (_, resting, rest_bend) = thumb(&ui.scene);
+    let [left, top, right, bottom] = slider(&mut ui).bounds;
+    let left = f64::from(left);
+    let right = f64::from(right);
+    let width = right - left;
+    let y = f64::from((top + bottom) * 0.5);
+    let grab = left + width * 0.4 + 14.;
+    let pointer = |ui: &mut TreeTester<Controls>, phase: PointerPhase, x| {
+        ui.source.dispatch(
+            &mut ui.text,
+            UiEvent::Pointer(PointerEvent {
+                phase,
+                position: Point { x, y },
+                button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+                buttons: if phase == PointerPhase::Up { 0 } else { 1 },
+                modifiers: Modifiers::empty(),
+                properties: PointerProperties::default(),
+            }),
+        );
+        ui.frame();
+    };
+
+    pointer(&mut ui, PointerPhase::Down, grab);
+    assert_eq!(
+        slider(&mut ui).numeric_value,
+        Some(40.),
+        "off-center grab jumped"
+    );
+    ui.advance(Duration::from_millis(60));
+    let (_, pressed, bend) = thumb(&ui.scene);
+    assert!(pressed[0] > resting[0] && pressed[1] > resting[1]);
+    assert!(bend > rest_bend);
+    assert!(render(&mut renderer, &ui.scene) != initial);
+
+    pointer(&mut ui, PointerPhase::Move, grab + width * 0.25);
+    assert_eq!(slider(&mut ui).numeric_value, Some(65.));
+    for x in [left - 15., right + 15.] {
+        pointer(&mut ui, PointerPhase::Move, x);
+        ui.advance(Duration::from_millis(200));
+        let (thumb_x, [thumb_width, _], _) = thumb(&ui.scene);
+        assert!(thumb_x >= left - 0.01);
+        assert!(thumb_x + f64::from(thumb_width) <= right + 0.01);
+        assert_eq!(
+            slider(&mut ui).numeric_value,
+            Some(if x < left { 0. } else { 100. })
+        );
+        render(&mut renderer, &ui.scene);
     }
+    pointer(&mut ui, PointerPhase::Up, right + 15.);
+    assert!(ui.settle_for(180, Duration::from_millis(16)));
+    let (_, settled, bend) = thumb(&ui.scene);
+    assert!(
+        settled
+            .into_iter()
+            .zip(resting)
+            .all(|(a, b)| (a - b).abs() <= 1.)
+    );
+    assert_eq!(bend, rest_bend);
+
+    let tap = left + width * 0.05;
+    pointer(&mut ui, PointerPhase::Down, tap);
+    pointer(&mut ui, PointerPhase::Up, tap);
+    assert_eq!(slider(&mut ui).numeric_value, Some(5.));
+    ui.press_key("ArrowRight");
+    assert_eq!(slider(&mut ui).numeric_value, Some(6.));
+    assert!(ui.settle_for(180, Duration::from_millis(16)));
+
+    let separated = optics(&ui.scene);
+    ui.source
+        .update(|view| view.action = liquid::ActionState::Pending);
+    ui.frame();
+    for _ in 0..10 {
+        ui.advance(Duration::from_millis(16));
+        render(&mut renderer, &ui.scene);
+    }
+    assert!(optics(&ui.scene) < separated, "action lenses did not merge");
+    assert!(ui.find("Deploy").unwrap().disabled);
+    let spinning = render(&mut renderer, &ui.scene);
+    ui.advance(Duration::from_millis(32));
+    assert!(render(&mut renderer, &ui.scene) != spinning);
+
+    ui.source
+        .update(|view| view.action = liquid::ActionState::Success);
+    ui.frame();
+    assert!(ui.settle_for(220, Duration::from_millis(16)));
+    render(&mut renderer, &ui.scene);
 }

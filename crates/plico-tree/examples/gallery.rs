@@ -107,9 +107,9 @@ impl TreeView for Gallery {
 
 impl Gallery {
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn controls_page(&mut self, ui: &mut Ui<'_>) {
         panel(
-            ui,
             Some("Buttons & Badges"),
             Some("Zero-lifetime owned builders"),
             |ui| {
@@ -128,16 +128,16 @@ impl Gallery {
                 });
                 segmented(&mut self.segment, &["Compact", "Standard", "Spacious"]).show(ui);
                 row().gap(8.).align(Align::Center).show(ui, |ui| {
-                    if chip(ui, "Pinned", self.chip_a) {
+                    if chip("Pinned", self.chip_a).show(ui) {
                         self.chip_a = !self.chip_a;
                     }
-                    if chip(ui, "Verified", self.chip_b) {
+                    if chip("Verified", self.chip_b).show(ui) {
                         self.chip_b = !self.chip_b;
                     }
                 });
             },
-        );
-        panel(ui, Some("Inputs, Toggles & Sliders"), None, |ui| {
+        ).show(ui);
+        panel(Some("Inputs, Toggles & Sliders"), None, |ui| {
             row().gap(16.).align(Align::Center).wrap(true).show(ui, |ui| {
                 checkbox("Remember session", &mut self.checked).show(ui);
                 switch("Live updates", &mut self.switched).show(ui);
@@ -146,20 +146,20 @@ impl Gallery {
             radio_group(&mut self.radio_idx, &["Balanced", "Performance"]).horizontal().show(ui);
             slider("Volume", &mut self.volume, 0. ..=100.).width(320.).show(ui);
             progress(ui, "Level", (self.volume / 100.) as f32);
-        });
+        }).show(ui);
         alert(ui, Tone::Info, "Immediate API, Open Retained Tree",
             "Clean frames run 0 layouts and 0 repaints via persistent WidgetPod caches.");
     }
 
     #[rustfmt::skip]
+    #[component]
     fn forms_page(&mut self, ui: &mut Ui<'_>) {
         grid().width_full().grid_columns([Track::Fr(1.), Track::Fr(1.), Track::Fr(1.)]).gap(12.).show(ui, |ui| {
-            stat(ui, "DIFF (1K NODES)", "90 µs", Some("0 heap allocations"));
-            stat(ui, "MEMO HIT (10K)", "49 ns", Some("True O(1) subtree skip"));
-            stat(ui, "MACROS", "0", Some("#[track_caller] identity"));
+            stat("DIFF (1K NODES)", "90 µs", Some("0 heap allocations")).show(ui);
+            stat("MEMO HIT (10K)", "49 ns", Some("True O(1) subtree skip")).show(ui);
+            stat("COMPONENT ID", "Static", Some("Each mount has its own identity")).show(ui);
         });
         panel(
-            ui,
             Some("Single-Pass Form Layout"),
             Some("Shared label column computed in one layout pass"),
             |ui| {
@@ -184,7 +184,7 @@ impl Gallery {
                 });
                 fmt!("Preview: {} <{}>", self.name, self.email).font_size(12.).color(Color::Muted).show(ui);
             },
-        );
+        ).show(ui);
         accordion().show(ui, |ui| {
             accordion_item("General", &mut self.general_open).show(ui, |ui| {
                 text("Shared workspace preferences.").font_size(13.).color(Color::Muted).show(ui);
@@ -196,6 +196,7 @@ impl Gallery {
     }
 
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn data_page(&mut self, ui: &mut Ui<'_>) {
         tabs(&mut self.tab, &["Table", "Tree", "Empty & Skeleton"]).show(ui);
         match self.tab {
@@ -228,7 +229,7 @@ impl Gallery {
                 });
             }
             1 => {
-                panel(ui, Some("Workspace Explorer"), None, |ui| {
+                panel(Some("Workspace Explorer"), None, |ui| {
                     tree_item(
                         ui,
                         "crates/plico-tree",
@@ -242,22 +243,22 @@ impl Gallery {
                         },
                     );
                     tree_item(ui, "docs/tree.md", false, None, 0, |_| {});
-                });
+                }).show(ui);
             }
             _ => {
-                empty_state(ui, "No background jobs", "Start a task to view progress here.", None);
-                panel(ui, Some("Loading Skeleton"), None, |ui| {
+                empty_state("No background jobs", "Start a task to view progress here.", None).show(ui);
+                panel(Some("Loading Skeleton"), None, |ui| {
                     skeleton(ui, 260., 16., true);
                     skeleton(ui, 180., 12., true);
-                });
+                }).show(ui);
             }
         }
     }
 
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn overlays_page(&mut self, ui: &mut Ui<'_>) {
         panel(
-            ui,
             Some("Portal Modals & Popovers"),
             Some("Escape clip & scroll containers, trap focus, dismiss on Escape"),
             |ui| {
@@ -274,7 +275,7 @@ impl Gallery {
                 });
                 toast(ui, Tone::Success, "All 21 widget-kit controls verified.");
             },
-        );
+        ).show(ui);
         if modal("Confirm Migration", self.modal_open).width(380.).show(ui, |ui| {
             column().gap(12.).show(ui, |ui| {
                 text("Portal Modal").font_size(18.).weight(700).show(ui);

@@ -226,7 +226,6 @@ fn circle_style(size: f32) -> BoxStyle {
     }
 }
 
-#[track_caller]
 fn bar(
     ui: &mut Ui<'_>,
     label: &str,
@@ -288,24 +287,23 @@ fn normalized_progress(value: f32) -> Option<f32> {
 }
 
 /// A named completion indicator. A finite negative value shows activity of unknown length.
-#[track_caller]
+
 pub fn progress(ui: &mut Ui<'_>, label: &str, value: f32) {
     progress_with(ui, label, value, ProgressOptions::default());
 }
 
 /// Labeled completion indicator with configurable colors and direction.
-#[track_caller]
+
 pub fn progress_with(ui: &mut Ui<'_>, label: &str, value: f32, options: ProgressOptions) {
     progress_impl(ui, label, value, options, true);
 }
 
 /// A completion track with an accessible name and no visible heading.
-#[track_caller]
+
 pub fn progress_bar(ui: &mut Ui<'_>, label: &str, value: f32, options: ProgressOptions) {
     progress_impl(ui, label, value, options, false);
 }
 
-#[track_caller]
 fn progress_impl(
     ui: &mut Ui<'_>,
     label: &str,
@@ -325,13 +323,13 @@ fn progress_impl(
 }
 
 /// Circular determinate progress with a retained vector track.
-#[track_caller]
+
 pub fn progress_ring(ui: &mut Ui<'_>, value: f32, size: f32) {
     progress_ring_sized(ui, value, size, 2.5, Color::Accent, Color::Border);
 }
 
 /// Circular progress indicator with a custom stroke width and colors.
-#[track_caller]
+
 pub fn progress_ring_sized(
     ui: &mut Ui<'_>,
     value: f32,
@@ -359,13 +357,13 @@ pub fn progress_ring_sized(
 }
 
 /// Twelve-spoke activity indicator in the theme's muted color.
-#[track_caller]
+
 pub fn spinner(ui: &mut Ui<'_>, size: f32) {
     spinner_with(ui, "", size, Color::Muted);
 }
 
 /// A named activity indicator with explicit diameter and color.
-#[track_caller]
+
 pub fn spinner_with(ui: &mut Ui<'_>, label: &str, size: f32, color: Color) {
     ui.widget(Indicator {
         style: circle_style(size),
@@ -377,7 +375,7 @@ pub fn spinner_with(ui: &mut Ui<'_>, label: &str, size: f32, color: Color) {
 }
 
 /// Level indicator with a label, percentage and thresholds in the meter's units.
-#[track_caller]
+
 pub fn meter(
     ui: &mut Ui<'_>,
     label: &str,
@@ -399,7 +397,7 @@ pub fn meter(
 }
 
 /// Level indicator with explicit presentation and accessible numeric bounds.
-#[track_caller]
+
 pub fn meter_with(
     ui: &mut Ui<'_>,
     label: &str,

@@ -32,7 +32,7 @@ def cases():
         ],
         "apps/gallery/src/retained_motion.rs": [
             ("animated shader", ".animated(true)", ".anim", "animated"),
-            ("shader uniforms", ".values(&[(0.8 + self.exposure * 0.7) as f32])", ".val", "values"),
+            ("shader uniforms", ".values(&[(0.8 + self.shader_settings.exposure * 0.7) as f32])", ".val", "values"),
         ],
     }
     gallery = {
@@ -116,7 +116,10 @@ def owned_children_checks(analyzer):
         )
 
     for component in (True, False):
-        source = original if component else original.replace("#[component]\n", "")
+        source = original if component else original.replace("#[component]\n", "").replace(
+            "ui.component(|ui: &mut Ui<'_>| settings(ui, self.expanded, &self.order, &mut self.count));",
+            "settings(ui, self.expanded, &self.order, &mut self.count);",
+        )
         prefix = "component" if component else "ordinary function"
         anchor = source.index('text("Nested")')
 

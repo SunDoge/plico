@@ -48,3 +48,26 @@ test.each([
   expect(ui.visible(target("button", "Search recent files"))).toBe(true);
   expect(ui.controls("progressbar")).toHaveLength(0);
 });
+
+test("a searchable select filters options and commits the keyboard choice", () => {
+  const ui = mountRetainedGallery();
+  ui.resize(1120, 820);
+  ui.click(target("treeitem", "Component browser"));
+  const picker = target("combobox", "Component browser");
+  ui.click(picker);
+  ui.key("a", ["control"]);
+  ui.typeText("Select / search");
+  ui.click(target("option", "Select / search"));
+
+  const fruit = target("combobox", "Fruit");
+  ui.click(fruit);
+  const search = target("textbox", "Search options");
+  expect(ui.control(search).focused).toBe(true);
+  ui.typeText("ple");
+  expect(ui.visible(target("option", "Pear"))).toBe(false);
+  expect(ui.visible(target("option", "Pineapple"))).toBe(true);
+  ui.key("ArrowUp");
+  ui.key("Enter");
+  expect(ui.control(fruit)).toMatchObject({ value: "Pineapple", focused: true });
+  expect(ui.visible(search)).toBe(false);
+});

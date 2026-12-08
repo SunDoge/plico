@@ -33,6 +33,7 @@ struct TreeRowInfo {
 struct TreeState {
     rows: Vec<TreeRowInfo>,
     pending_toggle: Option<NodeId>,
+    last_focus: Option<NodeId>,
     search: PrefixSearch,
 }
 
@@ -100,11 +101,26 @@ impl TreeState {
     }
 }
 
-struct TreeWidget {
+pub(crate) struct TreeWidget {
     state: Rc<RefCell<TreeState>>,
     style: BoxStyle,
     label: Option<String>,
     taffy_layout: super::flex::TaffyLayout,
+}
+
+impl TreeWidget {
+    pub(crate) fn tab_entry(&self, tree: &crate::tree::TreeInner) -> Option<NodeId> {
+        let state = self.state.borrow();
+        let visible = |id: NodeId| {
+            tree.get_pod(id).is_some_and(|pod| {
+                pod.world_scale != 0. && pod.widget.as_deref().is_some_and(Widget::focusable)
+            }) && !tree.is_inert(id)
+        };
+        state
+            .last_focus
+            .filter(|&id| state.rows.iter().any(|row| row.id == id) && visible(id))
+            .or_else(|| state.rows.iter().map(|row| row.id).find(|&id| visible(id)))
+    }
 }
 
 impl Widget for TreeWidget {
@@ -167,18 +183,17 @@ impl WidgetSpec for TreeSpec {
 }
 
 /// A hierarchical tree container with keyboard navigation and typeahead.
-#[track_caller]
+
 pub fn tree(ui: &mut Ui<'_>, content: impl FnOnce(&mut Ui<'_>)) {
     tree_impl(ui, None, content);
 }
 
 /// A hierarchical tree container with an explicit accessible label.
-#[track_caller]
+
 pub fn tree_with_label(ui: &mut Ui<'_>, label: &str, content: impl FnOnce(&mut Ui<'_>)) {
     tree_impl(ui, Some(label.to_owned()), content);
 }
 
-#[track_caller]
 fn tree_impl(ui: &mut Ui<'_>, label: Option<String>, content: impl FnOnce(&mut Ui<'_>)) {
     let style = BoxStyle {
         width: crate::Length::Percent(100.),
@@ -198,11 +213,19 @@ fn tree_impl(ui: &mut Ui<'_>, label: Option<String>, content: impl FnOnce(&mut U
     state.borrow_mut().pending_toggle = None;
 }
 
-struct TreeItemWidget {
+pub(crate) struct TreeItemWidget {
     button: ButtonWidget,
     tree_state: Option<Rc<RefCell<TreeState>>>,
     selected: bool,
     expanded: Option<bool>,
+}
+
+impl TreeItemWidget {
+    pub(crate) fn remember_focus(&self, id: NodeId) {
+        if let Some(state) = &self.tree_state {
+            state.borrow_mut().last_focus = Some(id);
+        }
+    }
 }
 
 impl Widget for TreeItemWidget {
@@ -232,9 +255,14 @@ impl Widget for TreeItemWidget {
             && !matches!(key.key.as_str(), "Enter" | " ")
             && let Some(tree_state) = &self.tree_state
         {
+            let command = match (self.button.style.direction, key.key.as_str()) {
+                (Direction::Rtl, "ArrowLeft") => "ArrowRight",
+                (Direction::Rtl, "ArrowRight") => "ArrowLeft",
+                (_, key) => key,
+            };
             let outcome = tree_state
                 .borrow_mut()
-                .navigate(cx.node_id(), &key.key, cx.now());
+                .navigate(cx.node_id(), command, cx.now());
             if let Some((focus_target, toggle_target)) = outcome {
                 let mut result = EventResult::HANDLED;
                 if let Some(id) = focus_target {
@@ -429,7 +457,7 @@ impl WidgetSpec for DisclosureSpec {
 /// One row of a [`tree`]: a pointer disclosure arrow for branches, then a
 /// selectable label. Indentation belongs to the row so clicking it selects
 /// and focuses the item.
-#[track_caller]
+
 pub fn tree_item(
     ui: &mut Ui<'_>,
     label: &str,
@@ -451,6 +479,7 @@ pub fn tree_item(
         (inset, end)
     };
     let mut btn = button_base(label)
+        .direction(direction)
         .width_full()
         .height(f32::from(m.space(7)))
         .min_width(0.)

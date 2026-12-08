@@ -166,3 +166,58 @@ fn vertical_radio_group_keeps_storage_order_in_rtl_and_skips_disabled_options() 
             .map(|node| node.id)
     );
 }
+
+#[test]
+fn radio_group_tabs_to_the_selection_and_wraps_keyboard_choices() {
+    use plico_renderer::{FrameSource, SemanticAction};
+
+    struct Sizes(usize);
+
+    impl TreeView for Sizes {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().show(ui, |ui| {
+                button("Before").show(ui);
+                radio_group(&mut self.0, &["Small", "Medium", "Large"]).show(ui);
+                button("After").show(ui);
+            });
+        }
+    }
+
+    let mut ui = TreeTester::with_viewport(Sizes(1), Size::new(720., 400.));
+    let id = |ui: &TreeTester<Sizes>, role, label| {
+        ui.semantics().node_by_role(role, label, None).unwrap().id
+    };
+    ui.press_key("Tab");
+    assert_eq!(
+        ui.semantics().focus,
+        Some(id(&ui, SemanticRole::Button, "Before"))
+    );
+    ui.press_key("Tab");
+    let medium = id(&ui, SemanticRole::RadioButton, "Medium");
+    assert_eq!(ui.semantics().focus, Some(medium));
+    ui.press_key("Tab");
+    assert_eq!(
+        ui.semantics().focus,
+        Some(id(&ui, SemanticRole::Button, "After"))
+    );
+
+    ui.resize(400, 300);
+    assert!(
+        ui.source
+            .handle_semantic_action(SemanticAction::Focus { target: medium })
+    );
+    ui.frame();
+    for (key, expected, name) in [
+        ("ArrowDown", 2, "Large"),
+        ("ArrowRight", 0, "Small"),
+        ("End", 2, "Large"),
+        ("Home", 0, "Small"),
+    ] {
+        ui.press_key(key);
+        assert_eq!(ui.view().0, expected);
+        assert_eq!(
+            ui.semantics().focus,
+            Some(id(&ui, SemanticRole::RadioButton, name))
+        );
+    }
+}

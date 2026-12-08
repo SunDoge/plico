@@ -2,6 +2,7 @@
 //! @name Activity log
 use plico_tree::prelude::*;
 
+#[component]
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(

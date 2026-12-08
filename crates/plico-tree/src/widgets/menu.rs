@@ -133,6 +133,24 @@ impl<'a> Menu<'a> {
         self
     }
 
+    /// Use a refractive panel that stretches from the trigger or morphs over it.
+    pub fn glass(mut self) -> Self {
+        self.popup = self
+            .popup
+            .stretch_glass()
+            .material(LiquidGlass::regular())
+            .width(176.)
+            .attachment(AttachmentPoint::Bottom, AttachmentPoint::Top)
+            .gap(12.);
+        self
+    }
+
+    /// Paint a preview while closed, without activating its commands.
+    pub fn preview(mut self, visible: bool) -> Self {
+        self.popup = self.popup.preview(visible);
+        self
+    }
+
     pub fn focus_on_open(mut self, focus: bool) -> Self {
         self.popup = self.popup.focus_on_open(focus);
         self
@@ -159,11 +177,12 @@ impl<'a> Menu<'a> {
     }
 
     /// Returns the original command ID, including commands inside submenus.
-    #[track_caller]
+
     pub fn show<A: Copy + Hash>(self, ui: &mut Ui<'_>, items: &[MenuItem<'_, A>]) -> Option<A> {
         let layout = MenuLayout {
             direction: ui.env::<Direction>().copied().unwrap_or(Direction::Ltr),
             width: self.popup.preferred_width(),
+            glass: self.popup.has_glass_motion(),
         };
         self.popup
             .show_popup(ui, SemanticPopup::Menu, |ui| {
@@ -178,6 +197,7 @@ impl<'a> Menu<'a> {
 pub(super) struct MenuLayout {
     pub(super) direction: Direction,
     pub(super) width: f32,
+    pub(super) glass: bool,
 }
 
 #[derive(Default)]
@@ -269,7 +289,7 @@ pub(super) fn show_level<A: Copy + Hash>(
         let previous_hover = level.hover.take();
         let previous_pointer = std::mem::replace(&mut level.pointer, ui.tree.pointer_position());
         let mut selected = None;
-        column().gap(space * 0.25).show(ui, |ui| {
+        let (list, _) = column().gap(space * 0.25).show_id(ui, |ui| {
             for (i, item) in items.iter().enumerate() {
                 match item.entry {
                     Entry::Separator => {
@@ -285,6 +305,9 @@ pub(super) fn show_level<A: Copy + Hash>(
                 }
             }
         });
+        if layout.glass {
+            super::popup::register_popup_rows(ui, list);
+        }
         selected
     })
 }
@@ -317,6 +340,7 @@ fn show_item<A: Copy + Hash>(
         .gap(columns.space * 2.).padding_x(columns.space * 2.).padding_y(columns.space * 1.5).radius(columns.radius)
         .shrink(0.).hover_background(Color::ControlHover).pressed_background(Color::ControlPressed)
         .disabled(item.disabled);
+    let builder = if layout.glass { builder.height(40.).padding_y(0.).radius(18.) } else { builder };
     let builder = if highlighted {
         builder.background(Color::Accent).hover_background(Color::Accent).pressed_background(Color::Accent)
     } else {

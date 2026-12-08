@@ -54,7 +54,7 @@ impl TreeView for ClothGallery {
                     }
                     if button_base("Add sample photo").size(button_size, button_size).align(Align::Center)
                         .justify(Justify::Center).radius(button_size * 0.5).disabled(!self.deck.can_add())
-                        .material(material).show_children(ui, |ui| {
+                        .show_children(ui, |ui| {
                             let _ = glass_surface(ui, material, button_size * 0.5, 1.);
                             text("+").font_size(25.).weight(450).color(Color::Literal(0xffffff)).show(ui);
                         }).clicked()

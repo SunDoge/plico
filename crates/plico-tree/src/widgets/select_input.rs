@@ -30,6 +30,7 @@ pub(super) struct Trigger {
     open: bool,
     value: String,
     active: Option<NodeId>,
+    search_editor: Option<NodeId>,
     pending: Option<SelectInput>,
 }
 
@@ -38,8 +39,9 @@ impl Trigger {
         self.active
     }
 
-    pub(super) fn highlight(&mut self, active: Option<NodeId>) {
+    pub(super) fn highlight(&mut self, active: Option<NodeId>, search_editor: Option<NodeId>) {
         self.active = active;
+        self.search_editor = search_editor;
     }
 }
 
@@ -125,6 +127,10 @@ impl Widget for Trigger {
         }
     }
 
+    fn accessibility_focus_proxy(&self) -> Option<NodeId> {
+        self.search_editor
+    }
+
     fn accessibility(&self, cx: &AccessCx<'_>, node: &mut SemanticNode) {
         self.button.accessibility(cx, node);
         node.role = SemanticRole::ComboBox;
@@ -155,6 +161,7 @@ impl WidgetSpec for TriggerSpec<'_> {
                 open: self.open,
                 value: self.value.into(),
                 active: None,
+                search_editor: None,
                 pending: None,
             },
             None,

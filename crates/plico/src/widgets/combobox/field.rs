@@ -17,7 +17,7 @@ pub struct SuggestionFieldOptions<'a> {
 
 /// A selection field with a transient query. Input that is not chosen is
 /// discarded when the editor loses focus.
-#[track_caller]
+
 pub fn combobox(
     cx: &mut UiContext<'_>,
     label: &str,
@@ -34,7 +34,7 @@ pub fn combobox(
 }
 
 /// Configure the combobox editor's width and focus.
-#[track_caller]
+
 pub fn combobox_with(
     cx: &mut UiContext<'_>,
     label: &str,
@@ -47,7 +47,7 @@ pub fn combobox_with(
 
 /// A free-text field that suggests matching strings. Enter without a
 /// highlighted option submits the user's text.
-#[track_caller]
+
 pub fn autocomplete(
     cx: &mut UiContext<'_>,
     label: &str,
@@ -58,7 +58,7 @@ pub fn autocomplete(
 }
 
 /// Configure the autocomplete editor's width and focus.
-#[track_caller]
+
 pub fn autocomplete_with(
     cx: &mut UiContext<'_>,
     label: &str,

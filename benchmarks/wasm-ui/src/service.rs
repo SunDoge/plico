@@ -1,10 +1,10 @@
-use plico::prelude::*;
 use plico_dev::{services::Services, tasks::TaskStatus};
 #[cfg(not(target_arch = "wasm32"))]
 use plico_dev::{
     services::{HostService as _, Wake},
     tasks::TaskService,
 };
+use plico_tree::{NodeId, prelude::*};
 
 #[cfg_attr(
     any(target_arch = "wasm32", feature = "wasm-host"),
@@ -29,37 +29,25 @@ pub struct Analysis {
 pub type Snapshot = TaskStatus<Analysis, String>;
 pub type ReaderServices = Services<Snapshot, Command>;
 
-pub fn show(cx: &mut UiContext<'_>, image: u32, services: &mut ReaderServices) {
-    if button(cx)
-        .text("Analyze image")
+pub fn show(ui: &mut Ui<'_>, image: u32, services: &mut ReaderServices) -> NodeId {
+    let (button_id, response) = button("Analyze image")
         .disabled(matches!(services.snapshot(), TaskStatus::Pending))
-        .clicked()
-    {
+        .show_id(ui);
+    if response.clicked() {
         services.send(Command::AnalyzeImage { image });
     }
     match services.snapshot() {
-        TaskStatus::Idle => {
-            text(cx, "Image analysis idle");
-        }
-        TaskStatus::Pending => {
-            text(cx, "Analyzing image…");
-        }
-        TaskStatus::Ready(Ok(result)) => {
-            text!(
-                cx,
-                "Image {} × {} · {:016x}",
-                result.width,
-                result.height,
-                result.checksum
-            );
-        }
-        TaskStatus::Ready(Err(error)) => {
-            text(cx, error.as_str());
-        }
-        TaskStatus::Cancelled => {
-            text(cx, "Image analysis cancelled");
-        }
+        TaskStatus::Idle => text("Image analysis idle").show(ui),
+        TaskStatus::Pending => text("Analyzing image…").show(ui),
+        TaskStatus::Ready(Ok(result)) => text_fmt(format_args!(
+            "Image {} × {} · {:016x}",
+            result.width, result.height, result.checksum
+        ))
+        .show(ui),
+        TaskStatus::Ready(Err(error)) => text(error.as_str()).show(ui),
+        TaskStatus::Cancelled => text("Image analysis cancelled").show(ui),
     }
+    button_id
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -92,7 +80,7 @@ impl Worker {
                             std::thread::sleep(Duration::from_millis(5));
                         }
                     }
-                    let image = image::load_from_memory(source.data())
+                    let image = ::image::load_from_memory(source.data())
                         .map_err(|error| error.to_string())?
                         .into_luma8();
                     let checksum = image

@@ -28,12 +28,12 @@ mod guest {
     #[cfg(feature = "tree")]
     fn render_tree(input: &tree::ArchivedInput, output: &mut [u8]) -> u32 {
         thread_local! {
-            static ENGINE: RefCell<plico::Engine> = RefCell::new(plico::Engine::default());
+            static TREE: RefCell<tree::ReaderTree> = RefCell::new(tree::ReaderTree::default());
         }
         if input.reader.regions.to_native() > 512 {
             return 0;
         }
-        let response = ENGINE.with_borrow_mut(|engine| tree::update(engine, input));
+        let response = TREE.with_borrow_mut(|tree| tree::update(tree, input));
         #[cfg(not(feature = "tree-patch"))]
         return plico_wasm::write_archive(&response, output).map_or(0, |n| n as u32);
         #[cfg(feature = "tree-patch")]

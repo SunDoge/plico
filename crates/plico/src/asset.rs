@@ -54,6 +54,33 @@ impl Default for ImagePlacement {
     }
 }
 impl ImagePlacement {
+    /// Place the source inside the content box before clipping or pixel snapping.
+    pub fn destination(self, bounds: kurbo::Rect, source: [f32; 2]) -> Option<kurbo::Rect> {
+        let [width, height] = source.map(f64::from);
+        let size = [width, height, bounds.width(), bounds.height()];
+        if size
+            .into_iter()
+            .any(|dimension| !dimension.is_finite() || dimension <= 0.)
+        {
+            return None;
+        }
+        let sx = bounds.width() / width;
+        let sy = bounds.height() / height;
+        let [sx, sy] = match self.fit {
+            ImageFit::FillBox => [sx, sy],
+            ImageFit::Contain => [sx.min(sy); 2],
+            ImageFit::Cover => [sx.max(sy); 2],
+            ImageFit::ScaleDown => [sx.min(sy).min(1.); 2],
+            ImageFit::NaturalSize => [1.; 2],
+        };
+        let (width, height) = (width * sx, height * sy);
+        let [px, py] = self.position.map(f64::from);
+        let left = bounds.x0 + (bounds.width() - width) * px;
+        let top = bounds.y0 + (bounds.height() - height) * py;
+        let placed = kurbo::Rect::new(left, top, left + width, top + height);
+        placed.is_finite().then_some(placed)
+    }
+
     pub(crate) fn is_default(&self) -> bool {
         *self == Self::default()
     }

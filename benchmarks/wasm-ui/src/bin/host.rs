@@ -1,7 +1,7 @@
 #[path = "../ui.rs"]
 mod ui;
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 #[cfg(any(feature = "wasm-host", feature = "frame-rate"))]
 use std::time::Instant;
 use std::{
@@ -81,7 +81,10 @@ fn decode_frame<'a>(frame: &'a mut Option<tree::Output>, bytes: &[u8]) -> &'a mu
     if is_patch {
         let patch =
             rkyv::access::<tree::patch::ArchivedPatch, rkyv::rancor::Error>(payload).unwrap();
-        tree::patch::apply(frame, patch);
+        assert!(
+            tree::patch::apply(frame, patch),
+            "reader patch has no valid baseline"
+        );
         return frame.as_mut().unwrap();
     }
     // Keep the baseline across future calls, which reuse the same guest buffer.
@@ -108,7 +111,7 @@ struct Reader {
     #[cfg(feature = "tree")]
     selected: bool,
     #[cfg(all(feature = "tree", feature = "wasm-host"))]
-    clicks: Vec<Vec<plico::PathKey>>,
+    clicks: Vec<tree::Action>,
     #[cfg(feature = "wasm-host")]
     module: PathBuf,
     #[cfg(all(feature = "wasm-host", not(feature = "reader-service")))]
@@ -130,7 +133,7 @@ fn state(progress: u32, regions: u32, job_id: u32) -> ReaderState {
     }
 }
 
-impl plico_runtime::HostView for Reader {
+impl TreeView for Reader {
     fn theme(&self) -> Theme {
         Theme::light()
     }
@@ -178,7 +181,7 @@ impl plico_runtime::HostView for Reader {
         }
     }
 
-    fn show(&mut self, cx: &mut UiContext<'_>) {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         let progress = self.progress.load(Ordering::Relaxed);
         #[cfg(feature = "frame-rate")]
         let (progress, regions) = self.paced.unwrap_or((progress, 16));
@@ -197,17 +200,17 @@ impl plico_runtime::HostView for Reader {
             }
         }
         #[cfg(not(feature = "tree"))]
-        self.show_model(cx, state);
+        self.show_model(ui, state);
         #[cfg(feature = "tree")]
-        self.show_tree(cx, state);
+        self.show_tree(ui, state);
         #[cfg(not(feature = "reader-service"))]
-        cx.request_rebuild_at(cx.time().now + Duration::from_millis(8));
+        ui.request_rebuild_at(ui.now() + Duration::from_millis(8));
     }
 }
 
 #[cfg(not(feature = "tree"))]
 impl Reader {
-    fn show_model(&mut self, cx: &mut UiContext<'_>, state: ReaderState) {
+    fn show_model(&mut self, ui: &mut Ui<'_>, state: ReaderState) {
         let job_id = self
             .job
             .as_ref()
@@ -239,34 +242,32 @@ impl Reader {
         } else {
             0x22cc55
         };
-        let _ = column(cx).padding(12).gap(12).children(|cx| {
-            let _ = row(cx).gap(12).align(Align::Center).children(|cx| {
-                column(cx)
-                    .width(32.)
-                    .height(32.)
+        column().padding(12.).gap(12.).show(ui, |ui| {
+            row().gap(12.).align(Align::Center).show(ui, |ui| {
+                box_()
+                    .size(32., 32.)
                     .background(Color::Literal(marker_color))
-                    .end();
-                text(cx, model.title.as_str());
+                    .show(ui);
+                text(model.title.as_str()).show(ui);
             });
-            let _ = column(cx)
+            column()
                 .position(Position::Relative)
-                .width(376.)
-                .height(480.)
-                .children(|cx| {
-                    cx.memo(state.image, |cx| {
-                        image(cx, &self.image).size(376., 480.);
+                .size(376., 480.)
+                .show(ui, |ui| {
+                    ui.memo(state.image, |ui| {
+                        image(&self.image).size(376., 480.).show(ui);
                     });
-                    for overlay in model.overlays.iter() {
+                    for (index, overlay) in model.overlays.iter().enumerate() {
                         #[cfg(feature = "wasm-host")]
                         let (x, y) = (overlay.x.to_native(), overlay.y.to_native());
                         #[cfg(not(feature = "wasm-host"))]
                         let (x, y) = (overlay.x, overlay.y);
-                        column(cx)
+                        box_()
+                            .key(index)
                             .absolute(f32::from(x), f32::from(y))
-                            .width(24.)
-                            .height(14.)
+                            .size(24., 14.)
                             .border(1., Color::Literal(0x2c83e4))
-                            .end();
+                            .show(ui);
                     }
                 });
         });
@@ -275,7 +276,7 @@ impl Reader {
 
 #[cfg(feature = "tree")]
 impl Reader {
-    fn show_tree(&mut self, cx: &mut UiContext<'_>, state: ReaderState) {
+    fn show_tree(&mut self, ui: &mut Ui<'_>, state: ReaderState) {
         let previous_selected = self.selected;
         #[cfg(feature = "wasm-host")]
         let frame = {
@@ -287,7 +288,7 @@ impl Reader {
                 analysis: self.worker.snapshot(),
             };
             let (frame, _, _) = self.guest.frame(request);
-            plico_dev::validate_nodes(&frame.nodes).unwrap();
+            tree::validate(&frame.nodes);
             self.selected = frame.selected;
             frame
         };
@@ -299,31 +300,31 @@ impl Reader {
         if self.services.snapshot() != self.worker.status() {
             self.services.replace_snapshot(self.worker.snapshot());
         }
-        column(cx)
-            .padding(12)
-            .gap(12)
+        column()
+            .padding(12.)
+            .gap(12.)
             .position(Position::Relative)
-            .children(|cx| {
-                cx.memo(state.image, |cx| {
+            .show(ui, |ui| {
+                ui.memo(state.image, |ui| {
                     let image_top = if cfg!(feature = "reader-service") {
                         100.
                     } else {
                         56.
                     };
-                    column(cx).absolute(12., image_top).children(|cx| {
-                        image(cx, &self.image).size(376., 480.);
+                    column().absolute(12., image_top).show(ui, |ui| {
+                        image(&self.image).size(376., 480.).show(ui);
                     });
                 });
                 #[cfg(feature = "wasm-host")]
                 {
-                    tree::replay(cx, &frame.nodes, &mut Vec::new(), &mut self.clicks);
+                    tree::replay(ui, &frame.nodes, &mut self.clicks);
                     if !self.clicks.is_empty() {
-                        cx.request_rebuild();
+                        ui.request_rebuild();
                     }
                 }
                 #[cfg(not(feature = "wasm-host"))]
                 tree::show(
-                    cx,
+                    ui,
                     state,
                     &mut self.selected,
                     #[cfg(feature = "reader-service")]
@@ -337,7 +338,7 @@ impl Reader {
             #[cfg(not(feature = "wasm-host"))]
             let commands = self.services.take_commands();
             if self.worker.dispatch(commands) {
-                cx.request_rebuild();
+                ui.request_rebuild();
             }
         }
         #[cfg(feature = "frame-rate")]
@@ -411,7 +412,6 @@ fn measure(module: &std::path::Path) {
 
 #[cfg(all(feature = "wasm-host", feature = "tree"))]
 fn measure(module: &std::path::Path) {
-    use plico::Engine;
     use std::hint::black_box;
     let engine = wasm_engine();
     let start = Instant::now();
@@ -424,18 +424,18 @@ fn measure(module: &std::path::Path) {
     for regions in [0, 16, 128, 512] {
         let mut native = vec![];
         let mut wasm = vec![];
-        let mut direct = Engine::default();
+        let mut direct = tree::ReaderTree::default();
         #[cfg(feature = "reader-service")]
         let mut service = ui::service::ReaderServices::default();
-        let mut replayed = Engine::default();
+        let mut replayed = plico_tree::Tree::default();
         let count = 500;
         for _ in 0..7 {
             let start = Instant::now();
             for i in 0..count {
-                tree::declare(
-                    &mut direct,
+                direct.declare(
                     state(i % 100, regions, 17),
                     &mut false,
+                    &[],
                     #[cfg(feature = "reader-service")]
                     &mut service,
                 );
@@ -452,12 +452,10 @@ fn measure(module: &std::path::Path) {
                     analysis: Default::default(),
                 };
                 let (frame, _, _) = guest.frame(request);
-                plico_dev::validate_nodes(&frame.nodes).unwrap();
-                replayed
-                    .frame_declarations(|cx| {
-                        tree::replay(cx, &frame.nodes, &mut vec![], &mut vec![])
-                    })
-                    .unwrap();
+                tree::validate(&frame.nodes);
+                replayed.declare(|ui| {
+                    tree::replay(ui, &frame.nodes, &mut vec![]);
+                });
                 black_box(&replayed);
             }
             wasm.push(start.elapsed().as_secs_f64() * 1e6 / f64::from(count));
@@ -472,21 +470,25 @@ fn measure(module: &std::path::Path) {
             #[cfg(feature = "reader-service")]
             analysis: Default::default(),
         });
-        tree::declare(
-            &mut direct,
+        direct.declare(
             reader,
             &mut false,
+            &[],
             #[cfg(feature = "reader-service")]
             &mut service,
         );
         assert_eq!(actual.nodes, direct.snapshot());
-        let mut path = Vec::new();
-        assert!(button_path(&actual.nodes, &mut path));
+        assert!(
+            actual
+                .nodes
+                .iter()
+                .any(|node| node.has_action(tree::Action::Mark))
+        );
         let response = guest
             .frame(tree::Input {
                 reader,
                 selected: false,
-                clicks: vec![path],
+                clicks: vec![tree::Action::Mark],
                 #[cfg(feature = "reader-service")]
                 analysis: Default::default(),
             })
@@ -497,44 +499,36 @@ fn measure(module: &std::path::Path) {
     }
 }
 
-#[cfg(feature = "tree")]
-fn button_path(nodes: &[plico::ViewNode], path: &mut Vec<plico::PathKey>) -> bool {
-    for node in nodes {
-        path.push(node.key.clone());
-        if node.kind == plico::Kind::ButtonBase
-            || node.kind == plico::Kind::Button
-            || button_path(&node.children, path)
-        {
-            return true;
-        }
-        path.pop();
-    }
-    false
-}
-
 #[cfg(all(feature = "wasm-host", feature = "tree"))]
 fn browser_fixtures(module: &std::path::Path, directory: &std::path::Path) {
     let mut guest =
         plico_wasm::Module::load(&wasm_engine(), module, ui::ABI, ui::BUFFER_CAPACITY).unwrap();
     let mut retained = None;
-    let mut button = Vec::new();
     let mut selected = false;
     for (index, click) in [false, true, false, true].into_iter().enumerate() {
         let request = tree::Input {
             reader: state(50, 16, 17),
             selected,
-            clicks: if click { vec![button.clone()] } else { vec![] },
+            clicks: if click {
+                vec![tree::Action::Mark]
+            } else {
+                vec![]
+            },
             #[cfg(feature = "reader-service")]
             analysis: Default::default(),
         };
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&request).unwrap();
         let (reply, _) = guest.call(&request).unwrap();
         let frame = decode_frame(&mut retained, reply);
-        plico_dev::validate_nodes(&frame.nodes).unwrap();
+        tree::validate(&frame.nodes);
         assert_eq!(frame.selected, selected ^ click);
         selected = frame.selected;
-        button.clear();
-        assert!(button_path(&frame.nodes, &mut button));
+        assert!(
+            frame
+                .nodes
+                .iter()
+                .any(|node| node.has_action(tree::Action::Mark))
+        );
         std::fs::write(directory.join(format!("{index}.request")), bytes).unwrap();
         std::fs::write(directory.join(format!("{index}.reply")), reply).unwrap();
     }
@@ -544,46 +538,42 @@ fn browser_fixtures(module: &std::path::Path, directory: &std::path::Path) {
 #[cfg(feature = "tree")]
 fn check_interaction(
     marked_label: &str,
-    mut frame: impl FnMut(bool, Vec<Vec<plico::PathKey>>) -> (bool, Vec<plico::ViewNode>),
+    mut frame: impl FnMut(bool, Vec<tree::Action>) -> (bool, Vec<tree::Node>),
 ) {
-    fn has_text(nodes: &[plico::ViewNode], label: &str) -> bool {
-        nodes
-            .iter()
-            .any(|node| node.text == label || has_text(&node.children, label))
-    }
     let mut selected = false;
-    let mut path = Vec::new();
     for click in [false, true, false, true, false] {
-        let (next, nodes) = frame(selected, if click { vec![path.clone()] } else { vec![] });
+        let clicks = if click {
+            vec![tree::Action::Mark]
+        } else {
+            vec![]
+        };
+        let (next, nodes) = frame(selected, clicks);
         assert_eq!(next, selected ^ click);
         selected = next;
-        if !click {
-            let label = if selected { marked_label } else { "Mark" };
-            assert!(has_text(&nodes, label), "missing reader caption {label:?}");
-        }
-        path.clear();
-        assert!(button_path(&nodes, &mut path));
+        let label = if selected { marked_label } else { "Mark" };
+        assert!(
+            nodes.iter().any(|node| node.has_text(label)),
+            "missing reader caption {label:?}"
+        );
+        assert!(nodes.iter().any(|node| node.has_action(tree::Action::Mark)));
     }
 }
 
 #[cfg(all(feature = "tree", not(feature = "wasm-host")))]
 fn check_native(label: &str) {
     let reader = state(50, 16, 17);
-    let mut engine = plico::Engine::default();
+    let mut tree = tree::ReaderTree::default();
     #[cfg(feature = "reader-service")]
     let mut services = Default::default();
     check_interaction(label, |mut selected, clicks| {
-        for path in clicks {
-            engine.queue_click_path(path);
-        }
-        tree::declare(
-            &mut engine,
+        tree.declare(
             reader,
             &mut selected,
+            &clicks,
             #[cfg(feature = "reader-service")]
             &mut services,
         );
-        (selected, engine.snapshot())
+        (selected, tree.snapshot())
     });
 }
 
@@ -699,7 +689,7 @@ fn main() {
         return frame_rate(reader);
     }
     plico_desktop::run_source(
-        plico_desktop::Source::new(reader),
+        TreeSource::with_clock(reader, plico::SystemClock::default()),
         plico_desktop::WindowOptions::new()
             .title("Plico WASM UI experiment")
             .initial_inner_size(420, 570),
@@ -709,7 +699,7 @@ fn main() {
 
 #[cfg(feature = "frame-rate")]
 fn frame_rate(reader: Reader) {
-    use plico_renderer::{Scene, TextContext};
+    use plico_renderer::{FrameSource, Scene, TextContext};
     let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
     let gpu = renderer.external_gpu_context();
     let size = [420, 570];
@@ -730,7 +720,7 @@ fn frame_rate(reader: Reader) {
         view_formats: &[],
     });
     let destination = surface.create_view(&Default::default());
-    let mut source = plico_runtime::Source::new(reader);
+    let mut source = TreeSource::with_clock(reader, plico::SystemClock::default());
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     let damage = std::env::var_os("PLICO_WASM_PROBE_FULL_REDRAW").is_none();
@@ -738,7 +728,7 @@ fn frame_rate(reader: Reader) {
         let start = Instant::now();
         source.update(|reader| reader.paced = Some((tick, regions)));
         source
-            .try_build_and_paint(&mut scene, &mut text, size[0], size[1], 1.)
+            .render_frame(&mut scene, &mut text, (size[0], size[1]), 1.)
             .unwrap();
         assert!(
             renderer

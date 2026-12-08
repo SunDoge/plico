@@ -19,7 +19,6 @@ bun-tests = [
     "dep:napi-derive",
     "dep:plico",
     "dep:plico-renderer",
-    "dep:plico-runtime",
     "dep:plico-tree",
 ]
 
@@ -30,7 +29,6 @@ napi-derive = { version = "3", optional = true }
 plico = { workspace = true, optional = true }
 plico-desktop = { path = "../../crates/plico-desktop", default-features = false, features = ["wgpu"], optional = true }
 plico-renderer = { workspace = true, optional = true }
-plico-runtime = { workspace = true, optional = true }
 plico-tree = { workspace = true, optional = true }
 
 [build-dependencies]

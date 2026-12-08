@@ -3,6 +3,7 @@
 //! Covers `toggle_button` and `toast_host`.
 
 use crate::{
+    Component, component_view,
     style::{Align, Color},
     ui::Ui,
     widgets::{Tone, button, button_base, column, row, spacer, text, toast},
@@ -30,17 +31,18 @@ impl ToggleButton<'_> {
         self
     }
 
-    #[track_caller]
     #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
+        let standalone_active = *self.active && super::toggle_group::parent_group(ui).is_none();
         let response = button_base(self.label).toggle_state(*self.active).selected(*self.active).disabled(self.disabled)
             .padding_x(12.).padding_y(6.).radius(6.)
             .background(if *self.active { Color::Accent } else { Color::Control })
             .hover_background(if *self.active { Color::AccentHover } else { Color::ControlHover }).border(1.,
                 if *self.active { Color::Accent } else { Color::Border }).show_children(ui, |ui| {
-            text(self.label).font_size(13.).weight(if *self.active { 600 } else { 500 })
-                .color(if *self.active { Color::OnAccent } else { Color::Foreground }).semantic_hidden().show(ui);
-        });
+                    text(self.label).font_size(13.).weight(if *self.active { 600 } else { 500 })
+                        .color(if standalone_active { Color::OnAccent } else { Color::Foreground }).ellipsis(true)
+                        .semantic_hidden().show(ui);
+                });
         if response.clicked() {
             *self.active = !*self.active;
             ui.request_rebuild();
@@ -50,7 +52,7 @@ impl ToggleButton<'_> {
 }
 
 /// Managed stack of dismissible toast notifications.
-#[track_caller]
+
 #[rustfmt::skip]
 pub fn toast_host(ui: &mut Ui<'_>, toasts: &mut Vec<(Tone, String)>) {
     ui.scope(|ui| {
@@ -76,9 +78,14 @@ pub fn toast_host(ui: &mut Ui<'_>, toasts: &mut Vec<(Tone, String)>) {
 
 /// Show `host`'s toasts near the bottom-right of the window, expiring timed
 /// entries and exposing polite live-region announcements via `Status`.
-#[track_caller]
+pub fn toast_viewport(
+    host: &mut plico::widgets::ToastHost,
+) -> impl Component<Response = bool> + '_ {
+    component_view(|ui| show_toast_viewport(ui, host))
+}
+
 #[rustfmt::skip]
-pub fn toast_viewport(ui: &mut Ui<'_>, host: &mut plico::widgets::ToastHost) -> bool {
+fn show_toast_viewport(ui: &mut Ui<'_>, host: &mut plico::widgets::ToastHost) -> bool {
     let now = ui.now();
     let metrics = ui.theme().metrics;
     let (frames, announcements) = host.step_frame(now, metrics.interaction_ms);

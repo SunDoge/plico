@@ -3,9 +3,10 @@
 
 use std::borrow::Cow;
 use std::hash::Hash;
+use std::time::Duration;
 
-use kurbo::{Affine, Rect};
-use peniko::Fill;
+use kurbo::Rect;
+use plico::Motion;
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
 };
@@ -13,19 +14,28 @@ use plico_renderer::{
 use crate::{
     impl_box_style_methods,
     key::{Key, NodeId},
-    style::{BoxStyle, Color, Edges},
+    style::{BoxStyle, Edges},
     ui::Ui,
     widget::{
-        AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Point, Size,
+        AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Size,
         Widget, WidgetSpec,
     },
 };
+
+use super::{overlay_presence::Presence, panel_glass::PanelGlass, scroll};
+
+mod surface;
 
 /// Retained modal dialog overlay rendered at the window root above all clipped/scrolled content.
 pub struct ModalWidget {
     pub title: String,
     pub style: BoxStyle,
     pub dismiss_on_backdrop: bool,
+    dismiss_on_escape: bool,
+    backdrop_pressed: bool,
+    open: bool,
+    presence: Presence,
+    glass: Option<Box<PanelGlass>>,
     backdrop_alpha: Option<u8>,
     panel_rect: Rect,
     pending_close: bool,
@@ -52,12 +62,24 @@ impl Widget for ModalWidget {
         true
     }
 
+    fn overlay_present(&self) -> bool {
+        self.open || self.presence.exit_at.is_some()
+    }
+
+    fn is_inert(&self) -> bool {
+        !self.open
+    }
+
     fn is_modal(&self) -> bool {
-        true
+        self.open
     }
 
     fn focusable(&self) -> bool {
-        self.alert
+        true
+    }
+
+    fn focus_only_on_semantic_click(&self) -> bool {
+        true
     }
 
     fn tab_stop(&self) -> bool {
@@ -69,124 +91,48 @@ impl Widget for ModalWidget {
     }
 
     fn interactive(&self) -> bool {
-        true
+        self.open
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        // Modal occupies full window viewport so backdrop intercepts background clicks.
-        let vw = constraints.max.width;
-        let vh = constraints.max.height;
-        let children = cx.children();
-        let panel_w = if self.alert {
-            let metrics = cx.theme().metrics;
-            let room = (vw - f32::from(metrics.space(10))).max(0.);
-            let actions = children.last().copied().map_or(0., |id| {
-                cx.layout_child(
-                    id,
-                    BoxConstraints::loose(Size::new(f32::INFINITY, f32::INFINITY)),
-                )
-                .width
-            });
-            (actions + self.style.padding.left + self.style.padding.right)
-                .clamp(f32::from(metrics.space(75)).min(room), room)
-        } else {
-            let room = (vw - 32.).max(0.);
-            let max_panel_w = match self.style.max_width {
-                crate::Length::Px(v) => v.min(room),
-                _ => 420.0_f32.min(room),
-            };
-            match self.style.width {
-                crate::Length::Px(v) => v.min(room),
-                _ => max_panel_w,
-            }
-        };
-        let inner_w = (panel_w - self.style.padding.left - self.style.padding.right).max(0.);
-        let vertical_insets = self.style.padding.top + self.style.padding.bottom;
-        let panel_h = if self.alert {
-            let height_limit = (vh - 32.).max(0.);
-            let inner_limit = (height_limit - vertical_insets).max(0.);
-            let [body, actions] = children.as_slice() else {
-                return Size::new(vw, vh);
-            };
-            let constrained = |max_height| BoxConstraints {
-                min: Size::new(inner_w, 0.),
-                max: Size::new(inner_w, max_height),
-            };
-            let action_height = cx.layout_child(*actions, constrained(inner_limit)).height;
-            let body_limit = (inner_limit - action_height - self.style.gap).max(0.);
-            let body_height = cx.layout_child(*body, constrained(body_limit)).height;
-            (vertical_insets + body_height + self.style.gap + action_height).min(height_limit)
-        } else {
-            let heights = children
-                .iter()
-                .map(|&child| {
-                    cx.layout_child(
-                        child,
-                        BoxConstraints::loose(Size::new(inner_w, (vh - 64.).max(80.))),
-                    )
-                    .height
-                })
-                .sum::<f32>();
-            let gaps = self.style.gap * children.len().saturating_sub(1) as f32;
-            (vertical_insets + heights + gaps).min((vh - 32.).max(80.))
-        };
-        let px = ((vw - panel_w) * 0.5).max(0.);
-        let py = ((vh - panel_h) * 0.5).max(0.);
-        self.panel_rect = Rect::new(
-            f64::from(px),
-            f64::from(py),
-            f64::from(px + panel_w),
-            f64::from(py + panel_h),
-        );
-
-        let mut cy = py + self.style.padding.top;
-        for (i, child) in children.iter().copied().enumerate() {
-            if i > 0 {
-                cy += self.style.gap;
-            }
-            let sz = cx.tree.pod(child).size;
-            cx.place_child(child, Point::new(px + self.style.padding.left, cy));
-            cy += sz.height;
-        }
-        Size::new(vw, vh)
+        self.layout_surface(cx, constraints)
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        // Translucent backdrop covering full viewport
-        let alpha = self
-            .backdrop_alpha
-            .unwrap_or(if self.alert { 102 } else { 110 });
-        let backdrop = peniko::Color::from_rgba8(0, 0, 0, alpha);
-        scene.fill(Fill::NonZero, Affine::IDENTITY, backdrop, None, &cx.rect());
-
-        let mut panel_style = self.style;
-        panel_style.background.get_or_insert(Color::Panel);
-        if !self.alert && panel_style.border_width == 0. {
-            panel_style.border_width = 1.;
-            panel_style.border_color = Some(Color::Border);
-        }
-        let previous = cx.rect;
-        cx.rect = self.panel_rect;
-        cx.paint_box(scene, &panel_style);
-        cx.rect = previous;
-        cx.paint_children(scene);
+        self.paint_surface(cx, scene);
     }
 
     fn on_event(&mut self, _cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         match event {
             UiEvent::Key(ev) if ev.phase == KeyPhase::Down && ev.key == "Escape" => {
-                self.pending_close = true;
-                EventResult::REBUILD
-            }
-            UiEvent::Pointer(ev)
-                if ev.phase == PointerPhase::Down && ev.button == Some(PointerButton::Primary) =>
-            {
-                let pt = kurbo::Point::new(ev.position.x, ev.position.y);
-                if !self.panel_rect.contains(pt) && self.dismiss_on_backdrop {
+                if self.dismiss_on_escape {
                     self.pending_close = true;
-                    return EventResult::REBUILD;
+                    EventResult::REBUILD
+                } else {
+                    EventResult::HANDLED
                 }
-                // Always consume background clicks while modal is open (event isolation!)
+            }
+            UiEvent::Pointer(ev) if ev.phase == PointerPhase::Cancel => {
+                self.backdrop_pressed = false;
+                EventResult::HANDLED
+            }
+            UiEvent::Pointer(ev) if ev.button == Some(PointerButton::Primary) => {
+                let point = kurbo::Point::new(ev.position.x, ev.position.y);
+                let outside = !self.panel_rect.contains(point);
+                match ev.phase {
+                    PointerPhase::Down => {
+                        self.backdrop_pressed = outside && self.dismiss_on_backdrop
+                    }
+                    PointerPhase::Up
+                        if std::mem::take(&mut self.backdrop_pressed)
+                            && outside
+                            && self.dismiss_on_backdrop =>
+                    {
+                        self.pending_close = true;
+                        return EventResult::REBUILD;
+                    }
+                    _ => {}
+                }
                 EventResult::HANDLED
             }
             _ => EventResult::IGNORED,
@@ -200,6 +146,7 @@ impl Widget for ModalWidget {
             SemanticRole::Dialog
         };
         node.label = Some(self.title.clone());
+        node.states.focus_target = true;
         let panel = self.panel_rect;
         node.bounds = [
             panel.x0 as f32,
@@ -237,6 +184,9 @@ pub struct Modal<'t> {
     open: bool,
     style: BoxStyle,
     dismiss_on_backdrop: bool,
+    dismiss_on_escape: bool,
+    motion: Motion,
+    now: Duration,
     backdrop_alpha: Option<u8>,
     alert: bool,
 }
@@ -254,6 +204,16 @@ impl<'t> Modal<'t> {
         self
     }
 
+    pub fn dismiss_on_escape(mut self, allow: bool) -> Self {
+        self.dismiss_on_escape = allow;
+        self
+    }
+
+    pub fn motion(mut self, motion: Motion) -> Self {
+        self.motion = motion;
+        self
+    }
+
     pub(super) fn backdrop_alpha(mut self, alpha: u8) -> Self {
         self.backdrop_alpha = Some(alpha);
         self
@@ -265,19 +225,11 @@ impl<'t> Modal<'t> {
         self
     }
 
-    #[track_caller]
     pub fn show<R>(
         mut self,
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> ModalResponse<R> {
-        if !self.open {
-            return ModalResponse {
-                inner: None,
-                dismissed: false,
-                mounted: None,
-            };
-        }
         if self.style.radius == 0. {
             self.style.radius = 14.;
         }
@@ -287,25 +239,97 @@ impl<'t> Modal<'t> {
         if self.style.gap == 0. {
             self.style.gap = 12.;
         }
+        self.now = ui.now();
+        if ui.display_preferences().reduce_motion
+            || self
+                .style
+                .material
+                .is_some_and(|material| material.reduce_motion)
+        {
+            self.motion = Motion::None;
+        }
         let opener = ui.tree.focused;
-        let (id, (opened, dismissed), inner) = ui.container(self, children);
-        if opened && let Some(opener) = opener {
-            ui.tree.modal_openers.insert(id, opener);
-            if ui.tree.focused == Some(opener) {
-                ui.tree.set_focus(None);
+        let (open, alert, gap) = (self.open, self.alert, self.style.gap);
+        let (id, status) = ui.widget(self);
+        if status.closed {
+            ui.tree.close_overlay(id, None);
+        }
+        if (status.presence_changed || status.closed || status.opened)
+            && let Some(parent) = ui.tree.pod(id).parent
+        {
+            ui.tree.mark_dirty(parent, DirtyFlags::LAYOUT);
+        }
+        if !open {
+            if let Some(deadline) = status.exit_at {
+                ui.request_rebuild_at(deadline);
+            } else {
+                ui.tree.paint_deadlines.remove(&id);
+                if !ui.tree.pod(id).children.is_empty() {
+                    ui.with_parent(id, |_| {});
+                }
+            }
+            return ModalResponse {
+                inner: None,
+                dismissed: false,
+                mounted: None,
+            };
+        }
+        let inner = ui.with_parent(id, |ui| {
+            if alert {
+                children(ui)
+            } else {
+                scroll()
+                    .fit_content()
+                    .width_full()
+                    .gap(gap)
+                    .show(ui, children)
+                    .inner
+            }
+        });
+        if status.opened {
+            if let Some(opener) = opener {
+                ui.tree.modal_openers.insert(id, opener);
+            }
+            if ui.tree.focused == opener {
+                let mut focusable = Vec::new();
+                ui.tree.collect_focusable(id, &mut focusable);
+                let target = focusable
+                    .iter()
+                    .copied()
+                    .find(|&id| {
+                        ui.tree
+                            .pod(id)
+                            .widget
+                            .as_deref()
+                            .is_some_and(Widget::accepts_text_input)
+                    })
+                    .or_else(|| focusable.first().copied());
+                if let Some(target) = target {
+                    ui.set_focus(target);
+                } else {
+                    ui.tree.set_focus(None);
+                }
             }
         }
         ModalResponse {
             inner: Some(inner),
-            dismissed,
-            mounted: Some((id, opened)),
+            dismissed: status.dismissed,
+            mounted: Some((id, status.opened)),
         }
     }
 }
 
+pub struct ModalStatus {
+    opened: bool,
+    closed: bool,
+    presence_changed: bool,
+    dismissed: bool,
+    exit_at: Option<Duration>,
+}
+
 impl WidgetSpec for Modal<'_> {
     type Widget = ModalWidget;
-    type Response = (bool, bool);
+    type Response = ModalStatus;
 
     fn explicit_key(&self) -> Option<Key> {
         self.key
@@ -317,36 +341,87 @@ impl WidgetSpec for Modal<'_> {
                 title: self.title.into_owned(),
                 style: self.style,
                 dismiss_on_backdrop: self.dismiss_on_backdrop,
+                dismiss_on_escape: self.dismiss_on_escape,
+                backdrop_pressed: false,
+                open: self.open,
+                presence: Presence::new(self.now, self.open, self.motion),
+                glass: (self.open && self.style.material.is_some_and(|glass| glass.enabled))
+                    .then(|| Box::new(PanelGlass::new())),
                 backdrop_alpha: self.backdrop_alpha,
                 panel_rect: Rect::ZERO,
                 pending_close: false,
                 alert: self.alert,
                 description: None,
             },
-            (true, false),
+            ModalStatus {
+                opened: self.open,
+                closed: false,
+                presence_changed: self.open,
+                dismissed: false,
+                exit_at: None,
+            },
         )
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         let dismissed = std::mem::take(&mut widget.pending_close);
-        if widget.backdrop_alpha != self.backdrop_alpha {
+        let opened = self.open && !widget.open;
+        let closed = !self.open && widget.open;
+        let was_present = widget.overlay_present();
+        if opened || closed || widget.presence.motion != self.motion {
+            widget.open = self.open;
+            widget.backdrop_pressed = false;
+            widget.presence.set_open(self.now, self.open, self.motion);
+            if !was_present && !self.open {
+                widget.presence.exit_at = None;
+            }
+            dirty |= DirtyFlags::PAINT | DirtyFlags::ACCESS;
+        }
+        if widget.presence.exit_at.is_some_and(|end| self.now >= end) {
+            widget.presence.exit_at = None;
+        }
+        let presence_changed = was_present != widget.overlay_present();
+        if self.open {
+            if self.style.material.is_some_and(|glass| glass.enabled) {
+                if widget.glass.is_none() {
+                    widget.glass = Some(Box::new(PanelGlass::new()));
+                }
+            } else {
+                widget.glass = None;
+            }
+        } else if !widget.overlay_present() {
+            widget.glass = None;
+        }
+        if self.open && widget.backdrop_alpha != self.backdrop_alpha {
             widget.backdrop_alpha = self.backdrop_alpha;
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.title.as_str() != self.title.as_ref()
-            || widget.style != self.style
-            || widget.dismiss_on_backdrop != self.dismiss_on_backdrop
-            || widget.alert != self.alert
+        if self.open
+            && (widget.title.as_str() != self.title.as_ref()
+                || widget.style != self.style
+                || widget.dismiss_on_backdrop != self.dismiss_on_backdrop
+                || widget.dismiss_on_escape != self.dismiss_on_escape
+                || widget.alert != self.alert)
         {
             widget.title.clear();
             widget.title.push_str(&self.title);
             widget.style = self.style;
             widget.dismiss_on_backdrop = self.dismiss_on_backdrop;
+            widget.dismiss_on_escape = self.dismiss_on_escape;
             widget.alert = self.alert;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        (dirty, (false, dismissed))
+        (
+            dirty,
+            ModalStatus {
+                opened,
+                closed,
+                presence_changed,
+                dismissed,
+                exit_at: widget.presence.exit_at,
+            },
+        )
     }
 }
 
@@ -359,6 +434,9 @@ pub fn modal<'t>(title: impl Into<Cow<'t, str>>, open: bool) -> Modal<'t> {
         open,
         style: BoxStyle::default(),
         dismiss_on_backdrop: true,
+        dismiss_on_escape: true,
+        motion: Motion::Quick,
+        now: Duration::ZERO,
         backdrop_alpha: None,
         alert: false,
     }

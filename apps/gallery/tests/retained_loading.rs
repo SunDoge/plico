@@ -20,8 +20,7 @@ impl TreeView for Counted {
 fn the_loading_catalogue_animates_only_paint_and_pauses_cleanly() {
     let preview = ComponentPreview::from_slug("loading-indicators")
         .unwrap()
-        .tree_view(Theme::light())
-        .unwrap();
+        .tree_view(Theme::light());
     let mut ui = TreeTester::new(Counted {
         preview,
         declarations: 0,
@@ -44,6 +43,10 @@ fn the_loading_catalogue_animates_only_paint_and_pauses_cleanly() {
     assert_ne!(ui.scene.flattened().commands, initial);
 
     ui.click("Pause animations");
+    assert!(
+        ui.settle_for(25, Duration::from_millis(16)),
+        "pause switch should settle"
+    );
     assert!(!ui.frame_pending());
     let paused = ui.scene.flattened().commands;
     ui.advance(Duration::from_millis(320));

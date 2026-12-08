@@ -12,6 +12,7 @@ struct State {
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(State::default, |state, ui| {
         column().gap(12.).align(Align::Start).show(ui, |ui| {
@@ -19,7 +20,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             let look = if state.appearance == 0 { Look::Cupertino } else { Look::Material };
             row().align(Align::Center).gap(12.).show(ui, |ui| {
                 text("Notifications").show(ui);
-                if mobile_switch(ui, "Notifications", &mut state.value, look) {
+                if mobile_switch("Notifications", &mut state.value, look).show(ui) {
                     state.changes += 1;
                 }
             });

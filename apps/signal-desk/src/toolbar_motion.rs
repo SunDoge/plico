@@ -21,7 +21,6 @@ impl PartialEq for Indicator {
     }
 }
 
-#[track_caller]
 pub(super) fn indicator(ui: &mut Ui<'_>, index: usize, count: usize) {
     ui.local(
         || Rc::new(RefCell::new(None)),

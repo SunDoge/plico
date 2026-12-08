@@ -135,6 +135,7 @@ struct Experiment {
 }
 impl TreeView for Experiment {
     #[rustfmt::skip]
+    #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().size(740., 720.).padding(24.).gap(14.).background(Color::Literal(0x13161e)).show(ui, |ui| {
             text("State styles / virtual-clock experiment").font_size(24.).color(Color::Literal(0xe9edf8)).show(ui);
@@ -146,8 +147,12 @@ impl TreeView for Experiment {
                         text(sample.label).font_size(16.).color(Color::Literal(0xd9e0ef)).show(ui);
                     });
                     let [button_paint, tab_paint, thumb_paint] = sample.paints;
-                    sample_button(ui, "Save", 120., button_paint);
-                    sample_button(ui, "Overview", 130., tab_paint);
+                    ui.component(|ui: &mut Ui<'_>| {
+                        sample_button(ui, "Save", 120., button_paint)
+                    });
+                    ui.component(|ui: &mut Ui<'_>| {
+                        sample_button(ui, "Overview", 130., tab_paint)
+                    });
                     column().size(100., 12.).radius(6.).background(Color::Literal(0x222632)).show(ui, |ui| {
                         canvas(thumb_paint, paint_sample).size(52., 12.).show(ui);
                     });
@@ -157,7 +162,6 @@ impl TreeView for Experiment {
     }
 }
 
-#[component]
 fn sample_button(ui: &mut Ui<'_>, label: &str, width: f32, paint: Paint) {
     column().size(width, 40.).scale(paint[3]).show(ui, |ui| {
         button_base(label)

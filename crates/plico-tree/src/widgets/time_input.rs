@@ -86,7 +86,7 @@ impl<'a> TimeInput<'a> {
     }
 
     /// Returns true when an edit changes the bound time.
-    #[track_caller]
+
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         ui.local(State::default, |state, ui| self.declare(ui, state))
     }

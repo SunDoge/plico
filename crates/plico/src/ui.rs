@@ -58,6 +58,7 @@ pub struct UiContext<'e> {
     pub(crate) localizer: &'e dyn crate::Localizer,
     pub(crate) parent: Entity,
     pub(crate) scope: u64,
+    pub(crate) next_hook: u64,
     pub(crate) inherited: InheritedStyle,
     pub(crate) in_button: bool,
     pub(crate) button_context: ButtonContext,
@@ -127,13 +128,14 @@ impl<'e> UiContext<'e> {
         mobile_look: crate::widgets::mobile::Look,
         build: impl FnOnce(&mut UiContext<'_>) -> R,
     ) -> R {
-        let (result, accordion_index) = {
+        let (result, accordion_index, next_hook) = {
             let mut ui = UiContext {
                 engine: &mut *self.engine,
                 localizer,
                 mobile_look,
                 parent: self.parent,
                 scope: self.scope,
+                next_hook: self.next_hook,
                 inherited: self.inherited,
                 in_button: self.in_button,
                 button_context: self.button_context,
@@ -144,34 +146,56 @@ impl<'e> UiContext<'e> {
                 validation_field: self.validation_field,
             };
             let result = build(&mut ui);
-            (result, ui.accordion_index)
+            (result, ui.accordion_index, ui.next_hook)
         };
         self.accordion_index = accordion_index;
+        self.next_hook = next_hook;
         result
     }
 
     /// Obtain a mounted-component handle for background completions. A request
     /// wakes the host and rebuilds enclosing memo scopes even if their inputs
     /// have not changed. Handles from removed components become inert.
-    #[track_caller]
+
     pub fn rebuild_handle(&mut self) -> crate::RebuildHandle {
+        let site = self.next_hook_site();
+        self.rebuild_handle_at(site)
+    }
+
+    #[doc(hidden)]
+    pub fn rebuild_handle_at(&mut self, site: u64) -> crate::RebuildHandle {
         self.engine.locals.rebuild_handle(
             self.parent,
             self.scope,
-            std::panic::Location::caller(),
+            site,
             self.engine.epoch,
             &self.engine.notifications,
         )
     }
 
-    /// Component-local storage. Call sites are independent of declaration order.
+    /// Component-local storage. The component macro assigns static sites.
     /// Use `keyed` around repeated component instances in dynamic lists.
-    #[track_caller]
+
     pub fn state<T: 'static>(&mut self, init: impl FnOnce() -> T) -> crate::LocalState<T> {
-        let site = std::panic::Location::caller();
+        let site = self.next_hook_site();
+        self.state_at(site, init)
+    }
+
+    #[doc(hidden)]
+    pub fn state_at<T: 'static>(
+        &mut self,
+        site: u64,
+        init: impl FnOnce() -> T,
+    ) -> crate::LocalState<T> {
         self.engine
             .locals
             .get(self.parent, self.scope, site, self.engine.epoch, init)
+    }
+
+    fn next_hook_site(&mut self) -> u64 {
+        let ordinal = self.next_hook;
+        self.next_hook += 1;
+        ordinal << 1
     }
 
     pub(crate) fn channel_state<T: 'static>(
@@ -327,6 +351,7 @@ impl<'e> UiContext<'e> {
             mobile_look: self.mobile_look,
             parent: root,
             scope: 0,
+            next_hook: 0,
             inherited: InheritedStyle::default(),
             in_button: false,
             button_context: ButtonContext::Ordinary,
@@ -632,11 +657,13 @@ impl<'e> UiContext<'e> {
         build: impl FnOnce(&mut UiContext<'_>) -> R,
     ) -> R {
         let old = (self.parent, self.inherited, self.in_button);
+        let old_hook = std::mem::take(&mut self.next_hook);
         self.parent = parent;
         self.inherited = style.into();
         self.in_button |= in_button;
         let result = build(self);
         (self.parent, self.inherited, self.in_button) = old;
+        self.next_hook = old_hook;
         result
     }
     /// Unstyled button behavior with a mandatory accessible name and composable content.
@@ -734,7 +761,7 @@ impl<'e> UiContext<'e> {
     /// at this call site. External replacements reset the editor without
     /// reporting a synthetic user `changed` response. Secret values must use
     /// [`Self::text_input`] with [`crate::TextBuffer::secret`] instead.
-    #[track_caller]
+
     pub(crate) fn text_input_string<'u, 't>(
         &'u mut self,
         label: impl Into<Cow<'t, str>>,
@@ -743,7 +770,6 @@ impl<'e> UiContext<'e> {
         self.bound_text_input(label, value, false, true)
     }
 
-    #[track_caller]
     pub(crate) fn bound_text_input<'u, 't>(
         &'u mut self,
         label: impl Into<Cow<'t, str>>,
@@ -941,7 +967,7 @@ impl<'e> UiContext<'e> {
     ///
     /// The first value is used immediately, and reduced-motion preferences
     /// snap to the target without scheduling another frame.
-    #[track_caller]
+
     pub fn animate(
         &mut self,
         key: &'static str,
@@ -951,7 +977,7 @@ impl<'e> UiContext<'e> {
         self.animate_with(key, target, duration, Easing::EaseOut)
     }
     /// Animate a declaration or layout value with an explicit duration and curve.
-    #[track_caller]
+
     pub fn animate_with(
         &mut self,
         key: &'static str,
@@ -967,7 +993,7 @@ impl<'e> UiContext<'e> {
     }
     /// Animate with a curve, spring or delay. Springs preserve the channel's
     /// velocity when retargeted, including velocity handed off by a tween.
-    #[track_caller]
+
     pub fn animate_to(
         &mut self,
         key: &'static str,
@@ -992,7 +1018,7 @@ impl<'e> UiContext<'e> {
         value
     }
     /// Follow `target` with an analytic spring.
-    #[track_caller]
+
     pub fn spring(&mut self, key: &'static str, target: f32, options: crate::SpringOptions) -> f32 {
         self.animate_to(
             key,
@@ -1152,18 +1178,14 @@ impl<'e> UiContext<'e> {
     /// scalar properties. Pending input, host context changes, settle passes and
     /// declaration-driven animation automatically rebuild the subtree even when
     /// `dependency` is unchanged.
-    #[track_caller]
+
     pub fn memo<D: PartialEq + 'static>(
         &mut self,
         dependency: D,
         build: impl FnOnce(&mut UiContext<'_>),
     ) {
-        let location = std::panic::Location::caller();
-        let mut site = crate::macro_support::StableHasher::new();
-        site.write(location.file().as_bytes());
-        site.write_u64(location.line() as u64);
-        site.write_u64(location.column() as u64);
-        self.memo_at(site.finish(), dependency, build);
+        let site = self.next_hook_site();
+        self.memo_at(site, dependency, build);
     }
     #[doc(hidden)]
     pub fn memo_at<D: PartialEq + 'static>(
@@ -1218,6 +1240,7 @@ impl<'e> UiContext<'e> {
                 mobile_look: self.mobile_look,
                 parent,
                 scope,
+                next_hook: 0,
                 inherited: self.inherited,
                 in_button: self.in_button,
                 button_context: self.button_context,

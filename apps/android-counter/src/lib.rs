@@ -31,7 +31,7 @@ impl Default for Calendar {
 }
 
 impl Counter {
-    #[track_caller]
+    #[component]
     #[rustfmt::skip]
     fn show_shaders(&mut self, ui: &mut Ui<'_>) {
         segmented(&mut self.effect, &["Orb", "Wave", "Edge"]).show(ui);
@@ -55,7 +55,6 @@ impl Counter {
         }
     }
 
-    #[track_caller]
     #[rustfmt::skip]
     fn show_components(&mut self, ui: &mut Ui<'_>) {
         switch("Dark appearance", &mut self.dark).show(ui);
@@ -70,7 +69,6 @@ impl Counter {
         }
     }
 
-    #[track_caller]
     #[rustfmt::skip]
     fn show_counter(&mut self, ui: &mut Ui<'_>) {
         fmt!("Count: {}", self.count).show(ui);
@@ -115,6 +113,7 @@ impl TreeView for Counter {
         }
     }
 
+    #[component]
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         if let Some(deadline) = self.increment_at {

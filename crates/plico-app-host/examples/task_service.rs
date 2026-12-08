@@ -26,11 +26,10 @@ impl TreeServiceApp for Demo {
         match save.status() {
             TaskStatus::Idle => text("Ready to save").show(ui),
             TaskStatus::Pending => {
-                let status = text("Saving...").show(ui);
+                text("Saving...").show(ui);
                 if button("Cancel").show(ui).clicked() {
                     save.cancel();
                 }
-                status
             }
             TaskStatus::Ready(Ok(result)) => text(result.as_str()).show(ui),
             TaskStatus::Ready(Err(error)) => text(error.as_str()).show(ui),

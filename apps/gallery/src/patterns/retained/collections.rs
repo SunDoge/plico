@@ -3,11 +3,10 @@ use super::*;
 use std::rc::Rc;
 
 #[rustfmt::skip]
+#[plico_tree::component]
 pub(super) fn show(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
-    panel(ui, Some("Grid view"), None, |ui| {
-        project_grid(ui, state, view)
-    });
-    panel(ui, Some("Project outline"), None, |ui| {
+    panel(Some("Grid view"), None, |ui| project_grid(ui, state, view)).show(ui);
+    panel(Some("Project outline"), None, |ui| {
         outline().height(184.).aria_label("Project outline").generation(1).rows(
             ui,
             &mut state.project_outline,
@@ -22,8 +21,8 @@ pub(super) fn show(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) 
                 text(project_label(id)).ellipsis(true).show(ui);
             },
         );
-    });
-    panel(ui, Some("Outline table"), None, |ui| {
+    }).show(ui);
+    panel(Some("Outline table"), None, |ui| {
         let columns = [
             TableColumnSpec {
                 frozen: true,
@@ -57,11 +56,9 @@ pub(super) fn show(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) 
                 _ => {}
             },
         );
-    });
-    panel(ui, Some("Build table"), Some("Select a project and press F2 to rename it."), |ui| builds(ui, state));
-    panel(ui, Some("Drag and drop"), None, |ui| {
-        release_notes(ui, state)
-    });
+    }).show(ui);
+    panel(Some("Build table"), Some("Select a project and press F2 to rename it."), |ui| builds(ui, state)).show(ui);
+    panel(Some("Drag and drop"), None, |ui| release_notes(ui, state)).show(ui);
 }
 
 fn project_name(names: &std::collections::HashMap<u64, String>, id: u64) -> String {

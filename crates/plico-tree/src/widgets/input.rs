@@ -101,9 +101,14 @@ pub struct TextInputWidget {
     preferred_x: Option<f32>,
     cached_arc: Arc<str>,
     needs_autofocus: bool,
+    rebuild_on_focus: bool,
 }
 
 impl TextInputWidget {
+    fn caret_box(&self) -> Option<[f32; 4]> {
+        self.buffer.caret_box().or(self.password_caret.get())
+    }
+
     pub fn font_size(&self) -> f32 {
         self.font_size
     }
@@ -160,6 +165,10 @@ impl TextInputWidget {
 }
 
 impl Widget for TextInputWidget {
+    fn focus_only_on_semantic_click(&self) -> bool {
+        true
+    }
+
     fn taffy_style(&self) -> taffy::Style {
         self.style.to_taffy_flex(crate::style::FlexDirection::Row)
     }
@@ -182,6 +191,10 @@ impl Widget for TextInputWidget {
 
     fn accepts_text_input(&self) -> bool {
         !self.style.disabled
+    }
+
+    fn ime_composing(&self) -> bool {
+        self.is_composing()
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
@@ -219,16 +232,12 @@ impl Widget for TextInputWidget {
         let secret = self.buffer.is_secret();
         let state = self.buffer.ime_snapshot().unwrap_or_default();
         Some(WidgetImeState {
-            cursor_area: self
-                .buffer
-                .caret_box()
-                .or(self.password_caret.get())
-                .unwrap_or([
-                    self.style.padding.left,
-                    0.,
-                    self.style.padding.left + 1.,
-                    self.font_size,
-                ]),
+            cursor_area: self.caret_box().unwrap_or([
+                self.style.padding.left,
+                0.,
+                self.style.padding.left + 1.,
+                self.font_size,
+            ]),
             surrounding_text: state.surrounding,
             surrounding_cursor: state.surrounding_cursor,
             surrounding_anchor: state.surrounding_anchor,
@@ -292,6 +301,10 @@ impl Widget for TextInputWidget {
             }
         }
         DirtyFlags::PAINT
+    }
+
+    fn rebuild_on_focus(&self) -> bool {
+        self.rebuild_on_focus
     }
 
     fn replace_native_text(&mut self, text: &str) -> EventResult {
@@ -385,6 +398,7 @@ pub struct TextInput<'t> {
     color: crate::Color,
     autofocus: bool,
     request_focus: bool,
+    rebuild_on_focus: bool,
     navigation: bool,
     search: bool,
     find_navigation: bool,
@@ -442,6 +456,12 @@ impl<'t> TextInput<'t> {
 
     pub fn request_focus(mut self, request: bool) -> Self {
         self.request_focus = request;
+        self
+    }
+
+    /// Redeclare on focus changes so custom chrome can consume the response.
+    pub fn rebuild_on_focus(mut self, enabled: bool) -> Self {
+        self.rebuild_on_focus = enabled;
         self
     }
 
@@ -506,13 +526,11 @@ impl<'t> TextInput<'t> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> TextInputResponse {
         self.show_id(ui).1
     }
 
-    #[track_caller]
-    pub(super) fn show_id(mut self, ui: &mut Ui<'_>) -> (crate::NodeId, TextInputResponse) {
+    pub fn show_id(mut self, ui: &mut Ui<'_>) -> (crate::NodeId, TextInputResponse) {
         let m = ui.theme().metrics;
         if self.font_size.is_none() {
             self.font_size = Some(f32::from(m.font_size));
@@ -545,12 +563,29 @@ impl<'t> TextInput<'t> {
             .as_deref_mut()
             .and_then(|w| w.as_any_mut().downcast_mut::<TextInputWidget>())
             .is_some_and(|w| std::mem::take(&mut w.needs_autofocus));
-        if (want_focus || needs_autofocus) && resp.enabled {
-            ui.set_focus(id);
+        if !resp.enabled && ui.is_focused(id) {
+            ui.tree.set_focus(None);
+        } else if want_focus || needs_autofocus {
+            ui.request_focus(id);
         }
         resp.hovered = ui.is_hovered(id);
         resp.focused = ui.is_focused(id);
         (id, resp)
+    }
+}
+
+impl Ui<'_> {
+    /// Last painted caret in the focused text input's local coordinates.
+    /// Returns `None` while the current text revision awaits painting.
+    pub fn text_input_caret(&self, id: crate::NodeId) -> Option<[f32; 4]> {
+        if !self.tree.window_focused || !self.is_focused(id) {
+            return None;
+        }
+        let widget = self.tree.get_pod(id)?.widget.as_deref()?;
+        widget
+            .as_any()
+            .downcast_ref::<TextInputWidget>()?
+            .caret_box()
     }
 }
 
@@ -606,6 +641,7 @@ impl WidgetSpec for TextInput<'_> {
                 preferred_x: None,
                 cached_arc,
                 needs_autofocus: self.autofocus,
+                rebuild_on_focus: self.rebuild_on_focus,
             },
             TextInputResponse {
                 enabled: !self.style.disabled,
@@ -621,6 +657,7 @@ impl WidgetSpec for TextInput<'_> {
             dirty |= DirtyFlags::PAINT;
         }
         widget.now = self.now;
+        widget.rebuild_on_focus = self.rebuild_on_focus;
         widget.localizer = self.localizer;
         widget.numeric = self.numeric;
         if widget.validation_error != self.validation_error {
@@ -770,6 +807,7 @@ fn input<'t>(label: Cow<'t, str>, value: InputValue<'t>) -> TextInput<'t> {
         color: crate::Color::Foreground,
         autofocus: false,
         request_focus: false,
+        rebuild_on_focus: false,
         navigation: false,
         search: false,
         find_navigation: false,

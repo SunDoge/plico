@@ -313,12 +313,13 @@ impl Launcher {
 }
 
 #[rustfmt::skip]
+#[component]
 fn application(ui: &mut Ui<'_>, model: &mut LauncherModel) {
     column().size_full().background(Color::Surface).show(ui, |ui| {
-        search(ui, model);
+        ui.component(|ui| search(ui, model));
         divider().show(ui);
-        filters(ui, model);
-        results(ui, model);
+        ui.component(|ui| filters(ui, model));
+        ui.component(|ui| results(ui, model));
         spacer().show(ui);
         divider().show(ui);
         row().width_full().height(30.).padding_x(22.).gap(8.).align(Align::Center).show(ui, |ui| {
@@ -470,7 +471,8 @@ impl TreeView for Launcher {
         }
     }
 
+    #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        application(ui, &mut self.model);
+        ui.component(|ui| application(ui, &mut self.model));
     }
 }

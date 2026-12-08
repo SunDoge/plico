@@ -19,7 +19,6 @@ pub struct InsetShadow {
 impl InsetShadow {
     impl_box_style_methods!(style);
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) {
         ui.widget(self);
     }

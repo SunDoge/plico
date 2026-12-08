@@ -1,27 +1,29 @@
 //! A synchronous component whose private state survives redeclaration.
 use plico_tree::{TreeTester, prelude::*};
 
-#[component]
-fn counter(ui: &mut Ui<'_>) {
-    ui.local(
-        || 0_u32,
-        |count, ui| {
-            column().gap(12.).padding(24.).show(ui, |ui| {
-                if button("Increment").show(ui).clicked() {
-                    *count += 1;
-                    ui.request_rebuild();
-                }
-                text_fmt(format_args!("Count: {count}")).show(ui);
-            });
-        },
-    );
+fn counter() -> impl Component<Response = ()> {
+    component_view(|ui| {
+        ui.local(
+            || 0_u32,
+            |count, ui| {
+                column().gap(12.).padding(24.).show(ui, |ui| {
+                    if button("Increment").show(ui).clicked() {
+                        *count += 1;
+                        ui.request_rebuild();
+                    }
+                    text_fmt(format_args!("Count: {count}")).show(ui);
+                });
+            },
+        );
+    })
 }
 
 struct Demo;
 
 impl TreeView for Demo {
+    #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        counter(ui);
+        counter().show(ui);
     }
 }
 

@@ -118,7 +118,7 @@ impl ZoomInternal {
 }
 
 /// Interactive pinch, pan, wheel, and double-tap zoom container.
-#[track_caller]
+
 #[rustfmt::skip]
 pub fn zoomable(
     ui: &mut Ui<'_>,

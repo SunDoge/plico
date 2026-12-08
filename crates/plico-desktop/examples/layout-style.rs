@@ -105,8 +105,8 @@ fn sample_batch() -> Result<Vec<Value>, Box<dyn std::error::Error>> {
                 source.render_frame(&mut scene, &mut tcx, BATCH_SIZE, 1.)?;
             let layouts = source.tree.last_layout_runs();
             assert_eq!(source.tree.last_created_nodes(), 0);
+            assert_eq!(source.view().calls, previous_calls);
             if ms == 300 {
-                assert_eq!(source.view().calls, previous_calls);
                 assert_eq!(layouts, 0);
             } else {
                 assert!(layouts > 0);
@@ -139,10 +139,10 @@ impl TreeView for Batch {
         let animation = Animation::tween(Duration::from_millis(200), Easing::Linear);
         column().width_full().show(ui, |ui| {
             for id in 0..self.count {
-                let width = ui.animate_to_keyed(id, target, animation);
                 row()
                     .key(id)
-                    .width(width)
+                    .width(target)
+                    .animate_style(animation)
                     .height(24.)
                     .shrink(0.)
                     .show(ui, |ui| {

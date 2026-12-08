@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -78,6 +79,17 @@ def visible(process, revision):
         time.sleep(0.001)
     raise RuntimeError(f"revision {revision} was not visible")
 
+def page_upload_count(trace):
+    with image.open("rb") as reader:
+        header = reader.read(24)
+    if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+        raise ValueError("the reader texture check requires a PNG fixture")
+    width, height = struct.unpack(">II", header[16:24])
+    return len(re.findall(
+        rf"uploaded immutable texture source_id=\d+ source_width={width} source_height={height} alpha_only=false\b",
+        trace,
+    ))
+
 def launch(binary, log_path, extra=(), trace=False):
     launch_env = dict(env)
     if trace:
@@ -136,7 +148,7 @@ with (out / "latency.csv").open("w") as results:
     try:
         edit(initial)
         build("--features", "wasm-host", "--bin", "reader-host")
-        shutil.copyfile(native_bin, wasm_host)
+        shutil.copy2(native_bin, wasm_host)
         build("--bin", "reader-ui", "--target", "wasm32-unknown-unknown")
         publish()
         if not service:
@@ -199,8 +211,8 @@ with (out / "latency.csv").open("w") as results:
         if mode_feature:
             assert before[6] == "true", before
         before_trace = log.read_text()
-        before_uploads = re.findall(r"image_uploads_total=(\d+)", before_trace)
-        assert before_uploads and int(before_uploads[-1]) > 0, before_uploads
+        before_uploads = page_upload_count(before_trace)
+        assert before_uploads > 0, before_trace
         edit(initial + rounds + 1)
         build("--bin", "reader-ui", "--target", "wasm32-unknown-unknown")
         publish()
@@ -211,10 +223,9 @@ with (out / "latency.csv").open("w") as results:
         if mode_feature:
             assert after[6] == "true", after
         trace = log.read_text()
-        after_uploads = re.findall(r"image_uploads_total=(\d+)", trace[len(before_trace):])
-        assert after_uploads and all(count == before_uploads[-1] for count in after_uploads), after_uploads
+        assert page_upload_count(trace) == before_uploads
         assert trace.count("RESOURCES ") == 1
-        print("image uploads before and after reload:", before_uploads[-1], after_uploads[-1], flush=True)
+        print("page image uploads before and after reload:", before_uploads, flush=True)
     finally:
         source.write_text(original)
         if process and process.poll() is None:

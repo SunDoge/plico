@@ -27,7 +27,7 @@ fn side_attachment(
         (after, after_space)
     }
 }
-use crate::popup_motion::{PopupMotion, smoothstep};
+use crate::popup_motion::PopupMotion;
 use crate::shader::{PopupOptics, SurfacePose};
 use plico_renderer::layout::PlacedNode;
 use plico_renderer::style::{CornerRadii, IrLength, MotionTransform};
@@ -629,72 +629,53 @@ impl Adapter {
                     .extend(self.reverse.get(&placement.panel).copied());
             }
             if let PopupMotion::Morph(morph) = motion {
-                let [lead, cross, calm, throw, carry] = morph.frame(
-                    self.reverse
-                        .get(&placement.panel)
-                        .and_then(|entity| engine.node(*entity))
-                        .is_some_and(|panel| panel.style.role == Some(plico::WidgetRole::Menu)),
-                );
+                let menu = self
+                    .reverse
+                    .get(&placement.panel)
+                    .and_then(|entity| engine.node(*entity))
+                    .is_some_and(|panel| panel.style.role == Some(plico::WidgetRole::Menu));
+                let pose = morph.pose(anchor, [x, y, right, bottom], radius, menu);
                 if let Some(&anchor_entity) = self.reverse.get(&placement.anchor)
                     && let Some(trigger) = engine.node(anchor_entity)
                 {
-                    let label_opacity = 1. - smoothstep(0., 0.02, lead);
                     for &child_entity in trigger.children {
                         let Some(child) = engine.node(child_entity) else {
                             continue;
                         };
                         let opacity = if child.kind == Kind::Shader {
-                            f32::from(lead <= 0.)
+                            f32::from(!pose.expanded_face)
                         } else {
-                            label_opacity
+                            pose.trigger_label_opacity
                         };
-                        paint_poses.push((self.nodes[&child_entity].id, opacity, throw));
+                        paint_poses.push((
+                            self.nodes[&child_entity].id,
+                            opacity,
+                            pose.trigger_shift,
+                        ));
                     }
                 }
-                let anchor_size = [anchor[2] - anchor[0], anchor[3] - anchor[1]];
-                let panel_size = [panel_width, shown_height];
-                let panel_center = [x + panel_width * 0.5, y + shown_height * 0.5];
-                let anchor_center = [(anchor[0] + anchor[2]) * 0.5, (anchor[1] + anchor[3]) * 0.5];
-                let tall = (panel_size[1] - anchor_size[1]).abs()
-                    >= (panel_size[0] - anchor_size[0]).abs();
-                let [fx, fy] = if tall { [cross, lead] } else { [lead, cross] };
-                let lerp = |a, b, mix| a + (b - a) * mix;
-                let size = [
-                    lerp(anchor_size[0], panel_size[0], fx).max(2.),
-                    lerp(anchor_size[1], panel_size[1], fy).max(2.),
-                ];
-                let center = [
-                    lerp(anchor_center[0], panel_center[0], fx),
-                    lerp(anchor_center[1] + throw, panel_center[1], fy) + carry,
-                ];
-                let round = size[0].min(size[1]) * 0.5;
-                let t = ((calm - 0.3) / 0.7).clamp(0., 1.);
-                let radius = lerp(round, radius.min(round), t * t * (3. - 2. * t));
-                let [cx, cy] = center;
-                let [hx, hy] = [size[0] * 0.5, size[1] * 0.5];
-                // The shared uniform keeps the Select slice selector at zero.
+                let [left, top, right, bottom] = pose.bounds;
+                let [cx, cy] = rect_center(pose.bounds);
+                let [hx, hy] = [(right - left) * 0.5, (bottom - top) * 0.5];
                 let mut geometry = [0.; 12];
-                geometry[8] = radius;
+                geometry[8] = pose.radius;
                 self.effect_poses.insert(
                     face,
                     SurfacePose {
-                        bounds: Some([cx - hx, cy - hy, cx + hx, cy + hy]),
+                        bounds: Some(pose.bounds),
                         popup_geometry: Some(geometry),
                         popup_optics: Some(PopupOptics::Morph {
-                            frost: smoothstep(0., 0.05, calm),
-                            visible: lead > 0.,
+                            frost: pose.frost,
+                            visible: pose.expanded_face,
                         }),
                     },
                 );
                 if let Some(content) = &placement.content
                     && let Some(&index) = self.placed_indices.get(&content.id)
                 {
-                    let scale = ((size[0] / panel_width.max(1.))
-                        * (size[1] / shown_height.max(1.)))
-                    .sqrt()
-                    .clamp(0.1, 1.5);
-                    let dx = cx - panel_center[0];
-                    let dy = cy - panel_center[1];
+                    let scale = pose.content_scale;
+                    let dx = cx - x - panel_width * 0.5;
+                    let dy = cy - y - shown_height * 0.5;
                     let node = &mut self.placed[index];
                     let transform = (scale != 1. || dx != 0. || dy != 0.)
                         .then_some([scale, 0., 0., scale, dx, dy]);
@@ -704,19 +685,19 @@ impl Adapter {
                         let hy = hy / scale;
                         (
                             Some([cx - hx, cy - hy, cx + hx, cy + hy]),
-                            CornerRadii::uniform(radius / scale),
+                            CornerRadii::uniform(pose.radius / scale),
                         )
                     } else {
                         (content.clip, content.radii)
                     };
-                    let blur = 5.5 * (1. - smoothstep(0., 1., calm));
+                    let blur = pose.content_blur;
                     // Shape native paragraphs at their settled density. Reflowing
                     // at the live scale can change line breaks through hinting.
                     let raster_correction = scale.recip();
-                    let paint_changed = node.paint.opacity != morph.content
+                    let paint_changed = node.paint.opacity != pose.content_opacity
                         || node.paint.foreground_blur != blur
                         || node.paint.raster_scale_correction != raster_correction;
-                    node.paint.opacity = morph.content;
+                    node.paint.opacity = pose.content_opacity;
                     node.paint.foreground_blur = blur;
                     node.paint.raster_scale_correction = raster_correction;
                     if apply_content_pose(node, transform, clip, radii) || paint_changed {
@@ -726,7 +707,6 @@ impl Adapter {
                 }
                 continue;
             }
-            let leading = if flip { y + shown_height } else { y };
             if let PopupMotion::List(list) = motion {
                 let [opening, tension, reveal] = list.frame();
                 // The joined glass shader owns the moving shadow. Fade in the
@@ -766,37 +746,26 @@ impl Adapter {
                             )
                         })
                     });
+                    let count = items.clone().count();
                     for (index, child) in items.enumerate() {
-                        let entered = ((reveal - index as f32 * 0.06) / 0.22).clamp(0., 1.);
+                        let entered =
+                            plico::materials::PopupList::row_opacity(reveal, index, count);
                         paint_poses.push((self.nodes[&child].id, entered, 6. * (1. - entered)));
                     }
                 }
-                let direction = if flip { -1. } else { 1. };
-                let edge = if flip { anchor[1] } else { anchor[3] };
-                let far = leading + direction * shown_height;
-                let anchor_width = anchor[2] - anchor[0];
-                let anchor_mid = (anchor[0] + anchor[2]) * 0.5;
-                let center = anchor_mid + (x + panel_width * 0.5 - anchor_mid) * opening;
-                let (top, morph_width, morph_height) = {
-                    let near_progress = (opening / 0.3).clamp(0., 1.);
-                    let ease = near_progress * near_progress * (3. - 2. * near_progress);
-                    let near_start = edge - direction * 6.;
-                    let leading =
-                        near_start + (leading - direction * 11. * tension - near_start) * ease;
-                    let far_start = edge - direction;
-                    let trailing = far_start + (far - far_start) * opening;
-                    (
-                        leading.min(trailing),
-                        0.6 * anchor_width + (panel_width - 0.6 * anchor_width) * opening,
-                        (trailing - leading).abs().max(1.),
-                    )
-                };
-                let left = center - morph_width * 0.5;
+                let glass = plico::materials::PopupListPose::new(
+                    anchor,
+                    [x, y, right, bottom],
+                    flip,
+                    radius,
+                    opening,
+                    tension,
+                );
                 let pose = self.effect_poses.entry(face).or_default();
-                pose.bounds = Some([left, top, left + morph_width, top + morph_height]);
+                pose.bounds = Some(glass.panel);
                 pose.popup_optics = Some(PopupOptics::List {
                     opening,
-                    radius: radius * (1. + 0.8 * tension),
+                    radius: glass.radius,
                 });
 
                 if opening < 1.
@@ -807,35 +776,12 @@ impl Adapter {
                         })
                     })
                 {
-                    let trigger = [anchor_mid, (anchor[1] + anchor[3]) * 0.5];
-                    let panel = [center, top + morph_height * 0.5];
-                    let reach = (direction * (if flip { top } else { top + morph_height } - edge)
-                        / 90.)
-                        .clamp(0., 1.);
-                    let softness = 50. * tension * reach * reach * (3. - 2. * reach);
-                    let neck = anchor_width * (0.2 + 0.4 * tension);
-                    let radius = (24. * (1. + 0.8 * tension))
-                        .min(morph_height * 0.5)
-                        .min(morph_width * 0.5);
-                    for (entity, origin, half) in [
-                        (*trigger_face, trigger, -direction),
-                        (face, panel, direction),
-                    ] {
-                        self.effect_poses.entry(entity).or_default().popup_geometry = Some([
-                            trigger[0] - origin[0],
-                            trigger[1] - origin[1],
-                            anchor_width,
-                            anchor[3] - anchor[1],
-                            panel[0] - origin[0],
-                            panel[1] - origin[1],
-                            morph_width,
-                            morph_height,
-                            radius,
-                            softness,
-                            neck,
-                            half,
-                        ]);
-                    }
+                    self.effect_poses
+                        .entry(*trigger_face)
+                        .or_default()
+                        .popup_geometry = Some(glass.halves[0]);
+                    self.effect_poses.entry(face).or_default().popup_geometry =
+                        Some(glass.halves[1]);
                 }
             }
         }

@@ -1,4 +1,4 @@
-//! Rich text editor for an explicitly sized native SurfaceSource slot.
+//! Rich text editor for an explicitly sized hosted widget.
 mod accessibility;
 mod attachment_windows;
 mod clipboard;

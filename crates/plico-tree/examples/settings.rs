@@ -1,7 +1,6 @@
 //! Compact Tree declaration and completion sample.
 use plico_tree::{TreeTester, prelude::*};
 
-#[component]
 fn settings(ui: &mut Ui<'_>, large: bool) {
     column().gap(12.).padding(16.).show(ui, |ui| {
         text("Settings")
@@ -19,8 +18,9 @@ struct Demo {
 }
 
 impl TreeView for Demo {
+    #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        settings(ui, self.large);
+        ui.component(|ui: &mut Ui<'_>| settings(ui, self.large));
     }
 
     fn theme(&self) -> Theme {

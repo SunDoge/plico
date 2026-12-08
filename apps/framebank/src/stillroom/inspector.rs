@@ -29,12 +29,13 @@ impl Library {
     }
 
     #[rustfmt::skip]
+    #[component]
     fn stillroom_info(&mut self, ui: &mut Ui<'_>, asset: &Asset) {
-        inspector_card(ui, |ui| {
+        inspector_card(|ui| {
             image(&asset.thumbnail).size(146., 91.).radius(9.).cover(true).show(ui);
             text(asset.title.as_str()).font_size(17.).weight(700).color(TEXT).ellipsis(true).show(ui);
-        });
-        inspector_card(ui, |ui| {
+        }).show(ui);
+        inspector_card(|ui| {
             row().width_full().align(Align::Center).justify(Justify::SpaceBetween).show(ui, |ui| {
                 text("Colors").font_size(13.).weight(650).color(TEXT).show(ui);
                 if button("Copy palette").ghost().height(28.).show(ui).clicked() {
@@ -44,8 +45,8 @@ impl Library {
                 }
             });
             self.stillroom_swatches(ui, asset);
-        });
-        inspector_card(ui, |ui| {
+        }).show(ui);
+        inspector_card(|ui| {
             property_field("Collection", asset.group).show(ui);
             property_field("Format", asset.format.as_str()).show(ui);
             property_field("Dimensions", format!("{} × {}", asset.dimensions.0, asset.dimensions.1)).show(ui);
@@ -53,8 +54,8 @@ impl Library {
             if asset.kind == Kind::Video {
                 property_field("Duration", time_label(asset.duration)).show(ui);
             }
-        });
-        inspector_card(ui, |ui| {
+        }).show(ui);
+        inspector_card(|ui| {
             text("Source").font_size(13.).weight(650).color(TEXT).show(ui);
             text(if asset.path.is_some() { asset.source() } else { "Built-in sample" }).font_size(12.).color(MUTED)
                 .ellipsis(true).show(ui);
@@ -64,13 +65,14 @@ impl Library {
                 self.effects.push_back(Effect::Copy(asset.source().to_owned()));
                 self.notice = "Copied file path".into();
             }
-        });
+        }).show(ui);
     }
 
     #[rustfmt::skip]
+    #[component]
     fn stillroom_similar(&mut self, ui: &mut Ui<'_>, active: &Asset) {
         let mut target = None;
-        inspector_card(ui, |ui| {
+        inspector_card(|ui| {
             self.stillroom_swatches(ui, active);
             text("Closest palettes").font_size(13.).color(MUTED).show(ui);
             let mut related: Vec<_> = self.assets.iter().filter(|item| item.id != active.id)
@@ -81,15 +83,15 @@ impl Library {
                     for (_, item) in pair {
                         if button_base(item.title.as_str()).key(item.id).width(0.).grow(1.).height(64.).radius(8.)
                             .clip(true).show_children(ui, |ui| {
-                                image(&item.thumbnail).size_full().cover(true).show(ui);
-                            }).clicked()
+                            image(&item.thumbnail).size_full().cover(true).show(ui);
+                        }).clicked()
                         {
                             target = Some(item.id);
                         }
                     }
                 });
             }
-        });
+        }).show(ui);
         if let Some(id) = target {
             if !self.filtered().iter().any(|asset| asset.id == id) {
                 self.filter = Filter::All;
@@ -117,11 +119,13 @@ impl Library {
 }
 
 #[rustfmt::skip]
-fn inspector_card(ui: &mut Ui<'_>, content: impl FnOnce(&mut Ui<'_>)) {
-    column().width_full().padding(13.).gap(8.).show(ui, |ui| {
-        let _ = glass_surface(ui, glass(0.83), RADIUS, 1.);
-        content(ui);
-    });
+fn inspector_card(content: impl FnOnce(&mut Ui<'_>)) -> impl Component<Response = ()> {
+    component_view(move |ui| {
+        column().width_full().padding(13.).gap(8.).show(ui, |ui| {
+            let _ = glass_surface(ui, glass(0.83), RADIUS, 1.);
+            content(ui);
+        });
+    })
 }
 
 fn hex([red, green, blue]: [u8; 3]) -> String {

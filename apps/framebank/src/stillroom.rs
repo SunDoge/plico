@@ -1,7 +1,10 @@
 //! Stillroom — calm Liquid Glass reference wall & single-pass `aspect_fit` photo viewer on `plico-tree`.
 use super::*;
 use plico::SpringOptions;
-use plico_tree::widgets::{SharedImage, glass_surface};
+use plico_tree::{
+    component,
+    widgets::{SharedImage, glass_surface},
+};
 use std::time::Duration;
 
 #[path = "stillroom/inspector.rs"]
@@ -95,25 +98,29 @@ impl PreviewState {
 
 impl Library {
     #[rustfmt::skip]
+    #[component]
     pub(super) fn draw_stillroom(&mut self, ui: &mut Ui<'_>) {
         let width = ui.viewport_width();
         column().size_full().background(BASE).clip(true).show(ui, |ui| {
             if let Some(asset) = self.selected.and_then(|id| self.assets.iter().find(|a| a.id == id)).cloned() {
-                self.stillroom_preview(ui, &asset, width);
+                ui.component(|ui| self.stillroom_preview(ui, &asset, width));
             } else {
-                self.stillroom_header(ui);
-                self.stillroom_wall(ui, width);
+                ui.component(|ui| self.stillroom_header(ui));
+                ui.component(|ui| self.stillroom_wall(ui, width));
             }
         });
     }
 
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn stillroom_header(&mut self, ui: &mut Ui<'_>) {
         row().width_full().height(HEADER).padding_x(20.).gap(12.).align(Align::Center).shrink(0.).show(ui, |ui| {
             let _ = glass_surface(ui, glass(0.82), 0., 1.);
             text("Stillroom").font_size(20.).weight(700).color(TEXT).show(ui);
             for filter in [Filter::All, Filter::Photo, Filter::Video, Filter::Favorites] {
-                if chip(ui, filter.label(), self.filter == filter) {
+                if ui.keyed(filter, |ui| {
+                    chip(filter.label(), self.filter == filter).show(ui)
+                }) {
                     self.filter = filter;
                 }
             }
@@ -127,26 +134,30 @@ impl Library {
     }
 
     #[rustfmt::skip]
+    #[component]
     fn stillroom_preview(&mut self, ui: &mut Ui<'_>, asset: &Asset, width: f32) {
         let inspector_width = if width >= 1080. { 284. } else { 236. };
         row().height(0.).grow(1.).width_full().padding(14.).gap(14.).align(Align::Stretch).show(ui, |ui| {
             column().width(0.).min_width(0.).height_full().grow(1.).gap(10.).show(ui, |ui| {
-                self.stillroom_toolbar(ui, asset);
-                self.stillroom_picture(ui, asset);
+                ui.component(|ui| self.stillroom_toolbar(ui, asset));
+                ui.component(|ui| self.stillroom_picture(ui, asset));
                 if asset.kind == Kind::Video {
-                    self.video_controls(ui, asset);
+                    ui.component(|ui| self.video_controls(ui, asset));
                 }
-                self.stillroom_strip(ui, asset.id, width - inspector_width - 42.);
+                ui.component(|ui| {
+                    self.stillroom_strip(ui, asset.id, width - inspector_width - 42.)
+                });
             });
-            self.stillroom_inspector(ui, asset, inspector_width);
+            ui.component(|ui| self.stillroom_inspector(ui, asset, inspector_width));
         });
     }
 
     #[rustfmt::skip]
+    #[component]
     fn stillroom_toolbar(&mut self, ui: &mut Ui<'_>, asset: &Asset) {
         row().height(48.).width_full().shrink(0.).padding_x(14.).gap(8.).align(Align::Center).show(ui, |ui| {
             let _ = glass_surface(ui, glass(0.72), 24., 0.);
-            if icon_button(ui, "Back to library", &ARROW_LEFT, false) {
+            if ui.component(|ui| icon_button(ui, "Back to library", &ARROW_LEFT, false)) {
                 self.back();
                 ui.request_rebuild();
             }
@@ -162,11 +173,15 @@ impl Library {
                 self.stillroom.toggle_immersive();
                 ui.request_rebuild();
             }
-            if icon_button(ui, "Open original file", &EXTERNAL_LINK,
-                asset.path.is_none() && asset.kind == Kind::Photo) {
+            if ui.component(|ui| {
+                icon_button(ui, "Open original file", &EXTERNAL_LINK,
+                    asset.path.is_none() && asset.kind == Kind::Photo)
+            }) {
                 self.effects.push_back(Effect::Open(asset.path.clone().unwrap_or_default()));
             }
-            if icon_button(ui, if asset.favorite { "Remove favorite" } else { "Add favorite" }, &STAR, false) {
+            if ui.component(|ui| {
+                icon_button(ui, if asset.favorite { "Remove favorite" } else { "Add favorite" }, &STAR, false)
+            }) {
                 self.favorite(asset.id);
             }
         });
@@ -207,6 +222,7 @@ impl Library {
     }
 
     #[rustfmt::skip]
+    #[component]
     fn stillroom_strip(&mut self, ui: &mut Ui<'_>, active: u64, width: f32) {
         let mut target = None;
         let mut advance = None;
@@ -217,7 +233,7 @@ impl Library {
         row().height(50.).width_full().shrink(0.).padding_x(6.).gap(4.).align(Align::Center).justify(Justify::Center)
             .show(ui, |ui| {
                 let _ = glass_surface(ui, glass(0.75), RADIUS, 1.);
-                if icon_button(ui, "Previous asset", &CHEVRON_LEFT, position == 0) {
+                if ui.component(|ui| icon_button(ui, "Previous asset", &CHEVRON_LEFT, position == 0)) {
                     advance = Some(false);
                 }
                 for asset in assets.iter().skip(start).take(limit) {
@@ -231,7 +247,9 @@ impl Library {
                         target = Some(asset.id);
                     }
                 }
-                if icon_button(ui, "Next asset", &CHEVRON_RIGHT, position + 1 >= assets.len()) {
+                if ui.component(|ui| {
+                    icon_button(ui, "Next asset", &CHEVRON_RIGHT, position + 1 >= assets.len())
+                }) {
                     advance = Some(true);
                 }
             });

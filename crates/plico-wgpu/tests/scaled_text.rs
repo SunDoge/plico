@@ -1,35 +1,29 @@
-#![cfg(all(
-    feature = "system-text",
-    any(target_os = "linux", target_os = "windows")
-))]
-
-use plico::prelude::*;
-use plico_renderer::{PaintCommand, Scene, TextContext};
-use plico_runtime::{HostView, Source};
+use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
+use plico_tree::prelude::*;
 use plico_wgpu::Renderer;
 
 #[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[ignore = "requires a working wgpu adapter"]
 fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
     struct Label(f32);
-    impl HostView for Label {
-        #[component]
-        fn show(&mut self, cx: &mut UiContext) {
-            column(cx)
-                .width(140.)
-                .height(100.)
-                .padding(24.)
-                .scale(self.0, self.0)
-                + |cx| {
-                    text(cx, "HHHH").font_size(35);
-                };
+    impl TreeView for Label {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().size_full().show(ui, |ui| {
+                column()
+                    .size(140., 100.)
+                    .padding(24.)
+                    .scale(self.0)
+                    .show(ui, |ui| {
+                        text("HHHH").font_size(35.).show(ui);
+                    });
+            });
         }
     }
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut tcx = TextContext::new();
     renderer.configure_text(&mut tcx, 1.5).unwrap();
-    let mut source = Source::new(Label(1.));
-    let mut render = |scale, source: &mut Source<Label>| {
+    let mut source = TreeSource::new(Label(1.));
+    let mut render = |scale, source: &mut TreeSource<Label>| {
         source.update(|view| view.0 = scale);
         let mut scene = Scene::new();
         source
@@ -37,16 +31,16 @@ fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
             .unwrap();
         let mut text = scene.flattened();
         let before = text.commands.iter().find_map(|command| match command {
-            PaintCommand::Paragraph { request, .. } => Some(request.raster_unhinted),
+            PaintCommand::GlyphRun { hint, .. } => Some(*hint),
             _ => None,
         });
-        assert_eq!(before, Some(scale != 1.));
+        assert_eq!(before, Some(scale == 1.));
         let actual = renderer
             .render_scene(&text, [210, 150], [0.; 4], false)
             .unwrap();
         for command in text.commands.iter_mut() {
-            if let PaintCommand::Paragraph { request, .. } = command {
-                std::sync::Arc::make_mut(request).raster_unhinted = false;
+            if let PaintCommand::GlyphRun { hint, .. } = command {
+                *hint = true;
             }
         }
         let fitted = renderer
@@ -71,4 +65,44 @@ fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
     assert!(coverage(&large) > coverage(&small));
     let (rest_again, _) = render(1., &mut source);
     assert_eq!(rest, rest_again);
+}
+
+#[cfg(all(
+    feature = "system-text",
+    any(target_os = "linux", target_os = "windows")
+))]
+#[test]
+#[ignore = "requires a working wgpu adapter and system fonts"]
+fn native_paragraph_renderer_honors_the_unhinted_raster_request() {
+    use kurbo::Affine;
+    use plico_renderer::style::Paint;
+    use std::sync::Arc;
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut text = TextContext::new();
+    renderer.configure_text(&mut text, 1.5).unwrap();
+    let mut request = text
+        .paragraph_request(
+            &Paint {
+                text: Some("HHHH".into()),
+                font_size: 35.,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let mut draw = |scale: f64, raster_unhinted| {
+        request.raster_unhinted = raster_unhinted;
+        let mut scene = Scene::new();
+        let transform = Affine::translate((36., 36.)) * Affine::scale(1.5 * scale);
+        scene.draw_paragraph(Arc::new(request.clone()), transform);
+        renderer
+            .render_scene(&scene, [210, 150], [0.; 4], false)
+            .unwrap()
+    };
+    assert!(
+        [1.02, 1.065]
+            .into_iter()
+            .any(|scale| draw(scale, true) != draw(scale, false))
+    );
 }

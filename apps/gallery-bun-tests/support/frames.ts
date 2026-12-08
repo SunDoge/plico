@@ -1,4 +1,4 @@
-import type { Session } from "../generated";
+import type { TreeSession } from "../generated";
 
 export interface FrameSample<T> {
   readonly frame: number;
@@ -24,7 +24,7 @@ export class FrameCheckError extends Error {
 
 /** Sample the current frame and check each consecutive pair at a fixed virtual interval. */
 export function checkFrames<T>(
-  session: Pick<Session, "advance">,
+  session: Pick<TreeSession, "advance">,
   options: { contract: string; frames: number; frameNs: number },
   sample: () => T,
   check: (previous: FrameSample<T>, current: FrameSample<T>) => void,

@@ -8,7 +8,9 @@ memory buffers. The module only sees the host image ID and reader state.
 
 The host displays a real image. A simulated OCR job advances on a background
 thread. The reload check compares the process and task IDs and verifies that
-the renderer's cumulative image upload count stays constant.
+the renderer keeps the page image resident while the reader's progress updates
+continue. The upload check counts color textures of the PNG's dimensions. Idle
+cache trimming can release GPU textures when the UI stops changing.
 
 On Linux, install the Plico desktop build dependencies, Xvfb, Xauth, and the
 `wasm32-unknown-unknown` Rust target. Fetch the locked dependencies once, then
@@ -29,10 +31,12 @@ window creation. CSV files and traces go to `reports/wasm-ui/`.
 
 ## Shared Plico declarations
 
-Set `PLICO_WASM_PROBE_TREE=1` to run the same Plico declaration function directly
-in the native host or inside the guest. In guest mode the host validates and
-replays the generated `ViewNode` tree. The host reads text patches in place. It materializes a full retained tree when
-a new baseline must survive subsequent calls that overwrite the guest buffer.
+Set `PLICO_WASM_PROBE_TREE=1` to run the same retained Tree declaration
+function directly in the native host or inside the guest. The guest projects
+the retained reader into a portable tree of containers, labels, and buttons.
+The host validates and replays those records into its own Tree and sends
+button actions back using reader-specific IDs. The host reads text patches in
+place and owns the full baseline across calls that reuse guest memory.
 Both modes keep the page image in the native renderer.
 
 Set `PLICO_WASM_PROBE_TREE=patch` to compare a text-only delta. A new module,
@@ -125,8 +129,8 @@ xvfb-run -a -s '-screen 0 800x700x24' \
 cargo plico dev benchmarks/wasm-ui --wasm -- /absolute/path/to/page.png
 ```
 
-Save a change in `src/tree.rs`, `src/ui.rs`, `src/service.rs` or
-`src/bin/guest.rs`. Successful guest builds replace the UI in the open reader.
+Save a change in `src/tree.rs`, `src/tree/`, `src/ui.rs`, `src/service.rs`
+or `src/bin/guest.rs`. Successful guest builds replace the UI in the open reader.
 Compiler errors appear in the terminal and the current UI remains available.
 Restart the command after changing the native host or the shared ABI.
 
@@ -152,14 +156,16 @@ This checks the module boundary and includes no canvas rendering or DOM input.
 
 Run `python3 benchmarks/wasm-ui/run-check.py` from the repository root.
 The fixture copies its source to a temporary project and edits the selected
-button caption. All three paths run the same five declarations, dispatch two
-clicks by node path and check the selection and caption after each transition.
+button caption. All three paths run the same five interaction steps, dispatch
+two clicks to the retained **Mark** button, and check the selection and
+caption after each transition.
 The native test uses Cargo's test harness. The native executable rebuilds the
 reader. The WASM path rebuilds the guest, starts a prebuilt host, loads the new
 module with fast JIT enabled, and applies its tree patches. The probe exercises
 the declaration tree without layout, a window, an image fixture or GPU rendering.
 
-On Linux x86-64 with Rust 1.100 and mbx, the median of five warm edits was
+Before the retained Tree migration, on Linux x86-64 with Rust 1.100 and mbx,
+the median of five warm edits was
 0.542 s for the targeted native test, 0.674 s for the native executable and
 0.706 s for the WASM guest plus host run. The order rotates after each edit.
 These timings include startup and assertion execution. A resident host retaining

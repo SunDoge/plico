@@ -48,8 +48,18 @@ impl Chat {
                 });
                 let was_revealing = self.stream.is_revealing();
                 let mut task_changes = Vec::new();
-                let scrolled = self.stream.show_retained(ui, Some(&reply_anchor), Some(&reference_preview),
-                    |change| task_changes.push(change), |url| self.open_url = Some(url));
+                let scrolled = self.stream.show_with_options(
+                    ui,
+                    plico_markdown::ViewOptions {
+                        anchor_block: Some(&reply_anchor),
+                        on_task: Some(&mut |change| task_changes.push(change)),
+                        links: plico_markdown::LinkHandlers {
+                            preview: Some(&reference_preview),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                );
                 if was_revealing && !self.stream.is_revealing() {
                     ui.request_rebuild();
                 }

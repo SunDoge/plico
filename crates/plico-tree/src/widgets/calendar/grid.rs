@@ -2,10 +2,11 @@ use plico::{CalendarDate, CalendarState, Direction, Localizer, WeekStart, icons}
 use plico_renderer::SemanticRole;
 
 use crate::{
-    Align, Color, Justify, NodeId, Ui,
+    Align, Color, Component, Justify, NodeId, Ui, component, component_view,
     widgets::{box_, button_base, icon, row, text},
 };
 
+#[component]
 pub(super) fn header(
     ui: &mut Ui<'_>,
     locale: &dyn Localizer,
@@ -31,7 +32,7 @@ pub(super) fn header(
         .align(Align::Center)
         .gap(spacing)
         .show(ui, |ui| {
-            let a = nav(ui, &left, &icons::CHEVRON_LEFT, back, spacing);
+            let a = nav(&left, &icons::CHEVRON_LEFT, back, spacing).show(ui);
             crate::widgets::column()
                 .width(0.)
                 .min_width(0.)
@@ -40,33 +41,34 @@ pub(super) fn header(
                 .show(ui, |ui| {
                     text(title).weight(700).ellipsis(true).show(ui);
                 });
-            let b = nav(ui, &right, &icons::CHEVRON_RIGHT, forward, spacing);
+            let b = nav(&right, &icons::CHEVRON_RIGHT, forward, spacing).show(ui);
             a.or(b)
         })
         .inner
 }
 
-fn nav(
-    ui: &mut Ui<'_>,
-    label: &str,
+fn nav<'a>(
+    label: &'a str,
     glyph: &'static plico::SvgAsset,
     target: Option<CalendarDate>,
     spacing: f32,
-) -> Option<CalendarDate> {
-    let radius = f32::from(ui.theme().metrics.radius);
-    let response = button_base(label)
-        .keep_focus()
-        .disabled(target.is_none())
-        .padding_x(spacing * 2.5)
-        .padding_y(spacing)
-        .radius(radius)
-        .background(Color::Control)
-        .hover_background(Color::ControlHover)
-        .pressed_background(Color::ControlPressed)
-        .show_children(ui, |ui| {
-            icon(glyph).size(spacing * 1.5, spacing * 2.5).show(ui);
-        });
-    target.filter(|_| response.clicked())
+) -> impl Component<Response = Option<CalendarDate>> + 'a {
+    component_view(move |ui| {
+        let radius = f32::from(ui.theme().metrics.radius);
+        let response = button_base(label)
+            .keep_focus()
+            .disabled(target.is_none())
+            .padding_x(spacing * 2.5)
+            .padding_y(spacing)
+            .radius(radius)
+            .background(Color::Control)
+            .hover_background(Color::ControlHover)
+            .pressed_background(Color::ControlPressed)
+            .show_children(ui, |ui| {
+                icon(glyph).size(spacing * 1.5, spacing * 2.5).show(ui);
+            });
+        target.filter(|_| response.clicked())
+    })
 }
 
 pub(super) fn weekday_row(

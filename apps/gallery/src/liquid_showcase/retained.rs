@@ -91,33 +91,29 @@ impl Panels {
     fn manual_menu_open(&self) -> bool {
         [&self.more, &self.options, &self.actions, &self.reminder]
             .iter()
-            .any(|popup| popup.open && popup.preview.is_none())
+            .any(|popup| popup.open)
     }
 }
 
 #[derive(Default)]
 struct Popup {
     open: bool,
-    preview: Option<u64>,
+    last_token: Option<u64>,
+    preview: bool,
 }
 
 impl Popup {
-    fn preview(&mut self, token: Option<u64>) {
-        if token == self.preview {
-            return;
+    fn preview(&mut self, token: Option<u64>) -> bool {
+        if token != self.last_token {
+            self.last_token = token;
+            self.preview = token.is_some() && !self.open;
         }
-        if self.preview.is_some() {
-            self.open = false;
-        }
-        if !self.open {
-            self.preview = token;
-            self.open = token.is_some();
-        }
+        self.preview &= !self.open;
+        self.preview
     }
 }
 
 impl Showcase {
-    #[track_caller]
     pub fn show_retained(
         &mut self,
         ui: &mut Ui<'_>,

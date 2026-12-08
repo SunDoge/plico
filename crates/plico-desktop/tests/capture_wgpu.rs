@@ -1,8 +1,11 @@
 #![cfg(all(feature = "wgpu", target_os = "linux"))]
-use plico::prelude::*;
-use plico_desktop::{CaptureOptions, CaptureSession, HostView, PreviewScenario, capture};
+use plico_desktop::{CaptureOptions, CaptureSession, PreviewScenario, capture};
 use plico_renderer::{FrameSource, TextContext, layout::PlacedNode};
-use std::{cell::Cell, rc::Rc};
+use plico_tree::prelude::{TreeSource, TreeView, Ui, button, column, hosted, text};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 #[derive(Default, serde::Deserialize)]
 struct Fixture {
@@ -12,16 +15,15 @@ struct Demo {
     count: u32,
     observed: Rc<Cell<(u32, u128)>>,
 }
-impl HostView for Demo {
-    fn set_frame_time(&mut self, time: plico::FrameTime) {
-        self.observed.set((self.count, time.now.as_millis()));
-    }
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).padding(12).gap(8).children(|cx| {
-            text!(cx, "Count {} · 日本語", self.count);
-            if button(cx).text("Increment").clicked() {
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        self.observed.set((self.count, ui.now().as_millis()));
+        ui.request_animation_frame();
+        column().padding(12.).gap(8.).show(ui, |ui| {
+            text(format!("Count {} · 日本語", self.count)).show(ui);
+            if button("Increment").show(ui).clicked() {
                 self.count += 1;
+                ui.request_rebuild();
             }
         });
     }
@@ -34,7 +36,7 @@ fn wgpu_preview_replays_seeded_actions_and_virtual_clock_repeatably() {
         let observed = Rc::new(Cell::new((0, 0)));
         let scenario: PreviewScenario<Fixture> = serde_json::from_str(json).unwrap();
         let image = scenario
-            .render(|state| Demo {
+            .render_tree(|state| Demo {
                 count: state.count,
                 observed: observed.clone(),
             })
@@ -149,10 +151,10 @@ fn wgpu_preview_captures_a_hosted_image_canvas_with_the_same_backend() {
         image_canvas::{ImageCanvas, ImageCanvasState},
     };
     use std::sync::Arc;
-    struct Canvas;
-    impl HostView for Canvas {
-        fn show(&mut self, cx: &mut UiContext) {
-            column(cx).key("canvas").width(100.).height(100.).end();
+    struct Canvas(Rc<RefCell<ImageCanvas>>);
+    impl TreeView for Canvas {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            hosted(&self.0).width(100.).height(100.).show(ui);
         }
     }
     let scenario: PreviewScenario<()> =
@@ -166,10 +168,8 @@ fn wgpu_preview_captures_a_hosted_image_canvas_with_the_same_backend() {
                 ))),
                 vec![],
             );
-            plico_desktop::SurfaceSource::with_clock(
-                Canvas,
-                ImageCanvas::new(state),
-                "canvas",
+            TreeSource::with_clock(
+                Canvas(Rc::new(RefCell::new(ImageCanvas::new(state)))),
                 clock,
             )
         })
@@ -181,143 +181,181 @@ fn wgpu_preview_captures_a_hosted_image_canvas_with_the_same_backend() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn hosted_scene_fragments_match_full_paint_pixels() {
-    use plico_desktop::SurfaceSource;
+    use plico::{DisplayPreferences, VirtualClock};
     use plico_renderer::{
-        GesturePhase, PaintContext, Point, Scene, UiEvent, WheelDeltaMode, WheelEvent, Widget,
-        WidgetRasterImage,
+        GesturePhase, PaintCommand, PaintContext, Point, Scene, UiEvent, WheelDeltaMode,
+        WheelEvent, Widget, WidgetRasterImage,
     };
+    use plico_tree::prelude::{Color, box_, row, scroll};
 
-    struct Board(u64);
-    impl HostView for Board {
-        #[component]
-        fn show(&mut self, cx: &mut UiContext<'_>) {
-            column(cx)
-                .width(216)
-                .height(160)
-                .padding(7)
+    struct Board {
+        picture: Rc<RefCell<Picture>>,
+        picture_revision: u64,
+        selected: u64,
+    }
+
+    impl TreeView for Board {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column()
+                .size(216., 160.)
+                .padding(7.)
                 .clip(true)
                 .radius(15.)
                 .opacity(0.8)
                 .background(Color::Surface)
-                .children(|cx| {
+                .show(ui, |ui| {
                     for key in 0..70_u64 {
                         if key == 8 {
-                            column(cx)
+                            hosted(&self.picture)
                                 .key("picture")
-                                .width(188)
-                                .height(80)
+                                .revision(self.picture_revision)
+                                .size(188., 80.)
                                 .shrink(0.)
                                 .clip(true)
                                 .radius(12.)
-                                .end();
-                            row(cx)
-                                .width(188)
-                                .height(28)
-                                .gap(8)
-                                .shrink(0.)
-                                .children(|cx| {
-                                    for pane in 0..2_u64 {
-                                        column(cx)
-                                            .key(pane)
-                                            .width(90)
-                                            .height(28)
-                                            .scroll_y(true)
-                                            .children(|cx| {
-                                                for stripe in 0..5_u64 {
-                                                    column(cx)
-                                                        .key(stripe)
-                                                        .height(16)
-                                                        .shrink(0.)
-                                                        .background(Color::Literal(
-                                                            0x29ac9c
-                                                                + ((stripe + pane) as u32
-                                                                    * 0x180000),
-                                                        ))
-                                                        .end();
-                                                }
-                                            });
-                                    }
-                                });
+                                .show(ui);
+                            row().size(188., 28.).gap(8.).shrink(0.).show(ui, |ui| {
+                                for pane in 0..2_u64 {
+                                    scroll().key(pane).size(90., 28.).show(ui, |ui| {
+                                        for stripe in 0..5_u64 {
+                                            let color =
+                                                0x29ac9c + ((stripe + pane) as u32 * 0x180000);
+                                            box_()
+                                                .key(stripe)
+                                                .height(16.)
+                                                .shrink(0.)
+                                                .background(Color::Literal(color))
+                                                .show(ui);
+                                        }
+                                    });
+                                }
+                            });
                         }
-                        row(cx).key(key).height(5).shrink(0.).children(|cx| {
-                            column(cx)
-                                .width(112)
-                                .height(4)
-                                .background(Color::Literal(if key == self.0 {
-                                    0xe0a05d
-                                } else {
-                                    0xbac0e3
-                                }))
-                                .end();
+                        row().key(key).height(5.).shrink(0.).show(ui, |ui| {
+                            let color = if key == self.selected {
+                                0xe0a05d
+                            } else {
+                                0xbac0e3
+                            };
+                            box_()
+                                .size(112., 4.)
+                                .background(Color::Literal(color))
+                                .show(ui);
                         });
                     }
                 });
         }
     }
+
     struct Picture(WidgetRasterImage);
     impl Widget for Picture {
         fn paint(&mut self, cx: &mut PaintContext<'_>) {
             cx.draw_raster_image(&self.0);
         }
     }
-    let picture =
-        |color| WidgetRasterImage::from_bitmap(&plico::Bitmap::from_rgba(1, 1, color).unwrap());
-    let size = (216, 160);
-    let scale = 1.5;
-    let physical = [324, 240];
-    let mut source =
-        SurfaceSource::new(Board(0), Picture(picture(vec![255, 0, 0, 255])), "picture");
-    source.source.set_reduced_motion(true);
-    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
-    let mut retained = Scene::new();
-    let mut full = Scene::new();
-    let mut text = TextContext::new();
-    let mut previous = None;
-    for (selected, color, delta) in [
-        (3, vec![255, 0, 0, 255], 4.),
-        (6, vec![0, 112, 255, 166], -4.),
-    ] {
-        source.widget.0 = picture(color);
-        for _ in 0..3 {
-            source
-                .render_frame(&mut retained, &mut text, size, scale)
-                .unwrap();
-        }
-        source.source.update(|view| view.0 = selected - 1);
+
+    fn picture(color: [u8; 4]) -> WidgetRasterImage {
+        WidgetRasterImage::from_bitmap(&plico::Bitmap::from_rgba(1, 1, color.to_vec()).unwrap())
+    }
+
+    fn source(selected: u64, color: [u8; 4]) -> TreeSource<Board> {
+        let mut source = TreeSource::with_clock(
+            Board {
+                picture: Rc::new(RefCell::new(Picture(picture(color)))),
+                picture_revision: 0,
+                selected,
+            },
+            VirtualClock::default(),
+        );
+        source.tree.set_display_preferences(DisplayPreferences {
+            reduce_motion: true,
+            ..DisplayPreferences::default()
+        });
         source
-            .render_frame(&mut retained, &mut text, size, scale)
-            .unwrap();
-        let stats = source.source.frame_diagnostics().backend;
-        assert_eq!(stats.layout_runs, 0);
-        assert_eq!(stats.placed_node_clones, 2);
-        assert!(stats.scene_parts_reused > 0);
-        source.source.update(|view| view.0 = selected);
+    }
+
+    fn scroll_pair(source: &mut TreeSource<Board>, delta: f64) {
         for x in [32., 132.] {
-            let event = UiEvent::Wheel(WheelEvent {
+            let response = source.handle_event(UiEvent::Wheel(WheelEvent {
                 position: Point { x, y: 140. },
                 delta_x: 0.,
                 delta_y: delta,
                 delta_mode: WheelDeltaMode::Pixel,
                 phase: GesturePhase::Changed,
                 modifiers: Default::default(),
-            });
-            assert!(source.handle_event(event).handled);
+            }));
+            assert!(response.handled);
         }
-        source
+    }
+
+    fn scroll_offsets(scene: &Scene, offsets: &mut Vec<f64>) {
+        if let Some(scroll) = scene.scroll_paint() {
+            offsets.push(scroll.offset[1]);
+        }
+        for command in &scene.commands {
+            if let PaintCommand::Fragment { scene, .. } = command {
+                scroll_offsets(scene, offsets);
+            }
+        }
+    }
+
+    let size = (216, 160);
+    let scale = 1.5;
+    let physical = [324, 240];
+    let patches = [(3, [255, 0, 0, 255], 4.), (6, [0, 112, 255, 166], -4.)];
+
+    let mut retained_source = source(0, patches[0].1);
+    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+    let mut retained = Scene::new();
+    let mut text = TextContext::new();
+    let mut previous = None;
+    for (index, &(selected, color, delta)) in patches.iter().enumerate() {
+        retained_source.update(|view| {
+            view.picture.borrow_mut().0 = picture(color);
+            view.picture_revision += 1;
+        });
+        let (nodes, _, _) = retained_source
             .render_frame(&mut retained, &mut text, size, scale)
             .unwrap();
-        assert_eq!(source.source.frame_diagnostics().backend.flatten_patches, 2);
-        assert!(source.source.frame_diagnostics().backend.scene_parts_reused > 0);
-        assert!(retained.scroll_paint().is_some());
-        let nodes = source.try_build_frame(&mut text, size.0, size.1).unwrap();
-        source.paint_scene(&mut full, &nodes, &mut text, size, scale);
+        retained_source.update(|view| view.selected = selected - 1);
+        retained_source
+            .render_frame(&mut retained, &mut text, size, scale)
+            .unwrap();
+        assert_eq!(retained_source.tree.last_layout_runs(), 0);
+        assert!(retained_source.tree.last_paint_runs() < nodes);
+
+        retained_source.update(|view| view.selected = selected);
+        scroll_pair(&mut retained_source, delta);
+        retained_source
+            .render_frame(&mut retained, &mut text, size, scale)
+            .unwrap();
+        assert_eq!(retained_source.tree.last_layout_runs(), 0);
+        assert!(retained_source.tree.last_paint_runs() < nodes);
+
+        let mut retained_offsets = Vec::new();
+        scroll_offsets(&retained, &mut retained_offsets);
+        assert_eq!(retained_offsets, vec![if index == 0 { -4. } else { 0. }; 2]);
+
+        // Paint a separate retained tree from scratch with the same state and
+        // scroll inputs so the reference cannot reuse the updated fragments.
+        let mut reference = source(selected, color);
+        let mut reference_text = TextContext::new();
+        reference.build_frame(&mut reference_text, size.0, size.1);
+        for &(_, _, delta) in &patches[..=index] {
+            scroll_pair(&mut reference, delta);
+        }
+        let mut full = Scene::new();
+        reference
+            .render_frame(&mut full, &mut reference_text, size, scale)
+            .unwrap();
+
         let expected = renderer
-            .render_scene(&full, physical, [0.; 4], true)
+            .render_scene(&full.flattened(), physical, [0.; 4], false)
             .unwrap();
         let actual = renderer
             .render_scene(&retained, physical, [0.; 4], true)
             .unwrap();
-        assert_eq!(actual, expected);
+        assert_eq!(actual, expected, "retained scroll and raster pixels differ");
         if let Some(previous) = &previous {
             assert_ne!(&actual, previous);
         }

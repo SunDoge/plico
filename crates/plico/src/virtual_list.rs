@@ -3,7 +3,7 @@ use std::ops::Range;
 
 mod page;
 pub(crate) use page::ListPage;
-mod row_snap;
+pub(crate) mod row_snap;
 pub(crate) use row_snap::VirtualSnapRows;
 use row_snap::{SnapGeometry, SnapTargets};
 

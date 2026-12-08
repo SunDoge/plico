@@ -15,6 +15,7 @@ pub(crate) fn overlay(ui: &mut Ui<'_>, enabled: bool) {
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn overlay(_: &mut Ui<'_>, _: bool) {}
 
+#[plico_tree::component]
 pub(crate) fn page(ui: &mut Ui<'_>, enabled: &mut bool) {
     text("Black hole").font_size(22.).weight(650).show(ui);
     text("A small lens at your pointer. Toggle it on, then move across any page.")
@@ -32,10 +33,10 @@ pub(crate) fn page(ui: &mut Ui<'_>, enabled: &mut bool) {
             .color(Color::Muted)
             .show(ui);
         });
-        panel(ui, Some("How it works"), None, |ui| {
+        panel(Some("How it works"), None, |ui| {
             text("A 20 px dark core inside a broad gravitational field. Nearby text and edges bend toward the pointer; distortion fades smoothly within 300 px.")
                 .font_size(14.).color(Color::Muted).show(ui);
-        });
+        }).show(ui);
     }
     #[cfg(target_arch = "wasm32")]
     {

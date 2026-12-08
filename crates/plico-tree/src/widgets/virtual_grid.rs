@@ -207,7 +207,6 @@ impl VirtualGridView<'_> {
         self
     }
 
-    #[track_caller]
     pub fn cells_labeled<K: Hash>(
         mut self,
         ui: &mut Ui<'_>,
@@ -262,7 +261,7 @@ impl VirtualGridView<'_> {
                 .reveal_item(reveal_row, row_stride)
                 .width_full()
                 .height(self.viewport_height)
-                .show_virtual(ui, row_stride, |ui, first_visible| {
+                .show_virtual(ui, row_stride, None, |ui, first_visible, _| {
                     let first_row = first_visible.saturating_sub(OVERSCAN).min(row_count);
                     let end_row = first_row
                         .saturating_add(window_rows.saturating_add(OVERSCAN * 2))

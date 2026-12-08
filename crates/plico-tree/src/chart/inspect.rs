@@ -171,7 +171,7 @@ impl WidgetSpec for Spec {
 
 /// Declare a measured area with normalized pointer events and optional
 /// keyboard navigation. The callback receives a new event once.
-#[track_caller]
+
 pub fn inspect<R>(
     ui: &mut Ui<'_>,
     area: Flex,

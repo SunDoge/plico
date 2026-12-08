@@ -55,13 +55,12 @@ impl<'a> SidebarEntry<'a> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> Response {
         self.show_with(ui, |_| {})
     }
 
     /// Add trailing content, such as an unread-count badge.
-    #[track_caller]
+
     pub fn show_with(self, ui: &mut Ui<'_>, trailing: impl FnOnce(&mut Ui<'_>)) -> Response {
         let scope = ui.env::<Scope>().copied();
         let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
@@ -180,12 +179,10 @@ impl<'a> SidebarChoice<'a> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         self.show_with(ui, |_| {})
     }
 
-    #[track_caller]
     pub fn show_with(self, ui: &mut Ui<'_>, trailing: impl FnOnce(&mut Ui<'_>)) -> bool {
         if self.entry.show_with(ui, trailing).clicked() && self.selected != self.id {
             self.id.clone_into(self.selected);
@@ -216,7 +213,6 @@ impl<'a> SidebarSection<'a> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>)) {
         let scope = ui.env::<Scope>().copied();
         let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
@@ -349,6 +345,14 @@ impl Widget for Entry {
 
     fn focusable(&self) -> bool {
         self.owner.is_none() && self.interactive()
+    }
+
+    fn accessibility_focus_proxy(&self) -> Option<crate::NodeId> {
+        if self.item == Item::Choice && self.interactive() {
+            self.owner
+        } else {
+            None
+        }
     }
 
     fn focus_on_pointer(&self) -> bool {

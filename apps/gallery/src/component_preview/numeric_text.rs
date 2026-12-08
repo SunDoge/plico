@@ -42,8 +42,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 row().gap(10.).padding_top(10.).show(ui, |ui| {
                     for (id, color) in [0x2563eb, 0x16a34a, 0xd97706, 0xdb2777].into_iter().enumerate()
                     {
-                        let amount =
-                            ui.animate_to(if hovered[id] { 1. } else { 0. }, Animation::SNAPPY);
+                        let amount = ui.animate_to_keyed(id, if hovered[id] { 1. } else { 0. }, Animation::SNAPPY);
                         let scale = 1. + 0.06 * amount;
                         let resp = column().key(id).width(56.).height(40.).track_hover().show(ui, |ui| {
                             column().width_full().height_full().radius(8.).background(Color::Literal(color))

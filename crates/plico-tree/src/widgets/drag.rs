@@ -38,6 +38,7 @@ pub struct DragAreaWidget {
     ended: Option<DragEnd>,
     started: Option<Modifiers>,
     activate_on_click: bool,
+    switch_state: Option<bool>,
     moved: bool,
     clicked: bool,
     last_pos: (f64, f64),
@@ -145,6 +146,10 @@ impl Widget for DragAreaWidget {
                     && !self.moved
                     && cx.rect().contains((ev.position.x, ev.position.y));
             }
+            PointerPhase::Leave if self.switch_state.is_some() => {
+                self.pointer = None;
+                self.ended = Some(DragEnd::Cancelled);
+            }
             PointerPhase::Cancel => {
                 self.pointer = None;
                 self.ended = Some(DragEnd::Cancelled);
@@ -155,7 +160,14 @@ impl Widget for DragAreaWidget {
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = if self.activate_on_click {
+        node.role = if let Some(checked) = self.switch_state {
+            node.states.checked = Some(if checked {
+                plico_renderer::SemanticToggleState::On
+            } else {
+                plico_renderer::SemanticToggleState::Off
+            });
+            SemanticRole::Switch
+        } else if self.activate_on_click {
             SemanticRole::Button
         } else {
             SemanticRole::Group
@@ -171,6 +183,7 @@ impl Widget for DragAreaWidget {
 pub struct DragArea {
     label: String,
     activate_on_click: bool,
+    switch_state: Option<bool>,
     style: BoxStyle,
     native: Option<Box<DragTransfer>>,
 }
@@ -198,7 +211,6 @@ pub struct DragAreaResponse {
 pub struct NativeDragArea(DragArea);
 
 impl NativeDragArea {
-    #[track_caller]
     pub fn show<R>(
         self,
         ui: &mut Ui<'_>,
@@ -229,7 +241,21 @@ impl DragArea {
         self
     }
 
-    #[track_caller]
+    pub(super) fn with_switch_state(mut self, checked: bool) -> Self {
+        self.activate_on_click = true;
+        self.switch_state = Some(checked);
+        self
+    }
+
+    pub(super) fn show_with_response(
+        self,
+        ui: &mut Ui<'_>,
+        children: impl FnOnce(&mut Ui<'_>, DragAreaResponse),
+    ) {
+        let (id, response) = ui.widget(self);
+        ui.with_parent(id, |ui| children(ui, response));
+    }
+
     pub fn show(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>)) -> DragAreaResponse {
         let (_, response, ()) = ui.container(self, children);
         response
@@ -240,6 +266,7 @@ pub fn drag_area(label: impl Into<String>) -> DragArea {
     DragArea {
         label: label.into(),
         activate_on_click: false,
+        switch_state: None,
         native: None,
         style: BoxStyle::default(),
     }
@@ -257,6 +284,7 @@ impl WidgetSpec for DragArea {
                 ended: None,
                 started: None,
                 activate_on_click: self.activate_on_click,
+                switch_state: self.switch_state,
                 moved: false,
                 clicked: false,
                 last_pos: (0., 0.),
@@ -280,8 +308,11 @@ impl WidgetSpec for DragArea {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         widget.native = self.native;
-        if widget.activate_on_click != self.activate_on_click {
+        if widget.activate_on_click != self.activate_on_click
+            || widget.switch_state != self.switch_state
+        {
             widget.activate_on_click = self.activate_on_click;
+            widget.switch_state = self.switch_state;
             dirty |= DirtyFlags::ACCESS;
         }
         (
@@ -328,7 +359,7 @@ pub struct DropTargetResponse<T> {
 }
 
 /// Provide a typed drag-and-drop coordination scope for descendant sources and targets.
-#[track_caller]
+
 pub fn drag_drop_scope<T: Copy + 'static, R>(
     ui: &mut Ui<'_>,
     body: impl FnOnce(&mut Ui<'_>) -> R,
@@ -523,7 +554,6 @@ impl<T: Copy + 'static> DragSource<T> {
         self
     }
 
-    #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>)) {
         let scope = ui.env::<DragDropScope<T>>().map(|s| Rc::clone(&s.state));
         let _ = ui.container(
@@ -863,7 +893,6 @@ impl DraggableBox {
         self
     }
 
-    #[track_caller]
     pub fn show(
         self,
         ui: &mut Ui<'_>,

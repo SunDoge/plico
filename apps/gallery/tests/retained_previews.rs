@@ -1,5 +1,6 @@
 use gallery::component_preview::ComponentPreview;
-use plico_tree::{Theme, TreeTester};
+use plico_renderer::{FrameSource, TextContext};
+use plico_tree::{Theme, TreeSource, TreeTester};
 
 #[test]
 fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
@@ -135,7 +136,7 @@ fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
         ("virtual-list", "Build 1"),
     ] {
         let preview = ComponentPreview::from_slug(slug).unwrap();
-        let view = preview.tree_view(Theme::light()).unwrap();
+        let view = preview.tree_view(Theme::light());
         let tester = TreeTester::new(view);
         let semantics = tester.semantics();
         assert!(
@@ -152,7 +153,7 @@ fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
 #[test]
 fn an_editor_preview_centers_its_own_size_inside_local_state() {
     let preview = ComponentPreview::from_slug("text-input").unwrap();
-    let tester = TreeTester::new(preview.tree_view(Theme::light()).unwrap());
+    let tester = TreeTester::new(preview.tree_view(Theme::light()));
     let semantics = tester.semantics();
     let input = semantics
         .node_by_role(
@@ -173,7 +174,7 @@ fn range_thumb_accepts_accessibility_steps_without_stealing_pointer_routing() {
     use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
 
     let preview = ComponentPreview::from_slug("slider--stepped-range").unwrap();
-    let mut tester = TreeTester::new(preview.tree_view(Theme::light()).unwrap());
+    let mut tester = TreeTester::new(preview.tree_view(Theme::light()));
     let thumb = |tester: &TreeTester<_>, name| {
         tester
             .semantics()
@@ -208,8 +209,7 @@ fn feedback_preview_publishes_stable_log_entries_and_assertive_errors() {
 
     let view = ComponentPreview::from_slug("alert--activity-log")
         .unwrap()
-        .tree_view(Theme::light())
-        .unwrap();
+        .tree_view(Theme::light());
     let mut tester = TreeTester::new(view);
     let mut live = LiveRegions::default();
     let log = |tester: &TreeTester<_>| {
@@ -256,4 +256,18 @@ fn feedback_preview_publishes_stable_log_entries_and_assertive_errors() {
         live.update_shared(&tester.semantics()),
         LiveAnnouncements::default()
     );
+}
+
+#[test]
+fn every_preview_declares_with_unique_keys() {
+    let mut text = TextContext::new();
+    let mut errors = Vec::new();
+    for slug in ComponentPreview::slugs() {
+        let preview = ComponentPreview::from_slug(slug).unwrap();
+        let mut source = TreeSource::new(preview.tree_view(Theme::light()));
+        if let Err(error) = source.try_build_frame(&mut text, 800, 600) {
+            errors.push(format!("{slug}: {error}"));
+        }
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
 }

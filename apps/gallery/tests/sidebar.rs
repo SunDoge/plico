@@ -162,46 +162,82 @@ fn assert_same_commands(left: &Scene, right: &Scene) {
 }
 
 #[cfg(feature = "inspector")]
-#[test]
-fn f12_toggles_the_inspector_alongside_the_gallery() {
-    use gallery::Gallery;
-    use plico_desktop::testing::Tester;
-    let mut ui = Tester::new(Gallery::default(), 1120, 820).unwrap();
-    assert!(ui.get_by_role(SemanticRole::Tree, "Elements").is_err());
-    ui.key("F12").unwrap();
-    assert!(ui.get_by_role(SemanticRole::Tree, "Elements").is_ok());
-    ui.key("F12").unwrap();
-    assert!(ui.get_by_role(SemanticRole::Tree, "Elements").is_err());
+fn event_key(ui: &mut GalleryTester, key: &str, modifiers: plico::Modifiers) {
+    ui.source.dispatch(
+        &mut ui.text,
+        plico_renderer::UiEvent::Key(plico::KeyEvent::logical(
+            plico::KeyPhase::Down,
+            key,
+            modifiers,
+        )),
+    );
+    ui.frame();
 }
 
 #[cfg(feature = "inspector")]
 #[test]
-fn pick_shortcut_opens_the_closed_dock_and_escape_disarms_it() {
-    use gallery::Gallery;
-    use plico::{KeyEvent, KeyPhase, Modifiers};
-    use plico_desktop::testing::Command;
-    use plico_desktop::testing::Tester;
-    let mut ui = Tester::new(Gallery::default(), 1120, 820).unwrap();
-    ui.execute(Command::KeyEvent {
-        event: KeyEvent::logical(
-            KeyPhase::Down,
+fn f12_docks_the_inspector_in_the_actual_gallery() {
+    let mut ui = gallery();
+    let open = |ui: &GalleryTester| {
+        ui.semantics()
+            .node_by_role(SemanticRole::Tree, "Elements", None)
+            .is_some()
+    };
+    let before = ui.find("Toggle navigation").unwrap().id;
+    assert!(!open(&ui));
+    event_key(&mut ui, "F12", plico::Modifiers::empty());
+    assert!(open(&ui));
+    let snapshot = ui.semantics();
+    let rows: Vec<_> = snapshot
+        .nodes
+        .iter()
+        .filter(|node| node.role == SemanticRole::TreeItem && node.bounds[0] >= 700.)
+        .collect();
+    assert!(rows.len() > 1);
+    assert!(
+        rows.windows(2)
+            .all(|pair| pair[0].bounds[3] <= pair[1].bounds[1])
+    );
+    event_key(&mut ui, "F12", plico::Modifiers::empty());
+    assert!(!open(&ui));
+    assert_eq!(ui.find("Toggle navigation").unwrap().id, before);
+}
+
+#[cfg(feature = "inspector")]
+#[test]
+fn picker_shortcut_opens_the_dock_and_selects_live_content_without_activating_it() {
+    use plico::Modifiers;
+    use plico_renderer::SemanticToggleState::{Off, On};
+
+    let mut ui = gallery();
+    let open_picker = |ui: &mut GalleryTester| {
+        event_key(
+            ui,
             "c",
             Modifiers::SHIFT.union(if cfg!(target_os = "macos") {
                 Modifiers::META
             } else {
                 Modifiers::CONTROL
             }),
-        ),
-    })
-    .unwrap();
-    let picked = |ui: &Tester<Gallery>| {
-        ui.get_by_role(SemanticRole::Button, "Pick element")
-            .unwrap()
-            .states
-            .pressed
+        );
     };
-    use plico_renderer::SemanticToggleState::{Off, On};
-    assert_eq!(picked(&ui), Some(On));
-    ui.key("Escape").unwrap();
-    assert_eq!(picked(&ui), Some(Off));
+    let picking = |ui: &GalleryTester| ui.find("Pick element").unwrap().states.pressed;
+    open_picker(&mut ui);
+    assert_eq!(picking(&ui), Some(On));
+    event_key(&mut ui, "Escape", Modifiers::empty());
+    assert_eq!(picking(&ui), Some(Off));
+
+    open_picker(&mut ui);
+    let [left, top, right, bottom] = ui.find("Dark theme").unwrap().bounds;
+    ui.click_point((left + right) / 2., (top + bottom) / 2.);
+    assert_eq!(picking(&ui), Some(Off));
+    assert!(!ui.view().shell.dark);
+    assert!(
+        ui.semantics()
+            .nodes
+            .iter()
+            .any(|node| node.role == SemanticRole::TreeItem
+                && node.states.selected == Some(true)
+                && node.label.as_deref() != Some("Content"))
+    );
 }

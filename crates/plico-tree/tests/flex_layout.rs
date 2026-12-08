@@ -1,0 +1,212 @@
+use std::time::Duration;
+
+use peniko::Brush;
+use plico::{Animation, BoxSizing, Easing, Edges, percent};
+use plico_renderer::PaintCommand;
+use plico_tree::{Length, Size, TreeTester, prelude::*};
+
+struct FlexDemo(fn(&mut Ui<'_>, bool), bool);
+
+impl TreeView for FlexDemo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column()
+            .align(Align::Start)
+            .show(ui, |ui| (self.0)(ui, self.1));
+    }
+}
+
+fn fixture(show: fn(&mut Ui<'_>, bool)) -> TreeTester<FlexDemo> {
+    TreeTester::with_viewport(FlexDemo(show, false), Size::new(400., 300.))
+}
+
+fn bounds(ui: &TreeTester<FlexDemo>, label: &str) -> [f32; 4] {
+    ui.find(label).unwrap().bounds
+}
+
+#[test]
+fn flex_basis_auto_margin_self_alignment_and_four_edge_padding() {
+    let ui = fixture(|ui, _| {
+        row()
+            .width(400.)
+            .height(120.)
+            .align(Align::Start)
+            .padding_edges(Edges::new(10., 20., 30., 40.))
+            .gap(20.)
+            .show(ui, |ui| {
+                column()
+                    .flex_basis(80.)
+                    .height(20.)
+                    .group("First")
+                    .show(ui, |_| {});
+                column()
+                    .flex_basis(60.)
+                    .height(20.)
+                    .margin_left(Length::Auto)
+                    .align_self(Align::End)
+                    .group("Last")
+                    .show(ui, |_| {});
+            });
+    });
+    assert_eq!(bounds(&ui, "First"), [40., 10., 120., 30.]);
+    assert_eq!(bounds(&ui, "Last"), [320., 70., 380., 90.]);
+}
+
+#[test]
+fn right_bottom_insets_and_aspect_ratio() {
+    let ui = fixture(|ui, _| {
+        column().width(400.).height(200.).show(ui, |ui| {
+            column()
+                .absolute_bottom_right(10., 20.)
+                .width(40.)
+                .height(30.)
+                .group("Pinned")
+                .show(ui, |_| {});
+            column()
+                .width(percent(50.))
+                .aspect_ratio(2.)
+                .group("Ratio")
+                .show(ui, |_| {});
+        });
+    });
+    assert_eq!(bounds(&ui, "Pinned"), [350., 150., 390., 180.]);
+    assert_eq!(bounds(&ui, "Ratio"), [0., 0., 200., 100.]);
+}
+
+#[test]
+fn reversed_row_preserves_physical_order() {
+    let ui = fixture(|ui, _| {
+        row().width(200.).reverse(true).gap(10.).show(ui, |ui| {
+            column()
+                .width(40.)
+                .height(30.)
+                .group("Right")
+                .show(ui, |_| {});
+            column()
+                .width(40.)
+                .height(30.)
+                .group("Left")
+                .show(ui, |_| {});
+        });
+    });
+    assert!(bounds(&ui, "Right")[0] > bounds(&ui, "Left")[0]);
+}
+
+#[test]
+fn content_box_width_excludes_padding_and_border() {
+    let ui = fixture(|ui, _| {
+        column()
+            .width(100.)
+            .padding(10.)
+            .border(2., Color::Border)
+            .box_sizing(BoxSizing::ContentBox)
+            .group("Content box")
+            .show(ui, |ui| {
+                column()
+                    .width_full()
+                    .height(20.)
+                    .group("Inner width")
+                    .show(ui, |_| {});
+            });
+    });
+    assert_eq!(bounds(&ui, "Content box")[2], 124.);
+    assert_eq!(bounds(&ui, "Inner width"), [12., 12., 112., 32.]);
+}
+
+#[test]
+fn percentage_bounds_and_conditional_removal() {
+    let mut ui = fixture(|ui, hidden| {
+        row().width(400.).show(ui, |ui| {
+            column()
+                .width(percent(90.))
+                .max_width(percent(60.))
+                .height(30.)
+                .group("Bounded")
+                .show(ui, |_| {});
+            if !hidden {
+                column()
+                    .width(30.)
+                    .height(30.)
+                    .group("Hidden")
+                    .show(ui, |_| {});
+            }
+        });
+    });
+    assert_eq!(bounds(&ui, "Bounded")[2], 240.);
+    assert!(ui.find("Hidden").is_some());
+    ui.source.update(|view| view.1 = true);
+    ui.frame();
+    assert!(ui.find("Hidden").is_none());
+    assert_eq!(bounds(&ui, "Bounded")[2], 240.);
+}
+
+#[test]
+fn typed_percentage_and_edge_motion_use_virtual_clock() {
+    let mut ui = fixture(|ui, expanded| {
+        column().width(400.).height(160.).show(ui, |ui| {
+            column()
+                .width(percent(if expanded { 75. } else { 25. }))
+                .height(100.)
+                .padding_edges(Edges::all(if expanded { 30. } else { 10. }))
+                .animate_style(Animation::tween(Duration::from_millis(240), Easing::Linear))
+                .group("Animated")
+                .show(ui, |ui| {
+                    text("Content").show(ui);
+                });
+        });
+    });
+    assert_eq!(bounds(&ui, "Animated")[2], 100.);
+    ui.source.update(|view| view.1 = true);
+    ui.frame();
+    ui.advance(Duration::from_millis(120));
+    assert_eq!(bounds(&ui, "Animated")[2], 200.);
+    assert_eq!(bounds(&ui, "Content")[0], 20.);
+    ui.advance(Duration::from_millis(120));
+    assert_eq!(bounds(&ui, "Animated")[2], 300.);
+    assert!(!ui.frame_pending());
+}
+
+#[test]
+fn shaped_text_baselines_align_across_sizes_and_padding() {
+    let mut ui = fixture(|ui, _| {
+        row()
+            .width(400.)
+            .height(80.)
+            .align(Align::Baseline)
+            .gap(12.)
+            .show(ui, |ui| {
+                column().padding_top(5.).show(ui, |ui| {
+                    text("Small")
+                        .font_size(12.)
+                        .color(Color::Literal(0xff0000))
+                        .show(ui);
+                });
+                text("Large")
+                    .font_size(28.)
+                    .color(Color::Literal(0x0000ff))
+                    .show(ui);
+            });
+    });
+    let scene = ui.scene.flattened();
+    let baseline = |channel| {
+        scene
+            .commands
+            .iter()
+            .find_map(|command| match command {
+                PaintCommand::GlyphRun {
+                    brush: Brush::Solid(color),
+                    glyphs,
+                    transform,
+                    ..
+                } if color.components[channel] > 0.99 => {
+                    let glyph = glyphs.first()?;
+                    Some((*transform * kurbo::Point::new(f64::from(glyph.x), f64::from(glyph.y))).y)
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    let (small, large) = (baseline(0), baseline(2));
+    assert!((small - large).abs() < 1., "{small} vs {large}");
+    ui.frame();
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+}

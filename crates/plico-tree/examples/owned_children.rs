@@ -1,7 +1,6 @@
 //! Owned builders compose conditional and keyed children with ordinary Rust closures.
 use plico_tree::{TreeTester, prelude::*};
 
-#[component]
 #[rustfmt::skip]
 fn settings(ui: &mut Ui<'_>, expanded: bool, order: &[u32], count: &mut usize) {
     let title = "Settings";
@@ -39,8 +38,9 @@ struct Demo {
 }
 
 impl TreeView for Demo {
+    #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        settings(ui, self.expanded, &self.order, &mut self.count);
+        ui.component(|ui: &mut Ui<'_>| settings(ui, self.expanded, &self.order, &mut self.count));
     }
 }
 

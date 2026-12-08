@@ -57,6 +57,9 @@ impl<V: TreeView> TreeSource<V> {
             let id = tree.hosted.nodes[index];
             let device_scale = tree.device_scale;
             let pod = tree.pod_mut(id);
+            if pod.world_scale == 0. {
+                continue;
+            }
             let placement = Affine::translate(pod.world_rect.origin().to_vec2())
                 * Affine::scale(pod.world_scale);
             let geometry = WidgetGeometry {

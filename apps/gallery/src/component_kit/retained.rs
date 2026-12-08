@@ -7,6 +7,7 @@ use super::ComponentKit;
 
 impl ComponentKit {
     #[rustfmt::skip]
+    #[plico_tree::component]
     pub(crate) fn show_retained(&mut self, ui: &mut Ui<'_>) {
         text("Component kit").font_size(28.).weight(700).show(ui);
         text("Feedback, navigation and loading states, built from reusable components.").color(Color::Muted).show(ui);
@@ -29,16 +30,17 @@ impl ComponentKit {
                     column().width(0.).grow(1.).min_width(320.).gap(16.).show(
                         ui,
                         |ui| {
-                            panel(ui, Some("Empty state"), None, |ui| {
+                            panel(Some("Empty state"), None, |ui| {
                                 if self.cleared {
                                     text("Filters cleared").color(Color::Success).show(ui);
-                                } else if empty_state(ui, "No matching items",
+                                } else if empty_state("No matching items",
                                     "Change the search or clear the current filters.",
-                                    Some("Clear filters")) {
+                                    Some("Clear filters")).show(ui)
+                                {
                                     self.cleared = true;
                                     ui.request_rebuild();
                                 }
-                            });
+                            }).show(ui);
                             scroll_example(ui);
                         },
                     );
@@ -48,9 +50,9 @@ impl ComponentKit {
     }
 
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn feedback(&mut self, ui: &mut Ui<'_>) {
         panel(
-            ui,
             Some("Feedback"),
             Some("State and recovery actions stay with the application."),
             |ui| {
@@ -60,7 +62,7 @@ impl ComponentKit {
                 }
                 row().gap(8.).align(Align::Center).show(ui, |ui| {
                     badge(ui, "Synced", Tone::Success);
-                    if chip(ui, "Pinned", self.pinned) {
+                    if chip("Pinned", self.pinned).show(ui) {
                         self.pinned = !self.pinned;
                         ui.request_rebuild();
                     }
@@ -71,9 +73,8 @@ impl ComponentKit {
                 });
                 skeleton(ui, 180., 16., self.animated);
             },
-        );
+        ).show(ui);
         panel(
-            ui,
             Some("Pagination"),
             Some("At most five numeric pages, even with a billion pages."),
             |ui| {
@@ -82,7 +83,7 @@ impl ComponentKit {
                 }
                 text_fmt(format_args!("Page {} of 1,000,000,000", self.page)).color(Color::Muted).show(ui);
             },
-        );
+        ).show(ui);
     }
 }
 
@@ -117,11 +118,11 @@ fn scroll_example(ui: &mut Ui<'_>) {
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn corners(ui: &mut Ui<'_>, smoothing: &mut f64) {
     scroll().width_full().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
         column().width_full().padding_right(24.).show(ui, |ui| {
             panel(
-                ui,
                 Some("Continuous corners"),
                 Some("The same radius, with a gentler transition into straight edges."),
                 |ui| {
@@ -143,7 +144,7 @@ fn corners(ui: &mut Ui<'_>, smoothing: &mut f64) {
                         });
                     }
                 },
-            );
+            ).show(ui);
         });
     });
 }

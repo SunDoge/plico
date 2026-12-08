@@ -4,7 +4,7 @@ mod scenario;
 pub use scenario::ScenarioState;
 
 use plico::Localizer;
-use plico_tree::{Theme, TreeView, Ui};
+use plico_tree::{Theme, TreeView, Ui, component};
 
 use crate::{
     Page, calendar::CalendarPage, charts::ChartPage, data_table::TableState, glass::Glass,
@@ -15,6 +15,8 @@ use crate::{
 
 #[derive(Default)]
 pub struct RetainedGallery {
+    #[cfg(feature = "inspector")]
+    inspector: plico_tree::widgets::InspectorControls,
     pub shell: Shell,
     pub workspace: Workspace,
     browser: ComponentBrowser,
@@ -102,14 +104,14 @@ impl TreeView for RetainedGallery {
             self.effects_queue
                 .push(plico_desktop::EffectPayload::OpenUrl { url: url.into() });
         }
-        if let Some(url) = self.markdown_chat.open_url.take() {
-            self.effects_queue
-                .push(plico_desktop::EffectPayload::OpenUrl { url });
-        }
         self.effects_queue.pop()
     }
 
     fn on_unhandled_key(&mut self, event: &plico::KeyEvent, now: std::time::Duration) -> bool {
+        #[cfg(feature = "inspector")]
+        if self.inspector.handle_key(event) {
+            return true;
+        }
         if self.shell.navigation.handle_key(event) {
             return true;
         }
@@ -146,44 +148,62 @@ impl TreeView for RetainedGallery {
     }
 
     fn show(&mut self, ui: &mut Ui<'_>) {
+        #[cfg(feature = "inspector")]
+        {
+            let mut inspector = std::mem::take(&mut self.inspector);
+            inspector.show(ui, |ui| self.show_content(ui));
+            self.inspector = inspector;
+        }
+        #[cfg(not(feature = "inspector"))]
+        self.show_content(ui);
+    }
+}
+
+impl RetainedGallery {
+    #[component]
+    fn show_content(&mut self, ui: &mut Ui<'_>) {
         if self.motion_wall.presentation && self.shell.navigation.page() == Page::MotionWall {
-            self.motion_wall.show_retained(ui, ui.viewport_width());
+            ui.component(|ui| self.motion_wall.show_retained(ui, ui.viewport_width()));
             return;
         }
         let collapsed = self.shell.navigation.collapsed;
         let history = self.shell.navigation.history_available();
         let mut pattern_action = None;
         self.shell.show(ui, |ui, page, language| match page {
-            Page::Workspace => self.workspace.show_retained(ui, language),
-            Page::ComponentBrowser => self.browser.show(ui, language),
-            Page::Calendar => self.calendar.show(ui, language),
-            Page::Controls => self.controls.show(ui, language),
-            Page::Layout => self.layout.show(ui, language),
-            Page::Lists => self.lists.show(ui, language),
-            Page::TreeView => self.tree.show(ui, language),
-            Page::Markdown => self.markdown_chat.show_retained(ui, language),
-            Page::DiffViewer => {
+            Page::Workspace => ui.component(|ui| self.workspace.show_retained(ui, language)),
+            Page::ComponentBrowser => ui.component(|ui| self.browser.show(ui, language)),
+            Page::Calendar => ui.component(|ui| self.calendar.show(ui, language)),
+            Page::Controls => ui.component(|ui| self.controls.show(ui, language)),
+            Page::Layout => ui.component(|ui| self.layout.show(ui, language)),
+            Page::Lists => ui.component(|ui| self.lists.show(ui, language)),
+            Page::TreeView => ui.component(|ui| self.tree.show(ui, language)),
+            Page::Markdown => ui.component(|ui| self.markdown_chat.show_retained(ui, language)),
+            Page::DiffViewer => ui.component(|ui| {
                 #[cfg(not(target_arch = "wasm32"))]
                 self.diff_viewer.show_retained(ui);
                 #[cfg(target_arch = "wasm32")]
                 plico_tree::widgets::text("The diff viewer is available in the desktop gallery.")
                     .show(ui);
+            }),
+            Page::NodeEditor => ui.component(|ui| self.node_editor.show_retained(ui)),
+            Page::DataTable => ui.component(|ui| self.table.show_retained(ui, language)),
+            Page::Charts => ui.component(|ui| self.charts.show(ui)),
+            Page::Localization => ui.component(|ui| self.localization.show(ui, language)),
+            Page::Glass => ui.component(|ui| self.glass.show_retained(ui, language)),
+            Page::BlackHole => {
+                ui.component(|ui| crate::black_hole::retained::page(ui, &mut self.black_hole))
             }
-            Page::NodeEditor => self.node_editor.show_retained(ui),
-            Page::DataTable => self.table.show_retained(ui, language),
-            Page::Charts => self.charts.show(ui),
-            Page::Localization => self.localization.show(ui, language),
-            Page::Glass => self.glass.show_retained(ui, language),
-            Page::BlackHole => crate::black_hole::retained::page(ui, &mut self.black_hole),
-            Page::Game2048 => self.game2048.show_retained(ui, language),
-            Page::Mines => {
+            Page::Game2048 => ui.component(|ui| self.game2048.show_retained(ui, language)),
+            Page::Mines => ui.component(|ui| {
                 self.mines
                     .show_retained(ui, collapsed, self.mines_key.take().as_deref())
+            }),
+            Page::ShaderPlayground => ui.component(|ui| self.shaders.show(ui)),
+            Page::Motion => ui.component(|ui| self.motion.show(ui, language)),
+            Page::Patterns => {
+                ui.component(|ui| pattern_action = self.patterns.show_retained(ui, history))
             }
-            Page::ShaderPlayground => self.shaders.show(ui),
-            Page::Motion => self.motion.show(ui, language),
-            Page::Patterns => pattern_action = self.patterns.show_retained(ui, history),
-            Page::LiquidGlass | Page::LiquidGlassShowcase => {
+            Page::LiquidGlass | Page::LiquidGlassShowcase => ui.component(|ui| {
                 let sidebar = if collapsed { 64. } else { 224. };
                 let inset = f32::from(ui.theme().metrics.spacing) * 12.;
                 let catalog = crate::i18n::catalog(language);
@@ -196,18 +216,18 @@ impl TreeView for RetainedGallery {
                     heading.as_ref(),
                     label.as_ref(),
                 );
-            }
-            Page::MotionWall => {
+            }),
+            Page::MotionWall => ui.component(|ui| {
                 let sidebar = if collapsed { 64. } else { 224. };
                 let inset = f32::from(ui.theme().metrics.spacing) * 6.;
                 self.motion_wall
                     .show_retained(ui, ui.viewport_width() - sidebar - inset);
-            }
-            Page::Effects => self.effects.show_retained(ui),
-            Page::ComponentKit => self.component_kit.show_retained(ui),
-            Page::CuiShowcase => self.cui_showcase.show_retained(ui),
-            Page::SakugaVfx => crate::sakuga::retained_page(ui),
-            Page::Images => {
+            }),
+            Page::Effects => ui.component(|ui| self.effects.show_retained(ui)),
+            Page::ComponentKit => ui.component(|ui| self.component_kit.show_retained(ui)),
+            Page::CuiShowcase => ui.component(|ui| self.cui_showcase.show_retained(ui)),
+            Page::SakugaVfx => ui.component(crate::sakuga::retained_page),
+            Page::Images => ui.component(|ui| {
                 #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
                 self.images.show(ui, language);
                 #[cfg(not(all(feature = "host", not(target_arch = "wasm32"))))]
@@ -215,7 +235,7 @@ impl TreeView for RetainedGallery {
                     "Network image playback is available in the desktop gallery.",
                 )
                 .show(ui);
-            }
+            }),
         });
         if let Some(action) = pattern_action {
             use crate::patterns::NavigationAction;

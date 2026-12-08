@@ -90,9 +90,13 @@ pub(crate) fn storm_progress(ui: &mut Ui<'_>) {
             if !calm {
                 canvas((state.value, speed, finished), paint_storm).absolute(0., 0.).size(264., 218.).show(ui);
                 if let Some(age) = finished {
-                    lettering(ui, &DON, Point::new(128., 55.), 145., age, FINISH_SECONDS);
+                    ui.component(|ui: &mut Ui<'_>| {
+                        lettering(ui, &DON, Point::new(128., 55.), 145., age, FINISH_SECONDS)
+                    });
                 } else if (0.28..0.95).contains(&state.value) {
-                    lettering(ui, &GOGO, Point::new(115., 44.), 122., (state.value - 0.28) * 1.4, 0.94);
+                    ui.component(|ui: &mut Ui<'_>| {
+                        lettering(ui, &GOGO, Point::new(115., 44.), 122., (state.value - 0.28) * 1.4, 0.94)
+                    });
                 }
             }
             column().absolute(22., 107.).width(220.).radius(7.).background(PAPER).border(2.6, INK).show(ui, |ui| {
@@ -144,7 +148,6 @@ pub(crate) fn storm_progress(ui: &mut Ui<'_>) {
     });
 }
 
-#[component]
 fn lettering(ui: &mut Ui<'_>, asset: &ImageAsset, center: Point, size: f32, age: f64, life: f64) {
     let t = age / life;
     let settle = 0.55 + 0.45 * ease_out(age * 9.) + 0.16 * (-age * 6.).exp() * (age * 28.).sin();

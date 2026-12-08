@@ -79,6 +79,14 @@ impl Navigation {
         self.router.go(page);
     }
 
+    pub(crate) fn history_snapshot(&self) -> Router<Page> {
+        self.router.clone()
+    }
+
+    pub(crate) fn restore_history(&mut self, history: Router<Page>) {
+        self.router.restore(history);
+    }
+
     pub(crate) fn history_available(&self) -> [bool; 2] {
         [self.router.can_back(), self.router.can_forward()]
     }

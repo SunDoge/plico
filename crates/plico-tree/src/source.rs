@@ -51,9 +51,25 @@ pub trait TreeView {
         false
     }
 
+    /// Preview platform Back input. Committed Back is delivered as a key
+    /// after overlays have had the opportunity to consume it.
+    fn on_back_gesture(
+        &mut self,
+        _event: plico::BackGesture,
+        _now: Duration,
+        _preferences: plico::DisplayPreferences,
+    ) -> bool {
+        false
+    }
+
+    /// Deliver work queued by a stable declaration. Return true to project
+    /// a synchronous host change before publication.
     fn commit_declaration(&mut self) -> bool {
         false
     }
+
+    /// Discard work queued since the last successful declaration commit.
+    fn discard_declaration(&mut self) {}
 
     fn take_effect(&mut self) -> Option<EffectRequest> {
         None
@@ -69,10 +85,12 @@ pub struct TreeSource<V: TreeView> {
     effects: effects::Effects,
     viewport: Size,
     background: Option<peniko::Color>,
+    font_family: Option<Arc<str>>,
     theme_transition: Option<Box<plico_renderer::theme_transition::ThemeTransition>>,
     clock: Option<Box<dyn plico::Clock>>,
     last_clock_now: std::time::Duration,
     initialized: bool,
+    declaration_failed: bool,
     semantics_enabled: bool,
     last_semantics: Option<Arc<SemanticSnapshot>>,
 }
@@ -87,10 +105,12 @@ impl<V: TreeView> TreeSource<V> {
             effects: effects::Effects::default(),
             viewport: Size::new(800., 600.),
             background: None,
+            font_family: None,
             theme_transition: None,
             clock: None,
             last_clock_now: std::time::Duration::ZERO,
             initialized: false,
+            declaration_failed: false,
             semantics_enabled: false,
             last_semantics: None,
         }
@@ -107,6 +127,7 @@ impl<V: TreeView> TreeSource<V> {
             delta: std::time::Duration::ZERO,
         });
         source.clock = Some(Box::new(clock));
+        source.tree.inner.animate_scroll = true;
         source
     }
 
@@ -114,6 +135,18 @@ impl<V: TreeView> TreeSource<V> {
     pub fn with_background(mut self, background: peniko::Color) -> Self {
         self.background = Some(background);
         self
+    }
+
+    /// Set the default CSS-style family list for this source's text and controls.
+    pub fn set_font_family(&mut self, family: impl Into<Arc<str>>) {
+        let family = family.into();
+        let family = (!family.is_empty()
+            && family.as_ref() != plico_renderer::text::DEFAULT_UI_FONT_FAMILY)
+            .then_some(family);
+        if self.font_family != family {
+            self.font_family = family;
+            self.request_rebuild();
+        }
     }
 
     fn sync_clock_and_viewport(&mut self, viewport: Size) {
@@ -133,11 +166,9 @@ impl<V: TreeView> TreeSource<V> {
     }
 
     fn advance_clock(&mut self, now: std::time::Duration) {
-        if now != self.last_clock_now {
-            let delta = now.saturating_sub(self.last_clock_now);
-            self.last_clock_now = now;
-            self.tree.set_time(crate::style::FrameTime { now, delta });
-        }
+        let delta = now.saturating_sub(self.last_clock_now);
+        self.last_clock_now = now;
+        self.tree.set_time(crate::style::FrameTime { now, delta });
         self.tree.needs_rebuild |= self.tree.rebuild_at().is_some_and(|due| now >= due);
     }
 
@@ -193,6 +224,36 @@ impl<V: TreeView> TreeSource<V> {
         true
     }
 
+    fn allows_app_shortcut(&self, key: &KeyEvent) -> bool {
+        if key.phase != plico_renderer::KeyPhase::Down || key.synthetic {
+            return false;
+        }
+        let tree = &self.tree.inner;
+        if !tree.native_menus.open.is_empty()
+            || tree.overlays.iter().rev().any(|&id| {
+                !tree.is_inert(id)
+                    && tree
+                        .pod(id)
+                        .widget
+                        .as_deref()
+                        .is_some_and(|overlay| overlay.is_modal() || overlay.is_menu_overlay())
+            })
+        {
+            return false;
+        }
+        let editor = tree
+            .focused_widget()
+            .and_then(|pod| pod.widget.as_deref())
+            .filter(|widget| widget.accepts_text_input());
+        !editor.is_some_and(|widget| {
+            widget.ime_composing()
+                || (key.key.chars().count() == 1
+                    && !key
+                        .modifiers
+                        .intersects(Modifiers::CONTROL | Modifiers::META | Modifiers::ALT))
+        })
+    }
+
     pub fn request_rebuild(&mut self) {
         self.tree.needs_rebuild = true;
     }
@@ -200,6 +261,9 @@ impl<V: TreeView> TreeSource<V> {
     pub fn semantics(&mut self) -> Arc<SemanticSnapshot> {
         if let Some(snapshot) = &self.last_semantics {
             return snapshot.clone();
+        }
+        if self.declaration_failed {
+            return Arc::default();
         }
         let snapshot = self.tree.build_semantic_snapshot();
         self.last_semantics = Some(snapshot.clone());
@@ -213,7 +277,11 @@ impl<V: TreeView> TreeSource<V> {
         (width, height): (u32, u32),
         scale: f64,
     ) {
+        if self.declaration_failed {
+            return;
+        }
         tcx.set_native_paragraph_scale(scale);
+        tcx.set_default_font_family(self.font_family.as_ref());
         self.tree.set_device_scale(scale);
         let viewport = Size::new(width as f32, height as f32);
         self.invalidate_due_hosted_frames();
@@ -222,22 +290,129 @@ impl<V: TreeView> TreeSource<V> {
         self.compose_theme_transition(scene, viewport, scale);
     }
 
-    fn settle(&mut self) {
+    fn settle(&mut self) -> Result<(), FrameSourceError> {
+        self.settle_declaration(false)
+    }
+
+    fn settle_after_input(&mut self) -> Result<(), FrameSourceError> {
+        self.settle_declaration(true)
+    }
+
+    fn settle_declaration(&mut self, mut input_follow_up: bool) -> Result<(), FrameSourceError> {
+        const MAX_PASSES: usize = 8;
         if self.clock.is_some() && self.tree.inner.event_time > self.last_clock_now {
             self.advance_clock(self.tree.inner.event_time);
         }
-        self.tree.set_theme(self.view.theme());
-        let view = &mut self.view;
-        self.tree.declare(|ui| view.show(ui));
-        let again = self.tree.needs_rebuild | self.view.commit_declaration();
-        if again {
+        let urls_before = self.tree.inner.pending_urls.len();
+        let announcements_before = self.tree.inner.announcements.len();
+
+        for _ in 0..MAX_PASSES {
             self.tree.set_theme(self.view.theme());
             let view = &mut self.view;
-            self.tree.declare(|ui| view.show(ui));
-            let _ = self.view.commit_declaration();
+            let stats = self.tree.declare(|ui| view.show(ui));
+            if stats.duplicate_keys != 0 {
+                break;
+            }
+            // Input callbacks may mutate a value after an earlier sibling has read it.
+            if !self.tree.needs_rebuild
+                && !std::mem::take(&mut input_follow_up)
+                && !self.view.commit_declaration()
+            {
+                if !self.semantics_enabled {
+                    self.tree.inner.announcements.clear();
+                }
+                self.last_semantics = None;
+                self.initialized = true;
+                self.declaration_failed = false;
+                return Ok(());
+            }
         }
+        self.view.discard_declaration();
+        self.tree.inner.pending_urls.truncate(urls_before);
+        self.tree.inner.announcements.truncate(announcements_before);
+        self.declaration_failed = true;
+        self.tree.needs_rebuild = true;
+        let error = if let Some((parent, key, kind)) = self.tree.inner.first_duplicate {
+            let count = self.tree.inner.duplicate_keys;
+            FrameSourceError::new(format!(
+                "view declaration contained {count} duplicate UI keys; first: {key:?} under {parent:?} ({kind})"
+            ))
+        } else {
+            FrameSourceError::new("view declaration did not settle")
+        };
+        Err(error)
+    }
+
+    fn accessible_focus_target(&self, id: NodeId) -> Option<NodeId> {
+        let widget = self.tree.inner.get_pod(id)?.widget.as_deref()?;
+        Some(widget.accessibility_focus_proxy().unwrap_or(id))
+    }
+
+    fn refresh_accessible_focus(&mut self, focus_revision: u64) {
+        let previous_tip = self.tree.inner.tooltips.shown_custom();
+        self.tree.inner.tooltips.semantic_focus();
+        self.tree.inner.refresh_tooltips();
+        self.tree.needs_rebuild |= previous_tip != self.tree.inner.tooltips.shown_custom();
+        self.tree.needs_rebuild |= focus_revision != self.tree.inner.focus_rebuild_revision;
+        self.tree.needs_paint = true;
         self.last_semantics = None;
-        self.initialized = true;
+    }
+
+    fn focus_accessible_widget(&mut self, id: NodeId) -> bool {
+        if self.tree.inner.is_inert(id) || !self.tree.inner.in_active_modal(id) {
+            return false;
+        }
+        if let Some(anchor) = self.tree.inner.select_option_anchor(id) {
+            self.tree.inner.option_focus = Some(id);
+            self.tree.inner.set_focus_visible(true);
+            let target = self.accessible_focus_target(anchor).unwrap_or(anchor);
+            self.tree.inner.focus_with_reveal(target);
+            let _ = self.settle_after_input();
+            return true;
+        }
+        let Some(target) = self.accessible_focus_target(id) else {
+            return false;
+        };
+        if target != id
+            && (self.tree.inner.is_inert(target) || !self.tree.inner.in_active_modal(target))
+        {
+            return false;
+        }
+        let focusable = self
+            .tree
+            .inner
+            .get_pod(target)
+            .and_then(|pod| pod.widget.as_deref())
+            .is_some_and(crate::Widget::focusable);
+        if !focusable {
+            return false;
+        }
+        let changed = self.tree.focused() != Some(target);
+        let focus_rebuild = self.tree.inner.focus_rebuild_revision;
+        self.tree.inner.set_focus_visible(true);
+        self.tree.inner.focus_with_reveal(target);
+        if target != id {
+            self.tree.inner.scroll_reveal = Some((id, None));
+        }
+        self.refresh_accessible_focus(focus_rebuild);
+        if changed || self.tree.needs_rebuild {
+            let _ = self.settle();
+        }
+        true
+    }
+
+    fn blur_accessible_widget(&mut self, id: NodeId) -> bool {
+        if self.tree.focused().is_none()
+            || self.tree.focused() != self.accessible_focus_target(id)
+            || self.tree.inner.is_inert(id)
+        {
+            return false;
+        }
+        let focus_revision = self.tree.inner.focus_rebuild_revision;
+        self.tree.inner.set_focus(None);
+        self.refresh_accessible_focus(focus_revision);
+        let _ = self.settle();
+        true
     }
 
     fn edit_accessible_widget(
@@ -252,23 +427,23 @@ impl<V: TreeView> TreeSource<V> {
             return false;
         }
         if self.tree.needs_rebuild {
-            self.settle();
             // An earlier sibling may read the value before the widget applies the edit.
-            self.settle();
+            let _ = self.settle_after_input();
         } else {
             self.last_semantics = None;
         }
         true
     }
 
-    fn layout_view(&mut self, tcx: &mut TextContext) {
+    fn layout_view(&mut self, tcx: &mut TextContext) -> Result<(), FrameSourceError> {
+        tcx.set_default_font_family(self.font_family.as_ref());
         let scrolled = self
             .tree
             .inner
             .advance_selection_scroll(self.tree.time().now);
         self.tree.layout(tcx, self.viewport);
         if self.tree.inner.layout_needs_rebuild | self.tree.refresh_visibility() {
-            self.settle();
+            self.settle()?;
             self.tree.layout(tcx, self.viewport);
             self.tree.needs_rebuild |=
                 self.tree.inner.layout_needs_rebuild | self.tree.refresh_visibility();
@@ -277,15 +452,17 @@ impl<V: TreeView> TreeSource<V> {
         if scrolled {
             self.tree.inner.retarget_selection_drag();
         }
+        Ok(())
     }
 
     /// Dispatch a synthetic event and immediately re-settle (for headless tests).
     pub fn dispatch(&mut self, tcx: &mut TextContext, event: UiEvent) -> EventResponse {
-        let _ = self.prepare_for_input(tcx, &event);
+        if self.prepare_for_input(tcx, &event).is_err() {
+            return EventResponse::IGNORED;
+        }
         let resp = self.handle_event(event);
-        if self.tree.needs_rebuild {
-            self.settle();
-            self.layout_view(tcx);
+        if !self.declaration_failed && self.tree.needs_rebuild && self.settle().is_ok() {
+            let _ = self.layout_view(tcx);
         }
         resp
     }
@@ -305,11 +482,27 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn prepare_for_event(&mut self, tcx: &mut TextContext) -> Result<(), FrameSourceError> {
-        if !self.initialized || self.tree.needs_rebuild {
-            self.settle();
+        let timed_layout = self.clock.as_ref().map(|clock| clock.now()).filter(|&now| {
+            !self.tree.inner.style_motions.is_empty()
+                || self.tree.needs_rebuild
+                || self.tree.inner.wheel_motion_pending()
+                || self
+                    .tree
+                    .inner
+                    .snap_deadline()
+                    .is_some_and(|deadline| deadline <= now)
+        });
+        if let Some(now) = timed_layout {
+            self.advance_clock(now);
         }
-        if self.tree.geometry_dirty() {
-            self.layout_view(tcx);
+        if !self.initialized || self.tree.needs_rebuild {
+            self.settle()?;
+        }
+        tcx.set_default_font_family(self.font_family.as_ref());
+        self.tree.sync_text_geometry(tcx);
+        if self.tree.geometry_dirty() || timed_layout.is_some() {
+            self.layout_view(tcx)?;
+            self.last_semantics = None;
         }
         if let Some(id) = self.tree.focused() {
             let dirty = self
@@ -348,18 +541,27 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn build_frame(&mut self, tcx: &mut TextContext, width: u32, height: u32) -> Vec<PlacedNode> {
+        self.try_build_frame(tcx, width, height).unwrap_or_default()
+    }
+
+    fn try_build_frame(
+        &mut self,
+        tcx: &mut TextContext,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<PlacedNode>, FrameSourceError> {
         self.sync_clock_and_viewport(Size::new(width as f32, height as f32));
         if !self.initialized || self.tree.needs_rebuild {
-            self.settle();
+            self.settle()?;
         }
-        self.layout_view(tcx);
+        self.layout_view(tcx)?;
         self.tree.inner.sync_embedded_views(self.viewport);
         if self.semantics_enabled {
             self.last_semantics = Some(self.tree.build_semantic_snapshot());
         } else {
             self.last_semantics = None;
         }
-        Vec::new()
+        Ok(Vec::new())
     }
 
     fn render_frame(
@@ -390,9 +592,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         let start_build = Instant::now();
         self.sync_clock_and_viewport(Size::new(width, height));
         if !self.initialized || self.tree.needs_rebuild {
-            self.settle();
+            self.settle()?;
         }
-        self.layout_view(tcx);
+        self.layout_view(tcx)?;
         let build_ms = start_build.elapsed().as_secs_f64() * 1000.;
 
         let start_paint = Instant::now();
@@ -451,7 +653,12 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     fn set_semantics_enabled(&mut self, enabled: bool) {
         self.semantics_enabled = enabled;
         if enabled {
-            self.last_semantics = Some(self.tree.build_semantic_snapshot());
+            if !self.declaration_failed {
+                self.last_semantics = Some(self.tree.build_semantic_snapshot());
+            }
+        } else {
+            self.tree.inner.announcements.clear();
+            self.last_semantics = None;
         }
     }
 
@@ -468,6 +675,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         position: RendererPoint,
         button: PointerButton,
     ) -> Option<(u64, Option<u64>)> {
+        if self.declaration_failed {
+            return None;
+        }
         let point = kurbo::Point::new(position.x, position.y);
         let hit = self.tree.inner.pointer_target(point);
         if button == PointerButton::Secondary
@@ -490,6 +700,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn handle_semantic_action(&mut self, action: SemanticAction) -> bool {
+        if self.declaration_failed {
+            return false;
+        }
         if let Some(clock) = &self.clock {
             self.tree.inner.event_time = clock.now();
         }
@@ -498,12 +711,19 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 let Some(id) = NodeId::from_raw(target) else {
                     return false;
                 };
-                if self.tree.inner.is_inert(id) {
+                if self.tree.inner.is_inert(id) || !self.tree.inner.in_active_modal(id) {
                     return false;
                 }
                 let Some(pod) = self.tree.inner.get_pod(id) else {
                     return false;
                 };
+                if pod
+                    .widget
+                    .as_deref()
+                    .is_some_and(crate::Widget::focus_only_on_semantic_click)
+                {
+                    return self.focus_accessible_widget(id);
+                }
                 let center = pod.world_rect.center();
                 let make = |phase| {
                     UiEvent::Pointer(PointerEvent {
@@ -525,8 +745,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 let down = self.tree.inner.dispatch_to(id, &make(PointerPhase::Down));
                 let up = self.tree.inner.dispatch_to(id, &make(PointerPhase::Up));
                 if down.request_rebuild || up.request_rebuild {
-                    self.settle();
-                    self.settle();
+                    let _ = self.settle_after_input();
                 }
                 down.handled || up.handled
             }
@@ -534,35 +753,20 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 let Some(id) = NodeId::from_raw(target) else {
                     return false;
                 };
+                self.focus_accessible_widget(id)
+            }
+            SemanticAction::Blur { target } => {
+                NodeId::from_raw(target).is_some_and(|id| self.blur_accessible_widget(id))
+            }
+            SemanticAction::ScrollIntoView { target } => {
+                let Some(id) = NodeId::from_raw(target) else {
+                    return false;
+                };
                 if self.tree.inner.is_inert(id) {
                     return false;
                 }
-                if let Some(anchor) = self.tree.inner.select_option_anchor(id) {
-                    self.tree.inner.option_focus = Some(id);
-                    self.tree.inner.focus_with_reveal(anchor);
-                    self.settle();
-                    self.settle();
-                    return true;
-                }
-                let focusable = self
-                    .tree
-                    .inner
-                    .get_pod(id)
-                    .and_then(|pod| pod.widget.as_deref())
-                    .is_some_and(crate::Widget::focusable);
-                if !focusable {
-                    return false;
-                }
-                let changed = self.tree.focused() != Some(id);
-                self.tree.inner.focus_with_reveal(id);
-                let previous_tip = self.tree.inner.tooltips.shown_custom();
-                self.tree.inner.tooltips.semantic_focus();
-                self.tree.inner.refresh_tooltips();
-                self.tree.needs_rebuild |= previous_tip != self.tree.inner.tooltips.shown_custom();
+                self.tree.inner.scroll_reveal = Some((id, None));
                 self.tree.needs_paint = true;
-                if changed {
-                    self.settle();
-                }
                 true
             }
             SemanticAction::SetExpanded { target, expanded } => {
@@ -594,7 +798,6 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 range,
                 text,
             } => self.edit_accessible_widget(target, |widget| widget.replace_text(range, &text)),
-            _ => false,
         }
     }
 
@@ -684,6 +887,8 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             || (self.clock.is_some()
                 && (self.tree.animation_requested()
                     || !self.tree.inner.presentation_motions.is_empty()
+                    || !self.tree.inner.style_motions.is_empty()
+                    || self.tree.inner.wheel_motion_pending()
                     || self.tree.paint_frame_requested()
                     || self.tree.inner.selection_scroll_pending()))
     }
@@ -694,6 +899,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             .rebuild_at()
             .into_iter()
             .chain(self.tree.paint_deadline())
+            .chain(self.tree.inner.snap_deadline())
             .chain(self.tree.inner.tooltips.deadline())
             .min()
             .and_then(|deadline| {
@@ -710,7 +916,28 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         self.tree.inner.rebuild_inbox.set_wake(wake.clone());
         self.tree.inner.hosted.wake = Some(wake.clone());
         self.tree.inner.install_host_services();
-        self.view.set_wake_callback(wake);
+        self.view
+            .set_wake_callback(self.tree.inner.rebuild_inbox.service_wake());
+    }
+
+    fn persisted_snapshot(&mut self) -> Option<Vec<u8>> {
+        match self.tree.inner.storage.as_ref()?.dump() {
+            Ok(bytes) => Some(bytes),
+            Err(error) => {
+                #[cfg(feature = "profiling")]
+                tracing::warn!(%error, "could not snapshot retained state");
+                let _ = error;
+                None
+            }
+        }
+    }
+
+    fn restore_persisted(&mut self, bytes: &[u8]) {
+        if let Err(error) = self.tree.load_persisted(bytes) {
+            #[cfg(feature = "profiling")]
+            tracing::warn!(%error, "could not restore retained state");
+            let _ = error;
+        }
     }
 
     fn poll_async(&mut self) -> bool {
@@ -720,6 +947,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn take_effect(&mut self) -> Option<EffectRequest> {
+        if self.declaration_failed {
+            return None;
+        }
         self.drain_effect()
     }
 
@@ -728,9 +958,37 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
+        if self.declaration_failed {
+            return EventResponse::IGNORED;
+        }
         self.update_theme_origin(&event);
         if let Some(clock) = &self.clock {
             self.tree.inner.event_time = clock.now();
+        }
+        let (inspected, inspection_changed) =
+            crate::widgets::inspector::picker::input(&self.tree.inner, &event);
+        self.tree.needs_rebuild |= inspection_changed;
+        if inspected {
+            return EventResponse {
+                handled: true,
+                request_redraw: inspection_changed,
+                ..EventResponse::IGNORED
+            };
+        }
+        if let UiEvent::BackGesture(gesture) = event {
+            let handled = !(gesture == plico::BackGesture::Started
+                && self.tree.blocks_predictive_back())
+                && self.view.on_back_gesture(
+                    gesture,
+                    self.tree.inner.event_time,
+                    self.tree.inner.display_preferences,
+                );
+            self.tree.needs_rebuild |= handled;
+            return EventResponse {
+                handled,
+                request_redraw: handled,
+                ..EventResponse::IGNORED
+            };
         }
         if let UiEvent::WindowMetrics(metrics) = &event {
             let effects_changed = self.update_effect_window(metrics.window_key);
@@ -765,8 +1023,8 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             return response;
         }
         if !cfg!(target_arch = "wasm32")
-            && self.tree.context_menu_request(&event).is_none()
-            && let Some(response) = self.open_text_menu(&event)
+            && let Some(response) =
+                self.open_text_menu(&event, self.tree.context_menu_request(&event).is_some())
         {
             return response;
         }
@@ -788,7 +1046,19 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         }
         let focused = self.tree.focused();
         let mut r = self.tree.handle_event(&event);
-        r.request_rebuild |= focused != self.tree.focused();
+        let next_focus = self.tree.focused();
+        if focused != next_focus {
+            self.last_semantics = None;
+            // Static selection moves an internal caret among text nodes. Only a
+            // change involving an interactive focus target needs a declaration.
+            r.request_rebuild |= [focused, next_focus].into_iter().flatten().any(|id| {
+                self.tree
+                    .inner
+                    .get_pod(id)
+                    .and_then(|pod| pod.widget.as_deref())
+                    .is_none_or(|widget| !widget.as_any().is::<crate::widgets::TextWidget>())
+            });
+        }
         if let UiEvent::AppLifecycle(event) = &event
             && self.view.on_app_lifecycle(*event)
         {
@@ -799,17 +1069,18 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
 
         if !r.handled
             && let UiEvent::Key(ref key) = event
+            && self.allows_app_shortcut(key)
             && self.view.on_unhandled_key(key, self.tree.inner.event_time)
         {
             r.handled = true;
+            r.consume_key_text = true;
             r.request_rebuild = true;
             r.request_paint = true;
         }
         // A wheel event can change the virtual window on every row boundary.
         // The next frame or prepare_for_event will declare it before hit testing.
         if r.request_rebuild && !matches!(event, UiEvent::Wheel(_)) {
-            self.settle();
-            self.settle();
+            let _ = self.settle_after_input();
         }
         let tab_direction = match &event {
             UiEvent::Key(key)
@@ -833,7 +1104,11 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         };
         EventResponse {
             handled: r.handled,
-            request_redraw: r.request_paint || r.request_rebuild || r.request_layout,
+            request_redraw: inspection_changed
+                || self.tree.needs_paint
+                || r.request_paint
+                || r.request_rebuild
+                || r.request_layout,
             consume_key_text: r.consume_key_text,
             text_input: Some(self.has_focused_text_input()),
             clipboard: r.clipboard,

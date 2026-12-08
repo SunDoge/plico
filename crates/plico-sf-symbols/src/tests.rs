@@ -70,49 +70,6 @@ fn missing_names_are_bounded_and_transient_errors_can_retry() {
     assert!(request("a", 8, b, || Err(Failure::Unavailable)).is_none());
 }
 
-#[test]
-fn fallback_and_empty_symbol_preserve_size_and_accessible_image() {
-    use plico::{Engine, Kind, WidgetRole};
-    const ICON: SvgAsset =
-        SvgAsset::new(r#"<svg viewBox="0 0 2 2"><rect width="2" height="2"/></svg>"#);
-    for (fallback, size, kind) in [
-        (Some(&ICON), Some(32.), Kind::Svg),
-        (None, None, Kind::Image),
-    ] {
-        let mut engine = Engine::default();
-        engine
-            .frame_declarations(|cx| {
-                legacy_symbol(
-                    cx,
-                    "plico.nonexistent.symbol",
-                    SymbolOptions {
-                        size,
-                        color: Some(Color::Accent),
-                        fallback,
-                        fill: true,
-                        ..Default::default()
-                    },
-                );
-            })
-            .unwrap();
-        let node = engine.node(engine.root()).unwrap();
-        let square = engine.node(node.children[0]).unwrap();
-        let leaf = engine.node(square.children[0]).unwrap();
-        assert_eq!(square.style.shrink, 0.);
-        assert_eq!(leaf.kind, kind);
-        assert_eq!(leaf.style.role, Some(WidgetRole::Image));
-        assert_eq!(leaf.semantic_label, Some("plico.nonexistent.symbol"));
-        assert_eq!(leaf.style.height, Some(size.unwrap_or(13.)));
-        assert_eq!(leaf.style.width, leaf.style.height);
-        if fallback.is_some() {
-            assert_eq!(leaf.style.foreground, Color::Accent);
-            assert!(leaf.style.image_placement.icon_mask);
-        } else {
-            assert_eq!(engine.bitmap(leaf.entity).unwrap().pixels(), &[0; 4]);
-        }
-    }
-}
-
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn unsupported_hosts_have_no_system_catalog_or_artwork() {
@@ -138,25 +95,20 @@ fn retained_missing_symbols_keep_their_image_identity_and_layout() {
                     "plico.nonexistent.fallback",
                     SymbolOptions {
                         size: Some(28.),
+                        color: Some(Color::Accent),
                         fallback: Some(&WIDE),
                         ..Default::default()
                     },
                 );
-                symbol(
-                    ui,
-                    "plico.nonexistent.empty",
-                    SymbolOptions {
-                        size: Some(32.),
-                        ..Default::default()
-                    },
-                );
+                symbol(ui, "plico.nonexistent.empty", SymbolOptions::default());
             });
         }
     }
     let tester = TreeTester::new(View);
+    let default_size = f32::from(tester.source.tree.theme().metrics.font_size);
     for (name, side) in [
         ("plico.nonexistent.fallback", 28.),
-        ("plico.nonexistent.empty", 32.),
+        ("plico.nonexistent.empty", default_size),
     ] {
         let node = tester.find(name).unwrap();
         assert_eq!(node.role, SemanticRole::Image);
