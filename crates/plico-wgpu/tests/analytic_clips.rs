@@ -194,9 +194,10 @@ fn translating_a_continuous_border_reuses_its_raster() {
     impl TreeView for Border {
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().show(ui, |ui| {
+                // Keep the short side on the raster path for compact controls.
                 box_()
                     .absolute(self.0, 8.)
-                    .size(64., 48.)
+                    .size(64., 28.)
                     .radius(12.)
                     .border(1., Color::Literal(0x3366cc))
                     .show(ui);
@@ -219,7 +220,7 @@ fn translating_a_continuous_border_reuses_its_raster() {
             source
                 .render_frame(&mut scene, &mut text, (160, 80), scale)
                 .unwrap();
-            let rect = Rect::new(left, 8., left + 64., 56.);
+            let rect = Rect::new(left, 8., left + 64., 36.);
             let mut ring = corner_shape(rect, radii, 1.).into_bez_path();
             let inner = corner_shape(rect.inset(-width), radii.inset(width as f32), 1.);
             ring.extend(inner.into_bez_path().elements().iter().copied());
