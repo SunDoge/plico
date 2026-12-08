@@ -50,29 +50,23 @@ fn native_gallery_preview_prerolls_and_plays_real_video() {
     }));
     let mut scene = Scene::new();
     let mut text = TextContext::new();
-    let mut wait_for_frame =
-        |source: &mut TreeSource<_>, stage: &str, matches: fn([u8; 3]) -> bool| {
-            let deadline = Instant::now() + Duration::from_secs(8);
-            loop {
-                source.poll_async();
-                source
-                    .render_frame(&mut scene, &mut text, (420, 320), 1.)
-                    .unwrap();
-                let pixel = video_pixel(&scene);
-                if pixel.is_some_and(matches) {
-                    return;
-                }
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                assert!(
-                    !remaining.is_zero(),
-                    "Gallery video did not reach {stage}; last RGB sample: {pixel:?}"
-                );
-                // Use the wake when available and resample even if notifications coalesce.
-                let _ = wakes.recv_timeout(remaining.min(Duration::from_millis(40)));
+    let mut wait_for_color = |source: &mut TreeSource<_>, channel: usize| {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            source.poll_async();
+            source
+                .render_frame(&mut scene, &mut text, (420, 320), 1.)
+                .unwrap();
+            if video_pixel(&scene).is_some_and(|rgb| rgb[channel] > 150) {
+                return;
             }
-        };
+            wakes
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap_or_else(|_| panic!("Gallery video did not reach color channel {channel}"));
+        }
+    };
 
-    wait_for_frame(&mut source, "the red preroll", |rgb| rgb[0] > 150);
+    wait_for_color(&mut source, 0);
     let snapshot = source.semantics();
     let play = snapshot
         .nodes
@@ -80,8 +74,5 @@ fn native_gallery_preview_prerolls_and_plays_real_video() {
         .find(|node| node.role == SemanticRole::Button && node.label.as_deref() == Some("Play"))
         .expect("reduced motion starts video paused");
     assert!(source.handle_semantic_action(SemanticAction::Click { target: play.id }));
-    // The UI consumes the latest decoded frame and may skip the green shot.
-    wait_for_frame(&mut source, "a frame beyond the red preroll", |rgb| {
-        rgb[0] < 100 && (rgb[1] > 150 || rgb[2] > 150)
-    });
+    wait_for_color(&mut source, 1);
 }

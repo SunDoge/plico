@@ -2,6 +2,7 @@ use plico_tree::prelude::*;
 use plico_video::{GstreamerOptions, GstreamerPlayer};
 use std::time::Duration;
 
+#[plico_tree::component]
 #[rustfmt::skip]
 pub(in crate::component_preview) fn preview(ui: &mut Ui<'_>) {
     let autoplay = !ui.display_preferences().reduce_motion;
