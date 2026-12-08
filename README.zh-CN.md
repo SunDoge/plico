@@ -23,7 +23,7 @@ Plico 提供 immediate mode 的编写方式，底层保留节点、布局、文�
   随组件卸载释放。
 - **可重复的开发预览。** 普通 Rust 程序自动编译重启；JSON 场景配置状态、操作与虚拟时间，直接生成离屏 PNG。桌面热重载已移除，App 不再被迫序列化。参见[场景预览](docs/preview.md)。
 
-- **GPU 优先的渲染路径。** wgpu 是桌面渲染器。可选 FLTK + Taffy、LVGL 和
+- **GPU 优先的渲染路径。** wgpu 是桌面渲染器。可选 LVGL 和
   浏览器/WASM 路径验证同一套声明模型。LVGL 已在 ESP32-P4 / ESP-IDF 上验证。
 
 ## 一个小例子
@@ -81,7 +81,6 @@ CLI 支持按需生成应用自有的 SVG 图标集合，普通构建不依赖�
 | 路径 | 当前范围 |
 | --- | --- |
 | wgpu | 默认桌面渲染器，系统文字、WGSL 特效与自适应局部重绘，持续开发中 |
-| FLTK + Taffy | 实验性原生控件和共享设置页，样式与平台覆盖有限 |
 | LVGL | 实验性原生控件映射、SDL2/离屏验证，以及 ESP32-P4 / ESP-IDF 上板测试 |
 | Bevy | 实验性 primary window UI 插件，共享 wgpu 设备与 3D 场景覆盖层；[用法](docs/bevy.md) |
 | Web / WASM | 浏览器宿主与 host/UI 分离加载实验 |
@@ -102,9 +101,9 @@ Plico **不是细粒度响应式 runtime**。业务声明仍会执行视图代�
 | --- | --- |
 | 保留式 UI 与控件 | `plico-tree` 提供 `TreeView`、builder、节点匹配和局部状态 |
 | 共享类型与旧声明层 | `plico` |
-| 运行时与桌面宿主 | `plico-runtime`、`plico-desktop` |
+| 运行时与桌面宿主 | `plico-tree`、`plico-desktop` |
 | 渲染与平台集成 | `plico-renderer`、`plico-shell`、`plico-motion`、`plico-native` |
-| 可选后端 | `plico-fltk`、`plico-lvgl`、`plico-web-host` |
+| 可选后端 | `plico-lvgl`、`plico-web-host` |
 | 开发工具 | `plico-cli`、`plico-dev`、`plico-macros` |
 | 富内容 | `plico-markdown`、`plico-editor`、`plico-terminal` |
 | 示例应用 | `apps/gallery`、`backend-settings`、`launcher`、`terminal`、`services-demo`、`web-demo`、`lvgl-esp32p4` |

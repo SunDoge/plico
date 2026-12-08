@@ -74,7 +74,8 @@ impl<'a> SearchField<'a> {
                     .navigation(true)
                     .show_id(ui);
                 if !self.query.is_empty() {
-                    let clicked = button_base("Clear search")
+                    let label = ui.tr("search-clear", "Clear search").into_owned();
+                    let clicked = button_base(label)
                         .keep_focus()
                         .size(20., 20.)
                         .radius(10.)
@@ -157,9 +158,10 @@ impl FindBar<'_> {
                 let count = if self.query.is_empty() {
                     String::new()
                 } else if self.total == 0 {
-                    "No matches".to_owned()
+                    ui.tr("find-no-matches", "No matches").into_owned()
                 } else {
-                    format!("{} of {}", self.current.min(self.total - 1) + 1, self.total)
+                    ui.localizer()
+                        .find_matches(self.current.min(self.total - 1) + 1, self.total)
                 };
                 text(count)
                     .font_size(12.)
@@ -167,12 +169,12 @@ impl FindBar<'_> {
                     .status()
                     .show(ui);
                 let previous = button("↑")
-                    .aria_label("Previous match")
+                    .aria_label(ui.tr("find-previous", "Previous match").into_owned())
                     .disabled(self.total == 0)
                     .show(ui)
                     .clicked();
                 let next = button("↓")
-                    .aria_label("Next match")
+                    .aria_label(ui.tr("find-next", "Next match").into_owned())
                     .disabled(self.total == 0)
                     .show(ui)
                     .clicked();

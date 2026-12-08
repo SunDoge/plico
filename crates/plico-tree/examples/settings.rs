@@ -20,7 +20,7 @@ struct Demo {
 impl TreeView for Demo {
     #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        ui.component(|ui: &mut Ui<'_>| settings(ui, self.large));
+        settings(ui, self.large);
     }
 
     fn theme(&self) -> Theme {

@@ -6,10 +6,9 @@ use plico_tree::prelude::*;
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(
-        || {
-            let mut state = TableState::default();
-            state.selection = Some(Default::default());
-            state
+        || TableState {
+            selection: Some(Default::default()),
+            ..Default::default()
         },
         |state, ui| {
             let columns = [TableColumnSpec::new("build", "Build history")];

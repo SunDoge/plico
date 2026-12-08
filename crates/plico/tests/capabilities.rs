@@ -46,24 +46,3 @@ fn every_tab_stop_can_receive_focus_and_states_do_not_change_capabilities() {
         assert!(!caps.contains(C::TAB_STOP) || caps.contains(C::FOCUS));
     }
 }
-
-#[test]
-fn changing_kind_marks_structure_without_replacing_the_entity() {
-    use plico::{Changes, Engine, Key, Style};
-    let mut engine = Engine::default();
-    let declare = |engine: &mut Engine, kind| {
-        engine
-            .frame_declarations(|cx| {
-                cx.element(Key::Static("slot"), kind, Style::default(), "same", |_| {});
-            })
-            .unwrap();
-    };
-    declare(&mut engine, Kind::Text);
-    let entity = engine.node(engine.root()).unwrap().children[0];
-    engine.take_frame_delta();
-    declare(&mut engine, Kind::ButtonBase);
-    let delta = engine.take_frame_delta();
-    assert!(engine.changes().contains(Changes::STRUCTURE));
-    assert!(delta.removed.is_empty());
-    assert_eq!(engine.node(engine.root()).unwrap().children, &[entity]);
-}

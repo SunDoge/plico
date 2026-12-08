@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    Changes, Engine, FrameTime,
-    drawing::{DrawingCommand, PathPaint},
-};
+use crate::drawing::{DrawingCommand, PathPaint};
 use kurbo::{PathEl, Shape};
 
 fn geometry(list: &Drawing) -> Vec<f64> {
@@ -122,80 +119,6 @@ fn every_indicator_has_ink_a_distinct_rest_pose_and_a_two_cycle_period() {
             "{kind:?} failed to repeat"
         );
     }
-}
-
-#[test]
-fn actual_widget_holds_and_resumes_and_stops_requesting_frames_at_rest() {
-    let mut engine = Engine::default();
-    let mut frame = |ms, paused, reduce_motion| {
-        engine.set_time(FrameTime {
-            now: Duration::from_millis(ms),
-            ..Default::default()
-        });
-        engine.set_display_preferences(crate::DisplayPreferences {
-            reduce_motion,
-            ..Default::default()
-        });
-        engine
-            .frame_declarations(|cx| {
-                loading_indicator(
-                    cx,
-                    LoadingKind::Morph,
-                    "Working",
-                    LoadingOptions {
-                        paused,
-                        duration: Duration::from_secs(1),
-                        ..Default::default()
-                    },
-                )
-            })
-            .unwrap();
-        let entity = engine.node(engine.root()).unwrap().children[0];
-        let node = engine.node(entity).unwrap();
-        assert_eq!(node.style.role, Some(WidgetRole::ProgressBar));
-        assert_eq!(node.semantic_label, Some("Working"));
-        assert!(node.numeric.is_none());
-        (
-            engine.drawing(entity).unwrap().clone(),
-            engine.changes().contains(Changes::ANIMATE),
-        )
-    };
-    let (start, moving) = frame(0, false, false);
-    assert!(moving);
-    let (held, moving) = frame(300, true, false);
-    assert!(!moving);
-    assert_ne!(start, held);
-    assert_eq!(frame(700, true, false), (held.clone(), false));
-    assert_eq!(frame(710, false, false), (held, true));
-    let (rest, moving) = frame(900, false, true);
-    assert!(!moving);
-    assert_eq!(frame(1200, false, true), (rest, false));
-}
-
-#[test]
-fn retained_sampling_preserves_drawings_held_by_the_host() {
-    let mut engine = Engine::default();
-    engine.enable_retained_drawing_animation();
-    engine
-        .frame_declarations(|cx| {
-            loading_indicator(cx, LoadingKind::Morph, "Working", LoadingOptions::default());
-        })
-        .unwrap();
-    let entity = engine.node(engine.root()).unwrap().children[0];
-    let initial = engine.drawing(entity).unwrap().clone();
-    let original = (*initial).clone();
-    let mut dirty = Vec::new();
-    for ms in [100, 240, 310] {
-        engine.set_time(FrameTime {
-            now: Duration::from_millis(ms),
-            ..Default::default()
-        });
-        dirty.clear();
-        engine.sample_animated_drawings(&mut dirty);
-        assert_eq!(dirty, [entity]);
-        assert_eq!(*initial, original);
-    }
-    assert_ne!(engine.drawing(entity).unwrap().as_ref(), &original);
 }
 
 #[test]

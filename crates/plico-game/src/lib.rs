@@ -79,4 +79,4 @@ impl Camera {
 mod input;
 mod view;
 pub use input::Input;
-pub use view::{Game, RATE, game_view};
+pub use view::{Game, GameClock, RATE};

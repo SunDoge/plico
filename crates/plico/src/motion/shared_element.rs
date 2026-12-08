@@ -1,7 +1,7 @@
 // Geometry channels follow MyGO ui/match.go's start/advance, MIT,
 // revision 74c3f26d. See licenses/MyGo-MIT.txt.
 use super::{Animation, PinnedRect, ValueChannel};
-use crate::{Key, UiContext};
+use crate::Key;
 use std::time::Duration;
 
 /// A shared element's clip and content in the same containing block.
@@ -118,31 +118,6 @@ impl SharedElementMotion {
                 geometry,
             )
         });
-    }
-
-    /// Sample against the injected clock and request another frame while moving.
-    pub fn sample(
-        &mut self,
-        cx: &mut UiContext<'_>,
-        key: impl Into<Key>,
-        from: SharedElementGeometry,
-        target: SharedElementGeometry,
-        animation: Animation,
-    ) -> Option<SharedElementFrame> {
-        animation.validate();
-        let now = cx.now();
-        let frame = self.sample_at(
-            now,
-            cx.display_preferences().reduce_motion,
-            key.into(),
-            from,
-            target,
-            animation,
-        )?;
-        if frame.active {
-            cx.request_animation_frame();
-        }
-        Some(frame)
     }
 
     /// Frame sampling for a retained host with its own scheduling.

@@ -14,6 +14,6 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 liquid::group_separator(ui, false);
                 liquid::group_item(ui, "Next");
             });
-            liquid::badge(ui, "Ready", 85.);
+            liquid::badge("Ready", 85.).show(ui);
         });
 }

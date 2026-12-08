@@ -1,5 +1,5 @@
 //! Focused keyboard and local pointer input for custom drawing surfaces.
-use crate::{Engine, Entity, KeyEvent, UiContext};
+use crate::KeyEvent;
 use std::rc::Rc;
 
 /// Events delivered to an opted-in view. Positions and scroll deltas are
@@ -26,35 +26,3 @@ pub enum ViewInput {
 
 /// Return true to consume the event or false to allow normal routing.
 pub type ViewInputHandler = Rc<dyn Fn(ViewInput) -> bool>;
-
-impl UiContext<'_> {
-    /// Bind an input handler inside a focusable layout. On first attachment
-    /// autofocus can request the same mount-time focus used by standard controls.
-    pub fn handle_view_input(&mut self, handler: ViewInputHandler, autofocus: bool) {
-        if self
-            .engine
-            .view_handlers
-            .insert(self.parent, (self.engine.epoch, handler))
-            .is_none()
-            && autofocus
-        {
-            self.engine.autofocus_request = Some(self.parent);
-        }
-    }
-}
-impl Engine {
-    #[doc(hidden)]
-    pub fn has_view_handlers(&self) -> bool {
-        !self.view_handlers.is_empty()
-    }
-    #[doc(hidden)]
-    pub fn has_view_handler(&self, entity: Entity) -> bool {
-        self.view_handlers.contains_key(&entity)
-    }
-    #[doc(hidden)]
-    pub fn send_view_input(&self, entity: Entity, event: ViewInput) -> bool {
-        self.view_handlers
-            .get(&entity)
-            .is_some_and(|(_, handler)| handler(event))
-    }
-}

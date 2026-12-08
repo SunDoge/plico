@@ -57,7 +57,7 @@ pub(super) fn retained_page(ui: &mut plico_tree::Ui<'_>) {
                     column().key(name).width(264.).gap(7.).padding_bottom(7.).show(ui, |ui| {
                         text(name).font_size(13.).weight(650).color(Color::Muted).show(ui);
                         column().width(264.).align(Align::Center).show(ui, |ui| {
-                            ui.component(demo);
+                            component_view(demo).show(ui);
                         });
                     });
                 }

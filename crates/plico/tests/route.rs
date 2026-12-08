@@ -1,4 +1,4 @@
-use plico::prelude::*;
+use plico::{Route, Router, SvgAsset};
 
 static HOME: SvgAsset = SvgAsset::new("<svg/>");
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Route)]

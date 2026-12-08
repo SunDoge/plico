@@ -1,4 +1,3 @@
-use crate::UiContext;
 use std::time::Duration;
 
 /// A frame of a content replacement, with normalized linear progress.
@@ -27,27 +26,6 @@ impl<T> Default for ContentTransition<T> {
 }
 
 impl<T: Copy + Eq> ContentTransition<T> {
-    /// Sample and wake the host only while the replacement is active. The
-    /// first value and reduced-motion changes are presented immediately.
-    /// A new value during flight uses the previous target as its source.
-    pub fn sample(
-        &mut self,
-        cx: &mut UiContext,
-        target: T,
-        duration: Duration,
-    ) -> ContentTransitionFrame<T> {
-        let frame = self.advance(
-            cx.now(),
-            cx.display_preferences().reduce_motion,
-            target,
-            duration,
-        );
-        if frame.progress < 1. {
-            cx.request_animation_frame();
-        }
-        frame
-    }
-
     /// Sample with an explicit clock. Hosts schedule another frame while progress is below one.
     pub fn advance(
         &mut self,

@@ -7,6 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_REFERENCES = [
     re.compile(r"\bUiContext\b"),
+    re.compile(r"\.\s*component\s*\("),
     re.compile(r"\bplico::prelude\b"),
     re.compile(r"\bplico::Engine\b|\buse\s+plico::\{[^}]*\bEngine\b"),
     re.compile(r"\bplico_runtime::(?:HostView|Source)\b|\buse\s+plico_runtime::\{[^}]*\b(?:HostView|Source)\b"),
@@ -19,6 +20,10 @@ def main() -> int:
         ROOT / "apps", ROOT / "examples", ROOT / "crates/plico-desktop/tests",
         *ROOT.glob("crates/*/examples"), *ROOT.glob("benchmarks/*/src"),
     ]
+    for name in ("plico-runtime", "plico-fltk"):
+        if (ROOT / "crates" / name / "Cargo.toml").is_file():
+            print(f"{name}: removed package must stay out of the workspace", file=sys.stderr)
+            return 1
     checked = 0
     failed = False
     for root in sorted(roots):

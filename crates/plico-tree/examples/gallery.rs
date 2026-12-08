@@ -122,7 +122,7 @@ impl Gallery {
                     }
                     button("Ghost").ghost().show(ui);
                     button("Disabled").disabled(true).show(ui);
-                    badge(ui, &format!("Clicks: {}", self.clicks), Tone::Neutral);
+                    badge(&format!("Clicks: {}", self.clicks), Tone::Neutral).show(ui);
                     tag("v2").show(ui);
                     avatar("Plico Labs").size(30.).show(ui);
                 });

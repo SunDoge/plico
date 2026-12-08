@@ -63,11 +63,8 @@ impl Fixture {
                         for id in ids {
                             let changed =
                                 sidebar_choice(id, selected, "Inbox").show_with(ui, |ui| {
-                                    badge(
-                                        ui,
-                                        if id == "personal" { "7" } else { "12" },
-                                        Tone::Neutral,
-                                    );
+                                    badge(if id == "personal" { "7" } else { "12" }, Tone::Neutral)
+                                        .show(ui);
                                 });
                             *changes += u32::from(changed);
                         }

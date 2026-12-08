@@ -90,13 +90,13 @@ pub(crate) fn storm_progress(ui: &mut Ui<'_>) {
             if !calm {
                 canvas((state.value, speed, finished), paint_storm).absolute(0., 0.).size(264., 218.).show(ui);
                 if let Some(age) = finished {
-                    ui.component(|ui: &mut Ui<'_>| {
+                    component_view(|ui: &mut Ui<'_>| {
                         lettering(ui, &DON, Point::new(128., 55.), 145., age, FINISH_SECONDS)
-                    });
+                    }).show(ui);
                 } else if (0.28..0.95).contains(&state.value) {
-                    ui.component(|ui: &mut Ui<'_>| {
+                    component_view(|ui: &mut Ui<'_>| {
                         lettering(ui, &GOGO, Point::new(115., 44.), 122., (state.value - 0.28) * 1.4, 0.94)
-                    });
+                    }).show(ui);
                 }
             }
             column().absolute(22., 107.).width(220.).radius(7.).background(PAPER).border(2.6, INK).show(ui, |ui| {

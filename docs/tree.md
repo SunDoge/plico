@@ -28,7 +28,6 @@
 
 Import `#[component]` from `plico_tree`. Its expansion lives in
 [`retained_component.rs`](../crates/plico-macros/src/retained_component.rs).
-The legacy `plico::component` attribute serves the separate `UiContext` API.
 
 A reusable component implements `Component`. Use `component_view` to return
 one from a function, then call its `.show(ui)` method in a declaration marked
@@ -63,7 +62,7 @@ components. Mounts preserve the response type, so
 `chip("Pinned", selected).show(ui)` returns whether the chip was clicked.
 The mobile switch and toast viewport also use component mounts.
 To mount an existing drawing function or method, write
-`ui.component(|ui| draw(ui))` in a function marked `#[component]`.
+`component_view(|ui| draw(ui)).show(ui)` in a function marked `#[component]`.
 
 ## Failed declarations
 
@@ -249,12 +248,12 @@ Release measurements for `bench_tree` and the former v1 `memo_probe`. The curren
 - **Root examples**: `examples/counter.rs`, `examples/window_resize.rs`, `examples/materials.rs`, `examples/web_view.rs`
 - **`plico-tree` examples**: `bench_tree`, `counter`, `framebank` (full media library showcase), `gallery` (5-page component gallery)
 - **Widget kit (`crates/plico-tree/src/widgets/kit.rs`)**: composed controls (`panel`, `stat`, `tag`, `chip`, `avatar`, `radio`, `tabs`, `breadcrumbs`, `empty_state`, `toolbar`, `sidebar`, `accordion`, `tree_item`, `table_header`, `table_row`, `select`, `popover`, `toast`, `split_pane`, `skeleton`, `stepper`) + `progress`, `segmented`, `collapsible`, `hosted`
-- **Inline feedback**: `alert`, `badge`, and `notification` use the shared theme `Tone`. Use `aria_log` on a container of keyed messages to announce appended entries without replaying earlier ones.
+- **Inline feedback**: `alert`, `badge`, and `notification` use the shared theme `Tone`. Mount a badge with `badge("Synced", Tone::Success).show(ui)`. Use `aria_log` on a container of keyed messages to announce appended entries without replaying earlier ones.
 - **Desktop apps**:
   - `apps/services-demo` (`TreeServiceApp` + `TreeServiceView`, 3/3 integration tests passing)
   - `apps/launcher` (autofocus, IME preedit/commit, keyboard navigation, scroll reveal, 5/5 integration tests passing)
   - `apps/terminal` (`hosted(&self.terminal)` directly inside `column()`, zero `SurfaceSource`)
-  - `apps/backend-settings` (routed workspace + virtual clock + animations, `nsh`/`fltk` test shells disabled, 4/4 tests passing)
+  - `apps/backend-settings` (routed workspace + virtual clock + animations, `nsh` test shells disabled, 4/4 tests passing)
   - `apps/signal-desk` (Liquid Glass system monitor + dynamic SVG charts + modal settings, 4/4 tests passing)
   - `apps/framebank` and Stillroom (production library and image workspace entry points)
 - **Gallery examples**: The standalone `cloth-gallery` binary uses the retained tree for window display, scripted screenshots, and MP4 recording. `code_editor` and `zoom` embed the existing framework editor through `hosted()`. The zoom example continues to use `ZoomSource` for layout, pointer coordinates, accessibility bounds, and IME geometry.

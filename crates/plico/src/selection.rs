@@ -1,7 +1,7 @@
 //! Clipboard formatting for read-only text selections.
 
 pub use plico_platform::effect::ClipboardContent;
-use std::{ops::Range, sync::Arc};
+use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// One selectable text node in document order.
@@ -22,17 +22,6 @@ pub enum SelectionCopyMode {
     Display,
     /// Copy source text via the primary shortcut with Shift.
     Source,
-}
-
-pub(crate) type SelectionCopy =
-    Arc<dyn Fn(&[SelectedText<'_>], SelectionCopyMode) -> Option<ClipboardContent> + Send + Sync>;
-
-#[doc(hidden)]
-#[derive(Default)]
-pub struct SelectionMenuLabels {
-    pub copy: String,
-    pub select_all: String,
-    pub copy_source: Option<String>,
 }
 
 /// Snap a byte offset to the preceding extended-grapheme boundary.

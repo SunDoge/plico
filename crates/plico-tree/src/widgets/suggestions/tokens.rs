@@ -156,7 +156,7 @@ fn chips(ui: &mut Ui<'_>, tokens: &[String], gap: f32) -> Option<usize> {
             .shrink(0.)
             .show(ui, |ui| {
                 text(token.as_str()).show(ui);
-                button_base(format!("Remove {token}"))
+                button_base(ui.localizer().remove_token(token))
                     .keep_focus()
                     .size(gap * 3.5, gap * 3.5)
                     .padding(0.)

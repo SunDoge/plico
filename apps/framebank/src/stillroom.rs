@@ -103,10 +103,10 @@ impl Library {
         let width = ui.viewport_width();
         column().size_full().background(BASE).clip(true).show(ui, |ui| {
             if let Some(asset) = self.selected.and_then(|id| self.assets.iter().find(|a| a.id == id)).cloned() {
-                ui.component(|ui| self.stillroom_preview(ui, &asset, width));
+                component_view(|ui| self.stillroom_preview(ui, &asset, width)).show(ui);
             } else {
-                ui.component(|ui| self.stillroom_header(ui));
-                ui.component(|ui| self.stillroom_wall(ui, width));
+                component_view(|ui| self.stillroom_header(ui)).show(ui);
+                component_view(|ui| self.stillroom_wall(ui, width)).show(ui);
             }
         });
     }
@@ -139,16 +139,16 @@ impl Library {
         let inspector_width = if width >= 1080. { 284. } else { 236. };
         row().height(0.).grow(1.).width_full().padding(14.).gap(14.).align(Align::Stretch).show(ui, |ui| {
             column().width(0.).min_width(0.).height_full().grow(1.).gap(10.).show(ui, |ui| {
-                ui.component(|ui| self.stillroom_toolbar(ui, asset));
-                ui.component(|ui| self.stillroom_picture(ui, asset));
+                component_view(|ui| self.stillroom_toolbar(ui, asset)).show(ui);
+                component_view(|ui| self.stillroom_picture(ui, asset)).show(ui);
                 if asset.kind == Kind::Video {
-                    ui.component(|ui| self.video_controls(ui, asset));
+                    component_view(|ui| self.video_controls(ui, asset)).show(ui);
                 }
-                ui.component(|ui| {
+                component_view(|ui| {
                     self.stillroom_strip(ui, asset.id, width - inspector_width - 42.)
-                });
+                }).show(ui);
             });
-            ui.component(|ui| self.stillroom_inspector(ui, asset, inspector_width));
+            component_view(|ui| self.stillroom_inspector(ui, asset, inspector_width)).show(ui);
         });
     }
 
@@ -157,7 +157,7 @@ impl Library {
     fn stillroom_toolbar(&mut self, ui: &mut Ui<'_>, asset: &Asset) {
         row().height(48.).width_full().shrink(0.).padding_x(14.).gap(8.).align(Align::Center).show(ui, |ui| {
             let _ = glass_surface(ui, glass(0.72), 24., 0.);
-            if ui.component(|ui| icon_button(ui, "Back to library", &ARROW_LEFT, false)) {
+            if component_view(|ui| icon_button(ui, "Back to library", &ARROW_LEFT, false)).show(ui) {
                 self.back();
                 ui.request_rebuild();
             }
@@ -173,15 +173,17 @@ impl Library {
                 self.stillroom.toggle_immersive();
                 ui.request_rebuild();
             }
-            if ui.component(|ui| {
+            if component_view(|ui| {
                 icon_button(ui, "Open original file", &EXTERNAL_LINK,
                     asset.path.is_none() && asset.kind == Kind::Photo)
-            }) {
+            }).show(ui)
+            {
                 self.effects.push_back(Effect::Open(asset.path.clone().unwrap_or_default()));
             }
-            if ui.component(|ui| {
+            if component_view(|ui| {
                 icon_button(ui, if asset.favorite { "Remove favorite" } else { "Add favorite" }, &STAR, false)
-            }) {
+            }).show(ui)
+            {
                 self.favorite(asset.id);
             }
         });
@@ -233,7 +235,10 @@ impl Library {
         row().height(50.).width_full().shrink(0.).padding_x(6.).gap(4.).align(Align::Center).justify(Justify::Center)
             .show(ui, |ui| {
                 let _ = glass_surface(ui, glass(0.75), RADIUS, 1.);
-                if ui.component(|ui| icon_button(ui, "Previous asset", &CHEVRON_LEFT, position == 0)) {
+                if component_view(|ui| {
+                    icon_button(ui, "Previous asset", &CHEVRON_LEFT, position == 0)
+                }).show(ui)
+                {
                     advance = Some(false);
                 }
                 for asset in assets.iter().skip(start).take(limit) {
@@ -247,9 +252,10 @@ impl Library {
                         target = Some(asset.id);
                     }
                 }
-                if ui.component(|ui| {
+                if component_view(|ui| {
                     icon_button(ui, "Next asset", &CHEVRON_RIGHT, position + 1 >= assets.len())
-                }) {
+                }).show(ui)
+                {
                     advance = Some(true);
                 }
             });

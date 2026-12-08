@@ -4,7 +4,7 @@ use plico::{Animation, SpringOptions};
 use std::time::Duration;
 
 use crate::{
-    Align, Color, Elevation, Justify, LiquidGlass, Position, Ui,
+    Align, Color, Component, Elevation, Justify, LiquidGlass, Position, Ui, component_view,
     widgets::{
         Flex, MenuItem, SelectOption, anchored_popover, box_, button as plain_button, button_base,
         column, glass_surface, menu, row, select as plain_select, tabs as plain_tabs, text,
@@ -111,23 +111,29 @@ pub fn group_separator(ui: &mut Ui<'_>, vertical: bool) {
 }
 
 /// Rounded glass status badge.
-pub fn badge(ui: &mut Ui<'_>, label: &str, min_width: f32) {
-    badge_with_material(ui, label, min_width, LiquidGlass::regular());
+pub fn badge(label: &str, min_width: f32) -> impl Component<Response = ()> + '_ {
+    badge_with_material(label, min_width, LiquidGlass::regular())
 }
 
 /// Badge using a custom glass tint.
-pub fn badge_with_material(ui: &mut Ui<'_>, label: &str, min_width: f32, material: LiquidGlass) {
-    row()
-        .min_width(min_width)
-        .height(28.)
-        .padding_x(12.)
-        .radius(14.)
-        .align(Align::Center)
-        .justify(Justify::Center)
-        .material(material)
-        .show(ui, |ui| {
-            text(label).font_size(13.).weight(600).show(ui);
-        });
+pub fn badge_with_material(
+    label: &str,
+    min_width: f32,
+    material: LiquidGlass,
+) -> impl Component<Response = ()> + '_ {
+    component_view(move |ui| {
+        row()
+            .min_width(min_width)
+            .height(28.)
+            .padding_x(12.)
+            .radius(14.)
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .material(material)
+            .show(ui, |ui| {
+                text(label).font_size(13.).weight(600).show(ui);
+            });
+    })
 }
 
 mod action;
@@ -257,54 +263,56 @@ fn animate_optics(ui: &mut Ui<'_>, active: bool, ms: u64) -> f32 {
 /// A clipped ribbon of text refracted through a glass badge.
 /// The speed is in loops per second. Zero holds a static label.
 #[rustfmt::skip]
-pub fn badge_with_speed(ui: &mut Ui<'_>, label: &str, width: f32, speed: f32) {
-    ui.local(
-        || (None, 0_f64),
-        |(previous, phase), ui| {
-            let preferences = ui.display_preferences();
-            let active = speed.is_finite()
-                && speed > 0.
-                && !preferences.reduce_motion
-                && !preferences.reduce_transparency;
-            let width = width.max(24.);
-            let now = ui.now();
-            if active {
-                if let Some(before) = previous.replace(now) {
-                    *phase = (*phase + now.saturating_sub(before).as_secs_f64() * f64::from(speed)).fract();
-                }
-                ui.request_animation_frame();
-            } else {
-                *previous = None;
-            }
-            row().size(width, 26.).radius(13.).clip(true).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+pub fn badge_with_speed(label: &str, width: f32, speed: f32) -> impl Component<Response = ()> + '_ {
+    component_view(move |ui| {
+        ui.local(
+            || (None, 0_f64),
+            |(previous, phase), ui| {
+                let preferences = ui.display_preferences();
+                let active = speed.is_finite()
+                    && speed > 0.
+                    && !preferences.reduce_motion
+                    && !preferences.reduce_transparency;
+                let width = width.max(24.);
+                let now = ui.now();
                 if active {
-                    let advance = width;
-                    row().absolute(0., 0.).height_full().translate(-(*phase as f32) * advance, 0.).show(ui, |ui| {
-                        for index in 0..2 {
-                            row().key(index).size(advance, 26.).shrink(0.).gap(4.).align(Align::Center)
-                                .show(ui, |ui| {
-                                    box_().size(4., 4.).background(Color::Foreground).show(ui);
-                                    text(label).font_size(12.).weight(600).semantic_hidden().show(ui);
-                                });
-                        }
-                    });
+                    if let Some(before) = previous.replace(now) {
+                        *phase = (*phase + now.saturating_sub(before).as_secs_f64() * f64::from(speed)).fract();
+                    }
+                    ui.request_animation_frame();
                 } else {
-                    text(label).font_size(12.).weight(600).show(ui);
+                    *previous = None;
                 }
-                if !preferences.reduce_transparency {
-                    glass_surface(
-                        ui,
-                        LiquidGlass {
-                            bevel: 5.,
-                            refraction: 0.42,
-                            rim: 0.7,
-                            ..LiquidGlass::lens()
-                        },
-                        13.,
-                        1.,
-                    ).expect("valid glass badge shader");
-                }
-            });
-        },
-    );
+                row().size(width, 26.).radius(13.).clip(true).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+                    if active {
+                        let advance = width;
+                        row().absolute(0., 0.).height_full().translate(-(*phase as f32) * advance, 0.).show(ui, |ui| {
+                            for index in 0..2 {
+                                row().key(index).size(advance, 26.).shrink(0.).gap(4.).align(Align::Center)
+                                    .show(ui, |ui| {
+                                        box_().size(4., 4.).background(Color::Foreground).show(ui);
+                                        text(label).font_size(12.).weight(600).semantic_hidden().show(ui);
+                                    });
+                            }
+                        });
+                    } else {
+                        text(label).font_size(12.).weight(600).show(ui);
+                    }
+                    if !preferences.reduce_transparency {
+                        glass_surface(
+                            ui,
+                            LiquidGlass {
+                                bevel: 5.,
+                                refraction: 0.42,
+                                rim: 0.7,
+                                ..LiquidGlass::lens()
+                            },
+                            13.,
+                            1.,
+                        ).expect("valid glass badge shader");
+                    }
+                });
+            },
+        );
+    })
 }

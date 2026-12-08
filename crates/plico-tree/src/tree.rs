@@ -190,7 +190,7 @@ impl WidgetPod {
     }
 }
 
-/// Scoped typed environment stack (replaces hardcoded fields on `UiContext`).
+/// Scoped typed environment stack for retained declarations.
 #[derive(Default)]
 pub(crate) struct EnvStack {
     slots: HashMap<TypeId, Vec<Box<dyn Any>>>,

@@ -7,8 +7,8 @@ fn label(ui: &mut Ui<'_>, caption: &str) -> NodeId {
 #[component]
 fn pair(ui: &mut Ui<'_>, captions: [&str; 2]) -> [NodeId; 2] {
     [
-        ui.component(|ui| label(ui, captions[0])),
-        ui.component(|ui: &mut Ui<'_>| label(ui, captions[1])),
+        component_view(|ui| label(ui, captions[0])).show(ui),
+        component_view(|ui: &mut Ui<'_>| label(ui, captions[1])).show(ui),
     ]
 }
 
@@ -23,13 +23,13 @@ impl TreeView for Layout {
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().gap(8.).show(ui, |ui| {
             if self.show_previous {
-                ui.component(|ui: &mut Ui<'_>| pair(ui, ["Previous 1", "Previous 2"]));
+                component_view(|ui: &mut Ui<'_>| pair(ui, ["Previous 1", "Previous 2"])).show(ui);
             }
-            self.ids[0] = ui
-                .component(|ui: &mut Ui<'_>| pair(ui, ["First 1", "First 2"]))
+            self.ids[0] = component_view(|ui: &mut Ui<'_>| pair(ui, ["First 1", "First 2"]))
+                .show(ui)
                 .map(Some);
-            self.ids[1] = ui
-                .component(|ui: &mut Ui<'_>| pair(ui, ["Second 1", "Second 2"]))
+            self.ids[1] = component_view(|ui: &mut Ui<'_>| pair(ui, ["Second 1", "Second 2"]))
+                .show(ui)
                 .map(Some);
         });
     }
@@ -126,7 +126,7 @@ fn separate_component_calls_keep_independent_local_state() {
 }
 
 #[component]
-fn badge(ui: &mut Ui<'_>, caption: &str) -> NodeId {
+fn declare_label(ui: &mut Ui<'_>, caption: &str) -> NodeId {
     text(caption).show_with_links(ui).0
 }
 
@@ -142,9 +142,12 @@ fn free_components_keep_distinct_sites_through_conditional_siblings() {
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().show(ui, |child| {
                 if self.extra {
-                    badge(child, "Extra");
+                    declare_label(child, "Extra");
                 }
-                self.ids = Some([badge(child, "First"), badge(child, "Second")]);
+                self.ids = Some([
+                    declare_label(child, "First"),
+                    declare_label(child, "Second"),
+                ]);
             });
         }
     }
@@ -264,7 +267,7 @@ fn component_factory_arguments_can_return_from_the_caller() {
 fn component_literals_blocks_and_free_calls_preserve_early_return() {
     #[component]
     fn show_pair(ui: &mut Ui<'_>, label: Result<&str, ()>) -> Result<(), ()> {
-        badge(ui, label?);
+        declare_label(ui, label?);
         Readout {
             label: label?,
             value: "literal",

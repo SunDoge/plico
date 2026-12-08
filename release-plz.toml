@@ -58,14 +58,12 @@ changelog_path = "CHANGELOG.md"
 changelog_include = [
     "plico-dev",
     "plico-editor",
-    "plico-fltk",
     "plico-lvgl",
     "plico-macros",
     "plico-markdown",
     "plico-motion",
     "plico-native",
     "plico-renderer",
-    "plico-runtime",
     "plico-shell",
     "plico-terminal",
     "plico-video",
@@ -86,11 +84,6 @@ git_only = true
 
 [[package]]
 name = "plico-editor"
-release = true
-git_only = true
-
-[[package]]
-name = "plico-fltk"
 release = true
 git_only = true
 
@@ -121,11 +114,6 @@ git_only = true
 
 [[package]]
 name = "plico-renderer"
-release = true
-git_only = true
-
-[[package]]
-name = "plico-runtime"
 release = true
 git_only = true
 

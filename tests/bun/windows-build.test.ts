@@ -19,8 +19,6 @@ commandTest("Windows MSVC workspace builds with wgpu", [
   "--exclude",
   "lvgl-esp32p4",
   "--exclude",
-  "plico-fltk",
-  "--exclude",
   "plico-bevy",
   "--features",
   "backend-settings/wgpu,plico-shell/global-hotkeys,plico-audio/output",

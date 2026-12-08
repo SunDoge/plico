@@ -4,5 +4,5 @@ use plico_tree::prelude::*;
 
 #[component]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.component(crate::sakuga::retained_checkbox_demo);
+    component_view(crate::sakuga::retained_checkbox_demo).show(ui);
 }

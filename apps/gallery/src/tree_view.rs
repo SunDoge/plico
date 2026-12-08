@@ -39,7 +39,7 @@ pub const WORKSPACE: &[TreeNode] = &[TreeNode::branch(
             "crates",
             &[
                 TreeNode::leaf("core", "plico"),
-                TreeNode::leaf("runtime", "plico-runtime"),
+                TreeNode::leaf("runtime", "plico-tree"),
                 TreeNode::leaf("renderer", "plico-renderer"),
             ],
         ),

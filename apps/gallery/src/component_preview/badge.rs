@@ -6,8 +6,8 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
         .wrap(true)
         .justify(Justify::Center)
         .show(ui, |ui| {
-            badge(ui, "Draft", Tone::Neutral);
-            badge(ui, "Synced", Tone::Success);
-            badge(ui, "Review", Tone::Warning);
+            badge("Draft", Tone::Neutral).show(ui);
+            badge("Synced", Tone::Success).show(ui);
+            badge("Review", Tone::Warning).show(ui);
         });
 }

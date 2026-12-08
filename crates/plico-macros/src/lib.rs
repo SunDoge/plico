@@ -1,5 +1,4 @@
 //! Procedural macros for Plico declarations and metadata.
-mod legacy_component;
 mod retained_component;
 
 use proc_macro::TokenStream;
@@ -22,34 +21,16 @@ fn runtime() -> Tokens {
 /// Assign a static identity to Tree component declarations.
 #[proc_macro_attribute]
 pub fn component(args: TokenStream, input: TokenStream) -> TokenStream {
-    let (function, ui) = match parse_declaration(args, input, "Ui") {
+    let (function, ui) = match parse_declaration(args, input) {
         Ok(parsed) => parsed,
         Err(error) => return error,
     };
     retained_component::expand(function, ui).into()
 }
 
-/// Expand the legacy immediate-mode declarations used by `plico::UiContext`.
-#[doc(hidden)]
-#[proc_macro_attribute]
-pub fn legacy_component(args: TokenStream, input: TokenStream) -> TokenStream {
-    let (function, ui) = match parse_declaration(args, input, "UiContext") {
-        Ok(parsed) => parsed,
-        Err(error) => return error,
-    };
-    legacy_component::expand(function, ui).into()
-}
-
-/// Format legacy immediate-mode text using its reusable context buffer.
-#[proc_macro]
-pub fn text(input: TokenStream) -> TokenStream {
-    legacy_component::text(input)
-}
-
 fn parse_declaration(
     args: TokenStream,
     input: TokenStream,
-    context_type: &str,
 ) -> Result<(ItemFn, Ident), TokenStream> {
     if !args.is_empty() {
         return Err(syn::Error::new(
@@ -91,12 +72,12 @@ fn parse_declaration(
             return None;
         };
         let name = &path.path.segments.last()?.ident;
-        (name == context_type).then(|| binding.ident.clone())
+        (name == "Ui").then(|| binding.ident.clone())
     });
     let Some(ui) = context else {
         return Err(syn::Error::new_spanned(
             &function.sig,
-            format!("component requires a named &mut {context_type} parameter"),
+            "component requires a named &mut Ui parameter",
         )
         .into_compile_error()
         .into());

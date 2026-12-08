@@ -40,21 +40,6 @@ impl DropData {
         }
         .expect("built-in transfer formats are valid")
     }
-
-    // The eager source API historically uses the first value for duplicate types.
-    pub(super) fn outgoing_data(values: &[Self]) -> Data {
-        let mut reps = Vec::new();
-        for value in values {
-            let rep = value.representation();
-            if !reps
-                .iter()
-                .any(|r: &Representation| r.format() == rep.format())
-            {
-                reps.push(rep);
-            }
-        }
-        Data::new([Item::new(reps).expect("formats were deduplicated")])
-    }
 }
 
 impl NativeDrop {
@@ -74,18 +59,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn eager_sources_keep_the_first_representation_and_uri_entry_boundaries() {
-        let data = DropData::outgoing_data(&[
-            DropData::Text("first".into()),
-            DropData::Text("second".into()),
-            DropData::Uris(
-                vec![
-                    "https://example.com/a\nfile:///tmp/extra".into(),
-                    "https://example.com/b".into(),
-                ]
-                .into(),
-            ),
-        ]);
+    fn received_data_preserves_alternative_formats_and_uri_entry_boundaries() {
+        let drop = NativeDrop {
+            data: vec![
+                DropData::Text("first".into()),
+                DropData::Uris(
+                    vec![
+                        "https://example.com/a\nfile:///tmp/extra".into(),
+                        "https://example.com/b".into(),
+                    ]
+                    .into(),
+                ),
+            ],
+            action: None,
+        };
+        let data = drop.transfer_data().unwrap();
         assert_eq!(data.read(transfer::TEXT).unwrap(), b"first");
         assert_eq!(data.urls().unwrap(), ["https://example.com/b"]);
     }

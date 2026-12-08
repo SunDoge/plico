@@ -142,10 +142,11 @@ reduced motion 直接挂载／卸载，不增加应用侧动画状态。
 区间滑块保留共享轨道绘制，但结构上是命名 group 加 minimum/maximum 两个真实数值控件；
 两个 thumb 分别参与 Tab、键盘和无障碍数值操作，轨道按最近距离选择并聚焦对应 thumb。
 
-`plico-app-host` 单独承载 `plico-dev::App` / services 到 `HostView` 的适配；
-`plico-runtime` 的正常依赖图不再包含开发协议层，desktop/web 按需依赖并重导出 bridge。
+`plico-app-host` 通过 `TreeServiceApp` 和 `TreeServiceView` 把类型化宿主服务接到 Tree。
+框架已移除旧声明引擎、`UiContext`、`HostView` 和 `plico_runtime::Source`。
+应用使用 `plico_tree::Ui` 声明视图，并由 `TreeSource` 驱动。
 
-应用直接持有普通 Rust 状态；局部状态使用 `UiContext::state`，动态列表使用业务 key，路由状态由 `Router` 和应用字段拥有。Engine 的 dirty journal、布局/绘制缓存、虚拟化和 damage 继续承担增量工作，不向应用暴露依赖图或区域重放协议。
+应用直接持有普通 Rust 状态。局部状态使用 `Ui::local`，动态列表使用业务 key。Tree 保留布局和绘制缓存，并支持局部重绘。
 
 ## 已实现
 
@@ -163,7 +164,7 @@ reduced motion 直接挂载／卸载，不增加应用侧动画状态。
 - [通用声明期裁剪](visibility.md)：VisibleRegion 的矩形相交、保守逆变换与固定行列索引范围；固定行虚拟列表复用该计算。可变行列表另有按需尺寸观察、MyGO 式稀疏测量缓存、业务 key 锚点平移与测量修正，不为普通节点订阅几何。
 - 宿主直接绘制 retained 状态，干净帧和纯表现帧不必导出全量节点。
 - 普通 main.rs + lib.rs、静态编译重启、JSON 场景离屏截图与宿主服务桥。
-- [窗口内快捷键](shortcuts.md)：App/ServiceApp 完整组合键、显式作用域 action 表、冲突检查，以及静态/热重载一致的事件转发。
+- [窗口内快捷键](shortcuts.md)：`TreeView` 和 `TreeServiceApp` 支持完整键盘事件、显式作用域 action 表和冲突检查。
 - [可选系统全局热键](global-hotkeys.md)：plico-native 管理注册与状态，shell extension 负责唤醒和注销。X11 后台触发/冲突/释放已实测，Windows/macOS 通过交叉编译；Wayland portal 已接入并编译，但真实桌面授权与 activation token 聚焦尚未验收。
 - usage-rs CLI、plico fmt、应用目录选择与 dev/run 分离。
 - plico icons add/check：应用拥有选择集合、生成 Rust、清单和许可证，核心仅内置四个控件图标。
@@ -190,7 +191,7 @@ UI 可用 services.task().status() 匹配状态并发送 start/cancel/reset。�
 桌面 CLI 支持可选的 `plico dev --wasm`。已在 Linux 阅读器样例验证 Rust UI 热替换、后台任务连续性和静态 native 发布。`plico-wasm` 提供受信任模块的调用与后台加载接口。第三方插件权限和分发仍是后续设计。[开发与验证方式](preview.md#保留窗口的-rust-ui-热重载)
 [LVGL 后端实验](lvgl.md) 使用 lightvgl-sys，提供原生控件映射、对象复用与事件回传，
 不是完整后端。ESP32-P4 / ESP-IDF 已有上板验证，范围见 [P4 实验记录](p4-counter-measurements.md)。
-Bevy 已有实验性 primary window 覆盖层插件，见 [Bevy 接入](bevy.md)；FLTK 保留实验性适配。尚未支持 no_std，也不承诺其他 ESP32 型号。
+Bevy 已有实验性 primary window 覆盖层插件，见 [Bevy 接入](bevy.md)。尚未支持 no_std，也不承诺其他 ESP32 型号。
 
 ## 验证入口
 
@@ -216,9 +217,7 @@ cargo plico icons check --output crates/plico-example-icons/src/lib.rs
 点击 Increment 后业务状态从 0 变为 1，后续帧保持 1。
 依赖锁文件已清除 Rune、reactive_graph、Sycamore 及仅供旧实验使用的依赖。
 
-[FLTK + Taffy 后端实验](fltk.md) 已在 Linux/X11 验证共享设置页、原生输入/按钮回调、嵌套卸载、滚动与 keyed 重排。它是独立的可选实验；样式、窗口功能、开发重启及其他平台尚未达到默认 wgpu 后端的覆盖范围。
 
-FLTK 共享工作台现包含 Router 前进/后退、响应式 Grid、固定表头滚动列表，以及基于注入时钟的侧栏/详情栏/任务进度动画。FLTK 宿主按 ANIMATE 请求调度有限帧，结束后阻塞等待事件；尚未自动支持全部 `.motion(...)` 样式插值，见 [实验范围](fltk.md)。
 
 ## Optional native text
 

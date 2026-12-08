@@ -1,4 +1,3 @@
-use crate::UiContext;
 use std::time::Duration;
 
 #[derive(Clone, Copy)]
@@ -90,19 +89,6 @@ impl CarouselMotion {
 
     pub fn is_animating(&self) -> bool {
         self.position != self.selected as f32
-    }
-
-    /// Use the host clock and request another frame while settling.
-    pub fn update(&mut self, cx: &mut UiContext, pointer: Option<[f32; 2]>, pitch: f32) {
-        self.advance(
-            cx.now(),
-            pointer,
-            pitch,
-            cx.display_preferences().reduce_motion,
-        );
-        if self.swipe.is_none() && self.is_animating() {
-            cx.request_animation_frame();
-        }
     }
 
     /// Sample the held pointer in logical pixels and release with `None`. Pitch is the

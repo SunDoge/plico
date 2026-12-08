@@ -17,7 +17,7 @@ pub use content::{ContentTransition, ContentTransitionFrame};
 pub use placement::PinnedRect;
 pub use shared_element::{SharedElementFrame, SharedElementGeometry, SharedElementMotion};
 
-/// How [`crate::UiContext::animate_to`] moves a scalar to its next target.
+/// How a scalar moves to its next target.
 /// A positive `duration` selects an easing curve; zero selects a spring.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Animation {
@@ -196,7 +196,7 @@ impl SpringOptions {
     /// Sample a normalized spring moving from zero to one after `elapsed`.
     ///
     /// The result may overshoot one. It follows the same analytic trajectory
-    /// as [`UiContext::spring`](crate::UiContext::spring), but has no retained
+    /// as the retained spring, without retaining
     /// channel, which makes it suitable for deterministic media frames.
     pub fn progress(self, elapsed: Duration) -> f64 {
         if elapsed.is_zero() {
@@ -347,37 +347,6 @@ impl ValueChannel {
             self.spring = animation.spring.physics();
         }
         (self.value as f32, self.moving || self.pending.is_some())
-    }
-
-    /// Rebase the channel when its layout origin moves, preserving velocity.
-    pub(crate) fn shift(&mut self, delta: f32) {
-        let delta = f64::from(delta);
-        self.value += delta;
-        self.target += delta;
-        self.from += delta;
-        if let Some(pending) = &mut self.pending {
-            pending.target += delta;
-        }
-    }
-
-    pub(crate) fn jump(&mut self, now: Duration, value: f32) -> f32 {
-        let value = f64::from(value);
-        let elapsed = now.saturating_sub(self.at).as_secs_f64();
-        if elapsed > 0. && elapsed <= 0.1 && self.jumped {
-            self.velocity = (value - self.value) / elapsed;
-        } else if elapsed > 0. {
-            self.advance(now);
-            if elapsed > 0.1 {
-                self.velocity = 0.;
-            }
-        }
-        self.value = value;
-        self.target = value;
-        self.moving = false;
-        self.pending = None;
-        self.jumped = true;
-        self.at = now;
-        value as f32
     }
 
     pub(crate) fn active(self) -> bool {

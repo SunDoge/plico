@@ -33,7 +33,7 @@ https://github.com/user-attachments/assets/74b56949-fdf5-4a19-be5b-f88e9007ff3f
   App state needs no serialization unless the app chooses it for previews or storage.
   Async work stays in ordinary host tasks. See [preview development](docs/preview.md).
 - **A GPU-first renderer.** wgpu is the desktop renderer, with system text and WGSL effects. Optional
-  FLTK + Taffy, LVGL, and browser/WASM paths explore the same declaration model.
+  LVGL and browser/WASM paths explore the same declaration model.
   LVGL has been tested on an ESP32-P4 with ESP-IDF.
 
 ## A small example
@@ -95,7 +95,6 @@ See [CLI usage](docs/cli.md), [icons](docs/icons.md), and
 | Path | Current scope |
 | --- | --- |
 | wgpu | Default desktop renderer, native system text, WGSL effects and adaptive damage redraw; still under active development |
-| FLTK + Taffy | Experimental native widgets and shared settings app; limited styling/platform coverage |
 | LVGL | Experimental native-widget mapping, SDL2/offscreen validation, ESP32-P4 / ESP-IDF hardware tests |
 | Bevy | Experimental primary-window UI plugin, shared wgpu device and 3D scene overlay; [usage](docs/bevy.md) |
 | Web / WASM | Browser host and split host/UI loading experiments |
@@ -118,10 +117,10 @@ in `apps/` without it.
 | Area | Packages / directories |
 | --- | --- |
 | Retained UI and widgets | `plico-tree`: `TreeView`, owned builders, reconciliation and widget-local state |
-| Shared types and legacy declarations | `plico` |
-| Runtime and desktop host | `plico-runtime`, `plico-desktop` |
+| Shared types | `plico` |
+| Runtime and desktop host | `plico-tree`, `plico-desktop` |
 | Rendering and platform integration | `plico-renderer`, `plico-shell`, `plico-motion`, `plico-native` |
-| Alternative backends | `plico-fltk`, `plico-lvgl`, `plico-web-host` |
+| Alternative backends |  `plico-lvgl`, `plico-web-host` |
 | Development tools | `plico-cli`, `plico-dev`, `plico-macros` |
 | Rich content | `plico-markdown`, `plico-editor`, `plico-terminal` |
 | Applications | `apps/gallery`, `backend-settings`, `launcher`, `terminal`, `services-demo`, `web-demo`, `lvgl-esp32p4` |

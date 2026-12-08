@@ -98,7 +98,7 @@ impl TreeView for Controls {
             });
             calendar(&mut self.month).browse(true).show(ui);
             row().gap(12.).align(Align::Center).show(ui, |ui| {
-                badge(ui, "12", Tone::Neutral);
+                badge("12", Tone::Neutral).show(ui);
                 avatar("A").size(32.).show(ui);
                 avatar("花").size(32.).show(ui);
             });

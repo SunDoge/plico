@@ -1,8 +1,8 @@
 //! Vector drawing in a layout container's local logical coordinates.
 
-use crate::{Changes, Color, Engine, Entity, UiContext};
+use crate::Color;
 pub use kurbo::{Affine, BezPath, Point, Rect, RoundedRect, Shape};
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 mod trim;
 pub use trim::trim_path;
 
@@ -255,130 +255,5 @@ impl Drawing {
 
     pub fn commands(&self) -> &[DrawingCommand] {
         &self.commands
-    }
-}
-
-pub(crate) struct RetainedDrawing {
-    pub(crate) list: Arc<Drawing>,
-    pub(crate) epoch: u64,
-}
-
-pub(crate) struct DrawingAnimation {
-    sample: Box<DrawingSampler>,
-    sampled_at: Duration,
-    spare: Option<Arc<Drawing>>,
-}
-
-type DrawingSampler = dyn Fn(Duration, &mut Drawing);
-
-impl Engine {
-    /// Enable paint-only sampling for a host that calls `sample_animated_drawings`.
-    #[doc(hidden)]
-    pub fn enable_retained_drawing_animation(&mut self) {
-        self.retained_drawing_animation = true;
-    }
-
-    #[doc(hidden)]
-    pub fn has_animated_drawings(&self) -> bool {
-        !self.drawing_animations.is_empty()
-    }
-
-    /// Update retained drawings at the host clock and append their paint-dirty owners.
-    #[doc(hidden)]
-    pub fn sample_animated_drawings(&mut self, dirty: &mut Vec<Entity>) {
-        let now = self.time().now;
-        for (&entity, animation) in &mut self.drawing_animations {
-            if animation.sampled_at == now {
-                continue;
-            }
-            animation.sampled_at = now;
-            let mut drawing = animation.spare.take().unwrap_or_default();
-            if Arc::get_mut(&mut drawing).is_none() {
-                // A host may still hold the retired snapshot.
-                drawing = Arc::default();
-            }
-            let buffer = Arc::get_mut(&mut drawing).unwrap();
-            buffer.clear();
-            (animation.sample)(now, buffer);
-            let retained = self.drawings.get_mut(&entity).unwrap();
-            if retained.list != drawing {
-                std::mem::swap(&mut retained.list, &mut drawing);
-                dirty.push(entity);
-            }
-            animation.spare = Some(drawing);
-        }
-    }
-}
-
-impl UiContext<'_> {
-    /// Paint local paths at the current container's content-box origin.
-    ///
-    /// This does not add layout nodes or contribute to intrinsic size.
-    /// The host translates the drawing with its container and applies
-    /// the container's clipping and opacity. If called more than once on
-    /// the same container, the last drawing is used.
-    pub fn draw(&mut self, drawing: impl Into<Arc<Drawing>>) {
-        self.engine.drawing_animations.remove(&self.parent);
-        self.set_drawing(drawing.into(), false);
-    }
-
-    /// Paint local vector commands sampled at the host's logical clock.
-    ///
-    /// Capture the drawing parameters by value. The host can sample the
-    /// callback between declarations without running the view or layout.
-    /// Use [`Self::draw`] for a paused or static drawing.
-    pub fn draw_animated(&mut self, sample: impl Fn(Duration) -> Drawing + 'static) {
-        self.draw_animated_into(move |now, drawing| *drawing = sample(now));
-    }
-
-    pub(crate) fn draw_animated_into(&mut self, sample: impl Fn(Duration, &mut Drawing) + 'static) {
-        let now = self.now();
-        let mut drawing = Drawing::default();
-        sample(now, &mut drawing);
-        let drawing = Arc::new(drawing);
-        if self.engine.retained_drawing_animation {
-            self.set_drawing(drawing, true);
-            self.engine.drawing_animations.insert(
-                self.parent,
-                DrawingAnimation {
-                    sample: Box::new(sample),
-                    sampled_at: now,
-                    spare: None,
-                },
-            );
-        } else {
-            self.draw(drawing);
-            self.request_animation_frame();
-        }
-    }
-
-    fn set_drawing(&mut self, list: Arc<Drawing>, animated: bool) {
-        let changed = if !animated && list.commands().is_empty() {
-            self.engine.drawings.remove(&self.parent).is_some()
-        } else if let Some(current) = self.engine.drawings.get_mut(&self.parent) {
-            current.epoch = self.engine.epoch;
-            if current.list == list {
-                false
-            } else {
-                current.list = list;
-                true
-            }
-        } else {
-            self.engine.drawings.insert(
-                self.parent,
-                RetainedDrawing {
-                    list,
-                    epoch: self.engine.epoch,
-                },
-            );
-            true
-        };
-        if changed {
-            self.engine
-                .nodes
-                .get_mut(self.parent)
-                .unwrap()
-                .pending_changes |= Changes::PAINT;
-        }
     }
 }

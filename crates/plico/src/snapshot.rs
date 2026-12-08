@@ -31,18 +31,7 @@ impl From<Key> for PathKey {
         }
     }
 }
-impl PathKey {
-    pub(crate) fn scoped(key: Key, scope: u64) -> Self {
-        if scope == 0 {
-            key.into()
-        } else {
-            Self::Scoped {
-                scope,
-                key: Box::new(key.into()),
-            }
-        }
-    }
-}
+
 #[cfg_attr(
     feature = "archive",
     derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)

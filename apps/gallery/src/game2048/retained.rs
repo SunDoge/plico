@@ -27,8 +27,8 @@ impl Game {
                     row().justify(Justify::SpaceBetween).align(Align::Center).show(ui, |ui| {
                         text("2048").font_size(80. * scale).weight(800).color(INK).show(ui);
                         row().gap(6.).show(ui, |ui| {
-                            ui.component(|ui| score(ui, "SCORE", self.score, scale, self.gained, elapsed));
-                            ui.component(|ui| score(ui, "BEST", self.best, scale, 0, elapsed));
+                            component_view(|ui| score(ui, "SCORE", self.score, scale, self.gained, elapsed)).show(ui);
+                            component_view(|ui| score(ui, "BEST", self.best, scale, 0, elapsed)).show(ui);
                         });
                     });
                     row().justify(Justify::SpaceBetween).align(Align::Center).gap(10.).show(ui, |ui| {

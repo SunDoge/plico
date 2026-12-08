@@ -31,7 +31,7 @@ pub(super) fn controls(
                     ((width - 52.) / 4.).clamp(32., 68.));
             });
         }
-        "Badge" => badge(ui, demo, width),
+        "Badge" => show_badge_demo(ui, demo, width),
         "Slide to Confirm" => alarm(ui, demo, width, compact),
         "Slider" => brightness(ui, demo, width),
         "Switch" => liquid::glass_switch_with_description(ui, "Notifications", "Banners and sounds",
@@ -76,7 +76,7 @@ fn deployment(ui: &mut Ui<'_>, demo: &mut Showcase) {
 }
 
 #[rustfmt::skip]
-fn badge(ui: &mut Ui<'_>, demo: &Showcase, width: f32) {
+fn show_badge_demo(ui: &mut Ui<'_>, demo: &Showcase, width: f32) {
     const MONTHS: [&str; 12] = [
         "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim",
         "Kasım", "Aralık",
@@ -88,7 +88,6 @@ fn badge(ui: &mut Ui<'_>, demo: &Showcase, width: f32) {
         text("Sliders, switches and checkboxes, now in liquid glass.").font_size(14.).color(Color::Muted).show(ui);
         row().absolute_right(-10., -10.).show(ui, |ui| {
             liquid::badge_with_material(
-                ui,
                 "New",
                 64.,
                 LiquidGlass {
@@ -97,7 +96,7 @@ fn badge(ui: &mut Ui<'_>, demo: &Showcase, width: f32) {
                     fallback: Color::Literal(0xea580c),
                     ..LiquidGlass::regular()
                 },
-            );
+            ).show(ui);
         });
     });
 }

@@ -80,28 +80,6 @@ impl ScrollState {
     pub(crate) fn same_storage(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
-
-    pub(crate) fn take_request(&self, restore: bool) -> Option<ScrollRequest> {
-        let mut state = self.0.lock().unwrap();
-        state.request.take().or_else(|| {
-            state
-                .position
-                .filter(|_| restore)
-                .map(|position| ScrollRequest {
-                    offset: position.offset,
-                    animation: None,
-                })
-        })
-    }
-
-    pub(crate) fn report(&self, position: ScrollPosition) -> bool {
-        let mut state = self.0.lock().unwrap();
-        if state.position == Some(position) {
-            return false;
-        }
-        state.position = Some(position);
-        true
-    }
 }
 
 #[doc(hidden)]

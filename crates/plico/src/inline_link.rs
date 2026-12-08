@@ -194,10 +194,6 @@ impl InlineLink {
         }
     }
 
-    pub(crate) fn same_activation(&self, other: &Self) -> bool {
-        self.range == other.range && self.url == other.url && self.action == other.action
-    }
-
     pub fn range(&self) -> Range<usize> {
         self.range.clone()
     }

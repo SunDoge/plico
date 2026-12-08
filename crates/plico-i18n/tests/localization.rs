@@ -1,9 +1,9 @@
 #![cfg(feature = "embedded-data")]
-use plico::{
-    CalendarDate, CalendarState, DecimalValidation, Engine, Localizer, ModalState, WeekStart,
-    widgets::*,
-};
+use plico::{CalendarDate, CalendarState, DecimalValidation, Localizer, WeekStart};
 use plico_i18n::{Catalog, Error, FluentArgs, widgets};
+use plico_renderer::SemanticRole;
+use plico_tree::{TreeTester, prelude::*};
+use std::rc::Rc;
 use std::sync::Arc;
 
 fn date() -> CalendarDate {
@@ -98,41 +98,37 @@ fn decimal_validation_localizes_precision_and_preserves_exact_bounds() {
 
 #[test]
 fn changing_catalog_relocalizes_an_existing_decimal_validation() {
-    let mut engine = Engine::default();
-    let mut value = "1.234".to_owned();
-    let en = en();
-    let zh = zh();
-    let mut draw = |engine: &mut Engine, catalog: &Catalog| {
-        engine
-            .frame_declarations(|cx| {
-                cx.localized(catalog, |cx| {
-                    decimal_input(cx, "Amount", &mut value, "0", "", "0.01");
-                })
-            })
-            .unwrap();
+    struct View {
+        locale: Rc<dyn Localizer>,
+        value: String,
+    }
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            ui.provide(self.locale.clone(), |ui| {
+                decimal_input("Amount", &mut self.value, "0.01")
+                    .min("0")
+                    .show(ui);
+            });
+        }
+    }
+    let mut test = TreeTester::new(View {
+        locale: Rc::new(en()),
+        value: "1.234".into(),
+    });
+    let read = |test: &TreeTester<View>| {
+        let editor = test.find("Amount").unwrap();
+        (editor.id, editor.relations.unwrap().description.unwrap())
     };
-    draw(&mut engine, &en);
-    let editor = engine
-        .node_changes()
-        .iter()
-        .map(|change| change.entity)
-        .find(|&entity| engine.standalone_validation_error(entity).is_some())
-        .unwrap();
-    assert!(
-        engine
-            .standalone_validation_error(editor)
-            .unwrap()
-            .starts_with("Use at most ")
-    );
-    draw(&mut engine, &zh);
-    assert!(
-        engine
-            .standalone_validation_error(editor)
-            .unwrap()
-            .starts_with("最多保留 ")
-    );
-    assert_eq!(value, "1.234");
+    let (id, message) = read(&test);
+    assert!(message.starts_with("Use at most "));
+    test.source.update(|view| view.locale = Rc::new(zh()));
+    test.frame();
+    let (updated, message) = read(&test);
+    assert_eq!(updated, id);
+    assert!(message.starts_with("最多保留 "));
+    assert_eq!(test.view().value, "1.234");
 }
+
 #[test]
 fn trimmed_icu_data_formats_dates_weekdays_and_exact_integers() {
     let en = en();
@@ -163,33 +159,28 @@ fn trimmed_icu_data_formats_dates_weekdays_and_exact_integers() {
 }
 #[test]
 fn switching_catalog_updates_existing_nodes_without_changing_widget_identity() {
-    let en = en();
-    let zh = zh();
-    let mut engine = Engine::default();
-    engine.set_text_edit_menu_slot("editor".into());
-    let mut calendar = CalendarState::new(date());
-    let draw = |engine: &mut Engine, localizer: &dyn Localizer, state: &mut CalendarState| {
-        engine
-            .frame_declarations(|cx| {
-                cx.localized(localizer, |cx| {
-                    let label = cx.tr("dialog-close", "Close dialog");
-                    button(cx).text(label).key("action");
-                    calendar_with(cx, state, WeekStart::Monday, Some(date()));
-                    column(cx).key("editor").end();
-                })
-            })
-            .unwrap();
-    };
-    draw(&mut engine, &en, &mut calendar);
-    let id = engine.find(engine.root(), "action").unwrap();
-    let editor = engine.find(engine.root(), "editor").unwrap();
-    assert_eq!(engine.text_edit_menu_labels(editor).unwrap().cut, "Cut");
-    let before = engine.node(id).unwrap().text.to_owned();
-    draw(&mut engine, &zh, &mut calendar);
-    assert_eq!(engine.find(engine.root(), "action"), Some(id));
-    assert_ne!(engine.node(id).unwrap().text, before);
-    assert_eq!(engine.find(engine.root(), "editor"), Some(editor));
-    let menu = engine.text_edit_menu_labels(editor).unwrap();
+    struct View {
+        locale: Rc<dyn Localizer>,
+        calendar: CalendarState,
+    }
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            ui.provide(self.locale.clone(), |ui| {
+                let label = ui.tr("dialog-close", "Close dialog").into_owned();
+                button(label).key("action").show(ui);
+                calendar(&mut self.calendar)
+                    .week_start(WeekStart::Monday)
+                    .show(ui);
+            });
+        }
+    }
+    let mut test = TreeTester::new(View {
+        locale: Rc::new(en()),
+        calendar: CalendarState::new(date()),
+    });
+    let id = test.find("Close dialog").unwrap().id;
+    let chinese = zh();
+    let menu = plico::TextEditMenuLabels::localized(&chinese);
     assert_eq!(
         [
             &menu.undo,
@@ -201,38 +192,35 @@ fn switching_catalog_updates_existing_nodes_without_changing_widget_identity() {
         ],
         ["撤销", "剪切", "复制", "粘贴", "删除", "全选"],
     );
-    assert!(format!("{:?}", engine.snapshot()).contains("关闭对话框"));
-    assert_eq!(calendar.month(), date().first_of_month());
+    test.source.update(|view| view.locale = Rc::new(chinese));
+    test.frame();
+    assert_eq!(test.find("关闭对话框").unwrap().id, id);
+    assert_eq!(test.view().calendar.month(), date().first_of_month());
 }
+
 #[test]
-fn nested_scopes_portals_and_unwinding_do_not_leak_locale() {
-    let en = en();
-    let zh = zh();
-    let mut engine = Engine::default();
-    let mut open = ModalState::default();
-    open.open();
-    engine
-        .frame_declarations(|cx| {
-            assert_eq!(cx.localizer().locale(), "en");
-            cx.localized(&zh, |cx| {
-                column(cx).children(|cx| {
-                    assert_eq!(cx.localizer().locale(), "zh-CN");
-                    cx.keyed("scope", |cx| assert_eq!(cx.localizer().locale(), "zh-CN"));
-                    modal(cx, &mut open).title("Dialog").children(|cx| {
-                        assert_eq!(cx.localizer().locale(), "zh-CN");
-                        cx.localized(&en, |cx| assert_eq!(cx.localizer().locale(), "en-US"));
-                        assert_eq!(cx.localizer().locale(), "zh-CN");
+fn nested_scopes_and_portals_do_not_leak_locale() {
+    struct View;
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            assert_eq!(ui.localizer().locale(), "en");
+            let chinese: Rc<dyn Localizer> = Rc::new(zh());
+            let english: Rc<dyn Localizer> = Rc::new(en());
+            ui.provide(chinese, |ui| {
+                column().show(ui, |ui| {
+                    assert_eq!(ui.localizer().locale(), "zh-CN");
+                    ui.keyed("scope", |ui| assert_eq!(ui.localizer().locale(), "zh-CN"));
+                    modal("Dialog", true).show(ui, |ui| {
+                        assert_eq!(ui.localizer().locale(), "zh-CN");
+                        ui.provide(english, |ui| assert_eq!(ui.localizer().locale(), "en-US"));
+                        assert_eq!(ui.localizer().locale(), "zh-CN");
                     });
                 });
             });
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                cx.localized(&zh, |_| panic!("scope exit"))
-            }));
-            assert!(result.is_err());
-            assert_eq!(cx.localizer().locale(), "en");
-        })
-        .unwrap();
-    assert!(format!("{:?}", engine.snapshot()).contains("关闭对话框"));
+            assert_eq!(ui.localizer().locale(), "en");
+        }
+    }
+    let _ = TreeTester::new(View);
 }
 
 #[test]
@@ -277,74 +265,77 @@ fn regional_numeric_dates_and_week_start_follow_the_locale() {
 
 #[test]
 fn find_status_and_search_controls_follow_the_active_widget_catalog() {
-    let mut engine = Engine::default();
-    let mut open = true;
-    let mut query = String::from("needle");
-    let mut current = 2;
-    let en = en();
-    let zh = zh();
-    for (catalog, status, action, clear) in [
-        (&en, "3 of 12", "Previous match", "Clear search"),
-        (&zh, "第 3 项，共 12 项", "上一个匹配项", "清空搜索"),
-    ] {
-        engine
-            .frame_declarations(|cx| {
-                cx.localized(catalog, |cx| {
-                    find_bar(cx, &mut open, &mut query, 12, &mut current);
-                    search_field(cx, "Filter", "Filter", &mut query);
-                })
-            })
-            .unwrap();
-        fn contains(
-            nodes: &[plico::ViewNode],
-            role: Option<plico::WidgetRole>,
-            text: &str,
-        ) -> bool {
-            nodes.iter().any(|node| {
-                (node.text == text && role.is_none_or(|r| node.style.role == Some(r)))
-                    || contains(&node.children, role, text)
-            })
+    struct View {
+        locale: Rc<dyn Localizer>,
+        find: String,
+        search: String,
+    }
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            ui.provide(self.locale.clone(), |ui| {
+                find_bar(&mut self.find, 2, 12).show(ui);
+                search_field("Filter", &mut self.search).show(ui);
+            });
         }
-        let tree = engine.snapshot();
+    }
+    for (catalog, status, action, clear) in [
+        (en(), "3 of 12", "Previous match", "Clear search"),
+        (zh(), "第 3 项，共 12 项", "上一个匹配项", "清空搜索"),
+    ] {
         let label = catalog.find_matches(3, 12);
         assert_eq!(label.replace(['\u{2068}', '\u{2069}'], ""), status);
-        assert!(contains(&tree, Some(plico::WidgetRole::Status), &label));
-        assert!(contains(&tree, None, action) && contains(&tree, None, clear));
-        assert!(catalog.take_errors().is_empty());
+        let test = TreeTester::new(View {
+            locale: Rc::new(catalog),
+            find: "needle".into(),
+            search: "needle".into(),
+        });
+        assert!(
+            test.semantics()
+                .node_by_role(SemanticRole::Status, &label, None)
+                .is_some()
+        );
+        assert!(test.find(action).is_some() && test.find(clear).is_some());
     }
 }
 
 #[test]
 fn removal_buttons_format_the_entire_action_with_the_token_name() {
+    struct View {
+        locale: Rc<dyn Localizer>,
+        recipients: Vec<String>,
+    }
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            ui.provide(self.locale.clone(), |ui| {
+                token_field("Recipients", &mut self.recipients, &[]).show(ui);
+                tag("Ada").removable().show(ui);
+            });
+        }
+    }
     let trailing = Catalog::new("en", ["remove-token-label = { $token } — remove"]).unwrap();
-    let mut engine = Engine::default();
-    let mut recipients = vec!["Ada".to_string()];
     for (catalog, expected) in [
         (en(), "Remove Ada"),
         (zh(), "移除Ada"),
         (trailing, "Ada — remove"),
     ] {
-        engine
-            .frame_declarations(|cx| {
-                cx.localized(&catalog, |cx| {
-                    token_field(cx, "Recipients", &mut recipients, &[]).response();
-                    tag(cx, "Ada");
-                })
-            })
-            .unwrap();
-        fn count(nodes: &[plico::ViewNode], expected: &str) -> usize {
-            nodes
+        let test = TreeTester::new(View {
+            locale: Rc::new(catalog),
+            recipients: vec!["Ada".into()],
+        });
+        let snapshot = test.semantics();
+        assert_eq!(
+            snapshot
+                .nodes
                 .iter()
-                .map(|n| {
-                    usize::from(
-                        n.kind == plico::Kind::ButtonBase
-                            && n.text.replace(['\u{2068}', '\u{2069}'], "") == expected,
-                    ) + count(&n.children, expected)
+                .filter(|node| {
+                    node.role == SemanticRole::Button
+                        && node.label.as_deref().is_some_and(|label| {
+                            label.replace(['\u{2068}', '\u{2069}'], "") == expected
+                        })
                 })
-                .sum()
-        }
-        assert_eq!(count(&engine.snapshot(), expected), 2);
-        assert!(catalog.take_errors().is_empty());
+                .count(),
+            2
+        );
     }
 }
 

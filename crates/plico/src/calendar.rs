@@ -233,12 +233,4 @@ impl CalendarState {
             }
         }
     }
-    pub(crate) fn selected_day(&self, date: CalendarDate) -> bool {
-        self.selected == Some(date) || self.range_end == Some(date)
-    }
-    pub(crate) fn in_range(&self, date: CalendarDate) -> bool {
-        self.selected
-            .zip(self.range_end)
-            .is_some_and(|(start, end)| start <= date && date <= end)
-    }
 }

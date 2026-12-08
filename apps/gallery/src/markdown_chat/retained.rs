@@ -44,7 +44,7 @@ impl Chat {
                     let status = if self.stream.is_receiving() {
                         "Receiving"
                     } else if self.stream.is_revealing() { "Revealing" } else { "Complete" };
-                    badge(ui, status, Tone::Neutral);
+                    badge(status, Tone::Neutral).show(ui);
                 });
                 let was_revealing = self.stream.is_revealing();
                 let mut task_changes = Vec::new();

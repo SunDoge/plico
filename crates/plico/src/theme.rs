@@ -127,17 +127,7 @@ impl Metrics {
     pub const fn control_large(self) -> u16 {
         self.control_height.saturating_add(8)
     }
-    /// Vertical inset for buttons and fields at the active desktop density.
-    pub(crate) fn control_padding_y(self) -> f32 {
-        f32::from(self.spacing) * if self.control_height <= 30 { 1. } else { 1.5 }
-    }
-    pub(crate) fn apply_control_frame(self, style: &mut crate::Style) {
-        style.min_height = Some(f32::from(self.control_height));
-        style.radius = f32::from(self.radius);
-        style.transition_ms = self.interaction_ms;
-        style.padding = 0.;
-        style.padding_y = Some(self.control_padding_y());
-    }
+
     /// Even icon sizes stay aligned to physical-pixel grids at common scales.
     pub const fn icon_small(self) -> u16 {
         14
@@ -223,10 +213,6 @@ impl Default for Theme {
     }
 }
 impl Theme {
-    pub(crate) fn emphasizes_primary(self, window_active: bool) -> bool {
-        window_active || self.inactive_accent == Some(self.accent)
-    }
-
     /// Follow native contrast preferences without accumulating adjustments.
     /// MyGO ui/preferences.go uses 45% foreground for borders and 40% for
     /// secondary text. Plico's focus token is already opaque.
@@ -367,7 +353,6 @@ impl Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Changes, Engine, StyleProperties, prelude::*};
 
     #[test]
     fn color_and_theme_alpha_and_subtle_helpers_work_in_light_and_dark() {
@@ -395,135 +380,5 @@ mod tests {
             assert_ne!(theme.resolve(subtle_border), theme.border);
             assert_ne!(theme.resolve(subtle_border), theme.accent);
         }
-    }
-
-    #[test]
-    fn border_alpha_invalidates_paint_and_builders_set_fixed_size_and_secondary() {
-        let mut engine = Engine::default();
-        engine
-            .frame(|ui| {
-                column(ui)
-                    .square(32.)
-                    .border(1., Color::Accent)
-                    .border_alpha(0.3)
-                    .end();
-                button(ui).text("Clear").secondary().fixed_size(88., 28.);
-            })
-            .unwrap();
-        let children: Vec<_> = engine.node(engine.root()).unwrap().children.to_vec();
-        let box_style = engine.node(children[0]).unwrap().style;
-        assert_eq!(box_style.width, Some(32.));
-        assert_eq!(box_style.min_width, Some(32.));
-        assert_eq!(box_style.max_width, Some(32.));
-        assert_eq!(box_style.height, Some(32.));
-        assert_eq!(box_style.min_height, Some(32.));
-        assert_eq!(box_style.max_height, Some(32.));
-        assert_eq!(box_style.shrink, 0.);
-        assert_eq!(box_style.border_alpha, 0.3);
-        assert!(box_style.valid());
-
-        let mut changed = box_style;
-        changed.border_alpha = 0.6;
-        let diff = changed.diff(box_style);
-        assert!(diff.changes.contains(Changes::PAINT));
-        assert!(diff.properties.contains(StyleProperties::BORDER_COLOR));
-
-        let btn_style = engine.node(children[1]).unwrap().style;
-        assert_eq!(btn_style.background, Some(Color::Control));
-        assert_eq!(btn_style.border_width, 1.);
-        assert_eq!(btn_style.border_color, Color::Border);
-        assert_eq!(btn_style.width, Some(88.));
-        assert_eq!(btn_style.height, Some(28.));
-    }
-
-    #[test]
-    fn per_corner_radii_per_side_borders_gradients_and_typography_presets_invalidate_properly() {
-        let mut engine = Engine::default();
-        let mut theme = Theme::light();
-        theme.metrics.title_size = 32;
-        engine.set_theme(theme);
-        engine
-            .frame(|ui| {
-                column(ui)
-                    .radius_left(10.)
-                    .border_bottom(2., Color::Danger)
-                    .border_right(1., Color::Border)
-                    .background_gradient(180., Color::Panel, Color::Surface)
-                    .end();
-                text(ui, "Hero").hero();
-                text(ui, "Code").mono().line_height(1.5).letter_spacing(0.4);
-                text(ui, "Section").overline();
-                button(ui).text("Delete").danger();
-                text(ui, "Title").title();
-                button(ui)
-                    .text("Restore uniform border")
-                    .border_top(4., Color::Danger)
-                    .border(2., Color::Border);
-            })
-            .unwrap();
-        let children: Vec<_> = engine.node(engine.root()).unwrap().children.to_vec();
-
-        let panel = engine.node(children[0]).unwrap().style;
-        assert_eq!(panel.corner_radii, Some(CornerRadii::left(10.)));
-        assert_eq!(panel.resolved_border_widths(), [0., 1., 2., 0.]);
-        assert!(panel.has_border());
-        assert!(panel.background_gradient.is_some());
-        assert!(panel.valid());
-
-        let mut panel_next = panel;
-        panel_next.corner_radii = Some(CornerRadii::top(10.));
-        assert!(panel_next.diff(panel).changes.contains(Changes::PAINT));
-
-        let mut border_next = panel;
-        border_next.border_edges = Some([1., 1., 2., 0.]);
-        let border_diff = border_next.diff(panel);
-        assert!(border_diff.changes.contains(Changes::LAYOUT));
-        assert!(border_diff.changes.contains(Changes::PAINT));
-        assert_eq!(
-            panel.border_edge_colors,
-            Some([None, Some(Color::Border), Some(Color::Danger), None])
-        );
-        let mut recolored = panel;
-        recolored.set_border_side(2, 2., Color::Success);
-        let diff = recolored.diff(panel);
-        assert_eq!(diff.changes, Changes::PAINT);
-        assert!(diff.properties.contains(StyleProperties::BORDER_COLOR));
-
-        let mut grad_next = panel;
-        grad_next.background_gradient =
-            Some(LinearGradient::new(90., Color::Panel, Color::Surface));
-        assert!(grad_next.diff(panel).changes.contains(Changes::PAINT));
-
-        let hero = engine.node(children[1]).unwrap().style;
-        assert!(hero.font_size > Theme::light().metrics.font_size);
-        assert_eq!(hero.font_weight, 700);
-        assert_eq!(hero.line_height, Some((1.15, true)));
-        assert!(hero.letter_spacing < 0.);
-
-        let mono = engine.node(children[2]).unwrap().style;
-        assert_eq!(mono.font_family, FontFamily::Monospace);
-        assert!(mono.tabular_nums);
-        assert_eq!(mono.line_height, Some((1.5, true)));
-        assert_eq!(mono.letter_spacing, 0.4);
-        let mut mono_next = mono;
-        mono_next.tabular_nums = false;
-        assert!(mono_next.diff(mono).changes.contains(Changes::MEASURE));
-
-        let overline = engine.node(children[3]).unwrap().style;
-        assert_eq!(overline.foreground, Color::Muted);
-        assert!(overline.letter_spacing > 0.);
-
-        let danger = engine.node(children[4]).unwrap().style;
-        assert_eq!(danger.background, Some(Color::Danger));
-        assert_eq!(danger.foreground, Color::OnAccent);
-
-        let title = engine.node(children[5]).unwrap().style;
-        assert_eq!(title.font_size, 32);
-        assert!(hero.font_size > title.font_size);
-
-        let uniform = engine.node(children[6]).unwrap().style;
-        assert_eq!(uniform.resolved_border_widths(), [2.; 4]);
-        assert_eq!(uniform.border_color, Color::Border);
-        assert_eq!(uniform.border_edge_colors, None);
     }
 }

@@ -61,7 +61,7 @@ impl ComponentKit {
                     ui.request_rebuild();
                 }
                 row().gap(8.).align(Align::Center).show(ui, |ui| {
-                    badge(ui, "Synced", Tone::Success);
+                    badge("Synced", Tone::Success).show(ui);
                     if chip("Pinned", self.pinned).show(ui) {
                         self.pinned = !self.pinned;
                         ui.request_rebuild();
