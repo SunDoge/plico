@@ -2812,3 +2812,66 @@ fn continuous_outer_shadow_excludes_its_face_without_a_mask() {
         .sum();
     assert!(error < 2_000, "total shadow alpha error {error}");
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn continuous_clip_keeps_its_corner_when_a_rectangle_crops_it() {
+    use kurbo::{Affine, Rect};
+    use peniko::{Color, Fill};
+    use plico_renderer::{Scene, style::CornerRadii};
+
+    let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
+    let size = [144, 128];
+    let background = [0.; 4];
+    let render_scene = |crop_left| {
+        let mut scene = Scene::new();
+        scene.push_box_clip(
+            Affine::IDENTITY,
+            Rect::new(8., 8., 128., 112.),
+            CornerRadii::uniform(16.),
+            1.,
+        );
+        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(crop_left, 0., 144., 128.));
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            Color::WHITE,
+            None,
+            &Rect::new(0., 0., 144., 128.),
+        );
+        scene.pop_layer();
+        scene.pop_layer();
+        scene
+    };
+
+    let alpha = |pixels: &[u8], x, y| pixels[(y * size[0] as usize + x) * 4 + 3];
+    for (crop_left, edge, inside_alpha) in [(44., 44, 255), (12., 12, 255), (12.25, 12, 191)] {
+        renderer.trim_raster_cache();
+        renderer.force_no_analytic_clip_reduction(false);
+        let scene = render_scene(crop_left);
+        let analytic = renderer
+            .render_scene(&scene, size, background, false)
+            .unwrap();
+        assert!(renderer.batch_stats().analytic_clip_draws > 0);
+        assert_eq!(renderer.raster_cache_stats()[0].1, 0);
+        assert_eq!(alpha(&analytic, edge - 1, 60), 0);
+        assert_eq!(alpha(&analytic, edge, 60), inside_alpha);
+        assert_eq!(alpha(&analytic, 127, 8), 0);
+
+        renderer.force_no_analytic_clip_reduction(true);
+        let raster = renderer
+            .render_scene(&scene, size, background, false)
+            .unwrap();
+        let total_error: u32 = analytic
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(raster.as_chunks::<4>().0.iter())
+            .map(|(a, b)| u32::from(a[3].abs_diff(b[3])))
+            .sum();
+        assert!(
+            total_error < 2_000,
+            "crop {crop_left}: total alpha error {total_error}"
+        );
+    }
+}

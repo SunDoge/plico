@@ -260,3 +260,32 @@ fn native_text_scroll_preserves_pixels_and_atlas_at_fractional_dpi() {
         }
     }
 }
+
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[test]
+#[ignore = "requires system fonts and a working wgpu adapter"]
+fn invalid_text_clip_is_rejected_with_or_without_occlusion() {
+    use plico_wgpu::text::{TextRequest, TextRun};
+    use plico_wgpu::{Draw, Error};
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let layout = renderer.layout_text(&TextRequest::new("Clip")).unwrap();
+    let size = [96, 72];
+    let cover = Quad::new([-4., -4., 104., 80.], [0.2, 0.4, 0.8, 1.]);
+    let mut text = TextRun::new(&layout, [20., 25.], [0., 0., 0., 1.]);
+
+    for occlusion in [false, true] {
+        renderer.force_no_occlusion_culling(!occlusion);
+        for clip in [None, Some([0., 0., 96., 72.])] {
+            text.clip = clip;
+            text.clip_radii = [4.; 4];
+            if clip.is_some() {
+                text.clip_radii[1] = f32::NAN;
+            }
+            let err = renderer
+                .render_items(&[Draw::Text(text), Draw::Quad(&cover)], size, [1.; 4], 0.)
+                .unwrap_err();
+            assert!(matches!(err, Error::InvalidInput { .. }));
+        }
+    }
+}

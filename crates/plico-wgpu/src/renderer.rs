@@ -1092,6 +1092,9 @@ fn pipeline_class(instance: &Instance, force_general: bool) -> PipelineClass {
 /// margin, even when the quad fits within their bounding box. Negative
 /// clip_params.x means rectangular clip coverage is identically one.
 fn skip_interior_clip(instance: &mut Instance) -> bool {
+    if instance.clip_params[0] >= 3. {
+        return false;
+    }
     let rounded = instance.clip_params[0] > 1.5;
     let eligible = if rounded {
         instance.config[2] == 3. && instance.config[3] > 0.
@@ -1112,7 +1115,10 @@ fn skip_interior_clip(instance: &mut Instance) -> bool {
         // Between the corner arcs on either axis, the rounded rectangle
         // covers the same pixels as its bounding rectangle.
         let [tl, tr, br, bl] = instance.mask_rect;
-        let radius = tl.max(tr).max(br).max(bl);
+        let radius = [tl, tr, br, bl]
+            .into_iter()
+            .map(|r| if r < 0. { -r * 1.528665 } else { r })
+            .fold(0., f32::max);
         let inside_columns = cx + radius <= left && right <= cx + cw - radius;
         let inside_rows = cy + radius <= top && bottom <= cy + ch - radius;
         if !(inside_columns || inside_rows) {

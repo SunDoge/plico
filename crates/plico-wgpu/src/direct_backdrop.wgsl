@@ -18,12 +18,10 @@ fn fs_direct_composite(input: PlicoVertexOutput) -> @location(0) vec4f {
     let state = plico_direct_composite;
     let world = position + state.flags.xy;
     var coverage = 1.;
-    if state.flags.w > 0.5 {
-        if state.flags.w > 1.5 {
-            coverage = plico_shape_coverage(world - state.clip.xy, state.clip.zw, state.mask);
-        } else {
-            coverage = plico_shape_coverage(world - state.clip.xy, state.clip.zw, vec4f(0.));
-        }
+    if state.flags.w > 1.5 {
+        coverage = plico_analytic_clip_coverage(world, state.clip, state.mask, state.flags.w);
+    } else if state.flags.w > 0.5 {
+        coverage = plico_shape_coverage(world - state.clip.xy, state.clip.zw, vec4f(0.));
     } else if any(world < state.clip.xy) || any(world >= state.clip.xy + state.clip.zw) {
         discard;
     }

@@ -141,6 +141,9 @@ fn translating_a_continuous_clip_reuses_its_raster() {
     }
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    // Exercise the fallback cache at the original size even when the
+    // default renderer can represent this scope without a raster.
+    renderer.force_no_analytic_clip_reduction(true);
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
     for scale in [1.25, 1.5] {
         renderer.trim_raster_cache();

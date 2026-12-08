@@ -8,6 +8,7 @@ use plico_renderer::paint::prepared::{MatchingFillPrefix, PreparedCommands};
 use plico_renderer::{PaintCommand, PaintShape, PrimitiveShape, Scene};
 use std::cell::OnceCell;
 
+mod analytic_clip;
 mod damage_selection;
 mod flat_opacity;
 pub(crate) mod path_gradient;
@@ -326,6 +327,7 @@ struct PreparedText {
     color: [f32; 4],
     clip: [f32; 4],
     clip_radii: [f32; 4],
+    clip_contour: Option<[f32; 4]>,
 }
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 impl PreparedText {
@@ -338,6 +340,7 @@ impl PreparedText {
         run.continuous = self.unhinted;
         run.clip = Some(self.clip);
         run.clip_radii = self.clip_radii;
+        run.clip_contour = self.clip_contour;
         run.clip_antialias = true;
         run
     }
@@ -380,19 +383,23 @@ fn layer_draw(payloads: &mut Payloads, layer: PreparedLayer) -> PreparedDraw {
     PreparedDraw::Layer(stash(&mut payloads.layers, layer))
 }
 impl PreparedDraw {
-    fn set_clip_radii(&self, payloads: &mut Payloads, radii: [f32; 4]) {
+    fn set_clip_contour(&self, payloads: &mut Payloads, clip: analytic_clip::AnalyticClip) {
+        let set = |quad: &mut Quad| clip.apply(quad);
         match self {
-            Self::Quad(index) | Self::Erase(index) => payloads.quads[*index].clip_radii = radii,
-            Self::Layer(index) => payloads.layers[*index].quad.clip_radii = radii,
-            Self::Effect(index) => payloads.effects[*index].1.clip_radii = radii,
+            Self::Quad(index) | Self::Erase(index) => set(&mut payloads.quads[*index]),
+            Self::Layer(index) => set(&mut payloads.layers[*index].quad),
+            Self::Effect(index) => set(&mut payloads.effects[*index].1),
             Self::Image(index) | Self::PositionedGlyph(index) => {
-                payloads.images[*index].quad.clip_radii = radii;
+                set(&mut payloads.images[*index].quad)
             }
-            Self::CoveragePath(index) => payloads.coverage_paths[*index].quad.clip_radii = radii,
-            Self::ExternalImage(index) => payloads.external_images[*index].quad.clip_radii = radii,
+            Self::CoveragePath(index) => set(&mut payloads.coverage_paths[*index].quad),
+            Self::ExternalImage(index) => set(&mut payloads.external_images[*index].quad),
             Self::SetMask(_) | Self::ResetMask => {}
             #[cfg(all(target_os = "linux", feature = "system-text"))]
-            Self::Text(index) => payloads.text[*index].clip_radii = radii,
+            Self::Text(index) => {
+                payloads.text[*index].clip_radii = clip.radii;
+                payloads.text[*index].clip_contour = clip.contour_rect();
+            }
         }
     }
 
@@ -774,62 +781,6 @@ fn geometry(shape: &PaintShape) -> Option<(Rect, [f64; 4])> {
         }
         None | Some(PrimitiveShape::CircularArc(_)) => None,
     }
-}
-
-fn contains_rect(outer: Rect, inner: Rect) -> bool {
-    outer.x0 <= inner.x0 && outer.y0 <= inner.y0 && outer.x1 >= inner.x1 && outer.y1 >= inner.y1
-}
-
-/// A deliberately narrow first form of MyGO's analytic clip reduction: the
-/// rounded clip must be a leaf scope. Nested clips/layers keep the existing
-/// mask path until their intersections can be reduced as one chain.
-fn leaf_clip_scope(commands: &[PaintCommand]) -> bool {
-    for command in &commands[1..] {
-        match command {
-            PaintCommand::PushClip { .. }
-            | PaintCommand::PushLayer { .. }
-            | PaintCommand::Erase { .. } => return false,
-            PaintCommand::PopLayer => return true,
-            _ => {}
-        }
-    }
-    false
-}
-
-#[derive(Clone, Copy)]
-struct AnalyticClip {
-    rect: Rect,
-    radii: [f32; 4],
-}
-
-#[derive(Clone, Copy)]
-struct ClipParent {
-    rect: Rect,
-    masked: bool,
-    radii: [f32; 4],
-}
-
-fn reduce_leaf_clip(
-    commands: &[PaintCommand],
-    index: usize,
-    primitive: Option<(Rect, [f64; 4])>,
-    transform: Affine,
-    parent: ClipParent,
-    disabled: bool,
-) -> Option<AnalyticClip> {
-    if disabled || parent.masked || parent.radii != [0.; 4] || !leaf_clip_scope(commands) {
-        return None;
-    }
-    let (rect, radii) = primitive?;
-    if radii.iter().all(|radius| *radius == 0.) {
-        return None;
-    }
-    let (scale, _) = uniform(transform, index).ok()?;
-    let rect = transform.transform_rect_bbox(rect);
-    contains_rect(parent.rect, rect).then(|| AnalyticClip {
-        rect,
-        radii: radii.map(|radius| (radius * scale) as f32),
-    })
 }
 
 /// Restrict a nested mask to the active clip, as MyGO rasterizes into the
@@ -1358,7 +1309,7 @@ impl Renderer {
             .flat_map(|prepared| prepared.payloads.text.iter())
             .peekable();
         let mut clips = vec![root_clip];
-        let mut analytic_clips = vec![[0.; 4]];
+        let mut analytic_clips: Vec<Option<analytic_clip::AnalyticClip>> = vec![None];
         let mut masks: Vec<
             Option<std::rc::Rc<crate::mask::CoverageMask<crate::mask::CoveragePixels>>>,
         > = vec![None];
@@ -1617,7 +1568,9 @@ impl Renderer {
                     },
                 };
                 if let Some(mut q) = analytic {
-                    q.clip_radii = *analytic_clips.last().unwrap();
+                    if let Some(analytic) = *analytic_clips.last().unwrap() {
+                        analytic.apply(&mut q);
+                    }
                     let draw = PreparedDraw::Quad(payloads.quads.push(q));
                     *ink_slot = Some(draw.ink_bounds(&payloads));
                     draws.push(draw);
@@ -1632,7 +1585,9 @@ impl Renderer {
                 match transformed {
                     TransformedPath::Draw { raster, bounds, uv } => {
                         let mut q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
-                        q.clip_radii = *analytic_clips.last().unwrap();
+                        if let Some(analytic) = *analytic_clips.last().unwrap() {
+                            analytic.apply(&mut q);
+                        }
                         *ink_slot = Some(bounds);
                         // Keep the standalone texture for masks whose filter
                         // needs its own mip chain.
@@ -2108,7 +2063,7 @@ impl Renderer {
                         let can_flatten = blur.is_none()
                             && blend.compose == peniko::Compose::SrcOver
                             && composite_mask.is_none()
-                            && *analytic_clips.last().unwrap() == [0.; 4];
+                            && analytic_clips.last().unwrap().is_none();
                         #[cfg(test)]
                         let can_flatten = can_flatten && !self.force_full_opacity_pass;
                         if can_flatten
@@ -2281,28 +2236,35 @@ impl Renderer {
                             return Err(unsupported(index, "clip depth exceeds 128"));
                         }
                         let previous = masks.last().unwrap().clone();
-                        let primitive = geometry(shape);
-                        if let Some((rect, radii)) = primitive
-                            && uniform(*transform, index).is_ok()
-                            && radii.iter().all(|radius| *radius == 0.)
+                        let hard = analytic_clip::hard_clip(shape, *transform, index);
+                        if let Some(parent_analytic) = *analytic_clips.last().unwrap()
+                            && !analytic_clip::clip_bounds(shape, *transform, index)
+                                .is_some_and(|bounds| parent_analytic.opaque_over(bounds))
                         {
-                            clips.push(clip.intersect(transform.transform_rect_bbox(rect)));
-                            analytic_clips.push([0.; 4]);
+                            let analytic = hard
+                                .and_then(|hard| parent_analytic.crop(hard))
+                                .ok_or_else(|| {
+                                    unsupported(index, "unreduced analytical clip scope")
+                                })?;
+                            clips.push(analytic.bounds);
+                            analytic_clips.push((analytic.radii != [0.; 4]).then_some(analytic));
                             masks.push(previous);
-                        } else if let Some(analytic) = reduce_leaf_clip(
-                            scene.contiguous_tail_from(index),
-                            index,
-                            primitive,
-                            *transform,
-                            ClipParent {
-                                rect: clip,
-                                masked: previous.is_some(),
-                                radii: *analytic_clips.last().unwrap(),
-                            },
-                            self.force_no_analytic_clip_reduction,
-                        ) {
-                            clips.push(analytic.rect);
-                            analytic_clips.push(analytic.radii);
+                        } else if let Some(hard) = hard {
+                            clips.push(clip.intersect(hard));
+                            analytic_clips.push(None);
+                            masks.push(previous);
+                        } else if !self.force_no_analytic_clip_reduction
+                            && previous.is_none()
+                            && let Some(analytic) = analytic_clip::reduce_clip(
+                                scene.contiguous_tail_from(index),
+                                index,
+                                shape,
+                                *transform,
+                                clip,
+                            )
+                        {
+                            clips.push(analytic.bounds);
+                            analytic_clips.push((analytic.radii != [0.; 4]).then_some(analytic));
                             masks.push(previous);
                         } else {
                             let command = PaintCommand::Fill {
@@ -2325,12 +2287,12 @@ impl Renderer {
                                     self.masks.intersect(image, bounds, previous.as_deref())?;
                                 let bounds = mask_clip_bounds(shape, *transform, mask.bounds());
                                 clips.push(clip.intersect(bounds));
-                                analytic_clips.push([0.; 4]);
+                                analytic_clips.push(None);
                                 masks.push(Some(mask.clone()));
                                 draws.push(mask_draw(&mut payloads, mask));
                             } else {
                                 clips.push(Rect::ZERO);
-                                analytic_clips.push([0.; 4]);
+                                analytic_clips.push(None);
                                 masks.push(previous);
                             }
                         }
@@ -2604,6 +2566,7 @@ impl Renderer {
                                 PreparedText {
                                     clip,
                                     clip_radii: [0.; 4],
+                                    clip_contour: None,
                                     ..text.clone()
                                 }
                             } else {
@@ -2626,6 +2589,7 @@ impl Renderer {
                                     color: request.color.map(|c| c as f32 / 255.),
                                     clip,
                                     clip_radii: [0.; 4],
+                                    clip_contour: None,
                                 }
                             };
                             draws.push(PreparedDraw::Text(stash(&mut payloads.text, prepared)));
@@ -2829,10 +2793,9 @@ impl Renderer {
                     }
                 }
             }
-            let clip_radii = *analytic_clips.last().unwrap();
-            if clip_radii != [0.; 4] {
+            if let Some(analytic) = *analytic_clips.last().unwrap() {
                 for draw in &draws[first_draw..] {
-                    draw.set_clip_radii(&mut payloads, clip_radii);
+                    draw.set_clip_contour(&mut payloads, analytic);
                 }
             }
             // Bounds come from the native geometry actually submitted, not a

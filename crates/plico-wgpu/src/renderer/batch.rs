@@ -79,12 +79,18 @@ fn opaque_core(quad: &Quad, masked: bool) -> Option<[f32; 4]> {
     Some(core)
 }
 
-fn draw_clip_radii(draw: crate::Draw<'_>) -> [f32; 4] {
-    let quad = |quad: &Quad| {
-        quad.clip.map_or([0.; 4], |clip| {
-            shrink_radii([clip[2], clip[3]], quad.clip_radii)
+fn draw_clip_contour(draw: crate::Draw<'_>) -> ([f32; 4], Option<[f32; 4]>) {
+    let adjusted = |clip: Option<[f32; 4]>, radii: [f32; 4]| {
+        clip.map_or([0.; 4], |clip| {
+            if radii.iter().any(|radius| *radius < 0.) {
+                // The clip reduction proved that the curves fit their quadrants.
+                radii
+            } else {
+                shrink_radii([clip[2], clip[3]], radii)
+            }
         })
     };
+    let quad = |quad: &Quad| (adjusted(quad.clip, quad.clip_radii), quad.clip_contour);
     match draw {
         crate::Draw::Quad(value) | crate::Draw::Erase(value) | crate::Draw::Effect(_, value) => {
             quad(value)
@@ -94,11 +100,11 @@ fn draw_clip_radii(draw: crate::Draw<'_>) -> [f32; 4] {
         crate::Draw::CoveragePath(path) => quad(&path.quad),
         crate::Draw::ExternalImage(image) => quad(&image.quad),
         crate::Draw::Layer(layer) => quad(&layer.quad),
-        crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => [0.; 4],
+        crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => {
+            ([0.; 4], None)
+        }
         #[cfg(all(target_os = "linux", feature = "system-text"))]
-        crate::Draw::Text(run) => run.clip.map_or([0.; 4], |clip| {
-            shrink_radii([clip[2], clip[3]], run.clip_radii)
-        }),
+        crate::Draw::Text(run) => (adjusted(run.clip, run.clip_radii), run.clip_contour),
     }
 }
 
@@ -182,36 +188,7 @@ fn validate_culled_draw(renderer: &Renderer, draw: crate::Draw<'_>, _size: [u32;
         crate::Draw::Layer(layer) => layer.quad.validate(),
         crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => Ok(()),
         #[cfg(all(target_os = "linux", feature = "system-text"))]
-        crate::Draw::Text(run) => {
-            if !run.scale.is_finite()
-                || !run.vertical_ratio.is_finite()
-                || run.vertical_ratio <= 0.
-                || run.scale <= 0.
-                || !run
-                    .origin
-                    .iter()
-                    .all(|value| value.is_finite() && value.abs() < 1e9)
-                || !run
-                    .color
-                    .iter()
-                    .all(|value| value.is_finite() && (0. ..=1.).contains(value))
-                || !run
-                    .clip_radii
-                    .iter()
-                    .all(|radius| radius.is_finite() && *radius >= 0.)
-                || (run.clip.is_none() && run.clip_radii != [0.; 4])
-            {
-                return Err(Error::InvalidInput {
-                    reason: "invalid text origin, color, or clip radii".into(),
-                });
-            }
-            let clip = run
-                .clip
-                .unwrap_or([0., 0., _size[0] as f32, _size[1] as f32]);
-            let mut validation = Quad::new(clip, run.color);
-            validation.clip = Some(clip);
-            validation.validate()
-        }
+        crate::Draw::Text(run) => run.validated_clip(_size).map(|_| ()),
     }
 }
 
@@ -628,7 +605,7 @@ impl Renderer {
             .enumerate()
             .skip(usize::from(folded_background))
         {
-            let analytic_clip = draw_clip_radii(item);
+            let (analytic_clip, contour_rect) = draw_clip_contour(item);
             if analytic_clip != [0.; 4] && active_mask.is_some() {
                 return Err(Error::InvalidInput {
                     reason: "analytic rounded clip cannot share a coverage mask".into(),
@@ -1139,10 +1116,15 @@ impl Renderer {
             }
             if analytic_clip != [0.; 4] {
                 for instance in &mut instances[first..] {
-                    // clip_params.x=2 selects rounded analytical coverage;
-                    // mask_rect is otherwise unused without a sampled mask.
-                    instance.clip_params[0] = 2.;
-                    instance.mask_rect = analytic_clip;
+                    if let Some(contour) = contour_rect {
+                        // Mode >= 3 stores a continuous radius with a separate
+                        // contour rectangle. The visible clip is independent.
+                        instance.clip_params[0] = 3. - analytic_clip[0];
+                        instance.mask_rect = contour;
+                    } else {
+                        instance.clip_params[0] = 2.;
+                        instance.mask_rect = analytic_clip;
+                    }
                     self.batch_stats.analytic_clip_draws += 1;
                 }
             }

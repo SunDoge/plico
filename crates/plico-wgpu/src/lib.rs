@@ -218,8 +218,9 @@ pub struct Quad {
     /// Optional hard clip: x, y, width, height.
     pub clip: Option<[f32; 4]>,
     /// Analytical radii for `clip`, in the same corner order as `radii`.
-    /// Zero keeps the rectangular clip path.
+    /// Zero is square, positive radii are circular, and negative radii are continuous.
     pub clip_radii: [f32; 4],
+    pub(crate) clip_contour: Option<[f32; 4]>,
     /// Apply pixel-area coverage at fractional clip edges instead of a hard scissor.
     pub clip_antialias: bool,
     /// Use the installed WGSL material instead of the built-in vertical gradient.
@@ -227,6 +228,13 @@ pub struct Quad {
     /// Scalar passed to the installed material (e.g. progress).
     pub parameter: f32,
 }
+// Negative radii encode MyGO-style continuous corners. A clipped rectangular
+// edge may remove individual corners, leaving their radius at zero.
+fn valid_clip_radii(radii: [f32; 4]) -> bool {
+    radii.iter().all(|radius| radius.is_finite())
+        && (radii.iter().all(|radius| *radius >= 0.) || radii.iter().all(|radius| *radius <= 0.))
+}
+
 impl Quad {
     pub fn new(rect: [f32; 4], color: [f32; 4]) -> Self {
         Self {
@@ -243,6 +251,7 @@ impl Quad {
             gradient_premultiplied: false,
             clip: None,
             clip_radii: [0.; 4],
+            clip_contour: None,
             clip_antialias: false,
             material: false,
             parameter: 0.,
@@ -284,10 +293,12 @@ impl Quad {
             || !valid_geometry
             || self.clip.is_some_and(|r| !valid_rect(r))
             || (self.clip.is_none() && self.clip_radii != [0.; 4])
-            || !self
-                .clip_radii
-                .iter()
-                .all(|radius| radius.is_finite() && *radius >= 0.)
+            || !valid_clip_radii(self.clip_radii)
+            || self.clip_contour.is_some_and(|rect| {
+                !valid_rect(rect)
+                    || self.clip_radii[0] >= 0.
+                    || self.clip_radii != [self.clip_radii[0]; 4]
+            })
             || (self.shadow_hole.is_some() && self.material)
             || !self.shadow_smoothing.is_finite()
             || !(0. ..=1.).contains(&self.shadow_smoothing)

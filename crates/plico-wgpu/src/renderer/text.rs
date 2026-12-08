@@ -38,24 +38,7 @@ impl Renderer {
         size: [u32; 2],
         mut emit: impl FnMut(Instance),
     ) -> Result<()> {
-        if !run.scale.is_finite()
-            || !run.vertical_ratio.is_finite()
-            || run.vertical_ratio <= 0.
-            || run.scale <= 0.
-            || !run.origin.iter().all(|v| v.is_finite() && v.abs() < 1e9)
-            || !run
-                .color
-                .iter()
-                .all(|v| v.is_finite() && (0. ..=1.).contains(v))
-        {
-            return Err(Error::InvalidInput {
-                reason: "invalid text origin or color".into(),
-            });
-        }
-        let clip = run.clip.unwrap_or([0., 0., size[0] as f32, size[1] as f32]);
-        let mut validation = Quad::new(clip, run.color);
-        validation.clip = Some(clip);
-        validation.validate()?;
+        let clip = run.validated_clip(size)?;
         if self.atlas.is_none() {
             self.atlas = Some(plico_native::text::atlas::Atlas::new().context(crate::TextSnafu)?);
         }

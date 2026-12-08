@@ -13,6 +13,7 @@ pub struct TextRun<'a> {
     pub color: [f32; 4],
     pub clip: Option<[f32; 4]>,
     pub clip_radii: [f32; 4],
+    pub(crate) clip_contour: Option<[f32; 4]>,
     pub clip_antialias: bool,
     /// Default false: four horizontal phases and pixel-snapped vertical placement.
     /// True permits continuous bitmap movement, at the cost of sampling softness.
@@ -32,6 +33,28 @@ impl<'a> TextRun<'a> {
         ])
     }
 
+    pub(crate) fn validated_clip(&self, size: [u32; 2]) -> crate::Result<[f32; 4]> {
+        if !self.scale.is_finite()
+            || !self.vertical_ratio.is_finite()
+            || self.vertical_ratio <= 0.
+            || self.scale <= 0.
+            || !self.origin.iter().all(|v| v.is_finite() && v.abs() < 1e9)
+        {
+            return Err(crate::Error::InvalidInput {
+                reason: "invalid text origin or scale".into(),
+            });
+        }
+        let clip = self
+            .clip
+            .unwrap_or([0., 0., size[0] as f32, size[1] as f32]);
+        let mut validation = crate::Quad::new(clip, self.color);
+        validation.clip = self.clip;
+        validation.clip_radii = self.clip_radii;
+        validation.clip_contour = self.clip_contour;
+        validation.validate()?;
+        Ok(clip)
+    }
+
     pub fn new(layout: &'a GlyphLayout, origin: [f64; 2], color: [f32; 4]) -> Self {
         Self {
             layout,
@@ -41,6 +64,7 @@ impl<'a> TextRun<'a> {
             color,
             clip: None,
             clip_radii: [0.; 4],
+            clip_contour: None,
             clip_antialias: false,
             continuous: false,
             text_offset: [0.; 2],

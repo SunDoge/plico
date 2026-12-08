@@ -223,73 +223,6 @@ fn circular_arc_coverage(p: vec2f, radius: f32, half_width: f32, directions: vec
     let angular = clamp(edges.x + edges.y - select(1., 0., long), 0., 1.);
     return min(angular, clamp(0.5 + half_width - radial_distance, 0., 1.));
 }
-// Continuous-corner field and Illinois inverse adapted from MyGO
-// internal/gpu/metal/shader.metal at ee3d4bd9 (MIT), Copyright 2026 MyGo
-// contributors. See ../third_party/mygo-LICENSE.
-fn shadow_corner_curve(len: f32, rho: f32) -> f32 {
-    let polynomial = (((-0.926054 * rho + 3.15601) * rho - 3.64122) * rho + 1.26803) * rho + 0.268531;
-    return len + 1. - 1. / (1. - rho * rho * min(len, 1.) * polynomial);
-}
-
-fn shadow_contour_field(p: vec2<f32>, size: vec2<f32>, radius: f32, smoothing: f32) -> f32 {
-    let u = size * 0.5 - abs(p);
-    let edge = -min(u.x, u.y);
-    if radius <= 0.0 {
-        return edge;
-    }
-    var circular = edge;
-    if u.x < radius && u.y < radius {
-        circular = max(circular, length(max(vec2<f32>(radius) - u, vec2<f32>(0.0))) - radius);
-    }
-    if smoothing <= 0.0 || radius >= min(size.x, size.y) * 0.5 {
-        // Fully rounded controls remain true circles/capsules.
-        return circular;
-    }
-    let extent = 1.528665 * radius;
-    var continuous = edge;
-    if u.x < extent && u.y < extent {
-        let a = max(vec2<f32>(1.0) - u / extent, vec2<f32>(0.0));
-        let len = length(a);
-        let high = max(a.x, a.y);
-        var rho = 0.0;
-        if high > 0.0 {
-            rho = min(min(a.x, a.y) / high, 1.0);
-        }
-        let curve = shadow_corner_curve(len, rho);
-        let q = max(a * 1.528665 - vec2<f32>(0.528665), vec2<f32>(0.0));
-        let circle = length(q) * 0.654166 + 0.345834;
-        let clamp_xy = clamp((vec2<f32>(1.528665) - size / (2.0 * radius)) / 0.528665, vec2<f32>(0.0), vec2<f32>(1.0));
-        let effective = mix(extent, radius, max(clamp_xy.x, clamp_xy.y));
-        var direction = -1.0;
-        if a.y > a.x {
-            direction = 1.0;
-        }
-        let weight = clamp(0.5 - direction + direction * rho, 0.0, 1.0);
-        let fx = mix(curve, circle, clamp_xy.x);
-        let fy = mix(curve, circle, clamp_xy.y);
-        continuous = max(edge, min(max(effective - u.x, effective - u.y), 0.0) + extent * (mix(fx, fy, weight) - 1.0));
-    }
-    return mix(circular, continuous, smoothing);
-}
-
-fn shadow_contour_coverage(p: vec2f, size: vec2f, r: f32, smoothing: f32) -> f32 {
-    if smoothing <= 0. || r >= min(size.x, size.y) * 0.5 {
-        return coverage(p, size, vec4f(r));
-    }
-    // Straight edges and the interior are exact rectangles. Only corner
-    // pixels need five implicit-field evaluations for normalised antialiasing.
-    let inset = min(p, size - p);
-    if inset.x >= 1.528665 * r + 0.25 || inset.y >= 1.528665 * r + 0.25 {
-        return coverage(p, size, vec4f(0.));
-    }
-    let centered = p - size * 0.5;
-    let value = shadow_contour_field(centered, size, r, smoothing);
-    let dx = shadow_contour_field(centered + vec2f(0.25, 0.), size, r, smoothing)
-        - shadow_contour_field(centered - vec2f(0.25, 0.), size, r, smoothing);
-    let dy = shadow_contour_field(centered + vec2f(0., 0.25), size, r, smoothing)
-        - shadow_contour_field(centered - vec2f(0., 0.25), size, r, smoothing);
-    return clamp(0.5 - value / max(length(vec2f(dx, dy)) * 2., 0.00001), 0., 1.);
-}
 fn contour_border_coverage(p: vec2f, size: vec2f, radius: f32, smoothing: f32, width: f32) -> f32 {
     let outer = shadow_contour_coverage(p, size, radius, smoothing);
     let inner_size = size - vec2f(2. * width);
@@ -604,9 +537,9 @@ fn sample_image(uv: vec2f, local: vec2f, extend: vec2f, tile: vec4f, quality: f3
 fn clip_coverage(world: vec2f, clip: vec4f, clip_params: vec4f, mask_rect: vec4f) -> f32 {
     var alpha = 1.;
     if clip_params.x > 1.5 {
-        alpha = coverage(world - clip.xy, clip.zw, mask_rect);
-        if alpha <= 0. {
-            return 0.;
+        alpha = plico_analytic_clip_coverage(world, clip, mask_rect, clip_params.x);
+        if alpha <= 0. || clip_params.x >= 3. {
+            return alpha;
         }
     } else if clip_params.x > 0.5 {
         alpha = coverage(world - clip.xy, clip.zw, vec4f(0.));
