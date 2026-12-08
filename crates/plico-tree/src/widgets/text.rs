@@ -311,13 +311,7 @@ impl Widget for TextWidget {
                 || ParagraphLayout::Parley(self.parley_layout(text, content, color, runs)),
                 ParagraphLayout::Native,
             );
-        let (width, height) = match &layout {
-            ParagraphLayout::Native(layout) => {
-                let metrics = layout.metrics();
-                (metrics.width, metrics.height)
-            }
-            ParagraphLayout::Parley(layout) => (layout.width(), layout.height()),
-        };
+        let [width, height] = layout.size();
         let size = Size::new(width.ceil(), height.ceil());
         if let Some(links) = &mut self.links {
             links.layout(&layout, &self.content);
@@ -330,7 +324,7 @@ impl Widget for TextWidget {
     fn layout_baselines(&self) -> [Option<f32>; 2] {
         self.selection_layout
             .as_ref()
-            .map_or([None; 2], |layout| layout.metrics().baselines)
+            .map_or([None; 2], |layout| layout.geometry().baselines)
     }
 
     fn tracks_glyph_hinting(&self) -> bool {

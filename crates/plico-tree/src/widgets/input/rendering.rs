@@ -105,7 +105,7 @@ impl TextInputWidget {
                             .map_or(0., |metrics| f64::from(metrics.line_box[1]))
                     }
                     ParagraphLayout::Native(_) => {
-                        ((rect.height() - f64::from(layout.metrics().height)) * 0.5).max(0.)
+                        ((rect.height() - f64::from(hit.height())) * 0.5).max(0.)
                     }
                 }
             };
@@ -304,7 +304,7 @@ impl InputLayout {
         let y = (top + bottom) * 0.5 + direction * lines * height;
         let edit = if y < 0. {
             InputEdit::Home(extend)
-        } else if y > self.layout.metrics().height {
+        } else if y > self.height() {
             InputEdit::End(extend)
         } else {
             InputEdit::Select(self.layout.hit_test(x, y), extend)
@@ -357,7 +357,7 @@ impl InputLayout {
     }
 
     pub(super) fn height(&self) -> f32 {
-        self.layout.metrics().height
+        self.layout.size()[1]
     }
 
     pub(super) fn hit_local(&self, x: f32, y: f32) -> VisualCaret {

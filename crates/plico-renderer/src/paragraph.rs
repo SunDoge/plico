@@ -118,10 +118,48 @@ pub struct ParagraphMetrics {
     /// First line height, for alignment of control indicators.
     pub first_line_height: f32,
 }
+/// Geometry of a laid-out paragraph, excluding its intrinsic widths.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ParagraphGeometry {
+    /// Content width and height in logical pixels.
+    pub size: [f32; 2],
+    /// First and last alphabetic baseline.
+    pub baselines: [Option<f32>; 2],
+    /// First line height, for alignment of control indicators.
+    pub first_line_height: f32,
+}
+
+impl ParagraphGeometry {
+    /// Add the intrinsic widths when a caller needs full measurement metrics.
+    pub fn with_intrinsic_widths(self, intrinsic: [f32; 2]) -> ParagraphMetrics {
+        let [width, height] = self.size;
+        ParagraphMetrics {
+            width,
+            height,
+            intrinsic,
+            baselines: self.baselines,
+            first_line_height: self.first_line_height,
+        }
+    }
+}
+
+impl From<ParagraphMetrics> for ParagraphGeometry {
+    fn from(metrics: ParagraphMetrics) -> Self {
+        Self {
+            size: [metrics.width, metrics.height],
+            baselines: metrics.baselines,
+            first_line_height: metrics.first_line_height,
+        }
+    }
+}
 /// A native paragraph stays on the host UI thread.
 pub trait NativeParagraph {
     /// Measurement in logical pixels.
     fn metrics(&self) -> ParagraphMetrics;
+    /// Geometry of the current layout without measuring other line widths.
+    fn geometry(&self) -> ParagraphGeometry {
+        self.metrics().into()
+    }
     /// UTF-8 insertion boundary nearest a local point.
     fn hit_test(&self, x: f32, y: f32) -> usize;
     /// UTF-8 range of the visual line nearest a local vertical coordinate.
@@ -253,29 +291,44 @@ impl ParagraphLayout {
         }
     }
 
-    /// Content metrics.
+    /// Content metrics, including intrinsic widths when the backend provides them.
     pub fn metrics(&self) -> ParagraphMetrics {
         match self {
-            Self::Native(p) => p.metrics(),
-            Self::Parley(p) => {
-                let mut lines = p.lines();
+            Self::Native(paragraph) => paragraph.metrics(),
+            Self::Parley(_) => self.geometry().with_intrinsic_widths([0.; 2]),
+        }
+    }
+
+    /// Dimensions of the current layout in logical pixels.
+    pub fn size(&self) -> [f32; 2] {
+        match self {
+            Self::Native(paragraph) => paragraph.geometry().size,
+            Self::Parley(paragraph) => [paragraph.width(), paragraph.height()],
+        }
+    }
+
+    /// Geometry of the current layout without requesting intrinsic widths.
+    pub fn geometry(&self) -> ParagraphGeometry {
+        match self {
+            Self::Native(paragraph) => paragraph.geometry(),
+            Self::Parley(paragraph) => {
+                let mut lines = paragraph.lines();
                 let first = lines
                     .next()
-                    .map(|l| (l.metrics().baseline, l.metrics().line_height));
+                    .map(|line| (line.metrics().baseline, line.metrics().line_height));
                 let last = lines
                     .last()
-                    .map(|l| l.metrics().baseline)
-                    .or(first.map(|l| l.0));
-                ParagraphMetrics {
-                    width: p.width(),
-                    height: p.height(),
-                    baselines: [first.map(|l| l.0), last],
-                    first_line_height: first.map_or(0., |l| l.1),
-                    ..Default::default()
+                    .map(|line| line.metrics().baseline)
+                    .or(first.map(|line| line.0));
+                ParagraphGeometry {
+                    size: [paragraph.width(), paragraph.height()],
+                    baselines: [first.map(|line| line.0), last],
+                    first_line_height: first.map_or(0., |line| line.1),
                 }
             }
         }
     }
+
     /// UTF-8 insertion boundary nearest a local point.
     pub fn hit_test(&self, x: f32, y: f32) -> usize {
         match self {
