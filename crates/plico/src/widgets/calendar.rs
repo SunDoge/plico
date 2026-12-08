@@ -31,7 +31,6 @@ impl CalendarResponse {
 /// [`crate::CalendarMode::Range`] a second click completes the range and the next
 /// click starts over. Days outside the focused month stay clickable but render
 /// muted, following MyGO.
-
 pub fn calendar(
     cx: &mut UiContext,
     state: &mut CalendarState,
@@ -43,7 +42,6 @@ pub fn calendar(
 /// Like [`calendar`], with a caller-provided "today" highlighted with a subtle
 /// background. Hosts pass the current date from their `Clock`; the widget itself
 /// never reads system time.
-
 pub fn calendar_with(
     cx: &mut UiContext,
     state: &mut CalendarState,
@@ -55,7 +53,6 @@ pub fn calendar_with(
 
 /// The month picker for popovers and custom surfaces.
 /// The parent supplies the surface; MyGO uses seven 32-pixel day columns.
-
 pub fn calendar_content(
     cx: &mut UiContext,
     state: &mut CalendarState,
@@ -72,7 +69,6 @@ pub fn calendar_content(
 }
 
 /// Navigate without changing the selected day until Enter, Space or a click.
-
 pub fn calendar_browse(
     cx: &mut UiContext<'_>,
     state: &mut CalendarState,

@@ -267,7 +267,6 @@ pub fn toolbar_spacer(cx: &mut UiContext) {
 /// drag is active this frame, so callers can keep the frame running while
 /// it lasts. The drag anchor never enters checkpoints: an in-flight drag
 /// releases on a restore.
-
 pub fn drag_area(cx: &mut UiContext, on_drag: &mut dyn FnMut(f64, f64)) -> bool {
     drag_area_content(cx, "Drag surface", |_| {}, on_drag)
 }
@@ -275,7 +274,6 @@ pub fn drag_area(cx: &mut UiContext, on_drag: &mut dyn FnMut(f64, f64)) -> bool 
 /// A [`drag_area`] with caller-provided visual content and an accessible name.
 /// Use this for visible handles so the draggable hit target and its decoration
 /// remain one control instead of overlapping interactive nodes.
-
 pub fn drag_area_content(
     cx: &mut UiContext,
     accessible_name: &str,

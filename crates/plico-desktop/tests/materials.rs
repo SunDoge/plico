@@ -72,8 +72,7 @@ fn curved_edges_refract_detailed_background_while_center_and_shadow_contract_rem
             .filter(|command| matches!(command, plico_renderer::PaintCommand::BoxShadow { .. }))
             .count();
         assert_eq!(shadows, 2);
-        let image = capture(&mut source, options).unwrap();
-        image
+        capture(&mut source, options).unwrap()
     };
     let flat = render(0.);
     let curved = render(1.6);

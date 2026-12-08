@@ -15,7 +15,6 @@ impl Backdrop {
     impl_box_style_methods!(style);
 
     /// Draw over earlier siblings. Declare sharp foreground content after the backdrop.
-
     pub fn show(self, ui: &mut Ui<'_>) -> Result<(), String> {
         let (asset, values) = self.options.shader_surface(ui.theme(), self.edge);
         shader(&asset)

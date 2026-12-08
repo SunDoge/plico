@@ -11,14 +11,12 @@ use super::{
 
 impl Stream {
     /// Declare the displayed Markdown and advance its reveal clock.
-
     pub fn show(&mut self, ui: &mut Ui<'_>) -> bool {
         self.show_with_options(ui, ViewOptions::default())
     }
 
     /// Declare Markdown with application-controlled links, tasks, and anchors.
     /// Returns whether document navigation has taken over the scroll position.
-
     pub fn show_with_options(&mut self, ui: &mut Ui<'_>, options: ViewOptions<'_, '_>) -> bool {
         let ViewOptions {
             anchor_block,

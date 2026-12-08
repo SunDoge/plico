@@ -565,7 +565,6 @@ impl<'t> Text<'t> {
     }
 
     /// Declare one paragraph and return the link activated since its last declaration.
-
     pub fn show_with_links(
         mut self,
         ui: &mut Ui<'_>,

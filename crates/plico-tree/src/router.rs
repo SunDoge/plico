@@ -118,7 +118,6 @@ impl<Route: Copy + Eq + 'static> Router<Route> {
 
     /// Declare the current page. Previously mounted neighbors retain their nodes.
     /// Return navigation actions from the active page and apply them after `show`.
-
     pub fn show<R>(&mut self, ui: &mut Ui<'_>, mut page: impl FnMut(&mut Ui<'_>, Route) -> R) -> R {
         let snapshot = self.history.view();
         let (keys, cursor) = snapshot.history_keys();

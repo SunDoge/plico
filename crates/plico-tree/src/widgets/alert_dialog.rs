@@ -48,7 +48,6 @@ pub enum AlertChoice {
 
 /// Show a modal alert. Escape dismisses it. The last non-destructive action
 /// receives initial focus. An outside click leaves it open.
-
 #[rustfmt::skip]
 pub fn alert_dialog(
     ui: &mut Ui<'_>,

@@ -8,7 +8,6 @@ use plico_tree::{
 
 /// Present the current frame and schedule the next one at the player's deadline.
 /// Show a given player in one view at a time.
-
 pub fn video<'a>(ui: &mut Ui<'_>, player: &'a mut FramePlayer<Bitmap>) -> BitmapView<'a> {
     let now = ui.now();
     let reduced = ui.display_preferences().reduce_motion;

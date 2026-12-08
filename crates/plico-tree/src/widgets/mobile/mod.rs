@@ -44,7 +44,6 @@ struct InheritedLook(Look);
 struct CloseModalFlag(Rc<Cell<bool>>);
 
 /// Override the inherited mobile appearance for descendant mobile widgets.
-
 pub fn with_look<R>(ui: &mut Ui<'_>, look: Look, content: impl FnOnce(&mut Ui<'_>) -> R) -> R {
     ui.provide(InheritedLook(look), content)
 }
@@ -81,7 +80,6 @@ pub(crate) fn is_cupertino(ui: &Ui<'_>, look: Look) -> bool {
 }
 
 /// Screen title with slots for navigation and actions at the two ends.
-
 #[rustfmt::skip]
 pub fn top_bar(
     ui: &mut Ui<'_>,
@@ -112,7 +110,6 @@ pub fn top_bar(
 }
 
 /// Destination strip extending into the bottom safe area. Returns `true` on selection change.
-
 #[rustfmt::skip]
 pub fn bottom_bar(
     ui: &mut Ui<'_>,
@@ -314,7 +311,6 @@ impl Widget for BottomBarListWidget {
 }
 
 /// A 56-point floating action with platform-specific shape and touch feedback.
-
 #[rustfmt::skip]
 pub fn floating_button(ui: &mut Ui<'_>, label: &str, asset: Option<&SvgAsset>, look: Look) -> bool {
     let apple = is_cupertino(ui, look);
@@ -355,7 +351,6 @@ impl Ripple {
 }
 
 /// Draw Material ink feedback inside a pressable parent container.
-
 pub fn ink(ui: &mut Ui<'_>) {
     ui.widget(InkSpec);
 }

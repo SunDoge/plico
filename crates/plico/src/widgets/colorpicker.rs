@@ -37,7 +37,6 @@ impl PickerEntry {
 
 /// Edit a color using saturation, brightness, hue, opacity, a hex field and
 /// named swatches. Theme tokens become concrete colors after an edit.
-
 pub fn color_picker(cx: &mut UiContext, color: &mut Color) -> bool {
     let m = cx.theme().metrics;
     let before = cx.theme().resolve_rgba(*color);
@@ -156,7 +155,6 @@ pub fn color_picker(cx: &mut UiContext, color: &mut Color) -> bool {
 
 /// An anchored color well. Click, Enter or Space opens the picker. Escape
 /// or clicking outside dismisses it.
-
 pub fn color_well(cx: &mut UiContext, label: &str, color: &mut Color, open: &mut bool) -> bool {
     let m = cx.theme().metrics;
     let current = cx.theme().resolve_rgba(*color);

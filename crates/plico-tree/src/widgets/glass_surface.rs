@@ -6,7 +6,6 @@ use crate::{
 };
 
 /// Paint a glass backdrop that fills its enclosing positioned widget.
-
 #[rustfmt::skip]
 pub fn glass_surface(
     ui: &mut Ui<'_>,

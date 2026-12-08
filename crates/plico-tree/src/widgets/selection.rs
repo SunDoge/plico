@@ -85,7 +85,6 @@ impl<'a> Selection<'a> {
     }
 
     /// Render the themed group and report a committed change.
-
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
@@ -165,7 +164,6 @@ impl<'a> Selection<'a> {
     /// Supply the track, item style, and item content while keeping standard
     /// selection, disabled handling, accessibility, and keyboard navigation.
     /// An equal distribution uses the width set by the custom track.
-
     pub fn show_custom(
         self,
         ui: &mut Ui<'_>,

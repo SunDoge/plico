@@ -12,7 +12,6 @@ use crate::{
 use super::{ActionState, spring};
 
 /// Morphing glass action button with idle, working and success states.
-
 pub fn action_button(ui: &mut Ui<'_>, label: &str, state: ActionState) -> bool {
     let display = match state {
         ActionState::Idle => label,
@@ -23,7 +22,6 @@ pub fn action_button(ui: &mut Ui<'_>, label: &str, state: ActionState) -> bool {
 }
 
 /// Morphing glass action button with an application-supplied label for each state.
-
 pub fn action_button_with_label(ui: &mut Ui<'_>, label: &str, state: ActionState) -> bool {
     show(ui, label, label, state, state != ActionState::Idle)
 }

@@ -14,7 +14,6 @@ use crate::{
 };
 
 /// One-based pagination with at most five numeric buttons regardless of the total.
-
 #[rustfmt::skip]
 pub fn pagination(ui: &mut Ui<'_>, page: &mut usize, total_pages: usize) -> bool {
     let total = total_pages.max(1);
@@ -90,7 +89,6 @@ impl<'a> RubyText<'a> {
     }
 
     /// Keep the reading slot even when a fragment has no annotation, aligning adjacent baselines.
-
     #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) {
         let metrics = ui.theme().metrics;
@@ -108,7 +106,6 @@ impl<'a> RubyText<'a> {
 }
 
 /// Clickable accented link; returns `true` when clicked.
-
 #[rustfmt::skip]
 pub fn link(ui: &mut Ui<'_>, label: &str) -> bool {
     ui.scope(|ui| {
@@ -120,7 +117,6 @@ pub fn link(ui: &mut Ui<'_>, label: &str) -> bool {
 }
 
 /// Structured settings section card.
-
 #[rustfmt::skip]
 pub fn settings_section<R>(
     ui: &mut Ui<'_>,
@@ -144,7 +140,6 @@ pub fn settings_section<R>(
 }
 
 /// Single settings row with title/description on the left and control on the right.
-
 #[rustfmt::skip]
 pub fn settings_row<R>(
     ui: &mut Ui<'_>,
@@ -167,7 +162,6 @@ pub fn settings_row<R>(
 }
 
 /// Equal-track multi-column card grid view.
-
 #[rustfmt::skip]
 pub fn grid_view(
     ui: &mut Ui<'_>,
@@ -186,7 +180,6 @@ pub fn grid_view(
 }
 
 /// Expandable hierarchical outline-table row; returns `true` when clicked.
-
 #[rustfmt::skip]
 pub fn outline_row(
     ui: &mut Ui<'_>,

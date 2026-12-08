@@ -177,7 +177,6 @@ impl<'a> Menu<'a> {
     }
 
     /// Returns the original command ID, including commands inside submenus.
-
     pub fn show<A: Copy + Hash>(self, ui: &mut Ui<'_>, items: &[MenuItem<'_, A>]) -> Option<A> {
         let layout = MenuLayout {
             direction: ui.env::<Direction>().copied().unwrap_or(Direction::Ltr),

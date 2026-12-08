@@ -13,13 +13,11 @@ use crate::{
 const HEIGHT: f32 = 64.;
 
 /// Large clear glass button with leading icon.
-
 pub fn clear_button(ui: &mut Ui<'_>, label: &str, glyph: &SvgAsset) -> bool {
     clear_button_with_pulse(ui, label, glyph, None).clicked
 }
 
 /// Animate a scripted press without focusing or activating the button.
-
 #[rustfmt::skip]
 pub fn clear_button_with_pulse(
     ui: &mut Ui<'_>,

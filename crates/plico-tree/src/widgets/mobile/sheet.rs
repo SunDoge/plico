@@ -130,7 +130,6 @@ fn detent_tops(detents: &[f32], vh: f32) -> Vec<f32> {
 }
 
 /// Draggable bottom sheet with configurable detents and optional dismissal lock.
-
 #[rustfmt::skip]
 pub fn sheet(
     ui: &mut Ui<'_>,
@@ -245,7 +244,6 @@ pub fn sheet(
 }
 
 /// Platform-styled list of actions and cancellation choices.
-
 #[rustfmt::skip]
 pub fn action_sheet(
     ui: &mut Ui<'_>,

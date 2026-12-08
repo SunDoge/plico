@@ -39,7 +39,6 @@ impl Motion {
 }
 
 /// Glass slider with a full-length input track and a deformable thumb.
-
 #[rustfmt::skip]
 pub fn glass_slider(
     ui: &mut Ui<'_>,

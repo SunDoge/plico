@@ -140,7 +140,6 @@ impl<'a> SplitPane<'a> {
     }
 
     /// Returns whether user input changed the binding. Passive layout keeps the requested size.
-
     #[rustfmt::skip]
     pub fn show(
         self,

@@ -52,7 +52,6 @@ impl ToggleButton<'_> {
 }
 
 /// Managed stack of dismissible toast notifications.
-
 #[rustfmt::skip]
 pub fn toast_host(ui: &mut Ui<'_>, toasts: &mut Vec<(Tone, String)>) {
     ui.scope(|ui| {

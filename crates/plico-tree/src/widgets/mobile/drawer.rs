@@ -117,7 +117,6 @@ impl DrawerPhysics {
 }
 
 /// Slide a modal navigation panel in from either edge.
-
 #[rustfmt::skip]
 pub fn drawer(
     ui: &mut Ui<'_>,

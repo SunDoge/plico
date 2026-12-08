@@ -45,7 +45,6 @@ pub fn accordion() -> Accordion {
 
 impl Accordion {
     /// Header navigation stays within this accordion. Tab can enter open panels.
-
     #[rustfmt::skip]
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         ui.local(Headers::default, |headers, ui| {
@@ -101,7 +100,6 @@ impl Disclosure<'_> {
     }
 
     /// Returns the panel's result when open. Content stays painted during the closing animation.
-
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> Option<R> {
         let now = ui.now();
         let open = *self.open;

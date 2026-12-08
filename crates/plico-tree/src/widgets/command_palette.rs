@@ -22,7 +22,6 @@ struct Session {
 }
 
 /// Declare a searchable modal palette and return the activated command ID once.
-
 pub fn command_palette(
     ui: &mut Ui<'_>,
     state: &mut CommandPalette,

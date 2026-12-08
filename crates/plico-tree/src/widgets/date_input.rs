@@ -89,7 +89,6 @@ impl<'a> DateInput<'a> {
     }
 
     /// Returns true when the selected date changed.
-
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         let day = *self.date;
         ui.local(|| State::new(day), |state, ui| self.declare(ui, state))

@@ -628,7 +628,6 @@ impl Flex {
     }
 
     /// Submit this container and build its children.
-
     pub fn show<R>(
         self,
         ui: &mut Ui<'_>,
@@ -662,7 +661,6 @@ impl Flex {
     /// Animate translation, scale and group opacity between declarations.
     /// The first placement appears at its target. Subsequent frames sample the
     /// active presentation without redeclaring the view or laying out its children.
-
     pub fn show_animated<R>(
         mut self,
         ui: &mut Ui<'_>,
@@ -881,7 +879,6 @@ impl BoxBuilder {
     }
 
     /// Submit an empty box (no `|_| {}` closure needed!).
-
     pub fn show(self, ui: &mut Ui<'_>) -> Response {
         let (id, resp) = ui.widget(Flex {
             key: self.key,
@@ -912,7 +909,6 @@ impl BoxBuilder {
     }
 
     /// Submit a box that also wraps child content.
-
     pub fn with<R>(
         self,
         ui: &mut Ui<'_>,

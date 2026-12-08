@@ -331,7 +331,6 @@ fn show(ui: &mut Ui<'_>, label: &str, value: &mut f64, range: NumericRange, face
 }
 
 /// A row of vector stars exposed as one named slider. Selecting its current star clears it.
-
 pub fn rating(ui: &mut Ui<'_>, label: &str, value: &mut usize, max: u8) -> bool {
     let metrics = ui.theme().metrics;
     let face = Face::Rating {
@@ -344,7 +343,6 @@ pub fn rating(ui: &mut Ui<'_>, label: &str, value: &mut usize, max: u8) -> bool 
 }
 
 /// A rating hit region for caller-drawn stars with evenly sized cells.
-
 pub fn rating_base(
     ui: &mut Ui<'_>,
     label: &str,
@@ -370,7 +368,6 @@ fn show_rating(ui: &mut Ui<'_>, label: &str, value: &mut usize, max: u8, face: F
 }
 
 /// A pair of step arrows with one keyboard focus stop and held-pointer repetition.
-
 pub fn stepper(
     ui: &mut Ui<'_>,
     label: &str,

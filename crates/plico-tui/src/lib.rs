@@ -42,7 +42,6 @@ pub struct Widgets<'frame> {
 
 impl<'frame> Widgets<'frame> {
     /// Give a Ratatui widget a place in the retained cell layout.
-
     pub fn widget(&mut self, ui: &mut Ui<'_>, region: Flex, widget: impl Widget + 'frame) {
         let (id, _) = region.show_id(ui, |_| {});
         self.painters
@@ -50,7 +49,6 @@ impl<'frame> Widgets<'frame> {
     }
 
     /// Render the original Ratatui widget with the caller's state.
-
     pub fn stateful<W>(
         &mut self,
         ui: &mut Ui<'_>,
@@ -68,7 +66,6 @@ impl<'frame> Widgets<'frame> {
     }
 
     /// Declare one terminal Tab stop and read keys routed to its stable layout identity.
-
     pub fn focusable(&mut self, ui: &mut Ui<'_>, region: Flex) -> FocusedWidget<'_, 'frame> {
         let (id, slot) = region.show_id(ui, |_| {});
         FocusedWidget {

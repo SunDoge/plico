@@ -274,7 +274,6 @@ pub fn text_input<'u, 'e, 't>(
 
 /// Edit an ordinary string with persistent caret, selection, and IME state.
 /// Use [`text_input`] with a secret [`crate::TextBuffer`] for credentials.
-
 pub fn text_input_string<'u, 'e, 't>(
     cx: &'u mut crate::UiContext<'e>,
     label: impl Into<Cow<'t, str>>,
@@ -284,7 +283,6 @@ pub fn text_input_string<'u, 'e, 't>(
 }
 
 /// Edit a string on a single line, with native selection, focus and IME.
-
 pub fn text_input_base<'u, 'e, 't>(
     cx: &'u mut UiContext<'e>,
     label: impl Into<Cow<'t, str>>,
@@ -294,7 +292,6 @@ pub fn text_input_base<'u, 'e, 't>(
 }
 
 /// Edit a multiline string in a themed text area.
-
 pub fn text_area<'u, 'e, 't>(
     cx: &'u mut UiContext<'e>,
     label: impl Into<Cow<'t, str>>,
@@ -304,7 +301,6 @@ pub fn text_area<'u, 'e, 't>(
 }
 
 /// Edit a multiline string with application-owned appearance.
-
 pub fn text_area_base<'u, 'e, 't>(
     cx: &'u mut UiContext<'e>,
     label: impl Into<Cow<'t, str>>,

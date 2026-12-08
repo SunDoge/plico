@@ -11,7 +11,6 @@ use crate::Ui;
 use crate::widgets::{button_base, column, text};
 
 /// Tappable list item with a single accessible name and optional accessory slots.
-
 #[rustfmt::skip]
 pub fn list_row(
     ui: &mut Ui<'_>,
@@ -50,7 +49,6 @@ pub fn list_row(
 }
 
 /// Group rows by business key. Dividers occupy no layout space.
-
 #[rustfmt::skip]
 pub fn section<I, K>(
     ui: &mut Ui<'_>,

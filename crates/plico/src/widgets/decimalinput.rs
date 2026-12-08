@@ -65,7 +65,6 @@ impl Entry {
 /// either unbounded limit. A valid edit updates the controlled value at once.
 /// Invalid text stays in the field with an error until it is corrected.
 /// Returns whether the numeric value changed, regardless of display spelling.
-
 pub fn decimal_input(
     cx: &mut UiContext<'_>,
     label: &str,

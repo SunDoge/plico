@@ -396,7 +396,6 @@ impl<'a> ImageView<'a> {
     }
 
     /// Mount the image and return its layout identity for geometry queries.
-
     pub fn show_id(mut self, ui: &mut Ui<'_>) -> crate::NodeId {
         self.now = ui.now();
         ui.widget(self).0

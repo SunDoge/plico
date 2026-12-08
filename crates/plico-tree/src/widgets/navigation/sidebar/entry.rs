@@ -60,7 +60,6 @@ impl<'a> SidebarEntry<'a> {
     }
 
     /// Add trailing content, such as an unread-count badge.
-
     pub fn show_with(self, ui: &mut Ui<'_>, trailing: impl FnOnce(&mut Ui<'_>)) -> Response {
         let scope = ui.env::<Scope>().copied();
         let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);

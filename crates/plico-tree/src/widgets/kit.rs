@@ -70,7 +70,6 @@ impl Tag<'_> {
     }
 
     /// Returns true for a removal request.
-
     #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         let radius = f32::from(ui.theme().metrics.radius);
@@ -125,7 +124,6 @@ pub fn empty_state<'a>(title: &'a str, description: &'a str, action: Option<&'a 
 }
 
 /// Hierarchical tree item row with optional disclosure toggle and nested children.
-
 #[rustfmt::skip]
 pub fn tree_item(
     ui: &mut Ui<'_>,
@@ -183,7 +181,6 @@ impl<'a> TableColumn<'a> {
 }
 
 /// Aligned table header row.
-
 #[rustfmt::skip]
 pub fn table_header(ui: &mut Ui<'_>, columns: &[TableColumn<'_>]) {
     ui.scope(|ui| {
@@ -198,7 +195,6 @@ pub fn table_header(ui: &mut Ui<'_>, columns: &[TableColumn<'_>]) {
 }
 
 /// Aligned table body row; returns `true` when clicked.
-
 #[rustfmt::skip]
 pub fn table_row(
     ui: &mut Ui<'_>,
@@ -223,7 +219,6 @@ pub fn table_row(
 }
 
 /// Floating toast notification pill.
-
 #[rustfmt::skip]
 pub fn toast(ui: &mut Ui<'_>, tone: Tone, message: &str) {
     let accent = tone.color();
@@ -237,7 +232,6 @@ pub fn toast(ui: &mut Ui<'_>, tone: Tone, message: &str) {
 }
 
 /// Rounded loading placeholder, with an optional shimmer driven by the UI clock.
-
 pub fn skeleton(ui: &mut Ui<'_>, width: f32, height: f32, animated: bool) {
     let animated = animated && !ui.display_preferences().reduce_motion;
     let color = ui.theme().resolve(Color::Border);

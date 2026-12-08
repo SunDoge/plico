@@ -44,7 +44,6 @@ impl Plot<'_> {
     }
 
     /// The callback can style the middle cell and declare its marks.
-
     pub fn show<R>(self, ui: &mut Ui<'_>, build: impl FnOnce(&mut Ui<'_>, Flex) -> R) -> R {
         let axes = self.axes;
         let x = 1 + i16::from(!axes.left.is_empty());

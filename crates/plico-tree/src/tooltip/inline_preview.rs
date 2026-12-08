@@ -46,7 +46,6 @@ impl Tooltips {
 impl Ui<'_> {
     /// Declare a custom overlay only while a link in this selection scope is previewed.
     /// Return None from the factory to use the link's built-in tooltip.
-
     pub fn inline_tooltip<F>(&mut self, build: impl FnOnce(&str) -> Option<F>)
     where
         F: FnOnce(&mut Ui<'_>, &str),

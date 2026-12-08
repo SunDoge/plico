@@ -224,7 +224,6 @@ impl<'a> Shader<'a> {
     }
 
     /// Submit the surface, returning a diagnostic if the program is invalid.
-
     pub fn show(mut self, ui: &mut Ui<'_>) -> Result<(), String> {
         self.now = ui.now();
         self.reduce_motion = ui.display_preferences().reduce_motion;

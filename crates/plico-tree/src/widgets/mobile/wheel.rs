@@ -107,7 +107,6 @@ impl WheelPhysics {
 
 /// Vertical wheel picker. Commits selection once the wheel comes to rest (or immediately on
 /// keyboard / accessibility numeric value updates).
-
 #[rustfmt::skip]
 pub fn wheel<S: AsRef<str>>(
     ui: &mut Ui<'_>,
@@ -225,7 +224,6 @@ fn days_in_month(year: u16, month: u8) -> u8 {
 }
 
 /// Pick a calendar day with Cupertino wheels or a Material calendar.
-
 #[rustfmt::skip]
 pub fn wheel_date_picker(ui: &mut Ui<'_>, date: &mut CalendarDate, look: Look) -> bool {
     if !is_cupertino(ui, look) {
@@ -279,7 +277,6 @@ pub fn wheel_date_picker(ui: &mut Ui<'_>, date: &mut CalendarDate, look: Look) -
 }
 
 /// Choose a time with wheels using either 12-hour or 24-hour cycle.
-
 #[rustfmt::skip]
 pub fn wheel_time_picker(ui: &mut Ui<'_>, time: &mut TimeOfDay, use_12_hour: bool) -> bool {
     let minutes: Vec<String> = (0..60).map(|m| format!("{m:02}")).collect();

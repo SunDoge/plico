@@ -94,7 +94,6 @@ impl InspectorControls {
 }
 
 /// Declare a bounded content area with an optional docked element inspector.
-
 pub fn inspector<R>(ui: &mut Ui<'_>, open: bool, content: impl FnOnce(&mut Ui<'_>) -> R) -> R {
     dock(ui, open, false, content)
 }

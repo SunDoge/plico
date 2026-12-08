@@ -183,13 +183,11 @@ impl WidgetSpec for TreeSpec {
 }
 
 /// A hierarchical tree container with keyboard navigation and typeahead.
-
 pub fn tree(ui: &mut Ui<'_>, content: impl FnOnce(&mut Ui<'_>)) {
     tree_impl(ui, None, content);
 }
 
 /// A hierarchical tree container with an explicit accessible label.
-
 pub fn tree_with_label(ui: &mut Ui<'_>, label: &str, content: impl FnOnce(&mut Ui<'_>)) {
     tree_impl(ui, Some(label.to_owned()), content);
 }
@@ -457,7 +455,6 @@ impl WidgetSpec for DisclosureSpec {
 /// One row of a [`tree`]: a pointer disclosure arrow for branches, then a
 /// selectable label. Indentation belongs to the row so clicking it selects
 /// and focuses the item.
-
 pub fn tree_item(
     ui: &mut Ui<'_>,
     label: &str,

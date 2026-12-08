@@ -67,7 +67,6 @@ impl ContextMenu<'_> {
     }
 
     /// Declare the target and return a command selected by menu or scoped shortcut.
-
     pub fn show<A: Copy + Hash, R>(
         self,
         ui: &mut Ui<'_>,

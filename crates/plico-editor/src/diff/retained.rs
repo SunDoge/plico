@@ -26,13 +26,11 @@ const ROW_HEIGHT: f32 = 22.;
 static CODE_FONT: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("monospace"));
 
 /// Show a bounded, virtualized comparison of two source documents.
-
 pub fn diff_view(ui: &mut Ui<'_>, state: &mut DiffState, height: f32) -> DiffViewResponse {
     diff_view_with_annotations(ui, state, height, &[], |_, _| {})
 }
 
 /// Display one comparison with an editor covering its new-side source rows.
-
 pub fn editable_diff_view(
     ui: &mut Ui<'_>,
     state: &mut DiffState,
@@ -43,7 +41,6 @@ pub fn editable_diff_view(
 }
 
 /// Show a comparison with application-provided content beneath expanded source rows.
-
 #[rustfmt::skip]
 pub fn diff_view_with_annotations(
     ui: &mut Ui<'_>,

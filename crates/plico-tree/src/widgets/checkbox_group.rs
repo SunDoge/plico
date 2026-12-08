@@ -25,7 +25,6 @@ impl<'a> CheckboxGroupItem<'a> {
 }
 
 /// Render a select-all checkbox and its labelled group. Returns whether the header was activated.
-
 #[rustfmt::skip]
 pub fn checkbox_group(ui: &mut Ui<'_>, label: &str, items: &mut [CheckboxGroupItem<'_>]) -> bool {
     let checked = items.iter().filter(|item| *item.value).count();

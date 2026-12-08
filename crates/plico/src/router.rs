@@ -356,7 +356,6 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
     /// Declare the current page and, while navigation motion is active, the
     /// inert page leaving it. The closure may run twice during a transition;
     /// hidden history pages retain their committed trees without calling it.
-
     pub fn show(self, cx: &mut UiContext<'_>, mut build: impl FnMut(&mut UiContext<'_>, Route)) {
         let current = self.current;
         let state = cx.state(|| PageHostState {

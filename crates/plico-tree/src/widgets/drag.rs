@@ -359,7 +359,6 @@ pub struct DropTargetResponse<T> {
 }
 
 /// Provide a typed drag-and-drop coordination scope for descendant sources and targets.
-
 pub fn drag_drop_scope<T: Copy + 'static, R>(
     ui: &mut Ui<'_>,
     body: impl FnOnce(&mut Ui<'_>) -> R,

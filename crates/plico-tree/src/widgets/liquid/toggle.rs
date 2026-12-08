@@ -24,13 +24,11 @@ struct Grab {
 }
 
 /// A glass switch with pointer and keyboard activation and an indicator drag.
-
 pub fn glass_switch(ui: &mut Ui<'_>, label: &str, checked: &mut bool) {
     show(ui, label, None, checked);
 }
 
 /// Glass switch with a second, muted line of text.
-
 pub fn glass_switch_with_description(
     ui: &mut Ui<'_>,
     label: &str,
@@ -142,13 +140,11 @@ fn indicator(ui: &mut Ui<'_>, position: f32, phase: f32) {
 }
 
 /// Glass checkbox with a continuous square indicator.
-
 pub fn glass_checkbox(ui: &mut Ui<'_>, label: &str, checked: &mut bool) {
     checkbox(ui, label, checked, 6.6);
 }
 
 /// Circular glass checkbox with the same interactions.
-
 pub fn glass_checkbox_circle(ui: &mut Ui<'_>, label: &str, checked: &mut bool) {
     checkbox(ui, label, checked, 11.);
 }

@@ -49,7 +49,6 @@ impl Toolbar {
 
     /// Keep controls mounted when they move into or out of the overflow menu.
     /// Configure `.wrap(true)` to keep all controls inline across multiple rows.
-
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         ui.local(|| false, |open, ui| self.declare(ui, open, body))
     }

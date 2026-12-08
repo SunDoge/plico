@@ -1039,7 +1039,6 @@ impl<'t> Button<'t> {
     }
 
     /// Submit a standard label button.
-
     pub fn show(self, ui: &mut Ui<'_>) -> Response {
         self.show_id(ui).1
     }
@@ -1076,7 +1075,6 @@ impl<'t> Button<'t> {
     }
 
     /// Submit a custom-content button container (`button_base`).
-
     pub fn show_children<R>(
         self,
         ui: &mut Ui<'_>,

@@ -130,7 +130,6 @@ fn elastic(value: f32, min: f32, max: f32, span: f32) -> f32 {
 }
 
 /// Swipeable horizontal page container. Only mounts pages near the active index.
-
 #[rustfmt::skip]
 pub fn page_view(
     ui: &mut Ui<'_>,
@@ -196,7 +195,6 @@ pub fn page_view(
 }
 
 /// Page indicator dots for `page_view`.
-
 #[rustfmt::skip]
 pub fn page_dots(ui: &mut Ui<'_>, selected: usize, count: usize) {
     row().gap(6.).align(Align::Center).justify(Justify::Center).width_percent(100.).show(ui, |ui| {

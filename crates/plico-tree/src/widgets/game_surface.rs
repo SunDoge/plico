@@ -17,7 +17,6 @@ type DrawHandler = Rc<dyn Fn(&mut Drawing, Rect)>;
 
 /// Declare an interactive drawing surface that receives window-level keys and
 /// pointer input via [`plico::ViewInput`].
-
 pub fn game_surface(
     ui: &mut Ui<'_>,
     label: &str,

@@ -62,7 +62,6 @@ impl State {
 
 impl ColorPicker<'_> {
     /// Returns whether the displayed color changed.
-
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         let rgba = ui.theme().resolve_rgba(*self.color);
         ui.local(

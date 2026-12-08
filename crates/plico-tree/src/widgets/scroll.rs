@@ -783,7 +783,6 @@ impl Scroll {
 
     /// Declare content and return the last laid-out primary offset.
     /// Use `.track_offset()` when the declaration depends on this value.
-
     pub fn show_with_offset<R>(
         self,
         ui: &mut Ui<'_>,
@@ -805,7 +804,6 @@ impl Scroll {
 
     /// Declare content with its last laid-out offset, maximum offset, and backward scroll intent.
     /// Use `.track_offset()` to track changes in the offset and range.
-
     pub fn show_with_viewport<R>(
         self,
         ui: &mut Ui<'_>,
@@ -871,7 +869,6 @@ impl Scroll {
     }
 
     /// Build a window of fixed-height rows from the retained scroll offset.
-
     pub(super) fn show_virtual(
         mut self,
         ui: &mut Ui<'_>,

@@ -140,7 +140,6 @@ impl Drop for System {
 
 /// Mount the permission list for the current system. Checks run off the UI
 /// thread and pending guides stop when their owning view unmounts.
-
 pub fn system_permissions(ui: &mut Ui<'_>) {
     ui.local_async(System::new, |system, ui| {
         let now = ui.now();

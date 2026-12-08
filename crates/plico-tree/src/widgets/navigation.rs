@@ -31,7 +31,6 @@ impl<'a> Breadcrumbs<'a> {
     }
 
     /// Returns the ancestor the user activated, including repeated activations.
-
     pub fn show(self, ui: &mut Ui<'_>) -> Option<usize> {
         let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
         let locale = ui.env::<Rc<dyn Localizer>>().cloned();
@@ -137,7 +136,6 @@ pub fn navigation_entry<'a>(label: impl Into<Cow<'a, str>>, selected: bool) -> B
 }
 
 /// Navigate back in router history, or open a context menu of earlier entries.
-
 pub fn back_button<R: Copy + Eq>(
     ui: &mut Ui<'_>,
     router: &mut plico::Router<R>,
@@ -146,7 +144,6 @@ pub fn back_button<R: Copy + Eq>(
 }
 
 /// Navigate forward in router history, or open a context menu of later entries.
-
 pub fn forward_button<R: Copy + Eq>(
     ui: &mut Ui<'_>,
     router: &mut plico::Router<R>,
@@ -205,7 +202,6 @@ fn history_button<R: Copy + Eq>(
 }
 
 /// Render selectable navigation buttons for all routes registered in `router`.
-
 pub fn nav_menu<R: plico::Route + Copy + Eq>(ui: &mut Ui<'_>, router: &mut plico::Router<R>) {
     let locale = ui.env::<Rc<dyn Localizer>>().cloned();
     let current = router.current();

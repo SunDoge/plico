@@ -23,7 +23,6 @@ pub fn card() -> Flex {
 }
 
 /// Clear frosted card sampling the scene behind it.
-
 pub fn frosted_card<R>(
     ui: &mut Ui<'_>,
     width: f32,
@@ -51,7 +50,6 @@ pub fn frosted_card<R>(
 }
 
 /// Positioned glass lens surface.
-
 pub fn lens(ui: &mut Ui<'_>, x: f32, y: f32, width: f32, height: f32) {
     let radius = (width.min(height) * 0.5).max(0.);
     box_()
@@ -64,7 +62,6 @@ pub fn lens(ui: &mut Ui<'_>, x: f32, y: f32, width: f32, height: f32) {
 }
 
 /// Standard pill glass button.
-
 pub fn button(ui: &mut Ui<'_>, label: &str) -> bool {
     plain_button(label)
         .height(40.)
@@ -81,7 +78,6 @@ mod group;
 pub use group::{ButtonGroup, button_group};
 
 /// Item inside a [`button_group`].
-
 pub fn group_item(ui: &mut Ui<'_>, label: &str) -> bool {
     button_base(label)
         .padding_x(12.)
@@ -98,7 +94,6 @@ pub fn group_item(ui: &mut Ui<'_>, label: &str) -> bool {
 }
 
 /// Hairline separator inside a [`button_group`].
-
 pub fn group_separator(ui: &mut Ui<'_>, vertical: bool) {
     if vertical {
         box_()
@@ -116,13 +111,11 @@ pub fn group_separator(ui: &mut Ui<'_>, vertical: bool) {
 }
 
 /// Rounded glass status badge.
-
 pub fn badge(ui: &mut Ui<'_>, label: &str, min_width: f32) {
     badge_with_material(ui, label, min_width, LiquidGlass::regular());
 }
 
 /// Badge using a custom glass tint.
-
 pub fn badge_with_material(ui: &mut Ui<'_>, label: &str, min_width: f32, material: LiquidGlass) {
     row()
         .min_width(min_width)
@@ -158,13 +151,11 @@ mod slide;
 pub use slide::{slide_to_confirm, slide_to_confirm_xl};
 
 /// Glass segmented tab bar.
-
 pub fn tabs(ui: &mut Ui<'_>, selected: &mut usize, labels: &[&str], tab_width: f32) {
     let _ = plain_tabs(selected, labels).glass_pill(tab_width).show(ui);
 }
 
 /// Glass dropdown menu wrapping [`menu`].
-
 pub fn dropdown_menu<'a>(
     ui: &mut Ui<'_>,
     label: &'a str,
@@ -175,7 +166,6 @@ pub fn dropdown_menu<'a>(
 }
 
 /// Glass popover wrapping [`anchored_popover`].
-
 pub fn popover(ui: &mut Ui<'_>, label: &str, open: &mut bool, content: impl FnOnce(&mut Ui<'_>)) {
     anchored_popover(label, open)
         .material(LiquidGlass::regular())
@@ -183,7 +173,6 @@ pub fn popover(ui: &mut Ui<'_>, label: &str, open: &mut bool, content: impl FnOn
 }
 
 /// Glass select wrapping [`select`].
-
 pub fn select<T: Clone + PartialEq + 'static>(
     ui: &mut Ui<'_>,
     label: &str,
@@ -206,7 +195,6 @@ mod slider;
 pub use slider::glass_slider;
 
 /// A scene-backed button with separately animated hover and press optics.
-
 #[rustfmt::skip]
 pub fn material_button(
     ui: &mut Ui<'_>,
@@ -268,7 +256,6 @@ fn animate_optics(ui: &mut Ui<'_>, active: bool, ms: u64) -> f32 {
 
 /// A clipped ribbon of text refracted through a glass badge.
 /// The speed is in loops per second. Zero holds a static label.
-
 #[rustfmt::skip]
 pub fn badge_with_speed(ui: &mut Ui<'_>, label: &str, width: f32, speed: f32) {
     ui.local(

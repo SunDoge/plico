@@ -156,7 +156,6 @@ impl<'e> UiContext<'e> {
     /// Obtain a mounted-component handle for background completions. A request
     /// wakes the host and rebuilds enclosing memo scopes even if their inputs
     /// have not changed. Handles from removed components become inert.
-
     pub fn rebuild_handle(&mut self) -> crate::RebuildHandle {
         let site = self.next_hook_site();
         self.rebuild_handle_at(site)
@@ -175,7 +174,6 @@ impl<'e> UiContext<'e> {
 
     /// Component-local storage. The component macro assigns static sites.
     /// Use `keyed` around repeated component instances in dynamic lists.
-
     pub fn state<T: 'static>(&mut self, init: impl FnOnce() -> T) -> crate::LocalState<T> {
         let site = self.next_hook_site();
         self.state_at(site, init)
@@ -761,7 +759,6 @@ impl<'e> UiContext<'e> {
     /// at this call site. External replacements reset the editor without
     /// reporting a synthetic user `changed` response. Secret values must use
     /// [`Self::text_input`] with [`crate::TextBuffer::secret`] instead.
-
     pub(crate) fn text_input_string<'u, 't>(
         &'u mut self,
         label: impl Into<Cow<'t, str>>,
@@ -967,7 +964,6 @@ impl<'e> UiContext<'e> {
     ///
     /// The first value is used immediately, and reduced-motion preferences
     /// snap to the target without scheduling another frame.
-
     pub fn animate(
         &mut self,
         key: &'static str,
@@ -977,7 +973,6 @@ impl<'e> UiContext<'e> {
         self.animate_with(key, target, duration, Easing::EaseOut)
     }
     /// Animate a declaration or layout value with an explicit duration and curve.
-
     pub fn animate_with(
         &mut self,
         key: &'static str,
@@ -993,7 +988,6 @@ impl<'e> UiContext<'e> {
     }
     /// Animate with a curve, spring or delay. Springs preserve the channel's
     /// velocity when retargeted, including velocity handed off by a tween.
-
     pub fn animate_to(
         &mut self,
         key: &'static str,
@@ -1018,7 +1012,6 @@ impl<'e> UiContext<'e> {
         value
     }
     /// Follow `target` with an analytic spring.
-
     pub fn spring(&mut self, key: &'static str, target: f32, options: crate::SpringOptions) -> f32 {
         self.animate_to(
             key,
@@ -1178,7 +1171,6 @@ impl<'e> UiContext<'e> {
     /// scalar properties. Pending input, host context changes, settle passes and
     /// declaration-driven animation automatically rebuild the subtree even when
     /// `dependency` is unchanged.
-
     pub fn memo<D: PartialEq + 'static>(
         &mut self,
         dependency: D,

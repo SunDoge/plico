@@ -245,13 +245,11 @@ impl WidgetSpec for SlideToConfirmSpec<'_> {
 }
 
 /// Drag-to-confirm glass pill control.
-
 pub fn slide_to_confirm(ui: &mut Ui<'_>, label: &str, state: ActionState, width: f32) -> bool {
     slide(ui, label, state, width, HEIGHT)
 }
 
 /// Larger alarm-style pill sharing the same input and settle behavior.
-
 pub fn slide_to_confirm_xl(ui: &mut Ui<'_>, label: &str, state: ActionState, width: f32) -> bool {
     slide(ui, label, state, width, LARGE_HEIGHT)
 }

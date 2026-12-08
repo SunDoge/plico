@@ -2,7 +2,6 @@
 use crate::{ButtonBase, Key, Layout, Response, WidgetRole, prelude::*, ui::ButtonContext};
 
 /// A themed segmented control with intrinsic widths.
-
 pub fn segmented(cx: &mut UiContext<'_>, selected: &mut usize, labels: &[&str]) -> bool {
     segmented_control(cx, selected, labels).changed()
 }

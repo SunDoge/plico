@@ -14,7 +14,6 @@ use super::{VirtualListSnap, scroll::reconcile_virtual_snap};
 ///
 /// The scroll extent always includes every row. Visible rows and a small
 /// overscan band are declared with identities based on their indices.
-
 #[rustfmt::skip]
 pub fn virtual_list(
     ui: &mut Ui<'_>,
@@ -31,7 +30,6 @@ pub fn virtual_list(
 /// Display fixed-height virtual rows in the height allocated by the parent.
 /// Layout updates the mounted row window when that allocation changes.
 /// An unbounded parent uses the window viewport as the fallback height.
-
 #[rustfmt::skip]
 pub fn virtual_list_fill(
     ui: &mut Ui<'_>,
@@ -45,7 +43,6 @@ pub fn virtual_list_fill(
 }
 
 /// Display fixed-height virtual rows with snapping and stable row identities.
-
 #[rustfmt::skip]
 pub fn virtual_list_with_snap<K: Hash>(
     ui: &mut Ui<'_>,
@@ -64,7 +61,6 @@ pub fn virtual_list_with_snap<K: Hash>(
 /// Virtualize fixed-height rows by business identity and animate moves of retained rows.
 /// Entering the overscan window mounts a row at rest. Ordinary scrolling only changes which
 /// rows are declared and does not start a transition.
-
 #[rustfmt::skip]
 pub fn virtual_list_keyed<K: Hash>(
     ui: &mut Ui<'_>,
@@ -143,7 +139,6 @@ pub(super) fn virtual_rows<K: Hash>(
 }
 
 /// Display a window of mixed-height rows measured as they become visible.
-
 #[rustfmt::skip]
 pub fn variable_virtual_list<K: Hash>(
     ui: &mut Ui<'_>,
@@ -177,7 +172,6 @@ pub struct VariableVirtualListOptions<'a> {
 }
 
 /// Display a mixed-height list, returning the scroll node and overscan range.
-
 #[rustfmt::skip]
 pub fn variable_virtual_list_with_options<K: Hash>(
     ui: &mut Ui<'_>,

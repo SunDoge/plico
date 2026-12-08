@@ -757,7 +757,6 @@ impl Portal<'_> {
 }
 
 /// Declare the indexed actions of a split control.
-
 pub(super) fn menu_items(ui: &mut Ui<'_>, items: &[&str]) -> Option<usize> {
     let mut selected = None;
     column().gap(2.).show(ui, |ui| {
