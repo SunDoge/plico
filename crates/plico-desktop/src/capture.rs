@@ -301,6 +301,16 @@ impl CaptureSession {
             .map(|(frame, _)| frame)
     }
 
+    /// Render with a caller-owned text context to preserve the source's text metrics.
+    pub fn render_with_text(
+        &mut self,
+        source: &mut dyn FrameSource,
+        text: &mut TextContext,
+        options: CaptureOptions,
+    ) -> Result<CapturedFrame, CaptureError> {
+        render_with_text(source, self.renderer()?, text, options).map(|(frame, _)| frame)
+    }
+
     pub fn render_profiled(
         &mut self,
         source: &mut dyn FrameSource,

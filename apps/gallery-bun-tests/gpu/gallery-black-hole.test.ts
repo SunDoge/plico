@@ -8,6 +8,7 @@ test("the Gallery lens follows the cursor across pages without an idle animation
   ui.scroll(114, 480, 0, 600);
   ui.click(target("treeitem", "Black hole"));
   ui.click(target("switch", "Gravitational lens"));
+  ui.settle();
 
   const left = [790, 160] as const;
   const right = [870, 160] as const;

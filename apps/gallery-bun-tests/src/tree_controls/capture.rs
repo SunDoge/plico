@@ -8,8 +8,9 @@ impl TreeSession {
         let (width, height) = self.tester.viewport_size();
         let frame = self
             .capture
-            .render(
+            .render_with_text(
                 &mut self.tester.source,
+                &mut self.tester.text,
                 plico_desktop::CaptureOptions {
                     width,
                     height,
