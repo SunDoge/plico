@@ -7,6 +7,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/SunDoge/plico/compare/v0.7.2...v0.8.0) - 2026-12-08
+
+### Added
+
+- *(cli)* make retained starter capture and record scenarios
+- *(fmt)* format owned builder children structurally
+- *(gallery)* migrate the diff viewer to the retained tree
+- *(tree)* migrate Gallery window zoom example
+- *(tree)* migrate horizontal scrolling to retained previews
+- *(lvgl)* mount retained widgets directly in both demos
+- *(tree)* add layout-transparent component identity
+- *(tree)* migrate Markdown chat and inline link previews
+- *(gallery)* migrate streaming markdown to the retained tree
+- *(tree)* migrate animated vector previews
+- *(tree)* restore gallery theme transitions on retained scenes
+- *(tree)* shape styled paragraph spans in retained text
+- *(gallery)* migrate animated images to the retained tree
+- *(tree)* migrate visual text editing and clipboard tests
+- *(tree)* reuse TextBuffer for retained text editing
+- *(preview)* replay scripted input on the retained tree
+- *(tree)* host native web views in the retained tree
+- *(tree)* migrate progress and activity indicators
+- *(tree)* migrate inline feedback and live logs
+- *(tree)* migrate scroll visibility and focus reveal
+- *(tree)* migrate cursor hit testing and scrollbar dragging
+- *(tree)* migrate alert dialogs and their interaction tests
+- *(tree)* migrate checkbox states and select-all groups
+- *(gallery)* render the first retained component previews on desktop and web
+- *(tree)* follow host display preferences and safe areas
+- *(web)* [**breaking**] run split WASM widgets on the retained tree
+
+### Fixed
+
+- *(cli)* track UI context in split pane callbacks
+- *(cli)* format retained widget content callbacks
+- *(cli)* scope formatter rules to owned UI bindings
+- *(cli)* keep compact UI formatting within its line budget
+- *(cli)* resolve retained child context before formatting
+- *(cli)* preserve syntax boundaries in retained formatting
+- *(fmt)* preserve vertically wrapped builder closures
+- *(ci)* check retained runtime boundaries and clear lint errors
+- *(ci)* repair retained migration integration checks
+- *(editor)* preserve diff gutter drag through virtual scrolling
+- *(macros)* scope direct UI calls and track only view callbacks
+- *(renderer)* preserve raster coverage for compact continuous boxes
+- *(text)* restore single-line ellipsis in retained views
+- *(tree)* reconcile virtual rows after scrolling
+
+### Other
+
+- *(examples)* retire legacy children syntax probes
+- *(cli)* format retained children from a single syntax tree
+- *(ui)* [**breaking**] complete the retained Tree migration
+- *(examples)* migrate water and task service to tree
+- *(editor)* migrate editable diff to the retained tree
+- *(lvgl)* [**breaking**] remove the legacy engine adapter
+- *(ui)* [**breaking**] remove legacy runtime and FLTK backend
+- *(video)* present clocked frames with the retained API
+- *(video)* migrate system media previews to the retained tree
+- *(renderer)* render continuous box fills and borders analytically
+- *(tree)* migrate native editor and video hosts
+- *(gallery)* retire the immediate 2048 view
+- *(gallery)* use retained component previews across desktop and web
+- *(web)* use CSS-space wheel deltas for scroll previews
+
 ## [0.7.2](https://github.com/SunDoge/plico/compare/v0.7.1...v0.7.2) - 2026-12-07
 
 ### Added
