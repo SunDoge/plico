@@ -4,7 +4,7 @@ use std::hash::Hash;
 
 use kurbo::{Affine, Stroke};
 use plico_renderer::{Scene, SemanticRole, corner_shape::corner_shape, style::CornerRadii};
-use taffy::{prelude::*, util::ResolveOrZero};
+use taffy::prelude::*;
 
 use crate::{
     Presentation, impl_box_style_methods,
@@ -12,28 +12,15 @@ use crate::{
     style::{BoxStyle, Color, FlexDirection, Length},
     ui::Ui,
     widget::{
-        BoxConstraints, DirtyFlags, InnerResponse, LayoutCx, PaintCx, Point, Response, Size,
-        Widget, WidgetSpec,
+        BoxConstraints, DirtyFlags, InnerResponse, LayoutCx, PaintCx, Response, Size, Widget,
+        WidgetSpec,
     },
 };
 
-/// Shared non-generic Taffy storage reused by containers and composed buttons.
+/// Layout entry point for widgets that compose standard Flex/Grid children.
+#[derive(Default)]
 pub(crate) struct TaffyLayout {
-    taffy: TaffyTree<NodeId>,
-    child_taffy_ids: Vec<(NodeId, taffy::NodeId)>,
-    child_ids_buf: Vec<taffy::NodeId>,
     pub(super) baselines: [Option<f32>; 2],
-}
-
-impl Default for TaffyLayout {
-    fn default() -> Self {
-        Self {
-            taffy: TaffyTree::new(),
-            child_taffy_ids: Vec::new(),
-            child_ids_buf: Vec::new(),
-            baselines: [None; 2],
-        }
-    }
 }
 
 impl TaffyLayout {
@@ -53,149 +40,15 @@ impl TaffyLayout {
         constraints: BoxConstraints,
         children: &[NodeId],
     ) -> Size {
-        let Self {
-            taffy,
-            child_taffy_ids,
-            child_ids_buf,
-            baselines,
-        } = self;
-        *baselines = [None; 2];
-        // Whole-DIP rounding can drop the last physical pixel in an export.
-        if cx.tree.fractional_layout {
-            taffy.disable_rounding();
-        } else {
-            taffy.enable_rounding();
-        }
-        taffy.clear();
-        child_taffy_ids.clear();
-        child_ids_buf.clear();
-        for &child in children {
-            let child_style = cx.child_taffy_style(child);
-            if let Ok(tid) = taffy.new_leaf_with_context(child_style, child) {
-                child_taffy_ids.push((child, tid));
-                child_ids_buf.push(tid);
-            }
-        }
-        let mut root_style = root_style;
-        let mut content_insets = taffy::Size::ZERO;
-        if root_style.box_sizing == taffy::BoxSizing::ContentBox {
-            let parent_width = constraints
-                .max
-                .width
-                .is_finite()
-                .then_some(constraints.max.width);
-            let padding = root_style.padding.resolve_or_zero(parent_width, |_, _| 0.);
-            let border = root_style.border.resolve_or_zero(parent_width, |_, _| 0.);
-            content_insets.width = padding.horizontal_axis_sum() + border.horizontal_axis_sum();
-            content_insets.height = padding.vertical_axis_sum() + border.vertical_axis_sum();
-        }
-        if constraints.max.width.is_finite()
-            && (constraints.max.width - constraints.min.width).abs() < 0.01
-        {
-            root_style.size.width =
-                taffy::Dimension::length((constraints.max.width - content_insets.width).max(0.));
-        }
-        if constraints.max.height.is_finite()
-            && (constraints.max.height - constraints.min.height).abs() < 0.01
-        {
-            root_style.size.height =
-                taffy::Dimension::length((constraints.max.height - content_insets.height).max(0.));
-        }
-        let Ok(root_tid) = taffy.new_with_children(root_style, child_ids_buf) else {
-            return constraints.min;
-        };
-
-        let avail = taffy::Size {
-            width: if constraints.max.width.is_finite() {
-                AvailableSpace::Definite(constraints.max.width)
-            } else {
-                AvailableSpace::MaxContent
-            },
-            height: if constraints.max.height.is_finite() {
-                AvailableSpace::Definite(constraints.max.height)
-            } else {
-                AvailableSpace::MaxContent
-            },
-        };
-
-        let _ =
-            taffy.compute_layout_with_measure(
-                root_tid,
-                avail,
-                |inputs, _tid, node_context, _style| {
-                    let Some(&mut child_id) = node_context else {
-                        return taffy::LayoutOutput::from_outer_size(taffy::Size::ZERO);
-                    };
-                    let max_w = inputs.known_dimensions.width.unwrap_or(
-                        match inputs.available_space.width {
-                            AvailableSpace::Definite(v) => v,
-                            AvailableSpace::MinContent => 0.,
-                            AvailableSpace::MaxContent => f32::INFINITY,
-                        },
-                    );
-                    let max_h = inputs.known_dimensions.height.unwrap_or(
-                        match inputs.available_space.height {
-                            AvailableSpace::Definite(v) => v,
-                            AvailableSpace::MinContent => 0.,
-                            AvailableSpace::MaxContent => f32::INFINITY,
-                        },
-                    );
-                    let min_w = inputs.known_dimensions.width.unwrap_or(0.);
-                    let min_h = inputs.known_dimensions.height.unwrap_or(0.);
-                    let measured = cx.measure_child_layout(
-                        child_id,
-                        BoxConstraints {
-                            min: Size::new(min_w, min_h),
-                            max: Size::new(max_w, max_h),
-                        },
-                    );
-                    taffy::LayoutOutput {
-                        baselines: taffy::Baselines {
-                            first: measured.baselines[0],
-                            last: measured.baselines[1],
-                        },
-                        ..taffy::LayoutOutput::from_outer_size(taffy::Size {
-                            width: measured.size.width,
-                            height: measured.size.height,
-                        })
-                    }
-                },
-            );
-
-        for &(child_id, tid) in child_taffy_ids.iter() {
-            if let Ok(layout) = taffy.layout(tid) {
-                let final_size = Size::new(layout.size.width, layout.size.height);
-                cx.layout_child(child_id, BoxConstraints::tight(final_size));
-                cx.place_child(child_id, Point::new(layout.location.x, layout.location.y));
-                let child = cx.tree.pod(child_id);
-                if let Some(widget) = child.widget.as_deref()
-                    && !widget.is_overlay()
-                    && taffy
-                        .style(tid)
-                        .is_ok_and(|style| style.position != taffy::Position::Absolute)
-                {
-                    let [first, last] = widget.layout_baselines();
-                    if let Some(first) = first {
-                        baselines[0].get_or_insert(first + layout.location.y);
-                    }
-                    if let Some(last) = last.or(first) {
-                        baselines[1] = Some(last + layout.location.y);
-                    }
-                }
-            }
-        }
-
-        let root_size = taffy
-            .layout(root_tid)
-            .map(|l| Size::new(l.size.width, l.size.height))
-            .unwrap_or(constraints.min);
-        constraints.constrain(root_size)
+        let (size, baselines) = crate::shared_layout::run(root_style, cx, constraints, children);
+        self.baselines = baselines;
+        size
     }
 }
 
 use super::panel_glass::{PanelGlass, paint_panel};
 
-/// Retained Flexbox container widget with persistent `TaffyTree` buffer.
+/// Retained Flexbox container backed by the shared layout graph.
 pub struct FlexWidget {
     direction: FlexDirection,
     style: BoxStyle,
