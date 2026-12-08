@@ -2707,7 +2707,9 @@ fn continuous_boxes_match_between_specialized_and_general_pipelines() {
     let alpha = |pixels: &[u8], x: usize, y: usize| pixels[(y * size[0] as usize + x) * 4 + 3];
     let alpha_mass = |pixels: &[u8]| -> u32 {
         pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|pixel| u32::from(pixel[3]))
             .sum()
     };

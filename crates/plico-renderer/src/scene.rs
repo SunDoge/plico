@@ -252,8 +252,9 @@ fn continuous_box(
         && radius == radii.bottom_right
         && radius == radii.bottom_left
         && rect.is_finite()
-        && rect.width() > 0.
-        && rect.height() > 0.
+        // Small controls and scroll rows use pixel-sensitive raster coverage.
+        // Keep their existing edge samples when the path raster is already small.
+        && rect.width().min(rect.height()) >= 32.
         // Circular capsules already have a pixel-snapped primitive fill.
         && (width > 0. || f64::from(radius) < rect.width().min(rect.height()) * 0.5))
         .then(|| {
