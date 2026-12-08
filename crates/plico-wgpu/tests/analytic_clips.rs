@@ -368,3 +368,50 @@ fn profile_leaf_rounded_clip() {
         median(&mut analytic_prepare),
     );
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn incremental_repaint_preserves_a_fractionally_cropped_continuous_clip() {
+    use plico_renderer::style::CornerRadii;
+
+    let size = [280, 180];
+    let background = [0.1, 0.2, 0.3, 1.];
+    let mut incremental = pollster::block_on(Renderer::new()).unwrap();
+    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let mut partial_frames = 0;
+    for x in [12., 27.5, 45.25, 27.5, 12.] {
+        let mut scene = Scene::new();
+        scene.push_box_clip(
+            Affine::IDENTITY,
+            Rect::new(12., 12., 170., 148.),
+            CornerRadii::uniform(18.),
+            1.,
+        );
+        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(19.25, 0., 200., 180.));
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            Color::from_rgba8(230, 130, 15, 195),
+            None,
+            &Rect::new(x, 8., x + 34., 39.),
+        );
+        scene.pop_layer();
+        scene.pop_layer();
+
+        let actual = incremental
+            .render_scene(&scene, size, background, true)
+            .unwrap();
+        let expected = full.render_scene(&scene, size, background, false).unwrap();
+        assert!(incremental.batch_stats().analytic_clip_draws > 0);
+        let damage = incremental.scene_damage_coverage(size);
+        if damage > 0. && damage < 1. {
+            partial_frames += 1;
+        }
+        let difference = actual
+            .chunks_exact(4)
+            .zip(expected.chunks_exact(4))
+            .position(|(actual, expected)| actual != expected);
+        assert_eq!(difference, None, "quad x={x}, damage={damage}");
+    }
+    assert!(partial_frames >= 3);
+}
