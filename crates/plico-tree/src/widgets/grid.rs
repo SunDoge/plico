@@ -93,7 +93,7 @@ fn named_areas(template: &GridTemplate) -> Option<GridTemplateAreas<String>> {
 
 use super::panel_glass::{PanelGlass, paint_panel};
 
-/// Retained CSS Grid container widget with persistent `TaffyTree` buffer.
+/// Retained CSS Grid container backed by the shared layout graph.
 pub struct GridWidget {
     style: BoxStyle,
     template: GridTemplate,

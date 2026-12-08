@@ -210,3 +210,68 @@ fn shaped_text_baselines_align_across_sizes_and_padding() {
     ui.frame();
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
 }
+
+#[test]
+fn nested_grid_and_flex_relayout_after_style_edit_and_resize() {
+    let mut ui = fixture(|ui, grown| {
+        grid()
+            .width_full()
+            .grid_columns([fr(1.); 2])
+            .show(ui, |ui| {
+                row().width_full().height(80.).show(ui, |ui| {
+                    column()
+                        .width(if grown { 60. } else { 20. })
+                        .height_full()
+                        .show(ui, |ui| {
+                            if !grown {
+                                column()
+                                    .absolute_bottom_right(4., 4.)
+                                    .width(8.)
+                                    .height(8.)
+                                    .group("Absolute child")
+                                    .show(ui, |_| {});
+                            }
+                        });
+                    column()
+                        .grow(1.)
+                        .height(20.)
+                        .group("Remaining width")
+                        .show(ui, |_| {});
+                });
+                column().height(10.).group("Second track").show(ui, |_| {});
+            });
+    });
+
+    assert_eq!(bounds(&ui, "Remaining width"), [20., 0., 200., 20.]);
+    assert_eq!(bounds(&ui, "Absolute child"), [8., 68., 16., 76.]);
+    ui.source.update(|view| view.1 = true);
+    ui.frame();
+    assert!(ui.find("Absolute child").is_none());
+    assert_eq!(bounds(&ui, "Remaining width"), [60., 0., 200., 20.]);
+    ui.resize(500, 300);
+    assert_eq!(bounds(&ui, "Remaining width"), [60., 0., 250., 20.]);
+    assert_eq!(bounds(&ui, "Second track")[0], 250.);
+    ui.frame();
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+}
+
+#[test]
+fn hidpi_normal_layout_still_rounds_to_logical_pixels() {
+    use plico_renderer::FrameSource;
+
+    let mut ui = fixture(|ui, _| {
+        row().height(44.).align(Align::Center).show(ui, |ui| {
+            column()
+                .width(20.)
+                .height(17.)
+                .group("Centered")
+                .show(ui, |_| {});
+        });
+    });
+    let at_one_x = bounds(&ui, "Centered");
+    assert_eq!(at_one_x[1], 14.);
+    ui.source
+        .render_frame(&mut ui.scene, &mut ui.text, (400, 300), 2.)
+        .unwrap();
+    assert_eq!(bounds(&ui, "Centered"), at_one_x);
+}

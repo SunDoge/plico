@@ -146,6 +146,7 @@ pub(crate) struct WidgetPod {
     pub(crate) presentation: crate::Presentation,
     pub(crate) dirty: DirtyFlags,
     pub(crate) last_constraints: Option<BoxConstraints>,
+    pub(crate) taffy: Option<Box<crate::shared_layout::NodeLayout>>,
     pub(crate) cached_scene: Option<Scene>,
     pub(crate) last_paint_state: (bool, bool, bool),
 }
@@ -478,6 +479,7 @@ impl TreeInner {
             world_scale: 1.,
             dirty: DirtyFlags::ALL,
             last_constraints: None,
+            taffy: None,
             cached_scene: None,
             last_paint_state: (false, false, false),
         }
@@ -520,6 +522,9 @@ impl TreeInner {
             };
             if flags.contains(DirtyFlags::LAYOUT) {
                 self.measurements.remove(&nid);
+                if let Some(layout) = pod.taffy.as_deref_mut() {
+                    layout.invalidate();
+                }
             }
             let prev = pod.dirty;
             pod.dirty.insert(flags);
@@ -762,9 +767,15 @@ impl TreeInner {
             size,
             baselines: self
                 .pod(id)
-                .widget
+                .taffy
                 .as_deref()
-                .map_or([None; 2], Widget::layout_baselines),
+                .and_then(crate::shared_layout::NodeLayout::baselines)
+                .unwrap_or_else(|| {
+                    self.pod(id)
+                        .widget
+                        .as_deref()
+                        .map_or([None; 2], Widget::layout_baselines)
+                }),
         };
         self.measurements
             .entry(id)
@@ -806,11 +817,11 @@ impl TreeInner {
             }
         }
         self.layout_runs += 1;
-        let mut widget = self
-            .pod_mut(id)
-            .widget
-            .take()
-            .expect("re-entrant widget layout");
+        let pod = self.pod_mut(id);
+        if let Some(layout) = pod.taffy.as_deref_mut() {
+            layout.clear_applied_baselines();
+        }
+        let mut widget = pod.widget.take().expect("re-entrant widget layout");
         let deferred_placements = self.deferred_placements;
         let size = {
             let mut cx = LayoutCx {
@@ -1964,6 +1975,9 @@ impl Tree {
         self.inner.measurements.clear();
         for pod in self.inner.pods.iter_mut().flatten() {
             pod.dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            if let Some(layout) = pod.taffy.as_deref_mut() {
+                layout.invalidate();
+            }
         }
     }
 
