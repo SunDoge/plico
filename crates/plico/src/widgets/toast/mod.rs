@@ -2,7 +2,6 @@
 use crate::Color;
 use std::time::Duration;
 mod viewport;
-pub use viewport::{ToastEvent, ToastTiming, toast_viewport, toast_viewport_base};
 /// The kind of toast, which tells its look: the accent stripe at its side.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ToastKind {

@@ -316,10 +316,10 @@ impl Launcher {
 #[component]
 fn application(ui: &mut Ui<'_>, model: &mut LauncherModel) {
     column().size_full().background(Color::Surface).show(ui, |ui| {
-        ui.component(|ui| search(ui, model));
+        component_view(|ui| search(ui, model)).show(ui);
         divider().show(ui);
-        ui.component(|ui| filters(ui, model));
-        ui.component(|ui| results(ui, model));
+        component_view(|ui| filters(ui, model)).show(ui);
+        component_view(|ui| results(ui, model)).show(ui);
         spacer().show(ui);
         divider().show(ui);
         row().width_full().height(30.).padding_x(22.).gap(8.).align(Align::Center).show(ui, |ui| {
@@ -473,6 +473,6 @@ impl TreeView for Launcher {
 
     #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        ui.component(|ui| application(ui, &mut self.model));
+        component_view(|ui| application(ui, &mut self.model)).show(ui);
     }
 }

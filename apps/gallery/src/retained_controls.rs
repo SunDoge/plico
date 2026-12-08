@@ -41,11 +41,11 @@ impl ControlsPage {
         });
         scroll().width_full().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
             column().width_full().gap(space * 4.).padding_top(space * 3.).padding_right(space * 6.).show(ui, |ui| {
-                ui.component(|ui| self.activation_panel(ui, locale, language));
-                ui.component(|ui| self.counter_panel(ui, locale, language));
-                ui.component(|ui| self.preferences.show(ui, locale));
-                ui.component(|ui| self.release_channel(ui, locale, space));
-                ui.component(|ui| examples(ui, locale, space));
+                component_view(|ui| self.activation_panel(ui, locale, language)).show(ui);
+                component_view(|ui| self.counter_panel(ui, locale, language)).show(ui);
+                component_view(|ui| self.preferences.show(ui, locale)).show(ui);
+                component_view(|ui| self.release_channel(ui, locale, space)).show(ui);
+                component_view(|ui| examples(ui, locale, space)).show(ui);
             });
         });
     }
@@ -155,7 +155,7 @@ impl ControlsPage {
                 } else {
                     l.text("preview", "Preview")
                 };
-                badge(ui, &label, Tone::Neutral);
+                badge(&label, Tone::Neutral).show(ui);
             });
             let channels = [
                 SelectOption::new("stable", 0, "Stable"),

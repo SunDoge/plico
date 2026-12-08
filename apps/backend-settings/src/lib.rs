@@ -126,7 +126,7 @@ impl TreeView for ImmediateSettings {
                 && ui.viewport_width() >= 1000.,
         );
         row().size_full().align(Align::Stretch).background(Color::Surface).show(ui, |ui| {
-            ui.component(|ui| self.sidebar(ui));
+            component_view(|ui| self.sidebar(ui)).show(ui);
             column().width(0.).grow(1.).min_width(0.).height_full().padding(20.).gap(18.).show(ui, |ui| {
                 row().width_full().gap(10.).align(Align::Center).wrap(true).show(ui, |ui| {
                     text("PLICO / WORKSPACE").font_size(12.).color(Color::Muted).grow(1.).show(ui);
@@ -158,11 +158,11 @@ impl TreeView for ImmediateSettings {
                     }
                 });
                 match self.router.current() {
-                    Page::Overview => ui.component(|ui| self.overview(ui)),
-                    Page::Activity => ui.component(|ui| self.activity(ui)),
+                    Page::Overview => component_view(|ui| self.overview(ui)).show(ui),
+                    Page::Activity => component_view(|ui| self.activity(ui)).show(ui),
                     Page::Preferences => {
                         scroll().width_full().height(0.).grow(1.).gap(18.).show(ui, |ui| {
-                            ui.component(|ui| self.preferences(ui));
+                            component_view(|ui| self.preferences(ui)).show(ui);
                         });
                     }
                 }

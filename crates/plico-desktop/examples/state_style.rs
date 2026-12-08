@@ -147,12 +147,12 @@ impl TreeView for Experiment {
                         text(sample.label).font_size(16.).color(Color::Literal(0xd9e0ef)).show(ui);
                     });
                     let [button_paint, tab_paint, thumb_paint] = sample.paints;
-                    ui.component(|ui: &mut Ui<'_>| {
+                    component_view(|ui: &mut Ui<'_>| {
                         sample_button(ui, "Save", 120., button_paint)
-                    });
-                    ui.component(|ui: &mut Ui<'_>| {
+                    }).show(ui);
+                    component_view(|ui: &mut Ui<'_>| {
                         sample_button(ui, "Overview", 130., tab_paint)
-                    });
+                    }).show(ui);
                     column().size(100., 12.).radius(6.).background(Color::Literal(0x222632)).show(ui, |ui| {
                         canvas(thumb_paint, paint_sample).size(52., 12.).show(ui);
                     });

@@ -279,7 +279,7 @@ impl Library {
                             self.back();
                         }
                         if !self.query.is_empty()
-                            && ui.component(|ui| icon_button(ui, "Clear search", &X, false))
+                            && component_view(|ui| icon_button(ui, "Clear search", &X, false)).show(ui)
                         {
                             self.query.clear();
                         }
@@ -297,7 +297,7 @@ impl Library {
     fn sidebar(&mut self, ui: &mut Ui<'_>) {
         column().width(196.).height_full().shrink(0.).background(RAIL).padding_x(15.).padding_top(23.)
             .padding_bottom(17.).gap(7.).show(ui, |ui| {
-                ui.component(|ui| heading(ui, "LIBRARY"));
+                component_view(|ui| heading(ui, "LIBRARY")).show(ui);
                 for (filter, icon_asset) in [
                     (Filter::All, &LAYOUT_GRID),
                     (Filter::Photo, &IMAGE),
@@ -307,7 +307,7 @@ impl Library {
                     self.nav(ui, filter, icon_asset);
                 }
                 box_().height(1.).width_full().background(EDGE).margin_top(12.).margin_bottom(12.).show(ui);
-                ui.component(|ui| heading(ui, "COLLECTIONS"));
+                component_view(|ui| heading(ui, "COLLECTIONS")).show(ui);
                 for filter in [Filter::Field, Filter::Form] {
                     self.nav(ui, filter, &FOLDER);
                 }
@@ -414,20 +414,23 @@ impl Library {
                 spacer().show(ui);
                 if asset.kind == Kind::Photo {
                     if self.zoom > 1. {
-                        if ui.component(|ui| {
+                        if component_view(|ui| {
                             icon_button(ui, "Pan left", &CHEVRON_LEFT, self.pan <= 0.)
-                        }) {
+                        }).show(ui)
+                        {
                             self.pan = (self.pan - 0.2).max(0.);
                         }
-                        if ui.component(|ui| {
+                        if component_view(|ui| {
                             icon_button(ui, "Pan right", &CHEVRON_RIGHT, self.pan >= 1.)
-                        }) {
+                        }).show(ui)
+                        {
                             self.pan = (self.pan + 0.2).min(1.);
                         }
                     }
-                    if ui.component(|ui| {
+                    if component_view(|ui| {
                         icon_button(ui, "Zoom out", &ZOOM_OUT, self.zoom <= 1.)
-                    }) {
+                    }).show(ui)
+                    {
                         self.zoom_by(0.8);
                     }
                     if button(format!("{:.0}%", self.zoom * 100.)).icon(&MAXIMIZE)
@@ -436,16 +439,18 @@ impl Library {
                         self.zoom = 1.;
                         self.pan = 0.5;
                     }
-                    if ui.component(|ui| {
+                    if component_view(|ui| {
                         icon_button(ui, "Zoom in", &ZOOM_IN, self.zoom >= 4.)
-                    }) {
+                    }).show(ui)
+                    {
                         self.zoom_by(1.25);
                     }
                 }
-                if ui.component(|ui| {
+                if component_view(|ui| {
                     icon_button(ui, "Open original file", &EXTERNAL_LINK,
                         asset.path.is_none() && asset.kind == Kind::Photo)
-                }) {
+                }).show(ui)
+                {
                     self.effects.push_back(Effect::Open(asset.path.clone().unwrap_or_default()));
                 }
                 if star_button(ui, asset.favorite) {
@@ -487,10 +492,11 @@ impl Library {
                 if let Some(error) = &playback.error {
                     text(error.as_str()).font_size(12.).color(SUB).ellipsis(true).show(ui);
                 } else {
-                    if ui.component(|ui| {
+                    if component_view(|ui| {
                         icon_button(ui, if playback.paused || playback.ended { "Play" } else { "Pause" },
                             if playback.paused || playback.ended { &PLAY } else { &PAUSE }, false)
-                    }) {
+                    }).show(ui)
+                    {
                         self.toggle_video();
                     }
                     text(time_label(playback.position)).font_size(12.).color(SUB).show(ui);
@@ -503,10 +509,11 @@ impl Library {
                         self.effects.push_back(Effect::Seek(position));
                     }
                     text(time_label(duration)).font_size(12.).color(SUB).show(ui);
-                    if ui.component(|ui| {
+                    if component_view(|ui| {
                         icon_button(ui, if playback.muted { "Unmute" } else { "Mute" },
                             if playback.muted { &VOLUME_X } else { &VOLUME_2 }, false)
-                    }) {
+                    }).show(ui)
+                    {
                         self.effects.push_back(Effect::Mute(!playback.muted));
                     }
                 }
@@ -525,7 +532,7 @@ impl Library {
         let mut selected = None;
         row().height(68.).width_full().shrink(0.).padding_x(8.).gap(9.).align(Align::Center).radius(RADIUS)
             .background(PANEL).border(1., EDGE).show(ui, |ui| {
-                if ui.component(|ui| icon_button(ui, "Previous asset", &CHEVRON_LEFT, false)) {
+                if component_view(|ui| icon_button(ui, "Previous asset", &CHEVRON_LEFT, false)).show(ui) {
                     self.move_selection(false);
                 }
                 row().width(0.).grow(1.).height(56.).clip(true).align(Align::Center).gap(6.).show(ui, |ui| {
@@ -545,7 +552,7 @@ impl Library {
                         }
                     }
                 });
-                if ui.component(|ui| icon_button(ui, "Next asset", &CHEVRON_RIGHT, false)) {
+                if component_view(|ui| icon_button(ui, "Next asset", &CHEVRON_RIGHT, false)).show(ui) {
                     self.move_selection(true);
                 }
             });
@@ -581,8 +588,8 @@ impl Library {
                                 .color(GOLD).show(ui);
                         });
                         text(asset.title.as_str()).font_size(22.).weight(740).color(INK).show(ui);
-                        ui.component(line);
-                        ui.component(|ui| heading(ui, "FILE DETAILS"));
+                        component_view(line).show(ui);
+                        component_view(|ui| heading(ui, "FILE DETAILS")).show(ui);
                         property_field("Collection", asset.group).show(ui);
                         property_field("Format", asset.format.as_str()).show(ui);
                         property_field(
@@ -593,8 +600,8 @@ impl Library {
                         if asset.kind == Kind::Video {
                             property_field("Duration", time_label(asset.duration)).show(ui);
                         }
-                        ui.component(line);
-                        ui.component(|ui| heading(ui, "COLOR PALETTE"));
+                        component_view(line).show(ui);
+                        component_view(|ui| heading(ui, "COLOR PALETTE")).show(ui);
                         row().width_full().gap(5.).show(ui, |ui| {
                             for &[r, g, b] in &asset.palette {
                                 let value = u32::from_be_bytes([0, r, g, b]);
@@ -608,8 +615,8 @@ impl Library {
                                 }
                             }
                         });
-                        ui.component(line);
-                        ui.component(|ui| heading(ui, "SOURCE"));
+                        component_view(line).show(ui);
+                        component_view(|ui| heading(ui, "SOURCE")).show(ui);
                         text(asset.source()).font_size(12.).color(SUB).ellipsis(true).show(ui);
                         if asset.path.is_some()
                             && button("Copy path").icon(&COPY).ghost().height(32.).show(ui).clicked()
@@ -653,16 +660,16 @@ impl Library {
     fn draw(&mut self, ui: &mut Ui<'_>) {
         let width = ui.viewport_width();
         column().size_full().background(BG).clip(true).show(ui, |ui| {
-            ui.component(|ui| self.header(ui));
-            ui.component(line);
+            component_view(|ui| self.header(ui)).show(ui);
+            component_view(line).show(ui);
             if let Some(asset) = self.selected.and_then(|id| self.assets.iter().find(|asset| id == asset.id))
                 .cloned()
             {
-                ui.component(|ui| self.detail(ui, &asset, width));
+                component_view(|ui| self.detail(ui, &asset, width)).show(ui);
             } else {
                 row().width_full().height(0.).grow(1.).show(ui, |ui| {
-                    ui.component(|ui| self.sidebar(ui));
-                    ui.component(|ui| self.gallery(ui, width - 196.));
+                    component_view(|ui| self.sidebar(ui)).show(ui);
+                    component_view(|ui| self.gallery(ui, width - 196.)).show(ui);
                 });
             }
             if self.importing || !self.notice.is_empty() {
@@ -680,8 +687,8 @@ impl TreeView for Library {
     #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         match self.design {
-            Design::Framebank => ui.component(|ui| self.draw(ui)),
-            Design::Stillroom => ui.component(|ui| self.draw_stillroom(ui)),
+            Design::Framebank => component_view(|ui| self.draw(ui)).show(ui),
+            Design::Stillroom => component_view(|ui| self.draw_stillroom(ui)).show(ui),
         }
     }
 

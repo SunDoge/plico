@@ -155,12 +155,7 @@ impl TextBuffer {
     pub fn same_storage(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
-    pub(crate) fn invalidate(&self) {
-        self.0.lock().unwrap().revision = next_revision();
-    }
-    pub(crate) fn take_navigation(&self) -> Option<InputNavigation> {
-        self.0.lock().unwrap().navigation.pop_front()
-    }
+
     pub fn is_composing(&self) -> bool {
         !self.0.lock().unwrap().preedit.is_empty()
     }
@@ -246,10 +241,6 @@ impl TextBuffer {
     pub fn value_revision(&self) -> u64 {
         self.0.lock().unwrap().value_revision
     }
-    /// Revision of displayed content, including composition and excluding ordinary caret changes.
-    pub(crate) fn layout_revision(&self) -> u64 {
-        self.0.lock().unwrap().layout_revision
-    }
 
     /// The committed public value, layout revision and scalar anchor/head.
     #[doc(hidden)]
@@ -289,10 +280,6 @@ impl TextBuffer {
         true
     }
 
-    pub(crate) fn counters(&self) -> (u64, u64) {
-        let s = self.0.lock().unwrap();
-        (s.value_revision, s.submitted)
-    }
     /// Read ordinary text. Secret buffers refuse to return a plain String.
     pub fn text(&self) -> Option<String> {
         let s = self.0.lock().unwrap();

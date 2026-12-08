@@ -2,8 +2,7 @@
 
 `plico_renderer::testing` provides shared input commands, clipboard simulation
 and native-menu helpers for any `FrameSource`. Use `plico_tree::TreeTester` for
-Tree views with a virtual clock. The v1 `Tester<V: HostView>` remains in
-`plico_runtime::testing` for its existing regression suite.
+Tree views with a virtual clock.
 
 ## Run the test suites
 
@@ -26,7 +25,7 @@ point as TypeScript component tests.
 | `bun run test:rust -- -p <crate>` | Run a Cargo test selection with workspace defaults and fail if it executes zero tests |
 | `bun run test:core` | Framework boundaries, renderer-independent Rust targets, and headless runtime interactions |
 | `bun run test:desktop` | Native text, renderer, desktop widgets, Gallery navigation, and AccessKit |
-| `bun run test:workspace` | Workspace unit, integration, and doc tests, excluding the optional LVGL, FLTK, and Bevy SDKs |
+| `bun run test:workspace` | Workspace unit, integration, and doc tests, excluding the optional LVGL and Bevy SDKs |
 | `bun run test:recipes` | Type-checked recipe authoring and generation |
 | `bun run test:gallery` | Build the native addon, then exercise registered previews and parameter matrices |
 | `bun run test:gpu` | Renderer pixel tests and Gallery screenshots on a working wgpu adapter |
@@ -113,8 +112,6 @@ to seed a paste and `ui.clipboard()` to inspect text copied by the app.
 `ui.setClipboardData(data)` and `ui.clipboardData()` carry HTML, named MIME
 byte arrays, RGBA pixels and file paths alongside plain text. Keyboard
 shortcuts and native edit-menu commands share the session's clipboard.
-Rust tests can opt in with `Tester::with_clipboard(view, width, height)`.
-`Tester::new` leaves host effects available through `take_effect`.
 
 Use `ui.controls()` to inspect the exposed tree in source order. For example,
 `ui.controls("button").map(node => node.label)` gives the buttons available
@@ -174,56 +171,31 @@ checkFrames(
 
 ## Rust tests
 
+Use `TreeTester` for input, retained semantics and virtual time.
+
 ```rust,ignore
-use plico_runtime::testing::{Command, Tester};
-let mut ui = Tester::new(MyView::default(), 820, 480)?;
-ui.execute(Command::Click {
-    role: "button".into(), label: "Increment".into(), occurrence: None,
-})?;
+use plico_tree::{Size, TreeTester};
+let mut ui = TreeTester::with_viewport(MyView::default(), Size::new(820., 480.));
+ui.click_button("Increment");
 assert_eq!(ui.view().count, 1);
-ui.execute(Command::Focus {
-    role: "button".into(), label: "Increment".into(), occurrence: None,
-})?;
-ui.execute(Command::Key { key: "Enter".into() })?;
-assert_eq!(ui.view().count, 2);
-ui.advance(std::time::Duration::from_millis(200))?;
-ui.resize(1000, 640)?;
-let semantics = ui.snapshot();
-let declarations = ui.declarations();
-let retained_layout = ui.placed_nodes();
+ui.advance(std::time::Duration::from_millis(200));
+let semantics = ui.semantics();
 ```
-
-For ordinary interaction tests, the MyGO-style name-based helpers use the same
-semantic tree and real hit-testing path:
-
-```rust,ignore
-use plico_runtime::testing::Tester;
-let mut ui = Tester::new(MyView::default(), 820, 480)?;
-assert!(ui.has_text("Count:"));
-ui.click("Increment")?;
-ui.drag_by("Move tile", 24.0, 12.0)?;
-ui.type_text("hello")?;
-ui.key("Enter")?;
-```
-
-`find` and the pointer helpers reject ambiguous names. A control and its static
-text child sharing one accessible name resolve to the control; two independent
-controls with the same name still require a role/occurrence query.
 
 ### Feedback while developing a desktop component
 
 Express the reported failure as an observable rule before changing the implementation.
-For a state transition, send the real input through `Tester` and assert both the
+For a state transition, send the real input through `TreeTester` and assert both the
 application value and its exposed control state. For a scrolling or animation
-bug, use `Tester::check_frames` to check a relationship between consecutive
-semantic snapshots. Return a message with the measured values when it fails.
+bug, advance virtual time with `TreeTester::advance` and assert the relationship
+between consecutive semantic snapshots. Return a message with the measured values when it fails.
 The driver reports the first failing frame and elapsed virtual time.
 
 Add user-facing widget regressions to the Bun Gallery suite. The TypeScript
 tests send input and assert both the bound Rust values and the semantic state.
 When a preview cannot reproduce the scenario, add a small typed fixture under
 `apps/gallery-bun-tests/src/components` and keep the assertions in TypeScript.
-Use `crates/plico-runtime/tests` for runtime contracts that inspect Rust internals.
+Use `crates/plico-tree/tests` for runtime contracts that inspect Rust internals.
 
 ```sh
 bun run build:test-addon
@@ -322,46 +294,9 @@ Targets use exposed semantic roles and labels. Missing and ambiguous targets
 are errors; repeated labels in click/focus commands require a zero-based `occurrence`. Disabled actions
 are rejected. Declaration errors surface directly. Set explicit focus before a
 keyboard test rather than assuming an OS restored focus in a particular way.
-Key commands represent key-down events with no modifiers; specialized modifier,
-keyup or pointer tests can use `Tester::dispatch_event` with a typed `UiEvent`.
-
-`Tester::view` exposes immutable application state for assertions;
-`Tester::update_view` mutates it, requests a rebuild and settles the resulting
-frame as one operation. The driver keeps its concrete `Source`, Engine and
-Adapter private. `with_capture_source` gives an offscreen renderer access to the
-current viewport and frame source. Structural tests use `placed_nodes`, `theme`, `declarations`
-and `snapshot` instead of reaching into retained runtime storage.
-The virtual clock advances only when the test asks it to; `advance` uses one
-runtime frame, not a simulated series of OS vsync events.
-
-## Incremental cache oracle
-
-`DifferentialTester<V: HostView + Clone>` keeps one long-lived incremental
-runtime. After every command, resize, clock advance or settle operation it also
-creates a cold runtime from the initial view and replays the complete operation
-log. It compares declarations, semantics, retained layout, representative
-hit-tests and logical Scene commands:
-
-```rust,ignore
-use plico_runtime::testing::{Command, DifferentialTester};
-let mut ui = DifferentialTester::new(MyCloneableView::default(), 820, 480)?;
-ui.execute(Command::PointerClick {
-    role: "button".into(),
-    label: "Add row".into(),
-    occurrence: None,
-})?;
-ui.resize(1000, 640)?;
-ui.advance(std::time::Duration::from_millis(100))?;
-ui.settle()?;
-```
-
-This is deliberately an expensive correctness oracle for focused regression
-tests, not the default recipe runner or a benchmark. Arbitrary `update_view`
-closures are not accepted because a closure cannot be replayed; expose the
-state change as a deterministic UI command or application-owned test action.
-Scene comparison excludes process-global font blob IDs and other allocation
-identity. GPU pixel tests remain the stronger oracle for rasterization,
-backdrop effects and platform fonts.
+Key commands represent key-down events with no modifiers. Use typed
+`UiEvent` sequences for more specialized input. The test driver advances the
+virtual clock explicitly.
 
 For GPU pixel assertions and offline screenshots, the native `wgpu` feature
 provides a high-level capture helper. It owns the `Scene`/`TextContext` setup,
@@ -399,11 +334,11 @@ For JSON fixture state, scripted commands and virtual-time screenshots, use [sce
 
 Pointer commands use window-logical coordinates: `{"action":"pointer_move","x":675,"y":480}`
 and `{"action":"pointer_leave"}`. They travel through the runtime's normal pointer event path,
-including hover and `UiContext::pointer_position()`, without moving the OS cursor.
+including hover and `Ui::pointer_position()`, without moving the OS cursor.
 Invalid non-finite coordinates from Rust callers return `Error::PointerPosition`.
 
 The runtime redeclares on pointer movement only when the current UI declaration reads
-`cx.pointer_position()`. Removing that read restores idle behavior for otherwise unchanged views.
+`ui.pointer_position()`. Removing that read restores idle behavior for otherwise unchanged views.
 
 ## Native audio output
 

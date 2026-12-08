@@ -186,7 +186,7 @@ fn is_widget_declaration(method: &str) -> bool {
 
 fn ui_callback_parameter(method: &str, argument: usize) -> Option<usize> {
     match (method, argument) {
-        ("scope" | "component", 0)
+        ("scope", 0)
         | (
             "memo" | "container" | "timeline" | "provide" | "keyed" | "tooltip_layer"
             | "with_parent" | "with_label_style",
@@ -279,16 +279,6 @@ impl VisitMut for ComponentCalls {
             };
             self.visit_argument(argument, ui_parameter);
         }
-        if method != "component" || call.args.len() != 1 || !ui_receiver {
-            return;
-        }
-        let site = self.site();
-        let runtime = &self.runtime;
-        if let Some(arg @ Expr::Closure(_)) = call.args.first_mut() {
-            *arg = parse_quote!(#runtime::component_view(#arg));
-        }
-        call.method = Ident::new("__mount_component", call.method.span());
-        call.args.push(site);
     }
 
     fn visit_expr_closure_mut(&mut self, closure: &mut ExprClosure) {

@@ -198,7 +198,7 @@ jobs:
       - name: Check X11 clipboard ownership and lazy transfer
         run: bun test --check ./tests/bun/linux.test.ts -t "x11-.*clipboard"
       - name: Lint the mainline without optional backend SDKs
-        run: cargo clippy --locked --profile ci --workspace --exclude plico-lvgl --exclude lvgl-esp32p4 --exclude plico-fltk --exclude plico-bevy --features backend-settings/wgpu,plico-shell/global-hotkeys --all-targets -- -D warnings
+        run: cargo clippy --locked --profile ci --workspace --exclude plico-lvgl --exclude lvgl-esp32p4 --exclude plico-bevy --features backend-settings/wgpu,plico-shell/global-hotkeys --all-targets -- -D warnings
       # The optional Bevy adapter is checked as a library. Do not pull its PBR
       # example/test dependency graph into every workspace Clippy invocation.
       - name: Check the Bevy plugin library

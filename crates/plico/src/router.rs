@@ -1,37 +1,12 @@
-//! Typed navigation history and a retained page host for multi-page applications.
-//!
-//! `Router` lives in an ordinary application struct. Besides bounded
-//! back/forward history, [`Router::view`] gives every history entry a stable page
-//! identity, keeps nearby pages mounted without rebuilding them, and owns the
-//! entering/leaving presentation. Application state remains ordinary Rust.
-//!
-//! ```ignore
-//! enum Page { Home, Settings }
-//! struct App { router: Router<Page> }
-//! impl View for App {
-//!     fn show(&mut self, cx: &mut UiContext) {
-//!         self.router.view().show(cx, |cx, page| match page {
-//!             Page::Home => home(cx),
-//!             Page::Settings => settings(cx),
-//!         });
-//!     }
-//! }
-//! ```
+//! Typed navigation history shared by the retained Tree router.
 mod history;
-mod page;
 mod predictive;
-use page::{PageVisual, declare_page, stack_pages};
 pub use predictive::BackGesture;
-pub(crate) use predictive::PredictiveBack;
 
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::{Display, Entity, KeyEvent, Modifiers, Position, Shortcut, UiContext, widgets::column};
-
-const KEPT_PAGE_COUNT: usize = 10;
-const SLIDE_TIME: std::time::Duration = std::time::Duration::from_millis(250);
-const FADE_TIME: std::time::Duration = std::time::Duration::from_millis(150);
+use crate::{KeyEvent, Modifiers, Shortcut};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RouterTransition {
@@ -57,7 +32,6 @@ struct PageRef<Route> {
 struct RouterRuntime {
     page_ids: Arc<Vec<u64>>,
     next_page_id: u64,
-    generation: u64,
     direction: i8,
 }
 impl Default for RouterRuntime {
@@ -65,20 +39,9 @@ impl Default for RouterRuntime {
         Self {
             page_ids: Arc::default(),
             next_page_id: 1,
-            generation: 0,
             direction: 0,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct PageHostState<Route> {
-    generation: u64,
-    shown: PageRef<Route>,
-    leaving: Option<PageRef<Route>>,
-    direction: i8,
-    mounted: Vec<u64>,
-    focus: Vec<(u64, Entity)>,
 }
 
 /// One owned declaration snapshot. It deliberately does not borrow the
@@ -86,13 +49,9 @@ struct PageHostState<Route> {
 #[must_use = "call .show(...) to declare the routed page"]
 pub struct RouterView<Route> {
     current: PageRef<Route>,
-    previous: Option<PageRef<Route>>,
     history: Arc<Vec<u64>>,
     cursor: usize,
-    generation: u64,
     direction: i8,
-    transition: RouterTransition,
-    animation: Option<crate::Animation>,
     label: Option<String>,
 }
 
@@ -203,7 +162,6 @@ impl<Route: Copy + Eq> Router<Route> {
     }
 
     fn navigated(&mut self, direction: i8) {
-        self.runtime.generation = self.runtime.generation.wrapping_add(1);
         self.runtime.direction = direction.signum();
     }
 
@@ -221,16 +179,9 @@ impl<Route: Copy + Eq> Router<Route> {
         };
         RouterView {
             current,
-            previous: self.cursor.checked_sub(1).map(|index| PageRef {
-                id: self.runtime.page_ids[index],
-                route: self.history[index],
-            }),
             history: self.runtime.page_ids.clone(),
             cursor: self.cursor,
-            generation: self.runtime.generation,
             direction: self.runtime.direction,
-            transition: self.transition,
-            animation: self.animation,
             label: self.title().map(str::to_owned),
         }
     }
@@ -331,263 +282,12 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
         self.direction
     }
 
-    /// Keep the nearest previously declared neighbors. Prefer the earlier entry on a tie.
-    /// The two visible slide layers are declared separately from these ten hidden pages.
-    fn nearest_mounted(&self, mounted: &[u64], sliding: Option<u64>) -> Vec<u64> {
-        let mut earlier = self.history[..self.cursor].iter().rev();
-        let mut later = self.history[self.cursor + 1..].iter();
-        let distances = earlier.len().max(later.len());
-        (0..distances)
-            .flat_map(|_| [earlier.next(), later.next()])
-            .flatten()
-            .copied()
-            .filter(|id| Some(*id) != sliding && mounted.contains(id))
-            .take(KEPT_PAGE_COUNT)
-            .collect()
-    }
-
     /// Name the current page for assistive technology. The name is announced
     /// on navigation when focus stays outside the router.
     pub fn page_label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
     }
-
-    /// Declare the current page and, while navigation motion is active, the
-    /// inert page leaving it. The closure may run twice during a transition;
-    /// hidden history pages retain their committed trees without calling it.
-    pub fn show(self, cx: &mut UiContext<'_>, mut build: impl FnMut(&mut UiContext<'_>, Route)) {
-        let current = self.current;
-        let state = cx.state(|| PageHostState {
-            generation: self.generation,
-            shown: current,
-            leaving: None,
-            direction: 0,
-            mounted: Vec::new(),
-            focus: Vec::new(),
-        });
-        let mut host = state.get();
-        let previous_leaving = host.leaving;
-        let switched = host.generation != self.generation || host.shown.id != current.id;
-        let outgoing = (host.shown.id != current.id).then_some(host.shown);
-        if switched {
-            let direction = match self.transition {
-                RouterTransition::Auto => 0,
-                RouterTransition::Slide => {
-                    if self.direction == 0 {
-                        1
-                    } else {
-                        self.direction
-                    }
-                }
-                RouterTransition::Fade | RouterTransition::None => 0,
-            };
-            host.leaving = outgoing;
-            host.shown = current;
-            host.generation = self.generation;
-            host.direction = direction;
-        }
-        let reduce_motion = cx.display_preferences().reduce_motion;
-        if reduce_motion || self.transition == RouterTransition::None {
-            host.leaving = None;
-        }
-
-        column(cx)
-            .position(Position::Relative)
-            .width_percent(100.)
-            .min_width(0.)
-            .min_height(0.)
-            .grow(1.)
-            .clip(true)
-            .children(|cx| {
-                let predictive = predictive::presentation(
-                    cx,
-                    self.transition == RouterTransition::Auto && !reduce_motion,
-                    self.previous,
-                    switched,
-                    self.direction < 0 && host.leaving.is_some(),
-                );
-                if predictive.resume.is_some() {
-                    host.direction = -1;
-                }
-                let preview = predictive.preview;
-                if switched && host.leaving.is_some() {
-                    cx.jump("router.page", predictive.resume.unwrap_or(0.));
-                }
-                let progress = if host.leaving.is_some() {
-                    let duration = if host.direction == 0 {
-                        FADE_TIME
-                    } else {
-                        SLIDE_TIME
-                    };
-                    let animation = self.animation.unwrap_or_else(|| {
-                        crate::Animation::tween(duration, crate::Easing::EaseOut)
-                    });
-                    let progress = cx.animate_to("router.page", 1., animation).clamp(0., 1.);
-                    if cx.settled("router.page") {
-                        host.leaving = None;
-                        1.
-                    } else {
-                        progress
-                    }
-                } else {
-                    1.
-                };
-
-                // Read the previous page before declaring hidden or inert pages.
-                // With reduced motion it may never be declared as an exit.
-                if let Some(page) = outgoing
-                    && let Some(entity) = route_page_entity(cx, page.id)
-                    && let Some(focused) = cx.engine.focused_within_entity(entity)
-                {
-                    remember_focus(&mut host.focus, page.id, focused);
-                }
-                let focused = cx.engine.focused();
-                let move_focus = switched
-                    && focused.is_none_or(|entity| {
-                        cx.engine.node(entity).is_none()
-                            || cx.engine.focused_within_entity(cx.parent).is_some()
-                            || std::iter::successors(Some(entity), |&entity| {
-                                cx.engine.parent(entity)
-                            })
-                            .any(|ancestor| {
-                                cx.engine
-                                    .node(ancestor)
-                                    .is_some_and(|node| node.kind == crate::Kind::Overlay)
-                            })
-                    });
-                let leaving = host.leaving;
-                let sliding = leaving.is_some() && host.direction != 0;
-                let sliding_id = leaving.filter(|_| sliding).map(|page| page.id);
-                if switched || previous_leaving != leaving {
-                    host.mounted = self.nearest_mounted(&host.mounted, sliding_id);
-                }
-                for &id in &host.mounted {
-                    if id == current.id
-                        || Some(id) == sliding_id
-                        || preview.is_some_and(|(page, _)| page.id == id)
-                    {
-                        continue;
-                    }
-                    column(cx).key(id).display(Display::None).children(|cx| {
-                        cx.engine.retain_exiting_children(cx.parent);
-                    });
-                }
-
-                let width = cx.layout_size().map_or(cx.viewport_width(), |size| size[0]);
-                let end = if cx.inherited.layout.direction == crate::Direction::Rtl {
-                    -width
-                } else {
-                    width
-                };
-                let label = self.label.as_deref();
-                let current_page = match (host.direction, leaving, preview) {
-                    (_, None, Some((previous, at))) => stack_pages(
-                        cx,
-                        [previous, current],
-                        true,
-                        label,
-                        1. - at,
-                        end,
-                        &mut build,
-                    ),
-                    (direction, Some(leaving), _) if direction != 0 => {
-                        remember_mounted(&mut host.mounted, leaving.id);
-                        if direction < 0 {
-                            stack_pages(
-                                cx,
-                                [current, leaving],
-                                false,
-                                label,
-                                1. - progress,
-                                end,
-                                &mut build,
-                            )
-                        } else {
-                            stack_pages(
-                                cx,
-                                [leaving, current],
-                                true,
-                                label,
-                                progress,
-                                end,
-                                &mut build,
-                            )
-                        }
-                    }
-                    (0, Some(_), _) => declare_page(
-                        cx,
-                        current,
-                        label,
-                        PageVisual {
-                            opacity: progress,
-                            ..PageVisual::current()
-                        },
-                        &mut build,
-                    ),
-                    _ => declare_page(cx, current, label, PageVisual::current(), &mut build),
-                };
-                remember_mounted(&mut host.mounted, current.id);
-
-                // Respect focus outside the page host and focus explicitly
-                // requested while constructing the incoming page.
-                if switched
-                    && move_focus
-                    && cx.engine.focus_request.is_none()
-                    && cx.engine.autofocus_request.is_none()
-                {
-                    let recalled = recalled_focus(&host.focus, current.id).filter(|&entity| {
-                        cx.engine.nodes.get(entity).is_some_and(|node| {
-                            node.touched == cx.engine.epoch
-                                && !node.style.disabled
-                                && !node.style.checkbox_read_only
-                        }) && std::iter::successors(Some(entity), |&entity| {
-                            cx.engine.parent(entity)
-                        })
-                        .any(|ancestor| ancestor == current_page)
-                    });
-                    cx.engine.request_focus(recalled.unwrap_or(current_page));
-                } else if switched
-                    && !move_focus
-                    && cx.engine.focus_request.is_none()
-                    && let Some(label) = self.label.as_deref()
-                {
-                    cx.announce(label);
-                }
-            });
-
-        host.focus.retain(|(id, _)| host.mounted.contains(id));
-        state.commit(host);
-    }
-}
-
-fn route_page_entity(cx: &UiContext<'_>, id: u64) -> Option<Entity> {
-    let parent = cx.engine.nodes.get(cx.parent)?;
-    parent.children.iter().copied().find(|&entity| {
-        cx.engine.nodes.get(entity).is_some_and(|node| {
-            node.identity.key == crate::Key::from(id) && node.identity.scope == cx.scope
-        })
-    })
-}
-
-fn remember_mounted(mounted: &mut Vec<u64>, id: u64) {
-    if !mounted.contains(&id) {
-        mounted.push(id);
-    }
-}
-
-fn remember_focus(focus: &mut Vec<(u64, Entity)>, id: u64, entity: Entity) {
-    if let Some((_, old)) = focus.iter_mut().find(|(page, _)| *page == id) {
-        *old = entity;
-    } else {
-        focus.push((id, entity));
-    }
-}
-
-fn recalled_focus(focus: &[(u64, Entity)], id: u64) -> Option<Entity> {
-    focus
-        .iter()
-        .find_map(|(page, entity)| (*page == id).then_some(*entity))
 }
 
 #[cfg(test)]

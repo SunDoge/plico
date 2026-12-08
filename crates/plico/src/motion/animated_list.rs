@@ -1,8 +1,7 @@
 //! Keyed one-dimensional layout motion based on MyGO ui/transition.go
 //! (2b2ff53d, MIT): move surviving items, collapse entries and retain exits.
 use super::{Animation, ValueChannel};
-use crate::UiContext;
-use std::{cell::RefCell, collections::HashMap, hash::Hash, time::Duration};
+use std::{collections::HashMap, hash::Hash, time::Duration};
 
 /// Presentation of one keyed row or column in logical pixels along the list axis.
 #[derive(Clone, Copy, Debug)]
@@ -124,36 +123,6 @@ impl<K: Copy + Eq + Hash> ListState<K> {
             });
         }
         (total, active)
-    }
-}
-
-impl UiContext<'_> {
-    /// Animate ordered business keys and their measured or known extents on one
-    /// axis. The callback gets the container extent and presentation of each
-    /// item, including removed keys until their exit completes. Initial items
-    /// appear immediately. Retargets sample the injected clock before changing
-    /// destination. Supply row spacing as part of its extent.
-    pub fn animated_list<K: Copy + Eq + Hash + 'static, R>(
-        &mut self,
-        key: &'static str,
-        targets: impl IntoIterator<Item = (K, f32)>,
-        animation: Animation,
-        build: impl FnOnce(&mut Self, f32, &[ListItemFrame<K>]) -> R,
-    ) -> R {
-        animation.validate();
-        let state = self.channel_state(7, key, || RefCell::new(ListState::<K>::default()));
-        let slot = state.read();
-        let mut state = slot.borrow_mut();
-        let (extent, active) = state.sample(
-            targets,
-            self.now(),
-            animation,
-            self.display_preferences().reduce_motion,
-        );
-        if active {
-            self.request_animation_frame();
-        }
-        build(self, extent, &state.frames)
     }
 }
 

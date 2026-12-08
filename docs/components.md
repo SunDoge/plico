@@ -1,5 +1,7 @@
 # Context 与独立组件
 
+> 历史记录。本文描述已移除的第一代声明 API。当前写法见 [Tree 组件与布局](tree.md)。
+
 Plico 的主要入口是 Context 首参的普通函数，不要求组件实现统一 Widget trait。
 
 ```rust

@@ -26,7 +26,6 @@
 | [Crate 命名与迁移](crate-names.md) | Vello 后端、Web host 与 Web demo 的新名称及外部应用迁移 |
 | [架构与后端边界](architecture.md) | 节点身份、保留存储、声明协调、Wabou 与 Bevy |
 | [egui 原生控件后端](egui.md) | Plico 声明、Taffy 外部布局与 egui 文字/控件，替代 Scene 回放实验 |
-| [FLTK + Taffy 后端实验](fltk.md) | 相同设置页、原生控件复用、输入回传与 Linux 开销对照 |
 | [Bevy plugin](bevy.md) | 共享 GPU 的 3D 场景覆盖层、输入桥接和透明 UI 纹理 |
 | [LVGL 最小后端实验](lvgl.md) | LVGL 原生控件、相同声明 API、对象复用与点击回传 |
 | [NSH 最小后端实验](nsh.md) | NSH element 投影、自带 Taffy/原生文字与 Entity 事件回传 |

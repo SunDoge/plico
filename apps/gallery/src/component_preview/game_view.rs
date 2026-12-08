@@ -2,11 +2,10 @@
 //! @family Games
 
 use plico::drawing::{Drawing, Rect, Shape};
-use plico_game::{Game, Input, RATE};
+use plico_game::{Game, GameClock, Input};
 use plico_tree::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
 
 #[derive(Default)]
 struct Flight {
@@ -72,36 +71,10 @@ impl Game for Flight {
     }
 }
 
-#[derive(Default)]
-struct Timing {
-    last: Option<Duration>,
-    lag: Duration,
-}
-
-impl Timing {
-    fn advance(&mut self, game: &mut impl Game, input: &mut Input, now: Duration) -> f64 {
-        let rate = match game.rate() {
-            0 => RATE,
-            r => r,
-        };
-        let step = Duration::from_nanos((1_000_000_000 / u64::from(rate)).max(1));
-        if let Some(last) = self.last {
-            self.lag += now.saturating_sub(last).min(Duration::from_millis(250));
-        }
-        self.last = Some(now);
-        while self.lag >= step {
-            game.update(input);
-            input.step();
-            self.lag -= step;
-        }
-        self.lag.as_secs_f64() / step.as_secs_f64()
-    }
-}
-
 struct GameSession {
     flight: Rc<RefCell<Flight>>,
     input: Rc<RefCell<Input>>,
-    timing: Timing,
+    timing: GameClock,
 }
 
 impl Default for GameSession {
@@ -111,7 +84,7 @@ impl Default for GameSession {
         Self {
             flight: Rc::new(RefCell::new(Flight::default())),
             input: Rc::new(RefCell::new(input)),
-            timing: Timing::default(),
+            timing: GameClock::default(),
         }
     }
 }

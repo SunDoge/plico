@@ -2,7 +2,7 @@
 //! Source revision e0eeeedb1cd0d2767265d65e5ef8174eb8c93f01.
 //! See third_party/glass-reflection-android-LICENSE.
 
-use crate::{Color, ShaderAsset, Theme, UiContext};
+use crate::{Color, ShaderAsset, Theme};
 use std::time::Duration;
 
 const GRID: usize = 7;
@@ -119,18 +119,6 @@ impl ClothMotion {
     pub fn is_active(&self) -> bool {
         self.last.is_some()
     }
-
-    /// Advance on the UI clock, honour reduced motion, and request frames while active.
-    pub fn update(&mut self, cx: &mut UiContext, pointer: Option<[f32; 2]>, size: [f32; 2]) {
-        if cx.display_preferences().reduce_motion {
-            *self = Self::default();
-        } else {
-            self.advance(cx.now(), pointer, size);
-            if self.is_active() {
-                cx.request_animation_frame();
-            }
-        }
-    }
 }
 
 /// Geometry and appearance for a centered cloth surface. All lengths are logical pixels.
@@ -240,37 +228,6 @@ impl ClothSurface {
         }
         values
     }
-}
-
-/// Draw content in a clipped sheet, then deform it with the scene-backed cloth material.
-/// The parent establishes a coordinate space of the configured stage size.
-/// Input hit testing follows the undeformed layout, including during a drag.
-#[crate::component]
-pub fn cloth_surface(
-    cx: &mut UiContext,
-    surface: ClothSurface,
-    motion: &ClothMotion,
-    content: impl FnOnce(&mut UiContext),
-) {
-    let Some(ClothRender {
-        stage,
-        sheet,
-        values,
-    }) = surface.render(motion, &cx.theme())
-    else {
-        return;
-    };
-    super::column(cx)
-        .absolute((stage[0] - sheet[0]) * 0.5, (stage[1] - sheet[1]) * 0.5)
-        .width(sheet[0])
-        .height(sheet[1])
-        .clip(true)
-        .children(content);
-    super::shader(cx, &ClothSurface::shader())
-        .absolute(0., 0.)
-        .width(stage[0])
-        .height(stage[1])
-        .values(&values);
 }
 
 #[cfg(test)]

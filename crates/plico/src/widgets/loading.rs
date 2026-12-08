@@ -1,7 +1,7 @@
 //! Loading indicators ported from MyGO plugins/loading at 2b2ff53d.
 //! See licenses/MyGo-MIT.txt and licenses/Loading-dev-MIT.md.
-use crate::{Color, UiContext, WidgetRole, drawing::Drawing, widgets::column};
-use std::{cell::Cell, time::Duration};
+use crate::{Color, drawing::Drawing};
+use std::time::Duration;
 
 mod catalog;
 mod draw;
@@ -113,49 +113,8 @@ impl LoadingClock {
     }
 }
 
-/// Declare an indeterminate progress indicator with an accessible label.
-pub fn loading_indicator(
-    cx: &mut UiContext,
-    kind: LoadingKind,
-    label: &str,
-    options: LoadingOptions,
-) {
-    let h = options.height();
-    column(cx)
-        .width(h * kind.aspect() as f32)
-        .height(h)
-        .shrink(0.)
-        .semantic_role(WidgetRole::ProgressBar)
-        .aria_label(label)
-        .children(|cx| kind.paint(cx, options));
-}
 impl LoadingKind {
-    /// Paint into the current layout container. The indicator keeps its
-    /// aspect ratio and centers in the space allocated by the layout.
-    pub fn paint(self, cx: &mut UiContext, options: LoadingOptions) {
-        let now = cx.now();
-        let timer = cx.state(|| Cell::new(LoadingClock::new(now)));
-        let timer = timer.read();
-        let mut state = timer.get();
-        state.set_paused(now, options.paused);
-        let elapsed = state.elapsed(now);
-        timer.set(state);
-        let still = cx.display_preferences().reduce_motion;
-        if !cx.presentation_visible() {
-            return;
-        }
-        let h = options.height();
-        let [w, h] = cx.layout_size().unwrap_or([h * self.aspect() as f32, h]);
-        if !options.paused && !still {
-            cx.draw_animated_into(move |now, drawing| {
-                let elapsed = state.elapsed(now);
-                self.draw_into(f64::from(w), f64::from(h), elapsed, false, options, drawing);
-            });
-        } else {
-            cx.draw(self.drawing(f64::from(w), f64::from(h), elapsed, still, options));
-        }
-    }
-
+    #[cfg(test)]
     fn drawing(
         self,
         width: f64,

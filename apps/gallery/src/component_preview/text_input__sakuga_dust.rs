@@ -4,5 +4,5 @@ use plico_tree::prelude::*;
 
 #[component]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.component(crate::sakuga::retained_input_demo);
+    component_view(crate::sakuga::retained_input_demo).show(ui);
 }

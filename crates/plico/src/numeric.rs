@@ -252,21 +252,6 @@ pub(crate) fn decimal_places(value: f64) -> u32 {
     (fraction as i32 - exponent.parse::<i32>().expect("scientific exponent")).max(0) as u32
 }
 
-/// Keep queued step actions ordered so each can clamp independently.
-pub(crate) fn editor_steps(
-    buffer: &crate::TextBuffer,
-    response: crate::InputResponse,
-) -> impl Iterator<Item = i32> + '_ {
-    response
-        .navigation()
-        .into_iter()
-        .chain(std::iter::from_fn(|| buffer.take_navigation()))
-        .filter_map(|navigation| match navigation {
-            crate::InputNavigation::Previous => Some(1),
-            crate::InputNavigation::Next => Some(-1),
-            _ => None,
-        })
-}
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub struct SliderResponse {
     changed: bool,
@@ -276,14 +261,6 @@ pub struct SliderResponse {
     pressed: bool,
 }
 impl SliderResponse {
-    pub(crate) const fn new(changed: bool, value: f64, high: Option<f64>, pressed: bool) -> Self {
-        Self {
-            changed,
-            value,
-            high,
-            pressed,
-        }
-    }
     pub const fn pressed(self) -> bool {
         self.pressed
     }
@@ -298,7 +275,7 @@ impl SliderResponse {
     }
 }
 
-/// Result from a composed [`crate::UiContext::value_control`].
+/// Result from a composed numeric value control.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValueControlResponse<R> {
     pub inner: R,
@@ -309,21 +286,6 @@ pub struct ValueControlResponse<R> {
     focused: bool,
 }
 impl<R> ValueControlResponse<R> {
-    pub(crate) const fn new(
-        inner: R,
-        input: bool,
-        changed: bool,
-        value: f64,
-        focused: bool,
-    ) -> Self {
-        Self {
-            inner,
-            input,
-            changed,
-            value,
-            focused,
-        }
-    }
     pub const fn input(&self) -> bool {
         self.input
     }

@@ -42,9 +42,7 @@ impl<T> Arena<T> {
     pub fn iter(&self) -> impl Iterator<Item = (Entity, &T)> {
         self.slots.iter()
     }
-    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (Entity, &mut T)> {
-        self.slots.iter_mut()
-    }
+
     pub fn len(&self) -> usize {
         self.slots.len()
     }

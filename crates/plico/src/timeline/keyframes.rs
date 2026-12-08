@@ -1,7 +1,7 @@
 //! Scalar keyframe playback following MyGO ui/motion.go at 2b2ff53d (MIT).
 use super::{REPEAT_FOREVER, playhead};
-use crate::{Easing, UiContext};
-use std::{cell::RefCell, time::Duration};
+use crate::Easing;
+use std::time::Duration;
 
 /// A timed value. The easing belongs to the segment arriving at this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -140,32 +140,6 @@ fn validate(frames: &[Keyframe], options: KeyframeOptions) {
         options.repeat >= REPEAT_FOREVER,
         "invalid keyframe repeat count"
     );
-}
-
-impl UiContext<'_> {
-    /// Play a retained sequence on the frame clock. Frames are captured when
-    /// the run begins. Change `options.run` to replace them without a jump.
-    pub fn keyframes(
-        &mut self,
-        key: &'static str,
-        frames: &[Keyframe],
-        options: KeyframeOptions,
-    ) -> f32 {
-        validate(frames, options);
-        let now = self.now();
-        let reduced = self.display_preferences().reduce_motion;
-        let state = self.channel_state(6, key, || {
-            RefCell::new(KeyframePlayback::begin(now, frames, options))
-        });
-        let state = state.read();
-        let (value, deadline) = state.borrow_mut().update(now, frames, options, reduced);
-        match deadline {
-            Some(at) if at > now => self.request_rebuild_at(at),
-            Some(_) => self.request_animation_frame(),
-            None => {}
-        }
-        value
-    }
 }
 
 #[cfg(test)]

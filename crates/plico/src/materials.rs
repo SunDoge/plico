@@ -1,10 +1,7 @@
 //! Renderer-independent material declarations and reusable elevation tokens.
 //! GPU resource ownership stays in the renderer. Enabled glass requires a backend
 //! that supports WGSL backdrop effects (currently wgpu); disabled glass is opaque.
-use crate::{
-    BoxShadow, Color, Style, Theme, UiContext,
-    widgets::{column, shader},
-};
+use crate::{BoxShadow, Color, Theme};
 
 static LIQUID_GLASS: crate::ShaderAsset =
     crate::shader_asset!("../assets/materials/liquid_glass.wgsl")
@@ -54,12 +51,13 @@ pub enum GlassStyle {
 /// so text and controls remain sharp. The container's radius supplies its shape.
 ///
 /// ```
-/// use plico::{Engine, prelude::*};
-/// Engine::default().frame_declarations(|cx| {
-///     column(cx).width(240.).padding(20).radius(18.)
-///         .material(LiquidGlass::default()).elevation(Elevation::PANEL)
-///         .children(|cx| { text(cx, "On glass"); });
-/// }).unwrap();
+/// use plico::{DisplayPreferences, LiquidGlass};
+///
+/// let material = LiquidGlass::regular().follow_preferences(DisplayPreferences {
+///     reduce_transparency: true,
+///     ..DisplayPreferences::default()
+/// });
+/// assert!(!material.enabled);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LiquidGlass {
@@ -111,11 +109,8 @@ impl Default for LiquidGlass {
 #[derive(Clone, Copy)]
 pub(crate) enum GlassFace {
     Trigger,
-    Panel,
-    Card,
     SelectPanel,
     MorphPanel,
-    SlideThumb(f32),
     ControlLens(f32),
     ClearButton { growth: [f32; 2], press: f32 },
     Group(bool),
@@ -354,7 +349,7 @@ impl LiquidGlass {
     fn resolve_surface(
         self,
         theme: &Theme,
-        viewport: [f32; 2],
+        _viewport: [f32; 2],
         [radius, corner_smoothing]: [f32; 2],
         feedback: Option<[f32; 2]>,
         droplet: Option<Droplet>,
@@ -370,11 +365,8 @@ impl LiquidGlass {
             / 255.;
         let style = match face {
             Some(GlassFace::Trigger) => 4.,
-            Some(
-                GlassFace::Panel | GlassFace::Card | GlassFace::SelectPanel | GlassFace::MorphPanel,
-            ) => 5.,
+            Some(GlassFace::SelectPanel | GlassFace::MorphPanel) => 5.,
             Some(GlassFace::ClearButton { .. } | GlassFace::Group(_)) => 6.,
-            Some(GlassFace::SlideThumb(_)) => 3.,
             Some(GlassFace::ControlLens(_)) => 7.,
             None => match options.style {
                 GlassStyle::Custom => 0.,
@@ -395,7 +387,7 @@ impl LiquidGlass {
             44.
         } else if matches!(
             face,
-            Some(GlassFace::ClearButton { .. } | GlassFace::SlideThumb(_) | GlassFace::Group(_))
+            Some(GlassFace::ClearButton { .. } | GlassFace::Group(_))
         ) {
             36.
         } else if matches!(face, Some(GlassFace::SelectPanel)) {
@@ -410,12 +402,7 @@ impl LiquidGlass {
         } else {
             0.
         };
-        let max_sigma = if matches!(
-            face,
-            Some(
-                GlassFace::Panel | GlassFace::Card | GlassFace::SelectPanel | GlassFace::MorphPanel
-            )
-        ) {
+        let max_sigma = if matches!(face, Some(GlassFace::SelectPanel | GlassFace::MorphPanel)) {
             5.
         } else {
             match options.style {
@@ -426,10 +413,6 @@ impl LiquidGlass {
             }
         };
         let face_geometry = match face {
-            Some(GlassFace::Card) => {
-                let [width, height] = viewport;
-                [width * 0.065, height * 0.065, 0.]
-            }
             Some(GlassFace::ClearButton { growth: [x, y], .. }) => [x, y, 0.],
             _ => optics.shape,
         };
@@ -454,7 +437,6 @@ impl LiquidGlass {
                 style,
                 match face {
                     Some(GlassFace::SelectPanel | GlassFace::MorphPanel) => 0.,
-                    Some(GlassFace::Panel | GlassFace::Card) => 1.,
                     _ => options.clarity,
                 },
                 f32::from(brightness < 0.5),
@@ -465,12 +447,11 @@ impl LiquidGlass {
                 max_sigma,
                 1.,
                 match face {
-                    Some(GlassFace::Card) => 1.,
                     Some(GlassFace::MorphPanel) => 2.,
                     _ => 0.,
                 },
                 match face {
-                    Some(GlassFace::SlideThumb(press) | GlassFace::ControlLens(press)) => press,
+                    Some(GlassFace::ControlLens(press)) => press,
                     Some(GlassFace::Group(vertical)) => {
                         if vertical {
                             -2.
@@ -485,105 +466,6 @@ impl LiquidGlass {
                 face_geometry[1],
                 face_geometry[2],
             ],
-        }
-    }
-
-    #[crate::component]
-    pub(crate) fn show(self, cx: &mut UiContext, radius: f32, corner_smoothing: f32) {
-        self.show_surface(cx, radius, corner_smoothing, None, None, None);
-    }
-    #[crate::component]
-    pub(crate) fn show_interactive(
-        self,
-        cx: &mut UiContext,
-        radius: f32,
-        smoothing: f32,
-        hovered: bool,
-        pressed: bool,
-    ) {
-        self.show_surface(
-            cx,
-            radius,
-            smoothing,
-            Some([f32::from(hovered), f32::from(pressed)]),
-            None,
-            None,
-        );
-    }
-    pub(crate) fn show_droplet(
-        self,
-        cx: &mut UiContext,
-        separation: f32,
-        grow: [f32; 2],
-        shape: [f32; 3],
-    ) {
-        self.show_surface(
-            cx,
-            24.,
-            0.,
-            None,
-            Some(Droplet {
-                separation,
-                grow,
-                shape,
-            }),
-            None,
-        );
-    }
-    pub(crate) fn show_face(self, cx: &mut UiContext, radius: f32, part: GlassFace) {
-        let feedback = match part {
-            GlassFace::Group(_) => Some([
-                f32::from(cx.hovered_within()),
-                f32::from(cx.engine.pressed_within(cx.parent)),
-            ]),
-            GlassFace::Trigger => Some([f32::from(cx.hovered()), f32::from(cx.pressed())]),
-            _ => None,
-        };
-        self.show_surface(cx, radius, 0., feedback, None, Some(part));
-    }
-    fn show_surface(
-        self,
-        cx: &mut UiContext,
-        radius: f32,
-        corner_smoothing: f32,
-        feedback: Option<[f32; 2]>,
-        droplet: Option<Droplet>,
-        face: Option<GlassFace>,
-    ) {
-        let options = self
-            .follow_preferences(cx.display_preferences())
-            .validated();
-        if options.enabled {
-            let resolved = options.resolve_surface(
-                &cx.theme(),
-                cx.viewport_size(),
-                [radius, corner_smoothing],
-                feedback,
-                droplet,
-                face,
-            );
-            let surface = shader(cx, &LIQUID_GLASS)
-                .prefilter_backdrop(resolved.blur_sigma)
-                .absolute(0., 0.)
-                .radius(0.)
-                .width_percent(100.)
-                .height_percent(100.)
-                .values(&resolved.values)
-                .paint_outset(resolved.outset, resolved.outset)
-                .animated(resolved.animated);
-            if feedback.is_some() && options.interactive && !options.reduce_motion {
-                surface.transition_value(16, 120).transition_value(17, 150);
-            }
-        } else {
-            column(cx)
-                .absolute(0., 0.)
-                .width_percent(100.)
-                .height_percent(100.)
-                .radius(radius)
-                .corner_smoothing(corner_smoothing)
-                .background(options.fallback)
-                .border(1., Color::Border)
-                .end();
         }
     }
 }
@@ -632,18 +514,11 @@ impl Elevation {
         contact: Some(shadow(3., 5., 0., 0.045, 0)),
         ambient: Some(shadow(20., 24., 0., 0.105, 0)),
     };
-    pub(crate) const GLASS_CARD: Self = Self {
-        contact: Some(shadow(16.5, 18., 0., 0.08, 0)),
-        ambient: Some(shadow(26.4, 27.95, 0., 0.08, 0)),
-    };
+
     pub const OVERLAY: Self = Self {
         contact: Some(shadow(1., 3., 0., 0.07, 0)),
         ambient: Some(shadow(16., 40., -6., 0.14, 0)),
     };
-    pub(crate) fn apply(self, style: &mut Style) {
-        style.shadow = self.contact;
-        style.ambient_shadow = self.ambient;
-    }
 }
 
 /// Side whose scene pixels receive the strongest progressive blur.
@@ -723,28 +598,4 @@ impl BackdropBlur {
             ],
         )
     }
-}
-/// Noninteractive uniform scene blur. Position/size it over existing content,
-/// before the sharp foreground that should remain unblurred.
-pub fn backdrop_blur<'u, 'e>(
-    cx: &'u mut UiContext<'e>,
-    options: BackdropBlur,
-) -> crate::Shader<'u, 'e, 'static> {
-    blur_surface(cx, options, None)
-}
-/// A noninteractive progressive scene blur; the opposite edge is unchanged.
-pub fn scroll_edge<'u, 'e>(
-    cx: &'u mut UiContext<'e>,
-    side: ScrollEdgeSide,
-    options: BackdropBlur,
-) -> crate::Shader<'u, 'e, 'static> {
-    blur_surface(cx, options, Some(side))
-}
-fn blur_surface<'u, 'e>(
-    cx: &'u mut UiContext<'e>,
-    options: BackdropBlur,
-    edge: Option<ScrollEdgeSide>,
-) -> crate::Shader<'u, 'e, 'static> {
-    let (asset, values) = options.shader_surface(&cx.theme(), edge);
-    shader(cx, &asset).values(&values)
 }

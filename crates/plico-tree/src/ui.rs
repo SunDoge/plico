@@ -275,16 +275,6 @@ impl<'t> Ui<'t> {
         result
     }
 
-    /// Mount a component under the statically generated call-site key.
-    #[doc(hidden)]
-    pub fn __mount_component<C: crate::Component>(
-        &mut self,
-        component: C,
-        site: u64,
-    ) -> C::Response {
-        self.__with_component_site(site, |ui| component.show(ui))
-    }
-
     /// Run declarations under a macro-generated identity, without adding a parent node.
     #[doc(hidden)]
     #[inline]

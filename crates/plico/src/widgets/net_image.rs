@@ -1,7 +1,7 @@
 //! Network image presentation follows MyGO ui/netimage at 2b2ff53.
 //! The host supplies image bytes and arrival times on the view's logical clock.
 
-use crate::{Color, Image, ImageAsset, ImageFit, UiContext};
+use crate::{Color, ImageAsset, ImageFit};
 use std::time::Duration;
 
 /// A ready image that arrived at a known time, or a fresh cache hit.
@@ -41,29 +41,4 @@ impl Default for NetImageOptions {
             no_fade: false,
         }
     }
-}
-
-/// Present a host-loaded picture or its placeholder with the same layout and image role.
-pub fn net_image<'u, 'e>(
-    cx: &'u mut UiContext<'e>,
-    source: Option<NetImageSource<'u>>,
-    options: NetImageOptions,
-) -> Image<'u, 'e> {
-    let opacity = source
-        .and_then(|loaded| loaded.arrived_at)
-        .filter(|_| !options.no_fade)
-        .map_or(1., |start| {
-            let age = cx.time().now.saturating_sub(start);
-            image_fade_opacity(age)
-        });
-    if opacity < 1. {
-        cx.request_animation_frame();
-    }
-    cx.image_leaf(source.map(|loaded| loaded.asset))
-        .network_style(
-            opacity,
-            source.is_none().then_some(options.placeholder),
-            options.max_side,
-        )
-        .fit(options.fit)
 }

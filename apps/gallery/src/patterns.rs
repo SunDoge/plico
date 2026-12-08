@@ -154,8 +154,10 @@ const fn project_label(id: &u64) -> &'static str {
 
 impl Default for Patterns {
     fn default() -> Self {
-        let mut build_table = TableState::default();
-        build_table.selection = Some(Default::default());
+        let build_table = TableState {
+            selection: Some(Default::default()),
+            ..Default::default()
+        };
         Self {
             tab: 0,
             toasts: ToastHost::default(),

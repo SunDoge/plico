@@ -1,4 +1,7 @@
-# FLTK backend experiment
+# Historical FLTK backend experiment
+
+Plico removed the FLTK backend with the legacy declaration engine.
+The commands below apply to the historical revision only.
 
 This experiment validates Plico declarations → retained FLTK controls, with Taffy
 performing layout. It is not a complete replacement for the Vello backend.

@@ -1,11 +1,6 @@
 //! Fixed-step loop and interpolated drawing adapted from MyGO plugins/game/game.go.
 use crate::Input;
-use plico::{
-    Layout, ViewInputHandler,
-    drawing::{Drawing, Rect},
-};
-use std::cell::RefCell;
-use std::rc::Rc;
+use plico::drawing::{Drawing, Rect};
 use std::time::Duration;
 
 /// Default number of simulation updates per second.
@@ -25,13 +20,14 @@ pub trait Game {
     }
 }
 
+/// Fixed-step simulation clock driven by the host frame time.
 #[derive(Default)]
-struct Timing {
+pub struct GameClock {
     last: Option<Duration>,
     lag: Duration,
 }
-impl Timing {
-    fn advance(&mut self, game: &mut impl Game, input: &mut Input, now: Duration) -> f64 {
+impl GameClock {
+    pub fn advance(&mut self, game: &mut impl Game, input: &mut Input, now: Duration) -> f64 {
         let rate = match game.rate() {
             0 => RATE,
             r => r,
@@ -48,55 +44,6 @@ impl Timing {
         }
         self.lag.as_secs_f64() / step.as_secs_f64()
     }
-}
-
-struct State {
-    timing: RefCell<Timing>,
-    input: Rc<RefCell<Input>>,
-    handler: ViewInputHandler,
-}
-impl Default for State {
-    fn default() -> Self {
-        let input = Rc::new(RefCell::new(Input::default()));
-        let receive = Rc::clone(&input);
-        Self {
-            timing: Default::default(),
-            input,
-            handler: Rc::new(move |event| receive.borrow_mut().handle(event)),
-        }
-    }
-}
-
-/// Run a game in a normally sized layout. For example,
-/// `game_view(column(cx).fill_width().height(180.), &mut self.world)`.
-/// The view requests display frames while visible, including between simulation ticks.
-pub fn game_view(layout: Layout<'_, '_>, game: &mut impl Game) {
-    layout.focusable().children(|cx| {
-        let state = cx.state(|| Rc::new(State::default())).get();
-        cx.handle_view_input(Rc::clone(&state.handler), true);
-        let mut input = state.input.borrow_mut();
-        input.focus(cx.is_focused());
-        if !cx.presentation_visible() {
-            return;
-        }
-        cx.request_animation_frame();
-        let Some([w, h]) = cx.layout_size() else {
-            return;
-        };
-        if w <= 0. || h <= 0. {
-            return;
-        }
-        input.size = [w, h];
-        let alpha = state
-            .timing
-            .borrow_mut()
-            .advance(game, &mut input, cx.now());
-        drop(input);
-        let mut drawing = Drawing::default();
-        let viewport = Rect::new(0., 0., f64::from(w), f64::from(h));
-        game.draw(&mut drawing, viewport, alpha);
-        cx.draw(drawing);
-    });
 }
 
 #[cfg(test)]
@@ -120,7 +67,7 @@ mod tests {
     fn fixed_rate_and_alpha_are_independent_of_display_cadence() {
         for interval in [20_000, 6_250, 1_000, 100] {
             let mut game = Counter::default();
-            let mut timing = Timing::default();
+            let mut timing = GameClock::default();
             let mut input = Input::default();
             let mut previous = 0.;
             for i in 0..=1_000_000 / interval {
@@ -138,7 +85,7 @@ mod tests {
     }
     #[test]
     fn custom_rate_duplicate_frame_backwards_clock_and_catchup() {
-        let mut t = Timing::default();
+        let mut t = GameClock::default();
         let mut g = Counter {
             rate: 120,
             steps: 0,

@@ -6,39 +6,6 @@ fn default_alpha_one() -> f32 {
     1.
 }
 
-/// Attaches a stable call-site identity to a builder for automatic node keys.
-///
-/// The `#[component]` macro injects `site_id` at builder call sites inside
-/// component functions; builders that already carry an explicit
-/// [`crate::Key`] keep it. App-defined builders implement this trait so the
-/// macro can key them the same way as the built-in widgets.
-pub trait ImplicitKey: Sized {
-    /// The key this builder currently carries; `Auto` means unassigned.
-    ///
-    /// Internal protocol backing the [`Self::key`] and [`Self::site_id`]
-    /// defaults; applications implement the two accessors only.
-    #[doc(hidden)]
-    fn key_of(&self) -> Key;
-    /// Overwrite the carried key unconditionally.
-    #[doc(hidden)]
-    fn set_key(self, key: Key) -> Self;
-
-    /// Set an explicit key, overriding any automatic identity.
-    #[inline(always)]
-    fn key(self, key: impl Into<Key>) -> Self {
-        self.set_key(key.into())
-    }
-    /// Attach `site` as the generated key unless an explicit key is present.
-    #[inline(always)]
-    fn site_id(self, site: u64) -> Self {
-        if matches!(self.key_of(), Key::Auto(_)) {
-            self.set_key(Key::Generated(site))
-        } else {
-            self
-        }
-    }
-}
-
 /// Static labels and numeric business IDs require no per-frame String allocation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Key {
@@ -66,12 +33,7 @@ impl From<usize> for Key {
         Self::Number(key as u64)
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct Identity {
-    pub parent: Entity,
-    pub key: Key,
-    pub scope: u64,
-}
+
 /// The outer edge of a segment that shares its parent's border.
 #[doc(hidden)]
 #[cfg_attr(
@@ -823,9 +785,6 @@ pub struct Style {
     #[serde(default, skip_serializing_if = "is_false")]
     #[invalidates(HIT_TEST, SEMANTICS)]
     pub component_tooltip: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[invalidates(HIT_TEST, SEMANTICS)]
-    pub instant_tooltip: Option<crate::widgets::InstantTooltip>,
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
     pub width: Option<f32>,
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
@@ -1203,7 +1162,6 @@ impl Default for Style {
             image_cover: false,
             image_placement: Default::default(),
             component_tooltip: false,
-            instant_tooltip: None,
             width: None,
             height: None,
             width_percent: None,
@@ -1369,24 +1327,6 @@ impl Style {
         self.border_edges.unwrap_or([self.border_width; 4])
     }
 
-    pub(crate) fn set_border(&mut self, width: f32, color: Color) {
-        self.border_width = width;
-        self.border_edges = None;
-        self.border_color = color;
-        self.border_edge_colors = None;
-    }
-
-    pub(crate) fn set_border_edges(&mut self, widths: [f32; 4], color: Color) {
-        self.border_edges = Some(widths);
-        self.border_color = color;
-        self.border_edge_colors = None;
-    }
-
-    pub(crate) fn set_border_side(&mut self, side: usize, width: f32, color: Color) {
-        self.border_edges.get_or_insert([self.border_width; 4])[side] = width;
-        self.border_edge_colors.get_or_insert([None; 4])[side] = Some(color);
-    }
-
     /// Whether any border side has a positive width.
     pub fn has_border(self) -> bool {
         self.resolved_border_widths().iter().any(|&w| w > 0.)
@@ -1486,44 +1426,13 @@ impl Style {
     fn border_paint_key(self) -> (u32, Option<[Option<Color>; 4]>) {
         (self.border_alpha.to_bits(), self.border_edge_colors)
     }
-    pub(crate) fn themed(self, kind: Kind) -> bool {
-        (self.has_border() && !matches!(self.border_color, Color::Literal(_)))
-            || self.border_edge_colors.is_some_and(|colors| {
-                colors
-                    .into_iter()
-                    .flatten()
-                    .any(|c| !matches!(c, Color::Literal(_)))
-            })
-            || kind.leaf() && !matches!(self.foreground, Color::Literal(_))
-            || self
-                .background
-                .is_some_and(|c| !matches!(c, Color::Literal(_)))
-            || self.background_gradient.is_some_and(|g| {
-                !matches!(g.start, Color::Literal(_)) || !matches!(g.end, Color::Literal(_))
-            })
-    }
 }
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct Size {
     pub width: f32,
     pub height: f32,
 }
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct FrameStats {
-    pub visited: usize,
-    /// Memo scopes whose dependency and declaration context were unchanged.
-    pub memo_hits: usize,
-    /// Retained nodes kept alive without re-running their declaration closures.
-    pub memo_nodes: usize,
-    pub created: usize,
-    pub reused: usize,
-    pub removed: usize,
-    pub text_writes: usize,
-    pub measure_calls: usize,
-    pub layout_runs: usize,
-    pub paint_updates: usize,
-    pub order_changes: usize,
-}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, snafu::Snafu)]
 pub enum FrameError {
     #[snafu(display("duplicate UI key {key:?} under {parent:?}"))]
@@ -1539,25 +1448,7 @@ pub enum FrameError {
     #[snafu(display("declarations did not settle after eight passes"))]
     DidNotSettle,
 }
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) struct MeasureKey {
-    pub text_revision: u64,
-    pub font_size: u16,
-    pub available: f32,
-    pub width: Option<f32>,
-    pub padding: f32,
-    pub padding_y: f32,
-    pub height: Option<f32>,
-}
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) struct LayoutKey {
-    pub flow_count: usize,
-    pub width: f32,
-    pub height: Option<f32>,
-    pub gap: f32,
-    pub padding: f32,
-    pub padding_y: f32,
-}
+
 /// A styled UTF-8 range within one shaped paragraph. Later spans override earlier ones.
 #[cfg_attr(
     feature = "archive",
@@ -1586,134 +1477,6 @@ impl TextSpan {
             && self.font_size_percent != Some(0)
     }
 }
-pub(crate) struct Node {
-    pub identity: Identity,
-    pub kind: Kind,
-    pub style: Style,
-    /// Cached validation result for the retained style, including rejected frames.
-    pub style_valid: bool,
-    pub text: String,
-    pub semantic_label: Option<Box<str>>,
-    pub semantic_description: Option<Entity>,
-    pub field_binding: Option<Box<FieldBinding>>,
-    pub text_revision: u64,
-    pub spans: Vec<TextSpan>,
-    pub grid: Option<crate::GridTemplate>,
-    pub shader: Option<crate::ShaderParams>,
-    pub numeric: Option<crate::NumericRange>,
-    pub children: Vec<Entity>,
-    pub declared_children: usize,
-    pub touched: u64,
-    pub auto: u32,
-    pub scroll_observed: std::cell::Cell<[bool; 2]>,
-    pub horizontal_pan: bool,
-    pub context_menu: bool,
-    pub wake_at: Option<std::time::Duration>,
-    pub animation_requested: bool,
-    pub retained_exit: bool,
-    pub order_dirty: bool,
-    /// Invalidation accumulated where declarations mutate the node, drained by
-    /// the commit pass. Replaces a retained style snapshot per node.
-    pub pending_changes: Changes,
-    pub pending_properties: StyleProperties,
-    pub paint_size: Option<Size>,
-    pub measure_key: Option<MeasureKey>,
-    pub layout_key: Option<LayoutKey>,
-    pub size: Size,
-}
-impl Node {
-    pub(crate) fn set_semantic_label(&mut self, label: &str) {
-        if self.semantic_label.as_deref().unwrap_or("") != label {
-            self.semantic_label = (!label.is_empty()).then(|| label.into());
-            self.pending_changes |= Changes::SEMANTICS;
-        }
-    }
-
-    pub(crate) fn set_numeric(&mut self, range: Option<crate::NumericRange>, changes: Changes) {
-        if self.numeric != range {
-            self.numeric = range;
-            self.style.numeric_revision = self.style.numeric_revision.wrapping_add(1);
-            self.pending_changes |= changes | Changes::SEMANTICS;
-        }
-    }
-
-    pub fn new(identity: Identity, kind: Kind) -> Self {
-        Self {
-            identity,
-            kind,
-            style: Style::default(),
-            style_valid: true,
-            text: String::new(),
-            semantic_label: None,
-            semantic_description: None,
-            field_binding: None,
-            text_revision: 0,
-            spans: Vec::new(),
-            grid: None,
-            shader: None,
-            numeric: None,
-            children: Vec::new(),
-            declared_children: 0,
-            touched: 0,
-            auto: 0,
-            scroll_observed: std::cell::Cell::new([false; 2]),
-            horizontal_pan: false,
-            context_menu: false,
-            wake_at: None,
-            animation_requested: false,
-            retained_exit: false,
-            order_dirty: true,
-            // A fresh node paints for the first time: every channel is stale.
-            pending_changes: Changes::LAYOUT
-                | Changes::PAINT
-                | Changes::SEMANTICS
-                | Changes::HIT_TEST
-                | Changes::MEASURE,
-            pending_properties: StyleProperties::all(),
-            paint_size: None,
-            measure_key: None,
-            layout_key: None,
-            size: Size::default(),
-        }
-    }
-}
-pub struct NodeRef<'a> {
-    pub entity: Entity,
-    pub kind: Kind,
-    /// Inspection text, including explicit names on composed controls.
-    pub text: &'a str,
-    pub semantic_label: Option<&'a str>,
-    /// Declaration payload consumed by the renderer, excluding semantic-only names.
-    pub content: &'a str,
-    pub spans: &'a [TextSpan],
-    pub grid: Option<&'a crate::GridTemplate>,
-    pub shader: Option<&'a crate::ShaderParams>,
-    pub numeric: Option<crate::NumericRange>,
-    pub semantic_description: Option<Entity>,
-    /// A caption activates this field control when clicked.
-    pub label_target: Option<Entity>,
-    pub field_control: bool,
-    pub field_error: Option<Entity>,
-    pub field_hint: Option<Entity>,
-    pub style: Style,
-    pub size: Size,
-    pub children: &'a [Entity],
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FieldBinding {
-    Caption {
-        control: Option<Entity>,
-        disabled: bool,
-        form: Option<Entity>,
-    },
-    Control {
-        name_from: Option<Entity>,
-        error: Option<Entity>,
-        hint: Option<Entity>,
-        invalid: bool,
-    },
-}
 
 bitflags::bitflags! {
     /// Per-declaration requests and invalidations. VIEW requests a settling pass;
@@ -1736,30 +1499,11 @@ bitflags::bitflags! {
     }
 }
 
-/// Final per-node invalidation after one declaration, before host reconciliation.
-#[derive(Debug, Clone, Copy)]
-pub struct NodeChange {
-    pub entity: crate::Entity,
-    pub changes: Changes,
-    /// Exact style inputs changed, unioned across settling passes.
-    pub properties: StyleProperties,
-}
-
-/// Everything an incremental backend needs from one settled frame.
-///
-/// The engine aggregates per-pass journals into this snapshot; taking it
-/// consumes it, so a backend sees each change exactly once. New nodes always
-/// appear in `changes` with every channel set — a backend never needs to
-/// diff mounts against the arena. `removed` accumulates across the passes of
-/// a settle loop; `reordered` children are reported through `STRUCTURE` on
-/// the parent.
-#[derive(Debug, Clone, Default)]
-pub struct FrameDelta {
-    /// Live nodes whose kind, style, text, order or children changed, with
-    /// the union of change channels across settle passes.
-    pub changes: Vec<NodeChange>,
-    /// Entities unmounted since the last take.
-    pub removed: Vec<crate::Entity>,
-    /// The frame-wide change union; `VIEW` is cleared (the settle loop ended).
-    pub frame: Changes,
+/// The three states of a checkbox. Activating Mixed selects it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum CheckState {
+    #[default]
+    Off,
+    On,
+    Mixed,
 }

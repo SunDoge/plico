@@ -40,7 +40,7 @@ struct Demo {
 impl TreeView for Demo {
     #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        ui.component(|ui: &mut Ui<'_>| settings(ui, self.expanded, &self.order, &mut self.count));
+        settings(ui, self.expanded, &self.order, &mut self.count);
     }
 }
 

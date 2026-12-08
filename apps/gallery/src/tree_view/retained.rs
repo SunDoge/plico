@@ -131,7 +131,7 @@ fn show_tree(
                             } else {
                                 l.text("tree-service", "Service")
                             };
-                            badge(ui, &kind, Tone::Neutral);
+                            badge(&kind, Tone::Neutral).show(ui);
                         }
                     }).clicked()
                         && state.select(roots, node.id)

@@ -1,7 +1,6 @@
 mod row_selection;
-use crate::Key;
 pub use row_selection::RowSpan;
-use std::{collections::HashSet, hash::Hash, sync::Arc, time::Duration};
+use std::{collections::HashSet, hash::Hash, time::Duration};
 
 /// Type-to-select for collections, following MyGO ui/input.go and ui/list.go.
 /// The owner supplies the active row, its accessible labels and a logical clock.
@@ -72,59 +71,4 @@ pub fn choose_key<K: Eq + Hash + Clone>(chosen: &mut HashSet<K>, key: &K, toggle
         return false;
     }
     true
-}
-
-/// The item identities captured when a pointer drag begins. A selected item
-/// carries the selection as a group; an unselected item moves on its own.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct DraggedItems {
-    pub(super) source: Key,
-    index: usize,
-    keys: Option<Arc<HashSet<Key>>>,
-}
-
-impl DraggedItems {
-    pub(super) fn new(index: usize, source: Key, selection: Option<&HashSet<Key>>) -> Self {
-        let keys = selection
-            .filter(|keys| keys.len() > 1 && keys.contains(&source))
-            .map(|keys| Arc::new(keys.clone()));
-        Self {
-            source,
-            index,
-            keys,
-        }
-    }
-
-    pub(super) fn count(&self) -> usize {
-        self.keys.as_ref().map_or(1, |keys| keys.len())
-    }
-
-    pub(super) fn rows(&self, count: usize, key: impl Fn(usize) -> Option<Key>) -> Vec<usize> {
-        if self.keys.is_none() && self.index < count && key(self.index) == Some(self.source) {
-            vec![self.index]
-        } else {
-            (0..count)
-                .filter(|&i| {
-                    key(i).is_some_and(|id| {
-                        self.keys
-                            .as_ref()
-                            .map_or(id == self.source, |keys| keys.contains(&id))
-                    })
-                })
-                .collect::<Vec<_>>()
-        }
-    }
-
-    pub(super) fn finish(
-        self,
-        count: usize,
-        before: usize,
-        key: impl Fn(usize) -> Option<Key>,
-    ) -> Option<Vec<usize>> {
-        let items = self.rows(count, key);
-        if items.is_empty() || (items.len() == 1 && (items[0]..=items[0] + 1).contains(&before)) {
-            return None;
-        }
-        Some(items)
-    }
 }

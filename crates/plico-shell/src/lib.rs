@@ -9,7 +9,7 @@
 extern crate self as plico_shell;
 
 // Shell implementation vocabulary. Keep this private: applications consume
-// these contracts from plico-renderer/plico-runtime instead of a second facade.
+// these contracts from plico-renderer instead of a second facade.
 #[cfg(all(test, target_os = "linux", feature = "wgpu"))]
 use plico_renderer::ScreenshotRequest;
 use plico_renderer::{

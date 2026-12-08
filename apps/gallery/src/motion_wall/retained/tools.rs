@@ -147,7 +147,8 @@ pub(super) fn seats(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionSta
         .phase(0.8, 4.)
         .map_or(*count, |p| 3 + (swell(p) * 3.).round() as i32);
     row().align(Align::Center).gap(10.).show(cx, |cx| {
-        if cx.component(|cx| seat_button(cx, "Remove seat", "−", value == 1, frame.look)) {
+        if component_view(|cx| seat_button(cx, "Remove seat", "−", value == 1, frame.look)).show(cx)
+        {
             update_state(cx, count, value - 1);
         }
         column().width(18.).show(cx, |cx| {
@@ -157,7 +158,7 @@ pub(super) fn seats(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionSta
                 .color(frame.look.ink)
                 .show(cx);
         });
-        if cx.component(|cx| seat_button(cx, "Add seat", "+", value == 8, frame.look)) {
+        if component_view(|cx| seat_button(cx, "Add seat", "+", value == 8, frame.look)).show(cx) {
             update_state(cx, count, value + 1);
         }
         text("of 8").font_size(13.).color(frame.look.muted).show(cx);

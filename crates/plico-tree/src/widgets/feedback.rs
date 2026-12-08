@@ -1,6 +1,7 @@
 //! Inline feedback composed from retained layout, icon and button primitives.
 
 use crate::{
+    Component, component_view,
     style::{Align, Color},
     ui::Ui,
     widgets::{button_base, column, icon, row, text},
@@ -12,15 +13,17 @@ pub use plico::Tone;
 ///
 /// Geometry adapted from MyGO `ui/sidebar.go` at `e577a4d7` (MIT).
 #[rustfmt::skip]
-pub fn badge(ui: &mut Ui<'_>, label: &str, tone: Tone) {
-    let theme = *ui.theme();
-    let foreground = if tone == Tone::Neutral { Color::Foreground } else { tone.color() };
-    ui.scope(|ui| {
-        row().padding_x(f32::from(theme.metrics.space(1)) * 1.5).radius(999.).shrink(0.)
-            .background(theme.with_alpha(foreground, 0.1)).show(ui, |ui| {
-                text(label).font_size(f32::from(theme.metrics.font_size.saturating_sub(2))).color(foreground).show(ui);
-            });
-    });
+pub fn badge(label: &str, tone: Tone) -> impl Component<Response = ()> + '_ {
+    component_view(move |ui| {
+        let theme = *ui.theme();
+        let foreground = if tone == Tone::Neutral { Color::Foreground } else { tone.color() };
+        ui.scope(|ui| {
+            row().padding_x(f32::from(theme.metrics.space(1)) * 1.5).radius(999.).shrink(0.)
+                .background(theme.with_alpha(foreground, 0.1)).show(ui, |ui| {
+                    text(label).font_size(f32::from(theme.metrics.font_size.saturating_sub(2))).color(foreground).show(ui);
+                });
+        });
+    })
 }
 
 /// A titled inline message announced without moving keyboard focus.

@@ -1,6 +1,5 @@
-use std::{cell::RefCell, rc::Rc};
+use std::rc::Rc;
 
-use super::VariableListState;
 use crate::Align;
 use std::collections::BTreeMap;
 
@@ -44,86 +43,6 @@ impl SnapTargets {
             .iter()
             .zip(ALIGNS)
             .find_map(|(rows, align)| rows.binary_search(&row).is_ok().then_some(align))
-    }
-}
-
-pub(crate) struct VirtualSnapRows {
-    pub(crate) epoch: u64,
-    pub(crate) align: crate::Align,
-    pub(super) geometry: SnapGeometry,
-    pub(super) targets: Option<SnapTargets>,
-}
-
-pub(super) enum SnapGeometry {
-    Fixed { count: usize, stride: f32 },
-    Variable(Rc<RefCell<VariableListState>>),
-}
-
-impl VirtualSnapRows {
-    pub(super) fn register(self, cx: &mut crate::UiContext<'_>) {
-        let align = self.align;
-        let changed = cx
-            .engine
-            .virtual_snap_rows
-            .get(&cx.parent)
-            .is_none_or(|old| old.align != align || old.targets != self.targets);
-        cx.engine.virtual_snap_rows.insert(cx.parent, self);
-        cx.engine.virtual_snap_targets_changed |= changed;
-    }
-
-    fn count(&self) -> usize {
-        match &self.geometry {
-            SnapGeometry::Fixed { count, .. } => *count,
-            SnapGeometry::Variable(state) => state.borrow().heights.count,
-        }
-    }
-
-    fn bounds(&self, row: usize) -> [f32; 2] {
-        match &self.geometry {
-            SnapGeometry::Fixed { stride, .. } => [row as f32 * stride, (row + 1) as f32 * stride],
-            SnapGeometry::Variable(state) => {
-                let mut state = state.borrow_mut();
-                [
-                    state.heights.top(row) as f32,
-                    state.heights.top(row + 1) as f32,
-                ]
-            }
-        }
-    }
-}
-
-impl crate::Engine {
-    #[doc(hidden)]
-    pub fn has_virtual_snap_rows(&self, entity: crate::Entity) -> bool {
-        self.virtual_snap_rows.get(&entity).is_some_and(|rows| {
-            rows.count() != 0
-                && rows
-                    .targets
-                    .as_ref()
-                    .is_none_or(|targets| targets.has_rows_before(rows.count()))
-        })
-    }
-
-    /// Virtual rows have geometry even offscreen. Return the nearest eligible
-    /// row and offset without declaring intermediate content.
-    #[doc(hidden)]
-    pub fn virtual_snap_point(
-        &self,
-        entity: crate::Entity,
-        view: f32,
-        range: f32,
-        at: f32,
-        from: Option<f32>,
-        retained_row: Option<usize>,
-    ) -> Option<(usize, f32)> {
-        let rows = self.virtual_snap_rows.get(&entity)?;
-        RowSnapGeometry {
-            count: rows.count(),
-            viewport: view,
-            range,
-            bounds: &|row| rows.bounds(row),
-        }
-        .find(rows.align, rows.targets.as_ref(), at, from, retained_row)
     }
 }
 

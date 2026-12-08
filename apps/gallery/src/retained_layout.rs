@@ -125,6 +125,6 @@ fn title(ui: &mut Ui<'_>, label: &str, badge_text: &str) {
         .justify(Justify::SpaceBetween)
         .show(ui, |ui| {
             text(label).font_size(16.).weight(650).show(ui);
-            badge(ui, badge_text, Tone::Neutral);
+            badge(badge_text, Tone::Neutral).show(ui);
         });
 }

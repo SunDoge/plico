@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Keep the two Widget traits on their intended sides of the boundary.
 
-`plico::Widget` (fn show) is the immediate helper trait apps compose with;
-app components are plain functions taking `&mut UiContext`. The retained
+Application components implement `plico_tree::Component`. The retained
 `plico_renderer::Widget` contract (measure/paint/IME/accessibility) is the
 platform-widget surface implemented by framework crates such as plico-editor
 and plico-terminal. Apps may *host* such a widget (import the trait to
@@ -45,19 +44,12 @@ for path in sorted((ROOT / "apps").rglob("*.rs")):
 # can fabricate or mutate independently of the declaration that produced them.
 response_types = {
     "Response": set(),
-    "ToggleResponse": set(),
-    "InputResponse": set(),
-    "SliderResponse": set(),
-    "ValueControlResponse": {"inner"},
+    "InnerResponse": {"inner", "response"},
     "ModalResponse": {"inner"},
-    "SelectResponse": set(),
-    "SearchResponse": set(),
-    "FindResponse": set(),
-    "CalendarResponse": set(),
 }
 response_sources = [
     (path, path.read_text())
-    for path in sorted((ROOT / "crates/plico/src").rglob("*.rs"))
+    for path in sorted((ROOT / "crates/plico-tree/src").rglob("*.rs"))
 ]
 for name, allowed in response_types.items():
     matches = []
@@ -71,7 +63,7 @@ for name, allowed in response_types.items():
             matches.append((path, match))
     if len(matches) != 1:
         locations = [str(path.relative_to(ROOT)) for path, _ in matches]
-        violations.append(f"plico sources: expected one response struct {name}, found {locations}")
+        violations.append(f"plico-tree sources: expected one response struct {name}, found {locations}")
         continue
     path, match = matches[0]
     public = set(re.findall(r"^\s*pub\s+(\w+)\s*:", match.group("body"), re.MULTILINE))

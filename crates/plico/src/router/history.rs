@@ -80,38 +80,6 @@ impl<Route: Copy + Eq> Router<Route> {
         self.history_label = Some(label);
     }
 
-    pub(crate) fn history_menu(&mut self, forward: bool) -> Vec<crate::ContextMenuItem> {
-        self.ensure_page_ids();
-        (1..=15)
-            .map_while(|distance| {
-                let index = if forward {
-                    self.cursor.checked_add(distance)
-                } else {
-                    self.cursor.checked_sub(distance)
-                }?;
-                let &route = self.history.get(index)?;
-                let label = self
-                    .entry_title(index)
-                    .map(str::to_owned)
-                    .or_else(|| self.history_label.map(|f| f(route)))
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| format!("Page {}", index + 1));
-                Some(crate::ContextMenuItem::Item {
-                    id: self.runtime.page_ids[index].to_string(),
-                    label,
-                    enabled: true,
-                    checked: false,
-                })
-            })
-            .collect()
-    }
-
-    pub(crate) fn visit_history_entry(&mut self, id: u64) {
-        if let Some(index) = self.runtime.page_ids.iter().position(|&entry| entry == id) {
-            self.move_to(index);
-        }
-    }
-
     fn move_to(&mut self, index: usize) -> Route {
         if index != self.cursor {
             let direction = if index < self.cursor { -1 } else { 1 };

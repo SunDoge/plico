@@ -13,9 +13,6 @@ struct Inbox {
     dirty: HashSet<LocalKey>,
 }
 
-#[derive(Clone, Default)]
-pub(crate) struct Notifications(Arc<Mutex<Inbox>>);
-
 pub(crate) struct Registration {
     key: LocalKey,
     inbox: Weak<Mutex<Inbox>>,
@@ -29,33 +26,6 @@ impl Drop for Registration {
     }
 }
 
-impl Notifications {
-    pub(crate) fn register(&self, key: LocalKey) -> Arc<Registration> {
-        Arc::new(Registration {
-            key,
-            inbox: Arc::downgrade(&self.0),
-        })
-    }
-    pub(crate) fn set_wake(&self, wake: Wake) {
-        let pending = {
-            let mut inbox = self.0.lock().unwrap();
-            inbox.wake = Some(wake.clone());
-            !inbox.dirty.is_empty()
-        };
-        if pending {
-            wake();
-        }
-    }
-    pub(crate) fn take(&self) -> HashSet<LocalKey> {
-        // Most windows never register background components. Their normal
-        // frame and input paths need no inbox lock.
-        if Arc::weak_count(&self.0) == 0 {
-            return HashSet::new();
-        }
-        std::mem::take(&mut self.0.lock().unwrap().dirty)
-    }
-}
-
 /// Schedules another declaration while the component that obtained the
 /// handle remains mounted. Repeated requests coalesce before the next frame.
 #[derive(Clone)]
@@ -66,14 +36,6 @@ pub struct RebuildHandle {
 }
 
 impl RebuildHandle {
-    pub(crate) fn new(registration: &Arc<Registration>) -> Self {
-        Self {
-            lifetime: Arc::downgrade(registration),
-            inbox: registration.inbox.clone(),
-            key: registration.key.clone(),
-        }
-    }
-
     pub fn request(&self) {
         let Some(inbox) = self.inbox.upgrade() else {
             return;

@@ -210,7 +210,7 @@ impl GlassControls {
         liquid::card().width_full().show(ui, |ui| {
             row().align(Align::Center).gap(12.).show(ui, |ui| {
                 text("Liquid controls").font_size(18.).weight(650).show(ui);
-                liquid::badge_with_speed(ui, "Live", 52., if paused { 0. } else { 0.4 });
+                liquid::badge_with_speed("Live", 52., if paused { 0. } else { 0.4 }).show(ui);
             });
             liquid::tabs(ui, &mut self.tab, &["Overview", "Details", "Activity"], 88.);
             row().wrap(true).align(Align::Center).gap(12.).show(ui, |ui| {

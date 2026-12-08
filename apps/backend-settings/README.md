@@ -4,7 +4,6 @@
 
 ```sh
 cargo run -p backend-settings --features wgpu
-cargo run -p backend-settings --features fltk
 ```
 
 - Overview：响应式指标网格、项目列表与 Details 分栏动画。
@@ -19,5 +18,5 @@ PLICO_WGPU_DAMAGE=1 cargo run --locked -p backend-settings --features wgpu
 cargo test -p backend-settings --all-targets
 ```
 
-FLTK 的范围与限制见 [FLTK 实验](../../docs/fltk.md)。本地截图、日志和性能报告写入
+本地截图、日志和性能报告写入
 `reports/`，不提交仓库。

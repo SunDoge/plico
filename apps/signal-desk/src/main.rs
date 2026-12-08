@@ -165,28 +165,30 @@ impl TreeView for Monitor {
             row().size_full().padding_right(16.).padding_left(if sidebar_visible { 0. } else { 16. })
                 .gap(SIDEBAR_GUTTER).show(ui, |ui| {
                     if sidebar_visible {
-                        ui.component(|ui| self.sidebar(ui, glass, sidebar_width));
+                        component_view(|ui| self.sidebar(ui, glass, sidebar_width)).show(ui);
                     }
                     column().width(0.).grow(1.).height_full().padding_top(12.).padding_bottom(8.).gap(12.)
                         .show(ui, |ui| {
-                            ui.component(|ui| {
+                            component_view(|ui| {
                                 self.toolbar(ui, glass, sidebar_available, sidebar_visible)
-                            });
+                            }).show(ui);
                             scroll().key(self.view).height(0.).grow(1.).width_full().padding_right(8.)
                                 .padding_bottom(12.).gap(12.).show(ui, |ui| {
                                     if self.view >= 4 {
-                                        ui.component(|ui| self.sessions(ui));
+                                        component_view(|ui| self.sessions(ui)).show(ui);
                                     } else {
-                                        ui.component(|ui| {
+                                        component_view(|ui| {
                                             machine(ui, sample.host, self.paused, compact)
-                                        });
-                                        ui.component(|ui| self.dashboard(ui, &sample, compact));
+                                        }).show(ui);
+                                        component_view(|ui| {
+                                            self.dashboard(ui, &sample, compact)
+                                        }).show(ui);
                                     }
                                 });
                         });
                 });
             if sidebar_available {
-                ui.component(|ui| self.sidebar_toggle(ui, glass, sidebar_width));
+                component_view(|ui| self.sidebar_toggle(ui, glass, sidebar_width)).show(ui);
             }
         });
     }

@@ -21,10 +21,6 @@ pub(crate) struct Limits {
 }
 
 impl Limits {
-    pub(crate) fn parse(min: &str, max: &str, step: &str) -> Self {
-        Self::try_parse(min, max, step).expect("invalid decimal input limits or step")
-    }
-
     fn try_parse(min: &str, max: &str, step: &str) -> Option<Self> {
         let scale = step
             .trim()
