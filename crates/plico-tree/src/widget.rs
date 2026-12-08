@@ -462,9 +462,10 @@ impl<'a> PaintCx<'a> {
                     std_dev: f64::from(shadow.blur.max(0.)) * 0.5,
                     corner_smoothing: style.corner_smoothing,
                 };
-                scene.draw_outer_box_shadow(
+                scene.draw_outer_rounded_box_shadow(
                     Affine::IDENTITY,
-                    &corner_shape(rect, radii, style.corner_smoothing),
+                    rect,
+                    style.radius,
                     srect,
                     brush,
                     profile,

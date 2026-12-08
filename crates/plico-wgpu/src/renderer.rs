@@ -22,13 +22,16 @@ struct Instance {
 
 impl Instance {
     const VIDEO: f32 = 9.;
+    const OUTER_SHADOW: f32 = 10.;
     // This slot is otherwise only used by the image branch of the quad shader.
     const ERASE: f32 = 2.;
     // For images, config.y selects additive blending (1) or a coverage ring (-1).
     const COVERAGE_RING: f32 = -1.;
 
     fn vertex_count(&self) -> u32 {
-        if self.config[2] == 4. && self.config[1] == Self::COVERAGE_RING {
+        if (self.config[2] == 4. && self.config[1] == Self::COVERAGE_RING)
+            || (self.config[2] == Self::OUTER_SHADOW && self.uv[2] > self.uv[0])
+        {
             24
         } else {
             6
@@ -422,7 +425,7 @@ pub struct Renderer {
     /// rounded clips.
     pub(crate) force_no_analytic_clip_reduction: bool,
     #[cfg(test)]
-    pub(crate) force_isolated_opacity: bool,
+    pub(crate) force_full_opacity_pass: bool,
     #[cfg(test)]
     pub(crate) force_cpu_path_gradients: bool,
     compilations: usize,
@@ -683,6 +686,7 @@ struct ShadowVertex {
     @builtin(position) position: vec4f,
     @location(0) local: vec2f,
     @interpolate(flat) @location(2) color: vec4f,
+    @interpolate(flat) @location(4) caster: vec4f,
     @interpolate(flat) @location(5) config: vec4f,
     @interpolate(flat) @location(6) clip: vec4f,
     @interpolate(flat) @location(8) gradient: vec4f,
@@ -693,17 +697,20 @@ struct ShadowVertex {
     @builtin(vertex_index) index: u32,
     @location(0) rect: vec4f,
     @location(1) color: vec4f,
+    @location(3) caster: vec4f,
     @location(4) config: vec4f,
     @location(5) clip: vec4f,
+    @location(6) core: vec4f,
     @location(7) gradient: vec4f,
     @location(8) clip_params: vec4f,
     @location(9) mask_rect: vec4f,
 ) -> ShadowVertex {
-    let geometry=quad_geometry(index,rect);
+    let geometry=image_geometry(index,rect,core,config.z == OUTER_SHADOW && core.z > core.x);
     var out: ShadowVertex;
     out.position=geometry.position;
     out.local=geometry.local;
     out.color=color;
+    out.caster=caster;
     out.config=config;
     out.clip=clip;
     out.gradient=gradient;
@@ -715,6 +722,10 @@ struct ShadowVertex {
     let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
     let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
     if clip_alpha<=0. { discard; }
+    if input.config.z == OUTER_SHADOW {
+        let alpha = input.color.a * outer_shadow_coverage(input.local, input.config, input.gradient, input.caster) * clip_alpha;
+        return vec4f(input.color.rgb * alpha, alpha);
+    }
     if input.config.z>=6. {
         let hole=input.gradient;
         var covered=0.;
@@ -1058,7 +1069,10 @@ fn pipeline_class(instance: &Instance, force_general: bool) -> PipelineClass {
         PipelineClass::Fill
     } else if instance.config[2] == 5. && instance.gradient[1] == 0. {
         PipelineClass::Contour
-    } else if instance.config[2] == 5. || instance.config[2] == 6. {
+    } else if instance.config[2] == 5.
+        || instance.config[2] == 6.
+        || instance.config[2] == Instance::OUTER_SHADOW
+    {
         PipelineClass::Shadow
     } else if instance.config[2] == 2. {
         PipelineClass::Glyph

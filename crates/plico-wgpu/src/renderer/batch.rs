@@ -682,8 +682,14 @@ impl Renderer {
                         self.ensure_erase_pipeline();
                     }
                     let mut border = q.border_color;
+                    let mut cast_radius = None;
                     let (orientation, curve) = match q.geometry {
                         crate::QuadGeometry::AxisAligned => ([0.; 4], None),
+                        crate::QuadGeometry::OuterShadowCutout { rect, radius } => {
+                            border = rect;
+                            cast_radius = Some(radius);
+                            ([0.; 4], None)
+                        }
                         crate::QuadGeometry::Rotated(values) => (values, None),
                         crate::QuadGeometry::EllipticalRing { axes, inner_ratio } => {
                             ([0.; 4], Some((7., inner_ratio, 0., axes)))
@@ -718,6 +724,8 @@ impl Renderer {
                             q.radii[0],
                             if let Some((_, width, _, _)) = curve {
                                 width
+                            } else if let Some(radius) = cast_radius {
+                                radius
                             } else if q.shadow_hole.is_some() {
                                 q.shadow_sigma
                             } else {
@@ -725,6 +733,8 @@ impl Renderer {
                             },
                             if let Some((mode, _, _, _)) = curve {
                                 mode
+                            } else if cast_radius.is_some() {
+                                Instance::OUTER_SHADOW
                             } else if q.shadow_hole.is_some() {
                                 6.
                             } else if q.shadow_sigma > 0. || q.shadow_smoothing > 0. {
@@ -738,6 +748,7 @@ impl Renderer {
                                 flags
                             } else if q.shadow_sigma > 0.
                                 || q.shadow_hole.is_some()
+                                || cast_radius.is_some()
                                 || q.shadow_smoothing > 0.
                             {
                                 q.shadow_smoothing
@@ -751,7 +762,10 @@ impl Renderer {
                             geometry
                         } else if let Some(hole) = q.shadow_hole {
                             hole
-                        } else if q.shadow_sigma > 0. || q.shadow_smoothing > 0. {
+                        } else if cast_radius.is_some()
+                            || q.shadow_sigma > 0.
+                            || q.shadow_smoothing > 0.
+                        {
                             [
                                 4. * q.shadow_sigma,
                                 q.shadow_sigma,
@@ -1134,6 +1148,27 @@ impl Renderer {
                 }
             }
             scissors.resize(instances.len(), InstanceScissor::None);
+            if !self.force_no_ring_splitting
+                && let Some(instance) = instances.get_mut(first)
+                && instance.config[2] == Instance::OUTER_SHADOW
+            {
+                // MyGO shadowCore excludes the caster's fully covered center.
+                // Generate the four remaining strips in one instanced draw.
+                let [x, y, w, h] = instance.border;
+                let margin = 1.7 * instance.config[1] + 2.;
+                let caster = [instance.rect[0] + x, instance.rect[1] + y, w, h];
+                if let Some(bounds) = rect(instance.rect, -1.)
+                    && let Some(core) = rect(caster, margin)
+                    && let Some(core) = intersect(bounds, core)
+                {
+                    let area = (core[2] - core[0]) * (core[3] - core[1]);
+                    let full_area = (bounds[2] - bounds[0]) * (bounds[3] - bounds[1]);
+                    if area >= 4096. && 4. * area >= full_area {
+                        instance.uv = core;
+                        self.batch_stats.ring_split_quads += 1;
+                    }
+                }
+            }
             if !self.force_no_ring_splitting
                 && instances.len() == first + 1
                 && let Some(strips) = match item {

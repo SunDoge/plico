@@ -206,6 +206,8 @@ pub enum PaintCommand {
         corner_smoothing: f32,
         /// Snap in device space if the source edges were not already aligned.
         snap_to_pixels: bool,
+        /// Face and radius removed from an outer shadow, in local coordinates.
+        cast: Option<(Rect, f64)>,
     },
     /// Paint the complement of a blurred rounded hole within bounds.
     InsetBoxShadow {
@@ -937,6 +939,7 @@ impl Scene {
             std_dev: profile.std_dev,
             corner_smoothing: profile.corner_smoothing,
             snap_to_pixels,
+            cast: None,
         });
     }
 }

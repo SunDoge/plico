@@ -2110,7 +2110,7 @@ impl Renderer {
                             && composite_mask.is_none()
                             && *analytic_clips.last().unwrap() == [0.; 4];
                         #[cfg(test)]
-                        let can_flatten = can_flatten && !self.force_isolated_opacity;
+                        let can_flatten = can_flatten && !self.force_full_opacity_pass;
                         if can_flatten
                             && let Some((fills, bounds)) =
                                 flat_opacity::flat_opacity(&child, layer_clip, *alpha)
@@ -2133,16 +2133,21 @@ impl Renderer {
                                 .unwrap_or(Rect::ZERO)
                                 .intersect(layer_clip)
                         });
-                        let target_bounds = if let Some(ink) = unfiltered_ink {
-                            // Preserve reasonably sized targets so small content
-                            // changes do not create a new pool size every frame.
-                            if ink.area() * 4. < layer_clip.area() {
-                                ink
-                            } else {
-                                layer_clip
-                            }
-                        } else {
+                        // Like MyGO's groupLayer, size a local opacity group
+                        // from its clipped ink. Pool bucketing below keeps
+                        // nearby content sizes on the same texture class.
+                        // Keep the existing sizing rule for backdrop groups,
+                        // whose raster must also hold the sampled backdrop.
+                        let target_bounds = unfiltered_ink
+                            .filter(|ink| {
+                                !child.reads_backdrop() || ink.area() * 4. < layer_clip.area()
+                            })
+                            .unwrap_or(layer_clip);
+                        #[cfg(test)]
+                        let target_bounds = if self.force_full_opacity_pass {
                             layer_clip
+                        } else {
+                            target_bounds
                         };
                         if target_bounds.is_zero_area() {
                             continue;
@@ -2428,6 +2433,7 @@ impl Renderer {
                         std_dev,
                         corner_smoothing,
                         snap_to_pixels,
+                        cast,
                     } => {
                         if !std_dev.is_finite()
                             || *std_dev < 0.
@@ -2445,6 +2451,19 @@ impl Renderer {
                             index,
                             *snap_to_pixels,
                         )?;
+                        if let Some((face, face_radius)) = cast {
+                            let (scale, _) = uniform(*transform, index)?;
+                            let face = transform.transform_rect_bbox(*face);
+                            q.geometry = QuadGeometry::OuterShadowCutout {
+                                rect: [
+                                    (face.x0 - f64::from(q.rect[0])) as f32,
+                                    (face.y0 - f64::from(q.rect[1])) as f32,
+                                    face.width() as f32,
+                                    face.height() as f32,
+                                ],
+                                radius: (face_radius * scale) as f32,
+                            };
+                        }
                         q.shadow_smoothing = *corner_smoothing;
                         q.colors = [brush.components; 2];
                         draws.push(PreparedDraw::Quad(payloads.quads.push(q)));
@@ -2871,7 +2890,10 @@ impl Renderer {
             .reduce(|a, b| a.union(b));
         let has_effects = !payloads.effects.is_empty()
             || payloads.layers.iter().any(|layer| layer.scene.has_effects);
-        let reusable_raster = !has_effects
+        // Standalone shaders only see their retained uniforms, including
+        // time. Only backdrop reads and external surfaces can change without
+        // a new prepared scene and invalidate the submitted layer pixels.
+        let reusable_raster = backdrop_bounds.is_none()
             && payloads.external_images.is_empty()
             && payloads
                 .layers

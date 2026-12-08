@@ -187,6 +187,42 @@ impl Scene {
         self.pop_layer();
     }
 
+    /// Cast an outer shadow without shading the rounded box that casts it.
+    pub fn draw_outer_rounded_box_shadow(
+        &mut self,
+        transform: Affine,
+        face: Rect,
+        face_radius: f32,
+        shadow_rect: Rect,
+        color: Color,
+        profile: crate::ShadowProfile,
+    ) {
+        let radii = CornerRadii::uniform(face_radius);
+        if continuous_box(face, radii, profile.corner_smoothing, 0.).is_none() {
+            self.draw_outer_box_shadow(
+                transform,
+                &corner_shape(face, radii, profile.corner_smoothing),
+                shadow_rect,
+                color,
+                profile,
+            );
+            return;
+        }
+        if shadow_rect.width() <= 0. || shadow_rect.height() <= 0. || color.components[3] <= 0. {
+            return;
+        }
+        self.commands.push(crate::PaintCommand::BoxShadow {
+            transform,
+            rect: shadow_rect,
+            brush: color,
+            radius: profile.radius,
+            std_dev: profile.std_dev,
+            corner_smoothing: profile.corner_smoothing,
+            snap_to_pixels: false,
+            cast: Some((face, f64::from(face_radius))),
+        });
+    }
+
     /// Draw a solid box using analytical geometry when its corners allow it.
     pub fn draw_box_fill(
         &mut self,

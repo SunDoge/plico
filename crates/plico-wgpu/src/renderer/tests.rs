@@ -2752,3 +2752,63 @@ fn continuous_boxes_match_between_specialized_and_general_pipelines() {
         .unwrap();
     assert_eq!(filled, general_fill);
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn continuous_outer_shadow_excludes_its_face_without_a_mask() {
+    use kurbo::{Affine, Rect};
+    use peniko::Color;
+    use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
+
+    let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
+    for pipeline in renderer.pipelines.classes.iter() {
+        pipeline.wait();
+    }
+    let face = Rect::new(14., 12., 154., 116.);
+    let shadow = face + kurbo::Vec2::new(0., 4.);
+    let color = Color::WHITE;
+    let profile = ShadowProfile {
+        radius: 12.,
+        std_dev: 3.,
+        corner_smoothing: 1.,
+    };
+    let size = [169, 139];
+    let clear = [0.; 4];
+
+    let mut analytic = Scene::new();
+    analytic.draw_outer_rounded_box_shadow(Affine::IDENTITY, face, 12., shadow, color, profile);
+    let specialized = renderer
+        .render_scene(&analytic, size, clear, false)
+        .unwrap();
+    assert_eq!(renderer.raster_cache_stats()[0].1, 0);
+    assert_eq!(renderer.batch_stats().shadow_draw_calls, 1);
+    assert_eq!(renderer.batch_stats().ring_split_quads, 1);
+    renderer.force_general_pipelines(true);
+    let general = renderer
+        .render_scene(&analytic, size, clear, false)
+        .unwrap();
+    assert_eq!(general, specialized);
+    renderer.force_no_ring_splitting(true);
+    let whole = renderer
+        .render_scene(&analytic, size, clear, false)
+        .unwrap();
+    assert_eq!(renderer.batch_stats().ring_split_quads, 0);
+    assert_eq!(whole, specialized);
+
+    let mut raster = Scene::new();
+    let shape = corner_shape(face, CornerRadii::uniform(12.), 1.);
+    raster.draw_outer_box_shadow(Affine::IDENTITY, &shape, shadow, color, profile);
+    let expected = renderer.render_scene(&raster, size, clear, false).unwrap();
+    let alpha = |pixels: &[u8], x, y| pixels[(y * size[0] as usize + x) * 4 + 3];
+    assert_eq!(alpha(&specialized, 64, 60), 0);
+    assert!(alpha(&specialized, 64, 118) > 0);
+    assert_eq!(alpha(&specialized, 64, 118), alpha(&expected, 64, 118));
+    let error: u32 = specialized
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(expected.as_chunks::<4>().0.iter())
+        .map(|(a, b)| u32::from(a[3].abs_diff(b[3])))
+        .sum();
+    assert!(error < 2_000, "total shadow alpha error {error}");
+}

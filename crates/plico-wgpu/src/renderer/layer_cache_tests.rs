@@ -2,6 +2,51 @@ use super::*;
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn opacity_only_reuses_layer_with_unchanged_shader_uniforms() {
+    use kurbo::Affine;
+    use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
+
+    let source = ShaderEffectSource::new(
+        "fn plico_effect(uv: vec2f) -> vec4f {
+            return vec4f(plico.resolution_time_scale.z, uv.x, 0., 1.);
+        }",
+    )
+    .unwrap();
+    let id = ShaderEffectId::new();
+    let mut text = TextContext::new();
+    let mut frame = |opacity, time| {
+        let mut paint = plico_renderer::widget::PaintContext::new(48., 32., 1., &mut text);
+        paint.draw_shader_effect(id, source.clone(), time, [].into());
+        let mut scene = Scene::new();
+        scene.push_opacity_layer(opacity);
+        scene.append_scene(paint.finish(), Affine::translate((6., 8.)));
+        scene.pop_layer();
+        scene
+    };
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+    oracle.force_layer_repaint = true;
+    for (opacity, time, passes) in [
+        (0.5, 0.25, 1),
+        (0.7, 0.25, 0),
+        (0.7, 0.75, 1),
+        (0.5, 0.75, 0),
+    ] {
+        let scene = frame(opacity, time);
+        let actual = renderer
+            .render_scene(&scene, [64, 52], [0.; 4], false)
+            .unwrap();
+        let expected = oracle
+            .render_scene(&scene, [64, 52], [0.; 4], false)
+            .unwrap();
+        assert!(actual == expected, "opacity {opacity}, shader time {time}");
+        assert_eq!(renderer.batch_stats().layer_color_passes, passes);
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn idle_layer_sweep_keeps_the_current_panel_and_releases_wide_layers() {
     use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color, Fill};

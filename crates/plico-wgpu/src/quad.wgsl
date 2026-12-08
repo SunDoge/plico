@@ -65,6 +65,8 @@ fn quad_geometry(index: u32, rect: vec4f) -> QuadGeometry {
     return QuadGeometry(quad_position(rect.xy + local), local, rect.zw);
 }
 
+const OUTER_SHADOW: f32 = 10.;
+
 fn image_geometry(index: u32, rect: vec4f, core: vec4f, ring: bool) -> QuadGeometry {
     if !ring {
         return quad_geometry(index, rect);
@@ -122,6 +124,8 @@ fn vs_main(
         geometry = glyph_geometry(index, rect, true);
     } else if split_image {
         geometry = image_geometry(index, rect, gradient, true);
+    } else if config.z == OUTER_SHADOW {
+        geometry = image_geometry(index, rect, uv, uv.z > uv.x);
     } else {
         geometry = oriented_quad_geometry(index, rect, select(vec4f(0.), uv, config.z == 0.));
     }
@@ -621,12 +625,27 @@ fn clip_coverage(world: vec2f, clip: vec4f, clip_params: vec4f, mask_rect: vec4f
     }
     return alpha;
 }
+// Like MyGO's caster rectangle, remove the unblurred face in the shadow
+// fragment. Interior pixels can skip the Gaussian entirely.
+fn outer_shadow_coverage(p: vec2f, config: vec4f, gradient: vec4f, caster: vec4f) -> f32 {
+    let outside = 1. - shadow_contour_coverage(p - caster.xy, caster.zw, config.y, config.w);
+    if outside <= 0. {
+        return 0.;
+    }
+    return outside * shadow_coverage(p - vec2f(gradient.x), gradient.zw, config.x, gradient.y, config.w);
+}
+
 @fragment
 fn fs_main(input: Vertex) -> @location(0) vec4f {
     let world = (input.position.xy - frame.origin.zw) + frame.origin.xy;
     let clip_alpha = clip_coverage(world, input.clip, input.clip_params, input.mask_rect);
     if clip_alpha <= 0. {
         discard;
+    }
+    if input.config.z == OUTER_SHADOW {
+        let alpha = input.color.a * outer_shadow_coverage(input.local, input.config, input.gradient, input.border)
+            * clip_alpha;
+        return vec4f(input.color.rgb * alpha, alpha);
     }
     if input.config.z == 8. {
         let half_width = input.config.y;

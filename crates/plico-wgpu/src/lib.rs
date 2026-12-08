@@ -170,6 +170,10 @@ pub(crate) enum QuadGeometry {
     #[default]
     AxisAligned,
     Rotated([f32; 4]),
+    OuterShadowCutout {
+        rect: [f32; 4],
+        radius: f32,
+    },
     EllipticalRing {
         // Minor-axis direction followed by the reciprocal minor/major radii.
         axes: [f32; 4],
@@ -249,6 +253,9 @@ impl Quad {
         let valid_color = |c: [f32; 4]| c.iter().all(|v| v.is_finite() && (0. ..=1.).contains(v));
         let valid_geometry = match self.geometry {
             QuadGeometry::AxisAligned => true,
+            QuadGeometry::OuterShadowCutout { rect, radius } => {
+                valid_rect(rect) && radius.is_finite() && radius >= 0.
+            }
             QuadGeometry::Rotated([cos, sin, w, h]) => {
                 [cos, sin, w, h].iter().all(|v| v.is_finite()) && w > 0. && h > 0.
             }

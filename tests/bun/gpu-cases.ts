@@ -26,6 +26,12 @@ export const gpuCases: Selection[] = [
     args: ["scene::scroll_reuse_tests", "--include-ignored"],
   },
   {
+    title: "wgpu opacity groups crop and reuse rasters, and shadows skip their opaque center",
+    package: "plico-wgpu",
+    targets: ["lib"],
+    args: ["opacity_only_reuses_layer", "overlapping_opacity_group", "continuous_outer_shadow", ...serial],
+  },
+  {
     title: "desktop material and recording pixels",
     package: "plico-desktop",
     targets: [{ test: "materials" }, { test: "preview_session" }],
