@@ -286,6 +286,15 @@ fn shadow_contour_coverage(p: vec2f, size: vec2f, r: f32, smoothing: f32) -> f32
         - shadow_contour_field(centered - vec2f(0., 0.25), size, r, smoothing);
     return clamp(0.5 - value / max(length(vec2f(dx, dy)) * 2., 0.00001), 0., 1.);
 }
+fn contour_border_coverage(p: vec2f, size: vec2f, radius: f32, smoothing: f32, width: f32) -> f32 {
+    let outer = shadow_contour_coverage(p, size, radius, smoothing);
+    let inner_size = size - vec2f(2. * width);
+    if width <= 0. || any(inner_size <= vec2f(0.)) {
+        return outer;
+    }
+    let inner = shadow_contour_coverage(p - vec2f(width), inner_size, max(radius - width, 0.), smoothing);
+    return max(outer - inner, 0.);
+}
 fn shadow_inset_field(p: vec2f, size: vec2f, radius: f32, smoothing: f32) -> f32 {
     let extent = 1.528665 * radius;
     let half = size * 0.5;
@@ -656,6 +665,16 @@ fn fs_main(input: Vertex) -> @location(0) vec4f {
         return vec4f(input.color.rgb * alpha, alpha);
     }
     if input.config.z >= 5. {
+        if input.config.y > 0. && input.gradient.y == 0. {
+            let alpha = input.color.a * contour_border_coverage(
+                    input.local,
+                    input.gradient.zw,
+                    input.config.x,
+                    input.config.w,
+                    input.config.y,
+                ) * clip_alpha;
+            return vec4f(input.color.rgb * alpha, alpha);
+        }
         let alpha = input.color.a * shadow_coverage(
                 input.local - vec2f(input.gradient.x),
                 input.gradient.zw,

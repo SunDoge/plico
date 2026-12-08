@@ -879,6 +879,39 @@ fn quad(rect: Rect, radii: [f64; 4], transform: Affine, clip: Rect, index: usize
     Ok(q)
 }
 
+fn continuous_box(command: &PaintCommand, clip: Rect, index: usize) -> Result<Option<Quad>> {
+    let PaintCommand::Fill {
+        fill,
+        transform,
+        brush: Brush::Solid(color),
+        brush_transform: None,
+        shape,
+    } = command
+    else {
+        return Ok(None);
+    };
+    let Some(border) = shape.continuous_geometry() else {
+        return Ok(None);
+    };
+    let required_fill = if border.width > 0. {
+        peniko::Fill::EvenOdd
+    } else {
+        peniko::Fill::NonZero
+    };
+    if *fill != required_fill {
+        return Ok(None);
+    }
+    let Ok((scale, _)) = uniform(*transform, index) else {
+        return Ok(None);
+    };
+    let radius = f64::from(border.radius);
+    let mut q = quad(border.rect, [radius; 4], *transform, clip, index)?;
+    q.shadow_smoothing = border.smoothing;
+    q.colors = [color.components; 2];
+    q.border_width = (f64::from(border.width) * scale) as f32;
+    Ok(Some(q))
+}
+
 fn oriented_rounded_fill(command: &PaintCommand, clip: Rect, index: usize) -> Result<Option<Quad>> {
     let PaintCommand::Fill {
         shape,
@@ -1578,7 +1611,10 @@ impl Renderer {
                         Some(PrimitiveShape::CircularArc(_)) => circular_arc(command, clip, index)?,
                         _ => elliptical_ring(command, clip, index)?,
                     },
-                    _ => oriented_rounded_fill(command, clip, index)?,
+                    _ => match continuous_box(command, clip, index)? {
+                        Some(q) => Some(q),
+                        None => oriented_rounded_fill(command, clip, index)?,
+                    },
                 };
                 if let Some(mut q) = analytic {
                     q.clip_radii = *analytic_clips.last().unwrap();

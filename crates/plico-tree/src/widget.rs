@@ -495,8 +495,13 @@ impl<'a> PaintCx<'a> {
                 if style.opacity < 1. {
                     brush = brush.multiply_alpha(style.opacity);
                 }
-                let shape = corner_shape(self.rect, radii, style.corner_smoothing);
-                scene.fill(Fill::NonZero, Affine::IDENTITY, brush, None, &shape);
+                scene.draw_box_fill(
+                    Affine::IDENTITY,
+                    self.rect,
+                    radii,
+                    style.corner_smoothing,
+                    brush,
+                );
             }
         }
 

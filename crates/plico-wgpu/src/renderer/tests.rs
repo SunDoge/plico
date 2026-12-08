@@ -2666,3 +2666,87 @@ fn isolated_color_atlas_matches_separate_passes_with_partial_damage() {
     batched.trim_layer_pool();
     assert_eq!(batched.layer_pool_stats().entries, 0);
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn continuous_boxes_match_between_specialized_and_general_pipelines() {
+    use kurbo::{Affine, Rect, Shape};
+    use peniko::{Color, Fill};
+    use plico_renderer::{PaintCommand, Scene, style::CornerRadii};
+
+    let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
+    for pipeline in renderer.pipelines.classes.iter() {
+        pipeline.wait();
+    }
+    let mut scene = Scene::new();
+    scene.draw_inside_border(
+        Affine::IDENTITY,
+        Rect::new(8., 8., 96., 64.),
+        CornerRadii::uniform(12.),
+        1.,
+        2.,
+        Color::WHITE,
+    );
+    let PaintCommand::Fill { shape, .. } = &scene.commands[0] else {
+        panic!("continuous border uses even-odd coverage");
+    };
+    assert!(shape.continuous_geometry().is_some());
+    let mut path_reference = Scene::new();
+    path_reference.fill(
+        Fill::EvenOdd,
+        Affine::IDENTITY,
+        Color::WHITE,
+        None,
+        &shape.to_path(0.1),
+    );
+    let size = [104, 72];
+    let transparent = [0.; 4];
+    let reference = renderer
+        .render_scene(&path_reference, size, transparent, false)
+        .unwrap();
+    let alpha = |pixels: &[u8], x: usize, y: usize| pixels[(y * size[0] as usize + x) * 4 + 3];
+    let alpha_mass = |pixels: &[u8]| -> u32 {
+        pixels
+            .chunks_exact(4)
+            .map(|pixel| u32::from(pixel[3]))
+            .sum()
+    };
+    let expected = alpha_mass(&reference);
+    let specialized = renderer
+        .render_scene(&scene, size, transparent, false)
+        .unwrap();
+    renderer.force_general_pipelines(true);
+    let general = renderer
+        .render_scene(&scene, size, transparent, false)
+        .unwrap();
+    assert_eq!(specialized, general);
+    assert_eq!(alpha(&specialized, 52, 36), 0);
+    assert_eq!(alpha(&specialized, 7, 36), 0);
+    assert_eq!(alpha(&specialized, 8, 36), 255);
+    assert_eq!(alpha(&specialized, 52, 8), 255);
+    assert_eq!(alpha(&specialized, 8, 8), 0);
+    assert!(alpha_mass(&specialized).abs_diff(expected) <= expected / 50);
+
+    renderer.force_general_pipelines(false);
+    let mut fill = Scene::new();
+    fill.draw_box_fill(
+        Affine::IDENTITY,
+        Rect::new(8., 8., 96., 64.),
+        CornerRadii::uniform(12.),
+        1.,
+        Color::WHITE,
+    );
+    let filled = renderer
+        .render_scene(&fill, size, transparent, false)
+        .unwrap();
+    assert_eq!(renderer.batch_stats().fill_draw_calls, 1);
+    assert_eq!(renderer.batch_stats().image_draw_calls, 0);
+    assert_eq!(alpha(&filled, 52, 36), 255);
+    assert_eq!(alpha(&filled, 8, 8), 0);
+
+    renderer.force_general_pipelines(true);
+    let general_fill = renderer
+        .render_scene(&fill, size, transparent, false)
+        .unwrap();
+    assert_eq!(filled, general_fill);
+}
