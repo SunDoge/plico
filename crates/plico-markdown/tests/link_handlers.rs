@@ -1,10 +1,9 @@
-use plico::{Router, prelude::*};
-use plico_markdown::{LinkHandlers, Stream};
+use plico_markdown::{LinkHandlers, Stream, ViewOptions};
 use plico_renderer::{
     FrameSource, KeyEvent, KeyPhase, Modifiers, SemanticAction, SemanticRole, TextContext, UiEvent,
     platform::EffectPayload,
 };
-use plico_runtime::{HostView, Source};
+use plico_tree::{Size, TreeTester, prelude::*};
 
 const RELATIVE: &str = "../guide?mode=read#install";
 const MAIL: &str = "mailto:hello@example.org?subject=Markdown";
@@ -32,32 +31,35 @@ struct Preview {
     intercepted: Vec<String>,
 }
 
-impl HostView for Preview {
-    fn show(&mut self, cx: &mut UiContext<'_>) {
+impl TreeView for Preview {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         let mut route = |destination: &str| {
             self.routed.push(destination.to_owned());
             if destination == RELATIVE {
-                self.router.go(Page::Guide);
+                self.router.history.go(Page::Guide);
             }
         };
         let mut intercept = |destination: &str| self.intercepted.push(destination.to_owned());
-        self.stream.show_with_links(
-            cx,
-            LinkHandlers {
-                on_route: self.route.then_some(&mut route),
-                on_link: self.intercept.then_some(&mut intercept),
-                ..LinkHandlers::default()
+        self.stream.show_with_options(
+            ui,
+            ViewOptions {
+                links: LinkHandlers {
+                    on_route: self.route.then_some(&mut route),
+                    on_link: self.intercept.then_some(&mut intercept),
+                    ..LinkHandlers::default()
+                },
+                ..ViewOptions::default()
             },
         );
     }
 }
 
-fn preview(route: bool, intercept: bool) -> (Source<Preview>, TextContext) {
+fn preview(route: bool, intercept: bool) -> (TreeSource<Preview>, TextContext) {
     let mut stream = Stream::default();
     stream.reduced_motion = true;
     stream.push(MARKDOWN);
     stream.finish();
-    let mut source = Source::new(Preview {
+    let mut source = TreeSource::new(Preview {
         stream,
         router: Router::new(Page::Home),
         route,
@@ -71,27 +73,27 @@ fn preview(route: bool, intercept: bool) -> (Source<Preview>, TextContext) {
     (source, text)
 }
 
-fn link(source: &Source<Preview>, label: &str) -> Option<u64> {
+fn link(source: &mut TreeSource<Preview>, label: &str) -> Option<u64> {
     source
-        .semantic_snapshot()
-        .unwrap()
+        .semantics()
         .node_by_role(SemanticRole::Link, label, None)
         .map(|node| node.id)
 }
 
-fn click(source: &mut Source<Preview>, label: &str) {
+fn click(source: &mut TreeSource<Preview>, label: &str) {
     let target = link(source, label).unwrap_or_else(|| panic!("missing link {label}"));
     assert!(source.handle_semantic_action(SemanticAction::Click { target }));
 }
 
 #[test]
 fn default_policy_opens_mail_and_only_exposes_supported_links() {
-    let (mut source, _) = preview(false, false);
+    let (mut source, mut text) = preview(false, false);
     for name in ["Guide", "Query", "File", "Remote"] {
-        assert!(link(&source, name).is_none(), "{name}");
+        assert!(link(&mut source, name).is_none(), "{name}");
     }
-    assert!(link(&source, "Section").is_some());
+    assert!(link(&mut source, "Section").is_some());
     click(&mut source, "Mail");
+    source.build_frame(&mut text, 480, 320);
     let request = source
         .take_effect()
         .expect("mail link should reach the host");
@@ -101,8 +103,8 @@ fn default_policy_opens_mail_and_only_exposes_supported_links() {
 #[test]
 fn routes_relative_destinations_including_table_links_without_host_effects() {
     let (mut source, mut text) = preview(true, false);
-    assert!(link(&source, "File").is_none());
-    assert!(link(&source, "Remote").is_none());
+    assert!(link(&mut source, "File").is_none());
+    assert!(link(&mut source, "Remote").is_none());
     for key in ["Tab", "Enter"] {
         assert!(
             source
@@ -115,13 +117,14 @@ fn routes_relative_destinations_including_table_links_without_host_effects() {
         );
     }
     source.build_frame(&mut text, 480, 320);
-    assert_eq!(source.view().router.current(), Page::Guide);
+    assert_eq!(source.view().router.history.current(), Page::Guide);
     click(&mut source, "Query");
     source.build_frame(&mut text, 480, 320);
     assert_eq!(source.view().routed, [RELATIVE, "?filter=recent"]);
     assert!(source.take_effect().is_none());
 
     click(&mut source, "Web");
+    source.build_frame(&mut text, 480, 320);
     assert!(matches!(
         source.take_effect().unwrap().payload,
         EffectPayload::OpenUrl { url } if url == "https://example.org/"
@@ -146,7 +149,7 @@ fn interceptor_receives_every_destination_in_order_and_overrides_defaults() {
         ],
     );
     assert!(source.view().routed.is_empty());
-    assert_eq!(source.view().router.current(), Page::Home);
+    assert_eq!(source.view().router.history.current(), Page::Home);
     assert!(source.take_effect().is_none());
 
     click(&mut source, "File");
@@ -162,25 +165,30 @@ fn routed_preview_switches_pages_on_the_retained_host_path() {
         stream: Stream,
         router: Router<Page>,
     }
-    impl HostView for RoutedPreview {
-        fn show(&mut self, cx: &mut UiContext<'_>) {
-            let view = self.router.view();
-            view.show(cx, |cx, page| match page {
-                Page::Home => self.stream.show_with_links(
-                    cx,
-                    LinkHandlers {
-                        on_route: Some(&mut |path| {
-                            if path == RELATIVE {
-                                self.router.go(Page::Guide);
-                            }
-                        }),
-                        ..LinkHandlers::default()
-                    },
-                ),
+    impl TreeView for RoutedPreview {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let mut navigate = false;
+            self.router.show(ui, |ui, page| match page {
+                Page::Home => {
+                    self.stream.show_with_options(
+                        ui,
+                        ViewOptions {
+                            links: LinkHandlers {
+                                on_route: Some(&mut |path| navigate |= path == RELATIVE),
+                                ..LinkHandlers::default()
+                            },
+                            on_open_url: Some(&mut |_| panic!("external link was opened")),
+                            ..ViewOptions::default()
+                        },
+                    );
+                }
                 Page::Guide => {
-                    text(cx, "Guide page");
+                    text("Guide page").show(ui);
                 }
             });
+            if navigate {
+                self.router.history.go(Page::Guide);
+            }
         }
     }
 
@@ -189,31 +197,18 @@ fn routed_preview_switches_pages_on_the_retained_host_path() {
     stream.push(MARKDOWN);
     stream.finish();
     let mut router = Router::new(Page::Home);
-    router.transition = plico::RouterTransition::None;
-    let mut source = Source::new(RoutedPreview { stream, router });
-    let mut text = TextContext::new();
-    let mut scene = plico_renderer::Scene::new();
-    source.set_semantics_enabled(true);
-    source
-        .render_frame(&mut scene, &mut text, (480, 320), 1.)
-        .unwrap();
-    let target = source
-        .semantic_snapshot()
-        .unwrap()
+    router.history.transition = plico::RouterTransition::None;
+    let mut ui = TreeTester::with_viewport(RoutedPreview { stream, router }, Size::new(480., 320.));
+    let target = ui
+        .semantics()
         .node_by_role(SemanticRole::Link, "Guide", None)
         .unwrap()
         .id;
-    assert!(source.handle_semantic_action(SemanticAction::Click { target }));
-    for _ in 0..2 {
-        source
-            .render_frame(&mut scene, &mut text, (480, 320), 1.)
-            .unwrap();
-    }
     assert!(
-        source
-            .placed_nodes()
-            .iter()
-            .any(|node| node.paint.text.as_deref() == Some("Guide page"))
+        ui.source
+            .handle_semantic_action(SemanticAction::Click { target })
     );
-    assert!(source.take_effect().is_none());
+    ui.frame();
+    assert!(ui.has_text("Guide page"));
+    assert!(ui.source.take_effect().is_none());
 }

@@ -7,7 +7,11 @@ publish = false
 description = "System SF Symbols for Plico with portable icon fallback"
 
 [dependencies]
+kurbo.workspace = true
 plico.workspace = true
+plico-renderer.workspace = true
+plico-tree.workspace = true
+taffy.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 lru = "0.19"

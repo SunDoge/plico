@@ -78,48 +78,29 @@ if re.search(r"^pub use plico_runtime::\*;", desktop_root, re.MULTILINE):
         "crates/plico-desktop/src/lib.rs: desktop must explicitly curate runtime exports"
     )
 
-dev_root = (ROOT / "crates/plico-dev/src/lib.rs").read_text()
-app_trait = re.search(
-    r"^pub trait App\s*\{(?P<body>.*?)^\}",
-    dev_root,
-    re.MULTILINE | re.DOTALL,
-)
-if app_trait is None:
-    violations.append("crates/plico-dev/src/lib.rs: missing public App trait")
-elif any(
-    protocol_detail in app_trait.group("body")
-    for protocol_detail in ("serde_json", "set_services", "take_service_commands")
+# Static applications and services stay independent of the split-host protocol.
+for file, trait_name in (
+    ("crates/plico-tree/src/source.rs", "TreeView"),
+    ("crates/plico-app-host/src/lib.rs", "TreeServiceApp"),
+    ("crates/plico-dev/src/services.rs", "HostService"),
 ):
-    violations.append(
-        "crates/plico-dev/src/lib.rs: App must not expose split-host JSON hooks"
-    )
-if not re.search(r"^pub\(crate\) trait ProtocolApp: App", dev_root, re.MULTILINE):
-    violations.append(
-        "crates/plico-dev/src/lib.rs: split-host hooks must remain on private ProtocolApp"
-    )
-
-services_root = (ROOT / "crates/plico-dev/src/services.rs").read_text()
-if re.search(r"^pub trait ServiceApp\s*:\s*Default", services_root, re.MULTILINE):
-    violations.append(
-        "crates/plico-dev/src/services.rs: static ServiceApp must not require Default"
-    )
-for trait_name in ("HostService", "ServiceApp"):
     trait = re.search(
-        rf"^pub trait {trait_name}\s*\{{(?P<body>.*?)^\}}",
-        services_root,
+        rf"^pub trait {trait_name}\s*(?P<bounds>[^{{]*)\{{(?P<body>.*?)^\}}",
+        (ROOT / file).read_text(),
         re.MULTILINE | re.DOTALL,
     )
     if trait is None:
-        violations.append(
-            f"crates/plico-dev/src/services.rs: missing public {trait_name} trait"
-        )
-    elif any(
-        protocol_bound in trait.group("body")
-        for protocol_bound in ("Serialize", "DeserializeOwned")
+        violations.append(f"{file}: missing public {trait_name} trait")
+        continue
+
+    contract = trait.group("bounds") + trait.group("body")
+    if re.search(
+        r"\b(?:serde_json|Serialize|DeserializeOwned|set_services|take_service_commands)\b",
+        contract,
     ):
-        violations.append(
-            f"crates/plico-dev/src/services.rs: static {trait_name} must not require serialization"
-        )
+        violations.append(f"{file}: static {trait_name} must stay independent of split-host transport")
+    if trait_name == "TreeServiceApp" and re.search(r"\bDefault\b", trait.group("bounds")):
+        violations.append(f"{file}: TreeServiceApp must not require Default")
 
 if violations:
     sys.exit(

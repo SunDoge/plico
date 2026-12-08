@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 
 test("offscreen pixels follow live input and the PNG uses physical dimensions", async () => {
-  const ui = mountPreview("checkbox");
+  const ui = mountRetainedPreview("checkbox");
   const checkbox = { role: "checkbox", label: "Accept the terms" };
   ui.resize(280, 100);
   const before = ui.screenshot();

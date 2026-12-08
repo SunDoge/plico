@@ -108,62 +108,33 @@ spring 和错误恢复均只依赖稳定查询面。进度控件按 `ProgressBar
 ## 当前实现
 
 ```text
-UiContext / typed builders / component
-              ↓
-Engine：按 (parent Entity, scope, local Key) 找回节点
-              ↓
-保留 arena：属性、文本、子节点顺序、缓存
-              ├─ Engine::frame：模拟尺寸实验
-              └─ Engine::frame_declarations：外部后端负责测量与布局
-                            ↓
-                 plico-runtime Adapter
-                 稳定 Entity → Taffy NodeId
-                            ↓
-                 Taffy / Parley / plico-wgpu
+TreeView / TreeServiceApp → Ui + owned builders
+                              ↓
+             Tree → 保留节点、布局、文字与动效
+                              ↓
+             TreeSource → Scene → 原生或浏览器宿主
 ```
 
-三个根接口按受众和宿主能力分层，不要求简单组件实现 trait：
+桌面应用通过 `plico_desktop::run_tree(view, options)` 启动。`TreeView` 提供声明、
+主题与宿主事件钩子。`TreeServiceView` 持有类型化服务，在声明稳定后将命令投递给服务，
+可使用普通 Rust 值作为快照和消息。
 
-- `plico::View` 是面向应用的最小 UI 接口，只包含 `show` 和 `theme`，可直接驱动
-  renderer-free Engine、NSH/LVGL 投影等后端；普通控件和组件继续使用 Rust 函数。
-- `plico_dev::App` 是面向应用的完整根接口，在同样的 `show`/`theme` 之上增加
-  快捷键和 FrameTime；类型化宿主服务使用独立的 `ServiceApp`。普通 Rust App 由调用者构造，
-  不要求 `Default` 或 Serde；
-  只有需要从值快照创建/恢复实例的 `plico_dev::render` split-host 协议额外要求
-  `Default + Serialize + DeserializeOwned`。JSON service snapshot/command 转换由协议内部的
-  `ProtocolApp` 适配承担，不作为 `App` 的隐藏可覆写方法；类型化服务走 `ServiceApp`。
-  静态 `ServiceApp` / `HostService` 的关联类型可以是任意本地 Rust 类型，只有
-  `services::render` 的 split-host 调用点要求 snapshot 可反序列化、command 可序列化。
-- `plico_runtime::HostView` 面向后端与高级宿主，增加 host action、wake 和宿主更新
-  能力。`Source<V>` 与
-  `plico_desktop::run_source` 接收由 `Source::new(host_view)` 构造的帧源。
-
-普通 `View` 由 `NativeView<V>` 适配到 `HostView`；
-`plico_desktop::run_view` 自动完成该包装，不要求序列化应用状态。
-`plico-app-host` 中的 `NativeApp<A>` / `ServiceView<A, S>` 把 App 与 services
-协议接入 `HostView`；二者都接收已经构造的实例，不继承 split-host 的恢复约束。桌面 crate
-重新导出它们。这样 `plico-runtime` 本身不依赖
-`plico-dev`，HostView/Source 层只面向 core 与 renderer。
-
-core 不依赖 Taffy、Parley、wgpu、Bevy 或平台窗口。声明运行时（adapter、Source、HostView、动效）已从窗口后端中拆出为 plico-runtime；plico-desktop 只保留桌面启动器、开发 CLI 与 wgpu 窗口宿主。当前尚未定义完整的、跨宿主的布局/场景运行时协议，不能把它当成已经完成的通用宿主协议。
-
-另有 [LVGL 后端实验](lvgl.md)：同一 Engine 的容器、文本和组合按钮投影为 LVGL 原生控件，
-布局、文字和绘制均交给 LVGL；点击以 Entity 回到普通声明。它验证 API 子集可跨后端，
-没有引入通用 Backend trait，不代表所有样式和控件均已跨后端对齐；ESP32-P4 的验证范围见实验文档。
+`TreeSource` 提供共用的 `FrameSource` 契约。`plico-renderer` 定义场景和文字接口，
+`plico-wgpu` 执行具体的 GPU 绘制。拆分式 WASM 走 `apps/web-demo` 的独立协议。
+v1 的 `Engine`、`UiContext` 与 `plico-runtime` 仍服务于旧宿主、投影实验和回归测试。
 
 ## 身份与存储
 
-`Key::Static`、`Key::Number` 和宏生成的 Generated ID 避免每帧分配路径字符串。component 自动身份见 identity.md。`Auto` 序号只适合子节点顺序和数量稳定的静态结构。动态列表使用业务 ID；兄弟节点重复 key 会报错。
-
-`Entity` 是 SlotMap 提供的、本次进程内有效的不透明世代句柄。slot 复用不会让旧句柄重新有效。它不是持久 ID，跨进程恢复应按稳定的逻辑 key 路径匹配。当前身份带父节点，跨父节点移动会被视作卸载并重新挂载；不承诺保留跨父移动的状态。
-
-arena of records 已足以验证重用和缓存，不预先引入完整 ECS scheduler。未来可以借用 ECS 的稳定实体、分离存储和批处理思想，但 UI 核心不必依赖 Bevy ECS。是否改成 SoA 应由测量决定。
+`#[component]` 生成静态调用点 key。动态列表使用业务 key，固定声明可按顺序匹配。
+Tree 在同一父节点和身份作用域中按 key 与类型复用节点。重复 key 会拒绝提交。
+跨父节点移动会重新挂载并分配新 `NodeId`。持久化数据使用业务 ID。
+具体规则见 [声明位置与节点身份](identity.md)。
 
 ## 差异比较
 
 声明一个节点时直接查找保留记录、比较属性，不需要先创建完整的第二棵重对象树，再调用通用 tree diff。新节点分配一次；文字接受 Cow，借用内容只在变化时复制；变化的 owned String 可移入。
 
-子节点顺序通过两份可复用 Vec 比较与交换，未变化时不更新后端。Vello adapter 在变化时 set_children，并保留已有 Taffy 节点。它目前仍会构造临时集合和输出 Vec，没有零分配承诺。
+子节点顺序稳定时，Tree 按原槽位复用节点。顺序或成员变化时，按 key 查找与提交孩子。
 
 暂不引入通用 diff 库。只有当后端逐项 move/insert/remove 的代价值得优化时，再评估 keyed-list/LIS 算法；移动不能被误当成控件销毁重建。属性差异必须保留领域语义，例如颜色变化与字号变化的失效范围不同。
 
@@ -171,7 +142,7 @@ arena of records 已足以验证重用和缓存，不预先引入完整 ECS sche
 
 目标是共享 API、状态、交互、布局与文字语义，再向桌面宿主或 Bevy 输出可呈现的场景/绘制数据。宿主输入包括窗口尺度、输入、时间和唤醒；输出包括绘制、重绘需求、光标、IME、语义树和平台请求。
 
-Bevy 是宿主集成目标，不强制把所有 Plico 控件映射成 bevy_ui Entity。使用 Bevy 原生 UI 可以作为另一条研究路径，但它会带来布局、文字与样式行为差异，不是当前优先路线。目前已有实验性 [Plico Bevy 插件](bevy.md)：复用 Source、Taffy 和系统文字，与 Bevy 共享 GPU，在相机提交后合成 primary window 的透明 UI 纹理；多窗口和世界空间 UI 尚未实现。
+Bevy 是宿主集成目标，不强制把所有 Plico 控件映射成 bevy_ui Entity。使用 Bevy 原生 UI 可以作为另一条研究路径，但它会带来布局、文字与样式行为差异，不是当前优先路线。目前已有实验性 [Plico Bevy 插件](bevy.md)：复用 TreeSource、Taffy 和系统文字，与 Bevy 共享 GPU，在相机提交后合成 primary window 的透明 UI 纹理；多窗口和世界空间 UI 尚未实现。
 
 布局引擎和 glyph 资源应位于可复用层；后端资源句柄不能反向污染 Ui API。不要现在就用一个巨大 Backend trait 锁死所有能力，也不要承诺抽象场景可以不经转换直接交给任意 GPU 后端。
 
@@ -191,6 +162,6 @@ renderer/shell 及所需 Rust 依赖已复制到本仓库，目前位于 crates/
 
 ## 当前开发模块边界
 
-`gallery` 是普通静态 Rust 应用，依赖核心、plico-dev 和需要的功能 crate；它不导出 app cdylib。`plico dev` 监听并重新编译同一个 executable，成功后重启，失败时保留旧进程。Engine、Taffy、字体和 GPU 资源随进程重建；需要跨重启保留的数据走应用自己的持久化。
+`gallery` 是普通静态 Rust 应用，依赖核心、plico-dev 和需要的功能 crate；它不导出 app cdylib。`plico dev` 监听并重新编译同一个 executable，成功后重启，失败时保留旧进程。Tree、Taffy、字体和 GPU 资源随进程重建；需要跨重启保留的数据走应用自己的持久化。
 
-核心 arena 是 SlotMap 的薄封装，Entity 是不透明 handle；Snafu 提供领域错误。核心仍不依赖 renderer、窗口或 Bevy。JSON/TypeScript recipe 只描述应用定义的 preview 配置、交互和断言，不作为 Rust ABI 或任意 App 状态迁移协议。WASM host/UI 值协议是独立能力，不表示桌面动态加载仍存在。
+Tree 的节点 arena 采用带世代的不透明句柄。Tree 使用共享 renderer 契约；窗口和 Bevy 宿主独立维护。JSON/TypeScript recipe 只描述应用定义的 preview 配置、交互和断言，不作为 Rust ABI 或任意 App 状态迁移协议。WASM host/UI 值协议是独立能力，不表示桌面动态加载仍存在。

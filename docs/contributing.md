@@ -21,6 +21,20 @@ Git hook 本身不会随 clone 自动安装，`hk.pkl` 中的共享配置会提�
 RUSTFMT="$(rustup which rustfmt)" cargo run --locked --profile ci -p plico-cli -- fmt --check
 ```
 
+## UI 代码格式
+
+在声明新版控件的函数上使用 `#[rustfmt::skip]`，并以 `&mut Ui<'_>` 声明 UI 上下文。
+`plico fmt` 使用 Rust 语法树识别接收该上下文的子视图闭包。短构建链在行宽内合并，
+长链在方法边界换行。当闭包与 `.show(...)` 等方法在同一行打开时，闭合的 `}`
+与该方法对齐，子视图再缩进一级。参数已经纵向展开，或者进一步缩进会超过行宽时，
+保留 rustfmt 的布局。这套规则也适用于按钮自定义内容、侧栏尾部内容，以及同时接收
+UI 上下文与绘图区的图表闭包。分栏等接收多个子视图的调用沿用 rustfmt 的参数布局，
+每个子视图内部继续使用 Plico 的排版规则。
+
+上下文可来自函数参数、简单别名或 `Ui::local`、`Ui::keyed` 等回调。
+普通 Rust 函数仍交给 rustfmt。专用排版通过 token 校验保护注释、字符串与代码内容，
+允许调整调用参数的末尾逗号。`plico fmt --check` 使用同一套规则，只报告差异。
+
 ## 提交格式
 
 ```text

@@ -40,7 +40,7 @@ pub(crate) struct RevealCaret {
     pub region: Option<Range<f32>>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct VisibleLine {
     pub number: usize,
     pub bounds: [f32; 4],

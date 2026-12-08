@@ -1,7 +1,7 @@
 //! Embed Plico UI in a Bevy window without a second window loop or GPU device.
 //!
 //! Add [`PlicoPlugin`] after Bevy's render/window plugins. Application UI is an
-//! ordinary [`plico::View`]; Bevy systems can access it through
+//! ordinary [`TreeView`]; Bevy systems can access it through
 //! `NonSendMut<PlicoUi<MyView>>`. Only GPU texture handles cross into Bevy's
 //! render world. UI state, native text caches and short-lived borrows stay on
 //! the main thread.
@@ -18,8 +18,8 @@ use bevy::{
     },
     window::{CursorIcon, PrimaryWindow, SystemCursorIcon},
 };
-use plico_renderer::{FrameSource, Scene, TextContext};
-use plico_runtime::{NativeView, Source};
+use plico_renderer::{FrameSource, FrameSourceError, Scene, TextContext};
+use plico_tree::{TreeSource, TreeView};
 
 pub use input::PlicoInput;
 
@@ -36,17 +36,17 @@ pub enum Error {
     #[snafu(display("Plico GPU rendering failed: {source}"))]
     Render { source: plico_wgpu_bevy::Error },
     #[snafu(display("Plico UI declaration failed: {source}"))]
-    Declaration { source: plico_runtime::SourceError },
+    Declaration { source: FrameSourceError },
     #[snafu(display("Plico clock failed: {source}"))]
     Clock { source: plico::ClockError },
 }
 
 /// Plico's main-thread UI state. It is deliberately a non-send Bevy resource.
 ///
-/// Use [`Self::update`] when a Bevy resource changes. Input-driven changes inside
-/// `View::show` already invalidate themselves; no manual rebuild is needed.
-pub struct PlicoUi<V: plico::View + 'static> {
-    source: Source<NativeView<V>>,
+/// Use [`Self::update`] when a Bevy resource changes. Input is dispatched
+/// through the tree before Bevy systems read the current view state.
+pub struct PlicoUi<V: TreeView + 'static> {
+    source: TreeSource<V>,
     clock: plico::VirtualClock,
     text: TextContext,
     renderer: Option<plico_wgpu_bevy::Renderer>,
@@ -59,11 +59,11 @@ pub struct PlicoUi<V: plico::View + 'static> {
     /// Number of complete UI texture updates (not final scene composites).
     pub texture_updates: u64,
 }
-impl<V: plico::View + 'static> PlicoUi<V> {
+impl<V: TreeView + 'static> PlicoUi<V> {
     pub fn new(view: V) -> Self {
         let clock = plico::VirtualClock::default();
         Self {
-            source: Source::with_clock(NativeView(view), clock.clone())
+            source: TreeSource::with_clock(view, clock.clone())
                 .with_background(peniko::Color::TRANSPARENT),
             clock,
             text: TextContext::new(),
@@ -78,10 +78,11 @@ impl<V: plico::View + 'static> PlicoUi<V> {
         }
     }
     pub fn view(&self) -> &V {
-        &self.source.view().0
+        self.source.view()
     }
     pub fn update<R>(&mut self, update: impl FnOnce(&mut V) -> R) -> R {
-        self.source.update(|view| update(&mut view.0))
+        self.source.request_rebuild();
+        update(self.source.view_mut())
     }
     pub fn request_rebuild(&mut self) {
         self.source.request_rebuild();
@@ -91,18 +92,18 @@ impl<V: plico::View + 'static> PlicoUi<V> {
     }
     /// Native protocol injection, also useful for deterministic application tests.
     pub fn send_event(&mut self, event: plico_renderer::UiEvent) -> plico_renderer::EventResponse {
-        if let Err(source) = self.source.try_prepare_for_event(&mut self.text) {
+        if let Err(source) = self.source.prepare_for_input(&mut self.text, &event) {
             self.error = Some(Error::Declaration { source });
             return plico_renderer::EventResponse::default();
         }
         self.source.handle_event(event)
     }
     /// Inspect retained layout and batching counters without a GPU readback.
-    pub fn source(&self) -> &Source<NativeView<V>> {
+    pub fn source(&self) -> &TreeSource<V> {
         &self.source
     }
 }
-impl<V: plico::View + Default + 'static> Default for PlicoUi<V> {
+impl<V: TreeView + Default + 'static> Default for PlicoUi<V> {
     fn default() -> Self {
         Self::new(V::default())
     }
@@ -120,7 +121,7 @@ impl<V> Default for PlicoPlugin<V> {
         Self(PhantomData)
     }
 }
-impl<V: plico::View + Default + 'static> Plugin for PlicoPlugin<V> {
+impl<V: TreeView + Default + 'static> Plugin for PlicoPlugin<V> {
     fn build(&self, app: &mut App) {
         assert!(
             !app.world().contains_resource::<PlicoOutput>(),
@@ -172,7 +173,7 @@ struct OutputTexture {
 }
 #[derive(Resource, Default, Clone)]
 struct PlicoOutput(Option<Arc<OutputTexture>>);
-fn extract_output<V: plico::View + 'static>(world: &mut World) {
+fn extract_output<V: TreeView + 'static>(world: &mut World) {
     // The previous render App has finished before extraction starts. GPU work
     // here cannot race Bevy's Surface::configure on its render thread. Source,
     // renderer and native text caches still run on their owning main thread.
@@ -190,7 +191,7 @@ fn extract_output<V: plico::View + 'static>(world: &mut World) {
     clippy::too_many_arguments,
     reason = "Bevy system parameters describe independent host resources"
 )]
-fn prepare<V: plico::View + 'static>(
+fn prepare<V: TreeView + 'static>(
     mut ui: NonSendMut<PlicoUi<V>>,
     mut commands: Commands,
     time: Res<Time>,
@@ -240,19 +241,16 @@ fn prepare<V: plico::View + 'static>(
         ui.source.poll_async();
         let previous = ui.scene.clone();
         ui.source
-            .render_frame(
+            .render_logical_frame(
                 &mut ui.scene,
                 &mut ui.text,
-                (
-                    window.width().round() as u32,
-                    window.height().round() as u32,
-                ),
+                (window.width(), window.height()),
                 scale,
             )
             .map_err(|source| Error::Declaration { source })?;
         if resized
             || output.0.as_ref().is_none_or(|frame| frame.window != entity)
-            || !ui.scene.shares_commands_with(&previous)
+            || !ui.scene.matches_retained_commands(&previous)
         {
             // Main and render worlds can run concurrently. Never overwrite a
             // texture still held by an extracted frame. Released slots are safe

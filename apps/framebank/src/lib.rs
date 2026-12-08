@@ -8,7 +8,7 @@ use media::{Asset, Catalog, IMAGES, MediaError, VIDEOS};
 use plico_desktop::{
     EffectPayload, EffectQueue, EffectRequest, KeyEvent, WakeCallback, WindowOptions,
 };
-use plico_runtime::background::Worker;
+use plico_platform::background::Worker;
 use plico_tree::{Theme, TreeView, Ui};
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
@@ -40,6 +40,11 @@ struct Options {
     /// Write a PNG from the bundled sample library.
     #[usage(long)]
     capture: Option<PathBuf>,
+    /// Record a scripted preview as MP4.
+    #[usage(long)]
+    record: Option<PathBuf>,
+    #[usage(long, default = "30")]
+    fps: u32,
 }
 
 #[derive(Debug, Snafu)]
@@ -52,7 +57,7 @@ pub enum Error {
     Preview { source: plico_desktop::PreviewError },
     #[snafu(display("Could not save preview: {source}"))]
     Capture { source: plico_desktop::CaptureError },
-    #[snafu(display("--scenario requires --capture"))]
+    #[snafu(display("--scenario requires --capture or --record; choose one output"))]
     Options,
 }
 
@@ -255,7 +260,7 @@ impl TreeView for Desktop {
         self.effects.pop()
     }
 
-    fn on_unhandled_key(&mut self, key: &KeyEvent) -> bool {
+    fn on_unhandled_key(&mut self, key: &KeyEvent, _now: std::time::Duration) -> bool {
         self.app.on_key_event(key)
     }
 
@@ -293,11 +298,13 @@ impl TreeView for Desktop {
 
 pub fn run(design: Design) -> Result<(), Error> {
     let args = Options::parse();
-    if args.scenario.is_some() && args.capture.is_none() {
+    if (args.capture.is_some() && args.record.is_some())
+        || (args.scenario.is_some() && args.capture.is_none() && args.record.is_none())
+    {
         return Err(Error::Options);
     }
     let assets = media::samples().map_err(|source| Error::Samples { source })?;
-    if let Some(path) = args.capture {
+    if args.capture.is_some() || args.record.is_some() {
         let scenario = if let Some(path) = args.scenario {
             plico_desktop::PreviewScenario::load(path)
                 .map_err(|source| Error::Preview { source })?
@@ -311,17 +318,25 @@ pub fn run(design: Design) -> Result<(), Error> {
                 ..Default::default()
             }
         };
-        return scenario
-            .render_tree(|state: PreviewState| {
-                let mut app = Library::new(assets, false, design);
-                if let Some(id) = state.selected {
-                    app.select(id);
-                }
-                app
-            })
-            .map_err(|source| Error::Preview { source })?
-            .write_png(path)
-            .map_err(|source| Error::Capture { source });
+        let create = |state: PreviewState| {
+            let mut app = Library::new(assets, false, design);
+            if let Some(id) = state.selected {
+                app.select(id);
+            }
+            app
+        };
+        if let Some(path) = args.capture {
+            scenario
+                .render_tree(create)
+                .map_err(|source| Error::Preview { source })?
+                .write_png(path)
+                .map_err(|source| Error::Capture { source })?;
+        } else if let Some(path) = args.record {
+            scenario
+                .record_tree_mp4(path, args.fps, create)
+                .map_err(|source| Error::Preview { source })?;
+        }
+        return Ok(());
     }
 
     let options = WindowOptions::new()

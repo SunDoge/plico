@@ -1,34 +1,37 @@
 //! Slide a navigation panel in from either edge.
 //! @family Navigation
-use plico::{
-    prelude::*,
-    widgets::mobile::{DrawerOptions, drawer},
-};
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(|| false);
-    let end = cx.state(|| false);
-    let mut side = end.get();
-    switch(cx, "Right edge", &mut side);
-    end.set(side);
-    let mut open = state.get();
-    if button(cx).text("Open drawer").clicked() {
-        open = true;
-    }
-    drawer(
-        cx,
-        &mut open,
-        "Navigation",
-        DrawerOptions {
-            end: side,
-            ..Default::default()
-        },
-        |cx| {
-            if button(cx).text("Done").clicked() {
-                cx.close_modal();
+use plico_tree::prelude::*;
+use plico_tree::widgets::mobile::{self, DrawerOptions, drawer};
+
+#[derive(Default)]
+struct State {
+    open: bool,
+    end: bool,
+}
+
+#[rustfmt::skip]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(State::default, |state, ui| {
+        column().gap(12.).align(Align::Start).show(ui, |ui| {
+            switch("Right edge", &mut state.end).show(ui);
+            if button("Open drawer").show(ui).clicked() {
+                state.open = true;
             }
-        },
-    );
-    state.set(open);
+            drawer(
+                ui,
+                &mut state.open,
+                "Navigation",
+                DrawerOptions {
+                    end: state.end,
+                    ..Default::default()
+                },
+                |ui| {
+                    if button("Done").show(ui).clicked() {
+                        mobile::close_modal(ui);
+                    }
+                },
+            );
+        });
+    });
 }

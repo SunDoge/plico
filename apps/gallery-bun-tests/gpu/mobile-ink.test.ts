@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { button, radio } from "../tests/fixtures";
 import { pixels } from "../support/pixels";
 
 test("Material ink starts at the first press and fades after release", () => {
-  const ui = mountPreview("mobile-floating-button");
+  const ui = mountRetainedPreview("mobile-floating-button");
   ui.click(radio("Material"));
   const box = ui.control(button("Add folder")).bounds;
   const y = Math.floor((box.top + box.bottom) / 2);
@@ -30,7 +30,7 @@ test("Material ink starts at the first press and fades after release", () => {
 }, 15_000);
 
 test("a custom ink surface anchors touch feedback and accepts keyboard activation", () => {
-  const ui = mountPreview("mobile-ink");
+  const ui = mountRetainedPreview("mobile-ink");
   const surface = button("Ink surface");
   const box = ui.control(surface).bounds;
   const x = Math.floor(box.right) - 15;

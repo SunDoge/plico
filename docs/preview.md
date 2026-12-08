@@ -56,17 +56,15 @@ watch = ["src/ui.rs", "src/tree.rs", "src/service.rs", "src/bin/guest.rs"]
 
 `state` 是应用定义的类型，可以是 App 本身，也可以是构造 App 的专用配置。应用的普通运行接口不再要求 App 实现 Serialize/Deserialize。只有预览配置需要反序列化；线程、SDK、密钥等不放入场景。
 
-`steps` 使用 `plico_runtime::testing::Command`，包括 click、focus、set_value、text、key、key_event、pointer_move、pointer_leave。`after_ms` 在该步前推进虚拟时钟；`time_ms` 在最后一步后再推进一次，不睡眠、不模拟中间 vsync 帧。动画需要逐帧采样时，使用多个步骤或 Rust 测试驱动器。重复 label 必须指定 occurrence，找不到目标会报错。
+`steps` 使用 `plico_renderer::testing::Command`，包括 click、focus、set_value、text、key、key_event、pointer_move、pointer_leave。`after_ms` 在该步前推进虚拟时钟；`time_ms` 在最后一步后再推进一次，不睡眠、不模拟中间 vsync 帧。动画需要逐帧采样时，使用多个步骤或 Rust 测试驱动器。重复 label 必须指定 occurrence，找不到目标会报错。
 
 ```rust,ignore
 let scenario = plico_desktop::PreviewScenario::<PreviewConfig>::load(path)?;
-let frame = scenario.render(|config| {
-    plico_desktop::NativeApp(MyApp::from_preview(config))
-})?;
+let frame = scenario.render_tree(MyApp::from_preview)?;
 frame.write_png(output)?;
 ```
 
-工厂可注入静态服务结果，避开网络、模型加载和真实账单。框架不猜测应用的异步完成条件，也不自动序列化宿主资源。资源路径由应用工厂解释；建议相对于工程目录或由工厂显式解析为场景相对路径。时钟能保证 UI 逻辑时间可重复，但跨机器的字体和 Skia 版本仍可能产生像素差异。
+工厂可注入静态服务结果，避开网络、模型加载和真实账单。框架不猜测应用的异步完成条件，也不自动序列化宿主资源。资源路径由应用工厂解释；建议相对于工程目录或由工厂显式解析为场景相对路径。时钟能保证 UI 逻辑时间可重复，但跨机器的字体、文字栅格器和 GPU 驱动仍可能产生像素差异。
 
 目前正式支持 JSON；尚未引入 RON。离屏预览使用 wgpu 渲染布局、文字和 WGSL 效果。真实窗口继续用于验证输入、剪贴板、IME、系统窗口行为与 GPU 显示。
 
@@ -102,7 +100,7 @@ bun scripts/record-gallery-motion.ts reports/buttons.mp4
 ```
 
 `recordFrames` 可以接入其他帧输出。Gallery 的 `recordMp4` 使用 GPU 测试插件采样并调用 FFmpeg。
-`waitForMotion` 用角色、标签和可选的 `occurrence` 固定目标身份，观察目标及其子树上的样式、声明、弹层、共享元素、图片和滚动动效。
+`waitForMotion` 用角色、标签和可选的 `occurrence` 固定目标身份，观察新树中目标及其子树上申请动画帧的声明和绘制，例如按钮背景、弹层和图片过渡。
 同一目标被重新设定时继续等它落位，目标退出 retained tree 后完成。
 如果关闭操作会立即从语义树隐藏目标，先取得等待 Promise，再触发关闭并 `await` 它。
 无关的背景刷新和自主 shader 循环不会阻塞等待。目标内部持续申请动画帧时会触发超时。
@@ -122,7 +120,7 @@ Gallery 与 `plico new` 的应用模板已接入 `--scenario`、`--record`、`--
 
 场景 JSON 可选 `"motion_blur": {"samples": 8, "shutter": 180}`。离线录制会在每个帧时刻之前的半个帧间隔内按顺序绘制 8 个子帧，按预乘 RGBA 取平均；输入仍按脚本时刻执行。支持 0–64 个样本和 0–360 度快门，角度为 0 时使用 180 度。0 或 1 个样本只绘制一次，每帧成本随样本数增加。
 
-Rust 测试可以用 `PreviewScenario::record_frames` 接收每帧的虚拟时间和原始 RGBA，
+Rust 测试可以用 `PreviewScenario::record_tree_frames` 接收每帧的虚拟时间和原始 RGBA，
 直接断言关键帧，或交给自定义编码器。这个接口不需要 FFmpeg。无窗口的录制覆盖 Plico
 绘制内容，原生系统菜单等窗口宿主表面仍由真实窗口测试覆盖。带语义断言的 `RecipePlan`
 仍从自己的入口执行，`plico record` 接收 PreviewScenario 格式。
@@ -154,14 +152,19 @@ cargo run --locked -p stillroom --features recording,video
 `plico-desktop/wgpu` 提供 `capture` 与 `PreviewScenario`，桌面实时绘制与离屏预览都使用 wgpu。
 
 ```rust,ignore
-let frame = scenario.render(plico_desktop::NativeApp)?;
+let frame = scenario.render_tree(gallery::retained_gallery::ScenarioState::gallery)?;
 frame.write_png(output)?;
 ```
 
 低层 frame source 使用 `capture(&mut source, CaptureOptions::new(width, height))`，原生 widget source 可用
 `render_source`。声明、脚本事件几何和最终绘制复用同一套文字服务。
 
-Gallery 可直接使用已有场景：
+Gallery 的截图、录制和交互窗口共用同一套 Tree 界面。应用可以调用
+`RetainedGallery::scenario_state()`，把当前页面、显示偏好和支持的演示设置序列化为
+`ScenarioState`。用 `ScenarioState::gallery()` 恢复时会创建新的界面实例。发布频道、着色器的
+暂停状态和曝光值可随场景保存。
+
+已有场景可以直接运行：
 
 ```sh
 mkdir -p reports
@@ -211,23 +214,23 @@ Gallery 的完整场景为 `apps/gallery/scenarios/black-hole.json`。
 Warden 七个场景的五轮测量及隔离检查见 [Recipe 批处理实验](experiments/recipe-batching.md)。
 当前保留现有 JSON `state + steps + time_ms`，不引入新的场景 DSL。
 
-框架提供 `CaptureSession` 复用后端资源。每次 `render_in` 仍调用工厂创建全新 App，
+框架提供 `CaptureSession` 复用后端资源。每次 `render_tree_in` 仍调用工厂创建全新 App，
 重置 Source、文字上下文、输入状态和虚拟时钟；不沿用上一场景的 UI 状态。
 
 ```rust,ignore
 let mut session = plico_desktop::CaptureSession::default();
 for (scenario_path, output_path) in recipes {
     let scenario = plico_desktop::PreviewScenario::<PreviewConfig>::load(scenario_path)?;
-    scenario.render_in(&mut session, |config| {
-        plico_desktop::NativeApp(MyApp::from_preview(config))
-    })?.write_png(output_path)?;
+    scenario.render_tree_in(&mut session, MyApp::from_preview)?
+        .write_png(output_path)?;
 }
 ```
 
 `CaptureSession` 可用于单帧捕获、连续导出及脚本预览，统一复用 wgpu 资源。
-自定义 native surface 可使用 `render_source_in`。Skia 在尺寸变化时重建 surface；
-目前批处理实验数据和新回归测试来自 wgpu。通用 `plico capture` 尚未增加批处理参数，
+自定义帧源可使用 `render_source_in`。批处理回归测试使用 wgpu。通用 `plico capture` 尚未增加批处理参数，
 实验命令位于独立 [Plicowarden](plicowarden.md) 的 `recipe_probe` example。
+
+新树应用使用 `PreviewScenario::render_tree`，按虚拟时钟重放 `steps` 后再截图。
 
 ## TypeScript 测试计划
 

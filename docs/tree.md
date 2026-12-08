@@ -1,26 +1,237 @@
 # Plico Tree (`plico-tree`) — Owned Builders & Open Retained Widget Tree
 
-`plico-tree` is Plico's v2 UI core: an **immediate-mode declaration API with owned value builders**, **zero-macro `#[track_caller]` identity**, and an **open, hierarchical retained `Widget` tree** rendered directly through `plico-wgpu`.
+`plico-tree` is Plico's v2 UI core: an **immediate-mode declaration API with owned value builders**, **compile-time component identity**, and an **open, hierarchical retained `Widget` tree** rendered directly through `plico-wgpu`.
 
 ## Design Pillars
 
 1. **Owned Value Builders (Zero Borrow Lifetimes, Zero `Drop` Submission)**
    - Widgets are plain owned values (`column()`, `row()`, `grid()`, `text()`, `button()`, `switch()`, `checkbox()`, `text_input()`, `slider()`, `scroll()`, `modal()`, `form()`, `field()`, `aspect_fit()`, `bitmap()`, `svg()`, `icon()`, `hosted()`, plus composed `badge`, `progress`, `segmented`, `collapsible`).
-   - Builders submit explicitly via `.show(ui)` or `.show(ui, |ui| { ... })` — eliminating `&'a mut UiContext` borrow conflicts, `Drop`-time submission hacks, and the `#[component]` proc-macro.
+   - Builders submit explicitly via `.show(ui)` or `.show(ui, |ui| { ... })`. Builders can be configured before they borrow the UI cursor.
 2. **Minimal `Ui` Surface**
    - `Ui` intentionally exposes **no widget methods** (`ui.text`, `ui.button`, etc.).
    - `Ui` only provides tree & runtime primitives: `scope`, `keyed`, `memo`, `provide`, `env::<T>()`, `local`, `time`, `theme`, `widget`, `container`.
+   - Native window metrics supply `ui.display_preferences()` and `ui.safe_area()`. The tree resolves high-contrast colors from the app theme, applies the glass fallback for reduced transparency, and pauses built-in decorative animation for reduced motion.
+   - `ui.widget` and `ui.container` return a mount-scoped `NodeId`. Use business keys to reconcile declarations and `ui.rect_of(id)` to read the last layout of another mounted node. Geometry is unavailable before layout and after unmount. A remount gets a new ID, including for accessibility and IME.
 3. **Full Readable Style Names + Common Helpers**
    - Full property names (`.padding()`, `.background()`, `.radius()`, `.font_size()`, `.border()`) paired with ergonomic helpers (`.width_full()`, `.height_full()`, `.size_full()`, `.center()`).
-   - `plico fmt` formats `#[rustfmt::skip]` functions taking `&mut Ui` with packed horizontal chains so UI trees stay compact and visually scannable.
+   - [Formatting owned builders](#formatting-owned-builders) documents the `plico fmt` layout for declarations.
 4. **Open Hierarchical Retained `Widget` Tree**
    - Built-in widgets (`Flex`, `Grid`, `Text`, `Button`, `Toggle`, `TextInput`, `Slider`, `Scroll`, `Form`, `AspectFit`, `Modal`, `Bitmap`, `Svg`, `Hosted`) and user/framework widgets all implement the same `Widget` + `WidgetSpec` traits (`layout`, `paint`, `on_event`, `accessibility`).
    - Single-pass multi-child constraint layouts (`form` / `field` shared label column, `aspect_fit`) work natively without multi-frame feedback loops.
    - `hosted(&rc_widget)` mounts any `plico_renderer::Widget` (such as `TerminalWidget` or `EditorWidget`) directly inside the tree without a single-slot `SurfaceSource` wrapper.
+   - `widgets::glass_surface` and `widgets::cloth_surface` reuse the shared backdrop optics inside retained tree layouts.
+   - `web_view(resource).show(ui, children)` places a native browser from the retained layout, including ancestor clipping, overlay coverage, and directional Tab handoff. The window host owns the browser and keeps its page state when the slot is hidden.
 5. **Compile-Time Discipline**
-   - Core reconciliation (`prepare_slot`, `commit_new_slot`, `enter_parent`, `leave_parent`) and Taffy layout (`run_taffy_layout`) are non-generic to avoid monomorphization bloat.
+   - Core reconciliation (`prepare_slot`, `commit_new_slot`, `enter_parent`, `leave_parent`) and Taffy layout (`TaffyLayout`) are non-generic to avoid monomorphization bloat.
 
-## Measured Performance (`bench_tree` vs v1 `memo_probe`, Release, 0 Allocs)
+## Component identity
+
+Import `#[component]` from `plico_tree`. Its expansion lives in
+[`retained_component.rs`](../crates/plico-macros/src/retained_component.rs).
+The legacy `plico::component` attribute serves the separate `UiContext` API.
+
+A reusable component implements `Component`. Use `component_view` to return
+one from a function, then call its `.show(ui)` method in a declaration marked
+`#[component]`.
+
+```rust
+use plico_tree::prelude::*;
+
+fn readout<'a>(label: &'a str, value: &'a str) -> impl Component<Response = ()> + 'a {
+    component_view(move |ui| {
+        text(label).weight(650).show(ui);
+        text(value).show(ui);
+    })
+}
+
+#[component]
+fn dashboard(ui: &mut Ui<'_>) {
+    readout("CPU", "30%").show(ui);
+    readout("Memory", "60%").show(ui);
+}
+```
+
+The macro gives builder mounts and retained hooks a compile-time identity scope.
+Component values acquire that identity when mounted, including components
+stored in variables. Unannotated declarations fall back to sibling order.
+Its children keep their layout parent and ordinary node identities. In a
+loop, use a business key on the item container or wrap the mount in
+`ui.keyed`.
+
+Built-in factories such as `panel`, `stat`, `chip`, and `empty_state` return
+components. Mounts preserve the response type, so
+`chip("Pinned", selected).show(ui)` returns whether the chip was clicked.
+The mobile switch and toast viewport also use component mounts.
+To mount an existing drawing function or method, write
+`ui.component(|ui| draw(ui))` in a function marked `#[component]`.
+
+## Failed declarations
+
+`TreeSource` rejects duplicate sibling keys and declarations that keep requesting
+another pass. Fallible frame APIs report the error before encoding the frame.
+A host service receives its queued commands only after the declaration settles.
+If a pass fails, commands from its pending batch are discarded. Application state
+mutated during a declaration remains application-owned.
+
+## Form accessibility
+
+Use `.show_id(ui)` to get the mounted identity of a caption and control.
+`ui.labelled_by(control, caption)` updates the accessible name and lets the
+caption focus the control or activate a checkbox. `ui.described_by` and
+`ui.error_message` accept node IDs or text for assistive technology.
+`ui.set_invalid` controls when error messages are exposed. These declarations
+follow the scope that owns them, including when a memoized scope is reused.
+
+## Attached popovers
+
+Use `anchored_popover` for a panel with its own button or `popover_at` to
+attach it to an existing node. Declare the panel next to the anchor so its
+controls follow the anchor in Tab order. The panel observes the anchor's
+presented rectangle, and `.attached_origin()` keeps the resolved attachment
+point fixed when scaling, including when the panel flips at an edge.
+
+## Routed pages
+
+`plico_tree::Router` combines typed navigation history with retained page
+presentation. Declare the active page with `router.show(ui, ...)` and apply
+navigation actions returned by the page afterwards. Set a page title through
+the history for accessibility. Wire `router.handle_key_event` into the view's
+unhandled-key hook and `router.back_gesture` into `TreeView::on_back_gesture`
+to support platform Back. Nearby visited pages keep their local state and
+restore their focus when revisited.
+
+## Selection groups
+
+Use `segmented` for mutually exclusive choices and `toggle_group` to join
+independent toggle buttons and momentary actions. A toggle group owns one Tab
+stop and remembers its focused item. Inside a toolbar, the toolbar owns the
+horizontal arrow order. For equal-width custom segments, set the width on the
+track passed to `show_custom`.
+
+## Formatting owned builders
+
+Mark a declaration with `#[rustfmt::skip]` and run `plico fmt`. The
+formatter identifies a mutable `Ui` parameter, including qualified paths and
+explicit lifetimes. It keeps short chains inline and packs long chains across
+continuation lines. When a wrapped `.show(ui, |ui| { ... })` or
+`.show_children(ui, |ui| { ... })` has room, the closure body indents from
+the method line and its closing brace returns to that line's indentation.
+At narrower widths the closure can keep the builder's base indentation. If
+the argument list wraps before the closure, its opening line determines the
+block indentation. Moving a children block keeps the interior of multiline
+strings, block comments, and macro invocations intact.
+
+```sh
+cargo run --locked --profile ci -p plico-cli -- fmt crates/plico-tree/examples/gallery.rs
+cargo run --locked --profile ci -p plico-cli -- fmt --check
+```
+
+Use `--width` to set the line budget for Plico's packing pass. It includes
+indentation and any suffix after a packed argument list. If moving a children
+block would exceed that budget, it stays at the builder's base indentation.
+Ordinary Rust follows rustfmt and the repository's rustfmt configuration.
+
+## Container presentation
+
+A flex container's `.opacity(...)` composites its content and children as one
+group within the surrounding clip. Use `.show_animated(ui, animation, children)`
+to animate changes to `.translate(...)`, `.scale(...)` and `.opacity(...)`.
+The first declaration appears at its target. Later frames reuse local drawings
+while sampling the transform and opacity, and keep layout in logical pixels.
+
+## Picture replacement
+
+Add `.content_transition()` to an image, SVG or icon to animate changes at
+the same declaration site. The renderer fades the outgoing artwork and fades
+in the replacement. Icons also scale around their center when motion is
+enabled. The retained widget samples the shared content spring through
+paint-only deadlines. Use `.aria_label(...)` for meaningful artwork; the
+accessibility tree exposes the current name throughout the transition.
+
+To move the same photo between views, attach one `SharedImage` handle to
+the destination builder with `.shared_element(&handle)`. An image's
+`.show_id(ui)` returns the source identity for
+`handle.start_from(ui, source, dimensions, spring)`. Call `retarget`
+to reverse a move or animate a change to the active picture's layout.
+The handle uses the last presented crop and preserves spring velocity on
+reversal. The destination owns hit testing. The moving photo paints above
+ordinary window content until it reaches the destination’s clip.
+
+## Backdrop effects
+
+`backdrop_blur(options).show(ui)` applies a uniform blur.
+`scroll_edge(side, options).show(ui)` fades from the configured edge to
+the original scene. Both sample previously painted content within the same
+window. Declare the backdrop between its background and any sharp foreground
+content. Set size, position and radius with the regular box style methods.
+
+## Tabs and segmented choices
+
+`tabs(&mut selected, labels).show(ui)` and `segmented(&mut selected, labels).show(ui)`
+take a selected index. The selected item is the group's Tab stop. Arrow keys move
+focus and selection together, skip disabled items, and wrap at the ends.
+Use `.aria_label("…")` to name the group and `.fill_equally()` when the labels
+should share the available width and truncate independently.
+
+## Vector drawing and paint-only animation
+
+Use `canvas(state, paint).size(width, height).show(ui)` for a vector surface.
+The paint function receives the current logical size, frame time, and reduced
+motion preference. It writes into a reusable `plico::drawing::Drawing` buffer.
+Returning `true` schedules another paint while the canvas is visible. For a
+finite animation, return `false` after drawing the settled frame. The tree uses
+state equality to keep the existing scene when a declaration has unchanged
+inputs.
+
+Use `tabs(...).show_custom(ui, track, style_item, content)` when a tab list needs
+custom visuals. The selection builder handles keyboard navigation, focus, and
+the tab-list semantics.
+
+## Keyframes and presentation
+
+`ui.keyframes(frames, options)` uses the host clock and keeps playback at the
+call site. A new `options.run` starts from the current sample. Keyed scopes
+give repeated declarations independent playback. Reduced motion completes
+movement sequences and keeps them settled until a new run.
+
+Use `.translate(x, y)` and `.scale(factor)` on a row or column to move or
+uniformly scale its retained subtree. The transform is applied around the
+center after layout, and the scene, pointer hit regions and accessibility
+bounds use the same placement. The node's local scene can be reused while its
+presentation changes.
+
+Use `.show_animated(ui, animation, children)` to animate changes to translation
+and uniform scale on the source's frame clock. The first frame uses the
+declared placement. Later target changes retarget from the current sample.
+Motion frames reuse the local scene and layout, while hit testing and
+accessibility geometry follow the presented placement. Reduced motion applies
+the target immediately.
+
+For sampled bounds such as a shared-element animation, use
+`column().pinned_rect(PinnedRect::new(rest, shown).expect("valid bounds"))`.
+Both rectangles are logical `[left, top, width, height]` values in the same
+containing block. Uniform resizing keeps the resting layout and carries the
+sample's fractional position into paint and hit testing. A changing aspect
+ratio can change the layout height.
+
+The placement pass visits the moving subtrees when the frame only changes
+transforms. Anchored overlays can require an additional geometry pass to follow
+their anchors. `Tree::last_placement_visits()` reports the nodes visited during
+the last layout and placement sample.
+
+## Chart layout and inspection
+
+`plico_tree::chart::plot(axes).show(ui, |ui, area| { ... })` measures axis
+labels alongside the drawing cell. Axis ticks and marks share normalized
+coordinates with `plico::chart`, with the y-axis increasing upward.
+Use `point` and `rect` for retained marks, and a canvas for line, area, or
+sector geometry. `inspect` adds normalized pointer events and can enable
+keyboard inspection without changing the plot layout.
+
+## Historical Declaration Performance
+
+Release measurements for `bench_tree` and the former v1 `memo_probe`. The current
+`bench_tree` also covers the formatting and independent-tree workloads.
 
 | Scenario | Plico v1 (`memo_probe`) | `plico-tree` (`bench_tree`) | Speedup |
 | --- | ---: | ---: | ---: |
@@ -35,20 +246,31 @@
 ## Migration Status
 
 ### Migrated onto `plico-tree`
-- **Root examples**: `examples/counter.rs`, `examples/window_resize.rs`, `examples/materials.rs`
+- **Root examples**: `examples/counter.rs`, `examples/window_resize.rs`, `examples/materials.rs`, `examples/web_view.rs`
 - **`plico-tree` examples**: `bench_tree`, `counter`, `framebank` (full media library showcase), `gallery` (5-page component gallery)
-- **Widget kit (`crates/plico-tree/src/widgets/kit.rs`)**: 21 composed controls (`panel`, `stat`, `alert`, `tag`, `chip`, `avatar`, `radio`, `tabs`, `breadcrumbs`, `empty_state`, `toolbar`, `sidebar`, `accordion`, `tree_item`, `table_header`, `table_row`, `select`, `popover`, `toast`, `split_pane`, `skeleton`, `stepper`) + `badge`, `progress`, `segmented`, `collapsible`, `hosted`
+- **Widget kit (`crates/plico-tree/src/widgets/kit.rs`)**: composed controls (`panel`, `stat`, `tag`, `chip`, `avatar`, `radio`, `tabs`, `breadcrumbs`, `empty_state`, `toolbar`, `sidebar`, `accordion`, `tree_item`, `table_header`, `table_row`, `select`, `popover`, `toast`, `split_pane`, `skeleton`, `stepper`) + `progress`, `segmented`, `collapsible`, `hosted`
+- **Inline feedback**: `alert`, `badge`, and `notification` use the shared theme `Tone`. Use `aria_log` on a container of keyed messages to announce appended entries without replaying earlier ones.
 - **Desktop apps**:
   - `apps/services-demo` (`TreeServiceApp` + `TreeServiceView`, 3/3 integration tests passing)
   - `apps/launcher` (autofocus, IME preedit/commit, keyboard navigation, scroll reveal, 5/5 integration tests passing)
   - `apps/terminal` (`hosted(&self.terminal)` directly inside `column()`, zero `SurfaceSource`)
   - `apps/backend-settings` (routed workspace + virtual clock + animations, `nsh`/`fltk` test shells disabled, 4/4 tests passing)
   - `apps/signal-desk` (Liquid Glass system monitor + dynamic SVG charts + modal settings, 4/4 tests passing)
+  - `apps/framebank` and Stillroom (production library and image workspace entry points)
+- **Gallery examples**: The standalone `cloth-gallery` binary uses the retained tree for window display, scripted screenshots, and MP4 recording. `code_editor` and `zoom` embed the existing framework editor through `hosted()`. The zoom example continues to use `ZoomSource` for layout, pointer coordinates, accessibility bounds, and IME geometry.
+- **Bevy**: `PlicoPlugin` renders a `TreeView` into the existing shared-device overlay, using `TreeSource` for layout, input and IME.
+- **Android**: `apps/android-counter` (shared tree, WGSL surfaces, and host wake deadlines)
+- **Split-WASM Counter**: the guest sends typed widget declarations, and the resident web host renders them using `plico-tree`.
+- **LVGL demos**: the SDL Counter and ESP32-P4 firmware declare owned builders. LVGL retains native objects by `NodeId` and performs layout and drawing.
 - **Tooling**:
   - `plico fmt` supports `#[rustfmt::skip]` functions taking `&mut Ui` without `#[component]`
+  - The Bun text editor and filename fixtures use the retained text control with the shared `TextBuffer` editor. The suites cover Unicode selection, multi-click and drag selection, IME composition, and inline rename commit/cancel.
+  - The Bun slider and switch matrices use `TreeTester` through the native test addon, including both slider orientations, disabled controls, and captured drags beyond the track.
   - `plico new` generates a `plico-tree` starter app with `PreviewScenario::render_tree`
 
-### Remaining v1 Targets (Coexisting Cleanly)
-- `apps/framebank` (production app with Stillroom Magic Move spring animation & video)
-- `apps/gallery` (legacy 28-page showcase + Bun Gallery suite)
-- `apps/web-demo` (WASM host/UI split protocol, retained separately per project conventions)
+### Application and example migration
+
+Gallery, the Bun fixtures, the Ratatui host, the NSH native projection, and the
+standalone WASM reader benchmark use retained declarations. The [migration guard](../scripts/check-legacy-v1.py)
+checks application, example, and benchmark declarations. Framework crates
+still contain the v1 engine, runtime and related integration tests.

@@ -1,12 +1,11 @@
-use plico::{ContextMenuItem, prelude::*};
-use plico_markdown::{LinkHandlers, Stream};
+use plico::ContextMenuItem;
+use plico_markdown::{LinkHandlers, Stream, ViewOptions};
 use plico_renderer::{
     FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
-    PointerProperties, TextContext, UiEvent,
+    PointerProperties, SemanticRole, UiEvent,
     platform::{EffectCompletion, EffectPayload, EffectRequest, EffectResult},
-    scene::layout_node_paragraph,
 };
-use plico_runtime::{HostView, Source};
+use plico_tree::{Size, TreeTester, prelude::*};
 use std::sync::Arc;
 
 const FILE: &str = "file:///proj/notes.md";
@@ -32,74 +31,79 @@ fn item(id: &str, label: &str, enabled: bool) -> ContextMenuItem {
     }
 }
 
-impl HostView for Preview {
-    fn show(&mut self, cx: &mut UiContext<'_>) {
-        column(cx).width_percent(100.).children(|cx| {
-            if self.outer_menu {
-                cx.context_menu(|| vec![item("quote", "Quote", true)]);
-            }
-            self.stream.show_with_links(
-                cx,
-                LinkHandlers {
-                    menu: Some(Arc::new(|destination| {
-                        vec![
-                            item("copy", &format!("Copy address of {destination}"), true),
-                            ContextMenuItem::Submenu {
-                                label: "Actions".into(),
-                                items: vec![
-                                    item("inspect", "Inspect link", true),
-                                    item("disabled", "Disabled", false),
-                                ],
-                            },
-                        ]
-                    })),
-                    on_menu_command: Some(&mut |destination, command| {
-                        self.commands.push((destination.into(), command.into()));
-                    }),
-                    ..LinkHandlers::default()
+impl TreeView for Preview {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        let mut show_markdown = |ui: &mut Ui<'_>| {
+            self.stream.show_with_options(
+                ui,
+                ViewOptions {
+                    links: LinkHandlers {
+                        menu: Some(Arc::new(|destination| {
+                            vec![
+                                item("copy", &format!("Copy address of {destination}"), true),
+                                ContextMenuItem::Submenu {
+                                    label: "Actions".into(),
+                                    items: vec![
+                                        item("inspect", "Inspect link", true),
+                                        item("disabled", "Disabled", false),
+                                    ],
+                                },
+                            ]
+                        })),
+                        on_menu_command: Some(&mut |destination, command| {
+                            self.commands.push((destination.into(), command.into()));
+                        }),
+                        ..LinkHandlers::default()
+                    },
+                    on_open_url: Some(&mut |_| panic!("expected menu rather than link activation")),
+                    ..ViewOptions::default()
                 },
             );
-        });
+        };
+        if self.outer_menu {
+            context_menu("Fallback").focusable(false).show(
+                ui,
+                column().width_full(),
+                &[MenuItem::new("quote", "Quote")],
+                show_markdown,
+            );
+        } else {
+            show_markdown(ui);
+        }
     }
 }
 
-fn preview(outer_menu: bool) -> (Source<Preview>, TextContext) {
+fn preview(outer_menu: bool) -> TreeTester<Preview> {
     let mut stream = Stream::default();
     stream.reduced_motion = true;
     stream.push(MARKDOWN);
-    let mut source = Source::new(Preview {
-        stream,
-        commands: Vec::new(),
-        outer_menu,
-    });
-    let mut text = TextContext::new();
-    source.build_frame(&mut text, 500, 350);
-    (source, text)
+    TreeTester::with_viewport(
+        Preview {
+            stream,
+            commands: Vec::new(),
+            outer_menu,
+        },
+        Size::new(500., 350.),
+    )
 }
 
-fn caret(source: &Source<Preview>, text: &mut TextContext, label: &str, byte: usize) -> Point {
-    let node = source
-        .placed_nodes()
+fn caret(ui: &mut TreeTester<Preview>, label: &str, byte: usize) -> Point {
+    let snapshot = ui.source.semantics();
+    let shown = snapshot
+        .nodes
         .iter()
-        .find(|node| {
-            node.paint
-                .text
-                .as_deref()
-                .is_some_and(|text| text.starts_with(label))
-        })
+        .filter_map(|node| node.label.as_deref())
+        .find(|shown| shown.starts_with(label))
         .unwrap();
-    let rect = layout_node_paragraph(text, node)
-        .unwrap()
-        .caret_rect(byte)
-        .unwrap();
+    let rect = ui.text_caret(shown, byte).unwrap();
     Point {
-        x: f64::from(node.content_origin[0] + rect[0]) + 0.1,
-        y: f64::from(node.content_origin[1] + (rect[1] + rect[3]) / 2.),
+        x: rect.x0 + 0.1,
+        y: rect.center().y,
     }
 }
 
 fn pointer(
-    source: &mut Source<Preview>,
+    source: &mut TreeSource<Preview>,
     phase: PointerPhase,
     button: PointerButton,
     position: Point,
@@ -118,18 +122,17 @@ fn pointer(
     }));
 }
 
-fn menu(
-    source: &mut Source<Preview>,
-    text: &mut TextContext,
-    label: &str,
-    byte: usize,
-) -> EffectRequest {
-    let point = caret(source, text, label, byte);
+fn right_click(ui: &mut TreeTester<Preview>, label: &str, byte: usize) {
+    let point = caret(ui, label, byte);
     for phase in [PointerPhase::Down, PointerPhase::Up] {
-        pointer(source, phase, PointerButton::Secondary, point);
+        pointer(&mut ui.source, phase, PointerButton::Secondary, point);
     }
-    source.build_frame(text, 500, 350);
-    source.take_effect().expect("expected context menu")
+    ui.frame();
+}
+
+fn menu(ui: &mut TreeTester<Preview>, label: &str, byte: usize) -> EffectRequest {
+    right_click(ui, label, byte);
+    ui.source.take_effect().expect("expected context menu")
 }
 
 fn items(request: &EffectRequest) -> &[ContextMenuItem] {
@@ -139,7 +142,7 @@ fn items(request: &EffectRequest) -> &[ContextMenuItem] {
     &menu.items
 }
 
-fn complete(source: &mut Source<Preview>, request: EffectRequest, command: Option<&str>) {
+fn complete(source: &mut TreeSource<Preview>, request: EffectRequest, command: Option<&str>) {
     source.complete_effect(EffectCompletion {
         id: request.id,
         op: request.payload.op(),
@@ -149,8 +152,8 @@ fn complete(source: &mut Source<Preview>, request: EffectRequest, command: Optio
 
 #[test]
 fn link_menu_beats_ancestor_menu_and_routes_custom_submenu_commands() {
-    let (mut source, mut text) = preview(true);
-    let request = menu(&mut source, &mut text, "Notes", 2);
+    let mut ui = preview(true);
+    let request = menu(&mut ui, "Notes", 2);
     let menu_items = items(&request);
     assert_eq!(
         menu_items[0],
@@ -162,52 +165,58 @@ fn link_menu_beats_ancestor_menu_and_routes_custom_submenu_commands() {
     assert_eq!(submenu[0], item("link-1", "Inspect link", true));
     assert_eq!(menu_items[2], ContextMenuItem::Separator);
     assert_eq!(menu_items[3], item("copy", "Copy", false));
-    complete(&mut source, request, Some("link-1"));
-    source.build_frame(&mut text, 500, 350);
-    assert_eq!(source.view().commands, [(FILE.into(), "inspect".into())]);
-    assert!(source.take_effect().is_none());
+    complete(&mut ui.source, request, Some("link-1"));
+    ui.frame();
+    assert_eq!(ui.view().commands, [(FILE.into(), "inspect".into())]);
+    assert!(ui.source.take_effect().is_none());
 
     for label in ["Intro text", "Top", "[Incomplete]"] {
-        let request = menu(&mut source, &mut text, label, 2);
-        assert_eq!(items(&request), &[item("quote", "Quote", true)], "{label}");
-        complete(&mut source, request, None);
+        right_click(&mut ui, label, 2);
+        assert!(ui.source.take_effect().is_none(), "{label}");
+        assert!(
+            ui.semantics()
+                .node_by_role(SemanticRole::MenuItem, "Quote", None)
+                .is_some(),
+            "fallback menu for {label}",
+        );
+        ui.press_key("Escape");
+        assert!(ui.settle_for(30, std::time::Duration::from_millis(16)));
     }
 }
 
 #[test]
 fn link_menu_preserves_selection_and_edit_commands_cannot_collide_with_custom_ids() {
-    let (mut source, mut text) = preview(false);
-    let start = caret(&source, &mut text, "Notes", 0);
-    let end = caret(&source, &mut text, "Notes", 5);
+    let mut ui = preview(false);
+    let start = caret(&mut ui, "Notes", 0);
+    let end = caret(&mut ui, "Notes", 5);
     for (phase, at) in [
         (PointerPhase::Down, start),
         (PointerPhase::Move, end),
         (PointerPhase::Up, end),
     ] {
-        pointer(&mut source, phase, PointerButton::Primary, at);
+        pointer(&mut ui.source, phase, PointerButton::Primary, at);
     }
-    assert_eq!(source.selected_text().as_deref(), Some("Notes"));
-    let request = menu(&mut source, &mut text, "Notes", 2);
+    assert_eq!(ui.source.selected_text().as_deref(), Some("Notes"));
+    let request = menu(&mut ui, "Notes", 2);
     assert_eq!(items(&request)[3], item("copy", "Copy", true));
-    complete(&mut source, request, Some("copy"));
-    let effect = source.take_effect().unwrap();
+    complete(&mut ui.source, request, Some("copy"));
+    let effect = ui.source.take_effect().unwrap();
     let EffectPayload::ClipboardWriteContent(content) = effect.payload else {
         panic!("expected selection clipboard content");
     };
     assert_eq!(content.text.as_deref(), Some("Notes"));
-    assert!(source.view().commands.is_empty());
+    assert!(ui.view().commands.is_empty());
 
-    let request = menu(&mut source, &mut text, "Notes", 2);
-    complete(&mut source, request, Some("link-0"));
-    source.build_frame(&mut text, 500, 350);
-    assert_eq!(source.view().commands, [(FILE.into(), "copy".into())]);
+    let request = menu(&mut ui, "Notes", 2);
+    complete(&mut ui.source, request, Some("link-0"));
+    ui.frame();
+    assert_eq!(ui.view().commands, [(FILE.into(), "copy".into())]);
 }
 
 #[test]
 fn shift_f10_opens_focused_table_link_and_replaced_links_reject_stale_commands() {
-    let (mut source, mut text) = preview(false);
-    source.set_semantics_enabled(true);
-    let snapshot = source.semantic_snapshot().unwrap();
+    let mut ui = preview(false);
+    let snapshot = ui.source.semantics();
     assert!(
         snapshot
             .node_by_role(plico_renderer::SemanticRole::Link, "Notes", None)
@@ -217,10 +226,13 @@ fn shift_f10_opens_focused_table_link_and_replaced_links_reject_stale_commands()
         .node_by_role(plico_renderer::SemanticRole::Link, "Website", None)
         .unwrap()
         .id;
-    assert!(source.handle_semantic_action(plico_renderer::SemanticAction::Focus { target }));
-    source.build_frame(&mut text, 500, 350);
     assert!(
-        source
+        ui.source
+            .handle_semantic_action(plico_renderer::SemanticAction::Focus { target })
+    );
+    ui.frame();
+    assert!(
+        ui.source
             .handle_event(UiEvent::Key(KeyEvent::logical(
                 KeyPhase::Down,
                 "F10",
@@ -228,7 +240,7 @@ fn shift_f10_opens_focused_table_link_and_replaced_links_reject_stale_commands()
             )))
             .handled
     );
-    let request = source.take_effect().unwrap();
+    let request = ui.source.take_effect().unwrap();
     assert_eq!(
         items(&request)[0],
         item("link-0", &format!("Copy address of {WEB}"), true)
@@ -238,14 +250,14 @@ fn shift_f10_opens_focused_table_link_and_replaced_links_reject_stale_commands()
     };
     assert!(menu.keyboard_focus.is_some());
 
-    source.update(|view| {
+    ui.source.update(|view| {
         view.stream = Stream::default();
         view.stream.reduced_motion = true;
         view.stream
             .push(&MARKDOWN.replace(WEB, "https://new.example.org/"));
     });
-    source.build_frame(&mut text, 500, 350);
-    complete(&mut source, request, Some("link-0"));
-    source.build_frame(&mut text, 500, 350);
-    assert!(source.view().commands.is_empty());
+    ui.frame();
+    complete(&mut ui.source, request, Some("link-0"));
+    ui.frame();
+    assert!(ui.view().commands.is_empty());
 }

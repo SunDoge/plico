@@ -10,7 +10,8 @@ crate-type = ["cdylib"]
 
 [target.'cfg(target_os = "android")'.dependencies]
 plico.workspace = true
-plico-runtime.workspace = true
+plico-renderer.workspace = true
+plico-tree.workspace = true
 plico-android = { path = "../../crates/plico-android" }
 
 [package.metadata.android]

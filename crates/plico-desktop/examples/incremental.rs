@@ -1,37 +1,46 @@
 //! Sparse animation work counters with an injected clock; no window or sleeps.
-use plico::widgets::{column, text};
-use plico::{UiContext, VirtualClock, component};
-use plico_desktop::{HostView, Source};
+use plico::{Animation, Easing, VirtualClock};
 use plico_renderer::{FrameSource, Scene, TextContext};
-use std::time::{Duration, Instant};
+use plico_tree::{TreeSource, TreeView, prelude::*};
+use std::time::Duration;
 struct Demo {
     labels: Vec<String>,
     changed: bool,
     layout: bool,
     calls: usize,
 }
-impl HostView for Demo {
-    #[component]
-    fn show(&mut self, ui: &mut UiContext<'_>) {
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         self.calls += 1;
-        column(ui).children(|ui| {
+        let animation = Animation::tween(Duration::from_millis(200), Easing::EaseInOut);
+        column().show(ui, |ui| {
             for (id, label) in self.labels.iter().enumerate() {
-                text(ui, label.as_str())
+                let width = if id == 0 && self.layout && self.changed {
+                    300.
+                } else {
+                    100.
+                };
+                let opacity = if id == 0 && !self.layout && self.changed {
+                    0.2
+                } else {
+                    1.
+                };
+                let row = row()
                     .key(id)
+                    .width(width)
                     .height(24.)
-                    .width(if id == 0 && self.changed && self.layout {
-                        300.
-                    } else {
-                        100.
-                    })
-                    .opacity(if id == 0 && self.changed && !self.layout {
-                        0.2
-                    } else {
-                        1.
-                    })
-                    .transition(200);
+                    .shrink(0.)
+                    .opacity(opacity);
+                let row = if id == 0 {
+                    row.animate_style(animation)
+                } else {
+                    row
+                };
+                row.show(ui, |ui| {
+                    text(label.as_str()).show(ui);
+                });
             }
-        })
+        });
     }
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -39,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for layout in [false, true] {
         let clock = VirtualClock::default();
         let mut text = TextContext::new();
-        let mut source = Source::with_clock(
+        let mut source = TreeSource::with_clock(
             Demo {
                 labels: (0..1000).map(|id| format!("Row {id}")).collect(),
                 changed: false,
@@ -48,6 +57,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
             clock.clone(),
         );
+        let mut scene = Scene::new();
+        let mut previous_calls = 0;
         for phase in ["cold", "idle", "retarget", "half", "end", "settled"] {
             if phase == "retarget" {
                 source.update(|view| view.changed = true);
@@ -55,24 +66,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if matches!(phase, "half" | "end") {
                 clock.advance(Duration::from_millis(100))?;
             }
-            let start = Instant::now();
-            let nodes = source.build_frame(&mut text, 800, 30000);
-            let build_us = start.elapsed().as_micros();
-            let start = Instant::now();
-            let mut scene = Scene::new();
-            source.paint_scene(&mut scene, &nodes, &mut text, (800, 30000), 1.);
-            let scene_us = start.elapsed().as_micros();
-            let stats = source.frame_diagnostics().backend;
-            if phase == "half" {
-                assert_eq!(stats.sync_visits, 1);
-                assert_eq!(stats.layout_runs, usize::from(layout));
+            let (nodes, build_ms, scene_ms) =
+                source.render_frame(&mut scene, &mut text, (800, 30000), 1.)?;
+            let layout_runs = source.tree.last_layout_runs();
+            let paint_runs = source.tree.last_paint_runs();
+            let app_calls = source.view().calls;
+            if matches!(phase, "half" | "end") {
+                assert_eq!(app_calls, previous_calls);
+                assert_eq!(layout_runs > 0, layout);
+                assert!(paint_runs > 0);
             }
             if matches!(phase, "idle" | "settled") {
-                assert_eq!(stats.sync_visits, 0);
-                assert_eq!(stats.layout_runs, 0);
-                assert_eq!(stats.scene_reuses, 1);
+                assert_eq!(app_calls, previous_calls);
+                assert_eq!((layout_runs, paint_runs), (0, 0));
             }
-            frames.push(serde_json::json!({"mode":if layout{"layout"}else{"paint"},"phase":phase,"nodes":nodes.len(),"build_us":build_us,"scene_us":scene_us,"app_calls":source.view().calls,"sync_visits":stats.sync_visits,"layout_runs":stats.layout_runs,"flatten_visits":stats.flatten_visits,"paint_patches":stats.paint_patches,"scene_builds":stats.scene_builds,"scene_reuses":stats.scene_reuses,"has_animation":source.has_anim()}));
+            frames.push(serde_json::json!({
+                "mode": if layout { "layout" } else { "paint" },
+                "phase": phase,
+                "nodes": nodes,
+                "build_us": build_ms * 1000.,
+                "scene_us": scene_ms * 1000.,
+                "app_calls": app_calls,
+                "layout_runs": layout_runs,
+                "paint_runs": paint_runs,
+                "has_animation": source.has_anim(),
+            }));
+            previous_calls = app_calls;
         }
         assert!(!source.has_anim());
     }
@@ -82,7 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write(
         format!("{directory}/report.json"),
         serde_json::to_vec_pretty(
-            &serde_json::json!({"note":"1000 declared transitions, one active. One local CPU sample; no GPU/present. Returning PlacedNode Vec still clones the full output; paint updates still encode a scene.","frames":frames}),
+            &serde_json::json!({"note":"1000 rows with one active animation. Local CPU samples from retained declaration, layout, and scene encoding.","frames":frames}),
         )?,
     )?;
     println!("wrote {directory}/report.json");

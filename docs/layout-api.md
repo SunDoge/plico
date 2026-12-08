@@ -91,18 +91,28 @@ fn card(cx: &mut UiContext) {
 
 ## Grid
 
-`grid(cx)` 是独立构造函数，仍可用 children 和普通函数组件，不新增 Taffy 依赖到应用。
+`grid()` 使用拥有型 Builder，通过 `.show(ui, |ui| { … })` 声明子项。
 
 ```rust
-(grid(cx).width(percent(100.)).height(300.)
-    .grid_columns([Track::Px(140.), fr(1.)])
-    .grid_rows([Track::Px(40.), fr(1.)])
-    .grid_areas(["header header", "nav main"])
-    .row_gap(8).column_gap(12)).children(|cx| {
-    (row(cx).grid_area("header")).children(|cx| { text(cx, "Workspace"); })
-    (column(cx).grid_area("nav")).children(|cx| { text(cx, "Navigation"); })
-    (column(cx).grid_area("main")).children(|cx| { text(cx, "Content"); })
-})
+use plico::{GridTemplate, Track, fr};
+use plico_tree::prelude::*;
+
+fn workspace(ui: &mut Ui<'_>) {
+    let template = GridTemplate {
+        columns: vec![Track::Px(140.), fr(1.)],
+        rows: vec![Track::Px(40.), fr(1.)],
+        areas: vec!["header header".into(), "nav main".into()],
+        ..Default::default()
+    };
+    grid().width_full().height(300.)
+        .grid_template(template).expect("valid workspace areas")
+        .row_gap(8.).column_gap(12.)
+        .show(ui, |ui| {
+            row().grid_area("header").show(ui, |ui| { text("Workspace").show(ui); });
+            column().grid_area("nav").show(ui, |ui| { text("Navigation").show(ui); });
+            column().grid_area("main").show(ui, |ui| { text("Content").show(ui); });
+        });
+}
 ```
 
 轨道支持 `Auto / MinContent / MaxContent / Px / Percent / Fr / MinMax / FitContent`：
@@ -114,18 +124,9 @@ fn card(cx: &mut UiContext) {
 ])
 ```
 
-固定数量的重复可用 `[fr(1.); 3]` 或动态 Vec。`grid_auto_rows / grid_auto_columns` 定义隐式轨道，`grid_flow` 支持 Row / Column / RowDense / ColumnDense。子项可以使用：
+固定数量的重复可用 `[fr(1.); 3]` 或动态 Vec。`grid_auto_rows / grid_auto_columns` 定义隐式轨道，`grid_flow` 支持 Row / Column / RowDense / ColumnDense。子项可通过 `grid_cell`、`grid_cell_span` 指定位置，或通过 `column_span` 跨列并交由 Grid 自动放置。
 
-```rust
-.column_span(2)
-.row_span(2)
-.grid_column(GridLine::Line(2), GridLine::Span(2))
-.grid_row(GridLine::Line(1), GridLine::Line(3))
-.align_self(Align::End)
-.justify_self(Align::Center)
-```
-
-`justify_items` 定义 Grid 容器中子项的默认横向对齐。`grid_areas` 使用空格分隔的名字，`.` 表示空单元格；区域必须是矩形，行宽必须一致。`grid_area` 可配置布局容器，普通文字/图标可包在对应区域容器内。模板和区域都经过核心及热重载协议校验；无效模板不会发布到渲染树。当前模板总轨道数限制为 1024，区域模板最多 256×256，避免意外无限输入。
+`GridTemplate::areas` 使用空格分隔的名字，`.` 表示空单元格。区域必须是矩形，且所有行宽一致。`grid_template` 校验模板并返回 `Option<Grid>`。模板总轨道数限制为 1024，区域模板最多 256×256。
 
 ## 保留、失效和动画
 
@@ -139,7 +140,7 @@ Grid 模板/区域、放置、对齐、排列方向、显示模式、box-sizing 
 
 ## 验证与剩余边界
 
-`cargo test -p plico-desktop --test layout_features` 用真实 Taffy/Parley 坐标验证 fr 比例、跨度、模板更新、resize、命名区域、auto margin、四边 padding、右下定位、aspect-ratio、reverse、content-box、百分比约束、隐藏节点、文字基线、column auto-flow、dense 回填、minmax、fit-content、RTL、数值动画、快照和非法区域拒绝。Web smoke 在 1×、2× 下验证 Grid 页的布局切换、窗口缩放和后续其他页面。
+`cargo test -p plico-tree --test flex_layout --test grid_layout` 使用 Taffy 和 Parley 验证实际布局和绘制坐标，覆盖命名区域、比例轨道、跨列、窗口缩放、RTL、文字基线、百分比和边距动画。`cargo test -p plico --test grid_template` 验证模板 JSON 往返。
 
 这还不是 Taffy 全量 API。以下尚未完整开放：Grid auto-fit/auto-fill/repeat 和任意命名网格线、calc 与尺寸的 min-content/max-content 值、四边独立 border 及其绘制、float/clear/contain、fixed 定位，以及完整独立 overflow-x/y 与横向滚动。`Display::Block/None` 已映射，但 Block 的更多特有属性还未整理为应用 API。
 

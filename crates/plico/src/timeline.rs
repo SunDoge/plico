@@ -4,7 +4,7 @@
 //! `f651b1061d917336f31c3ede523cb49c524172eb` (MIT). See
 //! `licenses/MyGo-MIT.txt`.
 mod keyframes;
-pub use keyframes::{Keyframe, KeyframeOptions};
+pub use keyframes::{Keyframe, KeyframeOptions, KeyframePlayback};
 
 use crate::{Easing, LocalState, UiContext};
 use std::{
@@ -426,6 +426,177 @@ impl<'u, 'e> Timeline<'u, 'e> {
     pub fn arrived(&self) -> bool {
         let slot = self.state.read();
         slot.borrow().rested_epoch == self.ui.engine.epoch
+    }
+
+    fn place(&self, placement: Option<Placement>) -> Duration {
+        let placement = placement.unwrap_or_else(|| after_previous(Duration::ZERO));
+        let base = match placement.kind {
+            PlacementKind::AfterPrevious => self.previous_end,
+            PlacementKind::WithPrevious => self.previous_start,
+            PlacementKind::AtTime => Duration::ZERO,
+            PlacementKind::AtLabel => {
+                let label = placement.label.expect("label placement has a label");
+                self.labels
+                    .iter()
+                    .rev()
+                    .find_map(|(name, at)| (*name == label).then_some(*at))
+                    .unwrap_or_else(|| panic!("timeline has no label {label}"))
+            }
+        };
+        add_offset(base, placement.offset)
+    }
+}
+
+/// Standalone playhead state for retained-tree timelines.
+#[derive(Default)]
+pub struct TimelinePlayhead {
+    state: TimelineState,
+    epoch: u64,
+}
+
+impl TimelinePlayhead {
+    pub fn begin(
+        &mut self,
+        options: TimelineOptions,
+        now: Duration,
+        reduced_motion: bool,
+    ) -> TimelinePass<'_> {
+        assert!(
+            options.repeat >= REPEAT_FOREVER,
+            "a timeline repeat must be REPEAT_FOREVER or nonnegative"
+        );
+        if let Some(progress) = options.progress {
+            assert!(progress.is_finite(), "timeline progress must be finite");
+        }
+        assert!(
+            options.seek.is_none() || options.progress.is_none(),
+            "a timeline takes seek or progress, not both"
+        );
+        self.epoch = self.epoch.wrapping_add(1);
+        let epoch = self.epoch;
+        self.state.declared_epoch = epoch;
+        self.state.duration = self.state.build;
+        self.state.build = Duration::ZERO;
+        let mut request_frame = false;
+        tick(
+            &mut self.state,
+            options,
+            now,
+            reduced_motion,
+            epoch,
+            &mut request_frame,
+        );
+        TimelinePass {
+            state: &mut self.state,
+            epoch,
+            request_frame,
+            previous_start: Duration::ZERO,
+            previous_end: Duration::ZERO,
+            labels: Vec::new(),
+        }
+    }
+}
+
+/// One frame's timeline pass backed by [`TimelinePlayhead`].
+pub struct TimelinePass<'a> {
+    state: &'a mut TimelineState,
+    epoch: u64,
+    request_frame: bool,
+    previous_start: Duration,
+    previous_end: Duration,
+    labels: Vec<(&'static str, Duration)>,
+}
+
+impl TimelinePass<'_> {
+    pub fn tween(&mut self, tween: Tween) -> f32 {
+        self.sample(tween, None)
+    }
+
+    pub fn tween_at(&mut self, tween: Tween, placement: Placement) -> f32 {
+        self.sample(tween, Some(placement))
+    }
+
+    fn sample(&mut self, tween: Tween, placement: Option<Placement>) -> f32 {
+        assert!(
+            tween.from.is_finite() && tween.to.is_finite(),
+            "timeline tween endpoints must be finite"
+        );
+        let start = self.place(placement);
+        let segment = Segment {
+            start,
+            duration: tween.duration,
+            from: tween.from,
+            to: tween.to,
+            ease: tween.ease,
+        };
+        let end = start.saturating_add(tween.duration);
+        if end > self.state.build {
+            self.state.build = end;
+            if self.state.done
+                && !self.state.over
+                && !self.state.reverse
+                && !self.state.holding
+                && end > self.state.duration
+            {
+                self.state.moving = true;
+                self.request_frame = true;
+            }
+        }
+        let value = show(self.state, segment);
+        self.previous_start = start;
+        self.previous_end = end;
+        value
+    }
+
+    pub fn label(&mut self, name: &'static str) {
+        self.mark_label(name, None);
+    }
+
+    pub fn label_at(&mut self, name: &'static str, placement: Placement) {
+        self.mark_label(name, Some(placement));
+    }
+
+    fn mark_label(&mut self, name: &'static str, placement: Option<Placement>) {
+        let at = self.place(placement);
+        self.labels.push((name, at));
+    }
+
+    pub fn duration(&self) -> Duration {
+        self.state.build.max(self.state.duration)
+    }
+
+    pub fn time(&self) -> Duration {
+        if self.state.over {
+            return if self.state.at_start {
+                Duration::ZERO
+            } else {
+                self.state.build.max(self.state.duration)
+            };
+        }
+        self.state
+            .time
+            .min(self.state.build.max(self.state.duration))
+    }
+
+    pub fn progress(&self) -> f32 {
+        let duration = self.duration();
+        if duration.is_zero() {
+            return 0.;
+        }
+        (self.time().as_secs_f64() / duration.as_secs_f64()).clamp(0., 1.) as f32
+    }
+
+    pub fn settled(&self) -> bool {
+        self.state.done
+            && (self.state.over || self.state.reverse || self.state.build <= self.state.duration)
+    }
+
+    pub fn arrived(&self) -> bool {
+        self.state.rested_epoch == self.epoch
+    }
+
+    pub fn needs_animation_frame(&self) -> bool {
+        self.request_frame
     }
 
     fn place(&self, placement: Option<Placement>) -> Duration {

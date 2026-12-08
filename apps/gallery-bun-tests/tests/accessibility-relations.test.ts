@@ -24,6 +24,11 @@ test("captions rename, focus and activate their declared controls", () => {
   expect(ui.checkoutState().search).toBe("gift");
   ui.updateCheckout({ caption: "Billing card" });
   expect(ui.control(textbox("Billing card")).id).toBe(original.id);
+  const { left, right, top, bottom } = ui.control(label("Save payment method")).bounds;
+  ui.pressAt((left + right) / 2, (top + bottom) / 2);
+  expect(ui.checkoutState().consent).toBe(false);
+  ui.releaseAt(1, 1);
+  expect(ui.checkoutState().consent).toBe(false);
   tapCenter(ui, ui.control(label("Save payment method")));
   expect(ui.checkoutState().consent).toBe(true);
   tapCenter(ui, ui.control(label("Save payment method")));

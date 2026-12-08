@@ -1,24 +1,23 @@
 //! Open sections and move between headers with the arrow keys.
 //! @family Disclosure
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let general = cx.state(|| true);
-    let privacy = cx.state(|| false);
-    let (mut a, mut b) = (general.get(), privacy.get());
-    column(cx).width(250.) + |cx| {
-        accordion(cx, |cx| {
-            accordion_item(cx, "General", &mut a, |cx| {
-                text(cx, "Workspace settings");
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || (true, false),
+        |(general, privacy), ui| {
+            column().width(250.).show(ui, |ui| {
+                accordion().show(ui, |ui| {
+                    accordion_item("General", general).show(ui, |ui| {
+                        text("Workspace settings").show(ui);
+                    });
+                    accordion_item("Privacy", privacy).show(ui, |ui| {
+                        text("Sharing settings").show(ui);
+                    });
+                });
             });
-            accordion_item(cx, "Privacy", &mut b, |cx| {
-                text(cx, "Sharing settings");
-            });
-        });
-    };
-    general.set(a);
-    privacy.set(b);
+        },
+    );
 }

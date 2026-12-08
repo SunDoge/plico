@@ -22,18 +22,29 @@ const { chromium } = require("playwright");
       };
     });
     const url = new URL(process.argv[2] || process.env.PLICO_WEB_URL || "http://127.0.0.1:8080");
-    url.searchParams.set("component", "video");
     url.searchParams.set("renderer", "webgl");
-    await page.goto(url.href);
-    await page.waitForFunction(() => window.media?.readyState >= 2 || !document.querySelector("#error").hidden);
-    assert.equal(await page.locator("#error").textContent(), "");
     const find = label => page.evaluate(label => window.plico.semantics().find(n => n.label === label), label);
     async function click(label) {
+      await page.waitForFunction(label => !document.querySelector("#error").hidden
+        || window.plico?.semantics().some(n => n.label === label), label);
+      assert.equal(await page.locator("#error").textContent(), "");
       const node = await find(label);
       assert.ok(node, label);
       const [x, y, right, bottom] = node.bounds;
       await page.mouse.click((x + right) / 2, (y + bottom) / 2);
     }
+    await page.goto(url.href);
+    await page.waitForFunction(() => window.plico?.semantics().some(n => n.label === "Component browser"));
+    await click("Component browser");
+    await page.waitForFunction(() => window.plico?.state?.page === "ComponentBrowser");
+    await page.waitForFunction(() => window.plico?.semantics().some(n =>
+      n.label === "Component browser" && n.value === "Loading indicators"));
+    url.searchParams.set("component", "video");
+    await page.goto(url.href);
+    await page.waitForFunction(() => !document.querySelector("#error").hidden
+      || (window.media?.readyState >= 2
+        && window.plico?.semantics().some(n => n.label === "Playback position")));
+    assert.equal(await page.locator("#error").textContent(), "");
     async function rgb() {
       const img = await find("RGB film");
       assert.ok(img, "mounted system video");

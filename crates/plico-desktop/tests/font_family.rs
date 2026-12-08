@@ -1,50 +1,71 @@
-use plico::prelude::*;
-use plico_desktop::{HostView, Source};
-use plico_renderer::{FrameSource, TextContext};
+use plico_renderer::{SemanticRole, style::Paint, text::DEFAULT_UI_FONT_FAMILY};
+use plico_tree::{Size, TreeTester, prelude::*};
+use std::sync::Arc;
+
 #[derive(Default)]
 struct Demo {
     large: bool,
 }
-impl HostView for Demo {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).children(|cx| {
-            text(cx, "Mixed 中文 🇯🇵").font_size(if self.large { 22 } else { 14 });
-            button(cx).text("Action");
+
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().align(Align::Start).show(ui, |ui| {
+            text("Mixed 中文 🇯🇵")
+                .font_size(if self.large { 22. } else { 14. })
+                .show(ui);
+            button("iiiiiiiiiiiiiiiiii").show(ui);
+            text("Explicit serif").font_family("serif").show(ui);
         });
     }
 }
-fn assert_family(source: &Source<Demo>, family: &str) {
-    let labels: Vec<_> = source
-        .placed_nodes()
-        .iter()
-        .filter(|node| node.paint.text.is_some())
-        .collect();
-    assert!(labels.len() >= 2);
-    assert!(
-        labels
-            .iter()
-            .all(|node| node.paint.font_family.as_deref() == Some(family))
-    );
+
+fn requested_family(ui: &TreeTester<Demo>, family: Option<&str>) -> Arc<str> {
+    let paint = Paint {
+        text: Some("Mixed 中文 🇯🇵".into()),
+        font_family: family.map(Arc::from),
+        ..Default::default()
+    };
+    ui.text.paragraph_request(&paint, None).unwrap().family
 }
+
+fn button_width(ui: &TreeTester<Demo>) -> f32 {
+    let semantics = ui.semantics();
+    let bounds = semantics
+        .node_by_role(SemanticRole::Button, "iiiiiiiiiiiiiiiiii", None)
+        .unwrap()
+        .bounds;
+    bounds[2] - bounds[0]
+}
+
 #[test]
 fn configured_fonts_survive_style_updates_and_switching_invalidates_measurement() {
-    let mut source = Source::new(Demo::default());
-    let mut text = TextContext::new();
-    source.build_frame(&mut text, 500, 400);
-    assert_family(&source, plico_renderer::text::DEFAULT_UI_FONT_FAMILY);
-    source.set_font_family("serif");
-    source.build_frame(&mut text, 500, 400);
-    assert!(source.frame_diagnostics().backend.layout_runs > 0);
-    assert_family(&source, "serif");
-    source.set_font_family("monospace");
-    source.build_frame(&mut text, 500, 400);
-    assert!(source.frame_diagnostics().backend.layout_runs > 0);
-    assert_family(&source, "monospace");
-    source.update(|view| view.large = true);
-    source.build_frame(&mut text, 500, 400);
-    assert_family(&source, "monospace");
-    source.set_font_family("monospace");
-    source.build_frame(&mut text, 500, 400);
-    assert_eq!(source.frame_diagnostics().backend.layout_runs, 0);
+    let mut ui = TreeTester::with_viewport(Demo::default(), Size::new(500., 400.));
+    assert_eq!(&*requested_family(&ui, None), DEFAULT_UI_FONT_FAMILY);
+    ui.source.set_font_family("serif");
+    ui.frame();
+    assert!(ui.source.tree.last_layout_runs() > 0);
+    assert_eq!(&*requested_family(&ui, None), "serif");
+    let serif = button_width(&ui);
+    let explicit = ui.text_bounds("Explicit serif").unwrap().width();
+    ui.source.set_font_family("monospace");
+    ui.frame();
+    assert!(ui.source.tree.last_layout_runs() > 0);
+    assert_eq!(&*requested_family(&ui, None), "monospace");
+    assert_eq!(&*requested_family(&ui, Some("serif")), "serif");
+    let mono = button_width(&ui);
+    assert_eq!(ui.text_bounds("Explicit serif").unwrap().width(), explicit);
+    assert_ne!(mono, serif);
+
+    ui.source.update(|view| view.large = true);
+    ui.frame();
+    assert_eq!(&*requested_family(&ui, None), "monospace");
+    assert_eq!(button_width(&ui), mono);
+
+    ui.source.set_font_family("monospace");
+    ui.frame();
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+
+    ui.source.set_font_family(DEFAULT_UI_FONT_FAMILY);
+    ui.frame();
+    assert_eq!(&*requested_family(&ui, None), DEFAULT_UI_FONT_FAMILY);
 }

@@ -1,10 +1,8 @@
 //! Measure the live Showcase's automatic animations in a native window or on a virtual clock.
-use gallery::{Gallery, Page};
-use plico_desktop::{
-    Source,
-    testing::{Command, dispatch},
-};
+use gallery::{Page, retained_gallery::RetainedGallery};
+use plico_desktop::testing::{Command, dispatch};
 use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_tree::TreeSource;
 use std::{
     fs::File,
     io::{BufWriter, Write},
@@ -150,10 +148,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("invalid profile dimensions, scale, sample duration or frame rate".into());
     }
-    let app = Gallery {
-        router: plico::Router::new(Page::LiquidGlassShowcase),
-        ..Default::default()
-    };
+    let mut app = RetainedGallery::default();
+    app.shell.navigation.go(Page::LiquidGlassShowcase);
     let viewport = (options.width, options.height);
     if options.window {
         if options.full_replay
@@ -163,7 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         {
             return Err("offscreen profiling options cannot be used with --window".into());
         }
-        let mut source = Source::new(app);
+        let mut source = TreeSource::with_clock(app, plico::SystemClock::default());
         start_autoplay(&mut source, &mut TextContext::new(), viewport)?;
         plico_desktop::run_source(
             source,
@@ -202,7 +198,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let destination = target.create_view(&Default::default());
     let clock = plico::VirtualClock::default();
-    let mut source = Source::with_clock(app, clock.clone());
+    let mut source = TreeSource::with_clock(app, clock.clone());
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, options.scale)?;
     start_autoplay(&mut source, &mut text, viewport)?;
@@ -357,11 +353,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn start_autoplay(
-    source: &mut Source<Gallery>,
+    source: &mut TreeSource<RetainedGallery>,
     text: &mut TextContext,
     viewport: (u32, u32),
 ) -> Result<(), Box<dyn std::error::Error>> {
-    source.prepare_layout(text, viewport)?;
+    source.set_semantics_enabled(true);
+    source.try_build_frame(text, viewport.0, viewport.1)?;
+
     dispatch(
         source,
         text,
@@ -371,5 +369,6 @@ fn start_autoplay(
             occurrence: None,
         },
     )?;
+    source.set_semantics_enabled(false);
     Ok(())
 }

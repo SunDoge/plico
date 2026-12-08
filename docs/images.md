@@ -93,7 +93,7 @@ The samples are Google's matching WebP/GIF animation comparison:
 - https://www.gstatic.com/webp/animated/1.webp
 - https://www.gstatic.com/webp/animated/1.gif
 
-Downloads and decoding run in the resident `GalleryHost`, never in `show`.
+The retained Gallery polls requests for its Images page. Downloads and decoding run on the image loader worker.
 One load runs at a time; pending selections coalesce and generation tickets reject
 stale completions. HTTPS requests have a 25-second timeout and an 8 MiB encoded
 limit; normal decoder budgets also apply. Successfully validated original files

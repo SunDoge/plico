@@ -9,6 +9,7 @@ pub use plico::{
 pub mod animated_image;
 pub mod corner_shape;
 pub mod damage;
+pub mod drawing;
 pub mod filter;
 pub use damage::DamageRegion;
 pub mod image;
@@ -28,8 +29,12 @@ pub mod shortcut;
 pub mod source;
 pub mod style;
 pub mod svg;
+pub mod testing;
 pub mod text;
+#[doc(hidden)]
+pub mod theme_transition;
 pub mod widget;
+pub mod zoom;
 pub use crate::platform::{EffectCompletion, EffectRequest};
 pub use paint::{
     ExternalSurface, Glyph, NormalizedCoord, PaintCommand, PictureSource, Scene, ShadowProfile,

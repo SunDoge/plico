@@ -1,5 +1,9 @@
-use plico::{Color, Easing, Engine, SpringOptions, Theme, UiContext, prelude::text};
+use plico::{Color, Easing, SpringOptions, Theme};
 use plico_render::{Extrapolate, Frame, Interpolation, interpolate, interpolate_color};
+use plico_tree::{
+    TreeTester, TreeView, Ui,
+    widgets::{TextWidget, text},
+};
 use std::time::Duration;
 
 #[test]
@@ -13,34 +17,36 @@ fn shift_keeps_negative_preroll_and_sequence_layers_keep_identity() {
     assert_eq!(before.seconds(), -0.125);
     assert_eq!(before.looped(4).index, 1);
 
-    let mut engine = Engine::default();
-    let declare = |cx: &mut UiContext, i| {
-        let f = Frame::new(i, 4, 30.);
-        f.sequence(cx, 1, 2, |cx, _| {
-            text(cx, "first");
-        });
-        f.sequence(cx, 2, 0, |cx, _| {
-            text(cx, "second");
-        });
-        text(cx, "after");
-    };
-    let mut original = Vec::new();
-    for i in 0..4 {
-        engine.frame_declarations(|cx| declare(cx, i)).unwrap();
-        let children = engine.node(engine.root()).unwrap().children;
-        assert_eq!(children.len(), 3);
-        if i == 0 {
-            original = children.to_vec();
-        } else {
-            assert_eq!(children, original);
+    struct Sequence(i64);
+    impl TreeView for Sequence {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let frame = Frame::new(self.0, 4, 30.);
+            frame.sequence(ui, 1, 2, |ui, _| text("first").show(ui));
+            frame.sequence(ui, 2, 0, |ui, _| text("second").show(ui));
+            text("after").show(ui);
         }
+    }
+
+    let mut ui = TreeTester::new(Sequence(0));
+    let after = ui
+        .source
+        .tree
+        .find_widget::<TextWidget>(|w| w.content == "after");
+    assert!(after.is_some());
+    for index in 0..4 {
+        ui.source.update(|sequence| sequence.0 = index);
+        ui.frame();
         assert_eq!(
-            engine.node(children[0]).unwrap().children.len(),
-            usize::from(i == 1 || i == 2)
+            ui.source
+                .tree
+                .find_widget::<TextWidget>(|w| w.content == "after"),
+            after
         );
+        assert_eq!(ui.has_text("first"), index == 1 || index == 2);
+        assert_eq!(ui.has_text("second"), index >= 2);
         assert_eq!(
-            engine.node(children[1]).unwrap().children.len(),
-            usize::from(i >= 2)
+            ui.source.tree.last_created_nodes(),
+            usize::from(index == 1 || index == 2)
         );
     }
 }

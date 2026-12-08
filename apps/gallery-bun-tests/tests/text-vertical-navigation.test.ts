@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { target } from "./fixtures";
 
 const notes = target("textbox", "Notes");
 
 function editor(value: string, column = 5) {
-  const ui = mountPreview("text-area");
+  const ui = mountRetainedPreview("text-area");
   ui.focus(notes);
   ui.key("a", ["primary"]);
   ui.typeText(value);

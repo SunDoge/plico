@@ -1,16 +1,27 @@
 //! Spin through a list of sizes, or move the choice with the keyboard.
 //! @family Controls
-use plico::{prelude::*, widgets::mobile::wheel};
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let selected = cx.state(|| 0usize);
-    let changes = cx.state(|| 0u32);
-    let mut index = selected.get();
+use plico_tree::prelude::*;
+use plico_tree::widgets::mobile::wheel;
+
+#[derive(Default)]
+struct State {
+    index: usize,
+    changes: u32,
+}
+
+#[rustfmt::skip]
+pub(super) fn preview(ui: &mut Ui<'_>) {
     let sizes = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL"];
-    if wheel(cx, "Size", &mut index, &sizes) {
-        changes.update(|n| *n += 1);
-    }
-    selected.set(index);
-    text!(cx, "Size: {} ({})", sizes[index], changes.get());
+    ui.local(State::default, |state, ui| {
+        column().gap(8.).align(Align::Start).show(ui, |ui| {
+            if wheel(ui, "Size", &mut state.index, &sizes) {
+                state.changes += 1;
+            }
+            text_fmt(format_args!(
+                "Size: {} ({})",
+                sizes[state.index], state.changes
+            )).show(ui);
+        });
+    });
 }

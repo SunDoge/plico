@@ -1,40 +1,11 @@
 //! Focused examples shared by the Gallery browser host and component documentation.
 //! Every Rust file in `component_preview/` supplies one `preview` function.
-use plico::prelude::*;
 
-type PreviewFn = fn(&mut UiContext<'_>);
+use plico::Theme;
+
+type TreePreviewFn = fn(&mut plico_tree::Ui<'_>);
 
 include!(concat!(env!("OUT_DIR"), "/component_previews.rs"));
-
-fn liquid_preview_surface(
-    width: f32,
-    padding: u16,
-    gap: u16,
-    color: u32,
-) -> impl FnOnce(&mut Style) {
-    move |style| {
-        style
-            .width_percent(100.)
-            .max_width(px(width))
-            .padding(padding)
-            .gap(gap)
-            .align(Align::Center)
-            .radius(14.)
-            .background(Color::Literal(color));
-    }
-}
-
-fn motion_viewport(width: f32, height: f32) -> impl FnOnce(&mut Style) {
-    move |style| {
-        style
-            .width_percent(100.)
-            .max_width(width)
-            .height(height)
-            .radius(10.)
-            .border(1., Color::Border)
-            .clip(true);
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ComponentPreview(usize);
@@ -44,6 +15,22 @@ impl ComponentPreview {
         PREVIEWS.iter().map(|(slug, _)| *slug)
     }
 
+    pub fn labels() -> &'static [&'static str] {
+        LABELS
+    }
+
+    pub fn index(self) -> usize {
+        self.0
+    }
+
+    pub fn slug(self) -> &'static str {
+        PREVIEWS[self.0].0
+    }
+
+    pub fn from_index(index: usize) -> Option<Self> {
+        (index < PREVIEWS.len()).then_some(Self(index))
+    }
+
     pub fn from_slug(slug: &str) -> Option<Self> {
         PREVIEWS
             .iter()
@@ -51,43 +38,47 @@ impl ComponentPreview {
             .map(Self)
     }
 
-    #[component]
-    pub fn show(self, cx: &mut UiContext) {
-        let (_, preview) = PREVIEWS[self.0];
-        column(cx)
-            .width_percent(100.)
-            .height_percent(100.)
-            .padding(16)
+    pub fn from_label(label: &str) -> Option<Self> {
+        LABELS.iter().position(|&name| name == label).map(Self)
+    }
+
+    /// Owned-tree view used by standalone desktop and Web previews.
+    pub fn tree_view(self, theme: Theme) -> PreviewView {
+        PreviewView {
+            preview: self,
+            theme,
+        }
+    }
+
+    pub fn show(self, ui: &mut plico_tree::Ui<'_>) {
+        use plico_tree::prelude::*;
+        column()
+            .size_full()
+            .padding(16.)
             .align(Align::Center)
             .justify(Justify::Center)
             .background(Color::Surface)
-            .children(preview);
+            .show(ui, PREVIEWS[self.0].1);
     }
 }
 
-#[component]
-#[rustfmt::skip]
-pub(super) fn browser(cx: &mut UiContext<'_>) {
-    let selected = cx.state(|| String::from("Loading indicators"));
-    let mut label = selected.get();
-    let title = cx.tr("component-browser", "Component browser");
-    column(cx).width_percent(100.).height_percent(100.).gap(8) + |cx| {
-        text(cx, title.as_ref()).font_size(22).weight(650);
-        combobox_with(
-            cx,
-            &title,
-            &mut label,
-            LABELS,
-            SuggestionFieldOptions {
-                width: Some(280.into()),
-                ..Default::default()
-            },
-        );
-        if let Some(index) = LABELS.iter().position(|item| *item == label) {
-            column(cx).grow(1.).min_height(0.).width_percent(100.) + |cx| {
-                cx.keyed(PREVIEWS[index].0, |cx| ComponentPreview(index).show(cx));
-            };
-        }
-    };
-    selected.set(label);
+pub struct PreviewView {
+    preview: ComponentPreview,
+    theme: Theme,
+}
+
+impl PreviewView {
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
+    }
+}
+
+impl plico_tree::TreeView for PreviewView {
+    fn theme(&self) -> Theme {
+        self.theme
+    }
+
+    fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
+        self.preview.show(ui);
+    }
 }

@@ -1,5 +1,5 @@
 //! Typed access to each mounted test window's virtual clipboard.
-use crate::session::Session;
+use crate::tree_controls::TreeSession;
 use napi::bindgen_prelude::{Error, Result, Uint8Array};
 use napi_derive::napi;
 use plico::ClipboardContent;
@@ -23,20 +23,15 @@ pub struct ClipboardData {
 }
 
 #[napi]
-impl Session {
-    /// Read the plain-text representation (empty for a clipboard without text).
+impl TreeSession {
     #[napi]
     pub fn clipboard(&self) -> String {
-        self.tester
-            .clipboard()
-            .and_then(|data| data.text.clone())
-            .unwrap_or_default()
+        self.clipboard.content().text.clone().unwrap_or_default()
     }
 
-    /// Replace every representation with new plain text.
     #[napi]
     pub fn set_clipboard(&mut self, text: String) {
-        self.tester.set_clipboard(ClipboardContent {
+        self.clipboard.replace(ClipboardContent {
             text: Some(text),
             ..Default::default()
         });
@@ -44,10 +39,18 @@ impl Session {
 
     #[napi]
     pub fn clipboard_data(&self) -> ClipboardData {
-        let data = self
-            .tester
-            .clipboard()
-            .expect("Session owns an in-memory clipboard");
+        self.clipboard.content().into()
+    }
+
+    #[napi]
+    pub fn set_clipboard_data(&mut self, data: ClipboardData) -> Result<()> {
+        self.clipboard.replace(data.try_into()?);
+        Ok(())
+    }
+}
+
+impl From<&ClipboardContent> for ClipboardData {
+    fn from(data: &ClipboardContent) -> Self {
         ClipboardData {
             text: data.text.clone(),
             html: data.html.clone(),
@@ -65,9 +68,12 @@ impl Session {
             }),
         }
     }
+}
 
-    #[napi]
-    pub fn set_clipboard_data(&mut self, data: ClipboardData) -> Result<()> {
+impl TryFrom<ClipboardData> for ClipboardContent {
+    type Error = Error;
+
+    fn try_from(data: ClipboardData) -> Result<Self> {
         let image = data
             .image
             .map(|pixels| {
@@ -84,7 +90,7 @@ impl Session {
                 })
             })
             .transpose()?;
-        self.tester.set_clipboard(ClipboardContent {
+        Ok(ClipboardContent {
             text: data.text,
             html: data.html,
             files: data.files.unwrap_or_default(),
@@ -95,7 +101,6 @@ impl Session {
                 .into_iter()
                 .map(|(mime, bytes)| (mime, bytes.to_vec()))
                 .collect(),
-        });
-        Ok(())
+        })
     }
 }

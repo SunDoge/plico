@@ -1,4 +1,4 @@
-/* Keep LVGL's SDL event loop from deleting objects still owned by Adapter.
+/* Keep LVGL's SDL event loop from deleting objects still owned by TreeAdapter.
  * Event filters may run on another SDL thread, so use a C11 atomic flag. */
 #include <SDL.h>
 #include <stdatomic.h>

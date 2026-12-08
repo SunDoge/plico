@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { pixels } from "../support/pixels";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { target } from "../tests/fixtures";
 
 test("unknown-length progress enters from either end of the track, meets at mid-cycle and exits", () => {
-  const ui = mountPreview("progress--activity");
+  const ui = mountRetainedPreview("progress--activity");
   const targets = ["Receiving", "Sending"].map(label => ui.control(target("progressbar", label)));
   const row = (image: ReturnType<typeof ui.screenshot>, n: number) => {
     const { left, right, top, bottom } = targets[n]!.bounds;
@@ -37,7 +37,7 @@ test("unknown-length progress enters from either end of the track, meets at mid-
 }, 15_000);
 
 test("late-mounted spinners paint the same spoke and advance together", () => {
-  const ui = mountPreview("progress--activity");
+  const ui = mountRetainedPreview("progress--activity");
   ui.advance(310_000_000);
   ui.click(target("checkbox", "Show second spinner"));
   const crop = (frame: ReturnType<typeof ui.screenshot>, label: string) => {
@@ -56,7 +56,7 @@ test("late-mounted spinners paint the same spoke and advance together", () => {
 }, 15_000);
 
 test("meter changes fill color at each inclusive threshold and keeps the track geometry", () => {
-  const ui = mountPreview("meter");
+  const ui = mountRetainedPreview("meter");
   const meter = target("meter", "Disk usage");
   const { left, right, bottom } = ui.control(meter).bounds;
   const sample = (value: number) => {

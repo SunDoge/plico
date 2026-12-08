@@ -1,57 +1,54 @@
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod app {
-    use plico::prelude::*;
-    use plico_desktop::{HostView, SurfaceSource, WindowOptions};
-    use plico_video::{GstreamerOptions, GstreamerPlayer};
-    use std::{ffi::OsString, time::Duration};
+    use plico_desktop::WindowOptions;
+    use plico_tree::{fmt, prelude::*};
+    use plico_video::{GstreamerOptions, GstreamerPlayer, GstreamerSurface};
+    use std::{cell::RefCell, ffi::OsString, rc::Rc, time::Duration};
 
-    const SLOT: &str = "video";
     struct PlayerView {
         player: GstreamerPlayer,
+        surface: Rc<RefCell<GstreamerSurface>>,
         muted: bool,
     }
 
-    impl HostView for PlayerView {
-        #[component]
+    impl TreeView for PlayerView {
         #[rustfmt::skip]
-        fn show(&mut self, cx: &mut UiContext<'_>) {
+        fn show(&mut self, ui: &mut Ui<'_>) {
             let player = &self.player;
             let state = player.snapshot();
-            let [width, height] = cx.viewport_size();
-            column(cx).width_percent(100.).height_percent(100.).padding(20).gap(12) + |cx| {
-                column(cx).key(SLOT).width((width - 40.).max(1.)).height((height - 144.).max(1.))
-                    .background(Color::Literal(0x101014)).radius(12.).clip(true).aria_label("Video") + |_cx|
-                {};
+            let [_, height] = ui.viewport_size();
+            column().size_full().padding(20.).gap(12.).show(ui, |ui| {
+                hosted(&self.surface).width_full().height((height - 144.).max(1.)).background(Color::Literal(0x101014))
+                    .radius(12.).clip(true).aria_label("Video").show(ui);
                 if let Some(duration) = state.duration.filter(|duration| state.seekable && !duration.is_zero()) {
                     let mut position = state.position.min(duration).as_secs_f64();
                     if slider(
-                        cx,
                         "Playback position",
                         &mut position,
                         0.0..=duration.as_secs_f64(),
-                    ).width_percent(100.).step(0.01).retain_value_while_pressed().changed()
+                    ).width_full().step(0.01).retain_value_while_pressed().show(ui).changed()
                     {
                         player.seek(Duration::from_secs_f64(position));
                     }
                 }
-                row(cx).align(Align::Center).gap(12.) + |cx| {
-                    if button(cx).text(if state.wants_playback { "Pause" } else { "Play" }).clicked() {
+                row().align(Align::Center).gap(12.).show(ui, |ui| {
+                    if button(if state.wants_playback { "Pause" } else { "Play" }).show(ui).clicked() {
                         if state.wants_playback {
                             player.pause();
                         } else {
                             player.play();
                         }
                     }
-                    if switch(cx, "Mute", &mut self.muted).changed() {
+                    if switch("Mute", &mut self.muted).show(ui).changed() {
                         player.set_muted(self.muted);
                     }
-                    text!(cx, "{:.2} s", state.position.as_secs_f64());
-                    text!(cx, "{:?}", state.state);
-                };
+                    fmt!("{:.2} s", state.position.as_secs_f64()).show(ui);
+                    fmt!("{:?}", state.state).show(ui);
+                });
                 if let Some(error) = &state.error {
-                    text(cx, error);
+                    text(error.as_str()).show(ui);
                 }
-            };
+            });
         }
     }
     pub fn run(input: Option<OsString>) -> Result<(), Box<dyn std::error::Error>> {
@@ -72,14 +69,11 @@ mod app {
             .surface()
             .with_progress_interval(Duration::from_millis(100));
         plico_desktop::run_source(
-            SurfaceSource::new(
-                PlayerView {
-                    player,
-                    muted: options.muted,
-                },
-                surface,
-                SLOT,
-            ),
+            TreeSource::new(PlayerView {
+                player,
+                surface: Rc::new(RefCell::new(surface)),
+                muted: options.muted,
+            }),
             WindowOptions::new()
                 .title("Plico · GStreamer")
                 .initial_inner_size(960, 640),

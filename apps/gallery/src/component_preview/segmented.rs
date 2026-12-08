@@ -1,9 +1,12 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let selected = cx.state(|| 0);
-    let mut index = selected.get();
-    segmented(cx, &mut index, &["Day", "Week", "Month"]);
-    selected.set(index);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || 0,
+        |selected, ui| {
+            segmented(selected, &["Day", "Week", "Month"])
+                .aria_label("Period")
+                .show(ui);
+        },
+    );
 }

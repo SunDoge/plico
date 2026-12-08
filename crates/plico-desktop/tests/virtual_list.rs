@@ -1,219 +1,156 @@
 #[path = "../../../tests/support/wheel.rs"]
 mod wheel_events;
-use plico::prelude::*;
-use plico_desktop::{HostView, Source};
-use plico_renderer::{FrameSource, Point, TextContext, UiEvent, WheelDeltaMode};
+use plico_renderer::{Point, WheelDeltaMode};
+use plico_tree::{Size, TreeTester, prelude::*, widgets::ScrollAxis::Vertical};
 
 struct Demo {
     count: usize,
     built: Vec<usize>,
 }
-impl HostView for Demo {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         self.built.clear();
-        virtual_list(cx, self.count, 40.)
-            .key("list")
-            .width(240.)
-            .height(180.)
-            .rows(
-                |i| i as u64,
-                |cx, i| {
-                    self.built.push(i);
-                    button(cx)
-                        .text(format!("Item {i}"))
-                        .height(40.)
-                        .motion(Motion::None);
-                },
-            );
+        column().align(Align::Start).show(ui, |ui| {
+            column().width(240.).show(ui, |ui| {
+                virtual_list(ui, self.count, 40., 180., None, |ui, index| {
+                    self.built.push(index);
+                    button(format!("Item {index}")).height(40.).show(ui);
+                });
+            });
+        });
     }
 }
-fn wheel(delta: f64) -> UiEvent {
-    wheel_events::scroll(Point { x: 20., y: 20. }, [0., delta], WheelDeltaMode::Pixel)
+
+fn wheel<V: TreeView>(ui: &mut TreeTester<V>, point: Point, delta: f64) {
+    let event = wheel_events::scroll(point, [0., delta], WheelDeltaMode::Pixel);
+    assert!(ui.source.dispatch(&mut ui.text, event).handled);
+    ui.frame();
 }
+
+fn mount_fixed() -> TreeTester<Demo> {
+    TreeTester::with_viewport(
+        Demo {
+            count: 10_000,
+            built: Vec::new(),
+        },
+        Size::new(400., 300.),
+    )
+}
+
 #[test]
 fn large_list_scrolls_to_real_rows_and_clamps_after_shrink() {
-    let mut source = Source::new(Demo {
-        count: 10_000,
-        built: vec![],
-    });
-    let mut tcx = TextContext::new();
-    source.build_frame(&mut tcx, 400, 300);
-    assert_eq!(source.view().built, (0..7).collect::<Vec<_>>());
-    // A composable button includes its row, control and label. Bound the
-    // retained projection by mounted rows rather than the old leaf-button count.
-    assert!(source.placed_nodes().len() < source.view().built.len() * 4 + 8);
-    let port = source
-        .placed_nodes()
-        .iter()
-        .find(|p| p.scroll.scrollable[1])
-        .unwrap();
-    assert_eq!(port.scroll.range[1], 399_820.);
-    assert!(source.handle_event(wheel(4000.)).handled);
-    source.build_frame(&mut tcx, 400, 300);
-    assert_eq!(source.view().built, (98..107).collect::<Vec<_>>());
-    let row = source
-        .placed_nodes()
-        .iter()
-        .find(|p| p.paint.text.as_deref() == Some("Item 100"))
-        .unwrap();
-    // The label is centered inside a composable button; test the row container.
-    let parent = source
-        .placed_nodes()
-        .iter()
-        .find(|p| Some(p.node_id) == row.parent_node_id)
-        .unwrap();
-    assert_eq!(parent.rect[1], 0.);
-    // A composable button includes its row, control and label. Bound the
-    // retained projection by mounted rows rather than the old leaf-button count.
-    assert!(source.placed_nodes().len() < source.view().built.len() * 4 + 8);
-    assert!(source.handle_event(wheel(1_000_000.)).handled);
-    source.build_frame(&mut tcx, 400, 300);
-    assert_eq!(source.view().built.last(), Some(&9999));
-    source.update(|view| view.count = 1);
-    source.build_frame(&mut tcx, 400, 300);
-    assert_eq!(source.view().built, [0]);
-    let port = source
-        .placed_nodes()
-        .iter()
-        .find(|p| p.scroll.port[3] == 180. && p.parent_node_id.is_some())
-        .unwrap();
-    assert_eq!(port.scroll.offset[1], 0.);
-    source.update(|view| view.count = 0);
-    source.build_frame(&mut tcx, 400, 300);
-    assert!(source.view().built.is_empty());
+    let mut ui = mount_fixed();
+    assert_eq!(ui.view().built, (0..11).collect::<Vec<_>>());
+    assert!(ui.semantics().nodes.len() < 32);
+    assert_eq!(ui.scroll_viewports(Vertical)[0].2, 399_820.);
+    let point = Point { x: 20., y: 20. };
+    wheel(&mut ui, point, 4_000.);
+    assert_eq!(ui.view().built, (97..108).collect::<Vec<_>>());
+    assert_eq!(ui.find("Item 100").unwrap().bounds[1], 0.);
+    assert!(ui.semantics().nodes.len() < 32);
+
+    wheel(&mut ui, point, 1_000_000.);
+    assert_eq!(ui.view().built.last(), Some(&9999));
+    ui.source.update(|view| view.count = 1);
+    ui.frame();
+    assert_eq!(ui.view().built, [0]);
+    assert_eq!(ui.scroll_offsets(Vertical), [0.]);
+    ui.source.update(|view| view.count = 0);
+    ui.frame();
+    assert!(ui.view().built.is_empty());
 }
 
 #[test]
-fn overlapping_rows_keep_entity_identity() {
-    let mut source = Source::new(Demo {
-        count: 10_000,
-        built: vec![],
-    });
-    let mut tcx = TextContext::new();
-    source.build_frame(&mut tcx, 400, 300);
-    let before = source
-        .placed_nodes()
-        .iter()
-        .find(|p| p.paint.text.as_deref() == Some("Item 3"))
-        .unwrap()
-        .node_id;
-    assert!(source.handle_event(wheel(80.)).handled);
-    source.build_frame(&mut tcx, 400, 300);
-    let after = source
-        .placed_nodes()
-        .iter()
-        .find(|p| p.paint.text.as_deref() == Some("Item 3"))
-        .unwrap()
-        .node_id;
-    assert_eq!(before, after);
+fn overlapping_rows_keep_retained_identity() {
+    let mut ui = mount_fixed();
+    let before = ui.find("Item 3").unwrap();
+    wheel(&mut ui, Point { x: 20., y: 20. }, 80.);
+    let after = ui.find("Item 3").unwrap();
+    assert_eq!(before.id, after.id);
+    assert_eq!(before.bounds[1] - after.bounds[1], 80.);
 }
 
+#[derive(Default)]
 struct FillDemo {
-    count: usize,
+    header: f32,
     built: Vec<usize>,
+    declarations: usize,
 }
-impl HostView for FillDemo {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
+impl TreeView for FillDemo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        self.declarations += 1;
         self.built.clear();
-        column(cx)
-            .width_percent(100.)
-            .height_percent(100.)
-            .children(|cx| {
-                virtual_list(cx, self.count, 40.).key("list").fill().rows(
-                    |i| i as u64,
-                    |cx, i| {
-                        self.built.push(i);
-                        text(cx, format!("Item {i}"));
-                    },
-                );
+        column().size_full().show(ui, |ui| {
+            if self.header > 0. {
+                box_().height(self.header).shrink(0.).show(ui);
+            }
+            virtual_list_fill(ui, 10_000, 40., None, |ui, index| {
+                self.built.push(index);
+                text(format!("Item {index}")).show(ui);
             });
+        });
     }
 }
+
 #[test]
 fn fill_mode_windows_from_the_observed_viewport_and_tracks_resize() {
-    let mut source = Source::new(FillDemo {
-        count: 10_000,
-        built: vec![],
-    });
-    let mut tcx = TextContext::new();
-    // First frame windows from the fallback height; the host then reports the
-    // real viewport and the next declaration re-windows from it.
-    source.build_frame(&mut tcx, 400, 300);
-    source.build_frame(&mut tcx, 400, 300);
-    let port = source
-        .placed_nodes()
-        .iter()
-        .find(|p| p.scroll.scrollable[1])
-        .unwrap();
-    assert_eq!(port.scroll.port[3] - port.scroll.port[1], 300.);
-    // 300 px of 40 px rows plus overscan renders a full viewport of rows.
-    assert!(source.view().built.last().is_some_and(|&i| i >= 9));
-    assert!(source.view().built.len() < 20);
-    // Growing the window re-windows without re-declaring row identity.
-    let before = source
-        .placed_nodes()
-        .iter()
-        .find(|p| p.paint.text.as_deref() == Some("Item 3"))
-        .unwrap()
-        .node_id;
-    source.build_frame(&mut tcx, 400, 500);
-    let after = source
-        .placed_nodes()
-        .iter()
-        .find(|p| p.paint.text.as_deref() == Some("Item 3"))
-        .unwrap()
-        .node_id;
-    assert_eq!(before, after);
-    let port = source
-        .placed_nodes()
-        .iter()
-        .find(|p| p.scroll.scrollable[1])
-        .unwrap();
-    assert_eq!(port.scroll.port[3] - port.scroll.port[1], 500.);
-    // The resize frame still windows from the previously observed height; the
-    // reported viewport re-declares on the following frame.
-    source.build_frame(&mut tcx, 400, 500);
-    assert!(
-        source.view().built.len() > 10,
-        "{:?}",
-        source.view().built.len()
+    let mut ui = TreeTester::with_viewport(
+        FillDemo {
+            header: 52.,
+            ..FillDemo::default()
+        },
+        Size::new(400., 300.),
     );
-    // Wheel scrolling still moves the window in fill mode.
-    assert!(source.handle_event(wheel(400.)).handled);
-    source.build_frame(&mut tcx, 400, 500);
-    assert!(source.view().built.first().is_some_and(|&i| i > 0));
+    let (viewport, _, _) = ui.scroll_viewports(Vertical)[0];
+    assert_eq!(viewport.y0, 52.);
+    assert_eq!(viewport.height(), 248.);
+    assert_eq!(ui.view().built.len(), 13);
+    let before = ui.find("Item 3").unwrap().id;
+
+    ui.resize(400, 500);
+    assert_eq!(ui.find("Item 3").unwrap().id, before);
+    assert_eq!(ui.scroll_viewports(Vertical)[0].0.height(), 448.);
+    assert_eq!(ui.view().built.len(), 18);
+    wheel(&mut ui, Point { x: 20., y: 72. }, 400.);
+    assert_eq!(ui.scroll_offsets(Vertical), [400.]);
+    assert_eq!(ui.view().built.first(), Some(&7));
 }
 
 #[test]
 fn retained_resize_refreshes_observed_rows_before_returning_to_idle() {
-    let mut source = Source::with_clock(
-        FillDemo {
-            count: 10_000,
-            built: vec![],
-        },
-        plico::VirtualClock::default(),
-    );
-    let mut text = TextContext::new();
-    let mut scene = plico_renderer::Scene::new();
-    for _ in 0..2 {
-        source
-            .render_frame(&mut scene, &mut text, (400, 300), 1.)
-            .unwrap();
+    let mut ui = TreeTester::with_viewport(FillDemo::default(), Size::new(400., 300.));
+    assert_eq!(ui.view().built.len(), 14);
+    ui.resize(400, 500);
+    assert_eq!(ui.view().built.len(), 19);
+    assert!(!ui.frame_pending());
+    let declarations = ui.view().declarations;
+    ui.frame();
+    assert_eq!(ui.view().declarations, declarations);
+}
+
+#[test]
+fn fill_inside_unbounded_content_keeps_the_mounted_window_small() {
+    #[derive(Default)]
+    struct Nested(usize);
+    impl TreeView for Nested {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.0 = 0;
+            column().align(Align::Start).show(ui, |ui| {
+                scroll().size(240., 128.).show(ui, |ui| {
+                    virtual_list_fill(ui, 10_000, 40., None, |ui, index| {
+                        self.0 += 1;
+                        text(format!("Item {index}")).show(ui);
+                    });
+                });
+            });
+        }
     }
-    assert_eq!(source.view().built.len(), 10);
-    source
-        .render_frame(&mut scene, &mut text, (400, 500), 1.)
-        .unwrap();
-    assert!(source.has_anim(), "schedule layout-feedback declaration");
-    source
-        .render_frame(&mut scene, &mut text, (400, 500), 1.)
-        .unwrap();
-    assert_eq!(source.view().built.len(), 15);
-    let batches = source.batch_stats().declaration_batches;
-    source
-        .render_frame(&mut scene, &mut text, (400, 500), 1.)
-        .unwrap();
-    assert_eq!(source.batch_stats().declaration_batches, batches);
+
+    let mut ui = TreeTester::with_viewport(Nested::default(), Size::new(400., 300.));
+    assert_eq!(ui.scroll_viewports(Vertical)[1].0.height(), 300.);
+    assert_eq!(ui.view().0, 14);
+    ui.resize(400, 500);
+    assert_eq!(ui.scroll_viewports(Vertical)[1].0.height(), 500.);
+    assert_eq!(ui.view().0, 19);
+    assert!(!ui.frame_pending());
 }

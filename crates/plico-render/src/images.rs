@@ -7,8 +7,8 @@ use image::{
         png::{CompressionType, FilterType, PngEncoder},
     },
 };
-use plico::UiContext;
 use plico_desktop::CapturedFrame;
+use plico_tree::Ui;
 use std::{
     io::{BufWriter, Write},
     path::Path,
@@ -35,7 +35,7 @@ pub fn images<F>(
     frames: FrameOptions,
 ) -> Result<(), Error>
 where
-    F: FnMut(&mut UiContext<'_>, Frame),
+    F: FnMut(&mut Ui<'_>, Frame),
 {
     images_with_options(
         comp,
@@ -55,7 +55,7 @@ pub fn images_with_options<F>(
     options: ImageOptions,
 ) -> Result<(), Error>
 where
-    F: FnMut(&mut UiContext<'_>, Frame),
+    F: FnMut(&mut Ui<'_>, Frame),
 {
     let cancellation = options.frames.cancellation.clone();
     cancellation.check()?;

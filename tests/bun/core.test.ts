@@ -4,6 +4,10 @@ commandTest("application widget boundaries", [
   "python3",
   "scripts/check-widget-boundary.py",
 ]);
+commandTest("legacy UI migration boundary", [
+  "python3",
+  "scripts/check-legacy-v1.py",
+]);
 commandTest("renderer backend boundaries", [
   "python3",
   "scripts/check-renderer-boundary.py",
@@ -44,7 +48,7 @@ cargoTest(
   "--all-targets",
   "--all-features",
 );
-cargoTest("host-decoded video frames", "-p", "plico-video", "--lib", "--tests");
+cargoTest("host-decoded video frames", "-p", "plico-video", "--features", "ui", "--lib", "--tests");
 cargoTest("core API documentation", "-p", "plico", "--doc");
 cargoTest(
   "runtime semantic protocol and headless component interactions",

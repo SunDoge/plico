@@ -1,11 +1,10 @@
 #![cfg(feature = "ui")]
 
-use plico::UiContext;
 use plico_permissionflow::{
     Permission, Status,
     ui::{Action, PermissionRow, permission_list},
 };
-use plico_runtime::{HostView, testing::Tester};
+use plico_tree::{Size, TreeTester, TreeView, Ui};
 
 #[derive(Default)]
 struct Example {
@@ -13,9 +12,9 @@ struct Example {
     commands: Vec<Action>,
 }
 
-impl HostView for Example {
-    fn show(&mut self, cx: &mut UiContext<'_>) {
-        if let Some(action) = permission_list(cx, &self.rows) {
+impl TreeView for Example {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        if let Some(action) = permission_list(ui, &self.rows) {
             let target = match action {
                 Action::Request(p) | Action::Guide(p) => p,
             };
@@ -25,6 +24,7 @@ impl HostView for Example {
                 .unwrap()
                 .busy = true;
             self.commands.push(action);
+            ui.request_rebuild();
         }
     }
 }
@@ -43,15 +43,13 @@ fn granted_and_pending_actions_are_disabled_and_dispatch_names_are_scoped() {
         error: None,
         busy: false,
     };
-    let mut ui = Tester::new(
+    let mut ui = TreeTester::with_viewport(
         Example {
             rows: vec![granted, denied],
             ..Default::default()
         },
-        520,
-        640,
-    )
-    .unwrap();
+        Size::new(520., 640.),
+    );
     assert!(
         ui.find(&format!("Request {}", Permission::Accessibility.title()))
             .unwrap()
@@ -62,18 +60,18 @@ fn granted_and_pending_actions_are_disabled_and_dispatch_names_are_scoped() {
             .unwrap()
             .disabled
     );
-    ui.click("Request Microphone").unwrap();
+    ui.click("Request Microphone");
     assert_eq!(
         ui.view().commands,
         [Action::Request(Permission::Microphone)]
     );
-    ui.frame().unwrap();
+    ui.frame();
     assert!(ui.find("Guide to Microphone").unwrap().disabled);
-    ui.update_view(|view| {
+    ui.source.update(|view| {
         view.rows[1].busy = false;
-    })
-    .unwrap();
-    ui.click("Guide to Microphone").unwrap();
+    });
+    ui.frame();
+    ui.click("Guide to Microphone");
     assert_eq!(
         ui.view().commands,
         [
@@ -85,10 +83,10 @@ fn granted_and_pending_actions_are_disabled_and_dispatch_names_are_scoped() {
 
 #[test]
 fn empty_system_names_the_reason_and_does_not_offer_controls() {
-    let ui = Tester::new(Example::default(), 520, 640).unwrap();
+    let ui = TreeTester::with_viewport(Example::default(), Size::new(520., 640.));
     assert!(
         ui.find("This system keeps none of these permissions for apps.")
-            .is_ok()
+            .is_some()
     );
-    assert!(ui.find("Request").is_err());
+    assert!(ui.find("Request").is_none());
 }

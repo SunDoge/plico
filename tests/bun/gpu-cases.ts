@@ -85,6 +85,18 @@ export const gpuCases: Selection[] = [
       package: "plico-wgpu",
       targets: ["lib" as const, { test: "glyph_atlas" }],
       args: ["positioned_glyph", ...ignored],
+    }, {
+      title: "Gallery Tree placement and Liquid Glass animation on wgpu",
+      package: "gallery",
+      directory: "apps" as const,
+      targets: [{ test: "wgpu" }],
+      args: ["retained_scale_motion", "liquid_controls_present", ...serial],
+    }, {
+      title: "Gallery shader output during centered and stretched glass transitions",
+      package: "gallery",
+      directory: "apps" as const,
+      targets: [{ test: "retained_liquid_showcase" }],
+      args: ["showcase_renders_centered", ...ignored],
     }]
     : []),
 ];

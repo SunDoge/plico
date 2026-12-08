@@ -55,6 +55,7 @@ runtime_deps = subprocess.check_output(
     ["cargo", "tree", "--locked", "--offline", "--features", "reader-service",
      "--edges", "normal"], text=True, cwd=directory, env=env,
 )
+assert "plico-runtime v" not in runtime_deps
 assert "wasmtime v" not in runtime_deps
 assert "rkyv v" not in runtime_deps
 

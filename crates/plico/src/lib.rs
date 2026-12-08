@@ -34,8 +34,15 @@ mod engine;
 mod gestures;
 mod view_input;
 pub use view_input::{ViewInput, ViewInputHandler};
+#[doc(hidden)]
+pub mod avatar_appearance;
+#[doc(hidden)]
+pub mod color_edit;
 pub mod icons;
+mod indicator;
 mod inline_link;
+#[doc(hidden)]
+pub mod popup_attachment;
 pub use gestures::GestureInput;
 mod input;
 mod picking;
@@ -64,12 +71,14 @@ mod localization;
 mod masonry;
 mod memo;
 pub use localization::{
-    DayPeriods, DecimalValidation, Localizer, TextEditMenuLabels, TimeInputFormat,
+    DayPeriods, DecimalValidation, Localizer, TextEditMenuLabels, TimeInputFormat, english,
 };
 pub use masonry::{MasonryLayout, MasonrySlot};
 mod storage;
 pub use calendar::{CalendarDate, CalendarMode, CalendarState, WeekStart};
 pub use local::LocalState;
+#[doc(hidden)]
+pub use storage::{StateStorage, StorageKey};
 pub use storage::{StateStorageSnapshot, StorageError};
 mod calendar;
 pub mod effects;
@@ -89,24 +98,35 @@ pub use modal::{
 };
 #[doc(hidden)]
 pub use motion::OpticalSpring;
+#[doc(hidden)]
+pub use motion::ValueChannel;
 pub use motion::{
     Animation, CarouselMotion, ContentTransition, ContentTransitionFrame, DragBounds, DragMotion,
-    ListItemFrame, PinnedRect, SharedElementFrame, SharedElementGeometry, SharedElementMotion,
-    SpringOptions, SpringPhysics, nearest_snap, nearest_snap_point,
+    ListItemFrame, ListState, PinnedRect, SharedElementFrame, SharedElementGeometry,
+    SharedElementMotion, SpringOptions, SpringPhysics, nearest_snap, nearest_snap_point,
 };
 pub use scroll_state::{ScrollAlign, ScrollIntoViewOptions, ScrollPosition, ScrollState};
 #[doc(hidden)]
 pub use scroll_state::{ScrollRequest, TrackedScrollMotion};
 pub use timeline::{
-    Keyframe, KeyframeOptions, LoopPhase, Placement, Pulse, REPEAT_FOREVER, Timeline,
-    TimelineOffset, TimelineOptions, Tween, after_previous, at_label, at_time, with_previous,
+    Keyframe, KeyframeOptions, KeyframePlayback, LoopPhase, Placement, Pulse, REPEAT_FOREVER,
+    Timeline, TimelineOffset, TimelineOptions, TimelinePass, TimelinePlayhead, Tween,
+    after_previous, at_label, at_time, with_previous,
 };
 mod visibility;
 pub use visibility::VisibleRegion;
 mod virtual_list;
+#[doc(hidden)]
+pub use virtual_list::VariableHeights;
+#[doc(hidden)]
+pub use virtual_list::row_snap::{RowSnapGeometry, SnapTargets};
 pub use virtual_list::{VariableVirtualList, VirtualList, VirtualListResponse};
+mod decimal;
+pub use decimal::DecimalDraft;
 mod numeric;
-pub use numeric::{NumericRange, NumericTextRange, SliderResponse, ValueControlResponse};
+pub use numeric::{
+    NumberFormat, NumericRange, NumericTextRange, SliderResponse, ValueControlResponse,
+};
 mod shader;
 pub use shader::{ShaderAsset, ShaderBuiltin, ShaderParams, ShaderTransition, ShaderValue};
 mod selection;
@@ -117,6 +137,8 @@ pub use plico_platform::embedded_view::EmbeddedViewKey;
 pub use plico_platform::transfer;
 pub use plico_platform::window_lifecycle::AppLifecycleEvent;
 pub use selection::{ClipboardContent, SelectedText, SelectionCopyMode};
+#[doc(hidden)]
+pub use selection::{edge_scroll_speed, grapheme_floor, unit_range};
 mod snapshot;
 mod text_style;
 mod time;
@@ -135,18 +157,21 @@ pub use engine::CollectionEvent;
 pub use engine::{DragContact, Engine};
 #[doc(hidden)]
 pub use engine::{TableCellInput, TableColumnInput};
+pub use indicator::{MeterLevels, MeterOptions, ProgressOptions};
 pub use model::{
     Align, BoxShadow, Changes, Color, CornerRadii, CubicBezier, Easing, FocusAxis, FontFamily,
     FrameDelta, FrameError, FrameStats, ImplicitKey, Justify, Key, Kind, LinearGradient, Motion,
     NodeChange, NodeRef, Presentation, Size, SliderSpec, SliderThumb, Snap, Style, StyleDiff,
-    StyleProperties, TextSpan, UnmatchedPaths, WidgetRole,
+    StyleProperties, TextSpan, WidgetRole,
 };
 #[doc(hidden)]
 pub use model::{JoinedEdge, TableColumnControl};
-pub use plico_macros::{Route, component, text};
+#[doc(hidden)]
+pub use plico_macros::legacy_component as component;
+pub use plico_macros::{Route, text};
 pub use router::{BackGesture, DEFAULT_HISTORY_LIMIT, Route, Router, RouterTransition, RouterView};
 pub use snapshot::{PathKey, ViewNode};
-pub use theme::{Metrics, Theme};
+pub use theme::{Metrics, Theme, Tone};
 #[doc(hidden)]
 pub use widgets::SplitAxis;
 /// Semantic roles for a read-only table assembled from ordinary layouts.

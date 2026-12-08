@@ -164,6 +164,21 @@ impl ImageSurfaceState {
         wake();
         true
     }
+    /// Replace the callback that wakes the host after resource or playback changes.
+    pub fn set_wake_callback(&self, wake: WakeCallback) {
+        self.0.lock().unwrap().wake = wake;
+    }
+
+    /// Revision of the image, loading status, or playback controls.
+    pub fn revision(&self) -> u64 {
+        self.0.lock().unwrap().revision
+    }
+
+    /// Test whether two handles refer to the same live resource.
+    pub fn same_source(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     /// Current loading metadata (never clones the pixels).
     pub fn status(&self) -> ImageLoadStatus {
         self.0.lock().unwrap().status.clone()
@@ -195,7 +210,8 @@ pub struct ImageSurface {
     restart: u64,
     revision: u64,
     visible: bool,
-    opacity: f32,
+    generation: u64,
+    fade_until: Option<Duration>,
     deadline: Option<Instant>,
 }
 impl ImageSurface {
@@ -226,31 +242,31 @@ impl ImageSurface {
             restart: 0,
             revision: 0,
             visible: false,
-            opacity: 1.,
+            generation: 0,
+            fade_until: None,
             deadline: None,
         }
     }
-    fn synchronize(&mut self) -> WidgetChanges {
+    fn synchronize(&mut self, now: Duration) -> WidgetChanges {
         let shared = self.state.0.lock().unwrap();
-        let replaced = match (&self.image, &shared.image) {
-            (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
-            (None, None) => false,
-            _ => true,
-        };
-        let opacity = shared.fade_until.map_or(1., |until| {
-            let remaining = until.saturating_sub(shared.clock.now());
-            image_fade_opacity(IMAGE_FADE_DURATION.saturating_sub(remaining))
-        });
+        let replaced = self.generation != shared.generation
+            || match (&self.image, &shared.image) {
+                (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+                (None, None) => false,
+                _ => true,
+            };
         let changed = self.revision != shared.revision
             || replaced
             || self.paused != shared.paused
             || self.restart != shared.restart;
-        self.opacity = opacity;
         if replaced {
+            self.generation = shared.generation;
             self.image = shared.image.clone();
             self.player = self.image.clone().map(ImagePlayer::new);
+            self.fade_until = shared
+                .fade_until
+                .map(|until| now.saturating_add(until.saturating_sub(shared.clock.now())));
         }
-        let now = self.clock.now();
         if let Some(player) = self.player.as_mut() {
             if self.restart != shared.restart {
                 player.restart(now);
@@ -271,13 +287,69 @@ impl ImageSurface {
             WidgetChanges::empty()
         }
     }
+
+    /// Paint on the host frame clock and return the delay until another paint is needed.
+    /// Zero requests the next display frame during the arrival fade.
+    pub fn paint_at(
+        &mut self,
+        scene: &mut crate::Scene,
+        rect: Rect,
+        now: Duration,
+        skip_fade: bool,
+    ) -> Option<Duration> {
+        self.synchronize(now);
+        if rect.is_zero_area() {
+            return None;
+        }
+        let sample = self.player.as_mut()?.sample(now);
+        let opacity = if skip_fade {
+            1.
+        } else {
+            self.fade_until.map_or(1., |until| {
+                image_fade_opacity(IMAGE_FADE_DURATION.saturating_sub(until.saturating_sub(now)))
+            })
+        };
+        let next = if opacity < 1. {
+            Some(Duration::ZERO)
+        } else {
+            sample.next_frame_after
+        };
+        let (width, height) = (rect.width() as f32, rect.height() as f32);
+        for y in 0..(height / 20.).ceil() as u32 {
+            for x in 0..(width / 20.).ceil() as u32 {
+                let shade = if (x + y) % 2 == 0 { 224 } else { 242 };
+                scene.fill(
+                    Fill::NonZero,
+                    Affine::IDENTITY,
+                    Color::from_rgb8(shade, shade, shade),
+                    None,
+                    &Rect::new(
+                        rect.x0 + f64::from(x * 20),
+                        rect.y0 + f64::from(y * 20),
+                        (rect.x0 + f64::from((x + 1) * 20)).min(rect.x1),
+                        (rect.y0 + f64::from((y + 1) * 20)).min(rect.y1),
+                    ),
+                );
+            }
+        }
+        let [iw, ih] = sample.image.size();
+        let scale = (width / iw).min(height / ih);
+        let transform = Affine::translate((
+            rect.x0 + f64::from((width - iw * scale) / 2.),
+            rect.y0 + f64::from((height - ih * scale) / 2.),
+        )) * Affine::scale(scale as f64);
+        let brush = peniko::ImageBrushRef::from(sample.image.brush()).multiply_alpha(opacity);
+        scene.draw_image(brush, transform);
+        next
+    }
 }
+
 impl Widget for ImageSurface {
     fn set_wake_callback(&mut self, wake: WakeCallback) {
-        self.state.0.lock().unwrap().wake = wake;
+        self.state.set_wake_callback(wake);
     }
     fn poll_async_changes(&mut self) -> WidgetChanges {
-        self.synchronize()
+        self.synchronize(self.clock.now())
     }
     fn visibility_changed(&mut self, visible: bool) -> WidgetChanges {
         self.visible = visible;
@@ -290,46 +362,11 @@ impl Widget for ImageSurface {
         if self.visible { self.deadline } else { None }
     }
     fn paint(&mut self, cx: &mut PaintContext<'_>) {
-        self.synchronize();
         let [width, height] = cx.size();
-        let Some(player) = self.player.as_mut() else {
-            self.deadline = None;
-            return;
-        };
-        let sample = player.sample(self.clock.now());
-        self.deadline = if self.opacity < 1. {
-            Some(Instant::now())
-        } else {
-            sample
-                .next_frame_after
-                .and_then(|delay| Instant::now().checked_add(delay))
-        };
-        let scene = cx.scene_mut();
-        for y in 0..(height / 20.).ceil() as u32 {
-            for x in 0..(width / 20.).ceil() as u32 {
-                let shade = if (x + y) % 2 == 0 { 224 } else { 242 };
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
-                    Color::from_rgb8(shade, shade, shade),
-                    None,
-                    &Rect::new(
-                        (x * 20) as f64,
-                        (y * 20) as f64,
-                        ((x + 1) * 20) as f64,
-                        ((y + 1) * 20) as f64,
-                    ),
-                );
-            }
-        }
-        let [iw, ih] = sample.image.size();
-        let scale = (width / iw).min(height / ih);
-        let transform = Affine::translate((
-            ((width - iw * scale) / 2.) as f64,
-            ((height - ih * scale) / 2.) as f64,
-        )) * Affine::scale(scale as f64);
-        let brush = peniko::ImageBrushRef::from(sample.image.brush()).multiply_alpha(self.opacity);
-        scene.draw_image(brush, transform);
+        let rect = Rect::new(0., 0., f64::from(width), f64::from(height));
+        self.deadline = self
+            .paint_at(cx.scene_mut(), rect, self.clock.now(), false)
+            .and_then(|delay| Instant::now().checked_add(delay));
     }
 }
 #[cfg(test)]

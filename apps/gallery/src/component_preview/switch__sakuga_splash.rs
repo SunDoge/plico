@@ -1,7 +1,8 @@
-//! A hand-painted switch with a splash and settling glint.
+//! A switch with a splash burst.
 //! @name Sakuga VFX
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-pub(super) fn preview(cx: &mut UiContext) {
-    crate::sakuga::switch_demo(cx);
+#[component]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.component(crate::sakuga::retained_switch_demo);
 }

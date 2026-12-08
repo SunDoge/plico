@@ -35,14 +35,27 @@ impl Settings {
 
 ## Select
 
-- 选中值由应用持有，类型为 `T: Clone + PartialEq`；仅选择时 clone 新值。选项和标签都可借用，不要求 static。builder 在 `.response()` 或语句末 Drop 时立即声明。
-- 每项显式提供业务 key，值应唯一。动态重排保留节点和焦点；显示标签不是身份。静态 Select 调用本身由 component 生成 key。
-- 未知值保留，不自动改成第一个选项；显示传入的控件名作为占位。空列表禁用触发器。禁用选项显示并暴露 disabled，但不能通过指针、键盘或语义动作选中。
-- 触发器显示当前值和 chevron；辅助功能名称使用传入的控件名，value 为显示值。原生角色为 ComboBox → ListBox → Option，每项有 selected 状态。选择项显示勾号。
-- Enter/Space/上下方向键可打开。优先聚焦当前启用的选中项，否则首个启用项；长列表会滚动到焦点。上下键循环且跳过禁用项，Home/End 到首尾，单字符首字母匹配循环定位。
-- 方向键或悬停只改变焦点；Enter/Space、指针点击或语义 Click 才提交。Escape 和外部点击取消，Tab 关闭后从触发器继续焦点顺序。
-- `.response().changed` 只报告用户提交了不同的值；不是应用级 changed 标记。直接修改应用值不会伪造一次用户选择。
-- 默认宽 240px、高度上限 280px；支持 width/max_height/disabled/motion/key。窗口剩余空间更小时进一步约束并内部滚动。
+```rust
+use plico_tree::prelude::*;
+
+fn release_channel(ui: &mut Ui<'_>, selection: &mut usize, query: &mut String) -> bool {
+    let options = [
+        SelectOption::new("stable", 0, "Stable"),
+        SelectOption::new("beta", 1, "Beta").disabled(true),
+        SelectOption::new("nightly", 2, "Nightly"),
+    ];
+    select("Release channel", selection, &options)
+        .searchable(query)
+        .width(200.)
+        .show(ui)
+}
+```
+
+- 应用持有选中值和可选的搜索查询。每项用业务 key 保持节点身份。`.show(ui)` 返回本次选择是否改变了值。
+- 普通 Select 打开后将键盘焦点保留在触发器。方向键移动高亮，Home/End 跳到首尾，输入首字母定位。
+- `.searchable(&mut String)` 打开时将焦点移入搜索框。前缀匹配排在子串匹配之前，各组保留原顺序。禁用项仍显示，方向键会跳过它们。Enter 提交高亮项，未高亮时提交首个可用匹配。
+- IME 组合内容提交后才参与筛选。Escape 优先取消组合输入，再次按下时关闭面板。键盘提交或 Escape 关闭后，焦点回到触发器。Tab 或面板外点击可以离开控件。
+- Gallery 的 Component browser 中可打开 **Select / search** 体验该变体。
 
 ## Menu
 
@@ -67,7 +80,8 @@ Style.role 是后端无关的可选 WidgetRole，随 ViewNode 序列化；旧快
 ```sh
 cargo run -p gallery
 # Controls → Release channel；Quick settings → Actions
-cargo test -p plico-desktop --test select_menu
+cargo test -p plico-tree --test select --test menu
+cargo test -p plico-tree --test searchable_select
 cargo run -p gallery --example capture -- --page controls --select --out /tmp/select.png
 cargo run -p gallery --example capture -- --page controls --menu --dark --width 640 --height 740 --out /tmp/menu.png
 cargo build -p plico-cli
@@ -75,4 +89,4 @@ cargo test -p plico-desktop --test recipes
 python3 scripts/check-lsp.py
 ```
 
-七项集成测试覆盖禁用跳过、选择/取消、单次 changed、业务 key 重排、首字母导航、菜单首尾、鼠标到键盘交接、空/未知值，以及 80 项列表的选中项可见性、最大高度、缩窗和 Home 滚动。recipe 验证打开的 Select/Menu、选中值、原生语义角色和动作回传。
+Tree 集成测试覆盖禁用跳过、选择/取消、单次 changed、业务 key 重排、首字母导航、菜单首尾、鼠标到键盘交接、空/未知值，以及 120 项列表的选中项可见性、最大高度、缩窗和 Home 滚动。recipe 验证打开的 Select/Menu、选中值、原生语义角色和动作回传。

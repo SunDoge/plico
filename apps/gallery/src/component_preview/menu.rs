@@ -1,21 +1,17 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(plico::PopoverState::default);
-    let selected = cx.state(|| "None");
-    let mut overlay = state.get();
-    column(cx).gap(10).align(Align::Center) + |cx| {
-        menu(cx, &mut overlay, "Actions") + |cx| {
-            if menu_item(cx, "Duplicate").clicked() {
-                selected.set("Duplicate");
-            }
-            if menu_item(cx, "Archive").clicked() {
-                selected.set("Archive");
-            }
-        };
-        text!(cx, "Last action: {}", selected.get()).color(Color::Muted);
-    };
-    state.set(overlay);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || (false, "None"),
+        |(open, selected), ui| {
+            column().gap(10.).align(Align::Center).show(ui, |ui| {
+                let actions = ["Duplicate", "Archive"].map(|label| MenuItem::new(label, label));
+                if let Some(command) = menu("Actions", open).show(ui, &actions) {
+                    *selected = command;
+                }
+                fmt!("Last action: {selected}").color(Color::Muted).show(ui);
+            });
+        },
+    );
 }

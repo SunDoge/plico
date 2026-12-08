@@ -69,12 +69,12 @@ fn nav_entry(ui: &mut Ui<'_>, router: &mut Router<Page>, page: Page, expand: f32
         .background(if selected { Color::Selection } else { Color::Panel }).hover_background(Color::ControlHover)
         .pressed_background(Color::ControlPressed).selected(selected).gap(f32::from(m.spacing)).align(Align::Center)
         .show_children(ui, |ui| {
-        if let Some(asset) = page.icon() {
-            svg(asset).size(16., 16.).show(ui);
-        }
-        text(page.label()).weight(if selected { 600 } else { 400 }).font_size(f32::from(m.font_size))
-            .opacity(expand).color(if selected { Color::Accent } else { Color::Muted }).show(ui);
-    }).clicked()
+            if let Some(asset) = page.icon() {
+                svg(asset).size(16., 16.).show(ui);
+            }
+            text(page.label()).weight(if selected { 600 } else { 400 }).font_size(f32::from(m.font_size)).ellipsis(true)
+                .opacity(expand).color(if selected { Color::Accent } else { Color::Muted }).show(ui);
+        }).clicked()
     {
         router.go(page);
     }
@@ -111,9 +111,10 @@ impl TreeView for ImmediateSettings {
     }
 
     #[rustfmt::skip]
+    #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.animations.advance(ui.now());
-        self.animations.set_reduced(self.reduced_motion);
+        self.animations.set_reduced(self.reduced_motion || ui.display_preferences().reduce_motion);
         if self.router.current() != Page::Overview {
             self.animations.cancel();
         }
@@ -125,7 +126,7 @@ impl TreeView for ImmediateSettings {
                 && ui.viewport_width() >= 1000.,
         );
         row().size_full().align(Align::Stretch).background(Color::Surface).show(ui, |ui| {
-            self.sidebar(ui);
+            ui.component(|ui| self.sidebar(ui));
             column().width(0.).grow(1.).min_width(0.).height_full().padding(20.).gap(18.).show(ui, |ui| {
                 row().width_full().gap(10.).align(Align::Center).wrap(true).show(ui, |ui| {
                     text("PLICO / WORKSPACE").font_size(12.).color(Color::Muted).grow(1.).show(ui);
@@ -157,11 +158,11 @@ impl TreeView for ImmediateSettings {
                     }
                 });
                 match self.router.current() {
-                    Page::Overview => self.overview(ui),
-                    Page::Activity => self.activity(ui),
+                    Page::Overview => ui.component(|ui| self.overview(ui)),
+                    Page::Activity => ui.component(|ui| self.activity(ui)),
                     Page::Preferences => {
                         scroll().width_full().height(0.).grow(1.).gap(18.).show(ui, |ui| {
-                            self.preferences(ui);
+                            ui.component(|ui| self.preferences(ui));
                         });
                     }
                 }
@@ -186,27 +187,28 @@ impl ImmediateSettings {
         let collapsed = self.compact || ui.viewport_width() < 760.;
         column().width(width).height_full().shrink(0.).padding(12.).gap(18.).clip(true).background(Color::Panel)
             .show(ui, |ui| {
-            row().gap(8.).height(38.).align(Align::Center).show(ui, |ui| {
-                svg(&color_icons::APPS).size(26., 26.).show(ui);
-                text("plico").font_size(23.).weight(700).opacity(expand).show(ui);
-            });
-            column().width_full().gap(8.).show(ui, |ui| {
-                for &page in Page::ALL {
-                    nav_entry(ui, &mut self.router, page, expand);
+                row().gap(8.).height(38.).align(Align::Center).show(ui, |ui| {
+                    svg(&color_icons::APPS).size(26., 26.).show(ui);
+                    text("plico").font_size(23.).weight(700).opacity(expand).ellipsis(true).show(ui);
+                });
+                column().width_full().gap(8.).show(ui, |ui| {
+                    for &page in Page::ALL {
+                        nav_entry(ui, &mut self.router, page, expand);
+                    }
+                });
+                spacer().show(ui);
+                let forced_narrow = ui.viewport_width() < 760.;
+                if button("").icon(if collapsed { &icons::PANEL_LEFT_OPEN } else { &icons::PANEL_LEFT_CLOSE })
+                    .aria_label("Toggle sidebar").width_full().height(36.).disabled(forced_narrow).show(ui).clicked()
+                {
+                    self.compact = !self.compact;
                 }
+                text("Backend playground").font_size(12.).color(Color::Muted).ellipsis(true).opacity(expand).show(ui);
             });
-            spacer().show(ui);
-            let forced_narrow = ui.viewport_width() < 760.;
-            if button("").icon(if collapsed { &icons::PANEL_LEFT_OPEN } else { &icons::PANEL_LEFT_CLOSE })
-                .aria_label("Toggle sidebar").width_full().height(36.).disabled(forced_narrow).show(ui).clicked()
-            {
-                self.compact = !self.compact;
-            }
-            text("Backend playground").font_size(12.).color(Color::Muted).opacity(expand).show(ui);
-        });
     }
 
     #[rustfmt::skip]
+    #[component]
     fn overview(&mut self, ui: &mut Ui<'_>) {
         let content = ui.viewport_width() - self.animations.sidebar() - 40.;
         scroll().width_full().height(0.).grow(1.).gap(18.).show(ui, |ui| {
@@ -214,9 +216,9 @@ impl ImmediateSettings {
                 3
             } else if content >= 400. { 2 } else { 1 };
             grid().width_full().grid_columns(std::iter::repeat_n(Track::Fr(1.), tracks)).gap(12.).show(ui, |ui| {
-                stat(ui, "PROJECTS", "12", Some("4 workspaces active"));
-                stat(ui, "STORAGE", "2.4 GB", Some("Local demo data"));
-                stat(ui, "SYNC HEALTH", "98.6%", Some("Simulated workload"));
+                stat("PROJECTS", "12", Some("4 workspaces active")).show(ui);
+                stat("STORAGE", "2.4 GB", Some("Local demo data")).show(ui);
+                stat("SYNC HEALTH", "98.6%", Some("Simulated workload")).show(ui);
             });
             row().width_full().gap(16.).align(Align::Stretch).min_height(286.).show(ui, |ui| {
                 column().width(0.).grow(1.).min_width(0.).padding(18.).gap(14.).background(Color::Panel)
@@ -252,21 +254,21 @@ impl ImmediateSettings {
                 {
                     column().width(self.animations.inspector()).shrink(0.).clip(true).background(Color::Panel)
                         .radius(8.).show(ui, |ui| {
-                        column().width_full().padding(18.).gap(14.).show(ui, |ui| {
-                            text("Project details").font_size(18.).weight(650).show(ui);
-                            fmt!("Workspace 0{}", self.selected_project).weight(600).show(ui);
-                            text("The pane width is sampled from the same injected clock.").font_size(13.)
-                                .color(Color::Muted).show(ui);
-                            text("Status").weight(600).show(ui);
-                            text("Ready to sync").color(Color::Accent).show(ui);
-                            if button("Close details").show(ui).clicked() {
-                                self.inspector = false;
-                            }
+                            column().width_full().padding(18.).gap(14.).show(ui, |ui| {
+                                text("Project details").font_size(18.).weight(650).show(ui);
+                                fmt!("Workspace 0{}", self.selected_project).weight(600).show(ui);
+                                text("The pane width is sampled from the same injected clock.").font_size(13.)
+                                    .color(Color::Muted).show(ui);
+                                text("Status").weight(600).show(ui);
+                                text("Ready to sync").color(Color::Accent).show(ui);
+                                if button("Close details").show(ui).clicked() {
+                                    self.inspector = false;
+                                }
+                            });
                         });
-                    });
                 }
             });
-            panel(ui, None, None, |ui| {
+            panel(None, None, |ui| {
                 row().width_full().gap(10.).align(Align::Center).wrap(true).show(ui, |ui| {
                     text("Sync preview").font_size(18.).weight(650).grow(1.).show(ui);
                     if button("Run preview").icon(&icons::PLAY).primary().show(ui).clicked() {
@@ -282,7 +284,7 @@ impl ImmediateSettings {
                 progress_bar(ui, self.animations.progress());
                 fmt!("{}% complete", (self.animations.progress() * 100.).round() as u32).font_size(13.)
                     .color(Color::Muted).show(ui);
-            });
+            }).show(ui);
         });
     }
 
@@ -316,8 +318,9 @@ impl ImmediateSettings {
     }
 
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn preferences(&mut self, ui: &mut Ui<'_>) {
-        panel(ui, Some("Profile / 工作区"), None, |ui| {
+        panel(Some("Profile / 工作区"), None, |ui| {
             text("Workspace name").show(ui);
             text_input("Workspace name", &mut self.name).placeholder("Enter a name").width_full().height(36.).show(ui);
             fmt!("Current name: {}", self.name).color(Color::Muted).show(ui);
@@ -333,7 +336,7 @@ impl ImmediateSettings {
                     });
                 });
             }
-        });
+        }).show(ui);
         row().width_full().gap(12.).align(Align::Center).wrap(true).show(ui, |ui| {
             checkbox("Dark theme", &mut self.dark).show(ui);
             button("Disabled action").disabled(true).show(ui);
@@ -371,8 +374,8 @@ fn activity_row(
 ) {
     grid().width_full().grid_columns(tracks).gap(12.).padding(12.).shrink(0.)
         .background(if heading { Color::Control } else { Color::Panel }).show(ui, |ui| {
-        text(event).font_size(13.).weight(if heading { 600 } else { 400 }).show(ui);
-        text(project).font_size(13.).color(Color::Muted).show(ui);
-        text(state).font_size(13.).color(if heading { Color::Muted } else { Color::Accent }).show(ui);
-    });
+            text(event).font_size(13.).weight(if heading { 600 } else { 400 }).ellipsis(true).show(ui);
+            text(project).font_size(13.).color(Color::Muted).ellipsis(true).show(ui);
+            text(state).font_size(13.).color(if heading { Color::Muted } else { Color::Accent }).show(ui);
+        });
 }

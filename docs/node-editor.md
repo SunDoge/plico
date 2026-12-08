@@ -1,8 +1,8 @@
 # Node editor
 
 `plico-node-editor` is a reusable, serializable node-graph model plus an
-immediate Plico editor surface. It does not introduce a renderer widget or a
-second state system.
+editor surface built with retained Plico controls. Applications own the graph
+and editor state.
 
 ```rust
 let mut graph = plico_node_editor::Graph::default();
@@ -16,7 +16,7 @@ graph.connect(
 )?;
 
 plico_node_editor::node_editor(
-    cx,
+    ui,
     &mut graph,
     &mut editor_state,
     Default::default(),
@@ -34,16 +34,14 @@ plico_node_editor::node_editor(
   transient Plico component state.
 - Node headers drag in graph coordinates at every zoom level. Empty-canvas drag
   pans the graph. The toolbar zooms, resets, and deletes selected nodes.
-- Connections use one generated SVG layer, rather than one layout node per
-  curve. This is deliberately replaceable with a native WGPU path batch without
-  changing the graph API.
+- One canvas draws all connections as a batch of cubic Bézier curves.
 - Ports connect by choosing an output and then an input. Wheel zoom, drag-wire
   preview, marquee/multi-selection, clipboard and undo commands are follow-up
   interaction layers, not silently claimed as complete.
 
 The Gallery `Node editor` route and `scenarios/node-editor.json` provide the
-visual and recipe entry points. Model tests cover validation, cascade removal,
-serialization and edge generation; Gallery tests exercise real semantic port
+visual and recipe entry points. Model tests cover validation, cascade removal
+and serialization. Gallery tests cover the rendered edge batch, semantic port
 activation, deletion and pointer dragging.
 
 The pointer behavior and transformed-coordinate test strategy are informed by

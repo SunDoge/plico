@@ -221,9 +221,180 @@ const { chromium } = require("playwright");
       await page.waitForFunction(() => window.plico?.frames > 0 || document.querySelector("#error")?.hidden === false);
       await healthy();
       assert.equal(await page.evaluate(() => window.plico.semantics().some(n => n.label === "Navigation")), false);
+      const moveOver = async label => {
+        const bounds = await page.evaluate(label =>
+          window.plico.semantics().find(node => node.label === label).bounds, label);
+        await page.mouse.move((bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2);
+      };
+      await moveOver("Add one");
+      await page.waitForFunction(() => getComputedStyle(document.querySelector("canvas")).cursor === "pointer");
+      await page.mouse.move(1, 1);
+      await page.waitForFunction(() => getComputedStyle(document.querySelector("canvas")).cursor === "default");
       await click("Add one");
       await page.waitForFunction(() => window.plico.semantics().some(n => n.label === "Count: 1"));
+      preview.searchParams.set("component", "checkbox-group");
+      await page.goto(preview.href);
+      const checked = (header, mail, calendar) => page.waitForFunction(states => {
+        if (!window.plico?.frames) return false;
+        const nodes = window.plico.semantics();
+        return ["Notifications", "Mail", "Calendar"].every((label, index) =>
+          nodes.some(node => node.role === "CheckBox" && node.label === label && node.checked === states[index])
+        );
+      }, [header, mail, calendar]);
+      await checked("mixed", "true", "false");
+      const header = await page.evaluate(() => window.plico.semantics()
+        .find(node => node.role === "CheckBox" && node.label === "Notifications").bounds);
+      // The center of the indicator changes from a dash to a check mark.
+      // Crop in CSS coordinates so this also checks the DPR transform.
+      const indicator = async () => {
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        return page.screenshot({clip:{
+          x: Math.round(header[0] + 3),
+          y: Math.round((header[1] + header[3]) / 2 - 5),
+          width: 10, height: 10,
+        }});
+      };
+      const mixedIndicator = await indicator();
+      await page.mouse.click((header[0] + header[2]) / 2, (header[1] + header[3]) / 2);
+      await checked("true", "true", "true");
+      assert.ok(!mixedIndicator.equals(await indicator()), `checkbox mark updates at DPR ${scale}`);
+      await page.keyboard.press("Space");
+      await checked("false", "false", "false");
+      await healthy();
+      preview.searchParams.set("component", "alert-dialog");
+      await page.goto(preview.href);
+      await page.waitForFunction(() => window.plico?.frames > 0);
+      await click("Archive project");
+      await page.waitForFunction(() => window.plico.semantics().some(node =>
+        node.role === "AlertDialog" && node.label === "Archive project?"
+      ));
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => window.plico.semantics().some(node => node.label === "No response") &&
+        !window.plico.semantics().some(node => node.role === "AlertDialog")
+      );
+      await click("Archive project");
+      await page.waitForFunction(() => window.plico.semantics().some(node => node.role === "AlertDialog"));
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => window.plico.semantics().some(node => node.label === "Archived"));
+      await healthy();
+      const hasLabel = label => page.waitForFunction(label =>
+        window.plico?.frames && window.plico.semantics().some(node => node.label === label), label
+      );
+      preview.searchParams.set("component", "alert--activity-log");
+      await page.goto(preview.href);
+      await hasLabel("Upload activity");
+      await click("Report upload failure");
+      await page.waitForFunction(() => window.plico.semantics().some(node =>
+        node.role === "Alert" && node.label === "Upload failed Retry the upload."
+      ));
+      await click("Complete upload");
+      await hasLabel("Upload 1 complete");
+      assert.equal(await page.evaluate(() => window.plico.semantics().some(node => node.role === "Alert")), false);
+      await healthy();
+      preview.searchParams.set("component", "progress--activity");
+      await page.goto(preview.href);
+      await hasLabel("Primary activity");
+      const firstActivityFrame = await page.evaluate(() => window.plico.frames);
+      await page.waitForFunction(frame => window.plico.frames >= frame + 3, firstActivityFrame);
+      await click("Show second spinner");
+      await hasLabel("Secondary activity");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.waitForFunction(() => window.plico.nextFrameDelay == null);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.waitForFunction(() => window.plico.nextFrameDelay != null);
+      await healthy();
+      preview.searchParams.set("component", "scroll--visibility");
+      await page.goto(preview.href);
+      await hasLabel("Within 32 px · yes");
+      await hasLabel("In view · no");
+      // Drive the DOM wheel path with CSS-space deltas. Headless Chromium's
+      // CDP mouse wheel normalizes its synthetic delta by device scale.
+      const scrollPreview = async (label, deltaX, deltaY) => {
+        const handled = await page.evaluate(({label, deltaX, deltaY}) => {
+          const canvas = document.querySelector("canvas");
+          const rect = canvas.getBoundingClientRect();
+          const [left, top, right, bottom] = window.plico.semantics()
+            .find(node => node.label === label).bounds;
+          const event = new WheelEvent("wheel", {
+            clientX: rect.left + (left + right) / 2,
+            clientY: rect.top + (top + bottom) / 2,
+            deltaX, deltaY, cancelable: true,
+          });
+          Object.defineProperty(event, "wheelDeltaY", { value: -120 });
+          canvas.dispatchEvent(event);
+          return event.defaultPrevented;
+        }, {label, deltaX, deltaY});
+        assert.equal(handled, true);
+      };
+      await scrollPreview("Scroll viewport", 0, 104);
+      await hasLabel("Fully visible · yes");
+      await scrollPreview("Scroll viewport", 0, 120);
+      await hasLabel("In view · no");
+      preview.searchParams.set("component", "scroll--focus-ring");
+      await page.goto(preview.href);
+      await hasLabel("Commands");
+      await page.locator("canvas").focus();
+      for (let i = 0; i < 5; i++) await page.keyboard.press("Tab");
+      await page.waitForFunction(() => {
+        const nodes = window.plico.semantics();
+        const commands = nodes.find(node => node.label === "Commands");
+        const rename = nodes.find(node => node.label === "Rename");
+        return commands && rename && Math.abs(commands.bounds[3] - rename.bounds[3] - 5) < 1;
+      });
+      await healthy();
+      preview.searchParams.set("component", "scroll");
+      await page.goto(preview.href);
+      await hasLabel("Horizontal cards");
+      const cardLeft = await page.evaluate(() => window.plico.semantics()
+        .find(node => node.label === "Card 2").bounds[0]);
+      await scrollPreview("Horizontal cards", 53, 0);
+      await page.waitForFunction(left => Math.abs(window.plico.semantics()
+        .find(node => node.label === "Card 2").bounds[0] - left + 53) < 1, cardLeft);
+      await healthy();
+      preview.searchParams.set("component", "virtual-list");
+      await page.goto(preview.href);
+      await hasLabel("Build 1");
+      const rowTop = await page.evaluate(() => window.plico.semantics()
+        .find(node => node.label === "Build 1").bounds[1]);
+      await scrollPreview("Build 1", 0, 570);
+      await page.waitForFunction(top => {
+        const nodes = window.plico.semantics();
+        return !nodes.some(node => node.label === "Build 1") && nodes.some(node =>
+          node.label === "Build 20" && Math.abs(node.bounds[1] - top) < 1
+        );
+      }, rowTop);
+      await healthy();
       await require("./wheel-smoke.cjs")(page, preview.href);
+      await healthy();
+      preview.searchParams.set("component", "decimal-input");
+      await page.goto(preview.href);
+      await page.waitForFunction(() => window.plico?.frames > 0 || document.querySelector("#error")?.hidden === false);
+      await healthy();
+      await click("Increase Amount");
+      await page.waitForFunction(() => window.plico.semantics().some(n => n.label === "Amount" && n.value === "12.51"));
+      await click("Amount");
+      await page.waitForFunction(() => document.activeElement?.matches('input[aria-label="Text input"]'));
+      await page.keyboard.press("ArrowUp");
+      await page.waitForFunction(() => window.plico.semantics().some(n => n.label === "Amount" && n.value === "12.52"));
+      await healthy();
+      preview.searchParams.set("component", "text-input");
+      await page.goto(preview.href);
+      await page.waitForFunction(() => window.plico?.frames > 0 || document.querySelector("#error")?.hidden === false);
+      await healthy();
+      await moveOver("Project name");
+      await page.waitForFunction(() => getComputedStyle(document.querySelector("canvas")).cursor === "text");
+      await click("Project name");
+      await page.waitForFunction(() => document.activeElement?.matches('input[aria-label="Text input"]'));
+      const projectValue = value => page.waitForFunction(value =>
+        window.plico.semantics().some(n => n.label === "Project name" && n.value === value), value);
+      await page.keyboard.press("Control+a");
+      await page.keyboard.insertText("שלום");
+      await projectValue("שלום");
+      await page.keyboard.press("Home");
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("Shift+ArrowLeft");
+      await page.keyboard.insertText("X");
+      await projectValue("שXום");
       await healthy();
       preview.searchParams.set("component", "video");
       await page.goto(preview.href);

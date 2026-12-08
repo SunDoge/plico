@@ -1,17 +1,18 @@
-use plico::prelude::*;
-use plico_desktop::{EffectPayload, EffectQueue, EffectRequest};
-use plico_desktop::{HostView, SurfaceSource, WindowOptions};
-use plico_video::Player;
+use plico_desktop::{EffectPayload, EffectQueue, EffectRequest, WindowOptions};
+use plico_tree::{fmt, prelude::*};
+use plico_video::{Player, VideoSurface};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 struct Demo {
     player: Player,
+    surface: Rc<RefCell<VideoSurface>>,
     paused: bool,
     status_key: (u64, bool, bool),
-    started: Option<std::time::Duration>,
+    started: Option<Duration>,
     close: bool,
     effects: EffectQueue,
-    limit: Option<f64>,
+    limit: Option<Duration>,
 }
-impl HostView for Demo {
+impl TreeView for Demo {
     fn poll_updates(&mut self) -> bool {
         let s = self.player.snapshot();
         let key = ((s.position * 10.) as u64, s.paused, s.error.is_some());
@@ -26,47 +27,50 @@ impl HostView for Demo {
         }
         self.effects.pop()
     }
-    #[component]
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext) {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         let status = self.player.snapshot();
-        let now = cx.now();
-        let elapsed = now.saturating_sub(*self.started.get_or_insert(now));
-        self.close = self.limit.is_some_and(|limit| elapsed.as_secs_f64() >= limit);
-        column(cx).width_percent(100.).height_percent(100.).padding(20).gap(12) + |cx| {
-            text(cx, "Plico × libmpv · software output").font_size(22);
-            column(cx).key("video").width_percent(100.).height(0.).grow(1.).min_height(180.)
-                .background(Color::Literal(0x101014)).radius(16.).clip(true) + |_cx|
-            {};
-            row(cx).gap(12) + |cx| {
-                if button(cx).text(if self.paused { "Play" } else { "Pause" }).primary().clicked() {
+        if let Some(limit) = self.limit {
+            let now = ui.now();
+            let deadline = self.started.get_or_insert(now).saturating_add(limit);
+            if now >= deadline {
+                self.close = true;
+            } else {
+                ui.request_rebuild_at(deadline);
+            }
+        }
+        column().size_full().padding(20.).gap(12.).show(ui, |ui| {
+            text("Plico × libmpv · software output").font_size(22.).show(ui);
+            hosted(&self.surface).width_full().height(0.).grow(1.).min_height(180.).background(Color::Literal(0x101014))
+                .radius(16.).clip(true).show(ui);
+            row().gap(12.).show(ui, |ui| {
+                if button(if self.paused { "Play" } else { "Pause" }).primary().show(ui).clicked() {
                     self.paused = !self.paused;
                     if let Err(e) = self.player.pause(self.paused) {
                         eprintln!("{e}");
                     }
                 }
-                if button(cx).text("−10 s").clicked()
+                if button("−10 s").show(ui).clicked()
                     && let Err(e) = self.player.seek(status.position - 10.)
                 {
                     eprintln!("{e}");
                 }
-                if button(cx).text("+10 s").clicked()
+                if button("+10 s").show(ui).clicked()
                     && let Err(e) = self.player.seek(status.position + 10.)
                 {
                     eprintln!("{e}");
                 }
-                text!(
-                    cx,
+                fmt!(
                     "{:.1} / {:.1} s · {} frames",
                     status.position,
                     status.duration,
                     status.frames
-                );
-            };
+                ).show(ui);
+            });
             if let Some(error) = &status.error {
-                text(cx, error);
+                text(error.as_str()).show(ui);
             }
-        };
+        });
     }
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -77,9 +81,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let player = Player::open(path, 1280, 720, false)?;
     let surface = player.surface();
     plico_desktop::run_source(
-        SurfaceSource::new(
+        TreeSource::with_clock(
             Demo {
                 player,
+                surface: Rc::new(RefCell::new(surface)),
                 paused: false,
                 status_key: (0, false, false),
                 started: None,
@@ -87,10 +92,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 effects: EffectQueue::default(),
                 limit: std::env::var("PLICO_VIDEO_PROBE_SECONDS")
                     .ok()
-                    .and_then(|s| s.parse().ok()),
+                    .and_then(|s| s.parse().ok())
+                    .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok()),
             },
-            surface,
-            "video",
+            plico::SystemClock::default(),
         ),
         WindowOptions::new()
             .title("Plico video experiment")

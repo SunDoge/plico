@@ -1,4 +1,3 @@
-use plico::prelude::*;
 use plico_node_editor::{EditorOptions, EditorState, Endpoint, Graph};
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -53,38 +52,44 @@ impl Default for NodeEditorDemo {
     }
 }
 
-#[component]
-#[rustfmt::skip]
-pub fn page(cx: &mut UiContext, demo: &mut NodeEditorDemo) {
-    crate::heading(cx, "Node editor",
-        "Reusable Rust graph state with ordinary Plico nodes and one batched Bézier edge layer.");
-    column(cx).height(0.).grow(1.).padding_right(24).gap(10) + |cx| {
-        let response = plico_node_editor::node_editor(
-            cx,
-            &mut demo.graph,
-            &mut demo.editor,
-            EditorOptions {
-                height: 590.,
-                ..Default::default()
-            },
-        );
+impl NodeEditorDemo {
+    #[rustfmt::skip]
+    pub(crate) fn show_retained(&mut self, ui: &mut plico_tree::Ui<'_>) {
+        use plico_tree::prelude::*;
+        text("Node editor").font_size(28.).weight(700).show(ui);
+        text("Reusable Rust graph state with ordinary Plico nodes and one batched Bézier edge layer.")
+            .color(Color::Muted).show(ui);
+        column().height(0.).grow(1.).padding_right(24.).gap(10.).show(ui, |ui| {
+            let response = plico_node_editor::node_editor(
+                ui,
+                &mut self.graph,
+                &mut self.editor,
+                EditorOptions {
+                    height: 590.,
+                    ..Default::default()
+                },
+            );
+            self.update_status(response);
+            row().justify(Justify::SpaceBetween).gap(12.).show(ui, |ui| {
+                text(&self.status).font_size(12.).color(Color::Muted).show(ui);
+                text_fmt(format_args!(
+                    "{} nodes · {} edges",
+                    self.graph.nodes.len(),
+                    self.graph.edges.len()
+                )).font_size(12.).color(Color::Muted).show(ui);
+            });
+        });
+    }
+
+    fn update_status(&mut self, response: plico_node_editor::EditorResponse) {
         if let Some(edge) = response.connection_created {
-            demo.status = format!("Created connection {}.", edge.0);
+            self.status = format!("Created connection {}.", edge.0);
         } else if let Some(error) = response.connection_error {
-            demo.status = error.to_string();
+            self.status = error.to_string();
         } else if response.graph_changed {
-            demo.status = "Graph updated.".into();
+            self.status = "Graph updated.".into();
         } else if response.selection_changed {
-            demo.status = "Selection updated.".into();
+            self.status = "Selection updated.".into();
         }
-        row(cx).justify(Justify::SpaceBetween).gap(12) + |cx| {
-            text(cx, &demo.status).font_size(12).color(Color::Muted);
-            text!(
-                cx,
-                "{} nodes · {} edges",
-                demo.graph.nodes.len(),
-                demo.graph.edges.len()
-            ).font_size(12).color(Color::Muted);
-        };
-    };
+    }
 }

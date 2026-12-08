@@ -1,14 +1,15 @@
 #[path = "../../../tests/support/pointer.rs"]
 mod pointer_events;
-use plico::prelude::*;
 use plico_editor::{
-    CodeEditor, CodeEditorState, DiffDocument, DiffReviewAction, DiffState, diff_view,
+    CodeEditor, CodeEditorState, DiffDocument, DiffReviewAction, DiffState,
+    retained_diff::diff_view,
 };
 use plico_renderer::{
-    FrameSource, ImeEvent, KeyEvent, KeyLocation, KeyPhase, Point, PointerButton, PointerPhase,
-    TextContext, UiEvent,
+    ImeEvent, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point, PointerButton, PointerPhase,
+    SemanticRole, UiEvent,
 };
-use plico_runtime::{HostView, SurfaceSource, testing::Tester};
+use plico_tree::{Size, TreeTester, prelude::*};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 #[test]
 fn review_restores_one_range_and_preserves_caret_and_undo_history() {
@@ -97,17 +98,23 @@ fn replacing_the_comparison_detaches_the_previous_editor() {
     assert_eq!(diff.document().new_text(), "updated");
 }
 
-struct EditorView(DiffState);
+struct EditorView {
+    diff: DiffState,
+    editor: Option<Rc<RefCell<CodeEditor>>>,
+}
 
-impl HostView for EditorView {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext<'_>) {
-        diff_view(cx, &mut self.0, 330.);
-        column(cx)
-            .key("editor")
-            .width_percent(100.)
-            .height(140.)
-            .end();
+impl TreeView for EditorView {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().size_full().show(ui, |ui| {
+            diff_view(ui, &mut self.diff, 330.);
+            if let Some(editor) = &self.editor {
+                hosted(editor)
+                    .aria_label("Editor")
+                    .width_full()
+                    .height(140.)
+                    .show(ui);
+            }
+        });
     }
 }
 
@@ -119,73 +126,93 @@ fn a_new_earlier_hunk_preserves_the_revealed_context_of_a_separate_gap() {
     changed[7] = "first change\n".into();
     changed[22] = "second change\n".into();
     let editor = CodeEditorState::new(&changed.concat());
-    let mut ui = Tester::new(
-        EditorView(DiffState::from_editor(old, editor.clone())),
-        620,
-        500,
-    )
-    .unwrap();
-    ui.settle().unwrap();
-    assert!(ui.find_at("line 11", Some(0)).is_err());
-    ui.click("8 unchanged lines").unwrap();
-    ui.settle().unwrap();
-    assert!(ui.find_at("line 11", Some(0)).is_ok());
+    let mut ui = TreeTester::with_viewport(
+        EditorView {
+            diff: DiffState::from_editor(old, editor.clone()),
+            editor: None,
+        },
+        Size::new(620., 500.),
+    );
+    assert!(ui.settle_for(60, Duration::from_millis(16)));
+    assert!(ui.find("line 11").is_none());
+    ui.click("8 unchanged lines");
+    assert!(ui.settle_for(60, Duration::from_millis(16)));
+    assert!(ui.find("line 11").is_some());
 
     editor.select(0, lines[0].len());
     editor.insert("new change\n");
-    ui.update_view(|_| {}).unwrap();
-    ui.settle().unwrap();
-    assert_eq!(ui.view().0.document().hunks().len(), 3);
-    assert!(ui.find_at("line 11", Some(0)).is_ok());
+    ui.source.request_rebuild();
+    ui.frame();
+    assert!(ui.settle_for(60, Duration::from_millis(16)));
+    assert_eq!(ui.view().diff.document().hunks().len(), 3);
+    assert!(ui.find("line 11").is_some());
 }
 
 #[test]
 fn host_editor_events_refresh_the_live_diff_on_the_next_frame() {
     let editor = CodeEditorState::new("a\n");
-    let mut source = SurfaceSource::new(
-        EditorView(DiffState::from_editor("a\n", editor.clone())),
-        CodeEditor::new(editor.clone()),
-        "editor",
+    let mut ui = TreeTester::with_viewport(
+        EditorView {
+            diff: DiffState::from_editor("a\n", editor.clone()),
+            editor: Some(Rc::new(RefCell::new(CodeEditor::new(editor.clone())))),
+        },
+        Size::new(620., 500.),
     );
-    let mut text = TextContext::new();
-    source.build_frame(&mut text, 620, 500);
-    let [x, y, _, _] = source.viewport_rect().unwrap();
+    let [x, y, ..] = ui
+        .semantics()
+        .node_by_role(SemanticRole::TextInput, "Editor", None)
+        .unwrap()
+        .bounds;
     for phase in [PointerPhase::Down, PointerPhase::Up] {
-        source.handle_event(pointer_events::event(
-            phase,
-            Point {
-                x: f64::from(x) + 60.,
-                y: f64::from(y) + 12.,
-            },
-            Some(PointerButton::Primary),
-            u32::from(phase == PointerPhase::Down),
-            Modifiers::empty(),
-        ));
+        ui.source.dispatch(
+            &mut ui.text,
+            pointer_events::event(
+                phase,
+                Point {
+                    x: f64::from(x) + 60.,
+                    y: f64::from(y) + 12.,
+                },
+                Some(PointerButton::Primary),
+                u32::from(phase == PointerPhase::Down),
+                Modifiers::empty(),
+            ),
+        );
     }
-    source.handle_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "更".into(),
-        cursor: None,
-    }));
-    source.build_frame(&mut text, 620, 500);
-    assert!(source.source.view().0.document().hunks().is_empty());
+    ui.source.dispatch(
+        &mut ui.text,
+        UiEvent::Ime(ImeEvent::Preedit {
+            text: "更".into(),
+            cursor: None,
+        }),
+    );
+    ui.frame();
+    assert!(ui.view().diff.document().hunks().is_empty());
 
-    source.handle_event(UiEvent::Ime(ImeEvent::Commit("更新".into())));
-    source.build_frame(&mut text, 620, 500);
-    assert_eq!(source.source.view().0.document().new_text(), "更新a\n");
+    ui.source
+        .dispatch(&mut ui.text, UiEvent::Ime(ImeEvent::Commit("更新".into())));
+    ui.frame();
+    assert_eq!(ui.view().diff.document().new_text(), "更新a\n");
 
-    source.handle_event(UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: "z".into(),
-        key_without_modifiers: "z".into(),
-        code: "KeyZ".into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::CONTROL,
-        repeat: false,
-        synthetic: false,
-    }));
-    source.build_frame(&mut text, 620, 500);
+    ui.source.dispatch(
+        &mut ui.text,
+        UiEvent::Key(KeyEvent {
+            phase: KeyPhase::Down,
+            key: "z".into(),
+            key_without_modifiers: "z".into(),
+            code: "KeyZ".into(),
+            text: None,
+            text_with_all_modifiers: None,
+            location: KeyLocation::Standard,
+            modifiers: if cfg!(target_os = "macos") {
+                Modifiers::META
+            } else {
+                Modifiers::CONTROL
+            },
+            repeat: false,
+            synthetic: false,
+        }),
+    );
+    ui.frame();
     assert_eq!(editor.text(), "a\n");
-    assert!(source.source.view().0.document().hunks().is_empty());
+    assert!(ui.view().diff.document().hunks().is_empty());
 }

@@ -9,17 +9,16 @@ publish = false
 ignored = ["serde_bytes"]
 
 [features]
-archive = ["dep:rkyv", "plico/archive"]
+archive = ["dep:rkyv"]
 
 [dependencies]
 rkyv = { workspace = true, optional = true }
-zeroize = { workspace = true }
 plico.workspace = true
 serde = { workspace = true, features = ["derive"] }
-serde_json.workspace = true
 rmp-serde.workspace = true
 snafu.workspace = true
 
 
 [dev-dependencies]
+serde_json.workspace = true
 serde_bytes = "0.11"

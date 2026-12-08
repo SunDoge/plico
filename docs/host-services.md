@@ -10,18 +10,18 @@ cargo plico dev apps/services-demo
 示例点击 Start task 后，后台 worker 分步推进，完成时唤醒 UI。Cancel task 通过消息取消工作。服务层不借用 UI 状态，不阻塞 UI 线程。
 
 ```rust,ignore
-impl ServiceApp for Application {
+impl TreeServiceApp for Application {
     type Snapshot = TaskSnapshot;
     type Command = TaskCommand;
-    fn show(&mut self, cx: &mut UiContext, services: &mut Services<TaskSnapshot, TaskCommand>) {
-        if button(cx).text("Start task").clicked() {
+    fn show(&mut self, ui: &mut Ui<'_>, services: &mut Services<TaskSnapshot, TaskCommand>) {
+        if button("Start task").show(ui).clicked() {
             services.send(TaskCommand::Start);
         }
     }
 }
 ```
 
-普通 `App` 和 `ServiceApp` 不强制序列化。服务对象也不要求 Serialize，可以持有 SDK client、channel、线程等资源。当前 Snapshot/Command 仍提供值协议能力，用于 WASM 拆分宿主；不要把密钥或完整解密模型放进展示快照。
+`TreeServiceApp` 可以使用普通 Rust 快照和命令类型。服务对象可以持有 SDK 客户端、channel 和线程。拆分式 WASM 自行定义需要序列化的值协议。
 
 | HostService 方法 | 职责 |
 |---|---|
@@ -31,8 +31,8 @@ impl ServiceApp for Application {
 | poll() | 消费完成结果，报告快照变化 |
 | set_wake_callback(wake) | 异步完成后唤醒事件循环 |
 
-读取大快照并发送消息时，`snapshot_shared()` 返回本地 Arc，避免深拷贝。快照替换不影响旧读句柄。`ServiceView` 统一负责投影、命令 drain 和唤醒；桌面应用把 `ServiceView::new(app, services)` 传给 `run_host_view_with_options`。
+读取大快照并发送消息时，`snapshot_shared()` 返回本地 Arc，避免深拷贝。快照替换不影响旧读句柄。`TreeServiceView` 负责快照更新、命令投递和唤醒。桌面应用通过 `run_tree(TreeServiceView::new(app, service), options)` 启动。
 
-Future 任务使用 `plico_dev::tasks::Task` / `TaskService` 和调用方执行器，暴露 Idle、Pending、Ready(Result)、Cancelled 等状态。原生阻塞工作可使用 `plico_runtime::background::Worker`，保留 worker-local 模型或客户端，支持替换请求、过期结果过滤和合并唤醒。取消是合作式的，不代表已发出的网络请求或磁盘操作已撤销。
+Future 任务使用 `plico_dev::tasks::Task` / `TaskService` 和调用方执行器，暴露 Idle、Pending、Ready(Result)、Cancelled 等状态。原生阻塞工作可使用 `plico_platform::background::Worker`，保留 worker-local 模型或客户端，支持替换请求、过期结果过滤和合并唤醒。取消是合作式的，不代表已发出的网络请求或磁盘操作已撤销。
 
 预览时通过 `PreviewScenario` 的工厂构造假服务或固定结果，不必加载真实模型、重新登录或调用付费 API。详见[场景预览](preview.md)。

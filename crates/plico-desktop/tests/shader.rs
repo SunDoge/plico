@@ -1,6 +1,6 @@
-use plico::prelude::*;
-use plico_desktop::{HostView, Source};
+use plico::{DisplayPreferences, ShaderAsset};
 use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_tree::{TreeTester, prelude::*};
 use std::time::Duration;
 static EFFECT: ShaderAsset = ShaderAsset::new(
     r#"
@@ -27,9 +27,8 @@ impl Default for Demo {
         }
     }
 }
-impl HostView for Demo {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         self.shows += 1;
         if self.present {
             let asset = if self.invalid {
@@ -37,20 +36,20 @@ impl HostView for Demo {
             } else {
                 &EFFECT
             };
-            shader(cx, asset)
+            let _ = shader(asset)
                 .width(32.)
                 .height(32.)
                 .radius(0.)
                 .values(&[0., self.green, 0., 1.])
                 .animated(true)
-                .paused(self.paused);
+                .paused(self.paused)
+                .show(ui);
         }
     }
 }
-fn pixel(s: &mut Source<Demo>, text: &mut TextContext, scale: f64) -> [u8; 4] {
-    let nodes = s.build_frame(text, 32, 32);
+fn pixel(s: &mut TreeSource<Demo>, text: &mut TextContext, scale: f64) -> [u8; 4] {
     let mut scene = Scene::default();
-    s.paint_scene(&mut scene, &nodes, text, (32, 32), scale);
+    s.render_frame(&mut scene, text, (32, 32), scale).unwrap();
     let size = (32. * scale) as u32;
     plico_shell::renderer::render_to_image(&scene, size, size, s.base_color())
         .unwrap()
@@ -60,7 +59,7 @@ fn pixel(s: &mut Source<Demo>, text: &mut TextContext, scale: f64) -> [u8; 4] {
 #[test]
 fn actual_gpu_shader_uses_values_clock_and_pause_without_layout_or_redeclaration() {
     let clock = plico::VirtualClock::default();
-    let mut s = Source::with_clock(Demo::default(), clock.clone());
+    let mut s = TreeSource::with_clock(Demo::default(), clock.clone());
     let mut text = TextContext::new();
     assert_eq!(pixel(&mut s, &mut text, 1.), [0, 64, 0, 255]);
     assert!(s.has_anim());
@@ -70,14 +69,17 @@ fn actual_gpu_shader_uses_values_clock_and_pause_without_layout_or_redeclaration
     assert!((color[0] as i32 - 128).abs() <= 1);
     assert_eq!(color[1], 64);
     assert_eq!(s.view().shows, shows);
-    assert_eq!(s.frame_diagnostics().backend.layout_runs, 0);
-    assert!(s.placed_nodes().iter().all(|n| n.paint.text.is_none()));
-    s.set_reduced_motion(true);
+    assert_eq!(s.tree.last_layout_runs(), 0);
+    s.tree.set_display_preferences(DisplayPreferences {
+        reduce_motion: true,
+        ..Default::default()
+    });
     let frozen = pixel(&mut s, &mut text, 1.);
     clock.advance(Duration::from_secs(2)).unwrap();
     assert_eq!(pixel(&mut s, &mut text, 1.), frozen);
     assert!(!s.has_anim());
-    s.set_reduced_motion(false);
+    s.tree
+        .set_display_preferences(DisplayPreferences::default());
     assert_eq!(pixel(&mut s, &mut text, 1.), frozen);
     assert!(s.has_anim());
     s.update(|view| view.paused = true);
@@ -88,32 +90,27 @@ fn actual_gpu_shader_uses_values_clock_and_pause_without_layout_or_redeclaration
     s.update(|view| view.green = 0.75);
     let color = pixel(&mut s, &mut text, 2.);
     assert_eq!(color[1], 191);
-    assert_eq!(s.frame_diagnostics().backend.layout_runs, 0);
+    assert_eq!(s.tree.last_layout_runs(), 0);
     s.update(|view| view.invalid = true);
     assert_eq!(pixel(&mut s, &mut text, 1.)[1], 191);
-    assert_eq!(s.shader_diagnostics().count(), 1);
+    assert_eq!(s.tree.shader_diagnostics().count(), 1);
     s.update(|view| view.present = false);
     s.build_frame(&mut text, 32, 32);
-    assert_eq!(s.shader_diagnostics().count(), 0);
+    assert_eq!(s.tree.shader_diagnostics().count(), 0);
     assert!(!s.has_anim());
 }
 #[test]
 fn invalid_shader_parameters_are_rejected_at_declaration() {
-    let mut engine = plico::Engine::default();
-    assert!(
-        engine
-            .frame_declarations(|cx| {
-                shader(cx, &EFFECT).values(&[f32::NAN]);
-            })
-            .is_err()
-    );
-    assert!(
-        engine
-            .frame_declarations(|cx| {
-                shader(cx, &EFFECT).values(&[0.; 257]);
-            })
-            .is_err()
-    );
+    struct BadParams(&'static [f32]);
+    impl TreeView for BadParams {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            assert!(shader(&EFFECT).values(self.0).show(ui).is_err());
+        }
+    }
+    for values in [&[f32::NAN][..], &[0.; 257][..]] {
+        let tester = TreeTester::new(BadParams(values));
+        assert_eq!(tester.source.tree.shader_diagnostics().count(), 1);
+    }
 }
 
 #[test]
@@ -130,56 +127,32 @@ struct Uniforms { header: vec4<f32>, values: array<vec4<f32>,64> };
 "#,
     );
     struct Static;
-    impl HostView for Static {
-        #[component]
-        fn show(&mut self, cx: &mut UiContext) {
-            shader(cx, &MODULE)
+    impl TreeView for Static {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            shader(&MODULE)
                 .width(16.)
                 .height(16.)
                 .radius(0.)
-                .values(&[0., 0., 0., 1., 0.2, 0.4, 0.8, 1.]);
+                .values(&[0., 0., 0., 1., 0.2, 0.4, 0.8, 1.])
+                .show(ui)
+                .unwrap();
         }
     }
-    let mut s = Source::new(Static);
+    let mut s = TreeSource::new(Static);
     let mut text = TextContext::new();
-    let nodes = s.build_frame(&mut text, 16, 16);
-    assert!(
-        s.shader_diagnostics().next().is_none(),
-        "{:?}",
-        s.shader_diagnostics().collect::<Vec<_>>()
-    );
     let mut scene = Scene::default();
-    s.paint_scene(&mut scene, &nodes, &mut text, (16, 16), 1.);
+    s.render_frame(&mut scene, &mut text, (16, 16), 1.).unwrap();
+    assert!(
+        s.tree.shader_diagnostics().next().is_none(),
+        "{:?}",
+        s.tree.shader_diagnostics().collect::<Vec<_>>()
+    );
     let image = plico_shell::renderer::render_to_image(&scene, 16, 16, s.base_color()).unwrap();
     assert_eq!(image.get_pixel(8, 8).0, [51, 102, 204, 255]);
     assert!(!s.has_anim());
-    s.build_frame(&mut text, 16, 16);
-    assert_eq!(
-        (
-            s.frame_diagnostics().backend.style_writes,
-            s.frame_diagnostics().backend.paint_writes,
-            s.frame_diagnostics().backend.layout_runs
-        ),
-        (0, 0, 0)
-    );
-    let mut engine = plico::Engine::default();
-    engine
-        .frame_declarations(|cx| {
-            shader(cx, &MODULE)
-                .width(16.)
-                .height(16.)
-                .radius(0.)
-                .values(&[0., 0., 0., 1., 0.2, 0.4, 0.8, 1.]);
-        })
-        .unwrap();
-    let snapshot = engine.snapshot();
-    let restored: Vec<plico::ViewNode> =
-        serde_json::from_str(&serde_json::to_string(&snapshot).unwrap()).unwrap();
-    assert!(restored[0].shader.as_ref().unwrap().module);
-    assert_eq!(
-        restored[0].shader.as_ref().unwrap().values,
-        [0., 0., 0., 1., 0.2, 0.4, 0.8, 1.]
-    );
+    s.render_frame(&mut scene, &mut text, (16, 16), 1.).unwrap();
+    assert_eq!(s.tree.last_layout_runs(), 0);
+    assert_eq!(s.tree.last_paint_runs(), 0);
 }
 
 #[test]
@@ -190,10 +163,13 @@ fn theme_reveal_keeps_old_and_new_shader_uniforms_independent() {
     struct Themed {
         dark: bool,
     }
-    impl HostView for Themed {
-        #[component]
-        fn show(&mut self, cx: &mut UiContext) {
-            shader(cx, &SOLID)
+    impl TreeView for Themed {
+        fn theme_transition_duration(&self) -> Duration {
+            Duration::from_millis(240)
+        }
+
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            shader(&SOLID)
                 .width(64.)
                 .height(64.)
                 .radius(0.)
@@ -201,7 +177,9 @@ fn theme_reveal_keeps_old_and_new_shader_uniforms_independent() {
                     &[0., 1., 0., 1.]
                 } else {
                     &[1., 0., 0., 1.]
-                });
+                })
+                .show(ui)
+                .unwrap();
         }
         fn theme(&self) -> plico::Theme {
             if self.dark {
@@ -211,15 +189,13 @@ fn theme_reveal_keeps_old_and_new_shader_uniforms_independent() {
             }
         }
     }
-    fn draw(s: &mut Source<Themed>, text: &mut TextContext) -> Scene {
-        let nodes = s.build_frame(text, 64, 64);
+    fn draw(s: &mut TreeSource<Themed>, text: &mut TextContext) -> Scene {
         let mut scene = Scene::default();
-        s.paint_scene(&mut scene, &nodes, text, (64, 64), 1.);
-        s.paint_debug_overlay(&mut scene, &nodes, text, 1.);
+        s.render_frame(&mut scene, text, (64, 64), 1.).unwrap();
         scene
     }
     let clock = plico::VirtualClock::default();
-    let mut s = Source::with_clock(Themed::default(), clock.clone());
+    let mut s = TreeSource::with_clock(Themed::default(), clock.clone());
     let mut text = TextContext::new();
     draw(&mut s, &mut text);
     s.update(|view| view.dark = true);

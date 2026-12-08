@@ -1,15 +1,19 @@
 //! Activate the glass action button to switch to its success state.
 //! @family Materials
 
-use plico::{prelude::*, widgets::liquid};
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(|| liquid::ActionState::Idle);
-    if liquid::action_button(cx, "Deliver", state.get()) {
-        state.set(match state.get() {
-            liquid::ActionState::Idle => liquid::ActionState::Success,
-            _ => liquid::ActionState::Idle,
-        });
-    }
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || liquid::ActionState::Idle,
+        |state, ui| {
+            if liquid::action_button(ui, "Deliver", *state) {
+                *state = match *state {
+                    liquid::ActionState::Idle => liquid::ActionState::Success,
+                    _ => liquid::ActionState::Idle,
+                };
+                ui.request_rebuild();
+            }
+        },
+    );
 }

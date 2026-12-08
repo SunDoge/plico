@@ -1,41 +1,43 @@
-#[path = "../../../tests/support/key.rs"]
-mod key_events;
-use kurbo::{Rect, Shape};
-use plico::VirtualClock;
-use plico::prelude::*;
-use plico_desktop::{HostView, Source};
-use plico_renderer::layout::PlacedNode;
-use plico_renderer::{
-    FrameSource, Modifiers, PaintCommand, SemanticAction, SemanticRole, SemanticToggleState,
-    TextContext, UiEvent,
-};
 use std::time::Duration;
+
+use kurbo::{Point, Rect, Shape};
+use plico::{Animation, DisplayPreferences, Easing};
+use plico_renderer::{
+    FrameSource, PaintCommand, SemanticAction, SemanticRole, SemanticToggleState,
+};
+use plico_tree::{Size, TreeTester, prelude::*};
+
 #[derive(Default)]
 struct Demo {
     checked: bool,
     locked: bool,
     metrics: Metrics,
-    gap: Option<u16>,
+    gap: Option<f32>,
     actions: usize,
 }
-impl HostView for Demo {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).gap(8).children(|cx| {
-            let mut control = switch(cx, "Editable", &mut self.checked)
+
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        let spacing = f32::from(ui.theme().metrics.space(2));
+        column().align(Align::Start).gap(8.).show(ui, |ui| {
+            let gap = ui.animate_to(
+                self.gap.unwrap_or(spacing),
+                Animation::tween(Duration::from_millis(140), Easing::EaseOut),
+            );
+            if switch("Editable", &mut self.checked)
                 .disabled(self.locked)
-                .width(240.);
-            if let Some(gap) = self.gap {
-                control = control.gap(gap);
-            }
-            if control.changed() {
+                .gap(gap)
+                .show(ui)
+                .changed()
+            {
                 self.actions += 1;
             }
-            checkbox(cx, "Locked", &mut self.checked)
+            checkbox("Locked", &mut self.checked)
                 .disabled(true)
-                .width(240.);
-        })
+                .show(ui);
+        });
     }
+
     fn theme(&self) -> Theme {
         Theme {
             metrics: self.metrics,
@@ -43,108 +45,125 @@ impl HostView for Demo {
         }
     }
 }
-fn placed<'a>(s: &'a Source<Demo>, label: &str) -> &'a PlacedNode {
-    s.placed_nodes()
+
+fn setup() -> TreeTester<Demo> {
+    TreeTester::with_viewport(Demo::default(), Size::new(400., 240.))
+}
+
+fn bounds(test: &TreeTester<Demo>, label: &str) -> Rect {
+    let [x0, y0, x1, y1] = test.find(label).unwrap().bounds.map(f64::from);
+    Rect::new(x0, y0, x1, y1)
+}
+
+fn indicator(test: &TreeTester<Demo>, label: &str) -> Rect {
+    let widget = bounds(test, label);
+    test.scene
+        .flattened()
+        .commands
         .iter()
-        .find(|p| p.paint.text.as_deref() == Some(label))
-        .unwrap()
+        .find_map(|command| match command {
+            PaintCommand::Fill {
+                transform, shape, ..
+            } => {
+                let shape = transform.transform_rect_bbox(shape.bounding_box());
+                (shape.width() > 0. && shape.x0 == widget.x0 && widget.contains(shape.center()))
+                    .then_some(shape)
+            }
+            _ => None,
+        })
+        .expect("expected toggle track")
 }
-fn indicator(p: &PlacedNode) -> Rect {
-    match &p.paint.widget.as_ref().unwrap().commands[0] {
-        PaintCommand::Fill { shape, .. } => shape.bounding_box(),
-        _ => panic!("expected indicator"),
-    }
+
+fn label_origin(test: &TreeTester<Demo>, label: &str) -> Point {
+    let widget = bounds(test, label);
+    test.scene
+        .flattened()
+        .commands
+        .iter()
+        .find_map(|command| match command {
+            PaintCommand::GlyphRun { transform, .. } => {
+                let origin = *transform * Point::ORIGIN;
+                widget.contains(origin).then_some(origin)
+            }
+            _ => None,
+        })
+        .expect("expected toggle label")
 }
-fn key(key: &str) -> UiEvent {
-    key_events::press(key, Modifiers::empty())
-}
+
 #[test]
 fn keyboard_and_semantic_actions_apply_final_disabled_config_and_toggle_once() {
-    let mut s = Source::new(Demo::default());
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 240);
-    s.handle_event(key("Tab"));
-    s.prepare_for_event(&mut tcx).unwrap();
-    let editable = s
+    let mut test = setup();
+    test.press_key("Tab");
+    let editable = test
         .semantics()
         .node_by_role(SemanticRole::Switch, "Editable", None)
         .unwrap()
         .id;
-    assert_eq!(s.semantics().focus, Some(editable));
-    s.handle_event(key("Space"));
-    s.prepare_for_event(&mut tcx).unwrap();
-    s.build_frame(&mut tcx, 400, 240);
-    assert!(s.view().checked);
-    assert_eq!(s.view().actions, 1);
-    let semantics = s.semantics();
+    assert_eq!(test.semantics().focus, Some(editable));
+    test.press_key("Space");
+    assert!(test.view().checked);
+    assert_eq!(test.view().actions, 1);
+    let semantics = test.semantics();
     let locked = semantics
         .node_by_role(SemanticRole::CheckBox, "Locked", None)
         .unwrap();
     assert!(locked.disabled);
     assert_eq!(locked.states.checked, Some(SemanticToggleState::On));
-    assert!(!s.handle_semantic_action(SemanticAction::Click { target: locked.id }));
-    s.handle_event(key("Tab"));
-    s.prepare_for_event(&mut tcx).unwrap();
-    assert_eq!(s.semantics().focus, Some(editable)); // skips the disabled checkbox
-    s.update(|view| view.locked = true);
-    s.build_frame(&mut tcx, 400, 240);
-    assert!(s.focused().is_none());
-    assert!(!s.handle_event(key("Space")).handled);
-    s.build_frame(&mut tcx, 400, 240);
-    assert_eq!(s.view().actions, 1);
+    assert!(
+        !test
+            .source
+            .handle_semantic_action(SemanticAction::Click { target: locked.id })
+    );
+    test.press_key("Tab");
+    assert_eq!(test.semantics().focus, Some(editable));
+    test.source.update(|view| view.locked = true);
+    test.frame();
+    assert!(test.source.focused().is_none());
+    test.press_key("Space");
+    assert_eq!(test.view().actions, 1);
 }
+
 #[test]
 fn density_changes_indicator_and_label_geometry_together() {
-    let mut s = Source::new(Demo::default());
-    s.set_reduced_motion(true);
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 240);
-    let full_switch = placed(&s, "Editable");
-    let full_indicator = indicator(full_switch);
-    assert_eq!(
-        (full_indicator.width(), full_indicator.height()),
-        (36., 20.)
-    );
-    assert_eq!(full_switch.content_origin[0] - full_switch.rect[0], 42.);
-    assert_eq!(indicator(placed(&s, "Locked")).width(), 16.);
-    s.update(|view| view.metrics = Metrics::compact());
-    s.build_frame(&mut tcx, 400, 240);
-    assert_eq!(
-        indicator(placed(&s, "Editable")).size(),
-        full_indicator.size()
-    );
-    assert_eq!(indicator(placed(&s, "Locked")).width(), 16.);
-    s.update(|view| view.metrics.spacing = 3);
-    s.build_frame(&mut tcx, 400, 240);
-    let compact = placed(&s, "Editable");
-    let compact_indicator = indicator(compact);
-    assert_eq!(
-        (compact_indicator.width(), compact_indicator.height()),
-        (27., 15.)
-    );
-    assert_eq!(compact.content_origin[0] - compact.rect[0], 32.);
-    assert!(compact.rect[3] - compact.rect[1] >= s.view().metrics.space(5) as f32);
-    assert!(compact.rect[3] - compact.rect[1] < 36.);
-    assert_eq!(indicator(placed(&s, "Locked")).width(), 12.);
-    assert!(!s.has_anim());
+    let mut test = setup();
+    test.source
+        .tree
+        .set_display_preferences(DisplayPreferences {
+            reduce_motion: true,
+            ..DisplayPreferences::default()
+        });
+    test.frame();
+    let full = indicator(&test, "Editable");
+    assert_eq!(full.size(), kurbo::Size::new(36., 20.));
+    assert_eq!(label_origin(&test, "Editable").x - full.x0, 44.);
+    assert_eq!(indicator(&test, "Locked").width(), 16.);
+    test.source.update(|view| view.metrics = Metrics::compact());
+    test.frame();
+    assert_eq!(indicator(&test, "Editable").size(), full.size());
+    assert_eq!(indicator(&test, "Locked").width(), 16.);
+    test.source.update(|view| view.metrics.spacing = 3);
+    test.frame();
+    let compact = indicator(&test, "Editable");
+    assert_eq!(compact.size(), kurbo::Size::new(27., 15.));
+    assert_eq!(label_origin(&test, "Editable").x - compact.x0, 33.);
+    assert!((15.0..36.0).contains(&bounds(&test, "Editable").height()));
+    assert_eq!(indicator(&test, "Locked").width(), 12.);
+    assert!(!test.frame_pending());
 }
+
 #[test]
 fn animated_gap_keeps_the_indicator_anchored_to_padding() {
-    let clock = VirtualClock::default();
-    let mut s = Source::with_clock(Demo::default(), clock.clone());
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 240);
-    s.update(|view| view.gap = Some(20));
-    s.build_frame(&mut tcx, 400, 240);
-    let start = placed(&s, "Editable").content_origin[0];
-    clock.set(Duration::from_millis(70)).unwrap();
-    s.build_frame(&mut tcx, 400, 240);
-    let mid = placed(&s, "Editable");
-    assert!(mid.content_origin[0] > start && mid.content_origin[0] < start + 14.);
-    assert!((mid.content_origin[0] as f64 + indicator(mid).x0 - mid.rect[0] as f64).abs() < 0.001);
-    clock.set(Duration::from_millis(140)).unwrap();
-    s.build_frame(&mut tcx, 400, 240);
-    let end = placed(&s, "Editable");
-    assert!((end.content_origin[0] - start - 14.).abs() < 0.001);
-    assert!(!s.has_anim());
+    let mut test = setup();
+    let track = indicator(&test, "Editable");
+    let start = label_origin(&test, "Editable").x;
+    test.source.update(|view| view.gap = Some(20.));
+    test.frame();
+    assert_eq!(label_origin(&test, "Editable").x, start);
+    test.advance(Duration::from_millis(70));
+    let mid = label_origin(&test, "Editable").x;
+    assert!(mid > start && mid < track.x1 + 20.);
+    assert_eq!(indicator(&test, "Editable"), track);
+    test.advance(Duration::from_millis(70));
+    assert_eq!(label_origin(&test, "Editable").x, track.x1 + 20.);
+    assert!(!test.frame_pending());
 }

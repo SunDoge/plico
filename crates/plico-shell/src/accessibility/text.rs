@@ -141,27 +141,31 @@ fn inline_objects(
 }
 
 pub(super) fn link_action(snapshot: &SemanticSnapshot, node: NodeId) -> Option<SemanticAction> {
-    let (target, text) = hosted(snapshot)?;
-    let start = usize::try_from(node.0.checked_sub(first_run(text) + LINK)?).ok()?;
-    if !snapshot
-        .exposed_nodes()
-        .iter()
-        .any(|node| node.id == target && !node.disabled)
-    {
-        return None;
-    }
-    let link = text
-        .runs
-        .iter()
-        .filter_map(|run| run.link.as_ref())
-        .find(|link| link.start == start)?;
-    if !text.custom_links && !url_allowed(&link.url) {
-        return None;
-    }
-    Some(SemanticAction::ActivateTextLink {
-        target,
-        revision: text.revision,
-        start,
+    snapshot.exposed_nodes().into_iter().find_map(|owner| {
+        if owner.disabled {
+            return None;
+        }
+        let target = owner.id;
+        let text = input(snapshot, target).or_else(|| {
+            hosted(snapshot)
+                .filter(|(id, _)| *id == target)
+                .map(|(_, text)| text)
+        })?;
+        let start =
+            usize::try_from(node.0.checked_sub(first_run(text).checked_add(LINK)?)?).ok()?;
+        let link = text
+            .runs
+            .iter()
+            .filter_map(|run| run.link.as_ref())
+            .find(|link| link.start == start)?;
+        if !text.custom_links && !url_allowed(&link.url) {
+            return None;
+        }
+        Some(SemanticAction::ActivateTextLink {
+            target,
+            revision: text.revision,
+            start,
+        })
     })
 }
 

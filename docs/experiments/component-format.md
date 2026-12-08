@@ -1,20 +1,18 @@
 # Native children / skipped component formatting experiment
 
-> 历史实验记录：双分号语法及旧 Python formatter 已移除，当前写法与验证见 [operator children](operator-children.md)。
+This page records the legacy native-children formatter experiment. The former
+example and probe are reproducible at `5e8339b0`. For current Tree authoring,
+see [formatting owned builders](../tree.md#formatting-owned-builders).
 
-> This page records the native-children formatter experiment. Current authoring
-> supports both native children and component `;; {}`; view macros have been removed.
-> See [Authoring](../authoring.md).
-
-## Reproduce
+## Verify the current formatter
 
 ```sh
-cargo run -p plico --example native_children
-cargo test -p plico --test native_children
-uv run scripts/experiments/check-component-format.py
-uv run scripts/experiments/format-components.py crates/plico/examples/native_children.rs
-python3 scripts/experiments/check-native-children-lsp.py
+cargo run --locked -p plico-tree --example owned_children
+python3 scripts/experiments/check-component-format.py
+python3 scripts/check-lsp.py
 ```
+
+The paragraphs below describe the historical formatter and its test results.
 
 The formatter prints to stdout and never overwrites input. `uv` installs pinned
 Tree-sitter Python bindings in an isolated script environment. Rustfmt and

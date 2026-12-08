@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { target } from "./fixtures";
 
 const field = target("textbox", "Project name");
 
 function editing(text: string) {
-  const ui = mountPreview("text-input");
+  const ui = mountRetainedPreview("text-input");
   ui.focus(field);
   ui.key("a", ["primary"]);
   ui.typeText(text);
@@ -61,7 +61,7 @@ test("visual navigation crosses emoji and combining sequences as single grapheme
 
 test("horizontal selection includes hard breaks and reaches the final empty paragraph", () => {
   const notes = target("textbox", "Notes");
-  const ui = mountPreview("text-area");
+  const ui = mountRetainedPreview("text-area");
   ui.focus(notes);
   ui.key("a", ["primary"]);
   ui.typeText("A\n\nB\n");

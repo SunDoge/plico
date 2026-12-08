@@ -3,15 +3,17 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use plico::{Clock, VirtualClock};
 use plico_renderer::{
     FrameSource, KeyEvent, KeyPhase, Modifiers, Point as RendererPoint, PointerButton,
     PointerEvent, PointerPhase, PointerProperties, Scene, SemanticAction, SemanticNode,
     SemanticSnapshot, TextContext, UiEvent,
 };
 
+use plico_renderer::platform::accessibility::{LiveAnnouncements, LiveRegions};
+
 use crate::{
     source::{TreeSource, TreeView},
-    style::FrameTime,
     widget::Size,
     widgets::{ButtonWidget, TextInputWidget, ToggleWidget},
 };
@@ -22,7 +24,8 @@ pub struct TreeTester<V: TreeView> {
     pub text: TextContext,
     pub scene: Scene,
     viewport: Size,
-    now: Duration,
+    clock: VirtualClock,
+    reader: Option<(LiveRegions, LiveAnnouncements)>,
 }
 
 impl<V: TreeView> TreeTester<V> {
@@ -31,12 +34,14 @@ impl<V: TreeView> TreeTester<V> {
     }
 
     pub fn with_viewport(view: V, viewport: Size) -> Self {
+        let clock = VirtualClock::default();
         let mut tester = Self {
-            source: TreeSource::new(view),
+            source: TreeSource::with_clock(view, clock.clone()),
             text: TextContext::new(),
             scene: Scene::new(),
             viewport,
-            now: Duration::ZERO,
+            clock,
+            reader: None,
         };
         tester.source.set_semantics_enabled(true);
         tester.frame();
@@ -51,25 +56,124 @@ impl<V: TreeView> TreeTester<V> {
         self.source.view_mut()
     }
 
+    /// Advance the host's virtual clock and render any scheduled or active frames.
     pub fn advance(&mut self, delta: Duration) {
-        self.now += delta;
-        self.source.tree.set_time(FrameTime {
-            now: self.now,
-            delta,
-        });
-        self.source.request_rebuild();
+        let target = self
+            .clock
+            .now()
+            .checked_add(delta)
+            .expect("TreeTester clock overflow");
+        if !self.source.has_anim() {
+            while let Some(due) = self.source.tree.rebuild_at() {
+                if due > target {
+                    break;
+                }
+                let step = due.saturating_sub(self.clock.now());
+                if !step.is_zero() {
+                    self.clock.advance(step).expect("TreeTester clock overflow");
+                }
+                self.frame();
+                if self.source.has_anim() {
+                    break;
+                }
+            }
+            let remaining = target.saturating_sub(self.clock.now());
+            if !remaining.is_zero() {
+                self.clock
+                    .advance(remaining)
+                    .expect("TreeTester clock overflow");
+            }
+            if self.source.has_anim() || self.source.tree.rebuild_at().is_none() {
+                self.frame();
+            }
+            return;
+        }
+        self.clock
+            .advance(delta)
+            .expect("TreeTester clock overflow");
         self.frame();
     }
 
+    /// Whether the source requests another animation frame.
+    pub fn frame_pending(&self) -> bool {
+        self.source.has_anim()
+    }
+
+    /// Update the simulated safe-area insets and render a frame.
+    pub fn set_safe_area(&mut self, insets: plico::Edges<f32>) {
+        if self.source.tree.set_safe_area(insets) {
+            self.source.tree.needs_rebuild = true;
+            self.frame();
+        }
+    }
+
+    /// Drive at most `max_frames` at a fixed interval. Returns whether motion settled.
+    pub fn settle_for(&mut self, max_frames: usize, frame_interval: Duration) -> bool {
+        for _ in 0..max_frames {
+            if !self.frame_pending() {
+                return true;
+            }
+            self.advance(frame_interval);
+        }
+        !self.frame_pending()
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32) {
+        assert!(
+            width > 0 && height > 0,
+            "TreeTester viewport must be positive"
+        );
+        self.viewport = Size::new(width as f32, height as f32);
+        self.frame();
+    }
+
+    /// Logical pixel dimensions of the test window.
+    pub fn viewport_size(&self) -> (u32, u32) {
+        (self.viewport.width as u32, self.viewport.height as u32)
+    }
+
     pub fn frame(&mut self) {
+        let size = self.viewport_size();
         self.source
-            .render_frame(
-                &mut self.scene,
-                &mut self.text,
-                (self.viewport.width as u32, self.viewport.height as u32),
-                1.,
-            )
+            .render_frame(&mut self.scene, &mut self.text, size, 1.)
             .expect("TreeTester render_frame");
+        let explicit = self.source.take_accessibility_announcements();
+        if let Some((regions, pending)) = &mut self.reader {
+            pending.polite.extend(explicit);
+            let live = self
+                .source
+                .semantic_snapshot()
+                .map_or_else(LiveAnnouncements::default, |snapshot| {
+                    regions.update_shared(&snapshot)
+                });
+            pending.polite.extend(live.polite);
+            pending.assertive.extend(live.assertive);
+        }
+    }
+
+    /// Attach or detach a test screen reader using the latest snapshot as its baseline.
+    pub fn set_accessibility_enabled(&mut self, enabled: bool) {
+        if enabled && self.reader.is_none() {
+            let mut regions = LiveRegions::default();
+            regions.update_shared(&self.semantics());
+            self.reader = Some((regions, LiveAnnouncements::default()));
+        } else if !enabled {
+            self.reader = None;
+        }
+    }
+
+    pub fn take_accessibility_announcements(&mut self) -> Vec<String> {
+        self.reader
+            .as_mut()
+            .map(|(_, pending)| std::mem::take(&mut pending.polite))
+            .unwrap_or_default()
+    }
+
+    pub fn take_accessibility_alerts(&mut self) -> Vec<String> {
+        self.reader
+            .as_mut()
+            .map(|(_, pending)| std::mem::take(&mut pending.assertive))
+            .unwrap_or_default()
     }
 
     pub fn semantics(&self) -> Arc<SemanticSnapshot> {
@@ -104,7 +208,7 @@ impl<V: TreeView> TreeTester<V> {
             .tree
             .find_widget::<ButtonWidget>(|b| b.label == label)
             .unwrap_or_else(|| panic!("button `{label}` not found"));
-        let rect = self.source.tree.rect_of(id);
+        let rect = self.source.tree.rect_of(id).expect("laid-out widget");
         self.click_point(rect.center().x as f32, rect.center().y as f32);
     }
 
@@ -114,7 +218,7 @@ impl<V: TreeView> TreeTester<V> {
             .tree
             .find_widget::<ToggleWidget>(|t| t.label == label)
             .unwrap_or_else(|| panic!("toggle `{label}` not found"));
-        let rect = self.source.tree.rect_of(id);
+        let rect = self.source.tree.rect_of(id).expect("laid-out widget");
         self.click_point(rect.center().x as f32, rect.center().y as f32);
     }
 
@@ -124,7 +228,7 @@ impl<V: TreeView> TreeTester<V> {
             .tree
             .find_widget::<TextInputWidget>(|t| t.label == label)
             .unwrap_or_else(|| panic!("text_input `{label}` not found"));
-        let rect = self.source.tree.rect_of(id);
+        let rect = self.source.tree.rect_of(id).expect("laid-out widget");
         self.click_point(rect.center().x as f32, rect.center().y as f32);
     }
 
@@ -134,6 +238,92 @@ impl<V: TreeView> TreeTester<V> {
             .into_iter()
             .find(|n| n.label.as_deref() == Some(label))
             .cloned()
+    }
+
+    /// Returns the layout rectangle of a retained text widget, including decorative labels.
+    pub fn text_bounds(&self, label: &str) -> Option<kurbo::Rect> {
+        let tree = &self.source.tree;
+        let id = tree.find_widget::<crate::widgets::TextWidget>(|text| text.content == label)?;
+        (!tree.inner.is_inert(id))
+            .then(|| tree.rect_of(id))
+            .flatten()
+    }
+
+    /// Returns each scrollport, offset, and maximum offset along an axis, in tree order.
+    pub fn scroll_viewports(
+        &self,
+        axis: crate::widgets::ScrollAxis,
+    ) -> Vec<(kurbo::Rect, f32, f32)> {
+        let tree = &self.source.tree.inner;
+        let mut nodes = vec![tree.root];
+        let mut viewports = Vec::new();
+        while let Some(id) = nodes.pop() {
+            let Some(pod) = tree.get_pod(id) else {
+                continue;
+            };
+            if let Some(scroll) = pod
+                .widget
+                .as_deref()
+                .and_then(|widget| {
+                    widget
+                        .as_any()
+                        .downcast_ref::<crate::widgets::ScrollWidget>()
+                })
+                .and_then(|scroll| scroll.position(axis))
+            {
+                viewports.push((pod.world_rect, scroll.offset, scroll.range()));
+            }
+            nodes.extend(pod.children.iter().rev().map(|&(_, child)| child));
+        }
+        viewports
+    }
+
+    /// Returns offsets of scroll containers along an axis, in tree order.
+    pub fn scroll_offsets(&self, axis: crate::widgets::ScrollAxis) -> Vec<f32> {
+        self.scroll_viewports(axis)
+            .into_iter()
+            .map(|(_, offset, _)| offset)
+            .collect()
+    }
+
+    /// Returns a UTF-8 caret rectangle from the paragraph's actual shaped layout.
+    pub fn text_caret(&self, label: &str, byte: usize) -> Option<kurbo::Rect> {
+        let (pod, layout) = self.shaped_text(label)?;
+        Some(text_world_rect(pod, layout.caret_rect(byte)?))
+    }
+
+    /// Returns the shaped fragments spanned by a UTF-8 range.
+    pub fn text_fragments(
+        &self,
+        label: &str,
+        range: std::ops::Range<usize>,
+    ) -> Option<Vec<kurbo::Rect>> {
+        let (pod, layout) = self.shaped_text(label)?;
+        Some(
+            layout
+                .selection_rects(range)
+                .into_iter()
+                .map(|bounds| text_world_rect(pod, bounds))
+                .collect(),
+        )
+    }
+
+    fn shaped_text(
+        &self,
+        label: &str,
+    ) -> Option<(
+        &crate::tree::WidgetPod,
+        plico_renderer::paragraph::ParagraphLayout,
+    )> {
+        let tree = &self.source.tree;
+        let id = tree.find_widget::<crate::widgets::TextWidget>(|text| text.content == label)?;
+        let pod = tree.inner.get_pod(id)?;
+        let text = pod
+            .widget
+            .as_deref()?
+            .as_any()
+            .downcast_ref::<crate::widgets::TextWidget>()?;
+        Some((pod, text.selection_layout()?))
     }
 
     pub fn has_text(&self, label: &str) -> bool {
@@ -185,4 +375,13 @@ impl<V: TreeView> TreeTester<V> {
             self.press_key(s);
         }
     }
+}
+
+fn text_world_rect(
+    pod: &crate::tree::WidgetPod,
+    [left, top, right, bottom]: [f32; 4],
+) -> kurbo::Rect {
+    let top_left = pod.local_to_world(kurbo::Vec2::new(left.into(), top.into()));
+    let bottom_right = pod.local_to_world(kurbo::Vec2::new(right.into(), bottom.into()));
+    kurbo::Rect::from_points(top_left, bottom_right)
 }

@@ -5,7 +5,7 @@ use crate::Easing;
 use std::time::Duration;
 
 mod animated_list;
-pub use animated_list::ListItemFrame;
+pub use animated_list::{ListItemFrame, ListState};
 mod carousel;
 mod content;
 mod drag;
@@ -66,7 +66,7 @@ impl Animation {
         }
     }
 
-    pub(crate) fn validate(self) {
+    pub fn validate(self) {
         if self.duration.is_zero() {
             self.spring.physics();
         }
@@ -279,8 +279,9 @@ struct Pending {
     animation: Animation,
 }
 
+#[doc(hidden)]
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ValueChannel {
+pub struct ValueChannel {
     value: f64,
     velocity: f64,
     target: f64,
@@ -297,7 +298,7 @@ pub(crate) struct ValueChannel {
 }
 
 impl ValueChannel {
-    pub(crate) fn new(value: f32, now: Duration) -> Self {
+    pub fn new(value: f32, now: Duration) -> Self {
         Self {
             value: f64::from(value),
             velocity: 0.,
@@ -315,7 +316,7 @@ impl ValueChannel {
         }
     }
 
-    pub(crate) fn sample(
+    pub fn sample(
         &mut self,
         now: Duration,
         target: f32,
@@ -383,7 +384,8 @@ impl ValueChannel {
         self.moving || self.pending.is_some()
     }
 
-    pub(crate) fn velocity(self) -> f32 {
+    #[doc(hidden)]
+    pub fn velocity(self) -> f32 {
         self.velocity as f32
     }
 

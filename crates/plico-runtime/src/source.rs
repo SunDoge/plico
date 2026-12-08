@@ -1,6 +1,6 @@
 //! Declaration settling, frame construction and retained scene caching.
 use crate::view::HostViewChild;
-use crate::{Adapter, BackendStats, FontAsset, HostView, rgb, transition};
+use crate::{Adapter, BackendStats, FontAsset, HostView, rgb};
 use peniko::Color;
 use plico::{Engine, Entity};
 use plico_renderer::{
@@ -96,7 +96,7 @@ pub struct Source<V: HostView> {
     pending: bool,
     text_generation: Option<usize>,
     viewport: Option<(f32, f32)>,
-    transition: transition::ThemeTransition,
+    transition: plico_renderer::theme_transition::ThemeTransition,
     declarations_reused: bool,
     frame_time: Instant,
     clock: Box<dyn plico::Clock>,
@@ -1397,7 +1397,7 @@ impl<V: HostView> FrameSource for Source<V> {
                 scene,
                 self.engine.theme(),
                 (width, height, scale),
-                self.frame_time,
+                self.frame_time.saturating_duration_since(self.clock_epoch),
             );
         }
     }
@@ -1595,6 +1595,35 @@ impl<V: HostView> FrameSource for Source<V> {
     }
     fn semantic_snapshot(&self) -> Option<Arc<plico_renderer::SemanticSnapshot>> {
         self.semantics_enabled.then(|| self.shared_semantics())
+    }
+
+    fn input_semantics(&self) -> Option<Arc<plico_renderer::SemanticSnapshot>> {
+        Some(self.shared_semantics())
+    }
+
+    fn pointer_target(
+        &self,
+        position: plico_renderer::Point,
+        button: plico_renderer::PointerButton,
+    ) -> Option<(u64, Option<u64>)> {
+        if button == plico_renderer::PointerButton::Secondary {
+            let hit = self
+                .adapter
+                .hit_secondary(&self.engine, position.x, position.y)?;
+            let owner =
+                crate::Adapter::context_menu_owner(&self.engine, hit).map(plico::Entity::raw);
+            return Some((hit.raw(), owner));
+        }
+        self.hit_test(position).map(|hit| (hit.raw(), None))
+    }
+
+    fn has_primary_pointer_capture(&self) -> bool {
+        self.adapter.pressed.is_some()
+            || self.adapter.has_collection_pointer_capture()
+            || self.adapter.has_table_pointer_capture()
+            || self.adapter.slider_drag.is_some()
+            || self.adapter.scrollbar_drag.is_some()
+            || self.adapter.backdrop_pressed.is_some()
     }
 
     fn embedded_view_for_semantic_focus(&self, target: u64) -> Option<plico::EmbeddedViewKey> {

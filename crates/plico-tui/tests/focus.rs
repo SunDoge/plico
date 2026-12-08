@@ -1,4 +1,5 @@
-use plico::{KeyEvent, KeyPhase, Modifiers, prelude::*};
+use plico::{KeyEvent, KeyPhase, Modifiers};
+use plico_tree::widgets::column;
 use plico_tui::TerminalUi;
 use ratatui::{Terminal, backend::TestBackend, widgets::Paragraph};
 
@@ -12,8 +13,8 @@ fn draw(
     let mut observations = Vec::new();
     terminal
         .draw(|frame| {
-            ui.draw(frame, |cx, widgets| {
-                column(cx).children(|cx| {
+            ui.draw(frame, |ui, widgets| {
+                column().show(ui, |ui| {
                     for (name, shown, disabled, height) in [
                         ("First", true, false, 1),
                         ("Disabled", true, true, 1),
@@ -22,9 +23,10 @@ fn draw(
                     ] {
                         if shown {
                             let slot = widgets.focusable(
-                                column(cx)
+                                ui,
+                                column()
                                     .key(name)
-                                    .height(height)
+                                    .height(height as f32)
                                     .shrink(0.)
                                     .disabled(disabled),
                             );

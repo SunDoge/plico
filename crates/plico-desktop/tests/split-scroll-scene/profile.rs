@@ -1,7 +1,7 @@
 use super::{Panes, wheel};
 use plico::VirtualClock;
-use plico_desktop::Source;
 use plico_renderer::{FrameSource, Point, Scene, TextContext, WheelDeltaMode};
+use plico_tree::TreeSource;
 use plico_wgpu::Renderer;
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
@@ -14,7 +14,7 @@ const SIZE: [u32; 2] = [1280, 800];
 #[ignore = "manual native GPU submission benchmark; not a CI speed threshold"]
 fn profile_split_scroll_scene_end_to_end() {
     let clock = VirtualClock::default();
-    let mut source = Source::with_clock(
+    let mut source = TreeSource::with_clock(
         Panes {
             alternate: false,
             widths: [540., 650.],
@@ -56,7 +56,6 @@ fn profile_split_scroll_scene_end_to_end() {
     eprintln!("split adapter {:?}", renderer.adapter_info());
 
     let mut hash = DefaultHasher::new();
-    let mut reference = Scene::new();
     let mut app = Vec::new();
     let mut submit = Vec::new();
     let mut complete = Vec::new();
@@ -89,18 +88,9 @@ fn profile_split_scroll_scene_end_to_end() {
             .unwrap();
         let complete_ms = start.elapsed().as_secs_f64() * 1000.;
         if frame < 48 {
-            plico_renderer::scene::build_presented_scene_scaled_layers(
-                &mut reference,
-                &[source.placed_nodes()],
-                &mut text,
-                SIZE[0],
-                SIZE[1],
-                peniko::Color::WHITE,
-                1.,
-            );
             let actual = renderer.render_scene(&scene, SIZE, [1.; 4], true).unwrap();
             let expected = oracle
-                .render_scene(&reference, SIZE, [1.; 4], false)
+                .render_scene(&scene.flattened(), SIZE, [1.; 4], false)
                 .unwrap();
             assert!(actual == expected, "split frame {frame}");
             actual.hash(&mut hash);

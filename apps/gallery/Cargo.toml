@@ -19,13 +19,14 @@ plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-
 plico.workspace = true
 plico-example-icons.workspace = true
 plico-sf-symbols = { path = "../../crates/plico-sf-symbols" }
-plico-permissionflow = { path = "../../crates/plico-permissionflow", features = ["ui"] }
-plico-video = { path = "../../crates/plico-video" }
+plico-video = { path = "../../crates/plico-video", features = ["ui"] }
 plico-audio = { path = "../../crates/plico-audio" }
 plico-i18n = { path = "../../crates/plico-i18n" }
 plico-markdown = { path = "../../crates/plico-markdown" }
+plico-motion.workspace = true
 plico-node-editor.workspace = true
 plico-dev.workspace = true
+plico-tree.workspace = true
 plico-wgpu = { path = "../../crates/plico-wgpu", optional = true }
 pollster = { version = "1.0", optional = true }
 serde = { workspace = true, features = ["derive"] }
@@ -34,7 +35,7 @@ serde = { workspace = true, features = ["derive"] }
 default = ["desktop"]
 inspector = []
 # Library-only integration lets backend tests choose their renderer explicitly.
-host = ["dep:plico-desktop", "dep:plico-renderer", "dep:ureq", "dep:plico-netimage", "dep:directories", "chrono/clock", "dep:usage-rs"]
+host = ["dep:plico-desktop", "dep:plico-renderer", "dep:ureq", "dep:plico-netimage", "dep:directories", "dep:usage-rs"]
 desktop = ["wgpu"]
 gstreamer = ["plico-video/gstreamer"]
 gstreamer-wgpu = ["gstreamer", "plico-video/gstreamer-wgpu"]
@@ -65,6 +66,7 @@ name = "diff_editor"
 required-features = ["desktop"]
 
 [dev-dependencies]
+peniko.workspace = true
 image = { workspace = true, features = ["gif"] }
 plico-renderer = { workspace = true }
 plico-shell = { workspace = true }
@@ -72,10 +74,6 @@ usage-rs = { workspace = true }
 snafu = { workspace = true }
 serde_json = { workspace = true }
 wgpu.workspace = true
-
-[[test]]
-name = "game2048"
-required-features = ["desktop"]
 
 [[example]]
 name = "motion_probe"
@@ -94,6 +92,7 @@ name = "code_editor"
 required-features = ["host"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+plico-permissionflow = { path = "../../crates/plico-permissionflow", features = ["ui"] }
 plico-editor = { path = "../../crates/plico-editor" }
 
 [[example]]

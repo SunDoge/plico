@@ -56,7 +56,7 @@ fn main() {
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("component_previews.rs");
     fs::write(
         output,
-        format!("{modules}\nconst PREVIEWS: &[(&str, PreviewFn)] = &[\n{entries}];\nconst LABELS: &[&str] = &{labels:?};\n"),
+        format!("{modules}\nconst PREVIEWS: &[(&str, TreePreviewFn)] = &[\n{entries}];\nconst LABELS: &[&str] = &{labels:?};\n"),
     )
     .expect("write Gallery preview registry");
 }

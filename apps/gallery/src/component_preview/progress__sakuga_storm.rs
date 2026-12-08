@@ -1,7 +1,8 @@
-//! A storm cloud follows loading and bursts at completion.
+//! A progress bar with storm VFX.
 //! @name Sakuga VFX
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-pub(super) fn preview(cx: &mut UiContext) {
-    crate::sakuga::storm_progress(cx);
+#[component]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.component(crate::sakuga::retained_progress_demo);
 }

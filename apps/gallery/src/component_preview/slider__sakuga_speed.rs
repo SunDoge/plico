@@ -1,7 +1,8 @@
-//! A spring-loaded slider with clouds and a release slash.
+//! A slider with speed lines.
 //! @name Sakuga VFX
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-pub(super) fn preview(cx: &mut UiContext) {
-    crate::sakuga::slider_demo(cx);
+#[component]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.component(crate::sakuga::retained_slider_demo);
 }

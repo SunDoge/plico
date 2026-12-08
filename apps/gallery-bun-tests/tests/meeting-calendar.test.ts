@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { button, target } from "./fixtures";
 
 test.each([400, 710])("meeting and due date remain independent at %ipx", width => {
-  const ui = mountPreview("calendar--meeting");
+  const ui = mountRetainedPreview("calendar--meeting");
   ui.resize(width, 640);
   expect(ui.hasText("2026-10-15 at 09:30")).toBe(true);
   ui.click(button("2026-10-16"));

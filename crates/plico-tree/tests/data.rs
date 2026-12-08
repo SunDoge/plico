@@ -36,19 +36,28 @@ impl TreeView for DataApp {
                 counter.set(counter.get() + 1);
                 fmt!("Row #{i}").show(ui);
             });
-            meter(ui, "Disk", 0.72, 0.6, 0.85);
+            meter(
+                ui,
+                "Disk",
+                0.72,
+                0. ..=1.,
+                MeterLevels {
+                    warning: Some(0.6),
+                    critical: Some(0.85),
+                },
+            );
             row().gap(12.).align(Align::Center).show(ui, |ui| {
                 progress_ring(ui, 0.65, 36.);
                 spinner(ui, 28.);
-                ruby_text(ui, "漢字", "かんじ");
+                ruby_text("漢字").annotation("かんじ").show(ui);
             });
             rating(ui, "Score", &mut self.rating_val, 5);
             pagination(ui, &mut self.page, 5);
             if link(ui, "Documentation") {
                 self.link_clicked = true;
             }
-            fieldset(ui, "Metadata", |ui| {
-                property_field(ui, "Engine", "plico-tree");
+            fieldset("Metadata").show(ui, |ui| {
+                property_field("Engine", "plico-tree").show(ui);
             });
             settings_section(ui, "Appearance", Some("Theme preferences"), |ui| {
                 settings_row(ui, "Dark mode", Some("Use dark palette"), |ui| {
@@ -77,11 +86,16 @@ fn data_and_indicator_family_including_100k_virtual_list_works() {
     );
 
     // Rating
-    t.click("Score 5 star");
+    let [left, top, right, bottom] = t
+        .semantics()
+        .node_by_role(plico_renderer::SemanticRole::Slider, "Score", None)
+        .unwrap()
+        .bounds;
+    t.click_point(right - (right - left) / 10., (top + bottom) * 0.5);
     assert_eq!(t.view().rating_val, 5);
 
     // Pagination
-    t.click("Next");
+    t.click("Next page");
     assert_eq!(t.view().page, 2);
 
     // Link
@@ -97,4 +111,51 @@ fn data_and_indicator_family_including_100k_virtual_list_works() {
     t.click("crates");
     assert!(t.view().outline_open);
     assert!(t.has_text("plico-tree-child"));
+}
+
+#[test]
+fn pagination_keeps_the_active_page_and_endpoints_for_the_largest_count() {
+    struct Pages(usize);
+    impl TreeView for Pages {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            if pagination(ui, &mut self.0, usize::MAX) {
+                ui.request_rebuild();
+            }
+        }
+    }
+    let current = usize::MAX - 1;
+    let mut ui = TreeTester::with_viewport(Pages(current), Size::new(900., 300.));
+    let snapshot = ui.semantics();
+    let pages: Vec<_> = snapshot
+        .nodes
+        .iter()
+        .filter(|node| {
+            node.label
+                .as_deref()
+                .is_some_and(|label| label.starts_with("Page "))
+        })
+        .collect();
+    assert!(pages.len() <= 5);
+    assert!(
+        pages
+            .iter()
+            .any(|node| node.label.as_deref() == Some("Page 1"))
+    );
+    let label = format!("Page {current}");
+    let active = pages
+        .iter()
+        .find(|node| node.label.as_deref() == Some(label.as_str()))
+        .unwrap();
+    assert_eq!(
+        active.states.current,
+        Some(plico_renderer::SemanticCurrent::Page)
+    );
+    ui.click("Next page");
+    assert_eq!(ui.view().0, usize::MAX);
+    assert!(
+        ui.semantics()
+            .node_by_role(plico_renderer::SemanticRole::Button, "Next page", None)
+            .unwrap()
+            .disabled
+    );
 }

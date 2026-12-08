@@ -1,12 +1,8 @@
 # plico-desktop
 
-Plico immediate 声明模型的真实后端适配：Engine 声明和失效 journal 连接到
-Taffy 布局、Parley 文字、Vello 绘制与原生窗口。依赖的 plico-renderer、
-plico-shell、plico-motion 均在本仓库维护，不要求原 Wabou checkout。
-
-应用可通过 `run(app, title)` 静态启动实现 plico_dev::App 的业务结构体，
-或用 Source / View 组合自定义宿主。开发模式重新编译并重启同一个普通 executable；
-桌面动态模块宿主已经移除。
+Plico 的原生桌面宿主接收 `TreeSource`，通过 wgpu 绘制保留场景。
+应用使用 `run_tree(view, options)` 启动实现 `TreeView` 的业务结构体。
+高级宿主可以把自定义帧源传给 `run_source`。开发模式重新编译并重启应用。
 
 ```sh
 cargo run -p gallery

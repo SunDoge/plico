@@ -1,11 +1,11 @@
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
-use plico::prelude::*;
-use plico_desktop::{HostView, Source};
-use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticRole, TextContext, UiEvent,
-};
 use std::time::Duration;
+
+use plico::PinnedRect;
+use plico_renderer::{PaintCommand, Point, SemanticRole};
+use plico_tree::{Size, TreeTester, prelude::*};
+
+const MOTION: Animation = Animation::tween(Duration::from_millis(240), Easing::Linear);
+
 struct Demo {
     x: f32,
     scale: f32,
@@ -14,7 +14,9 @@ struct Demo {
     clicks: usize,
     clip: bool,
     noise: usize,
+    collapsed: bool,
 }
+
 impl Default for Demo {
     fn default() -> Self {
         Self {
@@ -25,277 +27,246 @@ impl Default for Demo {
             clicks: 0,
             clip: false,
             noise: 0,
+            collapsed: false,
         }
     }
 }
-impl HostView for Demo {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
+
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         self.calls += 1;
-        column(cx)
-            .width(180.)
-            .height(100.)
-            .clip(self.clip)
-            .children(|cx| {
-                column(cx)
+        column().size_full().align(Align::Start).show(ui, |ui| {
+            column().size(180., 100.).clip(self.clip).show(ui, |ui| {
+                column()
                     .absolute(40., 20.)
-                    .width(80.)
-                    .height(40.)
+                    .size(80., 40.)
                     .translate(self.x, 0.)
-                    .scale(self.scale, self.scale)
+                    .scale(self.scale)
                     .opacity(self.opacity)
-                    .motion(Motion::Smooth)
-                    .children(|cx| {
-                        if button(cx).text("Target").width(80.).height(40.).clicked() {
+                    .show_animated(ui, MOTION, |ui| {
+                        if self.collapsed {
+                            column().height(0.).clip(true).shrink(0.).show(ui, |ui| {
+                                box_()
+                                    .size(5., 12.)
+                                    .background(Color::Literal(0xe21467))
+                                    .show(ui);
+                            });
+                        }
+                        if button("Target").size(80., 40.).show(ui).clicked() {
                             self.clicks += 1;
                         }
                     });
                 for i in 0..self.noise {
-                    text(cx, "Unchanged").key(i as u64);
+                    text("Unchanged").key(i).show(ui);
                 }
-            })
+            });
+        });
     }
 }
-fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
-    pointer_events::event(
-        phase,
-        Point { x, y },
-        Some(PointerButton::Primary),
-        if phase == PointerPhase::Down { 1 } else { 0 },
-        Modifiers::empty(),
-    )
+
+fn tester<A: TreeView>(view: A) -> TreeTester<A> {
+    TreeTester::with_viewport(view, Size::new(400., 200.))
 }
+
+fn bounds<A: TreeView>(ui: &TreeTester<A>, label: &str) -> [f32; 4] {
+    ui.semantics()
+        .node_by_role(SemanticRole::Button, label, None)
+        .unwrap()
+        .bounds
+}
+
 #[test]
 fn host_motion_updates_nested_paint_hits_and_semantics_without_layout_or_declaration() {
-    let clock = plico::VirtualClock::default();
-    let mut s = Source::with_clock(Demo::default(), clock.clone());
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 200);
-    s.update(|view| {
+    let mut ui = tester(Demo::default());
+    assert_eq!(bounds(&ui, "Target"), [40., 20., 120., 60.]);
+    ui.source.update(|view| {
         view.x = 100.;
         view.scale = 2.;
     });
-    s.build_frame(&mut tcx, 400, 200);
-    let calls = s.view().calls;
-    clock.advance(Duration::from_millis(120)).unwrap();
-    s.build_frame(&mut tcx, 400, 200);
-    assert_eq!(s.view().calls, calls);
-    assert_eq!(s.frame_diagnostics().backend.layout_runs, 0);
-    assert_eq!(s.frame_diagnostics().backend.text_measure_invalidations, 0);
-    assert_eq!(s.frame_diagnostics().backend.style_writes, 0);
-    assert_eq!(s.frame_diagnostics().backend.flatten_visits, 0);
-    let tree = s.semantics();
-    let bounds = tree
-        .node_by_role(SemanticRole::Button, "Target", None)
-        .unwrap()
-        .bounds;
-    assert!((bounds[0] - 70.).abs() < 0.01, "{bounds:?}");
-    assert!((bounds[2] - 190.).abs() < 0.01);
-    // Presented area, outside the button's unchanged layout rectangle.
-    s.handle_event(pointer(PointerPhase::Down, 170., 40.));
-    s.handle_event(pointer(PointerPhase::Up, 170., 40.));
-    s.build_frame(&mut tcx, 400, 200);
-    assert_eq!(s.view().clicks, 1);
-    // The click also starts the theme's button interaction animation.
-    clock
-        .advance(Duration::from_millis(
-            u64::from(s.theme().metrics.interaction_ms).max(120),
-        ))
-        .unwrap();
-    s.build_frame(&mut tcx, 400, 200);
-    assert!(!s.has_anim());
+    ui.frame();
+    let calls = ui.view().calls;
+    ui.advance(Duration::from_millis(120));
+    assert_eq!(ui.view().calls, calls);
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+    assert_eq!(bounds(&ui, "Target"), [70., 10., 190., 70.]);
+    assert!(ui.scene.flattened().commands.iter().any(|command| {
+        matches!(command, PaintCommand::Fill { transform, .. } if transform.as_coeffs()[0] == 1.5 && transform.as_coeffs()[4] == 70.)
+    }));
+    ui.click_point(170., 40.);
+    assert_eq!(ui.view().clicks, 1);
+    ui.advance(Duration::from_millis(240));
+    assert!(!ui.frame_pending());
 }
+
 #[test]
 fn transformed_children_obey_ancestor_clip_and_zero_scale_is_not_hittable() {
-    let clock = plico::VirtualClock::default();
-    let mut s = Source::with_clock(
-        Demo {
-            clip: true,
-            ..Demo::default()
-        },
-        clock.clone(),
-    );
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 200);
-    s.update(|view| view.x = 150.);
-    s.build_frame(&mut tcx, 400, 200);
-    clock.advance(Duration::from_millis(240)).unwrap();
-    s.build_frame(&mut tcx, 400, 200);
-    s.handle_event(pointer(PointerPhase::Down, 210., 40.));
-    s.handle_event(pointer(PointerPhase::Up, 210., 40.));
-    s.build_frame(&mut tcx, 400, 200);
-    assert_eq!(s.view().clicks, 0);
-    s.update(|view| {
+    let mut ui = tester(Demo {
+        clip: true,
+        ..Demo::default()
+    });
+    ui.source.update(|view| view.x = 150.);
+    ui.frame();
+    ui.advance(Duration::from_millis(240));
+    assert!(ui.source.hit_test(Point { x: 210., y: 40. }).is_none());
+    ui.click_point(210., 40.);
+    assert_eq!(ui.view().clicks, 0);
+
+    ui.source.update(|view| {
         view.clip = false;
         view.scale = 0.;
     });
-    s.build_frame(&mut tcx, 400, 200);
-    clock.advance(Duration::from_millis(240)).unwrap();
-    s.build_frame(&mut tcx, 400, 200);
-    s.handle_event(pointer(PointerPhase::Down, 230., 40.));
-    s.handle_event(pointer(PointerPhase::Up, 230., 40.));
-    s.build_frame(&mut tcx, 400, 200);
-    assert_eq!(s.view().clicks, 0);
+    ui.frame();
+    ui.advance(Duration::from_millis(240));
+    assert!(ui.source.hit_test(Point { x: 230., y: 40. }).is_none());
+    assert!(ui.scene.flattened().commands.iter().all(|command| {
+        !matches!(
+            command,
+            PaintCommand::GlyphRun { .. } | PaintCommand::Paragraph { .. }
+        )
+    }));
+    assert_eq!(ui.view().clicks, 0);
+
+    ui.source.update(|view| {
+        view.x = 0.;
+        view.scale = 1.;
+    });
+    ui.frame();
+    ui.advance(Duration::from_millis(240));
+    ui.click_point(80., 40.);
+    assert_eq!(ui.view().clicks, 1);
 }
 
 #[derive(Default)]
 struct SemanticOnly {
     selected: bool,
 }
-impl HostView for SemanticOnly {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
-        button_base(cx, "Choice")
+
+impl TreeView for SemanticOnly {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        button_base("Choice")
             .selected(self.selected)
-            .children(|cx| {
-                text(cx, "Choice");
+            .show_children(ui, |ui| {
+                text("Choice").show(ui);
             });
     }
 }
+
 #[test]
 fn semantic_only_change_does_not_write_paint_or_layout() {
-    let mut s = Source::new(SemanticOnly::default());
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 200);
-    s.update(|view| view.selected = true);
-    s.build_frame(&mut tcx, 400, 200);
-    assert_eq!(s.frame_diagnostics().backend.paint_writes, 0);
-    assert_eq!(s.frame_diagnostics().backend.layout_runs, 0);
-    assert_eq!(s.frame_diagnostics().backend.flatten_visits, 0);
-    assert!(
-        s.semantics()
-            .node_by_role(SemanticRole::Button, "Choice", None)
-            .unwrap()
-            .states
-            .selected
-            .unwrap()
-    );
+    let mut ui = tester(SemanticOnly::default());
+    let before = ui.scene.clone();
+    ui.source.update(|view| view.selected = true);
+    ui.frame();
+    assert_eq!(ui.source.tree.last_paint_runs(), 0);
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+    assert_eq!(ui.source.tree.last_placement_visits(), 0);
+    assert_eq!(before.commands, ui.scene.commands);
+    assert_eq!(ui.find("Choice").unwrap().states.selected, Some(true));
 }
 
 #[test]
 fn a_small_transform_only_updates_its_subtree_among_many_static_nodes() {
-    let clock = plico::VirtualClock::default();
-    let mut s = Source::with_clock(
-        Demo {
-            noise: 1000,
-            ..Demo::default()
-        },
-        clock.clone(),
-    );
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 200);
-    s.update(|view| view.x = 100.);
-    s.build_frame(&mut tcx, 400, 200);
-    clock.advance(Duration::from_millis(120)).unwrap();
-    s.build_frame(&mut tcx, 400, 200);
-    // Animated container, button container, and its text content.
-    assert_eq!(s.frame_diagnostics().backend.presentation_visits, 3);
-    assert_eq!(s.frame_diagnostics().backend.layout_runs, 0);
-    assert_eq!(s.frame_diagnostics().backend.flatten_visits, 0);
+    let mut ui = tester(Demo {
+        noise: 1000,
+        ..Demo::default()
+    });
+    ui.source.update(|view| view.x = 100.);
+    ui.frame();
+    ui.advance(Duration::from_millis(120));
+    // The moving container and its button. The button paints its own label.
+    assert_eq!(ui.source.tree.last_placement_visits(), 2);
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+    assert_eq!(bounds(&ui, "Target"), [90., 20., 170., 60.]);
 }
 
-#[derive(Default)]
-struct CollapsedChild {
-    x: f32,
-    opacity: f32,
-}
-impl HostView for CollapsedChild {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx)
-            .width(200.)
-            .height(100.)
-            .translate(self.x, 0.)
-            .opacity(self.opacity)
-            .motion(Motion::Smooth)
-            .children(|cx| {
-                column(cx).height(0.).clip(true).shrink(0.).children(|cx| {
-                    text(cx, "Clipped descendant");
-                });
-                button(cx).text("Visible sibling");
-            })
-    }
-}
 #[test]
-fn presentation_motion_only_visits_placed_nodes_when_children_are_collapsed() {
-    let clock = plico::VirtualClock::default();
-    let mut s = Source::with_clock(
-        CollapsedChild {
-            opacity: 1.,
-            ..Default::default()
-        },
-        clock.clone(),
-    );
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 200);
-    assert!(
-        !s.placed_nodes()
-            .iter()
-            .any(|p| p.paint.text.as_deref() == Some("Clipped descendant"))
-    );
-    let sibling = s
-        .placed_nodes()
-        .iter()
-        .find(|p| p.paint.text.as_deref() == Some("Visible sibling"))
-        .unwrap()
-        .node_id;
-    let old = s.visual_bounds(sibling).unwrap();
-    s.update(|view| {
+fn presentation_motion_skips_paint_for_descendants_of_an_empty_clip() {
+    let mut ui = tester(Demo {
+        collapsed: true,
+        ..Demo::default()
+    });
+    let old = bounds(&ui, "Target");
+    let mark = plico_tree::style::resolve_color(ui.source.tree.theme(), Color::Literal(0xe21467));
+    assert!(!ui.scene.flattened().commands.iter().any(|command| {
+        matches!(command, PaintCommand::Fill { brush: peniko::Brush::Solid(color), .. } if *color == mark)
+    }));
+    ui.source.update(|view| {
         view.x = 80.;
         view.opacity = 0.5;
     });
-    s.build_frame(&mut tcx, 400, 200);
-    clock.advance(Duration::from_millis(120)).unwrap();
-    s.build_frame(&mut tcx, 400, 200);
-    let moved = s.visual_bounds(sibling).unwrap();
-    assert!(moved[0] > old[0] && moved[0] < old[0] + 80.);
-    assert_eq!(s.frame_diagnostics().backend.layout_runs, 0);
-    assert_eq!(s.frame_diagnostics().backend.flatten_visits, 0);
-    clock.advance(Duration::from_millis(120)).unwrap();
-    s.build_frame(&mut tcx, 400, 200);
-    assert!((s.visual_bounds(sibling).unwrap()[0] - old[0] - 80.).abs() < 0.01);
-    assert!(!s.has_anim());
+    ui.frame();
+    ui.advance(Duration::from_millis(120));
+    assert_eq!(bounds(&ui, "Target")[0], old[0] + 40.);
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+    assert_eq!(ui.source.tree.last_placement_visits(), 4);
+    ui.advance(Duration::from_millis(120));
+    assert_eq!(bounds(&ui, "Target")[0], old[0] + 80.);
+    assert!(!ui.frame_pending());
 }
 
 #[test]
 fn pinned_rect_preserves_layout_while_advancing_fractionally() {
     const REST: [f32; 4] = [40.25, 20.5, 80., 40.];
 
-    struct Demo([f32; 4]);
-    impl HostView for Demo {
-        #[component]
-        fn show(&mut self, cx: &mut UiContext) {
-            column(cx).width(400.).height(200.).children(|cx| {
-                column(cx)
+    struct Pinned([f32; 4]);
+    impl TreeView for Pinned {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().size_full().show(ui, |ui| {
+                column()
                     .pinned_rect(PinnedRect::new(REST, self.0).unwrap())
-                    .children(|cx| {
-                        button(cx).text("Pinned target").width(80.).height(40.);
+                    .show(ui, |ui| {
+                        button("Pinned target").size(80., 40.).show(ui);
                     });
             });
         }
     }
 
-    let mut source = Source::new(Demo(REST));
-    let mut text = TextContext::new();
-    source.build_frame(&mut text, 400, 200);
-    let rest_bounds = source
-        .semantics()
-        .node_by_role(SemanticRole::Button, "Pinned target", None)
-        .unwrap()
-        .bounds;
+    let mut ui = tester(Pinned(REST));
+    let rest = bounds(&ui, "Pinned target");
     for shown in [[40.5, 20.625, 100., 50.], [40.625, 20.75, 90., 45.], REST] {
-        source.update(|view| view.0 = shown);
-        source.build_frame(&mut text, 400, 200);
-        assert_eq!(source.frame_diagnostics().backend.layout_runs, 0);
-        let bounds = source
-            .semantics()
-            .node_by_role(SemanticRole::Button, "Pinned target", None)
-            .unwrap()
-            .bounds;
-        // Carry the fractional displacement relative to the actual snapped
-        // layout origin. The final sample must exactly recover that origin.
-        let left = rest_bounds[0] + shown[0] - REST[0];
-        let top = rest_bounds[1] + shown[1] - REST[1];
-        assert_eq!(bounds, [left, top, left + shown[2], top + shown[3]]);
+        ui.source.update(|view| view.0 = shown);
+        ui.frame();
+        assert_eq!(ui.source.tree.last_layout_runs(), 0);
+        let left = rest[0] + shown[0] - REST[0];
+        let top = rest[1] + shown[1] - REST[1];
+        assert_eq!(
+            bounds(&ui, "Pinned target"),
+            [left, top, left + shown[2], top + shown[3]]
+        );
     }
+}
+
+#[test]
+fn nested_moving_roots_update_their_shared_subtree_once() {
+    #[derive(Default)]
+    struct Nested(bool);
+    impl TreeView for Nested {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let amount = if self.0 { 1. } else { 0. };
+            column().size_full().show(ui, |ui| {
+                column()
+                    .absolute(10., 20.)
+                    .size(160., 80.)
+                    .translate(80. * amount, 0.)
+                    .show_animated(ui, MOTION, |ui| {
+                        column()
+                            .absolute(8., 12.)
+                            .size(80., 40.)
+                            .translate(40. * amount, 0.)
+                            .show_animated(ui, MOTION, |ui| {
+                                button("Nested").size(80., 40.).show(ui);
+                            });
+                    });
+            });
+        }
+    }
+
+    let mut ui = tester(Nested::default());
+    let start = bounds(&ui, "Nested");
+    ui.source.update(|view| view.0 = true);
+    ui.frame();
+    ui.advance(Duration::from_millis(120));
+    assert_eq!(bounds(&ui, "Nested")[0], start[0] + 60.);
+    assert_eq!(ui.source.tree.last_placement_visits(), 3);
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
 }

@@ -1,7 +1,8 @@
 //! A confirmation button with an anime impact burst.
 //! @name Sakuga VFX
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-pub(super) fn preview(cx: &mut UiContext) {
-    crate::sakuga::impact_demo(cx);
+#[component]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.component(crate::sakuga::retained_impact_demo);
 }

@@ -658,10 +658,12 @@ impl SceneDamageTracker {
                         self.regions.add(DamageRegion::Full);
                         self.nonlocal = true;
                     }
-                    let r = transform.transform_rect_bbox(path.bounding_box());
-                    let layer_clip = clip.map_or(r, |outer| outer.intersect(r));
+                    let layer_clip = path.as_ref().map_or(clip, |path| {
+                        let r = transform.transform_rect_bbox(path.bounding_box());
+                        Some(clip.map_or(r, |outer| outer.intersect(r)))
+                    });
                     let bounds = group.map_or_else(
-                        || clip_region(Some(layer_clip)),
+                        || clip_region(layer_clip),
                         |(_, output)| {
                             if output.width() <= 0. || output.height() <= 0. {
                                 DamageRegion::Empty
@@ -673,8 +675,9 @@ impl SceneDamageTracker {
                     let atomic =
                         (isolated_gaussian || group.is_some()).then_some((changes, bounds));
                     clips.push((clip, atomic));
-                    clip =
-                        Some(group.map_or(layer_clip, |(_, output)| output.intersect(layer_clip)));
+                    clip = group.map_or(layer_clip, |(_, output)| {
+                        Some(layer_clip.map_or(output, |bounds| output.intersect(bounds)))
+                    });
                     bounds
                 }
                 PaintCommand::PushClip {

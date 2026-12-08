@@ -2,16 +2,14 @@
 name = "plico-desktop"
 version.workspace = true
 edition.workspace = true
-description = "Desktop window host and development CLI for the Plico runtime"
+description = "Desktop window host and capture tools for Plico Tree"
 
 [dependencies]
 peniko.workspace = true
-plico-runtime = { path = "../plico-runtime" }
 plico-app-host.workspace = true
 plico.workspace = true
 plico-tree.workspace = true
 plico-renderer.workspace = true
-plico-dev.workspace = true
 serde_json.workspace = true
 serde = { workspace = true, features = ["derive"] }
 snafu.workspace = true
@@ -44,10 +42,14 @@ recording = ["wgpu", "plico-shell/recording"]
 linux-bundled-freetype = ["wgpu", "plico-wgpu/linux-bundled-freetype"]
 default = ["wgpu"]
 profiling = [
-    "plico-runtime/profiling",
     "plico-renderer/profiling",
     "plico-shell/profiling",
+    "plico-tree/profiling",
 ]
+
+[[example]]
+name = "trace_span"
+required-features = ["profiling"]
 
 [[example]]
 name = "flatten_profile"

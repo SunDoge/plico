@@ -1,11 +1,13 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-#[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    row(cx).gap(8).wrap(true).justify(Justify::Center) + |cx| {
-        badge(cx, "Draft");
-        badge_tone(cx, "Synced", Tone::Success);
-        badge_tone(cx, "Review", Tone::Warning);
-    };
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    row()
+        .gap(8.)
+        .wrap(true)
+        .justify(Justify::Center)
+        .show(ui, |ui| {
+            badge(ui, "Draft", Tone::Neutral);
+            badge(ui, "Synced", Tone::Success);
+            badge(ui, "Review", Tone::Warning);
+        });
 }

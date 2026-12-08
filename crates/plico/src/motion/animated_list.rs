@@ -25,7 +25,7 @@ struct Item {
     live: bool,
 }
 
-struct ListState<K> {
+pub struct ListState<K> {
     mounted: bool,
     items: HashMap<K, Item>,
     order: Vec<K>,
@@ -46,7 +46,11 @@ impl<K> Default for ListState<K> {
 }
 
 impl<K: Copy + Eq + Hash> ListState<K> {
-    fn sample(
+    pub fn frames(&self) -> &[ListItemFrame<K>] {
+        &self.frames
+    }
+
+    pub fn sample(
         &mut self,
         targets: impl IntoIterator<Item = (K, f32)>,
         now: Duration,

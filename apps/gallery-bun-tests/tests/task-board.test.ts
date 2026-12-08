@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { drag } from "../support/interaction";
 
 test("tasks move between columns, with Escape and outside releases preserving placement", () => {
-  const ui = mountPreview("drag-area--task-board");
+  const ui = mountRetainedPreview("drag-area--task-board");
   ui.resize(640, 400);
   ui.settle();
   const point = (label: string) => centerOf(ui.placedTextBounds(label));
@@ -23,7 +23,7 @@ test("tasks move between columns, with Escape and outside releases preserving pl
 });
 
 test.each([360, 640])("an empty task column accepts a drop at %ipx", width => {
-  const ui = mountPreview("drag-area--task-board");
+  const ui = mountRetainedPreview("drag-area--task-board");
   ui.resize(width, 440);
   ui.settle();
   const point = (text: string) => centerOf(ui.placedTextBounds(text));

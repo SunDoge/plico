@@ -1,46 +1,47 @@
 #![cfg(feature = "wgpu")]
-use plico::prelude::*;
 use plico_desktop::{
-    CaptureSession, HostView,
+    CaptureSession,
     recipe::{RecipeMode, RecipePlan},
 };
+use plico_tree::prelude::*;
 use serde_json::{Value, json};
 use std::{cell::Cell, rc::Rc};
 
 struct Demo {
     count: u64,
-    now: u128,
-    input: plico::TextBuffer,
+    input: String,
     secret: plico::TextBuffer,
 }
-impl HostView for Demo {
-    fn set_frame_time(&mut self, time: plico::FrameTime) {
-        self.now = time.now.as_millis();
-    }
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx)
-            .width_percent(100.)
-            .height_percent(100.)
+
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        ui.request_animation_frame();
+        let now = ui.now().as_millis();
+        column()
+            .size_full()
             .background(Color::Literal(0xffffff))
-            .children(|cx| {
-                text!(cx, "Count {} time {}", self.count, self.now);
-                if button(cx).text("Increment").clicked() {
+            .show(ui, |ui| {
+                text(format!("Count {} time {now}", self.count)).show(ui);
+                if button("Increment").show(ui).clicked() {
                     self.count += 1;
+                    ui.request_rebuild();
                 }
-                text_input(cx, "Search", &self.input).width(220.);
-                text_input(cx, "Password", &self.secret).width(220.);
+                text_input("Search", &mut self.input).width(220.).show(ui);
+                password_input("Password", &self.secret)
+                    .width(220.)
+                    .show(ui);
             });
     }
 }
+
 fn create(state: Value) -> Demo {
     Demo {
         count: state["count"].as_u64().unwrap_or(0),
-        now: 0,
-        input: plico::TextBuffer::new(),
+        input: String::new(),
         secret: plico::TextBuffer::secret(),
     }
 }
+
 fn step(operation: Value) -> Value {
     json!({"source":{"file":"test.ts","line":12,"column":3},"flow":["shared-flow"],"operation":operation})
 }

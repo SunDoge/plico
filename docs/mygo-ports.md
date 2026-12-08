@@ -21,6 +21,69 @@ Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键�
 来源为 MyGO `2b2ff53d`，原始 SVG、动画关键帧与时序来自 loading.dev。
 [MyGO 许可证](../licenses/MyGo-MIT.txt) · [loading.dev 版权声明](../licenses/Loading-dev-MIT.md) · [GPU 回归](../apps/gallery-bun-tests/gpu/loading-indicators.test.ts)
 
+## Retained 菜单与拆分按钮
+
+`plico_tree::widgets::split_button(label, open).show(ui, items)` 将主操作和菜单箭头
+放在同一个控件面内。下拉菜单以箭头为锚点，打开时不参与父布局。两个操作段共用一个
+Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 Alt+↓ 打开菜单。
+绘制菜单支持 Unicode 前缀、连续按同一字母循环，以及输入中的空格与空闲时确认之间的区分。
+
+行为参考 MyGO `e577a4d7` 的 `ui/splitbutton.go` 与 `ui/popovermenu.go`。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [键盘与布局测试](../crates/plico-tree/tests/overlays.rs)
+
+## Retained 多级菜单
+
+`plico_tree::widgets::menu(label, open).show(ui, items)` 接收带稳定 ID 的菜单项，
+支持普通命令、勾选、单选、分隔线、图标和嵌套子菜单。同级的勾选列和图标列独立对齐，
+子菜单按自身内容决定留出哪些列。鼠标经过相邻行驶向子菜单时，框架沿用 MyGO 的
+300 ms 判定窗口。方向键按阅读方向进出层级，Escape 关闭当前层，Tab 退出整组菜单。
+
+行为参考 MyGO `e577a4d7` 的 `ui/menu.go` 和 `ui/popovermenu.go`。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [键盘和指针测试](../crates/plico-tree/tests/menu.rs) · [Gallery 行布局测试](../apps/gallery-bun-tests/tests/card-menu.test.ts)
+
+## Retained 右键菜单
+
+`context_menu(label).show(ui, target, items, children)` 使用与 `menu` 相同的
+`MenuItem` 定义。鼠标右键以指针位置打开菜单，macOS 也支持 Control-click。
+菜单键和 Shift+F10 从焦点所在的目标下方打开，关闭后恢复触发前的焦点。
+菜单项的快捷键只在对应目标或其后代获得焦点时有效，禁用命令不会注册快捷键。
+
+触发与定位参考 MyGO `e577a4d7` 的 `ui/popovermenu.go` 和 `ui/input.go`。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [指针与焦点测试](../crates/plico-tree/tests/context_menu.rs) · [Gallery 卡片交互测试](../apps/gallery-bun-tests/tests/card-menu.test.ts)
+
+## Retained 工具栏
+
+`plico_tree::widgets::toolbar().show(ui, |ui| …)` 根据控件的固有宽度保留能放下的
+前缀，其余命令投影到工具栏末端的 More 菜单。操作仍交给原控件，缩放窗口时保留控件 ID
+和绑定状态。普通操作、开关和分段选择可从 More 触发，隐藏的菜单按钮从 More 打开自己的菜单。
+可以用 `.wrap(true)` 保留全部控件并换行。整个工具栏占一个 Tab 停靠点，方向键可以跨过
+拆分按钮和控件组。
+
+布局和键盘行为参考 MyGO `e577a4d7` 的 `ui/toolbar.go` 与 `ui/focusgroup.go`。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [Gallery 交互测试](../apps/gallery-bun-tests/tests/toolbar-layout.test.ts)
+
+## Retained 折叠区与手风琴
+
+`collapsible(label, open).show(ui, …)` 和 `accordion_item(label, open).show(ui, …)`
+使用同一套 200 ms 展开动画。面板按完整内容测量，动画期间逐帧裁剪；反向切换继承当前高度，
+减弱动态效果时直接落位。手风琴的方向键、Home 与 End 只在标题间移动，Tab 仍可进入已打开的面板。
+
+参考 MyGO `e577a4d7` 的 `ui/collapsible.go`。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [布局和焦点测试](../crates/plico-tree/tests/disclosure.rs)
+
+## Retained 分栏与单选组
+
+`split_pane(size).show(ui, first, second)` 在分隔线上方提供可拖动的手柄，
+支持横向、纵向、RTL、固定尺寸、百分比和分别限制两栏。分隔线在两栏之间接收 Tab 焦点，
+方向键和无障碍数值操作使用同一份实际容器尺寸。缩小窗口会限制显示尺寸，扩大后恢复应用原先请求的值。
+旧版与新版共用尺寸计算。
+
+`radio_group(value, labels)` 共用分段控件的键盘导航和禁用项处理，默认纵向。
+独立的 `choice(label, value, option)` 则公开按钮的选中状态。
+
+分栏和单选行为参考 MyGO `e577a4d7` 的 `ui/split.go`、`ui/toggle.go` 和 `ui/widgets.go`。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [分栏测试](../crates/plico-tree/tests/split_pane.rs) · [Gallery 交互测试](../apps/gallery-bun-tests/tests/retained-layout.test.ts)
+
 ## 已有实现
 
 [反馈与数值控件规格](mygo-indicators.md)记录六个控件的 MyGO 源码契约和整批验收项。
@@ -91,7 +154,7 @@ Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键�
 | Outline | `outline` / `outline_table` | 层级虚拟化、展开、列布局和行多选。Outline、OutlineTable 和 DataTable 支持组合键点击、范围伸缩及独立移动键盘焦点。翻页按实际视口与行高定位并跳过分组标题。Linux X11 已验证 Ctrl/Shift 点击后的 AT-SPI 选中集合。[跨控件回归](../apps/gallery-bun-tests/tests/collection-multiselect.test.ts) |
 | Command Palette | `command_palette` | 支持按标题和关键词多词模糊匹配，方向键和翻页键跳过禁用项。列表按视口构建。字号变化时选中行移到视口顶部，到达列表末尾时保持底部对齐。关闭后恢复触发控件焦点。[交互回归](../apps/gallery-bun-tests/tests/command-palette.test.ts) |
 | Chart | `plico::chart` / `plot` | 标度、坐标轴、绘制命令、指针与键盘选择。`Time::nice` 按日历边界向外取整，支持倒序和本地时区。组件浏览器提供月销售柱图、实时曲线、堆叠面积、散点、圆环、延迟和对称对数七个独立入口，与 Gallery 图表页共用实现。[图表交互回归](../apps/gallery-bun-tests/tests/chart-family.test.ts)。Gallery 的三路实时波形按物理像素列保留极值，在缩放或跨屏时使用宿主的实际比例。[时间轴回归](../apps/gallery-bun-tests/tests/chart-time.test.ts) |
-| Diff viewer | `plico_editor::diff_view` | 并排与统一视图、行内差异、批注、变更块审阅 |
+| Diff viewer | `plico_editor::retained_diff::diff_view` | 并排与统一视图、行内差异、批注、变更块审阅 |
 | Menu / Context menu / Menu button | `menu`、`menu_base`、`submenu_base`、`context_menu_base`、`menu_button` | 自绘和平台菜单。自绘基础控件支持自定义内容、侧向子菜单、组合导航与命令语义。两种呈现都可用同一套 Bun 测试选择、取消或检查菜单。Linux 独立菜单窗口已验证嵌套选择和 Escape 逐层关闭。[宿主回归](../apps/gallery-bun-tests/tests/context-menu-host.test.ts) |
 | Button / Toggle / Split button | `button` / `button_base`、`toggle_button` / `toggle_base` / `toggle_group`、`split_button` / `native_split_button` | 自定义按钮面可附原生菜单。拆分按钮共用单一 Tab 停靠点、RTL 定位和溢出命令。 |
 | Dialog | `modal` | 模态、嵌套、Escape/backdrop 可配置 |
@@ -274,7 +337,7 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
 - Markdown：`plico-markdown`。
 - Video：`plico-video::FramePlayer` 可在默认构建中播放带时长的预解码帧；
   原生解码器最多预读两帧。宿主传入时钟、可见性和减少动态效果设置，播放器返回下次唤醒时间。
-  Gallery 的 `video` 预览使用 `plico_video::video(cx, &mut player)` 显示波形短片，
+  Gallery 的 `video` 预览使用 `plico_video::video(ui, &mut player).show(ui)` 显示波形短片，
   支持播放、暂停、键盘定位和循环。桌面和 Web 都使用 `Bitmap` 接收解码后的 RGBA8；
   分离式 WASM 的单条归档上限为 1 MiB，需把节点元数据和像素一起计入。
   [预览源码](../apps/gallery/src/component_preview/video.rs) · [像素回归](../apps/gallery-bun-tests/gpu/video.test.ts)
@@ -314,7 +377,7 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
   `windows_webview::WebViews` 把 WebView2 放在 DX12 表面下方的 DirectComposition 树中。
   Linux 可通过 `linux-webview` feature 启用 X11（包括 XWayland）下的 WebKitGTK 4.1。
   Linux 示例使用 `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET cargo run -p examples --example web_view --features linux-webview`。
-  三端均提供 URL 和 HTML 加载，布局入口为 `web_view(cx, key)`。macOS 和 Windows
+  三端均提供 URL 和 HTML 加载，布局入口为 `web_view(key).show(ui, children)`。macOS 和 Windows
   的示例为 `cargo run --example web_view`。Windows 需要 WebView2 Runtime，并已接入鼠标按键、
   拖拽期间的事件捕获、滚轮、常见系统光标和点击聚焦。触摸按指分别路由，
   手指离开网页边界后仍会将移动和抬起送回起始网页，失焦或网页移除时取消触点。

@@ -1,6 +1,6 @@
 # Bevy plugin
 
-`plico-bevy` 将 Plico 作为 Bevy 的 UI 插件。Bevy 管理窗口、GPU、相机、游戏循环和最终呈现；Plico 继续使用原来的 immediate 控件、自动调用点 ID、Taffy、系统文字与 wgpu 绘制。没有启动第二个窗口循环，也没有创建第二个 GPU device。
+`plico-bevy` 将 Plico 作为 Bevy 的 UI 插件。Bevy 管理窗口、GPU、相机、游戏循环和最终呈现；Plico 继续使用`plico-tree` 控件、自动调用点 ID、Taffy、系统文字与 wgpu 绘制。没有启动第二个窗口循环，也没有创建第二个 GPU device。
 
 ## 运行
 
@@ -22,7 +22,7 @@ App::new()
     .run();
 ```
 
-`Settings` 实现普通 `plico::View + Default`。初始化状态可在添加插件前通过 `app.insert_non_send(PlicoUi::new(settings))` 注入。控件函数和 `layout + |cx| { ... }` 写法不变；不需要将控件转成 ECS Entity。
+`Settings` 实现`plico_tree::TreeView + Default`。初始化状态可在添加插件前通过 `app.insert_non_send(PlicoUi::new(settings))` 注入。可以用 `column().show(ui, |ui| { ... })` 组合控件，应用状态由 `Settings` 持有。
 
 Bevy system 可以通过 `NonSend<PlicoUi<Settings>>` 读取 UI 状态；外部状态变化通过 `NonSendMut<PlicoUi<Settings>>::update` 更新，自动请求声明。借用只在 system 本次调用内存活，不保存对 `World` 或 Bevy resource 的引用。
 
@@ -42,7 +42,7 @@ fn sync_progress(progress: Res<Download>, mut ui: NonSendMut<PlicoUi<Settings>>)
 
 - Plico 状态、文字布局和 renderer 保留在主线程，只向 render world 提取不可变的 GPU 纹理句柄。
 - UI 使用 Bevy `Time` 的 delta 推进注入的 `VirtualClock`，遵循游戏时间暂停与倍速。
-- 复用 Source 的声明、布局和 Scene 缓存。没有变化的 UI 复用整张纹理，每帧只进行透明合成。
+- 复用 `TreeSource` 的声明、布局和 Scene 缓存。没有变化的 UI 复用整张纹理，每帧只进行透明合成。
 - UI 在同步提取阶段变化时完整更新其透明纹理，**不启用像素级 damage tracking**。
 - 纹理池不覆盖仍被已提取帧引用的纹理，避免 Bevy 流水线渲染时混用前后帧。
 - 合成排在 Bevy 相机提交之后、截图和 present 之前。使用 source-over，保留游戏像素，处理 sRGB 目标的线性预乘。

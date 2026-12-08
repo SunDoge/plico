@@ -1,54 +1,42 @@
-use plico::prelude::*;
-use plico_markdown::{LinkHandlers, Stream};
+use plico_markdown::Stream;
+use plico_markdown::ViewOptions;
 use plico_renderer::{
     ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
-    PointerEvent, PointerPhase, SemanticAction, SemanticRole, TextContext, UiEvent,
-    scene::layout_node_paragraph,
+    PointerEvent, PointerPhase, SemanticAction, SemanticRole, UiEvent,
 };
-use plico_runtime::{HostView, Source};
+use plico_tree::{Size, TreeTester, prelude::*};
 
 struct Preview(Stream);
-impl HostView for Preview {
-    fn show(&mut self, cx: &mut UiContext<'_>) {
-        column(cx)
-            .width_percent(100.)
-            .height_percent(100.)
-            .scroll_y(true)
-            .children(|cx| {
-                self.0.show_with_links(
-                    cx,
-                    LinkHandlers {
-                        on_link: Some(&mut |_| {
-                            panic!("a footnote must not reach the link callback")
-                        }),
-                        ..LinkHandlers::default()
-                    },
-                );
-            });
+impl TreeView for Preview {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        scroll().size_full().show(ui, |ui| {
+            self.0.show_with_options(
+                ui,
+                ViewOptions {
+                    on_open_url: Some(&mut |_| {
+                        panic!("a footnote must not reach the link callback")
+                    }),
+                    ..ViewOptions::default()
+                },
+            );
+        });
     }
 }
 
-fn preview(markdown: &str, finish: bool) -> (Source<Preview>, TextContext) {
+fn preview(markdown: &str, finish: bool) -> TreeTester<Preview> {
     let mut stream = Stream::default();
     stream.reduced_motion = true;
     stream.push(markdown);
     if finish {
         stream.finish();
     }
-    let mut source = Source::new(Preview(stream));
-    let mut text = TextContext::new();
-    source.set_semantics_enabled(true);
-    source.build_frame(&mut text, 440, 200);
-    (source, text)
+    TreeTester::with_viewport(Preview(stream), Size::new(440., 200.))
 }
 
-fn y(source: &Source<Preview>, label: &str) -> f32 {
-    source
-        .placed_nodes()
-        .iter()
-        .find(|node| node.paint.text.as_deref() == Some(label))
+fn y(ui: &TreeTester<Preview>, label: &str) -> f64 {
+    ui.text_bounds(label)
         .unwrap_or_else(|| panic!("missing {label:?}"))
-        .rect[1]
+        .y0
 }
 
 fn key(name: &str, modifiers: Modifiers) -> UiEvent {
@@ -62,18 +50,13 @@ fn definitions_number_in_source_order_and_move_to_the_footer() {
         "[^Alpha]: First definition.\n\nRead [^beta] then [^alpha].\n\n{}[^beta]: Second definition.\n\n[^ALPHA]: Duplicate.\n\nLast body.",
         "Before the notes.\n\n".repeat(25)
     );
-    let (mut source, mut text) = preview(&input, true);
-    assert!(y(&source, paragraph) < y(&source, "Last body."));
-    assert!(y(&source, "Last body.") < y(&source, "First definition."));
-    assert!(y(&source, "First definition.") < y(&source, "Second definition."));
-    assert!(
-        source
-            .placed_nodes()
-            .iter()
-            .all(|node| node.paint.text.as_deref() != Some("Duplicate."))
-    );
+    let mut ui = preview(&input, true);
+    assert!(y(&ui, paragraph) < y(&ui, "Last body."));
+    assert!(y(&ui, "Last body.") < y(&ui, "First definition."));
+    assert!(y(&ui, "First definition.") < y(&ui, "Second definition."));
+    assert!(ui.text_bounds("Duplicate.").is_none());
 
-    let snapshot = source.semantic_snapshot().unwrap();
+    let snapshot = ui.source.semantics();
     let reference = snapshot
         .node_by_role(SemanticRole::Link, "[2]", None)
         .unwrap();
@@ -81,47 +64,48 @@ fn definitions_number_in_source_order_and_move_to_the_footer() {
         reference.relations.as_ref().unwrap().description.as_deref(),
         Some("Footnote 2")
     );
-    assert!(source.handle_event(key("Tab", Modifiers::empty())).handled);
-    assert_eq!(
-        source.semantic_snapshot().unwrap().focus,
-        Some(reference.id)
-    );
     assert!(
-        source
+        ui.source
+            .handle_event(key("Tab", Modifiers::empty()))
+            .handled
+    );
+    assert_eq!(ui.source.semantics().focus, Some(reference.id));
+    assert!(
+        ui.source
             .handle_event(key("Enter", Modifiers::empty()))
             .handled
     );
-    source.build_frame(&mut text, 440, 200);
-    assert!((0. ..200.).contains(&y(&source, "Second definition.")));
-    assert!(source.take_effect().is_none());
+    ui.frame();
+    assert!((0. ..200.).contains(&y(&ui, "Second definition.")));
+    assert!(ui.source.take_effect().is_none());
 }
 
 #[test]
 fn a_smaller_reference_uses_the_shaped_link_geometry() {
-    let (mut source, mut text) = preview(
+    let mut ui = preview(
         &format!(
             "Read [^id].\n\n{}[^id]: Jump here.",
             "Spacer.\n\n".repeat(25)
         ),
         true,
     );
-    assert!(y(&source, "Jump here.") > 200.);
-    let node = source
-        .placed_nodes()
-        .iter()
-        .find(|node| node.paint.text.as_deref() == Some("Read [1]."))
-        .unwrap();
-    let run = &node.paint.text_runs[0];
-    assert_eq!(run.range, 5..8);
-    assert_eq!(run.font_size, node.paint.font_size * 0.75);
-    let paragraph = layout_node_paragraph(&mut text, node).unwrap();
-    let [left, top, right, bottom] = paragraph.selection_rects(run.range.clone())[0];
+    assert!(y(&ui, "Jump here.") > 200.);
+    let block = &ui.view().0.document().blocks()[0];
+    let span = &block.spans[0];
+    assert_eq!(span.range, 5..8);
+    assert_eq!(span.font_size_percent, Some(75));
+    let snapshot = ui.source.semantics();
+    let [left, top, right, bottom] = snapshot
+        .node_by_role(SemanticRole::Link, "[1]", None)
+        .unwrap()
+        .bounds
+        .map(f64::from);
     let position = Point {
-        x: f64::from(node.content_origin[0] + (left + right) * 0.5),
-        y: f64::from(node.content_origin[1] + (top + bottom) * 0.5),
+        x: (left + right) * 0.5,
+        y: (top + bottom) * 0.5,
     };
     for phase in [PointerPhase::Down, PointerPhase::Up] {
-        source.handle_event(UiEvent::Pointer(PointerEvent {
+        ui.source.handle_event(UiEvent::Pointer(PointerEvent {
             phase,
             position,
             button: Some(PointerButton::Primary),
@@ -130,60 +114,53 @@ fn a_smaller_reference_uses_the_shaped_link_geometry() {
             properties: Default::default(),
         }));
     }
-    source.build_frame(&mut text, 440, 200);
-    assert!((0. ..200.).contains(&y(&source, "Jump here.")));
+    ui.frame();
+    assert!((0. ..200.).contains(&y(&ui, "Jump here.")));
 }
 
 #[test]
 fn a_late_definition_turns_an_unresolved_reference_into_a_link() {
-    let (mut source, mut text) = preview("A [^later] reference.", false);
-    assert!(y(&source, "A [^later] reference.") >= 0.);
-    source.update(|view| {
+    let mut ui = preview("A [^later] reference.", false);
+    assert!(y(&ui, "A [^later] reference.") >= 0.);
+    ui.source.update(|view| {
         view.0
             .push("\n\n| Ref |\n| --- |\n| [^later] |\n\n[^later]: Arrived.\n");
         view.0.finish();
     });
-    source.build_frame(&mut text, 440, 200);
-    assert!(y(&source, "A [1] reference.") >= 0.);
-    assert!(y(&source, "[1]") >= 0.);
-    let snapshot = source.semantic_snapshot().unwrap();
+    ui.frame();
+    assert!(y(&ui, "A [1] reference.") >= 0.);
+    assert!(y(&ui, "[1]") >= 0.);
+    let snapshot = ui.source.semantics();
     let references: Vec<_> = snapshot
         .nodes
         .iter()
         .filter(|node| node.role == SemanticRole::Link && node.label.as_deref() == Some("[1]"))
         .collect();
     assert_eq!(references.len(), 2);
-    assert!(source.handle_semantic_action(SemanticAction::Click {
+    assert!(ui.source.handle_semantic_action(SemanticAction::Click {
         target: references[1].id
     }));
-    source.build_frame(&mut text, 440, 200);
-    assert!((0. ..200.).contains(&y(&source, "Arrived.")));
-    assert!(source.take_effect().is_none());
+    ui.frame();
+    assert!((0. ..200.).contains(&y(&ui, "Arrived.")));
+    assert!(ui.source.take_effect().is_none());
 }
 
 #[test]
 fn copies_follow_display_order_and_supply_referenced_definitions() {
     let input = "[^id]: Note body.\n\n[^id]\n\nAfter.";
-    let (mut source, mut text) = preview(input, true);
-    let node = source
-        .placed_nodes()
-        .iter()
-        .find(|node| node.paint.text.as_deref() == Some("[1]"))
-        .unwrap();
-    let origin = node.content_origin;
-    let paragraph = layout_node_paragraph(&mut text, node).unwrap();
-    let from = paragraph.caret_rect(0).unwrap();
-    let to = paragraph.caret_rect(3).unwrap();
+    let mut ui = preview(input, true);
+    let from = ui.text_caret("[1]", 0).unwrap();
+    let to = ui.text_caret("[1]", 3).unwrap();
     for (phase, rect) in [
         (PointerPhase::Down, from),
         (PointerPhase::Move, to),
         (PointerPhase::Up, to),
     ] {
-        source.handle_event(UiEvent::Pointer(PointerEvent {
+        ui.source.handle_event(UiEvent::Pointer(PointerEvent {
             phase,
             position: Point {
-                x: f64::from(origin[0] + rect[0]) + 0.1,
-                y: f64::from(origin[1] + (rect[1] + rect[3]) * 0.5),
+                x: rect.x0 + 0.1,
+                y: rect.center().y,
             },
             button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
             buttons: u32::from(phase != PointerPhase::Up),
@@ -196,7 +173,8 @@ fn copies_follow_display_order_and_supply_referenced_definitions() {
     } else {
         Modifiers::CONTROL
     };
-    let Some(ClipboardRequest::WriteContent(data)) = source.handle_event(key("c", mods)).clipboard
+    let Some(ClipboardRequest::WriteContent(data)) =
+        ui.source.handle_event(key("c", mods)).clipboard
     else {
         panic!("expected rich footnote selection");
     };
@@ -209,8 +187,9 @@ fn copies_follow_display_order_and_supply_referenced_definitions() {
             .contains("footnote-definition")
     );
 
-    source.handle_event(key("a", mods));
-    let Some(ClipboardRequest::WriteContent(data)) = source.handle_event(key("c", mods)).clipboard
+    ui.source.handle_event(key("a", mods));
+    let Some(ClipboardRequest::WriteContent(data)) =
+        ui.source.handle_event(key("c", mods)).clipboard
     else {
         panic!("expected rich full-document selection");
     };

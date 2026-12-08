@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { heightOf, widthOf } from "../support/geometry";
 
 test("the loading family wraps on a narrow preview and retains its indicators when resized", () => {
-  const ui = mountPreview("loading-indicators");
+  const ui = mountRetainedPreview("loading-indicators");
   ui.resize(420, 920);
   const narrow = ui.controls("progressbar");
   expect(narrow).toHaveLength(29);

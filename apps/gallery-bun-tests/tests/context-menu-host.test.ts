@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { button } from "./fixtures";
 
 test("the desktop menu driver selects a nested command and preserves the menu on invalid paths", () => {
-  const ui = mountPreview("native-menu");
+  const ui = mountRetainedPreview("native-menu");
   const trigger = button("Desktop menu");
   expect(ui.menu()).toBeNull();
   ui.click(trigger);
@@ -25,7 +25,7 @@ test("the desktop menu driver selects a nested command and preserves the menu on
 });
 
 test("the drawn context menu can be inspected and operated through the same driver", () => {
-  const ui = mountPreview("context-menu");
+  const ui = mountRetainedPreview("context-menu");
   const anchor = button("Context menu target");
   ui.secondaryClick(anchor);
   expect(ui.menu()).toEqual(["Duplicate", "Unavailable"]);

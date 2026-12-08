@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { button } from "./fixtures";
 
 test("rapid counter changes expose only the current number, including sign and digit count changes", () => {
-  const ui = mountPreview("numeric-text");
+  const ui = mountRetainedPreview("numeric-text");
   const value = () => ui.controls("label").map(c => c.label).filter(label => /^-?\d+$/.test(label ?? ""));
   for (let i = 1; i <= 10; i++) {
     ui.click(button("Increase"));

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountGallery, mountPreview } from "../generated";
+import { mountRetainedGallery, mountRetainedPreview } from "../generated";
 import { button, target } from "./fixtures";
 
 test("bulk inspection follows modal isolation and the order of exposed buttons", () => {
-  const ui = mountPreview("alert-dialog");
+  const ui = mountRetainedPreview("alert-dialog");
   const buttons = () => ui.controls("button").map(node => node.label);
   expect(buttons()).toEqual(["Archive project"]);
   ui.click(button("Archive project"));
@@ -18,7 +18,7 @@ test("bulk inspection follows modal isolation and the order of exposed buttons",
 });
 
 test("an attached announcement channel drains new toast messages once", () => {
-  const ui = mountPreview("toast");
+  const ui = mountRetainedPreview("toast");
   const save = button("Save project");
   ui.click(save);
   expect(ui.takeAnnouncements()).toEqual([]);
@@ -34,7 +34,7 @@ test("an attached announcement channel drains new toast messages once", () => {
 });
 
 test("an inline alert exposes its full message without moving keyboard focus", () => {
-  const ui = mountPreview("alert");
+  const ui = mountRetainedPreview("alert");
   const alerts = ui.controls("alert");
   expect(alerts).toHaveLength(1);
   expect(alerts[0]?.label).toBe("Storage is nearly full Free up space to continue uploading.");
@@ -42,7 +42,7 @@ test("an inline alert exposes its full message without moving keyboard focus", (
 });
 
 test("sidebar navigation announces the destination once and preserves focus", () => {
-  const ui = mountGallery();
+  const ui = mountRetainedGallery();
   ui.resize(1120, 820);
   ui.setAccessibilityEnabled(true);
   const sidebar = target("tree", "Navigation");
@@ -58,7 +58,7 @@ test("sidebar navigation announces the destination once and preserves focus", ()
 });
 
 test("the live log keeps earlier entries mounted as new messages arrive", () => {
-  const ui = mountPreview("alert--activity-log");
+  const ui = mountRetainedPreview("alert--activity-log");
   const log = target("log", "Upload activity");
   const initial = ui.control(log);
   expect(initial.children).toHaveLength(1);
@@ -72,7 +72,7 @@ test("the live log keeps earlier entries mounted as new messages arrive", () => 
 });
 
 test("the screen reader separates alert changes from appended log entries across frames", () => {
-  const ui = mountPreview("alert--activity-log");
+  const ui = mountRetainedPreview("alert--activity-log");
   const complete = button("Complete upload");
   const fail = button("Report upload failure");
   ui.click(complete);
@@ -95,28 +95,40 @@ test("the screen reader separates alert changes from appended log entries across
 });
 
 test("the find bar announces each changed match count in navigation order", () => {
-  const ui = mountPreview("find-bar");
+  const ui = mountRetainedPreview("find-bar");
   ui.setAccessibilityEnabled(true);
   expect(ui.takeAnnouncements()).toEqual([]);
   ui.click(button("Next match"));
   ui.click(button("Previous match"));
   expect(ui.takeAnnouncements()).toEqual(["2 of 2", "1 of 2"]);
+  const find = target("textbox", "Find");
+  ui.focus(find);
+  ui.key("Enter", ["shift"]);
+  expect(ui.takeAnnouncements()).toEqual(["2 of 2"]);
+  ui.focus(button("Previous match"));
+  if (process.platform === "darwin") {
+    ui.key("g", ["meta"]);
+  } else {
+    ui.key("F3");
+  }
+  expect(ui.takeAnnouncements()).toEqual(["1 of 2"]);
+  expect(ui.control(button("Previous match")).focused).toBe(true);
   ui.settle();
   expect(ui.takeAnnouncements()).toEqual([]);
   expect(ui.takeAlerts()).toEqual([]);
 });
 
 test("Inspector switches between the element tree and frame diagnostics", () => {
-  const ui = mountPreview("inspector");
+  const ui = mountRetainedPreview("inspector");
   ui.click(target("tab", "Performance"));
-  expect(ui.hasText("Waiting for frame samples")).toBe(true);
-  expect(ui.hasText("Slowest")).toBe(true);
+  expect(ui.hasText("Content subtree")).toBe(true);
+  expect(ui.hasText("Cached paint fragments")).toBe(true);
   const rtl = button("RTL");
   expect(ui.control(rtl).pressed).toBe("off");
   ui.click(rtl);
   expect(ui.control(rtl).pressed).toBe("on");
   ui.click(target("tab", "Issues"));
-  expect(ui.hasText("No issues so far.")).toBe(true);
+  expect(ui.hasText("No invalid layout bounds.")).toBe(true);
   const picker = button("Pick element");
   ui.click(picker);
   expect(ui.control(picker).pressed).toBe("on");
@@ -126,7 +138,7 @@ test("Inspector switches between the element tree and frame diagnostics", () => 
 });
 
 test("Inspector resizing preserves room for both panes and restores the chosen width", () => {
-  const ui = mountPreview("inspector");
+  const ui = mountRetainedPreview("inspector");
   ui.resize(900, 600);
   ui.settle();
   const divider = target("separator", "Inspector divider");

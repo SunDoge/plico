@@ -1,13 +1,14 @@
 //! Time the real GStreamer-to-wgpu path against an offscreen target.
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod desktop {
-    use plico::prelude::*;
-    use plico_desktop::{HostView, SurfaceSource};
     use plico_renderer::{FrameSource, GpuContext, Scene, TextContext};
-    use plico_video::{GstreamerOptions, GstreamerPlayer, GstreamerState};
+    use plico_tree::prelude::*;
+    use plico_video::{GstreamerOptions, GstreamerPlayer, GstreamerState, GstreamerSurface};
     use std::{
+        cell::RefCell,
         error::Error,
         path::PathBuf,
+        rc::Rc,
         sync::mpsc,
         time::{Duration, Instant},
     };
@@ -26,15 +27,19 @@ mod desktop {
         progress_update_ms: u64,
     }
 
-    const SLOT: &str = "video-profile";
-    struct Picture([u32; 2]);
+    struct Picture {
+        size: [u32; 2],
+        surface: Rc<RefCell<GstreamerSurface>>,
+        declarations: usize,
+    }
 
-    impl HostView for Picture {
-        #[component]
-        #[rustfmt::skip]
-        fn show(&mut self, cx: &mut UiContext<'_>) {
-            let [width, height] = self.0;
-            column(cx).key(SLOT).width(width as f32).height(height as f32) + |_cx| {};
+    impl TreeView for Picture {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.declarations += 1;
+            let [width, height] = self.size;
+            hosted(&self.surface)
+                .size(width as f32, height as f32)
+                .show(ui);
         }
     }
 
@@ -65,7 +70,11 @@ mod desktop {
         let surface = player
             .surface()
             .with_progress_interval(Duration::from_millis(options.progress_update_ms));
-        let mut source = SurfaceSource::new(Picture(size), surface, SLOT);
+        let mut source = TreeSource::new(Picture {
+            size,
+            surface: Rc::new(RefCell::new(surface)),
+            declarations: 0,
+        });
         let mut renderer = pollster::block_on(plico_wgpu::Renderer::new())?;
         let gpu = renderer.external_gpu_context();
         source.set_gpu_context(Some(GpuContext::new("wgpu", gpu.clone())));
@@ -90,6 +99,7 @@ mod desktop {
             .create_view(&Default::default());
         let mut text = TextContext::new();
         let mut scene = Scene::new();
+        source.build_frame(&mut text, size[0], size[1]);
         let mut samples = Vec::with_capacity(options.frames);
         let mut media_times = Vec::with_capacity(options.frames);
         let mut gpu_samples = Vec::new();
@@ -102,10 +112,11 @@ mod desktop {
                 return Err("video dimensions changed during profile".into());
             }
             if index == options.warmup {
-                declarations_before_samples = source.source.batch_stats().declaration_passes;
+                declarations_before_samples = source.view().declarations;
             }
             let start = Instant::now();
             source.poll_async();
+            let media_poll = millis(start.elapsed());
             let (_, build, encode) =
                 source.render_frame(&mut scene, &mut text, (size[0], size[1]), 1.)?;
             if !renderer.render_scene_to_view(&scene, size, [0.; 4], true, &destination, format)? {
@@ -118,8 +129,7 @@ mod desktop {
             })?;
             let complete = millis(start.elapsed());
             if index >= options.warmup {
-                let sync = source.source.frame_diagnostics().backend.sync_micros as f64 / 1000.;
-                samples.push([build, sync, encode, submit, complete]);
+                samples.push([build, media_poll, encode, submit, complete]);
                 media_times.push(timestamp);
                 if let Some(sample) = renderer.take_gpu_stage_sample() {
                     gpu_samples.push(sample.frame_ms);
@@ -129,7 +139,7 @@ mod desktop {
         player.close();
         println!(
             "Host declarations during samples: {}",
-            source.source.batch_stats().declaration_passes - declarations_before_samples,
+            source.view().declarations - declarations_before_samples,
         );
         println!(
             "{} · {} · {}×{} · {} frames, timestamps {:?} through {:?} · {} RGBA image uploads, {} RGBA image bindings created",
@@ -145,7 +155,7 @@ mod desktop {
         );
         for (stage, name) in [
             "build",
-            "node sync",
+            "media poll",
             "scene",
             "CPU to submit",
             "submit complete",

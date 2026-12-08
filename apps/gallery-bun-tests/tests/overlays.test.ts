@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { target } from "./fixtures";
 
 test("select with long labels retains selection and restores focus", () => {
-  const ui = mountPreview("select--long-labels");
+  const ui = mountRetainedPreview("select--long-labels");
   const channel = target("combobox", "Release channel");
   const candidate = "Release candidate with extended compatibility";
   const option = target("option", candidate);
@@ -24,7 +24,7 @@ test("select with long labels retains selection and restores focus", () => {
 });
 
 test("popover preserves settings across reopening", () => {
-  const ui = mountPreview("popover");
+  const ui = mountRetainedPreview("popover");
   const settings = target("button", "Quick settings");
   const notifications = target("switch", "Notifications");
   ui.click(settings);
@@ -41,7 +41,7 @@ test("popover preserves settings across reopening", () => {
 });
 
 test("alert dialog supports cancellation and confirmation", () => {
-  const ui = mountPreview("alert-dialog");
+  const ui = mountRetainedPreview("alert-dialog");
   const trigger = target("button", "Archive project");
   ui.click(trigger);
   ui.settle();
@@ -55,7 +55,7 @@ test("alert dialog supports cancellation and confirmation", () => {
 });
 
 test("context menu opens by pointer and keyboard", () => {
-  const ui = mountPreview("context-menu");
+  const ui = mountRetainedPreview("context-menu");
   const anchor = target("button", "Context menu target");
   const duplicate = target("menuitem", "Duplicate");
   ui.secondaryClick(anchor);
@@ -70,7 +70,7 @@ test("context menu opens by pointer and keyboard", () => {
 });
 
 test("tooltip stays visible during frames and dismisses on Escape", () => {
-  const ui = mountPreview("tooltip--sakuga-speech");
+  const ui = mountRetainedPreview("tooltip--sakuga-speech");
   ui.resize(350, 278);
   const hint = target("tooltip", "Helpful hint!");
   expect(ui.visible(hint)).toBe(false);
@@ -84,7 +84,7 @@ test("tooltip stays visible during frames and dismisses on Escape", () => {
 });
 
 test("checkbox commits changes on click", () => {
-  const ui = mountPreview("checkbox--sakuga-slash");
+  const ui = mountRetainedPreview("checkbox--sakuga-slash");
   const remember = target("checkbox", "Remember me");
   expect(ui.control(remember).checked).toBe("off");
   ui.click(remember);
@@ -92,7 +92,7 @@ test("checkbox commits changes on click", () => {
 });
 
 test("one outside press moves from an open menu to a sibling popover", () => {
-  const ui = mountPreview("liquid-overlays");
+  const ui = mountRetainedPreview("liquid-overlays");
   const actions = target("button", "Actions");
   const settings = target("button", "Settings");
   const row = target("menuitem", "Duplicate");
@@ -132,7 +132,7 @@ test.each([
   { preview: "popover", label: "Quick settings", role: "dialog", content: target("switch", "Notifications") },
   { preview: "menu", label: "Actions", role: "menu", content: target("menuitem", "Duplicate") },
 ])("$preview removes its accessibility subtree throughout exit and restores it on reversal", ({ preview, label, role, content }) => {
-  const ui = mountPreview(preview);
+  const ui = mountRetainedPreview(preview);
   const trigger = target("button", label);
   const panel = target(role, label);
   ui.focus(trigger);

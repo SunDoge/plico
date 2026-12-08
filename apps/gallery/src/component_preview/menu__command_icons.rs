@@ -1,49 +1,46 @@
 //! Command icons and optional check marks share columns independently at each menu level.
 //! @name Command icons
-use plico::prelude::*;
 
-#[component]
+use plico_tree::prelude::*;
+
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let prefs = cx.state(|| (true, true, false));
-    let (mut icons, mut marks, mut pinned) = prefs.get();
-    let popup = cx.state(PopoverState::default);
-    let mut open = popup.get();
-    let last = cx.state(|| "");
-    column(cx).gap(10.).align(Align::Center) + |cx| {
-        row(cx).gap(12.) + |cx| {
-            checkbox(cx, "Icons", &mut icons).changed();
-            checkbox(cx, "Marks", &mut marks).changed();
-        };
-        menu(cx, &mut open, "Actions") + |cx| {
-            let save = menu_item(cx, "Save");
-            let save = if icons { save.icon(&crate::icons::SAVE).icon_color(Color::Info) } else { save };
-            if save.clicked() {
-                last.set("Saved");
-            }
-            if marks && menu_item(cx, "Pinned").checked(pinned).clicked() {
-                pinned = !pinned;
-            }
-            if menu_item(cx, "Duplicate").clicked() {
-                last.set("Duplicated");
-            }
-            let delete = menu_item(cx, "Delete").destructive(true).disabled(pinned);
-            let delete = if icons { delete.icon(&crate::icons::TRASH) } else { delete };
-            if delete.clicked() {
-                last.set("Deleted");
-            }
-            submenu(cx, "Export", |cx| {
-                for format in ["PNG", "SVG"] {
-                    if menu_item(cx, format).key(format).clicked() {
-                        last.set(format);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || (true, true, false, false, ""),
+        |(icons, marks, pinned, open, last), ui| {
+            column().gap(10.).align(Align::Center).show(ui, |ui| {
+                row().gap(12.).show(ui, |ui| {
+                    checkbox("Icons", &mut *icons).show(ui);
+                    checkbox("Marks", &mut *marks).show(ui);
+                });
+                let formats = [MenuItem::new("PNG", "PNG"), MenuItem::new("SVG", "SVG")];
+                let mut save = MenuItem::new("Saved", "Save");
+                let mut delete = MenuItem::new("Deleted", "Delete").destructive(true).disabled(*pinned);
+                if *icons {
+                    save = save.icon(&crate::icons::SAVE).icon_color(Color::Info);
+                    delete = delete.icon(&crate::icons::TRASH);
+                }
+                let mut items = vec![save];
+                if *marks {
+                    items.push(MenuItem::new("pin", "Pinned").checked(*pinned));
+                }
+                items.extend([
+                    MenuItem::new("Duplicated", "Duplicate"),
+                    delete,
+                    MenuItem::submenu("export", "Export", &formats),
+                ]);
+                if let Some(command) = menu("Actions", open).show(ui, &items) {
+                    if command == "pin" {
+                        *pinned = !*pinned;
+                    } else {
+                        *last = command;
                     }
+                    ui.request_rebuild();
+                }
+                if !last.is_empty() {
+                    text(*last).show(ui);
                 }
             });
-        };
-        if !last.get().is_empty() {
-            text(cx, last.get());
-        }
-    };
-    prefs.set((icons, marks, pinned));
-    popup.set(open);
+        },
+    );
 }

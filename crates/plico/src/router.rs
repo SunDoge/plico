@@ -313,6 +313,24 @@ impl<Route: crate::Route> Router<Route> {
 }
 
 impl<Route: Copy + Eq + 'static> RouterView<Route> {
+    /// Identity of this visit, independent of repeated route values.
+    #[doc(hidden)]
+    pub fn page_key(&self) -> u64 {
+        self.current.id
+    }
+
+    /// Stable identities of the bounded history entries, with the active index.
+    #[doc(hidden)]
+    pub fn history_keys(&self) -> (&[u64], usize) {
+        (&self.history, self.cursor)
+    }
+
+    /// The direction of the most recent history change.
+    #[doc(hidden)]
+    pub fn navigation_direction(&self) -> i8 {
+        self.direction
+    }
+
     /// Keep the nearest previously declared neighbors. Prefer the earlier entry on a tie.
     /// The two visible slide layers are declared separately from these ten hidden pages.
     fn nearest_mounted(&self, mounted: &[u64], sliding: Option<u64>) -> Vec<u64> {
@@ -338,7 +356,6 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
     /// Declare the current page and, while navigation motion is active, the
     /// inert page leaving it. The closure may run twice during a transition;
     /// hidden history pages retain their committed trees without calling it.
-    #[track_caller]
     pub fn show(self, cx: &mut UiContext<'_>, mut build: impl FnMut(&mut UiContext<'_>, Route)) {
         let current = self.current;
         let state = cx.state(|| PageHostState {

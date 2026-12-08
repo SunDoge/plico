@@ -176,7 +176,7 @@ fn scrolled_out_platform_view_has_no_placement() {
 
 #[test]
 fn window_zoom_scales_placement_and_occlusions_but_keeps_page_viewport() {
-    use plico_runtime::ZoomSource;
+    use plico_renderer::zoom::ZoomSource;
 
     let mut text = TextContext::new();
     let mut source = ZoomSource::new(Box::new(Source::new(Preview::default())));

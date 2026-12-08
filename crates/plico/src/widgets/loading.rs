@@ -45,7 +45,7 @@ pub enum WaveOrigin {
 
 /// Size is measured in logical pixels. A zero size uses 20; a zero duration
 /// uses the indicator's native cycle. Pausing holds the current pose.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LoadingOptions {
     pub size: f32,
     pub color: Color,
@@ -73,7 +73,8 @@ impl Default for LoadingOptions {
     }
 }
 impl LoadingOptions {
-    fn height(self) -> f32 {
+    /// Logical height after applying the default size.
+    pub fn height(self) -> f32 {
         if self.size > 0. && self.size.is_finite() {
             self.size
         } else {
@@ -82,13 +83,21 @@ impl LoadingOptions {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Timer {
+/// A loading indicator's elapsed time, with pause and resume continuity.
+#[derive(Clone, Copy, PartialEq)]
+pub struct LoadingClock {
     start: Duration,
     held: Option<Duration>,
 }
-impl Timer {
-    fn elapsed(&mut self, now: Duration, paused: bool) -> Duration {
+impl LoadingClock {
+    pub fn new(now: Duration) -> Self {
+        Self {
+            start: now,
+            held: None,
+        }
+    }
+
+    pub fn set_paused(&mut self, now: Duration, paused: bool) {
         match (self.held, paused) {
             (None, true) => self.held = Some(now.saturating_sub(self.start)),
             (Some(held), false) => {
@@ -97,12 +106,14 @@ impl Timer {
             }
             _ => {}
         }
+    }
+
+    pub fn elapsed(&self, now: Duration) -> Duration {
         self.held.unwrap_or_else(|| now.saturating_sub(self.start))
     }
 }
 
 /// Declare an indeterminate progress indicator with an accessible label.
-#[track_caller]
 pub fn loading_indicator(
     cx: &mut UiContext,
     kind: LoadingKind,
@@ -121,18 +132,13 @@ pub fn loading_indicator(
 impl LoadingKind {
     /// Paint into the current layout container. The indicator keeps its
     /// aspect ratio and centers in the space allocated by the layout.
-    #[track_caller]
     pub fn paint(self, cx: &mut UiContext, options: LoadingOptions) {
         let now = cx.now();
-        let timer = cx.state(|| {
-            Cell::new(Timer {
-                start: now,
-                held: None,
-            })
-        });
+        let timer = cx.state(|| Cell::new(LoadingClock::new(now)));
         let timer = timer.read();
         let mut state = timer.get();
-        let elapsed = state.elapsed(now, options.paused);
+        state.set_paused(now, options.paused);
+        let elapsed = state.elapsed(now);
         timer.set(state);
         let still = cx.display_preferences().reduce_motion;
         if !cx.presentation_visible() {
@@ -142,7 +148,7 @@ impl LoadingKind {
         let [w, h] = cx.layout_size().unwrap_or([h * self.aspect() as f32, h]);
         if !options.paused && !still {
             cx.draw_animated_into(move |now, drawing| {
-                let elapsed = now.saturating_sub(state.start);
+                let elapsed = state.elapsed(now);
                 self.draw_into(f64::from(w), f64::from(h), elapsed, false, options, drawing);
             });
         } else {
@@ -163,7 +169,8 @@ impl LoadingKind {
         drawing
     }
 
-    fn draw_into(
+    /// Append a sampled pose, centered in the supplied logical dimensions.
+    pub fn draw_into(
         self,
         width: f64,
         height: f64,

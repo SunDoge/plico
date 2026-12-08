@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { button, target } from "./fixtures";
 
@@ -7,7 +7,7 @@ test.each([
   { dialog: false, label: "Publish", reason: "Choose a destination to publish." },
   { dialog: true, label: "Print", reason: "Connect a printer first." },
 ])("disabled $label explains itself on hover and ignores activation", ({ dialog, label, reason }) => {
-  const ui = mountPreview("tooltip");
+  const ui = mountRetainedPreview("tooltip");
   if (dialog) {
     ui.click(button("Export"));
     ui.settle();
@@ -23,6 +23,8 @@ test.each([
   expect(ui.visible(tip)).toBe(false);
   ui.advance(1_000_000);
   expect(ui.visible(tip)).toBe(true);
+  expect(ui.control(control).bounds).toEqual(disabled.bounds);
+  expect(ui.control(tip).bounds.bottom).toBeLessThan(disabled.bounds.top);
   ui.clickAt(...point);
   ui.advance(700_000_000);
   expect(ui.visible(tip)).toBe(false);
@@ -48,7 +50,7 @@ test.each([
 });
 
 test("pressing an unavailable menu item keeps its reason and menu open", () => {
-  const ui = mountPreview("context-menu");
+  const ui = mountRetainedPreview("context-menu");
   ui.secondaryClick(button("Context menu target"));
   ui.settle();
   const row = target("menuitem", "Unavailable");
@@ -71,7 +73,7 @@ test("pressing an unavailable menu item keeps its reason and menu open", () => {
 });
 
 test("tooltip precedence follows anchor changes across keyboard and pointer input", () => {
-  const ui = mountPreview("tooltip");
+  const ui = mountRetainedPreview("tooltip");
   const exporter = button("Export");
   const exportTip = target("tooltip", "Exports a copy of the current project.");
   const publishTip = target("tooltip", "Choose a destination to publish.");
@@ -88,7 +90,7 @@ test("tooltip precedence follows anchor changes across keyboard and pointer inpu
   expect(ui.visible(publishTip)).toBe(true);
   expect(ui.visible(exportTip)).toBe(false);
 
-  const other = mountPreview("tooltip");
+  const other = mountRetainedPreview("tooltip");
   other.movePointer(x, y);
   other.advance(600_000_000);
   expect(other.visible(publishTip)).toBe(true);
@@ -104,7 +106,7 @@ test.each([
   { name: "Settings", hint: "Workspace preferences", role: "button", child: "Appearance", key: "Enter" },
   { name: "Actions", hint: "Available commands", role: "menuitem", child: "Duplicate", key: "ArrowDown" },
 ])("$name suppresses its tooltip until focus or hover returns after closing", ({ name, hint, role, child, key }) => {
-  const ui = mountPreview("tooltip--popup");
+  const ui = mountRetainedPreview("tooltip--popup");
   const anchor = button(name);
   const tip = target("tooltip", hint);
   const item = target(role, child);
@@ -122,7 +124,7 @@ test.each([
   ui.focus(anchor);
   expect(ui.visible(tip)).toBe(true);
 
-  const pointer = mountPreview("tooltip--popup");
+  const pointer = mountRetainedPreview("tooltip--popup");
   const anchorPoint = centerOf(pointer.control(anchor));
   pointer.movePointer(...anchorPoint);
   pointer.advance(600_000_000);
@@ -144,7 +146,7 @@ test.each([
 });
 
 test.each(["cancel", "choose"])("native menu suppresses its keyboard tooltip through %s", (end) => {
-  const ui = mountPreview("tooltip--popup");
+  const ui = mountRetainedPreview("tooltip--popup");
   const anchor = button("Desktop actions");
   const tip = target("tooltip", "System commands");
   ui.focus(anchor);
@@ -164,7 +166,7 @@ test.each(["cancel", "choose"])("native menu suppresses its keyboard tooltip thr
 });
 
 test("native menu suppresses its pointer tooltip until a new hover after dismissal", () => {
-  const ui = mountPreview("tooltip--popup");
+  const ui = mountRetainedPreview("tooltip--popup");
   const anchor = button("Desktop actions");
   const tip = target("tooltip", "System commands");
   const point = centerOf(ui.control(anchor));
@@ -184,4 +186,24 @@ test("native menu suppresses its pointer tooltip until a new hover after dismiss
   ui.movePointer(...point);
   ui.advance(600_000_000);
   expect(ui.visible(tip)).toBe(true);
+});
+
+test("Tab closes the canvas menu and one outside click opens the adjacent popover", () => {
+  const ui = mountRetainedPreview("tooltip--popup");
+  const actions = button("Actions");
+  const settings = button("Settings");
+  const originalBounds = ui.control(actions).bounds;
+  ui.focus(actions);
+  ui.key("ArrowDown");
+  expect(ui.control(target("menuitem", "Duplicate")).focused).toBe(true);
+  expect(ui.control(actions).bounds).toEqual(originalBounds);
+  ui.key("Tab");
+  expect(ui.visible(target("menu", "Actions"))).toBe(false);
+  expect(ui.control(button("First")).focused).toBe(true);
+
+  ui.click(actions);
+  expect(ui.visible(target("menu", "Actions"))).toBe(true);
+  ui.click(settings);
+  expect(ui.visible(target("menu", "Actions"))).toBe(false);
+  expect(ui.visible(target("dialog", "Settings"))).toBe(true);
 });

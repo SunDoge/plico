@@ -1,11 +1,11 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mountPreview } from "../../apps/gallery-bun-tests/generated";
+import { mountRetainedPreview } from "../../apps/gallery-bun-tests/generated";
 
 const dir = process.argv[2];
 if (!dir) throw new Error("Pass the output directory");
 mkdirSync(dir, { recursive: true });
-const ui = mountPreview("loading-indicators");
+const ui = mountRetainedPreview("loading-indicators");
 ui.resize(1000, 720);
 ui.click({ role: "switch", label: "One-second cycles" });
 const controls = ui.controls("progressbar");

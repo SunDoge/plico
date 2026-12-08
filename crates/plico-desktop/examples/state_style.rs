@@ -1,9 +1,12 @@
 //! Isolated state-style experiment. No public API and no reactive subscriptions.
 //! Run: cargo run -p plico-desktop --example state_style
 //! Tests: cargo test -p plico-desktop --example state_style
-use plico::{Clock, VirtualClock, prelude::*};
-use plico_desktop::{HostView, Source};
+use plico::{
+    Clock, VirtualClock,
+    drawing::{Drawing, Rect, Shape},
+};
 use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_tree::prelude::*;
 use std::time::Duration;
 
 // Paint-only values: RGB, scale, border width. Layout dimensions stay fixed.
@@ -130,34 +133,68 @@ struct Sample {
 struct Experiment {
     samples: Vec<Sample>,
 }
-impl HostView for Experiment {
-    #[component]
+impl TreeView for Experiment {
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).width(740).height(720).padding(24).gap(14).background(Color::Literal(0x13161e)) + |cx| {
-            text(cx, "State styles / virtual-clock experiment").font_size(24).color(Color::Literal(0xe9edf8));
-            text(
-                cx,
-                "Simulated input; one resolver drives button, tab and scrollbar thumb",
-            ).font_size(16).color(Color::Literal(0xaeb8cc));
+    #[component]
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().size(740., 720.).padding(24.).gap(14.).background(Color::Literal(0x13161e)).show(ui, |ui| {
+            text("State styles / virtual-clock experiment").font_size(24.).color(Color::Literal(0xe9edf8)).show(ui);
+            text("Simulated input; one resolver drives button, tab and scrollbar thumb").font_size(16.)
+                .color(Color::Literal(0xaeb8cc)).show(ui);
             for (index, sample) in self.samples.iter().enumerate() {
-                row(cx).key(index).height(58).gap(24).align(Align::Center) + |cx| {
-                    text(cx, sample.label).width(200).font_size(16).color(Color::Literal(0xd9e0ef));
+                row().key(index).height(58.).gap(24.).align(Align::Center).show(ui, |ui| {
+                    column().width(200.).shrink(0.).show(ui, |ui| {
+                        text(sample.label).font_size(16.).color(Color::Literal(0xd9e0ef)).show(ui);
+                    });
                     let [button_paint, tab_paint, thumb_paint] = sample.paints;
-                    button(cx).text("Save").color(Color::Literal(0xffffff)).width(120).height(40).radius(8.)
-                        .background(color(button_paint)).scale(button_paint[3], button_paint[3])
-                        .border(button_paint[4], Color::Literal(0xa0acff)).motion(Motion::None);
-                    button(cx).text("Overview").color(Color::Literal(0xffffff)).width(130).height(40).radius(8.)
-                        .background(color(tab_paint)).scale(tab_paint[3], tab_paint[3])
-                        .border(tab_paint[4], Color::Literal(0xa0acff)).motion(Motion::None);
-                    column(cx).width(100).height(12).radius(6.).background(Color::Literal(0x222632)) + |cx| {
-                        column(cx).width(52).height(12).radius(6.).background(color(thumb_paint))
-                            .children(|_| {});
-                    };
-                };
+                    ui.component(|ui: &mut Ui<'_>| {
+                        sample_button(ui, "Save", 120., button_paint)
+                    });
+                    ui.component(|ui: &mut Ui<'_>| {
+                        sample_button(ui, "Overview", 130., tab_paint)
+                    });
+                    column().size(100., 12.).radius(6.).background(Color::Literal(0x222632)).show(ui, |ui| {
+                        canvas(thumb_paint, paint_sample).size(52., 12.).show(ui);
+                    });
+                });
             }
-        };
+        });
     }
+}
+
+fn sample_button(ui: &mut Ui<'_>, label: &str, width: f32, paint: Paint) {
+    column().size(width, 40.).scale(paint[3]).show(ui, |ui| {
+        button_base(label)
+            .size_full()
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .show_children(ui, |ui| {
+                canvas(paint, paint_sample)
+                    .absolute(0., 0.)
+                    .size_full()
+                    .show(ui);
+                text(label)
+                    .color(Color::Literal(0xffffff))
+                    .semantic_hidden()
+                    .show(ui);
+            });
+    });
+}
+
+fn paint_sample(paint: &Paint, frame: CanvasFrame, drawing: &mut Drawing) -> bool {
+    let width = f64::from(frame.size.width);
+    let height = f64::from(frame.size.height);
+    let rect = Rect::new(0., 0., width, height);
+    let radius = if height == 12. { 6. } else { 8. };
+    drawing.fill(rect.to_rounded_rect(radius).to_path(0.05), color(*paint));
+    let border = f64::from(paint[4]);
+    if border > 0. && height != 12. {
+        let outline = rect
+            .inset(-border / 2.)
+            .to_rounded_rect(radius - border / 2.);
+        drawing.stroke(outline.to_path(0.05), Color::Literal(0xa0acff), border);
+    }
+    false
 }
 
 fn interaction(frame: usize) -> Interaction {
@@ -215,7 +252,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "host must stop animation wakeups after convergence"
     );
     assert_eq!(animator.weights, [0.; 5]);
-    let mut source = Source::with_clock(Experiment { samples }, clock);
+    let mut source = TreeSource::with_clock(Experiment { samples }, clock);
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     source
@@ -297,7 +334,7 @@ mod tests {
     #[test]
     fn paint_state_changes_reuse_native_layout() {
         let clock = VirtualClock::default();
-        let mut source = Source::with_clock(
+        let mut source = TreeSource::with_clock(
             Experiment {
                 samples: vec![Sample {
                     label: "Probe",
@@ -307,7 +344,10 @@ mod tests {
             clock.clone(),
         );
         let mut text = TextContext::new();
-        source.build_frame(&mut text, 740, 720);
+        let mut scene = Scene::new();
+        source
+            .render_frame(&mut scene, &mut text, (740, 720), 1.)
+            .unwrap();
         let mut animator = Animator::default();
         for _ in 0..30 {
             let dt = Duration::from_millis(16);
@@ -322,13 +362,19 @@ mod tests {
             source.update(|view| {
                 view.samples[0].paints = styles().map(|style| style.resolve(animator.weights));
             });
-            source.build_frame(&mut text, 740, 720);
-            let backend = source.frame_diagnostics().backend;
+            source
+                .render_frame(&mut scene, &mut text, (740, 720), 1.)
+                .unwrap();
             assert_eq!(
-                backend.layout_runs, 0,
+                source.tree.last_layout_runs(),
+                0,
                 "paint-only transition must reuse layout"
             );
-            assert_eq!(backend.created, 0, "widget identity must stay stable");
+            assert_eq!(
+                source.tree.last_created_nodes(),
+                0,
+                "widget identity must stay stable"
+            );
         }
     }
 }

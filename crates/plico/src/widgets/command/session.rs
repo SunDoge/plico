@@ -1,20 +1,30 @@
-use super::*;
+use super::{CommandItem, search};
+use crate::InputNavigation;
 use std::collections::HashSet;
 
+/// Shared ranked results and keyboard selection for command palettes.
 #[derive(Default)]
-pub(super) struct Session {
+pub struct CommandSearch {
     items: Vec<CommandItem>,
-    pub(super) matches: Vec<usize>,
-    pub(super) selected: Option<usize>,
-    pub(super) last_query: String,
-    pub(super) shown: bool,
-    pub(super) modal: ModalState,
-    pub(super) scroll: crate::ScrollState,
-    pub(super) row_height: f32,
+    matches: Vec<usize>,
+    selected: Option<usize>,
+    last_query: String,
 }
 
-impl Session {
-    pub(super) fn refresh(&mut self, items: &[CommandItem], query: &str, opening: bool) -> bool {
+impl CommandSearch {
+    pub fn matches(&self) -> &[usize] {
+        &self.matches
+    }
+
+    pub fn selected(&self) -> Option<usize> {
+        self.selected
+    }
+
+    pub fn last_query(&self) -> &str {
+        &self.last_query
+    }
+
+    pub fn refresh(&mut self, items: &[CommandItem], query: &str, opening: bool) -> bool {
         let query_changed = query != self.last_query;
         let changed = self.items != items;
         if !opening && !query_changed && !changed {
@@ -53,7 +63,7 @@ impl Session {
                 .is_none_or(|index| old.as_ref() != Some(&items[self.matches[index]].id))
     }
 
-    pub(super) fn step(&mut self, nav: Option<InputNavigation>) -> bool {
+    pub fn step(&mut self, nav: Option<InputNavigation>) -> bool {
         let (forward, count) = match nav {
             Some(InputNavigation::Next) => (true, 1),
             Some(InputNavigation::Previous) => (false, 1),

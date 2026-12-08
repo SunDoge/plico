@@ -9,9 +9,7 @@ description = "Adapters from Plico application protocols to the host-agnostic ru
 plico.workspace = true
 plico-tree.workspace = true
 plico-dev.workspace = true
-plico-runtime.workspace = true
+plico-renderer.workspace = true
 
 [dev-dependencies]
-plico-renderer.workspace = true
-serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

@@ -1,7 +1,4 @@
-//! Typed, value-only bridge. Host resources and callbacks never cross the split-host boundary.
-use crate::{App, Frame, Request, Result};
-use plico::{FrameTime, Theme, UiContext};
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de::DeserializeOwned};
+//! Typed host services and their application-facing snapshots and commands.
 use std::sync::Arc;
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
@@ -32,19 +29,6 @@ pub trait HostService {
     }
     fn set_wake_callback(&mut self, _wake: Wake) {}
 }
-#[derive(Default)]
-pub struct NoServices;
-#[derive(Serialize, Deserialize)]
-pub enum NoCommand {}
-impl HostService for NoServices {
-    type Snapshot = ();
-    type Command = NoCommand;
-    fn snapshot(&self) {}
-    fn send(&mut self, command: NoCommand) {
-        match command {}
-    }
-}
-
 /// Borrow for one declaration. The snapshot is read-only; commands are an outbox.
 /// Neither snapshot nor outbox is part of the application's serialized UI state.
 pub struct Services<S, C> {
@@ -87,115 +71,6 @@ impl<S, C> Services<S, C> {
     }
 }
 
-/// UI with a typed host projection/message protocol.
-pub trait ServiceApp {
-    /// React to resume, suspension or memory pressure. Return true when the UI needs rebuilding.
-    fn on_app_lifecycle(&mut self, _event: plico::AppLifecycleEvent) -> bool {
-        false
-    }
-    /// Read-only host projection used while declaring one frame.
-    type Snapshot;
-    /// Commands emitted to the resident host service.
-    type Command;
-    fn show(
-        &mut self,
-        ui: &mut UiContext<'_>,
-        services: &mut Services<Self::Snapshot, Self::Command>,
-    );
-    fn theme(&self) -> Theme {
-        Theme::default()
-    }
-    fn set_frame_time(&mut self, _time: FrameTime) {}
-    /// Full fallback event; standard controls and IME retain priority.
-    fn on_key_event(
-        &mut self,
-        _key: &crate::KeyEvent,
-        _services: &mut Services<Self::Snapshot, Self::Command>,
-    ) -> bool {
-        false
-    }
-}
-struct ServiceModule<A: ServiceApp> {
-    app: A,
-    services: Services<A::Snapshot, A::Command>,
-}
-impl<A> Default for ServiceModule<A>
-where
-    A: ServiceApp + Default,
-    A::Snapshot: Default,
-{
-    fn default() -> Self {
-        Self {
-            app: A::default(),
-            services: Services::default(),
-        }
-    }
-}
-impl<A: ServiceApp + Serialize> Serialize for ServiceModule<A> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        self.app.serialize(serializer)
-    }
-}
-impl<'de, A> Deserialize<'de> for ServiceModule<A>
-where
-    A: ServiceApp + Deserialize<'de>,
-    A::Snapshot: Default,
-{
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        Ok(Self {
-            app: A::deserialize(deserializer)?,
-            services: Services::default(),
-        })
-    }
-}
-impl<A: ServiceApp> App for ServiceModule<A> {
-    fn on_app_lifecycle(&mut self, event: plico::AppLifecycleEvent) -> bool {
-        self.app.on_app_lifecycle(event)
-    }
-    fn show(&mut self, ui: &mut UiContext<'_>) {
-        self.app.show(ui, &mut self.services);
-    }
-    fn theme(&self) -> Theme {
-        self.app.theme()
-    }
-    fn set_frame_time(&mut self, time: FrameTime) {
-        self.app.set_frame_time(time);
-    }
-    fn on_key_event(&mut self, key: &crate::KeyEvent) -> bool {
-        self.app.on_key_event(key, &mut self.services)
-    }
-}
-impl<A> crate::ProtocolApp for ServiceModule<A>
-where
-    A: ServiceApp,
-    A::Snapshot: Default + DeserializeOwned,
-    A::Command: Serialize,
-{
-    fn set_services(&mut self, snapshot: serde_json::Value) -> Result<()> {
-        let snapshot = if snapshot.is_null() {
-            A::Snapshot::default()
-        } else {
-            serde_json::from_value(snapshot).map_err(|source| crate::Error::Json { source })?
-        };
-        self.services.replace_snapshot(snapshot);
-        Ok(())
-    }
-    fn take_service_commands(&mut self) -> Result<Vec<serde_json::Value>> {
-        self.services
-            .take_commands()
-            .into_iter()
-            .map(|c| serde_json::to_value(c).map_err(|source| crate::Error::Json { source }))
-            .collect()
-    }
-}
-pub fn render<A>(request: Request) -> Result<Frame>
-where
-    A: ServiceApp + Default + Serialize + DeserializeOwned + 'static,
-    A::Snapshot: Default + DeserializeOwned,
-    A::Command: Serialize,
-{
-    crate::render_protocol::<ServiceModule<A>>(request)
-}
 impl<I, T, E> Services<crate::tasks::TaskStatus<T, E>, crate::tasks::TaskCommand<I>> {
     /// Access a host-owned task's status and send start/cancel/reset commands.
     pub fn task(&mut self) -> crate::tasks::TaskUi<'_, I, T, E> {

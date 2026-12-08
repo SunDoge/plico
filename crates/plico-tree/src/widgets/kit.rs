@@ -4,64 +4,41 @@
 //! `text`, `button`, `button_base`, `modal`, `divider`, etc.) — zero extra `Widget`
 //! kinds and minimal monomorphization.
 
+use std::rc::Rc;
+
 use crate::{
+    Component, component_view,
     style::{Align, Color, Elevation, Justify},
     ui::Ui,
-    widgets::{box_, button, button_base, column, divider, grid, modal, row, spacer, text},
+    widgets::{box_, button, button_base, column, grid, icon, row, text},
 };
-use plico::Track;
-
-/// Semantic tone for alerts, badges, and toasts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tone {
-    #[default]
-    Neutral,
-    Info,
-    Success,
-    Warning,
-    Danger,
-}
-
-impl Tone {
-    fn accent(self) -> Color {
-        match self {
-            Self::Neutral => Color::Muted,
-            Self::Info => Color::Accent,
-            Self::Success => Color::Literal(0x22c55e),
-            Self::Warning => Color::Literal(0xf59e0b),
-            Self::Danger => Color::Literal(0xef4444),
-        }
-    }
-}
+use plico::{Localizer, Tone, Track, icons};
 
 /// Bordered card panel with optional title and description.
-#[track_caller]
 #[rustfmt::skip]
-pub fn panel<R>(
-    ui: &mut Ui<'_>,
-    title: Option<&str>,
-    description: Option<&str>,
-    body: impl FnOnce(&mut Ui<'_>) -> R,
-) -> R {
-    ui.scope(|ui| {
+pub fn panel<'a, R: 'a>(
+    title: Option<&'a str>,
+    description: Option<&'a str>,
+    body: impl FnOnce(&mut Ui<'_>) -> R + 'a,
+) -> impl Component<Response = R> + 'a {
+    component_view(move |ui| {
         column().width_full().padding(16.).gap(12.).radius(10.).background(Color::Panel).border(1., Color::Border)
             .show(ui, |ui| {
-            if let Some(title) = title {
-                text(title).font_size(16.).weight(650).show(ui);
-            }
-            if let Some(desc) = description {
-                text(desc).font_size(13.).color(Color::Muted).show(ui);
-            }
-            body(ui)
-        }).inner
+                if let Some(title) = title {
+                    text(title).font_size(16.).weight(650).show(ui);
+                }
+                if let Some(desc) = description {
+                    text(desc).font_size(13.).color(Color::Muted).show(ui);
+                }
+                body(ui)
+            }).inner
     })
 }
 
-/// Compact metric card.
-#[track_caller]
+/// Compact metric card. Mount it with `stat(...).show(ui)`.
 #[rustfmt::skip]
-pub fn stat(ui: &mut Ui<'_>, label: &str, value: &str, note: Option<&str>) {
-    ui.scope(|ui| {
+pub fn stat<'a>(label: &'a str, value: &'a str, note: Option<&'a str>) -> impl Component<Response = ()> + 'a {
+    component_view(move |ui| {
         column().padding(16.).gap(6.).radius(10.).background(Color::Panel).border(1., Color::Border).show(ui, |ui| {
             text(label).font_size(11.).weight(650).color(Color::Muted).show(ui);
             text(value).font_size(26.).weight(750).show(ui);
@@ -69,187 +46,84 @@ pub fn stat(ui: &mut Ui<'_>, label: &str, value: &str, note: Option<&str>) {
                 text(note).font_size(12.).color(Color::Muted).show(ui);
             }
         });
-    });
-}
-
-/// Toned status alert banner.
-#[track_caller]
-#[rustfmt::skip]
-pub fn alert(ui: &mut Ui<'_>, tone: Tone, title: &str, message: &str) {
-    let accent = tone.accent();
-    ui.scope(|ui| {
-        row().width_full().padding(12.).gap(10.).radius(8.).background(Color::Panel).border(1., accent)
-            .align(Align::Start).show(ui, |ui| {
-            box_().width(4.).height(32.).radius(2.).background(accent).show(ui);
-            column().width(0.).grow(1.).gap(4.).show(ui, |ui| {
-                text(title).font_size(13.).weight(650).color(accent).show(ui);
-                text(message).font_size(13.).color(Color::Foreground).show(ui);
-            });
-        });
-    });
-}
-
-/// Compact non-interactive tag pill.
-#[track_caller]
-#[rustfmt::skip]
-pub fn tag(ui: &mut Ui<'_>, label: &str) {
-    ui.scope(|ui| {
-        row().padding_x(8.).padding_y(3.).radius(6.).background(Color::Control).border(1., Color::Border)
-            .show(ui, |ui| {
-            text(label).font_size(12.).weight(500).show(ui);
-        });
-    });
-}
-
-/// Selectable pill chip; returns `true` when clicked.
-#[track_caller]
-#[rustfmt::skip]
-pub fn chip(ui: &mut Ui<'_>, label: &str, selected: bool) -> bool {
-    ui.scope(|ui| {
-        button_base(label).selected(selected).padding_x(12.).padding_y(5.).radius(999.).corner_smoothing(0.)
-            .background(if selected { Color::Selection } else { Color::Control }).hover_background(Color::ControlHover)
-            .border(1., if selected { Color::Accent } else { Color::Border }).show_children(ui, |ui| {
-            text(label).font_size(12.).weight(if selected { 600 } else { 500 })
-                .color(if selected { Color::Accent } else { Color::Foreground }).show(ui);
-        }).clicked()
     })
 }
 
-/// Circular initials avatar (`corner_smoothing = 0` for exact circle).
-#[track_caller]
-#[rustfmt::skip]
-pub fn avatar(ui: &mut Ui<'_>, initials: &str, size: f32) {
-    ui.scope(|ui| {
-        column().width(size).height(size).radius(size / 2.).corner_smoothing(0.).background(Color::Selection)
-            .border(1., Color::Accent).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-            text(initials).font_size((size * 0.4).max(10.)).weight(700).color(Color::Accent).show(ui);
-        });
-    });
+/// A tag with an optional removal action.
+#[must_use = "call .show(ui) to render"]
+pub struct Tag<'a> {
+    label: &'a str,
+    removable: bool,
 }
 
-/// Radio option button; returns `true` when clicked.
-#[track_caller]
-#[rustfmt::skip]
-pub fn radio(ui: &mut Ui<'_>, label: &str, selected: bool) -> bool {
-    ui.scope(|ui| {
-        button_base(label).selected(selected).gap(8.).padding_y(4.).padding_x(6.).radius(6.)
-            .hover_background(Color::ControlHover).align(Align::Center).show_children(ui, |ui| {
-            column().width(16.).height(16.).radius(8.).corner_smoothing(0.).border(1.5,
-                if selected { Color::Accent } else { Color::Border }).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                if selected {
-                    box_().width(8.).height(8.).radius(4.).corner_smoothing(0.).background(Color::Accent)
-                        .show(ui);
+pub fn tag(label: &str) -> Tag<'_> {
+    Tag {
+        label,
+        removable: false,
+    }
+}
+
+impl Tag<'_> {
+    pub fn removable(mut self) -> Self {
+        self.removable = true;
+        self
+    }
+
+    /// Returns true for a removal request.
+    #[rustfmt::skip]
+    pub fn show(self, ui: &mut Ui<'_>) -> bool {
+        let radius = f32::from(ui.theme().metrics.radius);
+        row().padding_x(8.).padding_y(if self.removable { 0. } else { 3. }).gap(6.).radius(radius).align(Align::Center)
+            .background(Color::Control).border(1., Color::Border).show(ui, |ui| {
+                text(self.label).font_size(12.).weight(500).show(ui);
+                if !self.removable {
+                    return false;
                 }
-            });
-            text(label).font_size(13.).show(ui);
-        }).clicked()
-    })
+                let locale = ui.env::<Rc<dyn Localizer>>().cloned();
+                let remove = locale.as_deref().unwrap_or_else(|| plico::english()).remove_token(self.label);
+                button("").aria_label(remove).icon(&icons::X).icon_size(14.).text_color(Color::Muted).ghost()
+                    .size(28., 28.).padding(4.).show(ui).clicked()
+            }).inner
+    }
 }
 
-/// Horizontal tab bar; mutates `*selected` and returns whether it changed.
-#[track_caller]
+/// Selectable pill chip; returns true when the user activates it.
+/// Visual reference: CUI src/cui_controls.c, 6e6b3532 (MIT, licenses/CUI-MIT.txt).
 #[rustfmt::skip]
-pub fn tabs(ui: &mut Ui<'_>, selected: &mut usize, labels: &[&str]) -> bool {
-    let mut changed = false;
-    ui.scope(|ui| {
-        column().width_full().gap(0.).show(ui, |ui| {
-            row().width_full().gap(4.).show(ui, |ui| {
-                for (i, &label) in labels.iter().enumerate() {
-                    let active = *selected == i;
-                    if button_base(label).key(i).selected(active).padding_x(12.).padding_y(8.).radius(6.)
-                        .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                        column().gap(4.).align(Align::Center).show(ui, |ui| {
-                            text(label).font_size(13.).weight(if active { 650 } else { 500 })
-                                .color(if active { Color::Accent } else { Color::Muted }).show(ui);
-                            box_().width_full().height(2.).radius(1.)
-                                .background(if active { Color::Accent } else { Color::Surface }).show(ui);
-                        });
-                    }).clicked()
-                        && *selected != i
-                    {
-                        *selected = i;
-                        changed = true;
+pub fn chip(label: &str, selected: bool) -> impl Component<Response = bool> + '_ {
+    component_view(move |ui| {
+        let metrics = ui.theme().metrics;
+        let height = f32::from(metrics.control_small());
+        let size = f32::from(metrics.icon_small());
+        button_base(label).selected(selected).toggle_state(selected).align(Align::Center).height(height).min_width(0.)
+            .gap(6.).padding_x(f32::from(metrics.space(3))).radius(height * 0.5).corner_smoothing(0.)
+            .background(if selected { Color::Selection } else { Color::Panel })
+            .hover_background(if selected { Color::Selection } else { Color::ControlHover })
+            .pressed_background(if selected { Color::Selection } else { Color::ControlPressed }).border(1.,
+                if selected { Color::Focus } else { Color::Border }).show_children(ui, |ui| {
+                    if selected {
+                        icon(&icons::CHECK).size(size, size).color(Color::Accent).show(ui);
                     }
-                }
-            });
-            divider().show(ui);
-        });
-    });
-    changed
-}
-
-/// Clickable breadcrumb trail; returns the clicked segment index if any.
-#[track_caller]
-#[rustfmt::skip]
-pub fn breadcrumbs(ui: &mut Ui<'_>, items: &[&str]) -> Option<usize> {
-    let mut clicked = None;
-    ui.scope(|ui| {
-        row().gap(6.).align(Align::Center).wrap(true).show(ui, |ui| {
-            let last = items.len().saturating_sub(1);
-            for (i, &item) in items.iter().enumerate() {
-                if i > 0 {
-                    text("/").key(("sep", i)).font_size(12.).color(Color::Muted).show(ui);
-                }
-                if i == last {
-                    text(item).key(i).font_size(13.).weight(600).show(ui);
-                } else if button_base(item).key(i).padding_x(4.).padding_y(2.).radius(4.)
-                    .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                    text(item).font_size(13.).color(Color::Muted).show(ui);
+                    text(label).font_size(f32::from(metrics.label_size)).weight(if selected { 600 } else { 500 })
+                        .color(if selected { Color::Accent } else { Color::Foreground }).semantic_hidden().show(ui);
                 }).clicked()
-                {
-                    clicked = Some(i);
-                }
-            }
-        });
-    });
-    clicked
-}
-
-/// Centered empty-state placeholder.
-#[track_caller]
-#[rustfmt::skip]
-pub fn empty_state(ui: &mut Ui<'_>, title: &str, description: &str) {
-    ui.scope(|ui| {
-        column().width_full().padding(32.).gap(8.).radius(10.).background(Color::Panel).border(1., Color::Border)
-            .align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-            text(title).font_size(16.).weight(650).show(ui);
-            text(description).font_size(13.).color(Color::Muted).show(ui);
-        });
-    });
-}
-
-/// Horizontal toolbar strip.
-#[track_caller]
-#[rustfmt::skip]
-pub fn toolbar<R>(ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
-    ui.scope(|ui| {
-        row().width_full().padding_x(8.).padding_y(6.).gap(8.).radius(8.).background(Color::Panel)
-            .border(1., Color::Border).align(Align::Center).wrap(true).show(ui, body).inner
     })
 }
 
-/// Vertical sidebar container.
-#[track_caller]
+/// Centered empty-state content. Returns true for the optional action.
 #[rustfmt::skip]
-pub fn sidebar<R>(ui: &mut Ui<'_>, width: f32, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
-    ui.scope(|ui| {
-        column().width(width).height_full().shrink(0.).padding(12.).gap(8.).background(Color::Panel)
-            .border(1., Color::Border).show(ui, body).inner
-    })
-}
-
-/// Bordered accordion container for [`crate::widgets::collapsible`] sections.
-#[track_caller]
-#[rustfmt::skip]
-pub fn accordion<R>(ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
-    ui.scope(|ui| {
-        column().width_full().padding(10.).gap(6.).radius(10.).background(Color::Panel).border(1., Color::Border)
-            .show(ui, body).inner
+pub fn empty_state<'a>(title: &'a str, description: &'a str, action: Option<&'a str>) -> impl Component<Response = bool> + 'a {
+    component_view(move |ui| {
+        let title_size = f32::from(ui.theme().metrics.font_size) + 4.;
+        column().width_full().padding(28.).gap(12.).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+            text(title).font_size(title_size).weight(650).show(ui);
+            text(description).color(Color::Muted).show(ui);
+            action.is_some_and(|label| button(label).primary().show(ui).clicked())
+        }).inner
     })
 }
 
 /// Hierarchical tree item row with optional disclosure toggle and nested children.
-#[track_caller]
 #[rustfmt::skip]
 pub fn tree_item(
     ui: &mut Ui<'_>,
@@ -275,10 +149,10 @@ pub fn tree_item(
             if button_base(label).selected(selected).width_full().padding_left(8. + indent).padding_right(8.)
                 .padding_y(5.).radius(6.).background(if selected { Color::Selection } else { Color::Panel })
                 .hover_background(Color::ControlHover).align(Align::Center).show_children(ui, |ui| {
-                text(prefix).font_size(12.).color(Color::Muted).show(ui);
-                text(label).font_size(13.).weight(if selected { 600 } else { 400 })
-                    .color(if selected { Color::Accent } else { Color::Foreground }).show(ui);
-            }).clicked()
+                    text(prefix).font_size(12.).color(Color::Muted).show(ui);
+                    text(label).font_size(13.).weight(if selected { 600 } else { 400 })
+                        .color(if selected { Color::Accent } else { Color::Foreground }).show(ui);
+                }).clicked()
             {
                 clicked = true;
                 if let Some(flag) = open {
@@ -307,22 +181,20 @@ impl<'a> TableColumn<'a> {
 }
 
 /// Aligned table header row.
-#[track_caller]
 #[rustfmt::skip]
 pub fn table_header(ui: &mut Ui<'_>, columns: &[TableColumn<'_>]) {
     ui.scope(|ui| {
         let tracks = columns.iter().map(|c| Track::Fr(c.weight));
         grid().width_full().grid_columns(tracks).gap(12.).padding_x(12.).padding_y(8.).background(Color::Control)
             .show(ui, |ui| {
-            for (i, col) in columns.iter().enumerate() {
-                text(col.label).key(i).font_size(12.).weight(650).color(Color::Muted).show(ui);
-            }
-        });
+                for (i, col) in columns.iter().enumerate() {
+                    text(col.label).key(i).font_size(12.).weight(650).color(Color::Muted).show(ui);
+                }
+            });
     });
 }
 
 /// Aligned table body row; returns `true` when clicked.
-#[track_caller]
 #[rustfmt::skip]
 pub fn table_row(
     ui: &mut Ui<'_>,
@@ -337,147 +209,44 @@ pub fn table_row(
         button_base(label).selected(selected).width_full().padding(0.)
             .background(if selected { Color::Selection } else { Color::Panel }).hover_background(Color::ControlHover)
             .show_children(ui, |ui| {
-            grid().width_full().grid_columns(tracks).gap(12.).padding_x(12.).padding_y(8.).show(ui, |ui| {
-                for (i, &cell) in cells.iter().enumerate() {
-                    text(cell).key(i).font_size(13.).show(ui);
-                }
-            });
-        }).clicked()
-    })
-}
-
-/// Dropdown select control; mutates `*selected` and `*open` and returns whether selection changed.
-#[track_caller]
-#[rustfmt::skip]
-pub fn select(
-    ui: &mut Ui<'_>,
-    label: &str,
-    selected: &mut usize,
-    options: &[&str],
-    open: &mut bool,
-) -> bool {
-    let mut changed = false;
-    ui.scope(|ui| {
-        let current = options.get(*selected).copied().unwrap_or(label);
-        column().gap(4.).show(ui, |ui| {
-            if button_base(label).width(220.).height(34.).padding_x(10.).radius(6.).background(Color::Control)
-                .hover_background(Color::ControlHover).border(1., Color::Border).align(Align::Center)
-                .justify(Justify::SpaceBetween).show_children(ui, |ui| {
-                text(current).font_size(13.).show(ui);
-                spacer().show(ui);
-                text(if *open { "▴" } else { "▾" }).font_size(12.).color(Color::Muted).show(ui);
-            }).clicked()
-            {
-                *open = !*open;
-            }
-            if *open {
-                column().width(220.).padding(4.).gap(2.).radius(8.).background(Color::Panel).border(1., Color::Border)
-                    .elevation(Elevation::FLOATING).show(ui, |ui| {
-                    for (i, &opt) in options.iter().enumerate() {
-                        let active = *selected == i;
-                        if button_base(opt).key(i).selected(active).width_full().padding_x(10.).padding_y(6.)
-                            .radius(6.).background(if active { Color::Selection } else { Color::Panel })
-                            .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                            text(opt).font_size(13.).weight(if active { 600 } else { 400 })
-                                .color(if active { Color::Accent } else { Color::Foreground }).show(ui);
-                        }).clicked()
-                        {
-                            if *selected != i {
-                                *selected = i;
-                                changed = true;
-                            }
-                            *open = false;
-                        }
+                grid().width_full().grid_columns(tracks).gap(12.).padding_x(12.).padding_y(8.).show(ui, |ui| {
+                    for (i, &cell) in cells.iter().enumerate() {
+                        text(cell).key(i).font_size(13.).show(ui);
                     }
                 });
-            }
-        });
-    });
-    changed
-}
-
-/// Trigger button paired with a portal overlay dialog/popover.
-#[track_caller]
-#[rustfmt::skip]
-pub fn popover<R>(
-    ui: &mut Ui<'_>,
-    trigger_label: &str,
-    open: &mut bool,
-    width: f32,
-    body: impl FnOnce(&mut Ui<'_>) -> R,
-) -> Option<R> {
-    ui.scope(|ui| {
-        if button(trigger_label).show(ui).clicked() {
-            *open = !*open;
-        }
-        let resp = modal(trigger_label, *open).width(width).show(ui, body);
-        if resp.dismissed() {
-            *open = false;
-        }
-        resp.inner
+            }).clicked()
     })
 }
 
 /// Floating toast notification pill.
-#[track_caller]
 #[rustfmt::skip]
 pub fn toast(ui: &mut Ui<'_>, tone: Tone, message: &str) {
-    let accent = tone.accent();
+    let accent = tone.color();
     ui.scope(|ui| {
         row().padding_x(14.).padding_y(10.).gap(8.).radius(10.).background(Color::Panel).border(1., accent)
             .elevation(Elevation::FLOATING).align(Align::Center).show(ui, |ui| {
-            box_().width(8.).height(8.).radius(4.).corner_smoothing(0.).background(accent).show(ui);
-            text(message).font_size(13.).weight(500).show(ui);
-        });
+                box_().width(8.).height(8.).radius(4.).corner_smoothing(0.).background(accent).show(ui);
+                text(message).font_size(13.).weight(500).show(ui);
+            });
     });
 }
 
-/// Two-pane proportional horizontal split.
-#[track_caller]
-#[rustfmt::skip]
-pub fn split_pane(
-    ui: &mut Ui<'_>,
-    ratio: f32,
-    left: impl FnOnce(&mut Ui<'_>),
-    right: impl FnOnce(&mut Ui<'_>),
-) {
-    let clamped = ratio.clamp(0.1, 0.9);
-    ui.scope(|ui| {
-        row().size_full().gap(12.).align(Align::Stretch).show(ui, |ui| {
-            column().width(0.).grow(clamped).height_full().show(ui, left);
-            box_().width(1.).height_full().background(Color::Border).show(ui);
-            column().width(0.).grow(1. - clamped).height_full().show(ui, right);
-        });
-    });
-}
-
-/// Rounded placeholder block for loading states.
-#[track_caller]
-#[rustfmt::skip]
-pub fn skeleton(ui: &mut Ui<'_>, width: f32, height: f32) {
-    ui.scope(|ui| {
-        box_().width(width).height(height).radius(6.).background(Color::Control).show(ui);
-    });
-}
-
-/// Compact numeric stepper (`−` / value / `+`); returns `true` when changed.
-#[track_caller]
-#[rustfmt::skip]
-pub fn stepper(ui: &mut Ui<'_>, label: &str, value: &mut i32, min: i32, max: i32) -> bool {
-    let mut changed = false;
-    ui.scope(|ui| {
-        row().gap(8.).align(Align::Center).show(ui, |ui| {
-            text(label).font_size(13.).show(ui);
-            if button("−").width(30.).height(30.).disabled(*value <= min).show(ui).clicked() {
-                *value = (*value - 1).max(min);
-                changed = true;
-            }
-            crate::fmt!("{}", *value).font_size(13.).weight(600).show(ui);
-            if button("+").width(30.).height(30.).disabled(*value >= max).show(ui).clicked() {
-                *value = (*value + 1).min(max);
-                changed = true;
-            }
-        });
-    });
-    changed
+/// Rounded loading placeholder, with an optional shimmer driven by the UI clock.
+pub fn skeleton(ui: &mut Ui<'_>, width: f32, height: f32, animated: bool) {
+    let animated = animated && !ui.display_preferences().reduce_motion;
+    let color = ui.theme().resolve(Color::Border);
+    let values = [
+        ((color >> 16) & 255) as f32 / 255.,
+        ((color >> 8) & 255) as f32 / 255.,
+        (color & 255) as f32 / 255.,
+        f32::from(animated),
+    ];
+    super::shader(&plico::ShaderAsset::SKELETON)
+        .size(width, height)
+        .radius(4.)
+        .clip(true)
+        .animated(animated)
+        .values(&values)
+        .show(ui)
+        .expect("valid skeleton shimmer WGSL");
 }

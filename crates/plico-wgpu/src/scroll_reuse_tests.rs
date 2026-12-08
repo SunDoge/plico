@@ -16,28 +16,76 @@ pub(crate) fn wheel(delta: f64) -> UiEvent {
 
 pub(crate) struct ScrollingCards;
 
-impl plico_runtime::HostView for ScrollingCards {
-    fn show(&mut self, cx: &mut plico::UiContext) {
-        use plico::prelude::*;
+impl plico_tree::TreeView for ScrollingCards {
+    fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
+        use plico_tree::prelude::*;
 
-        let _ = column(cx)
-            .width(240.)
-            .height(208.)
+        scroll()
+            .size(240., 208.)
             .background(Color::Literal(0xeff3f7))
-            .scroll_y(true)
-            .children(|cx| {
-                let _ = column(cx).height(440.).shrink(0.).gap(4.).children(|cx| {
+            .show(ui, |ui| {
+                column().height(440.).shrink(0.).gap(4.).show(ui, |ui| {
                     for index in 0..20 {
-                        let _ = row(cx)
-                            .width(230.)
-                            .height(18.)
+                        box_()
+                            .key(index)
+                            .size(230., 18.)
                             .shrink(0.)
                             .radius(3.)
                             .background(Color::Literal(0x184680 + index))
-                            .end();
+                            .show(ui);
                     }
                 });
             });
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn layout_scroll_reuse_matches_replay_as_overlay_fades_and_returns() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    renderer.scroll_reuse.enabled = true;
+    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let clock = plico::VirtualClock::default();
+    let mut source = plico_tree::TreeSource::with_clock(ScrollingCards, clock.clone());
+    let mut scene = Scene::new();
+    let mut text = TextContext::new();
+    let size = [240, 208];
+    let mut previous = None;
+    for (ms, delta, reuse) in [
+        (0, 0., false),
+        (0, 4., true),
+        (800, 0., false),
+        (900, 0., false),
+        (1000, 0., false),
+        (1000, 4., true),
+    ] {
+        clock.set(std::time::Duration::from_millis(ms)).unwrap();
+        if delta != 0. {
+            assert!(source.handle_event(wheel(delta)).handled);
+        }
+        source
+            .render_frame(&mut scene, &mut text, (size[0], size[1]), 1.)
+            .unwrap();
+        let plan = renderer
+            .plan_scene_frame(&scene, size, [1.; 4], true)
+            .unwrap();
+        assert_eq!(plan.shift.is_some(), reuse);
+        let encoder = renderer.encode_scene_plan(plan).unwrap();
+        let actual = renderer.read_frame(encoder, size).unwrap();
+        let expected = reference
+            .render_scene(&scene, size, [1.; 4], false)
+            .unwrap();
+        assert!(
+            actual == expected,
+            "frame at {ms} ms and wheel delta {delta}"
+        );
+        if ms >= 900 && delta == 0. {
+            assert!(
+                previous.as_ref() != Some(&actual),
+                "fade did not change overlay pixels"
+            );
+        }
+        previous = Some(actual);
     }
 }
 
@@ -54,7 +102,7 @@ fn layout_scroll_reuse_matches_replay_with_overlay() {
             (f64::from(logical.0) * scale) as u32,
             (f64::from(logical.1) * scale) as u32,
         ];
-        let mut source = plico_runtime::Source::new(ScrollingCards);
+        let mut source = plico_tree::TreeSource::new(ScrollingCards);
         let mut text = TextContext::new();
         let mut scene = Scene::new();
         let mut shifted = 0;
@@ -65,7 +113,11 @@ fn layout_scroll_reuse_matches_replay_with_overlay() {
             source
                 .render_frame(&mut scene, &mut text, logical, scale)
                 .unwrap();
-            let hint = scene.scroll_paint().expect("ordinary scroll paint span");
+            let hint = scene
+                .project_scroll_paint()
+                .expect("ordinary scroll paint span")
+                .scroll_paint()
+                .unwrap();
             let plan = renderer
                 .plan_scene_frame(&scene, size, background, true)
                 .unwrap();
@@ -105,16 +157,16 @@ fn layout_scroll_reuse_matches_replay_with_overlay() {
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn layout_scroll_reuses_pixels_beside_static_text_in_an_outer_clip() {
-    use plico::prelude::*;
+    use plico_tree::prelude::*;
 
     struct Catalog(&'static str);
-    impl plico_runtime::HostView for Catalog {
-        fn show(&mut self, cx: &mut plico::UiContext) {
-            row(cx).width(320.).height(208.).clip(true).children(|cx| {
-                column(cx).width(64.).height(208.).children(|cx| {
-                    text(cx, self.0).font_size(13);
+    impl TreeView for Catalog {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            row().size(320., 208.).clip(true).show(ui, |ui| {
+                column().size(64., 208.).show(ui, |ui| {
+                    text(self.0).font_size(13.).show(ui);
                 });
-                plico_runtime::HostView::show(&mut ScrollingCards, cx);
+                ScrollingCards.show(ui);
             });
         }
     }
@@ -127,7 +179,7 @@ fn layout_scroll_reuses_pixels_beside_static_text_in_an_outer_clip() {
     reference
         .configure_text(&mut TextContext::new(), 1.25)
         .unwrap();
-    let mut source = plico_runtime::Source::new(Catalog("Library"));
+    let mut source = TreeSource::new(Catalog("Library"));
     let mut scene = Scene::new();
     let size = [400, 260];
     for (delta, sidebar, should_shift) in [
@@ -413,36 +465,38 @@ pub(crate) struct HorizontalCards {
     pub(crate) vertical: bool,
 }
 
-impl plico_runtime::HostView for HorizontalCards {
-    fn show(&mut self, cx: &mut plico::UiContext) {
-        use plico::prelude::*;
+impl plico_tree::TreeView for HorizontalCards {
+    fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
+        use plico_tree::{prelude::*, widgets::ScrollAxis};
 
-        row(cx)
-            .width(240.)
-            .height(208.)
+        let viewport = scroll()
+            .axis(ScrollAxis::Horizontal)
             .direction(self.direction)
-            .background(Color::Literal(0xeff3f7))
-            .scroll_x(true)
-            .scroll_y(self.vertical)
-            .children(|cx| {
-                let height = if self.vertical { 420. } else { 195. };
-                row(cx)
-                    .width(492.)
-                    .height(height)
-                    .shrink(0.)
-                    .gap(4.)
-                    .children(|cx| {
-                        for index in 0..20 {
-                            column(cx)
-                                .width(20.)
-                                .height(height - 7. - (index % 5) as f32 * 20.)
-                                .shrink(0.)
-                                .radius(3.)
-                                .background(Color::Literal(0x184680 + index))
-                                .end();
-                        }
-                    });
-            });
+            .size(240., 208.)
+            .background(Color::Literal(0xeff3f7));
+        let (viewport, height) = if self.vertical {
+            (viewport.both_axes(), 420.)
+        } else {
+            (viewport, 195.)
+        };
+        viewport.show(ui, |ui| {
+            row()
+                .size(492., height)
+                .direction(self.direction)
+                .shrink(0.)
+                .gap(4.)
+                .show(ui, |ui| {
+                    for index in 0..20 {
+                        box_()
+                            .key(index)
+                            .size(20., height - 7. - (index % 5) as f32 * 20.)
+                            .shrink(0.)
+                            .radius(3.)
+                            .background(Color::Literal(0x184680 + index))
+                            .show(ui);
+                    }
+                });
+        });
     }
 }
 
@@ -475,7 +529,7 @@ fn check_layout_scroll_reuse_with_overlay(vertical: bool) {
                 (f64::from(logical.0) * scale) as u32,
                 (f64::from(logical.1) * scale) as u32,
             ];
-            let mut source = plico_runtime::Source::new(HorizontalCards {
+            let mut source = plico_tree::TreeSource::new(HorizontalCards {
                 direction,
                 vertical,
             });
@@ -497,13 +551,20 @@ fn check_layout_scroll_reuse_with_overlay(vertical: bool) {
                 source
                     .render_frame(&mut scene, &mut text, logical, scale)
                     .unwrap();
-                let hint = scene.scroll_paint().expect("horizontal scroll paint span");
+                let hint = scene
+                    .project_scroll_paint()
+                    .and_then(|scene| scene.scroll_paint())
+                    .expect("Tree scroll paint span");
                 let plan = renderer
                     .plan_scene_frame(&scene, size, background, true)
                     .unwrap();
                 let did_shift = plan.shift.is_some();
                 if did_shift {
-                    assert!(hint.close - hint.overlay >= if vertical { 2 } else { 1 });
+                    assert_eq!(hint.close - hint.horizontal_overlay, 1);
+                    assert_eq!(
+                        hint.horizontal_overlay - hint.overlay,
+                        usize::from(vertical)
+                    );
                     shifted += 1;
                 }
                 if delta == 0.25 {

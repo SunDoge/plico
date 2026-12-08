@@ -1,13 +1,14 @@
 //! Tab order follows visible declarations, with cyclic traversal in either direction.
 //! Reference: MyGO ui/input.go at 74c3f26d (licenses/MyGo-MIT.txt in the workspace root).
-use plico::{Entity, KeyEvent, KeyPhase, Modifiers};
+use plico::{KeyEvent, KeyPhase, Modifiers};
+use plico_tree::NodeId;
 use std::collections::HashMap;
 
 #[derive(Default)]
 pub(super) struct Focus {
-    pub(super) active: Option<Entity>,
-    pub(super) pending: HashMap<Entity, Vec<KeyEvent>>,
-    order: Vec<Entity>,
+    pub(super) active: Option<NodeId>,
+    pub(super) pending: HashMap<NodeId, Vec<KeyEvent>>,
+    order: Vec<NodeId>,
 }
 
 impl Focus {
@@ -37,7 +38,7 @@ impl Focus {
         self.active = Some(self.order[index]);
     }
 
-    pub(super) fn commit(&mut self, order: Vec<Entity>) {
+    pub(super) fn commit(&mut self, order: Vec<NodeId>) {
         self.active = self.active.filter(|id| order.contains(id));
         self.order = order;
     }

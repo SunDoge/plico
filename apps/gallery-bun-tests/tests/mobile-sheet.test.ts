@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import { drag } from "../support/interaction";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { combinations } from "../support/cases";
 import { centerOf, heightOf } from "../support/geometry";
 import { button, radio, target } from "./fixtures";
 
 test.each(combinations({ locked: [false, true], dismiss: ["Escape", "outside", "drag"] }))(
   "mobile sheet detents, rotation and dismissal (locked $locked, $dismiss)", ({ locked, dismiss }) => {
-    const ui = mountPreview("mobile-sheet");
+    const ui = mountRetainedPreview("mobile-sheet");
     ui.resize(400, 800);
     if (locked) ui.click(target("switch", "Require confirmation"));
     ui.click(button("Open filters"));
@@ -39,7 +39,7 @@ test.each(combinations({ locked: [false, true], dismiss: ["Escape", "outside", "
 );
 
 test.each(["Cupertino", "Material"])("mobile action sheet choices (%s)", look => {
-  const ui = mountPreview("mobile-sheet-actions");
+  const ui = mountRetainedPreview("mobile-sheet-actions");
   ui.resize(440, 640);
   ui.click(radio(look));
   const open = () => { ui.click(button("Manage photo")); ui.settle(); };
@@ -66,7 +66,7 @@ test.each(["Cupertino", "Material"])("mobile action sheet choices (%s)", look =>
 });
 
 test.each(["Cupertino", "Material"])("an open %s action sheet keeps actions above changing system bars", look => {
-  const ui = mountPreview("mobile-sheet-actions");
+  const ui = mountRetainedPreview("mobile-sheet-actions");
   ui.resize(400, 800);
   ui.click(radio(look));
   ui.click(button("Manage photo"));

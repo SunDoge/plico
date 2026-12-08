@@ -1,8 +1,9 @@
 #![cfg(not(target_arch = "wasm32"))]
 #[path = "../../../tests/support/pointer.rs"]
 mod pointer_events;
-use plico::prelude::*;
-use plico_desktop::{HostView, SurfaceSource};
+use std::{cell::RefCell, rc::Rc, time::Duration};
+
+use plico::RouterTransition;
 use plico_renderer::platform::effect::{
     EffectCompletion, EffectId, EffectPayload, EffectResult, EffectScope,
 };
@@ -10,36 +11,46 @@ use plico_renderer::{
     EffectRequest, FrameSource, Modifiers, PaintContext, Point, PointerButton, PointerPhase, Scene,
     TextContext, UiEvent, Widget, WidgetEventResult, WidgetGeometry,
 };
+use plico_tree::prelude::{Router, TreeSource, TreeView, Ui, button, column, hosted};
 
 struct Demo {
-    show: bool,
+    native: Rc<RefCell<Native>>,
+    router: Router<bool>,
     overlay: bool,
 }
-impl HostView for Demo {
-    fn show(&mut self, cx: &mut UiContext) {
-        let _ = column(cx)
-            .key("container")
-            .padding(10)
-            .width(220.)
-            .height(180.)
-            .children(|cx| {
-                if self.show {
-                    let _ = column(cx)
-                        .key("surface")
-                        .width(150.)
-                        .height(100.)
-                        .children(|_cx| {});
-                }
-                if self.overlay {
-                    let _ = column(cx)
-                        .absolute(10., 10.)
-                        .width(80.)
-                        .height(80.)
-                        .children(|cx| {
-                            button(cx).text("Cover").width(80.).height(80.);
-                        });
-                }
-            });
+
+impl Demo {
+    fn source(overlay: bool) -> TreeSource<Self> {
+        let mut router = Router::new(false);
+        router.history.transition = RouterTransition::None;
+        TreeSource::new(Self {
+            native: Rc::default(),
+            router,
+            overlay,
+        })
+    }
+}
+
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        self.router.show(ui, |ui, hidden| {
+            if !hidden {
+                column()
+                    .padding(10.)
+                    .width(220.)
+                    .height(180.)
+                    .show(ui, |ui| {
+                        hosted(&self.native).width(150.).height(100.).show(ui);
+                        if self.overlay {
+                            button("Cover")
+                                .absolute(10., 10.)
+                                .width(80.)
+                                .height(80.)
+                                .show(ui);
+                        }
+                    });
+            }
+        });
     }
 }
 #[derive(Default)]
@@ -81,6 +92,9 @@ impl Widget for Native {
     fn ime_cursor_area(&self) -> Option<[f32; 4]> {
         Some([1., 2., 3., 4.])
     }
+    fn accepts_focus(&self) -> bool {
+        true
+    }
     fn accepts_text_input(&self) -> bool {
         true
     }
@@ -104,53 +118,43 @@ fn pointer(x: f64, y: f64) -> UiEvent {
 }
 #[test]
 fn layout_local_input_ime_and_visibility_preserve_native_instance() {
-    let mut s = SurfaceSource::new(
-        Demo {
-            show: true,
-            overlay: false,
-        },
-        Native::default(),
-        "surface",
-    );
+    let mut s = Demo::source(false);
+    let native = Rc::clone(&s.view().native);
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     s.render_frame(&mut scene, &mut text, (300, 220), 2.)
         .unwrap();
     assert!(!scene.commands.is_empty());
-    let geometry = s.widget.geometries.last().unwrap();
+    let geometry = *native.borrow().geometries.last().unwrap();
     assert_eq!(geometry.content_size, [150., 100.]);
     assert_eq!(geometry.device_scale, 2.);
     let x = geometry.local_to_window[4];
     let y = geometry.local_to_window[5];
     s.handle_event(pointer(x + 5., y + 7.));
-    assert_eq!(s.widget.point, Some(Point { x: 5., y: 7. }));
-    assert!(s.widget.focused);
+    assert_eq!(native.borrow().point, Some(Point { x: 5., y: 7. }));
+    assert!(native.borrow().focused);
     assert_eq!(
         s.ime_state().unwrap().cursor_area,
         [x + 1., y + 2., x + 3., y + 4.]
     );
-    s.source.update(|view| view.show = false);
+    s.update(|view| view.router.history.go(true));
     s.build_frame(&mut text, 300, 220);
-    assert!(!s.widget.focused);
-    s.source.update(|view| view.show = true);
+    assert!(!native.borrow().focused);
+    s.update(|view| {
+        view.router.history.back();
+    });
     s.build_frame(&mut text, 300, 220);
-    assert_eq!(s.widget.mounts, 1);
+    assert_eq!(native.borrow().mounts, 1);
 }
 #[test]
 fn higher_plico_controls_win_hits_and_clipboard_actions_use_effects() {
-    let mut s = SurfaceSource::new(
-        Demo {
-            show: true,
-            overlay: true,
-        },
-        Native::default(),
-        "surface",
-    );
+    let mut s = Demo::source(true);
+    let native = Rc::clone(&s.view().native);
     let mut text = TextContext::new();
     s.build_frame(&mut text, 300, 220);
     s.handle_event(pointer(30., 30.));
-    assert!(s.widget.point.is_none());
-    s.widget.action = Some(EffectRequest {
+    assert!(native.borrow().point.is_none());
+    native.borrow_mut().action = Some(EffectRequest {
         id: EffectId(17),
         scope: EffectScope::Runtime,
         payload: EffectPayload::ClipboardRead,
@@ -163,7 +167,7 @@ fn higher_plico_controls_win_hits_and_clipboard_actions_use_effects() {
         result: EffectResult::ClipboardText(Some("reply".into())),
     });
     assert_eq!(
-        s.widget.clipboard,
+        native.borrow().clipboard,
         Some((EffectId(17), Some("reply".into())))
     );
 }
@@ -172,19 +176,21 @@ fn higher_plico_controls_win_hits_and_clipboard_actions_use_effects() {
 fn surface_routes_concurrent_view_and_widget_completions_with_their_original_ids() {
     #[derive(Default)]
     struct Client {
+        native: Rc<RefCell<Native>>,
         pending: Option<EffectRequest>,
         reply: Option<EffectCompletion>,
     }
-    impl HostView for Client {
-        fn show(&mut self, _: &mut UiContext) {}
+    impl TreeView for Client {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            hosted(&self.native).width(100.).height(60.).show(ui);
+        }
 
         fn take_effect(&mut self) -> Option<EffectRequest> {
             self.pending.take()
         }
 
-        fn complete_effect(&mut self, completion: EffectCompletion) -> bool {
+        fn complete_effect(&mut self, completion: EffectCompletion) {
             self.reply = Some(completion);
-            true
         }
     }
 
@@ -193,15 +199,16 @@ fn surface_routes_concurrent_view_and_widget_completions_with_their_original_ids
         scope: EffectScope::Runtime,
         payload: EffectPayload::ClipboardRead,
     };
-    let view = Client {
-        pending: Some(request.clone()),
-        ..Client::default()
-    };
-    let widget = Native {
-        action: Some(request),
+    let native = Rc::new(RefCell::new(Native {
+        action: Some(request.clone()),
         ..Native::default()
-    };
-    let mut source = SurfaceSource::new(view, widget, "slot");
+    }));
+    let mut source = TreeSource::new(Client {
+        native: Rc::clone(&native),
+        pending: Some(request),
+        ..Client::default()
+    });
+    source.build_frame(&mut TextContext::new(), 300, 200);
 
     let widget = source.take_effect().unwrap();
     let view = source.take_effect().unwrap();
@@ -215,38 +222,54 @@ fn surface_routes_concurrent_view_and_widget_completions_with_their_original_ids
         });
     }
 
-    let completion = source.source.view().reply.as_ref().unwrap();
+    let completion = source.view().reply.as_ref().unwrap();
     assert_eq!(completion.id, EffectId(1));
     assert_eq!(
         completion.result,
         EffectResult::ClipboardText(Some("view response".into()))
     );
     assert_eq!(
-        source.widget.clipboard,
+        native.borrow().clipboard,
         Some((EffectId(1), Some("widget response".into())))
     );
 }
 
 #[test]
 fn non_text_surface_declined_key_reaches_window_fallback() {
-    struct ShortcutView(bool);
-    impl HostView for ShortcutView {
-        fn show(&mut self, cx: &mut UiContext) {
-            column(cx).key("surface").width(200.).height(100.).end();
+    struct ShortcutView {
+        surface: Rc<RefCell<Passive>>,
+        invoked: bool,
+    }
+    impl TreeView for ShortcutView {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            hosted(&self.surface).width(200.).height(100.).show(ui);
         }
-        fn on_unhandled_key(&mut self, key: &plico_renderer::KeyEvent) -> bool {
-            self.0 = key.key == "q";
-            self.0
+        fn on_unhandled_key(&mut self, key: &plico_renderer::KeyEvent, _: Duration) -> bool {
+            self.invoked = key.key == "q";
+            self.invoked
         }
     }
-    struct Passive;
+    #[derive(Default)]
+    struct Passive(bool);
     impl Widget for Passive {
         fn paint(&mut self, _: &mut PaintContext) {}
+        fn accepts_focus(&self) -> bool {
+            true
+        }
+        fn focus_changed(&mut self, focused: bool) -> plico_renderer::WidgetChanges {
+            self.0 = focused;
+            Default::default()
+        }
     }
-    let mut source = SurfaceSource::new(ShortcutView(false), Passive, "surface");
+    let surface = Rc::new(RefCell::new(Passive::default()));
+    let mut source = TreeSource::new(ShortcutView {
+        surface: Rc::clone(&surface),
+        invoked: false,
+    });
     let mut text = TextContext::new();
     source.build_frame(&mut text, 300, 200);
     source.handle_event(pointer(10., 10.));
+    assert!(surface.borrow().0);
     let result = source.handle_event(UiEvent::Key(plico_renderer::KeyEvent {
         phase: plico_renderer::KeyPhase::Down,
         key: "q".into(),
@@ -259,35 +282,56 @@ fn non_text_surface_declined_key_reaches_window_fallback() {
         repeat: false,
         synthetic: false,
     }));
-    assert!(source.source.view().0);
+    assert!(source.view().invoked);
     assert!(result.handled && result.consume_key_text && result.request_redraw);
 }
 
 #[test]
 fn hidden_history_slot_cannot_capture_the_visible_pages_widget() {
-    struct Pages(bool);
-    impl HostView for Pages {
-        fn show(&mut self, cx: &mut UiContext) {
-            for (key, active, width) in [("first", !self.0, 100.), ("second", self.0, 150.)] {
-                column(cx)
-                    .key(key)
-                    .display(if active { Display::Flex } else { Display::None })
-                    .children(|cx| {
-                        column(cx)
-                            .key("surface")
-                            .width(width)
-                            .height(80.)
-                            .children(|_| {});
-                    });
-            }
+    struct Pages {
+        router: Router<usize>,
+        surfaces: [Rc<RefCell<Native>>; 2],
+    }
+    impl TreeView for Pages {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.router.show(ui, |ui, page| {
+                column().size_full().show(ui, |ui| {
+                    hosted(&self.surfaces[page])
+                        .key("surface")
+                        .width(if page == 0 { 100. } else { 150. })
+                        .height(80.)
+                        .show(ui);
+                });
+            });
         }
     }
-    let mut source = SurfaceSource::new(Pages(false), Native::default(), "surface");
+    let mut router = Router::new(0);
+    router.history.transition = RouterTransition::None;
+    let surfaces: [Rc<RefCell<Native>>; 2] = std::array::from_fn(|_| Rc::default());
+    let mut source = TreeSource::new(Pages {
+        router,
+        surfaces: surfaces.clone(),
+    });
     let mut text = TextContext::new();
-    for (second, expected_width) in [(false, 100.), (true, 150.), (false, 100.)] {
-        source.source.update(|pages| pages.0 = second);
+    for (page, expected_width) in [(0, 100.), (1, 150.), (0, 100.)] {
+        source.update(|pages| match page {
+            1 => pages.router.history.go(1),
+            _ => {
+                pages.router.history.back();
+            }
+        });
         source.build_frame(&mut text, 320, 200);
-        assert_eq!(source.viewport_rect().unwrap()[2], expected_width);
-        assert_eq!(source.widget.mounts, 1);
+        for surface in &surfaces {
+            surface.borrow_mut().point = None;
+        }
+        source.handle_event(pointer(10., 10.));
+        let active = surfaces[page].borrow();
+        assert_eq!(
+            active.geometries.last().unwrap().content_size[0],
+            expected_width
+        );
+        assert_eq!(active.mounts, 1);
+        assert_eq!(active.point, Some(Point { x: 10., y: 10. }));
+        assert!(surfaces[1 - page].borrow().point.is_none());
     }
 }

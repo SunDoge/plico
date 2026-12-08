@@ -33,9 +33,8 @@
 - 声明端的 `SpringOptions` 保留时长、回弹、精度及初速度，`physics()` 可把参数传给
   渲染端。旧 `plico_motion::SpringOptions` 迁移到 `SpringPhysics`，把 `epsilon` 改为
   `precision`。描述符的 JSON 字段和各自的默认值保持兼容。
-- `plico_desktop::run(app, WindowOptions)` 启动 App，`run_view(view, WindowOptions)`
-  启动 View，`run_source(source, WindowOptions)` 接受任意帧源。自定义 HostView 可通过
-  `Source::new(view)` 转成帧源。CLI 创建项目的模板也使用同一组入口。
+- `plico_desktop::run_tree(view, WindowOptions)` 启动 `TreeView`，
+  `run_source(source, WindowOptions)` 接受自定义帧源。CLI 创建的应用使用 Tree 入口。
 - 工厂、桌面扩展和持久化通过 `EventLoopOptions` 与 `run_windows` 组合。
   `persist_app` 接收初始窗口的资源键和选项，恢复窗口位置并注册应用状态持久化。
   单窗口和多窗口共用一条事件循环启动路径。

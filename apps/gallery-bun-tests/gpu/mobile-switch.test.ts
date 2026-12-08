@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { radio, target } from "../tests/fixtures";
 
 test.each(["Cupertino", "Material"])("mobile switch thumb travels across the painted track (%s)", look => {
-  const ui = mountPreview("mobile-switch");
+  const ui = mountRetainedPreview("mobile-switch");
   ui.click(radio(look));
   ui.settle();
   const toggle = target("switch", "Notifications");

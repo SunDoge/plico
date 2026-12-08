@@ -1,24 +1,21 @@
-use plico::{KeyEvent, KeyLocation, KeyPhase, Modifiers, Shortcut, prelude::*};
-use plico_app_host::{NativeApp, ServiceView};
-use plico_dev::App;
+use plico::{KeyEvent, KeyLocation, KeyPhase, Modifiers, Shortcut};
+use plico_app_host::{TreeServiceApp, TreeServiceView};
+use plico_renderer::testing::{Command, dispatch};
 use plico_renderer::{ImeEvent, UiEvent};
-use plico_runtime::testing::{Command, Tester};
-use serde::{Deserialize, Serialize};
+use plico_tree::{Size, TreeTester, prelude::*};
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default)]
 struct Demo {
     count: u32,
-    #[serde(skip)]
-    input: TextBuffer,
+    input: String,
 }
 
-impl App for Demo {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
-        text_input(cx, "Query", &self.input);
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        text_input("Query", &mut self.input).show(ui);
     }
 
-    fn on_key_event(&mut self, event: &KeyEvent) -> bool {
+    fn on_unhandled_key(&mut self, event: &KeyEvent, _: std::time::Duration) -> bool {
         if Shortcut::primary("k").matches(event) || Shortcut::primary("c").matches(event) {
             self.count += 1;
             true
@@ -48,39 +45,46 @@ fn key(name: &str) -> UiEvent {
 }
 
 #[test]
-fn native_app_receives_combinations_but_text_editing_and_ime_keep_priority() {
-    let mut driver = Tester::new(NativeApp(Demo::default()), 400, 300).unwrap();
-    assert!(driver.dispatch_event(key("k")).unwrap().handled);
-    assert_eq!(driver.view().0.count, 1);
-    driver
-        .execute(Command::Focus {
+fn tree_view_receives_combinations_but_text_editing_and_ime_keep_priority() {
+    let mut driver = TreeTester::with_viewport(Demo::default(), Size::new(400., 300.));
+    let send = |driver: &mut TreeTester<Demo>, event| {
+        driver.source.dispatch(&mut driver.text, event).handled
+    };
+    assert!(send(&mut driver, key("k")));
+    assert_eq!(driver.view().count, 1);
+    dispatch(
+        &mut driver.source,
+        &mut driver.text,
+        &Command::Focus {
             role: "textbox".into(),
             label: "Query".into(),
             occurrence: None,
-        })
-        .unwrap();
-    assert!(driver.dispatch_event(key("k")).unwrap().handled);
-    assert_eq!(driver.view().0.count, 2);
-    driver.dispatch_event(key("c")).unwrap();
-    assert_eq!(driver.view().0.count, 2);
-    driver
-        .dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
+        },
+    )
+    .unwrap();
+    assert!(send(&mut driver, key("k")));
+    assert_eq!(driver.view().count, 2);
+    send(&mut driver, key("c"));
+    assert_eq!(driver.view().count, 2);
+    send(
+        &mut driver,
+        UiEvent::Ime(ImeEvent::Preedit {
             text: "あ".into(),
             cursor: None,
-        }))
-        .unwrap();
-    driver.dispatch_event(key("k")).unwrap();
-    assert_eq!(driver.view().0.count, 2);
+        }),
+    );
+    send(&mut driver, key("k"));
+    assert_eq!(driver.view().count, 2);
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default)]
 struct ServiceDemo;
 
-impl plico_dev::services::ServiceApp for ServiceDemo {
+impl TreeServiceApp for ServiceDemo {
     type Snapshot = u32;
     type Command = u32;
 
-    fn show(&mut self, _: &mut UiContext, _: &mut plico_dev::services::Services<u32, u32>) {}
+    fn show(&mut self, _: &mut Ui<'_>, _: &mut plico_dev::services::Services<u32, u32>) {}
 
     fn on_key_event(
         &mut self,
@@ -116,16 +120,19 @@ impl plico_dev::services::HostService for Host {
 
 #[test]
 fn static_services_and_full_testing_commands_use_the_same_hook() {
-    let view = ServiceView::new(ServiceDemo, Host::default());
-    let mut driver = Tester::new(view, 400, 300).unwrap();
+    let view = TreeServiceView::new(ServiceDemo, Host::default());
+    let mut driver = TreeTester::with_viewport(view, Size::new(400., 300.));
     let UiEvent::Key(event) = key("k") else {
         unreachable!()
     };
     let command = Command::KeyEvent { event };
     let wire = serde_json::to_string(&command).unwrap();
-    driver
-        .execute(serde_json::from_str(&wire).unwrap())
-        .unwrap();
+    dispatch(
+        &mut driver.source,
+        &mut driver.text,
+        &serde_json::from_str(&wire).unwrap(),
+    )
+    .unwrap();
     assert_eq!(driver.view().services.commands, [42]);
 }
 
@@ -133,9 +140,9 @@ struct ConstructedApp {
     label: &'static str,
 }
 
-impl App for ConstructedApp {
-    fn show(&mut self, cx: &mut UiContext<'_>) {
-        text(cx, self.label);
+impl TreeView for ConstructedApp {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        text(self.label).show(ui);
     }
 }
 
@@ -158,49 +165,29 @@ impl plico_dev::services::HostService for ConstructedHost {
     fn send(&mut self, _: Self::Command) {}
 }
 
-impl plico_dev::services::ServiceApp for ConstructedServiceApp {
+impl TreeServiceApp for ConstructedServiceApp {
     type Snapshot = ConstructedSnapshot;
     type Command = ConstructedCommand;
 
     fn show(
         &mut self,
-        cx: &mut UiContext<'_>,
+        ui: &mut Ui<'_>,
         services: &mut plico_dev::services::Services<ConstructedSnapshot, ConstructedCommand>,
     ) {
-        text(cx, self.label);
-        text(cx, services.snapshot().0);
+        text(self.label).show(ui);
+        text(services.snapshot().0).show(ui);
     }
 }
 
 #[test]
 fn statically_constructed_apps_do_not_require_default_or_serialization() {
-    let plain = Tester::new(NativeApp(ConstructedApp { label: "plain" }), 400, 300).unwrap();
-    assert!(
-        plain
-            .snapshot()
-            .nodes
-            .iter()
-            .any(|node| node.label.as_deref() == Some("plain"))
-    );
+    let plain = TreeTester::new(ConstructedApp { label: "plain" });
+    assert!(plain.has_text("plain"));
 
-    let services = Tester::new(
-        ServiceView::new(ConstructedServiceApp { label: "services" }, ConstructedHost),
-        400,
-        300,
-    )
-    .unwrap();
-    assert!(
-        services
-            .snapshot()
-            .nodes
-            .iter()
-            .any(|node| node.label.as_deref() == Some("services"))
-    );
-    assert!(
-        services
-            .snapshot()
-            .nodes
-            .iter()
-            .any(|node| node.label.as_deref() == Some("local snapshot"))
-    );
+    let services = TreeTester::new(TreeServiceView::new(
+        ConstructedServiceApp { label: "services" },
+        ConstructedHost,
+    ));
+    assert!(services.has_text("services"));
+    assert!(services.has_text("local snapshot"));
 }

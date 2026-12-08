@@ -1,5 +1,7 @@
 //! 2048 rules and clock-driven tile presentation, inspired by the local MyGo demo.
-use plico::prelude::*;
+mod retained;
+
+use plico::Color;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 const INK: Color = Color::Literal(0x776e65);
@@ -245,104 +247,8 @@ impl Game {
         self.move_dir(direction);
         true
     }
-    #[component]
-    #[rustfmt::skip]
-    pub fn show(&mut self, cx: &mut UiContext) {
-        let l = cx.localizer();
-        self.time = cx.now();
-        let [width, height] = cx.viewport_size();
-        let size = (width - 300.).min(height - 390.).clamp(220., 400.);
-        let scale = size / 500.;
-        let gap = 15. * scale;
-        let cell = (size - gap * 5.) / 4.;
-        let elapsed = self.time.saturating_sub(self.started).as_secs_f32();
-        if elapsed < 0.6 {
-            cx.request_animation_frame();
-        }
-        column(cx).width_percent(100.).height(0.).grow(1.).align(Align::Center).scroll_y(true).padding(18)
-            .padding_right(24).gap(16).background(PAPER).radius(10.) + |cx|
-        {
-            column(cx).width(size).gap(14) + |cx| {
-                row(cx).justify(Justify::SpaceBetween).align(Align::Center) + |cx| {
-                    text(cx, "2048").font_size((80. * scale) as u16).weight(800).color(INK);
-                    row(cx).gap(6) + |cx| {
-                        score(cx, "SCORE", self.score, scale, self.gained, elapsed);
-                        score(cx, "BEST", self.best, scale, 0, elapsed);
-                    };
-                };
-                row(cx).justify(Justify::SpaceBetween).align(Align::Center).gap(10) + |cx| {
-                    text(cx, l.text("join-the-numbers-reach-2048", "Join the numbers. Reach 2048!")).font_size(13).color(INK).width(0.).grow(1.);
-                    if game_button(cx, &l.text("new-game", "New game")) {
-                        self.restart();
-                    }
-                };
-                column(cx).width(size).height(size).shrink(0.).radius(6.).background(BOARD) + |cx| {
-                    for i in 0..16 {
-                        column(cx).key(i as u64).absolute(gap + (i % 4) as f32 * (cell + gap),
-                            gap + (i / 4) as f32 * (cell + gap)).width(cell).height(cell).radius(3.).background(Color::Literal(0xcdc1b4))
-                        + |_cx|
-                        {};
-                    }
-                    // A separate identity namespace lets cell and tile IDs coexist.
-                    cx.keyed("tiles", |cx| {
-                        if elapsed < 0.3 {
-                            for tile in &self.ghosts {
-                                tile_view(cx, tile, cell, gap, elapsed, true);
-                            }
-                        }
-                        for tile in &self.tiles {
-                            tile_view(cx, tile, cell, gap, elapsed, false);
-                        }
-                    });
-                    if self.terminated() && elapsed >= 0.35 {
-                        column(cx).absolute(0., 0.).width(size).height(size).radius(6.)
-                            .background(Color::Literal(if self.over { 0xeee4da } else { 0xedcf72 }))
-                            .align(Align::Center).justify(Justify::Center).gap(20)
-                            .opacity(((elapsed - 0.35) / 0.25).clamp(0., 1.)) + |cx|
-                        {
-                            text(
-                                cx,
-                                if self.over {
-                                    l.text("game-over", "Game over!")
-                                } else {
-                                    l.text("you-win", "You win!")
-                                },
-                            ).font_size(38).weight(750).color(INK);
-                            row(cx).gap(10).children(|cx| {
-                                if !self.over
-                                    && game_button(cx, &l.text("keep-going", "Keep going"))
-                                {
-                                    self.keep_playing = true;
-                                }
-                                if game_button(cx, &l.text("try-again", "Try again")) {
-                                    self.restart();
-                                }
-                            })
-                        };
-                    }
-                };
-                row(cx).gap(8).justify(Justify::Center) + |cx| {
-                    for (label, dir) in [
-                        ("←", Direction::Left),
-                        ("↑", Direction::Up),
-                        ("↓", Direction::Down),
-                        ("→", Direction::Right),
-                    ] {
-                        cx.keyed(label, |cx| {
-                            if game_button(cx, label) {
-                                self.move_dir(dir);
-                            }
-                        });
-                    }
-                };
-                text(cx, l.text("how-to-play", "HOW TO PLAY")).font_size(11).weight(750).color(INK);
-                text(cx, l
-                    .text("use-arrow-keys-wasd-or-hjkl-equal-tiles-merge-once-per-move-r-starts-a-new-game", "Use arrow keys, WASD or HJKL. Equal tiles merge once per move. R starts a new game."))
-                    .font_size(12).color(INK);
-            };
-        };
-    }
 }
+
 fn position(tile: &Tile, elapsed: f32) -> [f32; 2] {
     let t = (elapsed / 0.1).clamp(0., 1.);
     let t = t * t * (3. - 2. * t);
@@ -351,15 +257,25 @@ fn position(tile: &Tile, elapsed: f32) -> [f32; 2] {
         tile.from[1] + (tile.row as f32 - tile.from[1]) * t,
     ]
 }
-#[component]
-#[rustfmt::skip]
-fn tile_view(cx: &mut UiContext, tile: &Tile, cell: f32, gap: f32, elapsed: f32, ghost: bool) {
+struct TileFrame {
+    rest: [f32; 4],
+    shown: [f32; 4],
+    scale: f32,
+    background: Color,
+    font: f32,
+}
+
+fn tile_frame(tile: &Tile, cell: f32, gap: f32, elapsed: f32, ghost: bool) -> TileFrame {
     let pos = position(tile, elapsed);
     let p = ((elapsed - 0.1) / 0.2).clamp(0., 1.);
     let k = if !tile.fresh || ghost {
         1.
     } else if tile.merged {
-        if p < 0.5 { p * 2.4 } else { 1.2 - (p - 0.5) * 0.4 }
+        if p < 0.5 {
+            p * 2.4
+        } else {
+            1.2 - (p - 0.5) * 0.4
+        }
     } else {
         p * p * (3. - 2. * p)
     };
@@ -367,7 +283,10 @@ fn tile_view(cx: &mut UiContext, tile: &Tile, cell: f32, gap: f32, elapsed: f32,
         0xeee4da, 0xede0c8, 0xf2b179, 0xf59563, 0xf67c5f, 0xf65e3b, 0xedcf72, 0xedcc61, 0xedc850,
         0xedc53f, 0xedc22e,
     ];
-    let bg = colors.get(tile.value.ilog2().saturating_sub(1) as usize).copied().unwrap_or(0x3c3a32);
+    let bg = colors
+        .get(tile.value.ilog2().saturating_sub(1) as usize)
+        .copied()
+        .unwrap_or(0x3c3a32);
     let digits = tile.value.to_string().len();
     let font = match digits {
         1..=2 => 55.,
@@ -391,47 +310,13 @@ fn tile_view(cx: &mut UiContext, tile: &Tile, cell: f32, gap: f32, elapsed: f32,
         size,
         size,
     ];
-    let pose = PinnedRect::new(rest, shown);
-    let node = column(cx).key(tile.id);
-    let node = if let Some(pose) = pose {
-        node.pinned_rect(pose)
-    } else {
-        node.absolute(rest[0], rest[1]).width(cell).height(cell).opacity(0.)
-    };
-    node.radius(3.).clip(true).justify(Justify::Center).align(Align::Center).background(Color::Literal(bg)) + |cx| {
-        plico::text!(cx, "{}", tile.value).font_size((font as u16).max(1)).weight(750)
-            .color(if tile.value <= 4 { INK } else { LIGHT });
-    };
-}
-#[component]
-#[rustfmt::skip]
-fn score(cx: &mut UiContext, label: &str, value: u64, scale: f32, gained: u64, elapsed: f32) {
-    column(cx).width(82. * scale).padding(8).radius(3.).background(BOARD).align(Align::Center).gap(2) + |cx| {
-        text(cx, label).font_size(10).weight(700).color(LIGHT);
-        plico::text!(cx, "{value}").font_size(22).weight(750).color(LIGHT);
-        if gained > 0 && elapsed < 0.6 {
-            column(cx).absolute(0., 18.).translate(0., -elapsed / 0.6 * 50.).width(82. * scale).align(Align::Center)
-                .opacity((1. - elapsed / 0.6).max(0.)) + |cx|
-            {
-                plico::text!(cx, "+{gained}").font_size(22).weight(750).color(INK);
-            };
-        }
-    };
-}
-#[component]
-fn game_button(cx: &mut UiContext, label: &str) -> bool {
-    button_base(cx, label)
-        .padding_x(14)
-        .padding_y(8)
-        .radius(3.)
-        .background(Color::Literal(0x8f7a66))
-        .hover_background(Color::Literal(0x9f8a76))
-        .pressed_background(Color::Literal(0x7f6a56))
-        .children(|cx| {
-            text(cx, label).font_size(13).weight(650).color(LIGHT);
-        })
-        .response
-        .clicked()
+    TileFrame {
+        rest,
+        shown,
+        scale: k,
+        background: Color::Literal(bg),
+        font,
+    }
 }
 
 #[cfg(test)]

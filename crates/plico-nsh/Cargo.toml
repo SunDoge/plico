@@ -16,6 +16,7 @@ native = [
 
 [dependencies]
 plico.workspace = true
+plico-tree.workspace = true
 snafu.workspace = true
 nsh-core = { version = "0.5.1", default-features = false }
 

@@ -46,6 +46,10 @@ impl<K: Clone + Eq + Hash> OutlineTableState<K> {
     pub fn depth(&self, index: usize) -> Option<usize> {
         self.tree.depth(index)
     }
+
+    pub fn tree_mut(&mut self) -> &mut OutlineState<K> {
+        &mut self.tree
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

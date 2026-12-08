@@ -3,7 +3,17 @@
 mod search;
 use crate::{AccessibilityMetadata, Entity, Shortcut, WidgetRole, prelude::*};
 mod session;
-use session::Session;
+#[doc(hidden)]
+pub use session::CommandSearch;
+
+#[derive(Default)]
+struct Session {
+    search: CommandSearch,
+    shown: bool,
+    modal: ModalState,
+    scroll: crate::ScrollState,
+    row_height: f32,
+}
 
 /// An app-defined action. IDs must be nonempty and unique in the palette.
 /// Shortcuts are presented to the user. Applications own the bindings.
@@ -115,7 +125,7 @@ pub fn command_palette(
         })
         .children(|cx| {
             let buffer = cx.state(TextBuffer::new).get();
-            if opening || state.query != session.last_query {
+            if opening || state.query != session.search.last_query() {
                 buffer.set(state.query.clone().into());
             }
             let (field, input) = cx.capture_control(|cx| {
@@ -133,9 +143,9 @@ pub fn command_palette(
                 return;
             }
             state.query = buffer.text().unwrap_or_default();
-            let refresh = session.refresh(items, &state.query, opening);
-            let moved = session.step(input.navigation());
-            let selected = session.selected;
+            let refresh = session.search.refresh(items, &state.query, opening);
+            let moved = session.search.step(input.navigation());
+            let selected = session.search.selected();
             if row_height_changed {
                 session
                     .scroll
@@ -144,7 +154,7 @@ pub fn command_palette(
             if input.submitted()
                 && let Some(i) = selected
             {
-                picked = Some(items[session.matches[i]].id.clone());
+                picked = Some(items[session.search.matches()[i]].id.clone());
                 cx.close_modal();
                 return;
             }
@@ -156,7 +166,7 @@ pub fn command_palette(
                     .width_percent(100.)
                     .height(height)
                     .children(|cx| {
-                        if session.matches.is_empty() {
+                        if session.search.matches().is_empty() {
                             column(cx)
                                 .semantic_role(WidgetRole::Status)
                                 .padding(12.)
@@ -164,7 +174,7 @@ pub fn command_palette(
                                     text(cx, empty).color(Color::Muted);
                                 });
                         } else {
-                            virtual_list(cx, session.matches.len(), row_height)
+                            virtual_list(cx, session.search.matches().len(), row_height)
                                 .track_scroll(&session.scroll)
                                 .height(height)
                                 .width_percent(100.)
@@ -172,18 +182,18 @@ pub fn command_palette(
                                 .rows(
                                     |i| {
                                         crate::macro_support::site_id(
-                                            &items[session.matches[i]].id,
+                                            &items[session.search.matches()[i]].id,
                                             0,
                                         )
                                     },
                                     |cx, i| {
-                                        let item = &items[session.matches[i]];
+                                        let item = &items[session.search.matches()[i]];
                                         let (entity, response) = command_row(
                                             cx,
                                             item,
                                             selected == Some(i),
                                             i + 1,
-                                            session.matches.len(),
+                                            session.search.matches().len(),
                                         );
                                         if selected == Some(i) {
                                             active = entity;

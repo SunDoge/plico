@@ -130,44 +130,48 @@ impl Default for Settings {
         }
     }
 }
-impl plico::View for Settings {
-    fn theme(&self) -> plico::Theme {
-        plico::Theme::default()
-    }
-
-    #[plico::component]
+impl plico_tree::TreeView for Settings {
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut plico::UiContext) {
-        use plico::prelude::*;
-        column(cx).padding(28).gap(20).width(390.) + |cx| {
-            column(cx).padding(24).gap(16).radius(16.).background(Color::Panel).border(1., Color::Border) + |cx| {
-                text(cx, "Plico × Bevy").font_size(28).weight(700);
-                text(cx, "One window. One GPU. Ordinary Rust UI.").color(Color::Muted);
-                text_input_string(cx, "Name", &mut self.name).width_percent(100.);
-                row(cx).gap(10).align(Align::Center) + |cx| {
-                    if button(cx).text("−").ghost().clicked() {
-                        self.count -= 1;
-                    }
-                    text!(cx, "{}", self.count).font_size(22).grow(1.);
-                    if button(cx).text("+").primary().clicked() {
-                        self.count += 1;
-                    }
-                };
-                switch(cx, "Pause scene", &mut self.paused);
-                slider(cx, "Rotation speed", &mut self.speed, 0. ..=2.).width_percent(100.);
-                text(cx, "UI state stays on the main thread. The 3D scene is rendered by Bevy.").color(Color::Muted);
-            };
-            column(cx).height(210.).scroll_y(true).padding(16).gap(12).radius(12.).background(Color::Panel) + |cx| {
-                text(cx, "Scrollable controls").weight(650);
-                for i in 0_usize..12 {
-                    row(cx).key(i).gap(8) + |cx| {
-                        text!(cx, "Item {:02}", i + 1).grow(1.);
-                        if button(cx).text("Add").ghost().clicked() {
-                            self.count += 1;
+    fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
+        use plico_tree::prelude::*;
+        column().align(Align::Start).show(ui, |ui| {
+            column().padding(28.).gap(20.).width(390.).show(ui, |ui| {
+                column().padding(24.).gap(16.).radius(16.).background(Color::Panel).border(1., Color::Border)
+                    .show(ui, |ui| {
+                        text("Plico × Bevy").font_size(28.).weight(700).show(ui);
+                        text("One window. One GPU. Ordinary Rust UI.").color(Color::Muted).show(ui);
+                        text_input("Name", &mut self.name).width_full().show(ui);
+                        row().gap(10.).align(Align::Center).show(ui, |ui| {
+                            if button("−").ghost().show(ui).clicked() {
+                                self.count -= 1;
+                                ui.request_rebuild();
+                            }
+                            text_fmt(format_args!("{}", self.count)).font_size(22.).grow(1.).show(ui);
+                            if button("+").primary().show(ui).clicked() {
+                                self.count += 1;
+                                ui.request_rebuild();
+                            }
+                        });
+                        switch("Pause scene", &mut self.paused).show(ui);
+                        slider("Rotation speed", &mut self.speed, 0. ..=2.).width_full().show(ui);
+                        text(
+                            "UI state stays on the main thread. The 3D scene is rendered by Bevy.",
+                        ).color(Color::Muted).show(ui);
+                    });
+                scroll().height(210.).width_full().padding(16.).gap(12.).radius(12.).background(Color::Panel)
+                    .show(ui, |ui| {
+                        text("Scrollable controls").weight(650).show(ui);
+                        for i in 0_usize..12 {
+                            row().key(i).gap(8.).show(ui, |ui| {
+                                text_fmt(format_args!("Item {:02}", i + 1)).grow(1.).show(ui);
+                                if button("Add").ghost().show(ui).clicked() {
+                                    self.count += 1;
+                                    ui.request_rebuild();
+                                }
+                            });
                         }
-                    };
-                }
-            };
-        };
+                    });
+            });
+        });
     }
 }

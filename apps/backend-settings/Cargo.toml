@@ -7,7 +7,7 @@ publish = false
 autoexamples = false
 
 [features]
-profiling = ["plico-runtime/profiling", "dep:tracing", "dep:tracing-subscriber"]
+profiling = ["plico-tree/profiling", "dep:tracing", "dep:tracing-subscriber"]
 default = ["wgpu"]
 # Offline capture uses the shell's headless offscreen renderer (wgpu by default).
 wgpu = ["dep:plico-desktop", "plico-desktop/wgpu", "dep:tracing-subscriber"]
@@ -22,7 +22,6 @@ tracing-subscriber = { version = "0.3", optional = true, features = ["env-filter
 plico-renderer.workspace = true
 plico-motion.workspace = true
 plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-features = false }
-plico-runtime = { path = "../../crates/plico-runtime" }
 plico-shell = { path = "../../crates/plico-shell", optional = true }
 
 [[example]]

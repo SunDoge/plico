@@ -1,5 +1,5 @@
 //! Drive composition through the same events and queries as a window host.
-use crate::session::{Bounds, Session, test_error};
+use crate::session::Bounds;
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico_renderer::platform::event::{ImeEvent, UiEvent};
@@ -21,8 +21,21 @@ pub struct ImeSnapshot {
 }
 
 fn utf16_offset(text: &str, offset: f64) -> Result<usize> {
-    if offset.fract() == 0. && (0. ..=text.len() as f64).contains(&offset) {
-        Ok(offset as usize)
+    if offset.fract() != 0. || offset < 0. {
+        return Err(Error::from_reason(
+            "IME offset must be a UTF-16 character boundary inside the preedit",
+        ));
+    }
+    let target = offset as usize;
+    let mut utf16 = 0usize;
+    for (byte, ch) in text.char_indices() {
+        if utf16 == target {
+            return Ok(byte);
+        }
+        utf16 += ch.len_utf16();
+    }
+    if utf16 == target {
+        Ok(text.len())
     } else {
         Err(Error::from_reason(
             "IME offset must be a UTF-16 character boundary inside the preedit",
@@ -30,34 +43,23 @@ fn utf16_offset(text: &str, offset: f64) -> Result<usize> {
     }
 }
 
-#[napi]
-impl Session {
-    #[napi]
-    pub fn ime_preedit(&mut self, text: String, selection: Option<ImeSelection>) -> Result<()> {
-        let selection = match selection {
-            Some(s) => Some([utf16_offset(&text, s.anchor)?, utf16_offset(&text, s.head)?]),
-            None => None,
-        };
-        self.tester
-            .ime_preedit_utf16(text, selection)
-            .map_err(test_error)
-    }
+pub(crate) fn preedit_event(text: String, selection: Option<ImeSelection>) -> Result<UiEvent> {
+    let cursor = match selection {
+        Some(range) => Some((
+            utf16_offset(&text, range.anchor)?,
+            utf16_offset(&text, range.head)?,
+        )),
+        None => None,
+    };
+    Ok(UiEvent::Ime(ImeEvent::Preedit { text, cursor }))
+}
 
-    #[napi]
-    pub fn ime_commit(&mut self, text: String) -> Result<()> {
-        self.tester
-            .dispatch_event(UiEvent::Ime(ImeEvent::Commit(text)))
-            .map(drop)
-            .map_err(test_error)
-    }
-
-    #[napi]
-    pub fn ime_state(&self) -> Option<ImeSnapshot> {
-        let state = self.tester.ime_state()?;
+impl From<plico_renderer::ImeState> for ImeSnapshot {
+    fn from(state: plico_renderer::ImeState) -> Self {
         let [left, top, right, bottom] = state.cursor_area;
         let start = state.selection_utf16.start as f64;
         let end = state.selection_utf16.end as f64;
-        Some(ImeSnapshot {
+        Self {
             caret: Bounds {
                 left,
                 top,
@@ -81,6 +83,6 @@ impl Session {
                 head: r.end as f64,
             }),
             multiline: state.multiline,
-        })
+        }
     }
 }

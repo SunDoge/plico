@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountMobileBack, mountPreview } from "../generated";
+import { mountMobileBack, mountRetainedPreview } from "../generated";
 import { button, target } from "./fixtures";
 
 test("committed system back dismisses the sheet before router history, then yields to Android at the root", () => {
@@ -20,7 +20,7 @@ test("committed system back dismisses the sheet before router history, then yiel
 });
 
 test("a sheet requiring confirmation consumes system back without leaving the task", () => {
-  const view = mountPreview("mobile-sheet");
+  const view = mountRetainedPreview("mobile-sheet");
   view.click(target("switch", "Require confirmation"));
   view.click(button("Open filters"));
   view.settle();

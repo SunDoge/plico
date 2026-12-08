@@ -62,4 +62,7 @@ cargo test -p plico-wgpu --test continuous_shadows -- --ignored
 cargo test -p gallery --test wgpu mines_reveal_reuses -- --ignored
 ```
 
+当前 `mines_probe` 运行交互窗口使用的新树，输出 `build_ms`、`paint_ms`、布局次数与绘制次数。
+表中的旧运行时数据保留用于回溯。
+
 最后两项需要可用 GPU 与系统字体，验证连续轮廓像素、文字缓存复用以及局部重绘与完整重绘一致。原生文字缩放、整组玻璃合成与退出子树的实现和验证边界见 [呈现生命周期](../../../docs/presentation.md)。展开与交互动画由 runtime 采样；彩纸和连爆仍由注入时钟驱动应用声明，不声称所有应用时间线都已迁移。

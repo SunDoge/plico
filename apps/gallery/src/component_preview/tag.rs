@@ -1,16 +1,21 @@
 //! Remove a removable tag by selecting its close button.
 //! @family Feedback
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let removed = cx.state(|| false);
-    if removed.get() {
-        if button(cx).text("Restore tag").clicked() {
-            removed.set(false);
-        }
-    } else if tag(cx, "Rust") {
-        removed.set(true);
-    }
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || false,
+        |removed, ui| {
+            if *removed {
+                if button("Restore tag").show(ui).clicked() {
+                    *removed = false;
+                    ui.request_rebuild();
+                }
+            } else if tag("Rust").removable().show(ui) {
+                *removed = true;
+                ui.request_rebuild();
+            }
+        },
+    );
 }

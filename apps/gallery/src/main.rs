@@ -47,20 +47,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .transpose()?;
     #[cfg(any(feature = "desktop", feature = "wgpu"))]
-    let scenario = || -> Result<_, Box<dyn std::error::Error>> {
-        let mut scenario = if let Some(path) = &options.scenario {
-            plico_desktop::PreviewScenario::<gallery::Gallery>::load(path)?
-        } else {
-            Default::default()
-        };
-        if component.is_some() {
-            scenario.state.component_preview = component;
-        }
-        Ok(scenario)
+    let scenario = || -> Result<_, plico_desktop::PreviewError> {
+        options.scenario.as_ref().map_or_else(
+            || Ok(Default::default()),
+            plico_desktop::PreviewScenario::<gallery::retained_gallery::ScenarioState>::load,
+        )
     };
     #[cfg(any(feature = "desktop", feature = "wgpu"))]
     if let Some(output) = options.record {
-        scenario()?.record_mp4(output, options.fps, plico_desktop::NativeApp)?;
+        let scenario = scenario()?;
+        if let Some(component) = component {
+            scenario.record_tree_mp4(output, options.fps, |state| state.preview(component))?;
+        } else {
+            scenario.record_tree_mp4(output, options.fps, |state| state.gallery())?;
+        }
         return Ok(());
     }
     #[cfg(any(feature = "desktop", feature = "wgpu"))]
@@ -74,7 +74,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.force_no_ring_splitting(options.no_ring_splitting);
         let mut captured = None;
         for _ in 0..options.frames.unwrap_or(1).max(1) {
-            captured = Some(scenario()?.render_in(&mut session, plico_desktop::NativeApp)?);
+            let scenario = scenario()?;
+            captured = Some(if let Some(component) = component {
+                scenario.render_tree_in(&mut session, |state| state.preview(component))?
+            } else {
+                scenario.render_tree_in(&mut session, |state| state.gallery())?
+            });
         }
         captured
             .expect("at least one frame was captured")
@@ -133,20 +138,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
+    let source: Box<dyn plico_renderer::FrameSource> = if let Some(component) = component {
+        Box::new(plico_tree::TreeSource::with_clock(
+            gallery::retained_gallery::ScenarioState::default().preview(component),
+            plico::SystemClock::default(),
+        ))
+    } else {
+        Box::new(plico_tree::TreeSource::with_clock(
+            gallery::retained_gallery::RetainedGallery::default(),
+            plico::SystemClock::default(),
+        ))
+    };
     plico_desktop::run_source(
-        plico_desktop::ZoomSource::new(Box::new({
-            let app = gallery::Gallery {
-                component_preview: component,
-                ..Default::default()
-            };
-            let widget =
-                plico_renderer::image_surface::ImageSurface::new(app.images.surface.clone());
-            plico_desktop::SurfaceSource::new(
-                gallery::images::GalleryHost::new(app),
-                widget,
-                "image-preview",
-            )
-        })),
+        plico_desktop::ZoomSource::new(source),
         plico_desktop::WindowOptions::new()
             .title("Plico gallery")
             .initial_inner_size(1120, 820)

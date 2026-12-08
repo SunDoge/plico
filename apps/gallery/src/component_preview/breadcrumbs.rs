@@ -1,20 +1,21 @@
 //! Select an ancestor in a navigation path.
 //! @family Navigation
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let crumb = cx.state(|| 2);
-    let mut selected = crumb.get();
-    column(cx).gap(12).align(Align::Center) + |cx| {
-        breadcrumbs(cx, &["Projects", "Plico", "Examples"], &mut selected);
-        text!(
-            cx,
-            "Selected: {}",
-            ["Projects", "Plico", "Examples"][selected]
-        );
-    };
-    crumb.set(selected);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    const ITEMS: &[&str] = &["Projects", "Plico", "Examples"];
+    ui.local(
+        || 2,
+        |selected, ui| {
+            column().gap(12.).align(Align::Center).show(ui, |ui| {
+                if let Some(parent) = breadcrumbs(ITEMS).show(ui) {
+                    *selected = parent;
+                    ui.request_rebuild();
+                }
+                fmt!("Selected: {}", ITEMS[*selected]).show(ui);
+            });
+        },
+    );
 }

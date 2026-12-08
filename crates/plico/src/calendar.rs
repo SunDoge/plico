@@ -143,7 +143,7 @@ pub enum WeekStart {
     Saturday,
 }
 impl WeekStart {
-    pub(crate) const fn sunday_index(self) -> usize {
+    pub const fn sunday_index(self) -> usize {
         self as usize
     }
 }

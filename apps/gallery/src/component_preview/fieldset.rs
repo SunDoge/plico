@@ -1,15 +1,17 @@
 //! Group related inputs under a shared legend.
 //! @family Controls
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let preferences = cx.state(|| (true, false));
-    let (mut email, mut digest) = preferences.get();
-    fieldset(cx, "Delivery preferences", |cx| {
-        checkbox(cx, "Email updates", &mut email);
-        checkbox(cx, "Weekly digest", &mut digest);
-    });
-    preferences.set((email, digest));
+#[rustfmt::skip]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || (true, false),
+        |(email, digest), ui| {
+            fieldset("Delivery preferences").show(ui, |ui| {
+                checkbox("Email updates", email).show(ui);
+                checkbox("Weekly digest", digest).show(ui);
+            });
+        },
+    );
 }

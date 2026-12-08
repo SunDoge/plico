@@ -1,31 +1,33 @@
 //! Browse a virtualized hierarchy with expandable rows.
 //! @family Collections
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let source = cx.state(|| {
-        let mut state = OutlineState::default();
-        state.selection = Some(Default::default());
-        state.set_expanded(1, true);
-        state
-    });
-    let mut state = source.get();
-    column(cx).width(250.) + |cx| {
-        outline(cx).height(168.).aria_label("Files").generation(1).rows(
-            &mut state,
-            &[1, 4],
-            children,
-            |&id| u64::from(id).into(),
-            label,
-            |cx, id| {
-                text(cx, label(id));
-            },
-        );
-    };
-    source.set(state);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || {
+            let mut state = OutlineState::default();
+            state.selection = Some(Default::default());
+            state.set_expanded(1u8, true);
+            state
+        },
+        |state, ui| {
+            column().width(250.).show(ui, |ui| {
+                outline().height(168.).aria_label("Files").generation(1).rows(
+                    ui,
+                    state,
+                    &[1, 4],
+                    children,
+                    |&id| u64::from(id).into(),
+                    label,
+                    |ui, id| {
+                        text(label(id)).show(ui);
+                    },
+                );
+            });
+        },
+    );
 }
 
 fn children(id: &u8) -> Option<&'static [u8]> {

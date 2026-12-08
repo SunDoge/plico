@@ -17,9 +17,9 @@ path = "src/bin/guest.rs"
 
 [features]
 wasm-host = ["plico-wasm/host", "dep:rkyv", "plico/archive", "plico-dev?/archive"]
-tree = ["dep:plico-dev"]
+tree = ["dep:plico-tree", "dep:plico-renderer"]
 tree-patch = ["tree"]
-reader-service = ["tree", "dep:image", "dep:pollster"]
+reader-service = ["tree", "dep:plico-dev", "dep:image", "dep:pollster"]
 reader-service-revised = ["reader-service"]
 frame-rate = ["tree", "dep:plico-renderer", "dep:plico-wgpu", "dep:pollster", "dep:wgpu"]
 
@@ -28,12 +28,14 @@ host = "reader-host"
 guest = "reader-ui"
 features = ["reader-service", "tree-patch"]
 host-features = ["wasm-host"]
-watch = ["src/ui.rs", "src/tree.rs", "src/service.rs", "src/bin/guest.rs"]
+watch = ["src/ui.rs", "src/tree.rs", "src/tree", "src/service.rs", "src/bin/guest.rs"]
 
 [dependencies]
 
 plico = { path = "../../crates/plico" }
 plico-dev = { path = "../../crates/plico-dev", optional = true }
+plico-tree = { path = "../../crates/plico-tree", optional = true }
+plico-renderer = { path = "../../crates/plico-renderer", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 rkyv = { version = "=0.8.18", features = ["little_endian", "pointer_width_32", "unaligned"] }
@@ -44,8 +46,7 @@ plico-dev = { path = "../../crates/plico-dev", features = ["archive"], optional 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rkyv = { version = "=0.8.18", features = ["little_endian", "pointer_width_32", "unaligned"], optional = true }
 plico-wasm = { path = "../../crates/plico-wasm", optional = true }
-plico-runtime = { path = "../../crates/plico-runtime" }
-plico-renderer = { path = "../../crates/plico-renderer", optional = true }
+plico-tree = { path = "../../crates/plico-tree" }
 plico-wgpu = { path = "../../crates/plico-wgpu", default-features = false, optional = true }
 pollster = { version = "1", optional = true }
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }

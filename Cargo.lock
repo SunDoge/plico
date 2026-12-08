@@ -275,7 +275,8 @@ version = "0.7.2"
 dependencies = [
  "plico",
  "plico-android",
- "plico-runtime",
+ "plico-renderer",
+ "plico-tree",
 ]
 
 [[package]]
@@ -716,7 +717,6 @@ dependencies = [
  "plico-example-icons",
  "plico-motion",
  "plico-renderer",
- "plico-runtime",
  "plico-shell",
  "plico-tree",
  "snafu",
@@ -3456,7 +3456,6 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-dev",
- "plico-runtime",
  "plico-tree",
 ]
 
@@ -3810,8 +3809,8 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-example-icons",
+ "plico-platform",
  "plico-renderer",
- "plico-runtime",
  "plico-tree",
  "plico-video",
  "rfd",
@@ -3980,6 +3979,7 @@ dependencies = [
  "directories",
  "fastrand",
  "image",
+ "peniko",
  "plico",
  "plico-audio",
  "plico-desktop",
@@ -3989,12 +3989,14 @@ dependencies = [
  "plico-game",
  "plico-i18n",
  "plico-markdown",
+ "plico-motion",
  "plico-netimage",
  "plico-node-editor",
  "plico-permissionflow",
  "plico-renderer",
  "plico-sf-symbols",
  "plico-shell",
+ "plico-tree",
  "plico-video",
  "plico-wgpu",
  "pollster 1.0.1",
@@ -4016,10 +4018,9 @@ dependencies = [
  "napi-build",
  "napi-derive",
  "plico",
- "plico-app-host",
  "plico-desktop",
  "plico-renderer",
- "plico-runtime",
+ "plico-tree",
 ]
 
 [[package]]
@@ -4960,6 +4961,7 @@ checksum = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
+ "core_maths",
  "read-fonts 0.41.0",
  "smallvec",
 ]
@@ -6244,8 +6246,8 @@ dependencies = [
 name = "lvgl-esp32p4"
 version = "0.7.2"
 dependencies = [
- "plico",
  "plico-lvgl",
+ "plico-tree",
 ]
 
 [[package]]
@@ -7919,6 +7921,7 @@ version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61bd0c0c1737f0b3d3726dc06b225083af213b61913e4fbae1670613a106c6ce"
 dependencies = [
+ "core_maths",
  "fontique 0.12.0",
  "hashbrown 0.17.1",
  "linebender_resource_handle",
@@ -8213,9 +8216,7 @@ dependencies = [
  "plico",
  "plico-dev",
  "plico-renderer",
- "plico-runtime",
  "plico-tree",
- "serde",
  "serde_json",
 ]
 
@@ -8237,7 +8238,7 @@ dependencies = [
  "peniko",
  "plico",
  "plico-renderer",
- "plico-runtime",
+ "plico-tree",
  "plico-wgpu-bevy",
  "pollster 1.0.1",
  "smallvec",
@@ -8276,11 +8277,9 @@ dependencies = [
  "peniko",
  "plico",
  "plico-app-host",
- "plico-dev",
  "plico-example-icons",
  "plico-platform",
  "plico-renderer",
- "plico-runtime",
  "plico-shell",
  "plico-tree",
  "plico-wgpu",
@@ -8306,7 +8305,6 @@ dependencies = [
  "serde_bytes",
  "serde_json",
  "snafu",
- "zeroize",
 ]
 
 [[package]]
@@ -8321,8 +8319,9 @@ dependencies = [
  "parley 0.12.0",
  "peniko",
  "plico",
+ "plico-platform",
  "plico-renderer",
- "plico-runtime",
+ "plico-tree",
  "pulldown-cmark",
  "serde",
  "serde_json",
@@ -8355,6 +8354,7 @@ version = "0.7.2"
 dependencies = [
  "plico",
  "plico-render",
+ "plico-tree",
 ]
 
 [[package]]
@@ -8398,6 +8398,7 @@ dependencies = [
  "lightvgl-sys",
  "pkg-config",
  "plico",
+ "plico-tree",
  "png 0.17.16",
  "snafu",
  "toml 1.1.8+spec-1.1.0",
@@ -8422,7 +8423,7 @@ dependencies = [
  "plico",
  "plico-editor",
  "plico-renderer",
- "plico-runtime",
+ "plico-tree",
  "pulldown-cmark",
  "serde",
  "serde_json",
@@ -8494,6 +8495,7 @@ name = "plico-node-editor"
 version = "0.7.2"
 dependencies = [
  "plico",
+ "plico-tree",
  "serde",
  "serde_json",
  "snafu",
@@ -8508,6 +8510,7 @@ dependencies = [
  "nsh-platform-macos",
  "nsh-platform-windows",
  "plico",
+ "plico-tree",
  "snafu",
 ]
 
@@ -8525,8 +8528,7 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "objc2-ui-kit 0.3.2",
  "objc2-user-notifications 0.3.2",
- "plico",
- "plico-runtime",
+ "plico-tree",
  "snafu",
  "windows-sys 0.61.2",
 ]
@@ -8567,6 +8569,7 @@ dependencies = [
  "plico-audio",
  "plico-desktop",
  "plico-i18n",
+ "plico-tree",
  "plico-video",
  "snafu",
  "tempfile",
@@ -8627,6 +8630,7 @@ dependencies = [
 name = "plico-sf-symbols"
 version = "0.7.2"
 dependencies = [
+ "kurbo",
  "lru 0.19.0",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -8634,7 +8638,10 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "plico",
+ "plico-renderer",
+ "plico-tree",
  "plist",
+ "taffy 0.16.1",
 ]
 
 [[package]]
@@ -8741,9 +8748,13 @@ dependencies = [
  "peniko",
  "plico",
  "plico-desktop",
+ "plico-macros",
  "plico-motion",
  "plico-renderer",
+ "serde",
  "taffy 0.16.1",
+ "tracing",
+ "web-time",
 ]
 
 [[package]]
@@ -8752,6 +8763,8 @@ version = "0.7.2"
 dependencies = [
  "crossterm",
  "plico",
+ "plico-renderer",
+ "plico-tree",
  "ratatui",
  "snafu",
  "taffy 0.16.1",
@@ -8775,6 +8788,7 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-renderer",
+ "plico-tree",
  "plico-wgpu",
  "png 0.18.1",
  "pollster 1.0.1",
@@ -8806,6 +8820,7 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-renderer",
+ "plico-tree",
  "plico-wgpu",
  "wgpu 31.0.1",
 ]
@@ -8817,9 +8832,8 @@ dependencies = [
  "gallery",
  "js-sys",
  "plico",
- "plico-app-host",
  "plico-renderer",
- "plico-runtime",
+ "plico-tree",
  "plico-wgpu",
  "rkyv",
  "serde_json",
@@ -8827,6 +8841,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-demo",
  "web-sys",
+ "web-time",
 ]
 
 [[package]]
@@ -8851,7 +8866,7 @@ dependencies = [
  "plico",
  "plico-native",
  "plico-renderer",
- "plico-runtime",
+ "plico-tree",
  "pollster 1.0.1",
  "raw-window-handle",
  "resvg 0.48.1",
@@ -9413,6 +9428,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709"
 dependencies = [
  "bytemuck",
+ "core_maths",
  "font-types 0.12.7",
  "once_cell",
 ]
@@ -10398,6 +10414,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
 dependencies = [
  "bytemuck",
+ "core_maths",
  "read-fonts 0.41.0",
 ]
 

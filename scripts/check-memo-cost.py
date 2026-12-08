@@ -11,8 +11,8 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = [
-    ("plico", "memo_probe", "core"),
-    ("plico", "declaration_churn", "churn"),
+    ("plico-tree", "bench_tree", "core"),
+    ("plico-tree", "declaration_churn", "churn"),
     ("plico-markdown", "parse_cache_probe", "markdown"),
     ("plico-desktop", "memo_backend_probe", "backend"),
 ]
@@ -40,7 +40,10 @@ def main():
         for _, example, name in CASES:
             runs = [("after", executables / (example + suffix))]
             if baseline:
-                runs.insert(0, ("before", Path(baseline) / (example + suffix)))
+                before = Path(baseline) / (example + suffix)
+                if example == "bench_tree" and not before.is_file():
+                    before = Path(baseline) / ("memo_probe" + suffix)
+                runs.insert(0, ("before", before))
                 if round_number % 2 == 0:
                     runs.reverse()
             for label, executable in runs:

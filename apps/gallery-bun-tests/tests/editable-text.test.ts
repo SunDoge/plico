@@ -1,6 +1,6 @@
 import { centerOf, heightOf } from "../support/geometry";
 import { expect, test } from "bun:test";
-import { mountEditableFilename, mountPreview } from "../generated";
+import { mountEditableFilename, mountRetainedPreview } from "../generated";
 import { target } from "./fixtures";
 
 const editor = target("textbox", "Edit text");
@@ -69,7 +69,7 @@ test("Escape clears preedit before cancelling and another click can commit", () 
 });
 
 test("resting filename selects its enclosing card once and retains Enter-to-rename focus", () => {
-  const ui = mountPreview("editable-text--card");
+  const ui = mountRetainedPreview("editable-text--card");
   ui.click(label("Notes"));
   expect(ui.hasText("Card selections: 1")).toBe(true);
   expect(ui.control(label("Notes")).focused).toBe(true);
@@ -87,7 +87,7 @@ test("resting filename selects its enclosing card once and retains Enter-to-rena
 });
 
 test("clickable card handles passive content, keyboard activation and accessibility", () => {
-  const ui = mountPreview("editable-text--card");
+  const ui = mountRetainedPreview("editable-text--card");
   const card = target("button", "Project card");
   ui.clickAt(...centerOf(ui.control(label("3 files"))));
   expect(ui.control(card).focused).toBe(true);
@@ -100,7 +100,7 @@ test("clickable card handles passive content, keyboard activation and accessibil
 });
 
 test("standalone filename keeps its first click and uses the second for editing", () => {
-  const ui = mountPreview("editable-text--card");
+  const ui = mountRetainedPreview("editable-text--card");
   ui.click(label("Loose note"));
   expect(ui.hasText("Standalone clicks: 1")).toBe(true);
   expect(ui.visible(editor)).toBe(false);

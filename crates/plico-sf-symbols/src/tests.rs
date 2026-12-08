@@ -70,55 +70,69 @@ fn missing_names_are_bounded_and_transient_errors_can_retry() {
     assert!(request("a", 8, b, || Err(Failure::Unavailable)).is_none());
 }
 
-#[test]
-fn fallback_and_empty_symbol_preserve_size_and_accessible_image() {
-    use plico::{Engine, Kind, WidgetRole};
-    const ICON: SvgAsset =
-        SvgAsset::new(r#"<svg viewBox="0 0 2 2"><rect width="2" height="2"/></svg>"#);
-    for (fallback, size, kind) in [
-        (Some(&ICON), Some(32.), Kind::Svg),
-        (None, None, Kind::Image),
-    ] {
-        let mut engine = Engine::default();
-        engine
-            .frame_declarations(|cx| {
-                symbol(
-                    cx,
-                    "plico.nonexistent.symbol",
-                    SymbolOptions {
-                        size,
-                        color: Some(Color::Accent),
-                        fallback,
-                        fill: true,
-                        ..Default::default()
-                    },
-                );
-            })
-            .unwrap();
-        let node = engine.node(engine.root()).unwrap();
-        let square = engine.node(node.children[0]).unwrap();
-        let leaf = engine.node(square.children[0]).unwrap();
-        assert_eq!(square.style.shrink, 0.);
-        assert_eq!(leaf.kind, kind);
-        assert_eq!(leaf.style.role, Some(WidgetRole::Image));
-        assert_eq!(leaf.semantic_label, Some("plico.nonexistent.symbol"));
-        assert_eq!(leaf.style.height, Some(size.unwrap_or(13.)));
-        assert_eq!(leaf.style.width, leaf.style.height);
-        if fallback.is_some() {
-            assert_eq!(leaf.style.foreground, Color::Accent);
-            assert!(leaf.style.image_placement.icon_mask);
-        } else {
-            assert_eq!(engine.bitmap(leaf.entity).unwrap().pixels(), &[0; 4]);
-        }
-    }
-}
-
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn unsupported_hosts_have_no_system_catalog_or_artwork() {
     assert!(!available());
     assert!(names().is_empty());
     assert!(image("xmark", 32, [255; 4], Options::default()).is_none());
+}
+
+#[test]
+fn retained_missing_symbols_keep_their_image_identity_and_layout() {
+    use plico_renderer::{PaintCommand, SemanticRole};
+    use plico_tree::{TreeTester, TreeView, Ui, widgets::row};
+
+    struct View;
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            const WIDE: SvgAsset = SvgAsset::new(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 4"><rect width="8" height="4" fill="currentColor"/></svg>"#,
+            );
+            row().gap(4.).show(ui, |ui| {
+                symbol(
+                    ui,
+                    "plico.nonexistent.fallback",
+                    SymbolOptions {
+                        size: Some(28.),
+                        color: Some(Color::Accent),
+                        fallback: Some(&WIDE),
+                        ..Default::default()
+                    },
+                );
+                symbol(ui, "plico.nonexistent.empty", SymbolOptions::default());
+            });
+        }
+    }
+    let tester = TreeTester::new(View);
+    let default_size = f32::from(tester.source.tree.theme().metrics.font_size);
+    for (name, side) in [
+        ("plico.nonexistent.fallback", 28.),
+        ("plico.nonexistent.empty", default_size),
+    ] {
+        let node = tester.find(name).unwrap();
+        assert_eq!(node.role, SemanticRole::Image);
+        assert_eq!(
+            [
+                node.bounds[2] - node.bounds[0],
+                node.bounds[3] - node.bounds[1]
+            ],
+            [side; 2]
+        );
+    }
+    let scene = tester.scene.flattened();
+    let transforms: Vec<_> = scene
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            PaintCommand::Svg { transform, .. } => Some(transform.as_coeffs()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(transforms.len(), 1);
+    assert_eq!(transforms[0][0], 3.5);
+    assert_eq!(transforms[0][3], 3.5);
+    assert_eq!(transforms[0][5], 7.);
 }
 
 #[cfg(target_os = "macos")]

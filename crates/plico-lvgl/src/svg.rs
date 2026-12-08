@@ -2,7 +2,7 @@
 //! LVGL owns the pixels; the descriptor stays pinned while the native image uses it.
 use super::{Error, SvgRasterSnafu};
 use lightvgl_sys as sys;
-use plico::{NodeRef, Theme};
+use plico::{Style, Theme};
 use snafu::ensure;
 
 pub(super) struct Raster {
@@ -14,10 +14,10 @@ pub(super) struct Raster {
     buffer: *mut sys::lv_draw_buf_t,
 }
 impl Raster {
-    pub(super) fn matches(&self, node: &NodeRef<'_>, theme: Theme) -> bool {
-        let (width, height) = dimensions(node);
-        self.source == node.text
-            && self.color == theme.resolve(node.style.foreground)
+    pub(super) fn matches(&self, markup: &str, style: &Style, theme: Theme) -> bool {
+        let (width, height) = dimensions(style);
+        self.source == markup
+            && self.color == theme.resolve(style.foreground)
             && self.width == width
             && self.height == height
     }
@@ -27,22 +27,22 @@ impl Raster {
     pub(super) fn image(&self) -> *const sys::lv_image_dsc_t {
         &*self.image
     }
-    pub(super) fn new(node: &NodeRef<'_>, theme: Theme) -> Result<Self, Error> {
-        let (width, height) = dimensions(node);
+    pub(super) fn new(markup: &str, style: &Style, theme: Theme) -> Result<Self, Error> {
+        let (width, height) = dimensions(style);
         // Bound a raster's allocation; percent sizing is not supported yet.
         ensure!(
             (1..=2048).contains(&width) && (1..=2048).contains(&height),
             SvgRasterSnafu
         );
-        let color = theme.resolve(node.style.foreground);
-        let markup = node.text.replace("currentColor", &format!("#{color:06x}"));
+        let color = theme.resolve(style.foreground);
+        let colored = markup.replace("currentColor", &format!("#{color:06x}"));
         unsafe {
             let mut source: sys::lv_image_dsc_t = std::mem::zeroed();
             source.header.set_magic(sys::LV_IMAGE_HEADER_MAGIC);
             source.header.set_w(width);
             source.header.set_h(height);
-            source.data_size = markup.len() as u32;
-            source.data = markup.as_ptr();
+            source.data_size = colored.len() as u32;
+            source.data = colored.as_ptr();
             let root = sys::lv_obj_create(std::ptr::null_mut());
             ensure!(!root.is_null(), SvgRasterSnafu);
             // A screen always takes the display size, even after set_size.
@@ -68,7 +68,7 @@ impl Raster {
             let mut image = Box::new(std::mem::zeroed());
             sys::lv_draw_buf_to_image(buffer, &mut *image);
             Ok(Self {
-                source: node.text.into(),
+                source: markup.into(),
                 color,
                 width,
                 height,
@@ -86,9 +86,9 @@ impl Drop for Raster {
         }
     }
 }
-fn dimensions(node: &NodeRef<'_>) -> (u32, u32) {
+fn dimensions(style: &Style) -> (u32, u32) {
     (
-        node.style.width.unwrap_or(24.).max(0.) as u32,
-        node.style.height.unwrap_or(24.).max(0.) as u32,
+        style.width.unwrap_or(24.).max(0.) as u32,
+        style.height.unwrap_or(24.).max(0.) as u32,
     )
 }

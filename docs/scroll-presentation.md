@@ -1,5 +1,27 @@
 # 滚动声明与宿主表现分离
 
+## 新声明 API 的滚轮探针
+
+`wheel_work` 现在通过 `TreeSource` 测量像素滚轮输入，每种列表取 200 个实际移动帧。
+普通列表有 1,000 行，滚动时只更新几何和绘制，应用零次重新声明。虚拟列表有 100,000 行数据，
+滚动跨越行边界时更新已挂载行，同一行内的位移复用当前窗口。下一次输入到达时会先刷新滚动几何，
+让命中测试看到新位置。探针覆盖事件分发到 CPU Scene 生成。
+
+```sh
+cargo run --locked --release -p plico-desktop --example wheel_work
+cargo test --locked -p plico-tree --test virtual_list
+```
+
+Tree 版 `scroll_work` 覆盖偏移观察、粘滞分节标题、分栏、命中、文本选区、
+开关、滑块和输入框。每个采样都先发实际移动视口的像素滚轮事件，再测 CPU 帧。
+直接放在 `scroll()` 中的行或列可以用 `.sticky_header(inset)` 保持在视口的顶部
+或左侧，后续标题会推开前一项。滚动时绘制、命中和语义位置共享同一份放置结果。
+
+`scroll_work` 的旧版 CSV 使用的几何展开和控件指标来自旧运行时，下面保留为历史数据。
+当前 CSV 记录应用声明、布局和绘制次数，以及 Tree 构建和命中耗时。
+
+下文的历史样本来自旧运行时，包含直接滚动和平滑滚动两条路径。
+
 2026-10-21。参考本机 MyGO runtime 中“重新构建 view / 仅重绘已有内容”的分层，继续使用 Plico 原有 retained 节点、增量后端和注入时钟，没有引入信号、订阅图或 memo。
 
 ## 已实现
@@ -47,7 +69,7 @@ cargo run --release -p plico-desktop --example scroll_work
 - 已提交但尚未绘制的最终滚动位置只请求重绘，不使无关业务声明失效。
 - 其他输入、待处理外部更新、逻辑动画及显式构建快照的语义不变。
 
-可重建探针：
+下列命令在该轮的源码版本中复现表格：
 
 ```sh
 cargo run --release -p plico-desktop --example wheel_work
@@ -134,6 +156,8 @@ retained-frame 测试检查。
 参考 MyGO `434ef095` 将布局、节点同步和重绘分开，Plico 在纯滚动重新投影后，从节点 ID 缓存读取文字尺寸，并把居中偏移应用到新内容坐标。此前每次还要查找应用节点、解析控件样式并读取 Taffy 的边框和内边距。字体缓存变化、弹层定位和垂直粘性位移继续使用常规对齐流程。回归在滚动中逐帧比较常规布局的按钮文字位置和换行开关的标签与指示器，并清空字体缓存验证对齐重建。[对齐实现](../crates/plico-runtime/src/adapter/layout.rs) · [回归](../crates/plico-desktop/tests/scroll_control_alignment.rs)
 
 `scroll_work` 的 1000 个带标签开关场景，每轮测量 200 个纯滚动帧，两版各四轮，均展开 1002 个节点并命中 1000 次控件尺寸缓存。CPU 中位数由 488.0–490.5 µs 降到 405.8–412.1 µs，p95 由 508.9–518.5 µs 降到 417.2–424.8 µs。计时覆盖运行时到 CPU Scene 编码。
+
+当前的 Tree 回归对照纯滚动帧和强制重新布局帧，逐帧比较控件语义边界、字形坐标和滚动区域的绘制命令。清空字体缓存的帧也参与对照。两个 wgpu 像素用例在 1× 和 1.5× 下比较保留片段的增量绘制和展平后的全量绘制，并检查屏外控件在 wgpu 准备阶段减少绘制项。上面的 CPU 编码测量来自旧适配器实现。[Tree 回归](../crates/plico-desktop/tests/scroll_control_alignment.rs)
 
 ## 粘性标题局部更新变换
 

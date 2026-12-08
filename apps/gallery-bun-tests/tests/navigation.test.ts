@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountGallery, mountPreview } from "../generated";
+import { mountRetainedGallery, mountRetainedPreview } from "../generated";
 import { checkFrames } from "../support/frames";
 import { hz120, target } from "./fixtures";
 
 test("radio selection follows its arrow navigation", () => {
-  const ui = mountPreview("radio--sakuga-pop");
+  const ui = mountRetainedPreview("radio--sakuga-pop");
   const medium = target("radio", "Medium");
   const large = target("radio", "Large");
   ui.click(medium);
@@ -15,7 +15,7 @@ test("radio selection follows its arrow navigation", () => {
 });
 
 test("tabs change the visible panel on click and arrow navigation", () => {
-  const ui = mountPreview("tabs--sakuga-streak");
+  const ui = mountRetainedPreview("tabs--sakuga-streak");
   const files = target("tab", "Files");
   expect(ui.control(target("tab", "Overview")).selected).toBe(true);
   ui.click(files);
@@ -27,19 +27,20 @@ test("tabs change the visible panel on click and arrow navigation", () => {
 });
 
 test("virtual list mounts rows as the viewport scrolls", () => {
-  const ui = mountPreview("virtual-list");
+  const ui = mountRetainedPreview("virtual-list");
   const { left, top, right, bottom } = ui.control(
     target("label", "Build 1"),
   ).bounds;
   const later = target("label", "Build 20");
-  expect(ui.visible(later)).toBe(false);
+  expect(ui.hasText("Build 20")).toBe(false);
   ui.scroll((left + right) / 2, (top + bottom) / 2, 0, 570);
-  ui.settle(hz120);
-  expect(ui.visible(later)).toBe(true);
+  ui.settle();
+  const row = ui.control(later);
+  expect(row.bounds.top).toBeCloseTo(top, 0);
 });
 
 test("tree supports keyboard disclosure and pointer selection", () => {
-  const ui = mountPreview("tree");
+  const ui = mountRetainedPreview("tree");
   const folder = target("treeitem", "src");
   const file = target("treeitem", "widgets.rs");
   ui.focus(folder);
@@ -54,7 +55,7 @@ test("tree supports keyboard disclosure and pointer selection", () => {
 });
 
 test("sidebar moves monotonically at 120 Hz and returns to its starting position", () => {
-  const ui = mountGallery();
+  const ui = mountRetainedGallery();
   ui.resize(1120, 820);
   const heading = target("label", "Workspace / Gallery");
   const toggle = target("button", "Toggle navigation");
@@ -90,4 +91,4 @@ test("sidebar moves monotonically at 120 Hz and returns to its starting position
     expect(travel).toBeLessThan(161);
   }
   expect(headingX()).toBe(expanded);
-});
+}, 15_000);

@@ -1,99 +1,137 @@
-use plico::widgets::svg;
-use plico::{Motion, SvgAsset, UiContext, VirtualClock, component};
-use plico_desktop::{HostView, Source};
-use plico_renderer::{FrameSource, TextContext};
+use plico::SvgAsset;
+use plico_renderer::{PaintCommand, SvgDocument, svg::usvg};
+use plico_tree::{TreeTester, prelude::*};
 use std::{sync::Arc, time::Duration};
+
 static ICON: SvgAsset = SvgAsset::new(
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2Z" fill="#285bd6"/></svg>"##,
 );
+static THEMED: SvgAsset = SvgAsset::new(
+    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2Z" fill="currentColor"/></svg>"##,
+);
 static BAD: SvgAsset = SvgAsset::new("not an SVG");
+
 struct Icons {
     visible: bool,
-    invalid: bool,
-    wide: bool,
+    asset: &'static SvgAsset,
+    animate_width: bool,
 }
-impl HostView for Icons {
-    #[component]
-    fn show(&mut self, ui: &mut UiContext) {
+
+impl TreeView for Icons {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         if self.visible {
-            let asset = if self.invalid { &BAD } else { &ICON };
-            svg(ui, asset)
-                .size(if self.wide { 48. } else { 24. }, 24.)
-                .motion(Motion::Smooth);
-            svg(ui, asset).size(24., 24.);
+            let width = ui.animate_to(
+                if self.animate_width { 48. } else { 24. },
+                Animation::tween(Duration::from_millis(200), Easing::Linear),
+            );
+            row().show(ui, |ui| {
+                svg(self.asset)
+                    .size(width, 24.)
+                    .color(Color::Literal(0xff0000))
+                    .show(ui);
+                svg(self.asset)
+                    .size(24., 24.)
+                    .color(Color::Literal(0x0000ff))
+                    .show(ui);
+                svg(self.asset)
+                    .size(24., 24.)
+                    .color(Color::Literal(0xff0000))
+                    .show(ui);
+            });
         }
     }
 }
+
+fn documents(test: &TreeTester<Icons>) -> Vec<SvgDocument> {
+    test.scene
+        .flattened()
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            PaintCommand::Svg { document, .. } => Some(document.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn fill(document: &SvgDocument) -> usvg::Color {
+    let [usvg::Node::Path(path)] = document.0.root().children() else {
+        panic!("test SVG should contain one path");
+    };
+    let usvg::Paint::Color(color) = path.fill().unwrap().paint() else {
+        panic!("test SVG should use a solid fill");
+    };
+    *color
+}
+
 #[test]
 fn identical_svg_assets_share_parsed_resource_across_nodes_and_animation_frames() {
-    let clock = VirtualClock::default();
-    let mut s = Source::with_clock(
-        Icons {
-            visible: true,
-            invalid: false,
-            wide: false,
-        },
-        clock.clone(),
-    );
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 300, 100);
-    assert_eq!(s.frame_diagnostics().backend.svg_parses, 1);
-    let svg: Vec<_> = s
-        .placed_nodes()
-        .iter()
-        .filter_map(|n| n.paint.svg.as_ref())
-        .collect();
-    assert_eq!(svg.len(), 2);
-    assert!(Arc::ptr_eq(svg[0], svg[1]));
-    assert!(s.svg_diagnostics().next().is_none());
+    let mut test = TreeTester::new(Icons {
+        visible: true,
+        asset: &ICON,
+        animate_width: false,
+    });
+    let svg = documents(&test);
+    assert_eq!(svg.len(), 3);
     assert!(
-        s.semantics()
-            .nodes
-            .iter()
-            .all(|n| n.label.as_ref().is_none_or(|t| !t.contains("<svg")))
+        svg.iter()
+            .all(|document| Arc::ptr_eq(&svg[0].0, &document.0))
     );
-    s.update(|view| view.wide = true);
-    s.build_frame(&mut tcx, 300, 100);
-    let parsed = s
-        .placed_nodes()
-        .iter()
-        .find_map(|n| n.paint.svg.clone())
-        .unwrap();
-    clock.set(Duration::from_millis(120)).unwrap();
-    s.build_frame(&mut tcx, 300, 100);
-    assert_eq!(s.frame_diagnostics().backend.svg_parses, 0);
+    assert!(test.source.tree.svg_diagnostics().next().is_none());
+    assert!(test.semantics().nodes.iter().all(|node| {
+        node.label
+            .as_ref()
+            .is_none_or(|label| !label.contains("<svg"))
+    }));
+
+    test.source.update(|view| view.animate_width = true);
+    test.frame();
+    test.advance(Duration::from_millis(120));
+    let animated = documents(&test);
+    assert_eq!(animated.len(), 3);
     assert!(
-        s.placed_nodes()
+        animated
             .iter()
-            .filter_map(|n| n.paint.svg.as_ref())
-            .all(|v| Arc::ptr_eq(v, &parsed))
+            .all(|document| Arc::ptr_eq(&svg[0].0, &document.0))
     );
+
+    test.source.update(|view| view.asset = &THEMED);
+    test.frame();
+    let themed = documents(&test);
+    assert_eq!(themed.len(), 3);
+    assert!(Arc::ptr_eq(&themed[0].0, &themed[2].0));
+    assert!(!Arc::ptr_eq(&themed[0].0, &themed[1].0));
+    assert_eq!(fill(&themed[0]), usvg::Color::new_rgb(255, 0, 0));
+    assert_eq!(fill(&themed[1]), usvg::Color::new_rgb(0, 0, 255));
 }
+
 #[test]
 fn malformed_assets_report_once_and_release_diagnostics_on_unmount() {
-    let mut s = Source::new(Icons {
+    let mut test = TreeTester::new(Icons {
         visible: true,
-        invalid: true,
-        wide: false,
+        asset: &BAD,
+        animate_width: false,
     });
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 300, 100);
-    assert_eq!(s.frame_diagnostics().backend.svg_parses, 1);
-    assert_eq!(s.svg_diagnostics().count(), 1);
-    s.build_frame(&mut tcx, 300, 100);
-    assert_eq!(s.frame_diagnostics().backend.svg_parses, 0);
-    s.update(|view| view.visible = false);
-    s.build_frame(&mut tcx, 300, 100);
-    assert_eq!(s.svg_diagnostics().count(), 0);
-    s.update(|view| view.visible = true);
-    s.build_frame(&mut tcx, 300, 100);
-    assert_eq!(s.svg_diagnostics().count(), 1);
-    assert_eq!(s.frame_diagnostics().backend.svg_parses, 0);
-    s.update(|view| view.invalid = false);
-    s.build_frame(&mut tcx, 300, 100);
-    assert_eq!(s.svg_diagnostics().count(), 0);
-    s.update(|view| view.invalid = true);
-    s.build_frame(&mut tcx, 300, 100);
-    assert_eq!(s.svg_diagnostics().count(), 1);
-    assert_eq!(s.frame_diagnostics().backend.svg_parses, 0);
+    let errors = |test: &TreeTester<Icons>| test.source.tree.svg_diagnostics().collect::<Vec<_>>();
+    let initial = errors(&test);
+    assert_eq!(initial.len(), 1);
+    assert!(documents(&test).is_empty());
+
+    test.source.update(|view| view.visible = false);
+    test.frame();
+    assert!(errors(&test).is_empty());
+    test.source.update(|view| view.visible = true);
+    test.frame();
+    let remounted = errors(&test);
+    assert_eq!(remounted.len(), 1);
+    assert!(Arc::ptr_eq(&initial[0], &remounted[0]));
+
+    test.source.update(|view| view.asset = &ICON);
+    test.frame();
+    assert!(errors(&test).is_empty());
+    test.source.update(|view| view.asset = &BAD);
+    test.frame();
+    let switched = errors(&test);
+    assert_eq!(switched.len(), 1);
+    assert!(Arc::ptr_eq(&initial[0], &switched[0]));
 }

@@ -95,8 +95,7 @@ pub enum TableCellInput {
 
 /// Minimal application UI contract: a theme and immediate declarations.
 ///
-/// Simple components remain ordinary Rust functions. Use `plico_dev::App` when
-/// the root also needs checkpoint, service, or development-host integration.
+/// This contract declares views for the immediate-mode Engine.
 pub trait View {
     fn theme(&self) -> crate::Theme;
     fn show(&mut self, ui: &mut crate::UiContext<'_>);
@@ -130,15 +129,12 @@ pub struct Engine {
     /// Entities removed since the last drain, kept across declaration passes so
     /// a host syncing once after a settle loop still sees every removal.
     removed_since_sync: Vec<Entity>,
-    unmatched_clicks: Vec<Vec<crate::PathKey>>,
-    unmatched_values: Vec<(Vec<crate::PathKey>, f64)>,
     settle_dirty: Vec<Entity>,
     settle_node_changes: HashMap<Entity, StyleDiff>,
     settle_changes: Changes,
     dirty_nodes: Vec<Entity>,
     node_changes: Vec<NodeChange>,
     hovered: Option<Entity>,
-    hovered_path: Option<Vec<crate::PathKey>>,
     /// Entity the primary pointer press started on; None when no button is down.
     pressed: Option<Entity>,
     pointer_press: Option<(Entity, crate::Modifiers)>,
@@ -197,11 +193,9 @@ pub struct Engine {
     pub(crate) anchored_menu_owner: Option<Entity>,
     pub(crate) menu_keyboard_focus: Option<(Entity, crate::MenuKeyboardFocus)>,
     pub(crate) context_menu_selections: Vec<(Entity, crate::ContextMenuSelection)>,
-    click_paths: Vec<Vec<crate::PathKey>>,
     values: Vec<(Entity, f64)>,
     high_values: Vec<(Entity, f64)>,
     pub(crate) range_thumbs: HashMap<Entity, [Entity; 2]>,
-    value_paths: Vec<(Vec<crate::PathKey>, f64)>,
     pub(crate) inputs: HashMap<Entity, (crate::TextBuffer, String, (u64, u64))>,
     pub(crate) input_paste_handlers: HashMap<Entity, PasteHandler>,
     pub(crate) validation_errors: HashMap<Entity, ValidationError>,
@@ -234,7 +228,6 @@ pub struct Engine {
     visibility_observers: RefCell<HashSet<Entity>>,
     clipped_observers: HashSet<Entity>,
     view_observers: RefCell<HashMap<Entity, Vec<view_observers::ViewObservation>>>,
-    scroll_paths: Vec<(Vec<crate::PathKey>, [f32; 2])>,
     width: f32,
     height: f32,
     theme: Theme,
@@ -290,15 +283,12 @@ impl Default for Engine {
             storage: Default::default(),
             removed: Vec::new(),
             removed_since_sync: Vec::new(),
-            unmatched_clicks: Vec::new(),
-            unmatched_values: Vec::new(),
             settle_dirty: Vec::new(),
             settle_node_changes: HashMap::new(),
             settle_changes: Changes::empty(),
             dirty_nodes: Vec::new(),
             node_changes: Vec::new(),
             hovered: None,
-            hovered_path: None,
             pressed: None,
             pointer_press: None,
             pointer_press_fraction: None,
@@ -354,11 +344,9 @@ impl Default for Engine {
             anchored_menu_owner: None,
             menu_keyboard_focus: None,
             context_menu_selections: Vec::new(),
-            click_paths: Vec::new(),
             values: Vec::new(),
             high_values: Vec::new(),
             range_thumbs: HashMap::new(),
-            value_paths: Vec::new(),
             inputs: HashMap::new(),
             input_paste_handlers: HashMap::new(),
             validation_errors: HashMap::new(),
@@ -393,7 +381,6 @@ impl Default for Engine {
             visibility_observers: Default::default(),
             clipped_observers: Default::default(),
             view_observers: Default::default(),
-            scroll_paths: Vec::new(),
             width: 720.,
             height: 820.,
             theme: Theme::default(),
@@ -469,14 +456,11 @@ impl Engine {
     }
     /// Export storage bytes for host-managed local storage or disk files.
     pub fn dump_persisted(&self) -> Result<Vec<u8>, crate::StorageError> {
-        rmp_serde::to_vec_named(&self.persisted_snapshot()?)
-            .map_err(|source| crate::StorageError::Encode { source })
+        self.storage.dump()
     }
     /// Decode and validate before replacing live storage; malformed input is atomic.
     pub fn load_persisted(&mut self, bytes: &[u8]) -> Result<(), crate::StorageError> {
-        let snapshot = rmp_serde::from_slice(bytes)
-            .map_err(|source| crate::StorageError::Decode { source })?;
-        self.restore_persisted(snapshot)
+        self.storage.load(bytes)
     }
     pub fn clear_persisted(&mut self) {
         self.storage.clear();
@@ -781,17 +765,6 @@ impl Engine {
         self.inline_scroll_viewports.insert(entity, viewport);
         true
     }
-    /// Portable host feedback for modules that reconstruct their engine per call.
-    pub fn set_scroll_viewport_paths(&mut self, paths: Vec<(Vec<crate::PathKey>, [f32; 2])>) {
-        let paths: Vec<_> = paths
-            .into_iter()
-            .filter(|(_, v)| v.iter().all(|n| n.is_finite() && *n >= 0.))
-            .collect();
-        if self.scroll_paths != paths {
-            self.bump_declaration_context();
-            self.scroll_paths = paths;
-        }
-    }
     /// Backend query: did this container's declaration read its scroll geometry?
     #[doc(hidden)]
     pub fn observes_scroll(&self, entity: Entity) -> bool {
@@ -992,12 +965,7 @@ impl Engine {
 
     pub(crate) fn scroll_viewport(&self, entity: Entity) -> Option<[f32; 2]> {
         self.observe_scroll_axis(entity, 1);
-        self.scroll_viewports.get(&entity).copied().or_else(|| {
-            self.scroll_paths
-                .iter()
-                .find(|(path, _)| self.matches_path(entity, path))
-                .map(|(_, viewport)| *viewport)
-        })
+        self.scroll_viewports.get(&entity).copied()
     }
     pub(crate) fn inline_scroll_viewport(&self, entity: Entity) -> Option<[f32; 2]> {
         self.observe_scroll_axis(entity, 0);
@@ -1425,14 +1393,6 @@ impl Engine {
     pub fn drain_removed(&mut self) -> impl Iterator<Item = Entity> + '_ {
         self.removed_since_sync.drain(..)
     }
-    /// Path-addressed clicks and values that no declaration consumed. Reload
-    /// hosts surface them so identity drift after an edit is observable.
-    pub fn take_unmatched_paths(&mut self) -> UnmatchedPaths {
-        UnmatchedPaths {
-            clicks: std::mem::take(&mut self.unmatched_clicks),
-            values: std::mem::take(&mut self.unmatched_values),
-        }
-    }
     /// Presence exit keeps the last committed child tree, not a fresh
     /// evaluation of application state that may already have been cleared.
     pub(crate) fn retain_exiting_children(&mut self, parent: Entity) {
@@ -1557,10 +1517,8 @@ impl Engine {
             || self.has_inline_link_activations()
             || !self.inline_link_menu_selections.is_empty()
             || !self.context_menu_selections.is_empty()
-            || !self.click_paths.is_empty()
             || !self.values.is_empty()
             || !self.high_values.is_empty()
-            || !self.value_paths.is_empty()
     }
     fn subtree_deadline(&self, entity: Entity) -> Option<std::time::Duration> {
         let node = self.nodes.get(entity).unwrap();
@@ -1698,37 +1656,6 @@ impl Engine {
         path.reverse();
         path
     }
-    /// All live native input bindings with their logical paths.
-    pub fn input_bindings(
-        &self,
-    ) -> impl Iterator<Item = (Vec<crate::PathKey>, &crate::TextBuffer)> + '_ {
-        self.nodes.iter().filter_map(|(entity, _)| {
-            self.inputs
-                .get(&entity)
-                .map(|(buffer, _, _)| (self.logical_path(entity), buffer))
-        })
-    }
-    #[doc(hidden)]
-    pub fn restore_input_submit(&mut self, path: &[crate::PathKey], count: u64) {
-        let entity = self
-            .inputs
-            .keys()
-            .copied()
-            .find(|entity| self.logical_path(*entity) == path);
-        if let Some(entity) = entity
-            && let Some((buffer, _, previous)) = self.inputs.get_mut(&entity)
-        {
-            buffer.restore_submit_count(count);
-            *previous = buffer.counters();
-        }
-    }
-    #[doc(hidden)]
-    pub fn input_hint_path(&self, path: &[crate::PathKey]) -> Option<&str> {
-        self.inputs
-            .iter()
-            .find(|(entity, _)| self.logical_path(**entity) == path)
-            .map(|(_, (_, hint, _))| hint.as_str())
-    }
     pub fn pending_value(&self, entity: Entity) -> Option<f64> {
         self.values
             .iter()
@@ -1763,19 +1690,6 @@ impl Engine {
             .find(|(id, _)| *id == entity)
             .map(|(_, value)| *value)
     }
-    pub fn queue_value_path(&mut self, path: Vec<crate::PathKey>, value: f64) {
-        if value.is_finite() {
-            if let Some((_, previous)) = self
-                .value_paths
-                .iter_mut()
-                .find(|(existing, _)| existing == &path)
-            {
-                *previous = value;
-            } else {
-                self.value_paths.push((path, value));
-            }
-        }
-    }
     pub(crate) fn high_value(&mut self, entity: Entity) -> Option<f64> {
         if let Some(index) = self.high_values.iter().position(|(id, _)| *id == entity) {
             Some(self.high_values.swap_remove(index).1)
@@ -1786,12 +1700,6 @@ impl Engine {
     pub(crate) fn value(&mut self, entity: Entity) -> Option<f64> {
         let value = if let Some(index) = self.values.iter().position(|(id, _)| *id == entity) {
             Some(self.values.swap_remove(index).1)
-        } else if let Some(index) = self
-            .value_paths
-            .iter()
-            .rposition(|(path, _)| self.matches_path(entity, path))
-        {
-            Some(self.value_paths.swap_remove(index).1)
         } else {
             None
         };
@@ -1802,11 +1710,10 @@ impl Engine {
     }
     /// Host input snapshot. Hover is persistent state, not a consumed event.
     pub fn set_hovered(&mut self, entity: Option<Entity>) {
-        if self.hovered != entity || self.hovered_path.is_some() {
+        if self.hovered != entity {
             self.bump_declaration_context();
         }
         self.hovered = entity;
-        self.hovered_path = None;
     }
     /// Host primary-button snapshot: the entity the press started on.
     pub fn set_pressed(&mut self, entity: Option<Entity>) {
@@ -1873,23 +1780,11 @@ impl Engine {
     pub fn observes_pointer_position(&self) -> bool {
         self.pointer_observed.get()
     }
-    /// Logical hover identity across module/host arenas. None clears the snapshot.
-    pub fn set_hovered_path(&mut self, path: Option<Vec<crate::PathKey>>) {
-        if self.hovered.is_some() || self.hovered_path != path {
-            self.bump_declaration_context();
-        }
-        self.hovered = None;
-        self.hovered_path = path;
-    }
     pub(crate) fn hovered(&self, entity: Entity) -> bool {
         self.nodes
             .get(entity)
             .is_some_and(|node| !node.style.disabled)
-            && (self.hovered == Some(entity)
-                || self
-                    .hovered_path
-                    .as_ref()
-                    .is_some_and(|path| self.matches_path(entity, path)))
+            && self.hovered == Some(entity)
     }
     pub(crate) fn hovered_within(&self, entity: Entity) -> bool {
         if self
@@ -2298,13 +2193,6 @@ impl Engine {
         let clicked = if let Some(i) = self.clicks.iter().position(|id| *id == entity) {
             self.clicks.swap_remove(i);
             true
-        } else if let Some(i) = self
-            .click_paths
-            .iter()
-            .position(|path| self.matches_path(entity, path))
-        {
-            self.click_paths.swap_remove(i);
-            true
         } else {
             false
         };
@@ -2312,24 +2200,6 @@ impl Engine {
             self.changes.insert(Changes::VIEW);
         }
         clicked
-    }
-    pub fn queue_click_path(&mut self, path: Vec<crate::PathKey>) {
-        self.click_paths.push(path);
-    }
-    fn matches_path(&self, mut entity: Entity, path: &[crate::PathKey]) -> bool {
-        for key in path.iter().rev() {
-            if entity == self.root {
-                return false;
-            }
-            let Some(node) = self.nodes.get(entity) else {
-                return false;
-            };
-            if !key.matches_scoped(node.identity.key, node.identity.scope) {
-                return false;
-            }
-            entity = node.identity.parent;
-        }
-        entity == self.root
     }
     pub fn snapshot(&self) -> Vec<crate::ViewNode> {
         fn node(engine: &Engine, e: Entity) -> crate::ViewNode {
@@ -2960,8 +2830,6 @@ impl Engine {
             // removals or unmatched events, so per-frame clearing keeps both
             // accumulators bounded.
             self.removed_since_sync.clear();
-            self.unmatched_clicks.clear();
-            self.unmatched_values.clear();
         }
         let frame_root = self.root;
         let inherited = crate::ui::InheritedStyle {
@@ -3002,6 +2870,7 @@ impl Engine {
             mobile_look: Default::default(),
             parent,
             scope: namespace,
+            next_hook: 0,
             inherited,
             in_button,
             button_context: crate::ui::ButtonContext::Ordinary,
@@ -3271,12 +3140,8 @@ impl Engine {
         self.native_drag.outcome = None;
         self.drag_drop.dropped = None;
         self.drag_drop.missed = None;
-        // Leftover path-addressed events survived no declaration this pass;
-        // keep them observable instead of silently discarding them.
-        self.unmatched_clicks.append(&mut self.click_paths);
         self.values.clear();
         self.high_values.clear();
-        self.unmatched_values.append(&mut self.value_paths);
         Ok(self.stats)
     }
     fn layout(&mut self, entity: Entity, available: f32) -> bool {

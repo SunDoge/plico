@@ -1,13 +1,15 @@
 //! Inspect a live sample with the pointer or the arrow keys.
 //! @family Charts
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(|| None);
-    let mut value = state.get();
-    column(cx).width_percent(100.).gap(8.).children(|cx| {
-        crate::charts::live(cx, &mut value);
-    });
-    state.set(value);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || None,
+        |state, ui| {
+            column()
+                .width_full()
+                .gap(8.)
+                .show(ui, |ui| crate::charts::retained::live(ui, state));
+        },
+    );
 }

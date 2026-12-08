@@ -44,7 +44,7 @@ Liquid Glass。共享实现的公开变体可以在同一个例子里展示，�
 分别是两个虚拟列表，`scroll` 页同时包含横向和纵向容器。
 
 `native-menu` 页展示桌面菜单触发器的外观和浏览器中可操作的 Plico 菜单。
-`web_view(cx, key)` 的子视图由桌面宿主创建，官网只提供桌面用法和示例链接。
+`web_view(key).show(ui, children)` 的子视图由桌面宿主创建，官网只提供桌面用法和示例链接。
 系统窗口、托盘和系统拖放等服务同样由对应宿主负责。
 
 ## 用户组件和可配置容器
@@ -472,7 +472,7 @@ retained geometry and invalidates the scene without running Taffy. Current wheel
 handling still goes through the normal immediate declaration path. This is not
 virtualization; horizontal scroll, inertia and auto-hide are not implemented.
 
-`plico_desktop::run_view` accepts a `View` without serialization.
+`plico_desktop::run_tree` accepts a `TreeView` without serialization.
 Service handles and sensitive application data remain ordinary host-owned Rust
 state. `plico dev` recompiles and restarts the static executable; no dynamic
 loader, App reload protocol or ABI feature is involved.

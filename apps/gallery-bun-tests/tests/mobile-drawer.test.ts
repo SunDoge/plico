@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { drag } from "../support/interaction";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { combinations } from "../support/cases";
 import { widthOf } from "../support/geometry";
 import { button, target } from "./fixtures";
@@ -8,7 +8,7 @@ import { button, target } from "./fixtures";
 test.each(combinations({ end: [false, true], dismiss: ["Escape", "outside", "Done", "swipe"] }))(
   "mobile drawer placement and dismissal (right $end, $dismiss)",
   ({ end, dismiss }) => {
-    const ui = mountPreview("mobile-drawer");
+    const ui = mountRetainedPreview("mobile-drawer");
     ui.resize(640, 480);
     if (end) ui.click(target("switch", "Right edge"));
     const panel = target("dialog", "Navigation");
@@ -40,7 +40,7 @@ test.each(combinations({ end: [false, true], dismiss: ["Escape", "outside", "Don
 );
 
 test.each([{ end: false }, { end: true }])("drawer projects flicks, restores cancelled drags, and clamps its outer edge (right $end)", ({ end }) => {
-  const ui = mountPreview("mobile-drawer");
+  const ui = mountRetainedPreview("mobile-drawer");
   ui.resize(640, 480);
   if (end) ui.click(target("switch", "Right edge"));
   const panel = target("dialog", "Navigation");
@@ -80,7 +80,7 @@ test.each([{ end: false }, { end: true }])("drawer projects flicks, restores can
 });
 
 test("catching an opening drawer holds its displayed position until release", () => {
-  const ui = mountPreview("mobile-drawer");
+  const ui = mountRetainedPreview("mobile-drawer");
   ui.resize(640, 480);
   ui.click(button("Open drawer"));
   const panel = target("dialog", "Navigation");

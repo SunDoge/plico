@@ -2002,30 +2002,34 @@ impl Renderer {
                         let parent = masks.last().unwrap().clone();
                         let mut layer_clip = clip;
                         let mut composite_mask = parent.clone();
-                        if let Some((rect, radii)) = geometry(shape)
-                            && radii.iter().all(|r| *r == 0.)
-                            && uniform(*transform, index).is_ok()
-                        {
-                            layer_clip = layer_clip.intersect(transform.transform_rect_bbox(rect));
-                        } else {
-                            let command = PaintCommand::Fill {
-                                fill: peniko::Fill::NonZero,
-                                transform: *transform,
-                                brush: peniko::Color::WHITE.into(),
-                                brush_transform: None,
-                                shape: shape.clone(),
-                            };
-                            let viewport = clip_raster_viewport(root_clip, clip, parent.as_deref());
-                            if let Some((image, bounds)) =
-                                self.paths.raster_coverage(&command, viewport)?
+                        if let Some(shape) = shape {
+                            if let Some((rect, radii)) = geometry(shape)
+                                && radii.iter().all(|r| *r == 0.)
+                                && uniform(*transform, index).is_ok()
                             {
-                                let mask =
-                                    self.masks.intersect(image, bounds, parent.as_deref())?;
-                                let bounds = mask_clip_bounds(shape, *transform, mask.bounds());
-                                layer_clip = layer_clip.intersect(bounds);
-                                composite_mask = Some(mask);
+                                layer_clip =
+                                    layer_clip.intersect(transform.transform_rect_bbox(rect));
                             } else {
-                                layer_clip = Rect::ZERO;
+                                let command = PaintCommand::Fill {
+                                    fill: peniko::Fill::NonZero,
+                                    transform: *transform,
+                                    brush: peniko::Color::WHITE.into(),
+                                    brush_transform: None,
+                                    shape: shape.clone(),
+                                };
+                                let viewport =
+                                    clip_raster_viewport(root_clip, clip, parent.as_deref());
+                                if let Some((image, bounds)) =
+                                    self.paths.raster_coverage(&command, viewport)?
+                                {
+                                    let mask =
+                                        self.masks.intersect(image, bounds, parent.as_deref())?;
+                                    let bounds = mask_clip_bounds(shape, *transform, mask.bounds());
+                                    layer_clip = layer_clip.intersect(bounds);
+                                    composite_mask = Some(mask);
+                                } else {
+                                    layer_clip = Rect::ZERO;
+                                }
                             }
                         }
                         // A filter can pull source content into its output
@@ -3135,13 +3139,22 @@ impl Renderer {
                     .iter()
                     .any(|command| matches!(command, PaintCommand::Fragment { .. })))
             .then_some(&self.scene_damage);
-            ScrollFrame::new(
-                &prepared.source,
-                size,
-                background,
-                direct_bounds,
-                self.scroll_reuse.submitted.as_ref(),
-            )
+            let submitted = self.scroll_reuse.submitted.as_ref();
+            let direct =
+                || ScrollFrame::new(&prepared.source, size, background, direct_bounds, submitted);
+            if prepared.source.scroll_paint().is_some() {
+                direct()
+            } else {
+                ScrollFrame::from_nested_scroll(
+                    &prepared.source,
+                    &prepared.flattened,
+                    size,
+                    background,
+                    &self.scene_damage,
+                    submitted,
+                )
+                .or_else(direct)
+            }
         } else {
             None
         };

@@ -4,8 +4,8 @@ mod native;
 mod writer;
 use super::{Composition, Error, FrameOptions, frame_rate, frames_with_audio, nv12};
 use crate::{Codec, Frame, audio::Track};
-use plico::UiContext;
 use plico_desktop::CapturedFrame;
+use plico_tree::Ui;
 use std::{
     path::Path,
     sync::mpsc::{Receiver, SyncSender, sync_channel},
@@ -28,7 +28,7 @@ pub(super) fn encode<F>(
     audio_bitrate: Option<u64>,
 ) -> Result<(), Error>
 where
-    F: FnMut(&mut UiContext<'_>, Frame),
+    F: FnMut(&mut Ui<'_>, Frame),
 {
     if container != "mp4" || !matches!(codec, Codec::H264 | Codec::Hevc) {
         return Err(Error::UnsupportedEncoder{message:"Media Foundation supports H.264 and HEVC in MP4/M4V; select Encoder::Ffmpeg for other formats".into()});

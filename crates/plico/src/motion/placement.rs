@@ -62,6 +62,16 @@ impl PinnedRect {
         })
     }
 
+    /// Logical origin at rest in the containing block.
+    pub fn layout_origin(self) -> [f32; 2] {
+        self.origin
+    }
+
+    /// Translation after centering the paint scale on the resting box.
+    pub fn translation(self) -> [f32; 2] {
+        self.translation
+    }
+
     /// Layout size before applying the paint transform.
     pub fn layout_size(self) -> [f32; 2] {
         self.size

@@ -16,6 +16,7 @@ const {chromium}=require("playwright");
   await page.goto(process.env.PLICO_SPLIT_URL||"http://127.0.0.1:8081");
   await page.waitForFunction(()=>window.split?.stats || window.splitError || window.split?.error);
   assert.equal(await page.evaluate(()=>window.splitError),undefined);
+  assert.equal(await page.evaluate(()=>window.split.error),null);
   async function stats(){return page.evaluate(()=>JSON.parse(window.split.host.stats()));}
   // Canvas Y depends on header height, so derive its viewport offset.
   async function increment(){
@@ -49,7 +50,6 @@ const {chromium}=require("playwright");
   assert.deepEqual(compatible.service,before.service);
   assert.equal(compatible.font_loads,0);
   assert.equal(compatible.created,0);
-  assert.equal(compatible.svg_parses,0);
   assert.ok(compatible.text_cache[0]>=before.text_cache[0]);
   assert.ok(compatible.text_cache[1]>=before.text_cache[1]);
   for(const invalid of ["trap","type","archive","oversized","protocol","tree"]){

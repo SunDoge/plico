@@ -16,7 +16,7 @@ test("Escape dismisses an alert dialog with its title and does not confirm", () 
   const ui = mountAlert(deleteAlert);
   expect(ui.control(target("alertdialog", title)).id).toBeDefined();
   expect(ui.alertState().actions).toEqual([]);
-  ui.keyDown("Escape");
+  ui.key("Escape");
   expect(ui.alertState()).toEqual({ open: false, actions: [-2] });
 });
 
@@ -25,6 +25,7 @@ test("an outside click leaves the alert open and issues no action", () => {
   ui.pressAt(4, 4);
   ui.releaseAt(4, 4);
   expect(ui.alertState()).toEqual({ open: true, actions: [] });
+  expect(ui.control(target("button", "Delete")).focused).toBe(true);
 });
 
 test("the alert describes itself, focuses the default action and restores the opener", () => {
@@ -97,3 +98,29 @@ for (const [width, buttons] of [
     }
   });
 }
+
+test("a destructive action is never the dialog's default", () => {
+  const ui = mountAlert({ ...deleteAlert, destructive: [1] });
+  expect(ui.control(target("button", "Cancel")).focused).toBe(true);
+  ui.key("Enter");
+  expect(ui.alertState()).toEqual({ open: false, actions: [0] });
+});
+
+test("an alert with only destructive actions waits for an explicit choice", () => {
+  const ui = mountAlert({
+    ...deleteAlert,
+    buttons: ["Delete"],
+    destructive: [0],
+    opener: true,
+  });
+  const ask = target("button", "Ask");
+  ui.click(ask);
+  expect(ui.control(target("alertdialog", title)).focused).toBe(true);
+  ui.key("Enter");
+  expect(ui.alertState()).toEqual({ open: true, actions: [] });
+  ui.key("Tab");
+  expect(ui.control(target("button", "Delete")).focused).toBe(true);
+  ui.key("Enter");
+  expect(ui.alertState()).toEqual({ open: false, actions: [0] });
+  expect(ui.control(ask).focused).toBe(true);
+});

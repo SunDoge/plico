@@ -96,47 +96,49 @@ fn path_erase_respects_rounded_ancestor_clip_and_restores_it() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn mounted_native_underlay_opens_at_the_layout_slot_before_its_badge() {
-    use plico::prelude::*;
     use plico_renderer::{FrameSource, TextContext};
-    use plico_runtime::Source;
+    use plico_tree::prelude::*;
 
     struct Preview(plico::EmbeddedViewKey);
-    impl plico_runtime::HostView for Preview {
-        fn show(&mut self, cx: &mut UiContext<'_>) {
-            column(cx)
-                .absolute(10., 8.)
-                .width(60.)
-                .height(40.)
-                .radius(10.)
-                .padding(4.)
-                .background(plico::Color::Literal(0x0000ff))
-                .embed_native_view(self.0)
-                .children(|cx| {
-                    column(cx)
-                        .absolute(24., 16.)
-                        .width(10.)
-                        .height(8.)
-                        .background(plico::Color::Literal(0x00ff00))
-                        .end();
-                });
+    impl TreeView for Preview {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().size_full().show(ui, |ui| {
+                web_view(self.0)
+                    .absolute(10., 8.)
+                    .width(60.)
+                    .height(40.)
+                    .radius(10.)
+                    .padding(4.)
+                    .background(Color::Literal(0x0000ff))
+                    .show(ui, |ui| {
+                        box_()
+                            .absolute(24., 16.)
+                            .width(10.)
+                            .height(8.)
+                            .background(Color::Literal(0x00ff00))
+                            .show(ui);
+                    });
+            });
         }
     }
 
     const SIZE: [u32; 2] = [96, 60];
     let key = plico::EmbeddedViewKey::from_parts(1, 1).unwrap();
     let mut source =
-        Source::new(Preview(key)).with_background(peniko::Color::from_rgba8(255, 0, 0, 255));
+        TreeSource::new(Preview(key)).with_background(peniko::Color::from_rgba8(255, 0, 0, 255));
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = |source: &mut Source<Preview>,
+    let pixels = |source: &mut TreeSource<Preview>,
                   text: &mut TextContext,
                   scene: &mut Scene,
                   renderer: &mut Renderer| {
         source
             .render_frame(scene, text, (SIZE[0], SIZE[1]), 1.)
             .unwrap();
-        renderer.render_scene(scene, SIZE, [0.; 4], true).unwrap()
+        renderer
+            .render_scene(scene, SIZE, source.base_color().components, true)
+            .unwrap()
     };
 
     let fallback = pixels(&mut source, &mut text, &mut scene, &mut renderer);

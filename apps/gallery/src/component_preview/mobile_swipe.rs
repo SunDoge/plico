@@ -1,18 +1,27 @@
 //! Swipe across a message to reveal its mail actions.
 //! @family Navigation
-use plico::{
-    prelude::*,
-    widgets::mobile::{SwipeAction, SwipeOptions, SwipeSelection, SwipeState, swipe_row},
+
+use plico_tree::prelude::*;
+use plico_tree::widgets::mobile::{
+    SwipeAction, SwipeOptions, SwipeSelection, SwipeState, swipe_row,
 };
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(SwipeState::default);
-    let last = cx.state(|| "None");
-    let mut swipe = state.get();
-    if button(cx).text("Close actions").clicked() {
-        swipe.close();
+struct State {
+    swipe: SwipeState,
+    last: &'static str,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            swipe: SwipeState::default(),
+            last: "None",
+        }
     }
+}
+
+#[rustfmt::skip]
+pub(super) fn preview(ui: &mut Ui<'_>) {
     let leading = [SwipeAction {
         label: "Pin",
         ..Default::default()
@@ -28,29 +37,31 @@ pub(super) fn preview(cx: &mut UiContext) {
             ..Default::default()
         },
     ];
-    let selected = swipe_row(
-        cx,
-        Some(&mut swipe),
-        SwipeOptions {
-            leading: &leading,
-            trailing: &trailing,
-        },
-        |cx| {
-            row(cx)
-                .justify(Justify::Center)
-                .width_percent(100.)
-                .padding(14)
-                .children(|cx| {
-                    text(cx, "Project notes");
-                });
-        },
-    );
-    if let Some(action) = selected {
-        last.set(match action {
-            SwipeSelection::Leading(i) => leading[i].label,
-            SwipeSelection::Trailing(i) => trailing[i].label,
+    ui.local(State::default, |state, ui| {
+        column().width_percent(100.).gap(12.).show(ui, |ui| {
+            if button("Close actions").show(ui).clicked() {
+                state.swipe.close();
+            }
+            let selected = swipe_row(
+                ui,
+                Some(&mut state.swipe),
+                SwipeOptions {
+                    leading: &leading,
+                    trailing: &trailing,
+                },
+                |ui| {
+                    row().justify(Justify::Center).width_percent(100.).padding(14.).show(ui, |ui| {
+                        text("Project notes").show(ui);
+                    });
+                },
+            );
+            if let Some(action) = selected {
+                state.last = match action {
+                    SwipeSelection::Leading(i) => leading[i].label,
+                    SwipeSelection::Trailing(i) => trailing[i].label,
+                };
+            }
+            text_fmt(format_args!("Action: {}", state.last)).show(ui);
         });
-    }
-    state.set(swipe);
-    text!(cx, "Action: {}", last.get());
+    });
 }

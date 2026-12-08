@@ -2,7 +2,7 @@
 //! Source revision e0eeeedb1cd0d2767265d65e5ef8174eb8c93f01.
 //! See third_party/glass-reflection-android-LICENSE.
 
-use crate::{Color, ShaderAsset, UiContext};
+use crate::{Color, ShaderAsset, Theme, UiContext};
 use std::time::Duration;
 
 const GRID: usize = 7;
@@ -144,6 +144,13 @@ pub struct ClothSurface {
     visible_x: Option<[f32; 2]>,
 }
 
+/// Renderer-facing geometry and uniforms for a cloth draw.
+pub struct ClothRender {
+    pub stage: [f32; 2],
+    pub sheet: [f32; 2],
+    pub values: [f32; (NODES + 3) * 4],
+}
+
 impl ClothSurface {
     /// Create a surface with room in the stage for the sheet to move.
     /// The stage backdrop should be opaque and match `background` behind the sheet.
@@ -174,6 +181,28 @@ impl ClothSurface {
     pub const fn visible_x(mut self, left: f32, right: f32) -> Self {
         self.visible_x = Some([left, right]);
         self
+    }
+
+    /// The shared backdrop shader for the cloth stage.
+    pub const fn shader() -> ShaderAsset {
+        SHADER
+    }
+
+    /// Resolve geometry and uniforms for any retained host.
+    pub fn render(self, motion: &ClothMotion, theme: &Theme) -> Option<ClothRender> {
+        if self
+            .stage
+            .into_iter()
+            .chain(self.sheet)
+            .any(|size| !size.is_finite() || size < 1.)
+        {
+            return None;
+        }
+        Some(ClothRender {
+            stage: self.stage,
+            sheet: self.sheet,
+            values: self.uniforms(motion, theme.resolve(self.background)),
+        })
     }
 
     fn uniforms(self, cloth: &ClothMotion, background: u32) -> [f32; (NODES + 3) * 4] {
@@ -223,31 +252,25 @@ pub fn cloth_surface(
     motion: &ClothMotion,
     content: impl FnOnce(&mut UiContext),
 ) {
-    let ClothSurface {
+    let Some(ClothRender {
         stage,
         sheet,
-        background,
-        ..
-    } = surface;
-    if stage
-        .into_iter()
-        .chain(sheet)
-        .any(|size| !size.is_finite() || size < 1.)
-    {
+        values,
+    }) = surface.render(motion, &cx.theme())
+    else {
         return;
-    }
-    let background = cx.theme().resolve(background);
+    };
     super::column(cx)
         .absolute((stage[0] - sheet[0]) * 0.5, (stage[1] - sheet[1]) * 0.5)
         .width(sheet[0])
         .height(sheet[1])
         .clip(true)
         .children(content);
-    super::shader(cx, &SHADER)
+    super::shader(cx, &ClothSurface::shader())
         .absolute(0., 0.)
         .width(stage[0])
         .height(stage[1])
-        .values(&surface.uniforms(motion, background));
+        .values(&values);
 }
 
 #[cfg(test)]

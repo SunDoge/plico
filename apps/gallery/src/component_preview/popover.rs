@@ -1,15 +1,13 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(plico::PopoverState::default);
-    let notifications = cx.state(|| true);
-    let mut overlay = state.get();
-    let mut enabled = notifications.get();
-    popover(cx, &mut overlay, "Quick settings") + |cx| {
-        switch(cx, "Notifications", &mut enabled);
-    };
-    state.set(overlay);
-    notifications.set(enabled);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || (false, true),
+        |(open, enabled), ui| {
+            anchored_popover("Quick settings", open).show(ui, |ui| {
+                switch("Notifications", enabled).show(ui);
+            });
+        },
+    );
 }

@@ -1,29 +1,27 @@
 //! Drag inside a bounded area to move the marker.
 //! @family Controls
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(|| (0., 0.));
-    let (mut x, mut y): (f64, f64) = state.get();
-    column(cx).width(216.).height(126.).position(Position::Relative).radius(10.).background(Color::Panel) + |cx| {
-        let (old_x, old_y) = (x, y);
-        drag_area_content(
-            cx,
-            "Move marker",
-            |cx| {
-                column(cx).width(216.).height(126.).position(Position::Relative) + |cx| {
-                    column(cx).absolute((97. + old_x) as f32, (52. + old_y) as f32).width(22.).height(22.)
-                        .radius(11.).background(Color::Accent).end();
-                };
-            },
-            &mut |dx, dy| {
-                x = (old_x + dx).clamp(-78., 78.);
-                y = (old_y + dy).clamp(-40., 40.);
-            },
-        );
-    };
-    state.set((x, y));
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || (0.0f64, 0.0f64),
+        |(x, y), ui| {
+            let (old_x, old_y) = (*x, *y);
+            column().width(216.).height(126.).position(Position::Relative).radius(10.).background(Color::Panel)
+                .show(ui, |ui| {
+                    let response = drag_area("Move marker").size_full().show(ui, |ui| {
+                        box_().absolute((97. + old_x) as f32, (52. + old_y) as f32).size(22., 22.).radius(11.)
+                            .background(Color::Accent).show(ui);
+                    });
+                    let (dx, dy) = response.delta;
+                    *x = (old_x + dx).clamp(-78., 78.);
+                    *y = (old_y + dy).clamp(-40., 40.);
+                    if (*x, *y) != (old_x, old_y) {
+                        ui.request_rebuild();
+                    }
+                });
+        },
+    );
 }

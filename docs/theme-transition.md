@@ -1,11 +1,12 @@
 # 主题切换与呈现动画
 
-默认过渡为 200 ms 圆形揭示。首次切换以指针位置为原点，键盘操作使用窗口中心。
+Gallery 使用 200 ms 圆形揭示。指针触发时以释放位置为原点，缺少指针位置时使用窗口中心。
 动画只改变呈现，语义状态与命中几何立即提交；结束后恢复事件驱动休眠。
 resize/DPI 改变会结束旧尺寸动画。
 
-`Source::set_theme_transition_duration(Duration::ZERO)` 可以关闭过渡；宿主也可通过
-reduced-motion 策略关闭呈现动画。组件本身不读取系统时间，Source 使用注入的时钟采样。
+Tree 应用通过 `TreeView::theme_transition_duration` 设置时长，默认立即切换。旧版
+`Source::set_theme_transition_duration(Duration::ZERO)` 可以关闭其过渡。两种宿主都会
+应用系统的减弱动态效果偏好，并使用注入的时钟采样。
 
 ## 有界的端点场景
 
@@ -24,8 +25,9 @@ reduced-motion 策略关闭呈现动画。组件本身不读取系统时间，So
 
 ## 验证
 
-`plico-runtime` 单元测试使用模拟时间验证开始、中间帧、反向瞬间一致性、结束、
-resize 和关闭动画；连续 100 次快速切换后场景命令数仍为两份端点加一层 clip。
+`plico-renderer` 单元测试使用模拟时间验证开始、中间帧、反向瞬间一致性、结束、
+resize 和关闭动画。连续 100 次快速切换后场景命令数仍为两份端点加一层 clip。
+Gallery 的 `theme_transition` 测试验证实际开关、反向切换期间的输入、节点几何与系统动效偏好。
 
 `plico-wgpu` 的 `layers` GPU 测试使用真实 Source 和一个含透明隔离层的界面，
 连续 80 次每隔 30 ms 反转主题，断言图层帧预算保持有界，并比较动画结束与关闭

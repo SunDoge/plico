@@ -2,7 +2,7 @@ import { heightOf, widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import {
   mountAttachment,
-  mountPreview,
+  mountRetainedPreview,
   type AttachmentConfig,
 } from "../generated";
 import { target } from "./fixtures";
@@ -129,7 +129,7 @@ test("programmatic close from a focused panel action restores opener focus", () 
 
 for (const slug of ["anchored-popover", "anchored-popover--side"]) {
   test(`Gallery preview ${slug} toggles its panel and dismisses it`, () => {
-    const ui = mountPreview(slug);
+    const ui = mountRetainedPreview(slug);
     const review = target("button", "Review settings");
     const reminders = target("switch", "Review reminders");
     ui.click(review);
@@ -146,7 +146,7 @@ for (const slug of ["anchored-popover", "anchored-popover--side"]) {
 test("moving an open anchor reuses panel measurement across flips", () => {
   const ui = open();
   for (const offset of [10, 110, 140, -25]) {
-    const before = ui.layoutRuns();
+    const before = ui.attachmentLayoutRuns();
     ui.translateAttachmentAnchor(0, offset);
     const anchor = ui.control(trigger).bounds;
     const popup = ui.control(panel).bounds;
@@ -156,7 +156,7 @@ test("moving an open anchor reuses panel measurement across flips", () => {
     } else {
       expect(popup.bottom).toBeCloseTo(anchor.top - 6);
     }
-    expect(ui.layoutRuns() - before).toBeLessThanOrEqual(1);
+    expect(ui.attachmentLayoutRuns() - before).toBeLessThanOrEqual(1);
   }
 });
 
@@ -182,11 +182,11 @@ test("a moving unused anchor leaves the open panel and its layout untouched", ()
   const initial = ui.control(panel).bounds;
   const other = target("button", "Other");
   for (const x of [8, 12.5, 0]) {
-    const before = ui.layoutRuns();
+    const before = ui.attachmentLayoutRuns();
     ui.translateOtherAnchor(x);
     expect(ui.control(other).bounds.left).toBeCloseTo(x);
     expect(ui.control(panel).bounds).toEqual(initial);
-    expect(ui.layoutRuns() - before).toBe(0);
+    expect(ui.attachmentLayoutRuns() - before).toBe(0);
   }
   ui.translateAttachmentAnchor(0, 20);
   expect(ui.control(panel).bounds.top).toBeCloseTo(initial.top + 20);
@@ -211,16 +211,16 @@ test("two open popovers only lay out the panel whose anchor moved", () => {
   const companion = target("dialog", "Companion");
   const original = ui.control(panel).bounds;
   const originalCompanion = ui.control(companion).bounds;
-  let before = ui.layoutRuns();
+  let before = ui.attachmentLayoutRuns();
   ui.translateAttachmentAnchor(0, 12);
   expect(ui.control(panel).bounds.top).toBeCloseTo(original.top + 12);
   expect(ui.control(companion).bounds).toEqual(originalCompanion);
-  expect(ui.layoutRuns() - before).toBe(1);
-  before = ui.layoutRuns();
+  expect(ui.attachmentLayoutRuns() - before).toBe(1);
+  before = ui.attachmentLayoutRuns();
   ui.translateOtherAnchor(30);
   expect(ui.control(companion).bounds.left).toBeGreaterThan(originalCompanion.left);
   expect(ui.control(panel).bounds.top).toBeCloseTo(original.top + 12);
-  expect(ui.layoutRuns() - before).toBe(1);
+  expect(ui.attachmentLayoutRuns() - before).toBe(1);
 });
 
 test("a nested panel follows its moving parent and stays in the inner anchor's tab order", () => {
@@ -234,21 +234,21 @@ test("a nested panel follows its moving parent and stays in the inner anchor's t
   ui.key("Tab");
   expect(ui.control(apply).focused).toBe(true);
   for (const y of [14, -10]) {
-    const before = ui.layoutRuns();
+    const before = ui.attachmentLayoutRuns();
     ui.translateAttachmentAnchor(0, y);
     expect(ui.control(companion).bounds.top).toBeCloseTo(ui.control(inside).bounds.top);
     expect(ui.control(companion).bounds.left).toBeCloseTo(ui.control(inside).bounds.right + 4);
-    expect(ui.layoutRuns() - before).toBe(2);
+    expect(ui.attachmentLayoutRuns() - before).toBe(2);
   }
 });
 
 
 test("moving anchors before opening does no layout and opening uses the latest position", () => {
   const ui = mountAttachment(defaults);
-  const before = ui.layoutRuns();
+  const before = ui.attachmentLayoutRuns();
   ui.translateAttachmentAnchor(9, 14);
   ui.translateOtherAnchor(11);
-  expect(ui.layoutRuns()).toBe(before);
+  expect(ui.attachmentLayoutRuns()).toBe(before);
   ui.click(trigger);
   expect(ui.control(panel).bounds.top).toBeCloseTo(ui.control(trigger).bounds.bottom + 6);
 });

@@ -10,7 +10,6 @@ plico.workspace = true
 plico-tree.workspace = true
 plico-desktop = { path = "crates/plico-desktop", default-features = false, features = ["wgpu"] }
 plico-dev.workspace = true
-plico-runtime.workspace = true
 
 [features]
 linux-webview = ["plico-desktop/linux-webview"]
@@ -39,7 +38,7 @@ kurbo = "0.13.1"
 naga = { version = "31", features = ["wgsl-in"] }
 notify-rust = "=4.18.2"
 open = "5.4.4"
-parley = { version = "0.12", features = ["bytemuck", "complex-scripts"] }
+parley = { version = "0.12", default-features = false, features = ["bytemuck", "complex-scripts"] }
 peniko = "0.6.1"
 plico-motion = { path = "crates/plico-motion" }
 plico-node-editor = { path = "crates/plico-node-editor" }
@@ -57,7 +56,6 @@ url = "2.5.8"
 usvg = { version = "0.48.1", default-features = false, features = ["text"] }
 wgpu = "31.0.1"
 winit = "=0.31.0-beta.4"
-zeroize = "1.9"
 
 plico = { path = "crates/plico" }
 plico-tree = { path = "crates/plico-tree" }
@@ -69,7 +67,6 @@ cargo_metadata = "0.23"
 notify = "8.2"
 plico-app-host = { path = "crates/plico-app-host" }
 plico-dev = { path = "crates/plico-dev" }
-plico-runtime = { path = "crates/plico-runtime" }
 tempfile = "3"
 usage-rs = "7.0.0"
 

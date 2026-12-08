@@ -50,6 +50,7 @@ impl TreeServiceApp for Application {
 }
 
 #[rustfmt::skip]
+#[plico_tree::component]
 fn workspace(
     ui: &mut Ui<'_>,
     services: &mut plico_dev::services::Services<TaskSnapshot, TaskCommand>,
@@ -69,7 +70,7 @@ fn workspace(
             {
                 let task = services.snapshot().clone();
                 let running = task.status == TaskStatus::Running;
-                panel(ui, None, None, |ui| {
+                panel(None, None, |ui| {
                     row().width_full().justify(Justify::SpaceBetween).show(ui, |ui| {
                         text("Background task").font_size(16.).weight(650).show(ui);
                         text(match task.status {
@@ -90,10 +91,9 @@ fn workspace(
                         }
                     });
                     fmt!("Completed tasks: {}", task.completed).color(Color::Muted).show(ui);
-                });
+                }).show(ui);
             }
             panel(
-                ui,
                 Some("View state"),
                 Some("Local interface state stays independent of the background task."),
                 |ui| {
@@ -105,7 +105,7 @@ fn workspace(
                     });
                     state_details(ui, details);
                 },
-            );
+            ).show(ui);
             text("The task is simulated; no files or network requests are made.").font_size(14.).color(Color::Muted)
                 .show(ui);
         });
@@ -114,7 +114,7 @@ fn workspace(
 
 #[rustfmt::skip]
 fn state_details(ui: &mut Ui<'_>, details: &mut bool) {
-    checkbox("Show state details", details).show(ui);
+    checkbox("Show state details", &mut *details).show(ui);
     if *details {
         text("This counter belongs to the interface. Starting or cancelling a task does not reset it.")
             .color(Color::Muted).show(ui);

@@ -3,57 +3,184 @@
 //! All built-in widgets use the exact same [`crate::Widget`] + [`crate::WidgetSpec`]
 //! protocol available to application and third-party crates.
 
+pub(crate) mod click_sequence;
+mod cloth;
+mod editable_text;
+mod feedback;
+pub use cloth::cloth_surface;
+pub use editable_text::{EditableText, EditableTextResponse, editable_text};
+mod glass_surface;
+pub use glass_surface::glass_surface;
+mod alert_dialog;
+mod animated_image;
 pub mod aspect_fit;
+mod avatar;
+mod backdrop;
 pub mod button;
-pub mod composed;
+mod calendar;
+mod canvas;
+mod checkbox_face;
+mod checkbox_group;
+mod choice;
+mod color_picker;
+mod command_palette;
+pub use command_palette::{CommandItem, CommandPalette, command_palette};
+pub(crate) mod context_menu;
 pub mod data;
+mod data_table;
+mod date_input;
+mod decimal_input;
+mod disclosure;
+mod discrete_control;
+pub(crate) mod drag;
 pub mod flex;
 pub mod form;
+mod game_surface;
 pub mod grid;
 pub mod hosted;
 pub mod image;
+mod image_flight;
+mod indicator;
 pub mod input;
-pub mod inputs;
+mod inset_shadow;
+pub(crate) mod inspector;
+mod intrinsic_table;
 pub mod kit;
+pub mod liquid;
+mod loading;
+mod menu;
+pub mod mobile;
+pub(crate) mod native_drop;
+pub(crate) mod native_menu;
+mod navigation;
+mod number_input;
+mod numeric_text;
 pub mod overlay;
+mod overlay_presence;
 pub mod overlays;
+mod panel_glass;
+mod picture_motion;
+mod popup;
+mod range_slider;
+mod reveal;
 pub mod scroll;
+mod search;
+mod select;
+mod select_input;
+mod selection;
+pub mod shader;
 pub mod slider;
+mod slider_track;
+mod split_button;
+mod split_pane;
+mod suggestions;
 pub mod svg;
 pub mod text;
+mod time_input;
 pub mod toggle;
+pub(crate) mod toggle_group;
+pub(crate) mod toolbar;
+mod tree;
+mod virtual_grid;
+mod virtual_list;
 
+pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
+pub use animated_image::{AnimatedImageView, animated_image};
 pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
-pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
-pub use composed::{badge, collapsible, progress, segmented};
-pub use data::{
-    fieldset, grid_view, link, meter, outline_row, pagination, progress_ring, property_field,
-    rating, ruby_text, settings_row, settings_section, spinner, virtual_list,
+pub use avatar::{Avatar, avatar};
+pub use backdrop::{Backdrop, backdrop_blur, scroll_edge};
+pub use button::{
+    Button, ButtonVariant, ButtonWidget, button, button_base, checkbox_base, switch_base,
 };
+pub use calendar::{Calendar, CalendarResponse, calendar};
+pub use canvas::{Canvas, CanvasFrame, canvas};
+pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
+pub use choice::{Choice, choice};
+pub use color_picker::{ColorPicker, ColorWell, color_picker, color_well};
+pub use context_menu::{ContextMenu, context_menu};
+pub use data::{
+    RubyText, grid_view, link, outline_row, pagination, ruby_text, settings_row, settings_section,
+};
+pub use data_table::{DataTable, Outline, OutlineTable, data_table, outline, outline_table};
+pub use date_input::{DateInput, date_input};
+pub use decimal_input::{DecimalInput, decimal_input};
+pub use disclosure::{Accordion, Disclosure, accordion, accordion_item, collapsible};
+pub use discrete_control::{rating, rating_base, stepper};
+pub use drag::{
+    DragArea, DragAreaResponse, DragEnd, DragSource, DraggableBox, DropTargetResponse,
+    NativeDragArea, SpringDragState, drag_area, drag_drop_scope, drag_source, draggable_box,
+    drop_target_for,
+};
+pub use feedback::{Tone, alert, badge, notification};
 pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, divider, row, spacer};
-pub use form::{Field, FieldWidget, Form, FormWidget, field, form};
+pub use form::{
+    Field, FieldWidget, Fieldset, Form, FormWidget, PropertyField, field, fieldset, form,
+    property_field,
+};
+pub use game_surface::game_surface;
 pub use grid::{Grid, GridWidget, grid};
 pub use hosted::{Hosted, HostedWidget, hosted};
-pub use image::{BitmapView, BitmapWidget, ImageAssetWidget, ImageView, bitmap, image};
-pub use input::{
-    InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
+pub use image::{
+    BitmapView, BitmapWidget, ImageAssetWidget, ImageView, NetImage, NetImageWidget, bitmap, image,
+    net_image,
 };
-pub use inputs::{
-    FindAction, calendar, color_picker, color_well, date_input, decimal_input, editable_text,
-    find_bar, number_input, search_field, time_input, token_field,
+pub use image_flight::SharedImage;
+pub use indicator::{
+    MeterLevels, MeterOptions, ProgressOptions, meter, meter_with, progress, progress_bar,
+    progress_ring, progress_ring_sized, progress_with, spinner, spinner_with,
+};
+pub use input::{
+    InputNavigation, TextInput, TextInputResponse, TextInputWidget, password_input, text_area,
+    text_input,
+};
+pub use inset_shadow::{InsetShadow, inset_shadow};
+pub use inspector::{InspectorControls, inspector};
+pub use intrinsic_table::{
+    IntrinsicTable, IntrinsicTableCells, IntrinsicTableRows, intrinsic_table,
 };
 pub use kit::{
-    TableColumn, Tone, accordion, alert, avatar, breadcrumbs, chip, empty_state, panel, popover,
-    radio, select, sidebar, skeleton, split_pane, stat, stepper, table_header, table_row, tabs,
-    tag, toast, toolbar, tree_item,
+    TableColumn, Tag, chip, empty_state, panel, skeleton, stat, table_header, table_row, tag, toast,
 };
+pub use loading::{LoadingIndicator, LoadingKind, LoadingOptions, loading_indicator};
+pub use menu::{Menu, MenuItem, menu};
+pub use native_drop::{NativeDropTarget, NativeDropTargetResponse, native_drop_target};
+pub use native_menu::{NativeMenuButton, native_menu_button};
+pub use navigation::{
+    Breadcrumbs, Sidebar, SidebarChoice, SidebarEntry, SidebarSection, back_button, breadcrumbs,
+    forward_button, nav_menu, navigation_entry, sidebar, sidebar_choice, sidebar_entry,
+    sidebar_section,
+};
+pub use number_input::{NumberInput, number_input};
+pub use numeric_text::{NumericText, numeric_text};
 pub use overlay::{Modal, ModalWidget, modal};
-pub use overlays::{
-    AlertChoice, SplitAction, alert_dialog, checkbox_group, combobox, command_palette, menu_button,
-    radio_group, range_slider, split_button, toast_host, toggle_button, tooltip,
-};
-pub use scroll::{Scroll, ScrollWidget, scroll};
+pub use overlays::{ToggleButton, toast_host, toast_viewport, toggle_button};
+pub use popup::{AnchoredPopover, anchored_popover, popover_at};
+pub use range_slider::{RangeSlider, range_slider};
+pub use reveal::{Reveal, reveal};
+pub use scroll::{Scroll, ScrollAxis, ScrollWidget, VirtualListSnap, VirtualSnapTargets, scroll};
+pub use search::{FindAction, FindBar, SearchField, find_bar, search_field};
+pub use select::{Select, SelectOption, select};
+pub use selection::{Selection, radio_group, segmented, tabs};
+pub use shader::{Shader, ShaderWidget, shader};
 pub use slider::{Slider, SliderWidget, slider};
+pub use split_button::{SplitAction, SplitButton, split_button};
+pub use split_pane::{SplitLimits, SplitPane, split_pane};
+pub use suggestions::{
+    SuggestionField, SuggestionResponse, TokenField, autocomplete, combobox, token_field,
+};
 pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
 pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
-pub use toggle::{Toggle, ToggleWidget, checkbox, switch};
+pub use time_input::{TimeInput, time_input};
+pub use toggle::{CheckboxValue, Toggle, ToggleWidget, checkbox, switch};
+pub use toggle_group::{ToggleGroup, toggle_group};
+pub use toolbar::{Toolbar, toolbar};
+pub(crate) use tree::{TreeItemWidget, TreeWidget};
+pub use tree::{tree, tree_item, tree_with_label};
+pub use virtual_grid::{VirtualGridView, virtual_grid_view};
+pub use virtual_list::{
+    VariableVirtualListOptions, variable_virtual_list, variable_virtual_list_with_options,
+    virtual_list, virtual_list_fill, virtual_list_keyed, virtual_list_with_snap,
+};
+
+pub mod web_view;
+pub use web_view::web_view;

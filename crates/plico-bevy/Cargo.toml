@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "Plico immediate UI as a Bevy plugin, sharing Bevy's GPU and window"
+description = "Plico retained UI as a Bevy plugin, sharing Bevy's GPU and window"
 
 [features]
 default = ["clipboard"]
@@ -14,7 +14,7 @@ clipboard = ["bevy/system_clipboard"]
 bevy = { version = "0.20.1", default-features = false, features = ["std", "bevy_render", "bevy_window"] }
 plico.workspace = true
 plico-renderer.workspace = true
-plico-runtime.workspace = true
+plico-tree.workspace = true
 plico-wgpu-bevy = { path = "wgpu30" }
 peniko.workspace = true
 wgpu = "30.0.2"

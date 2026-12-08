@@ -2,7 +2,7 @@
 use super::{Composition, Error, VideoOptions, frame_rate, frames_with_audio};
 use crate::Frame;
 use ffmpeg_sidecar::command::FfmpegCommand;
-use plico::UiContext;
+use plico_tree::Ui;
 use std::{
     ffi::OsString,
     io::{Read, Write},
@@ -29,7 +29,7 @@ pub fn video<F>(
     options: VideoOptions,
 ) -> Result<(), Error>
 where
-    F: FnMut(&mut UiContext<'_>, Frame),
+    F: FnMut(&mut Ui<'_>, Frame),
 {
     let cancellation = options.frames.cancellation.clone();
     cancellation.check()?;

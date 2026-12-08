@@ -89,9 +89,8 @@ impl MotionBlur {
     }
 }
 impl<S> PreviewScenario<S> {
-    /// Sample a script at a fixed frame rate and send its premultiplied frames
-    /// to a caller-owned sink. Commands run on their exact virtual timestamps.
-    pub fn record_frames<V: HostView>(
+    /// Record an owned-tree preview with the same timeline used by screenshots.
+    pub fn record_tree_frames<V: plico_tree::TreeView>(
         self,
         fps: u32,
         create: impl FnOnce(S) -> V,
@@ -100,7 +99,7 @@ impl<S> PreviewScenario<S> {
         self.record_source_frames_in(
             &mut CaptureSession::default(),
             fps,
-            |state, clock| Source::with_clock(create(state), clock),
+            |state, clock| plico_tree::TreeSource::with_clock(create(state), clock),
             emit,
         )
     }
@@ -127,12 +126,16 @@ impl<S> PreviewScenario<S> {
         let last_frame = (u128::from(end_ms) * u128::from(fps)).div_ceil(1000);
         let clock = VirtualClock::default();
         let mut source = create(self.state, clock.clone());
+        source.set_semantics_enabled(!self.steps.is_empty());
         let mut text = TextContext::new();
         let renderer = session
             .renderer()
             .map_err(|source| PreviewError::Capture { source })?;
         crate::capture::configure_text(renderer, &mut text, viewport.scale)
             .map_err(|source| PreviewError::Capture { source })?;
+        if !self.steps.is_empty() {
+            paint_timeline_state(&mut source, &mut text, viewport)?;
+        }
         let mut steps = self.steps.into_iter().peekable();
         let mut step_time_ms = 0;
         let mut sums = Vec::new();
@@ -169,13 +172,24 @@ impl<S> PreviewScenario<S> {
         Ok(())
     }
 
-    /// Encode a scripted recording to H.264 MP4 with the installed FFmpeg.
-    /// A failed script or encoder leaves an existing destination intact.
-    pub fn record_mp4<V: HostView>(
+    /// Encode an owned-tree preview with the installed FFmpeg.
+    pub fn record_tree_mp4<V: plico_tree::TreeView>(
         self,
         output: impl AsRef<Path>,
         fps: u32,
         create: impl FnOnce(S) -> V,
+    ) -> Result<(), PreviewError> {
+        self.record_source_mp4(output, fps, |state, clock| {
+            plico_tree::TreeSource::with_clock(create(state), clock)
+        })
+    }
+
+    /// Encode any preview source. A failed script or encoder leaves the destination intact.
+    pub fn record_source_mp4<F: PreviewSource>(
+        self,
+        output: impl AsRef<Path>,
+        fps: u32,
+        create: impl FnOnce(S, VirtualClock) -> F,
     ) -> Result<(), PreviewError> {
         use std::io::Write;
         use std::process::{Command as Process, Stdio};
@@ -228,9 +242,12 @@ impl<S> PreviewScenario<S> {
             .spawn()
             .map_err(recording_io)?;
         let mut stdin = encoder.stdin.take().expect("FFmpeg has piped stdin");
-        let result = self.record_frames(fps, create, |_, frame| {
-            stdin.write_all(frame.rgba()).map_err(recording_io)
-        });
+        let result = self.record_source_frames_in(
+            &mut CaptureSession::default(),
+            fps,
+            create,
+            |_, frame| stdin.write_all(frame.rgba()).map_err(recording_io),
+        );
         drop(stdin);
         if let Err(error) = result {
             let _ = encoder.kill();

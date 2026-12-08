@@ -1,6 +1,6 @@
 use kurbo::Affine;
 use peniko::Color as PaintColor;
-use plico_renderer::Scene;
+use plico_renderer::{FrameSource, Scene};
 use plico_wgpu::Renderer;
 
 #[test]
@@ -57,47 +57,42 @@ fn opaque_viewport_fill_folds_into_full_and_partial_clears() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn styled_boxes_keep_fractional_translation_after_layout_snapping() {
-    use plico::prelude::*;
+    use plico_tree::prelude::*;
 
     struct Cards(f32);
-    impl plico_runtime::HostView for Cards {
-        #[component]
-        fn show(&mut self, cx: &mut UiContext) {
-            column(cx)
-                .position(Position::Relative)
-                .width(64.)
-                .height(64.)
-                .translate(self.0, 0.)
-                .children(|cx| {
-                    column(cx)
-                        .absolute(8., 8.)
-                        .width(20.)
-                        .height(16.)
-                        .radius(5.)
-                        .background(Color::Literal(0xffffff))
-                        .shadow(plico::BoxShadow {
+    impl TreeView for Cards {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().size_full().translate(self.0, 0.).show(ui, |ui| {
+                box_()
+                    .absolute(8., 8.)
+                    .size(20., 16.)
+                    .radius(5.)
+                    .background(Color::Literal(0xffffff))
+                    .elevation(plico::Elevation {
+                        ambient: None,
+                        contact: Some(plico::BoxShadow {
                             offset_x: 0.,
                             offset_y: 1.,
                             blur: 2.,
                             spread: 0.,
                             color: Color::Literal(0x00ff00),
                             opacity: 1.,
-                        })
-                        .end();
-                    column(cx)
-                        .absolute(8., 32.)
-                        .width(20.)
-                        .height(16.)
-                        .radius(5.)
-                        .corner_smoothing(0.)
-                        .background(Color::Literal(0x0000ff))
-                        .border(1., Color::Literal(0xffffff))
-                        .end();
-                });
+                        }),
+                    })
+                    .show(ui);
+                box_()
+                    .absolute(8., 32.)
+                    .size(20., 16.)
+                    .radius(5.)
+                    .corner_smoothing(0.)
+                    .background(Color::Literal(0x0000ff))
+                    .border(1., Color::Literal(0xffffff))
+                    .show(ui);
+            });
         }
     }
 
-    let mut source = plico_runtime::Source::new(Cards(0.));
+    let mut source = TreeSource::new(Cards(0.));
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = plico_renderer::TextContext::new();
     let mut scene = Scene::new();
@@ -186,15 +181,20 @@ fn fractional_dpi_checkbox_rim_snaps_to_one_physical_pixel() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn checkbox_click_preserves_four_edges_and_draws_both_check_strokes() {
-    use plico::prelude::*;
-    use plico_renderer::{FrameSource, SemanticAction, SemanticRole, TextContext};
-    use plico_runtime::{HostView, Source};
+    use plico_renderer::{SemanticAction, SemanticRole, TextContext};
+    use plico_tree::prelude::*;
     use std::time::Duration;
 
     struct Choice(bool);
-    impl HostView for Choice {
-        fn show(&mut self, cx: &mut UiContext) {
-            checkbox(cx, "Choice", &mut self.0);
+    impl TreeView for Choice {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column()
+                .align(Align::Start)
+                .padding_top(8.)
+                .padding_left(8.)
+                .show(ui, |ui| {
+                    checkbox("Choice", &mut self.0).show(ui);
+                });
         }
 
         fn theme(&self) -> Theme {
@@ -209,24 +209,26 @@ fn checkbox_click_preserves_four_edges_and_draws_both_check_strokes() {
     }
 
     let clock = plico::VirtualClock::default();
-    let mut source = Source::with_clock(Choice(false), clock.clone());
+    let mut source = TreeSource::with_clock(Choice(false), clock.clone());
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    let mut render = |source: &mut Source<Choice>| {
+    let mut render = |source: &mut TreeSource<Choice>| {
         source
-            .try_build_and_paint(&mut scene, &mut text, 96, 48, 1.25)
+            .render_frame(&mut scene, &mut text, (96, 48), 1.25)
             .unwrap();
         renderer
             .render_scene(&scene, [120, 60], [0.; 4], false)
             .unwrap()
     };
-    let off = render(&mut source);
+    render(&mut source);
     let target = source
         .semantics()
         .node_by_role(SemanticRole::CheckBox, "Choice", None)
         .unwrap()
         .id;
+    assert!(source.handle_semantic_action(SemanticAction::Focus { target }));
+    let off = render(&mut source);
     assert!(source.handle_semantic_action(SemanticAction::Click { target }));
     render(&mut source);
     clock.advance(Duration::from_millis(40)).unwrap();

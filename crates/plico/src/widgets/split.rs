@@ -53,6 +53,105 @@ impl PaneBounds {
     }
 }
 
+/// Shared split geometry for retained and immediate widget front ends.
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct SplitGeometry {
+    pub lengths: [f32; 2],
+    pub minimum: f32,
+    pub maximum: f32,
+    bounds: [PaneBounds; 2],
+    room: f32,
+    percent: bool,
+    sized_second: bool,
+    min_pane: f32,
+}
+
+impl SplitLimits {
+    #[doc(hidden)]
+    pub fn geometry(
+        self,
+        room: f32,
+        value: f32,
+        percent: bool,
+        sized_second: bool,
+        min_pane: f32,
+    ) -> SplitGeometry {
+        let limits = self;
+        let requested = if percent {
+            nonnegative(value).min(100.) * room / 100.
+        } else {
+            nonnegative(value)
+        };
+        // Unconstrained pixel splits may author a narrower sized pane.
+        let sized_min = if !percent && limits == SplitLimits::default() {
+            requested.min(min_pane)
+        } else {
+            min_pane
+        };
+        let bounds = [
+            PaneBounds::new(
+                limits
+                    .first_min
+                    .max(if sized_second { min_pane } else { sized_min }),
+                limits.first_max,
+            ),
+            PaneBounds::new(
+                limits
+                    .second_min
+                    .max(if sized_second { sized_min } else { min_pane }),
+                limits.second_max,
+            ),
+        ];
+        let lengths = pane_lengths(room, requested, sized_second, bounds);
+        let movement_minimum = bounds.map(|bound| bound.min.max(min_pane));
+        let minimum = movement_minimum[0]
+            .max(room - bounds[1].max)
+            .min(bounds[0].max);
+        let maximum = (room - movement_minimum[1]).min(bounds[0].max).max(minimum);
+        SplitGeometry {
+            lengths,
+            minimum,
+            maximum,
+            bounds,
+            room,
+            percent,
+            sized_second,
+            min_pane,
+        }
+    }
+}
+
+impl SplitGeometry {
+    #[doc(hidden)]
+    pub fn binding(self, position: f32) -> Option<f32> {
+        if self.percent && self.room <= 0. {
+            return None;
+        }
+        let leading = position.clamp(self.minimum, self.maximum);
+        let chosen = if self.sized_second {
+            self.room - leading
+        } else {
+            leading
+        };
+        Some(if self.percent {
+            (chosen * 100. / self.room).clamp(0., 100.)
+        } else {
+            chosen.max(0.)
+        })
+    }
+
+    #[doc(hidden)]
+    pub fn reset(self, value: f32) -> f32 {
+        if self.percent {
+            nonnegative(value).min(100.)
+        } else {
+            let bound = self.bounds[usize::from(self.sized_second)];
+            nonnegative(value).clamp(bound.min.max(self.min_pane), bound.max.max(self.min_pane))
+        }
+    }
+}
+
 #[must_use = "call panes to declare the split"]
 pub struct SplitPane<'u, 'e, 'v> {
     layout: Layout<'u, 'e>,
@@ -68,7 +167,6 @@ pub struct SplitPane<'u, 'e, 'v> {
 
 /// Configure a split pane while keeping its controlled size in application state.
 /// The default value is the first pane's width in logical pixels.
-#[track_caller]
 pub fn split_pane<'u, 'e, 'v>(
     cx: &'u mut UiContext<'e>,
     value: &'v mut f32,
@@ -192,37 +290,14 @@ impl SplitPane<'_, '_, '_> {
                 let measured = cx.layout_size().map(|size| size[usize::from(vertical)]);
                 let total = measured.unwrap_or(cx.viewport_size()[usize::from(vertical)]);
                 let room = (total - gap_width).max(0.);
-                let requested = if percent {
-                    nonnegative(*value).min(100.) * room / 100.
-                } else {
-                    nonnegative(*value)
-                };
-                // Unconstrained pixel splits may author a narrower sized pane.
-                let sized_min = if !percent && limits == SplitLimits::default() {
-                    requested.min(min_pane)
-                } else {
-                    min_pane
-                };
-                let bounds = [
-                    PaneBounds::new(
-                        limits
-                            .first_min
-                            .max(if sized_second { min_pane } else { sized_min }),
-                        limits.first_max,
-                    ),
-                    PaneBounds::new(
-                        limits
-                            .second_min
-                            .max(if sized_second { sized_min } else { min_pane }),
-                        limits.second_max,
-                    ),
-                ];
-                let lengths = pane_lengths(room, requested, sized_second, bounds);
-                let movement_minimum = bounds.map(|bound| bound.min.max(min_pane));
-                let minimum = movement_minimum[0]
-                    .max(room - bounds[1].max)
-                    .min(bounds[0].max);
-                let maximum = (room - movement_minimum[1]).min(bounds[0].max).max(minimum);
+                let geometry = limits.geometry(room, *value, percent, sized_second, min_pane);
+                let SplitGeometry {
+                    lengths,
+                    bounds,
+                    minimum,
+                    maximum,
+                    ..
+                } = geometry;
                 // Report the observed divider even when an authored size is
                 // smaller than the interaction floor.
                 let mut position = f64::from(lengths[0]);
@@ -283,25 +358,11 @@ impl SplitPane<'_, '_, '_> {
                 pane(cx, axis, lengths[1], bounds[1], !sized_second).children(second);
 
                 if reset_requested {
-                    let reset = reset.expect("configured reset");
-                    *value = if percent {
-                        reset.min(100.)
-                    } else {
-                        let bound = bounds[usize::from(sized_second)];
-                        reset.clamp(bound.min.max(min_pane), bound.max.max(min_pane))
-                    };
-                } else if divider.input() && (!percent || room > 0.) {
-                    let leading = (position as f32).clamp(minimum, maximum);
-                    let chosen = if sized_second {
-                        room - leading
-                    } else {
-                        leading
-                    };
-                    *value = if percent {
-                        (chosen * 100. / room).clamp(0., 100.)
-                    } else {
-                        chosen.max(0.)
-                    };
+                    *value = geometry.reset(reset.expect("configured reset"));
+                } else if divider.input()
+                    && let Some(chosen) = geometry.binding(position as f32)
+                {
+                    *value = chosen;
                 }
                 if value.to_bits() != before {
                     cx.request_rebuild();
@@ -367,7 +428,6 @@ fn pane<'u, 'e>(
 }
 
 /// Split side by side, with a logical-pixel leading pane size.
-#[track_caller]
 pub fn split(
     cx: &mut UiContext,
     size: &mut f32,
@@ -378,7 +438,6 @@ pub fn split(
 }
 
 /// Split with the first pane above the second.
-#[track_caller]
 pub fn split_vertical(
     cx: &mut UiContext,
     size: &mut f32,
@@ -389,7 +448,6 @@ pub fn split_vertical(
 }
 
 /// Split side by side, with a proportional leading pane size.
-#[track_caller]
 pub fn split_percent(
     cx: &mut UiContext,
     percent: &mut f32,
@@ -400,7 +458,6 @@ pub fn split_percent(
 }
 
 /// Split vertically, with a proportional top pane size.
-#[track_caller]
 pub fn split_vertical_percent(
     cx: &mut UiContext,
     percent: &mut f32,

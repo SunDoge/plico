@@ -1,9 +1,13 @@
-use super::{LAVENDER, PAPER, VIOLET};
+use super::{LAVENDER, PAPER, PINK, VIOLET};
 use plico::{
-    Color,
+    Color, ImageAsset,
     drawing::{Affine, BezPath, Drawing, Point},
 };
-use std::f64::consts::{FRAC_PI_2, TAU};
+use plico_tree::Ui;
+use std::{
+    f64::consts::{FRAC_PI_2, TAU},
+    time::Duration,
+};
 
 pub(super) fn point(center: Point, radius: f64, angle: f64) -> Point {
     Point::new(
@@ -130,10 +134,6 @@ pub(super) fn ease_out(t: f64) -> f64 {
     1. - (1. - t.clamp(0., 1.)).powi(3)
 }
 
-use super::PINK;
-use plico::{ImageAsset, UiContext, prelude::*};
-use std::time::Duration;
-
 pub(super) static ZUZA: ImageAsset =
     ImageAsset::new(include_bytes!("../../assets/sakuga/zuza.webp"));
 pub(super) static PON: ImageAsset = ImageAsset::new(include_bytes!("../../assets/sakuga/pon.webp"));
@@ -141,15 +141,15 @@ pub(super) static GOGO: ImageAsset =
     ImageAsset::new(include_bytes!("../../assets/sakuga/gogo.webp"));
 pub(super) static DON: ImageAsset = ImageAsset::new(include_bytes!("../../assets/sakuga/don.webp"));
 
-pub(super) fn age(cx: &mut UiContext, start: Option<Duration>, length: f64) -> Option<f64> {
-    if cx.display_preferences().reduce_motion {
+pub(super) fn age(ui: &mut Ui<'_>, start: Option<Duration>, length: f64) -> Option<f64> {
+    if ui.display_preferences().reduce_motion {
         return None;
     }
-    let age = cx.now().saturating_sub(start?).as_secs_f64();
+    let age = ui.now().saturating_sub(start?).as_secs_f64();
     if age >= length {
         return None;
     }
-    cx.request_animation_frame();
+    ui.request_animation_frame();
     Some(age)
 }
 
@@ -199,30 +199,6 @@ pub(super) fn star(center: Point, radius: f64) -> BezPath {
             f64::from(i) * TAU / 10. - FRAC_PI_2,
         )
     }))
-}
-
-#[component]
-#[rustfmt::skip]
-pub(super) fn word(
-    cx: &mut UiContext,
-    asset: &ImageAsset,
-    center: Point,
-    size: f32,
-    age: f64,
-    life: f64,
-) {
-    let t = age / life;
-    if !(0. ..1.).contains(&t) {
-        return;
-    }
-    let settle = 0.55 + 0.45 * ease_out(age * 9.) + 0.16 * (-age * 6.).exp() * (age * 28.).sin();
-    let width = size * settle as f32;
-    let height = width * 0.58;
-    column(cx).absolute(center.x as f32 - width / 2., center.y as f32 - height / 2.).width(width).height(height)
-        .opacity((1. - ((t - 0.7) / 0.3).clamp(0., 1.).powi(2)) as f32) + |cx|
-    {
-        image(cx, asset).size(width, height);
-    };
 }
 
 // Sakuga's semi-implicit spring uses steps of at most eight milliseconds.

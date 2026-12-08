@@ -1,6 +1,7 @@
 use crossterm::event::{self, Event};
-use plico::{KeyPhase, prelude::*};
-use plico_tui::{TerminalUi, Widgets, crossterm::key_event};
+use plico::{Color, KeyPhase};
+use plico_tree::prelude::{Ui, column, component};
+use plico_tui::{TerminalUi, Widgets, crossterm::key_event, text};
 use ratatui::{
     DefaultTerminal,
     layout::Constraint,
@@ -32,12 +33,12 @@ impl Default for Queue {
 
 #[component]
 #[rustfmt::skip]
-fn queue<'frame>(cx: &mut UiContext, widgets: &mut Widgets<'frame>, app: &'frame mut Queue) {
+fn queue<'frame>(ui: &mut Ui<'_>, widgets: &mut Widgets<'frame>, app: &'frame mut Queue) {
     let label = JOBS[app.table.selected().unwrap_or(0)].0;
-    let gap = if cx.viewport_size()[1] < 16. { 0 } else { 1 };
-    column(cx).height_percent(100.).padding(1).gap(gap) + |cx| {
-        text(cx, "Job queue").weight(700);
-        let tabs = widgets.focusable(column(cx).height(3).shrink(0.));
+    let gap = if ui.viewport_size()[1] < 16. { 0 } else { 1 };
+    column().height_full().padding(1.).gap(gap as f32).show(ui, |ui| {
+        text("Job queue").weight(700).show(ui);
+        let tabs = widgets.focusable(ui, column().height(3.).shrink(0.));
         for key in tabs.keys().iter().filter(|key| key.phase == KeyPhase::Down && key.modifiers.is_empty())
         {
             if matches!(key.key.as_str(), "ArrowLeft" | "ArrowRight") {
@@ -50,7 +51,7 @@ fn queue<'frame>(cx: &mut UiContext, widgets: &mut Widgets<'frame>, app: &'frame
                 .highlight_style(Style::default().fg(Ink::Cyan)),
         );
         if app.tab == 0 {
-            let slot = widgets.focusable(column(cx).grow(1.).min_height(0));
+            let slot = widgets.focusable(ui, column().grow(1.).min_height(0.));
             for key in slot.keys().iter().filter(|key| key.phase == KeyPhase::Down && key.modifiers.is_empty())
             {
                 let selected = app.table.selected().unwrap_or(0);
@@ -69,11 +70,11 @@ fn queue<'frame>(cx: &mut UiContext, widgets: &mut Widgets<'frame>, app: &'frame
         } else {
             let gauge = Gauge::default().block(Block::bordered().title(label)).percent(65)
                 .gauge_style(Style::default().fg(Ink::Cyan));
-            widgets.widget(column(cx).height(3).shrink(0.), gauge);
-            column(cx).grow(1.).end();
+            widgets.widget(ui, column().height(3.).shrink(0.), gauge);
+            column().grow(1.).show(ui, |_| {});
         }
-        text(cx, "Tab focus  ←→ views  ↑↓ rows  Esc quit").color(Color::Muted);
-    };
+        text("Tab focus  ←→ views  ↑↓ rows  Esc quit").color(Color::Muted).show(ui);
+    });
 }
 
 fn focus_border(focused: bool) -> Block<'static> {

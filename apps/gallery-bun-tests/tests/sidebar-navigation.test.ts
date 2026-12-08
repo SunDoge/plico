@@ -80,7 +80,7 @@ test("bound sidebar choices retain identity after reordering and badges activate
   const accounts = target("tree", "Accounts");
   const original = ui.control(accounts).activeDescendant;
   expect(original).toBeDefined();
-  const badge = ui.placedTextBounds("12");
+  const badge = ui.control(target("label", "12")).bounds;
   for (let i = 0; i < 2; i++) {
     tapCenter(ui, badge);
     ui.settle();

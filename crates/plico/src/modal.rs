@@ -475,6 +475,7 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             mobile_look: ui.mobile_look,
             parent: root,
             scope,
+            next_hook: 0,
             inherited: Default::default(),
             in_button: false,
             button_context: crate::ui::ButtonContext::Ordinary,

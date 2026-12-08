@@ -4,57 +4,61 @@
 ))]
 
 use gallery::component_preview::ComponentPreview;
-use plico::{DisplayPreferences, Engine, Entity, Kind};
+use peniko::Brush;
+use plico_renderer::{
+    FrameSource, PaintCommand, Scene, SemanticAction, SemanticRole, TextContext, UiEvent,
+    WindowMetrics,
+};
+use plico_tree::{Theme, TreeSource};
 use std::{
     sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
-fn play_button(engine: &Engine, entity: Entity) -> Option<Entity> {
-    let node = engine.node(entity)?;
-    if matches!(node.kind, Kind::Button | Kind::ButtonBase)
-        && engine.accessible_name(entity).as_deref() == Some("Play")
-    {
-        return Some(entity);
-    }
-    node.children
-        .iter()
-        .find_map(|&child| play_button(engine, child))
-}
-
-fn video_pixel(engine: &Engine, entity: Entity) -> Option<[u8; 3]> {
-    if let Some(bitmap) = engine.bitmap(entity)
-        && bitmap.dimensions() == [64, 48]
-    {
-        return bitmap.pixels().get(..3)?.try_into().ok();
-    }
-    engine
-        .node(entity)?
-        .children
-        .iter()
-        .find_map(|&child| video_pixel(engine, child))
+fn video_pixel(scene: &Scene) -> Option<[u8; 3]> {
+    scene.flattened().commands.iter().find_map(|command| {
+        let PaintCommand::Fill {
+            brush: Brush::Image(brush),
+            ..
+        } = command
+        else {
+            return None;
+        };
+        let image = &brush.image;
+        if (image.width, image.height) != (64, 48) {
+            return None;
+        }
+        image.data.as_ref().get(..3)?.try_into().ok()
+    })
 }
 
 #[test]
 #[ignore = "requires GStreamer playback, WebM, VP9 and Opus plugins"]
 fn native_gallery_preview_prerolls_and_plays_real_video() {
-    let preview = ComponentPreview::from_slug("video").unwrap();
-    let mut engine = Engine::default();
-    engine.set_display_preferences(DisplayPreferences {
-        reduce_motion: true,
-        ..Default::default()
-    });
+    let view = ComponentPreview::from_slug("video")
+        .unwrap()
+        .tree_view(Theme::light());
+    let mut source = TreeSource::new(view);
+    source.set_semantics_enabled(true);
+    source.handle_event(UiEvent::WindowMetrics(WindowMetrics {
+        reduced_motion: true,
+        ..WindowMetrics::default()
+    }));
     let (wake, wakes) = mpsc::sync_channel(1);
-    engine.set_component_wake(Arc::new(move || {
+    source.set_wake_callback(Arc::new(move || {
         let _ = wake.try_send(());
     }));
-
-    let wait_for_color = |engine: &mut Engine, channel: usize| {
+    let mut scene = Scene::new();
+    let mut text = TextContext::new();
+    let mut wait_for_color = |source: &mut TreeSource<_>, channel: usize| {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
-            engine.frame_declarations(|cx| preview.show(cx)).unwrap();
-            if video_pixel(engine, engine.root()).is_some_and(|rgb| rgb[channel] > 150) {
-                break;
+            source.poll_async();
+            source
+                .render_frame(&mut scene, &mut text, (420, 320), 1.)
+                .unwrap();
+            if video_pixel(&scene).is_some_and(|rgb| rgb[channel] > 150) {
+                return;
             }
             wakes
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
@@ -62,8 +66,13 @@ fn native_gallery_preview_prerolls_and_plays_real_video() {
         }
     };
 
-    wait_for_color(&mut engine, 0);
-    let play = play_button(&engine, engine.root()).expect("reduced motion starts video paused");
-    engine.queue_click(play);
-    wait_for_color(&mut engine, 1);
+    wait_for_color(&mut source, 0);
+    let snapshot = source.semantics();
+    let play = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.role == SemanticRole::Button && node.label.as_deref() == Some("Play"))
+        .expect("reduced motion starts video paused");
+    assert!(source.handle_semantic_action(SemanticAction::Click { target: play.id }));
+    wait_for_color(&mut source, 1);
 }

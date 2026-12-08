@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { mountMailSidebar, mountPreview } from "../generated";
+import { mountMailSidebar, mountRetainedPreview } from "../generated";
 import { checkFrames, checkHandoff } from "../support/frames";
 import { button, hz120, target } from "./fixtures";
 
 for (const reduced of [false, true]) {
   test(`keyed row retarget and landing, reduced motion ${reduced}`, () => {
-    const ui = mountPreview("animated-list");
+    const ui = mountRetainedPreview("animated-list");
     ui.setReducedMotion(reduced);
     const row = button("Remove item 1");
     const remove = button("Remove item 4");
@@ -49,7 +49,7 @@ for (const reduced of [false, true]) {
     ["popover", button("Quick settings"), target("switch", "Notifications")],
   ] as const) {
     test(`${slug} accepts immediate reopen, reduced motion ${reduced}`, () => {
-      const ui = mountPreview(slug);
+      const ui = mountRetainedPreview(slug);
       ui.setReducedMotion(reduced);
       const count = () => ui.controls(content.role).filter(c => c.label === content.label && !c.disabled).length;
       const anchor = ui.control(opener).bounds;
@@ -68,7 +68,7 @@ for (const reduced of [false, true]) {
 
   for (const [slug, role] of [["tabs--period", "tab"], ["segmented", "radio"]] as const) {
     test(`${slug} selection follows rapid retargets, reduced motion ${reduced}`, () => {
-      const ui = mountPreview(slug);
+      const ui = mountRetainedPreview(slug);
       ui.setReducedMotion(reduced);
       const original = ui.controls(role).map(c => [c.id, c.bounds]);
       for (const label of ["Month", "Week"]) {

@@ -1,13 +1,15 @@
 //! Compare weekly traffic by volume or share.
 //! @family Charts
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(|| 0);
-    let mut value = state.get();
-    column(cx).width_percent(100.).gap(8.).children(|cx| {
-        crate::charts::visits(cx, &mut value);
-    });
-    state.set(value);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || 0,
+        |value, ui| {
+            column()
+                .width_full()
+                .gap(8.)
+                .show(ui, |ui| crate::charts::retained::visits(ui, value));
+        },
+    );
 }

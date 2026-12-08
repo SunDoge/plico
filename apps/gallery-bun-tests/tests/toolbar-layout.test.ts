@@ -1,10 +1,10 @@
 import { widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import {
-  mountPreview,
+  mountRetainedPreview,
   mountToolbarCommands,
   mountToolbarSpacer,
-  type Session,
+  type TreeSession,
 } from "../generated";
 import { button, target } from "./fixtures";
 
@@ -12,7 +12,7 @@ const menu = (label: string) => target("menuitem", label);
 const checkbox = (label: string) => target("menuitemcheckbox", label);
 const pinned = checkbox("Keep pinned");
 const more = button("More");
-const openMore = (ui: Session) => {
+const openMore = (ui: TreeSession) => {
   ui.click(more);
   ui.settle();
 };
@@ -24,7 +24,7 @@ test("expanding with the overflow open reveals the original toolbar commands", (
   expect(ui.control(pinned).id).toBeDefined();
   ui.resize(620, 210);
   ui.settle();
-  expect(() => ui.control(pinned)).toThrow("found 0 matches");
+  expect(ui.visible(pinned)).toBe(false);
   expect(ui.hasText("More")).toBe(false);
   ui.click(button("Keep pinned"));
   expect(ui.toolbarState().pinned).toBe(true);
@@ -82,8 +82,8 @@ test("toolbar spacer absorbs width and keeps its edge spacing", () => {
   const ui = mountToolbarSpacer();
   const readEdges = (width: number) => {
     ui.resize(width, 200);
-    const leading = ui.placedTextBounds("Leading");
-    const trailing = ui.placedTextBounds("Trailing");
+    const leading = ui.control(button("Leading")).bounds;
+    const trailing = ui.control(button("Trailing")).bounds;
     expect(trailing.left).toBeGreaterThan(leading.right + 100);
     return { left: leading.left, right: width - trailing.right };
   };
@@ -94,7 +94,7 @@ test("toolbar spacer absorbs width and keeps its edge spacing", () => {
 });
 
 test("document toolbar preserves style and view choices through overflow", () => {
-  const ui = mountPreview("toolbar--document");
+  const ui = mountRetainedPreview("toolbar--document");
   ui.resize(820, 320);
   ui.settle();
   ui.click(button("New"));
@@ -127,7 +127,7 @@ test("document toolbar preserves style and view choices through overflow", () =>
 });
 
 test("split menu searches multiword commands and uses idle Space to activate", () => {
-  const ui = mountPreview("toolbar--document");
+  const ui = mountRetainedPreview("toolbar--document");
   ui.resize(820, 380);
   ui.click(button("More options"));
   ui.settle();
@@ -144,7 +144,7 @@ test("split menu searches multiword commands and uses idle Space to activate", (
 });
 
 test("toolbar overflow cycles repeated initials and preserves command modifiers", () => {
-  const ui = mountPreview("toolbar--document");
+  const ui = mountRetainedPreview("toolbar--document");
   ui.resize(190, 360);
   ui.settle();
   openMore(ui);
@@ -157,4 +157,29 @@ test("toolbar overflow cycles repeated initials and preserves command modifiers"
   ui.advance(1_000_000_000);
   ui.key("B", ["shift"]);
   expect(ui.control(checkbox("Bold")).focused).toBe(true);
+});
+
+
+test("toolbar uses one tab stop and remembers the focused command", () => {
+  const ui = mountToolbarCommands(620, 210, false);
+  ui.key("Tab");
+  expect(ui.control(button("Save")).focused).toBe(true);
+  ui.key("ArrowRight");
+  expect(ui.control(button("Keep pinned")).focused).toBe(true);
+  ui.key("End");
+  expect(ui.control(button("Duplicate")).focused).toBe(true);
+  ui.key("Tab");
+  expect(ui.control(button("Outside")).focused).toBe(true);
+  ui.key("Tab", ["shift"]);
+  expect(ui.control(button("Duplicate")).focused).toBe(true);
+});
+
+test("arrow navigation crosses both segments of a split button in the toolbar", () => {
+  const ui = mountRetainedPreview("toolbar--document");
+  ui.resize(820, 320);
+  ui.key("Tab");
+  for (const label of ["New", "More options", "Open"]) {
+    expect(ui.control(button(label)).focused).toBe(true);
+    if (label !== "Open") ui.key("ArrowRight");
+  }
 });

@@ -18,7 +18,15 @@ cargo plico clippy -- -D warnings
 
 `capture` 与 `--watch`、场景 JSON、虚拟时间、应用接入方式见 [场景预览](preview.md)。`plico new` 生成静态 App 和预览入口，既能 `cargo run`，也能直接接收 `--scenario` 与 `--capture`。
 
-`fmt` 对普通 Rust 使用 rustfmt，对 `#[component]` 的 skip 区域保持紧凑方法链，并内置独立 `.wgsl` 文件格式化；支持 --check、--width、-p、路径。`icons` 为应用按需生成图标。`bundle` 构建发布目录、资源与 Linux 桌面入口。历史 `render` / `probe` 是 gallery 专用验证工具；应用截图使用 `capture`，不会静默改用 gallery。
+`fmt` 对普通 Rust 使用 rustfmt，也支持独立的 `.wgsl` 文件。可用 `--check` 只读检查，或用
+`--width`、`-p` 和显式路径指定行宽和检查范围。`icons` 为应用按需生成图标。`bundle` 构建发布目录、资源与 Linux 桌面入口。历史 `render` / `probe` 是 gallery 专用验证工具；应用截图使用 `capture`，不会静默改用 gallery。
+
+### Rust UI 格式化
+
+接收 `&mut Ui<'_>` 的 retained 声明函数可以添加 `#[rustfmt::skip]`，让 Plico 打包链式调用。短链
+并排放在同一行。换行时，`.show(ui, |ui| { … })` 和 `.show_children(ui, |ui| { … })` 的子块
+跟随打开闭包的行缩进。移动会让原本符合行宽的内容超限时，保留原缩进。字符串、块注释和宏内部的
+多行内容保留原样。普通 rustfmt 会跳过标记函数，可通过 `cargo plico fmt --check` 统一检查。
 
 ### WGSL formatting
 

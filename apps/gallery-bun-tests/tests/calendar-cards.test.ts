@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { mountCalendarCard, mountCalendarCards } from "../generated";
-import { button } from "./fixtures";
+import { mountCalendarCard, mountCalendarCards, mountRetainedGallery } from "../generated";
+import { button, target } from "./fixtures";
 
 
 test("calendar range selection completes, reorders then restarts", () => {
@@ -45,4 +45,27 @@ test("outside-month cells select their real date", () => {
   const ui = mountCalendarCard(2026, 10, false);
   ui.semanticClick(button("2026-09-30"));
   expect(ui.calendarCardState().selected).toBe("2026-09-30");
+});
+
+test("the Gallery calendar keeps its months independent and closes the date picker after selection", () => {
+  const ui = mountRetainedGallery();
+  const calendar = target("treeitem", "Calendar");
+  ui.click(calendar);
+  const months = () => ui.controls("table").map(({ label }) => label);
+  expect(months()).toEqual(["October 2026", "October 2026"]);
+  ui.click({ ...button("Next month"), occurrence: 0 });
+  expect(months()).toEqual(["November 2026", "October 2026"]);
+
+  const opener = button("Pick a date");
+  const id = ui.control(opener).id;
+  ui.click(opener);
+  expect(ui.visible(target("dialog", "Pick a date"))).toBe(true);
+  ui.click({ ...button("October 2, 2026"), occurrence: 1 });
+  expect(ui.controls("dialog")).toHaveLength(0);
+  expect(ui.control(button("Oct 2, 2026"))).toMatchObject({ id, focused: true });
+
+  ui.click(target("treeitem", "Workspace"));
+  ui.click(calendar);
+  expect(months()).toEqual(["November 2026", "October 2026"]);
+  expect(ui.visible(button("Oct 2, 2026"))).toBe(true);
 });

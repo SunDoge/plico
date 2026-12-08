@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { drag } from "../support/interaction";
 import { button, target } from "./fixtures";
 
 const panel = target("dialog", "Stops");
 function opened() {
-  const ui = mountPreview("mobile-sheet--nested-scroll");
+  const ui = mountRetainedPreview("mobile-sheet--nested-scroll");
   ui.resize(400, 800);
   ui.click(button("Choose a stop"));
   ui.settle();
@@ -14,7 +14,7 @@ function opened() {
 }
 
 test("a sheet takes vertical touch motion on a child button from the original press", () => {
-  const ui = mountPreview("mobile-sheet");
+  const ui = mountRetainedPreview("mobile-sheet");
   ui.resize(400, 800);
   ui.click(button("Open filters"));
   ui.settle();

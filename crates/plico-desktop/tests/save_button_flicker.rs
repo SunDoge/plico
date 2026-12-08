@@ -1,263 +1,139 @@
-//! Hover-stability of the workspace action row: hovering the "Save changes"
-//! button must not move any button's geometry between frames, and the
-//! enabled/primary restyle after a save must not unmount or resize buttons.
+//! Hovering and saving keep the Workspace action row stable in the presented Scene.
 #[path = "../../../tests/support/pointer.rs"]
 mod pointer_events;
-use gallery::{Gallery, Page};
-use plico_desktop::Source;
-use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerPhase, TextContext, UiEvent,
-};
-use std::sync::Arc;
+
 use std::time::Duration;
 
-fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
-    pointer_events::event(
-        phase,
-        Point { x, y },
-        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
-        1,
-        Modifiers::empty(),
-    )
-}
-fn frame(s: &mut Source<Gallery>, tcx: &mut TextContext) -> Vec<(String, [f32; 4])> {
-    let nodes = s.build_frame(tcx, 1120, 820);
-    nodes
-        .iter()
-        .filter_map(|n| n.paint.text.as_ref().map(|t| (t.to_string(), n.rect)))
-        .collect()
-}
-#[test]
-fn hovering_and_saving_keeps_action_row_geometry_stable() {
-    let clock = Arc::new(plico::VirtualClock::default());
-    let mut s = Source::with_clock(
-        Gallery {
-            router: plico::Router::new(Page::Workspace),
-            ..Default::default()
-        },
-        clock.clone(),
-    );
-    let mut tcx = TextContext::new();
-    let base = frame(&mut s, &mut tcx);
-    let save = base
-        .iter()
-        .find(|(t, _)| t == "Save changes")
-        .map(|(_, r)| *r)
-        .expect("save button");
+use gallery::retained_gallery::RetainedGallery;
+use plico_renderer::{
+    FrameSource, Modifiers, PaintCommand, Point, PointerPhase, Scene, SemanticNode, SemanticRole,
+};
+use plico_tree::{Size, TreeTester};
 
-    // Hover directly over the save button, mid-animation ticks.
-    let (cx, cy) = (
-        (save[0] + save[2]) as f64 / 2.,
-        (save[1] + save[3]) as f64 / 2.,
-    );
-    for tick in 0..8 {
-        clock.advance(Duration::from_millis(16)).unwrap();
-        s.handle_event(pointer(PointerPhase::Move, cx, cy));
-        let nodes = frame(&mut s, &mut tcx);
-        let rect = nodes
-            .iter()
-            .find(|(t, _)| t == "Save changes")
-            .map(|(_, r)| *r)
-            .expect("save button during hover");
-        assert_eq!(
-            rect, save,
-            "tick {tick}: save button moved under hover: {rect:?} vs {save:?}"
-        );
-        // Every action button must remain present each frame.
-        for label in ["Save changes", "Reset changes", "Archive project"] {
-            assert!(
-                nodes.iter().any(|(t, _)| t == label),
-                "tick {tick}: {label} disappeared"
-            );
-        }
-    }
-    // Move the hover off to a distant point: buttons must stay put.
-    clock.advance(Duration::from_millis(16)).unwrap();
-    s.handle_event(pointer(PointerPhase::Move, 1000., 60.));
-    let nodes = frame(&mut s, &mut tcx);
-    let rect = nodes
-        .iter()
-        .find(|(t, _)| t == "Save changes")
-        .map(|(_, r)| *r)
-        .unwrap();
-    assert_eq!(rect, save, "save button moved after hover left: {rect:?}");
+const ACTIONS: [&str; 3] = ["Save changes", "Reset changes", "Archive project"];
 
-    // Click save: dirty flips false, button restyles but geometry holds.
-    for phase in [PointerPhase::Down, PointerPhase::Up] {
-        s.handle_event(pointer(phase, cx, cy));
-        clock.advance(Duration::from_millis(16)).unwrap();
-        frame(&mut s, &mut tcx);
-    }
-    for tick in 0..10 {
-        clock.advance(Duration::from_millis(16)).unwrap();
-        let nodes = frame(&mut s, &mut tcx);
-        let rect = nodes
-            .iter()
-            .find(|(t, _)| t == "Save changes")
-            .map(|(_, r)| *r)
-            .unwrap_or(save);
-        assert_eq!(
-            rect, save,
-            "tick {tick}: save button moved after save: {rect:?}"
-        );
-        assert!(
-            nodes.iter().any(|(t, _)| t == "Save changes"),
-            "tick {tick}: save button disappeared after save"
-        );
-    }
+fn workspace(dirty: bool) -> TreeTester<RetainedGallery> {
+    let mut gallery = RetainedGallery::default();
+    gallery.workspace.projects[0].draft.autosave = dirty;
+    TreeTester::with_viewport(gallery, Size::new(1120., 820.))
 }
 
-#[test]
-fn hover_and_save_are_stable_on_the_retained_present_path() {
-    let clock = Arc::new(plico::VirtualClock::default());
-    let mut s = Source::with_clock(
-        Gallery {
-            router: plico::Router::new(Page::Workspace),
-            ..Default::default()
-        },
-        clock.clone(),
-    );
-    let mut tcx = TextContext::new();
-    let mut scene = plico_renderer::Scene::new();
-    s.try_build_and_paint(&mut scene, &mut tcx, 1120, 820, 1.)
-        .unwrap();
-    let save = {
-        let nodes = s.build_frame(&mut tcx, 1120, 820);
-        nodes
-            .iter()
-            .find(|n| n.paint.text.as_deref() == Some("Save changes"))
-            .map(|n| n.rect)
+fn actions(ui: &TreeTester<RetainedGallery>) -> [SemanticNode; 3] {
+    let snapshot = ui.semantics();
+    ACTIONS.map(|label| {
+        snapshot
+            .node_by_role(SemanticRole::Button, label, None)
             .unwrap()
-    };
-    let (cx, cy) = (
-        (save[0] + save[2]) as f64 / 2.,
-        (save[1] + save[3]) as f64 / 2.,
+            .clone()
+    })
+}
+
+fn move_pointer(ui: &mut TreeTester<RetainedGallery>, position: Point) {
+    ui.source.dispatch(
+        &mut ui.text,
+        pointer_events::event(PointerPhase::Move, position, None, 0, Modifiers::empty()),
     );
-    // Simulate the shell: event then retained present per vsync.
-    for tick in 0..10 {
-        clock.advance(Duration::from_millis(16)).unwrap();
-        s.handle_event(pointer(
-            PointerPhase::Move,
-            cx + tick as f64, // small drift like a real mouse
-            cy,
-        ));
-        let mut scene = plico_renderer::Scene::new();
-        s.render_frame(&mut scene, &mut tcx, (1120, 820), 1.)
-            .unwrap();
-        // The presented scene must still contain the action-row buttons.
-        // Structural check: node texts after present.
-        let nodes = s.build_frame(&mut tcx, 1120, 820);
-        for label in ["Save changes", "Reset changes", "Archive project"] {
-            assert!(
-                nodes.iter().any(|n| n.paint.text.as_deref() == Some(label)),
-                "tick {tick}: {label} vanished on retained path"
-            );
-        }
+    ui.frame();
+}
+
+fn center([left, top, right, bottom]: [f32; 4]) -> Point {
+    Point {
+        x: f64::from((left + right) * 0.5),
+        y: f64::from((top + bottom) * 0.5),
     }
 }
 
-#[test]
-fn hover_anywhere_keeps_action_buttons_presented() {
-    let clock = Arc::new(plico::VirtualClock::default());
-    let mut s = Source::with_clock(
-        Gallery {
-            router: plico::Router::new(Page::Workspace),
-            ..Default::default()
-        },
-        clock.clone(),
-    );
-    let mut tcx = TextContext::new();
-    s.try_build_and_paint(&mut scene_placeholder(), &mut tcx, 1120, 820, 1.)
-        .unwrap();
-    // Sweep hover across the whole window like a moving mouse.
-    for step in 0..40 {
-        clock.advance(Duration::from_millis(16)).unwrap();
-        let x = 40. + step as f64 * 26.;
-        let y = 80. + (step % 7) as f64 * 90.;
-        s.handle_event(pointer(PointerPhase::Move, x, y));
-        let mut scene = plico_renderer::Scene::new();
-        s.render_frame(&mut scene, &mut tcx, (1120, 820), 1.)
-            .unwrap();
-        let nodes = s.build_frame(&mut tcx, 1120, 820);
-        for label in ["Save changes", "Reset changes", "Archive project"] {
-            assert!(
-                nodes.iter().any(|n| n.paint.text.as_deref() == Some(label)),
-                "step {step} at ({x},{y}): {label} vanished"
-            );
-        }
-    }
-}
-fn scene_placeholder() -> plico_renderer::Scene {
-    plico_renderer::Scene::new()
+fn glyph_counts(scene: &Scene) -> (usize, usize) {
+    scene
+        .flattened()
+        .commands
+        .iter()
+        .fold((0, 0), |(runs, count), command| match command {
+            PaintCommand::GlyphRun { glyphs, .. } => (runs + 1, count + glyphs.len()),
+            _ => (runs, count),
+        })
 }
 
 #[test]
-fn scene_rebuilds_never_lose_button_glyphs() {
-    let clock = Arc::new(plico::VirtualClock::default());
-    let mut s = Source::with_clock(
-        Gallery {
-            router: plico::Router::new(Page::Workspace),
-            ..Default::default()
-        },
-        clock.clone(),
-    );
-    let mut tcx = TextContext::new();
-    let mut scene = plico_renderer::Scene::new();
-    s.try_build_and_paint(&mut scene, &mut tcx, 1120, 820, 1.)
-        .unwrap();
-    // Baseline scene content: count glyph runs and total glyphs.
-    let baseline: (usize, usize) =
-        scene
-            .commands
-            .iter()
-            .fold((0, 0), |(runs, glyphs), c| match c {
-                plico_renderer::PaintCommand::GlyphRun { glyphs: g, .. } => {
-                    (runs + 1, glyphs + g.len())
-                }
-                _ => (runs, glyphs),
-            });
-    let save = {
-        let nodes = s.build_frame(&mut tcx, 1120, 820);
-        nodes
-            .iter()
-            .find(|n| n.paint.text.as_deref() == Some("Save changes"))
-            .unwrap()
-            .rect
-    };
-    let (cx, cy) = (
-        (save[0] + save[2]) as f64 / 2.,
-        (save[1] + save[3]) as f64 / 2.,
-    );
+fn pointer_hover_and_save_keep_action_geometry_and_glyphs() {
+    let mut ui = workspace(true);
+    let original = actions(&ui).map(|node| (node.id, node.bounds));
+    let glyphs = glyph_counts(&ui.scene);
+    assert!(glyphs.0 > 0);
+    let save = center(original[0].1);
     for tick in 0..12 {
-        clock.advance(Duration::from_millis(16)).unwrap();
-        // Alternate on/off the button: real paint churn every other tick,
-        // exercise motion-animated restyling across scene rebuilds.
-        let (x, y) = if tick % 2 == 0 {
-            (cx, cy)
+        let position = if tick % 2 == 0 {
+            Point {
+                x: save.x + f64::from(tick),
+                ..save
+            }
         } else {
-            (cx + 200., cy - 40.)
+            Point { x: 1100., y: 10. }
         };
-        s.handle_event(pointer(PointerPhase::Move, x, y));
-        let mut scene = plico_renderer::Scene::new();
-        s.render_frame(&mut scene, &mut tcx, (1120, 820), 1.)
-            .unwrap();
-        let content: (usize, usize) =
-            scene
-                .commands
-                .iter()
-                .fold((0, 0), |(runs, glyphs), c| match c {
-                    plico_renderer::PaintCommand::GlyphRun { glyphs: g, .. } => {
-                        (runs + 1, glyphs + g.len())
-                    }
-                    _ => (runs, glyphs),
-                });
-        assert_eq!(
-            content, baseline,
-            "tick {tick}: scene glyph content changed ({content:?} vs {baseline:?})"
-        );
-        assert_eq!(
-            s.frame_diagnostics().backend.scene_builds + s.frame_diagnostics().backend.scene_reuses,
-            1
-        );
+        move_pointer(&mut ui, position);
+        ui.advance(Duration::from_millis(16));
+        assert_eq!(actions(&ui).map(|node| (node.id, node.bounds)), original);
+        assert_eq!(glyph_counts(&ui.scene), glyphs, "hover frame {tick}");
     }
+
+    let before = ui.view().workspace.projects[0].clone();
+    assert!(!actions(&ui)[0].disabled, "{before:?}");
+    ui.click_point(save.x as f32, save.y as f32);
+    assert!(
+        ui.view().workspace.projects[0].saved.autosave,
+        "save at {save:?}: {before:?} -> {:?}",
+        ui.view().workspace.projects[0]
+    );
+    assert!(actions(&ui)[0].disabled);
+    for _ in 0..10 {
+        ui.advance(Duration::from_millis(16));
+        assert_eq!(actions(&ui).map(|node| (node.id, node.bounds)), original);
+    }
+}
+
+#[test]
+fn pointer_sweep_keeps_workspace_actions_in_the_presented_scene() {
+    let mut ui = workspace(false);
+    let original = actions(&ui).map(|node| (node.id, node.bounds));
+    let glyphs = glyph_counts(&ui.scene);
+    for step in 0..40 {
+        move_pointer(
+            &mut ui,
+            Point {
+                x: 40. + f64::from(step) * 26.,
+                y: 80. + f64::from(step % 7) * 90.,
+            },
+        );
+        ui.advance(Duration::from_millis(16));
+        assert_eq!(actions(&ui).map(|node| (node.id, node.bounds)), original);
+        assert_eq!(glyph_counts(&ui.scene), glyphs);
+    }
+}
+
+#[test]
+fn incremental_workspace_scene_matches_a_cold_tree_on_hover() {
+    let mut ui = workspace(true);
+    let image = |ui: &TreeTester<RetainedGallery>| {
+        plico_shell::renderer::render_to_image(&ui.scene, 1120, 820, ui.source.base_color())
+            .unwrap()
+    };
+    let original = image(&ui);
+    let hover = center(actions(&ui)[0].bounds);
+    let mut changed = false;
+    for index in 0..6 {
+        let point = if index % 2 == 0 {
+            hover
+        } else {
+            Point { x: 1100., y: 10. }
+        };
+        move_pointer(&mut ui, point);
+        ui.advance(Duration::from_secs(1));
+        let mut fresh = workspace(true);
+        move_pointer(&mut fresh, point);
+        fresh.advance(Duration::from_secs(1));
+        let cached = image(&ui);
+        assert!(cached == image(&fresh), "hover frame {index}");
+        changed |= cached != original;
+    }
+    assert!(changed, "hover should affect paint");
 }

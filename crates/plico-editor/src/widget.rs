@@ -32,7 +32,7 @@ static SYNTAX: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newl
 static THEMES: LazyLock<ThemeSet> = LazyLock::new(ThemeSet::load_defaults);
 
 use visible_lines::VisibleLines;
-/// Native code surface. Attach to an explicitly sized slot with `SurfaceSource`.
+/// Native code surface. Mount with `plico_tree::widgets::hosted`.
 /// Single cursor, no soft wrapping; Parley owns all visual hit testing.
 pub struct CodeEditor {
     state: CodeEditorState,
@@ -950,7 +950,7 @@ impl Widget for CodeEditor {
             .as_ref()
             .is_some_and(ComparisonService::poll)
         {
-            WidgetChanges::LAYOUT
+            WidgetChanges::LAYOUT | WidgetChanges::HOST_VIEW
         } else {
             WidgetChanges::empty()
         }
@@ -1240,6 +1240,15 @@ impl Widget for CodeEditor {
                 .iter()
                 .any(|line| line.contains(point))
         })
+    }
+
+    fn accessibility(&self) -> plico_renderer::WidgetAccessibility {
+        plico_renderer::WidgetAccessibility {
+            role: Some(plico_renderer::SemanticRole::TextInput),
+            label: Some("Code editor".into()),
+            multiline: true,
+            ..Default::default()
+        }
     }
 
     fn accepts_wheel(&self) -> bool {

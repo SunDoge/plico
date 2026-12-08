@@ -32,5 +32,13 @@ unicode-bidi = "0.3"
 usvg.workspace = true
 plico-motion = { workspace = true }
 
+# ESP-IDF has no mmap-based system font discovery. Native widget hosts supply
+# their own fonts, while desktop and browser targets keep the system collection.
+[target.'cfg(not(target_os = "espidf"))'.dependencies]
+parley = { workspace = true, features = ["system"] }
+
+[target.'cfg(target_os = "espidf")'.dependencies]
+parley = { workspace = true, features = ["libm"] }
+
 [dev-dependencies]
 serde_json.workspace = true

@@ -1,15 +1,9 @@
-//! Desktop window host for the Plico runtime. The declaration runtime lives in
-//! `plico-runtime`; this crate keeps the native launchers, the development CLI
-//! binary, and desktop services through plico-shell.
-pub use plico_app_host::{
-    NativeApp, ServiceView, TreeServiceApp, TreeServiceView, impl_host_view_for_app, tasks,
-};
-pub use plico_runtime::{
-    BackendStats, BatchStats, FontAsset, FrameDiagnostics, HitTestDiagnostics, HostView,
-    NativeView, Source, SourceError, testing,
-};
+//! Desktop window host for Plico Tree, with native launchers, capture and
+//! recording, and desktop services through plico-shell.
+pub use plico_app_host::{TreeServiceApp, TreeServiceView, tasks};
+pub use plico_renderer::testing;
 #[cfg(not(target_arch = "wasm32"))]
-pub use plico_runtime::{SurfaceSource, ZoomController, ZoomSource};
+pub use plico_renderer::zoom::{ZoomController, ZoomSource};
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
 mod capture;
@@ -46,31 +40,14 @@ pub use plico_renderer::{
     WindowResizeEdges,
 };
 
-/// Run a statically linked App with native window configuration.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn run<A: plico_dev::App + 'static>(
-    app: A,
-    options: WindowOptions,
-) -> Result<(), DesktopError> {
-    run_source(Source::new(NativeApp(app)), options)
-}
-
-/// Launch an ordinary application view with no host integration.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn run_view<V: plico::View + 'static>(
-    view: V,
-    options: WindowOptions,
-) -> Result<(), DesktopError> {
-    run_source(Source::new(NativeView(view)), options)
-}
-
 /// Launch a `plico-tree` view with owned builders and the open retained widget tree.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run_tree<V: plico_tree::TreeView + 'static>(
     view: V,
     options: WindowOptions,
 ) -> Result<(), DesktopError> {
-    run_source(plico_tree::TreeSource::new(view), options)
+    let source = plico_tree::TreeSource::with_clock(view, plico::SystemClock::default());
+    run_source(source, options)
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]

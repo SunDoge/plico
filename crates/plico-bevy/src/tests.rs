@@ -7,33 +7,23 @@ use bevy::{
     },
     window::{CursorMoved, WindowEvent, WindowFocused},
 };
-use plico::prelude::{button, text_input_string};
 use plico_renderer::Point;
+use plico_tree::prelude::{Align, Ui, button, column, text_fmt, text_input};
 
 #[derive(Default)]
 struct TestView {
     count: u32,
     text: String,
 }
-impl plico::View for TestView {
-    fn theme(&self) -> plico::Theme {
-        Default::default()
-    }
-    #[plico::component]
-    fn show(&mut self, cx: &mut plico::UiContext) {
-        if button(cx)
-            .key("increment")
-            .text("Increment")
-            .width(150.)
-            .height(40.)
-            .clicked()
-        {
-            self.count += 1;
-        }
-        text_input_string(cx, "Name", &mut self.text)
-            .key("name")
-            .width(180.)
-            .height(40.);
+impl TreeView for TestView {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().align(Align::Start).show(ui, |ui| {
+            if button("Increment").size(150., 40.).show(ui).clicked() {
+                self.count += 1;
+            }
+            text_input("Name", &mut self.text).size(180., 40.).show(ui);
+            text_fmt(format_args!("Count: {}", self.count)).show(ui);
+        });
     }
 }
 fn app() -> (App, Entity) {
@@ -55,7 +45,7 @@ fn layout(app: &mut App) {
     let mut ui = app.world_mut().non_send_mut::<PlicoUi<TestView>>();
     let ui = &mut *ui;
     ui.source
-        .try_build_and_paint(&mut ui.scene, &mut ui.text, 400, 300, 1.)
+        .render_frame(&mut ui.scene, &mut ui.text, (400, 300), 1.)
         .unwrap();
 }
 fn send(app: &mut App, event: impl Into<WindowEvent>) {
@@ -165,5 +155,11 @@ fn transparent_embedding_keeps_scene_and_retained_nodes() {
     ui.source
         .render_frame(&mut ui.scene, &mut ui.text, (400, 300), 1.)
         .unwrap();
-    assert!(ui.scene.shares_commands_with(&before));
+    assert!(ui.scene.matches_retained_commands(&before));
+
+    ui.update(|view| view.count = 5);
+    ui.source
+        .render_frame(&mut ui.scene, &mut ui.text, (400, 300), 1.)
+        .unwrap();
+    assert!(!ui.scene.matches_retained_commands(&before));
 }

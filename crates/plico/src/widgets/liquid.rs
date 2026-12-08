@@ -149,9 +149,6 @@ pub enum ActionState {
     Success,
 }
 
-static ACTION_ICON: crate::ShaderAsset =
-    crate::shader_asset!("../../assets/materials/action_icon.wgsl");
-
 // Invert the time coordinate of the upstream CSS cubic-bezier timing curve.
 fn action_ease(t: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
     if t <= 0. || t >= 1. {
@@ -386,13 +383,16 @@ pub fn action_button(cx: &mut UiContext, label: &str, state: ActionState) -> boo
                                     1.,
                                 ),
                             };
-                            shader(cx, &ACTION_ICON).width(18.).height(18.).values(&[
-                                state as u8 as f32,
-                                phase,
-                                ((tone >> 16) & 255) as f32 / 255.,
-                                ((tone >> 8) & 255) as f32 / 255.,
-                                (tone & 255) as f32 / 255.,
-                            ]);
+                            shader(cx, crate::materials::action_icon_shader())
+                                .width(18.)
+                                .height(18.)
+                                .values(&[
+                                    state as u8 as f32,
+                                    phase,
+                                    ((tone >> 16) & 255) as f32 / 255.,
+                                    ((tone >> 8) & 255) as f32 / 255.,
+                                    (tone & 255) as f32 / 255.,
+                                ]);
                         });
                 });
         })
@@ -942,7 +942,7 @@ fn toggle(
                             bend,
                         );
                     } else {
-                        shader(cx, &ACTION_ICON)
+                        shader(cx, crate::materials::action_icon_shader())
                             .absolute(0., 0.)
                             .width(width)
                             .height(height)

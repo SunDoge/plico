@@ -2,17 +2,16 @@
 //! @family Tools
 //! @tall
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    column(cx).width_percent(100.).height_percent(100.) + |cx| {
-        plico::widgets::inspector(cx, true, |cx| {
-            column(cx).gap(12).padding(8) + |cx| {
-                text(cx, "Sample content");
-                button(cx).text("Action");
-            };
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    column().size_full().show(ui, |ui| {
+        inspector(ui, true, |ui| {
+            column().gap(12.).padding(8.).show(ui, |ui| {
+                text("Sample content").show(ui);
+                button("Action").show(ui);
+            });
         });
-    };
+    });
 }

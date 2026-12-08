@@ -838,14 +838,4 @@ impl crate::Adapter {
     }
 }
 
-/// MyGO edge auto-scroll speed at 60 Hz (ui/dragselect.go).
-pub(crate) fn edge_scroll_speed(at: f32, start: f32, end: f32) -> f32 {
-    let edge = 32_f32.min((end - start) * 0.5);
-    if at < start + edge {
-        -(start + edge - at).min(64.) * 0.5
-    } else if at > end - edge {
-        (at - (end - edge)).min(64.) * 0.5
-    } else {
-        0.
-    }
-}
+pub(crate) use plico::edge_scroll_speed;

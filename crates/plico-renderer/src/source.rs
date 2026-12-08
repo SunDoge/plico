@@ -127,18 +127,6 @@ pub trait FrameSource {
     /// widgets use this to allocate resources on the window's actual device.
     fn set_gpu_context(&mut self, _context: Option<GpuContext>) {}
 
-    /// Declare a frame for a native-widget backend, bypassing Scene encoding.
-    /// The backend owns text measurement, layout and control interaction.
-    fn native_widget_frame(&mut self, _size: [f32; 2]) -> Option<&mut plico::Engine> {
-        None
-    }
-
-    /// A native control queued input; schedule another declaration to consume it.
-    fn native_widget_input_changed(&mut self) {}
-
-    /// Schedule a backend-owned repaint without an unconditional frame loop.
-    fn native_widget_repaint_after(&mut self, _delay: std::time::Duration) {}
-
     /// Serialize the source's persisted-state storage for durable host
     /// persistence (MyGO's WindowStateStore contract: a host file holds every
     /// persisted value, saved at close and quit). None opts the source out.
@@ -271,6 +259,27 @@ pub trait FrameSource {
     /// Bounds are expressed in logical window coordinates.
     fn semantic_snapshot(&self) -> Option<Arc<SemanticSnapshot>> {
         None
+    }
+
+    /// Semantic targets for scripted input. Hosts may request these even
+    /// when accessibility snapshot publication is disabled.
+    fn input_semantics(&self) -> Option<Arc<SemanticSnapshot>> {
+        self.semantic_snapshot()
+    }
+
+    /// Resolve a logical pointer position to the hit node and any enclosing
+    /// context menu owner that also responds to a secondary click.
+    fn pointer_target(
+        &self,
+        _position: Point,
+        _button: PointerButton,
+    ) -> Option<(u64, Option<u64>)> {
+        None
+    }
+
+    /// Whether the primary button is still held by a retained input target.
+    fn has_primary_pointer_capture(&self) -> bool {
+        false
     }
 
     /// Resolve an assistive focus target to a native browser resource.

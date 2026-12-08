@@ -42,7 +42,6 @@ mod text_input_client;
 mod toggle;
 mod tooltip;
 mod tracked_scroll;
-mod transition;
 mod view;
 
 pub(crate) use adapter::Adapter;
@@ -58,9 +57,6 @@ pub use plico as __ui_core;
 mod surface;
 #[cfg(not(target_arch = "wasm32"))]
 pub use surface::SurfaceSource;
-
-mod zoom;
-pub use zoom::{ZoomController, ZoomSource};
 
 /// Blend two packed RGB colors (`0xRRGGBB`) channel-wise.
 ///
@@ -82,7 +78,3 @@ pub(crate) fn is_dark(theme: Theme) -> bool {
 
 /// Semantic command protocol and deterministic headless test driver.
 pub mod testing;
-
-/// Native blocking tasks and retained worker-local services.
-#[cfg(not(target_arch = "wasm32"))]
-pub mod background;

@@ -7,6 +7,7 @@ description = "Composable node-graph editor for Plico"
 
 [dependencies]
 plico.workspace = true
+plico-tree.workspace = true
 serde = { workspace = true, features = ["derive"] }
 snafu.workspace = true
 

@@ -85,6 +85,7 @@ fn viewport(
     let mut portal = UiContext {
         parent: cx.engine.root,
         scope: hash.finish(),
+        next_hook: 0,
         inherited: cx.inherited,
         localizer: cx.localizer,
         mobile_look: cx.mobile_look,

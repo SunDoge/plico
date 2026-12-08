@@ -1,19 +1,18 @@
 //! Select a value from a row of choice buttons.
 //! @family Controls
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(|| "Stable");
-    let mut channel = state.get();
-    row(cx).gap(6).wrap(true) + |cx| {
-        for label in ["Stable", "Beta", "Nightly"] {
-            cx.keyed(label, |cx| {
-                choice(cx, label, &mut channel, label);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || "Stable",
+        |channel, ui| {
+            row().gap(6.).wrap(true).show(ui, |ui| {
+                for label in ["Stable", "Beta", "Nightly"] {
+                    ui.keyed(label, |ui| choice(label, channel, label).show(ui));
+                }
             });
-        }
-    };
-    state.set(channel);
+        },
+    );
 }

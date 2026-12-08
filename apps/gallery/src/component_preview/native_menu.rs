@@ -1,40 +1,47 @@
 //! Compare desktop menu triggers with the working in-canvas browser menu.
 //! @family Overlays
 
-use plico::{prelude::*, widgets::menu_button};
+use plico_tree::prelude::*;
 
-#[component]
+use plico::{ContextMenuCommand, ContextMenuItem};
+fn result_for(command: &str) -> &'static str {
+    match command {
+        "duplicate" => "Duplicated",
+        "pdf" => "Exported as PDF",
+        _ => "",
+    }
+}
+
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let source = cx.state(PopoverState::default);
-    let mut state = source.get();
-    let result = cx.state(|| "");
-    column(cx).gap(10).align(Align::Center) + |cx| {
-        row(cx).gap(8).wrap(true).justify(Justify::Center) + |cx| {
-            let trigger = menu_button(cx, "Desktop menu").disabled(cfg!(target_arch = "wasm32")).items(actions);
-            let split = native_split_button(cx, "Desktop split").disabled(cfg!(target_arch = "wasm32"))
-                .items(actions);
-            if split.action.clicked() {
-                result.set("Duplicated");
-            }
-            if let Some(selected) = trigger.or(split.menu) {
-                result.set(match selected.command.as_str() {
-                    "duplicate" => "Duplicated",
-                    "pdf" => "Exported as PDF",
-                    _ => "",
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || (false, ""),
+        |(open, result), ui| {
+            column().gap(10.).align(Align::Center).show(ui, |ui| {
+                row().gap(8.).wrap(true).justify(Justify::Center).show(ui, |ui| {
+                    if let Some(command) = native_menu_button("Desktop menu").show(ui, actions) {
+                        *result = result_for(&command);
+                    }
+                    row().gap(1.).show(ui, |ui| {
+                        if button("Desktop split").disabled(cfg!(target_arch = "wasm32")).show(ui).clicked() {
+                            *result = "Duplicated";
+                        }
+                        if let Some(command) =
+                            native_menu_button("Desktop split menu").show(ui, actions)
+                        {
+                            *result = result_for(&command);
+                        }
+                    });
                 });
-            }
-        };
-        menu(cx, &mut state, "In-canvas menu") + |cx| {
-            if menu_item(cx, "Duplicate").clicked() {
-                result.set("Duplicated");
-            }
-        };
-        if !result.get().is_empty() {
-            text(cx, result.get());
-        }
-    };
-    source.set(state);
+                if menu("In-canvas menu", open).show(ui, &[MenuItem::new("Duplicate", "Duplicate")]).is_some() {
+                    *result = "Duplicated";
+                }
+                if !result.is_empty() {
+                    text(*result).show(ui);
+                }
+            });
+        },
+    );
 }
 
 fn actions() -> Vec<ContextMenuItem> {

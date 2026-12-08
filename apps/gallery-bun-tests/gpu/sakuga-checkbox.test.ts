@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { pixels } from "../support/pixels";
 import { target } from "../tests/fixtures";
 
 test("hover preserves the Sakuga checkbox artwork in both toggle states", () => {
-  const ui = mountPreview("checkbox--sakuga-slash");
+  const ui = mountRetainedPreview("checkbox--sakuga-slash");
   ui.resize(350, 278);
   const checkbox = target("checkbox", "Remember me");
   const { left, top, right, bottom } = ui.control(checkbox).bounds;
@@ -19,6 +19,11 @@ test("hover preserves the Sakuga checkbox artwork in both toggle states", () => 
   };
   const unchecked = checkHover();
   ui.click(checkbox);
-  ui.advance(1_200_000_000);
+  const pressed = ui.screenshot().rgba;
+  ui.advance(100_000_000);
+  const impact = ui.screenshot().rgba;
+  expect(impact).not.toEqual(pressed);
+  ui.advance(1_100_000_000);
+  expect(ui.screenshot().rgba).not.toEqual(impact);
   expect(checkHover()).not.toEqual(unchecked);
 }, 15_000);

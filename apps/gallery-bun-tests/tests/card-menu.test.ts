@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { button, target } from "./fixtures";
 
 test("pointer and keyboard card menus share pin, zoom, and command state", () => {
-  const ui = mountPreview("context-menu--card");
+  const ui = mountRetainedPreview("context-menu--card");
   ui.resize(660, 440);
   const card = target("group", "Card");
   const item = (name: string) => target("menuitem", name);
@@ -28,7 +28,8 @@ test("pointer and keyboard card menus share pin, zoom, and command state", () =>
   ui.focus(card);
   ui.key("F10", ["shift"]);
   ui.settle();
-  ui.hover("Zoom");
+  const zoomItem = ui.control(item("Zoom")).bounds;
+  ui.movePointer((zoomItem.left + zoomItem.right) / 2, (zoomItem.top + zoomItem.bottom) / 2);
   ui.settle();
   expect(ui.control(zoom("Large")).checked).toBe("on");
   ui.key("Escape");
@@ -43,7 +44,7 @@ test("pointer and keyboard card menus share pin, zoom, and command state", () =>
 });
 
 test("check and icon columns align rows independently at each menu level", () => {
-  const ui = mountPreview("menu--command-icons");
+  const ui = mountRetainedPreview("menu--command-icons");
   ui.resize(800, 640);
   const toggle = (name: string) => ui.click(target("checkbox", name));
   const show = () => {
@@ -57,7 +58,8 @@ test("check and icon columns align rows independently at each menu level", () =>
   expect(offset("Save")).toBe(both);
   expect(offset("Pinned", "menuitemcheckbox")).toBe(both);
   expect(offset("Export")).toBe(both);
-  ui.hover("Export");
+  const exportItem = ui.control(target("menuitem", "Export")).bounds;
+  ui.movePointer((exportItem.left + exportItem.right) / 2, (exportItem.top + exportItem.bottom) / 2);
   ui.settle();
   const child = offset("PNG");
   expect(offset("SVG")).toBe(child);

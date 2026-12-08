@@ -24,7 +24,7 @@ pub mod mobile;
 pub use layout::{divider, scroll, scroll_both, scroll_horizontal, spacer};
 
 mod cloth;
-pub use cloth::{ClothMotion, ClothSurface, cloth_surface};
+pub use cloth::{ClothMotion, ClothRender, ClothSurface, cloth_surface};
 mod transitions;
 pub use transitions::{
     SlideEdge, SwitchTransition, animated_switch, animated_switch_with, sliding_pane,
@@ -146,7 +146,7 @@ mod avatar;
 mod calendar;
 mod checkbox;
 mod collection;
-pub use collection::PrefixSearch;
+pub use collection::{PrefixSearch, RowSpan, choose_key};
 mod colorpicker;
 mod combobox;
 mod composite;
@@ -239,7 +239,7 @@ pub use sidebar::{
     sidebar, sidebar_choice, sidebar_choice_with, sidebar_entry, sidebar_item, sidebar_section,
 };
 #[doc(hidden)]
-pub use split::SplitAxis;
+pub use split::{SplitAxis, SplitGeometry};
 pub use split::{
     SplitLimits, SplitPane, split, split_pane, split_percent, split_vertical,
     split_vertical_percent,
@@ -274,7 +274,6 @@ pub fn text_input<'u, 'e, 't>(
 
 /// Edit an ordinary string with persistent caret, selection, and IME state.
 /// Use [`text_input`] with a secret [`crate::TextBuffer`] for credentials.
-#[track_caller]
 pub fn text_input_string<'u, 'e, 't>(
     cx: &'u mut crate::UiContext<'e>,
     label: impl Into<Cow<'t, str>>,
@@ -284,7 +283,6 @@ pub fn text_input_string<'u, 'e, 't>(
 }
 
 /// Edit a string on a single line, with native selection, focus and IME.
-#[track_caller]
 pub fn text_input_base<'u, 'e, 't>(
     cx: &'u mut UiContext<'e>,
     label: impl Into<Cow<'t, str>>,
@@ -294,7 +292,6 @@ pub fn text_input_base<'u, 'e, 't>(
 }
 
 /// Edit a multiline string in a themed text area.
-#[track_caller]
 pub fn text_area<'u, 'e, 't>(
     cx: &'u mut UiContext<'e>,
     label: impl Into<Cow<'t, str>>,
@@ -304,7 +301,6 @@ pub fn text_area<'u, 'e, 't>(
 }
 
 /// Edit a multiline string with application-owned appearance.
-#[track_caller]
 pub fn text_area_base<'u, 'e, 't>(
     cx: &'u mut UiContext<'e>,
     label: impl Into<Cow<'t, str>>,
@@ -444,9 +440,8 @@ mod settings;
 pub use settings::{SettingsRow, SettingsSection, settings_row, settings_section};
 
 mod feedback;
-pub use feedback::{
-    Tone, alert, badge_tone, chip, empty_state, notification, pagination, skeleton, tag,
-};
+pub use crate::Tone;
+pub use feedback::{alert, badge_tone, chip, empty_state, notification, pagination, skeleton, tag};
 pub mod liquid;
 pub mod loading;
 pub use loading::{LoadingKind, LoadingOptions, loading_indicator};

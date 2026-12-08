@@ -1,8 +1,10 @@
 // Composition and raw FFmpeg pipe contracts adapted from MyGO plugins/render
 // at 13a0b3e7 (MIT). Plico's engine, clock and wgpu capture are independent.
 use crate::Frame;
-use plico::{Theme, UiContext, VirtualClock};
-use plico_desktop::{CaptureSession, CaptureViewport, CapturedFrame, HostView, Source};
+use plico::{Localizer, Theme, VirtualClock};
+use plico_desktop::{CaptureSession, CaptureViewport, CapturedFrame};
+use plico_tree::{TreeSource, TreeView, Ui, widgets::column};
+use std::rc::Rc;
 use std::time::Instant;
 
 use crate::frame::DEFAULT_FPS;
@@ -31,28 +33,30 @@ mod video;
 pub use video::{Codec, video};
 
 struct CompositionView<F> {
-    localizer: Option<SharedLocalizer>,
+    localizer: Option<Rc<dyn Localizer>>,
     frame: Frame<'static>,
     plays: Option<std::sync::Mutex<Vec<crate::audio::Play>>>,
     theme: Theme,
     view: F,
 }
 
-impl<F> HostView for CompositionView<F>
+impl<F> TreeView for CompositionView<F>
 where
-    F: FnMut(&mut UiContext<'_>, Frame),
+    F: FnMut(&mut Ui<'_>, Frame),
 {
-    fn show(&mut self, ui: &mut UiContext<'_>) {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         let mut frame = self.frame;
         if let Some(plays) = &mut self.plays {
             plays.get_mut().unwrap().clear();
             frame.recording = Some(crate::audio::Recording::new(frame.index, plays));
         }
-        if let Some(catalog) = &self.localizer {
-            ui.localized(catalog.as_ref(), |ui| (self.view)(ui, frame));
-        } else {
-            (self.view)(ui, frame);
-        }
+        column().size_full().show(ui, |ui| {
+            if let Some(catalog) = &self.localizer {
+                ui.provide(catalog.clone(), |ui| (self.view)(ui, frame));
+            } else {
+                (self.view)(ui, frame);
+            }
+        });
     }
 
     fn theme(&self) -> Theme {
@@ -71,7 +75,7 @@ struct Settings {
     capture_options: CaptureViewport,
 }
 impl Settings {
-    fn from_composition<F: FnMut(&mut UiContext<'_>, Frame)>(
+    fn from_composition<F: FnMut(&mut Ui<'_>, Frame)>(
         comp: &Composition<F>,
     ) -> Result<Self, Error> {
         let capture_options = comp.validate()?;
@@ -100,13 +104,13 @@ impl Settings {
         })
     }
 
-    fn source<F: FnMut(&mut UiContext<'_>, Frame)>(
+    fn source<F: FnMut(&mut Ui<'_>, Frame)>(
         self,
         view: CompositionView<F>,
         clock: VirtualClock,
-    ) -> Source<CompositionView<F>> {
-        let mut source = Source::with_clock(view, clock);
-        source.set_display_preferences(self.preferences);
+    ) -> TreeSource<CompositionView<F>> {
+        let mut source = TreeSource::with_clock(view, clock);
+        source.tree.set_display_preferences(self.preferences);
         if let Some(backdrop) = self.backdrop {
             source.with_background(backdrop)
         } else {
@@ -117,17 +121,17 @@ impl Settings {
 
 struct Runner<F>
 where
-    F: FnMut(&mut UiContext<'_>, Frame),
+    F: FnMut(&mut Ui<'_>, Frame),
 {
     cancellation: Option<crate::Cancellation>,
     settings: Settings,
     clock: VirtualClock,
-    source: Source<CompositionView<F>>,
+    source: TreeSource<CompositionView<F>>,
     capture: CaptureSession,
     shutter_sums: Vec<u16>,
 }
 
-impl<'a, F: FnMut(&mut UiContext<'_>, Frame)> Runner<&'a mut F> {
+impl<'a, F: FnMut(&mut Ui<'_>, Frame)> Runner<&'a mut F> {
     fn new(comp: &'a mut Composition<F>, audio: bool) -> Result<Self, Error> {
         let settings = Settings::from_composition(comp)?;
         Ok(Self::from_view(
@@ -141,7 +145,7 @@ impl<'a, F: FnMut(&mut UiContext<'_>, Frame)> Runner<&'a mut F> {
 
 impl<F> Runner<F>
 where
-    F: FnMut(&mut UiContext<'_>, Frame),
+    F: FnMut(&mut Ui<'_>, Frame),
 {
     fn from_view(
         settings: Settings,
@@ -151,7 +155,7 @@ where
     ) -> Self {
         let clock = VirtualClock::default();
         let view = CompositionView {
-            localizer,
+            localizer: localizer.map(|catalog| Rc::new(catalog) as Rc<dyn Localizer>),
             plays: audio.then(Default::default),
             frame: Frame::new(0, settings.frame_count, settings.fps),
             theme: settings.theme,
@@ -227,7 +231,7 @@ pub fn frames<F>(
     mut consume: impl FnMut(u64, CapturedFrame) -> Result<(), Error>,
 ) -> Result<(), Error>
 where
-    F: FnMut(&mut UiContext<'_>, Frame),
+    F: FnMut(&mut Ui<'_>, Frame),
 {
     frames_with_audio(comp, options, false, |index, frame, _| {
         consume(index, frame)
@@ -241,7 +245,7 @@ fn frames_with_audio<F>(
     mut consume: impl FnMut(u64, CapturedFrame, &[crate::audio::Play]) -> Result<(), Error>,
 ) -> Result<(), Error>
 where
-    F: FnMut(&mut UiContext<'_>, Frame),
+    F: FnMut(&mut Ui<'_>, Frame),
 {
     options.cancellation.check()?;
     let span = options.span(comp.frame_count)?;
@@ -276,7 +280,7 @@ where
 
 pub fn still<F>(comp: &mut Composition<F>, frame: u64) -> Result<CapturedFrame, Error>
 where
-    F: FnMut(&mut UiContext<'_>, Frame),
+    F: FnMut(&mut Ui<'_>, Frame),
 {
     let options = FrameOptions {
         from: frame,
@@ -333,9 +337,9 @@ mod tests {
         let observed = RefCell::new(Vec::new());
         let mut composition = Composition::new(16, 16, 8, |cx, frame| {
             observed.borrow_mut().push(frame.exact());
-            crate::layer(cx)
+            crate::layer()
                 .background(plico::Color::Literal(0xff9900))
-                .children(|_| {});
+                .show(cx, |_| {});
         })
         .motion_blur(MotionBlur {
             samples: 4,

@@ -16,15 +16,11 @@ Plico 提供 immediate mode 的编写方式，底层保留节点、布局、文�
 - **顺着 borrow checker 写 UI。** 声明函数和 children 闭包同步执行：借用应用数据，
   就地处理事件，返回后结束借用。不强制 Signal 包装、hook 调用顺序，
   也不要求长期保存捕获应用状态的事件闭包。
-- **原生 Rust 语法，减少视觉噪声。** `column(cx).gap(12.) + |cx| { ... }`
-  使用 Rust 运算符重载；自定义组件就是普通函数。`#[component]` 注入调用点身份，
-  动态列表使用业务 key。`plico fmt` 尽量平铺链式调用，让嵌套层级更清楚。
-- **即时声明，复用底层工作。** 业务更新重新执行声明，与保留节点比较属性；
-  布局、文字和绘制分别失效。宿主滚动和纯表现动画可以不重复执行应用的 `show`，
-  界面空闲时不需要持续跑帧。
-- **局部状态不必全挂在 App 上。** 共享数据使用普通 struct，组件内可用 `cx.state`。
-  具名的 `cx.persisted_state` 支持尽力恢复 checkpoint，也可显式导出 MessagePack
-  字节用于存储。
+- **原生 Rust 语法，减少视觉噪声。** 用 `column().gap(12.).show(ui, |ui| { ... })` 声明容器。
+  静态控件使用调用点身份，动态列表使用业务 key。`plico fmt` 保持链式调用和嵌套层级易读。
+- **即时声明，复用底层工作。** 业务更新重新执行声明，匹配保留节点，分别复用布局、文字和绘制缓存。
+- **按需使用局部状态。** 共享数据放在普通 Rust struct 中。组件自己的状态可用 `ui.local`，
+  随组件卸载释放。
 - **可重复的开发预览。** 普通 Rust 程序自动编译重启；JSON 场景配置状态、操作与虚拟时间，直接生成离屏 PNG。桌面热重载已移除，App 不再被迫序列化。参见[场景预览](docs/preview.md)。
 
 - **GPU 优先的渲染路径。** wgpu 是桌面渲染器。可选 FLTK + Taffy、LVGL 和
@@ -35,26 +31,24 @@ Plico 提供 immediate mode 的编写方式，底层保留节点、布局、文�
 组件可以直接借用调用方的状态。不保存事件回调，children 闭包也不要求 `'static`。
 
 ```rust
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-fn counter(cx: &mut UiContext, count: &mut u32) {
-    column(cx).gap(12.).padding(24.) + |cx| {
-        text(cx, "Counter").font_size(28);
-        text!(cx, "Count: {}", count);
-        if button(cx).text("Increment").primary().clicked() {
+fn counter(ui: &mut Ui<'_>, count: &mut u32) {
+    column().gap(12.).padding(24.).show(ui, |ui| {
+        text("Counter").font_size(28.).show(ui);
+        if button("Increment").primary().show(ui).clicked() {
             *count += 1;
         }
-    };
+        fmt!("Count: {}", *count).show(ui);
+    });
 }
 ```
 
 完整的 [counter 示例](examples/counter.rs) 可用 `cargo run --example counter` 启动。
 
-`plico` 提供与后端无关的 UI API，桌面宿主由 `plico-desktop` 单独提供。
-在 `plico_dev::App::show` 中调用即可。应用状态仍是普通 Rust 数据，组件无需实现 trait。
-详见[编写方式](docs/authoring.md)和[局部状态与宿主任务](docs/local-state-and-tasks.md)。
+新的桌面应用实现 `plico_tree::TreeView`，用 `plico_desktop::run_tree` 启动。
+组件是普通 Rust 函数。详见[编写方式](docs/authoring.md)和[调用点身份](docs/identity.md)。
 
 ## 运行与开发
 
@@ -106,7 +100,8 @@ Plico **不是细粒度响应式 runtime**。业务声明仍会执行视图代�
 
 | 领域 | Package / 目录 |
 | --- | --- |
-| 与渲染无关的声明核心 | `plico`：Engine、UiContext、控件、身份与局部状态，不依赖窗口、布局引擎或渲染器 |
+| 保留式 UI 与控件 | `plico-tree` 提供 `TreeView`、builder、节点匹配和局部状态 |
+| 共享类型与旧声明层 | `plico` |
 | 运行时与桌面宿主 | `plico-runtime`、`plico-desktop` |
 | 渲染与平台集成 | `plico-renderer`、`plico-shell`、`plico-motion`、`plico-native` |
 | 可选后端 | `plico-fltk`、`plico-lvgl`、`plico-web-host` |

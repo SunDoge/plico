@@ -63,11 +63,11 @@ fn autofocus_navigation_reveal_and_activation_keep_search_focus() {
     assert_eq!(s.view().selected_id(), Some("theme"));
     let scroll_id = s
         .tree
-        .find_widget::<ScrollWidget>(ScrollWidget::scrollable_y)
+        .find_widget::<ScrollWidget>(ScrollWidget::scrollable)
         .expect("scrollable results viewport");
     let offset_y = s
         .tree
-        .find_widget::<ScrollWidget>(|w| w.offset_y > 0.)
+        .find_widget::<ScrollWidget>(|w| w.offset() > 0.)
         .expect("reveal scrolled the viewport down");
     assert_eq!(scroll_id, offset_y);
     let target = s

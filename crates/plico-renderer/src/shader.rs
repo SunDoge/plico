@@ -1,9 +1,8 @@
 //! Backend-neutral validated shader effects and their retained scene data.
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
-};
+use std::sync::Arc;
+#[cfg(target_has_atomic = "64")]
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 
@@ -192,7 +191,10 @@ fn fs_main(input: PlicoVertexOutput) -> @location(0) vec4<f32> {
 }
 "#;
 
+#[cfg(target_has_atomic = "64")]
 static NEXT_EFFECT_ID: AtomicU64 = AtomicU64::new(1);
+#[cfg(not(target_has_atomic = "64"))]
+static NEXT_EFFECT_ID: std::sync::Mutex<u64> = std::sync::Mutex::new(1);
 
 /// Stable identity for one shader surface.
 ///
@@ -204,7 +206,16 @@ pub struct ShaderEffectId(u64);
 impl ShaderEffectId {
     /// Allocate a process-unique shader surface identity.
     pub fn new() -> Self {
-        Self(NEXT_EFFECT_ID.fetch_add(1, Ordering::Relaxed))
+        #[cfg(target_has_atomic = "64")]
+        let id = NEXT_EFFECT_ID.fetch_add(1, Ordering::Relaxed);
+        #[cfg(not(target_has_atomic = "64"))]
+        let id = {
+            let mut next_id = NEXT_EFFECT_ID.lock().unwrap();
+            let id = *next_id;
+            *next_id = next_id.checked_add(1).expect("shader effect IDs exhausted");
+            id
+        };
+        Self(id)
     }
 }
 

@@ -2,26 +2,6 @@
 //! Application state, sorting, IO and service policy remain with the caller.
 use crate::prelude::*;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tone {
-    #[default]
-    Neutral,
-    Info,
-    Success,
-    Warning,
-    Danger,
-}
-impl Tone {
-    pub const fn color(self) -> Color {
-        match self {
-            Self::Neutral => Color::Muted,
-            Self::Info => Color::Info,
-            Self::Success => Color::Success,
-            Self::Warning => Color::Warning,
-            Self::Danger => Color::Danger,
-        }
-    }
-}
 /// A status badge with an explicit semantic tone; `badge` remains available.
 #[component]
 pub fn badge_tone(cx: &mut UiContext, label: &str, tone: Tone) {
@@ -275,7 +255,6 @@ pub fn empty_state(
         })
         .inner
 }
-static SKELETON: crate::ShaderAsset = crate::shader_asset!("../../assets/materials/skeleton.wgsl");
 /// Native-clock shimmer; `animated=false` is a static reduced-motion placeholder.
 /// Requires a WGSL-capable backend and never reads the system clock in a component.
 pub fn skeleton<'u, 'e>(
@@ -294,7 +273,7 @@ pub fn skeleton<'u, 'e>(
         "invalid skeleton size"
     );
     let color = cx.theme().resolve(Color::Border);
-    shader(cx, &SKELETON)
+    shader(cx, &crate::ShaderAsset::SKELETON)
         .width(width)
         .height(height)
         .radius(4.)

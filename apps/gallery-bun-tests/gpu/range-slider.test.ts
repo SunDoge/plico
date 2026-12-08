@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { pixels } from "../support/pixels";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { target } from "../tests/fixtures";
 
 test("only the held range thumb changes its face", () => {
-  const ui = mountPreview("slider--range");
+  const ui = mountRetainedPreview("slider--range");
   const low = centerOf(ui.control(target("slider", "Price minimum")));
   const high = centerOf(ui.control(target("slider", "Price maximum")));
   const sample = ([cx, cy]: [number, number]) => {
@@ -22,7 +22,7 @@ test("only the held range thumb changes its face", () => {
 }, 15_000);
 
 test("coincident range thumbs show the held face before movement selects an endpoint", () => {
-  const ui = mountPreview("slider--stepped-range");
+  const ui = mountRetainedPreview("slider--stepped-range");
   const [cx, cy] = centerOf(ui.control(target("slider", "Price maximum")));
   const sample = () => {
     const x = Math.floor(cx) - 18;

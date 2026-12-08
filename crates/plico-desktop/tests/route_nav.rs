@@ -1,8 +1,7 @@
 //! nav_menu composes Route-derived metadata with Router navigation.
 use plico::Router;
-use plico::prelude::*;
-use plico_desktop::{HostView, Source};
 use plico_renderer::{FrameSource, SemanticAction, SemanticRole, TextContext};
+use plico_tree::prelude::{TreeSource, TreeView, Ui, nav_menu};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, plico::Route)]
 enum Nav {
@@ -15,17 +14,18 @@ enum Nav {
 struct Menu {
     router: Router<Nav>,
 }
-impl HostView for Menu {
-    fn show(&mut self, cx: &mut UiContext) {
-        nav_menu(cx, &mut self.router);
+impl TreeView for Menu {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        nav_menu(ui, &mut self.router);
     }
 }
 
 #[test]
 fn nav_menu_renders_every_route_and_navigates_on_click() {
-    let mut s = Source::new(Menu {
+    let mut s = TreeSource::new(Menu {
         router: Router::new(Nav::Home),
     });
+    s.set_semantics_enabled(true);
     let mut tcx = TextContext::new();
     let _ = s.build_frame(&mut tcx, 300, 400);
 
@@ -61,5 +61,17 @@ fn nav_menu_renders_every_route_and_navigates_on_click() {
             .selected,
         Some(false)
     );
-    assert_eq!(s.update(|view| view.router.back()), Nav::Home);
+    s.update(|view| {
+        view.router.back();
+    });
+    s.build_frame(&mut tcx, 300, 400);
+    assert_eq!(s.view().router.current(), Nav::Home);
+    assert_eq!(
+        s.semantics()
+            .node_by_role(SemanticRole::Button, "Home", None)
+            .unwrap()
+            .states
+            .selected,
+        Some(true)
+    );
 }

@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { mountPreview, type Bounds, type Screenshot } from "../generated";
+import { mountRetainedPreview, type Bounds, type Screenshot } from "../generated";
 import { centerOf, heightOf, widthOf } from "../support/geometry";
 import { pixels } from "../support/pixels";
 import { target } from "../tests/fixtures";
 
 function family() {
-  const ui = mountPreview("loading-indicators");
+  const ui = mountRetainedPreview("loading-indicators");
   ui.resize(1000, 720);
   ui.click(target("switch", "One-second cycles"));
   return ui;

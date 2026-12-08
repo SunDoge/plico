@@ -17,41 +17,6 @@ fn native_items(request: &EffectRequest) -> Option<&[ContextMenuItem]> {
     }
 }
 
-fn label(item: &ContextMenuItem) -> &str {
-    match item {
-        ContextMenuItem::Submenu { label, .. } => label,
-        _ => item.as_command().map_or("-", |command| command.label),
-    }
-}
-
-fn native_choice(mut items: &[ContextMenuItem], path: &[&str]) -> Result<String, Error> {
-    for (depth, &name) in path.iter().enumerate() {
-        let item = items
-            .iter()
-            .find(|i| label(i) == name && !matches!(i, ContextMenuItem::Separator))
-            .ok_or_else(|| error(format!("no menu item {name:?}")))?;
-        let leaf = depth + 1 == path.len();
-        if let ContextMenuItem::Submenu {
-            items: children, ..
-        } = item
-        {
-            if leaf {
-                return Err(error(format!("{name:?} is a submenu")));
-            }
-            items = children;
-        } else if let Some(command) = item.as_command() {
-            if !command.enabled {
-                return Err(error(format!("{name:?} is disabled")));
-            }
-            if !leaf {
-                return Err(error(format!("{name:?} is not a submenu")));
-            }
-            return Ok(command.id.to_owned());
-        }
-    }
-    Err(error("empty menu path"))
-}
-
 struct Row {
     entity: Entity,
     label: String,
@@ -143,10 +108,9 @@ impl<V: HostView> Tester<V> {
             rows(&self.source.engine, panel, &mut items);
             return Ok(Some(items.into_iter().map(|row| row.label).collect()));
         }
-        Ok(self.native_menu_index()?.and_then(|index| {
-            native_items(&self.effects[index])
-                .map(|items| items.iter().map(|item| label(item).to_owned()).collect())
-        }))
+        Ok(self
+            .native_menu_index()?
+            .and_then(|index| native_items(&self.effects[index]).map(native_menu_labels)))
     }
 
     fn finish_native_menu(&mut self, index: usize, choice: Option<String>) -> Result<(), Error> {
@@ -194,7 +158,7 @@ impl<V: HostView> Tester<V> {
         let index = self
             .native_menu_index()?
             .ok_or_else(|| error("no menu is open"))?;
-        let choice = native_choice(native_items(&self.effects[index]).unwrap(), path)?;
+        let choice = native_menu_choice(native_items(&self.effects[index]).unwrap(), path)?;
         self.finish_native_menu(index, Some(choice))
     }
 

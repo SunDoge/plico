@@ -10,6 +10,9 @@ use std::{
 };
 use tree_sitter::{Node, Parser, Tree};
 
+mod legacy;
+mod owned_builders;
+
 const SKIP: &[u8] = b"#[rustfmt::skip]";
 const MARKER: &[u8] = b"#[doc = \"__plico_component_format_skip__\"]";
 
@@ -17,6 +20,7 @@ type Edit = (usize, usize, Vec<u8>);
 struct Component<'t> {
     node: Node<'t>,
     skip: Node<'t>,
+    owned: bool,
 }
 pub struct Options {
     pub check: bool,
@@ -56,35 +60,21 @@ fn compact(bytes: &[u8]) -> Vec<u8> {
         .filter(|b| !b.is_ascii_whitespace())
         .collect()
 }
-fn is_component(node: Node<'_>, source: &[u8]) -> bool {
-    let mut previous = node.prev_named_sibling();
-    while let Some(attr) = previous {
-        match attr.kind() {
-            "attribute_item" => {
-                let text = compact(&source[attr.byte_range()]);
-                if text == b"#[component]" || text == b"#[plico::component]" {
-                    return true;
-                }
-            }
-            "line_comment" | "block_comment" => {}
-            _ => break,
-        }
-        previous = attr.prev_named_sibling();
-    }
-    false
+
+fn columns(line: &[u8]) -> usize {
+    String::from_utf8_lossy(line.strip_suffix(b"\r").unwrap_or(line))
+        .chars()
+        .map(|ch| if ch == '\t' { 4 } else { 1 })
+        .sum()
 }
-fn has_ui_param(node: Node<'_>, source: &[u8]) -> bool {
-    let Some(params) = node.child_by_field_name("parameters") else {
-        return false;
-    };
-    let text = compact(&source[params.byte_range()]);
-    text.windows(6).enumerate().any(|(i, w)| {
-        w == b"&mutUi"
-            && !text
-                .get(i + 6)
-                .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
-    })
+
+fn is_multiline_literal_or_comment(node: &Node<'_>) -> bool {
+    matches!(
+        node.kind(),
+        "raw_string_literal" | "string_literal" | "char_literal" | "block_comment"
+    )
 }
+
 fn components<'t>(tree: &'t Tree, source: &[u8], masked: bool) -> Vec<Component<'t>> {
     let mut result = Vec::new();
     for node in nodes(tree.root_node())
@@ -97,7 +87,7 @@ fn components<'t>(tree: &'t Tree, source: &[u8], masked: bool) -> Vec<Component<
             match attr.kind() {
                 "attribute_item" => {
                     let text = compact(&source[attr.byte_range()]);
-                    component |= text == b"#[component]" || text == b"#[plico::component]";
+                    component |= legacy::is_component_attribute(&text);
                     if text == compact(if masked { MARKER } else { SKIP }) {
                         skip = Some(attr);
                     }
@@ -107,44 +97,14 @@ fn components<'t>(tree: &'t Tree, source: &[u8], masked: bool) -> Vec<Component<
             }
             previous = attr.prev_named_sibling();
         }
-        if (component || has_ui_param(node, source))
+        let owned = owned_builders::has_ui_param(node, source);
+        if (component || owned)
             && let Some(skip) = skip
         {
-            result.push(Component { node, skip });
+            result.push(Component { node, skip, owned });
         }
     }
     result.sort_by_key(|c| c.node.start_byte());
-    result
-}
-fn markers(tree: &Tree) -> Vec<(Node<'_>, Node<'_>, Node<'_>)> {
-    let mut result = Vec::new();
-    for node in nodes(tree.root_node())
-        .into_iter()
-        .filter(|n| n.kind() == "block")
-    {
-        let mut cursor = node.walk();
-        let children: Vec<_> = node
-            .named_children(&mut cursor)
-            .filter(|n| !matches!(n.kind(), "line_comment" | "block_comment"))
-            .collect();
-        for three in children.windows(3) {
-            let (head, empty, body) = (three[0], three[1], three[2]);
-            let block = if body.kind() == "block" {
-                Some(body)
-            } else {
-                let mut cursor = body.walk();
-                body.named_children(&mut cursor)
-                    .find(|n| n.kind() == "block")
-            };
-            if head.kind() == "expression_statement"
-                && empty.kind() == "empty_statement"
-                && let Some(block) = block
-            {
-                result.push((head, empty, block));
-            }
-        }
-    }
-    result.sort_by_key(|(_, empty, _)| empty.start_byte());
     result
 }
 fn edit(source: &mut Vec<u8>, mut edits: Vec<Edit>) {
@@ -279,7 +239,7 @@ impl<'p> Formatter<'p> {
         if close_gap != b"" && close_gap != b"," {
             return None;
         }
-        let count = |text: &[u8]| String::from_utf8_lossy(text).chars().count();
+        let count = columns;
         let line_start = source[..args.start_byte()]
             .iter()
             .rposition(|b| *b == b'\n')
@@ -345,19 +305,20 @@ impl<'p> Formatter<'p> {
             last.pop();
         }
         last.push(b')');
-        if count(prefix) + 1 + count(&lines[0]) > self.width {
-            return None;
-        }
-        for line in lines.iter().skip(1) {
-            if count(&continuation) + count(line) > self.width {
+        for (index, line) in lines.iter().enumerate() {
+            let prefix_width = if index == 0 {
+                count(prefix) + 1
+            } else {
+                count(&continuation)
+            };
+            let suffix_width = if index + 1 == lines.len() {
+                count(suffix)
+            } else {
+                0
+            };
+            if prefix_width + count(line) + suffix_width > self.width {
                 return None;
             }
-        }
-        if lines
-            .last()
-            .is_some_and(|line| count(line) + count(suffix) > self.width)
-        {
-            return None;
         }
         let mut out = vec![b'('];
         out.extend_from_slice(&lines[0]);
@@ -378,10 +339,12 @@ impl<'p> Formatter<'p> {
             let opaque: Vec<_> = all
                 .iter()
                 .filter(|node| {
-                    matches!(
-                        node.kind(),
-                        "raw_string_literal" | "string_literal" | "char_literal" | "block_comment"
-                    )
+                    is_multiline_literal_or_comment(node)
+                        || (node.kind() == "token_tree"
+                            && source[node.start_byte()] == b'{'
+                            && node
+                                .parent()
+                                .is_some_and(|parent| parent.kind() == "macro_invocation"))
                 })
                 .map(Node::byte_range)
                 .collect();
@@ -446,7 +409,7 @@ impl<'p> Formatter<'p> {
                     .collect();
                 let mut edits = Vec::new();
                 for start in starts {
-                    if delta == 0 || opaque.iter().any(|range| range.contains(&start)) {
+                    if opaque.iter().any(|range| range.contains(&start)) {
                         continue;
                     }
                     let indentation = source[start..]
@@ -484,176 +447,6 @@ impl<'p> Formatter<'p> {
             }
         }
     }
-    // Native Rust operator children (`+` + closure): whitespace only, never syntax.
-    fn align_operator_children(&mut self, mut source: Vec<u8>) -> Result<Vec<u8>> {
-        let mut aligned = BTreeSet::new();
-        loop {
-            let tree = self.parse(&source)?;
-            let all = nodes(tree.root_node());
-            let opaque: Vec<_> = all
-                .iter()
-                .filter(|n| {
-                    matches!(
-                        n.kind(),
-                        "raw_string_literal" | "string_literal" | "char_literal" | "block_comment"
-                    )
-                })
-                .map(Node::byte_range)
-                .collect();
-            let mut changed = false;
-            for (index, binary) in all
-                .iter()
-                .filter(|n| n.kind() == "binary_expression")
-                .enumerate()
-            {
-                if aligned.contains(&index) {
-                    continue;
-                }
-                let (Some(left), Some(right)) = (
-                    binary.child_by_field_name("left"),
-                    binary.child_by_field_name("right"),
-                ) else {
-                    continue;
-                };
-                let operator = compact(&source[left.end_byte()..right.start_byte()]);
-                if right.kind() != "closure_expression" || operator != b"+" {
-                    continue;
-                }
-                let Some(body) = right
-                    .child_by_field_name("body")
-                    .filter(|n| n.kind() == "block")
-                else {
-                    continue;
-                };
-                let line_start = |offset: usize| {
-                    source[..offset]
-                        .iter()
-                        .rposition(|b| *b == b'\n')
-                        .map_or(0, |i| i + 1)
-                };
-                let indent =
-                    |start: usize| source[start..].iter().take_while(|b| **b == b' ').count();
-                let base = indent(line_start(binary.start_byte()));
-                let old = indent(line_start(body.end_byte() - 1));
-                let tail = &source[line_start(left.end_byte())..left.end_byte()];
-                let header = &source[right.start_byte()..=body.start_byte()];
-                let fits = !header.contains(&b'\n')
-                    && String::from_utf8_lossy(tail).chars().count()
-                        + 3
-                        + String::from_utf8_lossy(header).chars().count()
-                        <= self.width;
-                // Keep the native addition spelling for children.
-                let gap = if fits {
-                    b" + ".to_vec()
-                } else {
-                    let newline: &[u8] = if source.windows(2).any(|w| w == b"\r\n") {
-                        b"\r\n"
-                    } else {
-                        b"\n"
-                    };
-                    [newline, &vec![b' '; base], b"+ "].concat()
-                };
-                let mut edits = Vec::new();
-                if source[left.end_byte()..right.start_byte()] != gap {
-                    edits.push((left.end_byte(), right.start_byte(), gap));
-                }
-                let delta = if source[body.byte_range()].contains(&b'\n') {
-                    base as isize - old as isize
-                } else {
-                    0
-                };
-                if delta != 0 {
-                    for (offset, byte) in source[right.byte_range()].iter().enumerate() {
-                        if *byte != b'\n' {
-                            continue;
-                        }
-                        let start = right.start_byte() + offset + 1;
-                        if opaque.iter().any(|range| range.contains(&start)) {
-                            continue;
-                        }
-                        let old = indent(start);
-                        if source
-                            .get(start + old)
-                            .is_none_or(|b| matches!(b, b'\r' | b'\n'))
-                        {
-                            continue;
-                        }
-                        // rustfmt can place argument continuations flush left inside
-                        // nested operator closures. Do not underflow while shifting
-                        // the surrounding closure; the argument pass aligns them.
-                        let new = old.saturating_add_signed(delta);
-                        edits.push((start, start + old, vec![b' '; new]));
-                    }
-                }
-                if !edits.is_empty() {
-                    aligned.insert(index);
-                    edit(&mut source, edits);
-                    changed = true;
-                    break; // Reparse after each closure so nested offsets stay valid.
-                }
-            }
-            if !changed {
-                return Ok(source);
-            }
-        }
-    }
-    fn align_operator_braces(&mut self, mut source: Vec<u8>) -> Result<Vec<u8>> {
-        let tree = self.parse(&source)?;
-        let all = nodes(tree.root_node());
-        let newline: &[u8] = if source.windows(2).any(|w| w == b"\r\n") {
-            b"\r\n"
-        } else {
-            b"\n"
-        };
-        let mut edits = Vec::new();
-        for binary in all.iter().filter(|node| node.kind() == "binary_expression") {
-            let (Some(left), Some(right)) = (
-                binary.child_by_field_name("left"),
-                binary.child_by_field_name("right"),
-            ) else {
-                continue;
-            };
-            let operator = compact(&source[left.end_byte()..right.start_byte()]);
-            if right.kind() != "closure_expression" || operator != b"+" {
-                continue;
-            }
-            let Some(body) = right
-                .child_by_field_name("body")
-                .filter(|node| node.kind() == "block")
-            else {
-                continue;
-            };
-            let mut end = body.start_byte();
-            while end > right.start_byte() && source[end - 1].is_ascii_whitespace() {
-                end -= 1;
-            }
-            // Ignore the old brace gap when deciding whether a short header can
-            // collapse. A trailing line comment must keep the brace on a new line.
-            let multiline = source[binary.start_byte()..end].contains(&b'\n')
-                || all
-                    .iter()
-                    .any(|node| node.kind() == "line_comment" && node.end_byte() == end);
-            let gap = if multiline {
-                let line = source[..binary.start_byte()]
-                    .iter()
-                    .rposition(|b| *b == b'\n')
-                    .map_or(0, |i| i + 1);
-                let indent = source[line..]
-                    .iter()
-                    .take_while(|b| matches!(b, b' ' | b'\t'))
-                    .count();
-                [newline, &source[line..line + indent]].concat()
-            } else {
-                b" ".to_vec()
-            };
-            if source[end..body.start_byte()] != gap {
-                edits.push((end, body.start_byte(), gap));
-            }
-        }
-        edit(&mut source, edits);
-        Ok(source)
-    }
-
     fn align_if_braces(&mut self, mut source: Vec<u8>) -> Result<Vec<u8>> {
         let tree = self.parse(&source)?;
         let mut edits = Vec::new();
@@ -761,16 +554,21 @@ impl<'p> Formatter<'p> {
         Ok(source)
     }
 
-    fn flatten(&mut self, mut source: Vec<u8>) -> Result<Vec<u8>> {
+    fn flatten(&mut self, mut source: Vec<u8>, owned: bool) -> Result<Vec<u8>> {
         let tree = self.parse(&source)?;
         // Packing a call onto one line drops its trailing comma, the same
-        // normalization rustfmt performs; bare comma tokens are excluded so
-        // the preservation check still compares every other leaf.
+        // normalization rustfmt performs. Preserve all commas other than an
+        // optional trailing comma in a call argument list.
         let fingerprint = |tree: &Tree, source: &[u8]| -> Vec<Vec<u8>> {
             nodes(tree.root_node())
                 .into_iter()
                 .filter(|n| n.child_count() == 0)
-                .filter(|n| source[n.byte_range()] != *b",")
+                .filter(|n| {
+                    !(n.kind() == ","
+                        && n.parent()
+                            .is_some_and(|parent| parent.kind() == "arguments")
+                        && n.next_sibling().is_some_and(|next| next.kind() == ")"))
+                })
                 .map(|n| source[n.byte_range()].to_vec())
                 .collect()
         };
@@ -838,9 +636,7 @@ impl<'p> Formatter<'p> {
                 .split(|b| *b == b'\n')
                 .next()
                 .unwrap();
-            let length = String::from_utf8_lossy(left).chars().count()
-                + 1
-                + String::from_utf8_lossy(right).trim_end().chars().count();
+            let length = columns(left) + 1 + columns(right.trim_ascii_end());
             let replacement = if length <= self.width {
                 b".".to_vec()
             } else {
@@ -851,10 +647,15 @@ impl<'p> Formatter<'p> {
         }
         source = self.pack_arguments(source)?;
         source = self.align_arguments(source)?;
-        source = self.align_operator_children(source)?;
-        source = self.align_arguments(source)?;
-        source = self.align_operator_braces(source)?;
+        if !owned {
+            source = self.align_operator_children(source)?;
+            source = self.align_arguments(source)?;
+            source = self.align_operator_braces(source)?;
+        }
         source = self.align_if_braces(source)?;
+        if owned {
+            source = self.align_owned_children(source)?;
+        }
         let tree = self.parse(&source)?;
         if fingerprint(&tree, &source) != before {
             return Err(failure(self.path, "token preservation check failed"));
@@ -865,31 +666,25 @@ impl<'p> Formatter<'p> {
         let tree = self.parse(source)?;
         // Ordinary modules need syntax validation and rustfmt only.
         if !std::str::from_utf8(source)
-            .is_ok_and(|text| text.contains("component") || text.contains("rustfmt::skip"))
+            .is_ok_and(|text| text.contains("component") || text.contains("rustfmt"))
         {
             return self.rustfmt(source);
         }
         let selected = components(&tree, source, false);
         // Reject retired syntax before rustfmt can erase its empty statement.
-        for (_, empty, _) in markers(&tree) {
-            let mut parent = empty.parent();
-            while let Some(node) = parent {
-                if node.kind() == "function_item" {
-                    if is_component(node, source) {
-                        return Err(failure(
-                            self.path,
-                            "layout;; children was removed; use layout + |cx| { ... }; no files written",
-                        ));
-                    }
-                    break;
-                }
-                parent = node.parent();
-            }
+        if legacy::uses_retired_children(&tree, source) {
+            return Err(failure(
+                self.path,
+                "layout;; children was removed; use layout + |cx| { ... }; no files written",
+            ));
         }
         if selected.is_empty() {
             return self.rustfmt(source);
         }
-        if source.windows(MARKER.len()).any(|w| w == MARKER) {
+        if nodes(tree.root_node()).iter().any(|node| {
+            node.kind() == "attribute_item"
+                && compact(&source[node.byte_range()]) == compact(MARKER)
+        }) {
             return Err(failure(
                 self.path,
                 "reserved formatter marker already present",
@@ -919,7 +714,8 @@ impl<'p> Formatter<'p> {
         let mut result = source.to_vec();
         let mut edits = Vec::new();
         for (original, new) in selected.iter().zip(new) {
-            let fragment = self.flatten(formatted[new.node.byte_range()].to_vec())?;
+            let fragment =
+                self.flatten(formatted[new.node.byte_range()].to_vec(), original.owned)?;
             edits.push((
                 original.node.start_byte(),
                 original.node.end_byte(),
@@ -1133,394 +929,4 @@ pub fn run(directory: &Path, manifest: &Path, options: Options) -> Result<u8> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SOURCE: &str = r###"use plico::prelude::*;
-fn ordinary( ){let n=1;}
-#[component]
-#[rustfmt::skip]
-fn screen(cx: &mut UiContext) {
-    column(cx)
-        .padding(20)
-        .gap(8) + |cx| {
-            // Keep ;; { in comments and raw strings.
-            text(cx, r#"literal ;; { .children( }"#);
-            row(cx)
-                .gap(8) + |cx| /* marker comment */  {
-                    button(cx).text("Save").primary();
-                };
-            match true { true => {text(cx,"yes");} false => {} }
-        };
-}
-#[rustfmt::skip]
-fn unrelated( ) { let n= 2; }
-"###;
-
-    #[test]
-    fn nested_operator_children_with_callback_arguments_are_stable() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("nested.rs");
-        let input = br#"#[component]
-#[rustfmt::skip]
-fn screen(cx: &mut UiContext) {
-    column(cx).grow(1.).min_height(0.).padding_x(28).padding_y(8).gap(16).scroll_y(true) + |cx| {
-        match page {
-            0 => virtual_list(cx, items.len(), 94.).height(430.).rows(
-                |index| items[index].id,
-                |cx, index| {
-                    row(cx).height(94.).gap(14).padding(10).align(Align::Center) + |cx| {
-                        column(cx).gap(5).grow(1.) + |cx| {
-                            heading(cx, &items[index].title, "A long description for nested content");
-                            text(cx, &items[index].destination).font_size(14).weight(650);
-                        };
-                    };
-                },
-            ),
-            _ => {
-                column(cx).max_width(920.).padding(22).gap(14).radius(18.).background(Color::Panel).border(1., Color::Border) + |cx| {
-                    heading(cx, "Appearance and network", "Your local port and display preferences.");
-                };
-            }
-        }
-    };
-}
-"#;
-        for width in [60, 80, 120] {
-            let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-            let once = formatter.format(input).unwrap();
-            assert_eq!(formatter.format(&once).unwrap(), once);
-        }
-    }
-
-    #[test]
-    fn argument_lists_pack_to_one_line_or_wrap_within_the_width() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("arguments.rs");
-        let input = br#"#[component]
-#[rustfmt::skip]
-fn screen(cx: &mut UiContext) {
-    if icon_button(
-        cx,
-        "Restore projects",
-        &crate::icons::ARCHIVE_RESTORE,
-        true,
-        false,
-    )
-    .clicked()
-    {
-        work();
-    }
-}
-"#;
-        let mut formatter = Formatter::new(&path, "2024", 120).unwrap();
-        let once = formatter.format(input).unwrap();
-        let output = String::from_utf8_lossy(&once);
-        assert!(
-            output.contains(
-                "if icon_button(cx, \"Restore projects\", &crate::icons::ARCHIVE_RESTORE, true, false).clicked()"
-            ),
-            "{output}"
-        );
-        assert_eq!(formatter.format(&once).unwrap(), once);
-
-        // Below the width the same call wraps greedily instead of stacking
-        // one argument per line.
-        let mut narrow = Formatter::new(&path, "2024", 72).unwrap();
-        let wrapped = narrow.format(input).unwrap();
-        let output = String::from_utf8_lossy(&wrapped);
-        assert!(
-            output.contains("if icon_button(cx, \"Restore projects\",\n        &crate::icons::ARCHIVE_RESTORE, true, false).clicked()"),
-            "{output}"
-        );
-        assert_eq!(narrow.format(&wrapped).unwrap(), wrapped);
-
-        // A single argument that cannot fit a line keeps the vertical layout.
-        let long = br#"#[component]
-#[rustfmt::skip]
-fn screen(cx: &mut UiContext) {
-    if icon_button(
-        cx,
-        "Restore every archived project including the ones hidden by the filter pane",
-        &crate::icons::ARCHIVE_RESTORE,
-        true,
-        false,
-    )
-    .clicked()
-    {
-        work();
-    }
-}
-"#;
-        let mut tiny = Formatter::new(&path, "2024", 60).unwrap();
-        let kept = tiny.format(long).unwrap();
-        assert_eq!(tiny.format(&kept).unwrap(), kept);
-    }
-
-    #[test]
-    fn packed_if_conditions_keep_their_brace_on_the_same_line() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("counter.rs");
-        let input = r#"#[component]
-#[rustfmt::skip]
-fn counter(cx: &mut UiContext, count: &mut i32) {
-    if button(cx).text("-").aria_label("Decrement").ghost().clicked()
-    {
-        *count -= 1;
-    }
-    if button(cx).text("+").aria_label("Increment").primary().clicked()
-    {
-        *count += 1;
-    }
-    if ready // keep this comment
-    {
-        work();
-    }
-}
-"#;
-        for width in [60, 120] {
-            let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-            let once = formatter.format(input.as_bytes()).unwrap();
-            let output = String::from_utf8_lossy(&once);
-            if width == 120 {
-                assert!(output.contains(".ghost().clicked() {"), "{output}");
-                assert!(output.contains(".primary().clicked() {"), "{output}");
-            }
-            assert!(
-                output.contains("// keep this comment\n") && !output.contains("if ready {"),
-                "{output}"
-            );
-            assert_eq!(formatter.format(&once).unwrap(), once);
-        }
-    }
-
-    #[test]
-    fn simple_conditionals_pack_only_when_the_line_fits() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("conditional.rs");
-        let input = b"#[component]\n#[rustfmt::skip]\nfn screen(cx: &mut UiContext) {\n    text(cx, if self.over { 0xeee4da } else { 0xedcf72 });\n    text(cx, if flag { work(); 1 } else { 2 });\n}\n";
-        for width in [60, 80, 120] {
-            let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-            let once = formatter.format(input).unwrap();
-            let output = String::from_utf8_lossy(&once);
-            if width >= 80 {
-                assert!(
-                    output.contains("if self.over { 0xeee4da } else { 0xedcf72 }"),
-                    "{output}"
-                );
-            }
-            assert_eq!(formatter.format(&once).unwrap(), once);
-        }
-    }
-
-    #[test]
-    fn gallery_nested_layouts_format_idempotently() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("gallery.rs");
-        let mut formatter = Formatter::new(&path, "2024", 120).unwrap();
-        let input = include_bytes!("../../../apps/gallery/src/layout_demo.rs");
-        let once = formatter.format(input).unwrap();
-        assert_eq!(formatter.format(&once).unwrap(), once);
-    }
-
-    #[test]
-    fn native_operator_children_are_flat_and_idempotent() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("operator.rs");
-        let source = br###"#[component]
-#[rustfmt::skip]
-fn screen(cx: &mut UiContext) {
-    let bits = 1 << 3;
-    let padding = 16 + 4;
-    column(cx).padding(20).gap(8) + |cx| {
-        text(cx, "literal + |cx| { stays intact");
-        row(cx).width(200.).height(100.).padding(16).gap(12).radius(8.).grow(1.).shrink(0.) + |cx| {
-            text(cx, r#"raw
-   unchanged
-string"#);
-        };
-        row(cx) /* retain comment */ + |cx| { text(cx, "comment"); };
-    };
-}
-"###;
-        for width in [60, 80, 120] {
-            let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-            let formatted = formatter.format(source).unwrap();
-            assert_eq!(formatter.format(&formatted).unwrap(), formatted);
-            let text = String::from_utf8(formatted).unwrap();
-            assert!(
-                text.contains("column(cx).padding(20).gap(8) + |cx| {"),
-                "{text}"
-            );
-            assert!(text.contains("        text(cx, \"literal"), "{text}");
-            assert!(text.contains("raw\n   unchanged\nstring"), "{text}");
-            assert!(text.contains("/* retain comment */"));
-            assert!(text.contains("let bits = 1 << 3;"));
-            assert!(text.contains("let padding = 16 + 4;"));
-        }
-    }
-
-    #[test]
-    fn component_operators_comments_and_rustfmt_compose_at_multiple_widths() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("sample.rs");
-        for width in [60, 80, 120] {
-            let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-            let formatted = formatter.format(SOURCE.as_bytes()).unwrap();
-            assert_eq!(formatter.format(&formatted).unwrap(), formatted);
-            let text = String::from_utf8(formatted.clone()).unwrap();
-            assert!(text.contains("fn ordinary() {\n    let n = 1;\n}"));
-            assert!(text.contains("column(cx).padding(20).gap(8) + |cx| {"));
-            assert!(text.contains("/* marker comment */"));
-            assert!(text.contains(r##"r#"literal ;; { .children( }"#"##));
-            assert!(text.contains("fn unrelated( ) { let n= 2; }"));
-            assert!(!text.contains("__plico_double_semi_marker"));
-            let tree = formatter.parse(&formatted).unwrap();
-            assert_eq!(markers(&tree).len(), 0);
-            assert_eq!(formatter.rustfmt(&formatted).unwrap(), formatted);
-        }
-    }
-
-    #[test]
-    fn native_children_and_namespaced_components_work_inside_impls() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("sample.rs");
-        let source = br#"struct Demo;
-impl Demo {
-#[plico::component]
-#[rustfmt::skip]
-fn screen(cx: &mut UiContext) {
-    column(cx).padding(20).gap(8).children(|inner| {
-        text(inner, "hello");
-    });
-}
-}"#;
-        let mut formatter = Formatter::new(&path, "2024", 120).unwrap();
-        let formatted = formatter.format(source).unwrap();
-        assert_eq!(formatter.format(&formatted).unwrap(), formatted);
-        assert!(
-            String::from_utf8_lossy(&formatted)
-                .contains("column(cx).padding(20).gap(8).children(|inner| {")
-        );
-        let canonical = String::from_utf8_lossy(source).replace("plico::component", "component");
-        let formatted = formatter.format(canonical.as_bytes()).unwrap();
-        assert_eq!(formatter.format(&formatted).unwrap(), formatted);
-        assert!(
-            String::from_utf8_lossy(&formatted)
-                .contains("column(cx).padding(20).gap(8).children(|inner| {")
-        );
-    }
-
-    #[test]
-    fn long_chains_pack_multiple_methods_on_every_line() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("sample.rs");
-        let source = br#"#[component]
-#[rustfmt::skip]
-fn screen(cx: &mut UiContext) {
-    column(cx).padding(16).gap(8).width(320.).background(Color::Panel).radius(12.).border(1., Color::Border).height(100.).grow(1.) + |cx| {
-        text(cx, "hello");
-    };
-}"#;
-        for width in [60, 80, 120] {
-            let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-            let formatted = formatter.format(source).unwrap();
-            assert_eq!(formatter.format(&formatted).unwrap(), formatted);
-            let text = String::from_utf8_lossy(&formatted);
-            let continuation: Vec<_> = text
-                .lines()
-                .filter(|line| line.trim_start().starts_with('.'))
-                .collect();
-            assert!(!continuation.is_empty(), "{text}");
-            assert!(
-                continuation.iter().any(|line| line.contains(").")),
-                "continuations must remain packed: {text}"
-            );
-            assert!(
-                text.lines().all(|line| line.chars().count() <= width),
-                "width {width}: {text}"
-            );
-        }
-    }
-
-    #[test]
-    fn moving_multiline_methods_aligns_contents_without_changing_raw_strings() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("sample.rs");
-        let source = br###"#[component]
-#[rustfmt::skip]
-fn screen(cx: &mut UiContext) {
-    column(cx).padding(20).children(|inner| {
-        let raw = r#"literal
-      keep these spaces
-"#;
-
-        row(inner).gap(8).children(|inner| {
-            text(inner, "nested");
-        });
-    });
-}"###;
-        let mut formatter = Formatter::new(&path, "2024", 120).unwrap();
-        let formatted = formatter.format(source).unwrap();
-        assert_eq!(formatter.format(&formatted).unwrap(), formatted);
-        let text = String::from_utf8_lossy(&formatted);
-        assert!(
-            text.contains("    column(cx).padding(20).children(|inner| {\n        let raw"),
-            "{text}"
-        );
-        assert!(
-            text.contains("            text(inner, \"nested\");"),
-            "{text}"
-        );
-        assert!(text.contains("literal\n      keep these spaces\n"));
-    }
-
-    #[test]
-    fn multiline_operator_headers_keep_nested_blocks_aligned() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("sample.rs");
-        let source = br#"#[component]
-#[rustfmt::skip]
-fn screen(cx: &mut UiContext) {
-    column(cx).width_percent(100.).height(0.).grow(1.).align(Align::Center).scroll_y(true).padding(18).gap(16).background(PAPER).radius(10.) + |cx| {
-        column(cx).width(320.).gap(14) + |cx| {
-            text(cx, "content");
-        };
-    };
-}"#;
-        for width in [60, 80, 120] {
-            let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-            let formatted = formatter.format(source).unwrap();
-            let text = String::from_utf8_lossy(&formatted);
-            assert!(text.contains("+ |cx|\n    {"), "{text}");
-            assert!(
-                text.contains("column(cx).width(320.).gap(14) + |cx| {"),
-                "{text}"
-            );
-            assert_eq!(formatter.format(&formatted).unwrap(), formatted);
-            assert_eq!(formatter.rustfmt(&formatted).unwrap(), formatted);
-        }
-    }
-
-    #[test]
-    fn invalid_source_and_nested_marked_functions_are_rejected() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("sample.rs");
-        let mut formatter = Formatter::new(&path, "2024", 120).unwrap();
-        assert!(formatter.format(b"fn broken( {").is_err());
-        let error = formatter
-            .format(b"#[component] fn screen(cx: &mut UiContext) { column(cx);; {} }")
-            .unwrap_err();
-        assert!(error.to_string().contains("layout;; children was removed"));
-
-        assert!(
-            formatter
-                .format(
-                    br#"#[component] #[rustfmt::skip] fn outer(cx: &mut UiContext) {
-            #[component] #[rustfmt::skip] fn inner(cx: &mut UiContext) {}
-        }"#
-                )
-                .is_err()
-        );
-    }
-}
+mod tests;

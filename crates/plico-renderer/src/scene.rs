@@ -110,7 +110,8 @@ fn shadow_geometry(rect: Rect, node_radius: f64, shadow: &Shadow) -> (Rect, f64,
     (shadow_rect, radius, f64::from(shadow.std_dev))
 }
 
-fn snap_box(rect: Rect, device_scale: f64) -> Rect {
+/// Snap each rectangle edge to the target pixel grid before presentation.
+pub fn snap_box(rect: Rect, device_scale: f64) -> Rect {
     let scale = device_scale.max(f64::EPSILON);
     Rect::new(
         (rect.x0 * scale).round() / scale,
@@ -155,7 +156,74 @@ fn push_node_clip(
     scene.push_clip_shape(transform, corner_shape(rect, radii, smoothing));
 }
 
-fn snap_border_width(width: f32, device_scale: f64) -> f32 {
+impl Scene {
+    /// Cast an outer shadow from already-snapped layout geometry, then apply
+    /// the presentation transform without snapping it again.
+    pub fn draw_outer_box_shadow(
+        &mut self,
+        transform: Affine,
+        face: &impl Shape,
+        shadow_rect: Rect,
+        color: Color,
+        profile: crate::ShadowProfile,
+    ) {
+        if shadow_rect.width() <= 0. || shadow_rect.height() <= 0. || color.components[3] <= 0. {
+            return;
+        }
+        let outset = 4. * profile.std_dev + 1.;
+        let extent = shadow_rect
+            .inflate(outset, outset)
+            .union(face.bounding_box().inflate(1., 1.));
+        let mut outside = extent.to_path(0.1);
+        let hole = face.to_path(0.1);
+        let hole = if hole.area().signum() == outside.area().signum() {
+            hole.reverse_subpaths()
+        } else {
+            hole
+        };
+        outside.extend(hole.elements().iter().copied());
+        self.push_clip_layer(transform, &outside);
+        self.box_shadow(transform, shadow_rect, color, profile, false);
+        self.pop_layer();
+    }
+
+    /// Draw a uniform border inside the same contour as the fill.
+    /// `width` is the resolved logical width for the target pixel density.
+    pub fn draw_inside_border(
+        &mut self,
+        transform: Affine,
+        rect: Rect,
+        radii: CornerRadii,
+        smoothing: f32,
+        width: f32,
+        color: Color,
+    ) {
+        if width <= 0. || !width.is_finite() {
+            return;
+        }
+        if smoothing > 0. {
+            let ring = corner_border(rect, radii, smoothing, width);
+            self.fill_paint_shape(Fill::EvenOdd, transform, color, None, ring);
+        } else {
+            let half = f64::from(width) / 2.;
+            let inset = Rect::new(
+                rect.x0 + half,
+                rect.y0 + half,
+                (rect.x1 - half).max(rect.x0 + half),
+                (rect.y1 - half).max(rect.y0 + half),
+            );
+            self.stroke_paint_shape(
+                &Stroke::new(f64::from(width)),
+                transform,
+                color,
+                corner_shape(inset, radii.inset(half as f32), smoothing).with_aligned_edges(),
+            );
+        }
+    }
+}
+
+/// Quantize a positive border width to at least one physical pixel.
+pub fn snap_border_width(width: f32, device_scale: f64) -> f32 {
     if width <= 0. {
         return 0.;
     }
@@ -681,27 +749,10 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
     for shadow in node.paint.shadows.iter().filter(|s| !s.inset) {
         let (shadow_rect, radius, std_dev) = shadow_geometry(rect, f64::from(radii.max()), shadow);
         let shadow_rect = snap_box(shadow_rect, device_scale);
-        if (shadow_rect.width() <= 0. || shadow_rect.height() <= 0.)
-            || shadow.color.components[3] <= 0.
-        {
-            continue;
-        }
-        // CSS/MyGO outer shadows never darken translucent content. A reversed
-        // inner contour makes a nonzero-winding hole, following continuous corners.
-        let extent = shadow_rect
-            .inflate(4. * std_dev + 1., 4. * std_dev + 1.)
-            .union(rect.inflate(1., 1.));
-        let mut outside = extent.to_path(0.1);
-        let hole = corner_shape(rect, radii, node.paint.corner_smoothing).to_path(0.1);
-        let hole = if hole.area().signum() == outside.area().signum() {
-            hole.reverse_subpaths()
-        } else {
-            hole
-        };
-        outside.extend(hole.elements().iter().copied());
-        scene.push_clip_layer(transform, &outside);
-        scene.box_shadow(
+        // Keep the shadow out of translucent content using the same face contour.
+        scene.draw_outer_box_shadow(
             transform,
+            &corner_shape(rect, radii, node.paint.corner_smoothing),
             shadow_rect,
             shadow.color,
             crate::ShadowProfile {
@@ -709,9 +760,7 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
                 std_dev,
                 corner_smoothing: node.paint.corner_smoothing,
             },
-            false,
         );
-        scene.pop_layer();
     }
     if let Some(background) = node.paint.background {
         let [a, b, c, d, _, _] = transform.as_coeffs();
@@ -833,29 +882,20 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
                 .all(|color| color.unwrap_or(border_color) == top_color)
         })
     {
-        let width = f64::from(top);
-        if node.paint.corner_smoothing > 0. {
-            // An even-odd ring keeps the outer contour identical to the fill,
-            // and the inner contour identical to the content clip.
-            let (rect, transform) =
-                local_snapped_rect(rect, transform, device_scale).unwrap_or((rect, transform));
-            let ring = corner_border(rect, radii, node.paint.corner_smoothing, top);
-            scene.fill_paint_shape(Fill::EvenOdd, transform, top_color, None, ring);
-            return;
-        }
-        let half = width / 2.0;
-        let inset = Rect::new(
-            rect.x0 + half,
-            rect.y0 + half,
-            rect.x1 - half,
-            rect.y1 - half,
-        );
-        scene.stroke_paint_shape(
-            &Stroke::new(width),
+        // Keep the continuous outer contour and inner border edge in the same
+        // local coordinates so the raster can be reused when the box moves.
+        let (rect, transform) = if node.paint.corner_smoothing > 0. {
+            local_snapped_rect(rect, transform, device_scale).unwrap_or((rect, transform))
+        } else {
+            (rect, transform)
+        };
+        scene.draw_inside_border(
             transform,
+            rect,
+            radii,
+            node.paint.corner_smoothing,
+            top,
             top_color,
-            corner_shape(inset, radii.inset(half as f32), node.paint.corner_smoothing)
-                .with_aligned_edges(),
         );
         return;
     }

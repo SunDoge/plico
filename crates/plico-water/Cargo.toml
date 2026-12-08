@@ -16,6 +16,7 @@ wgpu.workspace = true
 
 [dev-dependencies]
 plico.workspace = true
+plico-tree.workspace = true
 plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"] }
 
 [[example]]

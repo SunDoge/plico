@@ -1,83 +1,129 @@
-//! Deterministic real-render captures; no native window or sleeps.
-use gallery::Gallery;
-use plico::UiContext;
-use plico::widgets::text;
-use plico_desktop::{HostView, Source};
+//! Deterministic captures and layout measurements driven by a virtual clock.
+use std::{path::Path, time::Duration};
+
+use gallery::{Page, retained_gallery::RetainedGallery};
+use plico::{Animation, Easing, VirtualClock};
 use plico_renderer::{FrameSource, Scene, SemanticAction, SemanticRole, TextContext};
-use std::time::{Duration, Instant};
+use plico_tree::prelude::*;
+use serde_json::{Value, json};
+
+const CAPTURE_SIZE: (u32, u32) = (920, 780);
+const BATCH_SIZE: (u32, u32) = (920, 30_000);
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let directory =
         std::env::var("PLICO_REPORT_DIR").unwrap_or_else(|_| "reports/layout-style".into());
-    std::fs::create_dir_all(&directory)?;
-    let mut source = Source::new(Gallery {
-        router: plico::Router::new(gallery::Page::Layout),
-        ..Default::default()
+    let directory = Path::new(&directory);
+    std::fs::create_dir_all(directory)?;
+    let report = json!({
+        "note": "Virtual clock. CPU build and scene timings exclude offscreen wgpu rendering and PNG encoding.",
+        "frames": capture_layout(directory)?,
     });
+    std::fs::write(
+        directory.join("report.json"),
+        serde_json::to_vec_pretty(&report)?,
+    )?;
+    let batch = json!({
+        "note": "Single CPU samples for simultaneous width tweens. Build timing covers declaration and layout. No GPU or present.",
+        "frames": sample_batch()?,
+    });
+    std::fs::write(
+        directory.join("batch.json"),
+        serde_json::to_vec_pretty(&batch)?,
+    )?;
+    println!("wrote {}", directory.display());
+    Ok(())
+}
+
+fn capture_layout(directory: &Path) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
+    let mut gallery = RetainedGallery::default();
+    gallery.shell.navigation.go(Page::Layout);
+    let clock = VirtualClock::default();
+    let mut source = TreeSource::with_clock(gallery, clock.clone());
     let mut tcx = TextContext::new();
-    let now = Instant::now();
-    source.build_frame_at(&mut tcx, 920, 780, now);
+    let mut scene = Scene::new();
+    source.set_semantics_enabled(true);
+    source.render_frame(&mut scene, &mut tcx, CAPTURE_SIZE, 1.)?;
     let target = source
         .semantics()
         .node_by_role(SemanticRole::Button, "Animate layout", None)
-        .unwrap()
+        .expect("retained layout animation control")
         .id;
-    source.handle_semantic_action(SemanticAction::Click { target });
-    source.build_frame_at(&mut tcx, 920, 780, now);
+    assert!(source.handle_semantic_action(SemanticAction::Click { target }));
+    source.set_semantics_enabled(false);
+
+    let mut previous_ms = 0;
     let mut report = Vec::new();
-    for ms in [0, 70, 140, 280] {
-        let start = Instant::now();
-        let nodes = source.build_frame_at(&mut tcx, 920, 780, now + Duration::from_millis(ms));
-        let build_us = start.elapsed().as_micros();
-        let start = Instant::now();
-        let mut scene = Scene::new();
-        source.paint_scene(&mut scene, &nodes, &mut tcx, (920, 780), 1.);
-        source.paint_debug_overlay(&mut scene, &nodes, &mut tcx, 1.);
-        let scene_us = start.elapsed().as_micros();
+    for ms in [0, 70, 140, 280, 4000] {
+        clock.advance(Duration::from_millis(ms - previous_ms))?;
+        previous_ms = ms;
+        let (_, build_ms, scene_ms) =
+            source.render_frame(&mut scene, &mut tcx, CAPTURE_SIZE, 1.)?;
+        let path = directory.join(format!("{ms}.png"));
         plico_shell::renderer::render_to_png(
             &scene,
-            920,
-            780,
+            CAPTURE_SIZE.0,
+            CAPTURE_SIZE.1,
             source.base_color(),
-            &format!("{directory}/{ms}.png"),
+            path.to_str()
+                .ok_or("capture directory must be valid UTF-8")?,
         )?;
-        let backend = source.frame_diagnostics().backend;
-        report.push(serde_json::json!({"time_ms":ms,"build_us":build_us,"scene_us":scene_us,"has_animation":source.has_anim(),"layout_style_writes":backend.style_writes,"paint_writes":backend.paint_writes}));
+        report.push(json!({
+            "time_ms": ms,
+            "build_us": build_ms * 1000.,
+            "scene_us": scene_ms * 1000.,
+            "has_animation": source.has_anim(),
+            "layout_runs": source.tree.last_layout_runs(),
+            "paint_runs": source.tree.last_paint_runs(),
+        }));
     }
-    assert!(!source.has_anim());
-    std::fs::write(
-        format!("{directory}/report.json"),
-        serde_json::to_vec_pretty(
-            &serde_json::json!({"note":"Simulated clock; real Taffy/Parley/Vello captures; timings exclude GPU and PNG output; one local run.","frames":report}),
-        )?,
-    )?;
-    // Batch layout sampling, intentionally without GPU capture or scene encoding.
+    assert!(!source.has_anim(), "layout animation did not settle");
+    Ok(report)
+}
+
+fn sample_batch() -> Result<Vec<Value>, Box<dyn std::error::Error>> {
     let mut batches = Vec::new();
     for count in [100, 1000] {
-        let mut source = Source::new(Batch {
-            count,
-            expanded: false,
-            calls: 0,
-        });
-        source.build_frame_at(&mut tcx, 920, 30000, now);
+        let clock = VirtualClock::default();
+        let mut source = TreeSource::with_clock(
+            Batch {
+                count,
+                expanded: false,
+                calls: 0,
+            },
+            clock.clone(),
+        );
+        let mut tcx = TextContext::new();
+        let mut scene = Scene::new();
+        source.render_frame(&mut scene, &mut tcx, BATCH_SIZE, 1.)?;
         source.update(|view| view.expanded = true);
-        source.build_frame_at(&mut tcx, 920, 30000, now);
-        let calls = source.view().calls;
-        for ms in [100, 200] {
-            let start = Instant::now();
-            source.build_frame_at(&mut tcx, 920, 30000, now + Duration::from_millis(ms));
-            assert_eq!(source.view().calls, calls);
-            batches.push(serde_json::json!({"nodes":count,"time_ms":ms,"build_us":start.elapsed().as_micros(),"app_calls":source.view().calls,"has_animation":source.has_anim()}));
+        source.render_frame(&mut scene, &mut tcx, BATCH_SIZE, 1.)?;
+        for ms in [100, 200, 300] {
+            let previous_calls = source.view().calls;
+            clock.advance(Duration::from_millis(100))?;
+            let (_, build_ms, scene_ms) =
+                source.render_frame(&mut scene, &mut tcx, BATCH_SIZE, 1.)?;
+            let layouts = source.tree.last_layout_runs();
+            assert_eq!(source.tree.last_created_nodes(), 0);
+            assert_eq!(source.view().calls, previous_calls);
+            if ms == 300 {
+                assert_eq!(layouts, 0);
+            } else {
+                assert!(layouts > 0);
+            }
+            batches.push(json!({
+                "animated_rows": count,
+                "time_ms": ms,
+                "build_us": build_ms * 1000.,
+                "scene_us": scene_ms * 1000.,
+                "app_calls": source.view().calls,
+                "layout_runs": layouts,
+                "has_animation": source.has_anim(),
+            }));
         }
         assert!(!source.has_anim());
     }
-    std::fs::write(
-        format!("{directory}/batch.json"),
-        serde_json::to_vec_pretty(
-            &serde_json::json!({"note":"One local sample; active layout transitions, no scene encoding/GPU/presentation. Not an FPS benchmark.","frames":batches}),
-        )?,
-    )?;
-    println!("wrote {directory}");
-    Ok(())
+    Ok(batches)
 }
 
 struct Batch {
@@ -85,15 +131,24 @@ struct Batch {
     expanded: bool,
     calls: usize,
 }
-impl HostView for Batch {
-    fn show(&mut self, ui: &mut UiContext<'_>) {
+
+impl TreeView for Batch {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         self.calls += 1;
-        for id in 0..self.count {
-            text(ui, "Animated")
-                .key(id)
-                .width(if self.expanded { 200. } else { 100. })
-                .height(24.)
-                .transition(200);
-        }
+        let target = if self.expanded { 200. } else { 100. };
+        let animation = Animation::tween(Duration::from_millis(200), Easing::Linear);
+        column().width_full().show(ui, |ui| {
+            for id in 0..self.count {
+                row()
+                    .key(id)
+                    .width(target)
+                    .animate_style(animation)
+                    .height(24.)
+                    .shrink(0.)
+                    .show(ui, |ui| {
+                        text("Animated").show(ui);
+                    });
+            }
+        });
     }
 }

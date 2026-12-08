@@ -1,13 +1,11 @@
 # LVGL 最小后端实验
 
 `crates/plico-lvgl` 是验证 API 可替换后端的小实验，不是完整 LVGL 产品后端。
-同一个 `plico::Engine` 执行普通 `#[component]` / `+ |cx|` 函数；adapter
-把其保留节点映射到 LVGL 原生对象，由 LVGL 负责布局、文字和绘制。
-没有使用 Plico 的 Taffy、Parley、Vello、窗口层或 JSON 热重载通路。
+`plico-tree` 的 owned builder 声明保留树，`TreeAdapter` 按 `NodeId` 更新 LVGL 原生对象。SDL Counter 和 ESP32-P4 固件使用这条路径，由 LVGL 负责布局、文字和绘制。
 
 ## 运行
 
-使用 lightvgl-sys **9.5.4**（vendored LVGL 9.5.0，与 oxivgl 时代同版本）。绑定是
+使用 lightvgl-sys **9.5.5**（vendored LVGL 9.5.0，与 oxivgl 时代同版本）。绑定是
 纯 bindgen 产物，无 heapless/nightly 依赖：`native` feature 直接在 stable 工具链上构建
 和验证。oxivgl 安全封装层已移除，widget/样式/事件封装由本 crate 内部实现。
 LVGL C 源码随该 crate 打包，不需要另行下载源码；首次构建仍需要获取 Cargo
@@ -36,20 +34,18 @@ adapter 按子先父的顺序释放控件后程序退出，避免 LVGL 先删除
 
 ## 验证内容
 
-映射 Root、Column、Row、Text、TextInput、Svg、Button/ButtonBase；组合按钮的子文本仍由同一套声明生成。
-支持基本尺寸、百分比、间距、padding、
-颜色、圆角、边框和 disabled。使用原生 flex，排版细节不保证与 Taffy 相同。
+`TreeAdapter` 将容器、滚动区、文本、按钮、SVG 和输入框映射为原生对象。超出支持范围的控件会返回错误。
+支持基本尺寸、百分比、间距、内边距、颜色、圆角、边框和禁用状态。使用原生 flex，排版细节不保证与 Taffy 相同。
 
-- 普通 Rust 状态在按钮事件后改变，通过核心的同一个 settle 协议重新声明。
-- LVGL callback 只通过弱引用队列提交世代 Entity，不捕获应用状态或借用 `UiContext`。
+- 普通 Rust 状态在按钮事件后改变，通过新的保留树重新声明。
+- LVGL callback 只通过弱引用队列提交带世代的 NodeId，不捕获应用状态或借用声明上下文。
 - 文本变化更新原生 label，未变化的节点复用 LVGL 对象；重复 sync 不写样式/文本。
 - if 控制原生对象挂载/卸载；带业务 key 的 for 列表重排保留对象身份并移动原生兄弟顺序。
 - 卸载按子先父后的顺序释放对象和 callback 路由；迟到事件不会击中地址复用后的新节点。
-- 后端显式选择原生对象类型；Switch、Checkbox、Slider、Image、Shader 尚未实现，返回 `UnsupportedKind`，不再变成无行为的容器。完整树和增量变更都会先检查不支持的 kind 与 NUL 文本，再修改原生对象。
-- Overlay、Dialog、TooltipAnchor 当前只映射容器结构，不代表实现了 Vello 的模态焦点、弹层或 tooltip 行为。
+- 在创建或修改原生对象前，适配器先检查不支持的控件和包含 NUL 的文本。
 
 headless counter 会执行以上核心断言。程序注入的是 LVGL `CLICKED` 事件，实际经过
-LVGL callback，再由 adapter 投递给 Engine；这不是物理触摸或鼠标驱动的自动化测试。
+LVGL callback，再由适配器投递给保留树；这不是物理触摸或鼠标驱动的自动化测试。
 交互模式的鼠标与键盘由 LVGL SDL 驱动处理。一个进程只能初始化一次 LVGL，所有调用都在同一线程。
 
 Linux 上还可用独立的 Xvfb 显示验证真实 SDL 输入和关闭流程（先编译上述示例）：
@@ -65,7 +61,7 @@ xvfb-run -a python3 scripts/check-lvgl-sdl.py
 ## 未实现
 
 不映射全部 Style 字段；字体只选内置 16/24 两档，不承诺富文本、字体 fallback、Grid、
-SVG、输入框、虚拟列表、shader、motion、IME、无障碍或热重载。没有新增通用 Backend trait，
+虚拟列表、shader、motion、IME、无障碍或热重载。没有新增通用 Backend trait，
 也不要求应用实现另一套 widget trait。Plico 仍持有自己的声明树，LVGL 持有原生对象树，
 本实验尚未测量双份树的内存与更新成本。
 
@@ -74,31 +70,16 @@ ESP32-P4 采用 ESP-IDF + std 路线，入口与构建说明见
 静态库，绑定复用 IDF 工程的真实 LVGL 配置，避免第二份 LVGL；显示、触摸、DMA、
 tick 和事件循环由 BSP 管理。宿主跑通或交叉编译成功都不能当作 MCU 已运行的证明。
 
-## Native SVG icons
+## SVG 与输入框
 
-`svg(cx, &SvgAsset)` and button `.icon(&asset)` now project to a native image.
-`currentColor` resolves against the node's foreground token; explicit SVG colors
-remain unchanged. The LVGL build must enable `LV_USE_SVG`, vector graphics,
-ThorVG and snapshots. The bundled host configuration enables these; external
-ESP-IDF projects must set their own flags and drawing-thread stack size.
+`plico_tree::widgets::svg`、`svg_source` 和按钮的 `.icon(&asset)` 使用 LVGL 原生图像。
+SVG 使用固定像素尺寸，`currentColor` 从主题前景色解析，显式颜色保留。源文件、尺寸或解析后的颜色变化时重新栅格化，卸载时释放像素和缓存。
+`Stats::svg_rasterizations` 统计当次更新的栅格化次数，`TreeAdapter::svg_cache_bytes()` 统计保留的像素缓冲区大小。
 
-The adapter rasterizes each mounted SVG into a transparent ARGB8888 image of its
-explicit pixel size (default 24×24). It retains that image until source, pixel size
-or resolved color changes. Unchanged frames do not parse or rasterize again.
-Unmount releases the descriptor, pixels and LVGL cache entries. Current support
-is static SVG with explicit pixel dimensions, not SVG animation or percentage
-raster sizing. `Stats::svg_rasterizations` and `Adapter::svg_cache_bytes()` expose
-render counts and retained pixel bytes; the latter excludes object overhead.
+`plico_tree::widgets::text_input` 将原生编辑和提交事件交给保留树，在下次声明时更新调用方的字符串。
+`plico_lvgl::text_field(&TextBuffer)` 直接使用应用持有的缓冲区，支持密码遮罩和显隐切换。
+聚焦输入框会打开 LVGL 软键盘，提交、取消、失焦或卸载时关闭。
 
-The native build supplements lightvgl-sys 9.5.4's C-only build by compiling its
-own bundled ThorVG C++ files. It locates that exact installed dependency under
-Cargo's registry; custom/vendor layouts can set `PLICO_LVGL_SOURCE` to the same
-version's `vendor/lvgl` directory. ESP-IDF already builds these files itself.
-The native regression checks raster pixels, transparency, dimensions, recoloring,
-source changes, buffer reuse and release on unmount.
-
-Native layout-only objects are not clickable. Otherwise a full-size column inside
-an icon/text button consumes pointer hits before the enclosing button receives
-them. Scroll containers retain clickability for dragging on empty space; native
-buttons/editors retain their own flags. The regression uses LVGL coordinate hit
-testing on both the icon and label, rather than only injecting a button event.
+桌面配置启用 LVGL 的 SVG、矢量绘图、ThorVG 和截图功能。外部 ESP-IDF 工程需要
+启用对应选项并配置绘制线程栈大小。桌面 build script 从 Cargo 解析的 lightvgl-sys 版本编译
+ThorVG C++ 源码；使用自定义 LVGL 源码目录时可设置 `PLICO_LVGL_SOURCE`。

@@ -1,98 +1,164 @@
-//! The desktop host's persisted-state file survives a full app lifecycle,
-//! exactly as MyGO's WindowStateStore does for window geometry: one file
-//! under the app data directory, restored before the first frame, saved
-//! atomically at close and quit.
+//! Exercise durable values through the same FrameSource hooks as the desktop host.
 #![cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
-use plico::Engine;
-use plico::prelude::*;
-use plico_renderer::FrameSource;
-use plico_runtime::HostView;
+
+use plico_renderer::{FrameSource, TextContext};
+use plico_tree::{Size, Tree, TreeTester, prelude::*};
 
 #[test]
-fn persisted_bytes_survive_a_dump_load_cycle_across_engines() {
-    // The engine-level contract the host builds on: bytes from one engine
-    // restore into a fresh one, and damaged bytes keep the defaults.
-    let mut first = Engine::default();
-    first
-        .frame_declarations(|cx| {
-            let state = cx.persisted_state("remembered", || 0u64);
-            state.set(41);
-        })
-        .unwrap();
+fn rejected_restore_keeps_live_values() {
+    let mut first = Tree::new();
+    first.declare(|ui| ui.persisted_state("remembered", || 0u64).set(41));
     let bytes = first.dump_persisted().unwrap();
 
-    let mut second = Engine::default();
+    let mut second = Tree::new();
     second.load_persisted(&bytes).unwrap();
-    second
-        .frame_declarations(|cx| {
-            let state = cx.persisted_state("remembered", || 0u64);
-            assert_eq!(*state.read(), 41);
-        })
-        .unwrap();
-
-    // Damaged input is atomic: live storage keeps its own state.
-    let mut third = Engine::default();
-    third
-        .frame_declarations(|cx| {
-            let state = cx.persisted_state("remembered", || 7u64);
-            state.set(9);
-        })
-        .unwrap();
-    assert!(third.load_persisted(b"not msgpack").is_err());
-    third
-        .frame_declarations(|cx| {
-            let state = cx.persisted_state("remembered", || 0u64);
-            assert_eq!(*state.read(), 9, "a failed restore keeps live state");
-        })
-        .unwrap();
+    second.declare(|ui| {
+        let value = ui.persisted_state("remembered", || 0u64);
+        assert_eq!(*value.read(), 41);
+        value.set(9);
+    });
+    assert!(second.load_persisted(b"not msgpack").is_err());
+    second.declare(|ui| {
+        assert_eq!(*ui.persisted_state("remembered", || 0u64).read(), 9);
+    });
 }
 
-/// The full host contract through the runtime source: bytes a source dumps
-/// restore into a fresh source, and the view declares the restored value.
-#[test]
-fn runtime_source_bytes_restore_into_a_fresh_process() {
-    #[derive(Clone, Copy)]
-    struct Args {
-        value: u64,
-        write: bool,
-    }
-    impl HostView for Args {
-        #[component]
-        fn show(&mut self, cx: &mut UiContext) {
-            let state = cx.persisted_state("cross-process", || 0u64);
-            let mut current = *state.read();
-            if self.write && current != self.value {
-                state.set(self.value);
-                current = self.value;
+struct Args {
+    write: bool,
+    reversed: bool,
+    show: bool,
+}
+
+impl TreeView for Args {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().show(ui, |ui| {
+            if self.show {
+                let slots = if self.reversed {
+                    ["second", "first"]
+                } else {
+                    ["first", "second"]
+                };
+                for name in slots {
+                    // Equal value names in separate keyed components cannot alias.
+                    ui.keyed(name, |ui| {
+                        ui.memo((), |ui| {
+                            let value = ui.persisted_state("same name", || 0u64);
+                            if self.write {
+                                value.set(if name == "first" { 1234 } else { 5678 });
+                            }
+                            text_fmt(format_args!("{name} {}", *value.read())).show(ui);
+                        });
+                    });
+                }
             }
-            text!(cx, "value {current}");
+        });
+    }
+}
+
+#[test]
+fn source_restores_a_checkpoint_into_a_fresh_or_already_mounted_tree() {
+    let mut writer = TreeSource::new(Args {
+        write: true,
+        reversed: false,
+        show: true,
+    });
+    writer.build_frame(&mut TextContext::new(), 400, 300);
+    let bytes = writer
+        .persisted_snapshot()
+        .expect("writer has durable values");
+
+    for mount_first in [false, true] {
+        let mut reader = TreeTester::with_viewport(
+            Args {
+                write: false,
+                reversed: mount_first,
+                show: mount_first,
+            },
+            Size::new(400., 300.),
+        );
+        if mount_first {
+            assert!(reader.has_text("first 0"));
+            assert!(reader.has_text("second 0"));
+        } else {
+            assert!(reader.source.persisted_snapshot().is_none());
         }
-        fn theme(&self) -> Theme {
-            Theme::light()
+        reader.source.restore_persisted(&bytes);
+        reader.source.update(|view| {
+            view.show = true;
+            view.reversed = !view.reversed;
+        });
+        reader.frame();
+        assert!(reader.has_text("first 1234"));
+        assert!(reader.has_text("second 5678"));
+
+        reader.source.update(|view| view.show = false);
+        reader.frame();
+        assert!(!reader.has_text("first 1234"));
+        reader.source.update(|view| view.show = true);
+        reader.frame();
+        assert!(reader.has_text("first 1234"));
+        assert!(reader.has_text("second 5678"));
+    }
+}
+
+#[test]
+fn a_failed_value_encoder_rejects_the_whole_checkpoint() {
+    #[derive(serde::Deserialize)]
+    struct Unserializable;
+
+    impl serde::Serialize for Unserializable {
+        fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+            Err(serde::ser::Error::custom("simulated encoding failure"))
         }
     }
 
-    let mut tcx = plico_renderer::TextContext::new();
-    // Process one: the view writes 1234 through persisted_state.
-    let mut writer = plico_runtime::Source::new(Args {
-        value: 1234,
-        write: true,
+    let mut tree = Tree::new();
+    tree.declare(|ui| {
+        ui.persisted_state("valid", || 73u64);
+        ui.persisted_state("invalid", || Unserializable);
     });
-    writer.build_frame(&mut tcx, 400, 300);
-    let bytes = writer.persisted_snapshot().expect("source has state");
-    assert!(!bytes.is_empty());
+    assert!(matches!(
+        tree.dump_persisted(),
+        Err(plico::StorageError::Encode { .. })
+    ));
+    tree.declare(|ui| {
+        assert!(ui.remove_persisted_state("invalid"));
+        assert_eq!(*ui.persisted_state("valid", || 0u64).read(), 73);
+    });
+    assert!(tree.dump_persisted().is_ok());
+}
 
-    // Process two: a fresh source restores the bytes and reads them back.
-    let mut reader = plico_runtime::Source::new(Args {
-        value: 0,
-        write: false,
+#[test]
+fn scope_cleanup_and_type_reset_leave_other_values_intact() {
+    let mut tree = Tree::new();
+    tree.declare(|ui| {
+        ui.keyed("first", |ui| ui.persisted_state("field", || 5u32));
+        ui.keyed("second", |ui| ui.persisted_state("field", || 12u32));
     });
-    reader.restore_persisted(&bytes);
-    reader.build_frame(&mut tcx, 400, 300);
-    let text = reader
-        .placed_nodes()
-        .iter()
-        .find_map(|node| node.paint.text.as_deref())
-        .expect("a declared text node");
-    assert_eq!(text, "value 1234");
+    let bytes = tree.dump_persisted().unwrap();
+    tree.load_persisted(&bytes).unwrap();
+    tree.declare(|ui| {
+        ui.keyed("first", |ui| {
+            assert_eq!(
+                *ui.persisted_state("field", || String::from("reset")).read(),
+                "reset"
+            );
+            ui.clear_persisted_scope();
+        });
+    });
+    assert_eq!(tree.take_persisted_resets().len(), 1);
+    tree.declare(|ui| {
+        ui.keyed("first", |ui| {
+            assert_eq!(*ui.persisted_state("field", || 7u32).read(), 7)
+        });
+        ui.keyed("second", |ui| {
+            assert_eq!(*ui.persisted_state("field", || 7u32).read(), 12)
+        });
+    });
+    tree.clear_persisted();
+    tree.declare(|ui| {
+        ui.keyed("second", |ui| {
+            assert_eq!(*ui.persisted_state("field", || 7u32).read(), 7)
+        });
+    });
 }

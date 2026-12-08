@@ -289,11 +289,6 @@ impl TextBuffer {
         true
     }
 
-    /// Transport recovery/acknowledgment; does not insert text or create repeated events.
-    #[doc(hidden)]
-    pub fn restore_submit_count(&self, count: u64) {
-        self.0.lock().unwrap().submitted = count;
-    }
     pub(crate) fn counters(&self) -> (u64, u64) {
         let s = self.0.lock().unwrap();
         (s.value_revision, s.submitted)

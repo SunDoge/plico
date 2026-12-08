@@ -1,7 +1,7 @@
 # ESP32-P4 / ESP-IDF 最小实验
 
-普通 Rust 状态、`#[component]`、`+ |cx|` 和 if 创建计数器，通过同一个 Plico
-Engine / LVGL adapter 更新真实 LVGL 控件。当前还包括信号柱和进度条动画，支持触屏暂停。
+普通 Rust 状态和 `plico-tree` 的 owned builder 创建计数器。TreeAdapter 读取保留树，
+由 LVGL 布局和绘制真实原生控件。当前还包括信号柱和进度条动画，支持触屏暂停。
 ESP-IDF BSP 负责初始化、显示、触摸、时钟和 LVGL 任务。
 
 Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3 已实际运行，用户验证触屏与动画。
@@ -47,7 +47,7 @@ python3 scripts/build-esp32p4.py
 ```
 
 脚本只读取 IDF 编译数据库及头文件。在本仓库忽略的 `target/esp32p4/` 解包
-lightvgl-sys 9.5.4（按工作区 Cargo.lock 校验 registry archive），应用 ESP-IDF 构建适配，
+工作区 Cargo.lock 锁定的 lightvgl-sys 版本（校验 registry archive），应用 ESP-IDF 构建适配，
 生成实际 sdkconfig 对应的绑定并且只编译 inline wrappers。LVGL C 库来自 IDF，
 没有编译 lightvgl 自带的第二份 C 库。不会修改输入 IDF 工程，
 不会读取网关私有配置，也不烧录设备。首次需要联网；嵌入式依赖使用隔离的 Cargo.lock，
@@ -63,7 +63,7 @@ lightvgl-sys 9.5.4（按工作区 Cargo.lock 校验 registry archive），应用
 
 1. BSP 初始化 LVGL、显示及触摸后，调用 `plico_p4_create(width, height)`，检查返回值。
 2. GUI timer 中调用 `plico_p4_update(time_ms)`，由宿主注入毫秒时间；LVGL 输入回调
-   先排队 Entity。动画约每 40 ms 触发声明；暂停且没有点击时不执行 show 或 sync。
+   先排队 NodeId。动画约每 40 ms 触发声明；暂停且没有点击时不执行 show 或 sync。
 3. 关闭时先停 update timer，再调用 `plico_p4_destroy()`，然后才能删除 screen。
 
 单实例，挂载在当前 active screen 下，不接管整个 screen 的所有权。当前没有任意

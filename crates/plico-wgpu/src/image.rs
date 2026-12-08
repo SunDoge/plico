@@ -640,6 +640,14 @@ impl ImageCache {
         self.bindings += usize::from(created);
         self.binding_creations += u64::from(created);
         self.uploads += 1;
+        tracing::trace!(
+            target: "plico::perf::image",
+            source_id = data.id(),
+            source_width = width,
+            source_height = height,
+            alpha_only,
+            "uploaded immutable texture"
+        );
         Ok(binding)
     }
 

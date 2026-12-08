@@ -16,11 +16,10 @@ struct Gallery {
     segment: usize,
     tab: usize,
     radio_idx: usize,
-    workers: i32,
+    workers: f64,
     chip_a: bool,
     chip_b: bool,
     select_idx: usize,
-    select_open: bool,
     tree_src_open: bool,
     general_open: bool,
     privacy_open: bool,
@@ -43,11 +42,10 @@ impl Default for Gallery {
             segment: 1,
             tab: 0,
             radio_idx: 0,
-            workers: 4,
+            workers: 4.,
             chip_a: true,
             chip_b: false,
             select_idx: 0,
-            select_open: false,
             tree_src_open: true,
             general_open: true,
             privacy_open: false,
@@ -79,19 +77,13 @@ impl TreeView for Gallery {
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         row().size_full().background(Color::Surface).show(ui, |ui| {
-            sidebar(ui, 210., |ui| {
+            sidebar().width(210.).height_full().show(ui, |ui| {
                 text("Plico Tree").font_size(20.).weight(750).show(ui);
                 text("Owned Builders · Open Tree").font_size(11.).color(Color::Muted).show(ui);
                 divider().show(ui);
                 for (i, &label) in PAGES.iter().enumerate() {
                     let active = self.page == i;
-                    if button_base(label).key(i).selected(active).width_full().padding_x(10.).padding_y(8.).radius(6.)
-                        .background(if active { Color::Selection } else { Color::Panel })
-                        .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                        text(label).font_size(13.).weight(if active { 650 } else { 450 })
-                            .color(if active { Color::Accent } else { Color::Foreground }).show(ui);
-                    }).clicked()
-                    {
+                    if sidebar_entry(label, active).key(i).show(ui).clicked() {
                         self.page = i;
                     }
                 }
@@ -99,7 +91,7 @@ impl TreeView for Gallery {
                 switch("Dark theme", &mut self.dark).show(ui);
             });
             scroll().width(0.).grow(1.).height_full().padding(24.).gap(18.).show(ui, |ui| {
-                breadcrumbs(ui, &["Plico", "Gallery", PAGES[self.page]]);
+                breadcrumbs(&["Plico", "Gallery", PAGES[self.page]]).show(ui);
                 text(PAGES[self.page]).font_size(26.).weight(750).show(ui);
                 match self.page {
                     0 => self.controls_page(ui),
@@ -115,9 +107,9 @@ impl TreeView for Gallery {
 
 impl Gallery {
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn controls_page(&mut self, ui: &mut Ui<'_>) {
         panel(
-            ui,
             Some("Buttons & Badges"),
             Some("Zero-lifetime owned builders"),
             |ui| {
@@ -130,51 +122,44 @@ impl Gallery {
                     }
                     button("Ghost").ghost().show(ui);
                     button("Disabled").disabled(true).show(ui);
-                    badge(ui, &format!("Clicks: {}", self.clicks));
-                    tag(ui, "v2");
-                    avatar(ui, "PL", 30.);
+                    badge(ui, &format!("Clicks: {}", self.clicks), Tone::Neutral);
+                    tag("v2").show(ui);
+                    avatar("Plico Labs").size(30.).show(ui);
                 });
-                segmented(ui, &mut self.segment, &["Compact", "Standard", "Spacious"]);
+                segmented(&mut self.segment, &["Compact", "Standard", "Spacious"]).show(ui);
                 row().gap(8.).align(Align::Center).show(ui, |ui| {
-                    if chip(ui, "Pinned", self.chip_a) {
+                    if chip("Pinned", self.chip_a).show(ui) {
                         self.chip_a = !self.chip_a;
                     }
-                    if chip(ui, "Verified", self.chip_b) {
+                    if chip("Verified", self.chip_b).show(ui) {
                         self.chip_b = !self.chip_b;
                     }
                 });
             },
-        );
-        panel(ui, Some("Inputs, Toggles & Sliders"), None, |ui| {
+        ).show(ui);
+        panel(Some("Inputs, Toggles & Sliders"), None, |ui| {
             row().gap(16.).align(Align::Center).wrap(true).show(ui, |ui| {
                 checkbox("Remember session", &mut self.checked).show(ui);
                 switch("Live updates", &mut self.switched).show(ui);
-                stepper(ui, "Workers", &mut self.workers, 1, 16);
+                stepper(ui, "Workers", &mut self.workers, 1. ..=16., 1.);
             });
-            row().gap(12.).show(ui, |ui| {
-                if radio(ui, "Balanced", self.radio_idx == 0) {
-                    self.radio_idx = 0;
-                }
-                if radio(ui, "Performance", self.radio_idx == 1) {
-                    self.radio_idx = 1;
-                }
-            });
+            radio_group(&mut self.radio_idx, &["Balanced", "Performance"]).horizontal().show(ui);
             slider("Volume", &mut self.volume, 0. ..=100.).width(320.).show(ui);
             progress(ui, "Level", (self.volume / 100.) as f32);
-        });
+        }).show(ui);
         alert(ui, Tone::Info, "Immediate API, Open Retained Tree",
             "Clean frames run 0 layouts and 0 repaints via persistent WidgetPod caches.");
     }
 
     #[rustfmt::skip]
+    #[component]
     fn forms_page(&mut self, ui: &mut Ui<'_>) {
         grid().width_full().grid_columns([Track::Fr(1.), Track::Fr(1.), Track::Fr(1.)]).gap(12.).show(ui, |ui| {
-            stat(ui, "DIFF (1K NODES)", "90 µs", Some("0 heap allocations"));
-            stat(ui, "MEMO HIT (10K)", "49 ns", Some("True O(1) subtree skip"));
-            stat(ui, "MACROS", "0", Some("#[track_caller] identity"));
+            stat("DIFF (1K NODES)", "90 µs", Some("0 heap allocations")).show(ui);
+            stat("MEMO HIT (10K)", "49 ns", Some("True O(1) subtree skip")).show(ui);
+            stat("COMPONENT ID", "Static", Some("Each mount has its own identity")).show(ui);
         });
         panel(
-            ui,
             Some("Single-Pass Form Layout"),
             Some("Shared label column computed in one layout pass"),
             |ui| {
@@ -186,26 +171,34 @@ impl Gallery {
                         text_input("Email address", &mut self.email).width(280.).show(ui);
                     });
                     field("Role").show(ui, |ui| {
-                        select(ui, "Role", &mut self.select_idx, &["Maintainer", "Reviewer", "Contributor"],
-                            &mut self.select_open);
+                        select(
+                            "Role",
+                            &mut self.select_idx,
+                            &[
+                                SelectOption::new("maintainer", 0, "Maintainer"),
+                                SelectOption::new("reviewer", 1, "Reviewer"),
+                                SelectOption::new("contributor", 2, "Contributor"),
+                            ],
+                        ).show(ui);
                     });
                 });
                 fmt!("Preview: {} <{}>", self.name, self.email).font_size(12.).color(Color::Muted).show(ui);
             },
-        );
-        accordion(ui, |ui| {
-            collapsible(ui, "General", &mut self.general_open, |ui| {
+        ).show(ui);
+        accordion().show(ui, |ui| {
+            accordion_item("General", &mut self.general_open).show(ui, |ui| {
                 text("Shared workspace preferences.").font_size(13.).color(Color::Muted).show(ui);
             });
-            collapsible(ui, "Privacy", &mut self.privacy_open, |ui| {
+            accordion_item("Privacy", &mut self.privacy_open).show(ui, |ui| {
                 text("Local-only telemetry and crash reports.").font_size(13.).color(Color::Muted).show(ui);
             });
         });
     }
 
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn data_page(&mut self, ui: &mut Ui<'_>) {
-        tabs(ui, &mut self.tab, &["Table", "Tree", "Empty & Skeleton"]);
+        tabs(&mut self.tab, &["Table", "Tree", "Empty & Skeleton"]).show(ui);
         match self.tab {
             0 => {
                 let cols = [
@@ -236,7 +229,7 @@ impl Gallery {
                 });
             }
             1 => {
-                panel(ui, Some("Workspace Explorer"), None, |ui| {
+                panel(Some("Workspace Explorer"), None, |ui| {
                     tree_item(
                         ui,
                         "crates/plico-tree",
@@ -250,22 +243,22 @@ impl Gallery {
                         },
                     );
                     tree_item(ui, "docs/tree.md", false, None, 0, |_| {});
-                });
+                }).show(ui);
             }
             _ => {
-                empty_state(ui, "No background jobs", "Start a task to view progress here.");
-                panel(ui, Some("Loading Skeleton"), None, |ui| {
-                    skeleton(ui, 260., 16.);
-                    skeleton(ui, 180., 12.);
-                });
+                empty_state("No background jobs", "Start a task to view progress here.", None).show(ui);
+                panel(Some("Loading Skeleton"), None, |ui| {
+                    skeleton(ui, 260., 16., true);
+                    skeleton(ui, 180., 12., true);
+                }).show(ui);
             }
         }
     }
 
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn overlays_page(&mut self, ui: &mut Ui<'_>) {
         panel(
-            ui,
             Some("Portal Modals & Popovers"),
             Some("Escape clip & scroll containers, trap focus, dismiss on Escape"),
             |ui| {
@@ -273,7 +266,7 @@ impl Gallery {
                     if button("Open Modal").primary().show(ui).clicked() {
                         self.modal_open = true;
                     }
-                    popover(ui, "Open Popover", &mut self.popover_open, 300., |ui| {
+                    anchored_popover("Open Popover", &mut self.popover_open).width(300.).show(ui, |ui| {
                         column().gap(8.).show(ui, |ui| {
                             text("Quick settings").font_size(15.).weight(650).show(ui);
                             switch("Dark theme", &mut self.dark).show(ui);
@@ -282,7 +275,7 @@ impl Gallery {
                 });
                 toast(ui, Tone::Success, "All 21 widget-kit controls verified.");
             },
-        );
+        ).show(ui);
         if modal("Confirm Migration", self.modal_open).width(380.).show(ui, |ui| {
             column().gap(12.).show(ui, |ui| {
                 text("Portal Modal").font_size(18.).weight(700).show(ui);
@@ -316,15 +309,15 @@ impl Gallery {
         row().width_full().gap(16.).wrap(true).show(ui, |ui| {
             column().width(280.).padding(20.).gap(10.).radius(18.).material(glass).elevation(Elevation::OVERLAY)
                 .show(ui, |ui| {
-                text("Liquid Glass").font_size(18.).weight(700).show(ui);
-                text("Continuous squircle corners (corner_smoothing = 1.0) with layered elevation.").font_size(13.)
-                    .color(Color::Muted).show(ui);
-            });
+                    text("Liquid Glass").font_size(18.).weight(700).show(ui);
+                    text("Continuous squircle corners (corner_smoothing = 1.0) with layered elevation.").font_size(13.)
+                        .color(Color::Muted).show(ui);
+                });
             column().width(280.).padding(20.).gap(10.).radius(18.).background(Color::Panel).border(1., Color::Border)
                 .elevation(Elevation::PANEL).show(ui, |ui| {
-                text("Elevated Panel").font_size(18.).weight(700).show(ui);
-                text("Gaussian contact + ambient shadow layers.").font_size(13.).color(Color::Muted).show(ui);
-            });
+                    text("Elevated Panel").font_size(18.).weight(700).show(ui);
+                    text("Gaussian contact + ambient shadow layers.").font_size(13.).color(Color::Muted).show(ui);
+                });
         });
     }
 }

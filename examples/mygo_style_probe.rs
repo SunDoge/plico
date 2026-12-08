@@ -7,9 +7,7 @@ struct Controls {
     value: String,
     checked: bool,
     selected: usize,
-    year: i32,
-    month: u8,
-    day: Option<u8>,
+    month: plico::CalendarState,
 }
 
 struct Families {
@@ -18,36 +16,36 @@ struct Families {
     general_open: bool,
     privacy_open: bool,
     selected: usize,
-    select_open: bool,
-    tint: u32,
+    tint: Color,
 }
 
 impl TreeView for Families {
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().padding(20.).gap(12.).show(ui, |ui| {
             text("MyGO component families").show(ui);
             row().gap(24.).align(Align::Start).show(ui, |ui| {
                 column().width(320.).gap(12.).show(ui, |ui| {
-                    panel(ui, None, None, |ui| {
+                    panel(None, None, |ui| {
                         tree_item(ui, "src", false, Some(&mut self.tree_open), 0, |ui| {
                             tree_item(ui, "main.rs", true, None, 1, |_| {});
                             tree_item(ui, "lib.rs", false, None, 1, |_| {});
                         });
                         tree_item(ui, "Cargo.toml", false, None, 0, |_| {});
-                    });
-                    accordion(ui, |ui| {
-                        collapsible(ui, "General", &mut self.general_open, |ui| {
+                    }).show(ui);
+                    accordion().show(ui, |ui| {
+                        accordion_item("General", &mut self.general_open).show(ui, |ui| {
                             text("Shared settings").show(ui);
                         });
-                        collapsible(ui, "Privacy", &mut self.privacy_open, |ui| {
+                        accordion_item("Privacy", &mut self.privacy_open).show(ui, |ui| {
                             text("Private settings").show(ui);
                         });
                     });
-                    select(ui, "Release", &mut self.selected, &["Stable", "Beta", "Nightly"], &mut self.select_open);
-                    tooltip(ui, "Reference tooltip", |ui| {
-                        button("Tooltip anchor").show(ui);
-                    });
+                    let options = ["Stable", "Beta", "Nightly"].into_iter().enumerate()
+                        .map(|(index, label)| SelectOption::new(index, index, label)).collect::<Vec<_>>();
+                    select("Release", &mut self.selected, &options).show(ui);
+                    button("Tooltip anchor").tooltip("Reference tooltip").show(ui);
                 });
                 column().width(400.).gap(12.).show(ui, |ui| {
                     let columns = [
@@ -60,7 +58,7 @@ impl TreeView for Families {
                         table_row(ui, "Runtime", false, &columns, &["Runtime", "Active"]);
                         table_row(ui, "Desktop", false, &columns, &["Desktop", "Review"]);
                     });
-                    color_picker(ui, &mut self.tint);
+                    color_picker(&mut self.tint).show(ui);
                 });
             });
         });
@@ -85,29 +83,24 @@ impl TreeView for Controls {
                 button("Primary").primary().show(ui);
                 button("Disabled").disabled(true).show(ui);
             });
-            toolbar(ui, |ui| {
+            toolbar().show(ui, |ui| {
                 button("Toolbar action").ghost().show(ui);
             });
             text_input("Name", &mut self.value).width(240.).show(ui);
             checkbox("Remember this device", &mut self.checked).show(ui);
             switch("", &mut self.checked).show(ui);
-            segmented(ui, &mut self.selected, &["Password", "Passphrase", "Username"]);
+            segmented(&mut self.selected, &["Password", "Passphrase", "Username"]).show(ui);
             column().width(240.).height(120.).show(ui, |ui| {
-                sidebar(ui, 240., |ui| {
-                    button_base("Inbox").selected(true).width_full().padding(6.).radius(6.).background(Color::Selection)
-                        .show_children(ui, |ui| {
-                        text("Inbox").font_size(13.).weight(600).color(Color::Accent).show(ui);
-                    });
-                    button_base("Archive").width_full().padding(6.).radius(6.).show_children(ui, |ui| {
-                        text("Archive").font_size(13.).show(ui);
-                    });
+                sidebar().width(240.).height_full().show(ui, |ui| {
+                    sidebar_entry("Inbox", true).show(ui);
+                    sidebar_entry("Archive", false).show(ui);
                 });
             });
-            calendar(ui, &mut self.year, &mut self.month, &mut self.day);
+            calendar(&mut self.month).browse(true).show(ui);
             row().gap(12.).align(Align::Center).show(ui, |ui| {
-                badge(ui, "12");
-                avatar(ui, "A", 32.);
-                avatar(ui, "花", 32.);
+                badge(ui, "12", Tone::Neutral);
+                avatar("A").size(32.).show(ui);
+                avatar("花").size(32.).show(ui);
             });
             progress(ui, "Download", 0.5);
         });
@@ -141,9 +134,10 @@ fn main() -> Result<(), PreviewError> {
                 value: "Agjpqy 中文 É".into(),
                 checked: true,
                 selected: 0,
-                year: 2026,
-                month: 10,
-                day: Some(8),
+                month: {
+                    let date = plico::CalendarDate::new(2026, 10, 8).expect("valid calendar seed");
+                    plico::CalendarState::new(date).with_selected(date)
+                },
             })?
             .write_png(output.join(format!("plico-{name}.png")))
             .map_err(|source| PreviewError::Capture { source })?;
@@ -163,8 +157,7 @@ fn main() -> Result<(), PreviewError> {
                 general_open: true,
                 privacy_open: false,
                 selected: 0,
-                select_open: false,
-                tint: 0x3b82f6,
+                tint: Color::Literal(0x3b82f6),
             })?
             .write_png(output.join(format!("plico-families-{name}.png")))
             .map_err(|source| PreviewError::Capture { source })?;

@@ -118,7 +118,7 @@ fn zoom_scales_the_returned_bounds_and_preserves_the_editors_actual_range() {
         .id;
     assert!(source.handle_semantic_action(SemanticAction::Focus { target: field }));
     let bounds = source.ime_query_bounds(5000..5010).unwrap().value;
-    let mut zoom = plico_runtime::ZoomSource::new(Box::new(source));
+    let mut zoom = plico_renderer::zoom::ZoomSource::new(Box::new(source));
     zoom.controller().set(1.5);
     zoom.build_frame(&mut text, 480, 240);
     let projected = zoom.ime_query_bounds(5000..5010).unwrap();

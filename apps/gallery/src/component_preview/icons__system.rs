@@ -1,14 +1,13 @@
 //! System symbols at regular, filled and natural sizes, with portable SVG fallbacks.
 //! @name SF Symbols
-use plico::prelude::*;
 use plico_sf_symbols::{Options, SymbolOptions, Weight, symbol};
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    row(cx).gap(18).align(Align::Center) + |cx| {
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    row().gap(18.).align(Align::Center).show(ui, |ui| {
         symbol(
-            cx,
+            ui,
             "folder",
             SymbolOptions {
                 size: Some(28.),
@@ -17,7 +16,7 @@ pub(super) fn preview(cx: &mut UiContext) {
             },
         );
         symbol(
-            cx,
+            ui,
             "archivebox",
             SymbolOptions {
                 size: Some(36.),
@@ -28,7 +27,7 @@ pub(super) fn preview(cx: &mut UiContext) {
             },
         );
         symbol(
-            cx,
+            ui,
             "message",
             SymbolOptions {
                 size: Some(32.),
@@ -40,5 +39,5 @@ pub(super) fn preview(cx: &mut UiContext) {
                 ..Default::default()
             },
         );
-    };
+    });
 }

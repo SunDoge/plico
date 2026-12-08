@@ -5,11 +5,9 @@ mod key_events;
 mod wheel_events;
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{Color as PaintColor, Fill};
-use plico::prelude::*;
 use plico_renderer::{
     FrameSource, PaintCommand, Scene, TextContext, paragraph::ParagraphRequest, style::Paint,
 };
-use plico_runtime::{NativeView, Source};
 use plico_wgpu::{Error, Renderer};
 use std::sync::Arc;
 struct View {
@@ -147,18 +145,21 @@ fn copied_external_gpu_surface_participates_in_scene_composition() {
     let center = (180 * 640 + 320) * 4;
     assert_eq!(&pixels[center..center + 4], &pixel);
 }
-impl plico::View for View {
-    fn theme(&self) -> Theme {
-        Theme::light()
-    }
-    fn show(&mut self, cx: &mut UiContext<'_>) {
-        column(cx)
-            .padding(16)
-            .gap(8)
+impl plico_tree::TreeView for View {
+    fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
+        use plico_tree::prelude::*;
+
+        column()
+            .padding(16.)
+            .gap(8.)
             .background(Color::Panel)
-            .children(|cx| {
-                text!(cx, "Count: {}", self.value).font_size(24);
-                button(cx).text("Increment").primary();
+            .show(ui, |ui| {
+                text(format!("Count: {}", self.value))
+                    .font_size(24.)
+                    .show(ui);
+                button_base("Increment").show_children(ui, |ui| {
+                    text("Increment").show(ui);
+                });
             });
     }
 }
@@ -168,13 +169,11 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.).unwrap();
-    let mut source = Source::with_clock(
-        NativeView(View { value: 0 }),
-        plico::VirtualClock::default(),
-    );
+    let mut source =
+        plico_tree::TreeSource::with_clock(View { value: 0 }, plico::VirtualClock::default());
     let mut scene = Scene::new();
     source
-        .try_build_and_paint(&mut scene, &mut text, 320, 180, 1.)
+        .render_frame(&mut scene, &mut text, (320, 180), 1.)
         .unwrap();
     assert!(text.take_native_paragraph_error().is_none());
     assert_eq!(text.cache_entries(), (0, 0), "Parley fallback was used");
@@ -197,9 +196,9 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
     let before = renderer
         .render_items(&prepared.draws(), [320, 180], [1.; 4], 0.)
         .unwrap();
-    source.update(|v| v.0.value = 42);
+    source.update(|v| v.value = 42);
     source
-        .try_build_and_paint(&mut scene, &mut text, 320, 180, 1.)
+        .render_frame(&mut scene, &mut text, (320, 180), 1.)
         .unwrap();
     let prepared = renderer.prepare_scene(&scene, [320, 180]).unwrap();
     let after = renderer
@@ -210,9 +209,13 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
     renderer.configure_text(&mut text, 1.25).unwrap();
     assert_ne!(generation, text.cache_generation());
     source
-        .try_build_and_paint(&mut scene, &mut text, 320, 180, 1.25)
+        .render_frame(&mut scene, &mut text, (320, 180), 1.25)
         .unwrap();
     assert!(text.take_native_paragraph_error().is_none());
+    assert!(
+        source.tree.last_layout_runs() > 0,
+        "DPI change kept stale text geometry"
+    );
     let prepared = renderer.prepare_scene(&scene, [400, 225]).unwrap();
     let dpi = renderer
         .render_items(&prepared.draws(), [400, 225], [1.; 4], 0.)
@@ -1805,12 +1808,9 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
     struct Form {
         value: String,
     }
-    impl plico::View for Form {
-        fn theme(&self) -> Theme {
-            Theme::light()
-        }
-        fn show(&mut self, cx: &mut UiContext<'_>) {
-            text_input_string(cx, "Native input", &mut self.value);
+    impl plico_tree::TreeView for Form {
+        fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
+            plico_tree::widgets::text_input("Native input", &mut self.value).show(ui);
         }
     }
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -1818,7 +1818,7 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
         let mut text = TextContext::new();
         renderer.configure_text(&mut text, scale).unwrap();
         let mut source =
-            Source::with_clock(NativeView(Form::default()), plico::VirtualClock::default());
+            plico_tree::TreeSource::with_clock(Form::default(), plico::VirtualClock::default());
         let mut scene = Scene::new();
         source.prepare_for_event(&mut text).unwrap();
         source
@@ -1845,7 +1845,7 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
         let expected = oracle.render_scene(&scene, size, [1.; 4], false).unwrap();
         let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
         assert_eq!(actual, expected, "input damage left stale pixels");
-        assert_eq!(source.view().0.value, value);
+        assert_eq!(source.view().value, value);
         assert!(scene.flattened().commands.iter().any(|c|matches!(c,PaintCommand::Paragraph { request,.. } if request.text.as_ref()==value)),"committed input not painted");
         assert!(text.take_native_paragraph_error().is_none());
         assert_eq!(text.cache_entries(), (0, 0), "input fell back to Parley");
@@ -1869,11 +1869,7 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
         source
             .render_frame(&mut scene, &mut text, (320, 100), scale)
             .unwrap();
-        assert_eq!(
-            source.view().0.value,
-            value,
-            "preedit became committed text"
-        );
+        assert_eq!(source.view().value, value, "preedit became committed text");
         assert!(scene.flattened().commands.iter().any(
             |c| matches!(c,PaintCommand::Paragraph {request,..} if request.text.ends_with("にほん"))
         ));
@@ -1883,7 +1879,7 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
         source
             .render_frame(&mut scene, &mut text, (320, 100), scale)
             .unwrap();
-        assert_eq!(source.view().0.value, format!("{value}日本"));
+        assert_eq!(source.view().value, format!("{value}日本"));
         let key = |value: &str| key_events::press(value, Modifiers::CONTROL);
         source.handle_event(key("a"));
         source.prepare_for_event(&mut text).unwrap();
@@ -1902,38 +1898,43 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
 fn native_password_input_shapes_only_masked_presentation() {
     use plico_renderer::{SemanticAction, SemanticRole, UiEvent};
     struct Form {
-        buffer: TextBuffer,
+        buffer: plico::TextBuffer,
+        reveal: bool,
     }
-    impl plico::View for Form {
-        fn theme(&self) -> Theme {
-            Theme::light()
-        }
-        fn show(&mut self, cx: &mut UiContext<'_>) {
-            text_input(cx, "Password", &self.buffer);
+    impl plico_tree::TreeView for Form {
+        fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
+            plico_tree::widgets::password_input("Password", &self.buffer)
+                .password_visible(self.reveal)
+                .show(ui);
         }
     }
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.).unwrap();
-    let mut source = Source::with_clock(
-        NativeView(Form {
-            buffer: TextBuffer::secret(),
-        }),
+    let mut source = plico_tree::TreeSource::with_clock(
+        Form {
+            buffer: plico::TextBuffer::secret(),
+            reveal: false,
+        },
         plico::VirtualClock::default(),
     );
     let mut scene = Scene::new();
     source
-        .try_build_and_paint(&mut scene, &mut text, 320, 100, 1.)
+        .render_frame(&mut scene, &mut text, (320, 100), 1.)
         .unwrap();
     let id = source
         .semantics()
         .node_by_role(SemanticRole::TextInput, "Password", None)
         .unwrap()
         .id;
-    source.handle_semantic_action(SemanticAction::Focus { target: id });
-    source.handle_event(UiEvent::Paste("private🙂value".into()));
+    assert!(source.handle_semantic_action(SemanticAction::Focus { target: id }));
+    assert!(
+        source
+            .handle_event(UiEvent::Paste("private🙂value".into()))
+            .handled
+    );
     source
-        .try_build_and_paint(&mut scene, &mut text, 320, 100, 1.)
+        .render_frame(&mut scene, &mut text, (320, 100), 1.)
         .unwrap();
     let flat = scene.flattened();
     let paragraphs: Vec<_> = flat
@@ -1948,13 +1949,29 @@ fn native_password_input_shapes_only_masked_presentation() {
     assert!(
         paragraphs
             .iter()
-            .all(|request| request.text.chars().all(|c| c == '•'))
+            .all(|request| request.text.as_ref() == "•••••••••••••")
     );
     assert_eq!(source.ime_state().unwrap().surrounding_text, "");
     assert_eq!(text.cache_entries(), (0, 0));
-    renderer
+    let masked = renderer
         .render_scene(&scene, [320, 100], [1.; 4], true)
         .unwrap();
+
+    source.update(|view| view.reveal = true);
+    source
+        .render_frame(&mut scene, &mut text, (320, 100), 1.)
+        .unwrap();
+    assert!(scene.flattened().commands.iter().all(|command| {
+        !matches!(
+            command,
+            PaintCommand::Paragraph { .. } | PaintCommand::MovingParagraph { .. }
+        )
+    }));
+    assert!(source.ime_state().unwrap().surrounding_text.is_empty());
+    let revealed = renderer
+        .render_scene(&scene, [320, 100], [1.; 4], true)
+        .unwrap();
+    assert_ne!(masked, revealed);
 }
 
 #[test]
@@ -1963,28 +1980,28 @@ fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
     use plico_renderer::{Point, WheelDeltaMode};
     use std::time::Duration;
 
+    use plico_tree::{NodeId, TreeSource, prelude::*};
+
     #[derive(Default)]
     struct ScrollPage {
         shows: usize,
+        first: Option<NodeId>,
     }
-    impl plico::View for ScrollPage {
-        fn theme(&self) -> Theme {
-            Theme::light()
-        }
-        fn show(&mut self, cx: &mut UiContext<'_>) {
+
+    impl TreeView for ScrollPage {
+        fn show(&mut self, ui: &mut Ui<'_>) {
             self.shows += 1;
-            column(cx)
-                .width(280.)
-                .height(108.)
-                .scroll_y(true)
-                .gap(3)
-                .children(|cx| {
-                    for id in 0..60_u64 {
-                        text(cx, "abc S 中文 日本語 0123456789")
-                            .key(id)
-                            .font_size(14);
+            scroll().size(280., 108.).gap(3.).show(ui, |ui| {
+                for id in 0..60_u64 {
+                    let label = text("abc S 中文 日本語 0123456789")
+                        .key(id)
+                        .font_size(14.)
+                        .show_id(ui);
+                    if id == 0 {
+                        self.first = Some(label);
                     }
-                });
+                }
+            });
         }
     }
 
@@ -1997,45 +2014,37 @@ fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
             .configure_text(&mut TextContext::new(), scale)
             .unwrap();
         let clock = plico::VirtualClock::default();
-        let mut source = Source::with_clock(NativeView(ScrollPage::default()), clock.clone());
+        let mut source = TreeSource::with_clock(ScrollPage::default(), clock.clone());
         let mut scene = Scene::new();
         source
             .render_frame(&mut scene, &mut text, (320, 160), scale)
             .unwrap();
         let size = [(320. * scale) as u32, (160. * scale) as u32];
         renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-        let port = source
-            .placed_nodes()
-            .iter()
-            .find(|p| p.scroll.range[1] > 0.)
-            .unwrap()
-            .scroll
-            .port;
-        let position = Point {
-            x: f64::from(port[0] + 20.),
-            y: f64::from(port[1] + 20.),
-        };
-        let shows = source.view().0.shows;
+        let position = Point { x: 20., y: 20. };
+        let shows = source.view().shows;
+        let first = source.view().first.unwrap();
+        let initial_y = source.tree.rect_of(first).unwrap().y0;
         let mut warmed = None;
-        let mut max_scroll = 0_f32;
+        let mut max_scroll = 0_f64;
         for frame in 0..48 {
             if frame % 12 == 0 {
                 source.prepare_for_event(&mut text).unwrap();
-                source.handle_event(wheel_events::scroll(
-                    position,
-                    [0., if frame % 24 == 0 { 96. } else { -96. }],
-                    WheelDeltaMode::Pixel,
-                ));
+                assert!(
+                    source
+                        .handle_event(wheel_events::scroll(
+                            position,
+                            [0., if frame % 24 == 0 { 96. } else { -96. }],
+                            WheelDeltaMode::Pixel,
+                        ))
+                        .handled
+                );
             }
             clock.advance(Duration::from_millis(16)).unwrap();
             source
                 .render_frame(&mut scene, &mut text, (320, 160), scale)
                 .unwrap();
-            max_scroll = source
-                .placed_nodes()
-                .iter()
-                .map(|p| p.scroll.offset[1])
-                .fold(max_scroll, f32::max);
+            max_scroll = max_scroll.max(initial_y - source.tree.rect_of(first).unwrap().y0);
             let expected = oracle.render_scene(&scene, size, [1.; 4], false).unwrap();
             let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
             assert_eq!(
@@ -2055,7 +2064,7 @@ fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
             "warm scroll uploaded glyphs at scale={scale}"
         );
         assert_eq!(end.recycled_frames, warm.recycled_frames);
-        assert_eq!(source.view().0.shows, shows, "scroll redeclared the page");
+        assert_eq!(source.view().shows, shows, "scroll redeclared the page");
         assert_eq!(text.cache_entries(), (0, 0), "Parley fallback was used");
     }
 }
@@ -2469,27 +2478,31 @@ fn retired_page_image_sources_are_released_after_resize_and_removal() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
+    use plico_tree::{TreeSource, prelude::*};
+    use std::time::Duration;
+
     struct MotionView {
         moving: bool,
         shows: usize,
     }
-    impl plico_runtime::HostView for MotionView {
-        #[component]
-        fn show(&mut self, cx: &mut UiContext) {
+    impl TreeView for MotionView {
+        fn show(&mut self, ui: &mut Ui<'_>) {
             self.shows += 1;
-            column(cx).absolute(0.3, 0.6).children(|cx| {
-                column(cx)
-                    .translate(if self.moving { 17.5 } else { 0. }, 0.)
-                    .transition(200)
-                    .children(|cx| {
-                        column(cx)
-                            .translate(0., if self.moving { 21.25 } else { 0. })
-                            .transition(200)
-                            .children(|cx| {
-                                text(cx, "Resting glyph phase");
-                            });
-                    });
-            });
+            let motion = Animation::tween(Duration::from_millis(200), Easing::Linear);
+            column()
+                .absolute(18., 9.)
+                .translate(0.3, 0.6)
+                .show(ui, |ui| {
+                    column()
+                        .translate(if self.moving { 17.5 } else { 0. }, 0.)
+                        .show_animated(ui, motion, |ui| {
+                            column()
+                                .translate(0., if self.moving { 21.25 } else { 0. })
+                                .show_animated(ui, motion, |ui| {
+                                    text("Resting glyph phase").show(ui);
+                                });
+                        });
+                });
         }
     }
 
@@ -2497,7 +2510,7 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
     let logical = (240, 96);
     let device = [300, 120];
     let clock = plico::VirtualClock::default();
-    let mut source = Source::with_clock(
+    let mut source = TreeSource::with_clock(
         MotionView {
             moving: false,
             shows: 0,
@@ -2508,7 +2521,7 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, scale).unwrap();
     let mut scene = Scene::new();
-    let sample = |source: &mut Source<MotionView>,
+    let sample = |source: &mut TreeSource<MotionView>,
                   renderer: &mut Renderer,
                   scene: &mut Scene,
                   text: &mut TextContext| {
@@ -2539,8 +2552,8 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
     let glyphs = renderer.text_stats().cached_glyphs;
     let shows = source.view().shows;
 
-    for ms in [29, 61, 107, 153, 200] {
-        clock.set(std::time::Duration::from_millis(ms)).unwrap();
+    for ms in [29, 61, 107, 153, 199] {
+        clock.set(Duration::from_millis(ms)).unwrap();
         let pixels = sample(&mut source, &mut renderer, &mut scene, &mut text);
         let resting = scene
             .flattened()
@@ -2566,15 +2579,17 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
         );
         assert_eq!(renderer.text_stats().cached_glyphs, glyphs);
         assert_eq!(source.view().shows, shows);
+        assert_eq!(source.tree.last_layout_runs(), 0);
         assert_ne!(pixels, previous);
         previous = pixels;
     }
 
-    assert!(!source.has_anim());
+    assert!(source.has_anim());
     source.update(|view| view.moving = false);
     sample(&mut source, &mut renderer, &mut scene, &mut text);
-    clock.set(std::time::Duration::from_millis(400)).unwrap();
+    clock.set(Duration::from_millis(400)).unwrap();
     let returned = sample(&mut source, &mut renderer, &mut scene, &mut text);
+    assert!(!source.has_anim());
     assert!(scene.flattened().commands.iter().any(|command| {
         matches!(command, PaintCommand::Paragraph { request, .. }
             if request.text.as_ref() == "Resting glyph phase")
@@ -2586,53 +2601,62 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn matched_flight_paints_outside_its_parent_clip_and_respects_overlay_order() {
+    use plico_tree::prelude::TreeView;
+    use plico_tree::{prelude as tree, widgets::SharedImage};
+
     struct Flight {
         destination: bool,
-        overlay: ModalState,
+        overlay: bool,
+        shared: SharedImage,
+        image: plico::ImageAsset,
     }
 
-    impl plico_runtime::HostView for Flight {
-        fn theme(&self) -> Theme {
-            Theme::dark()
+    impl TreeView for Flight {
+        fn theme(&self) -> tree::Theme {
+            tree::Theme::dark()
         }
 
-        #[component]
-        fn show(&mut self, cx: &mut UiContext<'_>) {
+        fn show(&mut self, ui: &mut tree::Ui<'_>) {
             let (x, width) = if self.destination {
                 (240., 120.)
             } else {
                 (16., 72.)
             };
-            column(cx)
-                .key(usize::from(self.destination))
-                .absolute(x, 30.)
-                .width(width)
-                .height(50.)
-                .clip(true)
-                .children(|cx| {
-                    column(cx)
-                        .width(width)
-                        .height(50.)
-                        .shared_element("raster-flight", Animation::SMOOTH)
-                        .background(Color::Literal(0xef192a))
-                        .end();
-                });
-            modal(cx, &mut self.overlay)
-                .header(false)
-                .motion(Motion::None)
-                .scrim_opacity(0.65)
-                .children(|cx| {
-                    text(cx, "Modal above the matched element");
-                });
+            tree::column().size_full().show(ui, |ui| {
+                tree::column()
+                    .key(self.destination)
+                    .absolute(x, 30.)
+                    .size(width, 50.)
+                    .clip(true)
+                    .show(ui, |ui| {
+                        tree::image(&self.image)
+                            .size_full()
+                            .cover(true)
+                            .shared_element(&self.shared)
+                            .show(ui);
+                    });
+            });
+            tree::modal("Modal above the matched element", self.overlay).show(ui, |_| {});
         }
     }
 
+    let mut png = Vec::new();
+    image::ImageEncoder::write_image(
+        image::codecs::png::PngEncoder::new(&mut png),
+        &[239, 25, 42, 255],
+        1,
+        1,
+        image::ExtendedColorType::Rgba8,
+    )
+    .unwrap();
     let size = (400, 180);
     let clock = plico::VirtualClock::default();
-    let mut source = Source::with_clock(
+    let mut source = tree::TreeSource::with_clock(
         Flight {
             destination: false,
-            overlay: ModalState::default(),
+            overlay: false,
+            shared: SharedImage::default(),
+            image: plico::ImageAsset::from_bytes(&png),
         },
         clock.clone(),
     );
@@ -2640,7 +2664,7 @@ fn matched_flight_paints_outside_its_parent_clip_and_respects_overlay_order() {
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.).unwrap();
     let mut scene = Scene::new();
-    let mut pixels = |source: &mut Source<Flight>| {
+    let mut pixels = |source: &mut tree::TreeSource<Flight>| {
         source
             .render_frame(&mut scene, &mut text, size, 1.)
             .unwrap();
@@ -2651,7 +2675,10 @@ fn matched_flight_paints_outside_its_parent_clip_and_respects_overlay_order() {
     let sample = |rgba: &[u8], x: usize| rgba[(55 * size.0 as usize + x) * 4];
     let origin = pixels(&mut source);
     assert!(sample(&origin, 40) > 220);
-    source.update(|view| view.destination = true);
+    source.update(|view| {
+        view.shared.retarget(plico::SpringOptions::SMOOTH);
+        view.destination = true;
+    });
     let handoff = pixels(&mut source);
     assert!(sample(&handoff, 40) > 220);
     assert!(sample(&handoff, 265) < 100);
@@ -2662,12 +2689,12 @@ fn matched_flight_paints_outside_its_parent_clip_and_respects_overlay_order() {
     clock.advance(std::time::Duration::from_millis(80)).unwrap();
     let flying = pixels(&mut source);
     let at = (88..230).find(|&x| sample(&flying, x) > 220).unwrap();
-    source.update(|view| view.overlay.open());
+    source.update(|view| view.overlay = true);
     let covered = pixels(&mut source);
     assert!(sample(&covered, at) < 180);
 
     clock.advance(std::time::Duration::from_secs(2)).unwrap();
-    source.update(|view| view.overlay.close());
+    source.update(|view| view.overlay = false);
     let landed = pixels(&mut source);
     assert!(sample(&landed, 265) > 220);
     assert!(sample(&landed, 40) < 100);

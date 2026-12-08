@@ -96,7 +96,7 @@ fn native_window_scroll_reuse_matches_full_pixels() {
                 let full = gpu.capture_rgba(&scene, size, Color::WHITE).unwrap();
                 assert!(pixels == full, "offset {offset}");
             }
-            let mut source = plico_runtime::Source::new(ScrollingCards);
+            let mut source = plico_tree::TreeSource::new(ScrollingCards);
             let mut text = TextContext::new();
             gpu.configure_text(&mut text).unwrap();
             let mut scene = Scene::new();
@@ -191,7 +191,7 @@ fn verify_diagonal_wheel(gpu: &mut WgpuWindow, size: [u32; 2]) {
     let mut text = TextContext::new();
     gpu.configure_text(&mut text).unwrap();
     let mut scene = Scene::new();
-    let mut source = plico_runtime::Source::new(HorizontalCards {
+    let mut source = plico_tree::TreeSource::new(HorizontalCards {
         direction: plico::Direction::Ltr,
         vertical: true,
     });

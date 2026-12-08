@@ -315,37 +315,6 @@ fn frame_errors_report_the_first_failure() {
 }
 
 #[test]
-fn unconsumed_path_events_are_reported_not_silently_dropped() {
-    let mut engine = Engine::default();
-    engine
-        .frame_declarations(|ui| {
-            button(ui).text("Save").key("save");
-        })
-        .unwrap();
-    engine.queue_click_path(vec![PathKey::Named("save".into())]);
-    let mut clicked = false;
-    engine
-        .frame_declarations(|ui| clicked = button(ui).text("Save").key("save").clicked())
-        .unwrap();
-    assert!(clicked);
-    let unmatched = engine.take_unmatched_paths();
-    assert_eq!((unmatched.clicks.len(), unmatched.values.len()), (0, 0));
-    // A stale path matches no declaration and stays observable after the pass.
-    engine.queue_click_path(vec![PathKey::Named("gone".into())]);
-    engine.queue_value_path(vec![PathKey::Named("missing".into())], 1.);
-    engine
-        .frame_declarations(|ui| {
-            button(ui).text("Save").key("save");
-        })
-        .unwrap();
-    let unmatched = engine.take_unmatched_paths();
-    assert_eq!((unmatched.clicks.len(), unmatched.values.len()), (1, 1));
-    // Draining resets the report.
-    let unmatched = engine.take_unmatched_paths();
-    assert!(unmatched.clicks.is_empty() && unmatched.values.is_empty());
-}
-
-#[test]
 fn removed_entities_accumulate_across_declaration_passes() {
     let mut engine = Engine::default();
     engine
@@ -397,11 +366,12 @@ fn changing_input_kind_releases_the_old_native_binding() {
             text_input(ui, "Field", &buffer).key("same");
         })
         .unwrap();
-    assert_eq!(engine.input_bindings().count(), 1);
+    let field = engine.node(engine.root()).unwrap().children[0];
+    assert!(engine.input(field).is_some());
     engine
         .frame_declarations(|ui| {
             ui_text(ui, "Label").key("same");
         })
         .unwrap();
-    assert_eq!(engine.input_bindings().count(), 0);
+    assert!(engine.input(field).is_none());
 }

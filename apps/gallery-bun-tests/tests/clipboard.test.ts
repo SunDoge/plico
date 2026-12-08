@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { target } from "./fixtures";
 
 const field = target("textbox", "Project name");
 
 test("keyboard copy, cut and paste use this window's clipboard", () => {
-  const ui = mountPreview("text-input");
-  const other = mountPreview("text-input");
+  const ui = mountRetainedPreview("text-input");
+  const other = mountRetainedPreview("text-input");
   ui.focus(field);
   ui.key("a", ["primary"]);
   ui.typeText("手紙 📝");
@@ -24,7 +24,7 @@ test("keyboard copy, cut and paste use this window's clipboard", () => {
 });
 
 test("the native input menu copies, cuts and pastes using the same clipboard as shortcuts", () => {
-  const ui = mountPreview("text-input");
+  const ui = mountRetainedPreview("text-input");
   ui.focus(field);
   ui.key("a", ["primary"]);
   ui.typeText("selection");
@@ -44,7 +44,7 @@ test("the native input menu copies, cuts and pastes using the same clipboard as 
 });
 
 test("rich clipboard data is snapshotted and a plain copy replaces all representations", () => {
-  const ui = mountPreview("text-input");
+  const ui = mountRetainedPreview("text-input");
   const bytes = new Uint8Array([0, 255]);
   const data = {
     text: "plain", html: "<b>plain</b>",
@@ -65,4 +65,17 @@ test("rich clipboard data is snapshotted and a plain copy replaces all represent
   ui.key("a", ["primary"]);
   ui.key("c", ["primary"]);
   expect(ui.clipboardData()).toEqual({text: "plain"});
+});
+
+test("a native paste choice is ignored after the captured text selection changes", () => {
+  const ui = mountRetainedPreview("text-input");
+  ui.focus(field);
+  ui.key("a", ["primary"]);
+  ui.setClipboard("replacement");
+  ui.key("ContextMenu");
+  expect(ui.menu()).toContain("Paste");
+  ui.key("Home");
+  ui.chooseMenuItem(["Paste"]);
+  expect(ui.control(field).value).toBe("Plico");
+  expect(ui.menu()).toBeNull();
 });

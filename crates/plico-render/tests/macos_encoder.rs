@@ -1,6 +1,7 @@
 #![cfg(target_os = "macos")]
-use plico::{Color, prelude::column};
+use plico::Color;
 use plico_render::{Codec, Composition, Encoder, Sound, VideoOptions, video};
+use plico_tree::widgets::column;
 use std::{path::Path, process::Command, sync::Arc};
 
 fn run(tool: &str, args: &[&str], path: &Path, rest: &[&str]) -> Vec<u8> {
@@ -63,15 +64,15 @@ fn system_exports_h264_hevc_prores_hq_and_prores4444_with_frame_timing_and_audio
             if audio && f.index >= 6 {
                 f.audio(&tone, Default::default());
             }
-            column(cx)
-                .width_percent(100.)
-                .height_percent(100.)
+            column()
+                .width_full()
+                .height_full()
                 .background(if f.index < 6 {
                     Color::rgba(255, 0, 0, if alpha { 128 } else { 255 })
                 } else {
                     Color::rgba(0, 0, 255, 255)
                 })
-                .end();
+                .show(cx, |_| {});
         })
         .fps(30000. / 1001.)
         .transparent(alpha);

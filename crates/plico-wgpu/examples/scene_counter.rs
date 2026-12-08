@@ -1,53 +1,52 @@
 //! Real Plico declarations -> runtime/Taffy -> shared Scene -> wgpu, without Vello replay.
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 mod demo {
+    use ::image::{self, ImageEncoder};
     use plico::ImageAsset;
-    use plico::prelude::*;
     use plico_renderer::{FrameSource, Scene, TextContext};
-    use plico_runtime::{NativeView, Source};
+    use plico_tree::prelude::*;
     use plico_wgpu::Renderer;
     struct Counter {
         count: i32,
         image: ImageAsset,
     }
-    impl plico::View for Counter {
-        fn theme(&self) -> Theme {
-            Theme::light()
-        }
-        fn show(&mut self, cx: &mut UiContext<'_>) {
-            content(cx, &mut self.count, &self.image);
+    impl TreeView for Counter {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            content(ui, &mut self.count, &self.image);
         }
     }
+
     #[component]
     #[rustfmt::skip]
-    fn content(cx: &mut UiContext<'_>, count: &mut i32, asset: &ImageAsset) {
-        column(cx).width_percent(100.).height_percent(100.).padding(32).gap(18).background(Color::Surface) + |cx| {
-            row(cx).gap(14).align(Align::Center) + |cx| {
-                avatar(cx).image(asset).size(48.);
-                text(cx, "Plico / wgpu").font_size(26).weight(600);
-                svg_source(cx, r##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="14" fill="#dcfce7"/><path d="M9 16l5 5 10-11" fill="none" stroke="#15803d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>"##
-                    .into()).size(32., 32.);
-            };
-            text(cx, "Immediate declarations · Taffy layout · system text").font_size(14).color(Color::Muted);
-            column(cx).padding(24).gap(16).radius(12.).background(Color::Panel).border(1., Color::Border)
-                .opacity(0.94) + |cx|
-            {
-                text(cx, "A normal Plico component").font_size(18).weight(600);
-                text!(cx, "Count: {}", count).font_size(32);
-                text(cx, "中文与日本語の文字 · café · 👩‍💻").font_size(14);
-                row(cx).gap(10) + |cx| {
-                    if button(cx).text("Increment").primary().clicked() {
-                        *count += 1;
-                    }
-                    if button(cx).text("Reset").ghost().clicked() {
-                        *count = 0;
-                    }
-                };
-            };
-        };
+    fn content(ui: &mut Ui<'_>, count: &mut i32, asset: &ImageAsset) {
+        column().size_full().padding(32.).gap(18.).background(Color::Surface).show(ui, |ui| {
+            row().gap(14.).align(Align::Center).show(ui, |ui| {
+                avatar("Sample avatar").image(asset).size(48.).show(ui);
+                text("Plico / wgpu").font_size(26.).weight(600).show(ui);
+                svg_source(r##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="14" fill="#dcfce7"/><path d="M9 16l5 5 10-11" fill="none" stroke="#15803d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>"##)
+                    .size(32., 32.).show(ui);
+            });
+            text("Owned builders · retained Tree · system text").font_size(14.).color(Color::Muted).show(ui);
+            column().padding(24.).gap(16.).radius(12.).background(Color::Panel).border(1., Color::Border).opacity(0.94)
+                .show(ui, |ui| {
+                    text("A normal Plico component").font_size(18.).weight(600).show(ui);
+                    text_fmt(format_args!("Count: {count}")).font_size(32.).show(ui);
+                    text("中文与日本語の文字 · café · 👩‍💻").font_family("Noto Sans, Noto Sans CJK SC, sans-serif").font_size(14.)
+                        .show(ui);
+                    row().gap(10.).show(ui, |ui| {
+                        if button("Increment").primary().show(ui).clicked() {
+                            *count += 1;
+                            ui.request_rebuild();
+                        }
+                        if button("Reset").ghost().show(ui).clicked() {
+                            *count = 0;
+                            ui.request_rebuild();
+                        }
+                    });
+                });
+        });
     }
     fn sample_image() -> Result<ImageAsset, Box<dyn std::error::Error>> {
-        use image::ImageEncoder;
         let pixels = image::RgbaImage::from_fn(96, 96, |x, y| {
             let ring = ((x as f32 - 48.).hypot(y as f32 - 48.) / 12.) as u32 % 2;
             image::Rgba([
@@ -73,19 +72,18 @@ mod demo {
         for scale in [1., 1.25, 1.5, 2.] {
             let mut text = TextContext::new();
             renderer.configure_text(&mut text, scale)?;
-            let mut source = Source::with_clock(
-                NativeView(Counter {
+            let mut source = TreeSource::with_clock(
+                Counter {
                     count: 0,
                     image: sample_image()?,
-                }),
+                },
                 plico::VirtualClock::default(),
-            )
-            .with_font_family("Noto Sans, Noto Sans CJK SC, sans-serif");
+            );
             for count in [0, 42] {
-                source.update(|v| v.0.count = count);
+                source.update(|v| v.count = count);
                 let mut scene = Scene::new();
                 source
-                    .try_build_and_paint(&mut scene, &mut text, 620, 410, scale)
+                    .render_frame(&mut scene, &mut text, (620, 410), scale)
                     .map_err(|error| format!("source failed: {error}"))?;
                 if let Some(error) = text.take_native_paragraph_error() {
                     return Err(error.into());

@@ -6,10 +6,9 @@
 
 use std::any::TypeId;
 use std::hash::Hash;
-use std::panic::Location;
 
 use crate::{
-    key::{Key, NodeId},
+    key::{ChildIdentity, Key, NodeId},
     style::{FrameTime, Theme},
     tree::{PassThroughWidget, TreeInner},
     widget::{Widget, WidgetSpec},
@@ -17,9 +16,17 @@ use crate::{
 
 struct ParentFrame {
     parent: NodeId,
+    component: Option<Key>,
+    implicit_index: usize,
     cursor: usize,
     new_children: Vec<(Key, NodeId)>,
     fast_path: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct LabelStyle {
+    pub(crate) font_size: f32,
+    pub(crate) color: crate::Color,
 }
 
 /// Minimal immediate tree-building cursor.
@@ -27,7 +34,10 @@ pub struct Ui<'t> {
     pub(crate) tree: &'t mut TreeInner,
     theme: &'t Theme,
     time: FrameTime,
-    parent: NodeId,
+    pub(crate) parent: NodeId,
+    pub(crate) label_style: LabelStyle,
+    pub(crate) component: Option<Key>,
+    implicit_index: usize,
     cursor: usize,
     new_children: Vec<(Key, NodeId)>,
     fast_path: bool,
@@ -42,14 +52,24 @@ impl<'t> Ui<'t> {
         mut scratch: Vec<(Key, NodeId)>,
     ) -> Self {
         scratch.clear();
+        tree.visibility.begin(parent);
+        tree.scoped_shortcuts.remove(&parent);
+        tree.accessibility.remove(parent);
+        let fast_path = !std::mem::take(&mut tree.pod_mut(parent).duplicate_children);
         Self {
             tree,
             theme,
             time,
             parent,
+            label_style: LabelStyle {
+                font_size: f32::from(theme.metrics.font_size),
+                color: crate::Color::Foreground,
+            },
+            component: None,
+            implicit_index: 0,
             cursor: 0,
             new_children: scratch,
-            fast_path: true,
+            fast_path,
         }
     }
 
@@ -57,6 +77,33 @@ impl<'t> Ui<'t> {
     #[inline]
     pub fn theme(&self) -> &Theme {
         self.theme
+    }
+
+    /// Apply label defaults during a container's child declarations.
+    pub(crate) fn with_label_style<R>(
+        &mut self,
+        style: LabelStyle,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> R {
+        let previous = std::mem::replace(&mut self.label_style, style);
+        let result = children(self);
+        self.label_style = previous;
+        result
+    }
+
+    /// Accessibility settings supplied by the current window or browser.
+    pub fn display_preferences(&self) -> plico::DisplayPreferences {
+        self.tree.display_preferences
+    }
+
+    /// Whether the host has hidden or occluded the current window.
+    pub fn window_occluded(&self) -> bool {
+        self.tree.window_occluded
+    }
+
+    /// Logical insets covered by system bars, cutouts, or the keyboard.
+    pub fn safe_area(&self) -> plico::Edges<f32> {
+        self.tree.safe_area
     }
 
     /// Injected deterministic frame clock.
@@ -83,10 +130,112 @@ impl<'t> Ui<'t> {
         self.tree.viewport.width
     }
 
+    /// Request the offset of the scroll container whose content is being declared.
+    /// The offset is clamped against the layout of the newly declared content.
+    pub fn scroll_content_to(&mut self, offset: f32) {
+        if offset.is_finite()
+            && let Some(scroll) = self.current_widget_mut::<crate::widgets::ScrollWidget>()
+        {
+            scroll.request_offset(offset);
+            self.tree.mark_dirty(
+                self.parent,
+                crate::DirtyFlags::LAYOUT | crate::DirtyFlags::PAINT,
+            );
+        }
+    }
+
+    /// Drain cross-axis wheel movement as (viewport fraction, logical pixels).
+    pub fn take_cross_scroll(&mut self, id: NodeId) -> Vec<(f32, f32)> {
+        if self.tree.get_pod(id).is_none() {
+            return Vec::new();
+        }
+        self.tree
+            .pod_mut(id)
+            .widget
+            .as_deref_mut()
+            .and_then(|widget| {
+                widget
+                    .as_any_mut()
+                    .downcast_mut::<crate::widgets::ScrollWidget>()
+            })
+            .map_or_else(Vec::new, crate::widgets::ScrollWidget::take_cross_scroll)
+    }
+
+    /// Register this container's shortcuts. The nearest matching focus
+    /// ancestor receives the activation after the focused widget has handled input.
+    /// Call once per container with all bindings.
+    pub fn scoped_shortcuts(
+        &mut self,
+        bindings: &'static [plico::Shortcut],
+    ) -> Option<plico::Shortcut> {
+        if !bindings.is_empty() {
+            self.tree.scoped_shortcuts.insert(self.parent, bindings);
+        }
+        let (owner, binding) = self.tree.pending_shortcut?;
+        if owner != self.parent {
+            return None;
+        }
+        self.tree.pending_shortcut = None;
+        bindings.contains(&binding).then_some(binding)
+    }
+
+    /// Observe how much of the current container is visible. Zero requires
+    /// positive overlap. Margins expand the window and enclosing scrollports.
+    /// The first declaration reads false until layout resolves visibility.
+    pub fn in_view(&mut self, amount: f32, margin: crate::Edges<f32>) -> bool {
+        self.tree.visibility.observe(self.parent, amount, margin)
+    }
+
+    /// Ask the host to open an HTTP, HTTPS, or mailto destination.
+    pub fn open_url(&mut self, url: String) -> bool {
+        if plico_renderer::platform::allowed_external_url(&url).is_none() {
+            return false;
+        }
+        self.tree.pending_urls.push_back(url);
+        true
+    }
+
+    /// Queue a polite accessibility announcement for the host.
+    pub fn announce(&mut self, text: impl Into<String>) {
+        self.tree.announcements.push(text.into());
+    }
+
+    /// Observe the window-space bounds of retained nodes after layout.
+    /// Return true if the observed geometry changes the declaration.
+    pub fn observe_layout(
+        &mut self,
+        observe: impl Fn(&dyn Fn(NodeId) -> Option<kurbo::Rect>) -> bool + 'static,
+    ) {
+        self.tree
+            .layout_observers
+            .push(Box::new(move |tree| observe(&|id| tree.rect_of(id))));
+    }
+
+    /// Run another declaration pass after a local state transition.
+    pub fn request_rebuild(&mut self) {
+        self.tree.declaration_requested = true;
+    }
+
     /// Request another animation frame from the host.
     #[inline]
     pub fn request_animation_frame(&mut self) {
+        self.track_animation();
+        self.request_untracked_animation_frame();
+    }
+
+    fn track_animation(&mut self) {
+        if self.tree.animation_owners.last() != Some(&self.parent) {
+            self.tree.animation_owners.push(self.parent);
+        }
+    }
+
+    pub(crate) fn request_untracked_animation_frame(&mut self) {
         self.tree.animation_requested = true;
+    }
+
+    fn request_animation_frame_at(&mut self, at: std::time::Duration) {
+        self.track_animation();
+        self.request_rebuild_at(at);
     }
 
     /// Request a rebuild at or after the given monotonic timestamp.
@@ -96,6 +245,20 @@ impl<'t> Ui<'t> {
             Some(existing) => existing.min(at),
             None => at,
         });
+    }
+
+    /// Resolve the inherited catalog, with English as the default.
+    pub fn localizer(&self) -> &dyn plico::Localizer {
+        if let Some(localizer) = self.env::<std::rc::Rc<dyn plico::Localizer>>() {
+            localizer.as_ref()
+        } else {
+            plico::english()
+        }
+    }
+
+    /// Resolve an application string in the current locale.
+    pub fn tr(&self, id: &str, fallback: &'static str) -> std::borrow::Cow<'_, str> {
+        self.localizer().text(id, fallback)
     }
 
     /// Read a typed environment value provided by an enclosing [`Ui::provide`].
@@ -112,10 +275,37 @@ impl<'t> Ui<'t> {
         result
     }
 
-    /// Create an isolated identity scope at the caller's source location.
-    #[track_caller]
+    /// Mount a component under the statically generated call-site key.
+    #[doc(hidden)]
+    pub fn __mount_component<C: crate::Component>(
+        &mut self,
+        component: C,
+        site: u64,
+    ) -> C::Response {
+        self.__with_component_site(site, |ui| component.show(ui))
+    }
+
+    /// Run declarations under a macro-generated identity, without adding a parent node.
+    #[doc(hidden)]
+    #[inline]
+    pub fn __with_component_site<R>(
+        &mut self,
+        site: u64,
+        declare: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let previous = self.component;
+        let previous_index = std::mem::take(&mut self.implicit_index);
+        self.component =
+            Some(previous.map_or_else(|| Key::generated(site), |parent| Key::of((parent, site))));
+        let result = declare(self);
+        self.component = previous;
+        self.implicit_index = previous_index;
+        result
+    }
+
+    /// Create an isolated identity scope.
     pub fn scope<R>(&mut self, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
-        let key = Key::caller(Location::caller());
+        let key = self.next_implicit_key();
         let id = self.reconcile_passthrough(key, PassThroughWidget::scope);
         self.with_parent(id, body)
     }
@@ -128,45 +318,63 @@ impl<'t> Ui<'t> {
     }
 
     /// True O(1) hierarchical memoization: when `dep` equals the previous frame's
-    /// dependency, neither `body` nor any retained descendant is visited.
-    #[track_caller]
+    /// dependency and the inherited label style is unchanged, neither `body` nor
+    /// any retained descendant is visited.
     pub fn memo<D: PartialEq + 'static>(&mut self, dep: D, body: impl FnOnce(&mut Ui<'_>)) {
-        let key = Key::caller(Location::caller());
+        let key = self.next_implicit_key();
         let id = self.next_child(key, TypeId::of::<PassThroughWidget>(), || {
             Box::new(PassThroughWidget::scope())
         });
+        let generation = self.tree.memo_generation;
         let hit = self
             .tree
             .pod(id)
             .widget
             .as_deref()
             .and_then(|w| w.as_any().downcast_ref::<PassThroughWidget>())
-            .is_some_and(|m| {
-                m.dep_type == Some(TypeId::of::<D>())
-                    && m.dep.as_deref().and_then(|d| d.downcast_ref::<D>()) == Some(&dep)
+            .and_then(|scope| scope.dep.as_deref())
+            .and_then(|value| value.downcast_ref::<(LabelStyle, u64, D)>())
+            .is_some_and(|(style, cached_generation, value)| {
+                *cached_generation == generation && *style == self.label_style && *value == dep
             });
-        if hit {
+        if hit
+            && !self
+                .tree
+                .pending_shortcut
+                .is_some_and(|(owner, _)| self.tree.contains_node(id, owner))
+            && !self
+                .tree
+                .pending_inline_event
+                .is_some_and(|owner| self.tree.contains_node(id, owner))
+            && !self
+                .tree
+                .tooltips
+                .changed_preview_anchors()
+                .into_iter()
+                .flatten()
+                .any(|anchor| {
+                    self.tree.get_pod(anchor).is_some() && self.tree.contains_node(id, anchor)
+                })
+        {
             return;
         }
         if let Some(w) = self.tree.pod_mut(id).widget.as_deref_mut()
             && let Some(m) = w.as_any_mut().downcast_mut::<PassThroughWidget>()
         {
-            m.dep_type = Some(TypeId::of::<D>());
-            m.dep = Some(Box::new(dep));
+            m.dep = Some(Box::new((self.label_style, generation, dep)));
         }
         self.with_parent(id, body);
     }
 
     /// Component-local state retained on the node and automatically freed on unmount.
     /// Zero `Rc<RefCell>`: borrows `&mut L` directly alongside `&mut Ui`.
-    #[track_caller]
     pub fn local<L: 'static, R>(
         &mut self,
         init: impl FnOnce() -> L,
         body: impl FnOnce(&mut L, &mut Ui<'_>) -> R,
     ) -> R {
         let mut init = Some(init);
-        let key = Key::caller(Location::caller());
+        let key = self.next_implicit_key();
         let id = self.next_child(key, TypeId::of::<PassThroughWidget>(), || {
             Box::new(PassThroughWidget::local((init.take().unwrap())()))
         });
@@ -198,29 +406,133 @@ impl<'t> Ui<'t> {
         result
     }
 
-    /// Mount or update an open leaf [`WidgetSpec`] at the caller's site (or explicit key).
-    #[track_caller]
+    /// Mount component-local state with a handle for background notifications.
+    /// The handle stops requesting frames when this call site unmounts.
+    pub fn local_async<L: 'static, R>(
+        &mut self,
+        init: impl FnOnce(crate::RebuildHandle) -> L,
+        body: impl FnOnce(&mut L, &mut Ui<'_>) -> R,
+    ) -> R {
+        self.local(
+            || {
+                (
+                    std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                    None,
+                )
+            },
+            |(mount, value), ui| {
+                let value = value.get_or_insert_with(|| {
+                    init(crate::RebuildHandle::new(&ui.tree.rebuild_inbox, mount))
+                });
+                body(value, ui)
+            },
+        )
+    }
+
+    pub(crate) fn first_child(&self) -> Option<NodeId> {
+        self.tree
+            .pod(self.parent)
+            .children
+            .first()
+            .map(|&(_, id)| id)
+    }
+
+    pub(crate) fn has_declared_sibling(&self) -> bool {
+        self.cursor != 0
+    }
+
+    /// Mount or update an open leaf [`WidgetSpec`] using its explicit or implicit key.
     pub fn widget<S: WidgetSpec>(&mut self, spec: S) -> (NodeId, S::Response) {
-        let caller = Location::caller();
-        let key = spec.explicit_key().unwrap_or_else(|| Key::caller(caller));
+        let key = spec
+            .explicit_key()
+            .unwrap_or_else(|| self.next_implicit_key());
         self.reconcile_spec(key, spec)
     }
 
     /// Mount or update an open container [`WidgetSpec`] and declare its children.
-    #[track_caller]
     pub fn container<S: WidgetSpec, R>(
         &mut self,
         spec: S,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> (NodeId, S::Response, R) {
-        let caller = Location::caller();
-        let key = spec.explicit_key().unwrap_or_else(|| Key::caller(caller));
-        let (id, response) = self.reconcile_spec(key, spec);
+        let (id, response) = self.widget(spec);
         let inner = self.with_parent(id, children);
         (id, response, inner)
     }
 
-    /// Query whether a retained widget currently owns hover/focus.
+    /// Attach a delayed text tooltip and its accessible description to an existing node.
+    /// An empty message removes the attachment.
+    pub fn tooltip(&mut self, anchor: NodeId, message: &str) {
+        if self.tree.get_pod(anchor).is_some() {
+            self.tree.tooltips.attach(anchor, message, None);
+        }
+    }
+
+    /// Attach a tooltip that sizes itself to the supplied content.
+    /// The closure runs only while the tooltip is visible.
+    pub fn tooltip_content(
+        &mut self,
+        anchor: NodeId,
+        description: &str,
+        content: impl FnOnce(&mut Ui<'_>),
+    ) {
+        if self.tree.get_pod(anchor).is_none() {
+            return;
+        }
+        self.tree.tooltips.attach(
+            anchor,
+            description,
+            Some(crate::tooltip::TooltipPlacement::AboveOrBelow),
+        );
+        if self.tooltip_open(anchor) {
+            self.tooltip_layer(anchor, |ui| {
+                crate::widgets::column()
+                    .align(crate::Align::Start)
+                    .show(ui, content);
+            });
+        }
+    }
+
+    /// Whether a custom tooltip is open. This changes on hover, keyboard
+    /// focus, Escape, or activation, and schedules a declaration.
+    pub fn tooltip_open(&self, anchor: NodeId) -> bool {
+        self.tree.tooltips.shown_custom() == Some((anchor, None))
+    }
+
+    /// Draw the custom tooltip in window coordinates, above scroll clips.
+    /// The layer is transparent to input and accessibility. Keep declaring it
+    /// while exit artwork is visible, even after [`Self::tooltip_open`] is false.
+    pub fn tooltip_layer(&mut self, anchor: NodeId, children: impl FnOnce(&mut Ui<'_>)) {
+        if let Some(placement) = self.tree.tooltips.custom_placement(anchor) {
+            self.container(crate::tooltip::TooltipLayer { anchor, placement }, children);
+        }
+    }
+
+    /// Latest pointer position in window coordinates, or `None` after it leaves.
+    pub fn pointer_position(&self) -> Option<kurbo::Point> {
+        self.tree.pointer_position()
+    }
+
+    /// Read another node's last window-space layout. Returns `None` if it has
+    /// not been laid out, was removed, or belongs to another tree.
+    pub fn rect_of(&self, id: NodeId) -> Option<kurbo::Rect> {
+        self.tree.rect_of(id)
+    }
+
+    pub(crate) fn current_widget_mut<W: Widget>(&mut self) -> Option<&mut W> {
+        self.tree
+            .pod_mut(self.parent)
+            .widget
+            .as_deref_mut()?
+            .as_any_mut()
+            .downcast_mut()
+    }
+
+    #[inline]
+    pub fn current_pressed(&self) -> bool {
+        self.tree.pressed == Some(self.parent)
+    }
+
     #[inline]
     pub fn is_hovered(&self, id: NodeId) -> bool {
         self.tree.hovered == Some(id)
@@ -231,9 +543,135 @@ impl<'t> Ui<'t> {
         self.tree.focused == Some(id)
     }
 
+    /// Ask ancestor scroll containers to reveal a declared node after layout.
+    pub fn reveal_in_scroll(&mut self, id: NodeId) {
+        self.tree.scroll_reveal = self.tree.get_pod(id).map(|_| (id, None));
+    }
+
+    /// Reveal a vertical interval measured from the top of a declared node.
+    pub fn reveal_in_scroll_region(&mut self, id: NodeId, vertical: [f32; 2]) {
+        if vertical[0].is_finite() && vertical[1].is_finite() && vertical[0] <= vertical[1] {
+            self.tree.scroll_reveal = self.tree.get_pod(id).map(|_| (id, Some(vertical)));
+        }
+    }
+
+    /// Move keyboard focus to a mounted, focusable node and reveal it in its scroll container.
+    pub fn request_focus(&mut self, id: NodeId) {
+        if self
+            .tree
+            .get_pod(id)
+            .and_then(|pod| pod.widget.as_deref())
+            .is_some_and(Widget::focusable)
+            && !self.tree.is_inert(id)
+            && self.tree.in_active_modal(id)
+        {
+            self.tree.focus_with_reveal(id);
+        }
+    }
+
     #[inline]
     pub(crate) fn set_focus(&mut self, id: NodeId) {
-        self.tree.focused = Some(id);
+        self.tree.focus_with_reveal(id);
+    }
+
+    /// Sample a call-site scoped sequence on the host frame clock. Changing
+    /// `options.run` replays it from the current sample.
+    pub fn keyframes(
+        &mut self,
+        frames: &[plico::Keyframe],
+        options: plico::KeyframeOptions,
+    ) -> f32 {
+        use plico::KeyframePlayback;
+        let now = self.now();
+        let reduced = self.display_preferences().reduce_motion;
+        self.local(
+            || KeyframePlayback::begin(now, frames, options),
+            |playback, ui| {
+                let (value, deadline) = playback.update(now, frames, options, reduced);
+                match deadline {
+                    Some(at) if at > now => ui.request_animation_frame_at(at),
+                    Some(_) => ui.request_animation_frame(),
+                    None => {}
+                }
+                value
+            },
+        )
+    }
+
+    /// Animate a declaration or layout value toward `target` with a curve, spring, or delay.
+    pub fn animate_to(&mut self, target: f32, animation: plico::Animation) -> f32 {
+        self.animate_channel(None, target, animation)
+    }
+
+    /// Animate an item identified by a business key at this declaration site.
+    pub fn animate_to_keyed(
+        &mut self,
+        key: impl Hash,
+        target: f32,
+        animation: plico::Animation,
+    ) -> f32 {
+        self.animate_channel(Some(Key::of(("animation", key))), target, animation)
+    }
+
+    fn animate_channel(
+        &mut self,
+        key: Option<Key>,
+        target: f32,
+        animation: plico::Animation,
+    ) -> f32 {
+        assert!(target.is_finite(), "animation target must be finite");
+        animation.validate();
+        let now = self.now();
+        let reduced = self.display_preferences().reduce_motion;
+        let (_, (value, active)) = self.widget(AnimateChannelSpec {
+            key,
+            target,
+            animation,
+            now,
+            reduced,
+        });
+        if active {
+            self.request_animation_frame();
+        }
+        value
+    }
+
+    /// Animate ordered business keys and their extents on one axis, keeping
+    /// removed items mounted until their exit animation completes.
+    pub fn animated_list<K: Copy + Eq + Hash + 'static, R>(
+        &mut self,
+        targets: impl IntoIterator<Item = (K, f32)>,
+        animation: plico::Animation,
+        build: impl FnOnce(&mut Ui<'_>, f32, &[plico::ListItemFrame<K>]) -> R,
+    ) -> R {
+        animation.validate();
+        let now = self.now();
+        let reduced = self.display_preferences().reduce_motion;
+        self.local(plico::ListState::<K>::default, |state, ui| {
+            let (extent, active) = state.sample(targets, now, animation, reduced);
+            if active {
+                ui.request_animation_frame();
+            }
+            build(ui, extent, state.frames())
+        })
+    }
+
+    /// Run a coordinated multi-track timeline playhead on the injected frame clock.
+    pub fn timeline<R>(
+        &mut self,
+        options: plico::TimelineOptions,
+        build: impl FnOnce(&mut Ui<'_>, &mut plico::TimelinePass<'_>) -> R,
+    ) -> R {
+        let now = self.now();
+        let reduced = self.display_preferences().reduce_motion;
+        self.local(plico::TimelinePlayhead::default, |playhead, ui| {
+            let mut pass = playhead.begin(options, now, reduced);
+            let result = build(ui, &mut pass);
+            if pass.needs_animation_frame() {
+                ui.request_animation_frame();
+            }
+            result
+        })
     }
 
     /// Reusable formatting buffer for zero-allocation `fmt!` text.
@@ -251,18 +689,30 @@ impl<'t> Ui<'t> {
         key: Key,
         make: impl FnOnce() -> PassThroughWidget,
     ) -> NodeId {
+        let identity = ChildIdentity::new(key, self.component);
         let ty = TypeId::of::<PassThroughWidget>();
-        if let Some(id) = self.prepare_slot(key, ty) {
+        if let Some(id) = self.prepare_slot(identity, ty) {
             id
         } else {
-            self.commit_new_slot(key, ty, Box::new(make()))
+            self.commit_new_slot(identity, ty, Box::new(make()))
         }
     }
 
     #[inline]
     fn reconcile_spec<S: WidgetSpec>(&mut self, key: Key, spec: S) -> (NodeId, S::Response) {
+        let identity = ChildIdentity::new(key, self.component);
         let target_type = TypeId::of::<S::Widget>();
-        if let Some(id) = self.prepare_slot(key, target_type) {
+        if let Some(id) = self.prepare_slot(identity, target_type) {
+            let animation = spec.style_animation();
+            let previous = if animation.is_some() {
+                self.tree.begin_style_update(id)
+            } else {
+                if self.tree.pod(id).style_motion_active {
+                    self.tree.style_motions.remove(&id);
+                    self.tree.pod_mut(id).style_motion_active = false;
+                }
+                None
+            };
             let pod = self.tree.pod_mut(id);
             let widget = pod
                 .widget
@@ -271,32 +721,64 @@ impl<'t> Ui<'t> {
                 .as_any_mut()
                 .downcast_mut::<S::Widget>()
                 .expect("widget type matches");
-            let (dirty, response) = spec.update(widget);
+            let (mut dirty, response) = spec.update(widget);
+            if let Some((previous, animation)) = previous.zip(animation) {
+                dirty |= self.tree.finish_style_update(
+                    id,
+                    previous,
+                    animation,
+                    self.time.now,
+                    self.theme,
+                );
+            }
             if !dirty.is_empty() {
                 self.tree.mark_dirty(id, dirty);
             }
             return (id, response);
         }
         let (widget, response) = spec.mount();
-        let id = self.commit_new_slot(key, target_type, Box::new(widget));
+        let id = self.commit_new_slot(identity, target_type, Box::new(widget));
         (id, response)
+    }
+
+    #[inline]
+    fn next_implicit_key(&mut self) -> Key {
+        let key = Key::pos(self.implicit_index);
+        self.implicit_index += 1;
+        key
     }
 
     /// Non-generic child slot lookup & slow-path reuse (avoids monomorphizing
     /// reconciliation logic per `WidgetSpec` type).
-    fn prepare_slot(&mut self, key: Key, target_type: TypeId) -> Option<NodeId> {
+    fn prepare_slot(&mut self, identity: ChildIdentity, target_type: TypeId) -> Option<NodeId> {
         self.tree.visited += 1;
         let idx = self.cursor;
         self.cursor += 1;
 
         if self.fast_path {
             let parent = self.tree.pod(self.parent);
-            if let Some(&(existing_key, existing_id)) = parent.children.get(idx)
-                && existing_key == key
-                && self.tree.pod(existing_id).widget_type == target_type
+            if let Some(&(key, id)) = parent.children.get(idx)
+                && key == identity.key
+                && let pod = self.tree.pod(id)
+                && pod.scope == identity.scope
+                && pod.widget_type == target_type
             {
-                return Some(existing_id);
+                return Some(id);
             }
+        }
+
+        self.prepare_slot_slow(identity, target_type, idx)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn prepare_slot_slow(
+        &mut self,
+        identity: ChildIdentity,
+        target_type: TypeId,
+        idx: usize,
+    ) -> Option<NodeId> {
+        if self.fast_path {
             self.fast_path = false;
             self.new_children.clear();
             let parent = self.tree.pod_mut(self.parent);
@@ -304,22 +786,35 @@ impl<'t> Ui<'t> {
             parent.children.drain(..idx);
         }
 
-        if self.new_children.iter().any(|(k, _)| *k == key) {
+        let matches = |tree: &TreeInner, (key, id): &(Key, NodeId)| {
+            *key == identity.key && tree.pod(*id).scope == identity.scope
+        };
+        if let Some(&(_, prior)) = self
+            .new_children
+            .iter()
+            .find(|entry| matches(self.tree, entry))
+        {
             self.tree.duplicate_keys += 1;
+            self.tree.pod_mut(self.parent).duplicate_children = true;
+            if self.tree.first_duplicate.is_none() {
+                let widget = self.tree.pod(prior).widget.as_deref();
+                let kind = widget.map_or("unknown widget", Widget::inspection_type);
+                self.tree.first_duplicate = Some((self.parent, identity.encoded_key(), kind));
+            }
         }
 
-        let reused = {
-            let parent = self.tree.pod_mut(self.parent);
-            parent
-                .children
-                .iter()
-                .position(|(k, _)| *k == key)
-                .map(|pos| parent.children.swap_remove(pos).1)
-        };
+        let position = self
+            .tree
+            .pod(self.parent)
+            .children
+            .iter()
+            .position(|entry| matches(self.tree, entry));
+        let reused =
+            position.map(|index| self.tree.pod_mut(self.parent).children.swap_remove(index).1);
 
         if let Some(id) = reused {
             if self.tree.pod(id).widget_type == target_type {
-                self.new_children.push((key, id));
+                self.new_children.push((identity.key, id));
                 return Some(id);
             }
             self.tree.remove_subtree(id);
@@ -330,12 +825,14 @@ impl<'t> Ui<'t> {
     /// Non-generic allocation & registration for a newly mounted widget.
     fn commit_new_slot(
         &mut self,
-        key: Key,
+        identity: ChildIdentity,
         target_type: TypeId,
         widget: Box<dyn Widget>,
     ) -> NodeId {
-        let id = self.tree.alloc_pod(Some(self.parent), target_type, widget);
-        self.new_children.push((key, id));
+        let id = self
+            .tree
+            .alloc_pod(Some(self.parent), identity, target_type, widget);
+        self.new_children.push((identity.key, id));
         self.tree.mark_dirty(
             self.parent,
             crate::DirtyFlags::LAYOUT | crate::DirtyFlags::PAINT,
@@ -350,22 +847,29 @@ impl<'t> Ui<'t> {
         target_type: TypeId,
         make: impl FnOnce() -> Box<dyn Widget>,
     ) -> NodeId {
-        if let Some(id) = self.prepare_slot(key, target_type) {
+        let identity = ChildIdentity::new(key, self.component);
+        if let Some(id) = self.prepare_slot(identity, target_type) {
             id
         } else {
-            self.commit_new_slot(key, target_type, make())
+            self.commit_new_slot(identity, target_type, make())
         }
     }
 
     /// Non-generic parent push (keeps per-closure monomorphization to 3 lines).
     fn enter_parent(&mut self, child_id: NodeId) -> ParentFrame {
+        self.tree.visibility.begin(child_id);
+        self.tree.scoped_shortcuts.remove(&child_id);
+        self.tree.accessibility.remove(child_id);
         let mut scratch = self.tree.child_scratch.pop().unwrap_or_default();
         scratch.clear();
+        let fast_path = !std::mem::take(&mut self.tree.pod_mut(child_id).duplicate_children);
         ParentFrame {
             parent: std::mem::replace(&mut self.parent, child_id),
+            component: self.component.take(),
+            implicit_index: std::mem::take(&mut self.implicit_index),
             cursor: std::mem::replace(&mut self.cursor, 0),
             new_children: std::mem::replace(&mut self.new_children, scratch),
-            fast_path: std::mem::replace(&mut self.fast_path, true),
+            fast_path: std::mem::replace(&mut self.fast_path, fast_path),
         }
     }
 
@@ -373,13 +877,19 @@ impl<'t> Ui<'t> {
     fn leave_parent(&mut self, frame: ParentFrame) {
         self.finish_parent();
         self.parent = frame.parent;
+        self.component = frame.component;
+        self.implicit_index = frame.implicit_index;
         self.cursor = frame.cursor;
         self.new_children = frame.new_children;
         self.fast_path = frame.fast_path;
     }
 
     #[inline]
-    fn with_parent<R>(&mut self, child_id: NodeId, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
+    pub(crate) fn with_parent<R>(
+        &mut self,
+        child_id: NodeId,
+        body: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> R {
         let frame = self.enter_parent(child_id);
         let result = body(self);
         self.leave_parent(frame);
@@ -388,6 +898,7 @@ impl<'t> Ui<'t> {
 
     #[inline]
     pub(crate) fn finish_parent(&mut self) {
+        self.tree.visibility.finish(self.parent);
         if self.fast_path {
             let parent = self.tree.pod_mut(self.parent);
             if parent.children.len() > self.cursor {
@@ -417,5 +928,56 @@ impl<'t> Ui<'t> {
         }
         let buf = std::mem::take(&mut self.new_children);
         self.tree.child_scratch.push(buf);
+    }
+}
+
+struct AnimateChannelWidget {
+    channel: plico::ValueChannel,
+}
+
+impl Widget for AnimateChannelWidget {
+    fn taffy_style(&self) -> taffy::Style {
+        taffy::Style {
+            display: taffy::Display::None,
+            ..taffy::Style::DEFAULT
+        }
+    }
+
+    fn layout(&mut self, _: &mut crate::LayoutCx<'_>, _: crate::BoxConstraints) -> crate::Size {
+        crate::Size::ZERO
+    }
+
+    fn paint(&self, _: &mut crate::PaintCx<'_>, _: &mut crate::Scene) {}
+
+    crate::impl_widget_any!();
+}
+
+struct AnimateChannelSpec {
+    key: Option<Key>,
+    target: f32,
+    animation: plico::Animation,
+    now: std::time::Duration,
+    reduced: bool,
+}
+
+impl WidgetSpec for AnimateChannelSpec {
+    type Widget = AnimateChannelWidget;
+    type Response = (f32, bool);
+
+    fn explicit_key(&self) -> Option<Key> {
+        self.key
+    }
+
+    fn mount(self) -> (Self::Widget, Self::Response) {
+        let mut channel = plico::ValueChannel::new(self.target, self.now);
+        let sample = channel.sample(self.now, self.target, self.animation, self.reduced);
+        (AnimateChannelWidget { channel }, sample)
+    }
+
+    fn update(self, widget: &mut Self::Widget) -> (crate::DirtyFlags, Self::Response) {
+        let sample = widget
+            .channel
+            .sample(self.now, self.target, self.animation, self.reduced);
+        (crate::DirtyFlags::empty(), sample)
     }
 }

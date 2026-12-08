@@ -3,7 +3,7 @@ import { mkdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { cargoTestCommand, commandTimeout, root, runCommand } from "./process";
 
-type Target = "lib" | { test: string };
+type Target = "lib" | { test: string } | { example: string };
 export type Selection = {
   title: string;
   package: string;
@@ -28,11 +28,13 @@ type BuildOptions = {
 async function compile(selections: Selection[], { features = [], noDefaultFeatures }: BuildOptions) {
   const packages = new Set(selections.map(selection => selection.package));
   const targets = selections.flatMap(selection => selection.targets);
-  const tests = new Set(targets.flatMap(target => target === "lib" ? [] : [target.test]));
+  const tests = new Set(targets.flatMap(target => target !== "lib" && "test" in target ? [target.test] : []));
+  const examples = new Set(targets.flatMap(target => target !== "lib" && "example" in target ? [target.example] : []));
   const command = cargoTestCommand([
     ...[...packages].flatMap(pkg => ["-p", pkg]),
     ...(targets.includes("lib") ? ["--lib"] : []),
     ...[...tests].flatMap(name => ["--test", name]),
+    ...[...examples].flatMap(name => ["--example", name]),
     ...(noDefaultFeatures ? ["--no-default-features"] : []),
     ...(features.length ? ["--features", features.join(",")] : []),
     "--no-run",
@@ -103,14 +105,16 @@ function registerTests(selections: Selection[], prepare: () => Promise<Artifact[
     test(title, async () => {
       const manifest = join(root, directory, pkg, "Cargo.toml");
       for (const target of targets) {
+        const kind = target === "lib" ? "lib" : "test" in target ? "test" : "example";
+        const name = target === "lib" ? "lib" : "test" in target ? target.test : target.example;
         const artifact = artifacts.find(artifact =>
           artifact.manifest_path === manifest &&
           (target === "lib"
             ? artifact.target.kind.some(kind => kind === "lib" || kind === "rlib")
-            : artifact.target.kind.includes("test") && artifact.target.name === target.test),
+            : artifact.target.kind.includes(kind) && artifact.target.name === name),
         );
         if (!artifact?.executable || !(await Bun.file(artifact.executable).exists())) {
-          throw new Error(`No test executable for ${pkg}/${target === "lib" ? target : target.test}.${missingHint}`);
+          throw new Error(`No test executable for ${pkg}/${name}.${missingHint}`);
         }
         await runCommand([artifact.executable, ...args], commandTimeout, "rust-tests", dirname(manifest));
       }

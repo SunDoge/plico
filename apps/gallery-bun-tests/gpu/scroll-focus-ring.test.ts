@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { pixels } from "../support/pixels";
 import { button, target } from "../tests/fixtures";
 
 test("Tab and Shift+Tab reveal the entire custom ring at opposite scroll edges", () => {
-  const ui = mountPreview("scroll--focus-ring");
+  const ui = mountRetainedPreview("scroll--focus-ring");
   ui.resize(500, 400);
   const port = ui.control(target("group", "Commands")).bounds;
   for (let i = 0; i < 6; i++) ui.key("Tab");

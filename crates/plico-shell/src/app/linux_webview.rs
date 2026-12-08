@@ -13,7 +13,7 @@ use std::{
     collections::HashMap,
     rc::{Rc, Weak},
     sync::{
-        Arc, OnceLock,
+        Arc, OnceLock, Weak as SyncWeak,
         atomic::{AtomicU32, Ordering},
         mpsc,
     },
@@ -21,7 +21,6 @@ use std::{
 use webkit2gtk::WebViewExt;
 use winit::window::Window;
 use x11rb::{
-    connection::Connection,
     protocol::{
         shape,
         xproto::{ClipOrdering, ConfigureWindowAux, ConnectionExt, Rectangle, StackMode},
@@ -57,7 +56,13 @@ enum Command {
     Create(u32, TabExit, mpsc::SyncSender<NativeResult<()>>),
     Focus(EmbeddedViewFocus),
     Navigate(EmbeddedViewKey, Navigation),
-    Place(u32, Vec<EmbeddedViewPlacement>, f64, Vec<EmbeddedViewKey>),
+    Place {
+        parent: u32,
+        placements: Vec<EmbeddedViewPlacement>,
+        scale: f64,
+        live: Vec<EmbeddedViewKey>,
+        window: SyncWeak<dyn Window>,
+    },
     Close(EmbeddedViewKey),
     Destroy(u32, mpsc::SyncSender<()>),
 }
@@ -148,7 +153,13 @@ impl NativeHost {
                     }
                 }
             }
-            Command::Place(parent, placements, scale, live) => {
+            Command::Place {
+                parent,
+                placements,
+                scale,
+                live,
+                window,
+            } => {
                 for (key, page) in self.pages.iter().filter(|(_, page)| page.parent == parent) {
                     if !placements.iter().any(|placement| placement.key == *key) {
                         page.keyboard.set_active(false);
@@ -167,7 +178,16 @@ impl NativeHost {
                         || live.contains(key)
                         || placements.iter().any(|placement| placement.key == *key)
                 });
-                let _ = self.connection.flush();
+                // The parent submitted the frame while the old child bounds
+                // still occluded its drawable. Repaint after both X11 clients
+                // have finished applying the new bounds.
+                if let Ok(barrier) = self.connection.get_input_focus() {
+                    let _ = barrier.reply();
+                }
+                self.display.sync();
+                if let Some(window) = window.upgrade() {
+                    window.request_redraw();
+                }
             }
             Command::Close(key) => {
                 if self
@@ -468,13 +488,18 @@ impl EmbeddedViewHost for Host {
         self.0.tab_exits.try_iter().collect()
     }
 
+    fn occludes_parent_drawable(&self) -> bool {
+        true
+    }
+
     fn place_views(&mut self, placements: &[EmbeddedViewPlacement], scale: f64) {
-        let _ = self.0.thread.send(Command::Place(
-            self.0.parent,
-            placements.to_vec(),
+        let _ = self.0.thread.send(Command::Place {
+            parent: self.0.parent,
+            placements: placements.to_vec(),
             scale,
-            self.0.live.borrow().clone(),
-        ));
+            live: self.0.live.borrow().clone(),
+            window: Arc::downgrade(&self.0.window),
+        });
     }
 }
 

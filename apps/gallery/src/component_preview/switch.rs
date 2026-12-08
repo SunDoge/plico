@@ -1,9 +1,10 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let enabled = cx.state(|| true);
-    let mut value = enabled.get();
-    switch(cx, "Notifications", &mut value);
-    enabled.set(value);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || true,
+        |enabled, ui| {
+            switch("Notifications", enabled).show(ui);
+        },
+    );
 }

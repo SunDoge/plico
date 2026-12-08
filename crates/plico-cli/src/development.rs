@@ -691,7 +691,11 @@ pub fn run(
 }
 pub fn create(path: &Path, name: Option<&str>, framework: &Path) -> Result<()> {
     snafu::ensure!(
-        framework.join("crates/plico-dev/Cargo.toml").is_file(),
+        ["plico-tree", "plico-desktop"].iter().all(|name| framework
+            .join("crates")
+            .join(name)
+            .join("Cargo.toml")
+            .is_file()),
         WorkspaceSnafu {
             message: "framework sources not found; use --framework <Plico checkout>"
         }
@@ -769,10 +773,10 @@ impl TreeView for Application {
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().gap(12.).padding(24.).show(ui, |ui| {
             text("Hello Plico").font_size(28.).weight(700).show(ui);
-            fmt!("Count: {}", self.count).show(ui);
             if button("Increment").primary().show(ui).clicked() {
                 self.count += 1;
             }
+            fmt!("Count: {}", self.count).show(ui);
         });
     }
 }
@@ -782,23 +786,46 @@ impl TreeView for Application {
     std::fs::write(
         path.join("src/main.rs"),
         format!(
-            r#"#[derive(usage_rs::Cli)]
+            r#"use plico_desktop::{{PreviewScenario, WindowOptions}};
+use std::path::PathBuf;
+
+#[derive(usage_rs::Cli)]
 struct Options {{
     #[usage(long)]
-    scenario: Option<std::path::PathBuf>,
+    scenario: Option<PathBuf>,
     #[usage(long)]
-    capture: Option<std::path::PathBuf>,
+    capture: Option<PathBuf>,
+    #[usage(long)]
+    record: Option<PathBuf>,
+    #[usage(long, default = "60")]
+    fps: u32,
 }}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {{
+    use {crate_name}::Application;
+
     let options = Options::parse();
-    if let Some(output) = options.capture {{
-        let scenario = if let Some(path) = options.scenario {{
-            plico_desktop::PreviewScenario::<{crate_name}::Application>::load(path)?
-        }} else {{ Default::default() }};
-        scenario.render_tree(|app| app)?.write_png(output)?;
-        return Ok(());
+    if options.capture.is_some() && options.record.is_some() {{
+        return Err("--capture and --record are mutually exclusive".into());
     }}
-    plico_desktop::run_tree({crate_name}::Application::default(), plico_desktop::WindowOptions::new().title("{name}"))?;
+    if let Some((output, recording)) = options
+        .capture
+        .map(|path| (path, false))
+        .or_else(|| options.record.map(|path| (path, true)))
+    {{
+        let scenario = match options.scenario {{
+            Some(path) => PreviewScenario::<Application>::load(path)?,
+            None => PreviewScenario::default(),
+        }};
+        if recording {{
+            scenario.record_tree_mp4(output, options.fps, |app| app)?;
+        }} else {{
+            scenario.render_tree(|app| app)?.write_png(output)?;
+        }}
+    }} else {{
+        let window = WindowOptions::new().title("{name}");
+        plico_desktop::run_tree(Application::default(), window)?;
+    }}
     Ok(())
 }}
 "#
@@ -820,15 +847,47 @@ mod tests {
     fn starter_has_static_app_and_preview_entry() {
         let temp = tempfile::tempdir().unwrap();
         let framework = temp.path().join("framework");
-        std::fs::create_dir_all(framework.join("crates/plico-dev")).unwrap();
-        std::fs::write(framework.join("crates/plico-dev/Cargo.toml"), "").unwrap();
         let app = temp.path().join("app");
+        for name in ["plico-tree", "plico-desktop"] {
+            assert!(create(&app, None, &framework).is_err());
+            assert!(!app.exists());
+            let dependency = framework.join("crates").join(name);
+            std::fs::create_dir_all(dependency.join("src")).unwrap();
+            std::fs::write(
+                dependency.join("Cargo.toml"),
+                format!(
+                    "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n[features]\nwgpu = []\n"
+                ),
+            )
+            .unwrap();
+            std::fs::write(dependency.join("src/lib.rs"), "").unwrap();
+        }
         create(&app, None, &framework).unwrap();
         let manifest = std::fs::read_to_string(app.join("Cargo.toml")).unwrap();
         let main = std::fs::read_to_string(app.join("src/main.rs")).unwrap();
+        let lib = std::fs::read_to_string(app.join("src/lib.rs")).unwrap();
         assert!(!manifest.contains("stabby"));
         assert!(!manifest.contains("cdylib"));
+        assert!(manifest.contains("plico-tree"));
+        assert!(lib.contains("impl TreeView for Application"));
         assert!(main.contains("PreviewScenario"));
+        assert!(main.contains(".render_tree("));
+        assert!(main.contains(".record_tree_mp4("));
+        assert_eq!(
+            crate::formatting::run(
+                &app,
+                &app.join("Cargo.toml"),
+                crate::formatting::Options {
+                    check: true,
+                    package: None,
+                    all: false,
+                    width: 120,
+                    paths: Vec::new(),
+                },
+            )
+            .unwrap(),
+            0,
+        );
     }
     #[test]
     fn source_filter_ignores_generated_files() {

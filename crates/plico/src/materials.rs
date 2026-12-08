@@ -2,7 +2,7 @@
 //! GPU resource ownership stays in the renderer. Enabled glass requires a backend
 //! that supports WGSL backdrop effects (currently wgpu); disabled glass is opaque.
 use crate::{
-    BoxShadow, Color, Style, UiContext,
+    BoxShadow, Color, Style, Theme, UiContext,
     widgets::{column, shader},
 };
 
@@ -11,10 +11,27 @@ static LIQUID_GLASS: crate::ShaderAsset =
         .prefilter_backdrop(128.)
         .builtin(crate::ShaderBuiltin::LiquidGlass);
 
+static ACTION_ICON: crate::ShaderAsset =
+    crate::shader_asset!("../assets/materials/action_icon.wgsl");
+
+/// Embedded animated icon for glass actions.
+#[doc(hidden)]
+pub const fn action_icon_shader() -> &'static crate::ShaderAsset {
+    &ACTION_ICON
+}
+
 /// Embedded material source for renderer validation and backend conformance tests.
 /// Applications should normally use `Layout::material` instead of raw uniforms.
 pub const fn liquid_glass_shader() -> crate::ShaderAsset {
     LIQUID_GLASS
+}
+
+/// Renderer inputs for a resolved, scene-backed glass surface.
+pub struct GlassShaderSurface {
+    pub blur_sigma: f32,
+    pub outset: f32,
+    pub animated: bool,
+    pub values: [f32; 28],
 }
 
 /// Tone and size response of scene-backed glass.
@@ -111,6 +128,14 @@ struct Droplet {
     shape: [f32; 3],
 }
 
+mod popup_list;
+#[doc(hidden)]
+pub use popup_list::{PopupList, PopupListPose};
+
+mod popup_morph;
+#[doc(hidden)]
+pub use popup_morph::{PopupMorph, PopupMorphPose};
+
 impl LiquidGlass {
     /// Native accessibility requests take precedence over material options.
     pub fn follow_preferences(mut self, preferences: crate::DisplayPreferences) -> Self {
@@ -186,6 +211,283 @@ impl LiquidGlass {
             ..self
         }
     }
+    /// Resolve a glass surface using the same optical parameters as the
+    /// built-in glass controls. The caller applies host preferences first.
+    pub fn shader_surface(
+        self,
+        theme: &Theme,
+        radius: f32,
+        corner_smoothing: f32,
+    ) -> GlassShaderSurface {
+        self.validated().resolve_surface(
+            theme,
+            [0.; 2],
+            [radius, corner_smoothing],
+            None,
+            None,
+            None,
+        )
+    }
+
+    /// Resolve the optics for a glass control, including normalized hover and press amounts.
+    pub fn control_shader_surface(
+        self,
+        theme: &Theme,
+        radius: f32,
+        corner_smoothing: f32,
+        hover: f32,
+        press: f32,
+    ) -> GlassShaderSurface {
+        self.validated().resolve_surface(
+            theme,
+            [0.; 2],
+            [radius, corner_smoothing],
+            Some([hover, press]),
+            None,
+            None,
+        )
+    }
+
+    /// Resolve the trigger and panel faces of an attached, stretched glass menu.
+    #[doc(hidden)]
+    pub fn popup_shader_surfaces(self, theme: &Theme, radii: [f32; 2]) -> [GlassShaderSurface; 2] {
+        let glass = self.validated();
+        [GlassFace::Trigger, GlassFace::SelectPanel].map(|face| {
+            let radius = if matches!(face, GlassFace::Trigger) {
+                radii[0]
+            } else {
+                radii[1]
+            };
+            glass.resolve_surface(theme, [0.; 2], [radius, 0.], None, None, Some(face))
+        })
+    }
+
+    #[doc(hidden)]
+    pub fn popup_morph_surface(self, theme: &Theme, radius: f32) -> GlassShaderSurface {
+        self.validated().resolve_surface(
+            theme,
+            [0.; 2],
+            [radius, 1.],
+            None,
+            None,
+            Some(GlassFace::MorphPanel),
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn button_group_shader_surface(
+        self,
+        theme: &Theme,
+        radius: f32,
+        vertical: bool,
+        feedback: [f32; 2],
+    ) -> GlassShaderSurface {
+        self.validated().resolve_surface(
+            theme,
+            [0.; 2],
+            [radius, 0.],
+            Some(feedback),
+            None,
+            Some(GlassFace::Group(vertical)),
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn clear_button_shader_surface(
+        self,
+        theme: &Theme,
+        radius: f32,
+        growth: [f32; 2],
+        press: f32,
+    ) -> GlassShaderSurface {
+        self.validated().resolve_surface(
+            theme,
+            [0.; 2],
+            [radius, 0.],
+            None,
+            None,
+            Some(GlassFace::ClearButton { growth, press }),
+        )
+    }
+
+    /// Resolve a deformable slider or switch lens.
+    #[doc(hidden)]
+    pub fn control_lens_shader_surface(
+        self,
+        theme: &Theme,
+        radius: f32,
+        deformation: f32,
+    ) -> GlassShaderSurface {
+        self.validated().resolve_surface(
+            theme,
+            [0.; 2],
+            [radius, 0.],
+            None,
+            None,
+            Some(GlassFace::ControlLens(deformation)),
+        )
+    }
+
+    /// Resolve the connected lenses of a glass action control.
+    #[doc(hidden)]
+    pub fn droplet_shader_surface(
+        self,
+        theme: &Theme,
+        separation: f32,
+        grow: [f32; 2],
+        shape: [f32; 3],
+    ) -> GlassShaderSurface {
+        self.validated().resolve_surface(
+            theme,
+            [0.; 2],
+            [24., 0.],
+            None,
+            Some(Droplet {
+                separation,
+                grow,
+                shape,
+            }),
+            None,
+        )
+    }
+
+    fn resolve_surface(
+        self,
+        theme: &Theme,
+        viewport: [f32; 2],
+        [radius, corner_smoothing]: [f32; 2],
+        feedback: Option<[f32; 2]>,
+        droplet: Option<Droplet>,
+        face: Option<GlassFace>,
+    ) -> GlassShaderSurface {
+        let options = self;
+        let animated = options.animated && !options.reduce_motion;
+        let tint = theme.resolve(options.tint);
+        let surface = theme.surface;
+        let brightness = (((surface >> 16) & 255) as f32 * 0.2126
+            + ((surface >> 8) & 255) as f32 * 0.7152
+            + (surface & 255) as f32 * 0.0722)
+            / 255.;
+        let style = match face {
+            Some(GlassFace::Trigger) => 4.,
+            Some(
+                GlassFace::Panel | GlassFace::Card | GlassFace::SelectPanel | GlassFace::MorphPanel,
+            ) => 5.,
+            Some(GlassFace::ClearButton { .. } | GlassFace::Group(_)) => 6.,
+            Some(GlassFace::SlideThumb(_)) => 3.,
+            Some(GlassFace::ControlLens(_)) => 7.,
+            None => match options.style {
+                GlassStyle::Custom => 0.,
+                GlassStyle::Regular => 1.,
+                GlassStyle::Clear => 2.,
+                GlassStyle::Lens => 3.,
+                GlassStyle::Reflection => 8.,
+            },
+        };
+        let feedback = feedback.filter(|_| options.interactive);
+        let amounts = match face {
+            Some(GlassFace::ClearButton { press, .. }) => [0., press],
+            _ => feedback.unwrap_or([0.; 2]),
+        };
+        let optics = droplet.unwrap_or_default();
+        // A fixed two-DIP canvas margin encloses MyGO's 1.1/0.45-DIP growth.
+        let outset = if matches!(face, Some(GlassFace::MorphPanel)) || droplet.is_some() {
+            44.
+        } else if matches!(
+            face,
+            Some(GlassFace::ClearButton { .. } | GlassFace::SlideThumb(_) | GlassFace::Group(_))
+        ) {
+            36.
+        } else if matches!(face, Some(GlassFace::SelectPanel)) {
+            28.
+        } else if matches!(face, Some(GlassFace::Trigger)) {
+            18.
+        } else if feedback.is_some() {
+            2.
+        } else if radius > 0. && face.is_none() {
+            // Like MyGO's effect quad, leave room for edge coverage outside the pane.
+            1.
+        } else {
+            0.
+        };
+        let max_sigma = if matches!(
+            face,
+            Some(
+                GlassFace::Panel | GlassFace::Card | GlassFace::SelectPanel | GlassFace::MorphPanel
+            )
+        ) {
+            5.
+        } else {
+            match options.style {
+                GlassStyle::Custom => 0.6 + options.frost * 5.,
+                GlassStyle::Regular => 10. * options.frost / 0.42,
+                GlassStyle::Clear | GlassStyle::Lens => options.frost / 0.42,
+                GlassStyle::Reflection => 6.,
+            }
+        };
+        let face_geometry = match face {
+            Some(GlassFace::Card) => {
+                let [width, height] = viewport;
+                [width * 0.065, height * 0.065, 0.]
+            }
+            Some(GlassFace::ClearButton { growth: [x, y], .. }) => [x, y, 0.],
+            _ => optics.shape,
+        };
+        GlassShaderSurface {
+            blur_sigma: max_sigma,
+            outset,
+            animated,
+            values: [
+                radius,
+                options.frost,
+                options.tint_opacity,
+                f32::from(animated),
+                options.refraction,
+                options.saturation,
+                options.rim,
+                options.bevel,
+                ((tint >> 16) & 255) as f32 / 255.,
+                ((tint >> 8) & 255) as f32 / 255.,
+                (tint & 255) as f32 / 255.,
+                optics.separation,
+                corner_smoothing,
+                style,
+                match face {
+                    Some(GlassFace::SelectPanel | GlassFace::MorphPanel) => 0.,
+                    Some(GlassFace::Panel | GlassFace::Card) => 1.,
+                    _ => options.clarity,
+                },
+                f32::from(brightness < 0.5),
+                amounts[0],
+                amounts[1],
+                outset - optics.grow[0],
+                outset - optics.grow[1],
+                max_sigma,
+                1.,
+                match face {
+                    Some(GlassFace::Card) => 1.,
+                    Some(GlassFace::MorphPanel) => 2.,
+                    _ => 0.,
+                },
+                match face {
+                    Some(GlassFace::SlideThumb(press) | GlassFace::ControlLens(press)) => press,
+                    Some(GlassFace::Group(vertical)) => {
+                        if vertical {
+                            -2.
+                        } else {
+                            -1.
+                        }
+                    }
+                    _ => 0.,
+                },
+                f32::from(droplet.is_some()),
+                face_geometry[0],
+                face_geometry[1],
+                face_geometry[2],
+            ],
+        }
+    }
+
     #[crate::component]
     pub(crate) fn show(self, cx: &mut UiContext, radius: f32, corner_smoothing: f32) {
         self.show_surface(cx, radius, corner_smoothing, None, None, None);
@@ -252,143 +554,24 @@ impl LiquidGlass {
             .follow_preferences(cx.display_preferences())
             .validated();
         if options.enabled {
-            let animated = options.animated && !options.reduce_motion;
-            let tint = cx.theme().resolve(options.tint);
-            let surface = cx.theme().surface;
-            let brightness = (((surface >> 16) & 255) as f32 * 0.2126
-                + ((surface >> 8) & 255) as f32 * 0.7152
-                + (surface & 255) as f32 * 0.0722)
-                / 255.;
-            let style = match face {
-                Some(GlassFace::Trigger) => 4.,
-                Some(
-                    GlassFace::Panel
-                    | GlassFace::Card
-                    | GlassFace::SelectPanel
-                    | GlassFace::MorphPanel,
-                ) => 5.,
-                Some(GlassFace::ClearButton { .. } | GlassFace::Group(_)) => 6.,
-                Some(GlassFace::SlideThumb(_)) => 3.,
-                Some(GlassFace::ControlLens(_)) => 7.,
-                None => match options.style {
-                    GlassStyle::Custom => 0.,
-                    GlassStyle::Regular => 1.,
-                    GlassStyle::Clear => 2.,
-                    GlassStyle::Lens => 3.,
-                    GlassStyle::Reflection => 8.,
-                },
-            };
-            let feedback = feedback.filter(|_| options.interactive);
-            let amounts = match face {
-                Some(GlassFace::ClearButton { press, .. }) => [0., press],
-                _ => feedback.unwrap_or([0.; 2]),
-            };
-            let optics = droplet.unwrap_or_default();
-            // A fixed two-DIP canvas margin encloses MyGO's 1.1/0.45-DIP growth.
-            let outset = if matches!(face, Some(GlassFace::MorphPanel)) || droplet.is_some() {
-                44.
-            } else if matches!(
+            let resolved = options.resolve_surface(
+                &cx.theme(),
+                cx.viewport_size(),
+                [radius, corner_smoothing],
+                feedback,
+                droplet,
                 face,
-                Some(
-                    GlassFace::ClearButton { .. } | GlassFace::SlideThumb(_) | GlassFace::Group(_)
-                )
-            ) {
-                36.
-            } else if matches!(face, Some(GlassFace::SelectPanel)) {
-                28.
-            } else if matches!(face, Some(GlassFace::Trigger)) {
-                18.
-            } else if feedback.is_some() {
-                2.
-            } else if radius > 0. && face.is_none() {
-                // Like MyGO's effect quad, leave room for edge coverage outside the pane.
-                1.
-            } else {
-                0.
-            };
-            let max_sigma = if matches!(
-                face,
-                Some(
-                    GlassFace::Panel
-                        | GlassFace::Card
-                        | GlassFace::SelectPanel
-                        | GlassFace::MorphPanel
-                )
-            ) {
-                5.
-            } else {
-                match options.style {
-                    GlassStyle::Custom => 0.6 + options.frost * 5.,
-                    GlassStyle::Regular => 10. * options.frost / 0.42,
-                    GlassStyle::Clear | GlassStyle::Lens => options.frost / 0.42,
-                    GlassStyle::Reflection => 6.,
-                }
-            };
-            let face_geometry = match face {
-                Some(GlassFace::Card) => {
-                    let [width, height] = cx.viewport_size();
-                    [width * 0.065, height * 0.065, 0.]
-                }
-                Some(GlassFace::ClearButton { growth: [x, y], .. }) => [x, y, 0.],
-                _ => optics.shape,
-            };
+            );
             let surface = shader(cx, &LIQUID_GLASS)
-                .prefilter_backdrop(max_sigma)
+                .prefilter_backdrop(resolved.blur_sigma)
                 .absolute(0., 0.)
                 .radius(0.)
                 .width_percent(100.)
                 .height_percent(100.)
-                .values(&[
-                    radius,
-                    options.frost,
-                    options.tint_opacity,
-                    f32::from(animated),
-                    options.refraction,
-                    options.saturation,
-                    options.rim,
-                    options.bevel,
-                    ((tint >> 16) & 255) as f32 / 255.,
-                    ((tint >> 8) & 255) as f32 / 255.,
-                    (tint & 255) as f32 / 255.,
-                    optics.separation,
-                    corner_smoothing,
-                    style,
-                    match face {
-                        Some(GlassFace::SelectPanel | GlassFace::MorphPanel) => 0.,
-                        Some(GlassFace::Panel | GlassFace::Card) => 1.,
-                        _ => options.clarity,
-                    },
-                    f32::from(brightness < 0.5),
-                    amounts[0],
-                    amounts[1],
-                    outset - optics.grow[0],
-                    outset - optics.grow[1],
-                    max_sigma,
-                    1.,
-                    match face {
-                        Some(GlassFace::Card) => 1.,
-                        Some(GlassFace::MorphPanel) => 2.,
-                        _ => 0.,
-                    },
-                    match face {
-                        Some(GlassFace::SlideThumb(press) | GlassFace::ControlLens(press)) => press,
-                        Some(GlassFace::Group(vertical)) => {
-                            if vertical {
-                                -2.
-                            } else {
-                                -1.
-                            }
-                        }
-                        _ => 0.,
-                    },
-                    f32::from(droplet.is_some()),
-                    face_geometry[0],
-                    face_geometry[1],
-                    face_geometry[2],
-                ])
-                .paint_outset(outset, outset)
-                .animated(animated);
-            if feedback.is_some() && !options.reduce_motion {
+                .values(&resolved.values)
+                .paint_outset(resolved.outset, resolved.outset)
+                .animated(resolved.animated);
+            if feedback.is_some() && options.interactive && !options.reduce_motion {
                 surface.transition_value(16, 120).transition_value(17, 150);
             }
         } else {
@@ -444,7 +627,8 @@ impl Elevation {
         contact: Some(shadow(1., 3., 0., 0.06, 0)),
         ambient: Some(shadow(12., 32., -4., 0.12, 0)),
     };
-    pub(crate) const LIQUID_POPUP: Self = Self {
+    #[doc(hidden)]
+    pub const LIQUID_POPUP: Self = Self {
         contact: Some(shadow(3., 5., 0., 0.045, 0)),
         ambient: Some(shadow(20., 24., 0., 0.105, 0)),
     };
@@ -509,13 +693,44 @@ static BACKDROP_BLUR: crate::ShaderAsset =
 pub const fn backdrop_blur_shader() -> crate::ShaderAsset {
     BACKDROP_BLUR
 }
+impl BackdropBlur {
+    /// Resolve the shared blur shader and its uniform or edge-specific parameters.
+    pub fn shader_surface(
+        self,
+        theme: &Theme,
+        edge: Option<ScrollEdgeSide>,
+    ) -> (crate::ShaderAsset, [f32; 8]) {
+        let options = self.validated();
+        let tint = theme.resolve(options.tint);
+        let mode = match edge {
+            None => 0.,
+            Some(ScrollEdgeSide::Top) => 1.,
+            Some(ScrollEdgeSide::Bottom) => 2.,
+            Some(ScrollEdgeSide::Left) => 3.,
+            Some(ScrollEdgeSide::Right) => 4.,
+        };
+        (
+            BACKDROP_BLUR.prefilter_backdrop(options.radius),
+            [
+                options.radius,
+                mode,
+                options.tint_opacity,
+                0.,
+                ((tint >> 16) & 255) as f32 / 255.,
+                ((tint >> 8) & 255) as f32 / 255.,
+                (tint & 255) as f32 / 255.,
+                0.,
+            ],
+        )
+    }
+}
 /// Noninteractive uniform scene blur. Position/size it over existing content,
 /// before the sharp foreground that should remain unblurred.
 pub fn backdrop_blur<'u, 'e>(
     cx: &'u mut UiContext<'e>,
     options: BackdropBlur,
 ) -> crate::Shader<'u, 'e, 'static> {
-    blur_surface(cx, options, 0.)
+    blur_surface(cx, options, None)
 }
 /// A noninteractive progressive scene blur; the opposite edge is unchanged.
 pub fn scroll_edge<'u, 'e>(
@@ -523,34 +738,13 @@ pub fn scroll_edge<'u, 'e>(
     side: ScrollEdgeSide,
     options: BackdropBlur,
 ) -> crate::Shader<'u, 'e, 'static> {
-    blur_surface(
-        cx,
-        options,
-        match side {
-            ScrollEdgeSide::Top => 1.,
-            ScrollEdgeSide::Bottom => 2.,
-            ScrollEdgeSide::Left => 3.,
-            ScrollEdgeSide::Right => 4.,
-        },
-    )
+    blur_surface(cx, options, Some(side))
 }
 fn blur_surface<'u, 'e>(
     cx: &'u mut UiContext<'e>,
     options: BackdropBlur,
-    mode: f32,
+    edge: Option<ScrollEdgeSide>,
 ) -> crate::Shader<'u, 'e, 'static> {
-    let options = options.validated();
-    let tint = cx.theme().resolve(options.tint);
-    shader(cx, &BACKDROP_BLUR)
-        .prefilter_backdrop(options.radius)
-        .values(&[
-            options.radius,
-            mode,
-            options.tint_opacity,
-            0.,
-            ((tint >> 16) & 255) as f32 / 255.,
-            ((tint >> 8) & 255) as f32 / 255.,
-            (tint & 255) as f32 / 255.,
-            0.,
-        ])
+    let (asset, values) = options.shader_surface(&cx.theme(), edge);
+    shader(cx, &asset).values(&values)
 }

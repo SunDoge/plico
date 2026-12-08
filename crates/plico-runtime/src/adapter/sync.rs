@@ -417,7 +417,11 @@ impl Adapter {
                     key.focus_progress,
                 );
             }
-            paint.text_runs = rich_runs(n.spans, visual_style, engine.theme());
+            paint.text_runs = plico_renderer::text::runs_for_spans(
+                n.spans,
+                f32::from(visual_style.font_size),
+                |color| resolve(color.unwrap_or(visual_style.foreground), engine.theme()),
+            );
             paint
                 .flags
                 .set(PaintFlags::CENTERED_BASELINE, key.centered_baseline);
@@ -625,108 +629,8 @@ impl Adapter {
 }
 
 fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
-    use kurbo::{Affine, Stroke};
-    use plico::drawing::{DrawingCommand, PathPaint};
-
     let mut scene = Scene::new();
-    let mut transform = Affine::IDENTITY;
-    let mut stack = Vec::new();
-    for command in drawing.commands() {
-        match command {
-            DrawingCommand::Path(path, PathPaint::Fill { color, opacity }) => scene.fill(
-                peniko::Fill::NonZero,
-                transform,
-                resolve(*color, theme).multiply_alpha(*opacity),
-                None,
-                path,
-            ),
-            DrawingCommand::Path(
-                path,
-                PathPaint::TransformedFill {
-                    transform: local,
-                    color,
-                    opacity,
-                },
-            ) => scene.fill_reusable_path(
-                transform * *local,
-                path.clone(),
-                resolve(*color, theme).multiply_alpha(*opacity),
-                None,
-            ),
-            DrawingCommand::Path(
-                path,
-                PathPaint::Stroke {
-                    color,
-                    width,
-                    opacity,
-                },
-            ) => scene.stroke(
-                &Stroke::new(*width),
-                transform,
-                resolve(*color, theme).multiply_alpha(*opacity),
-                None,
-                path,
-            ),
-            DrawingCommand::Path(
-                path,
-                PathPaint::Conic {
-                    center,
-                    angle,
-                    stops,
-                },
-            ) => {
-                let mut brush = peniko::Gradient::new_sweep(*center, 0., std::f32::consts::TAU);
-                for stop in stops.iter() {
-                    brush.stops.push(
-                        (
-                            stop.offset,
-                            resolve(stop.color, theme).multiply_alpha(stop.opacity),
-                        )
-                            .into(),
-                    );
-                }
-                let rotation = Affine::rotate_about(*angle - std::f64::consts::FRAC_PI_2, *center);
-                scene.fill_reusable_path(transform, path.clone(), &brush, Some(rotation));
-            }
-            DrawingCommand::RoundedFill(rect, color, opacity) => {
-                let color = resolve(*color, theme).multiply_alpha(*opacity);
-                scene.fill_fractional_rounded_rect(transform, *rect, color);
-            }
-            DrawingCommand::RoundedStroke {
-                rect,
-                color,
-                opacity,
-                width,
-            } => scene.stroke_fractional_rounded_rect(
-                transform,
-                *rect,
-                resolve(*color, theme).multiply_alpha(*opacity),
-                *width,
-            ),
-            DrawingCommand::ArcStroke {
-                arc,
-                color,
-                opacity,
-                width,
-                cap,
-            } => scene.stroke_circular_arc(
-                transform,
-                *arc,
-                resolve(*color, theme).multiply_alpha(*opacity),
-                *width,
-                *cap,
-            ),
-            DrawingCommand::PushTransform(local) => {
-                stack.push(transform);
-                transform *= *local;
-            }
-            DrawingCommand::PopTransform => {
-                transform = stack.pop().expect("balanced Drawing transforms");
-            }
-            DrawingCommand::PushClip(path) => scene.push_clip_layer(transform, path),
-            DrawingCommand::PopClip => scene.pop_layer(),
-        }
-    }
+    plico_renderer::drawing::paint(&mut scene, drawing, &theme);
     Arc::new(scene)
 }
 
@@ -744,29 +648,6 @@ pub(crate) fn resolve_font_family(family: plico::FontFamily, default: &Arc<str>)
     }
 }
 
-fn rich_runs(
-    spans: &[plico::TextSpan],
-    style: plico::Style,
-    theme: Theme,
-) -> Arc<[plico_renderer::text::TextRun]> {
-    spans
-        .iter()
-        .map(|span| plico_renderer::text::TextRun {
-            range: span.range.clone(),
-            font_size: f32::from(style.font_size)
-                * f32::from(span.font_size_percent.unwrap_or(100))
-                / 100.,
-            font_weight: span.weight as f32,
-            font_italic: span.italic,
-            line_height: None,
-            strikethrough: span.strikethrough,
-            color: plico_renderer::text::brush_for_color(resolve(
-                span.color.unwrap_or(style.foreground),
-                theme,
-            )),
-        })
-        .collect()
-}
 fn set_focus_ring(paint: &mut Paint, style: &plico::Style, theme: Theme, progress: f32) {
     paint.outline_offset = style
         .focus_ring_offset

@@ -1,6 +1,6 @@
 # Deterministic UI rendering
 
-`plico-render` builds ordinary Plico views at injected frame times and renders
+`plico-render` builds retained Plico views at injected frame times and renders
 them without opening a window. It exports PNG and JPEG sequences
 and uses FFmpeg to encode MP4, MOV and WebM files. It keeps one wgpu renderer, glyph cache and offscreen target warm for the
 whole composition.
@@ -23,9 +23,10 @@ layer. `still` and `frames` use the same wgpu capture path.
 
 ```rust,ignore
 let mut composition = Composition::new(1920, 1080, 180, |ui, frame| {
-    text(ui, "Hello")
-        .font_size(64)
-        .opacity(frame.interpolate(&[0., 20.], &[0., 1.]) as f32);
+    plico_tree::widgets::text("Hello")
+        .font_size(64.)
+        .opacity(frame.interpolate(&[0., 20.], &[0., 1.]) as f32)
+        .show(ui);
 })
 .fps(30.)
 .scale(2.);

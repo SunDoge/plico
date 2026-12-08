@@ -1,7 +1,7 @@
-use gallery::{Gallery, Page};
-use plico::{Router, VirtualClock};
-use plico_desktop::Source;
-use plico_renderer::{FrameSource, TextContext};
+use gallery::{Page, retained_gallery::RetainedGallery};
+use plico::VirtualClock;
+use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_tree::TreeSource;
 use std::{hint::black_box, time::Instant};
 fn main() {
     for (name, page) in [
@@ -12,35 +12,37 @@ fn main() {
         ("tree", Page::TreeView),
         ("motion", Page::Motion),
     ] {
-        let mut source = Source::with_clock(
-            Gallery {
-                router: Router::new(page),
-                ..Default::default()
-            },
-            VirtualClock::default(),
-        );
+        let mut gallery = RetainedGallery::default();
+        gallery.shell.navigation.go(page);
+        let mut source = TreeSource::with_clock(gallery, VirtualClock::default());
         let mut text = TextContext::new();
+        let mut scene = Scene::new();
         for _ in 0..100 {
             source.request_rebuild();
-            black_box(source.build_frame(&mut text, 1120, 820));
+            black_box(
+                source
+                    .render_frame(&mut scene, &mut text, (1120, 820), 1.)
+                    .unwrap(),
+            );
         }
         let mut elapsed = Vec::new();
-        let mut declare = Vec::new();
+        let mut builds = Vec::new();
         let mut checksum = 0;
         for _ in 0..3000 {
             source.request_rebuild();
             let start = Instant::now();
-            let nodes = source.try_build_frame(&mut text, 1120, 820).unwrap();
+            let (count, build_ms, _) = source
+                .render_frame(&mut scene, &mut text, (1120, 820), 1.)
+                .unwrap();
             elapsed.push(start.elapsed().as_secs_f64() * 1e6);
-            declare.push(source.frame_diagnostics().declaration_micros);
-            checksum += nodes.len();
-            black_box(nodes);
+            builds.push(build_ms * 1000.);
+            checksum += black_box(count);
         }
         elapsed.sort_by(f64::total_cmp);
-        declare.sort_unstable();
+        builds.sort_by(f64::total_cmp);
         println!(
-            "{name},{:.3},{:.3},{},{checksum}",
-            elapsed[1500], elapsed[2850], declare[1500]
+            "{name},{:.3},{:.3},{:.3},{checksum}",
+            elapsed[1500], elapsed[2850], builds[1500]
         );
     }
 }

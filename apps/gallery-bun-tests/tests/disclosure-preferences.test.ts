@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { keyTo } from "../support/interaction";
 import { button, target } from "./fixtures";
 
 test("accordion navigation skips open panels while Tab reaches their controls", () => {
-  const ui = mountPreview("accordion--preferences");
+  const ui = mountRetainedPreview("accordion--preferences");
   ui.resize(560, 480);
   const general = button("General"), privacy = button("Privacy"), keyboard = button("Keyboard");
   const share = target("checkbox", "Share usage data");

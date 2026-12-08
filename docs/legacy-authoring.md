@@ -85,4 +85,4 @@ CLI 使用 Tree-sitter 定位同时带 `#[component]` 和 `#[rustfmt::skip]` 的
 
 将来迁入 formatter 时应恢复这些测试，包含 UTF-16 编辑位置处理；新 API 是否有补全要实测，而非仅凭宏能编译推断。
 
-当前 component/text 过程宏已由真实 rust-analyzer 验证一组补全样本，包括 UiContext 状态方法、独立 Context 首参函数、builder、布局头、now、request_animation_frame 、text! 后的样式链和 toggle 配置/响应、icon 构造、SVG 颜色和由 CLI 生成的 Lucide 常量。运行 scripts/check-lsp.py，报告在 reports/macros/lsp.json。它不包含原实验全部 formatter、导航或任意残缺宏测试。
+旧版 component/text 宏曾验证 Context 首参函数、样式链和生成的 Lucide 图标补全。当前 `python3 scripts/check-lsp.py` 用真实 rust-analyzer 验证 Tree 的组件宏体、拥有型 builder、`Ui` 方法、文本输入、材质、弹层和图标，报告写到本地 `reports/macros/lsp.json`。

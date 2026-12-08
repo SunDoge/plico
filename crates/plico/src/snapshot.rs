@@ -42,25 +42,6 @@ impl PathKey {
             }
         }
     }
-    pub(crate) fn matches_scoped(&self, key: Key, scope: u64) -> bool {
-        match self {
-            Self::Scoped {
-                scope: expected,
-                key: local,
-            } => *expected == scope && local.matches(key),
-            _ => scope == 0 && self.matches(key),
-        }
-    }
-
-    pub(crate) fn matches(&self, key: Key) -> bool {
-        match (self, key) {
-            (Self::Named(a), Key::Static(b)) => a == b,
-            (Self::Number(a), Key::Number(b)) => *a == b,
-            (Self::Auto(a), Key::Auto(b)) => *a == b,
-            (Self::Generated(a), Key::Generated(b)) => *a == b,
-            _ => false,
-        }
-    }
 }
 #[cfg_attr(
     feature = "archive",

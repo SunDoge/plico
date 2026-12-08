@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { drag } from "../support/interaction";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { centerOf, heightOf } from "../support/geometry";
 import { radio, target } from "./fixtures";
 
 test("size wheel moves 80 pixels and commits once at rest", () => {
-  const ui = mountPreview("mobile-wheel");
+  const ui = mountRetainedPreview("mobile-wheel");
   const size = target("slider", "Size");
   const box = ui.control(size).bounds;
   expect(heightOf(box)).toBe(180);
@@ -24,7 +24,7 @@ test("size wheel moves 80 pixels and commits once at rest", () => {
 });
 
 test("regional hour wheels preserve the time when changing cycle", () => {
-  const ui = mountPreview("mobile-wheel-time");
+  const ui = mountRetainedPreview("mobile-wheel-time");
   const period = target("slider", "Day period");
   expect(ui.visible(period)).toBe(true);
   ui.setNumericValue("Day period", 1);
@@ -42,7 +42,7 @@ test("regional hour wheels preserve the time when changing cycle", () => {
 });
 
 test("date wheels clamp leap days and share selection with the Material calendar", () => {
-  const ui = mountPreview("mobile-wheel-date");
+  const ui = mountRetainedPreview("mobile-wheel-date");
   expect(ui.hasText("January")).toBe(true);
   ui.setNumericValue("Month", 1);
   expect(ui.hasText("2024-02-29")).toBe(true);

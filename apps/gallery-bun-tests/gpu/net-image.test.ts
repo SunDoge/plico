@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { pixels } from "../support/pixels";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { button, target } from "../tests/fixtures";
 
 test("network image fades from transparent over 180 ms and skips fresh cache hits", () => {
-  const ui = mountPreview("net-image");
+  const ui = mountRetainedPreview("net-image");
   const bounds = ui.control(target("img", "Coast photograph")).bounds;
   const strip = () => {
     const x = Math.ceil(bounds.left) + 8;
@@ -33,7 +33,7 @@ test("network image fades from transparent over 180 ms and skips fresh cache hit
 }, 15_000);
 
 test("network SVG fades and crops or contains the same vector", () => {
-  const ui = mountPreview("net-image--vector");
+  const ui = mountRetainedPreview("net-image--vector");
   const box = ui.control(target("img", "Plico logo")).bounds;
   const sampleRow = () => {
     return pixels(ui.screenshot(), Math.ceil(box.left), Math.floor((box.top + box.bottom) / 2), 160);

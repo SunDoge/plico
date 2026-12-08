@@ -24,12 +24,17 @@ def main():
     args = parser.parse_args()
     if args.rounds < 2:
         parser.error("at least two rounds are required")
-    probes = ("memo_probe", "declaration_churn", "allocations")
+    probes = ("bench_tree", "declaration_churn", "allocations")
     directories = {"before": args.before.resolve(), "after": args.after.resolve()}
-    for directory in directories.values():
+    executables = {}
+    for version, directory in directories.items():
         for probe in probes:
-            if not (directory / probe).is_file():
-                parser.error(f"missing executable: {directory / probe}")
+            executable = directory / probe
+            if probe == "bench_tree" and not executable.is_file():
+                executable = directory / "memo_probe"
+            if not executable.is_file():
+                parser.error(f"missing executable: {executable}")
+            executables[version, probe] = executable
     cpu = None
     if hasattr(os, "sched_getaffinity"):
         cpu = min(os.sched_getaffinity(0))
@@ -40,26 +45,31 @@ def main():
         order = ("before", "after") if iteration % 2 == 0 else ("after", "before")
         for version in order:
             for probe in probes:
-                result = subprocess.run([str(directories[version] / probe)],
+                result = subprocess.run([str(executables[version, probe])],
                                         check=True, text=True, capture_output=True)
                 (args.out / f"{version}-{probe}-{iteration}.txt").write_text(result.stdout)
                 runs[probe][version].append(result.stdout)
     summary = []
-    for probe, field, keys in (("memo_probe", "total_p50_us", ("case", "rows")),
+    unmatched = []
+    for probe, field, keys in (("bench_tree", "total_p50_us", ("case", "rows")),
                                ("declaration_churn", "p50_us", ("mode",))):
         cases = {}
         for version, outputs in runs[probe].items():
             for output in outputs:
                 for row in csv.DictReader(io.StringIO(output)):
                     name = ":".join(row[key] for key in keys)
-                    cases.setdefault(name, {}).setdefault(version, []).append(float(row[field]))
+                    time = row.get(field) or row["p50_us"]
+                    cases.setdefault(name, {}).setdefault(version, []).append(float(time))
         for name, values in cases.items():
+            if values.keys() != directories.keys():
+                unmatched.append(dict(probe=probe, case=name, available_in=sorted(values)))
+                continue
             before = statistics.median(values["before"])
             after = statistics.median(values["after"])
             summary.append(dict(probe=probe, case=name, before_us=before, after_us=after,
                                 delta_pct=(after / before - 1) * 100))
     (args.out / "summary.json").write_text(json.dumps(
-        dict(cpu=cpu, rounds=args.rounds, results=summary), indent=2) + "\n")
+        dict(cpu=cpu, rounds=args.rounds, results=summary, unmatched=unmatched), indent=2) + "\n")
     print("probe,case,before_us,after_us,delta_pct")
     for row in summary:
         print(f"{row['probe']},{row['case']},{row['before_us']:.3f},"

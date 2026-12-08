@@ -1,12 +1,11 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(|| vec!["Design".to_owned()]);
-    let mut tags = state.get();
-    token_field(cx, "Tags", &mut tags, &["Design", "Docs", "Release"])
-        .placeholder("Add a tag…")
-        .width(244)
-        .response();
-    state.set(tags);
+#[rustfmt::skip]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || vec!["Design".to_owned()],
+        |tags, ui| {
+            token_field("Tags", tags, &["Design", "Docs", "Release"]).placeholder("Add a tag…").width(244.).show(ui);
+        },
+    );
 }

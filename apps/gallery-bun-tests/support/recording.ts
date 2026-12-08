@@ -1,10 +1,10 @@
 import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import type { Session, Target } from "../generated";
+import type { TreeSession, Target } from "../generated";
 import { recordFrames, type Recording } from "../../../tools/recipes/src/recording";
 
 export async function recordMp4<Result>(
-  ui: Session,
+  ui: Pick<TreeSession, "advance" | "motionTarget" | "targetMotionPending" | "screenshot">,
   options: { output: string; fps?: number; scale?: number },
   script: (recorder: Recording<Target>) => Result | Promise<Result>,
 ): Promise<Result> {

@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { heightOf } from "../support/geometry";
 import { button, radio, target } from "./fixtures";
 
 test("mobile appearance follows the system, inherits through child declarations and restores the outer look", () => {
-  const ui = mountPreview("mobile-list--appearance");
-  const other = mountPreview("mobile-list--appearance");
+  const ui = mountRetainedPreview("mobile-list--appearance");
+  const other = mountRetainedPreview("mobile-list--appearance");
   const systemHeight = process.platform === "darwin" ? 44 : 56;
   const height = (label: string) => heightOf(ui.control(button(label)));
   expect(height("Privacy")).toBe(systemHeight);

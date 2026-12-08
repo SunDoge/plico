@@ -1,6 +1,6 @@
 use kurbo::{Affine, Rect, RoundedRect};
 use peniko::{Color, Fill};
-use plico_renderer::Scene;
+use plico_renderer::{FrameSource, Scene};
 use plico_wgpu::{Quad, Renderer};
 
 const CLIP_RECT: [f32; 4] = [31.25, 27.5, 961.25, 664.75];
@@ -118,36 +118,33 @@ fn nested_clip_keeps_the_existing_mask_path() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn translating_a_continuous_clip_reuses_its_raster() {
-    use plico::prelude::*;
     use plico_renderer::{PaintCommand, TextContext, corner_shape::corner_shape};
-    use plico_runtime::{HostView, Source};
+    use plico_tree::prelude::*;
 
     struct Panel(f32);
-    impl HostView for Panel {
-        fn show(&mut self, cx: &mut UiContext) {
-            column(cx)
-                .position(plico::Position::Absolute)
-                .inset_left(self.0)
-                .inset_top(8.)
-                .width(64.)
-                .height(48.)
-                .radius(12.)
-                .clip(true)
-                .children(|cx| {
-                    row(cx)
-                        .width(64.)
-                        .height(48.)
-                        .background(plico::Color::Literal(0x3366cc))
-                        .end();
-                });
+    impl TreeView for Panel {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().show(ui, |ui| {
+                column()
+                    .absolute(self.0, 8.)
+                    .size(64., 48.)
+                    .radius(12.)
+                    .clip(true)
+                    .show(ui, |ui| {
+                        box_()
+                            .size(64., 48.)
+                            .background(Color::Literal(0x3366cc))
+                            .show(ui);
+                    });
+            });
         }
     }
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut legacy = pollster::block_on(Renderer::new()).unwrap();
+    let mut reference = pollster::block_on(Renderer::new()).unwrap();
     for scale in [1.25, 1.5] {
         renderer.trim_raster_cache();
-        let mut source = Source::new(Panel(8.));
+        let mut source = TreeSource::new(Panel(8.));
         let mut text = TextContext::new();
         let mut scene = Scene::new();
         let size = [(160. * scale) as u32, (80. * scale) as u32];
@@ -156,7 +153,7 @@ fn translating_a_continuous_clip_reuses_its_raster() {
             source
                 .render_frame(&mut scene, &mut text, (160, 80), scale)
                 .unwrap();
-            let mut original = scene.clone();
+            let mut original = scene.flattened();
             let PaintCommand::PushClip { transform, clip } = original
                 .commands
                 .iter_mut()
@@ -174,7 +171,7 @@ fn translating_a_continuous_clip_reuses_its_raster() {
                 1.,
             );
             let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-            let expected = legacy
+            let expected = reference
                 .render_scene(&original, size, [1.; 4], false)
                 .unwrap();
             assert!(actual == expected, "scale {scale}, left {left}");
@@ -188,33 +185,31 @@ fn translating_a_continuous_clip_reuses_its_raster() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn translating_a_continuous_border_reuses_its_raster() {
-    use plico::prelude::*;
     use plico_renderer::{
         PaintCommand, TextContext, corner_shape::corner_shape, style::CornerRadii,
     };
-    use plico_runtime::{HostView, Source};
+    use plico_tree::prelude::*;
 
     struct Border(f32);
-    impl HostView for Border {
-        fn show(&mut self, cx: &mut UiContext) {
-            column(cx)
-                .position(plico::Position::Absolute)
-                .inset_left(self.0)
-                .inset_top(8.)
-                .width(64.)
-                .height(48.)
-                .radius(12.)
-                .border(1., plico::Color::Literal(0x3366cc))
-                .end();
+    impl TreeView for Border {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().show(ui, |ui| {
+                box_()
+                    .absolute(self.0, 8.)
+                    .size(64., 48.)
+                    .radius(12.)
+                    .border(1., Color::Literal(0x3366cc))
+                    .show(ui);
+            });
         }
     }
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut legacy = pollster::block_on(Renderer::new()).unwrap();
+    let mut reference = pollster::block_on(Renderer::new()).unwrap();
     let radii = CornerRadii::uniform(12.);
     for scale in [1.25_f64, 1.5] {
         renderer.trim_raster_cache();
-        let mut source = Source::new(Border(8.));
+        let mut source = TreeSource::new(Border(8.));
         let mut text = TextContext::new();
         let mut scene = Scene::new();
         let size = [(160. * scale) as u32, (80. * scale) as u32];
@@ -228,7 +223,7 @@ fn translating_a_continuous_border_reuses_its_raster() {
             let mut ring = corner_shape(rect, radii, 1.).into_bez_path();
             let inner = corner_shape(rect.inset(-width), radii.inset(width as f32), 1.);
             ring.extend(inner.into_bez_path().elements().iter().copied());
-            let mut original = scene.clone();
+            let mut original = scene.flattened();
             let PaintCommand::Fill {
                 transform, shape, ..
             } = original
@@ -250,7 +245,7 @@ fn translating_a_continuous_border_reuses_its_raster() {
             *transform = Affine::scale(scale);
             *shape = ring.into();
             let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-            let expected = legacy
+            let expected = reference
                 .render_scene(&original, size, [1.; 4], false)
                 .unwrap();
             assert!(actual == expected, "scale {scale}, left {left}");

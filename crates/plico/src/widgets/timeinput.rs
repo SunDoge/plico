@@ -128,7 +128,6 @@ fn edit_segment(
 /// period segments. The localizer supplies regional formatting. Up and Down
 /// step the focused segment, Left and Right move focus, and typing digits
 /// applies them immediately. Returns whether an input action edited the value.
-#[track_caller]
 pub fn time_input(cx: &mut UiContext, label: &str, time: &mut TimeOfDay) -> bool {
     let before = *time;
     let locale = cx.localizer();

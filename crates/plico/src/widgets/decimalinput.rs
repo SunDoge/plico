@@ -2,101 +2,13 @@
 //! See third_party/mygo-LICENSE.
 
 use super::numberinput::stepped_field;
-use crate::{DecimalValidation, TextBuffer, numeric::editor_steps, prelude::*};
-use num_bigint::{BigInt, Sign};
-use std::borrow::Cow;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Fault {
-    Invalid,
-    Precision,
-    Below,
-    Above,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Limits {
-    min: Option<BigInt>,
-    max: Option<BigInt>,
-    step: BigInt,
-    scale: usize,
-}
-
-impl Limits {
-    fn parse(min: &str, max: &str, step: &str) -> Self {
-        let scale = step
-            .trim()
-            .split_once('.')
-            .map_or(0, |(_, frac)| frac.len());
-        let step = parse_decimal(step, scale)
-            .ok()
-            .filter(|step| step.sign() == Sign::Plus)
-            .expect("decimal input step must be a positive decimal");
-        let bound = |bound: &str| {
-            (!bound.is_empty()).then(|| {
-                parse_decimal(bound, scale)
-                    .expect("decimal input bound must follow the step precision")
-            })
-        };
-        let (min, max) = (bound(min), bound(max));
-        assert!(
-            !matches!((&min, &max), (Some(min), Some(max)) if min > max),
-            "decimal input bounds are reversed"
-        );
-        Self {
-            min,
-            max,
-            step,
-            scale,
-        }
-    }
-
-    fn range(&self, number: &BigInt) -> Result<(), Fault> {
-        if self.min.as_ref().is_some_and(|min| number < min) {
-            Err(Fault::Below)
-        } else if self.max.as_ref().is_some_and(|max| number > max) {
-            Err(Fault::Above)
-        } else {
-            Ok(())
-        }
-    }
-
-    fn semantic_range(&self, value: Option<&BigInt>) -> crate::NumericTextRange {
-        let approximate = |number: &BigInt| {
-            format_decimal(number, self.scale)
-                .parse::<f64>()
-                .ok()
-                .filter(|number| number.is_finite())
-        };
-        // MyGO exposes zero clamped to the configured bounds until the app
-        // supplies a parseable value. The text continues to reflect its draft.
-        let zero = BigInt::default();
-        let now = value.unwrap_or_else(|| {
-            self.min
-                .as_ref()
-                .filter(|min| **min > zero)
-                .or_else(|| self.max.as_ref().filter(|max| **max < zero))
-                .unwrap_or(&zero)
-        });
-        crate::NumericTextRange {
-            min: self.min.as_ref().and_then(approximate),
-            max: self.max.as_ref().and_then(approximate),
-            value: approximate(now),
-            step: approximate(&self.step),
-        }
-    }
-
-    fn stepped(&self, value: Option<BigInt>, direction: i32) -> BigInt {
-        let mut number = value.unwrap_or_default() + &self.step * direction;
-        if let Some(min) = self.min.as_ref().filter(|min| number < **min) {
-            number.clone_from(min);
-        }
-        if let Some(max) = self.max.as_ref().filter(|max| number > **max) {
-            number.clone_from(max);
-        }
-        number
-    }
-}
+use crate::decimal::Fault;
+use crate::{
+    TextBuffer,
+    decimal::{Limits, format_decimal, parse_decimal},
+    numeric::editor_steps,
+    prelude::*,
+};
 
 #[derive(Clone)]
 struct Entry {
@@ -153,7 +65,6 @@ impl Entry {
 /// either unbounded limit. A valid edit updates the controlled value at once.
 /// Invalid text stays in the field with an error until it is corrected.
 /// Returns whether the numeric value changed, regardless of display spelling.
-#[track_caller]
 pub fn decimal_input(
     cx: &mut UiContext<'_>,
     label: &str,
@@ -182,22 +93,9 @@ pub fn decimal_input(
     let before = parse_decimal(value, limits.scale).ok();
     let old_fault = entry.fault;
     let old_revision = entry.buffer.revision();
-    use DecimalValidation::{AtLeast, AtMost, DecimalPlaces, InvalidNumber, WholeNumber};
-    let localizer = cx.localizer();
-    let message = match old_fault {
-        None => Cow::Borrowed(""),
-        Some(Fault::Invalid) => localizer.decimal_validation(InvalidNumber),
-        Some(Fault::Precision) if limits.scale == 0 => localizer.decimal_validation(WholeNumber),
-        Some(Fault::Precision) => localizer.decimal_validation(DecimalPlaces(limits.scale)),
-        Some(Fault::Below) => localizer.decimal_validation(AtLeast(&format_decimal(
-            limits.min.as_ref().unwrap(),
-            limits.scale,
-        ))),
-        Some(Fault::Above) => localizer.decimal_validation(AtMost(&format_decimal(
-            limits.max.as_ref().unwrap(),
-            limits.scale,
-        ))),
-    };
+    let message = old_fault
+        .map(|fault| limits.validation_message(fault, Some(cx.localizer())))
+        .unwrap_or_default();
     let current = before.as_ref();
     let (response, direction) = stepped_field(
         cx,
@@ -241,10 +139,10 @@ pub fn decimal_input(
     // together. Each action clamps independently, including at a bound.
     let mut stepped = direction != 0;
     if stepped {
-        current = Some(limits.stepped(current, direction));
+        current = Some(limits.stepped(current.as_ref(), direction));
     }
     for direction in editor_steps(&entry.buffer, response) {
-        current = Some(limits.stepped(current, direction));
+        current = Some(limits.stepped(current.as_ref(), direction));
         stepped = true;
     }
     if stepped {
@@ -259,59 +157,6 @@ pub fn decimal_input(
     }
     state.set(entry);
     before != current
-}
-
-fn parse_decimal(text: &str, scale: usize) -> Result<BigInt, Fault> {
-    let text = text.trim();
-    let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
-    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
-    if whole.is_empty() && fraction.is_empty() {
-        return Err(Fault::Invalid);
-    }
-    if whole.contains(',')
-        && whole.split(',').enumerate().any(|(index, group)| {
-            group.is_empty() || group.len() > 3 || index > 0 && group.len() != 3
-        })
-    {
-        return Err(Fault::Invalid);
-    }
-    let whole_digits = whole.bytes().filter(|digit| *digit != b',');
-    if !whole_digits
-        .clone()
-        .chain(fraction.bytes())
-        .all(|digit| digit.is_ascii_digit())
-    {
-        return Err(Fault::Invalid);
-    }
-    let (fraction, excess) = fraction.split_at(fraction.len().min(scale));
-    if excess.bytes().any(|digit| digit != b'0') {
-        return Err(Fault::Precision);
-    }
-    let digits = std::iter::once(b'0')
-        .chain(whole_digits)
-        .chain(fraction.bytes())
-        .chain(std::iter::repeat_n(b'0', scale - fraction.len()))
-        .collect::<Vec<_>>();
-    let number = BigInt::parse_bytes(&digits, 10).ok_or(Fault::Invalid)?;
-    Ok(if text.starts_with('-') {
-        -number
-    } else {
-        number
-    })
-}
-
-fn format_decimal(number: &BigInt, scale: usize) -> String {
-    let mut digits = number.magnitude().to_str_radix(10);
-    if scale > 0 {
-        if digits.len() <= scale {
-            digits = format!("{:0>width$}", digits, width = scale + 1);
-        }
-        digits.insert(digits.len() - scale, '.');
-    }
-    if number.sign() == Sign::Minus {
-        digits.insert(0, '-');
-    }
-    digits
 }
 
 #[cfg(test)]

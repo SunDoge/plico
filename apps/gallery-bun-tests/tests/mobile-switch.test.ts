@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { combinations } from "../support/cases";
 import { heightOf, widthOf } from "../support/geometry";
 import { radio, target } from "./fixtures";
@@ -7,7 +7,7 @@ import { radio, target } from "./fixtures";
 test.each(combinations({ look: ["Cupertino", "Material"], input: ["pointer", "keyboard"] }))(
   "mobile switch geometry, activation and reversal ($look, $input)",
   ({ look, input }) => {
-    const ui = mountPreview("mobile-switch");
+    const ui = mountRetainedPreview("mobile-switch");
     ui.click(radio(look));
     const toggle = target("switch", "Notifications");
     const control = ui.control(toggle);

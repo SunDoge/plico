@@ -1,54 +1,53 @@
 //! Grouped rows with accessories and platform-specific disclosure and press feedback.
 //! @family Navigation
-use plico::{
-    prelude::*,
-    widgets::mobile::{self, Look, RowOptions},
-};
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let appearance = cx.state(|| 0);
-    let selected = cx.state(|| "");
-    let mut index = appearance.get();
-    segmented_control(cx, &mut index, &["Cupertino", "Material"])
-        .label("Appearance")
-        .changed();
-    appearance.set(index);
-    let look = if index == 0 {
-        Look::Cupertino
-    } else {
-        Look::Material
-    };
-    mobile::section(
-        cx,
-        "Library",
-        look,
-        ["Downloads", "Archive"],
-        |title| *title,
-        |cx, title| {
-            let first = title == "Downloads";
-            if mobile::list_row(
-                cx,
-                title,
-                RowOptions {
-                    look,
-                    subtitle: if first { "On this device" } else { "" },
-                    disclosure: first,
-                },
-                |cx| {
-                    if first {
-                        text(cx, "↓");
+use plico_tree::prelude::*;
+use plico_tree::widgets::mobile::{self, Look, RowOptions};
+
+#[derive(Default)]
+struct State {
+    appearance: usize,
+    selected: &'static str,
+}
+
+#[rustfmt::skip]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(State::default, |state, ui| {
+        column().width_percent(100.).gap(12.).show(ui, |ui| {
+            segmented(&mut state.appearance, &["Cupertino", "Material"]).aria_label("Appearance").show(ui);
+            let look = if state.appearance == 0 { Look::Cupertino } else { Look::Material };
+            mobile::section(
+                ui,
+                "Library",
+                look,
+                ["Downloads", "Archive"],
+                |title| *title,
+                |ui, title| {
+                    let first = title == "Downloads";
+                    if mobile::list_row(
+                        ui,
+                        title,
+                        RowOptions {
+                            look,
+                            subtitle: if first { "On this device" } else { "" },
+                            disclosure: first,
+                        },
+                        |ui| {
+                            if first {
+                                text("↓").show(ui);
+                            }
+                        },
+                        |ui| {
+                            if first {
+                                text("12").show(ui);
+                            }
+                        },
+                    ) {
+                        state.selected = title;
                     }
                 },
-                |cx| {
-                    if first {
-                        text(cx, "12");
-                    }
-                },
-            ) {
-                selected.set(title);
-            }
-        },
-    );
-    text!(cx, "Selected: {}", selected.get());
+            );
+            text_fmt(format_args!("Selected: {}", state.selected)).show(ui);
+        });
+    });
 }

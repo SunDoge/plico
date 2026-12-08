@@ -746,14 +746,17 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
-    use plico::{Theme, UiContext};
-    use plico_renderer::Scene;
-    use plico_runtime::{HostView, Source};
+    use plico_renderer::{FrameSource, Scene};
+    use plico_tree::prelude::*;
     use std::time::Duration;
     struct Demo {
         dark: bool,
     }
-    impl HostView for Demo {
+    impl TreeView for Demo {
+        fn theme_transition_duration(&self) -> Duration {
+            Duration::from_millis(200)
+        }
+
         fn theme(&self) -> Theme {
             if self.dark {
                 Theme::dark()
@@ -761,17 +764,16 @@ fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
                 Theme::light()
             }
         }
-        fn show(&mut self, cx: &mut UiContext) {
-            plico::widgets::column(cx)
-                .width_percent(100.)
-                .height_percent(100.)
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column()
+                .size_full()
                 .opacity(0.85)
-                .background(plico::Color::Panel)
-                .children(|_| {});
+                .background(Color::Panel)
+                .show(ui, |_| {});
         }
     }
     let clock = plico::VirtualClock::default();
-    let mut source = Source::with_clock(Demo { dark: false }, clock.clone());
+    let mut source = TreeSource::with_clock(Demo { dark: false }, clock.clone());
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut scene = Scene::new();
@@ -790,6 +792,7 @@ fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
         renderer
             .render_scene(&scene, [800, 600], [0.; 4], true)
             .unwrap();
+        assert!(source.has_anim());
         assert!(
             renderer.layer_frame_bytes() <= 800 * 600 * 4 * 2,
             "theme history accumulated at toggle {step}: {}",
@@ -803,9 +806,11 @@ fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
     let settled = renderer
         .render_scene(&scene, [800, 600], [0.; 4], true)
         .unwrap();
-    source.set_theme_transition_duration(Duration::ZERO);
-    source.request_rebuild();
-    source
+    assert!(!source.has_anim());
+    let mut direct = TreeSource::new(Demo {
+        dark: source.view().dark,
+    });
+    direct
         .render_frame(&mut scene, &mut text, (800, 600), 1.)
         .unwrap();
     assert_eq!(

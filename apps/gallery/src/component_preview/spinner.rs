@@ -1,6 +1,6 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    spinner(cx);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    let size = f32::from(ui.theme().metrics.font_size) * 1.25;
+    spinner(ui, size);
 }

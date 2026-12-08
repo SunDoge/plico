@@ -1,17 +1,15 @@
 //! Scroll through 500 fixed-height rows with only visible rows mounted.
 //! @family Collections
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    virtual_list(cx, 500, 30.).width(244.).height(172.).rows(
-        |index| index as u64,
-        |cx, index| {
-            row(cx).width_percent(100.).height_percent(100.).align(Align::Center).padding_x(8) + |cx| {
-                text!(cx, "Build {}", index + 1);
-            };
-        },
-    );
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    column().width(244.).show(ui, |ui| {
+        virtual_list(ui, 500, 30., 172., None, |ui, index| {
+            row().size_full().align(Align::Center).padding_x(8.).show(ui, |ui| {
+                fmt!("Build {}", index + 1).show(ui);
+            });
+        });
+    });
 }

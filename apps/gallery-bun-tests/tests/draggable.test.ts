@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { drag } from "../support/interaction";
 import { radio, target } from "./fixtures";
 
 test.each(["Smooth", "Snappy", "Bouncy"])("%s card snaps, resists overscroll and returns on cancellation", preset => {
-  const ui = mountPreview("draggable");
+  const ui = mountRetainedPreview("draggable");
   ui.click(radio(preset));
   const card = () => ui.control(target("group", "Fling card"));
   const [x, y] = centerOf(card());
@@ -28,7 +28,7 @@ test.each(["Smooth", "Snappy", "Bouncy"])("%s card snaps, resists overscroll and
 
 test("spring presets have distinct trajectories at the same virtual time", () => {
   const distances = ["Smooth", "Snappy", "Bouncy"].map(preset => {
-    const ui = mountPreview("draggable");
+    const ui = mountRetainedPreview("draggable");
     ui.click(radio(preset));
     const card = () => ui.control(target("group", "Fling card"));
     const [x, y] = centerOf(card());
@@ -44,7 +44,7 @@ test("spring presets have distinct trajectories at the same virtual time", () =>
 });
 
 test("the card cursor changes only when a mouse drag crosses the threshold", () => {
-  const ui = mountPreview("draggable");
+  const ui = mountRetainedPreview("draggable");
   const [x, y] = centerOf(ui.control(target("group", "Fling card")));
   ui.movePointer(x, y);
   expect(ui.pointerCursor()).toBe("Grab");
@@ -59,7 +59,7 @@ test("the card cursor changes only when a mouse drag crosses the threshold", () 
 });
 
 test.each(["touch", "pointer"] as const)("free drag selects a whole snap point with %s", input => {
-  const ui = mountPreview("draggable--free");
+  const ui = mountRetainedPreview("draggable--free");
   const position = () => centerOf(ui.control(target("group", "Free drag handle")));
   const [x, y] = position();
   // The independent nearest coordinates here are (248, 108), which is not a snap point.
@@ -72,7 +72,7 @@ test.each(["touch", "pointer"] as const)("free drag selects a whole snap point w
 });
 
 test("free release preserves both offsets and touch cancellation restores them", () => {
-  const ui = mountPreview("draggable--free");
+  const ui = mountRetainedPreview("draggable--free");
   ui.click(target("checkbox", "Snap to points"));
   const position = () => centerOf(ui.control(target("group", "Free drag handle")));
   const [x, y] = position();
@@ -85,7 +85,7 @@ test("free release preserves both offsets and touch cancellation restores them",
 });
 
 test("pulling past both bounds resists motion and settles inside the free drag surface", () => {
-  const ui = mountPreview("draggable--free");
+  const ui = mountRetainedPreview("draggable--free");
   ui.click(target("checkbox", "Snap to points"));
   const position = () => centerOf(ui.control(target("group", "Free drag handle")));
   const [x, y] = position();

@@ -1,22 +1,24 @@
 //! Declarative video view corresponding to MyGO ui/video.go::coreVideo.
 use crate::FramePlayer;
-use plico::{Bitmap, Image, UiContext, widgets::bitmap};
-use std::cell::Cell;
+use plico::Bitmap;
+use plico_tree::{
+    Ui,
+    widgets::{BitmapView, bitmap},
+};
 
-/// Present the current frame and wake at its next deadline. The returned image
-/// accepts the same sizing, fit, clipping and accessibility options as a bitmap.
+/// Present the current frame and schedule the next one at the player's deadline.
 /// Show a given player in one view at a time.
-#[track_caller]
-pub fn video<'u, 'e>(cx: &'u mut UiContext<'e>, player: &mut FramePlayer<Bitmap>) -> Image<'u, 'e> {
-    let now = cx.now();
-    let reduced = cx.display_preferences().reduce_motion;
-    // A remounted view may retain an application-owned player; the time it
-    // spent offscreen is not elapsed playback time.
-    if !cx.state(|| Cell::new(false)).read().replace(true) {
+pub fn video<'a>(ui: &mut Ui<'_>, player: &'a mut FramePlayer<Bitmap>) -> BitmapView<'a> {
+    let now = ui.now();
+    let reduced = ui.display_preferences().reduce_motion;
+    // An application-owned player may outlive its view. Resume from its previous
+    // playhead rather than advancing it by the time spent unmounted.
+    let first = ui.local(|| true, |first, _| std::mem::take(first));
+    if first {
         player.advance(now, false, reduced);
     }
-    if let Some(due) = player.advance(now, !cx.window_occluded(), reduced) {
-        cx.request_rebuild_at(due);
+    if let Some(due) = player.advance(now, !ui.window_occluded(), reduced) {
+        ui.request_rebuild_at(due);
     }
-    bitmap(cx, player.image())
+    bitmap(player.image())
 }

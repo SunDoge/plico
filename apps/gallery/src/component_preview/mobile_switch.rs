@@ -1,32 +1,30 @@
 //! Platform-sized switch with an animated track and thumb.
 //! @family Controls
-use plico::{
-    prelude::*,
-    widgets::mobile::{Look, mobile_switch},
-};
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let appearance = cx.state(|| 0);
-    let value = cx.state(|| false);
-    let changes = cx.state(|| 0u32);
-    let mut index = appearance.get();
-    segmented_control(cx, &mut index, &["Cupertino", "Material"])
-        .label("Appearance")
-        .changed();
-    appearance.set(index);
-    let look = if index == 0 {
-        Look::Cupertino
-    } else {
-        Look::Material
-    };
-    let mut on = value.get();
-    row(cx).align(Align::Center).gap(12).children(|cx| {
-        text(cx, "Notifications");
-        if mobile_switch(cx, "Notifications", &mut on, look) {
-            changes.set(changes.get() + 1);
-        }
+use plico_tree::prelude::*;
+use plico_tree::widgets::mobile::{Look, mobile_switch};
+
+#[derive(Default)]
+struct State {
+    appearance: usize,
+    value: bool,
+    changes: u32,
+}
+
+#[rustfmt::skip]
+#[plico_tree::component]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(State::default, |state, ui| {
+        column().gap(12.).align(Align::Start).show(ui, |ui| {
+            segmented(&mut state.appearance, &["Cupertino", "Material"]).aria_label("Appearance").show(ui);
+            let look = if state.appearance == 0 { Look::Cupertino } else { Look::Material };
+            row().align(Align::Center).gap(12.).show(ui, |ui| {
+                text("Notifications").show(ui);
+                if mobile_switch("Notifications", &mut state.value, look).show(ui) {
+                    state.changes += 1;
+                }
+            });
+            text_fmt(format_args!("Changes: {}", state.changes)).show(ui);
+        });
     });
-    value.set(on);
-    text!(cx, "Changes: {}", changes.get());
 }

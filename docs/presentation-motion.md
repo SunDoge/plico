@@ -126,7 +126,9 @@ cargo test -p plico-desktop --test presentation_motion
 cargo run -p gallery --example motion_probe
 ```
 
-2048 固定棋盘的一次合并，时钟样本见 work.json（本地生成：`../reports/presentation-motion/work.json`）：
+现在的 `motion_probe` 测新树，逐帧记录节点数、构建和绘制耗时与运行次数，并断言 50、150、250 ms 三个采样点的布局次数为零。
+
+旧运行时中，2048 固定棋盘的一次合并时钟样本见 work.json（本地生成：`../reports/presentation-motion/work.json`）：
 50/150/250ms 的布局运行、Taffy style 写入和 flatten visits 均为 0。
 呈现传播分别访问 12/16/6 个节点，不再访问整个约 112 节点的 gallery。
 开始移动、移除 ghost、移除得分提示仍然改变结构，会运行布局，不能宣称整次操作零布局。

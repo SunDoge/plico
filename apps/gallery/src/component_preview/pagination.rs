@@ -1,9 +1,12 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let selected = cx.state(|| 1);
-    let mut page = selected.get();
-    pagination(cx, &mut page, 5);
-    selected.set(page);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || 1,
+        |page, ui| {
+            if pagination(ui, page, 5) {
+                ui.request_rebuild();
+            }
+        },
+    );
 }

@@ -1,7 +1,8 @@
-//! A checkbox with sweeping crescents and a drawn checkmark.
+//! A checkbox with an anime slash mark.
 //! @name Sakuga VFX
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-pub(super) fn preview(cx: &mut UiContext) {
-    crate::sakuga::checkbox_demo(cx);
+#[component]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.component(crate::sakuga::retained_checkbox_demo);
 }

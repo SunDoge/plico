@@ -1,7 +1,9 @@
-use crate::session::{Bounds, Session, Target, test_error};
+use crate::session::Bounds;
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
-use plico_renderer::{SemanticNode, SemanticRole, SemanticSnapshot, SemanticToggleState};
+use plico_renderer::{
+    SemanticCurrent, SemanticNode, SemanticRole, SemanticSnapshot, SemanticToggleState,
+};
 
 #[napi(string_enum = "lowercase")]
 pub enum ToggleState {
@@ -51,6 +53,7 @@ pub struct ControlState {
     pub popup: Option<String>,
     pub checked: Option<ToggleState>,
     pub selected: Option<bool>,
+    pub current_page: bool,
     pub expanded: Option<bool>,
     pub disabled: bool,
     pub focused: bool,
@@ -58,7 +61,22 @@ pub struct ControlState {
 }
 
 impl ControlState {
-    fn from_node(tree: &SemanticSnapshot, node: &SemanticNode) -> Self {
+    pub(crate) fn from_snapshot(tree: &SemanticSnapshot, role: Option<&str>) -> Result<Vec<Self>> {
+        let role = role
+            .map(|name| {
+                SemanticRole::from_name(name)
+                    .ok_or_else(|| Error::from_reason(format!("unknown semantic role {name:?}")))
+            })
+            .transpose()?;
+        Ok(tree
+            .exposed_node_indices()
+            .map(|index| &tree.nodes[index])
+            .filter(|node| role.is_none_or(|role| node.role == role))
+            .map(|node| Self::from_node(tree, node))
+            .collect())
+    }
+
+    pub(crate) fn from_node(tree: &SemanticSnapshot, node: &SemanticNode) -> Self {
         let text = tree.input_text.get(&node.id).or_else(|| {
             let (owner, text) = tree.hosted_text.as_ref()?;
             (*owner == node.id).then_some(text)
@@ -90,59 +108,11 @@ impl ControlState {
             numeric_value: node.numeric_value,
             checked: node.states.checked.map(Into::into),
             selected: node.states.selected,
+            current_page: node.states.current == Some(SemanticCurrent::Page),
             expanded: node.states.expanded,
             disabled: node.disabled,
             focused: tree.focus == Some(node.id),
             text_selection: text.map(|text| text.selection.map(|offset| offset as u32).to_vec()),
         }
-    }
-}
-
-#[napi]
-impl Session {
-    #[napi]
-    pub fn control(&self, target: Target) -> Result<ControlState> {
-        let node = self.find(&target).map_err(test_error)?;
-        Ok(ControlState::from_node(
-            &self.tester.shared_snapshot(),
-            &node,
-        ))
-    }
-
-    /// Inspect the exposed semantic tree in source order, optionally filtering by role.
-    #[napi]
-    pub fn controls(&self, role: Option<String>) -> Result<Vec<ControlState>> {
-        let role = role
-            .as_deref()
-            .map(|name| {
-                SemanticRole::from_name(name)
-                    .ok_or_else(|| Error::from_reason(format!("unknown semantic role {name:?}")))
-            })
-            .transpose()?;
-        let tree = self.tester.shared_snapshot();
-        Ok(tree
-            .exposed_node_indices()
-            .map(|i| &tree.nodes[i])
-            .filter(|node| role.is_none_or(|role| node.role == role))
-            .map(|node| ControlState::from_node(&tree, node))
-            .collect())
-    }
-
-    /// Attach or detach the test screen reader.
-    #[napi]
-    pub fn set_accessibility_enabled(&mut self, enabled: bool) {
-        self.tester.set_accessibility_enabled(enabled);
-    }
-
-    /// Drain explicit application announcements and polite live-region updates.
-    #[napi]
-    pub fn take_announcements(&mut self) -> Vec<String> {
-        self.tester.take_accessibility_announcements()
-    }
-
-    /// Drain assertive live-region updates without consuming polite messages.
-    #[napi]
-    pub fn take_alerts(&mut self) -> Vec<String> {
-        self.tester.take_accessibility_alerts()
     }
 }

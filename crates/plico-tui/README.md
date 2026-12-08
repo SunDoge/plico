@@ -1,9 +1,9 @@
 # Plico TUI experiment
 
 Declare the outer layout with Plico and put unmodified Ratatui widgets into it.
-The adapter lays out each declaration in terminal cells using Taffy and sends
-the resulting rectangle to the widget. Ratatui owns the terminal buffer and
-the diff between draws.
+The adapter resolves `plico-tree` layout in terminal cells and passes the visible
+rectangle to each widget. Ratatui owns the terminal buffer and the diff between
+draws.
 
 ```sh
 cargo run --locked -p plico-tui --example queue
@@ -15,14 +15,17 @@ focused, Up and Down select a job. Esc or q exits. The sample uses Ratatui's
 original Table, Tabs, Gauge and TableState.
 
 ```rust
-row(cx).gap(1) + |cx| {
-    text(cx, "Jobs").weight(700);
-    let slot = widgets.focusable(column(cx).grow(1.).height(1));
+use plico_tree::widgets::{column, row};
+use plico_tui::text;
+
+row().gap(1.).show(ui, |ui| {
+    text("Jobs").weight(700).show(ui);
+    let slot = widgets.focusable(ui, column().grow(1.).height(1.));
     for key in slot.keys() {
         // Update the selection here.
     }
     slot.render(Tabs::new(["All", "Running"]).select(selected));
-};
+});
 ```
 
 Use `slot.render_stateful(widget, &mut state)` for Ratatui widgets that take
@@ -38,10 +41,10 @@ key conversion. Plico tracks focus in visible declaration order and routes
 keys to the focused region. Each component decides how those keys change its
 Ratatui state.
 
-The experiment supports Plico layout containers, plain text and keyboard
-focus. Mouse routing, scrolling and pixel effects remain outside the
-experiment. The adapter builds a Taffy tree on each draw and retains the
-Plico declarations across draws.
+Use `plico_tui::text` for labels measured in terminal cells. The terminal
+host supports Plico layout containers, plain text and keyboard focus, and
+reuses the retained layout between draws. Mouse routing, scrolling and pixel
+effects remain outside the experiment.
 
 ```sh
 cargo test --locked --profile ci -p plico-tui --all-targets

@@ -1,11 +1,12 @@
 //! Steer a ship with held keys and launch pulses with Space or a click.
 //! @family Games
-use plico::{
-    drawing::{Drawing, Rect, Shape},
-    prelude::*,
-};
-use plico_game::{Game, Input, game_view};
+
+use plico::drawing::{Drawing, Rect, Shape};
+use plico_game::{Game, Input, RATE};
+use plico_tree::prelude::*;
 use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
 
 #[derive(Default)]
 struct Flight {
@@ -14,6 +15,7 @@ struct Flight {
     pulses: Vec<(f64, f64)>,
     fired: u32,
 }
+
 impl Game for Flight {
     fn update(&mut self, input: &Input) {
         self.previous = self.x;
@@ -35,6 +37,7 @@ impl Game for Flight {
             self.fired += 1;
         }
     }
+
     fn draw(&mut self, out: &mut Drawing, r: Rect, a: f64) {
         out.fill(r.to_path(0.1), Color::Literal(0x17182b));
         for i in 0..48 {
@@ -69,14 +72,69 @@ impl Game for Flight {
     }
 }
 
-#[component]
+#[derive(Default)]
+struct Timing {
+    last: Option<Duration>,
+    lag: Duration,
+}
+
+impl Timing {
+    fn advance(&mut self, game: &mut impl Game, input: &mut Input, now: Duration) -> f64 {
+        let rate = match game.rate() {
+            0 => RATE,
+            r => r,
+        };
+        let step = Duration::from_nanos((1_000_000_000 / u64::from(rate)).max(1));
+        if let Some(last) = self.last {
+            self.lag += now.saturating_sub(last).min(Duration::from_millis(250));
+        }
+        self.last = Some(now);
+        while self.lag >= step {
+            game.update(input);
+            input.step();
+            self.lag -= step;
+        }
+        self.lag.as_secs_f64() / step.as_secs_f64()
+    }
+}
+
+struct GameSession {
+    flight: Rc<RefCell<Flight>>,
+    input: Rc<RefCell<Input>>,
+    timing: Timing,
+}
+
+impl Default for GameSession {
+    fn default() -> Self {
+        let mut input = Input::default();
+        input.set_size([320., 172.]);
+        Self {
+            flight: Rc::new(RefCell::new(Flight::default())),
+            input: Rc::new(RefCell::new(input)),
+            timing: Timing::default(),
+        }
+    }
+}
+
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let flight = cx.state(|| RefCell::new(Flight::default()));
-    text(cx, "Move with A/D or the arrow keys. Press Space or click to fire.");
-    game_view(column(cx).aria_label("Flight deck").width(320.).height(172.).clip(true),
-        &mut *flight.read().borrow_mut());
-    let world = flight.read();
-    let world = world.borrow();
-    text!(cx, "Position {:+.0} · Shots {}", world.x, world.fired);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    let now = ui.now();
+    ui.local(GameSession::default, |session, ui| {
+        ui.request_animation_frame();
+        let alpha = {
+            let mut flight = session.flight.borrow_mut();
+            let mut input = session.input.borrow_mut();
+            session.timing.advance(&mut *flight, &mut input, now)
+        };
+        text("Move with A/D or the arrow keys. Press Space or click to fire.").show(ui);
+        let input_rc = Rc::clone(&session.input);
+        let flight_rc = Rc::clone(&session.flight);
+        game_surface(ui, "Flight deck", 320., 172., move |ev| input_rc.borrow_mut().handle(ev),
+            move |drawing, viewport| flight_rc.borrow_mut().draw(drawing, viewport, alpha));
+        let world = session.flight.borrow();
+        text_fmt(format_args!(
+            "Position {:+.0} · Shots {}",
+            world.x, world.fired
+        )).show(ui);
+    });
 }

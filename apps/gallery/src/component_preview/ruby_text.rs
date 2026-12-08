@@ -1,13 +1,12 @@
 //! Place a reading or annotation above an inline text fragment.
 //! @family Content
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    row(cx).gap(12).align(Align::End) + |cx| {
-        ruby_text(cx, "Plico").annotation("PLEE-koh").font_size(24);
-        ruby_text(cx, "Gallery").annotation("GAL-uh-ree").font_size(24);
-    };
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    row().gap(12.).align(Align::End).show(ui, |ui| {
+        ruby_text("Plico").annotation("PLEE-koh").font_size(24.).show(ui);
+        ruby_text("Gallery").annotation("GAL-uh-ree").font_size(24.).show(ui);
+    });
 }

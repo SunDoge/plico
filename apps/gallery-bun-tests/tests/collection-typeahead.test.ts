@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { target } from "./fixtures";
 
 test("virtual grid keeps a multiword prefix for 999 ms between letters", () => {
-  const ui = mountPreview("grid-view");
+  const ui = mountRetainedPreview("grid-view");
   ui.focus(target("list", "Projects"));
   ui.key("p");
   ui.advance(999_000_000);
@@ -12,7 +12,7 @@ test("virtual grid keeps a multiword prefix for 999 ms between letters", () => {
 });
 
 test("tree starts a new search at exactly one second of virtual time", () => {
-  const ui = mountPreview("tree");
+  const ui = mountRetainedPreview("tree");
   ui.focus(target("treeitem", "lib.rs"));
   ui.key("w");
   expect(ui.control(target("treeitem", "widgets.rs")).focused).toBe(true);
@@ -22,7 +22,7 @@ test("tree starts a new search at exactly one second of virtual time", () => {
 });
 
 test("an initial space leaves type-to-select idle and repeated letters cycle", () => {
-  const ui = mountPreview("grid-view");
+  const ui = mountRetainedPreview("grid-view");
   ui.focus(target("list", "Projects"));
   ui.key(" ");
   ui.key("p");

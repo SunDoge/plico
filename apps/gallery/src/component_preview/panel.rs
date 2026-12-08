@@ -1,12 +1,16 @@
 //! Group a title, description, and body in a panel.
 //! @family Layout
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-#[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    panel(cx, "Build cache").description("Shared across this workspace.") + |cx| {
-        progress(cx, "Cache used", 0.62);
-    };
+#[plico_tree::component]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    panel(
+        Some("Build cache"),
+        Some("Shared across this workspace."),
+        |ui| {
+            progress(ui, "Cache used", 0.62);
+        },
+    )
+    .show(ui);
 }

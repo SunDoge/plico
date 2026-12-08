@@ -7,47 +7,39 @@ struct KitDemo {
     radio_choice: usize,
     tree_open: bool,
     select_idx: usize,
-    select_open: bool,
     popover_open: bool,
     selected_row: usize,
-    step_value: i32,
+    step_value: f64,
     crumb_clicked: Option<usize>,
 }
 
 impl TreeView for KitDemo {
     #[rustfmt::skip]
+    #[plico_tree::component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().size_full().padding(16.).gap(12.).show(ui, |ui| {
-            tabs(ui, &mut self.tab, &["Overview", "Data", "Overlays"]);
-            if let Some(idx) = breadcrumbs(ui, &["Workspace", "Components", "Kit"]) {
+            tabs(&mut self.tab, &["Overview", "Data", "Overlays"]).show(ui);
+            if let Some(idx) = breadcrumbs(&["Workspace", "Components", "Kit"]).show(ui) {
                 self.crumb_clicked = Some(idx);
             }
             match self.tab {
                 0 => {
                     panel(
-                        ui,
                         Some("Controls"),
                         Some("Composed from owned builders"),
                         |ui| {
                             row().gap(8.).align(Align::Center).show(ui, |ui| {
-                                if chip(ui, "Pinned", self.chip_active) {
+                                if chip("Pinned", self.chip_active).show(ui) {
                                     self.chip_active = !self.chip_active;
                                 }
-                                tag(ui, "v2");
-                                avatar(ui, "PL", 28.);
+                                tag("v2").show(ui);
+                                avatar("Plico Labs").size(28.).show(ui);
                             });
-                            row().gap(8.).show(ui, |ui| {
-                                if radio(ui, "Fast", self.radio_choice == 0) {
-                                    self.radio_choice = 0;
-                                }
-                                if radio(ui, "Balanced", self.radio_choice == 1) {
-                                    self.radio_choice = 1;
-                                }
-                            });
-                            stepper(ui, "Workers", &mut self.step_value, 0, 8);
+                            radio_group(&mut self.radio_choice, &["Fast", "Balanced"]).horizontal().show(ui);
+                            stepper(ui, "Workers", &mut self.step_value, 0. ..=8., 1.);
                             alert(ui, Tone::Info, "Ready", "Zero extra widget kinds.");
                         },
-                    );
+                    ).show(ui);
                 }
                 1 => {
                     let cols = [TableColumn::new("Name", 1.), TableColumn::new("State", 0.6)];
@@ -63,12 +55,20 @@ impl TreeView for KitDemo {
                     });
                 }
                 _ => {
-                    select(ui, "Release", &mut self.select_idx, &["Stable", "Beta", "Nightly"], &mut self.select_open);
-                    popover(ui, "Open Popover", &mut self.popover_open, 280., |ui| {
+                    select(
+                        "Release",
+                        &mut self.select_idx,
+                        &[
+                            SelectOption::new("stable", 0, "Stable"),
+                            SelectOption::new("beta", 1, "Beta"),
+                            SelectOption::new("nightly", 2, "Nightly"),
+                        ],
+                    ).show(ui);
+                    anchored_popover("Open Popover", &mut self.popover_open).width(280.).show(ui, |ui| {
                         text("Popover content").show(ui);
                     });
                     toast(ui, Tone::Success, "Saved");
-                    empty_state(ui, "Nothing here", "Add items to begin.");
+                    empty_state("Nothing here", "Add items to begin.", None).show(ui);
                 }
             }
         });
@@ -84,8 +84,13 @@ fn kit_controls_interact_end_to_end() {
     assert!(t.view().chip_active);
     t.click("Balanced");
     assert_eq!(t.view().radio_choice, 1);
-    t.click("+");
-    assert_eq!(t.view().step_value, 1);
+    let [left, top, right, bottom] = t
+        .semantics()
+        .node_by_role(plico_renderer::SemanticRole::SpinButton, "Workers", None)
+        .unwrap()
+        .bounds;
+    t.click_point((left + right) * 0.5, top + (bottom - top) * 0.25);
+    assert_eq!(t.view().step_value, 1.);
     t.click("Workspace");
     assert_eq!(t.view().crumb_clicked, Some(0));
 
@@ -95,7 +100,7 @@ fn kit_controls_interact_end_to_end() {
     t.click("Renderer");
     assert_eq!(t.view().selected_row, 1);
     assert!(!t.has_text("lib.rs"));
-    t.click("src");
+    t.click("Expand");
     assert!(t.view().tree_open);
     assert!(t.has_text("lib.rs"));
 
@@ -103,13 +108,42 @@ fn kit_controls_interact_end_to_end() {
     t.click("Overlays");
     assert_eq!(t.view().tab, 2);
     t.click("Release");
-    assert!(t.view().select_open);
+    assert!(t.has_text("Nightly"));
     t.click("Nightly");
     assert_eq!(t.view().select_idx, 2);
-    assert!(!t.view().select_open);
+    assert!(!t.has_text("Stable"));
     t.click("Open Popover");
     assert!(t.view().popover_open);
     assert!(t.has_text("Popover content"));
     t.press_key("Escape");
     assert!(!t.view().popover_open);
+}
+
+#[test]
+fn button_base_clips_painted_children_to_its_rounded_outline() {
+    use plico_renderer::PaintCommand;
+
+    struct Card;
+    impl TreeView for Card {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            button_base("Card")
+                .size(100., 70.)
+                .radius(14.)
+                .clip(true)
+                .show_children(ui, |ui| {
+                    box_().size_full().background(Color::Accent).show(ui)
+                });
+        }
+    }
+
+    let t = TreeTester::with_viewport(Card, Size::new(100., 70.));
+    let scene = t.scene.flattened();
+    assert!(scene.commands.windows(3).any(|pass| matches!(
+        pass,
+        [
+            PaintCommand::PushClip { .. },
+            PaintCommand::Fill { .. },
+            PaintCommand::PopLayer
+        ]
+    )));
 }

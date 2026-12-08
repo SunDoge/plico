@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { pixels } from "../support/pixels";
 import { button, target } from "../tests/fixtures";
 
 test("the GPU presents distinct decoded wave frames, holds on pause and restores the sought frame", () => {
-  const ui = mountPreview("video");
+  const ui = mountRetainedPreview("video");
   const bounds = ui.control(target("img", "Moving waves")).bounds;
   const x = Math.floor(bounds.left) + 16;
   const y = Math.floor((bounds.top + bounds.bottom) / 2);

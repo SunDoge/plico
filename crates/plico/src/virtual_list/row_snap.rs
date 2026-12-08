@@ -8,11 +8,14 @@ use std::collections::BTreeMap;
 // adjacent rows choose different alignments.
 const ALIGNS: [Align; 3] = [Align::Start, Align::Center, Align::End];
 
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct SnapTargets(Rc<[Vec<usize>; 3]>);
+/// Explicit virtual row destinations, indexed by alignment for binary search.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapTargets(Rc<[Vec<usize>; 3]>);
 
 impl SnapTargets {
-    pub(super) fn new(targets: impl IntoIterator<Item = (usize, Align)>, count: usize) -> Self {
+    /// Prepare row indices with start, center, or end alignment.
+    /// Ignores rows outside the list and uses the last value for duplicates.
+    pub fn new(targets: impl IntoIterator<Item = (usize, Align)>, count: usize) -> Self {
         let mut by_row = BTreeMap::new();
         for (row, align) in targets {
             if row < count {
@@ -30,7 +33,13 @@ impl SnapTargets {
         Self(Rc::new(groups))
     }
 
-    pub(super) fn alignment(&self, row: usize) -> Option<Align> {
+    pub fn has_rows_before(&self, count: usize) -> bool {
+        self.0
+            .iter()
+            .any(|group| group.first().is_some_and(|&row| row < count))
+    }
+
+    pub fn alignment(&self, row: usize) -> Option<Align> {
         self.0
             .iter()
             .zip(ALIGNS)
@@ -69,12 +78,6 @@ impl VirtualSnapRows {
         }
     }
 
-    fn alignment(&self, row: usize) -> Option<Align> {
-        self.targets
-            .as_ref()
-            .map_or(Some(self.align), |targets| targets.alignment(row))
-    }
-
     fn bounds(&self, row: usize) -> [f32; 2] {
         match &self.geometry {
             SnapGeometry::Fixed { stride, .. } => [row as f32 * stride, (row + 1) as f32 * stride],
@@ -97,7 +100,7 @@ impl crate::Engine {
                 && rows
                     .targets
                     .as_ref()
-                    .is_none_or(|targets| targets.0.iter().any(|group| !group.is_empty()))
+                    .is_none_or(|targets| targets.has_rows_before(rows.count()))
         })
     }
 
@@ -114,10 +117,36 @@ impl crate::Engine {
         retained_row: Option<usize>,
     ) -> Option<(usize, f32)> {
         let rows = self.virtual_snap_rows.get(&entity)?;
-        let count = rows.count();
+        RowSnapGeometry {
+            count: rows.count(),
+            viewport: view,
+            range,
+            bounds: &|row| rows.bounds(row),
+        }
+        .find(rows.align, rows.targets.as_ref(), at, from, retained_row)
+    }
+}
+
+/// Search virtual row geometry without mounting any intermediate rows.
+pub struct RowSnapGeometry<'a> {
+    pub count: usize,
+    pub viewport: f32,
+    pub range: f32,
+    pub bounds: &'a dyn Fn(usize) -> [f32; 2],
+}
+
+impl RowSnapGeometry<'_> {
+    pub fn find(
+        &self,
+        align: Align,
+        targets: Option<&SnapTargets>,
+        at: f32,
+        from: Option<f32>,
+        retained_row: Option<usize>,
+    ) -> Option<(usize, f32)> {
         let area = |index, align| {
-            let [mut lo, bottom] = rows.bounds(index);
-            let mut hi = bottom - view;
+            let [mut lo, bottom] = (self.bounds)(index);
+            let mut hi = bottom - self.viewport;
             if hi < lo {
                 let point = match align {
                     Align::Center => (lo + hi) * 0.5,
@@ -127,23 +156,25 @@ impl crate::Engine {
                 lo = point;
                 hi = point;
             }
-            [lo.clamp(0., range), hi.clamp(0., range)]
+            [lo.clamp(0., self.range), hi.clamp(0., self.range)]
         };
         if let Some(row) = retained_row {
-            if row >= count {
+            if row >= self.count {
                 return None;
             }
-            let [lo, hi] = area(row, rows.alignment(row)?);
+            let row_align = targets.map_or(Some(align), |targets| targets.alignment(row))?;
+            let [lo, hi] = area(row, row_align);
             return Some((row, at.clamp(lo, hi)));
         }
-
         let find = |align, group: Option<&[usize]>| {
-            let count = group.map_or(count, |group| group.len());
+            let length = group.map_or(self.count, |group| {
+                group.partition_point(|&row| row < self.count)
+            });
             let row_at = |index| group.map_or(index, |group| group[index]);
-            nearest(count, |index| area(row_at(index), align), at, from)
+            nearest(length, |index| area(row_at(index), align), at, from)
                 .map(|(index, offset)| (row_at(index), offset))
         };
-        match &rows.targets {
+        match targets {
             Some(targets) => targets
                 .0
                 .iter()
@@ -155,7 +186,7 @@ impl crate::Engine {
                         .total_cmp(&(b - at).abs())
                         .then(row_a.cmp(row_b))
                 }),
-            None => find(rows.align, None),
+            None => find(align, None),
         }
     }
 }

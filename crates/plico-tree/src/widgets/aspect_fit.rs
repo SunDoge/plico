@@ -74,7 +74,6 @@ impl AspectFit {
         self
     }
 
-    #[track_caller]
     pub fn show<R>(self, ui: &mut Ui<'_>, child: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         ui.container(self, child).2
     }

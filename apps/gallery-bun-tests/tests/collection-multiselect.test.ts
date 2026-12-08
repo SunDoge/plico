@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { target } from "./fixtures";
 
 const mac = process.platform === "darwin";
@@ -11,7 +11,7 @@ const families = [
 
 for (const { slug, role, rows } of families) {
   function fixture() {
-    const ui = mountPreview(slug);
+    const ui = mountRetainedPreview(slug);
     return {
       ui,
       row: (i: number) => target(role, rows[i]!),

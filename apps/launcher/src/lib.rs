@@ -313,12 +313,13 @@ impl Launcher {
 }
 
 #[rustfmt::skip]
+#[component]
 fn application(ui: &mut Ui<'_>, model: &mut LauncherModel) {
     column().size_full().background(Color::Surface).show(ui, |ui| {
-        search(ui, model);
+        ui.component(|ui| search(ui, model));
         divider().show(ui);
-        filters(ui, model);
-        results(ui, model);
+        ui.component(|ui| filters(ui, model));
+        ui.component(|ui| results(ui, model));
         spacer().show(ui);
         divider().show(ui);
         row().width_full().height(30.).padding_x(22.).gap(8.).align(Align::Center).show(ui, |ui| {
@@ -327,11 +328,11 @@ fn application(ui: &mut Ui<'_>, model: &mut LauncherModel) {
         });
         row().width_full().height(40.).padding_x(22.).gap(8.).align(Align::Center).background(Color::Panel)
             .show(ui, |ui| {
-            icon(&icons::COMMAND).size(14., 14.).color(Color::Muted).show(ui);
-            text("Plico").font_size(12.).weight(650).show(ui);
-            spacer().show(ui);
-            text("↑ ↓ 选择    ↵ 确认    esc 返回 / 关闭").font_size(11.).color(Color::Muted).show(ui);
-        });
+                icon(&icons::COMMAND).size(14., 14.).color(Color::Muted).show(ui);
+                text("Plico").font_size(12.).weight(650).show(ui);
+                spacer().show(ui);
+                text("↑ ↓ 选择    ↵ 确认    esc 返回 / 关闭").font_size(11.).color(Color::Muted).show(ui);
+            });
     });
 }
 
@@ -373,8 +374,8 @@ fn filters(ui: &mut Ui<'_>, model: &mut LauncherModel) {
             if button_base(label).key(label).selected(active).padding_x(12.).padding_y(5.).radius(6.)
                 .background(if active { Color::Control } else { Color::Surface }).hover_background(Color::Control)
                 .show_children(ui, |ui| {
-                text(label).font_size(12.).weight(600).show(ui);
-            }).clicked()
+                    text(label).font_size(12.).weight(600).show(ui);
+                }).clicked()
             {
                 model.category = category;
                 model.refresh();
@@ -400,7 +401,7 @@ fn results(ui: &mut Ui<'_>, model: &mut LauncherModel) {
     let selected = model.selected;
     let reveal = model.reveal.take();
     let mut activate = None;
-    scroll().width_full().height(336.).gap(2.).reveal_row(reveal, 56.).show(ui, |ui| {
+    scroll().width_full().height(336.).gap(2.).reveal_item(reveal, 56.).show(ui, |ui| {
         for (i, &entry_idx) in matches.iter().enumerate() {
             let entry = &ENTRIES[entry_idx];
             let is_selected = selected == Some(i);
@@ -409,20 +410,20 @@ fn results(ui: &mut Ui<'_>, model: &mut LauncherModel) {
                     .align(Align::Center).selected(is_selected)
                     .background(if is_selected { Color::Selection } else { Color::Surface })
                     .hover_background(Color::Control).show_children(ui, |ui| {
-                    column().width(32.).height(32.).radius(8.).align(Align::Center).justify(Justify::Center)
-                        .background(Color::Panel).show(ui, |ui| {
-                        icon(entry.icon).size(19., 19.).show(ui);
-                    });
-                    column().width(0.).grow(1.).gap(3.).show(ui, |ui| {
-                        text(entry.title).font_size(14.).weight(600).show(ui);
-                        text(entry.detail).font_size(11.).color(Color::Muted).show(ui);
-                    });
-                    text(if matches!(entry.action, Action::Preview) { "预览" } else { "执行" }).font_size(11.)
-                        .color(Color::Muted).show(ui);
-                    if is_selected {
-                        icon(&icons::CORNER_DOWN_LEFT).size(15., 15.).color(Color::Muted).show(ui);
-                    }
-                }).clicked()
+                        column().width(32.).height(32.).radius(8.).align(Align::Center).justify(Justify::Center)
+                            .background(Color::Panel).show(ui, |ui| {
+                                icon(entry.icon).size(19., 19.).show(ui);
+                            });
+                        column().width(0.).grow(1.).gap(3.).show(ui, |ui| {
+                            text(entry.title).font_size(14.).weight(600).ellipsis(true).show(ui);
+                            text(entry.detail).font_size(11.).color(Color::Muted).ellipsis(true).show(ui);
+                        });
+                        text(if matches!(entry.action, Action::Preview) { "预览" } else { "执行" }).font_size(11.)
+                            .color(Color::Muted).show(ui);
+                        if is_selected {
+                            icon(&icons::CORNER_DOWN_LEFT).size(15., 15.).color(Color::Muted).show(ui);
+                        }
+                    }).clicked()
                 {
                     activate = Some(i);
                 }
@@ -435,7 +436,11 @@ fn results(ui: &mut Ui<'_>, model: &mut LauncherModel) {
 }
 
 impl TreeView for Launcher {
-    fn on_unhandled_key(&mut self, key: &plico_desktop::KeyEvent) -> bool {
+    fn on_unhandled_key(
+        &mut self,
+        key: &plico_desktop::KeyEvent,
+        _now: std::time::Duration,
+    ) -> bool {
         if key.key == "Escape" && key.modifiers.is_empty() && !key.repeat {
             self.model.navigate(InputNavigation::Cancel);
             self.model.focus_search = true;
@@ -466,7 +471,8 @@ impl TreeView for Launcher {
         }
     }
 
+    #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        application(ui, &mut self.model);
+        ui.component(|ui| application(ui, &mut self.model));
     }
 }

@@ -4,16 +4,16 @@
 
 ```rust
 use plico::{Clock, VirtualClock};
-use plico_desktop::Source;
+use plico_tree::TreeSource;
 use std::time::Duration;
 
 let clock = VirtualClock::default();
-let mut source = Source::with_clock(gallery, clock.clone());
+let mut source = TreeSource::with_clock(gallery, clock.clone());
 clock.advance(Duration::from_millis(100))?;
 // 下一次 source.build_frame 使用推进后的时间，无需 sleep。
 ```
 
-默认 Source::new 使用 SystemClock；外部可实现 Clock 注入时间，也可传入 Arc<T: Clock>。外部游戏循环、Bevy 或回放系统可以持有/更新共享时间源。尚未提供 Bevy 插件。Clock 要求单调递增；VirtualClock 的 set 拒绝回退，advance 检查溢出，clone 共享进度。暂停时停止推进；缩放和 tick 步长由宿主决定。暂停逻辑时间不等于自动暂停 native 重绘调度，调度仍由宿主管理。
+桌面 `run_tree` 使用 `SystemClock`；独立的 `TreeSource::new` 由调用方推进时间。外部可实现 Clock 注入时间，也可传入 Arc<T: Clock>。外部游戏循环、Bevy 或回放系统可以持有/更新共享时间源。尚未提供 Bevy 插件。Clock 要求单调递增；VirtualClock 的 set 拒绝回退，advance 检查溢出，clone 共享进度。暂停时停止推进；缩放和 tick 步长由宿主决定。暂停逻辑时间不等于自动暂停 native 重绘调度，调度仍由宿主管理。
 
 ## 帧快照
 

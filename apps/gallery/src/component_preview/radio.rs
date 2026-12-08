@@ -1,15 +1,12 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let selected = cx.state(|| "Medium");
-    radio_group(cx, |cx| {
-        for size in ["Small", "Medium", "Large"] {
-            cx.keyed(size, |cx| {
-                if radio(cx, size, selected.get() == size).clicked() {
-                    selected.set(size);
-                }
-            });
-        }
-    });
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || 1,
+        |selected, ui| {
+            radio_group(selected, &["Small", "Medium", "Large"])
+                .aria_label("Size")
+                .show(ui);
+        },
+    );
 }

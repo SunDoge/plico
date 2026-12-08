@@ -1,6 +1,7 @@
-use plico::{Bitmap, prelude::*};
+use plico::Bitmap;
+use plico_tree::prelude::*;
 use plico_video::{FramePlayer, VideoFrame, video};
-use std::{cell::RefCell, f32::consts::TAU, time::Duration};
+use std::{f32::consts::TAU, time::Duration};
 
 const FRAMES: usize = 48;
 const FRAME_MS: u64 = 50;
@@ -49,37 +50,35 @@ fn waves() -> FramePlayer<Bitmap> {
     player
 }
 
-#[component]
 #[rustfmt::skip]
-pub(in crate::component_preview) fn preview(cx: &mut UiContext) {
-    let local = cx.state(|| RefCell::new(waves()));
-    let storage = local.read();
-    let mut player = storage.borrow_mut();
-    column(cx).width_percent(100.).max_width(px(320.)).gap(8.) + |cx| {
-        video(cx, &mut player).size(320., 180.).fit(ImageFit::Contain).radius(8.).aria_label("Moving waves");
-        let now = cx.now();
-        let mut position = player.position(now).as_secs_f64();
-        let duration = player.duration().expect("indexed clip duration").as_secs_f64();
-        let seek = slider(cx, "Playback position", &mut position, 0.0..=duration).width_percent(100.).step(0.05)
-            .retain_value_while_pressed().response();
-        if seek.changed() {
-            player.seek(Duration::from_secs_f64(position));
-            cx.request_rebuild();
-        }
-        row(cx).align(Align::Center).gap(10.) + |cx| {
-            if button(cx).text(if player.playing() { "Pause" } else { "Play" }).clicked() {
-                if player.playing() {
-                    player.pause();
-                } else {
-                    player.play();
+pub(in crate::component_preview) fn preview(ui: &mut Ui<'_>) {
+    let now = ui.now();
+    ui.local(waves, |player, ui| {
+        column().width_percent(100.).max_width(px(320.)).gap(8.).show(ui, |ui| {
+            video(ui, player).size(320., 180.).radius(8.).aria_label("Moving waves").show(ui);
+            let mut position = player.position(now).as_secs_f64();
+            let duration = player.duration().expect("indexed clip duration").as_secs_f64();
+            if slider("Playback position", &mut position, 0.0..=duration).width_percent(100.).step(0.05).show(ui)
+                .changed()
+            {
+                player.seek(Duration::from_secs_f64(position));
+                ui.request_rebuild();
+            }
+            row().align(Align::Center).gap(10.).show(ui, |ui| {
+                if button(if player.playing() { "Pause" } else { "Play" }).show(ui).clicked() {
+                    if player.playing() {
+                        player.pause();
+                    } else {
+                        player.play();
+                    }
+                    ui.request_rebuild();
                 }
-                cx.request_rebuild();
-            }
-            let mut looping = player.looping();
-            if switch(cx, "Loop", &mut looping).changed() {
-                player.set_loop(looping);
-            }
-            text!(cx, "{position:.2} / {duration:.2} s");
-        };
-    };
+                let mut looping = player.looping();
+                if switch("Loop", &mut looping).show(ui).changed() {
+                    player.set_loop(looping);
+                }
+                text_fmt(format_args!("{position:.2} / {duration:.2} s")).show(ui);
+            });
+        });
+    });
 }

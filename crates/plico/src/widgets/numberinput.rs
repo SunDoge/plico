@@ -1,9 +1,6 @@
 //! A bounded number field ported from MyGO's `ui/number.go`.
 use crate::prelude::*;
-use crate::{
-    NumericTextRange, TextBuffer,
-    numeric::{decimal_places, editor_steps},
-};
+use crate::{NumberFormat, NumericTextRange, TextBuffer, numeric::editor_steps};
 use std::borrow::Cow;
 
 #[derive(Clone)]
@@ -11,14 +8,14 @@ struct NumberEntry {
     buffer: TextBuffer,
     last: f64,
     focused: bool,
-    decimals: usize,
+    format: NumberFormat,
 }
 
 impl PartialEq for NumberEntry {
     fn eq(&self, other: &Self) -> bool {
         self.last.to_bits() == other.last.to_bits()
             && self.focused == other.focused
-            && self.decimals == other.decimals
+            && self.format == other.format
             && self.buffer.revision() == other.buffer.revision()
     }
 }
@@ -51,7 +48,6 @@ impl std::fmt::Debug for NumberEntry {
 ///     update(copies);
 /// }
 /// ```
-#[track_caller]
 pub fn number_input(
     cx: &mut UiContext,
     label: &str,
@@ -60,94 +56,51 @@ pub fn number_input(
     max: f64,
     step: f64,
 ) -> bool {
-    if !min.is_finite() || !max.is_finite() {
+    let Some(format) = NumberFormat::new(min, max, step) else {
         return false;
-    }
+    };
     let before = *value;
-    let (min, max) = if min <= max { (min, max) } else { (max, min) };
-    let step = if step.is_finite() && step > 0. {
-        step
-    } else {
-        1.
-    };
-    let decimals = decimal_places(step) as usize;
-    let base_scale = 10_f64.powi(decimals as i32);
-    let lower = display_bound(min, base_scale, true);
-    let upper = display_bound(max, base_scale, false);
-    let (bottom, top, decimals) = if lower <= upper {
-        (lower, upper, decimals)
-    } else {
-        // A range narrower than a display unit still needs legible bounds.
-        (
-            min,
-            max,
-            decimals.max(decimal_places(min).max(decimal_places(max)) as usize),
-        )
-    };
-    let scale = 10_f64.powi(decimals as i32);
-    let display = |value: f64| format_number(value.clamp(bottom, top), decimals);
-    *value = if value.is_finite() {
-        value.clamp(min, max)
-    } else {
-        min
-    };
+    *value = format.clamp(*value);
     let state = cx.state(|| {
         let buffer = TextBuffer::new();
-        buffer.set(display(*value).into());
+        buffer.set(format.format(*value).into());
         NumberEntry {
             buffer,
             last: *value,
             focused: false,
-            decimals,
+            format,
         }
     });
     let mut entry = state.get();
-    if entry.last != *value || entry.decimals != decimals {
-        entry.buffer.set(display(*value).into());
+    if entry.last != *value || entry.format != format {
+        entry.buffer.set(format.format(*value).into());
         entry.last = *value;
-        entry.decimals = decimals;
+        entry.format = format;
     }
     let revision = entry.buffer.revision();
     let (response, button_direction) = stepped_field(
         cx,
         label,
         &entry.buffer,
-        NumericTextRange {
-            min: Some(min),
-            max: Some(max),
-            value: Some(*value),
-            step: Some(step),
-        },
-        [*value <= bottom, *value >= top],
+        format.semantics(*value),
+        format.endpoints_reached(*value),
         Cow::Borrowed(""),
     );
 
-    let normalize = |number: f64| {
-        let number = number.clamp(min, max);
-        let scaled = number * scale;
-        if scaled.is_finite() && scale.is_finite() {
-            (scaled.round() / scale).clamp(bottom, top)
-        } else {
-            number.clamp(bottom, top)
-        }
-    };
     if (response.changed() || response.submitted())
-        && let Some(parsed) = entry
-            .buffer
-            .with_value(parse_number)
-            .filter(|v| (min..=max).contains(v))
+        && let Some(parsed) = entry.buffer.with_value(|draft| format.parse(draft))
     {
-        *value = normalize(parsed);
+        *value = parsed;
     }
     let mut stepped = false;
     for direction in editor_steps(&entry.buffer, response)
         .chain((button_direction != 0).then_some(button_direction))
     {
-        *value = normalize(*value + f64::from(direction) * step);
+        *value = format.step(*value, direction);
         stepped = true;
     }
     if stepped || response.submitted() || entry.focused && !response.focused() {
-        let formatted = display(*value);
+        let formatted = format.format(*value);
         if !entry.buffer.with_value(|text| text == formatted) {
             entry.buffer.set(formatted.into());
         }
@@ -202,47 +155,24 @@ pub(super) fn stepped_field(
         .inner
 }
 
-fn display_bound(bound: f64, scale: f64, lower: bool) -> f64 {
-    let scaled = bound * scale;
-    if !scaled.is_finite() {
-        return bound;
-    }
-    let nearest = scaled.round() / scale;
-    if lower && nearest < bound {
-        scaled.ceil() / scale
-    } else if !lower && nearest > bound {
-        scaled.floor() / scale
-    } else {
-        nearest
-    }
-}
-
-fn parse_number(text: &str) -> Option<f64> {
-    text.trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite())
-}
-
-fn format_number(value: f64, decimals: usize) -> String {
-    format!("{value:.decimals$}")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn formats_to_the_steps_precision_and_keeps_display_bounds_inside_the_range() {
-        assert_eq!(format_number(3., 0), "3");
-        assert_eq!(format_number(2.5, 1), "2.5");
-        assert_eq!(format_number(2.50, 2), "2.50");
-        assert_eq!(decimal_places(1.), 0);
-        assert_eq!(decimal_places(0.05), 2);
-        assert_eq!(decimal_places(0.1), 1);
-        assert_eq!(display_bound(0.29, 100., true), 0.29);
-        assert_eq!(display_bound(0.29, 100., false), 0.29);
-        assert_eq!(display_bound(0.29, 10., true), 0.3);
-        assert_eq!(display_bound(2.5, 1., false), 2.);
+        let whole = NumberFormat::new(0., 2.5, 1.).unwrap();
+        let tenths = NumberFormat::new(0.29, 3., 0.1).unwrap();
+        let hundredths = NumberFormat::new(0.29, 3., 0.05).unwrap();
+        assert_eq!(whole.format(2.5), "2");
+        assert_eq!(tenths.format(2.5), "2.5");
+        assert_eq!(hundredths.format(2.5), "2.50");
+        assert_eq!(tenths.format(0.29), "0.3");
+        assert_eq!(hundredths.format(0.29), "0.29");
+        assert_eq!(whole.step(2., 1), 2.);
+        assert_eq!(whole.parse("2.51"), None);
+        let narrow = NumberFormat::new(0.31, 0.29, 1.).unwrap();
+        assert_eq!(narrow.format(0.29), "0.29");
+        assert_eq!(narrow.parse("0.30"), Some(0.30));
     }
 }

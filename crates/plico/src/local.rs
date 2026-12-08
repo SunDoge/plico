@@ -3,7 +3,6 @@ use std::{
     any::Any,
     cell::{Cell, Ref, RefCell},
     collections::HashMap,
-    panic::Location,
     rc::Rc,
 };
 
@@ -12,9 +11,7 @@ pub(crate) struct LocalKey {
     parent: Entity,
     scope: u64,
     namespace: u8,
-    file: &'static str,
-    line: u32,
-    column: u32,
+    site: u64,
     name: Option<&'static str>,
 }
 struct Slot {
@@ -33,9 +30,7 @@ impl LocalStore {
             parent,
             scope,
             namespace,
-            file: "",
-            line: 0,
-            column: 0,
+            site: 0,
             name: Some(name),
         }
     }
@@ -43,7 +38,7 @@ impl LocalStore {
         &mut self,
         parent: Entity,
         scope: u64,
-        site: &'static Location<'static>,
+        site: u64,
         epoch: u64,
         init: impl FnOnce() -> T,
     ) -> LocalState<T> {
@@ -51,9 +46,7 @@ impl LocalStore {
             parent,
             scope,
             namespace: 0,
-            file: site.file(),
-            line: site.line(),
-            column: site.column(),
+            site,
             name: None,
         };
         self.get_slot(key, epoch, init)
@@ -62,7 +55,7 @@ impl LocalStore {
         &mut self,
         parent: Entity,
         scope: u64,
-        site: &'static Location<'static>,
+        site: u64,
         epoch: u64,
         notifications: &crate::rebuild::Notifications,
     ) -> crate::RebuildHandle {
@@ -70,9 +63,7 @@ impl LocalStore {
             parent,
             scope,
             namespace: 1,
-            file: site.file(),
-            line: site.line(),
-            column: site.column(),
+            site,
             name: None,
         };
         let registration = self.get_slot(key.clone(), epoch, || notifications.register(key));

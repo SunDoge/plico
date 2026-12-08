@@ -1,10 +1,10 @@
 //! MyGO plugins/render/render_test.go TestPlayer and TestPlayerSeeksToFrameStarts,
 //! exercised through the actual decoder worker and wgpu pixel readback.
-use plico::{Bitmap, Color, UiContext};
+use plico::{Bitmap, Color};
 use plico_render::{Composition, Frame, MotionBlur, layer, new_player, still};
+use plico_tree::{Ui, widgets::column};
 use plico_video::FramePlayer;
 use std::{
-    cell::Cell,
     sync::{
         Arc, Mutex,
         mpsc::{self, Receiver},
@@ -23,21 +23,22 @@ fn seek(player: &mut FramePlayer<Bitmap>, wake: &Receiver<()>, time: Duration) {
     assert!(player.error().is_none(), "{:?}", player.error());
 }
 
-fn scene(cx: &mut UiContext<'_>, f: Frame) {
+fn scene(cx: &mut Ui<'_>, f: Frame) {
     // Drawing depends on the retained predecessor state, so a cold random-access
     // render cannot accidentally pass by painting the requested index alone.
-    let visited = cx.state(|| Cell::new((-1_i64, 0_u8)));
-    let (last, count) = visited.read().get();
-    let count = if last == f.index {
-        count
-    } else {
-        assert_eq!(f.index, last + 1);
-        visited.read().set((f.index, count + 1));
-        count + 1
-    };
-    layer(cx)
-        .background(Color::rgba(count, 0, 255 - count, 255))
-        .children(|_| {});
+    cx.local(
+        || (-1_i64, 0_u8),
+        |(last, count), cx| {
+            if *last != f.index {
+                assert_eq!(f.index, *last + 1);
+                *last = f.index;
+                *count += 1;
+            }
+            layer()
+                .background(Color::rgba(*count, 0, 255 - *count, 255))
+                .show(cx, |_| {});
+        },
+    );
 }
 
 #[test]
@@ -76,13 +77,13 @@ fn gpu_seek_replays_retained_state_and_selects_the_rounded_frame_boundary() {
 fn gpu_blurred_preview_matches_export_and_skipped_frames_use_integer_declarations() {
     fn make(
         log: Arc<Mutex<Vec<(i64, f64)>>>,
-    ) -> Composition<impl FnMut(&mut UiContext<'_>, Frame) + Send> {
+    ) -> Composition<impl FnMut(&mut Ui<'_>, Frame) + Send> {
         Composition::new(24, 20, 12, move |cx, frame| {
             log.lock().unwrap().push((frame.index, frame.exact()));
             let red = if frame.exact().fract() > 0.5 { 240 } else { 40 };
-            layer(cx)
+            layer()
                 .background(Color::rgba(red, 80, 110, 128))
-                .children(|_| {});
+                .show(cx, |_| {});
         })
         .transparent(true)
         .fps(10.)
@@ -193,11 +194,11 @@ fn exports_and_rewound_previews_inherit_the_backdrop_and_display_preferences() {
 fn zero_scale_uses_one_physical_pixel_per_dip() {
     let build = |scale| {
         Composition::new(90, 60, 1, |cx, _| {
-            plico::prelude::column(cx)
+            column()
                 .width(20.)
                 .height(10.)
                 .background(Color::Literal(0xff0000))
-                .end();
+                .show(cx, |_| {});
         })
         .scale(scale)
     };
@@ -226,14 +227,14 @@ fn export_and_preview_share_the_catalog_across_nested_views_and_seeks() {
     let catalog = Arc::new(plico_i18n::Catalog::new("ja", ["record-label = 録画"]).unwrap());
     let build = || {
         Composition::new(16, 16, 3, |cx, _| {
-            layer(cx).children(|cx| {
+            layer().show(cx, |cx| {
                 assert_eq!(cx.localizer().locale(), "ja");
                 let color = if cx.tr("record-label", "Record") == "録画" {
                     Color::Literal(0x214678)
                 } else {
                     Color::Literal(0xffffff)
                 };
-                layer(cx).background(color).end();
+                layer().background(color).show(cx, |_| {});
             });
         })
         .localized(catalog.clone())

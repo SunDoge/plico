@@ -1,22 +1,25 @@
 //! Owned `text_input(...)` controlled single-line text field with IME & navigation support.
 
-use std::borrow::Cow;
 use std::hash::Hash;
 use std::sync::Arc;
+use std::{borrow::Cow, cell::RefCell, rc::Rc};
 
-use kurbo::{Affine, Line, Stroke};
+use plico::{InputEdit, Localizer, NumericTextRange, TextBuffer};
 use plico_renderer::{
-    ImeEvent, KeyPhase, PointerButton, PointerPhase, Scene, UiEvent,
-    style::TextAlign,
-    text::{brush_for_color, layout_text_styled, single_line_text_metrics},
+    KeyPhase, Scene, UiEvent, WidgetImePurpose, WidgetImeState,
+    platform::accessibility::SemanticText,
 };
 
 pub use plico::InputNavigation;
 
+mod editing;
+mod menu;
+mod rendering;
+
 use crate::{
     impl_box_style_methods,
     key::Key,
-    style::{BoxStyle, Color, Edges, resolve_color},
+    style::{BoxStyle, Edges},
     ui::Ui,
     widget::{
         BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Size, Widget,
@@ -34,6 +37,7 @@ pub struct TextInputResponse {
     pub hovered: bool,
     pub focused: bool,
     pub enabled: bool,
+    pub(super) pressed: bool,
 }
 
 impl TextInputResponse {
@@ -58,29 +62,113 @@ impl TextInputResponse {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct SuggestionPopup {
+    expanded: bool,
+    active: Option<crate::NodeId>,
+    controls: Option<crate::NodeId>,
+}
+
 pub struct TextInputWidget {
     pub label: String,
     pub value: String,
     pub placeholder: String,
     pub style: BoxStyle,
     font_size: f32,
+    color: crate::Color,
     navigation: bool,
+    search: bool,
+    find_navigation: bool,
+    suggestion_popup: Option<SuggestionPopup>,
+    pending_press: bool,
+    description: String,
+    localizer: Option<Rc<dyn Localizer>>,
+    numeric: Option<NumericTextRange>,
+    validation_error: String,
     multiline: bool,
-    preedit: Option<String>,
-    pending_text: Option<String>,
+    buffer: TextBuffer,
+    password_visible: bool,
+    password_caret: std::cell::Cell<Option<[f32; 4]>>,
+    password_revision: Option<u64>,
+    hit_layout: RefCell<Option<rendering::InputLayout>>,
+    vertical_goal: Option<(u64, f32)>,
+    drag_selection: Option<editing::DragSelection>,
+    clicks: super::click_sequence::ClickSequence,
+    pending_edit: bool,
+    now: std::time::Duration,
     pending_submit: bool,
     pending_nav: Option<InputNavigation>,
+    preferred_x: Option<f32>,
     cached_arc: Arc<str>,
     needs_autofocus: bool,
+    rebuild_on_focus: bool,
 }
 
 impl TextInputWidget {
+    fn caret_box(&self) -> Option<[f32; 4]> {
+        self.buffer.caret_box().or(self.password_caret.get())
+    }
+
+    pub fn font_size(&self) -> f32 {
+        self.font_size
+    }
+
+    pub fn is_multiline(&self) -> bool {
+        self.multiline
+    }
+
+    pub(crate) fn handles_find_shortcut(&self) -> bool {
+        self.find_navigation && !self.style.disabled
+    }
+
+    pub(crate) fn navigate_find(&mut self, previous: bool) -> EventResult {
+        self.pending_nav = Some(if previous {
+            InputNavigation::Previous
+        } else {
+            InputNavigation::Next
+        });
+        EventResult {
+            consume_key_text: true,
+            ..EventResult::REBUILD
+        }
+    }
+
+    pub(super) fn set_suggestion_popup(
+        &mut self,
+        expanded: bool,
+        active: Option<crate::NodeId>,
+        controls: Option<crate::NodeId>,
+    ) -> DirtyFlags {
+        let mut dirty = DirtyFlags::empty();
+        let next = SuggestionPopup {
+            expanded,
+            active,
+            controls,
+        };
+        if let Some(state) = &mut self.suggestion_popup
+            && *state != next
+        {
+            *state = next;
+            dirty |= DirtyFlags::ACCESS;
+        }
+        dirty
+    }
+
+    pub(super) fn select_all(&mut self) -> DirtyFlags {
+        self.buffer.edit(InputEdit::SelectAll);
+        DirtyFlags::PAINT
+    }
+
     pub fn is_composing(&self) -> bool {
-        self.preedit.is_some()
+        self.buffer.is_composing()
     }
 }
 
 impl Widget for TextInputWidget {
+    fn focus_only_on_semantic_click(&self) -> bool {
+        true
+    }
+
     fn taffy_style(&self) -> taffy::Style {
         self.style.to_taffy_flex(crate::style::FlexDirection::Row)
     }
@@ -89,12 +177,24 @@ impl Widget for TextInputWidget {
         !self.style.disabled
     }
 
+    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
+        (!self.style.disabled).then_some(crate::CursorStyle::Text)
+    }
+
     fn interactive(&self) -> bool {
         !self.style.disabled
     }
 
     fn ime_text(&self) -> Option<&str> {
-        (!self.style.disabled).then_some(self.value.as_str())
+        (!self.style.disabled && !self.buffer.is_secret()).then_some(self.value.as_str())
+    }
+
+    fn accepts_text_input(&self) -> bool {
+        !self.style.disabled
+    }
+
+    fn ime_composing(&self) -> bool {
+        self.is_composing()
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
@@ -115,234 +215,129 @@ impl Widget for TextInputWidget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        let mut style = self.style;
-        style.background.get_or_insert(Color::Panel);
-        if style.border_color.is_none() && style.border_width > 0. {
-            style.border_color = Some(if cx.focused() {
-                Color::Accent
-            } else {
-                Color::Border
-            });
+        self.paint_input(cx, scene);
+    }
+
+    fn selected_text(&self) -> Option<String> {
+        if self.style.disabled {
+            return None;
         }
-        cx.paint_box(scene, &style);
+        self.buffer.selected_text().filter(|text| !text.is_empty())
+    }
 
-        let composed;
-        let (display, color) = if let Some(preedit) = &self.preedit {
-            composed = format!("{}{}", self.value, preedit);
-            (composed.as_str(), Color::Foreground)
-        } else if self.value.is_empty() {
-            (self.placeholder.as_str(), Color::Muted)
-        } else {
-            (self.value.as_str(), Color::Foreground)
-        };
-
-        let rect = cx.rect();
-        let x0 = rect.x0 + f64::from(style.padding.left);
-        let mut caret_x = x0;
-
-        if !display.is_empty() {
-            let arc = if self.preedit.is_none()
-                && !self.value.is_empty()
-                && self.cached_arc.as_ref() == display
-            {
-                self.cached_arc.clone()
-            } else {
-                Arc::from(display)
-            };
-            let rgba = brush_for_color(resolve_color(cx.theme(), color));
-            let layout = layout_text_styled(
-                cx.text(),
-                arc,
+    fn ime_state(&self) -> Option<WidgetImeState> {
+        if self.style.disabled {
+            return None;
+        }
+        let secret = self.buffer.is_secret();
+        let state = self.buffer.ime_snapshot().unwrap_or_default();
+        Some(WidgetImeState {
+            cursor_area: self.caret_box().unwrap_or([
+                self.style.padding.left,
+                0.,
+                self.style.padding.left + 1.,
                 self.font_size,
-                400.,
-                false,
-                None,
-                TextAlign::Start,
-                rgba,
-                Arc::from([]),
-                None,
-                None,
-            );
-            let glyph_scene = cx.text().glyph_scene(&layout);
-            let y_off = single_line_text_metrics(&layout, rect.height() as f32)
-                .map_or(0., |m| f64::from(m.line_box[1]));
-            scene.append_cached_scene(
-                (*glyph_scene).clone(),
-                Affine::translate((x0, rect.y0 + y_off)),
-            );
-            if !self.value.is_empty() || self.preedit.is_some() {
-                caret_x = x0 + f64::from(layout.width());
+            ]),
+            surrounding_text: state.surrounding,
+            surrounding_cursor: state.surrounding_cursor,
+            surrounding_anchor: state.surrounding_anchor,
+            selection_utf16: state.selection,
+            selection_reversed: state.selection_reversed,
+            marked_range_utf16: state.marked_range,
+            purpose: if secret {
+                WidgetImePurpose::Password
+            } else if self.numeric.is_some() {
+                WidgetImePurpose::Number
+            } else {
+                WidgetImePurpose::Normal
+            },
+            multiline: self.multiline,
+            completion: false,
+            spellcheck: false,
+        })
+    }
+
+    fn ime_query_text(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<String>> {
+        self.buffer.ime_query_text(range)
+    }
+
+    fn set_text_selection(&mut self, revision: u64, selection: [usize; 2]) -> EventResult {
+        if revision & SemanticText::INPUT_REVISION == 0
+            || !self
+                .buffer
+                .select_accessible(revision & !SemanticText::INPUT_REVISION, selection)
+        {
+            return EventResult::IGNORED;
+        }
+        EventResult {
+            request_paint: true,
+            ..EventResult::HANDLED
+        }
+    }
+
+    fn replace_text(&mut self, range: plico::TextReplacement, text: &str) -> EventResult {
+        let value = text.to_owned().into();
+        let edit = match range {
+            plico::TextReplacement::All => InputEdit::ReplaceAll(value),
+            plico::TextReplacement::Selection => InputEdit::Insert(value),
+        };
+        self.apply_edit(edit)
+    }
+
+    fn semantic_text(&self, cx: &crate::AccessCx<'_>) -> Option<SemanticText> {
+        self.accessible_document(cx)
+    }
+
+    fn focus_changed(&mut self, focused: bool) -> DirtyFlags {
+        if !focused {
+            self.drag_selection = None;
+            self.clicks.clear();
+            self.buffer.end_pointer_composition();
+            if self.is_composing() {
+                self.buffer.edit(InputEdit::ClearPreedit);
             }
         }
+        DirtyFlags::PAINT
+    }
 
-        if cx.focused() && !style.disabled {
-            let caret = Line::new((caret_x, rect.y0 + 6.), (caret_x, rect.y1 - 6.));
-            scene.stroke(
-                &Stroke::new(1.5),
-                Affine::IDENTITY,
-                resolve_color(cx.theme(), Color::Accent),
-                None,
-                &caret,
-            );
+    fn rebuild_on_focus(&self) -> bool {
+        self.rebuild_on_focus
+    }
+
+    fn replace_native_text(&mut self, text: &str) -> EventResult {
+        if self.style.disabled || self.buffer.with_value(|value| value == text) {
+            return EventResult::IGNORED;
         }
+        self.apply_edit(InputEdit::ReplaceAll(text.to_owned().into()))
+    }
+
+    fn submit_native_text(&mut self) -> EventResult {
+        if self.style.disabled {
+            return EventResult::IGNORED;
+        }
+        self.pending_submit = true;
+        EventResult::REBUILD
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         if self.style.disabled {
             return EventResult::IGNORED;
         }
+        self.now = cx.now();
         match event {
-            UiEvent::Pointer(ev)
-                if ev.phase == PointerPhase::Down && ev.button == Some(PointerButton::Primary) =>
-            {
-                cx.focus_self();
-                EventResult {
-                    handled: true,
-                    request_paint: true,
-                    ..EventResult::IGNORED
-                }
+            UiEvent::Pointer(event) => self.pointer_edit(cx, event),
+            UiEvent::Ime(ime) if cx.focused() => self.ime_edit(ime),
+            UiEvent::TextInput(text) if cx.focused() && !self.is_composing() => {
+                self.apply_edit(InputEdit::Type(text.clone().into()))
             }
-            UiEvent::Ime(ime) if cx.focused() => match ime {
-                ImeEvent::Preedit { text, .. } => {
-                    self.preedit = if text.is_empty() {
-                        None
-                    } else {
-                        Some(text.clone())
-                    };
-                    EventResult {
-                        handled: true,
-                        request_rebuild: true,
-                        request_paint: true,
-                        ..EventResult::IGNORED
-                    }
-                }
-                ImeEvent::Commit(text) => {
-                    self.preedit = None;
-                    let mut buf = self
-                        .pending_text
-                        .take()
-                        .unwrap_or_else(|| self.value.clone());
-                    buf.push_str(text);
-                    self.pending_text = Some(buf);
-                    EventResult::REBUILD
-                }
-                ImeEvent::Disabled => {
-                    self.preedit = None;
-                    EventResult {
-                        handled: true,
-                        request_rebuild: true,
-                        request_paint: true,
-                        ..EventResult::IGNORED
-                    }
-                }
-                ImeEvent::Enabled | ImeEvent::DeleteSurrounding { .. } => EventResult::HANDLED,
-            },
-            UiEvent::TextInput(text) if cx.focused() => {
-                if self.preedit.is_some() {
-                    return EventResult::IGNORED;
-                }
-                let filtered: String = text.chars().filter(|c| !c.is_control()).collect();
-                if filtered.is_empty() {
-                    return EventResult::IGNORED;
-                }
-                let mut buf = self
-                    .pending_text
-                    .take()
-                    .unwrap_or_else(|| self.value.clone());
-                buf.push_str(&filtered);
-                self.pending_text = Some(buf);
-                EventResult::REBUILD
+            UiEvent::Paste(text) if cx.focused() => {
+                self.apply_edit(InputEdit::Insert(text.clone().into()))
             }
-            UiEvent::Key(ev) if cx.focused() && ev.phase == KeyPhase::Down => {
-                // While IME preedit is active, IME owns arrows, Enter, and the first Escape.
-                if self.preedit.is_some() {
-                    if ev.key == "Escape" {
-                        self.preedit = None;
-                        return EventResult {
-                            handled: true,
-                            request_rebuild: true,
-                            request_paint: true,
-                            consume_key_text: true,
-                            ..EventResult::IGNORED
-                        };
-                    }
-                    if ev.key == "Enter" {
-                        return EventResult {
-                            handled: true,
-                            request_paint: true,
-                            consume_key_text: false,
-                            ..EventResult::IGNORED
-                        };
-                    }
-                    return EventResult::IGNORED;
-                }
-
-                if ev.key == "Enter" && ev.modifiers.is_empty() {
-                    if self.multiline {
-                        let mut buf = self
-                            .pending_text
-                            .take()
-                            .unwrap_or_else(|| self.value.clone());
-                        buf.push('\n');
-                        self.pending_text = Some(buf);
-                        return EventResult::REBUILD;
-                    }
-                    self.pending_submit = true;
-                    return EventResult {
-                        handled: true,
-                        request_rebuild: true,
-                        request_paint: true,
-                        consume_key_text: true,
-                        ..EventResult::IGNORED
-                    };
-                }
-
-                if self.navigation && ev.modifiers.is_empty() {
-                    let nav = match ev.key.as_str() {
-                        "ArrowUp" => Some(InputNavigation::Previous),
-                        "ArrowDown" => Some(InputNavigation::Next),
-                        "PageUp" => Some(InputNavigation::PageUp),
-                        "PageDown" => Some(InputNavigation::PageDown),
-                        "Escape" => Some(InputNavigation::Cancel),
-                        _ => None,
-                    };
-                    if let Some(action) = nav {
-                        self.pending_nav = Some(action);
-                        return EventResult {
-                            handled: true,
-                            request_rebuild: true,
-                            request_paint: true,
-                            consume_key_text: true,
-                            ..EventResult::IGNORED
-                        };
-                    }
-                }
-
-                let mut buf = self
-                    .pending_text
-                    .take()
-                    .unwrap_or_else(|| self.value.clone());
-                if ev.key == "Backspace" {
-                    if buf.pop().is_some() {
-                        self.pending_text = Some(buf);
-                        return EventResult::REBUILD;
-                    }
-                    if self.navigation {
-                        self.pending_nav = Some(InputNavigation::EmptyBackspace);
-                        return EventResult::REBUILD;
-                    }
-                    return EventResult::HANDLED;
-                }
-                if !ev.modifiers.control()
-                    && !ev.modifiers.meta()
-                    && !ev.modifiers.alt()
-                    && ev.key.chars().count() == 1
-                {
-                    buf.push_str(&ev.key);
-                    self.pending_text = Some(buf);
-                    return EventResult::REBUILD;
-                }
-                EventResult::IGNORED
+            UiEvent::Key(event) if cx.focused() && event.phase == KeyPhase::Down => {
+                self.key_edit(event, cx.rect().height() as f32)
             }
             _ => EventResult::IGNORED,
         }
@@ -350,9 +345,41 @@ impl Widget for TextInputWidget {
 
     fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
         node.role = plico_renderer::SemanticRole::TextInput;
+        if let Some(SuggestionPopup {
+            expanded,
+            active,
+            controls,
+        }) = self.suggestion_popup
+        {
+            node.role = plico_renderer::SemanticRole::ComboBox;
+            node.states.text_editable = true;
+            node.states.expanded = Some(expanded);
+            node.states.popup = Some(plico_renderer::SemanticPopup::ListBox);
+            node.active_descendant = active.filter(|_| expanded).map(crate::NodeId::raw);
+            node.controls
+                .extend(controls.filter(|_| expanded).map(crate::NodeId::raw));
+        }
         node.label = Some(self.label.clone());
-        node.value = Some(self.value.clone());
+        node.value = (!self.buffer.is_secret()).then(|| self.value.clone());
         node.disabled = self.style.disabled;
+        node.states.search = self.search;
+        if !self.description.is_empty() {
+            node.relations
+                .get_or_insert_with(Default::default)
+                .description = Some(self.description.clone());
+        }
+        if !self.validation_error.is_empty() {
+            node.states.invalid = true;
+            node.relations
+                .get_or_insert_with(Default::default)
+                .description = Some(self.validation_error.clone());
+        }
+        if let Some(range) = self.numeric {
+            node.min_numeric_value = range.min;
+            node.max_numeric_value = range.max;
+            node.numeric_value = range.value;
+            node.numeric_value_step = range.step;
+        }
     }
 
     crate::impl_widget_any!();
@@ -363,16 +390,33 @@ impl Widget for TextInputWidget {
 pub struct TextInput<'t> {
     key: Option<Key>,
     label: Cow<'t, str>,
-    value: &'t mut String,
+    value: InputValue<'t>,
+    password_visible: bool,
     placeholder: Cow<'t, str>,
     style: BoxStyle,
     font_size: Option<f32>,
+    color: crate::Color,
     autofocus: bool,
     request_focus: bool,
+    rebuild_on_focus: bool,
     navigation: bool,
+    search: bool,
+    find_navigation: bool,
+    suggestions: bool,
+    description: Cow<'t, str>,
+    localizer: Option<Rc<dyn Localizer>>,
+    numeric: Option<NumericTextRange>,
+    validation_error: Cow<'t, str>,
     multiline: bool,
     explicit_border: bool,
     explicit_padding: bool,
+    now: std::time::Duration,
+    initial_selection: Option<(usize, usize)>,
+}
+
+enum InputValue<'t> {
+    String(&'t mut String),
+    Secret(&'t TextBuffer),
 }
 
 impl<'t> TextInput<'t> {
@@ -380,6 +424,12 @@ impl<'t> TextInput<'t> {
 
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
+        self
+    }
+
+    /// Reveal only the painted password. Clipboard, IME and accessibility stay protected.
+    pub fn password_visible(mut self, visible: bool) -> Self {
+        self.password_visible = visible;
         self
     }
 
@@ -393,6 +443,12 @@ impl<'t> TextInput<'t> {
         self
     }
 
+    /// Set the foreground of the entered and composing text.
+    pub fn color(mut self, color: crate::Color) -> Self {
+        self.color = color;
+        self
+    }
+
     pub fn autofocus(mut self, autofocus: bool) -> Self {
         self.autofocus = autofocus;
         self
@@ -403,8 +459,30 @@ impl<'t> TextInput<'t> {
         self
     }
 
+    /// Redeclare on focus changes so custom chrome can consume the response.
+    pub fn rebuild_on_focus(mut self, enabled: bool) -> Self {
+        self.rebuild_on_focus = enabled;
+        self
+    }
+
     pub fn navigation(mut self, enabled: bool) -> Self {
         self.navigation = enabled;
+        self
+    }
+
+    /// Expose this input as a search field to the host.
+    pub fn search(mut self, enabled: bool) -> Self {
+        self.search = enabled;
+        self
+    }
+
+    pub(super) fn find_navigation(mut self) -> Self {
+        self.find_navigation = true;
+        self
+    }
+
+    pub(super) fn suggestions(mut self, enabled: bool) -> Self {
+        self.suggestions = enabled;
         self
     }
 
@@ -420,14 +498,39 @@ impl<'t> TextInput<'t> {
         self
     }
 
+    /// Use the framing of a parent control.
+    pub(super) fn embedded(self) -> Self {
+        self.borderless().background(crate::Color::rgba(0, 0, 0, 0))
+    }
+
     pub fn padding_zero(mut self) -> Self {
         self.explicit_padding = true;
         self.style.padding = Edges::all(0.);
         self
     }
 
-    #[track_caller]
-    pub fn show(mut self, ui: &mut Ui<'_>) -> TextInputResponse {
+    /// Mark invalid input and expose its message to accessibility adapters.
+    pub fn validation_error(mut self, message: impl Into<Cow<'t, str>>) -> Self {
+        self.validation_error = message.into();
+        self
+    }
+
+    pub(super) fn numeric(mut self, range: NumericTextRange) -> Self {
+        self.numeric = Some(range);
+        self.navigation = true;
+        self
+    }
+
+    pub(super) fn initial_selection(mut self, start: usize, end: usize) -> Self {
+        self.initial_selection = Some((start, end));
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui<'_>) -> TextInputResponse {
+        self.show_id(ui).1
+    }
+
+    pub fn show_id(mut self, ui: &mut Ui<'_>) -> (crate::NodeId, TextInputResponse) {
         let m = ui.theme().metrics;
         if self.font_size.is_none() {
             self.font_size = Some(f32::from(m.font_size));
@@ -441,6 +544,16 @@ impl<'t> TextInput<'t> {
         if !self.explicit_padding && self.style.padding == Edges::all(0.) {
             self.style.padding = Edges::new(6., 10., 6., 10.);
         }
+        if let Some(field) = ui.env::<super::form::FieldLabel>() {
+            if self.label.is_empty() {
+                self.label = Cow::Owned(field.name.clone());
+            }
+            if !field.description.is_empty() {
+                self.description = Cow::Owned(field.description.clone());
+            }
+        }
+        self.now = ui.now();
+        self.localizer = ui.env::<Rc<dyn Localizer>>().cloned();
         let want_focus = self.request_focus;
         let (id, mut resp) = ui.widget(self);
         let needs_autofocus = ui
@@ -450,12 +563,29 @@ impl<'t> TextInput<'t> {
             .as_deref_mut()
             .and_then(|w| w.as_any_mut().downcast_mut::<TextInputWidget>())
             .is_some_and(|w| std::mem::take(&mut w.needs_autofocus));
-        if (want_focus || needs_autofocus) && resp.enabled {
-            ui.set_focus(id);
+        if !resp.enabled && ui.is_focused(id) {
+            ui.tree.set_focus(None);
+        } else if want_focus || needs_autofocus {
+            ui.request_focus(id);
         }
         resp.hovered = ui.is_hovered(id);
         resp.focused = ui.is_focused(id);
-        resp
+        (id, resp)
+    }
+}
+
+impl Ui<'_> {
+    /// Last painted caret in the focused text input's local coordinates.
+    /// Returns `None` while the current text revision awaits painting.
+    pub fn text_input_caret(&self, id: crate::NodeId) -> Option<[f32; 4]> {
+        if !self.tree.window_focused || !self.is_focused(id) {
+            return None;
+        }
+        let widget = self.tree.get_pod(id)?.widget.as_deref()?;
+        widget
+            .as_any()
+            .downcast_ref::<TextInputWidget>()?
+            .caret_box()
     }
 }
 
@@ -468,22 +598,50 @@ impl WidgetSpec for TextInput<'_> {
     }
 
     fn mount(self) -> (Self::Widget, Self::Response) {
-        let cached_arc = Arc::from(self.value.as_str());
+        let buffer = match self.value {
+            InputValue::String(value) => editing::new_buffer(value, self.multiline),
+            InputValue::Secret(buffer) => buffer.clone(),
+        };
+        if let Some((start, end)) = self.initial_selection {
+            buffer.edit(InputEdit::SelectRange(start, end));
+        }
+        let value = buffer.text().unwrap_or_default();
+        let password_revision = buffer.is_secret().then(|| buffer.value_revision());
+        let cached_arc = Arc::from(value.as_str());
         (
             TextInputWidget {
                 label: self.label.into_owned(),
-                value: self.value.clone(),
+                value,
                 placeholder: self.placeholder.into_owned(),
                 style: self.style,
                 font_size: self.font_size.unwrap_or(14.),
+                color: self.color,
                 navigation: self.navigation,
+                search: self.search,
+                find_navigation: self.find_navigation,
+                suggestion_popup: self.suggestions.then(SuggestionPopup::default),
+                pending_press: false,
+                description: self.description.into_owned(),
+                localizer: self.localizer,
+                numeric: self.numeric,
+                validation_error: self.validation_error.into_owned(),
                 multiline: self.multiline,
-                preedit: None,
-                pending_text: None,
+                buffer,
+                password_visible: self.password_visible,
+                password_caret: Default::default(),
+                password_revision,
+                hit_layout: RefCell::new(None),
+                vertical_goal: None,
+                drag_selection: None,
+                clicks: Default::default(),
+                pending_edit: false,
+                now: self.now,
                 pending_submit: false,
                 pending_nav: None,
+                preferred_x: None,
                 cached_arc,
                 needs_autofocus: self.autofocus,
+                rebuild_on_focus: self.rebuild_on_focus,
             },
             TextInputResponse {
                 enabled: !self.style.disabled,
@@ -494,24 +652,101 @@ impl WidgetSpec for TextInput<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        let mut changed = false;
-        if let Some(next) = widget.pending_text.take()
-            && !self.style.disabled
-        {
-            *self.value = next;
-            changed = true;
+        if widget.color != self.color {
+            widget.color = self.color;
+            dirty |= DirtyFlags::PAINT;
         }
-        let submitted = !self.style.disabled && std::mem::take(&mut widget.pending_submit);
+        widget.now = self.now;
+        widget.rebuild_on_focus = self.rebuild_on_focus;
+        widget.localizer = self.localizer;
+        widget.numeric = self.numeric;
+        if widget.validation_error != self.validation_error {
+            self.validation_error
+                .as_ref()
+                .clone_into(&mut widget.validation_error);
+            dirty |= DirtyFlags::PAINT;
+        }
+        let pending = std::mem::take(&mut widget.pending_edit);
+        let changed = match self.value {
+            InputValue::String(value) => {
+                let changed = pending
+                    && !self.style.disabled
+                    && !widget.buffer.is_secret()
+                    && widget.buffer.with_value(|current| {
+                        if current == value.as_str() {
+                            return false;
+                        }
+                        current.clone_into(value);
+                        true
+                    });
+                if widget.multiline != self.multiline || widget.buffer.is_secret() {
+                    widget.buffer = editing::new_buffer(value, self.multiline);
+                } else if (!pending || self.style.disabled) && (widget.value != *value || pending) {
+                    widget.buffer.set(value.clone().into());
+                }
+                changed
+            }
+            InputValue::Secret(buffer) => {
+                if !widget.buffer.same_storage(buffer) {
+                    widget.buffer = buffer.clone();
+                    widget.hit_layout.get_mut().take();
+                    widget.password_caret.set(None);
+                    dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
+                }
+                pending && !self.style.disabled
+            }
+        };
+        if widget.password_visible != self.password_visible {
+            widget.password_visible = self.password_visible;
+            widget.hit_layout.get_mut().take();
+            widget.password_caret.set(None);
+            dirty |= DirtyFlags::PAINT;
+        }
+        let submitted = std::mem::take(&mut widget.pending_submit) && !self.style.disabled;
+        widget.find_navigation = self.find_navigation;
+        let pressed = std::mem::take(&mut widget.pending_press);
+        if self.suggestions != widget.suggestion_popup.is_some() {
+            widget.suggestion_popup = self.suggestions.then(SuggestionPopup::default);
+            dirty |= DirtyFlags::ACCESS;
+        }
         let navigation = if self.style.disabled {
             widget.pending_nav = None;
             None
         } else {
             widget.pending_nav.take()
         };
-        if widget.value != *self.value {
-            widget.value.clone_from(self.value);
+        let password_revision = widget
+            .buffer
+            .is_secret()
+            .then(|| widget.buffer.value_revision());
+        if widget.password_revision != password_revision {
+            widget.password_revision = password_revision;
+            dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
+        }
+        if password_revision.is_some() {
+            if !widget.value.is_empty() {
+                widget.value.clear();
+                widget.cached_arc = Arc::from("");
+                dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
+            }
+        } else if widget
+            .buffer
+            .with_value(|value| value != widget.value.as_str())
+        {
+            widget
+                .buffer
+                .with_value(|value| value.clone_into(&mut widget.value));
             widget.cached_arc = Arc::from(widget.value.as_str());
             dirty |= DirtyFlags::PAINT;
+        }
+        if widget.label.as_str() != self.label.as_ref() {
+            self.label.as_ref().clone_into(&mut widget.label);
+            dirty |= DirtyFlags::ACCESS;
+        }
+        if widget.description != self.description || widget.search != self.search {
+            widget.description = self.description.into_owned();
+            widget.search = self.search;
+            dirty |= DirtyFlags::ACCESS;
         }
         if widget.placeholder.as_str() != self.placeholder.as_ref() {
             widget.placeholder.clear();
@@ -534,6 +769,7 @@ impl WidgetSpec for TextInput<'_> {
             dirty,
             TextInputResponse {
                 changed,
+                pressed,
                 submitted,
                 navigation,
                 composing: widget.is_composing(),
@@ -547,19 +783,44 @@ impl WidgetSpec for TextInput<'_> {
 /// Declare a controlled single-line text input.
 #[inline]
 pub fn text_input<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut String) -> TextInput<'t> {
+    input(label.into(), InputValue::String(value))
+}
+
+/// Declare a password input backed by an application-owned secret buffer.
+pub fn password_input<'t>(label: impl Into<Cow<'t, str>>, buffer: &'t TextBuffer) -> TextInput<'t> {
+    assert!(
+        buffer.is_secret(),
+        "password_input requires a secret TextBuffer"
+    );
+    input(label.into(), InputValue::Secret(buffer))
+}
+
+fn input<'t>(label: Cow<'t, str>, value: InputValue<'t>) -> TextInput<'t> {
     TextInput {
         key: None,
-        label: label.into(),
+        label,
         value,
+        password_visible: false,
         placeholder: Cow::Borrowed(""),
         style: BoxStyle::default(),
         font_size: None,
+        color: crate::Color::Foreground,
         autofocus: false,
         request_focus: false,
+        rebuild_on_focus: false,
         navigation: false,
+        search: false,
+        find_navigation: false,
+        suggestions: false,
+        description: Cow::Borrowed(""),
+        localizer: None,
+        numeric: None,
+        validation_error: Cow::Borrowed(""),
         multiline: false,
         explicit_border: false,
         explicit_padding: false,
+        now: std::time::Duration::ZERO,
+        initial_selection: None,
     }
 }
 

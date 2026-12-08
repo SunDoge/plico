@@ -1,36 +1,259 @@
-//! Owned text builder backed by Parley shaping and `plico_renderer::TextContext`.
+//! Owned text builder backed by the host paragraph engine or Parley.
 
 use std::borrow::Cow;
 use std::hash::Hash;
 use std::sync::Arc;
 
-use kurbo::Affine;
+use kurbo::{Affine, Rect};
+use peniko::Fill;
+use plico::{InlineLink, InlineLinkActivation};
 use plico_renderer::{
-    Scene,
-    style::TextAlign,
-    text::{brush_for_color, layout_text_styled},
+    PointerButton, PointerPhase, Scene, UiEvent,
+    paragraph::{ParagraphLayout, ParagraphRequest},
+    style::{Paint, TextAlign},
+    text::{TextRun, brush_for_color, layout_text_styled_overflow, runs_for_spans},
 };
 
 use crate::{
     key::Key,
     style::{Color, resolve_color},
     ui::Ui,
-    widget::{BoxConstraints, DirtyFlags, LayoutCx, PaintCx, Size, Widget, WidgetSpec},
+    widget::{
+        BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Size, Widget,
+        WidgetSpec,
+    },
 };
+
+mod inline_target;
 
 /// Retained text widget caching its string and style.
 pub struct TextWidget {
     pub content: String,
     pub font_size: f32,
+    font_family: Option<Arc<str>>,
     pub weight: u16,
     pub color: Color,
     pub grow: f32,
     pub opacity: f32,
     cached_arc: Arc<str>,
+    semantic_hidden: bool,
+    pub(crate) selectable: bool,
+    status: bool,
+    current_page: bool,
+    heading: Option<u8>,
+    ellipsis: bool,
+    wrap: bool,
+    text_align: TextAlign,
+    spans: Box<[plico::TextSpan]>,
+    links: Option<Box<TextLinks>>,
     last_max_width: Option<f32>,
+    selection_layout: Option<ParagraphLayout>,
+}
+
+struct TextLinks {
+    links: Box<[InlineLink]>,
+    tips: Box<[LinkTip]>,
+    regions: Vec<(usize, Rect)>,
+    pressed: Option<usize>,
+    activated: Option<usize>,
+}
+
+struct LinkTip {
+    message: Option<Arc<str>>,
+    preview: Option<(Key, Arc<str>)>,
+}
+
+impl TextLinks {
+    fn new(links: &[InlineLink]) -> Option<Box<Self>> {
+        (!links.is_empty()).then(|| {
+            Box::new(Self {
+                links: links.into(),
+                tips: links
+                    .iter()
+                    .map(|link| LinkTip {
+                        message: link.tooltip().map(Arc::from),
+                        preview: link
+                            .has_component_preview()
+                            .then(|| (inline_target::key(link), Arc::from(link.url()))),
+                    })
+                    .collect(),
+                regions: Vec::new(),
+                pressed: None,
+                activated: None,
+            })
+        })
+    }
+
+    fn at(&self, point: kurbo::Point) -> Option<usize> {
+        self.regions.iter().find_map(|&(index, rect)| {
+            (self.links[index].can_activate() && rect.contains(point)).then_some(index)
+        })
+    }
+
+    fn layout(&mut self, layout: &ParagraphLayout, text: &str) {
+        self.regions.clear();
+        for (index, link) in self.links.iter().enumerate() {
+            let range = link.range();
+            if inline_target::valid(text, link) {
+                self.regions
+                    .extend(
+                        layout
+                            .selection_rects(range)
+                            .into_iter()
+                            .map(|[x0, y0, x1, y1]| {
+                                (index, Rect::new(x0.into(), y0.into(), x1.into(), y1.into()))
+                            }),
+                    );
+            }
+        }
+    }
 }
 
 impl TextWidget {
+    pub(crate) fn inline_link_at(&self, local: kurbo::Point) -> Option<(usize, Key)> {
+        let links = self.links.as_ref()?;
+        let index = links.at(local)?;
+        Some((index, inline_target::key(&links.links[index])))
+    }
+
+    pub(crate) fn inline_menu_at(&self, local: kurbo::Point) -> Option<usize> {
+        let links = self.links.as_ref()?;
+        links
+            .regions
+            .iter()
+            .find_map(|&(index, rect)| rect.contains(local).then_some(index))
+    }
+
+    pub(crate) fn inline_link(&self, index: usize) -> Option<(&InlineLink, Key)> {
+        let link = self.links.as_ref()?.links.get(index)?;
+        Some((link, inline_target::key(link)))
+    }
+
+    pub(crate) fn is_inline_event_target(widget: &dyn Widget) -> bool {
+        widget.as_any().is::<Self>() || inline_target::focused_index(widget).is_some()
+    }
+
+    pub(crate) fn focused_inline_index(widget: &dyn Widget) -> Option<usize> {
+        inline_target::focused_index(widget)
+    }
+
+    pub(crate) fn activate_inline(&mut self, index: usize) -> bool {
+        let Some(links) = &mut self.links else {
+            return false;
+        };
+        if !links.links.get(index).is_some_and(InlineLink::can_activate) {
+            return false;
+        }
+        links.activated = Some(index);
+        true
+    }
+
+    pub(crate) fn inline_tip(
+        &self,
+        anchor: crate::NodeId,
+        point: kurbo::Point,
+    ) -> Option<crate::tooltip::InlineTip> {
+        let links = self.links.as_ref()?;
+        links
+            .regions
+            .iter()
+            .filter(|(_, rect)| rect.contains(point))
+            .find_map(|&(index, rect)| self.inline_tip_for_index(anchor, index, rect))
+    }
+
+    pub(crate) fn inline_tip_for_index(
+        &self,
+        anchor: crate::NodeId,
+        index: usize,
+        rect: Rect,
+    ) -> Option<crate::tooltip::InlineTip> {
+        let tip = self.links.as_ref()?.tips.get(index)?;
+        if tip.message.is_none() && tip.preview.is_none() {
+            return None;
+        }
+        Some(crate::tooltip::InlineTip {
+            anchor,
+            index,
+            rect,
+            message: tip.message.clone().unwrap_or_default(),
+            preview: tip.preview.clone(),
+        })
+    }
+
+    pub(crate) fn selection_layout(&self) -> Option<ParagraphLayout> {
+        self.selection_layout.clone()
+    }
+
+    fn resolve_spans(&self, theme: &crate::Theme, opacity: f32) -> Arc<[TextRun]> {
+        if self.spans.is_empty() {
+            return Arc::from([]);
+        }
+        runs_for_spans(
+            self.spans
+                .iter()
+                .filter(|span| span.valid_for(&self.content)),
+            self.font_size,
+            |color| resolve_color(theme, color.unwrap_or(self.color)).multiply_alpha(opacity),
+        )
+    }
+
+    fn native_request(
+        &self,
+        text: &plico_renderer::TextContext,
+        content: &Arc<str>,
+        color: peniko::Color,
+        runs: &Arc<[TextRun]>,
+    ) -> Option<Arc<ParagraphRequest>> {
+        // Browsers without visual caret geometry keep the portable text path.
+        // Keep one-line overflow semantics for explicit newlines, which native
+        // providers don't all support together with a single-line ellipsis.
+        if !text.has_native_editing() || (self.ellipsis && content.contains('\n')) {
+            return None;
+        }
+        let paint = Paint {
+            text: Some(content.clone()),
+            text_color: color,
+            font_family: self.font_family.clone(),
+            font_size: self.font_size,
+            font_weight: f32::from(self.weight),
+            wrap_text: self.wrap,
+            text_align: self.text_align,
+            text_runs: runs.clone(),
+            text_ellipsis: self.ellipsis,
+            text_max_lines: u32::from(self.ellipsis),
+            ..Paint::default()
+        };
+        if !text.uses_native_paragraph(&paint) {
+            return None;
+        }
+        text.paragraph_request(&paint, self.last_max_width)
+            .map(Arc::new)
+    }
+
+    fn parley_layout(
+        &self,
+        text: &mut plico_renderer::TextContext,
+        content: Arc<str>,
+        color: peniko::Color,
+        runs: Arc<[TextRun]>,
+    ) -> Arc<parley::Layout<[u8; 4]>> {
+        layout_text_styled_overflow(
+            text,
+            content,
+            self.font_size,
+            f32::from(self.weight),
+            false,
+            0.,
+            None,
+            self.text_align,
+            brush_for_color(color),
+            runs,
+            self.font_family.as_ref(),
+            self.last_max_width,
+            self.ellipsis,
+        )
+    }
+
     fn ensure_arc(&mut self) -> Arc<str> {
         if self.cached_arc.as_ref() != self.content.as_str() {
             self.cached_arc = Arc::from(self.content.as_str());
@@ -39,37 +262,79 @@ impl TextWidget {
     }
 }
 
+impl TextWidget {
+    pub fn font_family_name(&self) -> Option<&str> {
+        self.font_family.as_deref()
+    }
+
+    pub fn is_ellipsized(&self) -> bool {
+        self.ellipsis
+    }
+
+    pub fn has_rich_content(&self) -> bool {
+        !self.spans.is_empty() || self.links.is_some()
+    }
+}
+
 impl Widget for TextWidget {
     fn taffy_style(&self) -> taffy::Style {
         taffy::Style {
             flex_grow: self.grow,
+            flex_shrink: if self.wrap || self.ellipsis { 1. } else { 0. },
+            min_size: if self.ellipsis {
+                taffy::Size {
+                    width: taffy::LengthPercentageAuto::length(0.),
+                    height: taffy::LengthPercentageAuto::auto(),
+                }
+            } else {
+                taffy::Size {
+                    width: taffy::LengthPercentageAuto::auto(),
+                    height: taffy::LengthPercentageAuto::auto(),
+                }
+            },
             ..taffy::Style::DEFAULT
         }
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let max_width = constraints
-            .max
-            .width
-            .is_finite()
+        let max_width = ((self.wrap || self.ellipsis) && constraints.max.width.is_finite())
             .then_some(constraints.max.width);
         self.last_max_width = max_width;
-        let arc = self.ensure_arc();
-        let rgba = brush_for_color(resolve_color(cx.theme(), self.color));
-        let layout = layout_text_styled(
-            cx.text(),
-            arc,
-            self.font_size,
-            f32::from(self.weight),
-            false,
-            None,
-            TextAlign::Start,
-            rgba,
-            Arc::from([]),
-            None,
-            max_width,
-        );
-        constraints.constrain(Size::new(layout.width().ceil(), layout.height().ceil()))
+        let content = self.ensure_arc();
+        let color = resolve_color(cx.theme(), self.color);
+        let runs = self.resolve_spans(cx.theme(), 1.);
+        let text = cx.text();
+        let layout = self
+            .native_request(text, &content, color, &runs)
+            .and_then(|request| text.native_paragraph(request))
+            .map_or_else(
+                || ParagraphLayout::Parley(self.parley_layout(text, content, color, runs)),
+                ParagraphLayout::Native,
+            );
+        let (width, height) = match &layout {
+            ParagraphLayout::Native(layout) => {
+                let metrics = layout.metrics();
+                (metrics.width, metrics.height)
+            }
+            ParagraphLayout::Parley(layout) => (layout.width(), layout.height()),
+        };
+        let size = Size::new(width.ceil(), height.ceil());
+        if let Some(links) = &mut self.links {
+            links.layout(&layout, &self.content);
+            inline_target::layout(cx, &self.content, links);
+        }
+        self.selection_layout = Some(layout);
+        constraints.constrain(size)
+    }
+
+    fn layout_baselines(&self) -> [Option<f32>; 2] {
+        self.selection_layout
+            .as_ref()
+            .map_or([None; 2], |layout| layout.metrics().baselines)
+    }
+
+    fn tracks_glyph_hinting(&self) -> bool {
+        true
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -77,36 +342,93 @@ impl Widget for TextWidget {
             return;
         }
         let color = resolve_color(cx.theme(), self.color).multiply_alpha(self.opacity);
-        let rgba = brush_for_color(color);
-        let arc = if self.cached_arc.as_ref() == self.content.as_str() {
+        let runs = self.resolve_spans(cx.theme(), self.opacity);
+        let content = if self.cached_arc.as_ref() == self.content.as_str() {
             self.cached_arc.clone()
         } else {
             Arc::from(self.content.as_str())
         };
-        let layout = layout_text_styled(
-            cx.text(),
-            arc,
-            self.font_size,
-            f32::from(self.weight),
-            false,
-            None,
-            TextAlign::Start,
-            rgba,
-            Arc::from([]),
-            None,
-            self.last_max_width,
-        );
-        let glyph_scene = cx.text().glyph_scene(&layout);
         let origin = cx.rect().origin();
-        scene.append_cached_scene(
-            (*glyph_scene).clone(),
-            Affine::translate((origin.x, origin.y)),
-        );
+        if let Some(range) = cx.tree.text_selection.range(cx.node_id)
+            && let Some(layout) = &self.selection_layout
+        {
+            let highlight =
+                resolve_color(cx.theme(), Color::Selection).multiply_alpha(self.opacity);
+            for [x0, y0, x1, y1] in layout.selection_rects(range) {
+                let rect = Rect::new(x0.into(), y0.into(), x1.into(), y1.into()) + origin.to_vec2();
+                scene.fill(Fill::NonZero, Affine::IDENTITY, highlight, None, &rect);
+            }
+        }
+        let world_scale = cx.tree.pod(cx.node_id).world_scale;
+        let hint = crate::tree::hint_glyphs_at_scale(world_scale);
+        let transform = Affine::translate((origin.x, origin.y));
+        let text = cx.text();
+        if matches!(self.selection_layout, Some(ParagraphLayout::Native(_)))
+            && let Some(mut request) = self.native_request(text, &content, color, &runs)
+        {
+            if !hint {
+                Arc::make_mut(&mut request).raster_unhinted = true;
+            }
+            scene.draw_paragraph(request, transform);
+        } else {
+            let layout = self.parley_layout(text, content, color, runs);
+            let glyph_scene = text.glyph_scene_with_hinting(&layout, hint);
+            scene.append_cached_scene((*glyph_scene).clone(), transform);
+        }
+        if self.links.is_some() {
+            cx.paint_children(scene);
+        }
+    }
+
+    fn pointer_overlay(&self, bounds: Rect, point: kurbo::Point) -> Option<crate::CursorStyle> {
+        self.links.as_ref()?.at(point - bounds.origin().to_vec2())?;
+        Some(crate::CursorStyle::Pointer)
+    }
+
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
+        let (Some(links), UiEvent::Pointer(pointer)) = (&mut self.links, event) else {
+            return EventResult::IGNORED;
+        };
+        let point = kurbo::Point::new(pointer.position.x, pointer.position.y)
+            - cx.rect().origin().to_vec2();
+        match pointer.phase {
+            PointerPhase::Down if pointer.button == Some(PointerButton::Primary) => {
+                links.pressed = links.at(point);
+                if links.pressed.is_some() {
+                    return EventResult::HANDLED;
+                }
+            }
+            PointerPhase::Up if pointer.button == Some(PointerButton::Primary) => {
+                let previous = links.pressed.take();
+                if previous.is_some() && previous == links.at(point) {
+                    links.activated = previous;
+                    return EventResult::REBUILD;
+                }
+            }
+            PointerPhase::Cancel => {
+                links.pressed = None;
+            }
+            _ => {}
+        }
+        EventResult::IGNORED
     }
 
     fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
-        node.role = plico_renderer::SemanticRole::Label;
+        if self.semantic_hidden {
+            return;
+        }
+        node.role = if let Some(level) = self.heading {
+            node.states.heading_level = Some(usize::from(level));
+            plico_renderer::SemanticRole::Heading
+        } else if self.status {
+            plico_renderer::SemanticRole::Status
+        } else {
+            plico_renderer::SemanticRole::Label
+        };
         node.label = Some(self.content.clone());
+        if self.current_page {
+            node.states.current = Some(plico_renderer::SemanticCurrent::Page);
+        }
     }
 
     crate::impl_widget_any!();
@@ -118,10 +440,21 @@ pub struct Text<'t> {
     key: Option<Key>,
     content: Cow<'t, str>,
     font_size: Option<f32>,
+    font_family: Option<Arc<str>>,
     weight: u16,
-    color: Color,
+    color: Option<Color>,
     grow: f32,
     opacity: f32,
+    semantic_hidden: bool,
+    selectable: bool,
+    status: bool,
+    current_page: bool,
+    heading: Option<u8>,
+    ellipsis: bool,
+    wrap: bool,
+    text_align: TextAlign,
+    spans: &'t [plico::TextSpan],
+    links: &'t [InlineLink],
 }
 
 impl<'t> Text<'t> {
@@ -135,13 +468,19 @@ impl<'t> Text<'t> {
         self
     }
 
+    /// Override the paragraph's font family or fallback list.
+    pub fn font_family(mut self, family: impl Into<Arc<str>>) -> Self {
+        self.font_family = Some(family.into());
+        self
+    }
+
     pub fn weight(mut self, weight: u16) -> Self {
         self.weight = weight;
         self
     }
 
     pub fn color(mut self, color: Color) -> Self {
-        self.color = color;
+        self.color = Some(color);
         self
     }
 
@@ -150,23 +489,110 @@ impl<'t> Text<'t> {
         self
     }
 
+    /// Fit the displayed string on one line without changing its accessible text.
+    pub fn ellipsis(mut self, ellipsis: bool) -> Self {
+        self.ellipsis = ellipsis;
+        self
+    }
+
+    /// Allow soft wrapping at the available width. Explicit newlines still start new lines.
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
+    }
+
+    /// Align the shaped lines within the allocated width.
+    pub fn text_align(mut self, align: crate::Align) -> Self {
+        self.text_align = match align {
+            crate::Align::Center => TextAlign::Center,
+            crate::Align::End => TextAlign::End,
+            _ => TextAlign::Start,
+        };
+        self
+    }
+
+    /// Announce changes to the text as a polite status update.
+    pub fn status(mut self) -> Self {
+        self.status = true;
+        self
+    }
+
+    pub(super) fn current_page(mut self) -> Self {
+        self.current_page = true;
+        self
+    }
+
+    /// Include this paragraph in its enclosing text selection.
+    pub fn selectable(mut self, selectable: bool) -> Self {
+        self.selectable = selectable;
+        self
+    }
+
+    /// Hide decorative text when its parent already supplies an accessible label.
+    pub fn semantic_hidden(mut self) -> Self {
+        self.semantic_hidden = true;
+        self
+    }
+
+    /// Shape styled byte ranges together as one paragraph. Invalid ranges are ignored.
+    pub fn spans(mut self, spans: &'t [plico::TextSpan]) -> Self {
+        self.spans = spans;
+        self
+    }
+
+    /// Attach link actions to the same glyph positions as the shaped paragraph.
+    pub fn inline_links(mut self, links: &'t [InlineLink]) -> Self {
+        self.links = links;
+        self
+    }
+
     pub fn opacity(mut self, value: f32) -> Self {
         self.opacity = value.clamp(0., 1.);
         self
     }
 
-    #[track_caller]
-    pub fn show(mut self, ui: &mut Ui<'_>) {
-        if self.font_size.is_none() {
-            self.font_size = Some(f32::from(ui.theme().metrics.font_size));
+    pub fn aria_heading(mut self, level: u8) -> Self {
+        self.heading = Some(level.clamp(1, 6));
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui<'_>) {
+        self.show_id(ui);
+    }
+
+    pub fn show_id(self, ui: &mut Ui<'_>) -> crate::NodeId {
+        self.show_with_links(ui).0
+    }
+
+    /// Declare one paragraph and return the link activated since its last declaration.
+    pub fn show_with_links(
+        mut self,
+        ui: &mut Ui<'_>,
+    ) -> (crate::NodeId, Option<InlineLinkActivation>) {
+        self.font_size.get_or_insert(ui.label_style.font_size);
+        self.color.get_or_insert(ui.label_style.color);
+        let tooltips = self.links.iter().any(|link| {
+            link.has_component_preview() || link.tooltip().is_some_and(|tip| !tip.is_empty())
+        });
+        let links = self.links;
+        let content = (!links.is_empty()).then(|| self.content.clone());
+        let (id, (action, replaced)) = ui.widget(self);
+        if replaced {
+            ui.tree.text_selection.paragraph_replaced(id);
         }
-        let _ = ui.widget(self);
+        let keyboard = if !links.is_empty() || !ui.tree.pod(id).children.is_empty() {
+            inline_target::declare(ui, id, content.as_deref().unwrap_or_default(), links)
+        } else {
+            None
+        };
+        ui.tree.tooltips.set_inline_anchor(id, tooltips);
+        (id, action.or(keyboard))
     }
 }
 
 impl WidgetSpec for Text<'_> {
     type Widget = TextWidget;
-    type Response = ();
+    type Response = (Option<InlineLinkActivation>, bool);
 
     fn explicit_key(&self) -> Option<Key> {
         self.key
@@ -178,22 +604,87 @@ impl WidgetSpec for Text<'_> {
         (
             TextWidget {
                 content: s,
+                semantic_hidden: self.semantic_hidden,
+                selectable: self.selectable,
+                status: self.status,
+                current_page: self.current_page,
+                heading: self.heading,
+                ellipsis: self.ellipsis,
+                wrap: self.wrap,
+                text_align: self.text_align,
+                spans: self.spans.into(),
+                links: TextLinks::new(self.links),
                 font_size: self.font_size.unwrap_or(14.),
+                font_family: self.font_family,
                 weight: self.weight,
-                color: self.color,
+                color: self.color.unwrap_or(Color::Foreground),
                 grow: self.grow,
                 opacity: self.opacity,
                 cached_arc,
                 last_max_width: None,
+                selection_layout: None,
             },
-            (),
+            (None, false),
         )
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         let font_size = self.font_size.unwrap_or(14.);
+        let activation = widget.links.as_mut().and_then(|links| {
+            links
+                .activated
+                .take()
+                .map(|index| links.links[index].activation())
+        });
+        let previous = widget
+            .links
+            .as_ref()
+            .map_or(&[][..], |links| links.links.as_ref());
+        if previous != self.links {
+            widget.links = TextLinks::new(self.links);
+            dirty |= DirtyFlags::LAYOUT;
+        }
+        if widget.spans.as_ref() != self.spans {
+            if widget.spans.len() != self.spans.len()
+                || widget.spans.iter().zip(self.spans).any(|(old, new)| {
+                    old.range != new.range
+                        || old.weight != new.weight
+                        || old.italic != new.italic
+                        || old.font_size_percent != new.font_size_percent
+                        || old.strikethrough != new.strikethrough
+                })
+            {
+                dirty |= DirtyFlags::LAYOUT;
+            }
+            widget.spans = self.spans.into();
+            dirty |= DirtyFlags::PAINT;
+        }
+        if widget.ellipsis != self.ellipsis
+            || widget.wrap != self.wrap
+            || widget.text_align != self.text_align
+            || widget.font_family != self.font_family
+        {
+            widget.font_family = self.font_family;
+            widget.ellipsis = self.ellipsis;
+            widget.wrap = self.wrap;
+            widget.text_align = self.text_align;
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if widget.semantic_hidden != self.semantic_hidden
+            || widget.status != self.status
+            || widget.current_page != self.current_page
+            || widget.heading != self.heading
+        {
+            widget.semantic_hidden = self.semantic_hidden;
+            widget.status = self.status;
+            widget.current_page = self.current_page;
+            widget.heading = self.heading;
+            dirty |= DirtyFlags::ACCESS;
+        }
+        let mut replaced = false;
         if widget.content.as_str() != self.content.as_ref() {
+            replaced = widget.selectable && !self.content.starts_with(widget.content.as_str());
             widget.content.clear();
             widget.content.push_str(&self.content);
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
@@ -205,12 +696,14 @@ impl WidgetSpec for Text<'_> {
             widget.grow = self.grow;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.color != self.color || (widget.opacity - self.opacity).abs() > 1e-4 {
-            widget.color = self.color;
+        let color = self.color.unwrap_or(Color::Foreground);
+        if widget.color != color || (widget.opacity - self.opacity).abs() > 1e-4 {
+            widget.color = color;
             widget.opacity = self.opacity;
             dirty |= DirtyFlags::PAINT;
         }
-        (dirty, ())
+        widget.selectable = self.selectable;
+        (dirty, (activation, replaced))
     }
 }
 
@@ -220,10 +713,13 @@ pub struct FormattedText<'a> {
     key: Option<Key>,
     args: std::fmt::Arguments<'a>,
     font_size: Option<f32>,
+    font_family: Option<Arc<str>>,
     weight: u16,
-    color: Color,
+    color: Option<Color>,
     grow: f32,
     opacity: f32,
+    heading: Option<u8>,
+    ellipsis: bool,
 }
 
 impl<'a> FormattedText<'a> {
@@ -237,13 +733,19 @@ impl<'a> FormattedText<'a> {
         self
     }
 
+    /// Override the paragraph's font family or fallback list.
+    pub fn font_family(mut self, family: impl Into<Arc<str>>) -> Self {
+        self.font_family = Some(family.into());
+        self
+    }
+
     pub fn weight(mut self, weight: u16) -> Self {
         self.weight = weight;
         self
     }
 
     pub fn color(mut self, color: Color) -> Self {
-        self.color = color;
+        self.color = Some(color);
         self
     }
 
@@ -257,31 +759,46 @@ impl<'a> FormattedText<'a> {
         self
     }
 
-    #[track_caller]
+    /// Fit the displayed string on one line without changing its accessible text.
+    pub fn ellipsis(mut self, ellipsis: bool) -> Self {
+        self.ellipsis = ellipsis;
+        self
+    }
+
+    pub fn aria_heading(mut self, level: u8) -> Self {
+        self.heading = Some(level.clamp(1, 6));
+        self
+    }
+
     pub fn show(self, ui: &mut Ui<'_>) {
-        // Format into Ui's reusable buffer with 0 heap allocations!
-        let formatted_len = {
-            let s = ui.format_into(self.args);
-            s.len()
-        };
-        let _ = formatted_len;
-        let font_size = self
-            .font_size
-            .unwrap_or_else(|| f32::from(ui.theme().metrics.font_size));
-        let caller = std::panic::Location::caller();
-        let key = self.key.unwrap_or_else(|| Key::caller(caller));
+        ui.format_into(self.args);
+        let font_size = self.font_size.unwrap_or(ui.label_style.font_size);
         // Reconcile directly from the borrowed format buffer without allocating a temporary String
         let buf = std::mem::take(&mut ui.tree.format_buf);
         let spec = Text {
-            key: Some(key),
+            key: self.key,
             content: Cow::Borrowed(buf.as_str()),
             font_size: Some(font_size),
+            font_family: self.font_family,
             weight: self.weight,
-            color: self.color,
+            color: Some(self.color.unwrap_or(ui.label_style.color)),
             grow: self.grow,
             opacity: self.opacity,
+            semantic_hidden: false,
+            selectable: true,
+            status: false,
+            current_page: false,
+            heading: self.heading,
+            ellipsis: self.ellipsis,
+            wrap: true,
+            text_align: TextAlign::Start,
+            spans: &[],
+            links: &[],
         };
-        let _ = ui.widget(spec);
+        let (id, (_, replaced)) = ui.widget(spec);
+        if replaced {
+            ui.tree.text_selection.paragraph_replaced(id);
+        }
         ui.tree.format_buf = buf;
     }
 }
@@ -293,10 +810,21 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         key: None,
         content: content.into(),
         font_size: None,
+        font_family: None,
         weight: 400,
-        color: Color::Foreground,
+        color: None,
         grow: 0.,
         opacity: 1.,
+        semantic_hidden: false,
+        selectable: true,
+        status: false,
+        current_page: false,
+        heading: None,
+        ellipsis: false,
+        wrap: true,
+        text_align: TextAlign::Start,
+        spans: &[],
+        links: &[],
     }
 }
 
@@ -307,10 +835,13 @@ pub fn text_fmt(args: std::fmt::Arguments<'_>) -> FormattedText<'_> {
         key: None,
         args,
         font_size: None,
+        font_family: None,
         weight: 400,
-        color: Color::Foreground,
+        color: None,
         grow: 0.,
         opacity: 1.,
+        heading: None,
+        ellipsis: false,
     }
 }
 
