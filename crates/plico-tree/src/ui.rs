@@ -8,7 +8,7 @@ use std::any::TypeId;
 use std::hash::Hash;
 
 use crate::{
-    key::{Key, NodeId},
+    key::{ChildIdentity, Key, NodeId},
     style::{FrameTime, Theme},
     tree::{PassThroughWidget, TreeInner},
     widget::{Widget, WidgetSpec},
@@ -304,7 +304,6 @@ impl<'t> Ui<'t> {
     }
 
     /// Create an isolated identity scope.
-
     pub fn scope<R>(&mut self, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         let key = self.next_implicit_key();
         let id = self.reconcile_passthrough(key, PassThroughWidget::scope);
@@ -321,7 +320,6 @@ impl<'t> Ui<'t> {
     /// True O(1) hierarchical memoization: when `dep` equals the previous frame's
     /// dependency and the inherited label style is unchanged, neither `body` nor
     /// any retained descendant is visited.
-
     pub fn memo<D: PartialEq + 'static>(&mut self, dep: D, body: impl FnOnce(&mut Ui<'_>)) {
         let key = self.next_implicit_key();
         let id = self.next_child(key, TypeId::of::<PassThroughWidget>(), || {
@@ -370,7 +368,6 @@ impl<'t> Ui<'t> {
 
     /// Component-local state retained on the node and automatically freed on unmount.
     /// Zero `Rc<RefCell>`: borrows `&mut L` directly alongside `&mut Ui`.
-
     pub fn local<L: 'static, R>(
         &mut self,
         init: impl FnOnce() -> L,
@@ -411,7 +408,6 @@ impl<'t> Ui<'t> {
 
     /// Mount component-local state with a handle for background notifications.
     /// The handle stops requesting frames when this call site unmounts.
-
     pub fn local_async<L: 'static, R>(
         &mut self,
         init: impl FnOnce(crate::RebuildHandle) -> L,
@@ -446,7 +442,6 @@ impl<'t> Ui<'t> {
     }
 
     /// Mount or update an open leaf [`WidgetSpec`] using its explicit or implicit key.
-
     pub fn widget<S: WidgetSpec>(&mut self, spec: S) -> (NodeId, S::Response) {
         let key = spec
             .explicit_key()
@@ -455,7 +450,6 @@ impl<'t> Ui<'t> {
     }
 
     /// Mount or update an open container [`WidgetSpec`] and declare its children.
-
     pub fn container<S: WidgetSpec, R>(
         &mut self,
         spec: S,
@@ -476,7 +470,6 @@ impl<'t> Ui<'t> {
 
     /// Attach a tooltip that sizes itself to the supplied content.
     /// The closure runs only while the tooltip is visible.
-
     pub fn tooltip_content(
         &mut self,
         anchor: NodeId,
@@ -509,7 +502,6 @@ impl<'t> Ui<'t> {
     /// Draw the custom tooltip in window coordinates, above scroll clips.
     /// The layer is transparent to input and accessibility. Keep declaring it
     /// while exit artwork is visible, even after [`Self::tooltip_open`] is false.
-
     pub fn tooltip_layer(&mut self, anchor: NodeId, children: impl FnOnce(&mut Ui<'_>)) {
         if let Some(placement) = self.tree.tooltips.custom_placement(anchor) {
             self.container(crate::tooltip::TooltipLayer { anchor, placement }, children);
@@ -584,7 +576,6 @@ impl<'t> Ui<'t> {
 
     /// Sample a call-site scoped sequence on the host frame clock. Changing
     /// `options.run` replays it from the current sample.
-
     pub fn keyframes(
         &mut self,
         frames: &[plico::Keyframe],
@@ -608,13 +599,11 @@ impl<'t> Ui<'t> {
     }
 
     /// Animate a declaration or layout value toward `target` with a curve, spring, or delay.
-
     pub fn animate_to(&mut self, target: f32, animation: plico::Animation) -> f32 {
         self.animate_channel(None, target, animation)
     }
 
     /// Animate an item identified by a business key at this declaration site.
-
     pub fn animate_to_keyed(
         &mut self,
         key: impl Hash,
@@ -649,7 +638,6 @@ impl<'t> Ui<'t> {
 
     /// Animate ordered business keys and their extents on one axis, keeping
     /// removed items mounted until their exit animation completes.
-
     pub fn animated_list<K: Copy + Eq + Hash + 'static, R>(
         &mut self,
         targets: impl IntoIterator<Item = (K, f32)>,
@@ -669,7 +657,6 @@ impl<'t> Ui<'t> {
     }
 
     /// Run a coordinated multi-track timeline playhead on the injected frame clock.
-
     pub fn timeline<R>(
         &mut self,
         options: plico::TimelineOptions,
@@ -702,20 +689,20 @@ impl<'t> Ui<'t> {
         key: Key,
         make: impl FnOnce() -> PassThroughWidget,
     ) -> NodeId {
-        let key = self.component_key(key);
+        let identity = ChildIdentity::new(key, self.component);
         let ty = TypeId::of::<PassThroughWidget>();
-        if let Some(id) = self.prepare_slot(key, ty) {
+        if let Some(id) = self.prepare_slot(identity, ty) {
             id
         } else {
-            self.commit_new_slot(key, ty, Box::new(make()))
+            self.commit_new_slot(identity, ty, Box::new(make()))
         }
     }
 
     #[inline]
     fn reconcile_spec<S: WidgetSpec>(&mut self, key: Key, spec: S) -> (NodeId, S::Response) {
-        let key = self.component_key(key);
+        let identity = ChildIdentity::new(key, self.component);
         let target_type = TypeId::of::<S::Widget>();
-        if let Some(id) = self.prepare_slot(key, target_type) {
+        if let Some(id) = self.prepare_slot(identity, target_type) {
             let animation = spec.style_animation();
             let previous = if animation.is_some() {
                 self.tree.begin_style_update(id)
@@ -750,7 +737,7 @@ impl<'t> Ui<'t> {
             return (id, response);
         }
         let (widget, response) = spec.mount();
-        let id = self.commit_new_slot(key, target_type, Box::new(widget));
+        let id = self.commit_new_slot(identity, target_type, Box::new(widget));
         (id, response)
     }
 
@@ -761,27 +748,37 @@ impl<'t> Ui<'t> {
         key
     }
 
-    #[inline]
-    fn component_key(&self, key: Key) -> Key {
-        self.component
-            .map_or(key, |component| Key::of((component, key)))
-    }
-
     /// Non-generic child slot lookup & slow-path reuse (avoids monomorphizing
     /// reconciliation logic per `WidgetSpec` type).
-    fn prepare_slot(&mut self, key: Key, target_type: TypeId) -> Option<NodeId> {
+    fn prepare_slot(&mut self, identity: ChildIdentity, target_type: TypeId) -> Option<NodeId> {
         self.tree.visited += 1;
         let idx = self.cursor;
         self.cursor += 1;
 
         if self.fast_path {
             let parent = self.tree.pod(self.parent);
-            if let Some(&(existing_key, existing_id)) = parent.children.get(idx)
-                && existing_key == key
-                && self.tree.pod(existing_id).widget_type == target_type
+            if let Some(&(key, id)) = parent.children.get(idx)
+                && key == identity.key
+                && let pod = self.tree.pod(id)
+                && pod.scope == identity.scope
+                && pod.widget_type == target_type
             {
-                return Some(existing_id);
+                return Some(id);
             }
+        }
+
+        self.prepare_slot_slow(identity, target_type, idx)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn prepare_slot_slow(
+        &mut self,
+        identity: ChildIdentity,
+        target_type: TypeId,
+        idx: usize,
+    ) -> Option<NodeId> {
+        if self.fast_path {
             self.fast_path = false;
             self.new_children.clear();
             let parent = self.tree.pod_mut(self.parent);
@@ -789,28 +786,35 @@ impl<'t> Ui<'t> {
             parent.children.drain(..idx);
         }
 
-        if let Some(&(_, prior)) = self.new_children.iter().find(|(k, _)| *k == key) {
+        let matches = |tree: &TreeInner, (key, id): &(Key, NodeId)| {
+            *key == identity.key && tree.pod(*id).scope == identity.scope
+        };
+        if let Some(&(_, prior)) = self
+            .new_children
+            .iter()
+            .find(|entry| matches(self.tree, entry))
+        {
             self.tree.duplicate_keys += 1;
             self.tree.pod_mut(self.parent).duplicate_children = true;
             if self.tree.first_duplicate.is_none() {
                 let widget = self.tree.pod(prior).widget.as_deref();
                 let kind = widget.map_or("unknown widget", Widget::inspection_type);
-                self.tree.first_duplicate = Some((self.parent, key, kind));
+                self.tree.first_duplicate = Some((self.parent, identity.encoded_key(), kind));
             }
         }
 
-        let reused = {
-            let parent = self.tree.pod_mut(self.parent);
-            parent
-                .children
-                .iter()
-                .position(|(k, _)| *k == key)
-                .map(|pos| parent.children.swap_remove(pos).1)
-        };
+        let position = self
+            .tree
+            .pod(self.parent)
+            .children
+            .iter()
+            .position(|entry| matches(self.tree, entry));
+        let reused =
+            position.map(|index| self.tree.pod_mut(self.parent).children.swap_remove(index).1);
 
         if let Some(id) = reused {
             if self.tree.pod(id).widget_type == target_type {
-                self.new_children.push((key, id));
+                self.new_children.push((identity.key, id));
                 return Some(id);
             }
             self.tree.remove_subtree(id);
@@ -821,14 +825,14 @@ impl<'t> Ui<'t> {
     /// Non-generic allocation & registration for a newly mounted widget.
     fn commit_new_slot(
         &mut self,
-        key: Key,
+        identity: ChildIdentity,
         target_type: TypeId,
         widget: Box<dyn Widget>,
     ) -> NodeId {
         let id = self
             .tree
-            .alloc_pod(Some(self.parent), key, target_type, widget);
-        self.new_children.push((key, id));
+            .alloc_pod(Some(self.parent), identity, target_type, widget);
+        self.new_children.push((identity.key, id));
         self.tree.mark_dirty(
             self.parent,
             crate::DirtyFlags::LAYOUT | crate::DirtyFlags::PAINT,
@@ -843,11 +847,11 @@ impl<'t> Ui<'t> {
         target_type: TypeId,
         make: impl FnOnce() -> Box<dyn Widget>,
     ) -> NodeId {
-        let key = self.component_key(key);
-        if let Some(id) = self.prepare_slot(key, target_type) {
+        let identity = ChildIdentity::new(key, self.component);
+        if let Some(id) = self.prepare_slot(identity, target_type) {
             id
         } else {
-            self.commit_new_slot(key, target_type, make())
+            self.commit_new_slot(identity, target_type, make())
         }
     }
 

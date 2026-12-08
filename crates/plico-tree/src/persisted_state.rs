@@ -60,7 +60,9 @@ impl Ui<'_> {
             let Some(parent) = pod.parent else {
                 break;
             };
-            path.push(PathKey::Number(pod.key.0));
+            path.push(PathKey::Number(
+                self.tree.checkpoint_key(child, pod.scope).0,
+            ));
             child = parent;
         }
         path.reverse();
@@ -105,5 +107,36 @@ impl Tree {
             .storage
             .as_mut()
             .map_or_else(Vec::new, |storage| storage.take_resets())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Key, widgets::column};
+
+    #[test]
+    fn restores_checkpoint_paths_encoded_with_combined_keys() {
+        let site = 42;
+        let key = Key::of((Key::generated(site), Key::of("panel")));
+        let mut storage = StateStorage::default();
+        storage.get(
+            StorageKey {
+                path: vec![PathKey::Number(key.0)],
+                scope: 0,
+                name: "value".into(),
+            },
+            || 73u64,
+        );
+
+        let mut tree = Tree::new();
+        tree.load_persisted(&storage.dump().unwrap()).unwrap();
+        tree.declare(|ui| {
+            ui.__with_component_site(site, |ui| {
+                column().key("panel").show(ui, |ui| {
+                    assert_eq!(*ui.persisted_state("value", || 0u64).read(), 73);
+                });
+            });
+        });
     }
 }

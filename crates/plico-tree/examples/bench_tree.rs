@@ -12,6 +12,7 @@ enum Labels {
     Borrowed,
     Format,
     Buffered,
+    Scoped,
     Memo,
 }
 struct Fixture {
@@ -45,11 +46,23 @@ impl Fixture {
                     Labels::Buffered => {
                         fmt!("Node {i:05} · Tokyo · available").show(ui);
                     }
+                    Labels::Scoped => {
+                        Self::show_scoped(ui, label, changed && i == 0);
+                        return;
+                    }
                     Labels::Memo => unreachable!(),
                 }
                 text(if changed && i == 0 { "Busy" } else { "Idle" }).show(ui);
             });
         }
+    }
+
+    #[component]
+    fn show_scoped(ui: &mut Ui<'_>, label: &str, changed: bool) {
+        text(label).key("label").show(ui);
+        text(if changed { "Busy" } else { "Idle" })
+            .key("label")
+            .show(ui);
     }
 }
 struct Sample {
@@ -123,6 +136,7 @@ fn main() {
             ("sparse_borrowed", Labels::Borrowed, true),
             ("stable_format", Labels::Format, false),
             ("stable_text_macro", Labels::Buffered, false),
+            ("scoped_siblings", Labels::Scoped, true),
             ("retained_memo", Labels::Memo, true),
         ] {
             let mut tree = Tree::new();

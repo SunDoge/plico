@@ -71,3 +71,29 @@ impl Key {
         Self((h.finish() << 1) | 1)
     }
 }
+
+/// Identity within a parent. A zero scope denotes an ordinary declaration.
+#[derive(Clone, Copy)]
+pub(crate) struct ChildIdentity {
+    pub(crate) key: Key,
+    pub(crate) scope: u64,
+}
+
+impl ChildIdentity {
+    #[inline]
+    pub(crate) fn new(key: Key, scope: Option<Key>) -> Self {
+        Self {
+            key,
+            scope: scope.map_or(0, |scope| scope.0),
+        }
+    }
+
+    /// Preserve the existing checkpoint path and diagnostic key encoding.
+    pub(crate) fn encoded_key(self) -> Key {
+        if self.scope == 0 {
+            self.key
+        } else {
+            Key::of((Key(self.scope), self.key))
+        }
+    }
+}

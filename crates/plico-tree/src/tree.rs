@@ -131,7 +131,7 @@ impl Widget for PassThroughWidget {
 /// Retained slot for one mounted [`Widget`] node.
 pub(crate) struct WidgetPod {
     id: NodeId,
-    pub(crate) key: Key,
+    pub(crate) scope: u64,
     pub(crate) parent: Option<NodeId>,
     pub(crate) widget_type: TypeId,
     pub(crate) widget: Option<Box<dyn Widget>>,
@@ -235,6 +235,8 @@ pub(crate) type LayoutObserver = Box<dyn Fn(&TreeInner) -> bool>;
 
 pub(crate) struct TreeInner {
     pods: Vec<Option<WidgetPod>>,
+    // Local keys are needed for checkpoints even before a parent's pending children are published.
+    checkpoint_local_keys: Vec<Key>,
     free: Vec<usize>,
     pub(crate) root: NodeId,
     pub(crate) storage: Option<Box<plico::StateStorage>>,
@@ -330,10 +332,11 @@ impl TreeInner {
             pods: vec![Some(Self::new_pod(
                 root,
                 None,
-                Key::pos(0),
+                0,
                 TypeId::of::<RootWidget>(),
                 Box::new(RootWidget),
             ))],
+            checkpoint_local_keys: vec![Key::pos(0)],
             free: Vec::new(),
             root,
             storage: None,
@@ -425,32 +428,42 @@ impl TreeInner {
     pub(crate) fn alloc_pod(
         &mut self,
         parent: Option<NodeId>,
-        key: Key,
+        identity: crate::key::ChildIdentity,
         widget_type: TypeId,
         widget: Box<dyn Widget>,
     ) -> NodeId {
         self.created += 1;
         let slot = self.free.pop().unwrap_or(self.pods.len());
         let id = NodeId::allocate(slot);
-        let pod = Self::new_pod(id, parent, key, widget_type, widget);
+        let pod = Self::new_pod(id, parent, identity.scope, widget_type, widget);
         if slot == self.pods.len() {
             self.pods.push(Some(pod));
+            self.checkpoint_local_keys.push(identity.key);
         } else {
             self.pods[slot] = Some(pod);
+            self.checkpoint_local_keys[slot] = identity.key;
         }
         id
+    }
+
+    pub(crate) fn checkpoint_key(&self, id: NodeId, scope: u64) -> Key {
+        crate::key::ChildIdentity {
+            key: self.checkpoint_local_keys[id.slot()],
+            scope,
+        }
+        .encoded_key()
     }
 
     fn new_pod(
         id: NodeId,
         parent: Option<NodeId>,
-        key: Key,
+        scope: u64,
         widget_type: TypeId,
         widget: Box<dyn Widget>,
     ) -> WidgetPod {
         WidgetPod {
             id,
-            key,
+            scope,
             parent,
             widget_type,
             presentation: widget.presentation(),
