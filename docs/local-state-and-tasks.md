@@ -1,44 +1,32 @@
 # Synchronous local state and host tasks
 
-UI remains ordinary synchronous `App::show`.
+UI declarations remain synchronous.
 
 ## Component-local state
 
 ```rust
+use plico_tree::prelude::*;
+
 #[component]
-fn counter(cx: &mut UiContext) {
-    let count = cx.state(|| 0_u32);
-    text!(cx, "Count: {}", count.get());
-    if button(cx).text("Increment").clicked() {
-        count.update(|n| *n += 1);
-    }
+fn counter(ui: &mut Ui<'_>) {
+    ui.local(|| 0_u32, |count, ui| {
+        text_fmt(format_args!("Count: {count}")).show(ui);
+        if button("Increment").show(ui).clicked() {
+            *count += 1;
+            ui.request_rebuild();
+        }
+    });
 }
 ```
 
-`state` returns a UI-thread-only handle, not a borrow of the context. The value
-lives in Engine, outside serialized application fields. Identity combines the
-parent entity, component namespace and Rust caller location; it does not depend
-on hook order. Repeated instances need `cx.keyed(business_id, ...)`, just like
-other immediate declarations. Distinct calls on the same source line still
-have distinct columns. A wrapper around `state` should itself use `#[track_caller]`.
+`ui.local` passes the retained value by mutable reference. The macro assigns a
+compile-time key in the current component scope so a conditional sibling can
+appear without changing the counter's identity. Repeated instances in a dynamic
+list need a business key. An unannotated scope uses declaration order for its
+implicit children.
 
-`read()` borrows without cloning; `get()` explicitly clones. `set()` compares
-before replacing. `update()` clones a temporary value, applies the closure, then
-compares/commits; use `set()` for large values to avoid this copy. Changes request
-another declaration through the existing settle loop. Equal writes do not.
-Drop a `read()` guard before writing the same slot. There is no dependency graph
-and no per-widget subscription. Construction allocates one Rc/RefCell per slot;
-repeated lookup clones the Rc, not the stored value. Caller-file identity uses a
-static string, without allocating a string per frame.
-
-After a successful full declaration, slots of absent components are released.
-If you retain a handle externally, it extends that value's life but does not
-reattach it to a remounted component. Prefer short-lived declaration handles.
-
-Ordinary `state` currently resets on reload, source relocation or Engine replacement.
-It does not implement checkpoint serialization. Keep durable/shared application
-data in App or a host service. Values with the same call-site identity must keep
-the same Rust type. Initialization is lazy, not repeated each declaration.
+Initialization runs once per mount. The tree releases the state on unmount.
+Keep durable data in the application, persistent storage or a host service.
 
 ## Host-owned tasks
 
@@ -115,60 +103,35 @@ for a Tree component with private state.
 ## Persistent local storage
 
 ```rust
-let draft = cx.persisted_state("draft", String::new);
-let expanded = cx.persisted_state("advanced", || false);
+let draft = ui.persisted_state("draft", String::new);
+let expanded = ui.persisted_state("advanced", || false);
 ```
 
-This returns the same `LocalState<T>` read/set/update API. Unlike `state`, the
-slot survives route/component unmount. The explicit name replaces source-line
-identity; the logical parent path and component namespace still isolate instances.
-Dynamic lists need business keys. Keep that namespace/path stable if storage must
-survive source edits; this is best-effort recovery, not a permanent schema ID.
-Equal names within the same namespace intentionally refer to the same slot.
+`Ui::persisted_state` returns a typed `LocalState<T>` with read, set and update
+methods. Values survive route or component unmount. The declared ancestor keys
+and the component scope isolate slots with the same name. Use business keys in
+dynamic lists and keep the entire key path stable when the app needs to restore
+values across versions. A path derived from call sites can change as code moves.
 
-Values require Serialize + DeserializeOwned, but are stored as ordinary typed
-values in memory. Serialization happens only on export/checkpoint, not on reads,
-writes or declarations. MessagePack supports types such as non-string map keys
-without projecting them into JSON. A slot with incompatible saved data falls back
-to its initializer independently, with diagnostics available through
-`Engine::take_persisted_resets()`. Unopened slots are preserved during re-export.
+The host reads and writes the versioned MessagePack bytes. Desktop apps can use
+`EventLoopOptions::persist_app` to save and restore the initial window's
+`TreeSource` values. Hosts managing their own storage can use `Tree` directly.
 
 ```rust,ignore
-// Host startup, before declaring UI:
-engine.load_persisted(&saved_bytes)?;
-// Host-chosen save boundary (perform file/browser IO outside show):
-let bytes = engine.dump_persisted()?;
+tree.load_persisted(&saved_bytes)?;
+let bytes = tree.dump_persisted()?;
 ```
 
-The framework does not pick a file path, synchronously write a file on each click,
-or automatically use browser localStorage. The host owns storage location and
-save timing. Snapshots are versioned. Malformed imports, unknown versions and
-duplicate keys fail before replacing live storage. Loading replaces the entire
-persistent store; existing handles remain attached to their previous values.
+An invalid snapshot leaves live values intact. A saved value that fails typed
+decoding falls back to its initializer, and `Tree::take_persisted_resets`
+returns the diagnostic. Unopened slots are preserved on export. An encoder
+error aborts the complete export.
 
-Reloadable `plico_dev` sessions automatically include persistent storage in their
-opaque StateSnapshot checkpoint. Public `StateSnapshot::decode` continues to
-return only the application state. Plain older App checkpoints remain readable;
-an old module that cannot read the new session envelope may reset on downgrade.
-Even an incompatible App schema can reset while retaining decodable storage slots.
-Lean frames do not serialize storage; a checkpoint request captures current slots.
-Per-slot reset diagnostics appear in the Frame's existing reset message.
+Use `Ui::remove_persisted_state` to forget one named value,
+`Ui::clear_persisted_scope` for the current component's values, or
+`Tree::clear_persisted` for the whole store. Perform removal in response to
+an action or from the host. A previously acquired handle still holds its
+original value, so reacquire handles after a restore or reset.
 
-Cleanup is explicit:
-
-- `cx.remove_persisted_state("draft")`: remove one slot in this namespace.
-- `cx.clear_persisted_scope()`: clear this exact parent/component namespace.
-- `engine.clear_persisted()`: clear all persistent storage.
-
-Slots do not expire automatically, so applications removing business objects
-should clear their stored UI state when appropriate. Clearing does not invalidate
-outstanding handles, but those handles no longer attach to future declarations.
-Calling remove/clear unconditionally inside show will naturally reset repeatedly;
-use an explicit user action or host cleanup boundary.
-
-The legacy storage tests cover key isolation, unopened entries, incompatible
-types, failed import atomicity and checkpoint recovery.
-
-In a Tree view, put persistent values in the host's application state.
-Run `cargo run -p plico-desktop --example persisted_state` to verify that a
-typed JSON snapshot survives page unmount and recreation of the Tree session.
+Run `cargo test -p plico-desktop --test persisted_state` to exercise the
+desktop host's `FrameSource` checkpoint hooks.

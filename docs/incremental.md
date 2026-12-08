@@ -1,25 +1,15 @@
 # 增量执行
 
-Plico 的应用层只有 immediate 声明。增量工作由保留后端完成：`Engine` 比较本轮声明与
-上次成功提交的 kind、文字 revision、style 和子节点顺序，生成 dirty journal；
-`Source` 再把 journal 交给 Adapter、布局和场景编码。声明失败会强制结构失效，避免
-遗漏中间状态。
+Tree 按节点身份调和声明。静态节点复用调用点身份，动态列表使用业务 key。布局与绘制失效沿祖先链传播，兄弟节点继续使用其缓存。
 
-## 当前路径
+## 布局与绘制
 
-- 静态节点由调用点身份复用，动态列表由业务 key 复用。
-- paint-only 更新直接 patch 已有 placed node，不运行 Taffy layout 或 flatten。
-- 几何变化从实际 dirty 节点向祖先检查；安全时只 flatten topmost 变化子树，大范围
-  结构变化保守回退完整 geometry/flatten。
-- hover、pressed、focus、滚动 presentation 与活跃动画只标记相关 owner。
-- 相同 revision、surface size 与 device scale 的完整 Scene 直接复用；变化时统一编码
-  当前 retained placed tree。应用不声明 Scene cache 边界。
-- wgpu/Skia 的 damage tracker 根据前后 Scene 命令计算脏区；复杂 filter、shader、
-  backdrop 或未知 bounds 保守扩大或回退全量。
+- 固有尺寸探测按节点和约束保存。每个节点至多保留四组测量值；布局失效时删除该节点和相关祖先的记录，字体代次或主题尺寸变化时清空。
+- 固有尺寸与已落位几何分别保存。父级重新求解时，可以使用未变化兄弟节点的测量结果和最终布局。
+- 呈现位移、纯绘制变化和局部动画按节点更新。干净帧复用保留的 Scene 片段。已交给 renderer 的快照可以在更新之后继续使用。
+- wgpu 根据前后 Scene 计算脏区。复杂滤镜、shader、背板采样或未知边界会扩大脏区或触发全量绘制。
 
-这套协议不承诺 Taffy 的布局求解本身是增量算法，也不承诺所有声明零分配。核心
-`allocations` 示例只验证预热后若干固定场景；完整应用还包含文字、布局、场景和 GPU
-资源管理。
+`last_layout_runs()` 记录实际执行的控件布局回调次数。即使一千行中只有一个控件重新测量，父容器仍需要计算布局。可以分别测量回调次数与整帧耗时。
 
 ## 缓存与正确性边界
 
@@ -35,7 +25,7 @@ presentation transform 一起验证。
 ## 验证
 
 ```sh
-cargo test -p plico-runtime
+cargo test -p plico-tree --test incremental
 cargo test -p plico-renderer
 cargo test -p plico-wgpu
 cargo run -p plico-desktop --example incremental

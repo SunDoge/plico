@@ -1,58 +1,36 @@
 # 锚定 Popover
 
-
-`popover` 同时声明按钮和浮层，内容闭包在当前帧立即执行。状态放在应用结构中，可随 best effort 热重载恢复；不保存应用闭包或 arena 节点 ID。
+`anchored_popover(label, &mut open)` 声明触发按钮和浮层。应用持有打开状态，`.show(ui, body)` 返回内容闭包的结果。也可以用 `popover_at(label, anchor, &mut open)` 锚定已有的 Tree 节点。
 
 ```rust
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[derive(Default)]
-struct Settings {
-    popup: PopoverState,
-    notifications: bool,
-}
-impl Settings {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext) {
-        (popover(cx, &mut self.popup, "Quick settings").width(240.)).children(|cx| {
-            text(cx, "Workspace").weight(650);
-            switch(cx, "Notifications", &mut self.notifications);
-            if button(cx).text("Done").primary().clicked() {
-                cx.close_popover();
-            }
+fn quick_settings(ui: &mut Ui<'_>, open: &mut bool, notifications: &mut bool) {
+    let done = anchored_popover("Quick settings", open)
+        .width(240.)
+        .max_height(280.)
+        .show(ui, |ui| {
+            switch("Notifications", notifications).show(ui);
+            button("Done").primary().show(ui).clicked()
         });
+    if done == Some(true) {
+        *open = false;
+        ui.request_rebuild();
     }
 }
 ```
 
-静态调用由 component 生成身份，动态列表使用 `.key(business_id)`。
-PopoverState 复用 ModalState 的 open/close/is_open 和退出期限。构建器提供 width、disabled、motion、key；响应的 inner 为未挂载时 None，挂载时内容返回值，dismissed 表示消费了外部关闭请求。
+Popover 在窗口层绘制。空间不足时会从锚点翻转并限制面板尺寸，面板内部滚动。可通过 `.attachment(target, panel)` 指定对齐方式，通过 `.trigger(button)` 自定义按钮。
 
-## 定位与输入
+默认让 Tab 按触发器、面板内容、相邻控件的顺序移动。`.focus_on_open(true)` 在打开时移入焦点，优先选择输入框。`.dismiss_on_tab(true)` 让 Tab 或 Shift+Tab 关闭面板并从触发位置继续焦点顺序。Escape 和面板外点击都可关闭浮层，外部控件仍可接收点击。
 
-- 根 portal 不占触发按钮父容器的布局，不受其裁剪。默认左对齐按钮下方，间隔 6px，窗口边距 8px；下方不足且上方更宽裕时翻转，横向避让窗口边缘。
-- 定位修改真实 Taffy absolute inset 和高度约束，再生成 placed list。绘制、命中、滚动、语义 bounds 使用同一份几何数据。高度超限时内部滚动；缩放窗口后重新测量，不沿用旧窗口的高度上限。
-- 按钮按 Enter/Space 可打开，打开后聚焦首个启用输入框或控件。Escape、完整的外部主键点击、内容中的 close_popover 关闭；外部点击不会穿透触发后面的操作。
-- Menu 的外部主键按下会立即关闭菜单，并将同一次按下传给相邻控件。点击原菜单按钮只关闭该菜单。
-- Tab/Shift+Tab 关闭并从触发按钮继续普通焦点顺序。退出动画结束不再抢回焦点。普通关闭会恢复触发按钮，嵌入 Modal 时仍保留父层输入限制。
-- 浮层是非 modal Dialog，没有遮罩。触发按钮暴露 expanded/controls。位于 Modal 内的 portal 在辅助功能树中归属包含触发按钮的 Dialog，避免被 modal 投影隐藏。
-- 默认 Quick 淡入淡出；宿主采样注入时钟，中间动画帧不重新声明应用或运行 layout，期限到达时再卸载。motion(Motion::None) 立即关闭。
+语义角色为非模态 Dialog，触发按钮提供 expanded 和 controls 关系。Popover 嵌在 Modal 中时，背景仍受外层 Modal 的输入限制。
 
-## 热重载与成本
-
-按钮和 portal 用相同逻辑锚点 token 关联，token 来自调用身份、作用域和逻辑祖先，不含本地实体句柄。Style 中的可选 anchor_id/popup_anchor 随 ViewNode 传输，旧数据通过 serde 默认值兼容。状态无法反序列化仍按现有策略重置。
-
-当前定位在几何或滚动变化时增加一次测量，以及每个打开浮层一次放置布局；Taffy 可以复用未变节点，但尚未针对大量嵌套浮层做性能优化。纯 paint/opacity 动画不走这条定位路径。
-
-这是通用交互内容浮层的第一版。Select/Menu 已在其上实现专用键盘行为和角色，参见 [select-menu.md](select-menu.md)；[Tooltip](tooltip.md) 使用独立的宿主计时与 pointer-through 提示层。当前不提供任意自定义触发按钮、右对齐/侧边 placement、锚点滚出裁剪区自动关闭或独立层排序 API。不要用 Popover 冒充这些专用控件。
-
-## 验证
+默认使用 Quick 淡入和淡出。动画中间帧只更新绘制，退场保留最后的内容。重新打开时从当前进度继续。`.motion(Motion::None)` 可立即切换，`.material(…)` 可绘制玻璃材质。
 
 ```sh
-cargo run -p gallery
-# Controls → Quick settings
-cargo run -p gallery --example capture -- --page controls --popover --out /tmp/popover.png
-cargo test -p plico-desktop --test popover
+cargo test -p plico-tree --test popover --test popover_layout --test popup_motion
+cargo test -p plico-desktop --test popover_scene -- --include-ignored
 ```
 
-集成测试覆盖翻转避让、定位后的真实指针命中、窗口缩放、禁用、Tab/焦点恢复、Modal 内语义投影与 Escape、虚拟时钟动画无重声明/布局。静态场景覆盖打开状态、锚点 token 和关闭动作重放；GPU 截图属于本地 reports 产物。
+测试覆盖翻转避让、窗口缩放、真实指针命中、禁用状态、焦点顺序、滚动后末项可见性，以及 wgpu 下缓存场景与展开场景的逐像素一致性。

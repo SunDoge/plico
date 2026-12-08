@@ -56,7 +56,7 @@ watch = ["src/ui.rs", "src/tree.rs", "src/service.rs", "src/bin/guest.rs"]
 
 `state` 是应用定义的类型，可以是 App 本身，也可以是构造 App 的专用配置。应用的普通运行接口不再要求 App 实现 Serialize/Deserialize。只有预览配置需要反序列化；线程、SDK、密钥等不放入场景。
 
-`steps` 使用 `plico_runtime::testing::Command`，包括 click、focus、set_value、text、key、key_event、pointer_move、pointer_leave。`after_ms` 在该步前推进虚拟时钟；`time_ms` 在最后一步后再推进一次，不睡眠、不模拟中间 vsync 帧。动画需要逐帧采样时，使用多个步骤或 Rust 测试驱动器。重复 label 必须指定 occurrence，找不到目标会报错。
+`steps` 使用 `plico_renderer::testing::Command`，包括 click、focus、set_value、text、key、key_event、pointer_move、pointer_leave。`after_ms` 在该步前推进虚拟时钟；`time_ms` 在最后一步后再推进一次，不睡眠、不模拟中间 vsync 帧。动画需要逐帧采样时，使用多个步骤或 Rust 测试驱动器。重复 label 必须指定 occurrence，找不到目标会报错。
 
 ```rust,ignore
 let scenario = plico_desktop::PreviewScenario::<PreviewConfig>::load(path)?;
@@ -214,22 +214,20 @@ Gallery 的完整场景为 `apps/gallery/scenarios/black-hole.json`。
 Warden 七个场景的五轮测量及隔离检查见 [Recipe 批处理实验](experiments/recipe-batching.md)。
 当前保留现有 JSON `state + steps + time_ms`，不引入新的场景 DSL。
 
-框架提供 `CaptureSession` 复用后端资源。每次 `render_in` 仍调用工厂创建全新 App，
+框架提供 `CaptureSession` 复用后端资源。每次 `render_tree_in` 仍调用工厂创建全新 App，
 重置 Source、文字上下文、输入状态和虚拟时钟；不沿用上一场景的 UI 状态。
 
 ```rust,ignore
 let mut session = plico_desktop::CaptureSession::default();
 for (scenario_path, output_path) in recipes {
     let scenario = plico_desktop::PreviewScenario::<PreviewConfig>::load(scenario_path)?;
-    scenario.render_in(&mut session, |config| {
-        plico_desktop::NativeApp(MyApp::from_preview(config))
-    })?.write_png(output_path)?;
+    scenario.render_tree_in(&mut session, MyApp::from_preview)?
+        .write_png(output_path)?;
 }
 ```
 
 `CaptureSession` 可用于单帧捕获、连续导出及脚本预览，统一复用 wgpu 资源。
-自定义 native surface 可使用 `render_source_in`。Skia 在尺寸变化时重建 surface；
-目前批处理实验数据和新回归测试来自 wgpu。通用 `plico capture` 尚未增加批处理参数，
+自定义帧源可使用 `render_source_in`。批处理回归测试使用 wgpu。通用 `plico capture` 尚未增加批处理参数，
 实验命令位于独立 [Plicowarden](plicowarden.md) 的 `recipe_probe` example。
 
 新树应用使用 `PreviewScenario::render_tree`，按虚拟时钟重放 `steps` 后再截图。

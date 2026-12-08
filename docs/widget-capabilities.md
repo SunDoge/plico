@@ -77,8 +77,9 @@ mounting and incremental preflight without partial text updates.
 ```sh
 cargo test -p plico -p plico-dev
 cargo test -p plico-desktop --test capabilities --test modal --test popover \
-  --test slider --test text_selection --test text_input --test select_menu \
+  --test slider --test text_selection --test text_input --test searchable_select \
   --test button_content --test tooltip
+cargo test -p plico-tree --test select --test menu
 DEP_LV_CONFIG_PATH="$PWD/crates/plico-lvgl/config" \
   cargo test -p plico-lvgl --features native --lib
 ```

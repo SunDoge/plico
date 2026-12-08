@@ -472,7 +472,7 @@ retained geometry and invalidates the scene without running Taffy. Current wheel
 handling still goes through the normal immediate declaration path. This is not
 virtualization; horizontal scroll, inertia and auto-hide are not implemented.
 
-`plico_desktop::run_view` accepts a `View` without serialization.
+`plico_desktop::run_tree` accepts a `TreeView` without serialization.
 Service handles and sensitive application data remain ordinary host-owned Rust
 state. `plico dev` recompiles and restarts the static executable; no dynamic
 loader, App reload protocol or ABI feature is involved.

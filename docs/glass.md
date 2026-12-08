@@ -21,6 +21,17 @@ fn glass(cx: &mut UiContext) {
 
 这是**应用画面内部**的背景模糊，尚未接入操作系统对窗口后方桌面的模糊。
 
+## Tree 液态玻璃材质
+
+按钮、Flex、Grid、Modal 和 Popover 的 `.material(LiquidGlass::regular())` 走同一套 WGSL 背景采样，保留圆角、焦点环和父级裁剪。需要清玻璃、透镜或反射时，可使用 `LiquidGlass::clear()`、`lens()` 或 `reflection()`。
+
+交互式按钮分别采样 120 ms 的悬停和 150 ms 的按压。按压让玻璃边缘横向扩张约 1.1 DIP、纵向扩张约 0.45 DIP，原有布局和点击范围保持稳定。系统减弱动态效果会停止补间，减少透明度时使用主题底色。
+
+```sh
+cargo test -p plico-tree --test interactive_glass -- --include-ignored --test-threads=1
+cargo test -p plico-desktop --test materials --test material_tones -- --include-ignored --test-threads=1
+```
+
 ## 首版实现与边界
 
 Scene 构建时截取面板之前的绘制前缀，补齐前缀中尚未关闭的图层，再重放到 Vello 的高斯滤镜层。外层使用圆角隔离图层裁剪结果，随后绘制半透明底色、边框和前景。前景不会作为当前面板的滤镜输入。原生 WGPU 与浏览器 WebGL 共用命令，滤镜与剪裁都由 Vello 执行，没有 CPU 图片模糊。

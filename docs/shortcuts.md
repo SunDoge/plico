@@ -1,9 +1,9 @@
 # Window-local keyboard shortcuts
 
-`App::on_key_event(&KeyEvent)` and `ServiceApp::on_key_event(&KeyEvent, &mut
-Services<_, _>)` receive full fallback events, including modifiers, the logical
+`TreeView::on_unhandled_key(&KeyEvent, Duration)` and
+`TreeServiceApp::on_key_event(&KeyEvent, &mut Services<_, _>)` receive full fallback events, including modifiers, the logical
 key without modifiers, physical code, location and repeat/synthetic flags. The
-same event type is exported by `plico`, `plico-dev` and `plico-renderer`.
+same event type is exported by `plico` and `plico-renderer`.
 It has no renderer/window dependency in the application protocol.
 Synthetic hosts use `KeyEvent::logical(phase, key, modifiers)` for transitions
 without committed text or a physical code; desktop and browser recipes share
@@ -12,8 +12,8 @@ these defaults.
 ```rust
 use plico::{KeyEvent, Shortcut};
 
-// Inside impl plico_dev::App:
-fn on_key_event(&mut self, event: &KeyEvent) -> bool {
+// Inside an implementation of TreeView.
+fn on_unhandled_key(&mut self, event: &KeyEvent, _now: std::time::Duration) -> bool {
     if Shortcut::primary("k").matches(event) {
         self.command_palette_open = true;
         true
@@ -33,11 +33,7 @@ exact: additional Alt/Shift/Meta/Control modifiers do not accidentally trigger
 a binding. Automatic repeats are ignored unless `.repeating()` is requested.
 Key-up and synthetic focus-recovery events never trigger `Shortcut`.
 
-There is one application keyboard hook. Recipe/protocol shorthand such as
-`keys: ["F5", "Alt+ArrowLeft"]` is normalized into the same `KeyEvent` path
-rather than invoking a second string-only callback. `Shift`, `Ctrl`/`Control`,
-`Alt`/`Option`, and `Meta`/`Cmd`/`Command` prefixes are accepted. This keeps
-native, WASM and scripted input semantics identical.
+Native, WASM and scripted fallback input uses the same `KeyEvent` route.
 
 ## Optional action map and explicit scopes
 
@@ -72,8 +68,8 @@ the field is focused. Plain text is not intercepted. During IME composition or
 while a popup/modal owns input, the application fallback is suppressed.
 These are fallback shortcuts, not a capture-phase override of editor behavior.
 
-`plico-app-host` 的 `NativeApp`, `impl_host_view_for_app!` and `ServiceView` all
-forward full events; `plico-desktop` re-exports them for ordinary desktop apps.
+Desktop views receive full events through `TreeView::on_unhandled_key`.
+`TreeServiceView` forwards that hook to the application and its service context.
 Typed service commands from a consumed shortcut follow the same outbox path as
 button clicks. Scenario recipes can send the same structured key events without
 adding a separate dynamic-module protocol.

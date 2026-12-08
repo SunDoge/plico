@@ -450,7 +450,7 @@ Shift 加方向键扩选，平台主快捷键加 A 全选。标记为 `row_heade
 ## Diff Viewer
 
 `plico_editor::DiffDocument::new(old, new)` 比较两份文本并保留变更块。
-把结果交给 `DiffState`，用 `diff_view(cx, &mut state, height)` 显示。
+把结果交给 `DiffState`，用 `plico_editor::retained_diff::diff_view(ui, &mut state, height)` 显示。
 大型比较可在后台构建文档，再由应用把结果交回 UI。
 
 支持左右对照、统一视图、行内词或字符差异、换行和可展开的未修改行。
@@ -480,8 +480,8 @@ Shift 加方向键扩选，平台主快捷键加 A 全选。标记为 `row_heade
 可用 `state.comparing()` 查询状态。
 还原一个变更块会在共享文档
 写入一笔支持撤销的编辑，并保留编辑器的换行约定。异步审阅结果提交时会校验文档版本。
-调用 `state.inline_editor(slot)` 后，将返回的编辑器和同一个 `slot` 交给
-`SurfaceSource`，即可直接编辑差异中的新文档。左右对照和统一视图共享光标、输入法和撤销历史。
+调用 `retained_diff::inline_editor(&mut state)` 创建内联编辑器，将它保存在视图状态中，再用
+`retained_diff::editable_diff_view(ui, &mut state, &editor, height)` 显示。左右对照和统一视图共享光标、输入法和撤销历史。
 开启软折行后，上下键和翻页会按屏幕上的折行移动，并保留目标列。Home 和 End 识别当前折行的边界。
 光标在高于视口的单条源行内移动时，视图也会随光标滚动。
 关闭软折行后，新文档会横向跟随光标，行号和变更标记固定在栏内。
@@ -589,10 +589,9 @@ Linux 的 AccessKit 适配器可读链接 URI，但目前尚未在 AT-SPI Hyperl
 GFM 表格按同列最宽的文本计算列宽，长内容换行，超出预览宽度时可以横向滚动。
 列对齐遵循表头的分隔行，开放的流式表格保留已测得的列宽，结束后按最终内容计算。
 跨格复制的纯文本用制表符分列、换行分行，完整表格保留 HTML 和 Markdown 结构。
-超过网格轨道上限的表格采用固定列宽。引用和列表中的表格也使用相同的布局和复制
-规则。辅助技术可按表格、行、表头和单元格导航，并读取总行列数与所在位置，也可请求
-滚动到一行。视觉布局继续使用共享列宽。自定义只读网格可在每行单元格前声明
-`Layout::aria_grid_row(...).end()`，为该行建立无障碍分组。
+引用、列表和普通段落中的表格都使用共享列宽。辅助技术可按表格、行、表头和单元格
+导航，并读取总行列数与所在位置，也可请求滚动到一行。自定义组件可使用
+`plico_tree::widgets::intrinsic_table` 复用列宽计算和无障碍分组。
 
 段落和表格里的 HTTP、HTTPS 和 `mailto:` 链接共用文字排版和选区。点击或用 Tab 聚焦后按 Enter
 会交给桌面宿主打开，拖动仍选择文字。链接向辅助技术公开名称和标题，表头也有独立
@@ -608,7 +607,7 @@ GFM 表格按同列最宽的文本计算列宽，长内容换行，超出预览�
 回调可以返回 `AnchorBlock::Block` 或 `AnchorBlock::TableRow`。表格行和单元格
 定位到整张表，保留表自身的横向滚动位置。返回 `None` 或其他文档的块时继续尝试标题。
 
-应用有自己的页面路由时，可通过 `Stream::show_with_links` 的 `LinkHandlers::on_route`
+应用有自己的页面路由时，可在 `Stream::show_with_options` 中设置 `LinkHandlers::on_route`
 把相对路径和查询映射到类型化的 `Router`。`on_link` 接管所有已完成的链接，包括
 文档锚点和自定义协议。配置 `on_link` 后，应用负责决定怎样处理目标。默认系统打开器
 只接受 HTTP、HTTPS 和 `mailto:`。
@@ -625,7 +624,7 @@ Markdown 链接悬停时优先显示标题。没有标题的显式链接显示�
 需要图标、多行内容或其他组件时，使用 `LinkHandlers::preview_content`。运行时等到
 链接真正需要显示提示时才调用构建器，并把布局挂在独立浮层中。浮层按当前文字片段
 定位，指针事件仍交给下面的页面，辅助技术通过链接描述读取提示。构建器返回 `None`
-时使用文本提示。Gallery 的 Markdown chat 中可以悬停表头的 Check 链接查看示例。
+时使用文本提示。
 
 任务列表默认展示只读复选框。通过 `Stream::show_with_options` 设置
 `ViewOptions::on_task` 后，可点击复选框，也可用 Tab 聚焦后按 Space 或 Enter。
@@ -639,7 +638,7 @@ Markdown 链接悬停时优先显示标题。没有标题的显式链接显示�
 沿用普通引用规则。复制 Markdown 保留标记，复制 HTML 保留提示类型，纯文本保留正文。
 
 Tree 的 Markdown 预览在链接字形上停留约 600 ms 后显示提示。普通链接使用标题或地址。
-`Stream::show_retained` 的预览回调可替换为多行文本。提示会跟随折行后的链接片段，
+`ViewOptions::links` 中的预览回调可替换为多行文本。提示会跟随折行后的链接片段，
 移开指针或按 Escape 可关闭，仍可直接点击原链接。
 
 Markdown 的 `~~删除线~~` 可与粗体、斜体和链接叠加。删除线跟随文字折行，

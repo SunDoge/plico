@@ -1,8 +1,9 @@
 # Deterministic application testing
 
-`plico_runtime::testing` (also re-exported by `plico_desktop`) provides a shared
-command protocol and a renderer-independent `Tester<V: HostView>` for exercising
-the application runtime with a virtual clock.
+`plico_renderer::testing` provides shared input commands, clipboard simulation
+and native-menu helpers for any `FrameSource`. Use `plico_tree::TreeTester` for
+Tree views with a virtual clock. The v1 `Tester<V: HostView>` remains in
+`plico_runtime::testing` for its existing regression suite.
 
 ## Run the test suites
 
@@ -53,7 +54,8 @@ changes or after cleaning the target directory.
 
 ## Bun component tests
 
-Gallery's test addon exposes the renderer-independent tester. The build
+Gallery's test addon exposes `TreeSession`, backed by the renderer-independent
+`plico_tree::TreeTester`. The build
 enables the addon's `bun-tests` Cargo feature and runs the napi-rs CLI. It
 writes the native `.node`, JS loader, and `index.d.ts` to
 `apps/gallery-bun-tests/generated/`. Rust exports annotated with `#[napi]`
@@ -367,13 +369,13 @@ uses retained frames when available, and performs a bounded number of settle
 passes before reading premultiplied RGBA or writing a PNG:
 
 ```rust,ignore
-let mut source = plico_desktop::Source::new(MyView::default());
-let frame = plico_desktop::capture(&mut source)
-    .size(800, 600)
-    .settle_passes(8)
-    .render()?;
+let mut source = plico_tree::TreeSource::new(MyView::default());
+let frame = plico_desktop::capture(
+    &mut source,
+    plico_desktop::CaptureOptions::new(800, 600),
+)?;
 assert_eq!(frame.rgba().len(), 800 * 600 * 4);
-// Or replace `.render()` with `.write_png(path)`; the source remains borrowed.
+frame.write_png("preview.png")?;
 ```
 
 The settle limit prevents a source that continuously requests another pass from

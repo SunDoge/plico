@@ -25,11 +25,8 @@ response().changed 只表示本次消费的输入改变了规范化后的值，�
 
 ## 稳定身份与测试命令
 
-数值范围属于 Node / ViewNode 的 numeric payload，不放入每个节点都复制的 Style。Style 只保存 paint revision；滑块数值变化不会单独触发布局。应用若同时改变文字或尺寸，它们仍正常测量和布局。
-
-Engine.queue_value 与 queue_value_path 收集有限标量，同一目标在一轮声明前的更新取最新值。键盘连续增减基于未消费的值累积。Slider 消费事件后直接更新借用值，按通常的同帧稳定化规则再声明一次；副作用只写在 response().changed 条件内。
-
-测试命令的 `values` 使用逻辑路径而非 arena handle。静态调用用 component 的生成身份，动态列表仍需业务 key。正确标识控件时，卸载、禁用或路径失效的旧事件不会应用给其他控件。没有把闭包或 `&mut f64` 留在 retained arena 中。
+Tree 按声明 key 匹配滑块。控件消费鼠标、键盘或语义事件后更新应用提供的受控值。
+静态调用使用 `#[component]` 生成身份，动态列表使用业务 key。测试可通过控件语义和输入事件定位滑块。
 
 ## 例子和验证
 

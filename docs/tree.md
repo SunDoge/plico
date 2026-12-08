@@ -1,6 +1,6 @@
 # Plico Tree (`plico-tree`) — Owned Builders & Open Retained Widget Tree
 
-`plico-tree` is Plico's v2 UI core: an **immediate-mode declaration API with owned value builders**, **`#[track_caller]` identity with optional component namespaces**, and an **open, hierarchical retained `Widget` tree** rendered directly through `plico-wgpu`.
+`plico-tree` is Plico's v2 UI core: an **immediate-mode declaration API with owned value builders**, **compile-time component identity**, and an **open, hierarchical retained `Widget` tree** rendered directly through `plico-wgpu`.
 
 ## Design Pillars
 
@@ -26,27 +26,87 @@
 
 ## Component identity
 
-Use `#[component]` on reusable UI functions or methods that declare widgets.
-The macro gives each call a namespace for its direct widget keys and local
-state. This prevents a helper used at two call sites from declaring both
-instances under the same component identity. Children keep their normal layout parent, so a component can declare
-several siblings:
+Import `#[component]` from `plico_tree`. Its expansion lives in
+[`retained_component.rs`](../crates/plico-macros/src/retained_component.rs).
+The legacy `plico::component` attribute serves the separate `UiContext` API.
+
+A reusable component implements `Component`. Use `component_view` to return
+one from a function, then call its `.show(ui)` method in a declaration marked
+`#[component]`.
 
 ```rust
 use plico_tree::prelude::*;
 
+fn readout<'a>(label: &'a str, value: &'a str) -> impl Component<Response = ()> + 'a {
+    component_view(move |ui| {
+        text(label).weight(650).show(ui);
+        text(value).show(ui);
+    })
+}
+
 #[component]
-fn readout(ui: &mut Ui<'_>, label: &str, value: &str) {
-    text(label).weight(650).show(ui);
-    text(value).show(ui);
+fn dashboard(ui: &mut Ui<'_>) {
+    readout("CPU", "30%").show(ui);
+    readout("Memory", "60%").show(ui);
 }
 ```
 
-Call `readout` at different source locations for independent instances. In a
-loop, give the item container a stable business key before calling the
-component. Widget builders create their usual keys at `.show()` through
-`#[track_caller]`. Plain Rust helpers for styles or single builders can stay
-unannotated.
+The macro gives builder mounts and retained hooks a compile-time identity scope.
+Component values acquire that identity when mounted, including components
+stored in variables. Unannotated declarations fall back to sibling order.
+Its children keep their layout parent and ordinary node identities. In a
+loop, use a business key on the item container or wrap the mount in
+`ui.keyed`.
+
+Built-in factories such as `panel`, `stat`, `chip`, and `empty_state` return
+components. Mounts preserve the response type, so
+`chip("Pinned", selected).show(ui)` returns whether the chip was clicked.
+The mobile switch and toast viewport also use component mounts.
+To mount an existing drawing function or method, write
+`ui.component(|ui| draw(ui))` in a function marked `#[component]`.
+
+## Failed declarations
+
+`TreeSource` rejects duplicate sibling keys and declarations that keep requesting
+another pass. Fallible frame APIs report the error before encoding the frame.
+A host service receives its queued commands only after the declaration settles.
+If a pass fails, commands from its pending batch are discarded. Application state
+mutated during a declaration remains application-owned.
+
+## Form accessibility
+
+Use `.show_id(ui)` to get the mounted identity of a caption and control.
+`ui.labelled_by(control, caption)` updates the accessible name and lets the
+caption focus the control or activate a checkbox. `ui.described_by` and
+`ui.error_message` accept node IDs or text for assistive technology.
+`ui.set_invalid` controls when error messages are exposed. These declarations
+follow the scope that owns them, including when a memoized scope is reused.
+
+## Attached popovers
+
+Use `anchored_popover` for a panel with its own button or `popover_at` to
+attach it to an existing node. Declare the panel next to the anchor so its
+controls follow the anchor in Tab order. The panel observes the anchor's
+presented rectangle, and `.attached_origin()` keeps the resolved attachment
+point fixed when scaling, including when the panel flips at an edge.
+
+## Routed pages
+
+`plico_tree::Router` combines typed navigation history with retained page
+presentation. Declare the active page with `router.show(ui, ...)` and apply
+navigation actions returned by the page afterwards. Set a page title through
+the history for accessibility. Wire `router.handle_key_event` into the view's
+unhandled-key hook and `router.back_gesture` into `TreeView::on_back_gesture`
+to support platform Back. Nearby visited pages keep their local state and
+restore their focus when revisited.
+
+## Selection groups
+
+Use `segmented` for mutually exclusive choices and `toggle_group` to join
+independent toggle buttons and momentary actions. A toggle group owns one Tab
+stop and remembers its focused item. Inside a toolbar, the toolbar owns the
+horizontal arrow order. For equal-width custom segments, set the width on the
+track passed to `show_custom`.
 
 ## Formatting owned builders
 
@@ -70,6 +130,14 @@ Use `--width` to set the line budget for Plico's packing pass. It includes
 indentation and any suffix after a packed argument list. If moving a children
 block would exceed that budget, it stays at the builder's base indentation.
 Ordinary Rust follows rustfmt and the repository's rustfmt configuration.
+
+## Container presentation
+
+A flex container's `.opacity(...)` composites its content and children as one
+group within the surrounding clip. Use `.show_animated(ui, animation, children)`
+to animate changes to `.translate(...)`, `.scale(...)` and `.opacity(...)`.
+The first declaration appears at its target. Later frames reuse local drawings
+while sampling the transform and opacity, and keep layout in logical pixels.
 
 ## Picture replacement
 
@@ -139,6 +207,18 @@ Motion frames reuse the local scene and layout, while hit testing and
 accessibility geometry follow the presented placement. Reduced motion applies
 the target immediately.
 
+For sampled bounds such as a shared-element animation, use
+`column().pinned_rect(PinnedRect::new(rest, shown).expect("valid bounds"))`.
+Both rectangles are logical `[left, top, width, height]` values in the same
+containing block. Uniform resizing keeps the resting layout and carries the
+sample's fractional position into paint and hit testing. A changing aspect
+ratio can change the layout height.
+
+The placement pass visits the moving subtrees when the frame only changes
+transforms. Anchored overlays can require an additional geometry pass to follow
+their anchors. `Tree::last_placement_visits()` reports the nodes visited during
+the last layout and placement sample.
+
 ## Chart layout and inspection
 
 `plico_tree::chart::plot(axes).show(ui, |ui, area| { ... })` measures axis
@@ -178,6 +258,7 @@ Release measurements for `bench_tree` and the former v1 `memo_probe`. The curren
   - `apps/signal-desk` (Liquid Glass system monitor + dynamic SVG charts + modal settings, 4/4 tests passing)
   - `apps/framebank` and Stillroom (production library and image workspace entry points)
 - **Gallery examples**: The standalone `cloth-gallery` binary uses the retained tree for window display, scripted screenshots, and MP4 recording. `code_editor` and `zoom` embed the existing framework editor through `hosted()`. The zoom example continues to use `ZoomSource` for layout, pointer coordinates, accessibility bounds, and IME geometry.
+- **Bevy**: `PlicoPlugin` renders a `TreeView` into the existing shared-device overlay, using `TreeSource` for layout, input and IME.
 - **Android**: `apps/android-counter` (shared tree, WGSL surfaces, and host wake deadlines)
 - **Split-WASM Counter**: the guest sends typed widget declarations, and the resident web host renders them using `plico-tree`.
 - **LVGL demos**: the SDL Counter and ESP32-P4 firmware declare owned builders. LVGL retains native objects by `NodeId` and performs layout and drawing.
@@ -187,5 +268,9 @@ Release measurements for `bench_tree` and the former v1 `memo_probe`. The curren
   - The Bun slider and switch matrices use `TreeTester` through the native test addon, including both slider orientations, disabled controls, and captured drags beyond the track.
   - `plico new` generates a `plico-tree` starter app with `PreviewScenario::render_tree`
 
-### Remaining v1 Targets (Coexisting Cleanly)
-- `apps/gallery` (legacy 28-page showcase + Bun Gallery suite)
+### Application and example migration
+
+Gallery, the Bun fixtures, the Ratatui host, the NSH native projection, and the
+standalone WASM reader benchmark use retained declarations. The [migration guard](../scripts/check-legacy-v1.py)
+checks application, example, and benchmark declarations. Framework crates
+still contain the v1 engine, runtime and related integration tests.

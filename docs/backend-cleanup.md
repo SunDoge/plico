@@ -4,6 +4,49 @@
 `plico-desktop`，浏览器宿主为 `plico-web-host`；split-loading 的 UI 示例位于
 `apps/web-demo`（package `web-demo`），不属于通用框架 crate。
 
+## Tree 身份迁移的 Release 对照
+
+Intel Core Ultra 9 285K 上固定同一逻辑 CPU。用同一套 Release 基准比较移除旧会话
+协议与调用者身份之前的迁移快照，以及收尾后的版本。两版分别预热一次，交错执行四轮，
+每轮使用基准内置的 120 次采样。下表取各轮百分位的中位数，单位为 µs。
+
+| 场景 | p50 迁移前 → 迁移后 | p95 迁移前 → 迁移后 |
+|---|---:|---:|
+| 1,000 行稳定借用文本声明 | 149.76 → 119.88 | 153.21 → 123.65 |
+| 10,000 行稳定借用文本声明 | 1,772.92 → 1,455.98 | 2,509.31 → 2,160.87 |
+| 1,000 行交替更新全部样式 | 165.11 → 174.46 | 168.82 → 178.85 |
+| 1,000 行交替逆序 | 271.91 → 282.95 | 275.93 → 287.64 |
+| 1,000 行窗口插删 | 245.30 → 255.98 | 250.14 → 260.94 |
+| 4,000 行重新声明并构帧 | 446.51 → 420.20 | 467.42 → 432.80 |
+| 4,000 行全部改色并构帧 | 1,561.69 → 1,610.40 | 1,844.46 → 1,938.46 |
+
+`bench_tree` 的稳定借用文本测试验证无节点重挂载、无额外分配。
+`declaration_churn` 全部使用显式 key，并验证两版访问、创建和移除节点的数量。
+`scene_work` 测量 CPU 声明、布局和场景编码，按样本校验场景输出。
+桌面提交和显示 FPS 需在应用中独立测量。
+
+另做了一组只改隐式序号的对照。在实验构建中，用现有子节点游标代替独立的
+隐式序号，三项变化基准的 p50 分别少了 1.61、0.14 和 2.02 µs。
+该结果适用于这些全显式 key 的基准，独立序号只解释了约 0–1% 的耗时。
+
+```sh
+cargo build --locked --release -p plico-tree --example bench_tree --example declaration_churn -p plico-desktop --example scene_work
+```
+
+### GalgameManager 首页
+
+同一份 2,048 游戏 Demo 应用对比框架 `3c19a2a3` 和本分支的迁移实现。
+两版均使用 Tree。候选版的临时测试副本只把旧宿主类型的导入改到 `plico-runtime`。
+Intel ARL Vulkan、Xwayland 119.86 Hz、960×740 窗口，以 120 Hz 注入滚轮。
+每版交错跑三轮，取中位数。CPU 为整个应用进程占一个逻辑核的百分比。
+
+| 操作 | 呈现 FPS | 帧间隔 p95 | CPU |
+|---|---:|---:|---:|
+| 冷滚 | 112.3 → 112.8 | 9.2 → 9.2 ms | 95.8% → 81.8% |
+| 热反滚 | 114.6 → 117.6 | 9.1 → 9.1 ms | 44.6% → 44.5% |
+
+## 早期 Wabou 迁移记录
+
 下文记录早期 Wabou 迁移与后端合并，不代表当前 package 数量。
 
 删除 wabou-bindgen、wabou-bindgen-macros、wabou-host-api、wabou-protocol、wabou-style、wabou-telemetry 六个独立 crate。删除旧 JS 绑定生成入口、二进制 UI 协议、utility-class/stylesheet 编译器，以及 shell 的旧 widgets feature 和实现。对应的 Specta、QuickJS、协议 intern 等依赖与无引用 fixtures 一起移除。

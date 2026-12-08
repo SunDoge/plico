@@ -12,7 +12,7 @@ python3 scripts/check-memo-cost.py
 
 - `crates/plico-tree/examples/bench_tree.rs`：只执行 Tree 声明，统计分配、节点访问和声明闭包内外耗时。下文的 v1 文本写入计数来自历史探针。
 - `crates/plico-tree/examples/declaration_churn.rs`：每帧全部样式变化、反转列表、插入/删除的退化检查；包含节点工作量断言。
-- `crates/plico-markdown/examples/parse_cache_probe.rs`：使用真实 `Stream::show()`，比较保留解析缓存和每次重建 Stream。固定完成消息、关闭展示动画，包含富文本；不含布局。
+- `crates/plico-markdown/examples/parse_cache_probe.rs`：原测量使用 v1 的 `Stream::show()`。当前脚本改用 `Stream::show_retained()`，比较保留解析缓存和每次重建 Stream，固定完成消息并关闭展示动画，包含富文本。两次测量使用不同的声明路径。
 - `crates/plico-desktop/examples/memo_backend_probe.rs`：真实后端 retained scene 编码，虚拟时钟每次前进 16ms，比较重复声明、单节点颜色变化与宿主 opacity 动画。
 
 均不创建窗口，不含 GPU 提交、present、操作系统事件、热重载协议或 JSON 往返；不是 FPS 测试，也不代表所有真实应用。没有实现单树 memo，因此没有完成其事件/主题/布局正确性验证。
