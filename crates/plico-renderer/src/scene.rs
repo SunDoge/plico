@@ -187,6 +187,20 @@ impl Scene {
         self.pop_layer();
     }
 
+    /// Draw a solid box using analytical geometry when its corners allow it.
+    pub fn draw_box_fill(
+        &mut self,
+        transform: Affine,
+        rect: Rect,
+        radii: CornerRadii,
+        smoothing: f32,
+        color: Color,
+    ) {
+        let shape = continuous_box(rect, radii, smoothing, 0.)
+            .unwrap_or_else(|| corner_shape(rect, radii, smoothing));
+        self.fill_paint_shape(Fill::NonZero, transform, color, None, shape);
+    }
+
     /// Draw a uniform border inside the same contour as the fill.
     /// `width` is the resolved logical width for the target pixel density.
     pub fn draw_inside_border(
@@ -202,7 +216,8 @@ impl Scene {
             return;
         }
         if smoothing > 0. {
-            let ring = corner_border(rect, radii, smoothing, width);
+            let ring = continuous_box(rect, radii, smoothing, width)
+                .unwrap_or_else(|| corner_border(rect, radii, smoothing, width));
             self.fill_paint_shape(Fill::EvenOdd, transform, color, None, ring);
         } else {
             let half = f64::from(width) / 2.;
@@ -220,6 +235,36 @@ impl Scene {
             );
         }
     }
+}
+
+fn continuous_box(
+    rect: Rect,
+    radii: CornerRadii,
+    smoothing: f32,
+    width: f32,
+) -> Option<crate::PaintShape> {
+    let radius = radii.top_left;
+    (smoothing.is_finite()
+        && smoothing > 0.
+        && radius.is_finite()
+        && radius > 0.
+        && radius == radii.top_right
+        && radius == radii.bottom_right
+        && radius == radii.bottom_left
+        && rect.is_finite()
+        // Small controls and scroll rows use pixel-sensitive raster coverage.
+        // Keep their existing edge samples when the path raster is already small.
+        && rect.width().min(rect.height()) >= 32.
+        // Circular capsules already have a pixel-snapped primitive fill.
+        && (width > 0. || f64::from(radius) < rect.width().min(rect.height()) * 0.5))
+        .then(|| {
+            crate::PaintShape::continuous_box(crate::ContinuousBox {
+                rect,
+                radius,
+                smoothing,
+                width,
+            })
+        })
 }
 
 /// Quantize a positive border width to at least one physical pixel.

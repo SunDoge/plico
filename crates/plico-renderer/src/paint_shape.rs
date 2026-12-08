@@ -22,6 +22,51 @@ enum Geometry {
     RoundedRect(RoundedRect),
     CircularArc(kurbo::Arc),
     Path(Arc<RecordedPath>),
+    RecordedContinuousBox(Arc<RecordedContinuousBox>),
+}
+
+/// A continuous box retained in local coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ContinuousBox {
+    /// Outer bounds in layout coordinates.
+    pub rect: Rect,
+    /// The outer radius shared by all four corners.
+    pub radius: f32,
+    /// Blend from circular to continuous corners.
+    pub smoothing: f32,
+    /// Inside border width, or zero to fill the box.
+    pub width: f32,
+}
+
+#[derive(Clone, Debug)]
+struct RecordedContinuousBox {
+    geometry: ContinuousBox,
+    fallback: OnceLock<PaintShape>,
+}
+
+impl RecordedContinuousBox {
+    fn fallback(&self) -> &PaintShape {
+        let ContinuousBox {
+            rect,
+            radius,
+            smoothing,
+            width,
+        } = self.geometry;
+        let radii = crate::style::CornerRadii::uniform(radius);
+        self.fallback.get_or_init(|| {
+            if width == 0. {
+                crate::corner_shape::corner_shape(rect, radii, smoothing)
+            } else {
+                crate::corner_shape::corner_border(rect, radii, smoothing, width)
+            }
+        })
+    }
+}
+
+impl PartialEq for RecordedContinuousBox {
+    fn eq(&self, other: &Self) -> bool {
+        self.geometry == other.geometry
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -154,13 +199,31 @@ impl PaintShape {
         self.1 == Sampling::ReuseCoverage
     }
 
+    pub(crate) fn continuous_box(geometry: ContinuousBox) -> Self {
+        Self(
+            Geometry::RecordedContinuousBox(Arc::new(RecordedContinuousBox {
+                geometry,
+                fallback: OnceLock::new(),
+            })),
+            Sampling::Fractional,
+        )
+    }
+
+    /// Continuous geometry for a solid fill or an even-odd border.
+    pub fn continuous_geometry(&self) -> Option<ContinuousBox> {
+        match &self.0 {
+            Geometry::RecordedContinuousBox(ring) => Some(ring.geometry),
+            _ => None,
+        }
+    }
+
     /// Original geometry, when supplied as an analytical shape.
     pub fn primitive(&self) -> Option<PrimitiveShape> {
         match self.0 {
             Geometry::Rect(rect) => Some(PrimitiveShape::Rect(rect)),
             Geometry::RoundedRect(rounded) => Some(PrimitiveShape::RoundedRect(rounded)),
             Geometry::CircularArc(arc) => Some(PrimitiveShape::CircularArc(arc)),
-            Geometry::Path(_) => None,
+            Geometry::Path(_) | Geometry::RecordedContinuousBox(_) => None,
         }
     }
 
@@ -171,6 +234,7 @@ impl PaintShape {
             Geometry::RoundedRect(rounded) => rounded.to_path(0.1),
             Geometry::CircularArc(arc) => arc.to_path(0.025),
             Geometry::Path(path) => Arc::unwrap_or_clone(path).path,
+            Geometry::RecordedContinuousBox(ring) => ring.fallback().clone().into_bez_path(),
         }
     }
 
@@ -191,7 +255,10 @@ impl PaintShape {
     pub fn recorded_path_elements(&self) -> Option<&[PathEl]> {
         match &self.0 {
             Geometry::Path(path) => Some(path.path.elements()),
-            Geometry::Rect(_) | Geometry::RoundedRect(_) | Geometry::CircularArc(_) => None,
+            Geometry::Rect(_)
+            | Geometry::RoundedRect(_)
+            | Geometry::CircularArc(_)
+            | Geometry::RecordedContinuousBox(_) => None,
         }
     }
 }
@@ -211,6 +278,7 @@ impl Shape for PaintShape {
     fn path_elements(&self, tolerance: f64) -> Self::PathElementsIter<'_> {
         match &self.0 {
             Geometry::Path(path) => Box::new(path.path.elements().iter().copied()),
+            Geometry::RecordedContinuousBox(ring) => ring.fallback().path_elements(tolerance),
             Geometry::Rect(rect) => Box::new(rect.path_elements(tolerance)),
             Geometry::RoundedRect(rounded) => Box::new(rounded.path_elements(tolerance)),
             Geometry::CircularArc(arc) => Box::new(arc.path_elements(tolerance.min(0.025))),
@@ -223,6 +291,7 @@ impl Shape for PaintShape {
             Geometry::RoundedRect(rounded) => rounded.area(),
             Geometry::CircularArc(arc) => arc.area(),
             Geometry::Path(path) => path.path.area(),
+            Geometry::RecordedContinuousBox(ring) => ring.fallback().area(),
         }
     }
 
@@ -232,6 +301,7 @@ impl Shape for PaintShape {
             Geometry::RoundedRect(rounded) => rounded.perimeter(accuracy),
             Geometry::CircularArc(arc) => arc.perimeter(accuracy),
             Geometry::Path(path) => path.path.perimeter(accuracy),
+            Geometry::RecordedContinuousBox(ring) => ring.fallback().perimeter(accuracy),
         }
     }
 
@@ -241,6 +311,7 @@ impl Shape for PaintShape {
             Geometry::RoundedRect(rounded) => rounded.winding(point),
             Geometry::CircularArc(arc) => arc.winding(point),
             Geometry::Path(path) => path.path.winding(point),
+            Geometry::RecordedContinuousBox(ring) => ring.fallback().winding(point),
         }
     }
 
@@ -250,6 +321,7 @@ impl Shape for PaintShape {
             Geometry::RoundedRect(rounded) => rounded.rect(),
             Geometry::CircularArc(arc) => arc.bounding_box(),
             Geometry::Path(path) => *path.bounds.get_or_init(|| path.path.bounding_box()),
+            Geometry::RecordedContinuousBox(ring) => ring.geometry.rect,
         }
     }
 
@@ -286,6 +358,32 @@ mod tests {
         assert_eq!(path.primitive(), None);
         assert_eq!(path.to_path(0.1), source.to_path(0.1));
         assert_eq!(PaintShape::record(&rect, 0.1).as_rect(), Some(rect));
+    }
+
+    #[test]
+    fn continuous_geometry_does_not_build_a_path_until_needed() {
+        let rect = Rect::new(1., 2., 81., 42.);
+        let shape = PaintShape::continuous_box(ContinuousBox {
+            rect,
+            radius: 8.,
+            smoothing: 1.,
+            width: 1.,
+        });
+        let Geometry::RecordedContinuousBox(record) = &shape.0 else {
+            unreachable!();
+        };
+        assert_eq!(shape.bounding_box(), rect);
+        assert!(shape.recorded_path_metadata().is_none());
+        assert!(shape.recorded_path_elements().is_none());
+        assert!(record.fallback.get().is_none());
+        let reference = crate::corner_shape::corner_border(
+            rect,
+            crate::style::CornerRadii::uniform(8.),
+            1.,
+            1.,
+        );
+        assert_eq!(shape.to_path(0.1), reference.to_path(0.1));
+        assert!(record.fallback.get().is_some());
     }
 
     #[test]

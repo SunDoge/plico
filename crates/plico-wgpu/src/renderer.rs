@@ -739,8 +739,8 @@ struct ShadowVertex {
     if clip_alpha<=0. { discard; }
     let size=input.gradient.zw;
     let radius=clamp(input.config.x,0.,min(size.x,size.y)*0.5);
-    let alpha=input.color.a*shadow_contour_coverage(
-        input.local-vec2f(input.gradient.x),size,radius,input.config.w,
+    let alpha=input.color.a*contour_border_coverage(
+        input.local-vec2f(input.gradient.x),size,radius,input.config.w,input.config.y,
     )*clip_alpha;
     return vec4f(input.color.rgb*alpha,alpha);
 }
