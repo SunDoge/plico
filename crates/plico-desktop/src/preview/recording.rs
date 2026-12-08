@@ -133,6 +133,9 @@ impl<S> PreviewScenario<S> {
             .map_err(|source| PreviewError::Capture { source })?;
         crate::capture::configure_text(renderer, &mut text, viewport.scale)
             .map_err(|source| PreviewError::Capture { source })?;
+        if !self.steps.is_empty() {
+            paint_timeline_state(&mut source, &mut text, viewport)?;
+        }
         let mut steps = self.steps.into_iter().peekable();
         let mut step_time_ms = 0;
         let mut sums = Vec::new();

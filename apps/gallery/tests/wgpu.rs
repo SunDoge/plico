@@ -382,8 +382,8 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
         clock.clone(),
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    // Use the portable text engine to observe the retained glyph allocations.
     let mut text = TextContext::new();
-    renderer.configure_text(&mut text, 1.).unwrap();
     let mut scene = Scene::new();
     source
         .render_frame(&mut scene, &mut text, (400, 200), 1.)
@@ -400,6 +400,7 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
         .unwrap();
     assert!(source.has_anim());
     let shows = source.view().shows;
+    let mut moving_runs = None;
     for ms in [16, 32, 64, 100, 160, 220] {
         clock.set(Duration::from_millis(ms)).unwrap();
         source
@@ -419,10 +420,15 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
         );
         assert_eq!(source.tree.last_layout_runs(), 0);
         let runs = glyph_runs(&scene);
-        assert_eq!(runs.len(), shaped.len());
+        assert_eq!(
+            runs, shaped,
+            "scale motion changed glyph shaping at {ms} ms"
+        );
+        // Leaving unit scale switches to unhinted paint, which has its own cache entry.
+        let cached = moving_runs.get_or_insert_with(|| runs.clone());
         assert!(
-            runs.iter().zip(&shaped).all(|(a, b)| Arc::ptr_eq(a, b)),
-            "scale motion replaced the shaped glyph runs at {ms} ms"
+            runs.iter().zip(cached).all(|(a, b)| Arc::ptr_eq(a, b)),
+            "scale motion re-encoded the moving glyph runs at {ms} ms"
         );
     }
 
@@ -439,7 +445,6 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
     });
     let mut direct = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
-    direct.configure_text(&mut text, 1.).unwrap();
     let mut scene = Scene::new();
     baseline
         .render_frame(&mut scene, &mut text, (400, 200), 1.)
@@ -449,7 +454,7 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
         .unwrap();
     assert!(
         animated == expected,
-        "settled text differs from exact native rasterization"
+        "settled text differs from exact static rasterization"
     );
     assert!(!source.has_anim());
 }

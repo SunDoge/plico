@@ -3,7 +3,7 @@ mod recording;
 use crate::{CaptureOptions, CaptureSession, CapturedFrame};
 use plico::{ClockError, VirtualClock};
 use plico_renderer::testing::{Command, dispatch};
-use plico_renderer::{FrameSource, TextContext};
+use plico_renderer::{FrameSource, Scene, TextContext};
 pub use recording::MotionBlur;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
@@ -184,7 +184,9 @@ impl<S> PreviewScenario<S> {
             .map_err(|source| PreviewError::Capture { source })?;
         crate::capture::configure_text(renderer, &mut text, v.scale)
             .map_err(|source| PreviewError::Capture { source })?;
-        source.prepare_preview(&mut text, v)?;
+        if !self.steps.is_empty() {
+            paint_timeline_state(&mut source, &mut text, v)?;
+        }
         for step in self.steps {
             clock
                 .advance(Duration::from_millis(step.after_ms))
@@ -250,6 +252,24 @@ fn declaration_error(error: impl std::fmt::Display) -> PreviewError {
     }
 }
 
+// Paint-driven transitions sample their targets when the scene is built.
+// Establish the state at timeline boundaries without a GPU readback.
+fn paint_timeline_state(
+    source: &mut dyn FrameSource,
+    text: &mut TextContext,
+    viewport: PreviewViewport,
+) -> Result<(), PreviewError> {
+    source
+        .render_logical_frame(
+            &mut Scene::new(),
+            text,
+            (viewport.width as f32, viewport.height as f32),
+            viewport.scale,
+        )
+        .map(|_| ())
+        .map_err(declaration_error)
+}
+
 fn apply_step<F: PreviewSource>(
     source: &mut F,
     text: &mut TextContext,
@@ -257,5 +277,6 @@ fn apply_step<F: PreviewSource>(
     command: &Command,
 ) -> Result<(), PreviewError> {
     source.prepare_preview(text, viewport)?;
-    source.dispatch_preview(text, command)
+    source.dispatch_preview(text, command)?;
+    paint_timeline_state(source, text, viewport)
 }

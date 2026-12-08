@@ -13,9 +13,9 @@ export const desktopCases: Selection[] = [
     targets: [{ test: "closed_loop" }, { test: "component" }, { test: "presentation" }, { test: "popup_motion" }],
   },
   {
-    title: "desktop SVG lifetimes and toggle behavior",
+    title: "desktop SVG lifetimes, toggles, and retained frame rendering",
     package: "plico-desktop",
-    targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }, { test: "source_transaction" }],
+    targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }, { test: "retained_frame" }],
   },
   {
     title: "desktop Gallery host, navigation, sidebar motion, and hosted editor input and zoom",
