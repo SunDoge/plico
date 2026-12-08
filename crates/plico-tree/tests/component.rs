@@ -125,6 +125,64 @@ fn separate_component_calls_keep_independent_local_state() {
     assert!(test.has_text("Second: 1"));
 }
 
+#[component]
+fn badge(ui: &mut Ui<'_>, caption: &str) -> NodeId {
+    text(caption).show_with_links(ui).0
+}
+
+#[test]
+fn free_components_keep_distinct_sites_through_conditional_siblings() {
+    #[derive(Default)]
+    struct View {
+        extra: bool,
+        ids: Option<[NodeId; 2]>,
+    }
+    impl TreeView for View {
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().show(ui, |child| {
+                if self.extra {
+                    badge(child, "Extra");
+                }
+                self.ids = Some([badge(child, "First"), badge(child, "Second")]);
+            });
+        }
+    }
+    let mut test = TreeTester::new(View::default());
+    let ids = test.view().ids.unwrap();
+    assert_ne!(ids[0], ids[1]);
+    test.source.update(|view| view.extra = true);
+    test.frame();
+    assert_eq!(test.view().ids, Some(ids));
+    assert!(test.has_text("Extra"));
+}
+
+#[test]
+fn business_closure_parameters_do_not_become_ui_bindings() {
+    struct State;
+    impl State {
+        fn scope(&self) -> i32 {
+            1
+        }
+        fn show(&self, _: &State) -> i32 {
+            2
+        }
+    }
+
+    struct View;
+    impl TreeView for View {
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let values = [State];
+            let total: i32 = values.iter().map(|ui| ui.scope()).sum();
+            let total = total + values.iter().map(|state| State.show(state)).sum::<i32>();
+            text(total.to_string()).show(ui);
+        }
+    }
+
+    assert!(TreeTester::new(View).has_text("3"));
+}
+
 struct Readout<'a> {
     label: &'a str,
     value: &'a str,
@@ -200,6 +258,40 @@ fn component_factory_arguments_can_return_from_the_caller() {
     let test = TreeTester::new(View);
     assert!(test.has_text("CPU"));
     assert_eq!(test.source.tree.last_created_nodes(), 2);
+}
+
+#[test]
+fn component_literals_blocks_and_free_calls_preserve_early_return() {
+    #[component]
+    fn show_pair(ui: &mut Ui<'_>, label: Result<&str, ()>) -> Result<(), ()> {
+        badge(ui, label?);
+        Readout {
+            label: label?,
+            value: "literal",
+        }
+        .show(ui);
+        {
+            let value = label?;
+            Readout {
+                label: value,
+                value: "block",
+            }
+        }
+        .show(ui);
+        Ok(())
+    }
+
+    struct View;
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            assert_eq!(show_pair(ui, Err(())), Err(()));
+            assert_eq!(show_pair(ui, Ok("CPU")), Ok(()));
+        }
+    }
+
+    let test = TreeTester::new(View);
+    assert!(test.has_text("literal"));
+    assert!(test.has_text("block"));
 }
 
 #[test]
