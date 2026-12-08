@@ -1,12 +1,12 @@
 //! NSH component host. Constructed on NSH's engine thread, so neither the
-//! Plico application nor its `Engine` needs to be `Send`.
+//! Plico application nor its `Tree` needs to be `Send`.
 
 use crate::Adapter;
 use nsh_core::element::{
     AnyElement, AnyValue, Children, Component, IntoElement, NoEvent, PropError, PropSpec, Props,
     Root, Scope, Slot, TsTypes, dynamic, signal, stored, text,
 };
-use plico::{Engine, Entity, View};
+use plico_tree::{NodeId, Size, Tree, TreeView};
 use std::rc::Rc;
 
 #[cfg(target_os = "linux")]
@@ -16,14 +16,14 @@ pub use nsh_platform_macos as platform;
 #[cfg(target_os = "windows")]
 pub use nsh_platform_windows as platform;
 
-/// Make an NSH root for an ordinary Plico `View` factory.
-pub fn root<V: View + 'static>(make: fn() -> V) -> Root {
+/// Make an NSH root for an ordinary Plico `TreeView` factory.
+pub fn root<V: TreeView + 'static>(make: fn() -> V) -> Root {
     root_with_viewport(make, 720., 820.)
 }
 
 /// Make an NSH root and initialize Plico's logical viewport. This viewport is
 /// declaration context only; NSH still owns actual window layout.
-pub fn root_with_viewport<V: View + 'static>(make: fn() -> V, width: f32, height: f32) -> Root {
+pub fn root_with_viewport<V: TreeView + 'static>(make: fn() -> V, width: f32, height: f32) -> Root {
     Root::new::<PlicoComponent<V>>(move || Factory {
         make: Some(make),
         viewport: [width, height],
@@ -82,7 +82,7 @@ impl<V: 'static> Props for Factory<V> {
 
 struct PlicoComponent<V>(std::marker::PhantomData<fn() -> V>);
 
-impl<V: View + 'static> Component for PlicoComponent<V> {
+impl<V: TreeView + 'static> Component for PlicoComponent<V> {
     type Props = Factory<V>;
     type Event = NoEvent;
 
@@ -93,8 +93,8 @@ impl<V: View + 'static> Component for PlicoComponent<V> {
         dynamic(move || {
             revision.get();
             let adapter = host.with(|host| host.adapter.clone());
-            let route = Rc::new(move |entity: Entity| {
-                adapter.send_click(entity);
+            let route = Rc::new(move |id: NodeId| {
+                adapter.send_click(id);
                 revision.update(|revision| *revision += 1);
             });
             host.with(|host| host.frame(route))
@@ -103,37 +103,59 @@ impl<V: View + 'static> Component for PlicoComponent<V> {
 }
 
 struct Host<V> {
-    engine: Engine,
+    tree: Tree,
     app: V,
     adapter: Adapter,
-    viewport_error: Option<plico::FrameError>,
+    viewport_valid: bool,
 }
 
-impl<V: View> Host<V> {
-    fn new(make: fn() -> V, viewport: [f32; 2]) -> Self {
-        let mut engine = Engine::default();
-        let viewport_error = engine.set_viewport(viewport[0], viewport[1]).err();
+impl<V: TreeView> Host<V> {
+    fn new(make: fn() -> V, [width, height]: [f32; 2]) -> Self {
+        let mut tree = Tree::new();
+        let viewport_valid = [width, height]
+            .into_iter()
+            .all(|extent| extent.is_finite() && extent > 0.);
+        if viewport_valid {
+            tree.set_viewport(Size::new(width, height));
+        }
         Self {
-            engine,
+            tree,
             app: make(),
             adapter: Adapter::default(),
-            viewport_error,
+            viewport_valid,
         }
     }
 
-    fn frame(&mut self, route: Rc<dyn Fn(Entity)>) -> AnyElement {
-        if let Some(error) = self.viewport_error {
-            return error_element(format!("invalid Plico viewport: {error}"));
+    fn frame(&mut self, route: Rc<dyn Fn(NodeId)>) -> AnyElement {
+        if !self.viewport_valid {
+            return error_element("Invalid Plico viewport".into());
         }
-        self.adapter.dispatch(&mut self.engine);
-        if let Err(error) = self.engine.declare_until_settled(&mut self.app) {
-            return error_element(format!("Plico declaration failed: {error}"));
+        self.adapter.dispatch(&mut self.tree);
+        if let Err(message) = declare_frame(&mut self.tree, &mut self.app) {
+            return error_element(message);
         }
-        match self.adapter.project_with(&self.engine, route) {
+        match self.adapter.project_with(&self.tree, route) {
             Ok(element) => element,
             Err(error) => error_element(format!("NSH projection failed: {error}")),
         }
     }
+}
+
+fn declare_frame(tree: &mut Tree, app: &mut dyn TreeView) -> Result<(), String> {
+    for _ in 0..8 {
+        tree.set_theme(app.theme());
+        let stats = tree.declare(|ui| app.show(ui));
+        if stats.duplicate_keys != 0 {
+            return Err(format!(
+                "Plico declaration contains {} duplicate widget keys",
+                stats.duplicate_keys
+            ));
+        }
+        if !(tree.declaration_requested() | app.commit_declaration()) {
+            return Ok(());
+        }
+    }
+    Err("Plico declaration did not settle".into())
 }
 
 fn error_element(message: String) -> AnyElement {
@@ -146,23 +168,24 @@ mod tests {
     use nsh_core::{
         ApproxTextEngine, Core, EventKind, EventPayload, MountItem, Size, geometry::px,
     };
-    use plico::prelude::*;
+    use plico_tree::prelude::{Ui, button, component};
 
     #[derive(Default)]
     struct Toggle {
         disabled: bool,
     }
 
-    impl View for Toggle {
+    impl TreeView for Toggle {
         fn theme(&self) -> plico::Theme {
             plico::Theme::default()
         }
 
         #[component]
         #[rustfmt::skip]
-        fn show(&mut self, cx: &mut UiContext) {
-            if button(cx).text(if self.disabled { "Enable increment" } else { "Disable increment" }).clicked() {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            if button(if self.disabled { "Enable increment" } else { "Disable increment" }).show(ui).clicked() {
                 self.disabled = !self.disabled;
+                ui.request_rebuild();
             }
         }
     }

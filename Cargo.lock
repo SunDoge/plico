@@ -8238,7 +8238,7 @@ dependencies = [
  "peniko",
  "plico",
  "plico-renderer",
- "plico-runtime",
+ "plico-tree",
  "plico-wgpu-bevy",
  "pollster 1.0.1",
  "smallvec",
@@ -8510,6 +8510,7 @@ dependencies = [
  "nsh-platform-macos",
  "nsh-platform-windows",
  "plico",
+ "plico-tree",
  "snafu",
 ]
 
@@ -8762,6 +8763,8 @@ version = "0.7.2"
 dependencies = [
  "crossterm",
  "plico",
+ "plico-renderer",
+ "plico-tree",
  "ratatui",
  "snafu",
  "taffy 0.16.1",

@@ -118,7 +118,7 @@ fn key_event(event: &bevy::input::keyboard::KeyboardInput, modifiers: Modifiers)
     }
 }
 
-pub(crate) fn handle_input<V: plico::View + 'static>(
+pub(crate) fn handle_input<V: plico_tree::TreeView + 'static>(
     mut ui: NonSendMut<PlicoUi<V>>,
     mut events: MessageReader<WindowEvent>,
     windows: Query<(Entity, &Window), With<PrimaryWindow>>,
@@ -134,7 +134,7 @@ pub(crate) fn handle_input<V: plico::View + 'static>(
     for event in events.read() {
         // Flush the previous event's state changes before hit-testing or
         // delivering another key. This preserves normal shell event ordering.
-        if let Err(source) = ui.source.try_prepare_for_event(&mut ui.text) {
+        if let Err(source) = ui.source.prepare_for_event(&mut ui.text) {
             ui.error = Some(Error::Declaration { source });
             events.clear();
             return;
@@ -303,7 +303,7 @@ pub(crate) fn handle_input<V: plico::View + 'static>(
 }
 
 #[cfg(feature = "clipboard")]
-pub(crate) fn handle_clipboard<V: plico::View + 'static>(
+pub(crate) fn handle_clipboard<V: plico_tree::TreeView + 'static>(
     mut ui: NonSendMut<PlicoUi<V>>,
     mut requests: MessageReader<PlicoClipboardRequest>,
     mut clipboard: ResMut<bevy::clipboard::Clipboard>,

@@ -2,26 +2,29 @@
 #[cfg(feature = "crossterm")]
 pub mod crossterm;
 mod focus;
-mod layout;
+mod paint;
+mod text;
+pub use text::{Text, text};
 
-use plico::{Engine, Entity, KeyEvent, Kind, Layout, UiContext};
+use plico::KeyEvent;
+use plico_renderer::TextContext;
+use plico_tree::{
+    NodeId, Size, Tree, Ui,
+    widgets::{Flex, column},
+};
 use ratatui::{
     Frame,
     buffer::Buffer,
     layout::Rect,
     widgets::{StatefulWidget, Widget},
 };
-use snafu::{ResultExt, Snafu};
+use snafu::Snafu;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Snafu)]
 pub enum Error {
-    #[snafu(display("Plico declaration failed: {source}"))]
-    Declaration { source: plico::FrameError },
-    #[snafu(display("Terminal layout failed: {source}"))]
-    Layout { source: taffy::TaffyError },
-    #[snafu(display("The terminal experiment cannot render {kind:?}"))]
-    Unsupported { kind: Kind },
+    #[snafu(display("Terminal declaration contains {count} duplicate widget keys"))]
+    DuplicateKeys { count: usize },
 }
 
 type Result<T> = std::result::Result<T, Error>;
@@ -30,63 +33,69 @@ type Paint<'frame> = Box<dyn FnOnce(Rect, &mut Buffer) + 'frame>;
 /// Widgets registered during one declaration pass. Values may borrow the application's state.
 #[derive(Default)]
 pub struct Widgets<'frame> {
-    painters: HashMap<Entity, Paint<'frame>>,
-    focusable: HashSet<Entity>,
-    visible_focus: Vec<Entity>,
-    focused: Option<Entity>,
-    keys: HashMap<Entity, Vec<KeyEvent>>,
+    painters: HashMap<NodeId, Paint<'frame>>,
+    focusable: HashSet<NodeId>,
+    visible_focus: Vec<NodeId>,
+    focused: Option<NodeId>,
+    keys: HashMap<NodeId, Vec<KeyEvent>>,
 }
 
 impl<'frame> Widgets<'frame> {
-    /// Give a Ratatui widget a place in a Plico layout.
-    pub fn widget(&mut self, region: Layout<'_, '_>, widget: impl Widget + 'frame) {
-        self.mount(region, |area, buffer| widget.render(area, buffer));
+    /// Give a Ratatui widget a place in the retained cell layout.
+
+    pub fn widget(&mut self, ui: &mut Ui<'_>, region: Flex, widget: impl Widget + 'frame) {
+        let (id, _) = region.show_id(ui, |_| {});
+        self.painters
+            .insert(id, Box::new(|area, buffer| widget.render(area, buffer)));
     }
 
     /// Render the original Ratatui widget with the caller's state.
-    pub fn stateful<W>(&mut self, region: Layout<'_, '_>, widget: W, state: &'frame mut W::State)
-    where
+
+    pub fn stateful<W>(
+        &mut self,
+        ui: &mut Ui<'_>,
+        region: Flex,
+        widget: W,
+        state: &'frame mut W::State,
+    ) where
         W: StatefulWidget + 'frame,
     {
-        self.mount(region, |area, buffer| widget.render(area, buffer, state));
+        let (id, _) = region.show_id(ui, |_| {});
+        self.painters.insert(
+            id,
+            Box::new(|area, buffer| widget.render(area, buffer, state)),
+        );
     }
 
     /// Declare one terminal Tab stop and read keys routed to its stable layout identity.
-    pub fn focusable(&mut self, region: Layout<'_, '_>) -> FocusedWidget<'_, 'frame> {
-        let slot = region.focus_target().children(|cx| cx.layout_entity());
+
+    pub fn focusable(&mut self, ui: &mut Ui<'_>, region: Flex) -> FocusedWidget<'_, 'frame> {
+        let (id, slot) = region.show_id(ui, |_| {});
         FocusedWidget {
-            entity: slot.inner,
+            id,
             enabled: slot.response.enabled(),
             widgets: self,
         }
-    }
-
-    fn mount(&mut self, region: Layout<'_, '_>, paint: impl FnOnce(Rect, &mut Buffer) + 'frame) {
-        let entity = region.children(|cx| cx.layout_entity()).inner;
-        self.painters.insert(entity, Box::new(paint));
     }
 }
 
 /// A focusable region that can host either kind of Ratatui widget.
 #[must_use]
 pub struct FocusedWidget<'ui, 'frame> {
-    entity: Entity,
+    id: NodeId,
     enabled: bool,
     widgets: &'ui mut Widgets<'frame>,
 }
 
 impl<'frame> FocusedWidget<'_, 'frame> {
     pub fn focused(&self) -> bool {
-        self.enabled && self.widgets.focused == Some(self.entity)
+        self.enabled && self.widgets.focused == Some(self.id)
     }
 
     /// Keys addressed to this region since the last draw, in arrival order.
     pub fn keys(&self) -> &[KeyEvent] {
         if self.enabled {
-            self.widgets
-                .keys
-                .get(&self.entity)
-                .map_or(&[], Vec::as_slice)
+            self.widgets.keys.get(&self.id).map_or(&[], Vec::as_slice)
         } else {
             &[]
         }
@@ -105,16 +114,17 @@ impl<'frame> FocusedWidget<'_, 'frame> {
 
     fn paint(self, paint: impl FnOnce(Rect, &mut Buffer) + 'frame) {
         if self.enabled {
-            self.widgets.focusable.insert(self.entity);
+            self.widgets.focusable.insert(self.id);
         }
-        self.widgets.painters.insert(self.entity, Box::new(paint));
+        self.widgets.painters.insert(self.id, Box::new(paint));
     }
 }
 
 /// Retains Plico declaration state between draws. Ratatui owns the terminal buffer and diff.
 #[derive(Default)]
 pub struct TerminalUi {
-    engine: Engine,
+    tree: Tree,
+    text: TextContext,
     focus: focus::Focus,
 }
 
@@ -129,29 +139,36 @@ impl TerminalUi {
     pub fn draw<'frame>(
         &mut self,
         frame: &mut Frame<'_>,
-        view: impl FnOnce(&mut UiContext<'_>, &mut Widgets<'frame>),
+        view: impl FnOnce(&mut Ui<'_>, &mut Widgets<'frame>),
     ) -> Result<()> {
         let area = frame.area();
         if area.is_empty() {
             return Ok(());
         }
-        self.engine
-            .set_viewport(area.width.into(), area.height.into())
-            .context(DeclarationSnafu)?;
-        self.engine
-            .set_focus_state(self.focus.active, self.focus.active.is_some());
+        let viewport = Size::new(area.width.into(), area.height.into());
+        self.tree.set_viewport(viewport);
         let mut widgets = Widgets {
             focused: self.focus.active,
             keys: std::mem::take(&mut self.focus.pending),
             ..Widgets::default()
         };
-        self.engine
-            .frame_declarations(|cx| view(cx, &mut widgets))
-            .context(DeclarationSnafu)?;
-        layout::paint(&self.engine, area, frame.buffer_mut(), &mut widgets)?;
+        let stats = self.tree.declare(|ui| {
+            column().size_full().show(ui, |ui| view(ui, &mut widgets));
+        });
+        if stats.duplicate_keys != 0 {
+            return Err(Error::DuplicateKeys {
+                count: stats.duplicate_keys,
+            });
+        }
+        self.tree.layout(&mut self.text, viewport);
+        paint::draw(
+            &self.tree,
+            self.tree.root(),
+            area,
+            frame.buffer_mut(),
+            &mut widgets,
+        );
         self.focus.commit(widgets.visible_focus);
-        self.engine
-            .set_focus_state(self.focus.active, self.focus.active.is_some());
         Ok(())
     }
 }

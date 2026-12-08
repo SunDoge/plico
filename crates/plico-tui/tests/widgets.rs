@@ -1,5 +1,6 @@
-use plico::prelude::*;
+use plico_tree::widgets::{column, row};
 use plico_tui::TerminalUi;
+use plico_tui::text;
 use ratatui::{
     Terminal,
     backend::TestBackend,
@@ -15,18 +16,20 @@ fn original_widgets_share_a_cell_layout() {
 
     let frame = terminal
         .draw(|frame| {
-            ui.draw(frame, |cx, widgets| {
-                column(cx).height_percent(100.).padding(1).children(|cx| {
-                    row(cx).gap(1).children(|cx| {
-                        text(cx, "队列").key("label");
-                        text(cx, "ready").key("status");
+            ui.draw(frame, |ui, widgets| {
+                column().height_full().padding(1.).show(ui, |ui| {
+                    row().gap(1.).show(ui, |ui| {
+                        text("队列").key("label").show(ui);
+                        text("ready").key("status").show(ui);
                     });
                     widgets.widget(
-                        column(cx).key("tabs").height(1),
+                        ui,
+                        column().key("tabs").height(1.),
                         Tabs::new(["Jobs", "Progress"]),
                     );
                     widgets.stateful(
-                        column(cx).key("table").height(4),
+                        ui,
+                        column().key("table").height(4.),
                         Table::new(
                             [Row::new(["索引", "Running"]), Row::new(["备份", "Ready"])],
                             [Constraint::Length(10), Constraint::Length(10)],
@@ -35,7 +38,8 @@ fn original_widgets_share_a_cell_layout() {
                         &mut table,
                     );
                     widgets.widget(
-                        column(cx).key("gauge").height(1),
+                        ui,
+                        column().key("gauge").height(1.),
                         Gauge::default().percent(65),
                     );
                 });
@@ -74,10 +78,10 @@ fn a_borrowed_third_party_widget_gets_the_resized_cell_region() {
         terminal.backend_mut().resize(width, 6);
         terminal
             .draw(|frame| {
-                ui.draw(frame, |cx, widgets| {
-                    row(cx).padding(1).gap(1).children(|cx| {
-                        text(cx, "状态").shrink(0.);
-                        widgets.widget(column(cx).height(2).grow(1.), Probe(&region));
+                ui.draw(frame, |ui, widgets| {
+                    row().padding(1.).gap(1.).show(ui, |ui| {
+                        text("状态").shrink(0.).show(ui);
+                        widgets.widget(ui, column().height(2.).grow(1.), Probe(&region));
                     });
                 })
                 .unwrap();
@@ -85,4 +89,31 @@ fn a_borrowed_third_party_widget_gets_the_resized_cell_region() {
             .unwrap();
         assert_eq!(region.get(), Rect::new(6, 1, width - 7, 2));
     }
+}
+
+#[test]
+fn borrowed_widget_receives_the_visible_part_of_its_region() {
+    use ratatui::{buffer::Buffer, layout::Rect, widgets::Widget};
+    use std::cell::Cell;
+
+    let mut terminal = Terminal::new(TestBackend::new(20, 6)).unwrap();
+    let mut ui = TerminalUi::default();
+    let seen = Cell::new(Rect::ZERO);
+    struct Region<'a>(&'a Cell<Rect>);
+    impl Widget for Region<'_> {
+        fn render(self, area: Rect, _: &mut Buffer) {
+            self.0.set(area);
+        }
+    }
+    terminal
+        .draw(|frame| {
+            ui.draw(frame, |ui, widgets| {
+                column().size(8., 2.).shrink(0.).clip(true).show(ui, |ui| {
+                    widgets.widget(ui, column().absolute(4., 1.).size(10., 3.), Region(&seen));
+                });
+            })
+            .unwrap();
+        })
+        .unwrap();
+    assert_eq!(seen.get(), Rect::new(4, 1, 4, 1));
 }

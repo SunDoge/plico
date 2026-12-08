@@ -2,8 +2,8 @@
 
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-use plico::{Theme, View, prelude::*};
 use plico_nsh::native::{platform, root_with_viewport};
+use plico_tree::prelude::*;
 
 struct Counter {
     count: u32,
@@ -23,44 +23,47 @@ impl Default for Counter {
     }
 }
 
-impl View for Counter {
+impl TreeView for Counter {
     fn theme(&self) -> Theme {
         Theme::default()
     }
 
     #[component]
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).padding(24).gap(14).width_percent(100.) + |cx| {
-            text(cx, "Plico / NSH").font_size(24);
-            text!(cx, "Count: {}", self.count);
-            row(cx).gap(12) + |cx| {
-                if button(cx).text("Increment").disabled(self.disabled).primary().clicked() {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().padding(24.).gap(14.).width_full().show(ui, |ui| {
+            text("Plico / NSH").font_size(24.).show(ui);
+            text(format!("Count: {}", self.count)).show(ui);
+            row().gap(12.).show(ui, |ui| {
+                if button("Increment").disabled(self.disabled).primary().show(ui).clicked() {
                     self.count += 1;
+                    ui.request_rebuild();
                 }
-                if button(cx).text("Toggle extra").clicked() {
+                if button("Toggle extra").show(ui).clicked() {
                     self.extra = !self.extra;
+                    ui.request_rebuild();
                 }
-            };
-            if self.extra && button(cx).text("Extra action").clicked() {
+            });
+            if self.extra && button("Extra action").show(ui).clicked() {
                 self.count += 10;
+                ui.request_rebuild();
             }
-            row(cx).gap(12) + |cx| {
-                if button(cx).text("Reverse items").clicked() {
+            row().gap(12.).show(ui, |ui| {
+                if button("Reverse items").show(ui).clicked() {
                     self.rows.reverse();
+                    ui.request_rebuild();
                 }
-                if button(cx).text(if self.disabled { "Enable increment" } else { "Disable increment" })
-                    .clicked()
-                {
+                if button(if self.disabled { "Enable increment" } else { "Disable increment" }).show(ui).clicked() {
                     self.disabled = !self.disabled;
+                    ui.request_rebuild();
                 }
-            };
-            row(cx).gap(12) + |cx| {
+            });
+            row().gap(12.).show(ui, |ui| {
                 for id in &self.rows {
-                    text!(cx, "Item {id}").key(*id);
+                    text(format!("Item {id}")).key(*id).show(ui);
                 }
-            };
-        };
+            });
+        });
     }
 }
 

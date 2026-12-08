@@ -7,9 +7,8 @@ use nsh_core::{
     },
     geometry::px,
 };
-use plico::widgets::text as ui_text;
-use plico::{Engine, UiContext};
 use plico_nsh::Adapter;
+use plico_tree::{Tree, Ui, widgets::text as ui_text};
 use std::{cell::RefCell, time::Instant};
 
 const WARMUP: usize = 100;
@@ -54,30 +53,29 @@ impl<const SIGNALS: bool, const MEMO: bool, const SELECT: bool> Component
                 }))
                 .into_element()
         } else {
-            let engine = RefCell::new(Engine::default());
+            let tree = RefCell::new(Tree::new());
             let adapter = Adapter::default();
             dynamic(move || {
                 let n = step.get();
                 let selected = if SELECT { n % rows } else { 0 };
                 let remaining = if SELECT { 30 } else { 30 - n % 30 };
-                let mut engine = engine.borrow_mut();
-                engine
-                    .frame_declarations(|cx| {
-                        let list = |cx: &mut UiContext| {
-                            for i in 0..rows {
-                                ui_text(cx, item(i, i == selected)).key(i as u64);
-                            }
-                        };
-                        if MEMO {
-                            cx.memo(selected, list);
-                        } else {
-                            list(cx);
+                let mut tree = tree.borrow_mut();
+                let stats = tree.declare(|ui| {
+                    let list = |ui: &mut Ui<'_>| {
+                        for i in 0..rows {
+                            ui_text(item(i, i == selected)).key(i).show(ui);
                         }
-                        ui_text(cx, detail(selected));
-                        ui_text(cx, countdown(remaining));
-                    })
-                    .unwrap();
-                adapter.project(&engine).unwrap()
+                    };
+                    if MEMO {
+                        ui.memo(selected, list);
+                    } else {
+                        list(ui);
+                    }
+                    ui_text(detail(selected)).show(ui);
+                    ui_text(countdown(remaining)).show(ui);
+                });
+                assert_eq!(stats.duplicate_keys, 0);
+                adapter.project(&tree).unwrap()
             })
             .into_element()
         };

@@ -1,30 +1,27 @@
 //! CPU update cost of a mounted transfer list. Excludes layout, paint and native widgets.
 use nsh_core::element::reactive::{Runtime, batch, effect, signal};
-use plico::widgets::text;
-use plico::{Engine, UiContext};
+use plico_tree::{Tree, prelude::*};
 use std::{cell::RefCell, hint::black_box, rc::Rc, time::Instant};
 
 fn caption(row: usize, value: u32) -> String {
     format!("Transfer {row}: {value}%")
 }
 
-fn declare(engine: &mut Engine, values: &[u32], memo: bool) {
-    engine
-        .frame_declarations(|cx| {
-            for (row, &value) in values.iter().enumerate() {
-                cx.keyed(row as u64, |cx| {
-                    let label = |cx: &mut UiContext| {
-                        text(cx, caption(row, value));
-                    };
-                    if memo {
-                        cx.memo(value, label);
-                    } else {
-                        label(cx);
-                    }
-                });
-            }
-        })
-        .unwrap();
+fn declare(tree: &mut Tree, values: &[u32], memo: bool) {
+    tree.declare(|ui| {
+        for (row, &value) in values.iter().enumerate() {
+            ui.keyed(row, |ui| {
+                let label = |ui: &mut Ui<'_>| {
+                    text_fmt(format_args!("Transfer {row}: {value}%")).show(ui);
+                };
+                if memo {
+                    ui.memo(value, label);
+                } else {
+                    label(ui);
+                }
+            });
+        }
+    });
 }
 
 fn report(rows: usize, every: bool, mode: &str, mount: Instant, mut update: impl FnMut(usize)) {
@@ -78,30 +75,28 @@ fn main() {
             });
             for memo in [false, true] {
                 let mount = Instant::now();
-                let mut engine = Engine::default();
+                let mut tree = Tree::new();
                 let mut values = vec![0; rows];
-                declare(&mut engine, &values, memo);
+                declare(&mut tree, &values, memo);
                 report(
                     rows,
                     every,
-                    if memo { "plico-memo" } else { "plico-diff" },
+                    if memo { "tree-memo" } else { "tree-diff" },
                     mount,
                     |tick| {
                         for row in changed(tick) {
                             values[row] = (values[row] + 1) % 101;
                         }
-                        declare(&mut engine, black_box(&values), memo);
+                        declare(&mut tree, black_box(&values), memo);
                     },
                 );
-                let actual: Vec<_> = engine
-                    .snapshot()
-                    .into_iter()
-                    .map(|node| node.text)
+                let snapshot = tree.build_semantic_snapshot();
+                let actual: Vec<_> = snapshot
+                    .nodes
+                    .iter()
+                    .filter_map(|node| node.label.as_deref())
                     .collect();
                 assert_eq!(actual, *outputs.borrow());
-                for (row, value) in values.into_iter().enumerate() {
-                    assert_eq!(actual[row], caption(row, value));
-                }
             }
         }
     }
