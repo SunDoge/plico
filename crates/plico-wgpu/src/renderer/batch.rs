@@ -54,7 +54,6 @@ fn opaque_core(quad: &Quad, masked: bool) -> Option<[f32; 4]> {
         || quad.material
         || quad.shadow_hole.is_some()
         || quad.shadow_sigma != 0.
-        || quad.shadow_smoothing != 0.
         || quad.border_width != 0.
         || quad.clip_radii != [0.; 4]
         || quad.colors[0][3] != 1.
@@ -62,12 +61,18 @@ fn opaque_core(quad: &Quad, masked: bool) -> Option<[f32; 4]> {
     {
         return None;
     }
-    // Like MyGO's shadowCore, keep an inner rectangle beyond the largest
-    // corner. The shader may shrink radii, but cannot extend a corner beyond
-    // the supplied radius or half the shorter edge.
+    // Like MyGO's occluderOf/shadowCore, inset beyond the entire corner
+    // before claiming opaque pixels. Plico's continuous contour reaches
+    // 1.528665 radii along a straight side.
     let radius = quad.radii.into_iter().fold(0., f32::max);
-    let radius = radius.min(quad.rect[2].min(quad.rect[3]) * 0.5);
-    let mut core = rect(quad.rect, radius + 1.)?;
+    let half_short_side = quad.rect[2].min(quad.rect[3]) * 0.5;
+    let radius = radius.min(half_short_side);
+    let extent = if quad.shadow_smoothing > 0. && radius < half_short_side {
+        radius * 1.528665
+    } else {
+        radius
+    };
+    let mut core = rect(quad.rect, extent + 1.)?;
     if let Some(clip) = quad.clip {
         core = intersect(core, rect(clip, 1.)?)?;
     }
@@ -1262,6 +1267,27 @@ mod occlusion_tests {
             plan.is_empty(),
             "a background alone cannot occlude anything"
         );
+    }
+
+    #[test]
+    #[ignore = "requires a working wgpu adapter"]
+    fn continuous_panel_culls_its_center_without_hiding_content_near_a_corner() {
+        let hidden = Quad::new([36., 36., 20., 20.], [1., 0., 0., 1.]);
+        let corner = Quad::new([2., 2., 14., 14.], [0., 1., 0., 1.]);
+        let mut cover = Quad::new([4.25, 4.25, 96., 96.], [0., 0., 1., 1.]);
+        cover.radii = [18.; 4];
+        cover.shadow_smoothing = 1.;
+        let draws = [hidden, corner, cover];
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        for general in [false, true] {
+            renderer.force_general_pipelines(general);
+            renderer.force_no_occlusion_culling(true);
+            let intended = renderer.render(&draws, [104, 104], [0.; 4], 0.).unwrap();
+            renderer.force_no_occlusion_culling(false);
+            let culled = renderer.render(&draws, [104, 104], [0.; 4], 0.).unwrap();
+            assert!(culled == intended, "general pipelines: {general}");
+            assert_eq!(renderer.batch_stats().occlusion_culled_draws, 1);
+        }
     }
 
     #[test]
