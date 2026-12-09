@@ -34,6 +34,7 @@ mod accessibility;
 mod embedded_view;
 pub mod key;
 mod layout_measurements;
+mod local_state;
 mod native_drag_source;
 mod native_drop;
 mod persisted_state;

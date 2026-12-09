@@ -73,7 +73,7 @@ impl Key {
 }
 
 /// Identity within a parent. A zero scope denotes an ordinary declaration.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ChildIdentity {
     pub(crate) key: Key,
     pub(crate) scope: u64,

@@ -283,10 +283,16 @@ impl<'t> Ui<'t> {
         site: u64,
         declare: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let previous = self.component;
+        let scope = self
+            .component
+            .map_or_else(|| Key::generated(site), |parent| Key::of((parent, site)));
+        self.with_identity_scope(scope, declare)
+    }
+
+    #[inline]
+    fn with_identity_scope<R>(&mut self, scope: Key, declare: impl FnOnce(&mut Self) -> R) -> R {
+        let previous = self.component.replace(scope);
         let previous_index = std::mem::take(&mut self.implicit_index);
-        self.component =
-            Some(previous.map_or_else(|| Key::generated(site), |parent| Key::of((parent, site))));
         let result = declare(self);
         self.component = previous;
         self.implicit_index = previous_index;
@@ -356,43 +362,20 @@ impl<'t> Ui<'t> {
         self.with_parent(id, body);
     }
 
-    /// Component-local state retained on the node and automatically freed on unmount.
-    /// Zero `Rc<RefCell>`: borrows `&mut L` directly alongside `&mut Ui`.
+    /// State retained at this declaration site and released when it unmounts.
+    /// The body declares children directly into the current layout parent.
     pub fn local<L: 'static, R>(
         &mut self,
         init: impl FnOnce() -> L,
         body: impl FnOnce(&mut L, &mut Ui<'_>) -> R,
     ) -> R {
-        let mut init = Some(init);
+        let parent = self.parent;
         let key = self.next_implicit_key();
-        let id = self.next_child(key, TypeId::of::<PassThroughWidget>(), || {
-            Box::new(PassThroughWidget::local((init.take().unwrap())()))
-        });
-        let mut slot = {
-            let w = self
-                .tree
-                .pod_mut(id)
-                .widget
-                .as_deref_mut()
-                .expect("local slot widget")
-                .as_any_mut()
-                .downcast_mut::<PassThroughWidget>()
-                .expect("PassThroughWidget");
-            if w.local_type != Some(TypeId::of::<L>()) {
-                w.local_type = Some(TypeId::of::<L>());
-                w.local = Some(Box::new((init.take().unwrap())()));
-            }
-            w.local.take().expect("re-entrant local state access")
-        };
-        let result = {
-            let value = slot.downcast_mut::<L>().expect("local state type matches");
-            self.with_parent(id, |ui| body(value, ui))
-        };
-        if let Some(w) = self.tree.pod_mut(id).widget.as_deref_mut()
-            && let Some(m) = w.as_any_mut().downcast_mut::<PassThroughWidget>()
-        {
-            m.local = Some(slot);
-        }
+        let identity = ChildIdentity::new(key, self.component);
+        let mut value = self.tree.local_states.take(parent, identity, init);
+        let scope = Key::of(("local", identity));
+        let result = self.with_identity_scope(scope, |ui| body(&mut value, ui));
+        self.tree.local_states.restore(parent, identity, value);
         result
     }
 
@@ -889,6 +872,7 @@ impl<'t> Ui<'t> {
     #[inline]
     pub(crate) fn finish_parent(&mut self) {
         self.tree.visibility.finish(self.parent);
+        self.tree.local_states.finish_parent(self.parent);
         if self.fast_path {
             let parent = self.tree.pod_mut(self.parent);
             if parent.children.len() > self.cursor {

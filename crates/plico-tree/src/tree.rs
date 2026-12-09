@@ -66,28 +66,14 @@ impl Widget for RootWidget {
     }
 }
 
-/// Transparent scope / memo / local-state wrapper widget.
+/// Transparent wrapper for explicit scopes and memoized subtrees.
 pub(crate) struct PassThroughWidget {
     pub(crate) dep: Option<Box<dyn Any>>,
-    pub(crate) local_type: Option<TypeId>,
-    pub(crate) local: Option<Box<dyn Any>>,
 }
 
 impl PassThroughWidget {
     pub(crate) fn scope() -> Self {
-        Self {
-            dep: None,
-            local_type: None,
-            local: None,
-        }
-    }
-
-    pub(crate) fn local<L: 'static>(val: L) -> Self {
-        Self {
-            dep: None,
-            local_type: Some(TypeId::of::<L>()),
-            local: Some(Box::new(val)),
-        }
+        Self { dep: None }
     }
 }
 
@@ -313,6 +299,7 @@ pub(crate) struct TreeInner {
     pub(crate) viewport: Size,
     pub(crate) fractional_layout: bool,
     pub(crate) visibility: crate::visibility::Visibility,
+    pub(crate) local_states: crate::local_state::LocalStates,
     pub(crate) tooltips: crate::tooltip::Tooltips,
     pub(crate) text_selection: crate::selection::Selection,
     pub(crate) display_preferences: DisplayPreferences,
@@ -412,6 +399,7 @@ impl TreeInner {
             viewport: Size::new(800., 600.),
             fractional_layout: false,
             visibility: Default::default(),
+            local_states: Default::default(),
             tooltips: Default::default(),
             text_selection: Default::default(),
             display_preferences: DisplayPreferences::default(),
@@ -589,6 +577,7 @@ impl TreeInner {
             self.image_flights.retain(|(node, _)| *node != id);
             self.pointer_paint.retain(|&node| node != id);
             self.visibility.remove(id);
+            self.local_states.remove(id);
             self.accessibility.remove(id);
             self.hosted.nodes.retain(|&node| node != id);
             self.tooltips.remove(id);
@@ -1869,6 +1858,7 @@ impl Tree {
         self.inner.layout_observers.clear();
         self.inner.focus_restored_from_popup = None;
         self.inner.rebuild_at = None;
+        self.inner.local_states.begin_declaration();
         let root = self.inner.root;
         let scratch = self.inner.child_scratch.pop().unwrap_or_default();
         let mut ui = Ui::new(&mut self.inner, &self.theme, self.time, root, scratch);

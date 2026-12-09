@@ -25,8 +25,13 @@ appear without changing the counter's identity. Repeated instances in a dynamic
 list need a business key. An unannotated scope uses declaration order for its
 implicit children.
 
+The current parent retains the state without adding a layout node. Each widget
+declared by the callback participates directly in the parent's layout. Wrap
+widgets in a row, column or box when they should occupy one layout item.
+
 Initialization runs once per mount. The tree releases the state on unmount.
-Keep durable data in the application, persistent storage or a host service.
+Keep shared or durable state in application structs, persistent storage or a
+host service.
 
 ## Host-owned tasks
 
