@@ -3,42 +3,12 @@
 //! reports whole-frame totals.
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::{TreeSource, TreeView, prelude::*};
-use std::{
-    alloc::{GlobalAlloc, Layout, System},
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
-};
-struct Counted;
-static ENABLED: AtomicBool = AtomicBool::new(false);
-static ALLOCS: AtomicUsize = AtomicUsize::new(0);
-static BYTES: AtomicUsize = AtomicUsize::new(0);
-unsafe impl GlobalAlloc for Counted {
-    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        if ENABLED.load(Relaxed) {
-            ALLOCS.fetch_add(1, Relaxed);
-            BYTES.fetch_add(l.size(), Relaxed);
-        }
-        unsafe { System.alloc(l) }
-    }
-    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-        unsafe { System.dealloc(p, l) }
-    }
-    unsafe fn realloc(&self, p: *mut u8, l: Layout, s: usize) -> *mut u8 {
-        if ENABLED.load(Relaxed) {
-            ALLOCS.fetch_add(1, Relaxed);
-            BYTES.fetch_add(s, Relaxed);
-        }
-        unsafe { System.realloc(p, l, s) }
-    }
-    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
-        if ENABLED.load(Relaxed) {
-            ALLOCS.fetch_add(1, Relaxed);
-            BYTES.fetch_add(l.size(), Relaxed);
-        }
-        unsafe { System.alloc_zeroed(l) }
-    }
-}
+#[path = "../../../tests/support/counted_allocator.rs"]
+mod counted_allocator;
+
 #[global_allocator]
-static A: Counted = Counted;
+static ALLOCATOR: counted_allocator::Counted<true> = counted_allocator::Counted;
+
 struct Demo {
     count: usize,
     changed: bool,
@@ -79,12 +49,10 @@ fn main() {
         let mut allocs = 0;
         let mut bytes = 0;
         for frame in 0..120 {
-            ALLOCS.store(0, Relaxed);
-            BYTES.store(0, Relaxed);
-            ENABLED.store(true, Relaxed);
-            source.update(|view| view.changed = !view.changed);
-            let result = source.render_frame(&mut scene, &mut text, (800, 600), 1.);
-            ENABLED.store(false, Relaxed);
+            let (result, calls, requested) = counted_allocator::measure(|| {
+                source.update(|view| view.changed = !view.changed);
+                source.render_frame(&mut scene, &mut text, (800, 600), 1.)
+            });
             let (_, build_ms, scene_ms) = result.unwrap();
             if frame >= 20 {
                 assert_eq!(source.tree.last_created_nodes(), 0);
@@ -92,8 +60,8 @@ fn main() {
                 scene_us.push(scene_ms * 1e3);
                 build_us.push(build_ms * 1e3);
                 paint_runs += source.tree.last_paint_runs();
-                allocs += ALLOCS.load(Relaxed);
-                bytes += BYTES.load(Relaxed);
+                allocs += calls;
+                bytes += requested;
             }
         }
         scene_us.sort_by(f64::total_cmp);

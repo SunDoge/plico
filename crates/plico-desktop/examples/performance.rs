@@ -1,36 +1,13 @@
 //! Reproducible CPU/allocation probe. Run with --release; no window or GPU.
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::prelude::*;
-use std::{
-    alloc::{GlobalAlloc, Layout, System},
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
-    time::Instant,
-};
-struct CountingAllocator;
-static ACTIVE: AtomicBool = AtomicBool::new(false);
-static ALLOCS: AtomicUsize = AtomicUsize::new(0);
-static BYTES: AtomicUsize = AtomicUsize::new(0);
-unsafe impl GlobalAlloc for CountingAllocator {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if ACTIVE.load(Relaxed) {
-            ALLOCS.fetch_add(1, Relaxed);
-            BYTES.fetch_add(layout.size(), Relaxed);
-        }
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(ptr, layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        if ACTIVE.load(Relaxed) {
-            ALLOCS.fetch_add(1, Relaxed);
-            BYTES.fetch_add(size, Relaxed);
-        }
-        unsafe { System.realloc(ptr, layout, size) }
-    }
-}
+use std::time::Instant;
+#[path = "../../../tests/support/counted_allocator.rs"]
+mod counted_allocator;
+
 #[global_allocator]
-static ALLOCATOR: CountingAllocator = CountingAllocator;
+static ALLOCATOR: counted_allocator::Counted<false> = counted_allocator::Counted;
+
 #[derive(Default)]
 struct Demo {
     extra: bool,
@@ -67,18 +44,16 @@ fn main() {
         let mut scene_us = 0.;
         for frame in 0..220 {
             source.update(|view| view.extra = structural && frame % 2 == 0);
-            ALLOCS.store(0, Relaxed);
-            BYTES.store(0, Relaxed);
-            ACTIVE.store(true, Relaxed);
-            let start = Instant::now();
-            let result = source.render_frame(&mut scene, &mut text, (800, 600), 1.);
-            let elapsed = start.elapsed().as_nanos();
-            ACTIVE.store(false, Relaxed);
+            let ((result, elapsed), calls, requested) = counted_allocator::measure(|| {
+                let start = Instant::now();
+                let result = source.render_frame(&mut scene, &mut text, (800, 600), 1.);
+                (result, start.elapsed().as_nanos())
+            });
             let (_, build_ms, scene_ms) = result.unwrap();
             if frame >= 20 {
                 samples.push(elapsed);
-                allocations += ALLOCS.load(Relaxed);
-                bytes += BYTES.load(Relaxed);
+                allocations += calls;
+                bytes += requested;
                 assert_eq!(
                     source.tree.last_created_nodes(),
                     usize::from(structural && frame % 2 == 0)

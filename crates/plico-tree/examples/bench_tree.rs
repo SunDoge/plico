@@ -2,8 +2,11 @@
 use plico_tree::{Tree, prelude::*};
 use std::{hint::black_box, time::Instant};
 
-#[path = "support/counted_allocator.rs"]
+#[path = "../../../tests/support/counted_allocator.rs"]
 mod counted_allocator;
+
+#[global_allocator]
+static ALLOCATOR: counted_allocator::Counted<true> = counted_allocator::Counted;
 
 const WARMUP: usize = 16;
 const SAMPLES: usize = 120;

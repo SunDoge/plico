@@ -2,12 +2,14 @@ use std::{
     alloc::{GlobalAlloc, Layout, System},
     sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
 };
-struct Counted;
+/// Process-wide allocation counter for single-threaded benchmark regions.
+/// The const parameter preserves which zeroing path each probe measures.
+pub struct Counted<const DIRECT_ZEROED: bool>;
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static CALLS: AtomicUsize = AtomicUsize::new(0);
 static BYTES: AtomicUsize = AtomicUsize::new(0);
 // SAFETY: every allocation is delegated unchanged to System; atomics only observe it.
-unsafe impl GlobalAlloc for Counted {
+unsafe impl<const DIRECT_ZEROED: bool> GlobalAlloc for Counted<DIRECT_ZEROED> {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if ENABLED.load(Relaxed) {
             CALLS.fetch_add(1, Relaxed);
@@ -26,6 +28,13 @@ unsafe impl GlobalAlloc for Counted {
         unsafe { System.realloc(pointer, layout, size) }
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        if !DIRECT_ZEROED {
+            let ptr = unsafe { self.alloc(layout) };
+            if !ptr.is_null() {
+                unsafe { ptr.write_bytes(0, layout.size()) };
+            }
+            return ptr;
+        }
         if ENABLED.load(Relaxed) {
             CALLS.fetch_add(1, Relaxed);
             BYTES.fetch_add(layout.size(), Relaxed);
@@ -33,8 +42,6 @@ unsafe impl GlobalAlloc for Counted {
         unsafe { System.alloc_zeroed(layout) }
     }
 }
-#[global_allocator]
-static ALLOCATOR: Counted = Counted;
 pub fn measure<T>(run: impl FnOnce() -> T) -> (T, usize, usize) {
     struct Stop;
     impl Drop for Stop {

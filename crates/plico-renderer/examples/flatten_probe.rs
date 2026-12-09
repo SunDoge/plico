@@ -4,42 +4,14 @@ use plico_renderer::{
     layout::flatten_with_scroll_into,
     style::{Paint, PaintTransform},
 };
-use std::{
-    alloc::{GlobalAlloc, Layout, System},
-    collections::HashMap,
-    hint::black_box,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
-    },
-    time::Instant,
-};
+use std::{collections::HashMap, hint::black_box, sync::Arc, time::Instant};
 use taffy::{AvailableSpace, Dimension, Size, TaffyTree};
-struct Allocator;
-static ACTIVE: AtomicBool = AtomicBool::new(false);
-static ALLOCS: AtomicUsize = AtomicUsize::new(0);
-static BYTES: AtomicUsize = AtomicUsize::new(0);
-unsafe impl GlobalAlloc for Allocator {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if ACTIVE.load(Relaxed) {
-            ALLOCS.fetch_add(1, Relaxed);
-            BYTES.fetch_add(layout.size(), Relaxed);
-        }
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(ptr, layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        if ACTIVE.load(Relaxed) {
-            ALLOCS.fetch_add(1, Relaxed);
-            BYTES.fetch_add(size, Relaxed);
-        }
-        unsafe { System.realloc(ptr, layout, size) }
-    }
-}
+#[path = "../../../tests/support/counted_allocator.rs"]
+mod counted_allocator;
+
 #[global_allocator]
-static ALLOCATOR: Allocator = Allocator;
+static ALLOCATOR: counted_allocator::Counted<false> = counted_allocator::Counted;
+
 fn measure(label: &str, nodes: usize, mut run: impl FnMut()) {
     const ITERATIONS: usize = 200;
     for _ in 0..50 {
@@ -48,15 +20,13 @@ fn measure(label: &str, nodes: usize, mut run: impl FnMut()) {
     let mut samples = Vec::with_capacity(ITERATIONS);
     let (mut allocations, mut bytes) = (0, 0);
     for _ in 0..ITERATIONS {
-        ALLOCS.store(0, Relaxed);
-        BYTES.store(0, Relaxed);
-        ACTIVE.store(true, Relaxed);
-        let start = Instant::now();
-        run();
-        let elapsed = start.elapsed().as_nanos();
-        ACTIVE.store(false, Relaxed);
-        allocations += ALLOCS.load(Relaxed);
-        bytes += BYTES.load(Relaxed);
+        let (elapsed, calls, requested) = counted_allocator::measure(|| {
+            let start = Instant::now();
+            run();
+            start.elapsed().as_nanos()
+        });
+        allocations += calls;
+        bytes += requested;
         samples.push(elapsed);
     }
     samples.sort_unstable();

@@ -2,8 +2,11 @@
 use plico_tree::{Tree, TreeFrameStats, prelude::*, widgets::TextWidget};
 use std::cell::Cell;
 
-#[path = "support/counted_allocator.rs"]
+#[path = "../../../tests/support/counted_allocator.rs"]
 mod counted_allocator;
+
+#[global_allocator]
+static ALLOCATOR: counted_allocator::Counted<true> = counted_allocator::Counted;
 
 const COUNT: usize = 10_000;
 
