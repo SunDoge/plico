@@ -372,8 +372,16 @@ impl<'t> Ui<'t> {
         let parent = self.parent;
         let key = self.next_implicit_key();
         let identity = ChildIdentity::new(key, self.component);
-        let mut value = self.tree.local_states.take(parent, identity, init);
-        let scope = Key::of(("local", identity));
+        let (scope, value) = match self.tree.local_states.take(parent, identity) {
+            Ok(slot) => slot,
+            Err(scope) => {
+                self.record_duplicate(identity, "ui.local");
+                return self.with_identity_scope(scope, |ui| body(&mut init(), ui));
+            }
+        };
+        let mut value = value
+            .and_then(|value| value.downcast::<L>().ok())
+            .unwrap_or_else(|| Box::new(init()));
         let result = self.with_identity_scope(scope, |ui| body(&mut value, ui));
         self.tree.local_states.restore(parent, identity, value);
         result
@@ -767,13 +775,10 @@ impl<'t> Ui<'t> {
             .iter()
             .find(|entry| matches(self.tree, entry))
         {
-            self.tree.duplicate_keys += 1;
             self.tree.pod_mut(self.parent).duplicate_children = true;
-            if self.tree.first_duplicate.is_none() {
-                let widget = self.tree.pod(prior).widget.as_deref();
-                let kind = widget.map_or("unknown widget", Widget::inspection_type);
-                self.tree.first_duplicate = Some((self.parent, identity.encoded_key(), kind));
-            }
+            let widget = self.tree.pod(prior).widget.as_deref();
+            let kind = widget.map_or("unknown widget", Widget::inspection_type);
+            self.record_duplicate(identity, kind);
         }
 
         let position = self
@@ -793,6 +798,14 @@ impl<'t> Ui<'t> {
             self.tree.remove_subtree(id);
         }
         None
+    }
+
+    #[cold]
+    fn record_duplicate(&mut self, identity: ChildIdentity, kind: &'static str) {
+        self.tree.duplicate_keys += 1;
+        if self.tree.first_duplicate.is_none() {
+            self.tree.first_duplicate = Some((self.parent, identity.encoded_key(), kind));
+        }
     }
 
     /// Non-generic allocation & registration for a newly mounted widget.

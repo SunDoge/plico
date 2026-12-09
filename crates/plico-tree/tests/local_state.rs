@@ -3,8 +3,81 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-use plico_renderer::FrameSource;
-use plico_tree::{RebuildHandle, Size, TreeTester, prelude::*};
+use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_tree::{RebuildHandle, Size, Tree, TreeTester, prelude::*};
+
+#[derive(Default)]
+struct RepeatedLocal {
+    duplicate: bool,
+    observed: u32,
+}
+
+impl TreeView for RepeatedLocal {
+    #[component]
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        for index in 0..=usize::from(self.duplicate) {
+            ui.local(
+                || 0,
+                |state, _| {
+                    if index == 0 {
+                        self.observed = *state;
+                        *state += 1;
+                    } else {
+                        *state = 999;
+                    }
+                },
+            );
+        }
+    }
+}
+
+#[test]
+fn duplicate_local_site_rejects_the_frame_without_overwriting_the_first_slot() {
+    let mut source = TreeSource::new(RepeatedLocal::default());
+    let mut scene = Scene::new();
+    let mut text = TextContext::new();
+    source
+        .render_frame(&mut scene, &mut text, (200, 100), 1.)
+        .unwrap();
+    source.update(|view| view.duplicate = true);
+    let error = source
+        .render_frame(&mut scene, &mut text, (200, 100), 1.)
+        .unwrap_err();
+    assert!(error.to_string().contains("1 duplicate UI keys"));
+    assert!(error.to_string().contains("(ui.local)"));
+    assert_eq!(source.view().observed, 1);
+
+    source.update(|view| view.duplicate = false);
+    source
+        .render_frame(&mut scene, &mut text, (200, 100), 1.)
+        .unwrap();
+    assert_eq!(source.view().observed, 2);
+}
+
+#[test]
+fn nested_locals_keep_distinct_state_when_promoting_the_parent_slots() {
+    let mut tree = Tree::new();
+    for frame in 0..3 {
+        let stats = tree.declare(|ui| {
+            ui.local(
+                || 10,
+                |outer, ui| {
+                    ui.local(
+                        || 20,
+                        |inner, _| {
+                            assert_eq!(*inner, 20 + frame);
+                            *inner += 1;
+                        },
+                    );
+                    assert_eq!(*outer, 10 + frame);
+                    *outer += 1;
+                },
+            );
+        });
+        assert_eq!(stats.duplicate_keys, 0);
+        assert_eq!(stats.created, 0);
+    }
+}
 
 #[derive(Default)]
 struct Pair {
