@@ -34,6 +34,7 @@ mod accessibility;
 mod embedded_view;
 pub mod key;
 mod layout_measurements;
+mod local_state;
 mod native_drag_source;
 mod native_drop;
 mod persisted_state;
@@ -55,6 +56,7 @@ pub mod widgets;
 
 pub use accessibility::AccessibleReference;
 pub use key::{Key, NodeId};
+pub use local_state::State;
 pub use plico::{CheckState, Snap};
 pub use plico_macros::component;
 pub use plico_renderer::Scene;

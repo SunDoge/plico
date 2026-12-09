@@ -170,6 +170,7 @@ fn is_ui_hook(method: &str) -> bool {
             | "memo"
             | "local"
             | "local_async"
+            | "state"
             | "widget"
             | "container"
             | "keyframes"

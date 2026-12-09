@@ -53,6 +53,7 @@ impl<'t> Ui<'t> {
     ) -> Self {
         scratch.clear();
         tree.visibility.begin(parent);
+        tree.local_states.begin(parent);
         tree.scoped_shortcuts.remove(&parent);
         tree.accessibility.remove(parent);
         let fast_path = !std::mem::take(&mut tree.pod_mut(parent).duplicate_children);
@@ -732,7 +733,7 @@ impl<'t> Ui<'t> {
     }
 
     #[inline]
-    fn next_implicit_key(&mut self) -> Key {
+    pub(crate) fn next_implicit_key(&mut self) -> Key {
         let key = Key::pos(self.implicit_index);
         self.implicit_index += 1;
         key
@@ -848,6 +849,7 @@ impl<'t> Ui<'t> {
     /// Non-generic parent push (keeps per-closure monomorphization to 3 lines).
     fn enter_parent(&mut self, child_id: NodeId) -> ParentFrame {
         self.tree.visibility.begin(child_id);
+        self.tree.local_states.begin(child_id);
         self.tree.scoped_shortcuts.remove(&child_id);
         self.tree.accessibility.remove(child_id);
         let mut scratch = self.tree.child_scratch.pop().unwrap_or_default();
@@ -889,6 +891,7 @@ impl<'t> Ui<'t> {
     #[inline]
     pub(crate) fn finish_parent(&mut self) {
         self.tree.visibility.finish(self.parent);
+        self.tree.local_states.finish(self.parent);
         if self.fast_path {
             let parent = self.tree.pod_mut(self.parent);
             if parent.children.len() > self.cursor {

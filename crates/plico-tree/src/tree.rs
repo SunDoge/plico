@@ -313,6 +313,7 @@ pub(crate) struct TreeInner {
     pub(crate) viewport: Size,
     pub(crate) fractional_layout: bool,
     pub(crate) visibility: crate::visibility::Visibility,
+    pub(crate) local_states: crate::local_state::LocalStates,
     pub(crate) tooltips: crate::tooltip::Tooltips,
     pub(crate) text_selection: crate::selection::Selection,
     pub(crate) display_preferences: DisplayPreferences,
@@ -412,6 +413,7 @@ impl TreeInner {
             viewport: Size::new(800., 600.),
             fractional_layout: false,
             visibility: Default::default(),
+            local_states: Default::default(),
             tooltips: Default::default(),
             text_selection: Default::default(),
             display_preferences: DisplayPreferences::default(),
@@ -589,6 +591,7 @@ impl TreeInner {
             self.image_flights.retain(|(node, _)| *node != id);
             self.pointer_paint.retain(|&node| node != id);
             self.visibility.remove(id);
+            self.local_states.remove(id);
             self.accessibility.remove(id);
             self.hosted.nodes.retain(|&node| node != id);
             self.tooltips.remove(id);
@@ -1885,10 +1888,11 @@ impl Tree {
             .storage
             .as_ref()
             .is_some_and(|storage| storage.take_changed());
-        if storage_changed || self.inner.duplicate_keys != 0 {
+        let state_changed = self.inner.local_states.take_changed();
+        if storage_changed || state_changed || self.inner.duplicate_keys != 0 {
             self.inner.memo_generation = self.inner.memo_generation.wrapping_add(1);
         }
-        self.needs_rebuild = self.inner.declaration_requested || storage_changed;
+        self.needs_rebuild = self.inner.declaration_requested || storage_changed || state_changed;
         self.needs_paint = true;
         TreeFrameStats {
             visited: self.inner.visited,
