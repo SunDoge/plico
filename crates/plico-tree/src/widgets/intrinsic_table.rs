@@ -186,10 +186,7 @@ impl WidgetSpec for IntrinsicTable {
 }
 
 impl Widget for TableWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style
-            .to_taffy_flex(crate::style::FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column);
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let style = &self.style;
@@ -314,9 +311,7 @@ impl Widget for TableRow {
         constraints.min
     }
 
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!();
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = SemanticRole::Row;

@@ -14,8 +14,8 @@ use super::{Look, is_cupertino};
 use crate::style::FlexDirection;
 use crate::widgets::{calendar, column, row, text};
 use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Scene, Size, Ui,
-    Widget, WidgetSpec,
+    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, Size, Ui, Widget,
+    WidgetSpec,
 };
 
 const WHEEL_HEIGHT: f32 = 180.;
@@ -376,9 +376,7 @@ impl Widget for WheelWidget {
         Size::new(size.width.max(72.), WHEEL_HEIGHT)
     }
 
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!();
 
     fn focusable(&self) -> bool {
         true

@@ -20,7 +20,7 @@ use plico_renderer::{
 use crate::{
     impl_box_style_methods,
     key::Key,
-    style::{BoxStyle, Color, Edges, FlexDirection, resolve_color},
+    style::{BoxStyle, Color, Edges, resolve_color},
     ui::Ui,
     widget::{
         BoxConstraints, DirtyFlags, EventCx, EventResult, InnerResponse, LayoutCx, PaintCx,
@@ -257,9 +257,7 @@ impl Widget for ButtonWidget {
         Some(&mut self.style)
     }
 
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Row)
-    }
+    crate::widget::impl_taffy_box_style!(Row);
 
     fn hover_changed(&mut self, _: bool) -> bool {
         self.is_select_option() || self.semantics.track_menu_hover || self.semantics.track_hover

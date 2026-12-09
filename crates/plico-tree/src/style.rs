@@ -28,16 +28,6 @@ pub enum FlexDirection {
     RowReverse,
 }
 
-pub(crate) fn taffy_alignment(align: Align) -> taffy::AlignItems {
-    match align {
-        Align::Start => taffy::AlignItems::START,
-        Align::Center => taffy::AlignItems::CENTER,
-        Align::End => taffy::AlignItems::END,
-        Align::Stretch => taffy::AlignItems::STRETCH,
-        Align::Baseline => taffy::AlignItems::BASELINE,
-    }
-}
-
 /// Owned visual & layout style carried by container and control builders.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoxStyle {
@@ -195,17 +185,14 @@ impl BoxStyle {
             },
             flex_grow: self.grow,
             flex_shrink: self.shrink,
-            align_items: self.align.map(taffy_alignment).unwrap_or_default(),
-            justify_content: match self.justify {
-                Some(Justify::Start) => taffy::AlignContent::START,
-                Some(Justify::Center) => taffy::AlignContent::CENTER,
-                Some(Justify::End) => taffy::AlignContent::END,
-                Some(Justify::SpaceBetween) => taffy::AlignContent::SPACE_BETWEEN,
-                Some(Justify::SpaceAround) => taffy::AlignContent::SPACE_AROUND,
-                Some(Justify::SpaceEvenly) => taffy::AlignContent::SPACE_EVENLY,
-                Some(Justify::Stretch) => taffy::AlignContent::STRETCH,
-                None => taffy::AlignContent::default(),
-            },
+            align_items: self
+                .align
+                .map(plico::taffy_layout::alignment)
+                .unwrap_or_default(),
+            justify_content: self
+                .justify
+                .map(plico::taffy_layout::justification)
+                .unwrap_or_default(),
             size: taffy::Size {
                 width: to_dim(self.width),
                 height: to_dim(self.height),

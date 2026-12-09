@@ -10,8 +10,8 @@ use plico_renderer::{
 };
 
 use crate::{
-    BoxConstraints, BoxStyle, DirtyFlags, FlexDirection, Key, LayoutCx, PaintCx, Size, Ui, Widget,
-    WidgetSpec, impl_box_style_methods,
+    BoxConstraints, BoxStyle, DirtyFlags, Key, LayoutCx, PaintCx, Size, Ui, Widget, WidgetSpec,
+    impl_box_style_methods,
 };
 
 mod uniform_motion;
@@ -70,9 +70,7 @@ fn same_program(a: ShaderAsset, b: ShaderAsset) -> bool {
 }
 
 impl Widget for ShaderWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column);
 
     fn layout(&mut self, _: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         self.style.resolve_size(constraints, 0., 0.)

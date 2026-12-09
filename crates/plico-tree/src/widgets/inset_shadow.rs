@@ -5,8 +5,8 @@ use plico::BoxShadow;
 use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
 
 use crate::{
-    BoxConstraints, BoxStyle, DirtyFlags, FlexDirection, LayoutCx, PaintCx, Size, Ui, Widget,
-    WidgetSpec, impl_box_style_methods, style::resolve_color,
+    BoxConstraints, BoxStyle, DirtyFlags, LayoutCx, PaintCx, Size, Ui, Widget, WidgetSpec,
+    impl_box_style_methods, style::resolve_color,
 };
 
 #[must_use = "call .show(ui) to render the shadow"]
@@ -25,9 +25,7 @@ impl InsetShadow {
 }
 
 impl Widget for InsetShadow {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column);
 
     fn layout(&mut self, _: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         self.style.resolve_size(constraints, 0., 0.)

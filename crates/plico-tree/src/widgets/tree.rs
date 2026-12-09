@@ -124,19 +124,9 @@ impl TreeWidget {
 }
 
 impl Widget for TreeWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column, taffy_layout);
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let root_style = self.style.to_taffy_flex(FlexDirection::Column);
-        self.taffy_layout.run(root_style, cx, constraints)
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_box(scene, &self.style);
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!(style);
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = SemanticRole::Tree;
@@ -362,9 +352,7 @@ impl Widget for DisclosureWidget {
         self.taffy_layout.run(root_style, cx, constraints)
     }
 
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!();
 
     fn focusable(&self) -> bool {
         false

@@ -1,7 +1,7 @@
 //! Owned `bitmap(...)` and `image(...)` raster widgets rendering `plico::Bitmap`
 //! and `plico::ImageAsset` with shared zero-copy `peniko::ImageData` painting.
 
-use std::{hash::Hash, time::Duration};
+use std::time::Duration;
 
 use kurbo::{Affine, Rect};
 use peniko::{ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageSampler};
@@ -126,7 +126,63 @@ macro_rules! picture_placement_methods {
     };
 }
 
-pub(super) use picture_placement_methods;
+macro_rules! picture_identity_methods {
+    () => {
+        pub fn key(mut self, key: impl std::hash::Hash) -> Self {
+            self.key = Some(Key::of(key));
+            self
+        }
+
+        pub fn aria_label(mut self, label: impl Into<String>) -> Self {
+            self.label = Some(label.into());
+            self
+        }
+    };
+}
+
+macro_rules! raster_placement_methods {
+    () => {
+        picture_identity_methods!();
+        picture_placement_methods!();
+
+        pub fn cover(self, cover: bool) -> Self {
+            self.fit(if cover {
+                ImageFit::Cover
+            } else {
+                ImageFit::Contain
+            })
+        }
+    };
+}
+
+pub(super) use {picture_identity_methods, picture_placement_methods};
+
+#[inline]
+pub(super) fn update_picture_label(
+    current: &mut Option<String>,
+    next: Option<String>,
+) -> DirtyFlags {
+    if *current == next {
+        return DirtyFlags::empty();
+    }
+    *current = next;
+    DirtyFlags::ACCESS
+}
+
+#[inline]
+fn update_raster_style(
+    label: &mut Option<String>,
+    next_label: Option<String>,
+    style: &mut BoxStyle,
+    next_style: BoxStyle,
+) -> DirtyFlags {
+    let mut dirty = update_picture_label(label, next_label);
+    if *style != next_style {
+        *style = next_style;
+        dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+    }
+    dirty
+}
 
 pub struct BitmapWidget {
     bitmap: Bitmap,
@@ -137,10 +193,7 @@ pub struct BitmapWidget {
 }
 
 impl Widget for BitmapWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style
-            .to_taffy_flex(crate::style::FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column);
 
     fn layout(&mut self, _cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let [bw, bh] = self.bitmap.dimensions();
@@ -181,25 +234,7 @@ pub struct BitmapView<'a> {
 impl<'a> BitmapView<'a> {
     impl_box_style_methods!(style);
 
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    picture_placement_methods!();
-
-    pub fn cover(self, cover: bool) -> Self {
-        self.fit(if cover {
-            ImageFit::Cover
-        } else {
-            ImageFit::Contain
-        })
-    }
-
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
+    raster_placement_methods!();
 
     pub fn show(self, ui: &mut Ui<'_>) {
         let _ = ui.widget(self);
@@ -238,14 +273,7 @@ impl WidgetSpec for BitmapView<'_> {
             widget.image_data = make_image_data(self.bitmap);
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.label != self.label {
-            widget.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= update_raster_style(&mut widget.label, self.label, &mut widget.style, self.style);
         if widget.placement != self.placement {
             widget.placement = self.placement;
             dirty |= DirtyFlags::PAINT;
@@ -286,10 +314,7 @@ impl ImageAssetWidget {
 }
 
 impl Widget for ImageAssetWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style
-            .to_taffy_flex(crate::style::FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column);
 
     fn tracks_world_rect(&self) -> bool {
         self.shared.is_some()
@@ -359,25 +384,7 @@ pub struct ImageView<'a> {
 impl<'a> ImageView<'a> {
     impl_box_style_methods!(style);
 
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    picture_placement_methods!();
-
-    pub fn cover(self, cover: bool) -> Self {
-        self.fit(if cover {
-            ImageFit::Cover
-        } else {
-            ImageFit::Contain
-        })
-    }
-
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
+    raster_placement_methods!();
 
     /// Crossfade replacements using the window clock.
     pub fn content_transition(mut self) -> Self {
@@ -446,14 +453,7 @@ impl WidgetSpec for ImageView<'_> {
             widget.shared_revision = revision;
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.label != self.label {
-            widget.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= update_raster_style(&mut widget.label, self.label, &mut widget.style, self.style);
         if widget.placement != self.placement {
             widget.placement = self.placement;
             dirty |= DirtyFlags::PAINT;
@@ -526,10 +526,7 @@ pub struct NetImageWidget {
 }
 
 impl Widget for NetImageWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style
-            .to_taffy_flex(crate::style::FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column);
 
     fn layout(&mut self, _cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let (iw, ih) = self
@@ -626,15 +623,7 @@ pub struct NetImage<'a> {
 impl<'a> NetImage<'a> {
     impl_box_style_methods!(style);
 
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
+    picture_identity_methods!();
 
     pub fn show(mut self, ui: &mut Ui<'_>) {
         let opacity = self
@@ -707,14 +696,7 @@ impl WidgetSpec for NetImage<'_> {
             widget.opacity = self.opacity;
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.label != self.label {
-            widget.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= update_raster_style(&mut widget.label, self.label, &mut widget.style, self.style);
         (dirty, ())
     }
 }

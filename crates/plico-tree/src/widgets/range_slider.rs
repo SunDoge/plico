@@ -28,9 +28,7 @@ struct RangeWidget {
 }
 
 impl Widget for RangeWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(crate::style::FlexDirection::Row)
-    }
+    crate::widget::impl_taffy_box_style!(Row);
 
     fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
         (self.interactive()).then_some(crate::CursorStyle::Pointer)

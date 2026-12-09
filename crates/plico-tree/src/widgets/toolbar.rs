@@ -1,11 +1,11 @@
 //! Width-based toolbar overflow following MyGO ui/toolbar.go at e577a4d7.
 
 use plico::{AttachmentPoint, Direction, Motion, icons};
-use plico_renderer::{Scene, SemanticNode, SemanticPopup, SemanticRole};
+use plico_renderer::{SemanticNode, SemanticPopup, SemanticRole};
 
 use crate::{
-    Align, BoxConstraints, BoxStyle, Color, FlexDirection, LayoutCx, NodeId, PaintCx, Size, Ui,
-    Widget, WidgetSpec, impl_box_style_methods,
+    Align, BoxConstraints, BoxStyle, Color, LayoutCx, NodeId, Size, Ui, Widget, WidgetSpec,
+    impl_box_style_methods,
     widget::{AccessCx, DirtyFlags},
 };
 
@@ -296,14 +296,9 @@ impl Widget for ToolbarWidget {
             .run_children(self.taffy_style(), cx, constraints, &children)
     }
 
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Row)
-    }
+    crate::widget::impl_taffy_box_style!(Row);
 
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_box(scene, &self.style);
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!(style);
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = SemanticRole::Toolbar;

@@ -10,9 +10,9 @@ use plico_renderer::{KeyPhase, SemanticNode, SemanticRole, UiEvent};
 use std::rc::Rc;
 
 use crate::{
-    AccessCx, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, LayoutCx, NodeId, PaintCx,
-    Scene, Size, Ui, Widget, WidgetSpec, impl_box_style_methods,
-    style::{BoxStyle, FlexDirection},
+    AccessCx, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, LayoutCx, NodeId, Size, Ui,
+    Widget, WidgetSpec, impl_box_style_methods,
+    style::BoxStyle,
     widgets::{column, scroll},
 };
 
@@ -144,14 +144,9 @@ impl Widget for SidebarWidget {
         desired
     }
 
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_box(scene, &self.style);
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!(style);
 
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column);
 
     fn focusable(&self) -> bool {
         !self.style.disabled

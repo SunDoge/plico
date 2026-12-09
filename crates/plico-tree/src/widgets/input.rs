@@ -169,9 +169,7 @@ impl Widget for TextInputWidget {
         true
     }
 
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(crate::style::FlexDirection::Row)
-    }
+    crate::widget::impl_taffy_box_style!(Row);
 
     fn focusable(&self) -> bool {
         !self.style.disabled

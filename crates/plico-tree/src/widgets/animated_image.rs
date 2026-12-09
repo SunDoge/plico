@@ -8,8 +8,8 @@ use plico_renderer::{
 };
 
 use crate::{
-    BoxConstraints, BoxStyle, DirtyFlags, FlexDirection, LayoutCx, PaintCx, Size, Ui, Widget,
-    WidgetSpec, impl_box_style_methods,
+    BoxConstraints, BoxStyle, DirtyFlags, LayoutCx, PaintCx, Size, Ui, Widget, WidgetSpec,
+    impl_box_style_methods,
 };
 
 #[must_use = "call .show(ui) to render the image"]
@@ -26,9 +26,7 @@ pub struct AnimatedImageWidget {
 }
 
 impl Widget for AnimatedImageWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column);
 
     fn layout(&mut self, _: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         self.style.resolve_size(constraints, 0., 0.)

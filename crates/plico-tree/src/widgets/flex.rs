@@ -358,7 +358,7 @@ impl Flex {
 
     /// Override cross-axis alignment in the parent flex container.
     pub fn align_self(mut self, alignment: crate::Align) -> Self {
-        self.align_self = Some(crate::style::taffy_alignment(alignment));
+        self.align_self = Some(plico::taffy_layout::alignment(alignment));
         self
     }
 

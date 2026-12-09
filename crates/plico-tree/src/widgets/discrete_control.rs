@@ -9,7 +9,7 @@ use plico_renderer::{
 };
 
 use crate::{
-    style::{BoxStyle, FlexDirection, Length},
+    style::{BoxStyle, Length},
     ui::Ui,
     widget::{
         AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Size,
@@ -139,9 +139,7 @@ impl DiscreteControl {
 }
 
 impl Widget for DiscreteControl {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Row)
-    }
+    crate::widget::impl_taffy_box_style!(Row);
 
     fn focusable(&self) -> bool {
         true

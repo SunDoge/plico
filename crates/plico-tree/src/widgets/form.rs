@@ -81,9 +81,7 @@ impl Widget for FormWidget {
         constraints.constrain(Size::new(max_w, y))
     }
 
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!();
 
     crate::impl_widget_any!();
 }

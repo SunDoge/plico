@@ -34,7 +34,9 @@ fn edges<T>(e: crate::Edges<Length>, f: fn(Length) -> T) -> Rect<T> {
         left: f(e.left),
     }
 }
-fn align(a: crate::Align) -> AlignItems {
+#[doc(hidden)]
+#[inline]
+pub fn alignment(a: crate::Align) -> AlignItems {
     match a {
         crate::Align::Start => AlignItems::START,
         crate::Align::Center => AlignItems::CENTER,
@@ -43,7 +45,9 @@ fn align(a: crate::Align) -> AlignItems {
         crate::Align::Baseline => AlignItems::BASELINE,
     }
 }
-fn justify(a: crate::Justify) -> AlignContent {
+#[doc(hidden)]
+#[inline]
+pub fn justification(a: crate::Justify) -> AlignContent {
     match a {
         crate::Justify::Start => AlignContent::START,
         crate::Justify::Center => AlignContent::CENTER,
@@ -54,16 +58,30 @@ fn justify(a: crate::Justify) -> AlignContent {
         crate::Justify::Stretch => AlignContent::STRETCH,
     }
 }
-fn track_min(t: TrackSize) -> MinTrackSizingFunction {
+/// Grid templates validate the CSS track grammar. The retained track setters
+/// also accept individual tracks and retain their existing auto fallbacks.
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub enum GridTracks {
+    Template,
+    Individual,
+}
+
+#[inline]
+fn track_min(t: TrackSize, source: GridTracks) -> MinTrackSizingFunction {
     match t {
         TrackSize::Auto => auto(),
         TrackSize::MinContent => min_content(),
         TrackSize::MaxContent => max_content(),
         TrackSize::Px(v) => length(v),
         TrackSize::Percent(v) => percent(v / 100.),
-        TrackSize::Fr(_) => unreachable!("validated track minimum"),
+        TrackSize::Fr(_) => match source {
+            GridTracks::Template => unreachable!("validated track minimum"),
+            GridTracks::Individual => auto(),
+        },
     }
 }
+#[inline]
 fn track_max(t: TrackSize) -> MaxTrackSizingFunction {
     match t {
         TrackSize::Auto => auto(),
@@ -74,7 +92,8 @@ fn track_max(t: TrackSize) -> MaxTrackSizingFunction {
         TrackSize::Fr(v) => fr(v),
     }
 }
-fn track(t: Track) -> TrackSizingFunction {
+#[inline]
+fn track(t: Track, source: GridTracks) -> TrackSizingFunction {
     match t {
         Track::Auto => auto(),
         Track::MinContent => min_content(),
@@ -82,10 +101,68 @@ fn track(t: Track) -> TrackSizingFunction {
         Track::Px(v) => length(v),
         Track::Percent(v) => percent(v / 100.),
         Track::Fr(v) => fr(v),
-        Track::MinMax(a, b) => minmax(track_min(a), track_max(b)),
+        Track::MinMax(a, b) => minmax(track_min(a, source), track_max(b)),
+        Track::FitContent(Length::Auto) if matches!(source, GridTracks::Individual) => auto(),
         Track::FitContent(v) => fit_content(lp(v)),
     }
 }
+/// Translate explicit and automatic grid tracks without touching named areas.
+#[doc(hidden)]
+#[inline]
+pub fn apply_grid_tracks(style: &mut Style, template: &crate::GridTemplate, source: GridTracks) {
+    let explicit = |t: &Track| GridTemplateComponent::Single(track(*t, source));
+    let automatic = |t: &Track| track(*t, source);
+    style.grid_template_columns = template.columns.iter().map(explicit).collect();
+    style.grid_template_rows = template.rows.iter().map(explicit).collect();
+    style.grid_auto_columns = template.auto_columns.iter().map(automatic).collect();
+    style.grid_auto_rows = template.auto_rows.iter().map(automatic).collect();
+}
+
+/// Resolve CSS-style named areas in the order expected by Taffy.
+#[doc(hidden)]
+pub fn grid_areas(template: &crate::GridTemplate) -> Option<GridTemplateAreas<String>> {
+    if template.areas.is_empty() {
+        return None;
+    }
+    let mut areas = std::collections::BTreeMap::new();
+    let mut columns = 0;
+    for (y, row) in template.areas.iter().enumerate() {
+        for (x, name) in row.split_whitespace().enumerate() {
+            columns = columns.max(x + 1);
+            if name == "." {
+                continue;
+            }
+            let row = y as u16 + 1;
+            let column = x as u16 + 1;
+            let area = areas.entry(name).or_insert_with(|| GridTemplateArea {
+                name: name.into(),
+                row_start: row,
+                row_end: row + 1,
+                column_start: column,
+                column_end: column + 1,
+            });
+            area.row_end = row + 1;
+            area.column_end = area.column_end.max(column + 1);
+        }
+    }
+    Some(GridTemplateAreas {
+        areas: areas.into_values().collect(),
+        row_count: template.areas.len() as u16,
+        column_count: columns as u16,
+    })
+}
+
+#[doc(hidden)]
+#[inline]
+pub fn grid_auto_flow(flow: crate::GridFlow) -> GridAutoFlow {
+    match flow {
+        crate::GridFlow::Row => GridAutoFlow::Row,
+        crate::GridFlow::Column => GridAutoFlow::Column,
+        crate::GridFlow::RowDense => GridAutoFlow::RowDense,
+        crate::GridFlow::ColumnDense => GridAutoFlow::ColumnDense,
+    }
+}
+
 fn placement(v: crate::GridLine) -> GridPlacement {
     match v {
         crate::GridLine::Auto => auto(),
@@ -150,13 +227,13 @@ pub fn apply(style: &mut Style, authored: NodeStyle, grid: Option<&crate::GridTe
     }
     style.flex_line_count = l.flex_line_count.max(1);
     style.flex_basis = dim(l.flex_basis);
-    style.align_self = l.align_self.map(align);
-    style.justify_self = l.justify_self.map(align);
+    style.align_self = l.align_self.map(alignment);
+    style.justify_self = l.justify_self.map(alignment);
     if let Some(v) = l.justify_items {
-        style.justify_items = align(v);
+        style.justify_items = alignment(v);
     }
     if let Some(v) = l.align_content {
-        style.align_content = justify(v);
+        style.align_content = justification(v);
     }
     style.aspect_ratio = l.aspect_ratio;
     style.box_sizing = match l.box_sizing {
@@ -174,12 +251,7 @@ pub fn apply(style: &mut Style, authored: NodeStyle, grid: Option<&crate::GridTe
             crate::Position::Absolute => Position::Absolute,
         };
     }
-    style.grid_auto_flow = match l.grid_flow {
-        crate::GridFlow::Row => GridAutoFlow::Row,
-        crate::GridFlow::Column => GridAutoFlow::Column,
-        crate::GridFlow::RowDense => GridAutoFlow::RowDense,
-        crate::GridFlow::ColumnDense => GridAutoFlow::ColumnDense,
-    };
+    style.grid_auto_flow = grid_auto_flow(l.grid_flow);
     style.grid_row = Line {
         start: placement(l.grid_row[0]),
         end: placement(l.grid_row[1]),
@@ -189,42 +261,9 @@ pub fn apply(style: &mut Style, authored: NodeStyle, grid: Option<&crate::GridTe
         end: placement(l.grid_column[1]),
     };
     if let Some(g) = grid {
-        style.grid_template_columns = g
-            .columns
-            .iter()
-            .map(|t| GridTemplateComponent::Single(track(*t)))
-            .collect();
-        style.grid_template_rows = g
-            .rows
-            .iter()
-            .map(|t| GridTemplateComponent::Single(track(*t)))
-            .collect();
-        style.grid_auto_columns = g.auto_columns.iter().map(|t| track(*t)).collect();
-        style.grid_auto_rows = g.auto_rows.iter().map(|t| track(*t)).collect();
-        if !g.areas.is_empty() {
-            let mut areas = std::collections::BTreeMap::new();
-            let mut width = 0;
-            for (y, row) in g.areas.iter().enumerate() {
-                for (x, name) in row.split_whitespace().enumerate() {
-                    width = width.max(x + 1);
-                    if name != "." {
-                        let area = areas.entry(name.to_string()).or_insert(GridTemplateArea {
-                            name: name.into(),
-                            row_start: y as u16 + 1,
-                            row_end: y as u16 + 2,
-                            column_start: x as u16 + 1,
-                            column_end: x as u16 + 2,
-                        });
-                        area.row_end = y as u16 + 2;
-                        area.column_end = area.column_end.max(x as u16 + 2);
-                    }
-                }
-            }
-            style.grid_template_areas = Some(GridTemplateAreas {
-                areas: areas.into_values().collect(),
-                row_count: g.areas.len() as u16,
-                column_count: width as u16,
-            });
+        apply_grid_tracks(style, g, GridTracks::Template);
+        if let Some(areas) = grid_areas(g) {
+            style.grid_template_areas = Some(areas);
         }
         if let Some(area) = &g.area {
             style.grid_row = Line {
@@ -320,10 +359,10 @@ pub fn base_style(kind: Kind, s: NodeStyle) -> taffy::Style {
         ..Default::default()
     };
     if let Some(value) = s.align {
-        style.align_items = align(value);
+        style.align_items = alignment(value);
     }
     if let Some(value) = s.justify {
-        style.justify_content = justify(value);
+        style.justify_content = justification(value);
     }
     if let Some([left, top]) = s.absolute {
         style.position = Position::Absolute;

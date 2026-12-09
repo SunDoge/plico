@@ -1000,6 +1000,47 @@ macro_rules! impl_widget_any {
     };
 }
 
+/// Delegate a BoxStyle-backed widget's Taffy style and optional children layout.
+macro_rules! impl_taffy_box_style {
+    ($direction:ident) => {
+        fn taffy_style(&self) -> ::taffy::Style {
+            self.style
+                .to_taffy_flex($crate::style::FlexDirection::$direction)
+        }
+    };
+    ($direction:ident, $layout:ident) => {
+        $crate::widget::impl_taffy_box_style!($direction);
+
+        fn layout(
+            &mut self,
+            cx: &mut $crate::LayoutCx<'_>,
+            constraints: $crate::BoxConstraints,
+        ) -> $crate::Size {
+            let root_style = self
+                .style
+                .to_taffy_flex($crate::style::FlexDirection::$direction);
+            self.$layout.run(root_style, cx, constraints)
+        }
+    };
+}
+
+/// Paint children in declaration order, optionally after drawing the widget's box.
+macro_rules! impl_paint_children {
+    () => {
+        fn paint(&self, cx: &mut $crate::PaintCx<'_>, scene: &mut $crate::Scene) {
+            cx.paint_children(scene);
+        }
+    };
+    ($style:ident) => {
+        fn paint(&self, cx: &mut $crate::PaintCx<'_>, scene: &mut $crate::Scene) {
+            cx.paint_box(scene, &self.$style);
+            cx.paint_children(scene);
+        }
+    };
+}
+
+pub(crate) use {impl_paint_children, impl_taffy_box_style};
+
 /// Owned declarative specification that reconciles into a retained [`Widget`].
 ///
 /// Implementing [`WidgetSpec`] makes any custom widget a first-class owned builder

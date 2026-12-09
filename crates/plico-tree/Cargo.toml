@@ -9,7 +9,7 @@ bitflags.workspace = true
 kurbo.workspace = true
 parley.workspace = true
 peniko.workspace = true
-plico.workspace = true
+plico = { workspace = true, features = ["taffy"] }
 plico-macros = { path = "../plico-macros" }
 plico-motion.workspace = true
 plico-renderer.workspace = true

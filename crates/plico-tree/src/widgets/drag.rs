@@ -12,9 +12,8 @@ use plico_renderer::{
 };
 
 use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, Key, LayoutCx, NodeId, PaintCx,
-    Size, Ui, Widget, WidgetSpec,
-    style::{BoxStyle, FlexDirection},
+    AccessCx, DirtyFlags, EventCx, EventResult, Key, NodeId, PaintCx, Ui, Widget, WidgetSpec,
+    style::BoxStyle,
 };
 
 fn apply_drag_bounds(bounds: DragBounds, raw: f32, [lo, hi]: [f32; 2]) -> f32 {
@@ -62,14 +61,7 @@ impl DragAreaWidget {
 }
 
 impl Widget for DragAreaWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Column)
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let root_style = self.style.to_taffy_flex(FlexDirection::Column);
-        self.taffy_layout.run(root_style, cx, constraints)
-    }
+    crate::widget::impl_taffy_box_style!(Column, taffy_layout);
 
     fn clips_children(&self) -> bool {
         self.style.clip
@@ -411,19 +403,9 @@ struct DragSourceWidget<T: Copy + 'static> {
 }
 
 impl<T: Copy + 'static> Widget for DragSourceWidget<T> {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Row)
-    }
+    crate::widget::impl_taffy_box_style!(Row, taffy_layout);
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let root_style = self.style.to_taffy_flex(FlexDirection::Row);
-        self.taffy_layout.run(root_style, cx, constraints)
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_box(scene, &self.style);
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!(style);
 
     fn focusable(&self) -> bool {
         true
@@ -628,19 +610,9 @@ impl SpringDragWidget {
 }
 
 impl Widget for SpringDragWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column, taffy_layout);
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let root_style = self.style.to_taffy_flex(FlexDirection::Column);
-        self.taffy_layout.run(root_style, cx, constraints)
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_box(scene, &self.style);
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!(style);
 
     fn presentation(&self) -> crate::Presentation {
         self.presentation

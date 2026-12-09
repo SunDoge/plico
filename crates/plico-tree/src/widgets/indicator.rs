@@ -9,7 +9,7 @@ use plico_renderer::{Scene, SemanticNode, SemanticRole};
 
 use crate::{
     fmt,
-    style::{BoxStyle, Color, FlexDirection, Justify, Length, resolve_color},
+    style::{BoxStyle, Color, Justify, Length, resolve_color},
     ui::Ui,
     widget::{BoxConstraints, DirtyFlags, LayoutCx, PaintCx, Size, Widget, WidgetSpec},
     widgets::{column, row, text},
@@ -43,9 +43,7 @@ enum Face {
 }
 
 impl Widget for Indicator {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column);
 
     fn layout(&mut self, _cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         // During an intrinsic flex measurement a percentage width may be

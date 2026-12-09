@@ -17,7 +17,7 @@ use plico_renderer::{
 use crate::{
     NodeId, impl_box_style_methods,
     key::Key,
-    style::{BoxStyle, FlexDirection},
+    style::BoxStyle,
     ui::Ui,
     widget::{
         BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Response, Size,
@@ -76,9 +76,7 @@ impl<W: RendererWidget + 'static> Drop for HostedWidget<W> {
 }
 
 impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column);
 
     fn focusable(&self) -> bool {
         self.inner.borrow().accepts_focus()

@@ -595,9 +595,7 @@ impl Widget for ActionSheetPanelWidget {
         self.taffy_layout.run(self.taffy_style(), cx, loose)
     }
 
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!();
 
     fn interactive(&self) -> bool {
         true

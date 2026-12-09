@@ -10,13 +10,11 @@ use plico::{
         choose_key,
     },
 };
-use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
-};
+use plico_renderer::{KeyPhase, PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 
 use crate::{
     AccessCx, Align, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, Justify, Key,
-    LayoutCx, Length, NodeId, PaintCx, Size, Ui, Widget, WidgetSpec,
+    LayoutCx, Length, NodeId, Size, Ui, Widget, WidgetSpec,
     style::{BoxStyle, FlexDirection},
     widgets::{Flex, column, icon, row, scroll, text},
 };
@@ -160,19 +158,9 @@ struct CollectionWidget {
 }
 
 impl Widget for CollectionWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column, taffy_layout);
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let root_style = self.style.to_taffy_flex(FlexDirection::Column);
-        self.taffy_layout.run(root_style, cx, constraints)
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_box(scene, &self.style);
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!(style);
 
     fn focusable(&self) -> bool {
         true
@@ -305,19 +293,9 @@ struct CollectionRowWidget {
 }
 
 impl Widget for CollectionRowWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Row)
-    }
+    crate::widget::impl_taffy_box_style!(Row, taffy_layout);
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let root_style = self.style.to_taffy_flex(FlexDirection::Row);
-        self.taffy_layout.run(root_style, cx, constraints)
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_box(scene, &self.style);
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!(style);
 
     fn interactive(&self) -> bool {
         self.selectable
@@ -454,9 +432,7 @@ impl Widget for RowDisclosureWidget {
         self.taffy_layout.run(root_style, cx, constraints)
     }
 
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!();
 
     fn interactive(&self) -> bool {
         true

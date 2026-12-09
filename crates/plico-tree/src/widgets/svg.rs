@@ -1,6 +1,6 @@
 //! Owned `svg(...)`, `icon(...)`, and `svg_source(...)` builders caching parsed `plico_renderer::svg::SvgImage`.
 
-use std::{borrow::Cow, cell::RefCell, hash::Hash, sync::Arc, time::Duration};
+use std::{borrow::Cow, cell::RefCell, sync::Arc, time::Duration};
 
 use kurbo::Affine;
 use plico::{ImageFit, ImagePlacement, SvgAsset};
@@ -9,7 +9,10 @@ use plico_renderer::{
     style::CornerRadii, svg::SvgImage,
 };
 
-use super::{image::picture_placement_methods, picture_motion::PictureMotion};
+use super::{
+    image::{picture_identity_methods, picture_placement_methods, update_picture_label},
+    picture_motion::PictureMotion,
+};
 
 use crate::{
     key::Key,
@@ -206,10 +209,7 @@ pub struct Svg<'t> {
 }
 
 impl<'t> Svg<'t> {
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
+    picture_identity_methods!();
 
     pub fn size(mut self, width: f32, height: f32) -> Self {
         self.size = Some([width, height]);
@@ -245,11 +245,6 @@ impl<'t> Svg<'t> {
 
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
-        self
-    }
-
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
         self
     }
 
@@ -340,10 +335,7 @@ impl WidgetSpec for Svg<'_> {
             widget.radius = self.radius;
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.label != self.label {
-            widget.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty |= update_picture_label(&mut widget.label, self.label);
         (dirty, ())
     }
 }

@@ -8,8 +8,7 @@ use plico_renderer::{SemanticNode, SemanticRole, corner_shape::corner_shape, sty
 
 use crate::{
     BoxConstraints, DirtyFlags, LayoutCx, PaintCx, Scene, Size, Ui, Widget, WidgetSpec,
-    impl_box_style_methods,
-    style::{BoxStyle, FlexDirection},
+    impl_box_style_methods, style::BoxStyle,
 };
 
 /// The bounds and clock sampled for the current canvas paint.
@@ -47,9 +46,7 @@ impl<T: PartialEq + 'static> Canvas<T> {
 }
 
 impl<T: 'static> Widget for Canvas<T> {
-    fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(FlexDirection::Column)
-    }
+    crate::widget::impl_taffy_box_style!(Column);
 
     fn layout(&mut self, _: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         self.style

@@ -40,6 +40,24 @@ fn bounds(ui: &TreeTester<GridDemo>, label: &str) -> [f32; 4] {
 }
 
 #[test]
+fn individual_tracks_keep_the_auto_fallback_for_invalid_track_values() {
+    let ui = fixture(|ui, _| {
+        grid()
+            .width_full()
+            .grid_columns([
+                Track::FitContent(plico::Length::Auto),
+                minmax(TrackSize::Fr(1.), TrackSize::Fr(1.)),
+            ])
+            .show(ui, |ui| {
+                column().width(80.).group("Fit").show(ui, |_| {});
+                cell("Remainder").show(ui);
+            });
+    });
+    assert_eq!(bounds(&ui, "Fit"), [0., 0., 80., 30.]);
+    assert_eq!(bounds(&ui, "Remainder"), [80., 0., 400., 30.]);
+}
+
+#[test]
 fn fractional_tracks_resize_without_remounting_spanned_cells() {
     let mut ui = fixture(|ui, expanded| {
         grid()
