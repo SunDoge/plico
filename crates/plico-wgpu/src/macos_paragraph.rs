@@ -251,7 +251,7 @@ impl Cache {
         }
         if request.ellipsis
             && (request.wrap
-                || request.max_lines > 0
+                || request.max_lines > 1
                 || request
                     .text
                     .contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']))
@@ -992,6 +992,7 @@ mod tests {
         r.width = Some(90.);
         r.wrap = false;
         r.ellipsis = true;
+        r.max_lines = 1;
         let p = c.layout(Arc::new(r.clone())).unwrap();
         assert_eq!(p.layout.lines().len(), 1);
         assert!(p.layout.lines()[0].line.text().ends_with('…'));
@@ -1013,6 +1014,18 @@ mod tests {
         assert_eq!(collapsed.visible_end, 0);
         assert_eq!(collapsed.metrics().width, 0.);
     }
+
+    #[test]
+    fn multiline_ellipsis_remains_unsupported() {
+        let mut c = Cache::new();
+        let mut r = (*request()).clone();
+        r.width = Some(90.);
+        r.wrap = false;
+        r.ellipsis = true;
+        r.max_lines = 2;
+        assert!(c.layout(Arc::new(r)).is_err());
+    }
+
     #[test]
     fn native_intrinsic_measurements_survive_constraint_and_color_changes() {
         let mut c = Cache::new();
