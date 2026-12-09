@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1](https://github.com/SunDoge/plico/compare/v0.8.0...v0.8.1) - 2026-12-09
+
+### Other
+
+- *(tooling)* share generated Lucide SVG markup
+- *(benchmarks)* share allocation counters across CPU probes
+- *(tests)* share editor and renderer test fixtures
+- *(renderer)* share text clipping and ellipsis logic
+- *(shell)* share performance HUD metric drawing
+- trace native startup stages
+
 ## [0.8.0](https://github.com/SunDoge/plico/compare/v0.7.2...v0.8.0) - 2026-12-08
 
 ### Added
