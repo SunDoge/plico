@@ -196,7 +196,7 @@ fn pointer_keeps_control_focused_without_painting_the_keyboard_ring() {
         );
 
         let [x0, y0, x1, y1] = node.bounds;
-        ui.click_point(((x0 + x1) * 0.5) as f32, ((y0 + y1) * 0.5) as f32);
+        ui.click_point((x0 + x1) * 0.5, (y0 + y1) * 0.5);
         ui.advance(Duration::from_millis(250));
         assert_eq!(ui.semantics().focus, Some(node.id), "{label}");
         assert!(
@@ -256,7 +256,7 @@ fn scroll_body_blurs_an_editor_but_its_scrollbar_and_keep_focus_button_do_not() 
     assert_eq!(ui.semantics().focus, Some(editor), "scrollbar keeps focus");
     assert!(ui.scroll_offsets(ScrollAxis::Vertical)[0] > 0.);
 
-    ui.click_point((x0 + 15.) as f32, (y0 + 15.) as f32);
+    ui.click_point(x0 + 15., y0 + 15.);
     assert_eq!(
         ui.semantics().focus,
         None,

@@ -90,6 +90,10 @@ impl Widget for ModalWidget {
         false
     }
 
+    fn retains_focus_on_pointer(&self, _bounds: Rect, point: kurbo::Point) -> bool {
+        self.open && !self.panel_rect.contains(point)
+    }
+
     fn interactive(&self) -> bool {
         self.open
     }
