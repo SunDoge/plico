@@ -20,6 +20,7 @@ const EFFECT_TEXTURE_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 const DIRECT_COMPOSITE_SUFFIX: &str = concat!(
     include_str!("shape_coverage.wgsl"),
     include_str!("clip_mask.wgsl"),
+    include_str!("backdrop_coverage.wgsl"),
     include_str!("direct_backdrop.wgsl")
 );
 struct EffectTarget {

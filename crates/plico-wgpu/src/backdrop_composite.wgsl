@@ -1,16 +1,9 @@
-struct State {
-    region: vec4f,
-    clip: vec4f,
-    mask: vec4f,
-    flags: vec4f,
-    blend: vec4f,
-}
 @group(0) @binding(0)
 var output: texture_2d<f32>;
 @group(0) @binding(1)
 var backdrop: texture_2d<f32>;
 @group(0) @binding(2)
-var<uniform> state: State;
+var<uniform> state: PlicoBackdropCompositeState;
 @group(1) @binding(0)
 var clip_mask: texture_2d<f32>;
 @group(1) @binding(1)
@@ -18,29 +11,7 @@ var clip_sampler: sampler;
 @fragment
 fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let world = position.xy + state.flags.xy;
-    var coverage = 1.;
-    if state.flags.w > 1.5 {
-        coverage = plico_analytic_clip_coverage(world, state.clip, state.mask, state.flags.w);
-    } else if state.flags.w > 0.5 {
-        coverage = plico_shape_coverage(world - state.clip.xy, state.clip.zw, vec4f(0.));
-    } else if any(world < state.clip.xy) || any(world >= state.clip.xy + state.clip.zw) {
-        discard;
-    }
-    if state.flags.z != 0. {
-        if any(world < state.mask.xy) || any(world >= state.mask.xy + state.mask.zw) {
-            discard;
-        }
-        coverage *= plico_sample_clip_mask(
-                clip_mask,
-                clip_sampler,
-                world - state.mask.xy,
-                state.mask.zw,
-                state.flags.z,
-            );
-    }
-    if coverage <= 0. {
-        discard;
-    }
+    let coverage = plico_backdrop_coverage(world, state, clip_mask, clip_sampler);
     let uv = (position.xy - state.region.xy) / state.region.zw;
     let dimensions = vec2i(textureDimensions(output));
     let pixel = textureLoad(output, clamp(vec2i(uv * vec2f(dimensions)), vec2i(0), dimensions - 1), 0);

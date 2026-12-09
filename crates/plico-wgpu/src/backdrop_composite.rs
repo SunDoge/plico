@@ -38,6 +38,7 @@ impl Compositor {
                 concat!(
                     include_str!("shape_coverage.wgsl"),
                     include_str!("clip_mask.wgsl"),
+                    include_str!("backdrop_coverage.wgsl"),
                     include_str!("fullscreen_vertex.wgsl"),
                     include_str!("backdrop_composite.wgsl")
                 )
