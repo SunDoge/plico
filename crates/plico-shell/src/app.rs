@@ -432,7 +432,11 @@ pub fn run_windows(
     }
     let _tracing = crate::telemetry::init_tracing();
     let _telemetry_export = crate::telemetry::ExportOnDrop;
-    let event_loop: EventLoop = EventLoop::new().context(crate::error::CreateEventLoopSnafu)?;
+    let event_loop: EventLoop = {
+        let _span =
+            tracing::trace_span!(target: "plico::perf::startup", "startup.event_loop").entered();
+        EventLoop::new().context(crate::error::CreateEventLoopSnafu)?
+    };
     event_loop.set_control_flow(ControlFlow::Wait);
     let proxy = event_loop.create_proxy();
     let wake: WakeCallback = std::sync::Arc::new(move || proxy.wake_up());

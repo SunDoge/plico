@@ -241,11 +241,15 @@ impl Shell {
             ));
         }
 
-        let window: Arc<dyn Window> = Arc::from(
-            event_loop
-                .create_window(configure(attrs))
-                .context(crate::error::CreateWindowSnafu)?,
-        );
+        let window: Arc<dyn Window> = {
+            let _span =
+                tracing::trace_span!(target: "plico::perf::startup", "startup.window").entered();
+            Arc::from(
+                event_loop
+                    .create_window(configure(attrs))
+                    .context(crate::error::CreateWindowSnafu)?,
+            )
+        };
         let physical_size = window.surface_size();
         let accessibility = AccessibilityState::new(window.clone(), options.title.clone());
         if options.input_mode == WindowInputMode::Passthrough
@@ -255,10 +259,23 @@ impl Shell {
         }
         let surface_width = physical_size.width.max(1);
         let surface_height = physical_size.height.max(1);
-        let mut renderer =
-            WindowRenderer::new(window.clone(), transparent, surface_width, surface_height)?;
-        let mut tcx = TextContext::new();
-        renderer.configure_text(&mut tcx)?;
+        let mut renderer = {
+            let _span =
+                tracing::trace_span!(target: "plico::perf::startup", "startup.renderer").entered();
+            WindowRenderer::new(window.clone(), transparent, surface_width, surface_height)?
+        };
+        let mut tcx = {
+            let _span =
+                tracing::trace_span!(target: "plico::perf::startup", "startup.font_context")
+                    .entered();
+            TextContext::new()
+        };
+        {
+            let _span =
+                tracing::trace_span!(target: "plico::perf::startup", "startup.text_backend")
+                    .entered();
+            renderer.configure_text(&mut tcx)?;
+        }
         tracing::info!(
             text_backend = tcx.raster_backend_name(),
             "Window text layout initialized"
