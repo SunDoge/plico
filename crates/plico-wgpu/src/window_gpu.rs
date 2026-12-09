@@ -24,6 +24,8 @@ pub(super) struct WindowGpuPool {
 
 impl WindowGpuPool {
     pub(super) fn new() -> Self {
+        let _span =
+            tracing::trace_span!(target: "plico::perf::startup", "startup.wgpu_instance").entered();
         Self {
             instance: wgpu::Instance::new(crate::instance_descriptor()),
             devices: RefCell::new(Vec::new()),
@@ -87,12 +89,19 @@ impl WindowGpuPool {
             return Ok((device, false));
         }
 
-        let (adapter, device, queue) =
-            pollster::block_on(Renderer::request_gpu(&self.instance, Some(surface), false))?;
+        let (adapter, device, queue) = {
+            let _span = tracing::trace_span!(target: "plico::perf::startup", "startup.gpu_device")
+                .entered();
+            pollster::block_on(Renderer::request_gpu(&self.instance, Some(surface), false))?
+        };
         let loss = Arc::new(DeviceLoss::default());
         let callback = loss.clone();
         device.set_device_lost_callback(move |_, _| callback.report());
-        let pipelines = Rc::new(pollster::block_on(DevicePipelines::new(&device))?);
+        let pipelines = {
+            let _span =
+                tracing::trace_span!(target: "plico::perf::startup", "startup.pipelines").entered();
+            Rc::new(pollster::block_on(DevicePipelines::new(&device))?)
+        };
         let device = Rc::new(WindowDevice {
             pipelines,
             adapter,
