@@ -226,7 +226,7 @@ impl<'a> Selection<'a> {
                     .justify(Justify::Center);
                 let mut item = style_item(item, active)
                     .key(index)
-                    .choice(item_role, underline)
+                    .choice(item_role)
                     .selected(active)
                     .disabled(!enabled(index));
                 if self.equal {

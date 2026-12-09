@@ -151,7 +151,7 @@ pub(super) fn paint_thumb(
         None,
         &thumb,
     );
-    let outline = if cx.focused() {
+    let outline = if cx.focus_visible() {
         Color::Focus
     } else {
         Color::Border

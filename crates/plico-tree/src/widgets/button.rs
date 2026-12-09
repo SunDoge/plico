@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::hash::Hash;
 use std::sync::Arc;
 
-use kurbo::{Affine, Stroke};
+use kurbo::{Affine, Rect, Stroke};
 use plico::SvgAsset;
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticRole, SemanticToggleState, UiEvent,
@@ -273,6 +273,10 @@ impl Widget for ButtonWidget {
         self.focusable() && !self.semantics.keep_pointer_focus
     }
 
+    fn retains_focus_on_pointer(&self, _: Rect, _: kurbo::Point) -> bool {
+        self.semantics.keep_pointer_focus || self.semantics.keep_focus || self.is_select_option()
+    }
+
     fn interactive(&self) -> bool {
         !self.style.disabled
     }
@@ -412,10 +416,8 @@ impl Widget for ButtonWidget {
             cx.paint_box(scene, &style);
         }
 
-        let ring_visible = cx.focused()
-            && (!self.semantics.focus_visible_only || cx.tree.focus_visible)
-            && !style.disabled
-            && !self.semantics.track_menu_hover;
+        let ring_visible =
+            cx.focus_visible() && !style.disabled && !self.semantics.track_menu_hover;
         let ring_opacity = self
             .face_motion
             .as_ref()
@@ -501,9 +503,6 @@ impl Widget for ButtonWidget {
                     self.pressed_inside = true;
                     if let Some(drag) = &mut self.horizontal_drag {
                         drag.start(ev);
-                    }
-                    if self.focus_on_pointer() {
-                        cx.focus_self();
                     }
                     EventResult {
                         handled: true,
@@ -718,7 +717,6 @@ struct ButtonSemantics {
     group_tab_stop: Option<bool>,
     checked: Option<bool>,
     pressed: Option<bool>,
-    focus_visible_only: bool,
     submenu: bool,
     disclosure: Option<bool>,
     aria_expanded: Option<bool>,
@@ -883,8 +881,7 @@ impl<'t> Button<'t> {
         self
     }
 
-    pub(super) fn choice(mut self, role: SemanticRole, focus_visible_only: bool) -> Self {
-        self.semantics.focus_visible_only = focus_visible_only;
+    pub(super) fn choice(mut self, role: SemanticRole) -> Self {
         self.semantics.role = Some(role);
         self
     }
@@ -1317,10 +1314,7 @@ pub fn button<'t>(label: impl Into<Cow<'t, str>>) -> Button<'t> {
         tooltip: None,
         tooltip_immediate: false,
         tooltip_bounds: None,
-        semantics: ButtonSemantics {
-            focus_visible_only: true,
-            ..ButtonSemantics::default()
-        },
+        semantics: ButtonSemantics::default(),
         icon_source: None,
         icon_size: 15.,
         variant: ButtonVariant::Standard,

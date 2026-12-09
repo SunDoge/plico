@@ -290,7 +290,7 @@ impl VirtualGridView<'_> {
                                     let label = label_fn(index);
                                     let resp = button_base(label)
                                         .key(key_fn(index))
-                                        .choice(SemanticRole::ListItem, false)
+                                        .choice(SemanticRole::ListItem)
                                         .selected(is_selected)
                                         .width_full()
                                         .height(self.cell_height)

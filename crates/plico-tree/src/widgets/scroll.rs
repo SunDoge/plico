@@ -334,6 +334,10 @@ impl Widget for ScrollWidget {
             .map(|_| crate::CursorStyle::Default)
     }
 
+    fn retains_focus_on_pointer(&self, rect: Rect, point: kurbo::Point) -> bool {
+        self.pointer_overlay(rect, point).is_some()
+    }
+
     fn captured_cursor(&self) -> Option<crate::CursorStyle> {
         self.drag.as_ref().map(|_| crate::CursorStyle::Default)
     }

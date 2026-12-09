@@ -36,7 +36,7 @@ impl FaceMotion {
         let mut opacity = self.focus.get().unwrap_or_else(|| Animated::new(0.));
         let target = if visible { 1. } else { 0. };
         let now = cx.now();
-        if disabled || cx.display_preferences().reduce_motion {
+        if disabled || !cx.tree.window_focused || cx.display_preferences().reduce_motion {
             opacity.snap(target);
         } else {
             let duration = Duration::from_millis(u64::from(cx.theme().metrics.interaction_ms));

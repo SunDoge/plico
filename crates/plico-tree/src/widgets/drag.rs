@@ -77,7 +77,7 @@ impl Widget for DragAreaWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let mut style = self.style;
-        if self.focusable() && cx.focused() && cx.tree.focus_visible {
+        if self.focusable() && cx.focus_visible() {
             style.border_width = style.border_width.max(1.);
             style.border_color = Some(crate::Color::Focus);
         }

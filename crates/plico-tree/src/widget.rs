@@ -299,6 +299,7 @@ pub struct PaintCx<'a> {
     pub(crate) hovered: bool,
     pub(crate) pressed: bool,
     pub(crate) focused: bool,
+    pub(crate) focus_visible: bool,
 }
 
 impl<'a> PaintCx<'a> {
@@ -330,6 +331,12 @@ impl<'a> PaintCx<'a> {
     #[inline]
     pub fn focused(&self) -> bool {
         self.focused
+    }
+
+    /// Whether keyboard focus should draw an indicator in the active window.
+    #[inline]
+    pub fn focus_visible(&self) -> bool {
+        self.focus_visible
     }
 
     #[inline]
@@ -689,6 +696,11 @@ pub trait Widget: Any {
     /// Whether pressing this widget moves keyboard focus to it.
     fn focus_on_pointer(&self) -> bool {
         self.focusable()
+    }
+
+    /// Whether a press here keeps the current keyboard focus.
+    fn retains_focus_on_pointer(&self, _bounds: Rect, _point: kurbo::Point) -> bool {
+        false
     }
 
     /// Cursor over this widget. Transparent content inherits from the hit area below it.

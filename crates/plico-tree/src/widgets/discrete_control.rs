@@ -35,7 +35,6 @@ struct DiscreteControl {
     range: NumericRange,
     rtl: bool,
     hovered: Option<u8>,
-    pointer_focus: bool,
     pressed: Option<u8>,
     hold: Option<Hold>,
     pending: Option<f64>,
@@ -91,7 +90,6 @@ impl DiscreteControl {
         let mut result = match event.phase {
             PointerPhase::Down if event.button == Some(PointerButton::Primary) => {
                 self.pressed = action;
-                self.pointer_focus = true;
                 if let (Face::Stepper, Some(action)) = (self.face, action) {
                     self.hold = Some(Hold {
                         action,
@@ -150,7 +148,6 @@ impl Widget for DiscreteControl {
     }
 
     fn focus_changed(&mut self, focused: bool) -> DirtyFlags {
-        self.pointer_focus = false;
         if !focused {
             self.hold = None;
             self.pressed = None;
@@ -185,7 +182,7 @@ impl Widget for DiscreteControl {
             UiEvent::Key(event)
                 if cx.focused() && event.phase == KeyPhase::Down && event.modifiers.is_empty() =>
             {
-                let mut result = match event.key.as_str() {
+                match event.key.as_str() {
                     "ArrowUp" => self.step(true),
                     "ArrowDown" => self.step(false),
                     "ArrowRight" => self.step(!self.rtl),
@@ -193,11 +190,7 @@ impl Widget for DiscreteControl {
                     "Home" => self.queue(self.range.min),
                     "End" => self.queue(self.range.max),
                     _ => EventResult::IGNORED,
-                };
-                if result.handled && std::mem::take(&mut self.pointer_focus) {
-                    result.request_paint = true;
                 }
-                result
             }
             _ => EventResult::IGNORED,
         }
@@ -255,7 +248,6 @@ impl WidgetSpec for Spec<'_> {
                 range: self.range,
                 rtl: self.rtl,
                 hovered: None,
-                pointer_focus: false,
                 pressed: None,
                 hold: None,
                 pending: None,

@@ -88,7 +88,7 @@ impl<'a> Breadcrumbs<'a> {
                     } else {
                         let response = button_base(item)
                             .key(index)
-                            .choice(SemanticRole::Link, false)
+                            .choice(SemanticRole::Link)
                             .padding_x(half * 3.)
                             .padding_y(half)
                             .radius(f32::from(metrics.radius))

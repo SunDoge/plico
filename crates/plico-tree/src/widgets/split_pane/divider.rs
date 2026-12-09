@@ -129,7 +129,7 @@ impl Widget for Divider {
                 &line,
             );
         }
-        if cx.focused() {
+        if cx.focus_visible() {
             scene.stroke(
                 &Stroke::new(1.5),
                 Affine::IDENTITY,

@@ -256,7 +256,7 @@ impl ColorWell<'_> {
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
         let (anchor, response) = button_base(self.label.as_ref())
-            .choice(SemanticRole::ColorWell, false)
+            .choice(SemanticRole::ColorWell)
             .aria_value(hex_of(rgba))
             .popup(SemanticPopup::Dialog, *open)
             .padding(spacing)
