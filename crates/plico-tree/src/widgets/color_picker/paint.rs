@@ -52,7 +52,7 @@ pub(super) fn saturation(
         &thumb,
     );
     scene.stroke(&Stroke::new(2.), Affine::IDENTITY, WHITE, None, &thumb);
-    if cx.focused() {
+    if cx.focus_visible() {
         scene.stroke(
             &Stroke::new(1.5),
             Affine::IDENTITY,
@@ -161,7 +161,7 @@ pub(super) fn channel(
     );
     let shape = corner_shape(thumb, CornerRadii::uniform(radius as f32), 0.);
     scene.fill(Fill::NonZero, Affine::IDENTITY, WHITE, None, &shape);
-    if cx.focused() {
+    if cx.focus_visible() {
         scene.stroke(
             &Stroke::new(1.5),
             Affine::IDENTITY,

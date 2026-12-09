@@ -214,7 +214,7 @@ impl Widget for FlexWidget {
         if let Some(underline) = &self.underline {
             underline.paint(cx, scene);
         }
-        if cx.focused() && self.focusable() {
+        if cx.focus_visible() && self.focusable() {
             let outline = corner_shape(
                 cx.rect().inflate(1., 1.),
                 CornerRadii::uniform(self.style.radius + 1.),

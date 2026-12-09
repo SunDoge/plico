@@ -172,7 +172,7 @@ impl Widget for LinkTarget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        if cx.focused() && cx.tree.focus_visible {
+        if cx.focus_visible() {
             let rect = cx.rect().inflate(1., 1.).to_rounded_rect(2.);
             scene.stroke(
                 &kurbo::Stroke::new(1.),

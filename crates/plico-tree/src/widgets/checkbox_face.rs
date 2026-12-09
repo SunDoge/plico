@@ -74,7 +74,7 @@ pub(super) fn paint(
             &dash,
         );
     }
-    if cx.focused() && !disabled {
+    if cx.focus_visible() && !disabled {
         let ring = corner_shape(
             bounds.inset(1.5),
             CornerRadii::uniform((unit + 1.5) as f32),

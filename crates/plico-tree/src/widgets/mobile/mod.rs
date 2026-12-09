@@ -149,8 +149,8 @@ pub fn bottom_bar(
             let is_selected = index == current;
             let color = if is_selected { Color::Accent } else { Color::Muted };
             let indicator = !apple && is_selected;
-            let resp = button_base(item.label).key(index).choice(SemanticRole::Tab, false).selected(is_selected)
-                .grow(1.).width(0.).min_width(0.).height(if apple { 49. } else { 80. }).align(Align::Center)
+            let resp = button_base(item.label).key(index).choice(SemanticRole::Tab).selected(is_selected).grow(1.)
+                .width(0.).min_width(0.).height(if apple { 49. } else { 80. }).align(Align::Center)
                 .justify(Justify::Center).show_children(ui, |ui| {
                 column().align(Align::Center).justify(Justify::Center).gap(2.).show(ui, |ui| {
                     let holder = column().align(Align::Center).justify(Justify::Center)

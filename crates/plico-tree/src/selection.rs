@@ -268,6 +268,7 @@ impl Selection {
                     link: inline_link_at(tree, node, point).map(|(_, key)| key),
                     moved: false,
                 });
+                tree.set_focus_visible(false);
                 tree.set_focus(Some(node));
                 tree.pressed = None;
             }

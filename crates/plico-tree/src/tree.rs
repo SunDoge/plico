@@ -134,7 +134,7 @@ pub(crate) struct WidgetPod {
     pub(crate) last_constraints: Option<BoxConstraints>,
     pub(crate) taffy: Option<Box<crate::shared_layout::NodeLayout>>,
     pub(crate) cached_scene: Option<Scene>,
-    pub(crate) last_paint_state: (bool, bool, bool),
+    pub(crate) last_paint_state: (bool, bool, bool, bool),
 }
 
 pub(crate) fn hint_glyphs_at_scale(scale: f64) -> bool {
@@ -469,7 +469,7 @@ impl TreeInner {
             last_constraints: None,
             taffy: None,
             cached_scene: None,
-            last_paint_state: (false, false, false),
+            last_paint_state: (false, false, false, false),
         }
     }
 
@@ -863,10 +863,12 @@ impl TreeInner {
         text: &mut TextContext,
         theme: &Theme,
     ) {
+        let focused = self.window_focused && self.focused == Some(id);
         let state = (
             self.hovered == Some(id),
             self.pressed == Some(id),
-            self.focused == Some(id),
+            focused,
+            focused && self.focus_visible,
         );
         let (transform, size, opacity, text_motion) = {
             let pod = self.pod(id);
@@ -916,6 +918,7 @@ impl TreeInner {
                 hovered: state.0,
                 pressed: state.1,
                 focused: state.2,
+                focus_visible: state.3,
             };
             widget.paint(&mut cx, &mut local_scene);
         }
@@ -1355,6 +1358,35 @@ impl TreeInner {
             self.mark_dirty(id, DirtyFlags::PAINT);
         }
         self.focused.is_some()
+    }
+
+    fn set_pointer_focus(&mut self, hit: Option<NodeId>, point: KurboPoint) {
+        let Some(target) = hit else {
+            self.set_focus(None);
+            return;
+        };
+        let keeps_focus = std::iter::successors(hit, |&id| self.pod(id).parent).any(|id| {
+            let pod = self.pod(id);
+            pod.widget.as_deref().is_some_and(|widget| {
+                widget.retains_focus_on_pointer(pod.event_rect(), pod.event_point(point))
+            })
+        });
+        if keeps_focus {
+            return;
+        }
+        if self
+            .pod(target)
+            .widget
+            .as_deref()
+            .is_some_and(Widget::focus_on_pointer)
+        {
+            self.set_focus(Some(target));
+        } else if self
+            .focused
+            .is_some_and(|focused| !self.contains_node(focused, target))
+        {
+            self.set_focus(None);
+        }
     }
 
     pub(crate) fn set_focus(&mut self, focus: Option<NodeId>) {
@@ -2703,7 +2735,7 @@ impl Tree {
                             }
                             return EventResult::IGNORED;
                         }
-                        self.inner.set_focus_visible(false);
+                        self.needs_paint |= self.inner.set_focus_visible(false);
                         let hover = self.inner.set_hovered(hit);
                         self.inner.pressed = hit;
                         self.inner.pressed_pointer = ev.properties;
@@ -2711,17 +2743,9 @@ impl Tree {
                         if let Some(id) = hit {
                             self.inner.mark_press_observers(id);
                         }
+                        self.inner.set_pointer_focus(hit, pt);
                         let mut result = hover;
                         if let Some(target) = hit {
-                            if self
-                                .inner
-                                .pod(target)
-                                .widget
-                                .as_deref()
-                                .is_some_and(Widget::focus_on_pointer)
-                            {
-                                self.inner.set_focus(Some(target));
-                            }
                             let r = self.inner.dispatch_to(target, event);
                             let mut anc = self.inner.pod(target).parent;
                             while let Some(parent_id) = anc {
@@ -2735,7 +2759,6 @@ impl Tree {
                                 ..r
                             };
                         } else {
-                            self.inner.set_focus(None);
                             result.request_paint = true;
                         }
                         self.needs_rebuild |= result.request_rebuild;

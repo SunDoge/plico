@@ -86,7 +86,7 @@ impl Face {
             }
             Self::Stepper => paint_stepper(cx, scene, control),
         }
-        if cx.focused() && !control.pointer_focus && !rect.is_zero_area() {
+        if cx.focus_visible() && !rect.is_zero_area() {
             let shape = plico_renderer::corner_shape::corner_shape(
                 rect.inset(2.),
                 plico_renderer::style::CornerRadii::uniform(control.style.radius + 2.),
