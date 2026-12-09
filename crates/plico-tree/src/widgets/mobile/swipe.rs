@@ -11,6 +11,7 @@ use plico_renderer::{
 
 pub use plico::widgets::mobile::{SwipeAction, SwipeOptions, SwipeSelection};
 
+use super::spring::{DragSpring, elastic};
 use crate::style::FlexDirection;
 use crate::widgets::{button_base, column, row, text};
 use crate::{
@@ -41,11 +42,9 @@ impl SwipeState {
 
 #[derive(Default)]
 struct SwipePhysics {
-    position: f32,
-    velocity: f32,
+    spring: DragSpring,
     target: f32,
     pending_target: Option<f32>,
-    last_time: Option<Duration>,
     dragging: bool,
     pointer: Option<PointerId>,
     start_x: f32,
@@ -59,57 +58,13 @@ struct SwipePhysics {
 
 impl SwipePhysics {
     fn at_rest(&self) -> bool {
-        !self.dragging && (self.position - self.target).abs() < 0.25 && self.velocity.abs() < 1.0
+        !self.dragging && self.spring.at_rest(self.target)
     }
 
     fn step(&mut self, now: Duration) -> bool {
-        if self.dragging {
-            self.last_time = Some(now);
-            return false;
-        }
-        let dt = self
-            .last_time
-            .replace(now)
-            .map_or(0., |prev| now.saturating_sub(prev).as_secs_f32().min(0.05));
-        if self.at_rest() {
-            self.position = self.target;
-            self.velocity = 0.;
-            self.last_time = None;
-            return false;
-        }
-        if dt > 0. {
-            let k = 380.0_f32;
-            let c = 38.0_f32;
-            let mut rem = dt;
-            let sub = 1. / 240.;
-            while rem > 0. {
-                let h = rem.min(sub);
-                let acc = -k * (self.position - self.target) - c * self.velocity;
-                self.velocity += acc * h;
-                self.position += self.velocity * h;
-                rem -= h;
-            }
-            if (self.position - self.target).abs() < 0.25 && self.velocity.abs() < 1.0 {
-                self.position = self.target;
-                self.velocity = 0.;
-                self.last_time = None;
-                return false;
-            }
-        }
-        true
-    }
-}
-
-fn elastic(value: f32, min: f32, max: f32, span: f32) -> f32 {
-    let span = span.max(120.);
-    if value < min {
-        let over = min - value;
-        min - (over * span * 0.55) / (over + span * 0.55)
-    } else if value > max {
-        let over = value - max;
-        max + (over * span * 0.55) / (over + span * 0.55)
-    } else {
-        value
+        let target = self.target;
+        self.spring
+            .step(DragSpring::STANDARD, now, target, self.dragging, false)
     }
 }
 
@@ -149,7 +104,7 @@ pub fn swipe_row(
                     let desired_target = sign * state.offset;
                     if !phys.dragging && (phys.target - desired_target).abs() > 0.5 {
                         phys.target = desired_target;
-                        phys.last_time = Some(now);
+                        phys.spring.last_time = Some(now);
                     }
                 }
                 if phys.step(now) {
@@ -159,7 +114,7 @@ pub fn swipe_row(
                     state.open = state.offset.abs() > 0.5;
                 }
             }
-            let shown = phys_rc.borrow().position;
+            let shown = phys_rc.borrow().spring.position;
             let exposed = shown * sign;
             let mut activated = None;
 
@@ -236,7 +191,7 @@ pub fn swipe_row(
                 state.close();
                 let mut phys = phys_rc.borrow_mut();
                 phys.target = 0.;
-                phys.last_time = Some(now);
+                phys.spring.last_time = Some(now);
                 ui.request_animation_frame();
             }
             activated
@@ -342,9 +297,9 @@ impl Widget for SwipeFaceWidget {
         phys.start_x = ev.position.x as f32;
         phys.start_y = ev.position.y as f32;
         phys.last_x = phys.start_x;
-        phys.start_pos = phys.position;
+        phys.start_pos = phys.spring.position;
         phys.last_move_time = Some(cx.now());
-        phys.velocity = 0.;
+        phys.spring.velocity = 0.;
         phys.locked_horizontal = false;
         phys.dragging = false;
     }
@@ -365,9 +320,9 @@ impl Widget for SwipeFaceWidget {
                 phys.start_x = ev.position.x as f32;
                 phys.start_y = ev.position.y as f32;
                 phys.last_x = phys.start_x;
-                phys.start_pos = phys.position;
+                phys.start_pos = phys.spring.position;
                 phys.last_move_time = Some(now);
-                phys.velocity = 0.;
+                phys.spring.velocity = 0.;
                 phys.locked_horizontal = false;
                 phys.dragging = false;
                 EventResult::HANDLED
@@ -399,12 +354,13 @@ impl Widget for SwipeFaceWidget {
                 if let Some(prev_t) = phys.last_move_time {
                     let dt = now.saturating_sub(prev_t).as_secs_f32();
                     if dt > 1e-4 {
-                        phys.velocity = (x - phys.last_x) / dt;
+                        phys.spring.velocity = (x - phys.last_x) / dt;
                     }
                 }
                 phys.last_x = x;
                 phys.last_move_time = Some(now);
-                phys.position = elastic(phys.start_pos + dx, self.min_x, self.max_x, phys.width);
+                phys.spring.position =
+                    elastic(phys.start_pos + dx, self.min_x, self.max_x, phys.width);
                 EventResult::REBUILD
             }
             PointerPhase::Up if phys.pointer == Some(ev.properties.id) => {
@@ -418,8 +374,8 @@ impl Widget for SwipeFaceWidget {
                 let stale = phys
                     .last_move_time
                     .is_none_or(|t| now.saturating_sub(t) > STALE_VELOCITY);
-                let v = if stale { 0. } else { phys.velocity };
-                let projected = (phys.position + v * 0.499).clamp(self.min_x, self.max_x);
+                let v = if stale { 0. } else { phys.spring.velocity };
+                let projected = (phys.spring.position + v * 0.499).clamp(self.min_x, self.max_x);
                 let mut best = self.snaps[0];
                 let mut best_dist = (projected - best).abs();
                 for &s in &self.snaps[1..] {
@@ -431,8 +387,8 @@ impl Widget for SwipeFaceWidget {
                 }
                 phys.target = best;
                 phys.pending_target = Some(best);
-                phys.velocity = v;
-                phys.last_time = Some(now);
+                phys.spring.velocity = v;
+                phys.spring.last_time = Some(now);
                 EventResult::REBUILD
             }
             PointerPhase::Cancel if phys.pointer == Some(ev.properties.id) => {
@@ -441,8 +397,8 @@ impl Widget for SwipeFaceWidget {
                 phys.locked_horizontal = false;
                 phys.target = phys.start_pos;
                 phys.pending_target = Some(phys.start_pos);
-                phys.velocity = 0.;
-                phys.last_time = Some(now);
+                phys.spring.velocity = 0.;
+                phys.spring.last_time = Some(now);
                 EventResult::REBUILD
             }
             _ => EventResult::IGNORED,

@@ -1305,35 +1305,20 @@ impl WidgetSpec for Button<'_> {
 /// Declare a themed button.
 #[inline]
 pub fn button<'t>(label: impl Into<Cow<'t, str>>) -> Button<'t> {
-    Button {
-        key: None,
-        label: label.into(),
-        aria_label: None,
-        aria_value: None,
-        aria_shortcut: None,
-        tooltip: None,
-        tooltip_immediate: false,
-        tooltip_bounds: None,
-        semantics: ButtonSemantics::default(),
-        icon_source: None,
-        icon_size: 15.,
-        variant: ButtonVariant::Standard,
-        style: BoxStyle::default(),
-        style_animation: None,
-        font_size: None,
-        text_color: None,
-        focus_ring_offset: 0.5,
-        focus_ring_color: Color::Focus,
-        weight: 500,
-    }
+    new_button(label.into(), ButtonVariant::Standard)
 }
 
 /// Declare an unstyled button container (render children via `.show_children(ui, |ui| ...)`).
 #[inline]
 pub fn button_base<'t>(accessible_label: impl Into<Cow<'t, str>>) -> Button<'t> {
+    new_button(accessible_label.into(), ButtonVariant::CustomBase)
+}
+
+#[inline]
+fn new_button(label: Cow<'_, str>, variant: ButtonVariant) -> Button<'_> {
     Button {
         key: None,
-        label: accessible_label.into(),
+        label,
         aria_label: None,
         aria_value: None,
         aria_shortcut: None,
@@ -1343,7 +1328,7 @@ pub fn button_base<'t>(accessible_label: impl Into<Cow<'t, str>>) -> Button<'t> 
         semantics: ButtonSemantics::default(),
         icon_source: None,
         icon_size: 15.,
-        variant: ButtonVariant::CustomBase,
+        variant,
         style: BoxStyle::default(),
         style_animation: None,
         font_size: None,

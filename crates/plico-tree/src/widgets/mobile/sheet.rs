@@ -5,18 +5,18 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use kurbo::{Affine, Rect as KurboRect};
-use peniko::Fill;
 use plico::{Align, Color, Justify, Position};
 use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, PointerType, SemanticNode, SemanticRole, UiEvent,
+    PointerButton, PointerPhase, PointerType, SemanticNode, SemanticRole, UiEvent,
     platform::event::PointerId,
 };
 
 pub use plico::widgets::mobile::{ActionSheetOptions, SheetAction, SheetOptions};
 
+use super::overlay::{ModalOverlay, PanelOrigin};
+use super::spring::DragSpring;
 use super::{CloseModalFlag, is_cupertino, resolve_look, with_look};
-use crate::style::{FlexDirection, resolve_color};
+use crate::style::FlexDirection;
 use crate::widgets::{button_base, column, text};
 use crate::{
     AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Presentation,
@@ -28,12 +28,10 @@ const STALE_VELOCITY: Duration = Duration::from_millis(50);
 
 struct SheetPhysics {
     /// Top Y coordinate of the sheet in viewport pixels.
-    top: f32,
-    velocity: f32,
+    spring: DragSpring,
     target_top: f32,
     detent_index: usize,
     last_vh: f32,
-    last_time: Option<Duration>,
     dragging: bool,
     pointer: Option<PointerId>,
     start_x: f32,
@@ -49,12 +47,10 @@ struct SheetPhysics {
 impl Default for SheetPhysics {
     fn default() -> Self {
         Self {
-            top: 800.,
-            velocity: 0.,
+            spring: DragSpring::new(800.),
             target_top: 800.,
             detent_index: 0,
             last_vh: 800.,
-            last_time: None,
             dragging: false,
             pointer: None,
             start_x: 0.,
@@ -70,51 +66,15 @@ impl Default for SheetPhysics {
 }
 
 impl SheetPhysics {
-    fn at_rest(&self) -> bool {
-        !self.dragging && (self.top - self.target_top).abs() < 0.25 && self.velocity.abs() < 1.0
-    }
-
     fn step(&mut self, now: Duration, reduce_motion: bool) -> bool {
-        if self.dragging {
-            self.last_time = Some(now);
-            return false;
-        }
-        if reduce_motion {
-            self.top = self.target_top;
-            self.velocity = 0.;
-            self.last_time = None;
-            return false;
-        }
-        let dt = self
-            .last_time
-            .replace(now)
-            .map_or(0., |prev| now.saturating_sub(prev).as_secs_f32().min(0.05));
-        if self.at_rest() {
-            self.top = self.target_top;
-            self.velocity = 0.;
-            self.last_time = None;
-            return false;
-        }
-        if dt > 0. {
-            let k = 380.0_f32;
-            let c = 38.0_f32;
-            let mut rem = dt;
-            let sub = 1. / 240.;
-            while rem > 0. {
-                let h = rem.min(sub);
-                let acc = -k * (self.top - self.target_top) - c * self.velocity;
-                self.velocity += acc * h;
-                self.top += self.velocity * h;
-                rem -= h;
-            }
-            if (self.top - self.target_top).abs() < 0.25 && self.velocity.abs() < 1.0 {
-                self.top = self.target_top;
-                self.velocity = 0.;
-                self.last_time = None;
-                return false;
-            }
-        }
-        true
+        let target = self.target_top;
+        self.spring.step(
+            DragSpring::STANDARD,
+            now,
+            target,
+            self.dragging,
+            reduce_motion,
+        )
     }
 }
 
@@ -154,18 +114,18 @@ pub fn sheet(
                 let mut phys = phys_rc.borrow_mut();
                 if *open && !phys.was_open {
                     phys.detent_index = 0;
-                    phys.top = vh;
+                    phys.spring.position = vh;
                     phys.target_top = tops[0];
-                    phys.velocity = 0.;
-                    phys.last_time = Some(now);
+                    phys.spring.velocity = 0.;
+                    phys.spring.last_time = Some(now);
                     phys.dismiss_requested = false;
                 } else if !*open && phys.was_open {
                     phys.target_top = vh;
-                    phys.last_time = Some(now);
+                    phys.spring.last_time = Some(now);
                 } else if *open && (phys.last_vh - vh).abs() > 0.5 && !phys.dragging {
                     let idx = phys.detent_index.min(tops.len() - 1);
                     phys.target_top = tops[idx];
-                    phys.last_time = Some(now);
+                    phys.spring.last_time = Some(now);
                 }
                 phys.last_vh = vh;
                 phys.was_open = *open;
@@ -176,7 +136,7 @@ pub fn sheet(
                         *open = false;
                         phys.was_open = false;
                         phys.target_top = vh;
-                        phys.last_time = Some(now);
+                        phys.spring.last_time = Some(now);
                     }
                 }
 
@@ -184,23 +144,19 @@ pub fn sheet(
                     ui.request_animation_frame();
                 }
 
-                *open || phys.top < vh - 0.5
+                *open || phys.spring.position < vh - 0.5
             };
 
             if !visible {
                 return;
             }
 
-            let current_top = phys_rc.borrow().top;
+            let current_top = phys_rc.borrow().spring.position;
             let max_height = (vh - tops.iter().copied().fold(vh, f32::min)).max(120.);
             let scrim_alpha = (1. - (current_top / vh.max(1.)).clamp(0., 1.)) * 0.4;
 
-            let (overlay_id, dismissed_by_overlay) = ui.widget(SheetOverlaySpec {
-                vw,
-                vh,
-                scrim_alpha,
-                no_dismiss,
-            });
+            let (overlay_id, dismissed_by_overlay) = ui.widget(ModalOverlay::new([vw, vh], scrim_alpha, no_dismiss,
+                SheetOrigin));
             ui.with_parent(overlay_id, |ui| {
                 let (panel_id, ()) = ui.widget(SheetPanelSpec {
                     label: label.to_owned(),
@@ -235,7 +191,7 @@ pub fn sheet(
                 phys.pointer = None;
                 phys.locked_vertical = false;
                 phys.target_top = vh;
-                phys.last_time = Some(now);
+                phys.spring.last_time = Some(now);
                 ui.request_animation_frame();
                 ui.request_rebuild();
             }
@@ -264,12 +220,8 @@ pub fn action_sheet(
     let mut chosen: Option<usize> = None;
     let mut close_requested = false;
 
-    let (overlay_id, dismissed_by_overlay) = ui.widget(SheetOverlaySpec {
-        vw,
-        vh,
-        scrim_alpha: 0.4,
-        no_dismiss: false,
-    });
+    let (overlay_id, dismissed_by_overlay) =
+        ui.widget(ModalOverlay::new([vw, vh], 0.4, false, SheetOrigin));
     ui.with_parent(overlay_id, |ui| {
         let (panel_id, ()) = ui.widget(ActionSheetPanelSpec {
             label: title.to_owned(),
@@ -330,134 +282,18 @@ pub fn action_sheet(
     chosen
 }
 
-struct SheetOverlaySpec {
-    vw: f32,
-    vh: f32,
-    scrim_alpha: f32,
-    no_dismiss: bool,
-}
+#[derive(Clone, Copy)]
+struct SheetOrigin;
 
-struct SheetOverlayWidget {
-    vw: f32,
-    vh: f32,
-    scrim_alpha: f32,
-    no_dismiss: bool,
-    dismissed: bool,
-}
-
-impl WidgetSpec for SheetOverlaySpec {
-    type Widget = SheetOverlayWidget;
-    type Response = bool;
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            SheetOverlayWidget {
-                vw: self.vw,
-                vh: self.vh,
-                scrim_alpha: self.scrim_alpha,
-                no_dismiss: self.no_dismiss,
-                dismissed: false,
-            },
-            false,
-        )
+impl PanelOrigin for SheetOrigin {
+    fn origin(self, panel: &dyn Widget, viewport: Size, size: Size) -> crate::Point {
+        let y = if panel.as_any().is::<ActionSheetPanelWidget>() {
+            (viewport.height - size.height).max(0.)
+        } else {
+            0.
+        };
+        crate::Point::new(0., y)
     }
-
-    fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        if (w.vw - self.vw).abs() > 0.5 || (w.vh - self.vh).abs() > 0.5 {
-            w.vw = self.vw;
-            w.vh = self.vh;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        if (w.scrim_alpha - self.scrim_alpha).abs() > 1e-3 {
-            w.scrim_alpha = self.scrim_alpha;
-            dirty |= DirtyFlags::PAINT;
-        }
-        w.no_dismiss = self.no_dismiss;
-        (dirty, std::mem::take(&mut w.dismissed))
-    }
-}
-
-impl Widget for SheetOverlayWidget {
-    fn is_overlay(&self) -> bool {
-        true
-    }
-
-    fn is_modal(&self) -> bool {
-        true
-    }
-
-    fn wants_window_keys(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, _constraints: BoxConstraints) -> Size {
-        let size = Size::new(self.vw, self.vh);
-        let child_constraints = BoxConstraints::loose(size);
-        for child in cx.children() {
-            let child_size = cx.layout_child(child, child_constraints);
-            let is_action_panel = cx
-                .tree
-                .pod(child)
-                .widget
-                .as_deref()
-                .is_some_and(|w| w.as_any().is::<ActionSheetPanelWidget>());
-            let y = if is_action_panel {
-                (self.vh - child_size.height).max(0.)
-            } else {
-                0.
-            };
-            cx.tree.set_child_origin(child, crate::Point::new(0., y));
-        }
-        size
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        let scrim =
-            resolve_color(cx.theme(), Color::Literal(0x000000)).multiply_alpha(self.scrim_alpha);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            scrim,
-            None,
-            &KurboRect::new(0., 0., f64::from(self.vw), f64::from(self.vh)),
-        );
-        cx.paint_children(scene);
-    }
-
-    fn on_event(&mut self, _cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        match event {
-            UiEvent::Pointer(ev)
-                if ev.phase == PointerPhase::Down && ev.button == Some(PointerButton::Primary) =>
-            {
-                if !self.no_dismiss {
-                    self.dismissed = true;
-                    EventResult::REBUILD
-                } else {
-                    EventResult::HANDLED
-                }
-            }
-            UiEvent::Key(ev) if ev.phase == KeyPhase::Down && ev.key == "Escape" => {
-                if !self.no_dismiss {
-                    self.dismissed = true;
-                    EventResult::REBUILD
-                } else {
-                    EventResult::HANDLED
-                }
-            }
-            _ => EventResult::IGNORED,
-        }
-    }
-
-    fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Group;
-    }
-
-    crate::impl_widget_any!();
 }
 
 struct SheetPanelSpec {
@@ -569,9 +405,9 @@ impl Widget for SheetPanelWidget {
         phys.start_x = ev.position.x as f32;
         phys.start_y = ev.position.y as f32;
         phys.last_y = phys.start_y;
-        phys.start_top = phys.top;
+        phys.start_top = phys.spring.position;
         phys.last_move_time = Some(cx.now());
-        phys.velocity = 0.;
+        phys.spring.velocity = 0.;
         phys.locked_vertical = false;
         phys.dragging = false;
     }
@@ -590,9 +426,9 @@ impl Widget for SheetPanelWidget {
                 phys.start_x = ev.position.x as f32;
                 phys.start_y = ev.position.y as f32;
                 phys.last_y = phys.start_y;
-                phys.start_top = phys.top;
+                phys.start_top = phys.spring.position;
                 phys.last_move_time = Some(now);
-                phys.velocity = 0.;
+                phys.spring.velocity = 0.;
                 phys.locked_vertical = false;
                 phys.dragging = true;
                 EventResult::HANDLED
@@ -622,12 +458,12 @@ impl Widget for SheetPanelWidget {
                 if let Some(prev_t) = phys.last_move_time {
                     let dt = now.saturating_sub(prev_t).as_secs_f32();
                     if dt > 1e-4 {
-                        phys.velocity = (y - phys.last_y) / dt;
+                        phys.spring.velocity = (y - phys.last_y) / dt;
                     }
                 }
                 phys.last_y = y;
                 phys.last_move_time = Some(now);
-                phys.top = (phys.start_top + dy).clamp(min_top, self.vh);
+                phys.spring.position = (phys.start_top + dy).clamp(min_top, self.vh);
                 EventResult::REBUILD
             }
             PointerPhase::Up if phys.pointer == Some(ev.properties.id) => {
@@ -641,8 +477,8 @@ impl Widget for SheetPanelWidget {
                 let stale = phys
                     .last_move_time
                     .is_none_or(|t| now.saturating_sub(t) > STALE_VELOCITY);
-                let v = if stale { 0. } else { phys.velocity };
-                let projected = phys.top + v * 0.25;
+                let v = if stale { 0. } else { phys.spring.velocity };
+                let projected = phys.spring.position + v * 0.25;
                 let lowest_detent = self.tops.iter().copied().fold(0.0_f32, f32::max);
                 if !self.no_dismiss && projected > (lowest_detent + self.vh) * 0.5 {
                     phys.dismiss_requested = true;
@@ -660,8 +496,8 @@ impl Widget for SheetPanelWidget {
                     phys.detent_index = best_i;
                     phys.target_top = self.tops[best_i];
                 }
-                phys.velocity = v;
-                phys.last_time = Some(now);
+                phys.spring.velocity = v;
+                phys.spring.last_time = Some(now);
                 EventResult::REBUILD
             }
             PointerPhase::Cancel if phys.pointer == Some(ev.properties.id) => {
@@ -670,8 +506,8 @@ impl Widget for SheetPanelWidget {
                 phys.locked_vertical = false;
                 let idx = phys.detent_index.min(self.tops.len() - 1);
                 phys.target_top = self.tops[idx];
-                phys.velocity = 0.;
-                phys.last_time = Some(now);
+                phys.spring.velocity = 0.;
+                phys.spring.last_time = Some(now);
                 EventResult::REBUILD
             }
             _ => EventResult::IGNORED,

@@ -733,30 +733,7 @@ impl BoxBuilder {
 
     /// Submit an empty box (no `|_| {}` closure needed!).
     pub fn show(self, ui: &mut Ui<'_>) -> Response {
-        let (id, resp) = ui.widget(Flex {
-            key: self.key,
-            direction: FlexDirection::Column,
-            style: self.style,
-            style_animation: None,
-            presentation: Presentation::default(),
-            animated_placement: false,
-            grid_cell: None,
-            grid_area: None,
-            grid_column_span: None,
-            basis: None,
-            align_self: None,
-            semantics: None,
-            selectable: false,
-            font_size: None,
-            text_color: None,
-            copy_provider: None,
-            tooltip: None,
-            context_focusable: None,
-            track_hover: false,
-            sticky_header: None,
-            snap_align: None,
-            toggle_group_equal: None,
-        });
+        let (id, resp) = ui.widget(self.into_flex());
         ui.tree.text_selection.set_scope(id, false);
         resp
     }
@@ -767,35 +744,18 @@ impl BoxBuilder {
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> InnerResponse<R> {
-        let (id, response, inner) = ui.container(
-            Flex {
-                key: self.key,
-                direction: FlexDirection::Column,
-                style: self.style,
-                style_animation: None,
-                presentation: Presentation::default(),
-                animated_placement: false,
-                grid_cell: None,
-                grid_area: None,
-                grid_column_span: None,
-                basis: None,
-                align_self: None,
-                semantics: None,
-                selectable: false,
-                font_size: None,
-                text_color: None,
-                copy_provider: None,
-                tooltip: None,
-                context_focusable: None,
-                track_hover: false,
-                sticky_header: None,
-                snap_align: None,
-                toggle_group_equal: None,
-            },
-            children,
-        );
+        let (id, response, inner) = ui.container(self.into_flex(), children);
         ui.tree.text_selection.set_scope(id, false);
         InnerResponse { inner, response }
+    }
+
+    #[inline]
+    fn into_flex(self) -> Flex {
+        Flex {
+            key: self.key,
+            style: self.style,
+            ..column()
+        }
     }
 }
 

@@ -11,6 +11,7 @@ use plico_renderer::{
     platform::event::PointerId,
 };
 
+use super::spring::{DragSpring, elastic};
 use crate::style::FlexDirection;
 use crate::widgets::{column, row};
 use crate::{
@@ -23,12 +24,10 @@ const STALE_VELOCITY: Duration = Duration::from_millis(50);
 
 struct PagerPhysics {
     /// Current horizontal offset in pixels (negative for later pages: `-index * width`).
-    offset: f32,
-    velocity: f32,
+    spring: DragSpring,
     target_page: usize,
     pending_page: Option<usize>,
     last_width: f32,
-    last_time: Option<Duration>,
     dragging: bool,
     pointer: Option<PointerId>,
     start_x: f32,
@@ -42,12 +41,10 @@ struct PagerPhysics {
 impl Default for PagerPhysics {
     fn default() -> Self {
         Self {
-            offset: 0.,
-            velocity: 0.,
+            spring: DragSpring::new(0.),
             target_page: 0,
             pending_page: None,
             last_width: 0.,
-            last_time: None,
             dragging: false,
             pointer: None,
             start_x: 0.,
@@ -65,67 +62,15 @@ impl PagerPhysics {
         -(self.target_page as f32) * self.last_width
     }
 
-    fn at_rest(&self) -> bool {
-        !self.dragging
-            && (self.offset - self.target_offset()).abs() < 0.25
-            && self.velocity.abs() < 1.0
-    }
-
     fn step(&mut self, now: Duration, reduce_motion: bool) -> bool {
-        if self.dragging {
-            self.last_time = Some(now);
-            return false;
-        }
         let target = self.target_offset();
-        if reduce_motion {
-            self.offset = target;
-            self.velocity = 0.;
-            self.last_time = None;
-            return false;
-        }
-        let dt = self
-            .last_time
-            .replace(now)
-            .map_or(0., |prev| now.saturating_sub(prev).as_secs_f32().min(0.05));
-        if self.at_rest() {
-            self.offset = target;
-            self.velocity = 0.;
-            self.last_time = None;
-            return false;
-        }
-        if dt > 0. {
-            let k = 380.0_f32;
-            let c = 38.0_f32;
-            let mut rem = dt;
-            let sub = 1. / 240.;
-            while rem > 0. {
-                let h = rem.min(sub);
-                let acc = -k * (self.offset - target) - c * self.velocity;
-                self.velocity += acc * h;
-                self.offset += self.velocity * h;
-                rem -= h;
-            }
-            if (self.offset - target).abs() < 0.25 && self.velocity.abs() < 1.0 {
-                self.offset = target;
-                self.velocity = 0.;
-                self.last_time = None;
-                return false;
-            }
-        }
-        true
-    }
-}
-
-fn elastic(value: f32, min: f32, max: f32, span: f32) -> f32 {
-    let span = span.max(120.);
-    if value < min {
-        let over = min - value;
-        min - (over * span * 0.55) / (over + span * 0.55)
-    } else if value > max {
-        let over = value - max;
-        max + (over * span * 0.55) / (over + span * 0.55)
-    } else {
-        value
+        self.spring.step(
+            DragSpring::STANDARD,
+            now,
+            target,
+            self.dragging,
+            reduce_motion,
+        )
     }
 }
 
@@ -158,12 +103,12 @@ pub fn page_view(
                     phys.target_page = clamped;
                 } else if !phys.dragging && phys.target_page != *selected {
                     phys.target_page = *selected;
-                    phys.last_time = Some(now);
+                    phys.spring.last_time = Some(now);
                 }
                 if phys.step(now, reduce_motion) {
                     ui.request_animation_frame();
                 }
-                (phys.offset, phys.last_width)
+                (phys.spring.position, phys.last_width)
             };
 
             let active = *selected;
@@ -267,7 +212,7 @@ impl Widget for PagerWidget {
             if (phys.last_width - size.width).abs() > 0.5 && size.width > 0. {
                 phys.last_width = size.width;
                 if !phys.dragging {
-                    phys.offset = -(phys.target_page as f32) * size.width;
+                    phys.spring.position = -(phys.target_page as f32) * size.width;
                 }
             }
         }
@@ -306,9 +251,9 @@ impl Widget for PagerWidget {
         phys.start_x = ev.position.x as f32;
         phys.start_y = ev.position.y as f32;
         phys.last_x = phys.start_x;
-        phys.start_offset = phys.offset;
+        phys.start_offset = phys.spring.position;
         phys.last_move_time = Some(cx.now());
-        phys.velocity = 0.;
+        phys.spring.velocity = 0.;
         phys.locked_horizontal = false;
         phys.dragging = false;
     }
@@ -328,9 +273,9 @@ impl Widget for PagerWidget {
                 phys.start_x = ev.position.x as f32;
                 phys.start_y = ev.position.y as f32;
                 phys.last_x = phys.start_x;
-                phys.start_offset = phys.offset;
+                phys.start_offset = phys.spring.position;
                 phys.last_move_time = Some(now);
-                phys.velocity = 0.;
+                phys.spring.velocity = 0.;
                 phys.locked_horizontal = false;
                 phys.dragging = true;
                 EventResult::HANDLED
@@ -358,12 +303,12 @@ impl Widget for PagerWidget {
                 if let Some(prev_t) = phys.last_move_time {
                     let dt = now.saturating_sub(prev_t).as_secs_f32();
                     if dt > 1e-4 {
-                        phys.velocity = (x - phys.last_x) / dt;
+                        phys.spring.velocity = (x - phys.last_x) / dt;
                     }
                 }
                 phys.last_x = x;
                 phys.last_move_time = Some(now);
-                phys.offset = elastic(phys.start_offset + dx, min_offset, 0., width);
+                phys.spring.position = elastic(phys.start_offset + dx, min_offset, 0., width);
                 EventResult::REBUILD
             }
             PointerPhase::Up if phys.pointer == Some(ev.properties.id) => {
@@ -377,8 +322,8 @@ impl Widget for PagerWidget {
                 let stale = phys
                     .last_move_time
                     .is_none_or(|t| now.saturating_sub(t) > STALE_VELOCITY);
-                let v = if stale { 0. } else { phys.velocity };
-                let projected = phys.offset + v * 0.3;
+                let v = if stale { 0. } else { phys.spring.velocity };
+                let projected = phys.spring.position + v * 0.3;
                 let current_page = phys.target_page;
                 let desired = ((-projected / width).round() as isize).clamp(
                     (current_page as isize - 1).max(0),
@@ -386,16 +331,16 @@ impl Widget for PagerWidget {
                 ) as usize;
                 phys.target_page = desired;
                 phys.pending_page = Some(desired);
-                phys.velocity = v;
-                phys.last_time = Some(now);
+                phys.spring.velocity = v;
+                phys.spring.last_time = Some(now);
                 EventResult::REBUILD
             }
             PointerPhase::Cancel if phys.pointer == Some(ev.properties.id) => {
                 phys.pointer = None;
                 phys.dragging = false;
                 phys.locked_horizontal = false;
-                phys.velocity = 0.;
-                phys.last_time = Some(now);
+                phys.spring.velocity = 0.;
+                phys.spring.last_time = Some(now);
                 EventResult::REBUILD
             }
             _ => EventResult::IGNORED,

@@ -586,20 +586,7 @@ impl WidgetSpec for Toggle<'_> {
 /// Declare a controlled switch.
 #[inline]
 pub fn switch<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut bool) -> Toggle<'t> {
-    Toggle {
-        kind: ToggleKind::Switch,
-        key: None,
-        label: label.into(),
-        value: value.into(),
-        disabled: false,
-        read_only: false,
-        font_size: None,
-        gap: None,
-        direction: None,
-        indicator_only: false,
-        now: Duration::ZERO,
-        size: [Length::Auto; 2],
-    }
+    new_toggle(ToggleKind::Switch, label.into(), value.into())
 }
 
 /// Declare a controlled checkbox.
@@ -608,11 +595,16 @@ pub fn checkbox<'t>(
     label: impl Into<Cow<'t, str>>,
     value: impl Into<CheckboxValue<'t>>,
 ) -> Toggle<'t> {
+    new_toggle(ToggleKind::Checkbox, label.into(), value.into())
+}
+
+#[inline]
+fn new_toggle<'t>(kind: ToggleKind, label: Cow<'t, str>, value: CheckboxValue<'t>) -> Toggle<'t> {
     Toggle {
-        kind: ToggleKind::Checkbox,
+        kind,
         key: None,
-        label: label.into(),
-        value: value.into(),
+        label,
+        value,
         disabled: false,
         read_only: false,
         font_size: None,

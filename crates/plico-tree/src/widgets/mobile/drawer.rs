@@ -4,18 +4,18 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use kurbo::{Affine, Rect as KurboRect};
-use peniko::Fill;
 use plico::{Color, Position};
 use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, PointerType, SemanticNode, SemanticRole, UiEvent,
+    PointerButton, PointerPhase, PointerType, SemanticNode, SemanticRole, UiEvent,
     platform::event::PointerId,
 };
 
 pub use plico::widgets::mobile::DrawerOptions;
 
 use super::CloseModalFlag;
-use crate::style::{FlexDirection, resolve_color};
+use super::overlay::{ModalOverlay, PanelOrigin};
+use super::spring::DragSpring;
+use crate::style::FlexDirection;
 use crate::widgets::column;
 use crate::{
     AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Presentation,
@@ -28,10 +28,8 @@ const STALE_VELOCITY: Duration = Duration::from_millis(50);
 
 struct DrawerPhysics {
     /// Progress offset in pixels along the closing direction: 0 = fully open, width = fully closed.
-    offset: f32,
-    velocity: f32,
+    spring: DragSpring,
     target: f32,
-    last_time: Option<Duration>,
     dragging: bool,
     pointer: Option<PointerId>,
     start_x: f32,
@@ -48,10 +46,8 @@ struct DrawerPhysics {
 impl Default for DrawerPhysics {
     fn default() -> Self {
         Self {
-            offset: DEFAULT_WIDTH,
-            velocity: 0.,
+            spring: DragSpring::new(DEFAULT_WIDTH),
             target: DEFAULT_WIDTH,
-            last_time: None,
             dragging: false,
             pointer: None,
             start_x: 0.,
@@ -68,51 +64,15 @@ impl Default for DrawerPhysics {
 }
 
 impl DrawerPhysics {
-    fn at_rest(&self) -> bool {
-        !self.dragging && (self.offset - self.target).abs() < 0.25 && self.velocity.abs() < 1.0
-    }
-
     fn step(&mut self, now: Duration, reduce_motion: bool) -> bool {
-        if self.dragging {
-            self.last_time = Some(now);
-            return false;
-        }
-        if reduce_motion {
-            self.offset = self.target;
-            self.velocity = 0.;
-            self.last_time = None;
-            return false;
-        }
-        let dt = self
-            .last_time
-            .replace(now)
-            .map_or(0., |prev| now.saturating_sub(prev).as_secs_f32().min(0.05));
-        if self.at_rest() {
-            self.offset = self.target;
-            self.velocity = 0.;
-            self.last_time = None;
-            return false;
-        }
-        if dt > 0. {
-            let k = 220.0_f32;
-            let c = 29.0_f32;
-            let mut rem = dt;
-            let sub = 1. / 240.;
-            while rem > 0. {
-                let h = rem.min(sub);
-                let acc = -k * (self.offset - self.target) - c * self.velocity;
-                self.velocity += acc * h;
-                self.offset += self.velocity * h;
-                rem -= h;
-            }
-            if (self.offset - self.target).abs() < 0.25 && self.velocity.abs() < 1.0 {
-                self.offset = self.target;
-                self.velocity = 0.;
-                self.last_time = None;
-                return false;
-            }
-        }
-        true
+        let target = self.target;
+        self.spring.step(
+            DragSpring::DRAWER,
+            now,
+            target,
+            self.dragging,
+            reduce_motion,
+        )
     }
 }
 
@@ -140,14 +100,14 @@ pub fn drawer(
                 let mut phys = phys_rc.borrow_mut();
                 phys.width = width;
                 if *open && !phys.was_open {
-                    phys.offset = width;
+                    phys.spring.position = width;
                     phys.target = 0.;
-                    phys.velocity = 0.;
-                    phys.last_time = Some(now);
+                    phys.spring.velocity = 0.;
+                    phys.spring.last_time = Some(now);
                     phys.dismiss_requested = false;
                 } else if !*open && phys.was_open {
                     phys.target = width;
-                    phys.last_time = Some(now);
+                    phys.spring.last_time = Some(now);
                 }
                 phys.was_open = *open;
 
@@ -156,31 +116,28 @@ pub fn drawer(
                     *open = false;
                     phys.was_open = false;
                     phys.target = width;
-                    phys.last_time = Some(now);
+                    phys.spring.last_time = Some(now);
                 }
 
                 if phys.step(now, reduce_motion) {
                     ui.request_animation_frame();
                 }
 
-                *open || phys.offset < width - 0.5
+                *open || phys.spring.position < width - 0.5
             };
 
             if !visible {
                 return;
             }
 
-            let offset = phys_rc.borrow().offset;
+            let offset = phys_rc.borrow().spring.position;
             let sign = if end { 1. } else { -1. };
             let tx = sign * offset;
             let scrim_alpha = (1. - (offset / width.max(1.)).clamp(0., 1.)) * 0.4;
             let base_left = if end { (vw - width).max(0.) } else { 0. };
 
-            let (overlay_id, dismissed_by_overlay) = ui.widget(DrawerOverlaySpec {
-                vw,
-                vh,
-                scrim_alpha,
-            });
+            let (overlay_id, dismissed_by_overlay) = ui.widget(ModalOverlay::new([vw, vh], scrim_alpha, false,
+                DrawerOrigin));
             ui.with_parent(overlay_id, |ui| {
                 let (panel_id, ()) = ui.widget(DrawerPanelSpec {
                     label: label.to_owned(),
@@ -213,7 +170,7 @@ pub fn drawer(
                 phys.pointer = None;
                 phys.locked_horizontal = false;
                 phys.target = width;
-                phys.last_time = Some(now);
+                phys.spring.last_time = Some(now);
                 ui.request_animation_frame();
                 ui.request_rebuild();
             }
@@ -221,119 +178,17 @@ pub fn drawer(
     );
 }
 
-struct DrawerOverlaySpec {
-    vw: f32,
-    vh: f32,
-    scrim_alpha: f32,
-}
+#[derive(Clone, Copy)]
+struct DrawerOrigin;
 
-struct DrawerOverlayWidget {
-    vw: f32,
-    vh: f32,
-    scrim_alpha: f32,
-    dismissed: bool,
-}
-
-impl WidgetSpec for DrawerOverlaySpec {
-    type Widget = DrawerOverlayWidget;
-    type Response = bool;
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            DrawerOverlayWidget {
-                vw: self.vw,
-                vh: self.vh,
-                scrim_alpha: self.scrim_alpha,
-                dismissed: false,
-            },
-            false,
-        )
+impl PanelOrigin for DrawerOrigin {
+    fn origin(self, panel: &dyn Widget, _: Size, _: Size) -> crate::Point {
+        let x = panel
+            .as_any()
+            .downcast_ref::<DrawerPanelWidget>()
+            .map_or(0., |p| p.base_left);
+        crate::Point::new(x, 0.)
     }
-
-    fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        if (w.vw - self.vw).abs() > 0.5 || (w.vh - self.vh).abs() > 0.5 {
-            w.vw = self.vw;
-            w.vh = self.vh;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        if (w.scrim_alpha - self.scrim_alpha).abs() > 1e-3 {
-            w.scrim_alpha = self.scrim_alpha;
-            dirty |= DirtyFlags::PAINT;
-        }
-        (dirty, std::mem::take(&mut w.dismissed))
-    }
-}
-
-impl Widget for DrawerOverlayWidget {
-    fn is_overlay(&self) -> bool {
-        true
-    }
-
-    fn is_modal(&self) -> bool {
-        true
-    }
-
-    fn wants_window_keys(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, _constraints: BoxConstraints) -> Size {
-        let size = Size::new(self.vw, self.vh);
-        let child_constraints = BoxConstraints::loose(size);
-        for child in cx.children() {
-            let child_size = cx.layout_child(child, child_constraints);
-            let x = cx
-                .tree
-                .pod(child)
-                .widget
-                .as_deref()
-                .and_then(|w| w.as_any().downcast_ref::<DrawerPanelWidget>())
-                .map_or(0., |p| p.base_left);
-            cx.tree.set_child_origin(child, crate::Point::new(x, 0.));
-            let _ = child_size;
-        }
-        size
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        let scrim =
-            resolve_color(cx.theme(), Color::Literal(0x000000)).multiply_alpha(self.scrim_alpha);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            scrim,
-            None,
-            &KurboRect::new(0., 0., f64::from(self.vw), f64::from(self.vh)),
-        );
-        cx.paint_children(scene);
-    }
-
-    fn on_event(&mut self, _cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        match event {
-            UiEvent::Pointer(ev)
-                if ev.phase == PointerPhase::Down && ev.button == Some(PointerButton::Primary) =>
-            {
-                self.dismissed = true;
-                EventResult::REBUILD
-            }
-            UiEvent::Key(ev) if ev.phase == KeyPhase::Down && ev.key == "Escape" => {
-                self.dismissed = true;
-                EventResult::REBUILD
-            }
-            _ => EventResult::IGNORED,
-        }
-    }
-
-    fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Group;
-    }
-
-    crate::impl_widget_any!();
 }
 
 struct DrawerPanelSpec {
@@ -441,9 +296,9 @@ impl Widget for DrawerPanelWidget {
         phys.start_x = ev.position.x as f32;
         phys.start_y = ev.position.y as f32;
         phys.last_x = phys.start_x;
-        phys.start_offset = phys.offset;
+        phys.start_offset = phys.spring.position;
         phys.last_move_time = Some(cx.now());
-        phys.velocity = 0.;
+        phys.spring.velocity = 0.;
         phys.locked_horizontal = false;
         phys.dragging = false;
     }
@@ -462,9 +317,9 @@ impl Widget for DrawerPanelWidget {
                 phys.start_x = ev.position.x as f32;
                 phys.start_y = ev.position.y as f32;
                 phys.last_x = phys.start_x;
-                phys.start_offset = phys.offset;
+                phys.start_offset = phys.spring.position;
                 phys.last_move_time = Some(now);
-                phys.velocity = 0.;
+                phys.spring.velocity = 0.;
                 phys.locked_horizontal = false;
                 phys.dragging = true;
                 EventResult::HANDLED
@@ -492,12 +347,12 @@ impl Widget for DrawerPanelWidget {
                 if let Some(prev_t) = phys.last_move_time {
                     let dt = now.saturating_sub(prev_t).as_secs_f32();
                     if dt > 1e-4 {
-                        phys.velocity = (x - phys.last_x) * sign / dt;
+                        phys.spring.velocity = (x - phys.last_x) * sign / dt;
                     }
                 }
                 phys.last_x = x;
                 phys.last_move_time = Some(now);
-                phys.offset = (phys.start_offset + dx * sign).clamp(0., self.width);
+                phys.spring.position = (phys.start_offset + dx * sign).clamp(0., self.width);
                 EventResult::REBUILD
             }
             PointerPhase::Up if phys.pointer == Some(ev.properties.id) => {
@@ -507,22 +362,22 @@ impl Widget for DrawerPanelWidget {
                 phys.locked_horizontal = false;
                 if !was_locked {
                     phys.target = 0.;
-                    phys.last_time = Some(now);
+                    phys.spring.last_time = Some(now);
                     return EventResult::REBUILD;
                 }
                 let stale = phys
                     .last_move_time
                     .is_none_or(|t| now.saturating_sub(t) > STALE_VELOCITY);
-                let v = if stale { 0. } else { phys.velocity };
-                let projected = phys.offset + v * 0.499;
+                let v = if stale { 0. } else { phys.spring.velocity };
+                let projected = phys.spring.position + v * 0.499;
                 if projected >= self.width * 0.5 {
                     phys.dismiss_requested = true;
                     phys.target = self.width;
                 } else {
                     phys.target = 0.;
                 }
-                phys.velocity = v;
-                phys.last_time = Some(now);
+                phys.spring.velocity = v;
+                phys.spring.last_time = Some(now);
                 EventResult::REBUILD
             }
             PointerPhase::Cancel if phys.pointer == Some(ev.properties.id) => {
@@ -530,8 +385,8 @@ impl Widget for DrawerPanelWidget {
                 phys.dragging = false;
                 phys.locked_horizontal = false;
                 phys.target = 0.;
-                phys.velocity = 0.;
-                phys.last_time = Some(now);
+                phys.spring.velocity = 0.;
+                phys.spring.last_time = Some(now);
                 EventResult::REBUILD
             }
             _ => EventResult::IGNORED,
