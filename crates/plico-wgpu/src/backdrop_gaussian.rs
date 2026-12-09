@@ -122,7 +122,7 @@ impl GaussianBackdrops {
 
     pub fn prepare_frame(
         &mut self,
-        reads: &std::collections::HashMap<plico_renderer::ShaderEffectId, Option<ReadKey>>,
+        reads: &rustc_hash::FxHashMap<plico_renderer::ShaderEffectId, Option<ReadKey>>,
         mut retained: Option<&mut Vec<usize>>,
     ) {
         self.carried.clear();

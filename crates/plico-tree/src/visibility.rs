@@ -1,5 +1,5 @@
 //! Visibility thresholds are resolved against committed scrollport and clip geometry.
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use kurbo::Rect;
 
@@ -7,7 +7,7 @@ use crate::{Edges, NodeId, tree::TreeInner, widgets::ScrollWidget};
 
 #[derive(Default)]
 pub(crate) struct Visibility {
-    by_node: HashMap<NodeId, Vec<Observation>>,
+    by_node: FxHashMap<NodeId, Vec<Observation>>,
 }
 
 struct Observation {

@@ -1,3 +1,4 @@
+use rustc_hash::FxHashMap;
 use std::collections::HashMap;
 
 use kurbo::Point;
@@ -35,7 +36,7 @@ struct Relations {
 #[derive(Default)]
 pub(crate) struct Accessibility {
     // The declaring scope owns the links. A memo hit retains its entire scope.
-    declarations: HashMap<NodeId, HashMap<NodeId, Relations>>,
+    declarations: FxHashMap<NodeId, FxHashMap<NodeId, Relations>>,
     control_by_caption: HashMap<NodeId, NodeId>,
     pressed: Option<(PointerId, NodeId, NodeId)>,
 }

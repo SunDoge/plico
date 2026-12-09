@@ -50,7 +50,7 @@ pub(crate) struct GlyphCache {
     measured_ink: ByteLru<u64, MeasuredInk>,
     glyph_scratch: Vec<Glyph>,
     font_bytes: usize,
-    sources: std::collections::HashMap<u64, (usize, usize)>,
+    sources: rustc_hash::FxHashMap<u64, (usize, usize)>,
 }
 impl Default for GlyphCache {
     fn default() -> Self {

@@ -1,6 +1,7 @@
 //! Hierarchical retained widget tree with O(1) steady-state reconciliation,
 //! true O(1) `memo`, Taffy + custom layout, hit-testing, focus, and Scene painting.
 
+use rustc_hash::FxHashMap;
 use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -259,13 +260,13 @@ pub(crate) struct TreeInner {
     pub(crate) first_duplicate: Option<(NodeId, Key, &'static str)>,
     pub(crate) svg_cache: plico_renderer::svg::SvgCache,
     pub(crate) layout_runs: usize,
-    measurements: HashMap<NodeId, crate::layout_measurements::LayoutMeasurements>,
+    measurements: FxHashMap<NodeId, crate::layout_measurements::LayoutMeasurements>,
     measuring: bool,
     deferred_placements: usize,
     placement_roots: HashSet<NodeId>,
     placement_visits: usize,
-    pub(crate) style_motions: HashMap<NodeId, crate::style_motion::StyleMotion>,
-    pub(crate) presentation_motions: HashMap<NodeId, crate::presentation::PlacementMotion>,
+    pub(crate) style_motions: FxHashMap<NodeId, crate::style_motion::StyleMotion>,
+    pub(crate) presentation_motions: FxHashMap<NodeId, crate::presentation::PlacementMotion>,
     pub(crate) animate_scroll: bool,
     wheel_motions: HashSet<NodeId>,
     pub(crate) layout_needs_rebuild: bool,
@@ -360,13 +361,13 @@ impl TreeInner {
             first_duplicate: None,
             svg_cache: Default::default(),
             layout_runs: 0,
-            measurements: HashMap::new(),
+            measurements: FxHashMap::default(),
             measuring: false,
             deferred_placements: 0,
             placement_roots: HashSet::new(),
             placement_visits: 0,
-            presentation_motions: HashMap::new(),
-            style_motions: HashMap::new(),
+            presentation_motions: FxHashMap::default(),
+            style_motions: FxHashMap::default(),
             animate_scroll: false,
             wheel_motions: HashSet::new(),
             layout_needs_rebuild: false,

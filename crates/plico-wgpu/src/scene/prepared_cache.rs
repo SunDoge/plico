@@ -1,13 +1,10 @@
 use super::PreparedScene;
 use plico_renderer::Scene;
 use rustc_hash::FxHashMap;
-use std::{
-    collections::{HashMap, HashSet},
-    rc::Rc,
-};
+use std::{collections::HashSet, rc::Rc};
 
 pub(super) type PreparedKey = ([u32; 2], [u64; 4], u8);
-type Index = HashMap<PreparedKey, Vec<Rc<PreparedScene>>>;
+type Index = FxHashMap<PreparedKey, Vec<Rc<PreparedScene>>>;
 type Snapshots = FxHashMap<(PreparedKey, usize), Rc<PreparedScene>>;
 const MAX_INDEXED_SCENES: usize = 128;
 

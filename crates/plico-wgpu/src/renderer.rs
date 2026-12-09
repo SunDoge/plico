@@ -384,7 +384,7 @@ pub struct Renderer {
     backdrop_prefilter: Option<crate::backdrop_prefilter::Prefilter>,
     backdrop_batch_prefilter: Option<crate::mipmap::MipGenerator<true>>,
     pub(crate) backdrop_gaussian: Option<crate::backdrop_gaussian::GaussianBackdrops>,
-    pub(crate) backdrop_read_keys: std::collections::HashMap<
+    pub(crate) backdrop_read_keys: rustc_hash::FxHashMap<
         plico_renderer::ShaderEffectId,
         Option<crate::backdrop_gaussian::ReadKey>,
     >,
