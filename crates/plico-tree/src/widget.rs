@@ -412,12 +412,12 @@ impl<'a> PaintCx<'a> {
             if self.rect.is_zero_area() {
                 return;
             }
-            let shape = corner_shape(
+            scene.push_box_clip(
+                Affine::IDENTITY,
                 self.rect,
                 CornerRadii::uniform(style.radius),
                 style.corner_smoothing,
             );
-            scene.push_clip_layer(Affine::IDENTITY, &shape);
         }
         self.paint_children(scene);
         if style.clip {
@@ -462,9 +462,10 @@ impl<'a> PaintCx<'a> {
                     std_dev: f64::from(shadow.blur.max(0.)) * 0.5,
                     corner_smoothing: style.corner_smoothing,
                 };
-                scene.draw_outer_box_shadow(
+                scene.draw_outer_rounded_box_shadow(
                     Affine::IDENTITY,
-                    &corner_shape(rect, radii, style.corner_smoothing),
+                    rect,
+                    style.radius,
                     srect,
                     brush,
                     profile,

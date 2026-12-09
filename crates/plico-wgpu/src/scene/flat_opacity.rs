@@ -83,7 +83,7 @@ mod tests {
     fn flat_opacity_matches_isolated_rectangles_and_keeps_overlapping_groups() {
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let mut isolated = pollster::block_on(Renderer::new()).unwrap();
-        isolated.force_isolated_opacity = true;
+        isolated.force_full_opacity_pass = true;
         let size = [48, 32];
         for (alpha, second_x, clip_x, expected_passes) in [
             (0.25, 17., 5., 0),
@@ -115,5 +115,43 @@ mod tests {
             assert_eq!(actual, expected, "opacity {alpha}");
             assert_eq!(renderer.batch_stats().layer_color_passes, expected_passes);
         }
+    }
+
+    #[test]
+    #[ignore = "requires a working wgpu adapter"]
+    fn overlapping_opacity_group_allocates_only_its_visible_ink() {
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        let size = [400, 320];
+        let bg = [0.; 4];
+        let mut scene = Scene::new();
+        scene.push_opacity_layer(0.5);
+        // Two overlapping fills require true group opacity, while most of the
+        // viewport is clear. The second fill must fully replace the first.
+        let outer = Rect::new(64., 32., 352., 208.);
+        let inner = Rect::new(86., 56., 304., 174.);
+        scene.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &outer);
+        scene.fill(Fill::NonZero, Affine::IDENTITY, Color::BLACK, None, &inner);
+        scene.pop_layer();
+        let actual = renderer.render_scene(&scene, size, bg, false).unwrap();
+        assert_eq!(renderer.batch_stats().layer_color_passes, 1);
+        // The padded texture remains tight on both axes.
+        let prepared = renderer.prepare_scene(&scene, size).unwrap();
+        let layer = &prepared.payloads.layers[0];
+        assert_eq!(layer.quad.rect, [63., 31., 304., 192.]);
+
+        let mut reference = pollster::block_on(Renderer::new()).unwrap();
+        reference.force_full_opacity_pass = true;
+        let expected = reference.render_scene(&scene, size, bg, false).unwrap();
+        let max_diff = actual
+            .iter()
+            .zip(&expected)
+            .map(|(actual, expected)| actual.abs_diff(*expected))
+            .max()
+            .unwrap();
+        let changed = actual.iter().zip(&expected).filter(|(a, b)| a != b).count();
+        assert!(
+            max_diff <= 1,
+            "cropping changed {changed} channels by up to {max_diff}"
+        );
     }
 }

@@ -148,10 +148,10 @@ fn positioned_glyphs_batch_with_the_same_pixels_as_separate_rasters() {
         assert_eq!(stats.draw_calls, 1, "frame {frame}");
         assert_eq!(stats.color_glyph_draw_calls, 1, "frame {frame}");
         if rounded {
-            assert!(
-                (1..stats.instances).contains(&stats.clip_coverage_skips),
-                "{stats:?}"
-            );
+            // Scene preparation can strip the contour from fully covered
+            // glyphs before the batch encoder gets a chance to skip it.
+            let remaining = stats.analytic_clip_draws - stats.clip_coverage_skips;
+            assert!((1..stats.instances).contains(&remaining), "{stats:?}");
         }
         let (textures, _, uploads, hits) = batched.image_cache_stats();
         let uploaded_bytes = batched.image_upload_bytes();

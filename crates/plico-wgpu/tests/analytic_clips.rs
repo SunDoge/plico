@@ -141,6 +141,9 @@ fn translating_a_continuous_clip_reuses_its_raster() {
     }
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    // Exercise the fallback cache at the original size even when the
+    // default renderer can represent this scope without a raster.
+    renderer.force_no_analytic_clip_reduction(true);
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
     for scale in [1.25, 1.5] {
         renderer.trim_raster_cache();
@@ -364,4 +367,58 @@ fn profile_leaf_rounded_clip() {
         median(&mut masked_prepare),
         median(&mut analytic_prepare),
     );
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn incremental_repaint_preserves_a_fractionally_cropped_continuous_clip() {
+    use plico_renderer::style::CornerRadii;
+
+    let size = [280, 180];
+    let background = [0.1, 0.2, 0.3, 1.];
+    let mut incremental = pollster::block_on(Renderer::new()).unwrap();
+    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let mut partial_frames = 0;
+    for x in [12., 27.5, 45.25, 27.5, 12.] {
+        let mut scene = Scene::new();
+        scene.push_box_clip(
+            Affine::IDENTITY,
+            Rect::new(12., 12., 170., 148.),
+            CornerRadii::uniform(18.),
+            1.,
+        );
+        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(19.25, 0., 200., 180.));
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            Color::from_rgba8(230, 130, 15, 195),
+            None,
+            &Rect::new(x, 8., x + 34., 39.),
+        );
+        scene.pop_layer();
+        scene.pop_layer();
+
+        let actual = incremental
+            .render_scene(&scene, size, background, true)
+            .unwrap();
+        let expected = full.render_scene(&scene, size, background, false).unwrap();
+        assert!(incremental.batch_stats().analytic_clip_draws > 0);
+        let damage = incremental.scene_damage_coverage(size);
+        if damage > 0. && damage < 1. {
+            partial_frames += 1;
+        }
+        let (actual_pixels, []) = actual.as_chunks::<4>() else {
+            panic!("incomplete RGBA8 pixel in incremental render");
+        };
+        let (expected_pixels, []) = expected.as_chunks::<4>() else {
+            panic!("incomplete RGBA8 pixel in full render");
+        };
+        assert_eq!(actual_pixels.len(), expected_pixels.len());
+        let difference = actual_pixels
+            .iter()
+            .zip(expected_pixels)
+            .position(|(actual, expected)| actual != expected);
+        assert_eq!(difference, None, "quad x={x}, damage={damage}");
+    }
+    assert!(partial_frames >= 3);
 }

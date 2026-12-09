@@ -54,7 +54,6 @@ fn opaque_core(quad: &Quad, masked: bool) -> Option<[f32; 4]> {
         || quad.material
         || quad.shadow_hole.is_some()
         || quad.shadow_sigma != 0.
-        || quad.shadow_smoothing != 0.
         || quad.border_width != 0.
         || quad.clip_radii != [0.; 4]
         || quad.colors[0][3] != 1.
@@ -62,24 +61,36 @@ fn opaque_core(quad: &Quad, masked: bool) -> Option<[f32; 4]> {
     {
         return None;
     }
-    // Like MyGO's shadowCore, keep an inner rectangle beyond the largest
-    // corner. The shader may shrink radii, but cannot extend a corner beyond
-    // the supplied radius or half the shorter edge.
+    // Like MyGO's occluderOf/shadowCore, inset beyond the entire corner
+    // before claiming opaque pixels. Plico's continuous contour reaches
+    // 1.528665 radii along a straight side.
     let radius = quad.radii.into_iter().fold(0., f32::max);
-    let radius = radius.min(quad.rect[2].min(quad.rect[3]) * 0.5);
-    let mut core = rect(quad.rect, radius + 1.)?;
+    let half_short_side = quad.rect[2].min(quad.rect[3]) * 0.5;
+    let radius = radius.min(half_short_side);
+    let extent = if quad.shadow_smoothing > 0. && radius < half_short_side {
+        radius * 1.528665
+    } else {
+        radius
+    };
+    let mut core = rect(quad.rect, extent + 1.)?;
     if let Some(clip) = quad.clip {
         core = intersect(core, rect(clip, 1.)?)?;
     }
     Some(core)
 }
 
-fn draw_clip_radii(draw: crate::Draw<'_>) -> [f32; 4] {
-    let quad = |quad: &Quad| {
-        quad.clip.map_or([0.; 4], |clip| {
-            shrink_radii([clip[2], clip[3]], quad.clip_radii)
+fn draw_clip_contour(draw: crate::Draw<'_>) -> ([f32; 4], Option<[f32; 4]>) {
+    let adjusted = |clip: Option<[f32; 4]>, radii: [f32; 4]| {
+        clip.map_or([0.; 4], |clip| {
+            if radii.iter().any(|radius| *radius < 0.) {
+                // The clip reduction proved that the curves fit their quadrants.
+                radii
+            } else {
+                shrink_radii([clip[2], clip[3]], radii)
+            }
         })
     };
+    let quad = |quad: &Quad| (adjusted(quad.clip, quad.clip_radii), quad.clip_contour);
     match draw {
         crate::Draw::Quad(value) | crate::Draw::Erase(value) | crate::Draw::Effect(_, value) => {
             quad(value)
@@ -89,11 +100,11 @@ fn draw_clip_radii(draw: crate::Draw<'_>) -> [f32; 4] {
         crate::Draw::CoveragePath(path) => quad(&path.quad),
         crate::Draw::ExternalImage(image) => quad(&image.quad),
         crate::Draw::Layer(layer) => quad(&layer.quad),
-        crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => [0.; 4],
+        crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => {
+            ([0.; 4], None)
+        }
         #[cfg(all(target_os = "linux", feature = "system-text"))]
-        crate::Draw::Text(run) => run.clip.map_or([0.; 4], |clip| {
-            shrink_radii([clip[2], clip[3]], run.clip_radii)
-        }),
+        crate::Draw::Text(run) => (adjusted(run.clip, run.clip_radii), run.clip_contour),
     }
 }
 
@@ -177,36 +188,7 @@ fn validate_culled_draw(renderer: &Renderer, draw: crate::Draw<'_>, _size: [u32;
         crate::Draw::Layer(layer) => layer.quad.validate(),
         crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => Ok(()),
         #[cfg(all(target_os = "linux", feature = "system-text"))]
-        crate::Draw::Text(run) => {
-            if !run.scale.is_finite()
-                || !run.vertical_ratio.is_finite()
-                || run.vertical_ratio <= 0.
-                || run.scale <= 0.
-                || !run
-                    .origin
-                    .iter()
-                    .all(|value| value.is_finite() && value.abs() < 1e9)
-                || !run
-                    .color
-                    .iter()
-                    .all(|value| value.is_finite() && (0. ..=1.).contains(value))
-                || !run
-                    .clip_radii
-                    .iter()
-                    .all(|radius| radius.is_finite() && *radius >= 0.)
-                || (run.clip.is_none() && run.clip_radii != [0.; 4])
-            {
-                return Err(Error::InvalidInput {
-                    reason: "invalid text origin, color, or clip radii".into(),
-                });
-            }
-            let clip = run
-                .clip
-                .unwrap_or([0., 0., _size[0] as f32, _size[1] as f32]);
-            let mut validation = Quad::new(clip, run.color);
-            validation.clip = Some(clip);
-            validation.validate()
-        }
+        crate::Draw::Text(run) => run.validated_clip(_size).map(|_| ()),
     }
 }
 
@@ -623,7 +605,7 @@ impl Renderer {
             .enumerate()
             .skip(usize::from(folded_background))
         {
-            let analytic_clip = draw_clip_radii(item);
+            let (analytic_clip, contour_rect) = draw_clip_contour(item);
             if analytic_clip != [0.; 4] && active_mask.is_some() {
                 return Err(Error::InvalidInput {
                     reason: "analytic rounded clip cannot share a coverage mask".into(),
@@ -682,8 +664,14 @@ impl Renderer {
                         self.ensure_erase_pipeline();
                     }
                     let mut border = q.border_color;
+                    let mut cast_radius = None;
                     let (orientation, curve) = match q.geometry {
                         crate::QuadGeometry::AxisAligned => ([0.; 4], None),
+                        crate::QuadGeometry::OuterShadowCutout { rect, radius } => {
+                            border = rect;
+                            cast_radius = Some(radius);
+                            ([0.; 4], None)
+                        }
                         crate::QuadGeometry::Rotated(values) => (values, None),
                         crate::QuadGeometry::EllipticalRing { axes, inner_ratio } => {
                             ([0.; 4], Some((7., inner_ratio, 0., axes)))
@@ -718,6 +706,8 @@ impl Renderer {
                             q.radii[0],
                             if let Some((_, width, _, _)) = curve {
                                 width
+                            } else if let Some(radius) = cast_radius {
+                                radius
                             } else if q.shadow_hole.is_some() {
                                 q.shadow_sigma
                             } else {
@@ -725,6 +715,8 @@ impl Renderer {
                             },
                             if let Some((mode, _, _, _)) = curve {
                                 mode
+                            } else if cast_radius.is_some() {
+                                Instance::OUTER_SHADOW
                             } else if q.shadow_hole.is_some() {
                                 6.
                             } else if q.shadow_sigma > 0. || q.shadow_smoothing > 0. {
@@ -738,6 +730,7 @@ impl Renderer {
                                 flags
                             } else if q.shadow_sigma > 0.
                                 || q.shadow_hole.is_some()
+                                || cast_radius.is_some()
                                 || q.shadow_smoothing > 0.
                             {
                                 q.shadow_smoothing
@@ -751,7 +744,10 @@ impl Renderer {
                             geometry
                         } else if let Some(hole) = q.shadow_hole {
                             hole
-                        } else if q.shadow_sigma > 0. || q.shadow_smoothing > 0. {
+                        } else if cast_radius.is_some()
+                            || q.shadow_sigma > 0.
+                            || q.shadow_smoothing > 0.
+                        {
                             [
                                 4. * q.shadow_sigma,
                                 q.shadow_sigma,
@@ -1120,10 +1116,15 @@ impl Renderer {
             }
             if analytic_clip != [0.; 4] {
                 for instance in &mut instances[first..] {
-                    // clip_params.x=2 selects rounded analytical coverage;
-                    // mask_rect is otherwise unused without a sampled mask.
-                    instance.clip_params[0] = 2.;
-                    instance.mask_rect = analytic_clip;
+                    if let Some(contour) = contour_rect {
+                        // Mode >= 3 stores a continuous radius with a separate
+                        // contour rectangle. The visible clip is independent.
+                        instance.clip_params[0] = 3. - analytic_clip[0];
+                        instance.mask_rect = contour;
+                    } else {
+                        instance.clip_params[0] = 2.;
+                        instance.mask_rect = analytic_clip;
+                    }
                     self.batch_stats.analytic_clip_draws += 1;
                 }
             }
@@ -1134,6 +1135,27 @@ impl Renderer {
                 }
             }
             scissors.resize(instances.len(), InstanceScissor::None);
+            if !self.force_no_ring_splitting
+                && let Some(instance) = instances.get_mut(first)
+                && instance.config[2] == Instance::OUTER_SHADOW
+            {
+                // MyGO shadowCore excludes the caster's fully covered center.
+                // Generate the four remaining strips in one instanced draw.
+                let [x, y, w, h] = instance.border;
+                let margin = 1.7 * instance.config[1] + 2.;
+                let caster = [instance.rect[0] + x, instance.rect[1] + y, w, h];
+                if let Some(bounds) = rect(instance.rect, -1.)
+                    && let Some(core) = rect(caster, margin)
+                    && let Some(core) = intersect(bounds, core)
+                {
+                    let area = (core[2] - core[0]) * (core[3] - core[1]);
+                    let full_area = (bounds[2] - bounds[0]) * (bounds[3] - bounds[1]);
+                    if area >= 4096. && 4. * area >= full_area {
+                        instance.uv = core;
+                        self.batch_stats.ring_split_quads += 1;
+                    }
+                }
+            }
             if !self.force_no_ring_splitting
                 && instances.len() == first + 1
                 && let Some(strips) = match item {
@@ -1227,6 +1249,27 @@ mod occlusion_tests {
             plan.is_empty(),
             "a background alone cannot occlude anything"
         );
+    }
+
+    #[test]
+    #[ignore = "requires a working wgpu adapter"]
+    fn continuous_panel_culls_its_center_without_hiding_content_near_a_corner() {
+        let hidden = Quad::new([36., 36., 20., 20.], [1., 0., 0., 1.]);
+        let corner = Quad::new([2., 2., 14., 14.], [0., 1., 0., 1.]);
+        let mut cover = Quad::new([4.25, 4.25, 96., 96.], [0., 0., 1., 1.]);
+        cover.radii = [18.; 4];
+        cover.shadow_smoothing = 1.;
+        let draws = [hidden, corner, cover];
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        for general in [false, true] {
+            renderer.force_general_pipelines(general);
+            renderer.force_no_occlusion_culling(true);
+            let intended = renderer.render(&draws, [104, 104], [0.; 4], 0.).unwrap();
+            renderer.force_no_occlusion_culling(false);
+            let culled = renderer.render(&draws, [104, 104], [0.; 4], 0.).unwrap();
+            assert!(culled == intended, "general pipelines: {general}");
+            assert_eq!(renderer.batch_stats().occlusion_culled_draws, 1);
+        }
     }
 
     #[test]

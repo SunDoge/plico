@@ -99,6 +99,7 @@ impl LocalText {
         let clip = run.clip?;
         let glyphs = run.layout.glyphs();
         if glyphs.len() > 64
+            || run.clip_contour.is_some()
             || run.scale != 1.
             || run.vertical_ratio != 1.
             || run.continuous
@@ -328,6 +329,7 @@ impl LocalQuad {
     ) -> Option<Self> {
         let [x, y, w, h] = quad.rect;
         if !matches!(quad.geometry, QuadGeometry::AxisAligned)
+            || quad.clip_contour.is_some()
             || quad.material
             || quad.shadow_sigma != 0.
             || quad.shadow_smoothing != 0.

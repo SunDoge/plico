@@ -10,7 +10,9 @@ use plico_native::text::{
 };
 use plico_renderer::{
     TextContext,
-    paragraph::{NativeParagraph, ParagraphError, ParagraphMetrics, ParagraphRequest},
+    paragraph::{
+        NativeParagraph, ParagraphError, ParagraphGeometry, ParagraphMetrics, ParagraphRequest,
+    },
     text::FontAsset,
 };
 use std::{
@@ -60,16 +62,21 @@ struct FontsetKey {
 struct Paragraph {
     request: Arc<ParagraphRequest>,
     layout: Rc<GlyphLayout>,
-    metrics: OnceCell<ParagraphMetrics>,
+    geometry: OnceCell<ParagraphGeometry>,
+    intrinsic: OnceCell<[f32; 2]>,
 }
 impl NativeParagraph for Paragraph {
     fn metrics(&self) -> ParagraphMetrics {
-        *self.metrics.get_or_init(|| {
+        let intrinsic = self
+            .intrinsic
+            .get_or_init(|| self.layout.intrinsic_widths().map(|width| width as f32));
+        self.geometry().with_intrinsic_widths(*intrinsic)
+    }
+    fn geometry(&self) -> ParagraphGeometry {
+        *self.geometry.get_or_init(|| {
             let lines = self.layout.line_metrics();
-            ParagraphMetrics {
-                width: self.layout.logical_size[0] as f32,
-                height: self.layout.logical_size[1] as f32,
-                intrinsic: self.layout.intrinsic_widths().map(|v| v as f32),
+            ParagraphGeometry {
+                size: self.layout.logical_size.map(|extent| extent as f32),
                 baselines: [
                     lines.first().map(|line| line[4] as f32),
                     lines.last().map(|line| line[4] as f32),
@@ -251,9 +258,10 @@ impl Cache {
             + geometry.runs.len() * std::mem::size_of::<plico_renderer::text::TextRun>();
         let p = Rc::new(Paragraph {
             request: Arc::new(geometry),
-            // Paint only consumes the glyph layout. Intrinsic measurement
-            // needs two extra Pango layouts and is shared lazily with UI layout.
-            metrics: OnceCell::new(),
+            // Measuring intrinsic widths requires two additional Pango
+            // layouts. Keep the laid-out geometry usable without them.
+            geometry: OnceCell::new(),
+            intrinsic: OnceCell::new(),
             layout,
         });
         if payload_bytes <= self.byte_limit {
@@ -433,10 +441,13 @@ mod tests {
             .unwrap();
         assert_eq!(cache.entries.stats().0, 0);
         assert_eq!(cache.entries.stats().1, 0);
-        assert!(uncached.metrics.get().is_none());
+        assert!(uncached.geometry.get().is_none());
+        let geometry = uncached.geometry();
+        assert!(geometry.size[0] > 0.);
+        assert!(uncached.intrinsic.get().is_none());
         let measured = uncached.metrics();
-        assert!(measured.width > 0.);
+        assert_eq!(geometry, measured.into());
         assert!(measured.intrinsic[1] >= measured.intrinsic[0]);
-        assert_eq!(uncached.metrics.get().unwrap().width, measured.width);
+        assert_eq!(uncached.intrinsic.get(), Some(&measured.intrinsic));
     }
 }

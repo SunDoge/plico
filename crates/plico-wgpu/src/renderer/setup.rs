@@ -196,7 +196,7 @@ impl Renderer {
             force_no_ring_splitting: false,
             force_no_analytic_clip_reduction: false,
             #[cfg(test)]
-            force_isolated_opacity: false,
+            force_full_opacity_pass: false,
             #[cfg(test)]
             force_cpu_path_gradients: false,
             inherited_backdrop: None,

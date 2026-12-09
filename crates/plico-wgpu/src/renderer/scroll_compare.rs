@@ -83,6 +83,7 @@ pub(super) fn translated(previous: &PaintCommand, current: &PaintCommand, delta:
                 std_dev,
                 corner_smoothing,
                 snap_to_pixels,
+                cast,
             },
             BoxShadow {
                 transform: other_transform,
@@ -92,12 +93,14 @@ pub(super) fn translated(previous: &PaintCommand, current: &PaintCommand, delta:
                 std_dev: other_std_dev,
                 corner_smoothing: other_smoothing,
                 snap_to_pixels: other_snap,
+                cast: other_cast,
             },
         ) => {
             brush == other_brush
                 && radius == other_radius
                 && std_dev == other_std_dev
                 && corner_smoothing == other_smoothing
+                && cast == other_cast
                 && snap_to_pixels == other_snap
                 && same_rect(*rect, delta * *transform, *other_rect, *other_transform)
         }

@@ -6,7 +6,7 @@
 use std::hash::Hash;
 
 use kurbo::{Affine, Rect, Vec2};
-use plico_renderer::{Scene, UiEvent, corner_shape::corner_shape, style::CornerRadii};
+use plico_renderer::{Scene, UiEvent, style::CornerRadii};
 
 use crate::{
     impl_box_style_methods,
@@ -570,13 +570,13 @@ impl Widget for ScrollWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         cx.paint_box(scene, &self.style);
-        let clip_shape = corner_shape(
+        let clip = scene.commands.len();
+        scene.push_box_clip(
+            Affine::IDENTITY,
             cx.rect(),
             CornerRadii::uniform(self.style.radius),
             self.style.corner_smoothing,
         );
-        let clip = scene.commands.len();
-        scene.push_clip_layer(Affine::IDENTITY, &clip_shape);
         self.headers.paint(cx, scene);
         let overlay = scene.commands.len();
 
