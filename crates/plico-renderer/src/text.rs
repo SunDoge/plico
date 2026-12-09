@@ -1118,20 +1118,23 @@ pub fn layout_text_styled_clamped(
     max_lines: u32,
     ellipsis: bool,
 ) -> Arc<Layout<[u8; 4]>> {
-    let base = layout_text_styled_with_spacing(
-        tcx,
-        text.clone(),
-        font_size,
-        font_weight,
-        font_italic,
-        letter_spacing,
-        line_height,
-        alignment,
-        color,
-        runs.clone(),
-        font_family,
-        max_width,
-    );
+    let layout = |tcx: &mut TextContext, text, runs| {
+        layout_text_styled_with_spacing(
+            tcx,
+            text,
+            font_size,
+            font_weight,
+            font_italic,
+            letter_spacing,
+            line_height,
+            alignment,
+            color,
+            runs,
+            font_family,
+            max_width,
+        )
+    };
+    let base = layout(tcx, text.clone(), runs.clone());
     let Ok(line_limit) = usize::try_from(max_lines) else {
         return base;
     };
@@ -1162,28 +1165,10 @@ pub fn layout_text_styled_clamped(
         .map(|line| line.text_range().end.min(text.len()))
         .unwrap_or(0);
     if !ellipsis {
-        let clipped_runs: Arc<[TextRun]> = runs
-            .iter()
-            .filter(|run| run.range.start < final_line_end)
-            .map(|run| TextRun {
-                range: run.range.start..run.range.end.min(final_line_end),
-                ..run.clone()
-            })
-            .collect::<Vec<_>>()
-            .into();
-        let clipped = layout_text_styled_with_spacing(
+        let clipped = layout(
             tcx,
             Arc::from(&text[..final_line_end]),
-            font_size,
-            font_weight,
-            font_italic,
-            letter_spacing,
-            line_height,
-            alignment,
-            color,
-            clipped_runs,
-            font_family,
-            max_width,
+            clip_text_runs(&runs, final_line_end),
         );
         tcx.clamp_cache
             .put((key, max_lines, ellipsis), clipped.clone());
@@ -1196,56 +1181,15 @@ pub fn layout_text_styled_clamped(
                 .map(|(index, grapheme)| index + grapheme.len()),
         )
         .collect::<Vec<_>>();
-    let mut low = 0;
-    let mut high = boundaries.len();
-    let mut best = layout_text_styled_with_spacing(
-        tcx,
-        Arc::from("…"),
-        font_size,
-        font_weight,
-        font_italic,
-        letter_spacing,
-        line_height,
-        alignment,
-        color,
-        Arc::from([]),
-        font_family,
-        max_width,
+    let ellipsis_only = layout(tcx, Arc::from("…"), Arc::from([]));
+    let best = fit_ellipsis(
+        &text,
+        &runs,
+        &boundaries,
+        ellipsis_only,
+        |text, runs| layout(tcx, text, runs),
+        |candidate| candidate.len() <= line_limit,
     );
-    while low < high {
-        let middle = usize::midpoint(low, high);
-        let prefix_end = boundaries[middle];
-        let candidate: Arc<str> = Arc::from(format!("{}…", &text[..prefix_end]));
-        let candidate_runs: Arc<[TextRun]> = runs
-            .iter()
-            .filter(|run| run.range.start < prefix_end)
-            .map(|run| TextRun {
-                range: run.range.start..run.range.end.min(prefix_end),
-                ..run.clone()
-            })
-            .collect::<Vec<_>>()
-            .into();
-        let candidate_layout = layout_text_styled_with_spacing(
-            tcx,
-            candidate,
-            font_size,
-            font_weight,
-            font_italic,
-            letter_spacing,
-            line_height,
-            alignment,
-            color,
-            candidate_runs,
-            font_family,
-            max_width,
-        );
-        if candidate_layout.len() <= line_limit {
-            best = candidate_layout;
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
     tcx.clamp_cache
         .put((key, max_lines, ellipsis), best.clone());
     best
@@ -1323,31 +1267,55 @@ pub fn layout_text_styled_overflow(
         .map(|(index, _)| index)
         .chain(std::iter::once(text.len()))
         .collect::<Vec<_>>();
+    let empty = layout(tcx, Arc::from(""), Arc::from([]), None);
+    let best = fit_ellipsis(
+        &text,
+        &runs,
+        &boundaries,
+        empty,
+        |text, runs| layout(tcx, text, runs, None),
+        |candidate| candidate.len() <= 1 && candidate.width() <= max_width.max(0.0),
+    );
+    tcx.ellipsis_cache.put(overflow_key, best.clone());
+    best
+}
+
+fn clip_text_runs(runs: &[TextRun], end: usize) -> Arc<[TextRun]> {
+    runs.iter()
+        .filter(|run| run.range.start < end)
+        .map(|run| TextRun {
+            range: run.range.start..run.range.end.min(end),
+            ..run.clone()
+        })
+        .collect::<Vec<_>>()
+        .into()
+}
+
+#[inline]
+fn fit_ellipsis(
+    text: &str,
+    runs: &[TextRun],
+    boundaries: &[usize],
+    mut best: Arc<Layout<[u8; 4]>>,
+    mut layout: impl FnMut(Arc<str>, Arc<[TextRun]>) -> Arc<Layout<[u8; 4]>>,
+    fits: impl Fn(&Layout<[u8; 4]>) -> bool,
+) -> Arc<Layout<[u8; 4]>> {
     let mut low = 0;
     let mut high = boundaries.len();
-    let mut best = layout(tcx, Arc::from(""), Arc::from([]), None);
     while low < high {
         let middle = usize::midpoint(low, high);
-        let prefix_end = boundaries[middle];
-        let candidate: Arc<str> = Arc::from(format!("{}…", &text[..prefix_end]));
-        let candidate_runs: Arc<[TextRun]> = runs
-            .iter()
-            .filter(|run| run.range.start < prefix_end)
-            .map(|run| TextRun {
-                range: run.range.start..run.range.end.min(prefix_end),
-                ..run.clone()
-            })
-            .collect::<Vec<_>>()
-            .into();
-        let candidate_layout = layout(tcx, candidate, candidate_runs, None);
-        if candidate_layout.len() <= 1 && candidate_layout.width() <= max_width.max(0.0) {
-            best = candidate_layout;
+        let end = boundaries[middle];
+        let candidate = layout(
+            Arc::from(format!("{}…", &text[..end])),
+            clip_text_runs(runs, end),
+        );
+        if fits(&candidate) {
+            best = candidate;
             low = middle + 1;
         } else {
             high = middle;
         }
     }
-    tcx.ellipsis_cache.put(overflow_key, best.clone());
     best
 }
 
@@ -1504,36 +1472,33 @@ mod tests {
         );
     }
 
+    fn shape_test_text(
+        context: &mut TextContext,
+        text: Arc<str>,
+        alignment: TextAlign,
+        width: Option<f32>,
+    ) -> Arc<Layout<[u8; 4]>> {
+        layout_text_styled(
+            context,
+            text,
+            16.,
+            400.,
+            false,
+            None,
+            alignment,
+            [0, 0, 0, 255],
+            Arc::from([]),
+            None,
+            width,
+        )
+    }
+
     #[test]
     fn identical_text_layouts_are_shared() {
         let mut context = TextContext::new();
         let text: Arc<str> = Arc::from("repeated UI text");
-        let first = layout_text_styled(
-            &mut context,
-            text.clone(),
-            16.0,
-            400.0,
-            false,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            None,
-        );
-        let second = layout_text_styled(
-            &mut context,
-            text,
-            16.0,
-            400.0,
-            false,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            None,
-        );
+        let first = shape_test_text(&mut context, text.clone(), TextAlign::Start, None);
+        let second = shape_test_text(&mut context, text, TextAlign::Start, None);
 
         assert!(Arc::ptr_eq(&first, &second));
         assert_eq!(context.cache.len(), 1);
@@ -1602,52 +1567,27 @@ mod tests {
     #[test]
     fn ellipsis_layout_respects_width_and_grapheme_boundaries() {
         let mut context = TextContext::new();
-        let text: Arc<str> = Arc::from("Family 👨‍👩‍👧‍👦 credentials and recovery material");
-        let full = layout_text_styled_overflow(
-            &mut context,
-            text.clone(),
-            16.0,
-            400.0,
-            false,
-            0.0,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            None,
-            true,
-        );
-        let truncated = layout_text_styled_overflow(
-            &mut context,
-            text,
-            16.0,
-            400.0,
-            false,
-            0.0,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            Some(120.0),
-            true,
-        );
-        let cached = layout_text_styled_overflow(
-            &mut context,
-            Arc::from("Family 👨‍👩‍👧‍👦 credentials and recovery material"),
-            16.0,
-            400.0,
-            false,
-            0.0,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            Some(120.0),
-            true,
-        );
+        let text = "Family 👨‍👩‍👧‍👦 credentials and recovery material";
+        let mut shape = |width| {
+            layout_text_styled_overflow(
+                &mut context,
+                Arc::from(text),
+                16.,
+                400.,
+                false,
+                0.,
+                None,
+                TextAlign::Start,
+                [0, 0, 0, 255],
+                Arc::from([]),
+                None,
+                width,
+                true,
+            )
+        };
+        let full = shape(None);
+        let truncated = shape(Some(120.));
+        let cached = shape(Some(120.));
 
         assert!(full.width() > 120.0);
         assert!(truncated.width() <= 120.0);
@@ -1658,72 +1598,29 @@ mod tests {
     #[test]
     fn clamped_layout_uses_actual_line_breaks_and_is_cached() {
         let mut context = TextContext::new();
-        let text: Arc<str> = Arc::from(
-            "A long native UI description with emoji 👨‍👩‍👧‍👦 that needs several wrapped lines",
-        );
-        let full = layout_text_styled(
-            &mut context,
-            text.clone(),
-            16.0,
-            400.0,
-            false,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            Some(120.0),
-        );
-        let clamped = layout_text_styled_clamped(
-            &mut context,
-            text.clone(),
-            16.0,
-            400.0,
-            false,
-            0.0,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            Some(120.0),
-            2,
-            true,
-        );
-        let cached = layout_text_styled_clamped(
-            &mut context,
-            text,
-            16.0,
-            400.0,
-            false,
-            0.0,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            Some(120.0),
-            2,
-            true,
-        );
-        let clipped = layout_text_styled_clamped(
-            &mut context,
-            Arc::from(
-                "A long native UI description with emoji 👨‍👩‍👧‍👦 that needs several wrapped lines",
-            ),
-            16.0,
-            400.0,
-            false,
-            0.0,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            Some(120.0),
-            2,
-            false,
-        );
+        let text = "A long native UI description with emoji 👨‍👩‍👧‍👦 that needs several wrapped lines";
+        let full = shape_test_text(&mut context, Arc::from(text), TextAlign::Start, Some(120.));
+        let mut shape = |ellipsis| {
+            layout_text_styled_clamped(
+                &mut context,
+                Arc::from(text),
+                16.,
+                400.,
+                false,
+                0.,
+                None,
+                TextAlign::Start,
+                [0, 0, 0, 255],
+                Arc::from([]),
+                None,
+                Some(120.),
+                2,
+                ellipsis,
+            )
+        };
+        let clamped = shape(true);
+        let cached = shape(true);
+        let clipped = shape(false);
 
         assert!(full.len() > 2);
         assert_eq!(clamped.len(), 2);
@@ -1737,48 +1634,25 @@ mod tests {
     fn letter_spacing_changes_measurement_and_cache_identity() {
         let mut context = TextContext::new();
         let text: Arc<str> = Arc::from("Tracking");
-        let normal = layout_text_styled_with_spacing(
-            &mut context,
-            text.clone(),
-            16.0,
-            400.0,
-            false,
-            0.0,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            None,
-        );
-        let wide = layout_text_styled_with_spacing(
-            &mut context,
-            text.clone(),
-            16.0,
-            400.0,
-            false,
-            2.0,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            None,
-        );
-        let cached = layout_text_styled_with_spacing(
-            &mut context,
-            text,
-            16.0,
-            400.0,
-            false,
-            2.0,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            None,
-        );
+        let mut shape = |spacing| {
+            layout_text_styled_with_spacing(
+                &mut context,
+                text.clone(),
+                16.,
+                400.,
+                false,
+                spacing,
+                None,
+                TextAlign::Start,
+                [0, 0, 0, 255],
+                Arc::from([]),
+                None,
+                None,
+            )
+        };
+        let normal = shape(0.);
+        let wide = shape(2.);
+        let cached = shape(2.);
 
         assert!(wide.width() > normal.width());
         assert!(!Arc::ptr_eq(&normal, &wide));
@@ -1918,32 +1792,9 @@ mod tests {
     fn constrained_text_wraps_and_uses_a_distinct_cache_entry() {
         let mut context = TextContext::new();
         let text: Arc<str> = Arc::from("a title that should wrap across multiple lines");
-        let wide = layout_text_styled(
-            &mut context,
-            text.clone(),
-            16.0,
-            400.0,
-            false,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            None,
-        );
-        let narrow = layout_text_styled(
-            &mut context,
-            text,
-            16.0,
-            400.0,
-            false,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            Some(80.0),
-        );
+        let wide = shape_test_text(&mut context, text.clone(), TextAlign::Start, None);
+        let narrow = shape_test_text(&mut context, text, TextAlign::Start, Some(80.));
+
         assert!(narrow.height() > wide.height());
         assert_eq!(context.cache.len(), 2);
     }
@@ -1952,32 +1803,8 @@ mod tests {
     fn alignment_is_part_of_the_layout_cache_key() {
         let mut context = TextContext::new();
         let text: Arc<str> = Arc::from("centered");
-        layout_text_styled(
-            &mut context,
-            text.clone(),
-            16.0,
-            400.0,
-            false,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            Some(200.0),
-        );
-        layout_text_styled(
-            &mut context,
-            text,
-            16.0,
-            400.0,
-            false,
-            None,
-            TextAlign::Center,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            Some(200.0),
-        );
+        shape_test_text(&mut context, text.clone(), TextAlign::Start, Some(200.));
+        shape_test_text(&mut context, text, TextAlign::Center, Some(200.));
         assert_eq!(context.cache.len(), 2);
     }
 }
