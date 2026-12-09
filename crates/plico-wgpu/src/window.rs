@@ -235,12 +235,17 @@ impl WgpuWindow {
         } else {
             None
         };
-        let surface = Self::create_window_surface(
-            &gpu_pool.instance,
-            window.clone(),
-            #[cfg(target_os = "windows")]
-            composition.as_ref(),
-        )?;
+        let surface = {
+            let _span =
+                tracing::trace_span!(target: "plico::perf::startup", "startup.wgpu_surface")
+                    .entered();
+            Self::create_window_surface(
+                &gpu_pool.instance,
+                window.clone(),
+                #[cfg(target_os = "windows")]
+                composition.as_ref(),
+            )?
+        };
         let surface = Arc::new(surface);
         let (device, renderer) = gpu_pool.renderer_for(&surface)?;
         #[cfg(all(target_os = "linux", feature = "window"))]
@@ -250,14 +255,18 @@ impl WgpuWindow {
                 .is_ok_and(|handle| matches!(handle.as_raw(), RawDisplayHandle::Wayland(_)));
         #[cfg(not(all(target_os = "linux", feature = "window")))]
         let wayland_clock = false;
-        let config = Self::surface_configuration(
-            &renderer,
-            &surface,
-            window.surface_size(),
-            transparent,
-            wayland_clock,
-        )?;
-        renderer.configure_surface(&surface, &config);
+        let config = {
+            let _span = tracing::trace_span!(target: "plico::perf::startup", "startup.wgpu_surface_configure").entered();
+            let config = Self::surface_configuration(
+                &renderer,
+                &surface,
+                window.surface_size(),
+                transparent,
+                wayland_clock,
+            )?;
+            renderer.configure_surface(&surface, &config);
+            config
+        };
         #[cfg(target_os = "windows")]
         if let Some(composition) = &composition {
             composition.commit()?;

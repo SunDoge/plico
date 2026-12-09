@@ -24,6 +24,8 @@ pub(super) struct WindowGpuPool {
 
 impl WindowGpuPool {
     pub(super) fn new() -> Self {
+        let _span =
+            tracing::trace_span!(target: "plico::perf::startup", "startup.wgpu_instance").entered();
         Self {
             instance: wgpu::Instance::new(crate::instance_descriptor()),
             devices: RefCell::new(Vec::new()),
