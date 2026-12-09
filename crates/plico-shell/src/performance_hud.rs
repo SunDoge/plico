@@ -250,117 +250,52 @@ impl PerformanceHud {
             scale,
         );
 
-        self.text(
+        self.metric(
             scene,
             text,
             "Frame",
-            [left + 14.0, top + 40.0],
-            12.5,
-            400.0,
-            SECONDARY_TEXT,
-            scale,
-        );
-        self.text(
-            scene,
-            text,
             &format!("{total:.2} ms"),
-            [left + 60.0, top + 40.0],
-            12.5,
-            600.0,
-            PRIMARY_TEXT,
+            [left + 14., left + 60., top + 40.],
             scale,
         );
-        self.text(
+        self.metric(
             scene,
             text,
             "Nodes",
-            [left + 188.0, top + 40.0],
-            12.5,
-            400.0,
-            SECONDARY_TEXT,
-            scale,
-        );
-        self.text(
-            scene,
-            text,
             &stats.node_count.to_string(),
-            [left + 234.0, top + 40.0],
-            12.5,
-            600.0,
-            PRIMARY_TEXT,
+            [left + 188., left + 234., top + 40.],
             scale,
         );
 
-        for (label, value, x) in [
-            ("Declare", stats.sample_declaration_ms, 14.0),
-            ("Backend", stats.sample_backend_ms, 116.0),
-            ("Scene", stats.sample_scene_ms, 230.0),
+        for (label, value, label_x, value_x) in [
+            ("Declare", stats.sample_declaration_ms, 14., 62.),
+            ("Backend", stats.sample_backend_ms, 116., 167.),
+            ("Scene", stats.sample_scene_ms, 230., 268.),
         ] {
-            self.text(
+            self.metric(
                 scene,
                 text,
                 label,
-                [left + x, top + 64.0],
-                12.5,
-                400.0,
-                SECONDARY_TEXT,
-                scale,
-            );
-            let value_x = x + match label {
-                "Declare" => 48.0,
-                "Backend" => 51.0,
-                _ => 38.0,
-            };
-            self.text(
-                scene,
-                text,
                 &format!("{value:.2}"),
-                [left + value_x, top + 64.0],
-                12.5,
-                600.0,
-                PRIMARY_TEXT,
+                [left + label_x, left + value_x, top + 64.],
                 scale,
             );
         }
 
-        self.text(
+        self.metric(
             scene,
             text,
             "Present",
-            [left + 14.0, top + 88.0],
-            12.5,
-            400.0,
-            SECONDARY_TEXT,
-            scale,
-        );
-        self.text(
-            scene,
-            text,
             &format!("{:.2} ms", stats.present_ms),
-            [left + 66.0, top + 88.0],
-            12.5,
-            600.0,
-            PRIMARY_TEXT,
+            [left + 14., left + 66., top + 88.],
             scale,
         );
-        self.text(
+        self.metric(
             scene,
             text,
             "Viewport",
-            [left + 188.0, top + 88.0],
-            12.5,
-            400.0,
-            SECONDARY_TEXT,
-            scale,
-        );
-        self.text(
-            scene,
-            text,
             &format!("{}×{}", stats.viewport_w, stats.viewport_h),
-            [left + 244.0, top + 88.0],
-            12.5,
-            600.0,
-            PRIMARY_TEXT,
+            [left + 188., left + 244., top + 88.],
             scale,
         );
         if self.history.len() >= 2 {
@@ -395,108 +330,89 @@ impl PerformanceHud {
                 &line,
             );
         }
-        self.text(
-            scene,
-            text,
-            "Damage",
-            [left + 14.0, top + 136.0],
-            12.5,
-            400.0,
-            SECONDARY_TEXT,
-            scale,
-        );
         let coverage = stats
             .damage_coverage
             .map_or_else(|| "n/a".to_owned(), |value| format!("{:.1}%", value * 100.));
-        self.text(
+        self.metric(
             scene,
             text,
+            "Damage",
             &coverage,
-            [left + 66.0, top + 136.0],
-            12.5,
-            600.0,
-            PRIMARY_TEXT,
+            [left + 14., left + 66., top + 136.],
             scale,
         );
-        self.text(
+        let gpu = stats
+            .gpu_ms
+            .map_or_else(|| "n/a".to_owned(), |value| format!("{value:.2} ms"));
+        self.metric(
             scene,
             text,
             "GPU",
-            [left + 188.0, top + 136.0],
+            &gpu,
+            [left + 188., left + 224., top + 136.],
+            scale,
+        );
+
+        for (label, value, label_x, value_x) in [
+            ("Prepare", stats.prepare_ms, 14., 68.),
+            ("Upload", stats.upload_ms, 118., 170.),
+            ("Encode", stats.encode_ms, 218., 270.),
+        ] {
+            self.metric(
+                scene,
+                text,
+                label,
+                &format!("{value:.2}"),
+                [left + label_x, left + value_x, top + 160.],
+                scale,
+            );
+        }
+        for (label, value, label_x, value_x) in [
+            ("Draws", stats.draw_calls.to_string(), 14., 60.),
+            ("Instances", stats.instances.to_string(), 118., 182.),
+            ("Up", format!("{}K", stats.upload_bytes / 1024), 238., 262.),
+        ] {
+            self.metric(
+                scene,
+                text,
+                label,
+                &value,
+                [left + label_x, left + value_x, top + 184.],
+                scale,
+            );
+        }
+    }
+
+    #[inline]
+    fn metric(
+        &self,
+        scene: &mut Scene,
+        text: &mut TextContext,
+        label: &str,
+        value: &str,
+        [label_x, value_x, y]: [f64; 3],
+        scale: f64,
+    ) {
+        self.text(
+            scene,
+            text,
+            label,
+            [label_x, y],
             12.5,
-            400.0,
+            400.,
             SECONDARY_TEXT,
             scale,
         );
         self.text(
             scene,
             text,
-            &stats
-                .gpu_ms
-                .map_or_else(|| "n/a".to_owned(), |value| format!("{value:.2} ms")),
-            [left + 224.0, top + 136.0],
+            value,
+            [value_x, y],
             12.5,
-            600.0,
+            600.,
             PRIMARY_TEXT,
             scale,
         );
-        for (label, value, label_x, value_x) in [
-            ("Prepare", stats.prepare_ms, 14.0, 68.0),
-            ("Upload", stats.upload_ms, 118.0, 170.0),
-            ("Encode", stats.encode_ms, 218.0, 270.0),
-        ] {
-            self.text(
-                scene,
-                text,
-                label,
-                [left + label_x, top + 160.0],
-                12.5,
-                400.0,
-                SECONDARY_TEXT,
-                scale,
-            );
-            self.text(
-                scene,
-                text,
-                &format!("{value:.2}"),
-                [left + value_x, top + 160.0],
-                12.5,
-                600.0,
-                PRIMARY_TEXT,
-                scale,
-            );
-        }
-        for (label, value, label_x, value_x) in [
-            ("Draws", stats.draw_calls.to_string(), 14.0, 60.0),
-            ("Instances", stats.instances.to_string(), 118.0, 182.0),
-            (
-                "Up",
-                format!("{}K", stats.upload_bytes / 1024),
-                238.0,
-                262.0,
-            ),
-        ] {
-            self.text(
-                scene,
-                text,
-                label,
-                [left + label_x, top + 184.0],
-                12.5,
-                400.0,
-                SECONDARY_TEXT,
-                scale,
-            );
-            self.text(
-                scene,
-                text,
-                &value,
-                [left + value_x, top + 184.0],
-                12.5,
-                600.0,
-                PRIMARY_TEXT,
-                scale,
-            );
-        }
     }
 
     #[allow(clippy::too_many_arguments)]
