@@ -9,21 +9,25 @@ use plico_tree::prelude::*;
 
 #[component]
 fn counter(ui: &mut Ui<'_>) {
-    ui.local(|| 0_u32, |count, ui| {
-        text_fmt(format_args!("Count: {count}")).show(ui);
-        if button("Increment").show(ui).clicked() {
-            *count += 1;
-            ui.request_rebuild();
-        }
-    });
+    let count = ui.state(|| 0_u32);
+    if button("Increment").show(ui).clicked() {
+        count.set(count.get() + 1);
+    }
+    fmt!("Count: {}", count.get()).show(ui);
 }
 ```
 
-`ui.local` passes the retained value by mutable reference. The macro assigns a
-compile-time key in the current component scope so a conditional sibling can
-appear without changing the counter's identity. Repeated instances in a dynamic
-list need a business key. An unannotated scope uses declaration order for its
-implicit children.
+`ui.state` returns a handle scoped to the declaration. Use `get()` for copyable
+values, `read()` to borrow a value, and `edit()` for in-place edits. Return the
+control's `changed()` result from `edit()` so only actual edits request another
+declaration. Drop any read guard before editing that state. Use
+`ui.local(init, |state, ui| { … })` when the view needs a mutable reference for a
+whole block.
+
+The macro assigns a compile-time key in the current component scope so a
+conditional sibling can appear without changing the state's identity. Repeated
+instances in a dynamic list need a business key. An unannotated scope uses
+declaration order for its implicit children.
 
 Initialization runs once per mount. The tree releases the state on unmount.
 Keep durable data in the application, persistent storage or a host service.

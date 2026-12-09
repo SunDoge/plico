@@ -1,10 +1,12 @@
 use plico_tree::prelude::*;
 
+#[component]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.local(
-        || "Plico".to_owned(),
-        |project, ui| {
-            text_input("Project name", project).width(220.).show(ui);
-        },
-    );
+    let project = ui.state(|| "Plico".to_owned());
+    project.edit(|value| {
+        text_input("Project name", value)
+            .width(220.)
+            .show(ui)
+            .changed()
+    });
 }
