@@ -3,8 +3,10 @@
 // License: the adjacent .rs.LICENSE file.
 use crate::SvgAsset;
 
-pub const CHECK: SvgAsset = SvgAsset::new(
-    r#"<svg
+macro_rules! lucide_svg {
+    ($body:literal) => {
+        SvgAsset::new(concat!(
+            r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
   height="24"
@@ -15,141 +17,52 @@ pub const CHECK: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M20 6 9 17l-5-5" />
-</svg>
 "#,
+            $body,
+            "</svg>\n"
+        ))
+    };
+}
+
+pub const CHECK: SvgAsset = lucide_svg!(
+    r#"  <path d="M20 6 9 17l-5-5" />
+"#
 );
-pub const CHEVRON_DOWN: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m6 9 6 6 6-6" />
-</svg>
-"#,
+pub const CHEVRON_DOWN: SvgAsset = lucide_svg!(
+    r#"  <path d="m6 9 6 6 6-6" />
+"#
 );
-pub const CHEVRON_LEFT: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-"#,
+pub const CHEVRON_LEFT: SvgAsset = lucide_svg!(
+    r#"  <path d="m15 18-6-6 6-6" />
+"#
 );
-pub const CHEVRON_RIGHT: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m9 18 6-6-6-6" />
-</svg>
-"#,
+pub const CHEVRON_RIGHT: SvgAsset = lucide_svg!(
+    r#"  <path d="m9 18 6-6-6-6" />
+"#
 );
-pub const CHEVRONS_LEFT: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m11 17-5-5 5-5" />
+pub const CHEVRONS_LEFT: SvgAsset = lucide_svg!(
+    r#"  <path d="m11 17-5-5 5-5" />
   <path d="m18 17-5-5 5-5" />
-</svg>
-"#,
+"#
 );
-pub const CHEVRONS_RIGHT: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m6 17 5-5-5-5" />
+pub const CHEVRONS_RIGHT: SvgAsset = lucide_svg!(
+    r#"  <path d="m6 17 5-5-5-5" />
   <path d="m13 17 5-5-5-5" />
-</svg>
-"#,
+"#
 );
-pub const INFO: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <circle cx="12" cy="12" r="10" />
+pub const INFO: SvgAsset = lucide_svg!(
+    r#"  <circle cx="12" cy="12" r="10" />
   <path d="M12 16v-4" />
   <path d="M12 8h.01" />
-</svg>
-"#,
+"#
 );
-pub const SQUARE_MOUSE_POINTER: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z" />
+pub const SQUARE_MOUSE_POINTER: SvgAsset = lucide_svg!(
+    r#"  <path d="M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z" />
   <path d="M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6" />
-</svg>
-"#,
+"#
 );
-pub const X: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M18 6 6 18" />
+pub const X: SvgAsset = lucide_svg!(
+    r#"  <path d="M18 6 6 18" />
   <path d="m6 6 12 12" />
-</svg>
-"#,
+"#
 );

@@ -3,8 +3,10 @@
 // License: the adjacent .rs.LICENSE file.
 use ::plico::SvgAsset;
 
-pub const APERTURE: SvgAsset = SvgAsset::new(
-    r#"<svg
+macro_rules! lucide_svg {
+    ($body:literal) => {
+        SvgAsset::new(concat!(
+            r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
   height="24"
@@ -15,47 +17,31 @@ pub const APERTURE: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <circle cx="12" cy="12" r="10" />
+"#,
+            $body,
+            "</svg>\n"
+        ))
+    };
+}
+
+pub const APERTURE: SvgAsset = lucide_svg!(
+    r#"  <circle cx="12" cy="12" r="10" />
   <path d="m14.31 8 5.74 9.94" />
   <path d="M9.69 8h11.48" />
   <path d="m7.38 12 5.74-9.94" />
   <path d="M9.69 16 3.95 6.06" />
   <path d="M14.31 16H2.83" />
   <path d="m16.62 12-5.74 9.94" />
-</svg>
-"#,
+"#
 );
-pub const EXTERNAL_LINK: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M15 3h6v6" />
+pub const EXTERNAL_LINK: SvgAsset = lucide_svg!(
+    r#"  <path d="M15 3h6v6" />
   <path d="M10 14 21 3" />
   <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-</svg>
-"#,
+"#
 );
-pub const FILM: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <rect width="18" height="18" x="3" y="3" rx="2" />
+pub const FILM: SvgAsset = lucide_svg!(
+    r#"  <rect width="18" height="18" x="3" y="3" rx="2" />
   <path d="M7 3v18" />
   <path d="M3 7.5h4" />
   <path d="M3 12h18" />
@@ -63,134 +49,49 @@ pub const FILM: SvgAsset = SvgAsset::new(
   <path d="M17 3v18" />
   <path d="M17 7.5h4" />
   <path d="M17 16.5h4" />
-</svg>
-"#,
+"#
 );
-pub const IMAGE: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+pub const IMAGE: SvgAsset = lucide_svg!(
+    r#"  <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
   <circle cx="9" cy="9" r="2" />
   <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-</svg>
-"#,
+"#
 );
-pub const INFO: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <circle cx="12" cy="12" r="10" />
+pub const INFO: SvgAsset = lucide_svg!(
+    r#"  <circle cx="12" cy="12" r="10" />
   <path d="M12 16v-4" />
   <path d="M12 8h.01" />
-</svg>
-"#,
+"#
 );
-pub const MAXIMIZE: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+pub const MAXIMIZE: SvgAsset = lucide_svg!(
+    r#"  <path d="M8 3H5a2 2 0 0 0-2 2v3" />
   <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
   <path d="M3 16v3a2 2 0 0 0 2 2h3" />
   <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
-</svg>
-"#,
+"#
 );
-pub const VOLUME_2: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
+pub const VOLUME_2: SvgAsset = lucide_svg!(
+    r#"  <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
   <path d="M16 9a5 5 0 0 1 0 6" />
   <path d="M19.364 18.364a9 9 0 0 0 0-12.728" />
-</svg>
-"#,
+"#
 );
-pub const VOLUME_X: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z" />
+pub const VOLUME_X: SvgAsset = lucide_svg!(
+    r#"  <path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z" />
   <path d="m16.5 14.5 5-5" />
   <path d="m16.5 9.5 5 5" />
-</svg>
-"#,
+"#
 );
-pub const ZOOM_IN: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <circle cx="11" cy="11" r="8" />
+pub const ZOOM_IN: SvgAsset = lucide_svg!(
+    r#"  <circle cx="11" cy="11" r="8" />
   <line x1="21" x2="16.65" y1="21" y2="16.65" />
   <line x1="11" x2="11" y1="8" y2="14" />
   <line x1="8" x2="14" y1="11" y2="11" />
-</svg>
-"#,
+"#
 );
-pub const ZOOM_OUT: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <circle cx="11" cy="11" r="8" />
+pub const ZOOM_OUT: SvgAsset = lucide_svg!(
+    r#"  <circle cx="11" cy="11" r="8" />
   <line x1="21" x2="16.65" y1="21" y2="16.65" />
   <line x1="8" x2="14" y1="11" y2="11" />
-</svg>
-"#,
+"#
 );

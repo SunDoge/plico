@@ -1,6 +1,6 @@
 # 应用按需生成 Lucide 图标
 
-Plico 的核心只内置控件需要的 CHECK、CHEVRON_DOWN、CHEVRON_RIGHT、X。
+Plico 的核心只内置控件所需的图标。
 应用通过 CLI 选择自己的图标，生成独立 Rust 常量；不再编译完整图标集合。
 当前 Lucide 来源固定为提交 `02eb9161b57917ccaa262f1bf070507cddde3b08`，
 目录中的 1,899 个 canonical 图标均可选择，品牌 logo 仍由应用自行维护。
@@ -24,7 +24,8 @@ plico icons check
 
 默认生成并提交以下文件：
 
-- `src/icons.rs`：每个图标一个 SvgAsset 常量，直接内嵌上游完整 SVG 字节。
+- `src/icons.rs`：每个图标一个 SvgAsset 常量。生成器把重复的 SVG 外层标记提取到模块内，
+  由 Rust 在编译时拼接，保留完整的上游 SVG 字节。
 - `src/icons.rs.json`：来源版本、所选图标及内容哈希、Rust 文件哈希。
 - `src/icons.rs.LICENSE`：上游完整许可证。
 

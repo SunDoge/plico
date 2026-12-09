@@ -228,30 +228,27 @@ fn checkbox_animates_vector_check_with_theme_color_and_keeps_layout() {
 
 #[test]
 fn generated_control_icons_parse_without_a_runtime_registry() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .join("plico/src");
+    use plico::icons::*;
     let source: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(root.join("icons.rs.json")).unwrap()).unwrap();
-    // Parse the committed generated literals, never the optional download cache.
-    // This is test-only enumeration; applications have no all-icons registry.
-    let rust = include_str!("../../plico/src/icons.rs");
-    let mut remaining = rust;
-    let mut count = 0;
-    while let Some((_, literal)) = remaining.split_once("SvgAsset::new(") {
-        let literal = literal.trim_start().strip_prefix('r').unwrap();
-        let (hashes, literal) = literal.split_once('"').unwrap();
-        assert!(!hashes.is_empty() && hashes.chars().all(|c| c == '#'));
-        let ending = format!("\"{hashes}");
-        let (xml, rest) = literal.split_once(&ending).unwrap();
-        remaining = rest;
-        let svg = SvgImage::parse_with_current_color(xml, 0x123456)
-            .unwrap_or_else(|error| panic!("icon {count}: {error}"));
-        assert_eq!(svg.size(), [24., 24.], "icon {count}");
-        count += 1;
+        serde_json::from_str(include_str!("../../plico/src/icons.rs.json")).unwrap();
+    let mut files = source["files"].as_object().unwrap().clone();
+    for (name, asset) in [
+        ("check.svg", CHECK),
+        ("chevron-down.svg", CHEVRON_DOWN),
+        ("chevron-left.svg", CHEVRON_LEFT),
+        ("chevron-right.svg", CHEVRON_RIGHT),
+        ("chevrons-left.svg", CHEVRONS_LEFT),
+        ("chevrons-right.svg", CHEVRONS_RIGHT),
+        ("info.svg", INFO),
+        ("square-mouse-pointer.svg", SQUARE_MOUSE_POINTER),
+        ("x.svg", X),
+    ] {
+        assert!(files.remove(name).is_some(), "{name}");
+        let svg = SvgImage::parse_with_current_color(asset.source(), 0x123456)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(svg.size(), [24., 24.], "{name}");
     }
-    assert_eq!(count, source["files"].as_object().unwrap().len());
+    assert!(files.is_empty(), "unchecked icons: {files:?}");
 }
 
 #[cfg(feature = "wgpu")]

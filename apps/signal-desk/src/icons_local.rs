@@ -3,8 +3,10 @@
 // License: the adjacent .rs.LICENSE file.
 use ::plico::SvgAsset;
 
-pub const ACTIVITY: SvgAsset = SvgAsset::new(
-    r#"<svg
+macro_rules! lucide_svg {
+    ($body:literal) => {
+        SvgAsset::new(concat!(
+            r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
   height="24"
@@ -15,23 +17,19 @@ pub const ACTIVITY: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
-</svg>
 "#,
+            $body,
+            "</svg>\n"
+        ))
+    };
+}
+
+pub const ACTIVITY: SvgAsset = lucide_svg!(
+    r#"  <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+"#
 );
-pub const CPU: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M12 20v2" />
+pub const CPU: SvgAsset = lucide_svg!(
+    r#"  <path d="M12 20v2" />
   <path d="M12 2v2" />
   <path d="M17 20v2" />
   <path d="M17 2v2" />
@@ -45,58 +43,22 @@ pub const CPU: SvgAsset = SvgAsset::new(
   <path d="M7 2v2" />
   <rect x="4" y="4" width="16" height="16" rx="2" />
   <rect x="8" y="8" width="8" height="8" rx="1" />
-</svg>
-"#,
+"#
 );
-pub const HARD_DRIVE: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M10 16h.01" />
+pub const HARD_DRIVE: SvgAsset = lucide_svg!(
+    r#"  <path d="M10 16h.01" />
   <path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
   <path d="M21.946 12.013H2.054" />
   <path d="M6 16h.01" />
-</svg>
-"#,
+"#
 );
-pub const HOUSE: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+pub const HOUSE: SvgAsset = lucide_svg!(
+    r#"  <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
   <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-</svg>
-"#,
+"#
 );
-pub const MEMORY_STICK: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M12 12v-2" />
+pub const MEMORY_STICK: SvgAsset = lucide_svg!(
+    r#"  <path d="M12 12v-2" />
   <path d="M12 18v-2" />
   <path d="M16 12v-2" />
   <path d="M16 18v-2" />
@@ -107,102 +69,41 @@ pub const MEMORY_STICK: SvgAsset = SvgAsset::new(
   <path d="M8 12v-2" />
   <path d="M8 18v-2" />
   <rect x="2" y="6" width="20" height="10" rx="2" />
-</svg>
-"#,
+"#
 );
-pub const MONITOR: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <rect width="20" height="14" x="2" y="3" rx="2" />
+pub const MONITOR: SvgAsset = lucide_svg!(
+    r#"  <rect width="20" height="14" x="2" y="3" rx="2" />
   <line x1="8" x2="16" y1="21" y2="21" />
   <line x1="12" x2="12" y1="17" y2="21" />
-</svg>
-"#,
+"#
 );
-pub const NETWORK: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <rect x="16" y="16" width="6" height="6" rx="1" />
+pub const NETWORK: SvgAsset = lucide_svg!(
+    r#"  <rect x="16" y="16" width="6" height="6" rx="1" />
   <rect x="2" y="16" width="6" height="6" rx="1" />
   <rect x="9" y="2" width="6" height="6" rx="1" />
   <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" />
   <path d="M12 12V8" />
-</svg>
-"#,
+"#
 );
-pub const RADIO: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M16.247 7.761a6 6 0 0 1 0 8.478" />
+pub const RADIO: SvgAsset = lucide_svg!(
+    r#"  <path d="M16.247 7.761a6 6 0 0 1 0 8.478" />
   <path d="M19.075 4.933a10 10 0 0 1 0 14.134" />
   <path d="M4.925 19.067a10 10 0 0 1 0-14.134" />
   <path d="M7.753 16.239a6 6 0 0 1 0-8.478" />
   <circle cx="12" cy="12" r="2" />
-</svg>
-"#,
+"#
 );
-pub const SERVER: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
+pub const SERVER: SvgAsset = lucide_svg!(
+    r#"  <rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
   <rect width="20" height="8" x="2" y="14" rx="2" ry="2" />
   <line x1="6" x2="6.01" y1="6" y2="6" />
   <line x1="6" x2="6.01" y1="18" y2="18" />
-</svg>
-"#,
+"#
 );
-pub const SETTINGS_2: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M14 17H5" />
+pub const SETTINGS_2: SvgAsset = lucide_svg!(
+    r#"  <path d="M14 17H5" />
   <path d="M19 7h-9" />
   <circle cx="17" cy="17" r="3" />
   <circle cx="7" cy="7" r="3" />
-</svg>
-"#,
+"#
 );

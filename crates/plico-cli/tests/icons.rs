@@ -4,6 +4,19 @@ use std::{
     process::{Command, Output},
 };
 
+struct SvgAsset(&'static str);
+
+impl SvgAsset {
+    const fn new(xml: &'static str) -> Self {
+        Self(xml)
+    }
+}
+
+#[allow(dead_code)]
+mod fixtures {
+    include!("../../plico/src/icons.rs");
+}
+
 fn cli(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_plico"))
         .current_dir(dir)
@@ -21,17 +34,8 @@ fn ok(output: Output) {
 }
 fn source(dir: &Path) {
     fs::create_dir_all(dir.join("source/icons")).unwrap();
-    let rust = include_str!("../../plico/src/icons.rs");
-    for (name, constant) in [("check", "CHECK"), ("x", "X")] {
-        let prefix = format!("pub const {constant}: SvgAsset = SvgAsset::new(\n    r#\"");
-        let xml = rust
-            .split_once(&prefix)
-            .unwrap()
-            .1
-            .split_once("\"#,")
-            .unwrap()
-            .0;
-        fs::write(dir.join(format!("source/icons/{name}.svg")), xml).unwrap();
+    for (name, asset) in [("check", fixtures::CHECK), ("x", fixtures::X)] {
+        fs::write(dir.join(format!("source/icons/{name}.svg")), asset.0).unwrap();
     }
     fs::write(
         dir.join("source/LICENSE"),
@@ -56,14 +60,19 @@ fn add_merges_deterministically_and_check_works_without_cargo_or_source_cache() 
         "plico",
     ];
     ok(cli(dir.path(), &base));
+    let output = dir.path().join("my app/icons.rs");
+    assert!(
+        fs::read_to_string(&output)
+            .unwrap()
+            .contains("SvgAsset::new(")
+    );
     let mut add = base;
     add[2] = "lucide:x";
     ok(cli(dir.path(), &add));
-    let output = dir.path().join("my app/icons.rs");
     let before = fs::read(&output).unwrap();
     let rust = String::from_utf8(before.clone()).unwrap();
-    assert!(rust.contains("pub const CHECK:"));
-    assert!(rust.contains("pub const X:"));
+    assert!(rust.contains("pub const CHECK: SvgAsset = lucide_svg!("));
+    assert!(rust.contains("pub const X: SvgAsset = lucide_svg!("));
     assert!(!rust.contains("pub const SAVE:"));
     let manifest = dir.path().join("my app/icons.rs.json");
     let metadata = fs::read(&manifest).unwrap();
