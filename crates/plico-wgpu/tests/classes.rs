@@ -2,6 +2,10 @@
 //! box shadows draw through small dedicated pipelines (mygo's ClassPlain,
 //! ClassFill and ClassShadow). Specialized paths must be pixel-identical to the
 //! general shader, and class runs must never reorder painter sequence.
+#[path = "support/image_fixture.rs"]
+mod image_fixture;
+use image_fixture::rgba8_image;
+
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad, mask::CoverageMask};
 use std::sync::Arc;
@@ -79,13 +83,7 @@ fn image_fixture() -> ImageQuad {
         .collect::<Vec<_>>();
     let mut image = ImageQuad::new(
         Quad::new([8., 8., 176., 128.], [1.; 4]),
-        ImageData {
-            data: Blob::new(Arc::new(pixels)),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width: 8,
-            height: 8,
-        },
+        rgba8_image([8, 8], ImageAlphaType::AlphaPremultiplied, pixels),
     );
     image.quad.radii = [18., 4., 12., 24.];
     image.quad.clip = Some([12., 10., 164., 120.]);
@@ -129,13 +127,11 @@ fn native_pad_sampling_keeps_far_uvs_on_the_edge_texels() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut image = ImageQuad::new(
         Quad::new([0., 0., 128., 96.], [1.; 4]),
-        ImageData {
-            data: Blob::new(Arc::new(vec![255, 0, 0, 255, 0, 0, 255, 255])),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width: 2,
-            height: 1,
-        },
+        rgba8_image(
+            [2, 1],
+            ImageAlphaType::AlphaPremultiplied,
+            vec![255, 0, 0, 255, 0, 0, 255, 255],
+        ),
     );
     image.uv = [-4., -2., 9., 5.];
     for quality in [peniko::ImageQuality::Low, peniko::ImageQuality::Medium] {

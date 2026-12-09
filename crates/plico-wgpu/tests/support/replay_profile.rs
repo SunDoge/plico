@@ -1,3 +1,7 @@
+#[path = "target_fixture.rs"]
+mod target_fixture;
+use target_fixture::color_target;
+
 use std::time::Instant;
 
 use plico_renderer::Scene;
@@ -8,22 +12,12 @@ pub(crate) fn profile_submission(retained: &[Scene], size: [u32; 2]) {
     let flattened: Vec<_> = retained.iter().map(Scene::flattened).collect();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let gpu = renderer.external_gpu_context();
-    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("retained fragment profile destination"),
-        size: wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        #[cfg(not(plico_wgpu_30))]
-        texture_binding_view_dimension: None,
+    let target = color_target(
+        &gpu.device,
+        "retained fragment profile destination",
+        size,
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
+    );
     let output = target.create_view(&Default::default());
     eprintln!("adapter={:?}", renderer.adapter_info());
     for (share, scenes) in [

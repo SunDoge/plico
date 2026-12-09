@@ -1,3 +1,7 @@
+#[path = "support/image_fixture.rs"]
+mod image_fixture;
+use image_fixture::rgba8_image;
+
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{
     Blob, Extend, Fill, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality,
@@ -17,13 +21,7 @@ fn source() -> (ImageData, Vec<u8>) {
         })
         .collect();
     (
-        ImageData {
-            data: Blob::new(Arc::new(pixels.clone())),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width: 4,
-            height: 3,
-        },
+        rgba8_image([4, 3], ImageAlphaType::AlphaPremultiplied, pixels.clone()),
         pixels,
     )
 }

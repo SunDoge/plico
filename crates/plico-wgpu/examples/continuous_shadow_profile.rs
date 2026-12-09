@@ -2,6 +2,10 @@
 //! Wall time, not GPU timestamps or real-window presentation latency.
 //! Fill/clip contours stay continuous; only shadow smoothing changes.
 //! Run with `cargo run -p plico-wgpu --example continuous_shadow_profile`.
+#[path = "../tests/support/target_fixture.rs"]
+mod target_fixture;
+use target_fixture::color_target;
+
 use kurbo::{Affine, Rect, Shape};
 use peniko::{Color, Fill};
 use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
@@ -76,21 +80,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for scale in [1., 2.] {
         for smoothing in [0., 1.] {
             let size = [(640. * scale) as u32, (400. * scale) as u32];
-            let target = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("shadow cost probe"),
-                size: wgpu::Extent3d {
-                    width: size[0],
-                    height: size[1],
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                texture_binding_view_dimension: None,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
+            let target = color_target(
+                &device,
+                "shadow cost probe",
+                size,
+                wgpu::TextureFormat::Rgba8Unorm,
+            );
             let view = target.create_view(&wgpu::TextureViewDescriptor::default());
             for n in 0..3 {
                 renderer.render_scene_to_view(

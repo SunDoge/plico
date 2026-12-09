@@ -1,3 +1,7 @@
+#[path = "support/target_fixture.rs"]
+mod target_fixture;
+use target_fixture::color_target;
+
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -31,22 +35,12 @@ fn profile_magnified_cropped_image_upload() {
 }
 
 fn profile_target(device: &wgpu::Device, size: [u32; 2]) -> wgpu::TextureView {
-    let target = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("image mip demand benchmark"),
-        size: wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        #[cfg(not(plico_wgpu_30))]
-        texture_binding_view_dimension: None,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
+    let target = color_target(
+        device,
+        "image mip demand benchmark",
+        size,
+        wgpu::TextureFormat::Rgba8Unorm,
+    );
     target.create_view(&Default::default())
 }
 

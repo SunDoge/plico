@@ -1,7 +1,10 @@
+#[path = "support/scene_fixture.rs"]
+mod scene_fixture;
 use kurbo::{Affine, Rect, Shape};
 use peniko::{Color, Fill, Gradient, InterpolationAlphaSpace};
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
+use scene_fixture::fill_rect;
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn path_gradient_pixels_and_fractional_damage_match_full_render() {
@@ -290,13 +293,7 @@ fn gradient_color_spaces_match_color_library_and_partial_replay() {
                     .with_interpolation_alpha_space(alpha)
                     .with_hue_direction(direction);
                 let mut scene = Scene::new();
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
-                    &gradient,
-                    None,
-                    &Rect::new(0., 0., 32., 16.),
-                );
+                fill_rect(&mut scene, &gradient, [0., 0., 32., 16.]);
                 let actual = partial
                     .render_scene(&scene, [40, 24], [0.; 4], true)
                     .unwrap();
@@ -353,13 +350,7 @@ fn gradient_color_spaces_match_color_library_and_partial_replay() {
     ] {
         let gradient = Gradient::new_linear((0., 0.), (32., 0.)).with_stops(stops);
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            &gradient,
-            None,
-            &Rect::new(0., 0., 32., 16.),
-        );
+        fill_rect(&mut scene, &gradient, [0., 0., 32., 16.]);
         let actual = partial
             .render_scene(&scene, [40, 24], [0.; 4], true)
             .unwrap();

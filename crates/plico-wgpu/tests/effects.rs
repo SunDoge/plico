@@ -1,8 +1,16 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
+
+#[path = "support/scene_fixture.rs"]
+mod scene_fixture;
+#[path = "support/target_fixture.rs"]
+mod target_fixture;
+use target_fixture::color_target;
+
 use plico::{ShaderAsset, VirtualClock};
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::prelude::*;
 use plico_wgpu::Renderer;
+use scene_fixture::{clip_rect, fill_rect};
 use std::time::Duration;
 static EFFECT: ShaderAsset = ShaderAsset::new(
     r#"
@@ -267,8 +275,8 @@ fn effects_compose_through_nonrectangular_clip_and_isolated_opacity() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
-    use kurbo::{Affine, Rect};
-    use peniko::{Color, Fill};
+    use kurbo::Affine;
+    use peniko::Color;
     use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let source =
         ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,1.,0.,1.);}")
@@ -285,12 +293,10 @@ fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
                 Affine::translate((if step == 4 { 4. } else { 0. }, 0.)),
             );
         }
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             Color::from_rgb8(step * 30, 0, 0),
-            None,
-            &Rect::new(48., 0., 64., 16.),
+            [48., 0., 64., 16.],
         );
         let actual = partial
             .render_scene(&scene, [64, 16], [0.; 4], true)
@@ -502,8 +508,8 @@ struct U { size: vec2f, time: f32, progress: f32, color: vec3f, alpha: f32 };
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
-    use kurbo::{Affine, Rect};
-    use peniko::{Color, Fill, Gradient};
+    use kurbo::Affine;
+    use peniko::{Color, Gradient};
     use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
@@ -512,13 +518,7 @@ fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
         Color::from_rgba8(255, 0, 0, 255),
         Color::from_rgba8(0, 0, 255, 255),
     ]);
-    base.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        &gradient,
-        None,
-        &Rect::new(0., 0., 16., 16.),
-    );
+    fill_rect(&mut base, &gradient, [0., 0., 16., 16.]);
     let mut expected = base.clone();
     let source = ShaderEffectSource::with_backdrop(
         "fn plico_effect(uv: vec2f) -> vec4f { return plico_backdrop_at(uv); }",
@@ -531,13 +531,7 @@ fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
         Affine::IDENTITY,
     );
     for scene in [&mut actual, &mut expected] {
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::from_rgba8(0, 255, 0, 255),
-            None,
-            &Rect::new(0., 0., 4., 4.),
-        );
+        fill_rect(scene, Color::from_rgba8(0, 255, 0, 255), [0., 0., 4., 4.]);
     }
     let actual = renderer
         .render_scene(&actual, [16, 16], [0.; 4], false)
@@ -553,8 +547,8 @@ fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_subregion_uses_local_coordinates() {
-    use kurbo::{Affine, Rect};
-    use peniko::{Color, Fill, Gradient};
+    use kurbo::Affine;
+    use peniko::{Color, Gradient};
     use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
@@ -563,13 +557,7 @@ fn backdrop_subregion_uses_local_coordinates() {
         Color::from_rgba8(240, 30, 40, 255),
         Color::from_rgba8(20, 60, 230, 255),
     ]);
-    base.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        &gradient,
-        None,
-        &Rect::new(0., 0., 64., 48.),
-    );
+    fill_rect(&mut base, &gradient, [0., 0., 64., 48.]);
     let expected = renderer
         .render_scene(&base, [64, 48], [0.; 4], false)
         .unwrap();
@@ -593,18 +581,16 @@ fn backdrop_subregion_uses_local_coordinates() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn builtin_liquid_glass_renders_a_local_pane() {
-    use kurbo::{Affine, Rect};
-    use peniko::{Color, Fill};
+    use kurbo::Affine;
+    use peniko::Color;
     use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    fill_rect(
+        &mut scene,
         Color::from_rgba8(30, 90, 140, 255),
-        None,
-        &Rect::new(0., 0., 64., 48.),
+        [0., 0., 64., 48.],
     );
     let source =
         ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true).unwrap();
@@ -629,8 +615,8 @@ fn builtin_liquid_glass_renders_a_local_pane() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
-    use kurbo::{Affine, Rect};
-    use peniko::{Fill, Gradient};
+    use kurbo::Affine;
+    use peniko::Gradient;
 
     struct Pane {
         material: Option<plico::LiquidGlass>,
@@ -693,13 +679,7 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
                 peniko::Color::from_rgb8(13, 40, 215),
                 peniko::Color::from_rgb8(245, 190, 30),
             ]);
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                &gradient,
-                None,
-                &Rect::new(0., 0., 200., 80.),
-            );
+            fill_rect(&mut scene, &gradient, [0., 0., 200., 80.]);
         }
         scene.append_scene(pane, Affine::IDENTITY);
         renderer
@@ -872,12 +852,10 @@ fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
     assert!(reused.backdrop_reuses > first.backdrop_reuses);
 
     let mut plain = Scene::new();
-    plain.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    fill_rect(
+        &mut plain,
         Color::from_rgb8(12, 18, 24),
-        None,
-        &Rect::new(0., 0., 320., 220.),
+        [0., 0., 320., 220.],
     );
     fast.render_scene(&plain, [320, 220], [0.; 4], false)
         .unwrap();
@@ -936,12 +914,10 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
         scene.append_scene(paint.finish(), Affine::translate((x, 20.)));
         if frame >= 6 {
             let y = 32. + (frame - 6) as f64 * 2.;
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            fill_rect(
+                &mut scene,
                 Color::from_rgba8(255, 80, 20, 112),
-                None,
-                &Rect::new(44., y, 52., y + 8.),
+                [44., y, 52., y + 8.],
             );
         }
         if frame == 8 {
@@ -957,24 +933,13 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
         assert_eq!(actual, expected, "stale backdrop at frame {frame}");
         if frame == 1 {
             let gpu = incremental.external_gpu_context();
-            let target = gpu
-                .device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some("Idle backdrop test view"),
-                    size: wgpu::Extent3d {
-                        width: size[0],
-                        height: size[1],
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    texture_binding_view_dimension: None,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                })
-                .create_view(&Default::default());
+            let target = color_target(
+                &gpu.device,
+                "Idle backdrop test view",
+                size,
+                wgpu::TextureFormat::Rgba8Unorm,
+            )
+            .create_view(&Default::default());
             // The no-readback entry point drops the idle plan before encoding.
             // The next animated frame must still reuse its submitted snapshot.
             assert!(
@@ -1065,8 +1030,8 @@ fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn liquid_glass_bends_straight_edges_along_their_surface_normal() {
-    use kurbo::{Affine, Rect};
-    use peniko::{Color, Fill, Gradient};
+    use kurbo::Affine;
+    use peniko::{Color, Gradient};
     use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
@@ -1075,13 +1040,7 @@ fn liquid_glass_bends_straight_edges_along_their_surface_normal() {
         Color::from_rgba8(0, 80, 120, 255),
         Color::from_rgba8(255, 80, 120, 255),
     ]);
-    base.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        &ramp,
-        None,
-        &Rect::new(0., 0., 160., 120.),
-    );
+    fill_rect(&mut base, &ramp, [0., 0., 160., 120.]);
     let source =
         ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true).unwrap();
     let mut render = |refraction| {
@@ -1121,8 +1080,8 @@ fn liquid_glass_bends_straight_edges_along_their_surface_normal() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
-    use kurbo::{Affine, Rect};
-    use peniko::{Color, Fill};
+    use kurbo::Affine;
+    use peniko::Color;
     use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
@@ -1133,13 +1092,7 @@ fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
         } else {
             Color::from_rgba8(0, 80, 255, 255)
         };
-        base.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            color,
-            None,
-            &Rect::new(x as f64, 0., x as f64 + 1., 16.),
-        );
+        fill_rect(&mut base, color, [x as f64, 0., x as f64 + 1., 16.]);
     }
     let expected = renderer
         .render_scene(&base, [16, 16], [0.; 4], false)
@@ -1195,7 +1148,7 @@ fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_markers_survive_recursive_opacity_layers() {
     use kurbo::{Affine, Rect};
-    use peniko::{BlendMode, Color, Fill};
+    use peniko::{BlendMode, Color};
     use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let copy = ShaderEffectSource::with_backdrop(
         "fn plico_effect(uv:vec2f)->vec4f {return plico_backdrop_at(uv);}",
@@ -1210,12 +1163,10 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
     let mut text = TextContext::new();
     let mut make = |effects: bool| {
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             Color::from_rgba8(255, 0, 0, 255),
-            None,
-            &Rect::new(0., 0., 16., 16.),
+            [0., 0., 16., 16.],
         );
         if effects {
             scene.append_scene(
@@ -1236,12 +1187,10 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
                 Affine::IDENTITY,
             );
         } else {
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            fill_rect(
+                &mut scene,
                 Color::from_rgba8(0, 0, 255, 255),
-                None,
-                &Rect::new(0., 0., 16., 16.),
+                [0., 0., 16., 16.],
             );
         }
         scene.pop_layer();
@@ -1270,8 +1219,8 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
-    use kurbo::{Affine, Rect};
-    use peniko::{Color, Fill};
+    use kurbo::Affine;
+    use peniko::Color;
     use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let copy = ShaderEffectSource::with_backdrop(
         "fn plico_effect(uv:vec2f)->vec4f {return plico_backdrop_at(uv);}",
@@ -1283,20 +1232,16 @@ fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for frame in 0..96 {
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             Color::from_rgb8(frame, 0, 0),
-            None,
-            &Rect::new(0., 0., 16., 16.),
+            [0., 0., 16., 16.],
         );
         scene.append_scene(effect.clone(), Affine::IDENTITY);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             Color::from_rgb8(0, 0, frame),
-            None,
-            &Rect::new(16., 0., 32., 16.),
+            [16., 0., 32., 16.],
         );
         scene.append_scene(effect.clone(), Affine::translate((16., 0.)));
         let pixels = renderer
@@ -1341,7 +1286,7 @@ fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
     use kurbo::{Affine, Rect};
-    use peniko::{BlendMode, Color, Fill};
+    use peniko::{BlendMode, Color};
     use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let copy = ShaderEffectSource::with_backdrop(
         "fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_at(uv); }",
@@ -1358,12 +1303,10 @@ fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
         &Rect::new(0., 0., 512., 256.),
         None,
     );
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    fill_rect(
+        &mut scene,
         Color::from_rgb8(255, 0, 0),
-        None,
-        &Rect::new(320., 128., 336., 144.),
+        [320., 128., 336., 144.],
     );
     scene.append_scene(effect, Affine::translate((320., 128.)));
     scene.pop_layer();
@@ -1436,13 +1379,7 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
             for shift in [-40., -7., 0., 7., 40.] {
                 let make = |shader: bool| {
                     let mut scene = Scene::new();
-                    scene.fill(
-                        Fill::NonZero,
-                        Affine::IDENTITY,
-                        Color::from_rgb8(255, 0, 0),
-                        None,
-                        &Rect::new(0., 0., 48., 48.),
-                    );
+                    fill_rect(&mut scene, Color::from_rgb8(255, 0, 0), [0., 0., 48., 48.]);
                     if isolated {
                         scene.push_layer(
                             BlendMode::default(),
@@ -1523,13 +1460,7 @@ fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
     let make = |with_effect: bool| {
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::from_rgb8(255, 0, 0),
-            None,
-            &Rect::new(0., 0., 48., 48.),
-        );
+        fill_rect(&mut scene, Color::from_rgb8(255, 0, 0), [0., 0., 48., 48.]);
         scene.push_layer(
             BlendMode::default(),
             0.75,
@@ -1537,7 +1468,7 @@ fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside
             &Rect::new(0., 0., 48., 48.),
             None,
         );
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(12., 12., 28., 28.));
+        clip_rect(&mut scene, [12., 12., 28., 28.]);
         for x in 8..24 {
             scene.fill(
                 Fill::NonZero,

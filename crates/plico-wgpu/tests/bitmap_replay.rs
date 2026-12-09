@@ -1,7 +1,9 @@
-use std::sync::Arc;
+#[path = "support/image_fixture.rs"]
+mod image_fixture;
+use image_fixture::rgba8_image;
 
 use kurbo::{Affine, Rect};
-use peniko::{Blob, Brush, Color, Fill, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+use peniko::{Brush, Color, Fill, ImageAlphaType, ImageBrush};
 use plico_renderer::{PaintCommand, PictureSource, Scene};
 use plico_wgpu::Renderer;
 
@@ -9,13 +11,7 @@ fn cover(red: u8) -> ImageBrush {
     let pixels: Vec<_> = (0..192)
         .flat_map(|index| [red, 85 + (index % 16) as u8 * 8, 109, 245])
         .collect();
-    ImageBrush::new(ImageData {
-        data: Blob::new(Arc::new(pixels)),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::Alpha,
-        width: 12,
-        height: 16,
-    })
+    ImageBrush::new(rgba8_image([12, 16], ImageAlphaType::Alpha, pixels))
 }
 
 fn grid(columns: u32, rows: u32, clipped: bool) -> Scene {

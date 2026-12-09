@@ -1,3 +1,7 @@
+#[path = "support/target_fixture.rs"]
+mod target_fixture;
+use target_fixture::color_target;
+
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
@@ -865,21 +869,12 @@ fn profile_backdrop_architecture() {
         .collect();
     let targets: Vec<_> = (0..4)
         .map(|_| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("backdrop architecture probe"),
-                size: wgpu::Extent3d {
-                    width: 640,
-                    height: 400,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                texture_binding_view_dimension: None,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            })
+            color_target(
+                &device,
+                "backdrop architecture probe",
+                [640, 400],
+                wgpu::TextureFormat::Rgba8Unorm,
+            )
         })
         .collect();
     let views: Vec<_> = targets
@@ -969,21 +964,12 @@ fn profile_retained_liquid_glass_foreground() {
     let size = [1280, 720];
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let gpu = renderer.external_gpu_context();
-    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("Retained glass foreground benchmark"),
-        size: wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        texture_binding_view_dimension: None,
-        view_formats: &[],
-    });
+    let target = color_target(
+        &gpu.device,
+        "Retained glass foreground benchmark",
+        size,
+        wgpu::TextureFormat::Rgba8Unorm,
+    );
     let view = target.create_view(&Default::default());
     let mut text = TextContext::new();
     let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)

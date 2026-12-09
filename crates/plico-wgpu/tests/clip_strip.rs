@@ -1,7 +1,14 @@
+#[path = "support/image_fixture.rs"]
+mod image_fixture;
+#[path = "support/scene_fixture.rs"]
+mod scene_fixture;
+use image_fixture::rgba8_image;
+
 use kurbo::{Affine, Circle, Rect};
 use peniko::{Color, Fill};
 use plico_renderer::{Scene, svg::SvgImage};
 use plico_wgpu::Renderer;
+use scene_fixture::{clip_rect, fill_rect};
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
@@ -36,14 +43,8 @@ fn resizing_a_rect_clip_repaints_the_edge_and_keeps_overlap_pixels() {
         } else {
             Color::from_rgb8(170, 220, 140)
         };
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            color,
-            None,
-            &Rect::new(2., 2., 254., 190.),
-        );
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(10., 5., 245., 185.));
+        fill_rect(&mut scene, color, [2., 2., 254., 190.]);
+        clip_rect(&mut scene, [10., 5., 245., 185.]);
         scene.fill(
             Fill::NonZero,
             Affine::IDENTITY,
@@ -85,20 +86,16 @@ fn disjoint_clip_moves_repaint_both_footprints_and_keep_the_gap() {
     .enumerate()
     {
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             Color::from_rgb8(80, 135, 210),
-            None,
-            &Rect::new(92., 56., 150., 102.),
+            [92., 56., 150., 102.],
         );
         scene.push_clip_layer(Affine::IDENTITY, &clip);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             Color::from_rgba8(220, 125, 30, 160),
-            None,
-            &Rect::new(0., 0., 280., 160.),
+            [0., 0., 280., 160.],
         );
         scene.pop_layer();
         let actual = partial.render_scene(&scene, size, [1.; 4], true).unwrap();
@@ -137,13 +134,7 @@ fn two_clip_edits_repaint_only_the_changed_edges() {
             .enumerate()
             {
                 scene.push_clip_layer(Affine::IDENTITY, &clip);
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
-                    brush,
-                    None,
-                    &Rect::new(3., 3., 239., 159.),
-                );
+                fill_rect(&mut scene, brush, [3., 3., 239., 159.]);
                 if index != 0 || !nested {
                     scene.pop_layer();
                 }
@@ -168,21 +159,14 @@ fn two_clip_edits_repaint_only_the_changed_edges() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn resized_bitmap_clip_preserves_overlap_and_repaints_replaced_pixels() {
-    use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+    use peniko::{ImageAlphaType, ImageBrush};
     use plico_renderer::PictureSource;
-    use std::sync::Arc;
 
     let brush = |bias: u8| {
         let pixels: Vec<u8> = (0..128_u32 * 128)
             .flat_map(|i| [bias, (i / 7) as u8, (i / 128) as u8, 210])
             .collect();
-        ImageBrush::new(ImageData {
-            data: Blob::new(Arc::new(pixels)),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::Alpha,
-            width: 128,
-            height: 128,
-        })
+        ImageBrush::new(rgba8_image([128, 128], ImageAlphaType::Alpha, pixels))
     };
     let original = brush(36);
     let changed = brush(220);

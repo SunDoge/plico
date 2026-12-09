@@ -1,7 +1,10 @@
+#[path = "support/scene_fixture.rs"]
+mod scene_fixture;
 use kurbo::{Affine, Rect, RoundedRect};
 use peniko::{Color, Fill};
 use plico_renderer::{FrameSource, Scene};
 use plico_wgpu::{Quad, Renderer};
+use scene_fixture::{clip_rect, fill_rect};
 
 const CLIP_RECT: [f32; 4] = [31.25, 27.5, 961.25, 664.75];
 const CLIP_RADIUS: f32 = 42.;
@@ -23,12 +26,10 @@ fn clipped_scene_at(offset: f64) -> Scene {
         CLIP_RADIUS as f64,
     );
     scene.push_clip_layer(Affine::IDENTITY, &clip);
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    fill_rect(
+        &mut scene,
         Color::from_rgba8(35, 110, 225, 220),
-        None,
-        &Rect::new(0., 0., 1024., 720.),
+        [0., 0., 1024., 720.],
     );
     scene.pop_layer();
     scene
@@ -96,14 +97,8 @@ fn nested_clip_keeps_the_existing_mask_path() {
         Affine::IDENTITY,
         &RoundedRect::from_rect(Rect::new(8., 8., 120., 88.), 18.),
     );
-    scene.push_clip_layer(Affine::IDENTITY, &Rect::new(16., 12., 112., 80.));
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        Color::WHITE,
-        None,
-        &Rect::new(0., 0., 128., 96.),
-    );
+    clip_rect(&mut scene, [16., 12., 112., 80.]);
+    fill_rect(&mut scene, Color::WHITE, [0., 0., 128., 96.]);
     scene.pop_layer();
     scene.pop_layer();
 
@@ -264,23 +259,19 @@ fn translating_a_continuous_border_reuses_its_raster() {
 #[ignore = "requires a working wgpu adapter"]
 fn rounded_clip_never_becomes_a_rectangular_occluder() {
     let mut scene = Scene::new();
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    fill_rect(
+        &mut scene,
         Color::from_rgb8(220, 30, 40),
-        None,
-        &Rect::new(0., 0., 96., 72.),
+        [0., 0., 96., 72.],
     );
     scene.push_clip_layer(
         Affine::IDENTITY,
         &RoundedRect::from_rect(Rect::new(8., 8., 88., 64.), 24.),
     );
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    fill_rect(
+        &mut scene,
         Color::from_rgb8(20, 80, 230),
-        None,
-        &Rect::new(0., 0., 96., 72.),
+        [0., 0., 96., 72.],
     );
     scene.pop_layer();
 
@@ -387,13 +378,11 @@ fn incremental_repaint_preserves_a_fractionally_cropped_continuous_clip() {
             CornerRadii::uniform(18.),
             1.,
         );
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(19.25, 0., 200., 180.));
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        clip_rect(&mut scene, [19.25, 0., 200., 180.]);
+        fill_rect(
+            &mut scene,
             Color::from_rgba8(230, 130, 15, 195),
-            None,
-            &Rect::new(x, 8., x + 34., 39.),
+            [x, 8., x + 34., 39.],
         );
         scene.pop_layer();
         scene.pop_layer();

@@ -1,33 +1,14 @@
 import { expect, test } from "bun:test";
-import { mountEditableFilename, mountTextArea } from "../generated";
+import { mountTextArea } from "../generated";
+import { findCaretHit, startFilenameEdit } from "../support/editor";
 import { target } from "./fixtures";
 
 const filename = target("textbox", "Edit text");
 const notes = target("textbox", "Notes");
 
-function edit(name: string) {
-  const ui = mountEditableFilename(name);
-  ui.key("Tab");
-  ui.key("Enter");
-  return ui;
-}
-
-// Find a real single-click caret on the shaped line. This keeps the test valid
-// with platform fallback fonts and avoids assuming a fixed advance for kana.
-function pointAt(ui: ReturnType<typeof mountEditableFilename>, at: number): [number, number] {
-  const { left, top, right, bottom } = ui.control(filename).bounds;
-  const y = (top + bottom) / 2;
-  for (let x = left + 1; x < right; x += 3) {
-    ui.clickAt(x, y);
-    ui.advance(1_000_000_000);
-    if (ui.control(filename).textSelection?.[0] === at) return [x, y];
-  }
-  throw new Error(`Could not hit character ${at}`);
-}
-
 test("double-clicking a kana selects just that character, including on a Han boundary", () => {
-  const ui = edit("漢カタカナ");
-  const at = pointAt(ui, 1);
+  const ui = startFilenameEdit("漢カタカナ");
+  const at = findCaretHit(ui, filename, 1, 3);
   ui.clickAt(...at);
   ui.clickAt(...at);
   expect(ui.control(filename).textSelection).toEqual([1, 2]);
@@ -37,10 +18,10 @@ test("double-clicking a kana selects just that character, including on a Han bou
 });
 
 test("double-click drag reverses by whole words around the initial punctuation run", () => {
-  const ui = edit("one -!? 漢カタ");
-  const left = pointAt(ui, 1);
-  const middle = pointAt(ui, 5);
-  const right = pointAt(ui, 9);
+  const ui = startFilenameEdit("one -!? 漢カタ");
+  const left = findCaretHit(ui, filename, 1, 3);
+  const middle = findCaretHit(ui, filename, 5, 3);
+  const right = findCaretHit(ui, filename, 9, 3);
   ui.clickAt(...middle);
   ui.pressAt(...middle);
   expect(ui.control(filename).textSelection).toEqual([3, 8]);
@@ -69,7 +50,7 @@ test("triple-clicking inside a soft-wrapped paragraph selects through the newlin
 
 test("Shift-click extends from the caret for both named and coordinate clicks", () => {
   const name = "A short filename";
-  const ui = edit(name);
+  const ui = startFilenameEdit(name);
   const { left, top, right, bottom } = ui.control(filename).bounds;
   const y = (top + bottom) / 2;
   ui.clickAt(left + 1, y);

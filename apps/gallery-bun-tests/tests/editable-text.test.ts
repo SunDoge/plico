@@ -1,6 +1,7 @@
 import { centerOf, heightOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import { mountEditableFilename, mountRetainedPreview } from "../generated";
+import { startFilenameEdit } from "../support/editor";
 import { target } from "./fixtures";
 
 const editor = target("textbox", "Edit text");
@@ -51,9 +52,7 @@ test("Enter and Escape restore filename focus and report only committed changes"
 });
 
 test("Escape clears preedit before cancelling and another click can commit", () => {
-  const ui = mountEditableFilename("Notes.md");
-  ui.key("Tab");
-  ui.key("Enter");
+  const ui = startFilenameEdit("Notes.md");
   ui.imePreedit("计划");
   ui.key("Escape");
   expect(ui.hasText("Edit text")).toBe(true);

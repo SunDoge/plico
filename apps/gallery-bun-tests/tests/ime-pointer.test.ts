@@ -1,18 +1,12 @@
 import { expect, test } from "bun:test";
-import { mountCheckout, mountEditableFilename } from "../generated";
+import { mountCheckout } from "../generated";
+import { findCaretHit, startFilenameEdit } from "../support/editor";
 import { target } from "./fixtures";
 
 const field = target("textbox", "Edit text");
 
-function editor(value: string) {
-  const ui = mountEditableFilename(value);
-  ui.key("Tab");
-  ui.key("Enter");
-  return ui;
-}
-
 function composing() {
-  const ui = editor("abOLDcd");
+  const ui = startFilenameEdit("abOLDcd");
   ui.key("Home");
   ui.key("ArrowRight");
   ui.key("ArrowRight");
@@ -25,21 +19,10 @@ function composing() {
 
 test.each([1, 3, 6])("a pointer hit at character %d maps through the composed layout", (at) => {
   // Use the fully composed reference to find a hit independent of platform fallback fonts.
-  const reference = editor("ab仮😀cd");
-  const { left, right, top, bottom } = reference.control(field).bounds;
-  const y = (top + bottom) / 2;
-  let point: number | undefined;
-  for (let x = left + 1; x < right; x += 2) {
-    reference.clickAt(x, y);
-    reference.advance(1_000_000_000);
-    if (reference.control(field).textSelection?.[0] === at) {
-      point = x;
-      break;
-    }
-  }
-  expect(point).toBeDefined();
+  const reference = startFilenameEdit("ab仮😀cd");
+  const point = findCaretHit(reference, field, at, 2);
   const ui = composing();
-  ui.clickAt(point!, y);
+  ui.clickAt(...point);
   expect(ui.control(field).value).toBe("ab仮😀cd");
   expect(ui.control(field).textSelection).toEqual([at, at]);
   ui.imePreedit("");

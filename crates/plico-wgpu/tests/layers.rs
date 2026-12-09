@@ -1,8 +1,16 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
+
+#[path = "support/image_fixture.rs"]
+mod image_fixture;
+#[path = "support/scene_fixture.rs"]
+mod scene_fixture;
+use image_fixture::rgba8_image;
+
 use kurbo::{Affine, Circle, Rect};
 use peniko::{Color as PaintColor, Fill};
 use plico_renderer::{PaintCommand, Scene, TextContext, paragraph::ParagraphRequest, style::Paint};
 use plico_wgpu::{Error, Renderer};
+use scene_fixture::fill_rect;
 use std::sync::Arc;
 
 #[test]
@@ -20,21 +28,13 @@ fn subpixel_gaussian_keeps_rgba8_coverage_and_skips_filter_dispatches() {
             &Rect::new(2., 2., 43., 37.),
             blur,
         );
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             PaintColor::from_rgb8(255, 255, 255),
-            None,
-            &Rect::new(1., 2., 15.25, 20.5),
+            [1., 2., 15.25, 20.5],
         );
         // Both neighboring taps differ from the center at this isolated pixel.
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            PaintColor::WHITE,
-            None,
-            &Rect::new(27., 27., 28., 28.),
-        );
+        fill_rect(&mut scene, PaintColor::WHITE, [27., 27., 28., 28.]);
         scene.pop_layer();
         scene
     };
@@ -125,12 +125,10 @@ fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
             &viewport,
             blur,
         );
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             PaintColor::from_rgb8(240, 210, 70),
-            None,
-            &Rect::new(x, 48.75, x + 24., 69.25),
+            [x, 48.75, x + 24., 69.25],
         );
         scene.pop_layer();
         let actual = partial.render_scene(&scene, size, [0.; 4], true).unwrap();
@@ -159,19 +157,15 @@ fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
         &Rect::new(0., 0., 64., 32.),
         None,
     );
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    fill_rect(
+        &mut scene,
         PaintColor::from_rgba8(255, 0, 0, 255),
-        None,
-        &Rect::new(0., 0., 24., 32.),
+        [0., 0., 24., 32.],
     );
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    fill_rect(
+        &mut scene,
         PaintColor::from_rgba8(0, 0, 255, 255),
-        None,
-        &Rect::new(16., 0., 40., 32.),
+        [16., 0., 40., 32.],
     );
     scene.push_layer(
         BlendMode::default(),
@@ -180,12 +174,10 @@ fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
         &Rect::new(40., 0., 64., 32.),
         None,
     );
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    fill_rect(
+        &mut scene,
         PaintColor::from_rgba8(0, 255, 0, 255),
-        None,
-        &Rect::new(40., 0., 64., 32.),
+        [40., 0., 64., 32.],
     );
     scene.pop_layer();
     scene.pop_layer();
@@ -213,29 +205,25 @@ fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn isolated_groups_preserve_native_text_masks_images_and_damage() {
-    use peniko::{BlendMode, Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+    use peniko::{BlendMode, ImageAlphaType, ImageBrush};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut full = pollster::block_on(Renderer::new()).unwrap();
     renderer
         .configure_text(&mut TextContext::new(), 1.)
         .unwrap();
     full.configure_text(&mut TextContext::new(), 1.).unwrap();
-    let image = ImageBrush::new(ImageData {
-        data: Blob::new(Arc::new(vec![200, 100, 0, 255])),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::Alpha,
-        width: 1,
-        height: 1,
-    });
+    let image = ImageBrush::new(rgba8_image(
+        [1, 1],
+        ImageAlphaType::Alpha,
+        vec![200, 100, 0, 255],
+    ));
     for frame in 0..5 {
         let size = if frame < 4 { [128, 96] } else { [144, 104] };
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             PaintColor::from_rgba8(220, 230, 240, 255),
-            None,
-            &Rect::new(0., 0., 144., 104.),
+            [0., 0., 144., 104.],
         );
         scene.push_clip_layer(Affine::IDENTITY, &Circle::new((60., 48.), 44.));
         scene.push_layer(
@@ -268,12 +256,10 @@ fn isolated_groups_preserve_native_text_masks_images_and_damage() {
             Affine::translate((80., 32.)) * Affine::scale(12.),
         );
         scene.pop_layer();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             PaintColor::from_rgba8(0, 200, 100, 255),
-            None,
-            &Rect::new(0., 0., 8., 8.),
+            [0., 0., 8., 8.],
         );
         let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
         assert_eq!(
@@ -307,12 +293,10 @@ fn layer_depth_limit_rejects_unbounded_recursion_and_recovers() {
                 None,
             );
         }
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             PaintColor::from_rgba8(20, 40, 60, 255),
-            None,
-            &Rect::new(0., 0., 1., 1.),
+            [0., 0., 1., 1.],
         );
         for _ in 0..depth {
             scene.pop_layer();
@@ -414,12 +398,10 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
             &Rect::new(12., 12., 24., 24.),
             None,
         );
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             PaintColor::from_rgba8(0, 100, 240, 255),
-            None,
-            &Rect::new(12., 12., 24., 24.),
+            [12., 12., 24., 24.],
         );
         scene.pop_layer();
         scene.pop_layer();
@@ -505,13 +487,7 @@ fn damage_skips_unaffected_layer_rendering_before_texture_work() {
                 &Rect::new(x, 4., x + 24., 28.),
                 None,
             );
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                color,
-                None,
-                &Rect::new(x, 4., x + 24., 28.),
-            );
+            fill_rect(&mut scene, color, [x, 4., x + 24., 28.]);
             scene.pop_layer();
         }
         scene
@@ -604,12 +580,10 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
     ] {
         for frame in 0..4 {
             let mut scene = Scene::new();
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            fill_rect(
+                &mut scene,
                 PaintColor::from_rgba8(255, 0, 0, 128),
-                None,
-                &Rect::new(0., 0., 64., 32.),
+                [0., 0., 64., 32.],
             );
             if frame < 3 {
                 scene.push_layer(
@@ -619,12 +593,10 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
                     &Rect::new(0., 0., 48., 32.),
                     None,
                 );
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
+                fill_rect(
+                    &mut scene,
                     PaintColor::from_rgb8(0, 0, 255),
-                    None,
-                    &Rect::new(0., 0., 20., 32.),
+                    [0., 0., 20., 32.],
                 );
                 scene.push_layer(
                     peniko::BlendMode::default(),
@@ -633,22 +605,18 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
                     &Rect::new(12., 0., 32., 32.),
                     None,
                 );
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
+                fill_rect(
+                    &mut scene,
                     PaintColor::from_rgb8(0, 0, 255),
-                    None,
-                    &Rect::new(12., 0., 32., 32.),
+                    [12., 0., 32., 32.],
                 );
                 scene.pop_layer();
                 scene.pop_layer();
             }
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            fill_rect(
+                &mut scene,
                 PaintColor::from_rgba8(0, 255, 0, 128),
-                None,
-                &Rect::new(24., 0., 40., 32.),
+                [24., 0., 40., 32.],
             );
             if frame == 1 {
                 // Replacing material must also invalidate the lazy blend variant.
@@ -725,13 +693,7 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
             &Rect::new(0., 0., 4., 4.),
             None,
         );
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            PaintColor::WHITE,
-            None,
-            &Rect::new(0., 0., 4., 4.),
-        );
+        fill_rect(&mut scene, PaintColor::WHITE, [0., 0., 4., 4.]);
         scene.pop_layer();
         let pixels = partial
             .render_scene(&scene, [4, 4], [0.75; 4], true)

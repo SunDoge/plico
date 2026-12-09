@@ -1,7 +1,10 @@
+#[path = "support/scene_fixture.rs"]
+mod scene_fixture;
 use kurbo::{Affine, Circle, Rect, RoundedRect};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
+use scene_fixture::fill_rect;
 
 fn pixel(frame: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
     frame[(width * y + x) * 4..][..4].try_into().unwrap()
@@ -15,12 +18,10 @@ fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
     let mut direct = pollster::block_on(Renderer::new()).unwrap();
     let frame = |offset: f64| {
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             Color::from_rgba8(255, 0, 0, 255),
-            None,
-            &Rect::new(0., 0., 96., 60.),
+            [0., 0., 96., 60.],
         );
         let mut hole = Scene::new();
         hole.erase(
@@ -30,12 +31,10 @@ fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
         );
         scene.append_cached_scene(hole, Affine::translate((offset, 8.)));
         scene.erase(Affine::IDENTITY, &Rect::new(68., 8., 85., 40.), 0.5);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             Color::from_rgba8(0, 0, 255, 255),
-            None,
-            &Rect::new(32., 16., 40., 24.),
+            [32., 16., 40., 24.],
         );
         scene
     };
@@ -66,22 +65,10 @@ fn path_erase_respects_rounded_ancestor_clip_and_restores_it() {
     let mut scene = Scene::new();
     let red = Color::from_rgba8(255, 0, 0, 255);
     let blue = Color::from_rgba8(0, 0, 255, 255);
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        red,
-        None,
-        &Rect::new(0., 0., 64., 64.),
-    );
+    fill_rect(&mut scene, red, [0., 0., 64., 64.]);
     scene.push_clip_layer(Affine::IDENTITY, &RoundedRect::new(16., 16., 48., 48., 8.));
     scene.erase(Affine::IDENTITY, &Circle::new((27., 27.), 17.), 1.);
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        blue,
-        None,
-        &Rect::new(39., 39., 52., 52.),
-    );
+    fill_rect(&mut scene, blue, [39., 39., 52., 52.]);
     scene.pop_layer();
     let pixels = renderer
         .render_scene(&scene, [64, 64], [0.; 4], true)

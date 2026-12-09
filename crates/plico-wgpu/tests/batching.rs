@@ -1,15 +1,17 @@
-use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+#[path = "support/image_fixture.rs"]
+mod image_fixture;
+#[path = "support/target_fixture.rs"]
+mod target_fixture;
+use target_fixture::color_target;
+
+use image_fixture::rgba8_image;
+
+use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData};
 use plico_renderer::Scene;
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
 use std::sync::Arc;
 fn image(rgba: [u8; 4]) -> ImageData {
-    ImageData {
-        data: Blob::new(Arc::new(rgba.to_vec())),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: 1,
-        height: 1,
-    }
+    rgba8_image([1, 1], ImageAlphaType::AlphaPremultiplied, rgba.to_vec())
 }
 
 #[test]
@@ -29,22 +31,7 @@ fn profile_bitmap_bindings(interleaved_fills: bool) {
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let gpu = renderer.external_gpu_context();
-    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("bitmap binding profile target"),
-        size: wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        #[cfg(not(plico_wgpu_30))]
-        texture_binding_view_dimension: None,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
+    let target = color_target(&gpu.device, "bitmap binding profile target", size, format);
     let view = target.create_view(&Default::default());
     let palette = [image([172, 22, 40, 255]), image([17, 67, 212, 255])];
     let images: Vec<_> = (0..768)

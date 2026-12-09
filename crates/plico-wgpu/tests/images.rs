@@ -1,3 +1,7 @@
+#[path = "support/image_fixture.rs"]
+mod image_fixture;
+use image_fixture::rgba8_image;
+
 use kurbo::Affine;
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality};
 use plico_renderer::Scene;
@@ -111,13 +115,11 @@ fn high_quality_matches_f64_mitchell_reference_and_is_not_bilinear() {
             ]
         })
         .collect();
-    let mut brush = ImageBrush::new(ImageData {
-        data: Blob::new(Arc::new(source.clone())),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: 4,
-        height: 3,
-    });
+    let mut brush = ImageBrush::new(rgba8_image(
+        [4, 3],
+        ImageAlphaType::AlphaPremultiplied,
+        source.clone(),
+    ));
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for [width, height] in [[28, 20], [3, 2]] {
         brush.sampler.quality = ImageQuality::High;
@@ -172,13 +174,11 @@ fn high_quality_matches_f64_mitchell_reference_and_is_not_bilinear() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn cubic_transparent_edges_remain_premultiplied_and_partial_frames_match() {
-    let mut brush = ImageBrush::new(ImageData {
-        data: Blob::new(Arc::new(vec![200, 0, 0, 128, 0, 255, 0, 0])),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::Alpha,
-        width: 2,
-        height: 1,
-    });
+    let mut brush = ImageBrush::new(rgba8_image(
+        [2, 1],
+        ImageAlphaType::Alpha,
+        vec![200, 0, 0, 128, 0, 255, 0, 0],
+    ));
     brush.sampler.quality = ImageQuality::High;
     let mut partial = pollster::block_on(Renderer::new()).unwrap();
     let mut full = pollster::block_on(Renderer::new()).unwrap();
@@ -214,13 +214,11 @@ fn cubic_transparent_edges_remain_premultiplied_and_partial_frames_match() {
 #[ignore = "requires a working wgpu adapter"]
 fn cubic_pad_extension_handles_large_finite_uvs() {
     use plico_wgpu::{Draw, Quad, image::ImageQuad};
-    let image = ImageData {
-        data: Blob::new(Arc::new(vec![255, 0, 0, 255, 0, 0, 255, 255])),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: 2,
-        height: 1,
-    };
+    let image = rgba8_image(
+        [2, 1],
+        ImageAlphaType::AlphaPremultiplied,
+        vec![255, 0, 0, 255, 0, 0, 255, 255],
+    );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for (u, expected) in [(-1e30, [255, 0, 0, 255]), (1e30, [0, 0, 255, 255])] {
         let quad = ImageQuad {
@@ -256,13 +254,7 @@ fn image_extension_modes_match_cpu_sampling_across_negative_uvs_and_seams() {
             ]
         })
         .collect();
-    let image = ImageData {
-        data: Blob::new(Arc::new(pixels.clone())),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: 4,
-        height: 3,
-    };
+    let image = rgba8_image([4, 3], ImageAlphaType::AlphaPremultiplied, pixels.clone());
     let coordinate = |v: i32, n: i32, mode: Extend| -> usize {
         (match mode {
             Extend::Pad => v.clamp(0, n - 1),
@@ -355,15 +347,13 @@ fn shared_image_brush_preserves_independent_extend_axes() {
     use kurbo::Rect;
     use peniko::{Extend, Fill};
     use plico_wgpu::{Draw, Quad, image::ImageQuad};
-    let image = ImageData {
-        data: Blob::new(Arc::new(vec![
+    let image = rgba8_image(
+        [2, 2],
+        ImageAlphaType::AlphaPremultiplied,
+        vec![
             255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
-        ])),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: 2,
-        height: 2,
-    };
+        ],
+    );
     let mut brush = ImageBrush::new(image.clone());
     brush.sampler.x_extend = Extend::Repeat;
     brush.sampler.y_extend = Extend::Reflect;
@@ -399,13 +389,11 @@ fn source_eviction_releases_all_bindings_without_corrupting_in_flight_draws() {
     let mut scene = Scene::new();
     let mut first = None;
     for x in 0..300_u32 {
-        let image = ImageData {
-            data: Blob::new(Arc::new(vec![(x % 251) as u8, 80, 200, 255])),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width: 1,
-            height: 1,
-        };
+        let image = rgba8_image(
+            [1, 1],
+            ImageAlphaType::AlphaPremultiplied,
+            vec![(x % 251) as u8, 80, 200, 255],
+        );
         if x == 0 {
             first = Some(image.clone());
         }
@@ -448,13 +436,11 @@ fn source_eviction_releases_all_bindings_without_corrupting_in_flight_draws() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn live_image_texture_stays_warm_while_temporarily_absent_then_ages_out() {
-    let image = ImageData {
-        data: Blob::new(Arc::new([40u8, 120, 220, 255].repeat(16))),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: 4,
-        height: 4,
-    };
+    let image = rgba8_image(
+        [4, 4],
+        ImageAlphaType::AlphaPremultiplied,
+        [40u8, 120, 220, 255].repeat(16),
+    );
     let mut scene = Scene::new();
     scene.draw_image((&image).into(), Affine::IDENTITY);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -493,13 +479,11 @@ fn live_image_texture_stays_warm_while_temporarily_absent_then_ages_out() {
 fn trimming_image_gpu_cache_preserves_pixels_and_reuploads_on_next_change() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut oracle = pollster::block_on(Renderer::new()).unwrap();
-    let image = ImageData {
-        data: Blob::new(Arc::new([220u8, 30, 60, 255].repeat(16))),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: 4,
-        height: 4,
-    };
+    let image = rgba8_image(
+        [4, 4],
+        ImageAlphaType::AlphaPremultiplied,
+        [220u8, 30, 60, 255].repeat(16),
+    );
     let mut scene = Scene::new();
     scene.draw_image((&image).into(), Affine::translate((3., 4.)));
     let original = renderer

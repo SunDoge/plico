@@ -1,7 +1,10 @@
+#[path = "support/scene_fixture.rs"]
+mod scene_fixture;
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
+use scene_fixture::fill_rect;
 
 fn effect(
     text: &mut TextContext,
@@ -30,21 +33,9 @@ fn blur_reads_declared_sigma_reach_outside_its_output_surface() {
     let mut edge = [0_u8; 2];
     for (index, outside) in [false, true].into_iter().enumerate() {
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::BLACK,
-            None,
-            &Rect::new(0., 0., 160., 80.),
-        );
+        fill_rect(&mut scene, Color::BLACK, [0., 0., 160., 80.]);
         if outside {
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                Color::WHITE,
-                None,
-                &Rect::new(72., 8., 80., 72.),
-            );
+            fill_rect(&mut scene, Color::WHITE, [72., 8., 80., 72.]);
         }
         scene.append_scene(
             effect(&mut text, 64., 64., 1., BLUR, true, &[8.]),
@@ -208,20 +199,12 @@ fn prefiltered_blur_keeps_crop_mapping_parent_mask_and_moving_partial_damage() {
     let mut text = TextContext::new();
     for n in 0..12 {
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             Color::from_rgb8(40, 80, 160),
-            None,
-            &Rect::new(0., 0., 96., 80.),
+            [0., 0., 96., 80.],
         );
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::WHITE,
-            None,
-            &Rect::new(42., 0., 43., 80.),
-        );
+        fill_rect(&mut scene, Color::WHITE, [42., 0., 43., 80.]);
         if n < 11 {
             scene.push_layer(
                 peniko::BlendMode::default(),
@@ -260,20 +243,8 @@ fn pyramid_blur_step_response_stays_close_to_a_gaussian() {
         let mut worst = 0_f64;
         for (i, prefilter) in [false, true].into_iter().enumerate() {
             let mut scene = Scene::new();
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                Color::BLACK,
-                None,
-                &Rect::new(0., 0., 128., 128.),
-            );
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                Color::WHITE,
-                None,
-                &Rect::new(128., 0., 256., 128.),
-            );
+            fill_rect(&mut scene, Color::BLACK, [0., 0., 128., 128.]);
+            fill_rect(&mut scene, Color::WHITE, [128., 0., 256., 128.]);
             scene.append_scene(
                 effect(&mut text, 256., 128., 1., BLUR, prefilter, &[sigma]),
                 Affine::IDENTITY,

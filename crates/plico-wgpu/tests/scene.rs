@@ -3,12 +3,20 @@
 mod key_events;
 #[path = "../../../tests/support/wheel.rs"]
 mod wheel_events;
+
+#[path = "support/image_fixture.rs"]
+mod image_fixture;
+#[path = "support/scene_fixture.rs"]
+mod scene_fixture;
+use image_fixture::rgba8_image;
+
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{Color as PaintColor, Fill};
 use plico_renderer::{
     FrameSource, PaintCommand, Scene, TextContext, paragraph::ParagraphRequest, style::Paint,
 };
 use plico_wgpu::{Error, Renderer};
+use scene_fixture::{clip_rect, fill_rect};
 use std::sync::Arc;
 struct View {
     value: i32,
@@ -223,13 +231,7 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
     assert_eq!(dpi.len(), 400 * 225 * 4);
     // A supported command followed by an unsupported one must not silently draw half a frame.
     let mut bad = Scene::new();
-    bad.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        PaintColor::WHITE,
-        None,
-        &Rect::new(0., 0., 10., 10.),
-    );
+    fill_rect(&mut bad, PaintColor::WHITE, [0., 0., 10., 10.]);
     bad.push_layer(
         peniko::BlendMode::new(peniko::Mix::Multiply, peniko::Compose::SrcOver),
         1.,
@@ -295,7 +297,7 @@ fn static_paragraph_reuses_preparation_when_its_clip_changes() {
     );
     let scene = |width| {
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., width, 32.));
+        clip_rect(&mut scene, [0., 0., width, 32.]);
         scene.commands.push(PaintCommand::Paragraph {
             request: request.clone(),
             transform: Affine::translate((2., 2.)),
@@ -325,14 +327,12 @@ fn static_paragraph_reuses_preparation_when_its_clip_changes() {
 fn shared_rect_clip_keeps_fractional_coverage_and_nested_scopes() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
-    scene.push_clip_layer(Affine::IDENTITY, &Rect::new(8.25, 0., 24., 32.));
-    scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 16., 32.));
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    clip_rect(&mut scene, [8.25, 0., 24., 32.]);
+    clip_rect(&mut scene, [0., 0., 16., 32.]);
+    fill_rect(
+        &mut scene,
         PaintColor::from_rgb8(255, 0, 0),
-        None,
-        &Rect::new(0., 0., 32., 32.),
+        [0., 0., 32., 32.],
     );
     scene.pop_layer();
     scene.pop_layer();
@@ -362,13 +362,7 @@ fn shared_gradient_respects_alpha_interpolation_space() {
     ] {
         gradient.interpolation_alpha_space = space;
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            &gradient,
-            None,
-            &Rect::new(0., 0., 32., 32.),
-        );
+        fill_rect(&mut scene, &gradient, [0., 0., 32., 32.]);
         let prepared = renderer.prepare_scene(&scene, [32, 32]).unwrap();
         let pixels = renderer
             .render_items(&prepared.draws(), [32, 32], [0.; 4], 0.)
@@ -391,12 +385,10 @@ fn prepared_damage_covers_move_removal_and_retained_snapshot_mutation() {
     let size = [256, 128];
     let mut scene = Scene::new();
     let append = |scene: &mut Scene, x: f64| {
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            scene,
             PaintColor::from_rgba8(200, 30, 60, 128),
-            None,
-            &Rect::new(x, 10., x + 20., 30.),
+            [x, 10., x + 20., 30.],
         );
     };
     append(&mut scene, 10.);
@@ -513,12 +505,10 @@ fn disjoint_damage_shares_a_draw_without_repainting_the_gap() {
                 &rect,
             );
         }
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             PaintColor::from_rgba8(230, 80, 20, 160),
-            None,
-            &Rect::new(34., 16., 37., 48.),
+            [34., 16., 37., 48.],
         );
         scene
     };
@@ -555,27 +545,20 @@ fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
             [0.9, 0.8, 0.7, 0.6]
         };
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             PaintColor::from_rgba8(20, 70, 150, 120),
-            None,
-            &Rect::new(0., 0., 256., 128.),
+            [0., 0., 256., 128.],
         );
         if frame != 5 {
             let x = 10. + (frame % 4) as f64 * 33.25;
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            fill_rect(
+                &mut scene,
                 PaintColor::from_rgba8(200, 40, 20, 100),
-                None,
-                &Rect::new(x, 10.25, x + 30., 40.5),
+                [x, 10.25, x + 30., 40.5],
             );
         }
-        scene.push_clip_layer(
-            Affine::IDENTITY,
-            &Rect::new(4.25, 3., 220. - frame as f64, 110.),
-        );
+        clip_rect(&mut scene, [4.25, 3., 220. - frame as f64, 110.]);
         let request = ParagraphRequest::from_paint(
             &Paint {
                 text: Some(format!("Hello 世界 {}", frame / 3).into()),
@@ -590,12 +573,10 @@ fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
         });
         scene.pop_layer();
         // Unchanged translucent foreground still contributes over moved content.
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             PaintColor::from_rgba8(30, 200, 100, 80),
-            None,
-            &Rect::new(20., 20., 180., 90.),
+            [20., 20., 180., 90.],
         );
         let expected = full.render_scene(&scene, size, background, false).unwrap();
         let actual = partial
@@ -676,13 +657,11 @@ fn images_preserve_alpha_channels_painter_order_cache_and_damage() {
             height: 1,
         })
         .with_quality(ImageQuality::Low);
-        let blue = ImageBrush::new(ImageData {
-            data: Blob::new(Arc::new(vec![0, 0, 255, 255])),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::Alpha,
-            width: 1,
-            height: 1,
-        });
+        let blue = ImageBrush::new(rgba8_image(
+            [1, 1],
+            ImageAlphaType::Alpha,
+            vec![0, 0, 255, 255],
+        ));
         let mut previous_uploads = 0;
         for frame in 0..3 {
             let x = frame as f64 * 8.;
@@ -695,12 +674,10 @@ fn images_preserve_alpha_channels_painter_order_cache_and_damage() {
                 (&blue).into(),
                 Affine::translate((x + 4., 4.)) * Affine::scale(8.),
             );
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            fill_rect(
+                &mut scene,
                 PaintColor::from_rgba8(0, 255, 0, 255),
-                None,
-                &Rect::new(x + 8., 8., x + 10., 10.),
+                [x + 8., 8., x + 10., 10.],
             );
             let actual = renderer
                 .render_scene(&scene, [64, 32], [0.; 4], true)
@@ -811,17 +788,15 @@ fn svg_fallback_matches_resvg_and_reuses_raster_across_position_changes() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn image_cache_eviction_keeps_in_flight_painter_order_resources_alive() {
-    use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality};
+    use peniko::{ImageAlphaType, ImageBrush, ImageQuality};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
     for x in 0..300_u32 {
-        let brush = ImageBrush::new(ImageData {
-            data: Blob::new(Arc::new(vec![(x % 251) as u8, 80, 200, 255])),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::Alpha,
-            width: 1,
-            height: 1,
-        })
+        let brush = ImageBrush::new(rgba8_image(
+            [1, 1],
+            ImageAlphaType::Alpha,
+            vec![(x % 251) as u8, 80, 200, 255],
+        ))
         .with_quality(ImageQuality::Low);
         scene.draw_image((&brush).into(), Affine::translate((x as f64, 0.)));
     }
@@ -838,15 +813,13 @@ fn image_cache_eviction_keeps_in_flight_painter_order_resources_alive() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn image_filtering_is_premultiplied_and_invalid_resources_are_rejected() {
-    use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality};
+    use peniko::{ImageAlphaType, ImageBrush, ImageQuality};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut brush = ImageBrush::new(ImageData {
-        data: Blob::new(Arc::new(vec![200, 0, 0, 128, 0, 255, 0, 0])),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::Alpha,
-        width: 2,
-        height: 1,
-    })
+    let mut brush = ImageBrush::new(rgba8_image(
+        [2, 1],
+        ImageAlphaType::Alpha,
+        vec![200, 0, 0, 128, 0, 255, 0, 0],
+    ))
     .with_alpha(0.5);
     let mut scene = Scene::new();
     scene.draw_image((&brush).into(), Affine::scale(16.));
@@ -1060,12 +1033,10 @@ fn clipping_and_painting_share_identical_path_coverage() {
         let scene = |mask_first, fill_rule| {
             let clipped = |scene: &mut Scene| {
                 scene.push_clip_layer(transform, &shape);
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
+                fill_rect(
+                    scene,
                     PaintColor::from_rgba8(50, 100, 230, 132),
-                    None,
-                    &Rect::new(0., 0., 224., 224.),
+                    [0., 0., 224., 224.],
                 );
                 scene.pop_layer();
             };
@@ -1597,36 +1568,28 @@ fn nested_path_clip_masks_match_cpu_intersection_and_damage() {
         let dx = frame as f64 + 4.25;
         let mut scene = Scene::new();
         scene.push_clip_layer(Affine::translate((dx, 0.5)), &outer);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             PaintColor::from_rgba8(200, 30, 50, 255),
-            None,
-            &Rect::new(0., 0., 96., 96.),
+            [0., 0., 96., 96.],
         );
         scene.push_clip_layer(Affine::translate((0., frame as f64 * 0.25)), &inner);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             PaintColor::from_rgba8(20, 80, 220, 255),
-            None,
-            &Rect::new(0., 0., 96., 96.),
+            [0., 0., 96., 96.],
         );
         scene.pop_layer();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             PaintColor::from_rgba8(0, 255, 0, 255),
-            None,
-            &Rect::new(2., 2., 8., 8.),
+            [2., 2., 8., 8.],
         );
         scene.pop_layer();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        fill_rect(
+            &mut scene,
             PaintColor::from_rgba8(255, 0, 200, 255),
-            None,
-            &Rect::new(0., 0., 3., 3.),
+            [0., 0., 3., 3.],
         );
         let actual = partial
             .render_scene(&scene, [96, 96], [0.; 4], true)
@@ -1771,20 +1734,12 @@ fn disjoint_clip_masks_are_empty_and_pop_restores_the_parent() {
     let mut scene = Scene::new();
     scene.push_clip_layer(Affine::IDENTITY, &Circle::new((16., 16.), 8.));
     scene.push_clip_layer(Affine::IDENTITY, &Circle::new((70., 16.), 8.));
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        PaintColor::WHITE,
-        None,
-        &Rect::new(0., 0., 96., 32.),
-    );
+    fill_rect(&mut scene, PaintColor::WHITE, [0., 0., 96., 32.]);
     scene.pop_layer();
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    fill_rect(
+        &mut scene,
         PaintColor::from_rgba8(255, 0, 0, 255),
-        None,
-        &Rect::new(0., 0., 96., 32.),
+        [0., 0., 96., 32.],
     );
     scene.pop_layer();
     let pixels = renderer
@@ -2334,7 +2289,7 @@ fn fractional_text_damage_matches_full_replay_at_phase_and_clip_boundaries() {
             .enumerate()
         {
             let mut scene = Scene::new();
-            scene.push_clip_layer(Affine::IDENTITY, &Rect::new(12.25, 20.5, 310.75, 94.25));
+            clip_rect(&mut scene, [12.25, 20.5, 310.75, 94.25]);
             // The penultimate frame removes the text; the last restores it.
             if frame != 8 {
                 scene.commands.push(PaintCommand::Paragraph {
@@ -2344,12 +2299,10 @@ fn fractional_text_damage_matches_full_replay_at_phase_and_clip_boundaries() {
             }
             scene.pop_layer();
             // Replay must preserve painter order where translucent content overlaps text.
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            fill_rect(
+                &mut scene,
                 PaintColor::from_rgba8(30, 90, 180, 90),
-                None,
-                &Rect::new(64., 15., 98., 110.),
+                [64., 15., 98., 110.],
             );
             let expected = full.render_scene(&scene, size, [1.; 4], false).unwrap();
             let actual = partial.render_scene(&scene, size, [1.; 4], true).unwrap();

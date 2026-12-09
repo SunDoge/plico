@@ -1003,34 +1003,39 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
+    fn fixed_size(width: f32, height: f32) -> Size<taffy::Dimension> {
+        Size {
+            width: taffy::Dimension::length(width),
+            height: taffy::Dimension::length(height),
+        }
+    }
+
+    fn install_default_paint(tree: &mut TaffyTree<Paint>, nodes: &[NodeId]) {
+        for &node in nodes {
+            tree.set_node_context(node, Some(Paint::default())).unwrap();
+        }
+    }
+
     #[test]
     fn removing_last_absolute_child_clears_hoisted_layout_state() {
         let mut tree = TaffyTree::<Paint>::new();
         let child = tree
             .new_leaf(taffy::Style {
                 position: taffy::Position::Absolute,
-                size: Size {
-                    width: taffy::Dimension::length(20.),
-                    height: taffy::Dimension::length(20.),
-                },
+                size: fixed_size(20., 20.),
                 ..Default::default()
             })
             .unwrap();
         let root = tree
             .new_with_children(
                 taffy::Style {
-                    size: Size {
-                        width: taffy::Dimension::length(100.),
-                        height: taffy::Dimension::length(100.),
-                    },
+                    size: fixed_size(100., 100.),
                     ..Default::default()
                 },
                 &[child],
             )
             .unwrap();
-        for id in [root, child] {
-            tree.set_node_context(id, Some(Paint::default())).unwrap();
-        }
+        install_default_paint(&mut tree, &[root, child]);
         let mut text = TextContext::new();
         compute_and_walk_with_scroll(&mut tree, root, 100., 100., &mut text, &HashMap::new());
         tree.set_children(root, &[]).unwrap();
@@ -1121,10 +1126,7 @@ mod tests {
         let mut tree = TaffyTree::<Paint>::new();
         let root = tree
             .new_leaf(taffy::Style {
-                size: Size {
-                    width: taffy::Dimension::length(200.0),
-                    height: taffy::Dimension::length(40.0),
-                },
+                size: fixed_size(200.0, 40.0),
                 ..Default::default()
             })
             .unwrap();
@@ -1151,19 +1153,14 @@ mod tests {
         let root = tree
             .new_with_children(
                 taffy::Style {
-                    size: Size {
-                        width: taffy::Dimension::length(200.0),
-                        height: taffy::Dimension::length(100.0),
-                    },
+                    size: fixed_size(200.0, 100.0),
                     align_items: taffy::AlignItems::FLEX_START,
                     ..Default::default()
                 },
                 &[widget],
             )
             .unwrap();
-        for node in [root, widget] {
-            tree.set_node_context(node, Some(Paint::default())).unwrap();
-        }
+        install_default_paint(&mut tree, &[root, widget]);
         let mut observed = None;
         let mut text = TextContext::new();
         let placed = compute_and_walk_with_scroll_and_widgets(
@@ -1194,10 +1191,7 @@ mod tests {
         let mut tree = TaffyTree::<Paint>::new();
         let child = tree
             .new_leaf(taffy::Style {
-                size: Size {
-                    width: taffy::Dimension::length(100.0),
-                    height: taffy::Dimension::length(300.0),
-                },
+                size: fixed_size(100.0, 300.0),
                 flex_shrink: 0.0,
                 ..Default::default()
             })
@@ -1205,10 +1199,7 @@ mod tests {
         let container = tree
             .new_with_children(
                 taffy::Style {
-                    size: Size {
-                        width: taffy::Dimension::length(100.0),
-                        height: taffy::Dimension::length(100.0),
-                    },
+                    size: fixed_size(100.0, 100.0),
                     overflow: taffy::Point {
                         x: taffy::Overflow::Visible,
                         y: taffy::Overflow::Scroll,
@@ -1221,18 +1212,13 @@ mod tests {
         let root = tree
             .new_with_children(
                 taffy::Style {
-                    size: Size {
-                        width: taffy::Dimension::length(200.0),
-                        height: taffy::Dimension::length(200.0),
-                    },
+                    size: fixed_size(200.0, 200.0),
                     ..Default::default()
                 },
                 &[container],
             )
             .unwrap();
-        for node in [root, container, child] {
-            tree.set_node_context(node, Some(Paint::default())).unwrap();
-        }
+        install_default_paint(&mut tree, &[root, container, child]);
         let mut scroll = HashMap::new();
         scroll.insert(container, [20.0, 50.0]);
         let mut text = TextContext::new();
@@ -1261,20 +1247,14 @@ mod tests {
         let mut tree = TaffyTree::<Paint>::new();
         let child = tree
             .new_leaf(taffy::Style {
-                size: Size {
-                    width: taffy::Dimension::length(10.0),
-                    height: taffy::Dimension::length(10.0),
-                },
+                size: fixed_size(10.0, 10.0),
                 ..Default::default()
             })
             .unwrap();
         let container = tree
             .new_with_children(
                 taffy::Style {
-                    size: Size {
-                        width: taffy::Dimension::length(100.0),
-                        height: taffy::Dimension::length(100.0),
-                    },
+                    size: fixed_size(100.0, 100.0),
                     border: taffy::Rect::length(1.0_f32),
                     overflow: taffy::Point {
                         x: taffy::Overflow::Hidden,
@@ -1313,20 +1293,16 @@ mod tests {
     #[test]
     fn nested_clip_keeps_local_bounds_until_presentation_transforms() {
         let mut tree = TaffyTree::<Paint>::new();
-        let size = |width, height| Size {
-            width: taffy::Dimension::length(width),
-            height: taffy::Dimension::length(height),
-        };
         let child = tree
             .new_leaf(taffy::Style {
-                size: size(80., 20.),
+                size: fixed_size(80., 20.),
                 ..Default::default()
             })
             .unwrap();
         let row = tree
             .new_with_children(
                 taffy::Style {
-                    size: size(100., 30.),
+                    size: fixed_size(100., 30.),
                     position: taffy::Position::Absolute,
                     inset: taffy::Rect {
                         top: taffy::LengthPercentageAuto::length(200.),
@@ -1346,7 +1322,7 @@ mod tests {
         let root = tree
             .new_with_children(
                 taffy::Style {
-                    size: size(100., 100.),
+                    size: fixed_size(100., 100.),
                     overflow: taffy::Point {
                         x: taffy::Overflow::Hidden,
                         y: taffy::Overflow::Hidden,
@@ -1356,9 +1332,7 @@ mod tests {
                 &[row],
             )
             .unwrap();
-        for node in [root, row, child] {
-            tree.set_node_context(node, Some(Paint::default())).unwrap();
-        }
+        install_default_paint(&mut tree, &[root, row, child]);
         let placed = compute_and_walk_with_scroll(
             &mut tree,
             root,
@@ -1379,20 +1353,14 @@ mod tests {
         let mut tree = TaffyTree::<Paint>::new();
         let child = tree
             .new_leaf(taffy::Style {
-                size: Size {
-                    width: taffy::Dimension::length(80.0),
-                    height: taffy::Dimension::length(20.0),
-                },
+                size: fixed_size(80.0, 20.0),
                 ..Default::default()
             })
             .unwrap();
         let collapsed = tree
             .new_with_children(
                 taffy::Style {
-                    size: Size {
-                        width: taffy::Dimension::length(100.0),
-                        height: taffy::Dimension::length(0.0),
-                    },
+                    size: fixed_size(100.0, 0.0),
                     overflow: taffy::Point {
                         x: taffy::Overflow::Hidden,
                         y: taffy::Overflow::Hidden,
@@ -1405,18 +1373,13 @@ mod tests {
         let root = tree
             .new_with_children(
                 taffy::Style {
-                    size: Size {
-                        width: taffy::Dimension::length(100.0),
-                        height: taffy::Dimension::length(100.0),
-                    },
+                    size: fixed_size(100.0, 100.0),
                     ..Default::default()
                 },
                 &[collapsed],
             )
             .unwrap();
-        for node in [root, collapsed, child] {
-            tree.set_node_context(node, Some(Paint::default())).unwrap();
-        }
+        install_default_paint(&mut tree, &[root, collapsed, child]);
 
         let mut text = TextContext::new();
         let placed =
@@ -1430,10 +1393,7 @@ mod tests {
     fn scroll_projection_checks_parent_even_when_preorder_ids_match() {
         let mut tree = TaffyTree::new();
         let style = taffy::Style {
-            size: Size {
-                width: taffy::Dimension::length(20.),
-                height: taffy::Dimension::length(20.),
-            },
+            size: fixed_size(20., 20.),
             flex_shrink: 0.,
             ..Default::default()
         };
@@ -1486,10 +1446,7 @@ mod tests {
         use peniko::Color;
         let mut tree = TaffyTree::new();
         let style = taffy::Style {
-            size: Size {
-                width: taffy::Dimension::length(90.),
-                height: taffy::Dimension::length(28.),
-            },
+            size: fixed_size(90., 28.),
             flex_shrink: 0.,
             ..Default::default()
         };
@@ -1501,10 +1458,7 @@ mod tests {
             .collect();
         let root_style = taffy::Style {
             flex_direction: taffy::FlexDirection::Column,
-            size: Size {
-                width: taffy::Dimension::length(120.),
-                height: taffy::Dimension::length(300.),
-            },
+            size: fixed_size(120., 300.),
             ..Default::default()
         };
         let root = tree
@@ -1742,10 +1696,7 @@ mod tests {
         let root = tree
             .new_leaf_with_context(
                 taffy::Style {
-                    size: Size {
-                        width: taffy::Dimension::length(100.),
-                        height: taffy::Dimension::length(40.),
-                    },
+                    size: fixed_size(100., 40.),
                     ..Default::default()
                 },
                 Paint {
@@ -1787,10 +1738,7 @@ mod tests {
     fn retained_flatten_buffer_preserves_order_and_drops_removed_nodes() {
         let mut tree = TaffyTree::<Paint>::new();
         let style = taffy::Style {
-            size: Size {
-                width: taffy::Dimension::length(20.),
-                height: taffy::Dimension::length(20.),
-            },
+            size: fixed_size(20., 20.),
             ..Default::default()
         };
         let a = tree
@@ -1854,10 +1802,7 @@ mod tests {
 
         let mut tree = TaffyTree::<Paint>::new();
         let leaf_style = taffy::Style {
-            size: Size {
-                width: taffy::Dimension::length(10.0),
-                height: taffy::Dimension::length(10.0),
-            },
+            size: fixed_size(10.0, 10.0),
             ..Default::default()
         };
         let modal = tree.new_leaf(leaf_style.clone()).unwrap();
@@ -1865,10 +1810,7 @@ mod tests {
         let root = tree
             .new_with_children(
                 taffy::Style {
-                    size: Size {
-                        width: taffy::Dimension::length(100.0),
-                        height: taffy::Dimension::length(100.0),
-                    },
+                    size: fixed_size(100.0, 100.0),
                     ..Default::default()
                 },
                 &[modal, content],

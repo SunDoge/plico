@@ -1,18 +1,15 @@
 //! Run joining (mygo joinLast): adjacent runs differing only in class, each
 //! below the join area, merge into one general-pipeline call. Large runs
 //! keep their specialized shader, and texture boundaries never join.
-use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+#[path = "support/image_fixture.rs"]
+mod image_fixture;
+use image_fixture::rgba8_image;
+
+use peniko::{ImageAlphaType, ImageData};
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
-use std::sync::Arc;
 
 fn image(rgba: [u8; 4]) -> ImageData {
-    ImageData {
-        data: Blob::new(Arc::new(rgba.to_vec())),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: 1,
-        height: 1,
-    }
+    rgba8_image([1, 1], ImageAlphaType::AlphaPremultiplied, rgba.to_vec())
 }
 
 #[test]
