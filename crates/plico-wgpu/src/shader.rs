@@ -76,6 +76,33 @@ impl UniformPage {
             queue.write_buffer(&self.buffer, dirty.start as u64, &self.bytes[dirty]);
         }
     }
+
+    fn binding(&self, offset: u64, size: u64) -> wgpu::BindingResource<'_> {
+        wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+            buffer: &self.buffer,
+            offset,
+            size: std::num::NonZeroU64::new(size),
+        })
+    }
+
+    #[inline]
+    fn acquire_slot<'a>(
+        pages: &'a mut Vec<Self>,
+        device: &Device,
+        slot: usize,
+        stride: usize,
+    ) -> (&'a mut Self, usize) {
+        let index = slot / UNIFORM_PAGE_SLOTS;
+        if index == pages.len() {
+            pages.push(Self::new(device, stride));
+        }
+        (&mut pages[index], Self::slot_offset(slot, stride))
+    }
+
+    #[inline]
+    fn slot_offset(slot: usize, stride: usize) -> usize {
+        slot % UNIFORM_PAGE_SLOTS * stride
+    }
 }
 
 struct DirectBackdropBinding {
@@ -86,22 +113,14 @@ struct DirectBackdropBinding {
 
 impl EffectTarget {
     fn new(device: &Device, size: [u16; 2]) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Plico custom shader target"),
-            size: wgpu::Extent3d {
-                width: u32::from(size[0]),
-                height: u32::from(size[1]),
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
-            format: EFFECT_TEXTURE_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
+        let texture = crate::texture::create_2d(
+            device,
+            Some("Plico custom shader target"),
+            crate::texture::extent_2d([u32::from(size[0]), u32::from(size[1])]),
+            1,
+            EFFECT_TEXTURE_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Self {
             _texture: texture,
@@ -127,16 +146,16 @@ pub struct ShaderRenderer {
     direct_composite_layout: BindGroupLayout,
     direct_uniforms: Vec<DirectUniform>,
     direct_uniform_pages: Vec<UniformPage>,
+    direct_uniform_stride: usize,
     direct_used: usize,
     direct_uniform_allocations: u64,
     direct_uniform_reuses: u64,
     direct_mapping_offset: u64,
     direct_composite_offset: u64,
-    direct_uniform_stride: usize,
     direct_upload: Vec<u8>,
     effect_uniform_pages: Vec<UniformPage>,
-    effect_uniform_binds: Vec<BindGroup>,
     effect_uniform_stride: usize,
+    effect_uniform_binds: Vec<BindGroup>,
     effect_uniform_used: usize,
     offscreen_outputs_pending: bool,
     targets: FxHashMap<ShaderEffectId, Vec<EffectTarget>>,
@@ -202,16 +221,16 @@ impl ShaderRenderer {
             direct_composite_layout,
             direct_uniforms: Vec::new(),
             direct_uniform_pages: Vec::new(),
+            direct_uniform_stride: direct_uniform_bytes.next_multiple_of(alignment) as usize,
             direct_used: 0,
             direct_uniform_allocations: 0,
             direct_uniform_reuses: 0,
             direct_mapping_offset,
             direct_composite_offset,
-            direct_uniform_stride: direct_uniform_bytes.next_multiple_of(alignment) as usize,
             direct_upload: vec![0; direct_uniform_bytes as usize],
             effect_uniform_pages: Vec::new(),
-            effect_uniform_binds: Vec::new(),
             effect_uniform_stride: EFFECT_UNIFORM_BYTES.next_multiple_of(alignment) as usize,
+            effect_uniform_binds: Vec::new(),
             effect_uniform_used: 0,
             offscreen_outputs_pending: false,
             targets: FxHashMap::default(),
@@ -344,7 +363,7 @@ impl ShaderRenderer {
         let index = self.direct_uniform(effect, [mapping, mip_limits], composite, mix, device);
         let pipeline = self.direct_backdrop_pipeline(device, effect, mask_layout);
         let page = &self.direct_uniform_pages[index / UNIFORM_PAGE_SLOTS];
-        let offset = (index % UNIFORM_PAGE_SLOTS * self.direct_uniform_stride) as u64;
+        let offset = UniformPage::slot_offset(index, self.direct_uniform_stride) as u64;
         let slot = &mut self.direct_uniforms[index];
         if slot.backdrop.as_ref().is_some_and(|binding| {
             binding.filtered != *backdrop || binding.original != *original_backdrop
@@ -361,11 +380,7 @@ impl ShaderRenderer {
                 [
                     wgpu::BindingResource::TextureView(backdrop),
                     wgpu::BindingResource::Sampler(&self.backdrop_sampler),
-                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &page.buffer,
-                        offset: offset + self.direct_mapping_offset,
-                        size: std::num::NonZeroU64::new(MAPPING_BYTES),
-                    }),
+                    page.binding(offset + self.direct_mapping_offset, MAPPING_BYTES),
                     wgpu::BindingResource::TextureView(original_backdrop),
                 ],
             ),
@@ -442,24 +457,19 @@ impl ShaderRenderer {
             pipeline.unwrap_or_else(|| Self::build_pipeline(&self.layout, device, source));
         let slot = self.effect_uniform_used;
         self.effect_uniform_used += 1;
-        let page_index = slot / UNIFORM_PAGE_SLOTS;
-        let offset = slot % UNIFORM_PAGE_SLOTS * self.effect_uniform_stride;
-        if page_index == self.effect_uniform_pages.len() {
-            self.effect_uniform_pages
-                .push(UniformPage::new(device, self.effect_uniform_stride));
-        }
-        let page = &mut self.effect_uniform_pages[page_index];
+        let (page, offset) = UniformPage::acquire_slot(
+            &mut self.effect_uniform_pages,
+            device,
+            slot,
+            self.effect_uniform_stride,
+        );
         let new = slot == self.effect_uniform_binds.len();
         if new {
             self.effect_uniform_binds.push(bindings::group(
                 device,
                 Some("Plico shader effect uniform bind"),
                 &self.layout,
-                [wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &page.buffer,
-                    offset: offset as u64,
-                    size: std::num::NonZeroU64::new(EFFECT_UNIFORM_BYTES),
-                })],
+                [page.binding(offset as u64, EFFECT_UNIFORM_BYTES)],
             ));
         }
         page.stage(offset, bytemuck::cast_slice(&effect.uniform_words()), new);
@@ -502,13 +512,12 @@ impl ShaderRenderer {
         device: &Device,
     ) -> usize {
         let slot = self.direct_used;
-        let page_index = slot / UNIFORM_PAGE_SLOTS;
-        let offset = slot % UNIFORM_PAGE_SLOTS * self.direct_uniform_stride;
-        if page_index == self.direct_uniform_pages.len() {
-            self.direct_uniform_pages
-                .push(UniformPage::new(device, self.direct_uniform_stride));
-        }
-        let page = &mut self.direct_uniform_pages[page_index];
+        let (page, offset) = UniformPage::acquire_slot(
+            &mut self.direct_uniform_pages,
+            device,
+            slot,
+            self.direct_uniform_stride,
+        );
         let new = slot == self.direct_uniforms.len();
         if new {
             self.direct_uniform_allocations += 1;
@@ -516,21 +525,16 @@ impl ShaderRenderer {
                 device,
                 Some("Plico direct shader uniform bind"),
                 &self.layout,
-                [wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &page.buffer,
-                    offset: offset as u64,
-                    size: std::num::NonZeroU64::new(EFFECT_UNIFORM_BYTES),
-                })],
+                [page.binding(offset as u64, EFFECT_UNIFORM_BYTES)],
             );
             let composite_bind = bindings::group(
                 device,
                 Some("Plico direct shader composite bind"),
                 &self.direct_composite_layout,
-                [wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &page.buffer,
-                    offset: offset as u64 + self.direct_composite_offset,
-                    size: std::num::NonZeroU64::new(crate::backdrop_composite::COMPOSITE_BYTES),
-                })],
+                [page.binding(
+                    offset as u64 + self.direct_composite_offset,
+                    crate::backdrop_composite::COMPOSITE_BYTES,
+                )],
             );
             self.direct_uniforms.push(DirectUniform {
                 effect_bind,
@@ -606,15 +610,16 @@ impl ShaderRenderer {
         constants: &[(&str, f64)],
     ) -> RenderPipeline {
         let source_with_composite = format!("{}\n{}", source.wgsl(), DIRECT_COMPOSITE_SUFFIX);
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Plico direct backdrop shader"),
-            source: wgpu::ShaderSource::Wgsl(source_with_composite.into()),
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Plico direct backdrop pipeline layout"),
-            bind_group_layouts: layouts,
-            immediate_size: 0,
-        });
+        let shader = crate::pipeline::shader_module(
+            device,
+            "Plico direct backdrop shader",
+            source_with_composite.into(),
+        );
+        let layout = crate::pipeline::layout(
+            device,
+            Some("Plico direct backdrop pipeline layout"),
+            layouts,
+        );
         crate::pipeline::fullscreen_color(
             device,
             "Plico direct backdrop pipeline",
@@ -631,15 +636,16 @@ impl ShaderRenderer {
         device: &Device,
         source: &ShaderEffectSource,
     ) -> RenderPipeline {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Plico custom shader"),
-            source: wgpu::ShaderSource::Wgsl(source.wgsl().as_ref().into()),
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Plico custom shader pipeline layout"),
-            bind_group_layouts: &[Some(group_layout)],
-            immediate_size: 0,
-        });
+        let shader = crate::pipeline::shader_module(
+            device,
+            "Plico custom shader",
+            source.wgsl().as_ref().into(),
+        );
+        let layout = crate::pipeline::layout(
+            device,
+            Some("Plico custom shader pipeline layout"),
+            &[Some(group_layout)],
+        );
         crate::pipeline::fullscreen_color(
             device,
             "Plico custom shader pipeline",

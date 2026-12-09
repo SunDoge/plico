@@ -549,28 +549,24 @@ impl ImageCache {
             .as_ref()
             .map(|entry| entry.texture.clone())
             .unwrap_or_else(|| {
-                device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("Plico immutable image"),
+                crate::texture::create_2d(
+                    device,
+                    Some("Plico immutable image"),
                     size,
-                    mip_level_count: levels,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    #[cfg(not(plico_wgpu_30))]
-                    texture_binding_view_dimension: None,
-                    format: if alpha_only {
+                    levels,
+                    if alpha_only {
                         wgpu::TextureFormat::R8Unorm
                     } else {
                         wgpu::TextureFormat::Rgba8Unorm
                     },
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                    wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::COPY_DST
                         | if gpu_mips {
                             wgpu::TextureUsages::STORAGE_BINDING
                         } else {
                             wgpu::TextureUsages::empty()
                         },
-                    view_formats: &[],
-                })
+                )
             });
         drop(allocation);
         let mut previous_size = [width, height];

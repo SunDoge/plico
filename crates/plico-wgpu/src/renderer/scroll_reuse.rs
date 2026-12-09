@@ -491,19 +491,14 @@ impl Renderer {
             .as_ref()
             .is_none_or(|scratch| scratch.size() != size)
         {
-            self.scroll_reuse.scratch =
-                Some(self.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("Plico scroll overlap"),
-                    size,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    #[cfg(not(plico_wgpu_30))]
-                    texture_binding_view_dimension: None,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                }));
+            self.scroll_reuse.scratch = Some(crate::texture::create_2d(
+                &self.device,
+                Some("Plico scroll overlap"),
+                size,
+                1,
+                wgpu::TextureFormat::Rgba8Unorm,
+                wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+            ));
         }
         let scratch = self.scroll_reuse.scratch.as_ref().unwrap();
         let [dx, dy] = shift.delta;

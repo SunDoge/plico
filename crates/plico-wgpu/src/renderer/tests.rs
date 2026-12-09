@@ -321,22 +321,14 @@ fn interior_clip_matches_reference_pixels() {
 fn profile_interior_clip() {
     let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
     let size = [1536, 1024];
-    let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("interior clip benchmark"),
-        size: wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        #[cfg(not(plico_wgpu_30))]
-        texture_binding_view_dimension: None,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
+    let texture = crate::texture::create_2d(
+        &renderer.device,
+        Some("interior clip benchmark"),
+        crate::texture::extent_2d(size),
+        1,
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+    );
     let view = texture.create_view(&Default::default());
     let quads: Vec<_> = (0..2000)
         .map(|i| {
@@ -1090,22 +1082,14 @@ fn profile_explicit_staging_against_queue_write_texture() {
                     .poll(wgpu::PollType::wait_indefinitely())
                     .unwrap();
                 let start = Instant::now();
-                let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("upload staging comparison"),
-                    size: wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    #[cfg(not(plico_wgpu_30))]
-                    texture_binding_view_dimension: None,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                });
+                let texture = crate::texture::create_2d(
+                    &renderer.device,
+                    Some("upload staging comparison"),
+                    crate::texture::extent_2d([width, height]),
+                    1,
+                    wgpu::TextureFormat::Rgba8Unorm,
+                    wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+                );
                 let mut encoder = renderer.device.create_command_encoder(&Default::default());
                 let destination = wgpu::TexelCopyTextureInfo {
                     texture: &texture,
@@ -1339,25 +1323,17 @@ fn gpu_mip_levels_match_cpu_area_reference_and_preserve_premultiplication() {
             })
             .collect();
         let levels = 32 - size[0].max(size[1]).leading_zeros();
-        let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("mip CPU oracle"),
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: levels,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
+        let texture = crate::texture::create_2d(
+            &renderer.device,
+            Some("mip CPU oracle"),
+            crate::texture::extent_2d(size),
+            levels,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::STORAGE_BINDING
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+        );
         renderer.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &texture,
@@ -2002,22 +1978,14 @@ fn trimming_idle_target_releases_storage_and_rebuilds_unchanged_scene_pixels() {
 fn scene_present_skip_requires_valid_retained_target() {
     use plico_renderer::Scene;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-        label: None,
-        size: wgpu::Extent3d {
-            width: 32,
-            height: 32,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        #[cfg(not(plico_wgpu_30))]
-        texture_binding_view_dimension: None,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
+    let texture = crate::texture::create_2d(
+        &renderer.device,
+        None,
+        crate::texture::extent_2d([32, 32]),
+        1,
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+    );
     let view = texture.create_view(&Default::default());
     let scene = Scene::new();
     let draw = |renderer: &mut Renderer, background| {
@@ -2084,24 +2052,16 @@ fn gpu_present_preserves_encoded_pixels_on_unorm_and_srgb_targets() {
             assert_eq!(*old_size == size, *old_view == source);
         }
         *previous = Some((size, source));
-        let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("present oracle"),
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
+        let texture = crate::texture::create_2d(
+            &renderer.device,
+            Some("present oracle"),
+            crate::texture::extent_2d(size),
+            1,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+        );
         let draws = [crate::Draw::Quad(&q)];
         if copy {
             let encoder = renderer.encode_frame(&draws, size, [0.; 4], 0.).unwrap();
@@ -2315,22 +2275,14 @@ fn profile_gaussian_workspace_cost() {
     eprintln!("adapter={:?}", renderer.adapter_info());
     for (width, height, sigma) in [(128, 96, 3.), (384, 256, 3.), (384, 256, 18.)] {
         let size = [width, height];
-        let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Gaussian timing destination"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
+        let texture = crate::texture::create_2d(
+            &renderer.device,
+            Some("Gaussian timing destination"),
+            crate::texture::extent_2d([width, height]),
+            1,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
         let view = texture.create_view(&Default::default());
         // Build outside all timing intervals. Both policies replay identical
         // scene snapshots; neither performs CPU readback or swapchain present.

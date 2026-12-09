@@ -4,7 +4,7 @@ use peniko::ImageData;
 use rustc_hash::FxHashMap;
 
 use crate::atlas_shelves::AtlasShelves;
-use crate::atlas_uploads::{AtlasUpload, select_uploads};
+use crate::atlas_uploads::AtlasUploads;
 
 const WIDTH: u32 = 512;
 const MAX_HEIGHT: u32 = 512;
@@ -25,8 +25,7 @@ pub(crate) struct MaskAtlas {
     transient_exhausted: bool,
     lasting: AtlasShelves,
     transient: AtlasShelves,
-    dirty: Vec<AtlasUpload>,
-    upload_scratch: Vec<AtlasUpload>,
+    uploads: AtlasUploads,
     pub(crate) full: bool,
     pub(crate) unsubmitted: bool,
 }
@@ -57,22 +56,14 @@ impl MaskAtlas {
     }
 
     pub(crate) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Plico persistent path coverage"),
-            size: wgpu::Extent3d {
-                width: WIDTH,
-                height: MAX_HEIGHT,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::R8Unorm,
-            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
+        let texture = crate::texture::create_2d(
+            device,
+            Some("Plico persistent path coverage"),
+            crate::texture::extent_2d([WIDTH, MAX_HEIGHT]),
+            1,
+            wgpu::TextureFormat::R8Unorm,
+            wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
         let binding = crate::image::GpuImage::from_layer(device, layout, &texture);
         Self {
             texture,
@@ -86,8 +77,7 @@ impl MaskAtlas {
             transient_exhausted: false,
             lasting: AtlasShelves::default(),
             transient: AtlasShelves::default(),
-            dirty: Vec::new(),
-            upload_scratch: Vec::new(),
+            uploads: AtlasUploads::default(),
             full: false,
             unsubmitted: false,
         }
@@ -210,8 +200,7 @@ impl MaskAtlas {
         let [x, y] = origin;
         self.unsubmitted = true;
         write(&mut self.pixels[(y * WIDTH + x) as usize..], WIDTH as usize);
-        self.dirty
-            .push(AtlasUpload::new([x, y, x + width, y + height]));
+        self.uploads.push([x, y, x + width, y + height]);
         let tile = [
             (x + 1) as f32 / WIDTH as f32,
             (y + 1) as f32 / MAX_HEIGHT as f32,
@@ -223,36 +212,7 @@ impl MaskAtlas {
     }
 
     pub(crate) fn upload(&mut self, queue: &wgpu::Queue) -> (u64, u64) {
-        let plan = select_uploads(&mut self.dirty, &mut self.upload_scratch);
-        let uploads = plan.len() as u64;
-        let bytes = plan.iter().map(|upload| upload.bytes(1)).sum();
-        for upload in plan {
-            let [x, y, right, bottom] = upload.rect;
-            let width = right - x;
-            let height = bottom - y;
-            let start = (y * WIDTH + x) as usize;
-            let end = start + ((height - 1) * WIDTH + width) as usize;
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d { x, y, z: 0 },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &self.pixels[start..end],
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(WIDTH),
-                    rows_per_image: None,
-                },
-                wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-            );
-        }
-        self.dirty.clear();
-        (uploads, bytes)
+        self.uploads
+            .upload(queue, &self.texture, &self.pixels, WIDTH, 1)
     }
 }

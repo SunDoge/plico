@@ -43,19 +43,9 @@ impl<const ARRAY: bool> MipGenerator<ARRAY> {
                 ),
             )
         };
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(shader_label),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+        let module = crate::pipeline::shader_module(device, shader_label, source.into());
         Self {
-            pipeline: device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(label),
-                layout: None,
-                module: &module,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                cache: None,
-            }),
+            pipeline: crate::pipeline::compute(device, label, &module, &[]),
         }
     }
 

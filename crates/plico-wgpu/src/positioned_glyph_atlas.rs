@@ -1,7 +1,7 @@
 //! Append new glyph rasters to a page without moving existing placements.
 
 use crate::atlas_shelves::AtlasShelves;
-use crate::atlas_uploads::{AtlasUpload, select_uploads};
+use crate::atlas_uploads::AtlasUploads;
 use crate::image::GpuImage;
 use peniko::ImageData;
 use rustc_hash::FxHashMap;
@@ -19,8 +19,7 @@ pub(crate) struct PositionedGlyphAtlas {
     slots: FxHashMap<(u64, u32, u32), Placement>,
     shelves: AtlasShelves,
     pixels: Vec<u8>,
-    dirty: Vec<AtlasUpload>,
-    spatial: Vec<AtlasUpload>,
+    uploads: AtlasUploads,
     full: bool,
     frame: u64,
     used: usize,
@@ -41,22 +40,14 @@ impl PositionedGlyphAtlas {
     }
 
     pub(crate) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, height: u32) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Plico positioned glyph atlas"),
-            size: wgpu::Extent3d {
-                width: WIDTH,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
+        let texture = crate::texture::create_2d(
+            device,
+            Some("Plico positioned glyph atlas"),
+            crate::texture::extent_2d([WIDTH, height]),
+            1,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
         let binding = GpuImage::from_layer(device, layout, &texture);
         Self {
             texture,
@@ -65,8 +56,7 @@ impl PositionedGlyphAtlas {
             slots: FxHashMap::default(),
             shelves: AtlasShelves::default(),
             pixels: Vec::new(),
-            dirty: Vec::new(),
-            spatial: Vec::new(),
+            uploads: AtlasUploads::default(),
             full: false,
             frame: 0,
             used: 0,
@@ -129,8 +119,7 @@ impl PositionedGlyphAtlas {
             width as f32 / WIDTH as f32,
             height as f32 / self.height as f32,
         ];
-        self.dirty
-            .push(AtlasUpload::new([x, y, x + width, y + height]));
+        self.uploads.push([x, y, x + width, y + height]);
         self.slots.insert(
             key,
             Placement {
@@ -143,36 +132,8 @@ impl PositionedGlyphAtlas {
     }
 
     pub(crate) fn upload(&mut self, queue: &wgpu::Queue) -> (u64, u64) {
-        let plan = select_uploads(&mut self.dirty, &mut self.spatial);
-        let uploads = plan.len() as u64;
-        let bytes = plan.iter().map(|upload| upload.bytes(4)).sum();
-        for upload in plan {
-            let [x, y, right, bottom] = upload.rect;
-            let [width, height] = [right - x, bottom - y];
-            let start = y as usize * PITCH + x as usize * 4;
-            let end = start + (height as usize - 1) * PITCH + width as usize * 4;
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d { x, y, z: 0 },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &self.pixels[start..end],
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(PITCH as u32),
-                    rows_per_image: None,
-                },
-                wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-            );
-        }
-        self.dirty.clear();
-        (uploads, bytes)
+        self.uploads
+            .upload(queue, &self.texture, &self.pixels, PITCH as u32, 4)
     }
 }
 

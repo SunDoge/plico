@@ -126,36 +126,25 @@ impl Blur {
         _tiled: bool,
         constants: &[(&str, f64)],
     ) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Plico Gaussian blur"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+        let module = crate::pipeline::shader_module(device, "Plico Gaussian blur", source.into());
         let pass = if crate::mipmap::MipGenerator::supported(device) {
-            Pass::Compute(
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some("Plico separable blur"),
-                    layout: None,
-                    module: &module,
-                    entry_point: Some("main"),
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        constants,
-                        ..Default::default()
-                    },
-                    cache: None,
-                }),
-            )
+            Pass::Compute(crate::pipeline::compute(
+                device,
+                "Plico separable blur",
+                &module,
+                constants,
+            ))
         } else {
-            let render = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("Plico Gaussian blur pass"),
-                source: wgpu::ShaderSource::Wgsl(
-                    concat!(
-                        include_str!("fullscreen_vertex.wgsl"),
-                        include_str!("blur_pass.wgsl"),
-                        include_str!("blur_edge.wgsl")
-                    )
-                    .into(),
-                ),
-            });
+            let render = crate::pipeline::shader_module(
+                device,
+                "Plico Gaussian blur pass",
+                concat!(
+                    include_str!("fullscreen_vertex.wgsl"),
+                    include_str!("blur_pass.wgsl"),
+                    include_str!("blur_edge.wgsl")
+                )
+                .into(),
+            );
             let layout = bindings::layout(
                 device,
                 Some("Plico blur pass layout"),
@@ -170,11 +159,8 @@ impl Blur {
                     ),
                 ],
             );
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("Plico blur pass pipeline"),
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            });
+            let layout =
+                crate::pipeline::layout(device, Some("Plico blur pass pipeline"), &[Some(&layout)]);
             Pass::Render(crate::pipeline::fullscreen_color(
                 device,
                 "Plico Gaussian blur pass",
@@ -233,22 +219,14 @@ impl Blur {
             } else {
                 wgpu::TextureUsages::RENDER_ATTACHMENT
             };
-        device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Plico pooled blur intermediate"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+        crate::texture::create_2d(
+            device,
+            Some("Plico pooled blur intermediate"),
+            crate::texture::extent_2d([width, height]),
+            1,
+            wgpu::TextureFormat::Rgba8Unorm,
             usage,
-            view_formats: &[],
-        })
+        )
     }
 
     fn workspace_with_output(

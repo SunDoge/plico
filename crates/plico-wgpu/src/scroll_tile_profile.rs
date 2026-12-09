@@ -54,24 +54,16 @@ impl Tiles {
                         self.content.clone(),
                         Affine::translate((f64::from(HALO) - x, f64::from(HALO) - y - phase)),
                     );
-                    let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-                        label: Some("scroll tile"),
-                        size: wgpu::Extent3d {
-                            width: SIZE[0],
-                            height: SIZE[1],
-                            depth_or_array_layers: 1,
-                        },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgpu::TextureDimension::D2,
-                        #[cfg(not(plico_wgpu_30))]
-                        texture_binding_view_dimension: None,
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        usage: wgpu::TextureUsages::COPY_DST
+                    let texture = crate::texture::create_2d(
+                        &renderer.device,
+                        Some("scroll tile"),
+                        crate::texture::extent_2d(SIZE),
+                        1,
+                        wgpu::TextureFormat::Rgba8Unorm,
+                        wgpu::TextureUsages::COPY_DST
                             | wgpu::TextureUsages::TEXTURE_BINDING
                             | wgpu::TextureUsages::COPY_SRC,
-                        view_formats: &[],
-                    });
+                    );
                     let mut encoder = renderer
                         .encode_scene_for_profile(&tile, RASTER_SIZE, false)
                         .unwrap()

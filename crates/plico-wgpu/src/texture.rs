@@ -1,4 +1,37 @@
 use crate::bindings;
+
+pub(crate) const fn extent_2d([width, height]: [u32; 2]) -> wgpu::Extent3d {
+    wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    }
+}
+
+/// Allocate a single-sampled 2D texture or array with its native view format.
+#[inline]
+pub(crate) fn create_2d(
+    device: &wgpu::Device,
+    label: Option<&str>,
+    size: wgpu::Extent3d,
+    mip_level_count: u32,
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label,
+        size,
+        mip_level_count,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        #[cfg(not(plico_wgpu_30))]
+        texture_binding_view_dimension: None,
+        format,
+        usage,
+        view_formats: &[],
+    })
+}
+
 /// One atlas binding shared by every instance. A 1px dummy costs little when no
 /// text is drawn. Replacing the binding does not require recompiling pipelines.
 pub(crate) struct AtlasTexture {
@@ -40,22 +73,14 @@ impl AtlasTexture {
         layout: &wgpu::BindGroupLayout,
         side: u32,
     ) -> (wgpu::Texture, wgpu::BindGroup) {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Plico glyph atlas"),
-            size: wgpu::Extent3d {
-                width: side,
-                height: side,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+        let texture = crate::texture::create_2d(
+            device,
+            Some("Plico glyph atlas"),
+            crate::texture::extent_2d([side, side]),
+            1,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        );
         let view = texture.create_view(&Default::default());
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("glyph bilinear sampler"),

@@ -430,26 +430,18 @@ impl Renderer {
             blitter.clear_source();
         }
         let [width, height] = size;
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Plico quad offscreen target"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+        let texture = crate::texture::create_2d(
+            &self.device,
+            Some("Plico quad offscreen target"),
+            crate::texture::extent_2d([width, height]),
+            1,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | extra_usage,
-            view_formats: &[],
-        });
+        );
         let pitch = (width * 4).div_ceil(256) * 256;
         let view = texture.create_view(&Default::default());
         self.target = Some(Target {

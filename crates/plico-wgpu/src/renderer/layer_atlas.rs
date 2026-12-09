@@ -99,25 +99,17 @@ struct AtlasTarget {
 
 impl AtlasTarget {
     fn new(renderer: &Renderer, size: [u32; 2]) -> Self {
-        let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Plico isolated color atlas"),
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+        let texture = crate::texture::create_2d(
+            &renderer.device,
+            Some("Plico isolated color atlas"),
+            crate::texture::extent_2d(size),
+            1,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+        );
         let view = texture.create_view(&Default::default());
         let image = crate::image::GpuImage::from_view(
             &renderer.device,

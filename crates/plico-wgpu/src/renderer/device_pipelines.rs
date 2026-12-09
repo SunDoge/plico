@@ -42,15 +42,12 @@ impl DevicePipelines {
                 bindings::uniform_slot(wgpu::BufferSize::new(FrameUniform::SIZE)),
             )],
         );
-        let clear_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Plico damaged region replacement"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../clear.wgsl").into()),
-        });
-        let clear_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[Some(&frame_layout)],
-            immediate_size: 0,
-        });
+        let clear_shader = crate::pipeline::shader_module(
+            device,
+            "Plico damaged region replacement",
+            include_str!("../clear.wgsl").into(),
+        );
+        let clear_layout = crate::pipeline::layout(device, None, &[Some(&frame_layout)]);
         let clear_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Plico replace background"),
             layout: Some(&clear_layout),
@@ -82,15 +79,15 @@ impl DevicePipelines {
         });
 
         let atlas_layout = crate::texture::AtlasTexture::binding_layout(device);
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[
+        let layout = crate::pipeline::layout(
+            device,
+            None,
+            &[
                 Some(&frame_layout),
                 Some(&atlas_layout),
                 Some(&atlas_layout),
             ],
-            immediate_size: 0,
-        });
+        );
         let classes = SharedClassPipelines::new(std::array::from_fn(|_| OnceLock::new()));
         #[cfg(not(target_arch = "wasm32"))]
         let worker = Self::warm_in_background(device, &layout, classes.clone());
@@ -130,15 +127,15 @@ impl DevicePipelines {
                     (fragment, texture),
                 ],
             );
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("Plico NV12 video pipeline layout"),
-                bind_group_layouts: &[
+            let layout = crate::pipeline::layout(
+                device,
+                Some("Plico NV12 video pipeline layout"),
+                &[
                     Some(&self.frame_layout),
                     Some(&binding_layout),
                     Some(&self.atlas_layout),
                 ],
-                immediate_size: 0,
-            });
+            );
             let source = QUAD_WGSL.rsplit_once("@fragment").expect("quad fragment").0;
             let code = format!(
                 "{source}\n{}\n{}",
@@ -251,10 +248,7 @@ impl DevicePipelines {
             });
         }
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Plico quad material"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+        let shader = crate::pipeline::shader_module(device, "Plico quad material", source.into());
         let pipeline = Self::quad_pipeline(
             device,
             layout,
@@ -318,10 +312,8 @@ impl DevicePipelines {
         entry_points: (&str, &str),
         label: &str,
     ) -> wgpu::RenderPipeline {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(format!("{common}\n{class}").into()),
-        });
+        let shader =
+            crate::pipeline::shader_module(device, label, format!("{common}\n{class}").into());
         Self::quad_pipeline(
             device,
             layout,

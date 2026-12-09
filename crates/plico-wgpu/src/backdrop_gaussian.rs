@@ -101,10 +101,11 @@ impl GaussianBackdrops {
     }
 
     pub fn new(device: &wgpu::Device) -> Self {
-        let reduction_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Plico fixed backdrop area reduction"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("backdrop_gaussian.wgsl").into()),
-        });
+        let reduction_shader = crate::pipeline::shader_module(
+            device,
+            "Plico fixed backdrop area reduction",
+            include_str!("backdrop_gaussian.wgsl").into(),
+        );
         Self {
             reduction_shader,
             downsample: [None, None, None],
@@ -220,55 +221,33 @@ impl GaussianBackdrops {
 
         let index = self.first_available;
         {
-            let snapshot = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("Plico fixed backdrop snapshot"),
-                size: wgpu::Extent3d {
-                    width: size[0],
-                    height: size[1],
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                #[cfg(not(plico_wgpu_30))]
-                texture_binding_view_dimension: None,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            });
+            let snapshot = crate::texture::create_2d(
+                device,
+                Some("Plico fixed backdrop snapshot"),
+                crate::texture::extent_2d(size),
+                1,
+                wgpu::TextureFormat::Rgba8Unorm,
+                wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            );
             let snapshot_view = snapshot.create_view(&Default::default());
             let reduced_size = [size[0].div_ceil(down), size[1].div_ceil(down)];
             let (reduced, down_bind) = if down > 1 {
-                let reduced = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("Plico fixed backdrop reduction"),
-                    size: wgpu::Extent3d {
-                        width: reduced_size[0],
-                        height: reduced_size[1],
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    #[cfg(not(plico_wgpu_30))]
-                    texture_binding_view_dimension: None,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::STORAGE_BINDING,
-                    view_formats: &[],
-                });
+                let reduced = crate::texture::create_2d(
+                    device,
+                    Some("Plico fixed backdrop reduction"),
+                    crate::texture::extent_2d(reduced_size),
+                    1,
+                    wgpu::TextureFormat::Rgba8Unorm,
+                    wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+                );
                 let pipeline =
                     self.downsample[down.ilog2() as usize - 1].get_or_insert_with(|| {
-                        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                            label: Some("Plico fixed backdrop area reduction"),
-                            layout: None,
-                            module: &self.reduction_shader,
-                            entry_point: Some("main"),
-                            compilation_options: wgpu::PipelineCompilationOptions {
-                                constants: &[("DOWN", f64::from(down))],
-                                ..Default::default()
-                            },
-                            cache: None,
-                        })
+                        crate::pipeline::compute(
+                            device,
+                            "Plico fixed backdrop area reduction",
+                            &self.reduction_shader,
+                            &[("DOWN", f64::from(down))],
+                        )
                     });
                 let bind = bindings::group(
                     device,

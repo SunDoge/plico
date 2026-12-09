@@ -1,4 +1,57 @@
 //! Upload plans for completed atlas writes.
+
+#[derive(Default)]
+pub(crate) struct AtlasUploads {
+    dirty: Vec<AtlasUpload>,
+    spatial: Vec<AtlasUpload>,
+}
+
+impl AtlasUploads {
+    pub(crate) fn push(&mut self, rect: [u32; 4]) {
+        self.dirty.push(AtlasUpload::new(rect));
+    }
+
+    #[inline]
+    pub(crate) fn upload(
+        &mut self,
+        queue: &wgpu::Queue,
+        texture: &wgpu::Texture,
+        pixels: &[u8],
+        row_pitch: u32,
+        bytes_per_texel: u32,
+    ) -> (u64, u64) {
+        let plan = select_uploads(&mut self.dirty, &mut self.spatial);
+        let uploads = plan.len() as u64;
+        let bytes = plan
+            .iter()
+            .map(|upload| upload.bytes(bytes_per_texel))
+            .sum();
+        for upload in plan {
+            let [x, y, right, bottom] = upload.rect;
+            let [width, height] = [right - x, bottom - y];
+            let start = (y * row_pitch + x * bytes_per_texel) as usize;
+            let end = start + ((height - 1) * row_pitch + width * bytes_per_texel) as usize;
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x, y, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &pixels[start..end],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row_pitch),
+                    rows_per_image: None,
+                },
+                crate::texture::extent_2d([width, height]),
+            );
+        }
+        self.dirty.clear();
+        (uploads, bytes)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct AtlasUpload {
     pub(crate) rect: [u32; 4],

@@ -272,22 +272,14 @@ mod tests {
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let gpu = renderer.external_gpu_context();
         eprintln!("adapter={:?}", renderer.adapter_info());
-        let output = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("retained damage profile destination"),
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
+        let output = crate::texture::create_2d(
+            &gpu.device,
+            Some("retained damage profile destination"),
+            crate::texture::extent_2d(size),
+            1,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
         let destination = output.create_view(&Default::default());
         let mut body = Scene::new();
         body.push_clip_layer(Affine::IDENTITY, &Rect::new(8., 8., 1272., 792.));

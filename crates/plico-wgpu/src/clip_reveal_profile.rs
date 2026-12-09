@@ -85,22 +85,14 @@ fn profile_reveal<const N: usize>(
     eprintln!("adapter={:?}", renderer.adapter_info());
     let size = [1280, 800];
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let output = renderer.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("clip reveal profile destination"),
-        size: wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        #[cfg(not(plico_wgpu_30))]
-        texture_binding_view_dimension: None,
+    let output = crate::texture::create_2d(
+        &renderer.device,
+        Some("clip reveal profile destination"),
+        crate::texture::extent_2d(size),
+        1,
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+    );
     let destination = output.create_view(&Default::default());
     let scenes: Vec<_> = (0_u32..64)
         .map(|frame| {

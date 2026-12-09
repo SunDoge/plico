@@ -60,18 +60,14 @@ impl Shift {
             .unwrap();
 
         let scratch = self.scratch.get_or_insert_with(|| {
-            renderer.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("scroll overlap scratch"),
-                size: extent(clip.width(), clip.height()),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                #[cfg(not(plico_wgpu_30))]
-                texture_binding_view_dimension: None,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            })
+            crate::texture::create_2d(
+                &renderer.device,
+                Some("scroll overlap scratch"),
+                extent(clip.width(), clip.height()),
+                1,
+                wgpu::TextureFormat::Rgba8Unorm,
+                wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+            )
         });
         let target = &renderer.target.as_ref().unwrap().texture;
         let mut shift = renderer.device.create_command_encoder(&Default::default());
@@ -364,18 +360,14 @@ fn profile_integrated_scroll_reuse() {
     for scale in [1.25, 2.] {
         let size = [(1280. * scale) as u32, (800. * scale) as u32];
         let clip = Rect::new(0., 130., f64::from(size[0]), f64::from(size[1] - 10));
-        let destination = renderer.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("integrated scroll presentation target"),
-            size: extent(f64::from(size[0]), f64::from(size[1])),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
+        let destination = crate::texture::create_2d(
+            &renderer.device,
+            Some("integrated scroll presentation target"),
+            extent(f64::from(size[0]), f64::from(size[1])),
+            1,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
         let destination = destination.create_view(&Default::default());
         for dense in [false, true] {
             let body = if dense {
@@ -442,18 +434,14 @@ fn profile_layout_scroll_reuse() {
     eprintln!("layout scroll adapter={:?}", renderer.adapter_info());
     for scale in [1.25, 2.] {
         let size = [(1280. * scale) as u32, (800. * scale) as u32];
-        let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("layout scroll presentation target"),
-            size: extent(f64::from(size[0]), f64::from(size[1])),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
+        let texture = crate::texture::create_2d(
+            &renderer.device,
+            Some("layout scroll presentation target"),
+            extent(f64::from(size[0]), f64::from(size[1])),
+            1,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
         let destination = texture.create_view(&Default::default());
         for columns in [2, 16] {
             let mut source = TreeSource::new(Cards { columns });

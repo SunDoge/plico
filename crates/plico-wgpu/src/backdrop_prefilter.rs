@@ -25,22 +25,17 @@ impl Prefilter {
                 bindings::sampled(wgpu::TextureViewDimension::D2, false),
             )],
         );
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("backdrop area prefilter"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("fullscreen_vertex.wgsl"),
-                    include_str!("backdrop_prefilter.wgsl"),
-                    include_str!("prefilter_area.wgsl")
-                )
-                .into(),
-            ),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let shader = crate::pipeline::shader_module(
+            device,
+            "backdrop area prefilter",
+            concat!(
+                include_str!("fullscreen_vertex.wgsl"),
+                include_str!("backdrop_prefilter.wgsl"),
+                include_str!("prefilter_area.wgsl")
+            )
+            .into(),
+        );
+        let pipeline_layout = crate::pipeline::layout(device, None, &[Some(&layout)]);
         let pipeline = crate::pipeline::fullscreen_color(
             device,
             "Plico backdrop area prefilter",
@@ -135,23 +130,14 @@ mod tests {
             let snapshot = pool.acquire(&device, size, 1, 3, Kind::Single);
             if snapshot.mip_bindings.is_empty() {
                 // Exercise the render path even when the adapter supports compute.
-                snapshot.texture = device.create_texture(&wgpu::TextureDescriptor {
-                    label: None,
-                    size: wgpu::Extent3d {
-                        width: size[0],
-                        height: size[1],
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 3,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    #[cfg(not(plico_wgpu_30))]
-                    texture_binding_view_dimension: None,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                });
+                snapshot.texture = crate::texture::create_2d(
+                    &device,
+                    None,
+                    crate::texture::extent_2d(size),
+                    3,
+                    wgpu::TextureFormat::Rgba8Unorm,
+                    wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                );
             }
             let mut encoder = device.create_command_encoder(&Default::default());
             prefilter.encode(&device, &mut encoder, snapshot);

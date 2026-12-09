@@ -244,25 +244,21 @@ impl Pool {
                 Kind::Single => wgpu::TextureUsages::RENDER_ATTACHMENT,
                 Kind::Array => wgpu::TextureUsages::STORAGE_BINDING,
             };
-        device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(match key.kind {
+        crate::texture::create_2d(
+            device,
+            Some(match key.kind {
                 Kind::Single => "Plico pooled backdrop snapshot",
                 Kind::Array => "Plico pooled backdrop snapshot array",
             }),
-            size: wgpu::Extent3d {
+            wgpu::Extent3d {
                 width: key.width,
                 height: key.height,
                 depth_or_array_layers: key.layers,
             },
-            mip_level_count: key.levels,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            key.levels,
+            wgpu::TextureFormat::Rgba8Unorm,
             usage,
-            view_formats: &[],
-        })
+        )
     }
 
     pub fn clear(&mut self) {

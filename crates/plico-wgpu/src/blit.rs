@@ -42,22 +42,17 @@ impl BlitPipelines {
         layout: &wgpu::BindGroupLayout,
         format: TextureFormat,
     ) -> wgpu::RenderPipeline {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("pixel-exact frame copy"),
-            source: wgpu::ShaderSource::Wgsl(
-                format!(
-                    "const TARGET_SRGB:bool={};\n{}",
-                    format.remove_srgb_suffix() != format,
-                    include_str!("blit.wgsl")
-                )
-                .into(),
-            ),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[Some(layout)],
-            immediate_size: 0,
-        });
+        let shader = crate::pipeline::shader_module(
+            device,
+            "pixel-exact frame copy",
+            format!(
+                "const TARGET_SRGB:bool={};\n{}",
+                format.remove_srgb_suffix() != format,
+                include_str!("blit.wgsl")
+            )
+            .into(),
+        );
+        let pipeline_layout = crate::pipeline::layout(device, None, &[Some(layout)]);
         crate::pipeline::fullscreen_color(
             device,
             "Plico present",

@@ -214,22 +214,14 @@ fn profile_compare(batch_ab: bool) {
     let timer = Timer::new(&renderer.device);
     for scale in [1., 2.] {
         let size = [(1280. * scale) as u32, (800. * scale) as u32];
-        let output = renderer.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("damage profile window-sized destination"),
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            #[cfg(not(plico_wgpu_30))]
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
+        let output = crate::texture::create_2d(
+            &renderer.device,
+            Some("damage profile window-sized destination"),
+            crate::texture::extent_2d(size),
+            1,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
         let destination = output.create_view(&Default::default());
         for workload in ["idle", "progress", "spinners", "scroll", "full"] {
             let scenes = fixtures(workload, scale);

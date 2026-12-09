@@ -18,18 +18,14 @@ fn profile_scroll_copy(diagonal: bool) {
     let instance = wgpu::Instance::new(crate::instance_descriptor());
     let mut renderer = pollster::block_on(Renderer::new_compatible(&instance, None, true)).unwrap();
     let size = [1280, 800];
-    let destination = renderer.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("horizontal scroll profile"),
-        size: extent(1280., 800.),
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        #[cfg(not(plico_wgpu_30))]
-        texture_binding_view_dimension: None,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
+    let destination = crate::texture::create_2d(
+        &renderer.device,
+        Some("horizontal scroll profile"),
+        extent(1280., 800.),
+        1,
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+    );
     let destination = destination.create_view(&Default::default());
     let mut content = Scene::new();
     for x in 0..21 {

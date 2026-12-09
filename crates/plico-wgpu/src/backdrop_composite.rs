@@ -32,24 +32,20 @@ impl Compositor {
                 (fragment, bindings::UNIFORM),
             ],
         );
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("clipped backdrop composite"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("shape_coverage.wgsl"),
-                    include_str!("clip_mask.wgsl"),
-                    include_str!("backdrop_coverage.wgsl"),
-                    include_str!("fullscreen_vertex.wgsl"),
-                    include_str!("backdrop_composite.wgsl")
-                )
-                .into(),
-            ),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[Some(&layout), Some(mask_layout)],
-            immediate_size: 0,
-        });
+        let shader = crate::pipeline::shader_module(
+            device,
+            "clipped backdrop composite",
+            concat!(
+                include_str!("shape_coverage.wgsl"),
+                include_str!("clip_mask.wgsl"),
+                include_str!("backdrop_coverage.wgsl"),
+                include_str!("fullscreen_vertex.wgsl"),
+                include_str!("backdrop_composite.wgsl")
+            )
+            .into(),
+        );
+        let pipeline_layout =
+            crate::pipeline::layout(device, None, &[Some(&layout), Some(mask_layout)]);
         let pipeline = crate::pipeline::fullscreen_color(
             device,
             "clipped backdrop composite",
