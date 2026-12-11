@@ -4,27 +4,17 @@ use snafu::Snafu;
 use std::sync::{Arc, OnceLock};
 
 /// A shared snapshot of tightly packed, straight-alpha RGBA8 pixels.
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
-pub struct Bitmap(#[cfg_attr(feature = "archive", rkyv(with = rkyv::with::Unshare))] Arc<Frame>);
+pub struct Bitmap(Arc<Frame>);
 
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct Frame {
     width: u32,
     height: u32,
     pixels: Vec<u8>,
     #[serde(skip)]
-    #[cfg_attr(feature = "archive", rkyv(with = rkyv::with::Skip))]
     blob_id: OnceLock<u64>,
     #[serde(skip)]
-    #[cfg_attr(feature = "archive", rkyv(with = rkyv::with::Skip))]
     opaque: OnceLock<bool>,
 }
 impl AsRef<[u8]> for Frame {

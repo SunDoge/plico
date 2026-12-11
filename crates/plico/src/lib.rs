@@ -53,8 +53,7 @@ mod storage;
 pub use calendar::{CalendarDate, CalendarMode, CalendarState, WeekStart};
 pub use local::LocalState;
 #[doc(hidden)]
-pub use storage::{StateStorage, StorageKey};
-pub use storage::{StateStorageSnapshot, StorageError};
+pub use storage::{StateStorage, StorageError, StorageKey};
 mod calendar;
 pub mod effects;
 pub mod materials;

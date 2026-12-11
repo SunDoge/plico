@@ -25,24 +25,11 @@ pub struct StorageKey {
     pub scope: u64,
     pub name: String,
 }
-/// An owned, serializable checkpoint. Arena IDs and Rust objects never escape.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StateStorageSnapshot {
+/// Wire format for host-managed checkpoints.
+#[derive(Serialize, Deserialize)]
+struct StateStorageSnapshot {
     version: u32,
     entries: Vec<(StorageKey, Vec<u8>)>,
-}
-impl Default for StateStorageSnapshot {
-    fn default() -> Self {
-        Self {
-            version: 1,
-            entries: Vec::new(),
-        }
-    }
-}
-impl StateStorageSnapshot {
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
 }
 trait Stored {
     fn as_any(&self) -> &dyn Any;
@@ -106,8 +93,9 @@ impl StateStorage {
     pub fn take_changed(&self) -> bool {
         self.changed.replace(false)
     }
-    pub fn snapshot(&self) -> Result<StateStorageSnapshot, StorageError> {
-        let mut entries = Vec::new();
+    /// Export durable bytes after all slots are successfully encoded.
+    pub fn dump(&self) -> Result<Vec<u8>, StorageError> {
+        let mut entries = Vec::with_capacity(self.slots.len());
         for (key, slot) in &self.slots {
             let bytes = match slot {
                 Slot::Saved(bytes) => bytes.clone(),
@@ -115,24 +103,17 @@ impl StateStorage {
             };
             entries.push((key.clone(), bytes));
         }
-        Ok(StateStorageSnapshot {
+        rmp_serde::to_vec_named(&StateStorageSnapshot {
             version: 1,
             entries,
         })
-    }
-    /// Export durable bytes after all slots are successfully encoded.
-    pub fn dump(&self) -> Result<Vec<u8>, StorageError> {
-        rmp_serde::to_vec_named(&self.snapshot()?).map_err(|source| StorageError::Encode { source })
+        .map_err(|source| StorageError::Encode { source })
     }
 
     /// Decode and validate bytes before replacing the live slots.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), StorageError> {
-        let snapshot =
+        let snapshot: StateStorageSnapshot =
             rmp_serde::from_slice(bytes).map_err(|source| StorageError::Decode { source })?;
-        self.restore(snapshot)
-    }
-
-    pub fn restore(&mut self, snapshot: StateStorageSnapshot) -> Result<(), StorageError> {
         if snapshot.version != 1 {
             return Err(StorageError::Version {
                 version: snapshot.version,

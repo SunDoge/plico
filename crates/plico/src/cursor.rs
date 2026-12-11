@@ -1,7 +1,3 @@
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 /// Platform cursor requested by the hovered retained node.
 pub enum CursorStyle {

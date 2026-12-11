@@ -89,10 +89,6 @@ impl Color {
     }
 }
 /// Logical corner radii in clockwise order, starting at the top left.
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Debug, Default, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CornerRadii {
     pub top_left: f32,
@@ -225,10 +221,6 @@ pub enum Align {
 }
 
 /// How a scrollport comes to rest at its descendants' marked positions.
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Snap {
     #[default]
@@ -237,10 +229,6 @@ pub enum Snap {
     Proximity,
 }
 
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Justify {
     Start,
@@ -252,10 +240,6 @@ pub enum Justify {
     Stretch,
 }
 /// Portable generic font choice; Default uses the configured window family.
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FontFamily {
     #[default]
@@ -271,10 +255,6 @@ impl FontFamily {
 }
 /// Box shadow parameters. Blur uses CSS/MyGO radius semantics (sigma = blur / 2).
 /// Outer shadows exclude the node interior; inset shadows stay inside its contour.
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BoxShadow {
     pub offset_x: f32,
@@ -296,10 +276,6 @@ impl BoxShadow {
     }
 }
 /// A styled UTF-8 range within one shaped paragraph. Later spans override earlier ones.
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TextSpan {
     pub range: std::ops::Range<usize>,

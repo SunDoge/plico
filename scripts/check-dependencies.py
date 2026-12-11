@@ -65,7 +65,7 @@ if violations:
 print("Workspace dependency layering holds.")
 
 # Explicit manifest paths prevent machete's recursive directory walk from
-# entering nested, excluded packages such as plico-desktop/reference.
+# entering nested workspace exclusions.
 sys.exit(subprocess.run(
     ["cargo-machete", "--with-metadata", *manifests], cwd=ROOT,
 ).returncode)

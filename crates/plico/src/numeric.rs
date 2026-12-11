@@ -1,10 +1,6 @@
 //! Controlled scalar input shared by sliders and future numeric editors.
 
 /// Optional numeric metadata for an editor whose actual value is a string.
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NumericTextRange {
     pub min: Option<f64>,
@@ -128,10 +124,6 @@ fn display_bound(bound: f64, scale: f64, lower: bool) -> f64 {
     }
 }
 
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NumericRange {
     pub min: f64,
