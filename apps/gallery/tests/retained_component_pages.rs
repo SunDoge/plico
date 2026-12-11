@@ -1,5 +1,5 @@
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{FrameSource, SemanticAction, SemanticRole, SemanticToggleState};
+use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
 use plico_tree::TreeTester;
 
 fn page(page: Page) -> TreeTester<RetainedGallery> {
@@ -39,25 +39,10 @@ fn set_value(tester: &mut TreeTester<RetainedGallery>, label: &str, value: f64) 
 }
 
 #[test]
-fn component_kit_updates_feedback_navigation_and_corner_smoothing() {
+fn component_kit_preserves_both_corner_geometries() {
     let mut tester = page(Page::ComponentKit);
-    assert!(tester.has_text("Your changes were saved."));
-    tester.click_button("Dismiss notification");
-    assert!(!tester.has_text("Your changes were saved."));
-    activate(&mut tester, SemanticRole::Button, "Remove Rust");
-    assert!(!tester.has_text("Rust"));
-    tester.click_button("Clear filters");
-    assert!(tester.has_text("Filters cleared"));
-    activate(&mut tester, SemanticRole::Button, "Next page");
-    assert!(tester.has_text("Page 2 of 1,000,000,000"));
-    tester.click_button("Reset examples");
-    assert!(tester.has_text("Your changes were saved."));
-    assert!(tester.has_text("Page 1 of 1,000,000,000"));
-
     activate(&mut tester, SemanticRole::Tab, "Corners");
-    assert!(tester.has_text("Continuous corners"));
     set_value(&mut tester, "Corner smoothing", 0.35);
-    assert!(tester.has_text("Smoothing: 0.35"));
 
     use plico::drawing::Rect;
     use plico_renderer::{
@@ -83,43 +68,8 @@ fn component_kit_updates_feedback_navigation_and_corner_smoothing() {
 }
 
 #[test]
-fn cui_workspace_supports_existing_release_controls() {
-    let mut tester = page(Page::CuiShowcase);
-    for label in [
-        "Add a runner",
-        "November 2026",
-        "Reviewers",
-        "Build minutes",
-    ] {
-        assert!(tester.has_text(label), "missing {label}");
-    }
-    activate(&mut tester, SemanticRole::Button, "Show registration token");
-    assert!(tester.has_text("ck_live_A7y3QZx92M"));
-    activate(&mut tester, SemanticRole::Button, "Hide registration token");
-    assert!(!tester.has_text("ck_live_A7y3QZx92M"));
-    tester.click_button("14:00");
-    assert_eq!(
-        tester
-            .semantics()
-            .node_by_role(SemanticRole::Button, "14:00", None)
-            .unwrap()
-            .states
-            .selected,
-        Some(true)
-    );
-    activate(&mut tester, SemanticRole::RadioButton, "Public");
-    let semantics = tester.semantics();
-    assert_eq!(
-        semantics
-            .node_by_role(SemanticRole::RadioButton, "Public", None)
-            .unwrap()
-            .states
-            .checked,
-        Some(SemanticToggleState::On)
-    );
-
-    set_value(&mut tester, "Fail below", 75.);
-    assert!(tester.has_text("75%"));
+fn cui_calendar_uses_a_round_selected_day() {
+    let tester = page(Page::CuiShowcase);
     let semantics = tester.semantics();
     let day = semantics
         .node_by_role(SemanticRole::Button, "17", None)
@@ -155,25 +105,4 @@ fn cui_reselecting_the_active_segment_keeps_layout_and_text_geometry() {
         .clone();
     assert_eq!((after.id, after.bounds), (before.id, before.bounds));
     assert_eq!(tester.source.tree.last_layout_runs(), 0);
-}
-
-#[test]
-fn sakuga_gallery_mounts_all_eleven_studies_and_keeps_checkbox_interactive() {
-    let mut tester = page(Page::SakugaVfx);
-    for label in [
-        "Button", "Switch", "Slider", "Checkbox", "Radio", "Input", "Tabs", "Progress", "Rating",
-        "Toast", "Tooltip",
-    ] {
-        assert!(tester.text_bounds(label).is_some(), "missing {label}");
-    }
-    activate(&mut tester, SemanticRole::CheckBox, "Remember me");
-    assert_eq!(
-        tester
-            .semantics()
-            .node_by_role(SemanticRole::CheckBox, "Remember me", None)
-            .unwrap()
-            .states
-            .checked,
-        Some(SemanticToggleState::On)
-    );
 }

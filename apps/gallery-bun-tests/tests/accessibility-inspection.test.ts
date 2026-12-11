@@ -62,8 +62,23 @@ test("the live log keeps earlier entries mounted as new messages arrive", () => 
   const log = target("log", "Upload activity");
   const initial = ui.control(log);
   expect(initial.children).toHaveLength(1);
-  ui.click(button("Complete upload"));
-  ui.click(button("Complete upload"));
+  ui.setAccessibilityEnabled(true);
+  expect(ui.takeAnnouncements()).toEqual([]);
+  expect(ui.takeAlerts()).toEqual([]);
+
+  const fail = button("Report upload failure");
+  ui.click(fail);
+  expect(ui.takeAlerts()).toEqual(["Upload failed Retry the upload."]);
+  expect(ui.takeAnnouncements()).toEqual([]);
+  ui.click(fail);
+  expect(ui.takeAlerts()).toEqual([]);
+  expect(ui.takeAnnouncements()).toEqual([]);
+
+  for (const index of [1, 2]) {
+    ui.click(button("Complete upload"));
+    expect(ui.takeAnnouncements()).toEqual([`Upload ${index} complete`]);
+    expect(ui.takeAlerts()).toEqual([]);
+  }
   const current = ui.control(log);
   expect(current.id).toBe(initial.id);
   expect(current.children.slice(0, 1)).toEqual(initial.children);
