@@ -53,7 +53,7 @@ export const gpuCases: Selection[] = [
     title: "wgpu texture lifetime and eviction",
     package: "plico-wgpu",
     targets: ["lib"],
-    args: ["renderer::image_liveness_tests", "--include-ignored", "--skip", "profile_image_liveness_scan"],
+    args: ["renderer::image_liveness_tests", "--include-ignored"],
   },
   {
     title: "wgpu defers mipmaps until an image is minified",

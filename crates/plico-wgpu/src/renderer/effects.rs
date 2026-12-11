@@ -157,7 +157,6 @@ mod tests {
     use super::*;
     use kurbo::Affine;
     use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
-    use std::time::Instant;
 
     #[test]
     #[ignore = "requires a working wgpu adapter"]
@@ -282,25 +281,16 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
-    fn profile_direct_backdrop_bindings() {
-        profile_backdrop_bindings(None, false, 32);
+    #[ignore = "requires a working wgpu adapter"]
+    fn backdrop_binding_paths_preserve_pixels_and_reuse() {
+        check_backdrop_bindings(None, false, 32);
+        check_backdrop_bindings(Some(8.), false, 32);
+        for panes in [32, 256] {
+            check_backdrop_bindings(Some(8.), true, panes);
+        }
     }
 
-    #[test]
-    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
-    fn profile_warm_backdrop_mip_bindings() {
-        profile_backdrop_bindings(Some(8.), false, 32);
-    }
-
-    #[test]
-    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
-    fn profile_clean_backdrop_snapshots() {
-        profile_backdrop_bindings(Some(8.), true, 32);
-        profile_backdrop_bindings(Some(8.), true, 256);
-    }
-
-    fn profile_backdrop_bindings(prefilter: Option<f32>, clean_inputs: bool, panes: u32) {
+    fn check_backdrop_bindings(prefilter: Option<f32>, clean_inputs: bool, panes: u32) {
         let spacing = if prefilter.is_some() { 64 } else { 32 };
         let columns = if panes <= 32 { 8 } else { 16 };
         let size = [spacing * columns, spacing * panes.div_ceil(columns)];
@@ -339,21 +329,14 @@ mod tests {
             let animated = animated || clean_inputs;
             let mut renderer = pollster::block_on(Renderer::new()).unwrap();
             renderer.force_separate_backdrops(separate);
-            let mut samples = Vec::new();
-            let mut plan_and_encode = Vec::new();
-            let mut copies = 0;
-            for frame in 0..141 {
+            for frame in 0..4 {
                 let red_changes = !clean_inputs && frame % 2 == 1;
                 let red = if red_changes { 0.5 } else { 0.25 };
                 let scene = &scenes[usize::from(animated) * (frame % 2)];
-                let planning_started = Instant::now();
                 let plan = renderer
                     .plan_scene_frame(scene, size, [red, 0., 0.75, 1.], clean_inputs)
                     .unwrap();
-                let start = Instant::now();
                 let commands = renderer.encode_scene_plan(plan).unwrap();
-                let elapsed = start.elapsed();
-                let total = planning_started.elapsed();
                 let pixels = renderer.read_frame(commands, size).unwrap();
                 let expected = [
                     191,
@@ -378,44 +361,19 @@ mod tests {
                 if clean_inputs && frame > 0 {
                     assert_eq!(stats.backdrop_copies, 0);
                 }
-                if frame > 20 {
-                    copies += stats.backdrop_copies;
-                    samples.push(elapsed);
-                    plan_and_encode.push(total);
-                }
             }
-            samples.sort_unstable();
-            plan_and_encode.sort_unstable();
-            let total_p50 = plan_and_encode[plan_and_encode.len() / 2];
-            eprintln!(
-                "{panes} backdrop effects separate={separate} animated={animated}: plan+encode p50={total_p50:?}, encode p50={:?} p95={:?}, {copies} copies",
-                samples[samples.len() / 2],
-                samples[samples.len() * 95 / 100]
-            );
         }
     }
 
     #[test]
-    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
-    fn profile_clean_fixed_gaussian_snapshots() {
-        profile_fixed_gaussian_snapshots(true, false);
+    #[ignore = "requires a working wgpu adapter"]
+    fn fixed_gaussian_backdrops_match_full_replay() {
+        for (clean_inputs, varied_underlay) in [(true, false), (false, false), (false, true)] {
+            check_fixed_gaussian_snapshots(clean_inputs, varied_underlay);
+        }
     }
 
-    #[test]
-    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
-    fn profile_changing_fixed_gaussian_inputs() {
-        profile_fixed_gaussian_snapshots(false, false);
-    }
-
-    #[test]
-    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
-    fn profile_shared_gaussian_intermediates() {
-        profile_fixed_gaussian_snapshots(false, true);
-    }
-
-    fn profile_fixed_gaussian_snapshots(clean_inputs: bool, varied_underlay: bool) {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-
+    fn check_fixed_gaussian_snapshots(clean_inputs: bool, varied_underlay: bool) {
         let source =
             ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
                 .unwrap()
@@ -474,19 +432,12 @@ mod tests {
             );
 
             let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-            let mut samples = Vec::new();
-            let mut plan_and_encode = Vec::new();
-            let mut gpu_samples = Vec::new();
-            for frame in 0..141 {
+            for frame in 0..4 {
                 let phase = frame % 2;
-                let planning_started = Instant::now();
                 let plan = renderer
                     .plan_scene_frame(&scenes[phase], size, backgrounds[phase], true)
                     .unwrap();
-                let start = Instant::now();
                 let commands = renderer.encode_scene_plan(plan).unwrap();
-                let elapsed = start.elapsed();
-                let total = planning_started.elapsed();
                 let pixels = renderer.read_frame(commands, size).unwrap();
                 assert!(
                     pixels == expected[frame % 2],
@@ -496,28 +447,7 @@ mod tests {
                 let captures = u64::from(panes) * u64::from(frame == 0 || !clean_inputs);
                 assert_eq!(stats.backdrop_copies, captures);
                 assert_eq!(stats.backdrop_mip_passes, 2 * captures);
-                if frame > 20 {
-                    samples.push(elapsed);
-                    plan_and_encode.push(total);
-                    gpu_samples.extend(renderer.frame_budget().gpu_ms);
-                }
             }
-            samples.sort_unstable();
-            plan_and_encode.sort_unstable();
-            let total_p50 = plan_and_encode[plan_and_encode.len() / 2];
-            gpu_samples.sort_by(f64::total_cmp);
-            let gpu_p50 = gpu_samples.get(gpu_samples.len() / 2);
-            let mut hash = DefaultHasher::new();
-            expected.hash(&mut hash);
-            let pool = renderer.layer_pool_stats();
-            eprintln!(
-                "{panes} fixed Gaussian backdrops clean_inputs={clean_inputs}: plan+encode p50={total_p50:?}, encode p50={:?} p95={:?}, GPU p50={gpu_p50:?} ms, retained textures={}, bytes={}, rgba={:016x}",
-                samples[samples.len() / 2],
-                samples[samples.len() * 95 / 100],
-                pool.backdrop_entries,
-                pool.backdrop_bytes,
-                hash.finish()
-            );
         }
     }
 
@@ -603,8 +533,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
-    fn profile_offscreen_effect_binding_reuse() {
+    #[ignore = "requires a working wgpu adapter"]
+    fn offscreen_effect_binding_reuse_preserves_animated_uniforms() {
         const SIZE: [u32; 2] = [128, 128];
         let mut text = TextContext::new();
         let source = ShaderEffectSource::new(
@@ -626,28 +556,16 @@ mod tests {
         });
         for animated in [false, true] {
             let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-            let mut samples = Vec::new();
-            for frame in 0..141 {
+            for frame in 0..4 {
                 let index = usize::from(animated) * (frame % 2);
                 let plan = renderer
                     .plan_scene_frame(&scenes[index], SIZE, [0.; 4], false)
                     .unwrap();
-                let start = Instant::now();
                 let commands = renderer.encode_scene_plan(plan).unwrap();
-                let elapsed = start.elapsed();
                 let pixels = renderer.read_frame(commands, SIZE).unwrap();
                 assert_eq!(&pixels[..4], &[64 + 64 * index as u8, 0, 255, 255]);
                 assert_eq!(renderer.effect_cache_stats().0, 64);
-                if frame > 20 {
-                    samples.push(elapsed);
-                }
             }
-            samples.sort_unstable();
-            eprintln!(
-                "64 effects animated={animated}: encode p50={:?} p95={:?}",
-                samples[samples.len() / 2],
-                samples[samples.len() * 95 / 100]
-            );
         }
     }
 }
