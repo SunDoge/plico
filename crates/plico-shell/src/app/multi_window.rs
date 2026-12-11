@@ -522,10 +522,11 @@ impl ApplicationHandler for MultiWindowApp {
         for round in 0..MAX_WAKE_ROUNDS {
             self.poll_extensions(event_loop);
             let mut progressed = false;
-            for app in self.windows.values_mut() {
-                progressed |= app.drain_proxy_wake_up();
-            }
-            for app in self.hidden_windows.values_mut() {
+            for app in self
+                .windows
+                .values_mut()
+                .chain(self.hidden_windows.values_mut())
+            {
                 progressed |= app.drain_proxy_wake_up();
             }
             self.apply_extension_effects(event_loop);
@@ -602,14 +603,11 @@ impl ApplicationHandler for MultiWindowApp {
             ..
         } = &event
         {
-            let Some(window_key) = self.windows.get(&window_id).map(|app| app.window_key) else {
+            let Some(app) = self.windows.get(&window_id) else {
                 return;
             };
-            let position = self
-                .windows
-                .get(&window_id)
-                .map(|app| app.logical_pointer_position(*position))
-                .unwrap_or_default();
+            let window_key = app.window_key;
+            let position = app.logical_pointer_position(*position);
             let button = pointer_button(button);
             let phase = match state {
                 ElementState::Pressed => PointerPhase::Down,
@@ -694,10 +692,6 @@ impl ApplicationHandler for MultiWindowApp {
         for app in self.windows.values_mut() {
             schedule.add(app.service_frame_wake(event_loop, now));
         }
-        event_loop.set_control_flow(
-            schedule
-                .deadline()
-                .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
-        );
+        event_loop.set_control_flow(schedule.control_flow());
     }
 }

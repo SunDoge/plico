@@ -8,6 +8,7 @@ use super::event_translate::{
 };
 use super::*;
 use peniko::Color;
+use plico_renderer::PointerType;
 
 #[test]
 fn frame_wake_unifies_animation_and_deadline_scheduling() {
@@ -117,6 +118,24 @@ fn native_pointer_sources_keep_identity_and_pressure() {
             force: None,
         },
     );
+
+    let finger_id = winit::event::FingerId::from_raw(7);
+    let enter = super::event_translate::pointer_kind_properties(
+        None,
+        true,
+        winit::event::PointerKind::Touch(finger_id),
+    );
+    let press = super::event_translate::button_source_properties(
+        None,
+        true,
+        &winit::event::ButtonSource::Touch {
+            finger_id,
+            force: Some(winit::event::Force::Normalized(0.75)),
+        },
+    );
+    assert_eq!(enter.id, first.id);
+    assert_eq!(enter.pressure, None);
+    assert_eq!(press, first);
 
     assert_eq!(first.pointer_type, PointerType::Touch);
     assert_eq!(first.pressure, Some(0.75));

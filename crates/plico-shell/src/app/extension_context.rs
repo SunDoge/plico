@@ -329,32 +329,18 @@ impl ExtensionContext<'_> {
             x: f64::from((node.bounds[0] + node.bounds[2]) * 0.5),
             y: f64::from((node.bounds[1] + node.bounds[3]) * 0.5),
         };
-        app.dispatch_event(UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Down,
-            position,
-            button: Some(PointerButton::Primary),
-            buttons: 1,
-            modifiers: Modifiers::default(),
-            properties: PointerProperties {
-                id: namespaced_pointer_id(0, 1),
-                pointer_type: PointerType::Mouse,
-                primary: true,
-                ..PointerProperties::default()
-            },
-        }));
-        let response = app.dispatch_event(UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Up,
-            position,
-            button: Some(PointerButton::Primary),
-            buttons: 0,
-            modifiers: Modifiers::default(),
-            properties: PointerProperties {
-                id: namespaced_pointer_id(0, 1),
-                pointer_type: PointerType::Mouse,
-                primary: true,
-                ..PointerProperties::default()
-            },
-        }));
+        let click = |phase, buttons| {
+            UiEvent::Pointer(PointerEvent {
+                phase,
+                position,
+                button: Some(PointerButton::Primary),
+                buttons,
+                modifiers: Modifiers::default(),
+                properties: pointer_kind_properties(None, true, winit::event::PointerKind::Mouse),
+            })
+        };
+        app.dispatch_event(click(PointerPhase::Down, 1));
+        let response = app.dispatch_event(click(PointerPhase::Up, 0));
         if response.request_redraw
             && let Some(shell) = app.state.as_ref()
         {

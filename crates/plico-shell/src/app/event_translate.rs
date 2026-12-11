@@ -1,4 +1,4 @@
-//! Pure winit → Wabou event translation helpers.
+//! Pure winit to Plico event translation helpers.
 //!
 //! Everything in this module is a side-effect-free mapping from winit types
 //! (`TouchPhase`, `PointerSource`, `Key`, `ModifiersState`, …) to the
@@ -9,8 +9,11 @@
 use std::time::{Duration, Instant};
 
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
-use winit::event::{ButtonSource, DeviceId, MouseButton, TabletToolData, TouchPhase};
+use winit::event::{
+    ButtonSource, DeviceId, FingerId, Force, MouseButton, TabletToolData, TouchPhase,
+};
 use winit::event::{PointerKind as WinitPointerKind, PointerSource};
+use winit::event_loop::ControlFlow;
 use winit::keyboard::{Key, KeyLocation as WinitKeyLocation, ModifiersState, PhysicalKey};
 use winit::raw_window_handle::RawWindowHandle;
 use winit::window::{ImeHint, ImePurpose as WinitImePurpose, ResizeDirection};
@@ -150,6 +153,11 @@ impl WakeSchedule {
             [Some(first), _] if first == deadline => {}
             [first, _] => self.maintenance = [Some(deadline), first],
         }
+    }
+
+    pub(super) fn control_flow(&self) -> ControlFlow {
+        self.deadline()
+            .map_or(ControlFlow::Wait, ControlFlow::WaitUntil)
     }
 
     pub(super) fn deadline(&self) -> Option<Instant> {
@@ -316,41 +324,33 @@ fn tablet_properties(
     }
 }
 
+fn touch_properties(
+    finger_id: FingerId,
+    primary: bool,
+    force: Option<&Force>,
+) -> PointerProperties {
+    PointerProperties {
+        pressure: force.map(|force| force.normalized(None)),
+        ..pointer_kind_properties(None, primary, WinitPointerKind::Touch(finger_id))
+    }
+}
+
 pub(super) fn pointer_source_properties(
     device_id: Option<DeviceId>,
     primary: bool,
     source: &PointerSource,
 ) -> PointerProperties {
-    match source {
-        PointerSource::Mouse => PointerProperties {
-            id: namespaced_pointer_id(0, 1),
-            pointer_type: PointerType::Mouse,
-            primary,
-            ..PointerProperties::default()
-        },
-        PointerSource::Touch { finger_id, force } => PointerProperties {
-            id: namespaced_pointer_id(1, finger_id.into_raw() as u64),
-            pointer_type: PointerType::Touch,
-            primary,
-            pressure: force.as_ref().map(|force| force.normalized(None)),
-            ..PointerProperties::default()
-        },
-        PointerSource::TabletTool { data, .. } => tablet_properties(device_id, primary, data),
-        PointerSource::Unknown => PointerProperties {
-            id: device_pointer_id(3, device_id),
-            pointer_type: PointerType::Unknown,
-            primary,
-            ..PointerProperties::default()
-        },
-        // `PointerSource` is non-exhaustive upstream; unknown device kinds
-        // degrade to the same properties as `Unknown`.
-        _ => PointerProperties {
-            id: device_pointer_id(3, device_id),
-            pointer_type: PointerType::Unknown,
-            primary,
-            ..PointerProperties::default()
-        },
-    }
+    let kind = match source {
+        PointerSource::Mouse => WinitPointerKind::Mouse,
+        PointerSource::Touch { finger_id, force } => {
+            return touch_properties(*finger_id, primary, force.as_ref());
+        }
+        PointerSource::TabletTool { data, .. } => {
+            return tablet_properties(device_id, primary, data);
+        }
+        _ => WinitPointerKind::Unknown,
+    };
+    pointer_kind_properties(device_id, primary, kind)
 }
 
 pub(super) fn pointer_kind_properties(
@@ -358,37 +358,20 @@ pub(super) fn pointer_kind_properties(
     primary: bool,
     kind: WinitPointerKind,
 ) -> PointerProperties {
-    match kind {
-        WinitPointerKind::Mouse => PointerProperties {
-            id: namespaced_pointer_id(0, 1),
-            pointer_type: PointerType::Mouse,
-            primary,
-            ..PointerProperties::default()
-        },
-        WinitPointerKind::Touch(finger_id) => PointerProperties {
-            id: namespaced_pointer_id(1, finger_id.into_raw() as u64),
-            pointer_type: PointerType::Touch,
-            primary,
-            ..PointerProperties::default()
-        },
-        WinitPointerKind::TabletTool(_) => PointerProperties {
-            id: device_pointer_id(2, device_id),
-            pointer_type: PointerType::Pen,
-            primary,
-            ..PointerProperties::default()
-        },
-        WinitPointerKind::Unknown => PointerProperties {
-            id: device_pointer_id(3, device_id),
-            pointer_type: PointerType::Unknown,
-            primary,
-            ..PointerProperties::default()
-        },
-        _ => PointerProperties {
-            id: device_pointer_id(3, device_id),
-            pointer_type: PointerType::Unknown,
-            primary,
-            ..PointerProperties::default()
-        },
+    let (id, pointer_type) = match kind {
+        WinitPointerKind::Mouse => (namespaced_pointer_id(0, 1), PointerType::Mouse),
+        WinitPointerKind::Touch(finger_id) => (
+            namespaced_pointer_id(1, finger_id.into_raw() as u64),
+            PointerType::Touch,
+        ),
+        WinitPointerKind::TabletTool(_) => (device_pointer_id(2, device_id), PointerType::Pen),
+        _ => (device_pointer_id(3, device_id), PointerType::Unknown),
+    };
+    PointerProperties {
+        id,
+        pointer_type,
+        primary,
+        ..PointerProperties::default()
     }
 }
 
@@ -397,34 +380,17 @@ pub(super) fn button_source_properties(
     primary: bool,
     source: &ButtonSource,
 ) -> PointerProperties {
-    match source {
-        ButtonSource::Mouse(_) => PointerProperties {
-            id: namespaced_pointer_id(0, 1),
-            pointer_type: PointerType::Mouse,
-            primary,
-            ..PointerProperties::default()
-        },
-        ButtonSource::Touch { finger_id, force } => PointerProperties {
-            id: namespaced_pointer_id(1, finger_id.into_raw() as u64),
-            pointer_type: PointerType::Touch,
-            primary,
-            pressure: force.as_ref().map(|force| force.normalized(None)),
-            ..PointerProperties::default()
-        },
-        ButtonSource::TabletTool { data, .. } => tablet_properties(device_id, primary, data),
-        ButtonSource::Unknown(_) => PointerProperties {
-            id: device_pointer_id(3, device_id),
-            pointer_type: PointerType::Unknown,
-            primary,
-            ..PointerProperties::default()
-        },
-        _ => PointerProperties {
-            id: device_pointer_id(3, device_id),
-            pointer_type: PointerType::Unknown,
-            primary,
-            ..PointerProperties::default()
-        },
-    }
+    let kind = match source {
+        ButtonSource::Mouse(_) => WinitPointerKind::Mouse,
+        ButtonSource::Touch { finger_id, force } => {
+            return touch_properties(*finger_id, primary, force.as_ref());
+        }
+        ButtonSource::TabletTool { data, .. } => {
+            return tablet_properties(device_id, primary, data);
+        }
+        _ => WinitPointerKind::Unknown,
+    };
+    pointer_kind_properties(device_id, primary, kind)
 }
 
 pub(super) fn modifiers(state: ModifiersState) -> Modifiers {

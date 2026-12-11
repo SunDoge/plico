@@ -35,8 +35,8 @@ use plico_renderer::platform::window_lifecycle::{
 use plico_renderer::source::{
     AppLifecycleEvent, ClipboardRequest, EventResponse, FrameSource, FrameStats, GestureEvent,
     ImeEvent, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerId,
-    PointerPhase, PointerProperties, PointerType, SemanticAction, SemanticRole, UiEvent,
-    WakeCallback, WheelDeltaMode, WheelEvent, WindowCommand, WindowMetrics, WindowOptions,
+    PointerPhase, PointerProperties, SemanticAction, SemanticRole, UiEvent, WakeCallback,
+    WheelDeltaMode, WheelEvent, WindowCommand, WindowMetrics, WindowOptions,
 };
 use plico_renderer::{NativeDragRequest, style::CursorStyle};
 
@@ -80,7 +80,7 @@ use event_translate::{
     CUSTOM_DECORATION_RESIZE_BORDER, FrameWake, WakeSchedule, WindowWake, allowed_external_url,
     button_mask, button_source_properties, committed_key_text, display_wait_wake, gesture_phase,
     ime_client_changed, ime_cursor_rect, ime_hint_and_purpose, key_location, logical_key_name,
-    modifiers as translate_modifiers, ms, namespaced_pointer_id, physical_key_name, pointer_button,
+    modifiers as translate_modifiers, ms, physical_key_name, pointer_button,
     pointer_kind_properties, pointer_navigation_key, pointer_source_properties, presentation_work,
     resize_direction_at, scheduled_frame_wake, unconsumed_key_text, update_present_retry,
     window_capabilities,
@@ -256,11 +256,7 @@ impl ApplicationHandler for App {
         // resize/close.
         let mut schedule = WakeSchedule::default();
         schedule.add(self.service_frame_wake(event_loop, Instant::now()));
-        event_loop.set_control_flow(
-            schedule
-                .deadline()
-                .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
-        );
+        event_loop.set_control_flow(schedule.control_flow());
     }
 }
 
