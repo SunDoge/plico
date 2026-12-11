@@ -326,56 +326,20 @@ Gallery 的 **Patterns → Pull to refresh** 展示了完整流程。
 键盘可用 macOS 的 Option 或其他平台的 Shift 加左右键。
 `.prefix(…)` 可替换行首的缩进与绘制，`OutlineRow::arrow` 保留展开交互。
 
-### 虚拟表格
+### 数据表格
 
-`table(cx).rows(&mut state, columns, count, key, label, build)` 支持由单元格
-内容决定行高，也可通过 `.row_height(…)` 指定固定行高。单元格构建器收到
-原列索引，移动表头只改变显示顺序。可拖动列边缘调整宽度，双击边缘按当前
-可见内容适宽。标记为 `fixed` 的列保持显示顺序和宽度。
-列宽超过可视区域时，表头和表体共用横向滚动位置。可用触控板横向滑动、
-Shift 加鼠标滚轮或拖动横向滚动条。从显示顺序首列开始，连续标记为
-`frozen` 且具有确定宽度的列会固定在行首。对于 RTL 表格，行首位于右侧。
-冻结列可以移动或调整宽度，除非同时设置了 `fixed`。
+`data_table().rows(ui, state, columns, count, key, label, cell)` 用列标题和宽度控制布局。
+宽度设为 0 的列均分剩余空间。行高由单元格内容决定。调用方传入已排序的数据，表格
+按业务键保持选择。将 `TableState::selection` 初始化为 `Some(Default::default())` 可启用多选。
 
-宽表格可以通过 `.virtual_columns(true)` 只声明横向可视区附近的表体单元格。
-所有列都具备确定宽度时生效。可视区两侧各预留半个视口，表头、冻结列和
-包含键盘焦点的列会保留。辅助技术仍会收到完整的列数和单元格的显示列索引。
-
-普通单击表头启用单列排序，Shift 或平台主快捷键加点击可追加、更改方向
-或移除次要排序。应用用 `TableState::sort` 排序数据，并用业务键保持选择。
-`TableResponse::changed` 在排序或列手势提交时报告设置变化。
-
-在表格单元格中直接声明 `editable_text(cx, &mut row_name)` 就能就地编辑。
-浏览时焦点属于表格。F2 或 macOS 上的 Enter 编辑选中行，点击已选中的名称会等过
-系统双击间隔再进入编辑，双击仍提交整行。编辑时 Enter 或失焦保存，Escape 恢复原值。
-Enter 和 Escape 会把焦点交还表格。编辑中的行和列按业务键保留，滚动或排序时草稿继续存在。
-
-
-#### 表头内容和菜单
-
-`.header_cell(|cx, column| …)` 在列名和排序指示后构建内容，`column`
-是原始列索引。用 `.header_menu(|column| …)` 为右键菜单提供
-`ContextMenuItem`。点击表头空白处时 `column` 为 `None`。菜单没有命令时
-保持关闭。选中命令后，从 `TableResponse::header_command` 读取列和命令 ID。
-桌面宿主沿用现有的 macOS 原生菜单和 Windows、Linux 自绘菜单。
-
-#### 行拖放
-
-`.reorderable(true)` 启用表内行重排。拖动已选行会按显示顺序携带整个选区。
-拖到边缘时表体自动滚动，插入线按实际行中点定位。分组标题不能拖动。
-`TableResponse::reordered` 提供源行索引和移除之前的插入索引，由应用更新数据。
-`reorderable` 和 `cell_select` 占用同一个手势，需要选择其中一种模式。
-Gallery 的 **Build table** 可切换单元格选择、表内重排和拖到接收区。
-
-表格和树表也可用 `.drag_rows(|indices| …)` 将选中行作为类型化数据拖到
-同一窗口中的其他控件。这个手势与表内重排、单元格框选互斥。回调在
-指针越过拖动阈值时执行，按显示顺序提供索引。返回 `None` 时保留原始点击。
+`.section_headers(|index| …)` 标记分组标题行，键盘导航和行选择会跳过这些行。
+可在单元格中声明 `editable_text`，编辑状态由应用保存。Gallery 的 **Recent builds**
+还通过单元格中的拖放源演示行重排和拖到接收区。
 
 用 `drag_drop_scope::<T, _>(ui, |ui| …)` 包住同一窗口内的拖放源和接收区。
 用 `drag_source(value).show(ui, |ui| …)` 声明拖放源，并在接收区用
 `drop_target_for::<T>(ui, node_id)` 查询状态。`over` 提供指针下的数据，
-`dropped` 在释放后交付一次。
-Gallery 的 **Drag and drop** 展示普通控件之间的拖放。
+`dropped` 在释放后交付一次。Gallery 的 **Drag and drop** 展示普通控件之间的拖放。
 
 Tree 桌面组件可以用 `native_drop_target(formats, actions).show(ui, |ui, response| { … })` 接收系统拖入的纯文本、URI 列表、HTML 或 PNG。`response.over` 是当前悬停的拖放提议，`response.dropped` 交付本次声明收到的内容。HTML 以字符串交付，PNG 保留编码后的字节。
 `over` 提供格式和系统建议的操作。宿主在释放后读取匹配的表示，按接收方的
@@ -398,45 +362,12 @@ Windows 宿主按显示缩放同步调整图像和热点，AppKit 和 Wayland �
 Winit 在 Wayland、macOS 和 Windows 提供发起接口，X11 后端提供系统拖入。
 Wayland 使用 Winit 0.31.0-beta.4 保留到释放时的数据 offer。
 
-#### 单元格菜单
-
-`.cell_menu(|row, column| …)` 覆盖整个单元格，包括内边距，始终使用原始
-列索引。嵌套控件可用 `cx.context_menu(…)` 提供优先于表格菜单的命令。
-空菜单保持关闭。选中命令后，可从 `TableResponse::cell_command` 读取
-命令 ID、原始列索引、业务行键和当前行索引。行移动或滚出可视区域后，
-命令仍按业务键找到原来的行。
-
-#### 分组标题行
-
-`.section_headers(|index| …)` 将指定行渲染为横跨表体的章节标题。构建回调只
-收到原始第 0 列。标题固定在列标题栏下方，遇到下一组时被推离。固定行高和
-可变行高均支持吸顶。鼠标、键盘、范围选择和全选会跳过标题行。
-
-#### 单元格选择
-
-将 `TableState::selection` 初始化为 `Some(Default::default())`，再用
-`.cell_select(true)` 启用单元格选择。单击选择单元格，Shift 扩选，平台主快捷键
-加单击切换行而保留列范围。拖到可视区边缘会滚动表格，方向键移动游标，
-Shift 加方向键扩选，平台主快捷键加 A 全选。标记为 `row_header` 的列用于
-选择整行，单击该列表头会全选。
-
-用 `TableState::selected_columns` 读取显示顺序下的选中列，或用
-`TableState::select_columns` 为给定行键设置列范围。单元格构建器中可用
-`cx.table_cell_selected()` 读取选择状态，或用 `cx.secondary_clicked()` 响应右键。
-`.menu_keeps_selection(true)` 让右键保留选区。`.cells_style(…)` 可调整单元格、
-选中行及隔行的颜色。
-
-
 ### 大纲表格
 
-`outline_table(cx).rows(…)` 共用表格的列规格和大纲的树数据。原始第 0 列
-在单元格内容前绘制缩进和展开箭头，用户移动该列后箭头也会跟随。通过
-`OutlineTableState::set_expanded` 控制展开，表格的排序、列宽和选择保存在
-`OutlineTableState::table`，调用方按排序设置提供各级子项。
+`outline_table().rows(ui, …)` 共用数据表格的列定义。首列在单元格内容前绘制缩进和展开箭头。
+`OutlineTableState::set_expanded` 控制展开，`OutlineTableState::table` 保存行选择。
+辅助技术可以读取行层级和展开状态。
 
-左右键按当前书写方向展开、收起或移到父子项。单元格选择模式也保留这一
-键盘行为，列范围可用指针选择。大纲表格与普通表格共用行列虚拟化、冻结列
-与列手势。辅助技术可以读取行层级和展开状态。
 ## Diff Viewer
 
 `plico_editor::DiffDocument::new(old, new)` 比较两份文本并保留变更块。

@@ -18,5 +18,5 @@ pub use loading::{LoadingKind, LoadingOptions};
 pub use net_image::{IMAGE_FADE_DURATION, NetImageOptions, NetImageSource, image_fade_opacity};
 pub use outline::{OutlineState, OutlineTableState};
 pub use split::{SplitAxis, SplitGeometry, SplitLimits};
-pub use table::{TableCellRange, TableColumnSpec, TableLayout, TableSort, TableState};
+pub use table::{TableColumnSpec, TableState};
 pub use toast::{Toast, ToastHost, ToastKind};

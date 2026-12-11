@@ -575,7 +575,6 @@ fn row_disclosure(
 #[must_use = "call .rows(...) to render"]
 pub struct DataTable {
     height: f32,
-    cell_select: bool,
     aria_label: String,
     section_header: Option<Box<dyn Fn(usize) -> bool>>,
 }
@@ -583,7 +582,6 @@ pub struct DataTable {
 pub fn data_table() -> DataTable {
     DataTable {
         height: 240.,
-        cell_select: false,
         aria_label: "Table".into(),
         section_header: None,
     }
@@ -592,11 +590,6 @@ pub fn data_table() -> DataTable {
 impl DataTable {
     pub fn height(mut self, height: f32) -> Self {
         self.height = height.max(32.);
-        self
-    }
-
-    pub fn cell_select(mut self, enabled: bool) -> Self {
-        self.cell_select = enabled;
         self
     }
 

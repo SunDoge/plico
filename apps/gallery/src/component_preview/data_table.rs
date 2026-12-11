@@ -3,8 +3,6 @@
 
 use plico_tree::prelude::*;
 
-use super::support::table::fixed_column;
-
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(
@@ -14,11 +12,11 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
         },
         |state, ui| {
             let columns = [
-                fixed_column("project", "Project", 130.),
-                fixed_column("status", "Status", 90.),
+                TableColumnSpec::new("Project").width(130.),
+                TableColumnSpec::new("Status").width(90.),
             ];
             column().width_full().max_width(px(360.)).show(ui, |ui| {
-                data_table().height(180.).cell_select(true).aria_label("Recent builds").rows(
+                data_table().height(180.).aria_label("Recent builds").rows(
                     ui,
                     state,
                     &columns,

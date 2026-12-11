@@ -7,8 +7,6 @@ use std::time::Duration;
 use plico::drawing::{BezPath, Drawing, Rect, Shape};
 use plico_tree::prelude::*;
 
-use super::support::table::fixed_column;
-
 const ACCENT: Color = Color::Literal(0x17698b);
 const TRACE: Color = Color::Literal(0x287ca4);
 const PLOT: Color = Color::Literal(0xf3f8fa);
@@ -59,11 +57,11 @@ const PROCESSES: &[Process] = &[
 ];
 
 const PROCESS_COLUMNS: &[TableColumnSpec<'_>] = &[
-    TableColumnSpec::new("name", "Process"),
-    fixed_column("cpu", "CPU", 42.),
-    fixed_column("memory", "Memory", 70.),
-    fixed_column("pid", "PID", 52.),
-    fixed_column("io", "I/O", 77.),
+    TableColumnSpec::new("Process"),
+    TableColumnSpec::new("CPU").width(42.),
+    TableColumnSpec::new("Memory").width(70.),
+    TableColumnSpec::new("PID").width(52.),
+    TableColumnSpec::new("I/O").width(77.),
 ];
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]

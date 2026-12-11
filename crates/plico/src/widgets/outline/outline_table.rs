@@ -2,7 +2,7 @@
 use super::{Hash, OutlineState};
 use crate::widgets::TableState;
 
-/// Selection and columns live on the table, expansion lives on the tree.
+/// Row selection lives on the table, expansion lives on the tree.
 #[derive(Clone, Debug)]
 pub struct OutlineTableState<K> {
     pub table: TableState,

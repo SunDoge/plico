@@ -37,10 +37,7 @@ pub use inline_link::{
     InlineLink, InlineLinkActivation, InlineLinkMenuBuilder, InlineLinkMenuSelection,
 };
 mod keyboard;
-pub use keyboard::{
-    KeyEvent, KeyLocation, KeyPhase, Modifiers, Shortcut, ShortcutConflict, ShortcutMap,
-    StandardShortcut,
-};
+pub use keyboard::{KeyEvent, KeyLocation, KeyPhase, Modifiers, Shortcut, StandardShortcut};
 mod layout;
 mod localization;
 mod masonry;

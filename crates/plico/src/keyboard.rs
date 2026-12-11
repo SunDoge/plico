@@ -327,11 +327,6 @@ impl Shortcut {
             && event.modifiers == self.modifiers
             && self.key.eq_ignore_ascii_case(key)
     }
-    fn conflicts(self, other: Self) -> bool {
-        self.physical == other.physical
-            && self.modifiers == other.modifiers
-            && self.key.eq_ignore_ascii_case(other.key)
-    }
 }
 
 impl From<Shortcut> for crate::MenuShortcut {
@@ -344,58 +339,6 @@ impl From<Shortcut> for crate::MenuShortcut {
             shift: shortcut.modifiers.shift(),
             meta: shortcut.modifiers.meta(),
         }
-    }
-}
-/// A binding already exists in the same scope. No registration is overwritten.
-#[derive(Debug, snafu::Snafu)]
-#[snafu(display("shortcut {key} is already registered in scope {scope}"))]
-pub struct ShortcutConflict {
-    scope: String,
-    key: &'static str,
-}
-
-/// Value-only action bindings. Construct once in application state (skip serialization).
-/// The caller supplies active scopes from innermost to outermost; the first match wins.
-/// This is window-local fallback routing, not OS-global hotkey registration.
-pub struct ShortcutMap<A> {
-    entries: Vec<(String, Shortcut, A)>,
-}
-impl<A> Default for ShortcutMap<A> {
-    fn default() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
-    }
-}
-impl<A> ShortcutMap<A> {
-    /// Register a binding. The same chord may be intentionally shadowed in another scope.
-    pub fn register(
-        &mut self,
-        scope: impl Into<String>,
-        shortcut: Shortcut,
-        action: A,
-    ) -> Result<(), ShortcutConflict> {
-        let scope = scope.into();
-        if self
-            .entries
-            .iter()
-            .any(|(s, key, _)| *s == scope && key.conflicts(shortcut))
-        {
-            return Err(ShortcutConflict {
-                scope,
-                key: shortcut.key,
-            });
-        }
-        self.entries.push((scope, shortcut, action));
-        Ok(())
-    }
-    /// Resolve one action in the explicit active-scope order, without invoking callbacks.
-    pub fn resolve(&self, event: &KeyEvent, scopes: &[&str]) -> Option<&A> {
-        scopes.iter().find_map(|scope| {
-            self.entries
-                .iter()
-                .find_map(|(s, key, action)| (s == scope && key.matches(event)).then_some(action))
-        })
     }
 }
 #[cfg(test)]
@@ -459,18 +402,5 @@ mod tests {
         assert!(Shortcut::physical("KeyK", key.modifiers).matches(&key));
         key.phase = KeyPhase::Up;
         assert!(!Shortcut::physical("KeyK", key.modifiers).matches(&key));
-    }
-    #[test]
-    fn scopes_shadow_without_overwriting_and_conflicts_are_reported() {
-        let mut map = ShortcutMap::default();
-        map.register("window", Shortcut::primary("k"), 1).unwrap();
-        map.register("editor", Shortcut::primary("k"), 2).unwrap();
-        assert!(
-            map.register("window", Shortcut::primary("K").repeating(), 3)
-                .is_err()
-        );
-        assert_eq!(map.resolve(&event(), &["editor", "window"]), Some(&2));
-        assert_eq!(map.resolve(&event(), &["inactive", "window"]), Some(&1));
-        assert_eq!(map.resolve(&event(), &["inactive"]), None);
     }
 }
