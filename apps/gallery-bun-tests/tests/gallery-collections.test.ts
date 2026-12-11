@@ -48,6 +48,19 @@ test("the Gallery table keeps project selections through sorting, filtering and 
   expect(ui.hasText("0 selected")).toBe(true);
 });
 
+test("Chinese status filtering and select-visible use the same rows", () => {
+  const ui = mountGalleryPage("Data table");
+  ui.click(button("中文"));
+  ui.resize(640, 740);
+  ui.focus(target("textbox", "筛选项目"));
+  ui.typeText("审核中");
+  expect(ui.visible(target("checkbox", "Resource cache"))).toBe(true);
+  expect(ui.visible(target("checkbox", "Router"))).toBe(false);
+  ui.semanticClick(target("checkbox", "选择当前结果"));
+  ui.semanticClick(button("清除筛选"));
+  expect(ui.hasText("2 项已选")).toBe(true);
+});
+
 test("the Gallery tree keeps selection when a folder is collapsed and never selects disabled rows", () => {
   const tree = target("treeitem", "Tree navigation");
   const ui = mountGalleryPage(tree);
