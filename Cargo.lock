@@ -8616,7 +8616,6 @@ dependencies = [
  "parley 0.12.0",
  "peniko",
  "plico",
- "plico-desktop",
  "plico-macros",
  "plico-motion",
  "plico-renderer",

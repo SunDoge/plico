@@ -3,7 +3,7 @@ mod pointer;
 
 use std::time::Duration;
 
-use plico_renderer::{FrameSource, Modifiers, Point, PointerPhase, SemanticRole};
+use plico_renderer::{Modifiers, Point, PointerPhase, SemanticRole};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 const DESCRIPTION: &str = "Preview details";
@@ -79,52 +79,4 @@ fn measured_tooltip_builds_on_themed_deadline_reanchors_and_stays_out_of_tab_ord
     assert_eq!(bounds(&ui), [0.; 4]);
     ui.press_key("Tab");
     assert_eq!(ui.semantics().focus, Some(ui.find("After").unwrap().id));
-}
-
-#[test]
-fn wgpu_replays_shader_and_removes_the_cached_tooltip_on_escape() {
-    use plico_desktop::{CaptureOptions, CaptureSession};
-    use plico_renderer::SemanticAction;
-    static GREEN: plico::ShaderAsset = plico::ShaderAsset::new(
-        "fn plico_effect(uv: vec2<f32>) -> vec4<f32> {return vec4<f32>(0.0,1.0,0.0,1.0);}",
-    );
-    struct Shaded;
-    impl TreeView for Shaded {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().padding(20.).align(Align::Start).show(ui, |ui| {
-                shader(&GREEN).width(240.).height(70.).show(ui).unwrap();
-                button("Help").tooltip("Help on a shader screen").show(ui);
-            });
-        }
-    }
-    let mut ui = TreeTester::with_viewport(Shaded, Size::new(400., 240.));
-    let mut capture = CaptureSession::default();
-    let options = CaptureOptions::new(400, 240);
-    let baseline = capture.render(&mut ui.source, options).unwrap();
-    let target = ui.find("Help").unwrap().id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target })
-    );
-    ui.frame();
-    let [l, t, _, b] = ui
-        .semantics()
-        .node_by_role(SemanticRole::Tooltip, "Help on a shader screen", None)
-        .unwrap()
-        .bounds;
-    let index = ((l as usize + 4) + ((t + b) * 0.5) as usize * 400) * 4;
-    let shown = capture.render(&mut ui.source, options).unwrap();
-    assert_ne!(
-        shown.rgba()[index..index + 4],
-        baseline.rgba()[index..index + 4]
-    );
-    let repeated = capture.render(&mut ui.source, options).unwrap();
-    assert_eq!(repeated, shown);
-    assert_eq!(ui.source.tree.last_layout_runs(), 0);
-    ui.press_key("Escape");
-    let hidden = capture.render(&mut ui.source, options).unwrap();
-    assert_eq!(
-        hidden.rgba()[index..index + 4],
-        baseline.rgba()[index..index + 4]
-    );
 }

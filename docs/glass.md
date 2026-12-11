@@ -28,7 +28,7 @@ fn glass(cx: &mut UiContext) {
 交互式按钮分别采样 120 ms 的悬停和 150 ms 的按压。按压让玻璃边缘横向扩张约 1.1 DIP、纵向扩张约 0.45 DIP，原有布局和点击范围保持稳定。系统减弱动态效果会停止补间，减少透明度时使用主题底色。
 
 ```sh
-cargo test -p plico-tree --test interactive_glass -- --include-ignored --test-threads=1
+cargo test -p plico-desktop --test interactive_glass -- --include-ignored --test-threads=1
 cargo test -p plico-desktop --test materials --test material_tones -- --include-ignored --test-threads=1
 ```
 

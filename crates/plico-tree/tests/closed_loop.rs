@@ -4,7 +4,6 @@
 //! - Owned builders + pointer/keyboard interaction (`button`, `switch`, `text_input`)
 //! - Single-pass open custom `Widget::layout` (`form`, `aspect_fit`)
 //! - Scoped `ui.provide` / `ui.env` & `ui.local` lifecycle
-//! - Real `plico-wgpu` GPU offscreen capture via `TreeSource` + `plico_desktop::capture`
 
 use plico_renderer::{
     FrameSource, KeyEvent, KeyPhase, Modifiers, Point as RendererPoint, PointerButton,
@@ -281,48 +280,6 @@ fn scoped_provide_env_and_local_state_lifecycle() {
     // Next frame: local state persists and increments to 43
     tree.declare(|ui| show(ui, &mut seen, &mut local_val));
     assert_eq!(local_val, 43);
-}
-
-#[test]
-fn real_wgpu_offscreen_capture_renders_and_updates_on_click() {
-    let mut source = TreeSource::new(InteractiveApp::default());
-    let before = plico_desktop::capture(&mut source, plico_desktop::CaptureOptions::new(400, 240))
-        .expect("wgpu capture before click");
-
-    assert_eq!(before.width(), 400);
-    assert_eq!(before.height(), 240);
-    // Verify non-blank frame (more than 1 distinct pixel color rendered)
-    let first_px = &before.rgba()[0..4];
-    let has_content = before
-        .rgba()
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .any(|px| px != first_px);
-    assert!(has_content, "wgpu capture must render visible UI content");
-
-    // Click the Increment button and re-capture
-    let btn_id = source
-        .tree
-        .find_widget::<ButtonWidget>(|b| b.label == "Increment")
-        .unwrap();
-    let btn_rect = source.tree.rect_of(btn_id).expect("laid-out widget");
-    let mut tcx = TextContext::new();
-    click_at(
-        &mut source,
-        &mut tcx,
-        btn_rect.center().x as f32,
-        btn_rect.center().y as f32,
-    );
-    assert_eq!(source.view.count, 1);
-
-    let after = plico_desktop::capture(&mut source, plico_desktop::CaptureOptions::new(400, 240))
-        .expect("wgpu capture after click");
-    assert_ne!(
-        before.rgba(),
-        after.rgba(),
-        "rendered wgpu pixels must update after clicking Increment"
-    );
 }
 
 #[test]

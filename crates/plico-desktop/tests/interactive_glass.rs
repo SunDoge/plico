@@ -1,3 +1,5 @@
+#![cfg(feature = "wgpu")]
+
 use std::time::Duration;
 
 use kurbo::Shape;

@@ -21,6 +21,3 @@ web-time = "1.1"
 
 [features]
 profiling = ["dep:tracing", "plico-renderer/profiling"]
-
-[dev-dependencies]
-plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"] }
