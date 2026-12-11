@@ -5,6 +5,7 @@ mod list;
 mod overlay;
 mod pager;
 mod sheet;
+mod slide_panel;
 mod spring;
 mod swipe;
 mod wheel;
