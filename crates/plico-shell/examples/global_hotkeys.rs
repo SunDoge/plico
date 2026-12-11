@@ -3,7 +3,7 @@
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use peniko::Color;
-    use plico_renderer::{FrameSource, TextContext, WindowOptions};
+    use plico_renderer::{FrameSource, WindowOptions};
     use plico_shell::{
         ExtensionContext, WindowResourceKey,
         hotkeys::{GlobalHotkeyBinding, GlobalHotkeyExtension, HotkeyEvent},
