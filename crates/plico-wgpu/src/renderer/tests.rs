@@ -397,9 +397,8 @@ fn abandoned_prepared_frames_preserve_partial_damage_and_pixels() {
 #[ignore = "requires a working wgpu adapter"]
 fn stable_native_raster_windows_preserve_clipped_gpu_pixels() {
     use super::*;
+    use crate::image::premultiplied_rgba;
     use crate::{Draw, image::ImageQuad, native_raster_window::cache_window};
-    use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
-    use std::sync::Arc;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let ink = [0., 0., 1024., 64.];
     let visible = [160., 8., 224., 48.];
@@ -433,13 +432,7 @@ fn stable_native_raster_windows_preserve_clipped_gpu_pixels() {
         ]);
         ImageQuad::new(
             quad,
-            ImageData {
-                data: Blob::new(Arc::new(pixels)),
-                width: right - left,
-                height: bottom - top,
-                format: ImageFormat::Rgba8,
-                alpha_type: ImageAlphaType::AlphaPremultiplied,
-            },
+            premultiplied_rgba([right - left, bottom - top], pixels),
         )
     };
     for ratio in [0.75, 1., 1.25] {
@@ -464,15 +457,9 @@ fn stable_native_raster_windows_preserve_clipped_gpu_pixels() {
 #[ignore = "requires a working wgpu adapter"]
 fn coverage_masks_use_one_gpu_byte_per_pixel_without_aliasing_rgba_images() {
     use crate::Draw;
-    use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+    use crate::image::premultiplied_rgba;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let image = ImageData {
-        data: Blob::new(std::sync::Arc::new(vec![10, 20, 30, 40, 50, 60, 70, 80])),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: 2,
-        height: 1,
-    };
+    let image = premultiplied_rgba([2, 1], vec![10, 20, 30, 40, 50, 60, 70, 80]);
     renderer
         .images
         .get_mask(
@@ -513,15 +500,7 @@ fn coverage_masks_use_one_gpu_byte_per_pixel_without_aliasing_rgba_images() {
     let rect = [0., 0., width as f32, 1.];
     let rgba = crate::mask::CoverageMask {
         rect,
-        image: ImageData {
-            data: Blob::new(std::sync::Arc::new(crate::coverage_pixels::expand_white(
-                &alpha,
-            ))),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width,
-            height: 1,
-        },
+        image: premultiplied_rgba([width, 1], crate::coverage_pixels::expand_white(&alpha)),
     };
     let coverage = crate::mask::CoverageMask {
         rect,
@@ -549,19 +528,11 @@ fn coverage_masks_use_one_gpu_byte_per_pixel_without_aliasing_rgba_images() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn texture_count_pressure_preserves_large_image_uploads() {
-    use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+    use crate::image::premultiplied_rgba;
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let make_image = |side| ImageData {
-        data: Blob::new(std::sync::Arc::new(vec![
-            255;
-            side as usize * side as usize * 4
-        ])),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: side,
-        height: side,
-    };
+    let make_image =
+        |side| premultiplied_rgba([side, side], vec![255; side as usize * side as usize * 4]);
     let photo = make_image(512);
     let masks: Vec<_> = (0..256).map(|_| make_image(1)).collect();
     let binding = crate::image::ImageSampling {
@@ -1104,21 +1075,14 @@ fn gpu_mip_levels_match_cpu_area_reference_and_preserve_premultiplication() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn mip_uploads_remain_retryable_and_join_the_frame_submission() {
+    use crate::image::premultiplied_rgba;
     use crate::{Draw, image::ImageQuad};
-    use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
-    use std::sync::Arc;
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     assert!(crate::mipmap::MipGenerator::supported(&renderer.device));
     let mut image = ImageQuad::new(
         Quad::new([0., 0., 16., 16.], [1.; 4]),
-        ImageData {
-            data: Blob::new(Arc::new(vec![128; 65 * 67 * 4])),
-            width: 65,
-            height: 67,
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-        },
+        premultiplied_rgba([65, 67], vec![128; 65 * 67 * 4]),
     );
     image.quality = peniko::ImageQuality::Low;
     renderer
@@ -1454,20 +1418,13 @@ fn encoded_layers_release_scene_owners_before_submission_and_after_failure() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn encoded_frames_release_temporary_image_owners_on_success_and_failure() {
+    use crate::image::premultiplied_rgba;
     use crate::{Draw, image::ImageQuad};
-    use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
-    use std::sync::Arc;
     let instance = wgpu::Instance::new(crate::instance_descriptor());
     let mut renderer = pollster::block_on(Renderer::new_compatible(&instance, None, true)).unwrap();
     let image = ImageQuad::new(
         Quad::new([0., 0., 8., 8.], [1.; 4]),
-        ImageData {
-            data: Blob::new(Arc::new(vec![255u8, 0, 0, 255])),
-            width: 1,
-            height: 1,
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-        },
+        premultiplied_rgba([1, 1], vec![255, 0, 0, 255]),
     );
     let pixels = renderer
         .render_items(&[Draw::Image(&image)], [16, 16], [0.; 4], 0.)

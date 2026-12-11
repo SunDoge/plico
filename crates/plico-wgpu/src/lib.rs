@@ -18,6 +18,8 @@ mod byte_lru;
 mod external;
 #[cfg(any(all(target_os = "macos", feature = "surface"), test))]
 mod frame_pass;
+#[cfg(any(test, feature = "system-text", not(target_os = "linux")))]
+mod glyph_raster;
 mod glyph_transform;
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 mod glyphs;

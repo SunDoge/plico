@@ -1,7 +1,7 @@
 //! Immutable image resources, separate from the glyph atlas and bounded by bytes.
 use crate::bindings;
 use crate::{Error, Quad, Result};
-use peniko::{Extend, ImageAlphaType, ImageData, ImageFormat, ImageQuality, WeakBlob};
+use peniko::{Blob, Extend, ImageAlphaType, ImageData, ImageFormat, ImageQuality, WeakBlob};
 use rustc_hash::{FxBuildHasher, FxHashSet};
 use std::{
     cell::OnceCell,
@@ -9,6 +9,16 @@ use std::{
     num::{NonZeroU64, NonZeroUsize},
     rc::Rc,
 };
+
+pub(crate) fn premultiplied_rgba([width, height]: [u32; 2], pixels: Vec<u8>) -> ImageData {
+    ImageData {
+        data: Blob::new(std::sync::Arc::new(pixels)),
+        format: ImageFormat::Rgba8,
+        alpha_type: ImageAlphaType::AlphaPremultiplied,
+        width,
+        height,
+    }
+}
 
 /// A physical-pixel textured quad. UVs are normalized source coordinates.
 pub struct ImageQuad {

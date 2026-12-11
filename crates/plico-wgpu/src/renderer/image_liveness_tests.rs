@@ -1,16 +1,10 @@
 use super::Renderer;
-use crate::image::ImageSampling;
-use peniko::{Extend, ImageAlphaType, ImageData, ImageFormat, ImageQuality};
+use crate::image::{ImageSampling, premultiplied_rgba};
+use peniko::{Extend, ImageData, ImageQuality};
 use std::sync::Arc;
 
 fn source() -> ImageData {
-    ImageData {
-        data: peniko::Blob::new(Arc::new(vec![255; 4])),
-        width: 1,
-        height: 1,
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-    }
+    premultiplied_rgba([1, 1], vec![255; 4])
 }
 
 fn upload(renderer: &mut Renderer, image: &ImageData) {
@@ -134,12 +128,7 @@ fn one_large_upload_can_evict_multiple_older_textures() {
     for image in &prior {
         upload(&mut renderer, image);
     }
-    let incoming = ImageData {
-        data: peniko::Blob::new(Arc::new(vec![255; 64 * MIB])),
-        width: 4096,
-        height: 4096,
-        ..source()
-    };
+    let incoming = premultiplied_rgba([4096, 4096], vec![255; 64 * MIB]);
     upload(&mut renderer, &incoming);
     let (count, bytes, uploads, _) = renderer.image_cache_stats();
     assert_eq!((count, bytes, uploads), (3, 112 * MIB, 5));
@@ -156,12 +145,8 @@ fn pressure_reuses_compatible_textures_with_live_cpu_snapshots() {
     use plico_renderer::Scene;
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let with_pixels = |pixels| ImageData {
-        data: peniko::Blob::new(Arc::new(pixels)),
-        ..source()
-    };
     let images: Vec<_> = (0..=256)
-        .map(|index| with_pixels(vec![index as u8, (index >> 8) as u8, 123, 255]))
+        .map(|index| premultiplied_rgba([1, 1], vec![index as u8, (index >> 8) as u8, 123, 255]))
         .collect();
     let render = |renderer: &mut Renderer, image: &ImageData| {
         let mut scene = Scene::new();
@@ -200,7 +185,7 @@ fn pressure_reuses_compatible_textures_with_live_cpu_snapshots() {
     assert_eq!(renderer.image_cache_stats().2, 258);
 
     // The next eviction candidate is still referenced by this draw stream.
-    let new = with_pixels(vec![0, 64, 255, 255]);
+    let new = premultiplied_rgba([1, 1], vec![0, 64, 255, 255]);
     let mut scene = Scene::new();
     scene.draw_image((&new).into(), Affine::IDENTITY);
     scene.draw_image((&images[2]).into(), Affine::translate((1., 0.)));

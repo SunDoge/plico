@@ -1,15 +1,15 @@
 //! Bounded CPU coverage fallback for uncommon paths; text stays native.
 use crate::byte_lru::ByteLru;
+use crate::image::premultiplied_rgba;
 use crate::mask::CoveragePixels;
 use crate::{Error, Result};
 use kurbo::{Affine, PathEl, Rect, Shape};
-use peniko::{Blob, Brush, Fill, ImageAlphaType, ImageData, ImageFormat};
+use peniko::{Brush, Fill, ImageData};
 use plico_renderer::PaintCommand;
 use resvg::tiny_skia as sk;
 use std::{
     hash::{Hash, Hasher},
     rc::Rc,
-    sync::Arc,
 };
 
 mod gradient_coverage;
@@ -855,13 +855,7 @@ impl PathCache {
             };
             RasterImage::Coverage(coverage)
         } else {
-            RasterImage::Color(ImageData {
-                data: Blob::new(Arc::new(pixels)),
-                format: ImageFormat::Rgba8,
-                alpha_type: ImageAlphaType::AlphaPremultiplied,
-                width: width as u32,
-                height: height as u32,
-            })
+            RasterImage::Color(premultiplied_rgba([width as u32, height as u32], pixels))
         };
         self.entries.put(
             key,
