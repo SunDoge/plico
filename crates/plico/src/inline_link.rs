@@ -9,24 +9,6 @@ pub struct InlineLinkMenuSelection {
     pub command: String,
 }
 
-/// The selectable scope that owns the currently visible inline-link preview.
-#[doc(hidden)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InlineTooltipRequest {
-    pub scope: crate::Entity,
-    pub link: u64,
-    pub destination: String,
-}
-
-/// A declarative tooltip body requested by the host after hit testing.
-#[doc(hidden)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TooltipPreviewRequest {
-    Inline(InlineTooltipRequest),
-    Anchor(crate::Entity),
-    ClosingAnchor(crate::Entity),
-}
-
 /// Activation delivered to the enclosing selectable scope.
 #[doc(hidden)]
 pub enum InlineLinkActivation {

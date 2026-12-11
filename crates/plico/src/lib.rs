@@ -1,8 +1,6 @@
 //! Renderer-free types and algorithms shared by the Plico Tree UI and hosts.
 #![forbid(unsafe_code)]
 extern crate self as plico;
-mod accessibility;
-mod arena;
 mod asset;
 mod bitmap;
 pub use bitmap::{Bitmap, BitmapError};
@@ -12,8 +10,6 @@ mod context_menu;
 mod cursor;
 pub use cursor::CursorStyle;
 pub mod drawing;
-#[doc(hidden)]
-pub use context_menu::ContextMenuInvocation;
 #[doc(hidden)]
 pub use context_menu::MenuKeyboardFocus;
 pub use context_menu::{
@@ -30,31 +26,22 @@ pub use native_drag::{
 };
 #[doc(hidden)]
 pub use native_drag::{DropAcceptance, NativeDragEvent, NativeDragPreview, NativeDragRequest};
-mod gestures;
 mod view_input;
-pub use view_input::{ViewInput, ViewInputHandler};
+pub use view_input::ViewInput;
 #[doc(hidden)]
 pub mod avatar_appearance;
 #[doc(hidden)]
 pub mod color_edit;
 pub mod icons;
+mod ime;
 mod indicator;
 mod inline_link;
+mod input;
 #[doc(hidden)]
 pub mod popup_attachment;
-pub use gestures::GestureInput;
-mod input;
-mod scroll_state;
-mod text_input_client;
+pub use ime::{ImeRangeResult, TextInputSnapshot, TextReplacement};
 pub use inline_link::{
     InlineLink, InlineLinkActivation, InlineLinkMenuBuilder, InlineLinkMenuSelection,
-    InlineTooltipRequest, TooltipPreviewRequest,
-};
-#[doc(hidden)]
-pub use text_input_client::TextInputBinding;
-pub use text_input_client::{
-    ImeRangeResult, TextClientEdit, TextInputCharacterRect, TextInputClient, TextInputSnapshot,
-    TextReplacement,
 };
 mod keyboard;
 pub use keyboard::{
@@ -63,8 +50,6 @@ pub use keyboard::{
 };
 mod layout;
 mod local;
-mod rebuild;
-pub use rebuild::RebuildHandle;
 mod localization;
 mod masonry;
 pub use localization::{
@@ -98,16 +83,11 @@ pub use motion::{
     ListItemFrame, ListState, PinnedRect, SharedElementFrame, SharedElementGeometry,
     SharedElementMotion, SpringOptions, SpringPhysics, nearest_snap, nearest_snap_point,
 };
-pub use scroll_state::{ScrollAlign, ScrollIntoViewOptions, ScrollPosition, ScrollState};
-#[doc(hidden)]
-pub use scroll_state::{ScrollRequest, TrackedScrollMotion};
 pub use timeline::{
     Keyframe, KeyframeOptions, KeyframePlayback, LoopPhase, Placement, Pulse, REPEAT_FOREVER,
     TimelineOffset, TimelineOptions, TimelinePass, TimelinePlayhead, Tween, after_previous,
     at_label, at_time, with_previous,
 };
-mod visibility;
-pub use visibility::VisibleRegion;
 mod virtual_list;
 #[doc(hidden)]
 pub use virtual_list::VariableHeights;
@@ -138,8 +118,6 @@ mod preferences;
 pub use preferences::DisplayPreferences;
 mod theme;
 pub mod widgets;
-pub use accessibility::{AccessibilityMetadata, AccessibilityRelations};
-pub use arena::{Arena, Entity};
 pub use asset::{ImageAsset, ImageFit, ImagePlacement, SvgAsset};
 pub use clock::{Clock, ClockError, FrameTime, SystemClock, VirtualClock};
 pub use indicator::{MeterLevels, MeterOptions, ProgressOptions};
@@ -153,14 +131,6 @@ pub use router::{BackGesture, DEFAULT_HISTORY_LIMIT, Route, Router, RouterTransi
 pub use theme::{Metrics, Theme, Tone};
 #[doc(hidden)]
 pub use widgets::SplitAxis;
-/// Semantic roles for a read-only table assembled from ordinary layouts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TableRole {
-    Table,
-    Row,
-    Cell,
-    ColumnHeader,
-}
 /// Implementation surface that `plico-macros` generated code links against.
 ///
 /// These are as public and stable as any other API: the macros compile into

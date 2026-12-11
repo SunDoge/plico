@@ -1,5 +1,5 @@
 //! Host-neutral declarations for the desktop context-menu effect.
-use crate::{Entity, Key};
+use crate::Key;
 
 pub use plico_platform::effect::{
     ContextMenuCommand, ContextMenuItem, MenuKeyboardFocus, MenuMark, MenuShortcut,
@@ -14,17 +14,4 @@ pub struct ContextMenuSelection {
     pub item: Option<Key>,
     /// The selected item's identifier.
     pub command: String,
-}
-
-#[doc(hidden)]
-pub struct ContextMenuInvocation {
-    pub owner: Entity,
-    pub tag: Option<Key>,
-    #[doc(hidden)]
-    pub item: Option<Key>,
-    pub position: Option<[i32; 2]>,
-    pub anchored: bool,
-    pub right_to_left: bool,
-    pub keyboard_focus: Option<MenuKeyboardFocus>,
-    pub items: Vec<ContextMenuItem>,
 }

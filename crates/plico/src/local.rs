@@ -1,17 +1,7 @@
-use crate::Entity;
 use std::{
     cell::{Cell, Ref, RefCell},
     rc::Rc,
 };
-
-#[derive(Clone, Hash, PartialEq, Eq)]
-pub(crate) struct LocalKey {
-    parent: Entity,
-    scope: u64,
-    namespace: u8,
-    site: u64,
-    name: Option<&'static str>,
-}
 
 /// A UI-thread-local handle to a stored value.
 /// Keep handles within the declaration. Storage is released when its component

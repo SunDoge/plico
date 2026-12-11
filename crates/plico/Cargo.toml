@@ -2,7 +2,7 @@
 name = "plico"
 version.workspace = true
 edition.workspace = true
-description = "Immediate-mode Plico UI engine and shared types"
+description = "Renderer-free types and algorithms for the Plico Tree UI"
 publish = false
 
 [features]
@@ -20,7 +20,6 @@ snafu.workspace = true
 serde = { workspace = true, features = ["derive", "rc"] }
 linebender_resource_handle = "0.1.1"
 hashbrown = { version = "0.17.1", default-features = false }
-slotmap.workspace = true
 plico-macros = { path = "../plico-macros" }
 plico-platform = { path = "../plico-platform" }
 bitflags = { workspace = true, features = ["serde"] }

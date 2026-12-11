@@ -1,6 +1,5 @@
 //! Focused keyboard and local pointer input for custom drawing surfaces.
 use crate::KeyEvent;
-use std::rc::Rc;
 
 /// Events delivered to an opted-in view. Positions and scroll deltas are
 /// logical pixels in the view's local coordinate system.
@@ -23,6 +22,3 @@ pub enum ViewInput {
     /// Keyboard focus left this surface. Release held inputs.
     Blur,
 }
-
-/// Return true to consume the event or false to allow normal routing.
-pub type ViewInputHandler = Rc<dyn Fn(ViewInput) -> bool>;
