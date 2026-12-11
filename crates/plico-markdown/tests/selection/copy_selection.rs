@@ -1,70 +1,8 @@
-use plico_markdown::ViewOptions;
-use plico_markdown::{RevealUnit, Stream};
+use super::{Preview, caret, key, opened_url, pointer, preview};
 use plico_renderer::{
-    ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
-    PointerEvent, PointerPhase, PointerProperties, UiEvent,
+    ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerPhase, UiEvent,
 };
-use plico_tree::{Size, TreeTester, prelude::*};
-
-struct Preview {
-    stream: Stream,
-    opened: Vec<String>,
-}
-
-impl TreeView for Preview {
-    fn show(&mut self, ui: &mut Ui<'_>) {
-        self.stream.show_with_options(
-            ui,
-            ViewOptions {
-                on_open_url: Some(&mut |url| self.opened.push(url)),
-                ..ViewOptions::default()
-            },
-        );
-    }
-}
-
-fn caret(ui: &TreeTester<Preview>, shown: &str, byte: usize) -> Point {
-    let rect = ui.text_caret(shown, byte).unwrap();
-    Point {
-        x: rect.x0 + 0.1,
-        y: rect.center().y,
-    }
-}
-
-fn pointer(phase: PointerPhase, position: Point) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
-        phase,
-        position,
-        button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-        buttons: u32::from(phase != PointerPhase::Up),
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    })
-}
-
-fn key(value: &str, shift: bool) -> UiEvent {
-    let mut modifiers = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
-    modifiers.set(Modifiers::SHIFT, shift);
-    UiEvent::Key(KeyEvent::logical(KeyPhase::Down, value, modifiers))
-}
-
-fn preview(markdown: &str) -> TreeTester<Preview> {
-    let mut stream = Stream::default();
-    stream.unit = RevealUnit::AtOnce;
-    stream.reduced_motion = true;
-    stream.push(markdown);
-    TreeTester::with_viewport(
-        Preview {
-            stream,
-            opened: Vec::new(),
-        },
-        Size::new(400., 280.),
-    )
-}
+use plico_tree::{TreeTester, prelude::*};
 
 #[test]
 fn markdown_tables_share_intrinsic_columns_and_scroll_horizontally() {
@@ -172,13 +110,6 @@ fn open_table_columns_keep_their_width_when_streamed_markup_closes() {
     ui.source.update(|view| view.stream.finish());
     ui.frame();
     assert!(width(&ui) < initial - 1., "{initial} -> {}", width(&ui));
-}
-
-fn opened_url(ui: &mut TreeTester<Preview>) -> String {
-    ui.view_mut()
-        .opened
-        .pop()
-        .expect("expected link activation")
 }
 
 #[test]

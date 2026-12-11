@@ -1,5 +1,6 @@
+use super::{caret, key, pointer, stream};
 use plico_editor::richtext::{Document, RichTextEditor};
-use plico_markdown::{RevealUnit, Stream};
+use plico_markdown::Stream;
 use plico_renderer::{
     ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
     PointerEvent, PointerPhase, PointerProperties, UiEvent, Widget, WidgetGeometry, WidgetHarness,
@@ -15,41 +16,8 @@ impl TreeView for Preview {
     }
 }
 
-fn caret(ui: &TreeTester<Preview>, shown: &str, byte: usize) -> Point {
-    let rect = ui.text_caret(shown, byte).unwrap();
-    Point {
-        x: rect.x0 + 0.1,
-        y: rect.center().y,
-    }
-}
-
 fn preview(markdown: &str) -> TreeTester<Preview> {
-    let mut stream = Stream::default();
-    stream.unit = RevealUnit::AtOnce;
-    stream.reduced_motion = true;
-    stream.push(markdown);
-    TreeTester::with_viewport(Preview(stream), Size::new(400., 280.))
-}
-
-fn pointer(phase: PointerPhase, position: Point) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
-        phase,
-        position,
-        button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-        buttons: u32::from(phase != PointerPhase::Up),
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    })
-}
-
-fn key(value: &str, shift: bool) -> UiEvent {
-    let mut modifiers = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
-    modifiers.set(Modifiers::SHIFT, shift);
-    UiEvent::Key(KeyEvent::logical(KeyPhase::Down, value, modifiers))
+    TreeTester::with_viewport(Preview(stream(markdown)), Size::new(400., 280.))
 }
 
 #[test]

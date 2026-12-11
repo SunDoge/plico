@@ -1,56 +1,7 @@
-use plico_markdown::ViewOptions;
-use plico_markdown::{RevealUnit, Stream};
-use plico_renderer::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
-    PointerProperties, UiEvent,
-};
-use plico_tree::{Size, TreeTester, prelude::*};
-
-struct Preview {
-    stream: Stream,
-    opened: Vec<String>,
-}
-
-impl TreeView for Preview {
-    fn show(&mut self, ui: &mut Ui<'_>) {
-        self.stream.show_with_options(
-            ui,
-            ViewOptions {
-                on_open_url: Some(&mut |url| self.opened.push(url)),
-                ..ViewOptions::default()
-            },
-        );
-    }
-}
-
-fn preview(markdown: &str) -> TreeTester<Preview> {
-    let mut stream = Stream::default();
-    stream.unit = RevealUnit::AtOnce;
-    stream.reduced_motion = true;
-    stream.push(markdown);
-    TreeTester::with_viewport(
-        Preview {
-            stream,
-            opened: Vec::new(),
-        },
-        Size::new(400., 280.),
-    )
-}
-
-fn caret(ui: &TreeTester<Preview>, label: &str, byte: usize) -> Point {
-    let rect = ui.text_caret(label, byte).unwrap();
-    Point {
-        x: rect.x0 + 0.1,
-        y: rect.center().y,
-    }
-}
-
-fn opened_url(ui: &mut TreeTester<Preview>) -> String {
-    ui.view_mut()
-        .opened
-        .pop()
-        .expect("expected link activation")
-}
+use super::{Preview, caret, opened_url, pointer, preview};
+use plico_markdown::Stream;
+use plico_renderer::{FrameSource, KeyEvent, KeyPhase, Modifiers, PointerPhase, UiEvent};
+use plico_tree::prelude::*;
 
 fn send(source: &mut TreeSource<Preview>, value: &str, modifiers: Modifiers) {
     assert!(
@@ -62,17 +13,6 @@ fn send(source: &mut TreeSource<Preview>, value: &str, modifiers: Modifiers) {
             )))
             .handled
     );
-}
-
-fn pointer(phase: PointerPhase, position: Point) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
-        phase,
-        position,
-        button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-        buttons: u32::from(phase != PointerPhase::Up),
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    })
 }
 
 #[test]
