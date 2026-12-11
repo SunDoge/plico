@@ -2,7 +2,7 @@ use plico::Localizer;
 use plico_tree::prelude::*;
 
 use super::{DEPLOYMENTS, TreeNode, TreeState, WORKSPACE, find, label};
-use crate::{i18n, icons, legacy_icons};
+use crate::{i18n, icons};
 
 pub struct TreePage {
     files: TreeState,
@@ -119,8 +119,8 @@ fn show_tree(
                     let item = if branch { item.aria_expanded(expanded) } else { item };
                     if item.show_children(ui, |ui| {
                         let asset = if !branch {
-                            &legacy_icons::FILE_TEXT
-                        } else if expanded { &legacy_icons::FOLDER_OPEN } else { &icons::FOLDER };
+                            &icons::FILE_TEXT
+                        } else if expanded { &icons::FOLDER_OPEN } else { &icons::FOLDER };
                         let foreground = if selected { Color::Accent } else { Color::Foreground };
                         icon(asset).size(16., 16.).color(foreground).show(ui);
                         text(title.as_ref()).font_size(14.).weight(if selected { 600 } else { 400 }).grow(1.)

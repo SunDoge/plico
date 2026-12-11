@@ -2,7 +2,7 @@ use plico::Localizer;
 use plico_tree::prelude::*;
 
 use super::{COLUMNS, PROJECTS, Project, Sort, Status, TableState};
-use crate::{i18n, legacy_icons};
+use crate::{i18n, icons};
 
 impl TableState {
     #[rustfmt::skip]
@@ -75,11 +75,7 @@ impl TableState {
                                 .color(if active { Color::Foreground } else { Color::Muted }).semantic_hidden()
                                 .show(ui);
                             if active {
-                                let arrow = if self.descending {
-                                    &legacy_icons::ARROW_DOWN
-                                } else {
-                                    &legacy_icons::ARROW_UP
-                                };
+                                let arrow = if self.descending { &icons::ARROW_DOWN } else { &icons::ARROW_UP };
                                 icon(arrow).size(14., 14.).color(Color::Accent).show(ui);
                             }
                         }).clicked()

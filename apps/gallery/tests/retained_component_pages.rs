@@ -60,18 +60,26 @@ fn component_kit_updates_feedback_navigation_and_corner_smoothing() {
     assert!(tester.has_text("Smoothing: 0.35"));
 
     use plico::drawing::Rect;
-    use plico_renderer::{PaintCommand, corner_shape::corner_shape, style::CornerRadii};
+    use plico_renderer::{
+        ContinuousBox, PaintCommand, corner_shape::corner_shape, style::CornerRadii,
+    };
     let scene = tester.scene.flattened();
     let rect = Rect::new(0., 0., 300., 160.);
-    for smoothing in [0., 0.35] {
-        let expected = corner_shape(rect, CornerRadii::uniform(28.), smoothing);
-        assert!(
-            scene.commands.iter().any(|command| {
-                matches!(command, PaintCommand::Fill { shape, .. } if *shape == expected)
-            }),
-            "missing rendered sample with smoothing {smoothing}"
-        );
-    }
+    let circular = corner_shape(rect, CornerRadii::uniform(28.), 0.);
+    let continuous = ContinuousBox {
+        rect,
+        radius: 28.,
+        smoothing: 0.35,
+        width: 0.,
+    };
+    let fills = || {
+        scene.commands.iter().filter_map(|command| match command {
+            PaintCommand::Fill { shape, .. } => Some(shape),
+            _ => None,
+        })
+    };
+    assert!(fills().any(|shape| *shape == circular));
+    assert!(fills().any(|shape| shape.continuous_geometry() == Some(continuous)));
 }
 
 #[test]

@@ -17,7 +17,6 @@ pub mod icons;
 #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
 pub mod images;
 mod interaction_studio;
-mod legacy_icons;
 mod liquid_showcase;
 pub mod markdown_chat;
 pub mod mines;
