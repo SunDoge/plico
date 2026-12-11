@@ -141,4 +141,60 @@ fn native_text_svg_and_remount_follow_the_retained_tree() {
         unsafe { sys::lv_obj_get_scroll_dir(object) },
         sys::lv_dir_t_LV_DIR_VER
     );
+
+    let declare_bar = |tree: &mut Tree, width| {
+        tree.declare(|ui| {
+            column().width(width).height(40.).show(ui, |_| {});
+        });
+    };
+    declare_bar(&mut tree, 100.);
+    adapter.sync(&tree).unwrap();
+    let bar = tree.find_widget::<FlexWidget>(|_| true).unwrap();
+    let bar_object = adapter.object_id(bar);
+    let width = |adapter: &TreeAdapter| {
+        let [left, _, right, _] = adapter.bounds(bar).unwrap();
+        right - left + 1
+    };
+    assert_eq!(width(&adapter), 100);
+
+    for target in [140., 180.] {
+        declare_bar(&mut tree, target);
+        adapter.sync_deferred(&tree).unwrap();
+        assert_eq!(adapter.stats().visited_nodes, 2);
+        assert_eq!(adapter.stats().applied_nodes, 1);
+        assert_eq!(adapter.stats().property_writes, 1);
+        assert_eq!(width(&adapter), 100);
+    }
+    unsafe { sys::lv_refr_now(sys::lv_display_get_default()) };
+    assert_eq!(width(&adapter), 180);
+    assert_eq!(adapter.object_id(bar), bar_object);
+
+    declare_bar(&mut tree, 220.);
+    adapter.sync_deferred(&tree).unwrap();
+    adapter.sync(&tree).unwrap();
+    assert_eq!(adapter.stats().property_writes, 0);
+    assert_eq!(adapter.stats().applied_nodes, 0);
+    assert_eq!(width(&adapter), 220);
+
+    let declare_flex = |tree: &mut Tree, reverse| {
+        tree.declare(|ui| {
+            column().size(200., 160.).reverse(reverse).show(ui, |ui| {
+                text("First").show(ui);
+                text("Second").show(ui);
+            });
+        });
+    };
+    let text_top = |tree: &Tree, adapter: &TreeAdapter, label| {
+        let id = tree
+            .find_widget::<TextWidget>(|widget| widget.content == label)
+            .unwrap();
+        adapter.bounds(id).unwrap()[1]
+    };
+    declare_flex(&mut tree, true);
+    adapter.sync(&tree).unwrap();
+    assert!(text_top(&tree, &adapter, "First") > text_top(&tree, &adapter, "Second"));
+    declare_flex(&mut tree, false);
+    adapter.sync(&tree).unwrap();
+    assert!(text_top(&tree, &adapter, "First") < text_top(&tree, &adapter, "Second"));
+    assert_eq!(adapter.stats().created, 0);
 }

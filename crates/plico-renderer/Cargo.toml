@@ -40,5 +40,8 @@ parley = { workspace = true, features = ["system"] }
 [target.'cfg(target_os = "espidf")'.dependencies]
 parley = { workspace = true, features = ["libm"] }
 
+[target.'cfg(not(target_has_atomic = "64"))'.dependencies]
+portable-atomic = { version = "1", features = ["std"] }
+
 [dev-dependencies]
 serde_json.workspace = true

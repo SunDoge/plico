@@ -70,6 +70,7 @@ struct Mounted {
     depth: usize,
     theme: Theme,
     style: Style,
+    reverse: bool,
     text: String,
     editor_options: Option<(bool, bool)>,
     editor_padding: Option<i32>,
@@ -81,10 +82,12 @@ pub struct TreeAdapter {
     events: Rc<Queue>,
     order: Vec<Entry>,
     next_order: Vec<Entry>,
+    updates: Vec<usize>,
     stats: Stats,
     keyboard: *mut Obj,
     editing: Option<NodeId>,
     requested_focus: Option<NodeId>,
+    layout_pending: bool,
 }
 
 impl TreeAdapter {
@@ -99,10 +102,12 @@ impl TreeAdapter {
             events: Rc::default(),
             order: Vec::new(),
             next_order: Vec::new(),
+            updates: Vec::new(),
             stats: Stats::default(),
             keyboard: std::ptr::null_mut(),
             editing: None,
             requested_focus: None,
+            layout_pending: false,
         })
     }
 
@@ -117,11 +122,24 @@ impl TreeAdapter {
             .sum()
     }
 
-    /// Project one declaration. Validate all nodes before making native edits.
+    /// Project one declaration and make geometry available immediately.
     pub fn sync(&mut self, tree: &Tree) -> Result<(), Error> {
+        self.sync_deferred(tree)?;
+        if std::mem::take(&mut self.layout_pending) {
+            unsafe { sys::lv_obj_update_layout(self.nodes[&tree.root()].widget.object()) };
+        }
+        Ok(())
+    }
+
+    /// Project one declaration and let LVGL lay it out on its next refresh.
+    /// Use `sync` before reading geometry if the display has yet to refresh.
+    /// Validate all nodes before making native edits.
+    pub fn sync_deferred(&mut self, tree: &Tree) -> Result<(), Error> {
         self.next_order.clear();
+        self.updates.clear();
         let root = tree.root();
-        collect(
+        let theme = *tree.theme();
+        self.collect(
             tree,
             Entry {
                 id: root,
@@ -130,11 +148,16 @@ impl TreeAdapter {
                 depth: 0,
                 kind: Kind::Root,
             },
-            &mut self.next_order,
+            theme,
         )?;
-        self.stats = Stats::default();
+        self.stats = Stats {
+            visited_nodes: self.next_order.len(),
+            ..Stats::default()
+        };
         let structural = self.order != self.next_order || self.nodes.len() != self.next_order.len();
         if structural {
+            self.updates.clear();
+            self.updates.extend(0..self.next_order.len());
             let mut remount = HashSet::new();
             let mut current = HashSet::new();
             for entry in &self.next_order {
@@ -167,18 +190,24 @@ impl TreeAdapter {
                 .retain(|(id, _)| current.contains(id) && !remount.contains(id));
         }
 
-        let theme = *tree.theme();
-        for &entry in &self.next_order {
+        self.stats.applied_nodes = self.updates.len();
+        for &index in &self.updates {
+            let entry = self.next_order[index];
             let Projected {
                 kind,
                 style,
+                reverse,
                 text,
                 editor,
                 icon,
             } = project(tree, entry.id)?;
-            let parent = entry
-                .parent
-                .map_or(self.screen, |id| self.nodes[&id].widget.object());
+            let parent = if structural {
+                entry
+                    .parent
+                    .map_or(self.screen, |id| self.nodes[&id].widget.object())
+            } else {
+                self.screen
+            };
             match self.nodes.entry(entry.id) {
                 std::collections::hash_map::Entry::Occupied(mut slot) => {
                     let node = slot.get_mut();
@@ -186,6 +215,9 @@ impl TreeAdapter {
                     let mut properties = style.diff(node.style).properties;
                     if kind != node.kind {
                         properties = StyleProperties::all();
+                    }
+                    if reverse != node.reverse {
+                        properties |= StyleProperties::LAYOUT;
                     }
                     if node.theme != theme {
                         properties |= StyleProperties::BACKGROUND
@@ -195,8 +227,8 @@ impl TreeAdapter {
                     if !properties.is_empty() {
                         let count = style_diff::apply(
                             node.widget.object(),
-                            (node.kind, node.style, node.theme),
-                            (kind, style, theme),
+                            (node.kind, node.style, node.theme, node.reverse),
+                            (kind, style, theme, reverse),
                             properties,
                         );
                         self.stats.property_writes += count;
@@ -206,6 +238,7 @@ impl TreeAdapter {
                     node.depth = entry.depth;
                     node.theme = theme;
                     node.style = style;
+                    node.reverse = reverse;
                     self.stats.svg_rasterizations +=
                         sync_svg(&mut node.widget, text, &style, theme)?;
                     self.stats.svg_rasterizations +=
@@ -215,7 +248,7 @@ impl TreeAdapter {
                 std::collections::hash_map::Entry::Vacant(slot) => {
                     let mut widget = create_widget(kind, parent)?;
                     let object = widget.object();
-                    apply_style(object, kind, style, theme);
+                    apply_style(object, kind, style, theme, reverse);
                     match sync_svg(&mut widget, text, &style, theme).and_then(|count| {
                         widget
                             .sync_icon(icon, style.foreground, theme)
@@ -252,6 +285,7 @@ impl TreeAdapter {
                         depth: entry.depth,
                         theme,
                         style,
+                        reverse,
                         text: String::new(),
                         editor_options: None,
                         editor_padding: None,
@@ -275,9 +309,8 @@ impl TreeAdapter {
                 }
             }
         }
-        if structural || self.stats.style_updates != 0 || self.stats.text_updates != 0 {
-            unsafe { sys::lv_obj_update_layout(self.nodes[&root].widget.object()) };
-        }
+        self.layout_pending |=
+            structural || self.stats.style_updates != 0 || self.stats.text_updates != 0;
         std::mem::swap(&mut self.order, &mut self.next_order);
         if self
             .editing
@@ -413,6 +446,49 @@ impl TreeAdapter {
         let label = self.nodes.get(&id)?.widget.label;
         (!label.is_null()).then(|| bounds(label))
     }
+
+    fn collect(&mut self, tree: &Tree, entry: Entry, theme: Theme) -> Result<(), Error> {
+        let node = project(tree, entry.id)?;
+        if node.text.contains('\0')
+            || node
+                .editor
+                .is_some_and(|editor| editor.with_value(|text| text.contains('\0')))
+        {
+            return Err(Error::TextNul);
+        }
+        if self.nodes.get(&entry.id).is_none_or(|mounted| {
+            mounted.kind != node.kind
+                || mounted.style != node.style
+                || mounted.reverse != node.reverse
+                || mounted.text != node.text
+                || mounted.theme != theme
+                // Native editors can mutate independently of a declaration.
+                || node.editor.is_some()
+                || node.kind == Kind::Svg
+                || node.icon.is_some()
+                || mounted.widget.has_icon()
+        }) {
+            self.updates.push(self.next_order.len());
+        }
+        self.next_order.push(Entry {
+            kind: node.kind,
+            ..entry
+        });
+        for (index, id) in tree.mounted_children(entry.id).enumerate() {
+            self.collect(
+                tree,
+                Entry {
+                    id,
+                    parent: Some(entry.id),
+                    index,
+                    depth: entry.depth + 1,
+                    kind: Kind::Root,
+                },
+                theme,
+            )?;
+        }
+        Ok(())
+    }
 }
 
 impl Drop for TreeAdapter {
@@ -446,35 +522,6 @@ fn bounds(object: *mut Obj) -> [i32; 4] {
     };
     unsafe { sys::lv_obj_get_coords(object, &mut area) };
     [area.x1, area.y1, area.x2, area.y2]
-}
-
-fn collect(tree: &Tree, entry: Entry, order: &mut Vec<Entry>) -> Result<(), Error> {
-    let node = project(tree, entry.id)?;
-    if node.text.contains('\0')
-        || node
-            .editor
-            .is_some_and(|editor| editor.with_value(|text| text.contains('\0')))
-    {
-        return Err(Error::TextNul);
-    }
-    order.push(Entry {
-        kind: node.kind,
-        ..entry
-    });
-    for (index, id) in tree.mounted_children(entry.id).enumerate() {
-        collect(
-            tree,
-            Entry {
-                id,
-                parent: Some(entry.id),
-                index,
-                depth: entry.depth + 1,
-                kind: Kind::Root,
-            },
-            order,
-        )?;
-    }
-    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -547,6 +594,7 @@ fn update_text(node: &mut Mounted, text: &str, editor: Option<Editor<'_>>) -> bo
 struct Projected<'a> {
     kind: Kind,
     style: Style,
+    reverse: bool,
     text: &'a str,
     editor: Option<Editor<'a>>,
     icon: Option<(&'static str, f32)>,
@@ -556,6 +604,7 @@ fn project(tree: &Tree, id: NodeId) -> Result<Projected<'_>, Error> {
     let node = |kind, style, text| Projected {
         kind,
         style,
+        reverse: false,
         text,
         editor: None,
         icon: None,
@@ -566,11 +615,16 @@ fn project(tree: &Tree, id: NodeId) -> Result<Projected<'_>, Error> {
     let error = || Error::UnsupportedTreeWidget { node: id.raw() };
     let widget = tree.mounted_widget(id).ok_or_else(error)?.as_any();
     if let Some(flex) = widget.downcast_ref::<FlexWidget>() {
-        let kind = match flex.direction() {
-            FlexDirection::Column => Kind::Column,
-            FlexDirection::Row => Kind::Row,
+        let (kind, reverse) = match flex.direction() {
+            FlexDirection::Column => (Kind::Column, false),
+            FlexDirection::ColumnReverse => (Kind::Column, true),
+            FlexDirection::Row => (Kind::Row, false),
+            FlexDirection::RowReverse => (Kind::Row, true),
         };
-        return Ok(node(kind, box_style(flex.box_style()), ""));
+        return Ok(Projected {
+            reverse,
+            ..node(kind, box_style(flex.box_style()), "")
+        });
     }
     if let Some(scroll) = widget.downcast_ref::<ScrollWidget>() {
         let mut style = box_style(&scroll.style);
@@ -617,6 +671,7 @@ fn project(tree: &Tree, id: NodeId) -> Result<Projected<'_>, Error> {
         return Ok(Projected {
             kind: Kind::TextInput,
             style,
+            reverse: false,
             text: &input.placeholder,
             icon: None,
             editor: Some(Editor {
@@ -633,6 +688,7 @@ fn project(tree: &Tree, id: NodeId) -> Result<Projected<'_>, Error> {
         return Ok(Projected {
             kind: Kind::TextInput,
             style,
+            reverse: false,
             text: &input.placeholder,
             icon: None,
             editor: Some(Editor {

@@ -64,7 +64,10 @@ python3 scripts/build-esp32p4.py
 1. BSP 初始化 LVGL、显示及触摸后，调用 `plico_p4_create(width, height)`，检查返回值。
 2. GUI timer 中调用 `plico_p4_update(time_ms)`，由宿主注入毫秒时间；LVGL 输入回调
    先排队 NodeId。动画约每 40 ms 触发声明；暂停且没有点击时不执行 show 或 sync。
+   周期更新用 `sync_deferred`，由 BSP 的 LVGL 刷新执行布局。首次挂载和自测仍同步完成布局。
 3. 关闭时先停 update timer，再调用 `plico_p4_destroy()`，然后才能删除 screen。
+
+串口 `PLICO-STAGE` 每 200 次有效更新汇报声明与同步的均值、最大值，以及验证遍历、进入原生更新阶段的节点数和原生属性写入的累计次数。同步计时截止于属性提交，比较新旧固件时同时采集 GUI 核的 CPU 占用，才能看出延后布局后端到端是否省时。
 
 单实例，挂载在当前 active screen 下，不接管整个 screen 的所有权。当前没有任意
 父容器挂载 API；不要假设能直接嵌入 Brookesia app 的 content 容器。

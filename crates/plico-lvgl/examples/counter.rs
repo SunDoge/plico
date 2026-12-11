@@ -34,6 +34,7 @@ struct Counter {
     rows: Vec<u64>,
 }
 impl Counter {
+    #[component]
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().padding(24.).gap(14.).width_full().show(ui, |ui| {

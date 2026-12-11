@@ -27,6 +27,10 @@ pub enum Error {
 }
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Stats {
+    /// Retained nodes scanned, including the root.
+    pub visited_nodes: usize,
+    /// Nodes processed in the native update pass, including resources that must be checked.
+    pub applied_nodes: usize,
     pub created: usize,
     pub removed: usize,
     pub reused: usize,
@@ -55,6 +59,10 @@ pub(super) struct Widget {
 impl Widget {
     pub(super) fn object(&self) -> *mut Obj {
         self.obj
+    }
+
+    pub(super) fn has_icon(&self) -> bool {
+        self.icon.is_some()
     }
 
     pub(super) fn svg_cache_bytes(&self) -> usize {
@@ -245,7 +253,19 @@ fn apply_scroll(obj: *mut Obj, horizontal: bool, vertical: bool) {
     }
 }
 
-pub(super) fn apply_style(obj: *mut Obj, kind: Kind, s: Style, theme: Theme) {
+pub(super) fn flex_flow(kind: Kind, reverse: bool) -> sys::lv_flex_flow_t {
+    match (
+        matches!(kind, Kind::Row | Kind::Button | Kind::ButtonBase),
+        reverse,
+    ) {
+        (true, false) => sys::lv_flex_flow_t_LV_FLEX_FLOW_ROW,
+        (true, true) => sys::lv_flex_flow_t_LV_FLEX_FLOW_ROW_REVERSE,
+        (false, false) => sys::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN,
+        (false, true) => sys::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN_REVERSE,
+    }
+}
+
+pub(super) fn apply_style(obj: *mut Obj, kind: Kind, s: Style, theme: Theme, reverse: bool) {
     let container_like = projection::uses_flex(kind);
     unsafe {
         sys::lv_obj_remove_style_all(obj);
@@ -311,12 +331,7 @@ pub(super) fn apply_style(obj: *mut Obj, kind: Kind, s: Style, theme: Theme) {
         // style list; the stack struct is not retained.
         sys::lv_obj_add_style(obj, style, 0);
         if container_like {
-            let flow = if matches!(kind, Kind::Row | Kind::Button | Kind::ButtonBase) {
-                sys::lv_flex_flow_t_LV_FLEX_FLOW_ROW
-            } else {
-                sys::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN
-            };
-            sys::lv_obj_set_flex_flow(obj, flow);
+            sys::lv_obj_set_flex_flow(obj, flex_flow(kind, reverse));
             let main = match s.justify.unwrap_or(plico::Justify::Start) {
                 plico::Justify::Center => sys::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
                 plico::Justify::End => sys::lv_flex_align_t_LV_FLEX_ALIGN_END,

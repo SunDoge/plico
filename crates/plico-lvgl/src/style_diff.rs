@@ -29,7 +29,7 @@ struct Values {
     disabled: bool,
 }
 impl Values {
-    fn new(kind: Kind, style: Style, theme: Theme) -> Self {
+    fn new(kind: Kind, style: Style, theme: Theme, reverse: bool) -> Self {
         let dimension = |pixels: Option<f32>, percent: Option<f32>| {
             pixels
                 .map(|v| v as i32)
@@ -65,11 +65,7 @@ impl Values {
             } else {
                 0
             },
-            flow: if matches!(kind, Kind::Row | Kind::Button | Kind::ButtonBase) {
-                sys::lv_flex_flow_t_LV_FLEX_FLOW_ROW
-            } else {
-                sys::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN
-            },
+            flow: super::flex_flow(kind, reverse),
             main: match style.justify.unwrap_or(Justify::Start) {
                 Justify::Center => sys::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
                 Justify::End => sys::lv_flex_align_t_LV_FLEX_ALIGN_END,
@@ -110,12 +106,12 @@ pub(super) fn opacity(value: f32) -> u8 {
 
 pub(crate) fn apply(
     obj: *mut Obj,
-    before: (Kind, Style, Theme),
-    after: (Kind, Style, Theme),
+    before: (Kind, Style, Theme, bool),
+    after: (Kind, Style, Theme, bool),
     fields: StyleProperties,
 ) -> usize {
-    let old = Values::new(before.0, before.1, before.2);
-    let new = Values::new(after.0, after.1, after.2);
+    let old = Values::new(before.0, before.1, before.2, before.3);
+    let new = Values::new(after.0, after.1, after.2, after.3);
     let mut writes = 0;
     if fields.intersects(StyleProperties::SCROLL_X | StyleProperties::SCROLL_Y)
         && (before.1.scroll_x, before.1.scroll_y) != (after.1.scroll_x, after.1.scroll_y)

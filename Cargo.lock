@@ -8538,6 +8538,7 @@ dependencies = [
  "plico-motion",
  "plico-platform",
  "png 0.18.1",
+ "portable-atomic",
  "rustc-hash 2.1.3",
  "serde",
  "serde_json",

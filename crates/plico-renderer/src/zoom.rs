@@ -4,9 +4,13 @@ use crate::{
     EventResponse, FrameSource, GestureEvent, KeyPhase, Scene, SemanticSnapshot, TextContext,
     UiEvent,
 };
-use std::sync::Arc;
+#[cfg(not(target_has_atomic = "64"))]
+use portable_atomic::AtomicU64;
+#[cfg(target_has_atomic = "64")]
+use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, atomic::Ordering};
 struct ZoomState {
-    factor: std::sync::atomic::AtomicU64,
+    factor: AtomicU64,
     wake: std::sync::Mutex<Option<crate::WakeCallback>>,
 }
 /// One window's shared native zoom setting. Values outside 50–300% are rejected.
@@ -15,7 +19,7 @@ pub struct ZoomController(Arc<ZoomState>);
 impl Default for ZoomController {
     fn default() -> Self {
         Self(Arc::new(ZoomState {
-            factor: std::sync::atomic::AtomicU64::new(1f64.to_bits()),
+            factor: AtomicU64::new(1f64.to_bits()),
             wake: std::sync::Mutex::new(None),
         }))
     }
@@ -23,19 +27,14 @@ impl Default for ZoomController {
 impl ZoomController {
     /// Current application zoom, where 1.0 means 100%.
     pub fn factor(&self) -> f64 {
-        f64::from_bits(self.0.factor.load(std::sync::atomic::Ordering::Acquire))
+        f64::from_bits(self.0.factor.load(Ordering::Acquire))
     }
     /// Returns false for invalid/out-of-range input. Setting a valid factor wakes its host.
     pub fn set(&self, factor: f64) -> bool {
         if !factor.is_finite() || !(0.5..=3.).contains(&factor) {
             return false;
         }
-        if self
-            .0
-            .factor
-            .swap(factor.to_bits(), std::sync::atomic::Ordering::AcqRel)
-            != factor.to_bits()
-        {
+        if self.0.factor.swap(factor.to_bits(), Ordering::AcqRel) != factor.to_bits() {
             let wake = self.0.wake.lock().unwrap().clone();
             if let Some(wake) = wake {
                 wake();

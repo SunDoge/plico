@@ -13,6 +13,8 @@ struct Profile {
     sync_us: i64,
     declare_max_us: i64,
     sync_max_us: i64,
+    visited_nodes: usize,
+    applied_nodes: usize,
     property_writes: usize,
     style_resets: usize,
 }
@@ -32,6 +34,7 @@ struct Counter {
     paused: bool,
 }
 impl Counter {
+    #[component]
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().size_full().padding(24.).gap(16.).background(Color::Surface).show(ui, |ui| {
@@ -85,7 +88,7 @@ struct Demo {
     profile: Profile,
 }
 impl Demo {
-    fn declare(&mut self) -> i32 {
+    fn declare(&mut self, immediate_layout: bool) -> i32 {
         let begin = unsafe { esp_timer_get_time() };
         let before = (self.app.count, self.app.extra, self.app.paused);
         if self.tree.declare(|ui| self.app.show(ui)).duplicate_keys != 0 {
@@ -95,12 +98,23 @@ impl Demo {
             self.tree.declare(|ui| self.app.show(ui));
         }
         let declared = unsafe { esp_timer_get_time() };
-        if self.adapter.sync(&self.tree).is_err() {
+        let result = if immediate_layout {
+            self.adapter.sync(&self.tree)
+        } else {
+            self.adapter.sync_deferred(&self.tree)
+        };
+        if result.is_err() {
             return -4;
         }
         let synced = unsafe { esp_timer_get_time() };
+        // Keep startup and diagnostics out of the periodic update samples.
+        if immediate_layout {
+            return 0;
+        }
         let profile = &mut self.profile;
         profile.frames += 1;
+        profile.visited_nodes += self.adapter.stats().visited_nodes;
+        profile.applied_nodes += self.adapter.stats().applied_nodes;
         profile.property_writes += self.adapter.stats().property_writes;
         profile.style_resets += self.adapter.stats().style_resets;
         profile.declare_us += declared - begin;
@@ -109,12 +123,14 @@ impl Demo {
         profile.sync_max_us = profile.sync_max_us.max(synced - declared);
         if profile.frames == 200 {
             eprintln!(
-                "PLICO-STAGE frames={} declare_avg_us={} declare_max_us={} sync_avg_us={} sync_max_us={} property_writes={} style_resets={}",
+                "PLICO-STAGE frames={} declare_avg_us={} declare_max_us={} sync_avg_us={} sync_max_us={} visited_nodes={} applied_nodes={} property_writes={} style_resets={}",
                 profile.frames,
                 profile.declare_us / 200,
                 profile.declare_max_us,
                 profile.sync_us / 200,
                 profile.sync_max_us,
+                profile.visited_nodes,
+                profile.applied_nodes,
                 profile.property_writes,
                 profile.style_resets,
             );
@@ -152,7 +168,7 @@ pub unsafe extern "C" fn plico_p4_create(width: u32, height: u32) -> i32 {
             last_time_ms: 0,
             profile: Profile::default(),
         };
-        let result = demo.declare();
+        let result = demo.declare(true);
         if result == 0 {
             *slot = Some(demo);
         }
@@ -181,7 +197,7 @@ pub unsafe extern "C" fn plico_p4_update(time_ms: u32) -> i32 {
             return 0;
         }
         let before = (demo.app.count, demo.app.extra);
-        let result = demo.declare();
+        let result = demo.declare(false);
         if result == 0 && before != (demo.app.count, demo.app.extra) {
             eprintln!(
                 "PLICO-CLICK count={} details={}",
@@ -238,7 +254,7 @@ pub unsafe extern "C" fn plico_p4_self_test() -> i32 {
         let object = demo.adapter.object_id(increment);
         if !demo.adapter.send_click(increment)
             || demo.adapter.dispatch(&mut demo.tree) != 1
-            || demo.declare() != 0
+            || demo.declare(true) != 0
             || demo.app.count != 1
             || demo.adapter.object_id(increment) != object
             || demo.adapter.stats().created != 0
@@ -251,14 +267,14 @@ pub unsafe extern "C" fn plico_p4_self_test() -> i32 {
         for visible in [true, false] {
             if !demo.adapter.send_click(toggle)
                 || demo.adapter.dispatch(&mut demo.tree) != 1
-                || demo.declare() != 0
+                || demo.declare(true) != 0
                 || demo.app.extra != visible
             {
                 return -13;
             }
         }
         demo.app.count = 0;
-        if demo.declare() != 0 || demo.adapter.sync(&demo.tree).is_err() {
+        if demo.declare(true) != 0 || demo.adapter.sync(&demo.tree).is_err() {
             return -14;
         }
         if demo.adapter.stats().style_updates != 0 || demo.adapter.stats().text_updates != 0 {
