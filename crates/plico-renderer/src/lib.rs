@@ -14,7 +14,6 @@ pub mod filter;
 pub use damage::DamageRegion;
 pub mod image;
 /// Renderer and value animation algorithms shared by native and web hosts.
-pub use plico_motion as motion;
 pub mod paint;
 mod paint_shape;
 pub use paint_shape::{ContinuousBox, PaintShape, PrimitiveShape, RecordedPathMetadata};

@@ -1,5 +1,5 @@
 //! Demo values reuse the framework's finite tweens and injected time.
-use plico_motion::{Animated, Easing};
+use plico::{Animated, Easing};
 use std::time::Duration;
 
 /// Sidebar width at rest, expanded.

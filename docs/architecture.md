@@ -154,7 +154,7 @@ Bevy 是宿主集成目标，不强制把所有 Plico 控件映射成 bevy_ui En
 
 ## 内置后端的维护方向
 
-renderer/shell 及所需 Rust 依赖已复制到本仓库，目前位于 crates/plico-renderer、plico-shell、plico-motion 等 crate，不把外部 Wabou API 当作不可改变的边界。可以针对 Plico 调整测量缓存、场景片段复用、增量 paint、资源生命周期与嵌入呈现。本地 crate 已统一改为 Plico 名称，来源清单仍保留原上游名称；应按具体问题逐步重构，不一次重写已成熟的文字和平台实现。来源与许可见 backend/README.md。
+renderer/shell 及所需 Rust 依赖已复制到本仓库，目前位于 crates/plico-renderer、plico-shell 等 crate，不把外部 Wabou API 当作不可改变的边界。可以针对 Plico 调整测量缓存、场景片段复用、增量 paint、资源生命周期与嵌入呈现。本地 crate 已统一改为 Plico 名称，来源清单仍保留原上游名称；应按具体问题逐步重构，不一次重写已成熟的文字和平台实现。来源与许可见 backend/README.md。
 
 ## 开发主线
 

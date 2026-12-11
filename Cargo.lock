@@ -715,7 +715,6 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-example-icons",
- "plico-motion",
  "plico-renderer",
  "plico-shell",
  "plico-tree",
@@ -3918,7 +3917,6 @@ dependencies = [
  "plico-game",
  "plico-i18n",
  "plico-markdown",
- "plico-motion",
  "plico-netimage",
  "plico-node-editor",
  "plico-permissionflow",
@@ -8329,16 +8327,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "plico-motion"
-version = "0.8.1"
-dependencies = [
- "plico",
- "serde",
- "serde_json",
- "slotmap",
-]
-
-[[package]]
 name = "plico-native"
 version = "0.8.1"
 dependencies = [
@@ -8480,7 +8468,6 @@ dependencies = [
  "parley 0.12.0",
  "peniko",
  "plico",
- "plico-motion",
  "plico-platform",
  "png 0.18.1",
  "portable-atomic",
@@ -8615,7 +8602,6 @@ dependencies = [
  "peniko",
  "plico",
  "plico-macros",
- "plico-motion",
  "plico-renderer",
  "rmp-serde",
  "rustc-hash 2.1.3",

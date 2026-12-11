@@ -6,8 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use kurbo::{Affine, Rect as KurboRect};
-use plico::SpringOptions;
-use plico_motion::Animated;
+use plico::{Animated, SpringOptions};
 use plico_renderer::{
     GestureEvent, GesturePhase, PointerButton, PointerPhase, PointerType, SemanticNode,
     SemanticRole, UiEvent, platform::event::PointerId,

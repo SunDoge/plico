@@ -121,7 +121,7 @@ Gallery 的组件脚本测试使用可选的 Bun/N-API 测试包，复用 Rust �
 `animate_to`、`spring`、`jump`、`velocity`、`settled` 和 `loop_progress`。channel 按当前
 元素、组件 scope 与 key 保存，卸载释放；curve→spring 与拖拽→spring 保留速度，支持
 delay、解析弹簧、reduced-motion 和 non-spatial 例外。Gallery sidebar、Motion spring
-与液态搜索已迁移，不再由应用保存 `plico_motion::Animated`。
+与液态搜索已迁移，不再由应用保存 `plico::Animated`。
 
 `collapsible` / `accordion` 复用同一 scalar channel 与稀疏布局尺寸反馈：展开面板先透明测量
 真实内容高度，再以 200ms ease-out 裁剪；关闭期间保留节点但禁用交互并从语义树隐藏，结束后卸载。

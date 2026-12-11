@@ -119,7 +119,7 @@ in `apps/` without it.
 | Retained UI and widgets | `plico-tree`: `TreeView`, owned builders, reconciliation and widget-local state |
 | Shared types | `plico` |
 | Runtime and desktop host | `plico-tree`, `plico-desktop` |
-| Rendering and platform integration | `plico-renderer`, `plico-shell`, `plico-motion`, `plico-native` |
+| Rendering and platform integration | `plico-renderer`, `plico-shell`, `plico-native` |
 | Alternative backends |  `plico-lvgl`, `plico-web-host` |
 | Development tools | `plico-cli`, `plico-dev`, `plico-macros` |
 | Rich content | `plico-markdown`, `plico-editor`, `plico-terminal` |

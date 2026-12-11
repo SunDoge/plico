@@ -24,8 +24,6 @@ cargoTest(
   "-p",
   "plico-macros",
   "-p",
-  "plico-motion",
-  "-p",
   "plico-audio",
   "-p",
   "plico-dev",

@@ -66,8 +66,8 @@ pub use motion::OpticalSpring;
 #[doc(hidden)]
 pub use motion::ValueChannel;
 pub use motion::{
-    Animation, CarouselMotion, ContentTransition, ContentTransitionFrame, DragBounds, DragMotion,
-    ListItemFrame, ListState, PinnedRect, SharedElementFrame, SharedElementGeometry,
+    Animated, Animation, CarouselMotion, ContentTransition, ContentTransitionFrame, DragBounds,
+    DragMotion, ListItemFrame, ListState, PinnedRect, SharedElementFrame, SharedElementGeometry,
     SharedElementMotion, SpringOptions, SpringPhysics, nearest_snap, nearest_snap_point,
 };
 pub use timeline::{

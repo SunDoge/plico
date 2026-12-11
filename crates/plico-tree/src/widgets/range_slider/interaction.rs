@@ -1,7 +1,6 @@
 use std::time::Duration;
 
-use plico::{Easing, NumericRange};
-use plico_motion::Animated;
+use plico::{Animated, Easing, NumericRange};
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
 };

@@ -102,7 +102,7 @@ Plico **不是细粒度响应式 runtime**。业务声明仍会执行视图代�
 | 保留式 UI 与控件 | `plico-tree` 提供 `TreeView`、builder、节点匹配和局部状态 |
 | 共享类型与旧声明层 | `plico` |
 | 运行时与桌面宿主 | `plico-tree`、`plico-desktop` |
-| 渲染与平台集成 | `plico-renderer`、`plico-shell`、`plico-motion`、`plico-native` |
+| 渲染与平台集成 | `plico-renderer`、`plico-shell`、`plico-native` |
 | 可选后端 | `plico-lvgl`、`plico-web-host` |
 | 开发工具 | `plico-cli`、`plico-dev`、`plico-macros` |
 | 富内容 | `plico-markdown`、`plico-editor`、`plico-terminal` |

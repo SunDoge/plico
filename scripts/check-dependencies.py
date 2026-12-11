@@ -37,10 +37,6 @@ forbidden = {
         "plico-dev", "plico-renderer", "plico-app-host",
         "plico-wgpu", "plico-shell", "plico-desktop",
     },
-    "plico-motion": {
-        "plico-dev", "plico-renderer", "plico-app-host",
-        "plico-wgpu", "plico-shell", "plico-desktop",
-    },
     "plico-dev": {
         "plico-renderer", "plico-app-host", "plico-wgpu",
         "plico-shell", "plico-desktop",

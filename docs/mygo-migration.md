@@ -38,7 +38,7 @@ Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Bun 的 GPU addo
 
 ## 运行时优化对照
 
-- 对照 MyGO retained 分支 `38d58633` 的 `startMoving`，Plico 在动画槽位记录活动状态。启动、重定向和查询活动状态直接访问槽位，采样继续按激活顺序遍历复用的列表。结束帧仍通知调用方精确目标值，提前停止仍保持列表顺序。[动画槽位](../crates/plico-motion/src/lib.rs) · [回归](../crates/plico-motion/src/lib.rs)
+- 早期运行时对照 MyGO retained 分支 `38d58633` 的 `startMoving`，在动画槽位记录活动状态。启动、重定向和查询活动状态直接访问槽位，采样继续按激活顺序遍历复用的列表。结束帧仍通知调用方精确目标值，提前停止仍保持列表顺序。动画 arena 随旧运行时退役。
 
   Release 对照固定在 Intel Core Ultra 9 285K 的同一逻辑 CPU，按 ABBA 顺序运行，每轮预热 20 帧并计时 200 帧。每帧交替重定向 43 通道的样式动画，再推进 8 ms。128 个轨道的重定向 p50 从 2.76–2.89 µs 降到 1.81–1.86 µs，2048 个从 299.26–299.29 µs 降到 45.25–46.15 µs，8192 个从 4.58–4.59 ms 降到 0.233 ms。2048 个轨道的单独采样 p50 从 23.20–23.29 µs 增到 24.97–25.51 µs。基准覆盖动画存储的重定向与采样，应用更新、场景绘制和屏幕呈现另计。可在 Git 历史 `7d578f9c` 执行 `cargo test --locked --release -p plico-motion --lib profile_bulk_style_retarget -- --ignored --nocapture` 复测。
 
