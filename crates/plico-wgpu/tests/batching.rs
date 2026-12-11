@@ -1,9 +1,5 @@
 #[path = "support/image_fixture.rs"]
 mod image_fixture;
-#[path = "support/target_fixture.rs"]
-mod target_fixture;
-use target_fixture::color_target;
-
 use image_fixture::rgba8_image;
 
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData};
@@ -15,24 +11,15 @@ fn image(rgba: [u8; 4]) -> ImageData {
 }
 
 #[test]
-#[ignore = "manual CPU command encoding benchmark with a working wgpu adapter"]
-fn profile_alternating_bitmap_bindings() {
-    profile_bitmap_bindings(false);
-}
-
-#[test]
-#[ignore = "manual CPU image preparation benchmark with a working wgpu adapter"]
-fn profile_bitmap_bindings_separated_by_fills() {
-    profile_bitmap_bindings(true);
-}
-
-fn profile_bitmap_bindings(interleaved_fills: bool) {
-    let size = [1024, 768];
-    let format = wgpu::TextureFormat::Rgba8Unorm;
+#[ignore = "requires a working wgpu adapter"]
+fn ordered_bitmap_bindings_respect_fill_and_texture_batch_boundaries() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let gpu = renderer.external_gpu_context();
-    let target = color_target(&gpu.device, "bitmap binding profile target", size, format);
-    let view = target.create_view(&Default::default());
+    for interleaved_fills in [false, true] {
+        assert_batch_boundaries(&mut renderer, interleaved_fills);
+    }
+}
+
+fn assert_batch_boundaries(renderer: &mut Renderer, interleaved_fills: bool) {
     let palette = [image([172, 22, 40, 255]), image([17, 67, 212, 255])];
     let images: Vec<_> = (0..768)
         .map(|i| {
@@ -61,34 +48,12 @@ fn profile_bitmap_bindings(interleaved_fills: bool) {
     } else {
         images.iter().map(Draw::Image).collect()
     };
-    let mut samples = Vec::new();
-    let mut preparations = Vec::new();
-    for index in 0..220 {
-        renderer
-            .render_to_view(&draws, size, [0.; 4], 0., &view, format)
-            .unwrap();
-        gpu.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
-        if index >= 20 {
-            assert_eq!(
-                renderer.batch_stats().draw_calls,
-                if interleaved_fills { 1 } else { 768 }
-            );
-            samples.push(renderer.frame_budget().encode_ms * 1_000.);
-            preparations.push(renderer.frame_budget().prepare_ms * 1_000.);
-        }
-    }
-    samples.sort_by(f64::total_cmp);
-    preparations.sort_by(f64::total_cmp);
-    eprintln!(
-        "adapter={}, encode_us p50={:.3} p95={:.3}, prepare_us p50={:.3} p95={:.3}, cache_hits={}",
-        renderer.adapter_info().name,
-        samples[100],
-        samples[190],
-        preparations[100],
-        preparations[190],
-        renderer.image_cache_stats().3,
+    renderer
+        .render_items(&draws, [1024, 768], [0.; 4], 0.)
+        .unwrap();
+    assert_eq!(
+        renderer.batch_stats().draw_calls,
+        if interleaved_fills { 1 } else { 768 }
     );
 }
 

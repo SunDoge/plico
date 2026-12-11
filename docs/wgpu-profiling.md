@@ -3102,6 +3102,8 @@ Invalid public quad/image input is still validated even when hidden.
 one reusable vector per isolated-layer depth, and glyph/image-only scenes first
 take a candidate fast path without computing bounds. Reproduction:
 
+The timing probe is available at commit `7d578f9c`.
+
 ```sh
 cargo test --locked -p plico-wgpu --lib occlusion_tests
 cargo test --locked -p plico-wgpu --test occlusion \
