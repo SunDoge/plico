@@ -337,8 +337,7 @@ impl CaptureSession {
         viewport: CaptureViewport,
     ) -> Result<(), CaptureError> {
         let (_, text) = self.context(viewport)?;
-        build_scene(source, text, viewport)?;
-        Ok(())
+        prepare_with_text(source, text, viewport)
     }
 
     fn context(
@@ -354,6 +353,14 @@ impl CaptureSession {
         }
         Ok((renderer, text))
     }
+}
+
+pub(crate) fn prepare_with_text(
+    source: &mut dyn FrameSource,
+    text: &mut TextContext,
+    viewport: CaptureViewport,
+) -> Result<(), CaptureError> {
+    build_scene(source, text, viewport).map(|_| ())
 }
 
 pub(crate) fn render_with_text(

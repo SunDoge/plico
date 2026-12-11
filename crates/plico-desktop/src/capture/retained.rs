@@ -56,12 +56,38 @@ impl CaptureSession {
     ) -> Result<CapturedFrame, CaptureError> {
         let (_, text) = self.context(options)?;
         let scene = build_scene(source, text, options)?.scene;
+        let generation = text.cache_generation();
+        self.read_retained(scene, options, source.base_color().components, generation)
+    }
+
+    pub(crate) fn render_retained_with_text(
+        &mut self,
+        source: &mut dyn FrameSource,
+        text: &mut TextContext,
+        options: CaptureViewport,
+    ) -> Result<CapturedFrame, CaptureError> {
+        let scene = build_scene(source, text, options)?.scene;
+        self.read_retained(
+            scene,
+            options,
+            source.base_color().components,
+            text.cache_generation(),
+        )
+    }
+
+    fn read_retained(
+        &mut self,
+        scene: Scene,
+        options: CaptureViewport,
+        background: [f32; 4],
+        font_generation: usize,
+    ) -> Result<CapturedFrame, CaptureError> {
         let key = CaptureKey {
             logical: options.logical,
             physical: options.physical,
             scale: options.scale,
-            background: source.base_color().components,
-            font_generation: text.cache_generation(),
+            background,
+            font_generation,
         };
         // A previous snapshot is kept only if every command has immutable inputs.
         // Equal commands can thus safely reuse pixels even across different sources.

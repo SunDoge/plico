@@ -29,6 +29,8 @@ pub enum PreviewError {
         "motion blur requires 0–64 samples and a finite shutter angle of 0–360 degrees"
     ))]
     InvalidMotionBlur,
+    #[snafu(display("recording start {start_ms} ms is after the timeline end {end_ms} ms"))]
+    RecordingStart { start_ms: u64, end_ms: u64 },
     #[snafu(display("recording output failed: {source}"))]
     RecordingIo { source: std::io::Error },
     #[snafu(display("FFmpeg recording failed with {status}"))]
@@ -53,12 +55,18 @@ pub struct PreviewScenario<S> {
     /// Advance by this duration after the last action, without sleeping.
     #[serde(default)]
     pub time_ms: u64,
+    /// Advance the recording timeline without drawing pixels before this time.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub record_from_ms: u64,
     /// Shutter sampling for offline recordings. Single-image previews use the exact requested time.
     #[serde(default)]
     pub motion_blur: MotionBlur,
 }
 fn version() -> u32 {
     1
+}
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 impl<S: Default> Default for PreviewScenario<S> {
     fn default() -> Self {
@@ -68,6 +76,7 @@ impl<S: Default> Default for PreviewScenario<S> {
             state: S::default(),
             steps: vec![],
             time_ms: 0,
+            record_from_ms: 0,
             motion_blur: MotionBlur::default(),
         }
     }

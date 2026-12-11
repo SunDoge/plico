@@ -81,13 +81,24 @@ impl MotionBlur {
     ) -> Result<CapturedFrame, PreviewError> {
         let endpoint = nominal.min(end);
         // Sample the final pose once even when the script ends between frames.
-        let earlier = self
-            .sample_offsets()
-            .map(|offset| nominal.saturating_sub(Duration::from_secs_f64(-offset / f64::from(fps))))
-            .take_while(|time| *time < endpoint);
+        let earlier = self.earlier_samples(nominal, endpoint, fps);
         self.blend_ending_at(earlier, endpoint, sums, capture)
     }
+
+    fn earlier_samples(
+        self,
+        nominal: Duration,
+        endpoint: Duration,
+        fps: u32,
+    ) -> impl Iterator<Item = Duration> {
+        self.sample_offsets()
+            .map(move |offset| {
+                nominal.saturating_sub(Duration::from_secs_f64(-offset / f64::from(fps)))
+            })
+            .take_while(move |time| *time < endpoint)
+    }
 }
+
 impl<S> PreviewScenario<S> {
     /// Record an owned-tree preview with the same timeline used by screenshots.
     pub fn record_tree_frames<V: plico_tree::TreeView>(
@@ -115,15 +126,12 @@ impl<S> PreviewScenario<S> {
         validate_fps(fps)?;
         self.motion_blur.validate()?;
         self.physical_size()?;
+        let (first_frame, last_frame, end) = self.recording_bounds(fps)?;
         let viewport = self.viewport;
-        let end_ms = self
-            .steps
-            .iter()
-            .try_fold(self.time_ms, |elapsed, step| {
-                elapsed.checked_add(step.after_ms)
-            })
-            .ok_or_else(timeline_overflow)?;
-        let last_frame = (u128::from(end_ms) * u128::from(fps)).div_ceil(1000);
+        let options = viewport.capture_options();
+        let capture_viewport = options
+            .try_into()
+            .map_err(|source| PreviewError::Capture { source })?;
         let clock = VirtualClock::default();
         let mut source = create(self.state, clock.clone());
         source.set_semantics_enabled(!self.steps.is_empty());
@@ -138,38 +146,71 @@ impl<S> PreviewScenario<S> {
         }
         let mut steps = self.steps.into_iter().peekable();
         let mut step_time_ms = 0;
+        let mut advance = |source: &mut F, text: &mut TextContext, time| {
+            while let Some(step) = steps.peek() {
+                let next = step_time_ms + step.after_ms;
+                let action_time = Duration::from_millis(next);
+                if action_time > time {
+                    break;
+                }
+                clock.set(action_time).map_err(clock_error)?;
+                let step = steps.next().unwrap();
+                apply_step(source, text, viewport, &step.command)?;
+                step_time_ms = next;
+            }
+            clock.set(time).map_err(clock_error)
+        };
         let mut sums = Vec::new();
         for index in 0..=last_frame {
             let ns = index * 1_000_000_000 / u128::from(fps);
             let timestamp = Duration::new((ns / 1_000_000_000) as u64, (ns % 1_000_000_000) as u32);
-            let end = Duration::from_millis(end_ms);
+            if index < first_frame {
+                // Replay the same virtual samples as an uncropped recording.
+                // Scene construction drives retained paint-time animations.
+                let samples = self
+                    .motion_blur
+                    .earlier_samples(timestamp, timestamp, fps)
+                    .chain(std::iter::once(timestamp));
+                for time in samples {
+                    advance(&mut source, &mut text, time)?;
+                    crate::capture::prepare_with_text(&mut source, &mut text, capture_viewport)
+                        .map_err(|source| PreviewError::Capture { source })?;
+                }
+                continue;
+            }
             let image = self
                 .motion_blur
                 .expose(timestamp, end, fps, &mut sums, |time| {
-                    while let Some(step) = steps.peek() {
-                        let next = step_time_ms + step.after_ms;
-                        let action_time = Duration::from_millis(next);
-                        if action_time > time {
-                            break;
-                        }
-                        clock.set(action_time).map_err(clock_error)?;
-                        let step = steps.next().unwrap();
-                        apply_step(&mut source, &mut text, viewport, &step.command)?;
-                        step_time_ms = next;
-                    }
-                    clock.set(time).map_err(clock_error)?;
-                    let (image, _) = crate::capture::render_with_text(
-                        &mut source,
-                        renderer,
-                        &mut text,
-                        viewport.capture_options(),
-                    )
-                    .map_err(|source| PreviewError::Capture { source })?;
-                    Ok(image)
+                    advance(&mut source, &mut text, time)?;
+                    session
+                        .render_retained_with_text(&mut source, &mut text, capture_viewport)
+                        .map_err(|source| PreviewError::Capture { source })
                 })?;
             emit(timestamp.min(end), image)?;
         }
         Ok(())
+    }
+
+    fn recording_bounds(&self, fps: u32) -> Result<(u128, u128, Duration), PreviewError> {
+        let end_ms = self
+            .steps
+            .iter()
+            .try_fold(self.time_ms, |elapsed, step| {
+                elapsed.checked_add(step.after_ms)
+            })
+            .ok_or_else(timeline_overflow)?;
+        if self.record_from_ms > end_ms {
+            return Err(PreviewError::RecordingStart {
+                start_ms: self.record_from_ms,
+                end_ms,
+            });
+        }
+        let frame_at = |ms| (u128::from(ms) * u128::from(fps)).div_ceil(1000);
+        Ok((
+            frame_at(self.record_from_ms),
+            frame_at(end_ms),
+            Duration::from_millis(end_ms),
+        ))
     }
 
     /// Encode an owned-tree preview with the installed FFmpeg.
@@ -196,6 +237,7 @@ impl<S> PreviewScenario<S> {
         validate_fps(fps)?;
         self.motion_blur.validate()?;
         let (width, height) = self.physical_size()?;
+        self.recording_bounds(fps)?;
         let output = output.as_ref();
         let directory = output
             .parent()
