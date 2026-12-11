@@ -25,6 +25,7 @@ mod choice;
 mod color_picker;
 mod command_palette;
 pub use command_palette::{CommandItem, CommandPalette, command_palette};
+mod branch_disclosure;
 pub(crate) mod context_menu;
 pub mod data;
 mod data_table;

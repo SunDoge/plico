@@ -32,3 +32,21 @@ test("the indentation of a tree row selects the item", () => {
   expect(ui.control(file).selected).toBe(true);
   expect(ui.control(file).focused).toBe(true);
 });
+
+for (const slug of ["outline", "outline-table"]) {
+  test(`${slug} consumes disclosure actions without selecting the branch`, () => {
+    const ui = mountRetainedPreview(slug);
+    const folder = target("treeitem", "src");
+    const file = target("treeitem", "lib.rs");
+    const point = centerOf(ui.control(target("button", "Collapse")));
+    ui.pressAt(...point);
+    expect(ui.control(folder).expanded).toBe(true);
+    ui.releaseAt(...point);
+    expect(ui.control(folder).expanded).toBe(false);
+    expect(ui.control(folder).selected).toBe(false);
+    expect(ui.visible(file)).toBe(false);
+    ui.clickAt(...centerOf(ui.control(target("button", "Expand"))));
+    expect(ui.control(folder).expanded).toBe(true);
+    expect(ui.visible(file)).toBe(true);
+  });
+}

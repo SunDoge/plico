@@ -12,10 +12,12 @@ use plico::{
 };
 use plico_renderer::{KeyPhase, PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 
+use super::branch_disclosure::{Disclosure, Target};
+
 use crate::{
-    AccessCx, Align, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, Justify, Key,
-    LayoutCx, Length, NodeId, Size, Ui, Widget, WidgetSpec,
-    style::{BoxStyle, FlexDirection},
+    AccessCx, Align, Color, DirtyFlags, EventCx, EventResult, Key, Length, NodeId, Ui, Widget,
+    WidgetSpec,
+    style::BoxStyle,
     widgets::{Flex, column, icon, row, scroll, text},
 };
 
@@ -52,7 +54,7 @@ enum CollectionKey {
 }
 
 #[derive(Default)]
-struct CollectionController {
+pub(super) struct CollectionController {
     actions: Vec<CollectionAction>,
     row_heights: Vec<f32>,
     body_height: f32,
@@ -64,6 +66,10 @@ struct CollectionController {
 }
 
 impl CollectionController {
+    pub(super) fn toggle_disclosure(&mut self, index: usize) {
+        self.actions.push(CollectionAction::ToggleDisclosure(index));
+    }
+
     fn set_body(&mut self, height: f32, count: usize) {
         self.body_height = height;
         if self.row_heights.len() < count {
@@ -406,117 +412,6 @@ impl WidgetSpec for CollectionRowSpec {
     }
 }
 
-struct RowDisclosureWidget {
-    owner: NodeId,
-    index: usize,
-    label: String,
-    size: f32,
-    pressed: bool,
-    controller: Rc<RefCell<CollectionController>>,
-    taffy_layout: super::flex::TaffyLayout,
-}
-
-impl Widget for RowDisclosureWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        BoxStyle {
-            width: Length::Px(self.size),
-            height: Length::Px(self.size),
-            shrink: 0.,
-            align: Some(Align::Center),
-            justify: Some(Justify::Center),
-            ..BoxStyle::default()
-        }
-        .to_taffy_flex(FlexDirection::Row)
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let root_style = self.taffy_style();
-        self.taffy_layout.run(root_style, cx, constraints)
-    }
-
-    crate::widget::impl_paint_children!();
-
-    fn interactive(&self) -> bool {
-        true
-    }
-
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        let UiEvent::Pointer(ev) = event else {
-            return EventResult::IGNORED;
-        };
-        match ev.phase {
-            PointerPhase::Down if ev.button == Some(PointerButton::Primary) => {
-                self.pressed = true;
-                cx.focus_node(self.owner);
-                EventResult::HANDLED
-            }
-            PointerPhase::Up if self.pressed && ev.button == Some(PointerButton::Primary) => {
-                self.pressed = false;
-                if cx.rect().contains((ev.position.x, ev.position.y)) {
-                    self.controller
-                        .borrow_mut()
-                        .actions
-                        .push(CollectionAction::ToggleDisclosure(self.index));
-                    return EventResult::REBUILD;
-                }
-                EventResult::HANDLED
-            }
-            PointerPhase::Cancel => {
-                self.pressed = false;
-                EventResult::IGNORED
-            }
-            _ => EventResult::IGNORED,
-        }
-    }
-
-    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Button;
-        node.label = Some(self.label.clone());
-    }
-
-    crate::impl_widget_any!();
-}
-
-struct RowDisclosureSpec {
-    owner: NodeId,
-    index: usize,
-    label: &'static str,
-    size: f32,
-    controller: Rc<RefCell<CollectionController>>,
-}
-
-impl WidgetSpec for RowDisclosureSpec {
-    type Widget = RowDisclosureWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            RowDisclosureWidget {
-                owner: self.owner,
-                index: self.index,
-                label: self.label.to_owned(),
-                size: self.size,
-                pressed: false,
-                controller: self.controller,
-                taffy_layout: super::flex::TaffyLayout::default(),
-            },
-            (),
-        )
-    }
-
-    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        widget.owner = self.owner;
-        widget.index = self.index;
-        widget.controller = self.controller;
-        if widget.label != self.label {
-            self.label.clone_into(&mut widget.label);
-            dirty |= DirtyFlags::ACCESS;
-        }
-        (dirty, ())
-    }
-}
-
 #[expect(
     clippy::too_many_arguments,
     reason = "Shared collection behavior takes each row operation explicitly"
@@ -744,12 +639,14 @@ fn row_disclosure(
 ) {
     if let Some(open) = expanded {
         ui.container(
-            RowDisclosureSpec {
+            Disclosure {
                 owner,
-                index,
                 label: if open { "Collapse" } else { "Expand" },
                 size: 16.,
-                controller: Rc::clone(controller),
+                target: Target::Collection {
+                    controller: Rc::clone(controller),
+                    index,
+                },
             },
             |ui| {
                 icon(if open {
