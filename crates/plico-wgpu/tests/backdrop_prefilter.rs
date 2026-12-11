@@ -1,5 +1,5 @@
 use crate::render_fixture::{render_full, render_incremental, renderer_pair};
-use crate::scene_fixture::fill_rect;
+use crate::scene_fixture::{BACKDROP_BLUR as BLUR, fill_rect, shader_scene};
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
@@ -18,11 +18,16 @@ fn effect(
         .unwrap()
         .with_backdrop_prefilter(prefilter.then_some(values.first().copied().unwrap_or(128.)))
         .unwrap();
-    let mut paint = plico_renderer::widget::PaintContext::new(width, height, scale, text);
-    paint.draw_shader_effect(ShaderEffectId::new(), source, 0., values.to_vec().into());
-    paint.finish()
+    shader_scene(
+        text,
+        ShaderEffectId::new(),
+        source,
+        [width, height],
+        scale,
+        0.,
+        values,
+    )
 }
-const BLUR: &str = "fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_blur(uv,plico.values[0].x*plico.resolution_time_scale.w); }";
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]

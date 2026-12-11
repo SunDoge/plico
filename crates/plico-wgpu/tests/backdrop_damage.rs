@@ -1,6 +1,7 @@
 use crate::render_fixture::{
     assert_pixels_within, backdrop_comparison, render_on_white, renderer_pair,
 };
+use crate::scene_fixture::{BACKDROP_BLUR, fixed_liquid_glass, shader_scene};
 use crate::target_fixture::color_target;
 
 use kurbo::{Affine, Rect};
@@ -10,16 +11,28 @@ use plico_wgpu::Renderer;
 
 fn pane(text: &mut TextContext, id: ShaderEffectId, rect: Rect, scale: f64, time: f32) -> Scene {
     let source=ShaderEffectSource::with_backdrop("fn plico_effect(uv:vec2f)->vec4f { let c=plico_backdrop_blur(uv,3.*plico.resolution_time_scale.w); return vec4f(c.rgb*vec3f(0.8,0.9,1.),c.a); }",true).unwrap().with_backdrop_prefilter(Some(3.)).unwrap();
-    let mut paint = plico_renderer::widget::PaintContext::new(
-        rect.width() as f32,
-        rect.height() as f32,
-        scale,
-        text,
-    );
-    paint.draw_shader_effect(id, source, time, Vec::<f32>::new().into());
+    place_shader(text, id, source, rect, scale, time, &[])
+}
+fn place_shader(
+    text: &mut TextContext,
+    id: ShaderEffectId,
+    source: ShaderEffectSource,
+    rect: Rect,
+    scale: f64,
+    time: f32,
+    values: &[f32],
+) -> Scene {
     let mut scene = Scene::new();
     scene.append_scene(
-        paint.finish(),
+        shader_scene(
+            text,
+            id,
+            source,
+            [rect.width() as f32, rect.height() as f32],
+            scale,
+            time,
+            values,
+        ),
         Affine::scale(scale) * Affine::translate((rect.x0, rect.y0)),
     );
     scene
@@ -533,20 +546,11 @@ fn blur_surface(
     scale: f64,
     sigma: f32,
 ) -> Scene {
-    let source=ShaderEffectSource::with_backdrop("fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_blur(uv,plico.values[0].x*plico.resolution_time_scale.w); }",true).unwrap().with_backdrop_prefilter(Some(sigma)).unwrap();
-    let mut paint = plico_renderer::widget::PaintContext::new(
-        rect.width() as f32,
-        rect.height() as f32,
-        scale,
-        text,
-    );
-    paint.draw_shader_effect(id, source, 0., vec![sigma].into());
-    let mut scene = Scene::new();
-    scene.append_scene(
-        paint.finish(),
-        Affine::scale(scale) * Affine::translate((rect.x0, rect.y0)),
-    );
-    scene
+    let source = ShaderEffectSource::with_backdrop(BACKDROP_BLUR, true)
+        .unwrap()
+        .with_backdrop_prefilter(Some(sigma))
+        .unwrap();
+    place_shader(text, id, source, rect, scale, 0., &[sigma])
 }
 #[test]
 #[ignore = "requires a working wgpu adapter"]
@@ -822,12 +826,7 @@ fn retained_liquid_glass_foreground_reuses_its_snapshot() {
     );
     let view = target.create_view(&Default::default());
     let mut text = TextContext::new();
-    let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
-        .unwrap()
-        .with_backdrop_prefilter(Some(10.))
-        .unwrap()
-        .with_builtin(Some(plico::ShaderBuiltin::LiquidGlass))
-        .unwrap();
+    let source = fixed_liquid_glass();
     let mut paint = plico_renderer::widget::PaintContext::new(1180., 640., 1., &mut text);
     paint.draw_shader_effect(ShaderEffectId::new(), source, 0., Vec::new().into());
     let mut base = Scene::new();

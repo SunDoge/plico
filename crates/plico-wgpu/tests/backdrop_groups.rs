@@ -1,14 +1,11 @@
 use crate::render_fixture::{render_full, render_incremental, renderer_pair};
-use crate::scene_fixture::backdrop_copy;
+use crate::scene_fixture::{backdrop_copy, shader_scene};
 use kurbo::{Affine, Rect};
 use peniko::{BlendMode, Color, Fill};
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
 fn effect(text: &mut TextContext, id: ShaderEffectId) -> Scene {
-    let source = backdrop_copy();
-    let mut cx = plico_renderer::widget::PaintContext::new(40., 40., 1., text);
-    cx.draw_shader_effect(id, source, 0., Vec::<f32>::new().into());
-    cx.finish()
+    shader_scene(text, id, backdrop_copy(), [40., 40.], 1., 0., &[])
 }
 fn fill(scene: &mut Scene, rect: Rect, color: Color) {
     scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
@@ -73,9 +70,7 @@ fn grouped_effect_and_foreground_crossfade_together_and_release_contexts() {
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     let source=ShaderEffectSource::with_backdrop("fn plico_effect(uv:vec2f)->vec4f {let c=plico_backdrop_at(uv);return vec4f(c.b,c.r,c.g,c.a);}",true).unwrap();
-    let mut cx = plico_renderer::widget::PaintContext::new(40., 40., 1., &mut text);
-    cx.draw_shader_effect(id, source, 0., Vec::<f32>::new().into());
-    let effect = cx.finish();
+    let effect = shader_scene(&mut text, id, source, [40., 40.], 1., 0., &[]);
     let base = || {
         let mut s = Scene::new();
         fill(
@@ -185,9 +180,7 @@ fn small_backdrop_group_replays_its_input_alongside_unrelated_damage() {
         "fn plico_effect(uv:vec2f)->vec4f { let c = plico_backdrop_at(uv); return vec4f(c.bgr,c.a); }",
         true,
     ).unwrap();
-    let mut cx = plico_renderer::widget::PaintContext::new(40., 40., 1., &mut text);
-    cx.draw_shader_effect(id, source, 0., Vec::<f32>::new().into());
-    let effect = cx.finish();
+    let effect = shader_scene(&mut text, id, source, [40., 40.], 1., 0., &[]);
     for i in 0..6 {
         let mut scene = Scene::new();
         fill(

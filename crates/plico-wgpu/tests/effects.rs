@@ -7,12 +7,28 @@ use crate::render_fixture::{
 
 use crate::target_fixture::color_target;
 
-use crate::scene_fixture::{backdrop_copy, clip_rect, fill_rect};
+use crate::scene_fixture::{backdrop_copy, clip_rect, fill_rect, fixed_liquid_glass, shader_scene};
+use kurbo::{Affine, Rect};
 use plico::{ShaderAsset, VirtualClock};
-use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_renderer::{FrameSource, Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_tree::prelude::*;
 use plico_wgpu::Renderer;
 use std::time::Duration;
+fn fixed_glass_values() -> [f32; 20] {
+    let mut values = [0.; 20];
+    values[0] = 18.;
+    values[1] = 0.42;
+    values[4] = 1.6;
+    values[5] = 1.;
+    values[6] = 0.35;
+    values[7] = 36.;
+    values[8..11].copy_from_slice(&[0.98, 0.99, 1.]);
+    values[12] = 1.;
+    values[13] = 1.;
+    values[14] = 0.5;
+    values
+}
+
 static EFFECT: ShaderAsset = ShaderAsset::new(
     r#"
 fn plico_effect(_uv:vec2f)->vec4f {
@@ -156,18 +172,15 @@ fn public_effect_api_uses_virtual_time_pause_values_and_last_valid_source() {
 
 fn effect_scene(
     text: &mut TextContext,
-    source: plico_renderer::ShaderEffectSource,
-    id: plico_renderer::ShaderEffectId,
+    source: ShaderEffectSource,
+    id: ShaderEffectId,
     values: &[f32],
 ) -> Scene {
-    let mut paint = plico_renderer::widget::PaintContext::new(16., 16., 1., text);
-    paint.draw_shader_effect(id, source, 0., values.to_vec().into());
-    paint.finish()
+    shader_scene(text, id, source, [16., 16.], 1., 0., values)
 }
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn shader_versions_in_one_snapshot_keep_distinct_uniforms_and_premultiplied_outputs() {
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let source = ShaderEffectSource::new(
         "fn plico_effect(_uv:vec2f)->vec4f {return vec4f(plico.values[0].x,0.,0.,0.5);}",
     )
@@ -198,7 +211,6 @@ fn shader_versions_in_one_snapshot_keep_distinct_uniforms_and_premultiplied_outp
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn device_pipeline_rejection_is_reported_and_the_next_valid_effect_recovers() {
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let invalid = ShaderEffectSource::new_module(
         r#"
     struct VertexOutput { @builtin(position) position: vec4f, @location(0) uv: vec2f };
@@ -237,8 +249,7 @@ fn device_pipeline_rejection_is_reported_and_the_next_valid_effect_recovers() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn effects_compose_through_nonrectangular_clip_and_isolated_opacity() {
-    use kurbo::{Affine, Circle};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
+    use kurbo::Circle;
     let source =
         ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,0.,1.,1.);}")
             .unwrap();
@@ -269,9 +280,7 @@ fn effects_compose_through_nonrectangular_clip_and_isolated_opacity() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
-    use kurbo::Affine;
     use peniko::Color;
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let source =
         ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,1.,0.,1.);}")
             .unwrap();
@@ -309,7 +318,6 @@ fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn frame_preflight_skips_resources_and_shader_failure_recovers() {
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     use plico_wgpu::Error;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut good = Scene::new();
@@ -485,9 +493,7 @@ struct U { size: vec2f, time: f32, progress: f32, color: vec3f, alpha: f32 };
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
-    use kurbo::Affine;
     use peniko::{Color, Gradient};
-    use plico_renderer::ShaderEffectId;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
@@ -514,9 +520,7 @@ fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_subregion_uses_local_coordinates() {
-    use kurbo::Affine;
     use peniko::{Color, Gradient};
-    use plico_renderer::ShaderEffectId;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
@@ -538,9 +542,7 @@ fn backdrop_subregion_uses_local_coordinates() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn builtin_liquid_glass_renders_a_local_pane() {
-    use kurbo::Affine;
     use peniko::Color;
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut scene = Scene::new();
@@ -570,7 +572,6 @@ fn builtin_liquid_glass_renders_a_local_pane() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
-    use kurbo::Affine;
     use peniko::Gradient;
 
     struct Pane {
@@ -693,9 +694,6 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn capsule_mask_matches_the_webgl_reference_at_fractional_scale() {
-    use kurbo::Affine;
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
-
     let (helpers, _) = plico_renderer::shader::LIQUID_GLASS_WGSL
         .split_once("fn plico_effect(")
         .unwrap();
@@ -731,15 +729,8 @@ fn capsule_mask_matches_the_webgl_reference_at_fractional_scale() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
-    use kurbo::{Affine, Rect};
     use peniko::{Color, Fill};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
-    let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
-        .unwrap()
-        .with_backdrop_prefilter(Some(10.))
-        .unwrap()
-        .with_builtin(Some(plico::ShaderBuiltin::LiquidGlass))
-        .unwrap();
+    let source = fixed_liquid_glass();
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     for x in 0..320 {
@@ -755,20 +746,17 @@ fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
             &Rect::new(f64::from(x), 0., f64::from(x + 1), 220.),
         );
     }
-    let mut values = vec![0.; 20];
-    values[0] = 18.;
-    values[1] = 0.42;
-    values[4] = 1.6;
-    values[5] = 1.;
-    values[6] = 0.35;
-    values[7] = 36.;
-    values[8..11].copy_from_slice(&[0.98, 0.99, 1.]);
-    values[12] = 1.;
-    values[13] = 1.;
-    values[14] = 0.5;
-    let mut paint = plico_renderer::widget::PaintContext::new(300., 200., 1., &mut text);
-    paint.draw_shader_effect(ShaderEffectId::new(), source, 0., values.into());
-    scene.append_scene(paint.finish(), Affine::translate((10., 10.)));
+    let values = fixed_glass_values();
+    let pane = shader_scene(
+        &mut text,
+        ShaderEffectId::new(),
+        source,
+        [300., 200.],
+        1.,
+        0.,
+        &values,
+    );
+    scene.append_scene(pane, Affine::translate((10., 10.)));
 
     let mut fast = pollster::block_on(Renderer::new()).unwrap();
     let mut generic = pollster::block_on(Renderer::new()).unwrap();
@@ -815,15 +803,8 @@ fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
-    use kurbo::{Affine, Rect};
     use peniko::{Color, Fill};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
-    let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
-        .unwrap()
-        .with_backdrop_prefilter(Some(10.))
-        .unwrap()
-        .with_builtin(Some(plico::ShaderBuiltin::LiquidGlass))
-        .unwrap();
+    let source = fixed_liquid_glass();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     let mut incremental = pollster::block_on(Renderer::new()).unwrap();
@@ -916,16 +897,9 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
-    use kurbo::{Affine, Rect};
     use peniko::{Color, Fill};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
 
-    let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
-        .unwrap()
-        .with_backdrop_prefilter(Some(10.))
-        .unwrap()
-        .with_builtin(Some(plico::ShaderBuiltin::LiquidGlass))
-        .unwrap();
+    let source = fixed_liquid_glass();
     let mut text = TextContext::new();
     let ids = [ShaderEffectId::new(), ShaderEffectId::new()];
     let mut incremental = pollster::block_on(Renderer::new()).unwrap();
@@ -970,9 +944,7 @@ fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn liquid_glass_bends_straight_edges_along_their_surface_normal() {
-    use kurbo::Affine;
     use peniko::{Color, Gradient};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
@@ -1018,9 +990,7 @@ fn liquid_glass_bends_straight_edges_along_their_surface_normal() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
-    use kurbo::Affine;
     use peniko::Color;
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
@@ -1077,9 +1047,7 @@ fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_markers_survive_recursive_opacity_layers() {
-    use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let copy = backdrop_copy();
     let blue = ShaderEffectSource::with_backdrop(
         "fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,0.,1.,1.);}",
@@ -1141,9 +1109,7 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
-    use kurbo::Affine;
     use peniko::Color;
-    use plico_renderer::ShaderEffectId;
     let copy = backdrop_copy();
     let mut text = TextContext::new();
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
@@ -1199,9 +1165,7 @@ fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
-    use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color};
-    use plico_renderer::ShaderEffectId;
     let copy = backdrop_copy();
     let mut text = TextContext::new();
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
@@ -1234,9 +1198,7 @@ fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
-    use kurbo::{Affine, Rect};
     use peniko::BlendMode;
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let glass =
         ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true).unwrap();
     let mut text = TextContext::new();
@@ -1269,9 +1231,8 @@ fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
-    use kurbo::{Affine, Rect, RoundedRect};
+    use kurbo::RoundedRect;
     use peniko::{BlendMode, Color, Fill};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let source = ShaderEffectSource::with_backdrop(
         "fn plico_effect(_uv:vec2f)->vec4f { return vec4f(0.,0.,1.,1.); }",
         true,
@@ -1347,9 +1308,7 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside_target() {
-    use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color, Fill};
-    use plico_renderer::ShaderEffectId;
     let copy = backdrop_copy();
     let mut text = TextContext::new();
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
@@ -1393,27 +1352,10 @@ fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn fixed_gaussians_batch_only_independent_painter_prefixes() {
-    use kurbo::{Affine, Rect};
     use peniko::{Color, Fill};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
 
-    let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
-        .unwrap()
-        .with_backdrop_prefilter(Some(10.))
-        .unwrap()
-        .with_builtin(Some(plico::ShaderBuiltin::LiquidGlass))
-        .unwrap();
-    let mut values = vec![0.; 20];
-    values[0] = 18.;
-    values[1] = 0.42;
-    values[4] = 1.6;
-    values[5] = 1.;
-    values[6] = 0.35;
-    values[7] = 36.;
-    values[8..11].copy_from_slice(&[0.98, 0.99, 1.]);
-    values[12] = 1.;
-    values[13] = 1.;
-    values[14] = 0.5;
+    let source = fixed_liquid_glass();
+    let values = fixed_glass_values();
     let mut text = TextContext::new();
     let (mut batched, mut separate) = backdrop_comparison();
     let size = [400, 180];
@@ -1442,9 +1384,16 @@ fn fixed_gaussians_batch_only_independent_painter_prefixes() {
                     Color::WHITE,
                 );
             }
-            let mut pane = plico_renderer::widget::PaintContext::new(width, 120., 1., &mut text);
-            pane.draw_shader_effect(id, source.clone(), time, values.clone().into());
-            scene.append_scene(pane.finish(), Affine::translate((x, 30.)));
+            let pane = shader_scene(
+                &mut text,
+                id,
+                source.clone(),
+                [width, 120.],
+                1.,
+                time,
+                &values,
+            );
+            scene.append_scene(pane, Affine::translate((x, 30.)));
         }
         scene
     };
