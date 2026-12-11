@@ -1,6 +1,6 @@
 #![cfg(all(feature = "wgpu", target_os = "linux"))]
 use plico_desktop::{CaptureOptions, CaptureSession, PreviewScenario, capture};
-use plico_renderer::{FrameSource, TextContext, layout::PlacedNode};
+use plico_renderer::{FrameSource, TextContext};
 use plico_tree::prelude::{TreeSource, TreeView, Ui, button, column, hosted, text};
 use std::{
     cell::{Cell, RefCell},
@@ -57,15 +57,12 @@ fn wgpu_preview_replays_seeded_actions_and_virtual_clock_repeatably() {
 }
 struct Empty;
 impl FrameSource for Empty {
-    fn build_frame(&mut self, _: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
-        Vec::new()
-    }
     // This fixture tests the renderer clear itself; the default FrameSource
     // painter also emits a background rectangle, so intentionally emit no scene.
     fn paint_scene(
         &mut self,
         _: &mut plico_renderer::Scene,
-        _: &[PlacedNode],
+
         _: &mut TextContext,
         _: (u32, u32),
         _: f64,
@@ -340,7 +337,9 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
         // scroll inputs so the reference cannot reuse the updated fragments.
         let mut reference = source(selected, color);
         let mut reference_text = TextContext::new();
-        reference.build_frame(&mut reference_text, size.0, size.1);
+        reference
+            .prepare_layout(&mut reference_text, size.0, size.1)
+            .unwrap();
         for &(_, _, delta) in &patches[..=index] {
             scroll_pair(&mut reference, delta);
         }

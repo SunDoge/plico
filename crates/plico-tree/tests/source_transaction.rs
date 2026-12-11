@@ -64,7 +64,7 @@ fn duplicate_keys_preserve_the_published_frame_and_retry_until_repaired() {
         assert_eq!(source.semantics(), good_semantics);
     }
     assert_eq!(source.view().calls, 3);
-    assert!(source.try_build_frame(&mut text, 400, 300).is_err());
+    assert!(source.prepare_layout(&mut text, 400, 300).is_err());
     assert!(source.prepare_for_event(&mut text).is_err());
     let target = good_semantics
         .node_by_role(SemanticRole::Button, "Box", None)

@@ -11,14 +11,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     struct Background;
     impl FrameSource for Background {
-        fn build_frame(
-            &mut self,
-            _: &mut TextContext,
-            _: u32,
-            _: u32,
-        ) -> Vec<plico_renderer::layout::PlacedNode> {
-            Vec::new()
-        }
         fn base_color(&self) -> Color {
             Color::from_rgb8(32, 36, 44)
         }

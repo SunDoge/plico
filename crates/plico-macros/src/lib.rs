@@ -85,16 +85,6 @@ fn parse_declaration(
     Ok((function, ui))
 }
 
-/// Derive Kind classification from per-variant `#[kind(...)]` annotations.
-///
-/// One annotation site per variant generates `family`, `interactive` and
-/// `leaf`, so adding a kind cannot silently miss a classification function.
-/// See `kind.rs` for the annotation grammar.
-#[proc_macro_derive(KindClass, attributes(kind))]
-pub fn kind_class(input: TokenStream) -> TokenStream {
-    kind::expand_derive(input)
-}
-
 /// Derive field-level invalidation channels for retained-style structs.
 ///
 /// Annotate fields with `#[invalidates(CHANNEL, ...)]`; the derive generates
@@ -106,7 +96,6 @@ pub fn invalidate_channels(input: TokenStream) -> TokenStream {
 }
 
 mod invalidates;
-mod kind;
 
 /// Generate ALL, id, label, optional SVG icon and from_id for a fieldless route enum.
 /// Variant metadata: #[route(id = "home", label = "Home", icon = icons::HOME)].

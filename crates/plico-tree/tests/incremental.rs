@@ -404,8 +404,8 @@ fn old_scene_survives_event_geometry_preparation_and_subsequent_paint() {
     assert_eq!(row.bounds[2] - row.bounds[0], 200.);
     assert_eq!(scene.flattened(), flat);
 
-    let exported = source.build_frame(&mut text, 800, 30_000);
-    assert!(exported.is_empty());
+    source.prepare_layout(&mut text, 800, 30_000).unwrap();
+    assert_eq!(scene.flattened(), flat);
     source
         .render_frame(&mut scene, &mut text, (800, 30_000), 1.)
         .unwrap();

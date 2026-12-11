@@ -44,7 +44,7 @@ fn run() -> Result<(), Error> {
     let mut source = TreeSource::new(app);
     let mut tcx = TextContext::new();
     let mut scene = Scene::new();
-    source.build_frame(&mut tcx, options.width, 526);
+    source.prepare_layout(&mut tcx, options.width, 526).unwrap();
     source.paint_scene(&mut scene, &mut tcx, (options.width, 526), 1.);
     let out = options.out.to_str().ok_or(Error::Input {
         message: "output must be UTF-8".to_owned(),

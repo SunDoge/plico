@@ -1,7 +1,6 @@
 use super::*;
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
-use plico_renderer::layout::PlacedNode;
 
 struct Fixture {
     scene: Scene,
@@ -22,21 +21,19 @@ impl Default for Fixture {
 }
 
 impl FrameSource for Fixture {
-    fn build_frame(&mut self, text: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
+    fn prepare_layout(
+        &mut self,
+        text: &mut TextContext,
+        _: u32,
+        _: u32,
+    ) -> Result<(), plico_renderer::FrameSourceError> {
         self.declarations += 1;
         if let Some(bytes) = self.font.take() {
             text.load_font(bytes);
         }
-        Vec::new()
+        Ok(())
     }
-    fn paint_scene(
-        &mut self,
-        out: &mut Scene,
-        _: &[PlacedNode],
-        _: &mut TextContext,
-        _: (u32, u32),
-        _: f64,
-    ) {
+    fn paint_scene(&mut self, out: &mut Scene, _: &mut TextContext, _: (u32, u32), _: f64) {
         *out = self.scene.clone();
     }
     fn base_color(&self) -> Color {

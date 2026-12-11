@@ -5,7 +5,6 @@ use plico_renderer::{
     EffectCompletion, EffectRequest, EventResponse, FrameSource, FrameSourceError, ImeState,
     KeyEvent, Modifiers, Point as RendererPoint, PointerButton, PointerEvent, PointerPhase,
     PointerProperties, Scene, SemanticAction, SemanticSnapshot, TextContext, UiEvent, WakeCallback,
-    layout::PlacedNode,
     platform::{EmbeddedViewFocus, EmbeddedViewPlacement},
 };
 use std::{ops::Range, sync::Arc, time::Duration};
@@ -540,16 +539,12 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         Ok(())
     }
 
-    fn build_frame(&mut self, tcx: &mut TextContext, width: u32, height: u32) -> Vec<PlacedNode> {
-        self.try_build_frame(tcx, width, height).unwrap_or_default()
-    }
-
-    fn try_build_frame(
+    fn prepare_layout(
         &mut self,
         tcx: &mut TextContext,
         width: u32,
         height: u32,
-    ) -> Result<Vec<PlacedNode>, FrameSourceError> {
+    ) -> Result<(), FrameSourceError> {
         self.sync_clock_and_viewport(Size::new(width as f32, height as f32));
         if !self.initialized || self.tree.needs_rebuild {
             self.settle()?;
@@ -561,7 +556,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         } else {
             self.last_semantics = None;
         }
-        Ok(Vec::new())
+        Ok(())
     }
 
     fn render_frame(

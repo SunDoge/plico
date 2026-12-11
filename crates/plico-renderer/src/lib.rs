@@ -13,7 +13,6 @@ pub mod drawing;
 pub mod filter;
 pub use damage::DamageRegion;
 pub mod image;
-pub mod layout;
 /// Renderer and value animation algorithms shared by native and web hosts.
 pub use plico_motion as motion;
 pub mod paint;
@@ -23,7 +22,6 @@ pub mod paragraph;
 pub mod platform;
 pub use platform::accessibility::SemanticRelations;
 pub mod scene;
-pub mod scrollbar;
 pub mod shader;
 pub mod shortcut;
 pub mod source;

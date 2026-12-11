@@ -593,22 +593,22 @@ fn host_schedules_tree_animations_and_deferred_rebuilds() {
     let clock = plico::VirtualClock::default();
     let mut source = TreeSource::with_clock(Scheduled { ticks: 0 }, clock.clone());
     let mut text = TextContext::new();
-    source.build_frame(&mut text, 320, 200);
+    source.prepare_layout(&mut text, 320, 200).unwrap();
     assert!(!source.has_anim());
     assert!(source.animation_deadline().is_some());
 
     clock.set(Duration::from_secs(1)).unwrap();
-    source.build_frame(&mut text, 320, 200);
+    source.prepare_layout(&mut text, 320, 200).unwrap();
     assert_eq!(source.view().ticks, 1);
 
     clock.set(Duration::from_secs(2)).unwrap();
-    source.build_frame(&mut text, 320, 200);
+    source.prepare_layout(&mut text, 320, 200).unwrap();
     assert_eq!(source.view().ticks, 2);
     assert!(source.animation_deadline().is_none());
     assert!(source.has_anim());
 
     clock.set(Duration::from_secs(3)).unwrap();
-    source.build_frame(&mut text, 320, 200);
+    source.prepare_layout(&mut text, 320, 200).unwrap();
     assert_eq!(source.view().ticks, 3);
     assert!(source.animation_deadline().is_none());
     assert!(!source.has_anim());

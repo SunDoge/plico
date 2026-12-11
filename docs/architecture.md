@@ -21,7 +21,7 @@ layout 查询、类型化事件与虚拟时钟。运行时缓存因此可以重�
 运行路径，也不把 Adapter 缓存公开为测试协议。
 
 原生、Web、Bevy 与离屏捕获通过 `render_frame` 构建场景。预览脚本可用 `prepare_layout`
-提交布局后派发事件。测试读取拥有所有权的节点时使用 `try_build_frame`。
+提交布局后派发事件。布局由帧源持有，测试通过 Tree 的布局与命中查询读取结果。
 窗口宿主通过 `FrameSource::prepare_for_event` 与 `FrameSource::render_frame` 获得
 `FrameSourceError`；shell 统一处理遥测、首帧失败与截图完成，不再由 runtime 记录日志后伪装
 成成功事务。后续按同一方向

@@ -44,14 +44,14 @@ fn static_host_uses_same_typed_ui_without_serializing_or_repeating_service_actio
         Resident::default(),
     ));
     let mut tcx = TextContext::new();
-    source.build_frame(&mut tcx, 620, 520);
+    source.prepare_layout(&mut tcx, 620, 520).unwrap();
     let counter = source
         .semantics()
         .node_by_role(SemanticRole::Button, "Increment view counter", None)
         .unwrap()
         .id;
     assert!(source.handle_semantic_action(SemanticAction::Click { target: counter }));
-    source.build_frame(&mut tcx, 620, 520);
+    source.prepare_layout(&mut tcx, 620, 520).unwrap();
 
     assert!(
         source
@@ -68,7 +68,7 @@ fn static_host_uses_same_typed_ui_without_serializing_or_repeating_service_actio
         .id;
     source.handle_semantic_action(SemanticAction::Click { target: id });
     for _ in 0..4 {
-        source.build_frame(&mut tcx, 620, 520);
+        source.prepare_layout(&mut tcx, 620, 520).unwrap();
     }
     assert_eq!(source.view().services.sends, 1);
     assert_eq!(source.view().services.snapshot().started, 1);
@@ -84,7 +84,7 @@ fn static_host_uses_same_typed_ui_without_serializing_or_repeating_service_actio
         .unwrap()
         .id;
     source.handle_semantic_action(SemanticAction::Click { target: id });
-    source.build_frame(&mut tcx, 620, 520);
+    source.prepare_layout(&mut tcx, 620, 520).unwrap();
     assert_eq!(source.view().services.sends, 2);
     assert_eq!(
         source.view().services.snapshot().status,
@@ -112,7 +112,7 @@ fn queued_startup_completion_is_projected_before_the_first_frame() {
     }));
     assert_eq!(wakes.load(Ordering::Relaxed), 1);
     let mut tcx = TextContext::new();
-    source.build_frame(&mut tcx, 620, 520);
+    source.prepare_layout(&mut tcx, 620, 520).unwrap();
     assert_eq!(source.view().services.snapshot().completed, 1);
     assert_eq!(
         source.view().services.snapshot().status,
@@ -173,11 +173,11 @@ fn versioned_snapshots_are_reused_until_revision_changes() {
     let mut tcx = TextContext::new();
     for _ in 0..10 {
         source.request_rebuild();
-        source.build_frame(&mut tcx, 400, 300);
+        source.prepare_layout(&mut tcx, 400, 300).unwrap();
     }
     assert_eq!(source.view().services.reads.get(), 1);
     source.update(|view| view.services.send(()));
-    source.build_frame(&mut tcx, 400, 300);
+    source.prepare_layout(&mut tcx, 400, 300).unwrap();
     assert_eq!(source.view().app.observed, 1);
     assert_eq!(source.view().services.reads.get(), 2);
     let target = source
@@ -186,14 +186,14 @@ fn versioned_snapshots_are_reused_until_revision_changes() {
         .unwrap()
         .id;
     source.handle_semantic_action(SemanticAction::Click { target });
-    source.build_frame(&mut tcx, 400, 300);
+    source.prepare_layout(&mut tcx, 400, 300).unwrap();
     assert_eq!(source.view().app.observed, 2);
     assert_eq!(source.view().services.reads.get(), 3);
     // Returning None opts back into eager generation without changing the value.
     source.update(|view| view.services.versioned = false);
     for _ in 0..2 {
         source.request_rebuild();
-        source.build_frame(&mut tcx, 400, 300);
+        source.prepare_layout(&mut tcx, 400, 300).unwrap();
     }
     assert_eq!(source.view().services.reads.get(), 5);
 }

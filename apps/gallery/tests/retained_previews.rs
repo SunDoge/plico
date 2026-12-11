@@ -265,7 +265,7 @@ fn every_preview_declares_with_unique_keys() {
     for slug in ComponentPreview::slugs() {
         let preview = ComponentPreview::from_slug(slug).unwrap();
         let mut source = TreeSource::new(preview.tree_view(Theme::light()));
-        if let Err(error) = source.try_build_frame(&mut text, 800, 600) {
+        if let Err(error) = source.prepare_layout(&mut text, 800, 600) {
             errors.push(format!("{slug}: {error}"));
         }
     }

@@ -71,63 +71,66 @@ impl JoinedEdge {
     }
 }
 
-/// Each variant's interaction and leaf classification lives in its
-/// `#[kind(...)]` annotation, so a new kind cannot silently miss either
-/// classification. Append kinds at the end
-/// to preserve existing discriminant fast paths; the wire representation
-/// uses names, not these internal discriminant values.
+/// Append kinds at the end to preserve existing discriminant fast paths.
+/// The wire representation uses names instead of discriminant values.
 #[cfg_attr(
     feature = "archive",
     derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
 )]
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, plico_macros::KindClass,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
-    #[kind]
     Root,
-    #[kind(interactive)]
     Overlay,
-    #[kind]
     Dialog,
     /// Noninteractive group carrying a host-timed tooltip description.
-    #[kind]
     TooltipAnchor,
-    #[kind]
     Column,
-    #[kind]
     Row,
-    #[kind(leaf)]
     Text,
-    #[kind(interactive, leaf)]
     TextInput,
-    #[kind(leaf)]
     Svg,
-    #[kind(leaf)]
     Shader,
     /// Decoded raster image carried as hex-encoded asset bytes.
-    #[kind(leaf)]
     Image,
-    #[kind(interactive, leaf)]
     Slider,
     /// A composed numeric editor whose children provide its visuals.
-    #[kind(interactive)]
     ValueControl,
-    #[kind(interactive, leaf)]
     Button,
-    #[kind(interactive, leaf)]
     ButtonBase,
-    #[kind(interactive, leaf)]
     Switch,
-    #[kind(interactive, leaf)]
     Checkbox,
     /// Scrollable composite with a single keyboard focus owner.
-    #[kind(interactive)]
     Collection,
     /// An activatable collection item; nested controls remain independent.
-    #[kind(interactive)]
     CollectionItem,
 }
+impl Kind {
+    /// Whether this kind participates in interaction routing.
+    pub const fn interactive(self) -> bool {
+        match self {
+            Self::Overlay
+            | Self::TextInput
+            | Self::Slider
+            | Self::ValueControl
+            | Self::Button
+            | Self::ButtonBase
+            | Self::Switch
+            | Self::Checkbox
+            | Self::Collection
+            | Self::CollectionItem => true,
+            Self::Root
+            | Self::Dialog
+            | Self::TooltipAnchor
+            | Self::Column
+            | Self::Row
+            | Self::Text
+            | Self::Svg
+            | Self::Shader
+            | Self::Image => false,
+        }
+    }
+}
+
 #[cfg_attr(
     feature = "archive",
     derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)

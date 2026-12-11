@@ -44,7 +44,7 @@ fn viewport_semantic_bounds_and_pointer_hits_share_the_zoom_factor() {
     let (mut source, clicks) = setup();
     let mut text = TextContext::new();
     source.set_semantics_enabled(true);
-    source.build_frame(&mut text, 900, 760);
+    source.prepare_layout(&mut text, 900, 760).unwrap();
     let initial = source.semantic_snapshot().unwrap();
     let bounds = initial
         .node_by_role(SemanticRole::Button, "Counter", None)
@@ -52,7 +52,7 @@ fn viewport_semantic_bounds_and_pointer_hits_share_the_zoom_factor() {
         .bounds;
     source.controller().set(1.5);
     source.poll_async();
-    source.build_frame(&mut text, 900, 760);
+    source.prepare_layout(&mut text, 900, 760).unwrap();
     let projected = source.semantic_snapshot().unwrap();
     let button = projected
         .node_by_role(SemanticRole::Button, "Counter", None)
@@ -77,7 +77,7 @@ fn viewport_semantic_bounds_and_pointer_hits_share_the_zoom_factor() {
                 .handled
         );
     }
-    source.build_frame(&mut text, 900, 760);
+    source.prepare_layout(&mut text, 900, 760).unwrap();
     assert_eq!(clicks.load(Ordering::Relaxed), 1);
 }
 #[test]
@@ -95,7 +95,7 @@ fn safe_area_stays_in_window_units_when_zoom_changes_between_native_metrics() {
     source.handle_event(UiEvent::WindowMetrics(metrics));
     for factor in [1., 2., 1.] {
         source.controller().set(factor);
-        source.build_frame(&mut text, 900, 760);
+        source.prepare_layout(&mut text, 900, 760).unwrap();
         let semantics = source.semantic_snapshot().unwrap();
         let bounds = semantics
             .node_by_role(SemanticRole::Button, "Counter", None)
@@ -139,7 +139,7 @@ fn ime_anchor_and_range_geometry_scale_without_changing_editor_offsets() {
     let mut text = TextContext::new();
     source.set_semantics_enabled(true);
     source.controller().set(1.5);
-    source.build_frame(&mut text, 900, 760);
+    source.prepare_layout(&mut text, 900, 760).unwrap();
     let snapshot = source.semantic_snapshot().unwrap();
     let target = snapshot
         .nodes
@@ -148,10 +148,10 @@ fn ime_anchor_and_range_geometry_scale_without_changing_editor_offsets() {
         .unwrap()
         .id;
     assert!(source.handle_semantic_action(SemanticAction::Focus { target }));
-    source.build_frame(&mut text, 900, 760);
+    source.prepare_layout(&mut text, 900, 760).unwrap();
     let mut plain = TreeSource::new(view(Arc::default()));
     plain.set_semantics_enabled(true);
-    plain.build_frame(&mut text, 600, 507);
+    plain.prepare_layout(&mut text, 600, 507).unwrap();
     let target = plain
         .semantic_snapshot()
         .unwrap()
@@ -159,7 +159,7 @@ fn ime_anchor_and_range_geometry_scale_without_changing_editor_offsets() {
         .unwrap()
         .id;
     assert!(plain.handle_semantic_action(SemanticAction::Focus { target }));
-    plain.build_frame(&mut text, 600, 507);
+    plain.prepare_layout(&mut text, 600, 507).unwrap();
     let inner = plain.ime_state().expect("Editor must activate IME");
     let projected = source.ime_state().unwrap();
     assert_eq!(projected.cursor_area, inner.cursor_area.map(|n| n * 1.5));

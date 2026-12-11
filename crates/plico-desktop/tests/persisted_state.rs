@@ -62,7 +62,9 @@ fn source_restores_a_checkpoint_into_a_fresh_or_already_mounted_tree() {
         reversed: false,
         show: true,
     });
-    writer.build_frame(&mut TextContext::new(), 400, 300);
+    writer
+        .prepare_layout(&mut TextContext::new(), 400, 300)
+        .unwrap();
     let bytes = writer
         .persisted_snapshot()
         .expect("writer has durable values");

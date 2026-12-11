@@ -404,7 +404,7 @@ impl TextContext {
     pub fn uses_native_paragraph(&self, paint: &crate::style::Paint) -> bool {
         // Host paragraph rasterizers do not yet expose tabular figures or span decorations.
         self.has_native_paragraphs()
-            && !paint.flags.contains(crate::style::PaintFlags::TABULAR_NUMS)
+            && !paint.tabular_nums
             && !paint.text_runs.iter().any(|run| run.strikethrough)
     }
     /// Whether the native provider also supplies caret geometry for editors.

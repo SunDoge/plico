@@ -49,7 +49,6 @@ fn frame_scheduler_preserves_a_deadline_when_the_source_reports_now_relative_tim
     );
     assert_eq!(scheduled, None);
 }
-use plico_renderer::layout::PlacedNode;
 use plico_renderer::source::KeyLocation;
 use plico_renderer::text::TextContext;
 use std::ptr::NonNull;
@@ -141,15 +140,6 @@ struct BackgroundExitSource {
 }
 
 impl FrameSource for BackgroundExitSource {
-    fn build_frame(
-        &mut self,
-        _tcx: &mut TextContext,
-        _width: u32,
-        _height: u32,
-    ) -> Vec<PlacedNode> {
-        Vec::new()
-    }
-
     fn base_color(&self) -> Color {
         Color::BLACK
     }
@@ -180,15 +170,6 @@ fn background_wake_drains_exit_effect_without_a_native_surface() {
 }
 
 impl FrameSource for EffectRecordingSource {
-    fn build_frame(
-        &mut self,
-        _tcx: &mut TextContext,
-        _width: u32,
-        _height: u32,
-    ) -> Vec<PlacedNode> {
-        Vec::new()
-    }
-
     fn base_color(&self) -> Color {
         Color::BLACK
     }
@@ -256,15 +237,6 @@ fn worker_effect_completions_are_drained_on_the_event_loop_thread() {
 }
 
 impl FrameSource for EventRecordingSource {
-    fn build_frame(
-        &mut self,
-        _tcx: &mut TextContext,
-        _width: u32,
-        _height: u32,
-    ) -> Vec<PlacedNode> {
-        Vec::new()
-    }
-
     fn base_color(&self) -> Color {
         Color::BLACK
     }
@@ -369,15 +341,6 @@ fn external_url_actions_allow_only_web_and_mail_schemes() {
 }
 
 impl FrameSource for EventActionSource {
-    fn build_frame(
-        &mut self,
-        _tcx: &mut TextContext,
-        _width: u32,
-        _height: u32,
-    ) -> Vec<PlacedNode> {
-        Vec::new()
-    }
-
     fn base_color(&self) -> Color {
         Color::BLACK
     }
@@ -826,9 +789,14 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
         captured: Arc<AtomicBool>,
     }
     impl FrameSource for CountingSource {
-        fn build_frame(&mut self, _: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
+        fn prepare_layout(
+            &mut self,
+            _: &mut TextContext,
+            _: u32,
+            _: u32,
+        ) -> Result<(), plico_renderer::FrameSourceError> {
             self.frames.fetch_add(1, Ordering::SeqCst);
-            Vec::new()
+            Ok(())
         }
         fn poll_async(&mut self) -> bool {
             self.polls.fetch_add(1, Ordering::SeqCst);
@@ -1125,10 +1093,6 @@ fn native_underlays_follow_acceptance_skips_and_surface_teardown() {
         cover_x: Rc<Cell<f64>>,
     }
     impl FrameSource for SourceProbe {
-        fn build_frame(&mut self, _: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
-            Vec::new()
-        }
-
         fn set_embedded_view_underlays(&mut self, views: &[EmbeddedViewKey]) {
             self.mounted = views.contains(&self.key);
         }
@@ -1153,7 +1117,7 @@ fn native_underlays_follow_acceptance_skips_and_surface_teardown() {
         fn paint_scene(
             &mut self,
             scene: &mut Scene,
-            _: &[PlacedNode],
+
             _: &mut TextContext,
             _: (u32, u32),
             scale: f64,

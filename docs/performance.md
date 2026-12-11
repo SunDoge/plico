@@ -1024,7 +1024,8 @@ SIGSEGV，未确认原因，不把该并行运行记为通过，也未修改 CI 
 
 ## 完整 flatten：复用资源存储与一次性排序键（2026-10-29）
 
-在 `8d5e10a` 的控件对齐优化之后，继续拆查 `layout.flatten`。新增独立探针：
+在 `8d5e10a` 的控件对齐优化之后，继续拆查 `layout.flatten`。以下记录的是已退役的
+PlacedNode 管线与其探针。当前 Tree 的性能基准使用 `bench_tree` 和 `scene_work`。
 
 ```sh
 cargo run --release -p plico-renderer --example flatten_probe

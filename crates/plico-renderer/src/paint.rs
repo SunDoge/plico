@@ -312,7 +312,6 @@ pub struct CommandBuffer(Arc<CommandStorage>);
 struct CommandStorage {
     commands: Vec<PaintCommand>,
     expanded: std::sync::OnceLock<ExpandedSize>,
-    local_ink: Option<Rect>,
 }
 
 impl PartialEq for CommandBuffer {
@@ -330,7 +329,6 @@ impl CommandBuffer {
         if let Some(storage) = Arc::get_mut(&mut self.0) {
             storage.commands.clear();
             storage.expanded.take();
-            storage.local_ink = None;
         } else {
             self.0 = Arc::default();
         }
@@ -442,7 +440,6 @@ impl From<Vec<PaintCommand>> for CommandBuffer {
         Self(Arc::new(CommandStorage {
             commands,
             expanded: Default::default(),
-            local_ink: None,
         }))
     }
 }
@@ -456,7 +453,6 @@ impl std::ops::DerefMut for CommandBuffer {
     fn deref_mut(&mut self) -> &mut Self::Target {
         let storage = Arc::make_mut(&mut self.0);
         storage.expanded.take();
-        storage.local_ink = None;
         &mut storage.commands
     }
 }
@@ -512,20 +508,6 @@ impl Default for Scene {
 }
 
 impl Scene {
-    /// Declare conservative ink bounds for a framework widget fragment.
-    /// Bounds include shadows and all antialiasing support in local coordinates.
-    /// Mutating the command buffer discards the declaration.
-    #[doc(hidden)]
-    pub fn with_local_ink_bounds(mut self, bounds: Rect) -> Self {
-        Arc::make_mut(&mut self.commands.0).local_ink =
-            (bounds.is_finite() && bounds.width() > 0. && bounds.height() > 0.).then_some(bounds);
-        self
-    }
-
-    pub(crate) fn local_ink_bounds(&self) -> Option<Rect> {
-        self.commands.0.local_ink
-    }
-
     #[doc(hidden)]
     pub fn scroll_paint(&self) -> Option<ScrollPaint> {
         self.scroll_paint

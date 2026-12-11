@@ -27,7 +27,7 @@ fn nav_menu_renders_every_route_and_navigates_on_click() {
     });
     s.set_semantics_enabled(true);
     let mut tcx = TextContext::new();
-    let _ = s.build_frame(&mut tcx, 300, 400);
+    s.prepare_layout(&mut tcx, 300, 400).unwrap();
 
     let semantics = s.semantics();
     let home = semantics
@@ -42,7 +42,7 @@ fn nav_menu_renders_every_route_and_navigates_on_click() {
     assert!(s.handle_semantic_action(SemanticAction::Click {
         target: settings.id
     }));
-    let _ = s.build_frame(&mut tcx, 300, 400);
+    s.prepare_layout(&mut tcx, 300, 400).unwrap();
     assert!(s.view().router.show(Nav::Settings));
     let semantics = s.semantics();
     assert_eq!(
@@ -64,7 +64,7 @@ fn nav_menu_renders_every_route_and_navigates_on_click() {
     s.update(|view| {
         view.router.back();
     });
-    s.build_frame(&mut tcx, 300, 400);
+    s.prepare_layout(&mut tcx, 300, 400).unwrap();
     assert_eq!(s.view().router.current(), Nav::Home);
     assert_eq!(
         s.semantics()

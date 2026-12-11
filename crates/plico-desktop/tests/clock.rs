@@ -27,11 +27,11 @@ fn injected_clock_drives_ui_pause_and_future_frames_without_sleep() {
     let mut s = TreeSource::with_clock(Timed::default(), clock.clone());
     let mut text = TextContext::new();
     s.set_semantics_enabled(true);
-    s.build_frame(&mut text, 600, 300);
+    s.prepare_layout(&mut text, 600, 300).unwrap();
     assert_eq!(s.view().seen[0], FrameTime::default());
     assert!(s.has_anim());
     clock.advance(Duration::from_millis(100)).unwrap();
-    s.build_frame(&mut text, 600, 300);
+    s.prepare_layout(&mut text, 600, 300).unwrap();
     assert_eq!(
         s.view().seen.last().unwrap().delta,
         Duration::from_millis(100)
@@ -43,7 +43,7 @@ fn injected_clock_drives_ui_pause_and_future_frames_without_sleep() {
             .any(|n| n.label.as_deref() == Some("Time: 100"))
     );
     s.request_rebuild();
-    s.build_frame(&mut text, 600, 300);
+    s.prepare_layout(&mut text, 600, 300).unwrap();
     assert_eq!(s.view().seen.last().unwrap().delta, Duration::ZERO);
     let id = s
         .semantics()
@@ -52,13 +52,13 @@ fn injected_clock_drives_ui_pause_and_future_frames_without_sleep() {
         .id;
     let before = s.view().seen.len();
     assert!(s.handle_semantic_action(SemanticAction::Click { target: id }));
-    s.build_frame(&mut text, 600, 300);
+    s.prepare_layout(&mut text, 600, 300).unwrap();
     assert_eq!(s.view().count, 1);
     let rebuilt = &s.view().seen[before..];
     assert!(rebuilt.len() >= 2);
     assert!(rebuilt.iter().all(|time| *time == rebuilt[0]));
     clock.advance(Duration::from_millis(100)).unwrap();
-    s.build_frame(&mut text, 600, 300);
+    s.prepare_layout(&mut text, 600, 300).unwrap();
     assert!(!s.has_anim());
 }
 #[test]
@@ -104,7 +104,7 @@ fn external_clock_trait_does_not_require_instant() {
     }
     let mut s = TreeSource::with_clock(Timed::default(), GameClock);
     let mut text = TextContext::new();
-    s.build_frame(&mut text, 600, 300);
+    s.prepare_layout(&mut text, 600, 300).unwrap();
     assert_eq!(s.view().seen[0].now, Duration::from_secs(3));
     assert_eq!(s.view().seen[0].delta, Duration::ZERO);
     assert!(!s.has_anim());

@@ -43,11 +43,7 @@ fn check(page: Page) {
             }
         }
 
-        let placed = split.build_frame(&mut split_text, 640, 740);
-        assert!(
-            placed.is_empty(),
-            "Tree must not materialize legacy placed nodes"
-        );
+        split.prepare_layout(&mut split_text, 640, 740).unwrap();
         split.paint_scene(&mut left, &mut split_text, (640, 740), 1.);
         let (count, ..) = combined
             .render_frame(&mut right, &mut combined_text, (640, 740), 1.)

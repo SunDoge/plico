@@ -1,7 +1,5 @@
 use plico_desktop::EffectRequest;
-use plico_renderer::{
-    EventResponse, FrameSource, FrameSourceError, Scene, TextContext, UiEvent, layout::PlacedNode,
-};
+use plico_renderer::{EventResponse, FrameSource, FrameSourceError, Scene, TextContext, UiEvent};
 use std::time::{Duration, Instant};
 
 // Keep benchmark runs at the same 60 Hz deadline, including uncapped Xvfb surfaces.
@@ -22,8 +20,13 @@ impl<S: FrameSource> Paced<S> {
 }
 
 impl<S: FrameSource> FrameSource for Paced<S> {
-    fn build_frame(&mut self, text: &mut TextContext, width: u32, height: u32) -> Vec<PlacedNode> {
-        self.source.build_frame(text, width, height)
+    fn prepare_layout(
+        &mut self,
+        text: &mut TextContext,
+        width: u32,
+        height: u32,
+    ) -> Result<(), FrameSourceError> {
+        self.source.prepare_layout(text, width, height)
     }
 
     fn render_frame(

@@ -305,7 +305,7 @@ fn frame<V: TreeView>(
     viewport: PreviewViewport,
 ) -> Result<(), RecipeError> {
     source
-        .try_build_frame(text, viewport.width, viewport.height)
+        .prepare_layout(text, viewport.width, viewport.height)
         .map_err(|error| failed(error.to_string()))?;
     if !valid_layout(&source.tree, source.tree.root()) {
         return Err(failed("non-finite layout bounds"));

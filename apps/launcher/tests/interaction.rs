@@ -22,7 +22,7 @@ fn key(value: &str) -> UiEvent {
 }
 
 fn frame(s: &mut TreeSource<Launcher>, tcx: &mut TextContext) {
-    s.build_frame(tcx, 680, 526);
+    s.prepare_layout(tcx, 680, 526).unwrap();
 }
 
 #[test]
