@@ -1,8 +1,6 @@
 #[path = "support/render_fixture.rs"]
 mod render_fixture;
 use render_fixture::{render_full, render_incremental};
-#[path = "support/replay_profile.rs"]
-mod replay_profile;
 
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
@@ -11,7 +9,6 @@ use plico_wgpu::{
     Draw, Renderer,
     image::{ImageQuad, ImageTint},
 };
-use std::time::Instant;
 
 fn icon() -> SvgDocument {
     SvgImage::parse(
@@ -224,42 +221,6 @@ fn coverage_atlas_reclaims_space_after_size_changes() {
     }
 }
 
-#[test]
-#[ignore = "manual cold SVG preparation benchmark; requires a working wgpu adapter"]
-fn profile_cold_svg_list_clip() {
-    let icons: Vec<_> = (0..96).map(|_| icon()).collect();
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut samples = [Vec::new(), Vec::new()];
-    for round in 0..40 {
-        for step in 0..2 {
-            let mode = (round % 2) ^ step;
-            renderer.trim_raster_cache();
-            let mut scene = Scene::new();
-            let bottom = [4096., 180.][mode];
-            scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 64., bottom));
-            for (i, icon) in icons.iter().enumerate() {
-                scene.draw_svg(
-                    icon.clone(),
-                    Affine::translate((4., i as f64 * 40.)) * Affine::scale(2.),
-                );
-            }
-            scene.pop_layer();
-            let start = Instant::now();
-            std::hint::black_box(renderer.prepare_scene(&scene, [64, 4096]).unwrap());
-            samples[mode].push(start.elapsed());
-            let entries = renderer.raster_cache_stats()[1].0;
-            assert_eq!(entries, [96, 5][mode]);
-        }
-    }
-    samples
-        .iter_mut()
-        .for_each(|samples| samples.sort_unstable());
-    eprintln!(
-        "96 SVGs, full clip p50 {:.3?}; five visible, scroll clip p50 {:.3?}",
-        samples[0][20], samples[1][20],
-    );
-}
-
 fn svg_grid(columns: u32, rows: u32, clipped: bool) -> Scene {
     let svg = icon();
     let mut body = Scene::new();
@@ -351,21 +312,4 @@ fn unchanged_svg_grid_replays_with_its_clip_and_preserves_damage_pixels() {
             }
         }
     }
-}
-
-#[test]
-#[ignore = "manual GPU SVG snapshot submission benchmark; not a CI threshold"]
-fn profile_retained_svg_submission() {
-    let size = [1280, 800];
-    let grid = svg_grid(52, 30, true);
-    let retained: Vec<_> = (0..48)
-        .map(|i| {
-            grid_frame(
-                &grid,
-                12. + f64::from(i) * 23.,
-                15. + f64::from(i % 11) * 61.,
-            )
-        })
-        .collect();
-    replay_profile::profile_submission(&retained, size);
 }

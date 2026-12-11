@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Instant};
+use std::sync::Arc;
 
 use kurbo::{Affine, Rect};
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
@@ -89,29 +89,4 @@ fn hidden_bitmap_sources_are_still_validated() {
                 .contains("truncated pixels")
         );
     }
-}
-
-#[test]
-#[ignore = "manual cold bitmap list preparation benchmark; requires a wgpu adapter"]
-fn profile_cold_bitmap_list_clip() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let source = image([199, 65, 37, 255].repeat(256));
-    let lists =
-        [3840., 199.].map(|height| bitmap_list(&source, 96, Rect::new(0., 0., 64., height)));
-    let mut samples = [Vec::new(), Vec::new()];
-    for sample in 0..80 {
-        let mode = sample % 2;
-        renderer.trim_raster_cache();
-        let start = Instant::now();
-        let scene = renderer.prepare_scene(&lists[mode], [64, 4096]).unwrap();
-        samples[mode].push(start.elapsed());
-        assert_eq!(scene.storage_stats().draws, [384, 20][mode]);
-    }
-    samples
-        .iter_mut()
-        .for_each(|samples| samples.sort_unstable());
-    eprintln!(
-        "192 bitmaps, full clip p50 {:.3?}; 10 visible, short clip p50 {:.3?}",
-        samples[0][20], samples[1][20],
-    );
 }

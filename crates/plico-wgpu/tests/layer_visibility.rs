@@ -6,7 +6,6 @@ use plico_renderer::{
     svg::SvgImage,
 };
 use plico_wgpu::Renderer;
-use std::time::Instant;
 
 fn icon() -> SvgDocument {
     SvgImage::parse(
@@ -101,8 +100,8 @@ fn empty_masked_blur_does_not_clip_the_following_draw() {
 }
 
 #[test]
-#[ignore = "manual cold isolated layer preparation benchmark; requires a working wgpu adapter"]
-fn profile_cold_isolated_scroll_layers() {
+#[ignore = "requires a working wgpu adapter"]
+fn only_visible_scroll_layers_prepare_children() {
     let icons: Vec<_> = (0..96).map(|_| icon()).collect();
     let scenes = [4096., 180.].map(|height| {
         let mut scene = Scene::new();
@@ -123,24 +122,11 @@ fn profile_cold_isolated_scroll_layers() {
         scene
     });
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut samples = [Vec::new(), Vec::new()];
-    for round in 0..40 {
-        for step in 0..2 {
-            let mode = (round % 2) ^ step;
-            renderer.trim_raster_cache();
-            let before = renderer.scene_prepare_stats().0;
-            let start = Instant::now();
-            std::hint::black_box(renderer.prepare_scene(&scenes[mode], [64, 4096]).unwrap());
-            samples[mode].push(start.elapsed());
-            assert_eq!(renderer.raster_cache_stats()[1].0, [96, 5][mode]);
-            assert_eq!(renderer.scene_prepare_stats().0 - before, [97, 6][mode]);
-        }
+    for (mode, scene) in scenes.iter().enumerate() {
+        renderer.trim_raster_cache();
+        let before = renderer.scene_prepare_stats().0;
+        renderer.prepare_scene(scene, [64, 4096]).unwrap();
+        assert_eq!(renderer.raster_cache_stats()[1].0, [96, 5][mode]);
+        assert_eq!(renderer.scene_prepare_stats().0 - before, [97, 6][mode]);
     }
-    samples
-        .iter_mut()
-        .for_each(|samples| samples.sort_unstable());
-    eprintln!(
-        "96 layers, full clip p50 {:.3?}; five visible, scroll clip p50 {:.3?}",
-        samples[0][20], samples[1][20],
-    );
 }

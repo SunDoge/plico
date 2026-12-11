@@ -2,7 +2,6 @@ use kurbo::{Affine, BezPath, Point, Rect, Shape, Stroke};
 use peniko::{Color, Fill, Gradient};
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
-use std::time::Instant;
 
 fn path(offset: f64) -> BezPath {
     let mut path = BezPath::new();
@@ -170,8 +169,8 @@ fn offscreen_paths_skip_raster_but_keep_drawing_padded_edges() {
 }
 
 #[test]
-#[ignore = "manual cold path preparation benchmark; requires a working wgpu adapter"]
-fn profile_cold_path_list_clip() {
+#[ignore = "requires a working wgpu adapter"]
+fn only_visible_paths_are_prepared() {
     let mut content = Scene::new();
     for i in 0..96 {
         let shape = path(f64::from(i) / 8.);
@@ -182,21 +181,21 @@ fn profile_cold_path_list_clip() {
             content.stroke(&Stroke::new(2.), transform, Color::WHITE, None, &shape);
         }
     }
-    profile_path_list(&content);
+    assert_path_clip_limits_preparation(&content);
 }
 
 #[test]
-#[ignore = "manual cold complex path preparation benchmark; requires a working wgpu adapter"]
-fn profile_cold_complex_path_list_clip() {
+#[ignore = "requires a working wgpu adapter"]
+fn only_visible_complex_paths_are_prepared() {
     let mut content = Scene::new();
     for i in 0..96 {
         let transform = Affine::translate((8.5, i as f64 * 40. + 3.));
         complex_path(&mut content, i % 3, path(i as f64 / 8.), transform);
     }
-    profile_path_list(&content);
+    assert_path_clip_limits_preparation(&content);
 }
 
-fn profile_path_list(content: &Scene) {
+fn assert_path_clip_limits_preparation(content: &Scene) {
     let scenes = [4096., 180.].map(|height| {
         let mut scene = Scene::new();
         scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 64., height));
@@ -205,22 +204,9 @@ fn profile_path_list(content: &Scene) {
         scene
     });
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut samples = [Vec::new(), Vec::new()];
-    for round in 0..40 {
-        for step in 0..2 {
-            let mode = (round % 2) ^ step;
-            renderer.trim_raster_cache();
-            let start = Instant::now();
-            std::hint::black_box(renderer.prepare_scene(&scenes[mode], [64, 4096]).unwrap());
-            samples[mode].push(start.elapsed());
-            assert_eq!(renderer.raster_cache_stats()[0].0, [96, 5][mode]);
-        }
+    for (mode, scene) in scenes.iter().enumerate() {
+        renderer.trim_raster_cache();
+        renderer.prepare_scene(scene, [64, 4096]).unwrap();
+        assert_eq!(renderer.raster_cache_stats()[0].0, [96, 5][mode]);
     }
-    samples
-        .iter_mut()
-        .for_each(|samples| samples.sort_unstable());
-    eprintln!(
-        "96 paths, full clip p50 {:.3?}; five visible, scroll clip p50 {:.3?}",
-        samples[0][20], samples[1][20],
-    );
 }

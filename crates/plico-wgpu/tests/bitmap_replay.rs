@@ -104,16 +104,3 @@ fn bitmap_replay_preserves_pixels_and_observes_replaced_cover() {
         }
     }
 }
-
-#[path = "support/replay_profile.rs"]
-mod replay_profile;
-
-#[test]
-#[ignore = "manual GPU bitmap snapshot submission benchmark; not a CI threshold"]
-fn profile_retained_bitmap_submission() {
-    let grid = grid(64, 36, false);
-    let retained: Vec<_> = (0..48)
-        .map(|index| frame(&grid, 10. + f64::from(index) * 25.))
-        .collect();
-    replay_profile::profile_submission(&retained, [1280, 800]);
-}

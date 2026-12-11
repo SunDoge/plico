@@ -3020,6 +3020,8 @@ fallback byte-for-byte with `NoClasses`.
 
 Reproduction:
 
+The timing probe is available at commit `7d578f9c`.
+
 ```sh
 cargo test --locked -p plico-wgpu --test classes -- --ignored --test-threads=1
 cargo test --locked -p plico-wgpu --lib \
