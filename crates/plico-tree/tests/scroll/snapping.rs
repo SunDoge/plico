@@ -1,5 +1,4 @@
-#[path = "../../../tests/support/wheel.rs"]
-mod wheel_events;
+use crate::{line_or_pixel_wheel as wheel, vertical_offset as offset, wheel_events};
 use plico_renderer::{FrameSource, Modifiers, Point, UiEvent, WheelDeltaMode};
 use plico_tree::{Size, TreeTester, prelude::*};
 use std::time::Duration;
@@ -43,14 +42,6 @@ fn cards(mode: Snap, leading: bool) -> plico_tree::TreeTester<Cards> {
         },
         plico_tree::Size::new(400., 300.),
     )
-}
-
-fn wheel(dy: f64, mode: WheelDeltaMode) -> UiEvent {
-    wheel_events::scroll(Point { x: 20., y: 20. }, [0., dy], mode)
-}
-
-fn offset<V: plico_tree::TreeView>(ui: &plico_tree::TreeTester<V>) -> f32 {
-    ui.scroll_offsets(plico_tree::widgets::ScrollAxis::Vertical)[0]
 }
 
 fn no_motion<V: plico_tree::TreeView>(ui: &mut plico_tree::TreeTester<V>) {

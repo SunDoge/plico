@@ -1,6 +1,4 @@
-#[path = "../../../tests/support/wheel.rs"]
-mod wheel_events;
-
+use crate::{line_or_pixel_wheel as event, vertical_offset as offset, wheel_events};
 use std::time::Duration;
 
 use kurbo::Shape;
@@ -46,10 +44,6 @@ fn setup() -> TreeTester<Demo> {
     )
 }
 
-fn event(delta: f64, mode: WheelDeltaMode) -> UiEvent {
-    wheel_events::scroll(Point { x: 20., y: 20. }, [0., delta], mode)
-}
-
 fn notch(delta: f64) -> UiEvent {
     event(delta, WheelDeltaMode::Line)
 }
@@ -57,10 +51,6 @@ fn notch(delta: f64) -> UiEvent {
 fn send<V: TreeView>(ui: &mut TreeTester<V>, event: UiEvent) -> bool {
     ui.source.prepare_for_input(&mut ui.text, &event).unwrap();
     ui.source.handle_event(event).handled
-}
-
-fn offset<V: TreeView>(ui: &TreeTester<V>) -> f32 {
-    ui.scroll_offsets(Vertical)[0]
 }
 
 #[test]

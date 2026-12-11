@@ -1,5 +1,4 @@
-#[path = "../../../tests/support/wheel.rs"]
-mod wheel_events;
+use crate::wheel_events;
 use kurbo::Shape;
 use plico_renderer::{
     FrameSource, Modifiers, PaintCommand, Point, PointerButton, PointerEvent, PointerPhase,

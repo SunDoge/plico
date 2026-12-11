@@ -1,3 +1,13 @@
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
+
+mod scroll {
+    pub(super) mod pointer_input;
+    pub(super) mod presentation;
+    pub(super) mod snapping;
+    pub(super) mod wheel_motion;
+}
+
 use plico_renderer::{
     GesturePhase, Modifiers, Point, SemanticRole, UiEvent, WheelDeltaMode, WheelEvent,
 };
@@ -6,16 +16,17 @@ use plico_tree::{Size, TreeTester, prelude::*};
 fn wheel<V: TreeView>(ui: &mut TreeTester<V>, delta_y: f64, delta_mode: WheelDeltaMode) {
     ui.source.dispatch(
         &mut ui.text,
-        UiEvent::Wheel(WheelEvent {
-            position: Point { x: 30., y: 60. },
-            delta_x: 0.,
-            delta_y,
-            delta_mode,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::empty(),
-        }),
+        wheel_events::scroll(Point { x: 30., y: 60. }, [0., delta_y], delta_mode),
     );
     ui.frame();
+}
+
+fn line_or_pixel_wheel(delta_y: f64, mode: WheelDeltaMode) -> UiEvent {
+    wheel_events::scroll(Point { x: 20., y: 20. }, [0., delta_y], mode)
+}
+
+fn vertical_offset<V: TreeView>(ui: &TreeTester<V>) -> f32 {
+    ui.scroll_offsets(ScrollAxis::Vertical)[0]
 }
 
 #[test]
