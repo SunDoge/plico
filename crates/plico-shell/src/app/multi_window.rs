@@ -47,6 +47,11 @@ impl MultiWindowApp {
         }
     }
 
+    fn reserve_window_resource(&mut self) -> WindowResourceKey {
+        WindowResourceKey::from_packed(self.window_resources.insert(()).data().as_ffi())
+            .expect("live window registry key must be valid")
+    }
+
     pub(super) fn release_window_resource(&mut self, window_key: WindowResourceKey) {
         let key = WindowSlotKey::from(KeyData::from_ffi(window_key.into_packed()));
         self.window_resources.remove(key);
@@ -72,10 +77,8 @@ impl MultiWindowApp {
             .expect("HUD surface created")
             .window()
             .id();
-        hud.window_key =
-            WindowResourceKey::from_packed(self.window_resources.insert(()).data().as_ffi())
-                .expect("live window registry key must be valid");
-        let key = hud.window_key;
+        let key = self.reserve_window_resource();
+        hud.window_key = key;
         find_window_by_key(self.windows.values_mut(), owner)
             .expect("HUD owner window")
             .hud_metrics = Some(metrics);
@@ -287,14 +290,7 @@ impl MultiWindowApp {
             },
         };
         if let Some(app) = find_window_by_key(self.windows.values_mut(), requester) {
-            app.source.complete_effect(crate::EffectCompletion {
-                id,
-                op: crate::effect::builtin::CONTEXT_MENU_SHOW,
-                result,
-            });
-            if let Some(shell) = &app.state {
-                shell.window().request_redraw();
-            }
+            app.complete_menu(id, result);
         }
     }
 
@@ -323,10 +319,7 @@ impl MultiWindowApp {
                 }
                 continue;
             };
-            let key = self.window_resources.insert(());
-            let window_id = key.data().as_ffi();
-            let window_key = crate::WindowResourceKey::from_packed(window_id)
-                .expect("live window registry key must be valid");
+            let window_key = self.reserve_window_resource();
             let result = match factory(window_key, &request.options) {
                 Ok(source) => {
                     let mut app = App::with_options(source, request.options);
@@ -339,7 +332,7 @@ impl MultiWindowApp {
                         self.windows.insert(id, app);
                         crate::EffectResult::Window(window_key)
                     } else {
-                        self.window_resources.remove(key);
+                        self.release_window_resource(window_key);
                         crate::EffectResult::Error {
                             code: crate::EffectErrorCode::PlatformFailure,
                             message: "native window surface creation failed".into(),
@@ -347,8 +340,8 @@ impl MultiWindowApp {
                     }
                 }
                 Err(error) => {
-                    self.window_resources.remove(key);
-                    tracing::error!(window_id, %error, "failed to create window runtime");
+                    self.release_window_resource(window_key);
+                    tracing::error!(window_id = window_key.into_packed(), %error, "failed to create window runtime");
                     crate::EffectResult::Error {
                         code: crate::EffectErrorCode::PlatformFailure,
                         message: error.to_string(),
@@ -470,10 +463,8 @@ impl ApplicationHandler for MultiWindowApp {
 
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         let mut hud_owner = None;
-        for mut app in self.pending.drain(..) {
-            app.window_key =
-                WindowResourceKey::from_packed(self.window_resources.insert(()).data().as_ffi())
-                    .expect("live window registry key must be valid");
+        for mut app in std::mem::take(&mut self.pending) {
+            app.window_key = self.reserve_window_resource();
             app.can_create_surfaces(event_loop);
             if let Some(id) = app.state.as_ref().map(|shell| shell.window().id()) {
                 hud_owner.get_or_insert(app.window_key);

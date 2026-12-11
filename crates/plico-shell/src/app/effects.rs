@@ -1,4 +1,5 @@
 use super::*;
+use crate::{EffectErrorCode, EffectPayload, EffectResult};
 
 impl App {
     /// Run a modal effect (dialog) future to completion on the event loop.
@@ -28,74 +29,43 @@ impl App {
             handled = true;
             let id = request.id;
             let op = request.payload.op();
-            match request.payload {
-                crate::EffectPayload::Haptic { .. } => {
-                    self.source.complete_effect(crate::EffectCompletion {
-                        id,
-                        op,
-                        result: crate::EffectResult::Unit,
-                    });
+            let result = match request.payload {
+                EffectPayload::Haptic { .. } => EffectResult::Unit,
+                EffectPayload::ClipboardClearIfOwned => self.clear_owned_clipboard(),
+                EffectPayload::ClipboardListFormats => match self.available_clipboard_formats() {
+                    Ok(formats) => EffectResult::ClipboardFormats(formats),
+                    Err(message) => EffectResult::Error {
+                        code: EffectErrorCode::PlatformFailure,
+                        message,
+                    },
+                },
+                EffectPayload::ClipboardRead => {
+                    EffectResult::ClipboardText(self.read_clipboard_text())
                 }
-                crate::EffectPayload::ClipboardClearIfOwned => {
-                    let result = self.clear_owned_clipboard();
-                    self.source
-                        .complete_effect(crate::EffectCompletion { id, op, result });
-                }
-                crate::EffectPayload::ClipboardListFormats => {
-                    let result = match self.available_clipboard_formats() {
-                        Ok(formats) => crate::EffectResult::ClipboardFormats(formats),
-                        Err(message) => crate::EffectResult::Error {
-                            code: crate::EffectErrorCode::PlatformFailure,
-                            message,
-                        },
-                    };
-                    self.source
-                        .complete_effect(crate::EffectCompletion { id, op, result });
-                }
-                crate::EffectPayload::ClipboardRead => {
-                    let text = self.read_clipboard_text();
-                    self.source.complete_effect(crate::EffectCompletion {
-                        id,
-                        op,
-                        result: crate::EffectResult::ClipboardText(text),
-                    });
-                }
-                crate::EffectPayload::ClipboardWrite { text } => {
-                    let result = self.write_clipboard_content(crate::ClipboardContent {
+                EffectPayload::ClipboardWrite { text } => {
+                    self.write_clipboard_content(crate::ClipboardContent {
                         text: Some(text),
                         ..Default::default()
-                    });
-                    self.source
-                        .complete_effect(crate::EffectCompletion { id, op, result });
+                    })
                 }
-                payload @ (crate::EffectPayload::ClipboardReadContent
-                | crate::EffectPayload::ClipboardReadFormats { .. }) => {
-                    let formats = match &payload {
-                        crate::EffectPayload::ClipboardReadFormats { formats } => {
-                            formats.as_slice()
-                        }
-                        _ => &[],
-                    };
-                    let content = self.read_clipboard_content(formats);
-                    self.source.complete_effect(crate::EffectCompletion {
-                        id,
-                        op,
-                        result: crate::EffectResult::ClipboardContent(content),
-                    });
+                EffectPayload::ClipboardReadContent => {
+                    EffectResult::ClipboardContent(self.read_clipboard_content(&[]))
                 }
-                crate::EffectPayload::ClipboardWriteContent(content) => {
-                    let result = self.write_clipboard_content(content);
-                    self.source
-                        .complete_effect(crate::EffectCompletion { id, op, result });
+                EffectPayload::ClipboardReadFormats { formats } => {
+                    EffectResult::ClipboardContent(self.read_clipboard_content(&formats))
                 }
-                crate::EffectPayload::WindowCreate(request) => {
+                EffectPayload::ClipboardWriteContent(content) => {
+                    self.write_clipboard_content(content)
+                }
+                EffectPayload::WindowCreate(request) => {
                     self.pending_windows.push(PendingWindowEffect {
                         id,
                         op,
                         options: request.options,
                     });
+                    continue;
                 }
-                crate::EffectPayload::WindowControl { window_id, command } => {
+                EffectPayload::WindowControl { window_id, command } => {
                     match window_id {
                         Some(window_id) => self.pending_window_commands.push((window_id, command)),
                         None if command == WindowCommand::Show => {
@@ -104,130 +74,117 @@ impl App {
                         }
                         None => apply_window_command(self, command),
                     }
-                    self.source.complete_effect(crate::EffectCompletion {
-                        id,
-                        op,
-                        result: crate::EffectResult::Unit,
-                    });
+                    EffectResult::Unit
                 }
-                crate::EffectPayload::OpenUrl { url } => {
-                    let result = match allowed_external_url(&url) {
-                        Some(url) => match open::that_detached(url.as_str()) {
-                            Ok(()) => crate::EffectResult::Unit,
-                            Err(error) => crate::EffectResult::Error {
-                                code: crate::EffectErrorCode::PlatformFailure,
-                                message: error.to_string(),
-                            },
+                EffectPayload::OpenUrl { url } => match allowed_external_url(&url) {
+                    Some(url) => match open::that_detached(url.as_str()) {
+                        Ok(()) => EffectResult::Unit,
+                        Err(error) => EffectResult::Error {
+                            code: EffectErrorCode::PlatformFailure,
+                            message: error.to_string(),
                         },
-                        None => crate::EffectResult::Error {
-                            code: crate::EffectErrorCode::InvalidRequest,
-                            message: "refused unsafe external URL".into(),
-                        },
-                    };
-                    self.source
-                        .complete_effect(crate::EffectCompletion { id, op, result });
+                    },
+                    None => EffectResult::Error {
+                        code: EffectErrorCode::InvalidRequest,
+                        message: "refused unsafe external URL".into(),
+                    },
+                },
+                EffectPayload::AppDirsResolve(directories) => {
+                    EffectResult::AppDirectories(directories)
                 }
-                crate::EffectPayload::AppDirsResolve(directories) => {
-                    self.source.complete_effect(crate::EffectCompletion {
-                        id,
-                        op,
-                        result: crate::EffectResult::AppDirectories(directories),
-                    });
-                }
-                crate::EffectPayload::DialogOpen(request) => {
+                EffectPayload::DialogOpen(request) => {
                     self.push_modal_effect(id, op, move |parent| {
                         let future = crate::system::open_dialog(parent, request);
-                        async move { crate::EffectResult::DialogPaths(future.await) }
+                        async move { EffectResult::DialogPaths(future.await) }
                     });
+                    continue;
                 }
-                crate::EffectPayload::DialogSave(request) => {
+                EffectPayload::DialogSave(request) => {
                     self.push_modal_effect(id, op, move |parent| {
                         let future = crate::system::save_dialog(parent, request);
-                        async move { crate::EffectResult::DialogPaths(future.await) }
+                        async move { EffectResult::DialogPaths(future.await) }
                     });
+                    continue;
                 }
-                crate::EffectPayload::DialogPickDirectory(request) => {
+                EffectPayload::DialogPickDirectory(request) => {
                     self.push_modal_effect(id, op, move |parent| {
                         let future = crate::system::pick_directory(parent, request);
-                        async move { crate::EffectResult::DialogPaths(future.await) }
+                        async move { EffectResult::DialogPaths(future.await) }
                     });
+                    continue;
                 }
-                crate::EffectPayload::DialogMessage(request) => {
+                EffectPayload::DialogMessage(request) => {
                     self.push_modal_effect(id, op, move |parent| {
                         let future = crate::system::message_dialog(parent, request);
-                        async move { crate::EffectResult::DialogMessage(future.await) }
+                        async move { EffectResult::DialogMessage(future.await) }
                     });
+                    continue;
                 }
-                crate::EffectPayload::NotificationShow(request) => {
-                    if request.title.trim().is_empty() {
-                        self.source.complete_effect(crate::EffectCompletion {
-                            id,
-                            op,
-                            result: crate::EffectResult::Error {
-                                code: crate::EffectErrorCode::InvalidRequest,
-                                message: "notification title must not be empty".into(),
-                            },
-                        });
-                    } else {
-                        let app_name = self.window_options.title.clone();
-                        let completion_tx = self.effect_completion_tx.clone();
-                        let wake = self.wake_callback.clone();
-                        std::thread::spawn(move || {
-                            let result = match crate::system::show_notification(&app_name, request)
-                            {
-                                Ok(()) => crate::EffectResult::Unit,
-                                Err(message) => crate::EffectResult::Error {
-                                    code: crate::EffectErrorCode::PlatformFailure,
-                                    message,
-                                },
-                            };
-                            if completion_tx
-                                .send(crate::EffectCompletion { id, op, result })
-                                .is_ok()
-                                && let Some(wake) = wake
-                            {
-                                wake();
-                            }
-                        });
+                EffectPayload::NotificationShow(request) if request.title.trim().is_empty() => {
+                    EffectResult::Error {
+                        code: EffectErrorCode::InvalidRequest,
+                        message: "notification title must not be empty".into(),
                     }
                 }
-                crate::EffectPayload::ApplicationExit => {
+                EffectPayload::NotificationShow(request) => {
+                    let app_name = self.window_options.title.clone();
+                    let completion_tx = self.effect_completion_tx.clone();
+                    let wake = self.wake_callback.clone();
+                    std::thread::spawn(move || {
+                        let result = match crate::system::show_notification(&app_name, request) {
+                            Ok(()) => EffectResult::Unit,
+                            Err(message) => EffectResult::Error {
+                                code: EffectErrorCode::PlatformFailure,
+                                message,
+                            },
+                        };
+                        if completion_tx
+                            .send(crate::EffectCompletion { id, op, result })
+                            .is_ok()
+                            && let Some(wake) = wake
+                        {
+                            wake();
+                        }
+                    });
+                    continue;
+                }
+                EffectPayload::ApplicationExit => {
                     self.application_exit_requested = true;
-                    self.source.complete_effect(crate::EffectCompletion {
-                        id,
-                        op,
-                        result: crate::EffectResult::Unit,
-                    });
+                    EffectResult::Unit
                 }
-                crate::EffectPayload::ApplicationRelaunch => {
+                EffectPayload::ApplicationRelaunch => {
                     self.application_relaunch_requested = true;
-                    self.source.complete_effect(crate::EffectCompletion {
-                        id,
-                        op,
-                        result: crate::EffectResult::Unit,
-                    });
+                    EffectResult::Unit
                 }
-                payload @ (crate::EffectPayload::ContextMenuShow(_)
-                | crate::EffectPayload::Extension { .. }) => {
+                payload @ (EffectPayload::ContextMenuShow(_) | EffectPayload::Extension { .. }) => {
                     self.pending_extension_effects.push(crate::EffectRequest {
                         id,
                         scope: request.scope,
                         payload,
                     });
+                    continue;
                 }
-                crate::EffectPayload::Invalid { message, .. } => {
-                    self.source.complete_effect(crate::EffectCompletion {
-                        id,
-                        op,
-                        result: crate::EffectResult::Error {
-                            code: crate::EffectErrorCode::InvalidRequest,
-                            message,
-                        },
-                    });
-                }
-            }
+                EffectPayload::Invalid { message, .. } => EffectResult::Error {
+                    code: EffectErrorCode::InvalidRequest,
+                    message,
+                },
+            };
+            self.source
+                .complete_effect(crate::EffectCompletion { id, op, result });
         }
         handled
+    }
+
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    pub(super) fn complete_menu(&mut self, id: crate::EffectId, result: EffectResult) {
+        self.source.complete_effect(crate::EffectCompletion {
+            id,
+            op: crate::effect::builtin::CONTEXT_MENU_SHOW,
+            result,
+        });
+        if let Some(shell) = &self.state {
+            shell.window().request_redraw();
+        }
     }
 
     pub(super) fn poll_modal_effects(&mut self) -> bool {

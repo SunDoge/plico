@@ -654,14 +654,7 @@ impl MultiWindowApp {
         if let Some(app) = find_window_by_key(self.windows.values_mut(), requester)
             .or_else(|| self.hidden_windows.get_mut(&requester))
         {
-            app.source.complete_effect(crate::EffectCompletion {
-                id,
-                op: crate::effect::builtin::CONTEXT_MENU_SHOW,
-                result: crate::EffectResult::ContextMenuSelection(value),
-            });
-            if let Some(shell) = &app.state {
-                shell.window().request_redraw();
-            }
+            app.complete_menu(id, crate::EffectResult::ContextMenuSelection(value));
         }
     }
     pub(super) fn popup_event(&mut self, id: WindowId, event: &WindowEvent) -> bool {
