@@ -131,8 +131,7 @@ pub use plico_platform::window_lifecycle::AppLifecycleEvent;
 pub use selection::{ClipboardContent, SelectedText, SelectionCopyMode};
 #[doc(hidden)]
 pub use selection::{edge_scroll_speed, grapheme_floor, unit_range};
-mod snapshot;
-mod text_style;
+mod path_key;
 mod time;
 pub use time::TimeOfDay;
 mod preferences;
@@ -145,15 +144,12 @@ pub use asset::{ImageAsset, ImageFit, ImagePlacement, SvgAsset};
 pub use clock::{Clock, ClockError, FrameTime, SystemClock, VirtualClock};
 pub use indicator::{MeterLevels, MeterOptions, ProgressOptions};
 pub use model::{
-    Align, BoxShadow, Changes, CheckState, Color, CornerRadii, CubicBezier, Easing, FocusAxis,
-    FontFamily, Justify, Key, Kind, LinearGradient, Motion, Presentation, Size, SliderSpec,
-    SliderThumb, Snap, Style, StyleDiff, StyleProperties, TextSpan, WidgetRole,
+    Align, BoxShadow, CheckState, Color, CornerRadii, CubicBezier, Easing, FontFamily, Justify,
+    Key, Motion, Snap, TextSpan,
 };
-#[doc(hidden)]
-pub use model::{JoinedEdge, TableColumnControl};
+pub use path_key::PathKey;
 pub use plico_macros::Route;
 pub use router::{BackGesture, DEFAULT_HISTORY_LIMIT, Route, Router, RouterTransition};
-pub use snapshot::{PathKey, ViewNode};
 pub use theme::{Metrics, Theme, Tone};
 #[doc(hidden)]
 pub use widgets::SplitAxis;
@@ -169,13 +165,8 @@ pub enum TableRole {
 ///
 /// These are as public and stable as any other API: the macros compile into
 /// downstream code that references these items by path. `site_id` and the
-/// FNV-1a hasher back deterministic identity across builds; `bitflags` is
-/// re-exported because generated invalidation flags need it in scope.
+/// FNV-1a hasher back deterministic identity across builds.
 pub mod macro_support {
-    /// Shared setter definitions used by framework builders and property editors.
-    #[doc(hidden)]
-    pub use crate::__plico_text_style_methods as text_style_methods;
-    pub use bitflags::bitflags;
     /// Deterministic namespace hash, evaluated at compile time by macros.
     pub const fn site_id(namespace: &str, site: u32) -> u64 {
         let bytes = namespace.as_bytes();
@@ -237,9 +228,6 @@ pub mod macro_support {
         hash.finish()
     }
 }
-
-mod capabilities;
-pub use capabilities::Capabilities;
 
 /// Portable style translation shared by native-widget backends.
 #[cfg(feature = "taffy")]

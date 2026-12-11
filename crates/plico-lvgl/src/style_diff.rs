@@ -2,8 +2,9 @@
 //! override the initial owned style without detaching it or invalidating every
 //! property. Unchanged pixel-quantized values produce no native calls.
 use crate::ffi::{self, Obj, color, pct};
+use crate::projection::{Kind, Style};
 use lightvgl_sys as sys;
-use plico::{Align, Justify, Kind, Style, StyleProperties, Theme};
+use plico::{Align, Justify, Length, Theme};
 
 #[derive(Clone, Copy)]
 struct Values {
@@ -20,8 +21,6 @@ struct Values {
     bg: u32,
     bg_opa: u8,
     opa: u8,
-    translate_x: i32,
-    translate_y: i32,
     layout: u16,
     flow: u32,
     main: u32,
@@ -30,21 +29,11 @@ struct Values {
 }
 impl Values {
     fn new(kind: Kind, style: Style, theme: Theme, reverse: bool) -> Self {
-        let dimension = |pixels: Option<f32>, percent: Option<f32>| {
-            pixels
-                .map(|v| v as i32)
-                .or_else(|| percent.map(|v| pct(v as i32)))
-                .unwrap_or(if kind == Kind::Root {
-                    pct(100)
-                } else {
-                    ffi::SIZE_CONTENT
-                })
-        };
         Self {
-            width: dimension(style.width, style.width_percent),
-            height: dimension(style.height, style.height_percent),
-            pad_x: style.horizontal_padding() as i32,
-            pad_y: style.vertical_padding() as i32,
+            width: dimension(kind, style.width),
+            height: dimension(kind, style.height),
+            pad_x: style.padding_x as i32,
+            pad_y: style.padding_y as i32,
             gap: style.gap as i32,
             radius: style.radius as i32,
             border_width: style.border_width as i32,
@@ -52,15 +41,9 @@ impl Values {
             text_color: theme.resolve(style.foreground),
             font24: style.font_size >= 24,
             bg: style.background.map(|c| theme.resolve(c)).unwrap_or(0),
-            bg_opa: if style.background.is_some() {
-                opacity(style.background_alpha)
-            } else {
-                0
-            },
+            bg_opa: if style.background.is_some() { 255 } else { 0 },
             opa: opacity(style.opacity),
-            translate_x: style.translate[0].round() as i32,
-            translate_y: style.translate[1].round() as i32,
-            layout: if crate::projection::uses_flex(kind) {
+            layout: if kind.uses_flex() {
                 sys::lv_layout_t_LV_LAYOUT_FLEX as u16
             } else {
                 0
@@ -83,11 +66,20 @@ impl Values {
         }
     }
 }
+pub(super) fn dimension(kind: Kind, length: Length) -> i32 {
+    match length {
+        Length::Px(value) => value as i32,
+        Length::Percent(value) => pct(value as i32),
+        Length::Auto if kind == Kind::Root => pct(100),
+        Length::Auto => ffi::SIZE_CONTENT,
+    }
+}
+
 /// A fixed-height single-line editor centers its line box. Using the actual
 /// native font metrics also keeps the placeholder and cursor on the same line.
 /// Content-sized editors retain their requested padding.
 pub(crate) fn editor_padding(style: Style, multiline: bool) -> i32 {
-    if !multiline && let Some(height) = style.height {
+    if !multiline && let Length::Px(height) = style.height {
         let line_height = unsafe {
             if style.font_size >= 24 {
                 sys::lv_font_montserrat_24.line_height
@@ -97,7 +89,7 @@ pub(crate) fn editor_padding(style: Style, multiline: bool) -> i32 {
         };
         return ((height as i32 - 2 * style.border_width as i32 - line_height) / 2).max(0);
     }
-    style.vertical_padding() as i32
+    style.padding_y as i32
 }
 
 pub(super) fn opacity(value: f32) -> u8 {
@@ -108,14 +100,11 @@ pub(crate) fn apply(
     obj: *mut Obj,
     before: (Kind, Style, Theme, bool),
     after: (Kind, Style, Theme, bool),
-    fields: StyleProperties,
 ) -> usize {
     let old = Values::new(before.0, before.1, before.2, before.3);
     let new = Values::new(after.0, after.1, after.2, after.3);
     let mut writes = 0;
-    if fields.intersects(StyleProperties::SCROLL_X | StyleProperties::SCROLL_Y)
-        && (before.1.scroll_x, before.1.scroll_y) != (after.1.scroll_x, after.1.scroll_y)
-    {
+    if (before.1.scroll_x, before.1.scroll_y) != (after.1.scroll_x, after.1.scroll_y) {
         super::apply_scroll(obj, after.1.scroll_x, after.1.scroll_y);
         writes += if after.1.scroll_x || after.1.scroll_y {
             3
@@ -124,76 +113,9 @@ pub(crate) fn apply(
         };
     }
     unsafe {
-        macro_rules! mask {
-            (width) => {
-                StyleProperties::WIDTH | StyleProperties::WIDTH_PERCENT
-            };
-            (height) => {
-                StyleProperties::HEIGHT | StyleProperties::HEIGHT_PERCENT
-            };
-            (pad_x) => {
-                StyleProperties::PADDING | StyleProperties::PADDING_X
-            };
-            (pad_y) => {
-                StyleProperties::PADDING
-                    | StyleProperties::PADDING_Y
-                    | StyleProperties::HEIGHT
-                    | StyleProperties::HEIGHT_PERCENT
-                    | StyleProperties::FONT_SIZE
-                    | StyleProperties::BORDER_WIDTH
-            };
-            (gap) => {
-                StyleProperties::GAP
-            };
-            (radius) => {
-                StyleProperties::RADIUS
-            };
-            (border_width) => {
-                StyleProperties::BORDER_WIDTH
-            };
-            (border_color) => {
-                StyleProperties::BORDER_COLOR
-            };
-            (text_color) => {
-                StyleProperties::FOREGROUND
-            };
-            (font24) => {
-                StyleProperties::FONT_SIZE
-            };
-            (bg) => {
-                StyleProperties::BACKGROUND
-            };
-            (bg_opa) => {
-                StyleProperties::BACKGROUND | StyleProperties::BACKGROUND_ALPHA
-            };
-            (opa) => {
-                StyleProperties::OPACITY
-            };
-            (translate_x) => {
-                StyleProperties::TRANSLATE
-            };
-            (translate_y) => {
-                StyleProperties::TRANSLATE
-            };
-            (layout) => {
-                StyleProperties::LAYOUT
-            };
-            (flow) => {
-                StyleProperties::LAYOUT
-            };
-            (main) => {
-                StyleProperties::JUSTIFY
-            };
-            (cross) => {
-                StyleProperties::ALIGN
-            };
-            (disabled) => {
-                StyleProperties::DISABLED
-            };
-        }
         macro_rules! set {
             ($field:ident, $count:expr, $body:expr) => {
-                if fields.intersects(mask!($field)) && old.$field != new.$field {
+                if old.$field != new.$field {
                     $body;
                     writes += $count;
                 }
@@ -247,16 +169,6 @@ pub(crate) fn apply(
         set!(bg, 1, sys::lv_obj_set_style_bg_color(obj, color(new.bg), 0));
         set!(bg_opa, 1, sys::lv_obj_set_style_bg_opa(obj, new.bg_opa, 0));
         set!(opa, 1, sys::lv_obj_set_style_opa(obj, new.opa, 0));
-        set!(
-            translate_x,
-            1,
-            sys::lv_obj_set_style_translate_x(obj, new.translate_x, 0)
-        );
-        set!(
-            translate_y,
-            1,
-            sys::lv_obj_set_style_translate_y(obj, new.translate_y, 0)
-        );
         set!(layout, 1, sys::lv_obj_set_style_layout(obj, new.layout, 0));
         set!(
             flow,

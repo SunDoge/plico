@@ -1,8 +1,8 @@
 //! Native LVGL objects shared by the retained tree adapter.
-use crate::ffi::{self, Obj, color, pct, with_cstr};
-use crate::projection::{self, NativeClass};
+use crate::ffi::{Obj, color, with_cstr};
+use crate::projection::{Kind, Style};
 use lightvgl_sys as sys;
-use plico::{Kind, Style, Theme};
+use plico::{Length, Theme};
 use snafu::Snafu;
 
 #[path = "style_diff.rs"]
@@ -20,8 +20,6 @@ pub enum Error {
     TextNul,
     #[snafu(display("LVGL SVG raster allocation or size is invalid"))]
     SvgRaster,
-    #[snafu(display("LVGL does not implement node kind {kind:?}"))]
-    UnsupportedKind { kind: Kind },
     #[snafu(display("LVGL cannot project retained widget {node}"))]
     UnsupportedTreeWidget { node: u64 },
 }
@@ -83,8 +81,8 @@ impl Widget {
             return Ok(0);
         };
         let style = Style {
-            width: Some(size),
-            height: Some(size),
+            width: Length::Px(size),
+            height: Length::Px(size),
             foreground,
             ..Style::default()
         };
@@ -114,26 +112,25 @@ impl Widget {
 }
 
 pub(super) fn create_widget(kind: Kind, parent: *mut Obj) -> Result<Widget, Error> {
-    let native_class = projection::class(kind).ok_or(Error::UnsupportedKind { kind })?;
-    let (obj, label, owns_text) = match native_class {
-        NativeClass::Image => (
+    let (obj, label, owns_text) = match kind {
+        Kind::Svg => (
             unsafe { sys::lv_image_create(parent) },
             std::ptr::null_mut(),
             false,
         ),
-        NativeClass::Editor => {
+        Kind::TextInput => {
             let obj = unsafe { sys::lv_textarea_create(parent) };
             if !obj.is_null() {
                 unsafe { sys::lv_textarea_set_one_line(obj, true) };
             }
             (obj, std::ptr::null_mut(), false)
         }
-        NativeClass::Label => (
+        Kind::Text => (
             unsafe { sys::lv_label_create(parent) },
             std::ptr::null_mut(),
             true,
         ),
-        NativeClass::LabeledButton => {
+        Kind::Button => {
             let button = unsafe { sys::lv_button_create(parent) };
             snafu::ensure!(!button.is_null(), WidgetSnafu);
             let label = unsafe { sys::lv_label_create(button) };
@@ -144,12 +141,12 @@ pub(super) fn create_widget(kind: Kind, parent: *mut Obj) -> Result<Widget, Erro
             unsafe { sys::lv_obj_center(label) };
             (button, label, false)
         }
-        NativeClass::Button => (
+        Kind::ButtonBase => (
             unsafe { sys::lv_button_create(parent) },
             std::ptr::null_mut(),
             false,
         ),
-        NativeClass::Container => (
+        Kind::Root | Kind::Column | Kind::Row => (
             unsafe { sys::lv_obj_create(parent) },
             std::ptr::null_mut(),
             false,
@@ -266,7 +263,7 @@ pub(super) fn flex_flow(kind: Kind, reverse: bool) -> sys::lv_flex_flow_t {
 }
 
 pub(super) fn apply_style(obj: *mut Obj, kind: Kind, s: Style, theme: Theme, reverse: bool) {
-    let container_like = projection::uses_flex(kind);
+    let container_like = kind.uses_flex();
     unsafe {
         sys::lv_obj_remove_style_all(obj);
         // LVGL links the style by pointer, not copy: it must outlive the
@@ -278,31 +275,12 @@ pub(super) fn apply_style(obj: *mut Obj, kind: Kind, s: Style, theme: Theme, rev
             sys::lv_style_init(style);
         }
         let style = style_of(obj);
-        let width = s
-            .width
-            .map(|v| v as i32)
-            .or_else(|| s.width_percent.map(|v| pct(v as i32)))
-            .unwrap_or(if kind == Kind::Root {
-                pct(100)
-            } else {
-                ffi::SIZE_CONTENT
-            });
-        let height = s
-            .height
-            .map(|v| v as i32)
-            .or_else(|| s.height_percent.map(|v| pct(v as i32)))
-            .unwrap_or(if kind == Kind::Root {
-                pct(100)
-            } else {
-                ffi::SIZE_CONTENT
-            });
-        sys::lv_style_set_width(style, width);
-        sys::lv_style_set_height(style, height);
-        let pad_y = s.vertical_padding() as i32;
-        sys::lv_style_set_pad_top(style, pad_y);
-        sys::lv_style_set_pad_bottom(style, pad_y);
-        sys::lv_style_set_pad_left(style, s.horizontal_padding() as i32);
-        sys::lv_style_set_pad_right(style, s.horizontal_padding() as i32);
+        sys::lv_style_set_width(style, style_diff::dimension(kind, s.width));
+        sys::lv_style_set_height(style, style_diff::dimension(kind, s.height));
+        sys::lv_style_set_pad_top(style, s.padding_y as i32);
+        sys::lv_style_set_pad_bottom(style, s.padding_y as i32);
+        sys::lv_style_set_pad_left(style, s.padding_x as i32);
+        sys::lv_style_set_pad_right(style, s.padding_x as i32);
         sys::lv_style_set_pad_row(style, s.gap as i32);
         sys::lv_style_set_pad_column(style, s.gap as i32);
         sys::lv_style_set_radius(style, s.radius as i32);
@@ -317,13 +295,11 @@ pub(super) fn apply_style(obj: *mut Obj, kind: Kind, s: Style, theme: Theme, rev
         sys::lv_style_set_text_font(style, font as *const sys::lv_font_t);
         if let Some(bg) = s.background {
             sys::lv_style_set_bg_color(style, color(theme.resolve(bg)));
-            sys::lv_style_set_bg_opa(style, style_diff::opacity(s.background_alpha));
+            sys::lv_style_set_bg_opa(style, 255);
         } else {
             sys::lv_style_set_bg_opa(style, 0);
         }
         sys::lv_style_set_opa(style, style_diff::opacity(s.opacity));
-        sys::lv_style_set_translate_x(style, s.translate[0].round() as i32);
-        sys::lv_style_set_translate_y(style, s.translate[1].round() as i32);
         if container_like {
             sys::lv_style_set_layout(style, sys::lv_layout_t_LV_LAYOUT_FLEX as u16);
         }

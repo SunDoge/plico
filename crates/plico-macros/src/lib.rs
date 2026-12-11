@@ -85,18 +85,6 @@ fn parse_declaration(
     Ok((function, ui))
 }
 
-/// Derive field-level invalidation channels for retained-style structs.
-///
-/// Annotate fields with `#[invalidates(CHANNEL, ...)]`; the derive generates
-/// `changes_from(self, old) -> Changes` and `layout_eq(self, other) -> bool`
-/// from the same marks. See `invalidates.rs` for the row grammar.
-#[proc_macro_derive(InvalidateChannels, attributes(invalidates))]
-pub fn invalidate_channels(input: TokenStream) -> TokenStream {
-    invalidates::expand_derive(input)
-}
-
-mod invalidates;
-
 /// Generate ALL, id, label, optional SVG icon and from_id for a fieldless route enum.
 /// Variant metadata: #[route(id = "home", label = "Home", icon = icons::HOME)].
 #[proc_macro_derive(Route, attributes(route))]

@@ -1,5 +1,7 @@
 # Native 属性更新：跳过布局样式构造
 
+本文记录旧版声明引擎的历史实验，代码与复现命令对应 [清理前的版本](https://github.com/SunDoge/plico/tree/7d578f9cb71d767034ce4bce0a4d1d951567c3fa)。
+
 这项优化用于 Plico 默认桌面后端，不改 LVGL。共享核心已有 StyleProperties /
 FrameDelta，桌面后端也已有脏节点同步、Taffy style 比较和绘制缓存。
 因此不能把 LVGL 中减少 setter 的收益直接当成桌面后端的预期收益。

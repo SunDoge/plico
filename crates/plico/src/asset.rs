@@ -80,10 +80,6 @@ impl ImagePlacement {
         let placed = kurbo::Rect::new(left, top, left + width, top + height);
         placed.is_finite().then_some(placed)
     }
-
-    pub(crate) fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
 }
 
 /// An explicitly embedded SVG. No asset directory scan or global registry is required.
