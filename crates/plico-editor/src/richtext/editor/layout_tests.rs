@@ -96,40 +96,6 @@ fn rewrapping_matches_fresh_shaping_with_bidi_styles_and_images() {
 }
 
 #[test]
-#[ignore = "manual benchmark of line breaking versus shaping on resize"]
-fn profile_rich_text_rewrap() {
-    use std::{hint::black_box, time::Instant};
-
-    let text = Text::new("Plico café 漢字 🙂 עברית العربية ".repeat(10_000));
-    let style = &text.paragraph(0).unwrap().style;
-    let theme = Theme::default();
-    let mut tcx = TextContext::new();
-    let mut retained = shape(&mut tcx, &text, 0, 440., theme);
-    let mut timings = [Vec::new(), Vec::new()];
-    for step in 0..12 {
-        let width = 320. + 127.5 * (step % 3) as f32;
-        for trial in 0..2 {
-            let mode = (step % 2) ^ trial;
-            let start = Instant::now();
-            if mode == 0 {
-                black_box(shape(&mut tcx, &text, 0, width, theme));
-            } else {
-                retained.rewrap(width, style, theme);
-                black_box(&retained);
-            }
-            timings[mode].push(start.elapsed());
-        }
-    }
-    for sample in &mut timings {
-        sample.sort_unstable();
-    }
-    eprintln!(
-        "full shape p50 {:.3?}; rewrap p50 {:.3?}",
-        timings[0][6], timings[1][6]
-    );
-}
-
-#[test]
 fn long_paragraph_positions_preserve_caret_geometry_after_rewrap() {
     let sample = "Plico café 漢字 e\u{301} 🙂 עברית العربية ";
     let text = Text::new(sample.repeat(240));

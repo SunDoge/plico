@@ -226,10 +226,7 @@ fn structural_edits_keep_the_visible_suffix_and_its_scroll_offset() {
 }
 
 #[test]
-#[ignore = "manual CPU benchmark for layout reuse after a structural edit"]
-fn profile_richtext_paragraph_splice() {
-    use std::{hint::black_box, time::Instant};
-
+fn an_insert_above_a_wrapped_anchor_matches_full_measurement_refresh() {
     let wrapped = "Plico café 日本語 עברית 🙂 ".repeat(256);
     let mut lines = vec!["row"; 128];
     let anchor = 92;
@@ -237,81 +234,48 @@ fn profile_richtext_paragraph_splice() {
     let original = Text::new(lines.join("\n"));
     let inserted = original.replace_string(1..1, "new\n", Attributes::default());
     let mut tcx = TextContext::new();
-    let mut times = [Vec::with_capacity(60), Vec::with_capacity(60)];
-    for step in 0..72 {
-        let mut results = [0.; 2];
-        for path in [step % 2, 1 - step % 2] {
-            let mut editor = editor(&original);
-            editor.ensure(&mut tcx, &original, anchor);
-            let start = Instant::now();
-            if path == 0 {
-                editor.rebuild_measured(Some(&original), &inserted, false);
-            } else {
-                assert_eq!(
-                    editor.splice_measured(&original, &inserted, false, (anchor, 4.)),
-                    (anchor + 1, 4.)
-                );
-            }
-            editor.ensure(&mut tcx, &inserted, anchor + 1);
-            results[path] = black_box(editor.shaped(anchor + 1).unwrap().height);
-            let elapsed = start.elapsed();
-            if step >= 12 {
-                times[path].push(elapsed);
-            }
-        }
-        assert_eq!(results[0], results[1]);
+    let mut full = editor(&original);
+    let mut retained = editor(&original);
+    full.ensure(&mut tcx, &original, anchor);
+    retained.ensure(&mut tcx, &original, anchor);
+    full.rebuild_measured(Some(&original), &inserted, false);
+    assert_eq!(
+        retained.splice_measured(&original, &inserted, false, (anchor, 4.)),
+        (anchor + 1, 4.)
+    );
+    for editor in [&mut full, &mut retained] {
+        editor.ensure(&mut tcx, &inserted, anchor + 1);
     }
-    for (label, samples) in ["full", "splice"].into_iter().zip(&mut times) {
-        samples.sort_unstable();
-        eprintln!("{label}: p50 {:?} p95 {:?}", samples[30], samples[57]);
-    }
+    assert_eq!(
+        retained.shaped(anchor + 1).unwrap().height,
+        full.shaped(anchor + 1).unwrap().height
+    );
 }
 
 #[test]
-#[ignore = "manual CPU benchmark for rich-text edit layout invalidation"]
-fn profile_richtext_paragraph_edits() {
-    use std::{hint::black_box, time::Instant};
-
+fn edits_in_a_large_document_invalidate_only_the_changed_paragraph() {
     let original = Text::new("line\n".repeat(16_383));
-    let mut editors = [editor(&original), editor(&original)];
+    let mut full = editor(&original);
+    let mut retained = editor(&original);
     let count = original.paragraph_count();
     let height = |index| 18. + (index % 13) as f32 * 1.25;
-    for editor in &mut editors {
+    for editor in [&mut full, &mut retained] {
         for i in 0..count {
             measured_height(editor, &original, i, height(i));
         }
     }
-    let mut times = [Vec::with_capacity(120), Vec::with_capacity(120)];
-    for step in 0..140 {
-        let index = (step * 523 + 31) % count;
+    for index in [0, 31, 523, count / 2, count - 1] {
         let start = original.leaf_at(index).0;
         let edited = original.replace_string(start..start, "x", Attributes::default());
-        for path in [step % 2, 1 - step % 2] {
-            let editor = &mut editors[path];
-            let start = Instant::now();
-            if path == 0 {
-                editor.rebuild_measured(Some(&original), &edited, false);
-            } else {
-                editor.update_measured(&original, &edited);
-            }
-            black_box(editor.heights.top(count));
-            let elapsed = start.elapsed();
-            if step >= 20 {
-                times[path].push(elapsed);
-            }
-        }
+        full.rebuild_measured(Some(&original), &edited, false);
+        retained.update_measured(&original, &edited);
         for i in [index, index + 1, count] {
-            assert_eq!(editors[0].heights.top(i), editors[1].heights.top(i));
+            assert_eq!(retained.heights.top(i), full.heights.top(i));
         }
-        for editor in &mut editors {
+        for editor in [&mut full, &mut retained] {
             assert_eq!(editor.measured.len(), count - 1);
             assert!(!editor.measured.contains_key(&index));
             measured_height(editor, &original, index, height(index));
         }
-    }
-    eprintln!("{count} measured paragraphs");
-    for (label, samples) in ["full", "incremental"].into_iter().zip(&mut times) {
-        samples.sort_unstable();
-        eprintln!("{label}: p50 {:?} p95 {:?}", samples[60], samples[114]);
     }
 }

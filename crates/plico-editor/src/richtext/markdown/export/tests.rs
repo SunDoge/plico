@@ -1,10 +1,4 @@
 use super::*;
-use std::{
-    hash::{DefaultHasher, Hash, Hasher},
-    hint::black_box,
-    time::Instant,
-};
-
 #[test]
 fn markdown_escapes_preserve_the_output_prefix_and_destination_bytes() {
     let mut output = String::from("> **");
@@ -20,8 +14,7 @@ fn markdown_escapes_preserve_the_output_prefix_and_destination_bytes() {
 }
 
 #[test]
-#[ignore = "manual CPU benchmark for mixed rich text Markdown export"]
-fn profile_richtext_markdown_export() {
+fn multilingual_markdown_with_inline_styles_round_trips() {
     let line = concat!(
         "普通文本 **bold** and *italic*, ~~older~~ or <u>underlined</u>. ",
         "[A longer multilingual link 中文](https://example.com/news/research/article/1423). ",
@@ -30,22 +23,4 @@ fn profile_richtext_markdown_export() {
     let document = Text::from_markdown(&line.repeat(96));
     let markdown = document.to_markdown();
     assert_eq!(Text::from_markdown(&markdown), document);
-    let mut digest = DefaultHasher::new();
-    markdown.hash(&mut digest);
-    let mut samples = Vec::new();
-    for iteration in 0..440 {
-        let start = Instant::now();
-        black_box(black_box(&document).to_markdown());
-        if iteration >= 40 {
-            samples.push(start.elapsed());
-        }
-    }
-    samples.sort_unstable();
-    eprintln!(
-        "bytes={} p50 {:?} p95 {:?} digest {:016x}",
-        markdown.len(),
-        samples[200],
-        samples[380],
-        digest.finish()
-    );
 }
