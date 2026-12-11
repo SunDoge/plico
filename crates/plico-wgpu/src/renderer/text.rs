@@ -111,26 +111,13 @@ impl Renderer {
         let side = plico_native::text::atlas::ATLAS_SIZE;
         self.atlas_texture.ensure_size(&self.device, side);
         for [x, y, w, h] in atlas.take_dirty() {
-            let start = ((y * side + x) * 4) as usize;
-            let end = start + (((h - 1) * side + w) * 4) as usize;
-            self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.atlas_texture.texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d { x, y, z: 0 },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &atlas.pixels[start..end],
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(side * 4),
-                    rows_per_image: None,
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
+            crate::atlas_uploads::write_rect(
+                &self.queue,
+                &self.atlas_texture.texture,
+                &atlas.pixels,
+                side * 4,
+                4,
+                [x, y, w, h],
             );
             self.text_stats.uploaded_bytes += u64::from(w * h * 4);
             self.text_stats.uploaded_regions += 1;

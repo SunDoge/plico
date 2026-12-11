@@ -1926,13 +1926,14 @@ fn frame_budget_reports_stages_and_collects_gpu_timestamps() {
 #[ignore = "requires a working wgpu adapter"]
 fn recording_readback_preserves_submitted_frames_and_recycles_staging() {
     let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
-    let size = [61, 29]; // Rows require padding in the staging buffer.
+    let size = [67, 29]; // Rows require padding in the staging buffer.
+    let smaller = [37, 19]; // Reuse the old buffer with a different pitch and extent.
     let first = renderer
         .render_items(&[], size, [1., 0., 0., 1.], 0.)
         .unwrap();
     let readback = renderer.copy_retained_frame(None).unwrap();
     let second = renderer
-        .render_items(&[], size, [0., 0., 1., 1.], 0.)
+        .render_items(&[], smaller, [0., 0., 1., 1.], 0.)
         .unwrap();
 
     let readback = std::thread::spawn(move || {
@@ -1944,10 +1945,11 @@ fn recording_readback_preserves_submitted_frames_and_recycles_staging() {
     .unwrap();
 
     let next = renderer.copy_retained_frame(Some(readback)).unwrap();
+    assert_eq!(next.size(), smaller);
     assert_eq!(next.read().unwrap(), second);
     assert_eq!(
         renderer.read_retained_rgba().unwrap().unwrap(),
-        (size, second)
+        (smaller, second)
     );
 }
 

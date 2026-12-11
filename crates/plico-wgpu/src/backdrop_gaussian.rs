@@ -381,22 +381,9 @@ impl GaussianBackdrops {
         slot.used = true;
         slot.snapshot_key = snapshot_key;
         encoder.copy_texture_to_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: source,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: left,
-                    y: top,
-                    z: 0,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
+            crate::texture::copy_at(source, [left, top, 0]),
             slot.snapshot.as_image_copy(),
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+            crate::texture::extent_2d([width, height]),
         );
         index
     }

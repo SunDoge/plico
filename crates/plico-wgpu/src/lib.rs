@@ -44,6 +44,7 @@ const POSITIONED_GLYPH_RASTERS: usize = 4096;
 #[path = "glyphs/tests.rs"]
 mod positioned_glyph_tests;
 mod raster_atlas;
+mod readback;
 mod renderer;
 #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]
 mod retained_readback;

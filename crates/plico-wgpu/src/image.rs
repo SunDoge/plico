@@ -494,11 +494,7 @@ impl ImageCache {
                 }
             }
         };
-        let size = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
+        let size = crate::texture::extent_2d([width, height]);
         // A mip extent is determined by its level. Count the allocation here
         // and derive extents on demand for the levels uploaded by the CPU.
         let (levels, texture_bytes) = if flags & MIP_CHAIN != 0 {
@@ -585,10 +581,8 @@ impl ImageCache {
             .entered();
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
                     mip_level: level,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
+                    ..texture.as_image_copy()
                 },
                 &pixels,
                 wgpu::TexelCopyBufferLayout {
@@ -981,11 +975,7 @@ mod mip_tests {
     fn mip_allocation_counts_odd_extents_and_drops_chains_over_budget() {
         let allocation = |width: u32, height: u32| {
             mip_chain_allocation(
-                wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
+                crate::texture::extent_2d([width, height]),
                 width as usize * height as usize * 4,
             )
         };

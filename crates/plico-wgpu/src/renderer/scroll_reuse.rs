@@ -480,11 +480,7 @@ impl Renderer {
     ) {
         let Target { texture, .. } = self.target.as_ref().expect("shift has a retained target");
         let [x, y, width, height] = shift.port;
-        let size = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
+        let size = crate::texture::extent_2d([width, height]);
         if self
             .scroll_reuse
             .scratch
@@ -513,25 +509,16 @@ impl Renderer {
             ..size
         };
         encoder.copy_texture_to_texture(
-            at(texture, source_start[0], source_start[1]),
-            at(scratch, 0, 0),
+            crate::texture::copy_at(texture, [source_start[0], source_start[1], 0]),
+            scratch.as_image_copy(),
             overlap,
         );
         encoder.copy_texture_to_texture(
-            at(scratch, 0, 0),
-            at(texture, destination_start[0], destination_start[1]),
+            scratch.as_image_copy(),
+            crate::texture::copy_at(texture, [destination_start[0], destination_start[1], 0]),
             overlap,
         );
         self.batch_stats.scroll_copy_pixels = u64::from(overlap.width) * u64::from(overlap.height);
         tracing::trace!(target: "plico::perf", width, height, dx, dy, "wgpu scroll shift");
-    }
-}
-
-fn at(texture: &wgpu::Texture, x: u32, y: u32) -> wgpu::TexelCopyTextureInfo<'_> {
-    wgpu::TexelCopyTextureInfo {
-        texture,
-        mip_level: 0,
-        origin: wgpu::Origin3d { x, y, z: 0 },
-        aspect: wgpu::TextureAspect::All,
     }
 }

@@ -8,6 +8,17 @@ pub(crate) const fn extent_2d([width, height]: [u32; 2]) -> wgpu::Extent3d {
     }
 }
 
+/// Address a texel or array layer of the base mip.
+pub(crate) fn copy_at(
+    texture: &wgpu::Texture,
+    [x, y, z]: [u32; 3],
+) -> wgpu::TexelCopyTextureInfo<'_> {
+    wgpu::TexelCopyTextureInfo {
+        origin: wgpu::Origin3d { x, y, z },
+        ..texture.as_image_copy()
+    }
+}
+
 /// Allocate a single-sampled 2D texture or array with its native view format.
 #[inline]
 pub(crate) fn create_2d(
