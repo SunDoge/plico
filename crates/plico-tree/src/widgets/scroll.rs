@@ -34,12 +34,9 @@ pub use snap::{VirtualListSnap, VirtualSnapTargets};
 pub struct ScrollWidget {
     pub style: BoxStyle,
     axis: ScrollAxis,
-    offset: f32,
-    placed_offset: f32,
+    primary: AxisPosition,
     secondary: Option<AxisPosition>,
     headers: sticky::Headers,
-    content_extent: f32,
-    viewport_extent: f32,
     pending_scroll: Option<ScrollRequest>,
     fit_content: bool,
     fit_cross: bool,
@@ -111,7 +108,7 @@ impl ScrollWidget {
 
     #[inline]
     pub fn max_scroll(&self) -> f32 {
-        (self.content_extent - self.viewport_extent).max(0.)
+        self.primary.range()
     }
 
     #[inline]
@@ -124,16 +121,16 @@ impl ScrollWidget {
 
     /// Current displacement in logical pixels along the scroll axis.
     pub fn offset(&self) -> f32 {
-        self.offset
+        self.primary.offset
     }
 
     pub(crate) fn can_scroll_towards(&self, delta: f32) -> bool {
-        (delta > 0. && self.max_scroll() - self.offset > Self::OFFSET_EPSILON)
-            || (delta < 0. && self.offset > Self::OFFSET_EPSILON)
+        (delta > 0. && self.max_scroll() - self.primary.offset > Self::OFFSET_EPSILON)
+            || (delta < 0. && self.primary.offset > Self::OFFSET_EPSILON)
     }
 
     fn first_visible_row(&self, height: f32) -> usize {
-        (self.offset / height).floor() as usize
+        (self.primary.offset / height).floor() as usize
     }
 
     pub(crate) fn take_cross_scroll(&mut self) -> Vec<(f32, f32)> {
@@ -145,12 +142,7 @@ impl ScrollWidget {
 
     pub(crate) fn position(&self, axis: ScrollAxis) -> Option<AxisPosition> {
         if axis == self.axis {
-            Some(AxisPosition {
-                offset: self.offset,
-                content: self.content_extent,
-                viewport: self.viewport_extent,
-                placed_offset: self.placed_offset,
-            })
+            Some(self.primary)
         } else {
             self.secondary
         }
@@ -170,27 +162,29 @@ impl ScrollWidget {
         offset: f32,
         tolerance: f32,
     ) -> EventResult {
-        let Some(position) = self.position(axis) else {
+        let primary = axis == self.axis;
+        let position = if primary {
+            &mut self.primary
+        } else if let Some(position) = &mut self.secondary {
+            position
+        } else {
             return EventResult::IGNORED;
         };
         if !offset.is_finite() {
             return EventResult::IGNORED;
         }
         let next = offset.clamp(0., position.range());
-        if (next - position.offset).abs() <= tolerance {
+        let delta = next - position.offset;
+        if delta.abs() <= tolerance {
             return EventResult::IGNORED;
         }
-        let request_rebuild = if axis == self.axis {
-            self.scrolled_toward_start |= self.track_offset && next < self.offset;
-            self.offset = next;
-            self.track_offset
+        position.offset = next;
+        self.scrolled_toward_start |= primary && self.track_offset && delta < 0.;
+        let request_rebuild = primary
+            && (self.track_offset
                 || self
                     .declared_row
-                    .is_some_and(|(height, row)| self.first_visible_row(height) != row)
-        } else {
-            self.secondary.as_mut().unwrap().offset = next;
-            false
-        };
+                    .is_some_and(|(height, row)| self.first_visible_row(height) != row));
         EventResult {
             request_rebuild,
             request_paint: true,
@@ -251,23 +245,25 @@ impl ScrollWidget {
         moved
     }
 
-    pub(crate) fn request_offset(&mut self, offset: f32) {
+    fn stop_scroll_motion(&mut self) {
         self.wheel_motion = None;
         self.snap_at = None;
         self.clear_snap_anchor();
+    }
+
+    pub(crate) fn request_offset(&mut self, offset: f32) {
+        self.stop_scroll_motion();
         self.pending_scroll = Some(ScrollRequest::Offset(offset));
     }
 
     pub(crate) fn scroll_to(&mut self, offset: f32) -> EventResult {
-        self.wheel_motion = None;
-        self.snap_at = None;
-        self.clear_snap_anchor();
+        self.stop_scroll_motion();
         self.scroll_axis_to(self.axis, offset)
     }
 
     /// Move the already laid-out content without measuring it again.
     pub(crate) fn move_content(&mut self, tree: &mut crate::tree::TreeInner, id: crate::NodeId) {
-        if self.placed_offset != self.offset
+        if self.primary.placed_offset != self.primary.offset
             || self
                 .secondary
                 .is_some_and(|axis| axis.placed_offset != axis.offset)
@@ -275,9 +271,9 @@ impl ScrollWidget {
             self.bars.reveal(tree.event_time);
         }
         let mut shift = self.axis.shift(f64::from(
-            self.logical_delta(self.placed_offset - self.offset),
+            self.logical_delta(self.primary.placed_offset - self.primary.offset),
         ));
-        self.placed_offset = self.offset;
+        self.primary.placed_offset = self.primary.offset;
         let cross_axis = self.axis.other();
         if let Some(mut position) = self.secondary {
             shift += cross_axis.shift(f64::from(
@@ -306,10 +302,10 @@ impl ScrollWidget {
         self.headers.position(
             tree,
             self.axis,
-            self.offset,
+            self.primary.offset,
             self.style.border_width,
-            self.content_extent - trailing,
-            rtl.then_some(self.viewport_extent),
+            self.primary.content - trailing,
+            rtl.then_some(self.primary.viewport),
         );
     }
 }
@@ -353,7 +349,7 @@ impl Widget for ScrollWidget {
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         self.bars.timed = cx.tree.animate_scroll;
         let old_offsets = [
-            self.placed_offset,
+            self.primary.placed_offset,
             self.secondary.map_or(0., |axis| axis.placed_offset),
         ];
         let axis = self.axis;
@@ -461,7 +457,7 @@ impl Widget for ScrollWidget {
                 snap.collect(cx.tree, child, axis, rtl, cursor - start);
             }
             if !intrinsic_snap && !rtl && !both_axes {
-                cx.place_child(child, axis.point(cross_start, cursor - self.offset));
+                cx.place_child(child, axis.point(cross_start, cursor - self.primary.offset));
             }
             cursor += size.height;
         }
@@ -487,7 +483,7 @@ impl Widget for ScrollWidget {
             cx.tree.defer_intrinsic_placement();
             return axis.size(viewport);
         }
-        self.content_extent = content_extent;
+        self.primary.content = content_extent;
         if let Some(position) = &mut self.secondary {
             let initialize = position.viewport <= 0.;
             position.content = content_cross + cross_start + cross_end;
@@ -499,25 +495,27 @@ impl Widget for ScrollWidget {
             position.offset = position.offset.clamp(0., range);
             position.placed_offset = position.offset;
         }
-        self.viewport_extent = viewport.height;
-        let previous = self.offset;
+        self.primary.viewport = viewport.height;
+        let previous = self.primary.offset;
         let request = self.pending_scroll.take();
-        self.offset = match request {
+        self.primary.offset = match request {
             Some(ScrollRequest::Offset(offset)) => offset,
-            Some(ScrollRequest::Delta(delta)) => self.offset + delta,
-            Some(ScrollRequest::Reveal { start, .. }) if start < self.offset => start,
-            Some(ScrollRequest::Reveal { end, .. }) if end > self.offset + self.viewport_extent => {
-                end - self.viewport_extent
+            Some(ScrollRequest::Delta(delta)) => self.primary.offset + delta,
+            Some(ScrollRequest::Reveal { start, .. }) if start < self.primary.offset => start,
+            Some(ScrollRequest::Reveal { end, .. })
+                if end > self.primary.offset + self.primary.viewport =>
+            {
+                end - self.primary.viewport
             }
-            _ => self.offset,
+            _ => self.primary.offset,
         };
-        self.offset = self.offset.clamp(0., self.max_scroll());
+        self.primary.offset = self.primary.offset.clamp(0., self.max_scroll());
         let snap_viewport = self.snap_viewport();
         let range = self.max_scroll();
         let goal = self.primary_wheel_target();
         if let Some(snap) = &mut self.snap
             && let Some(target) = snap.prepare_reflow(
-                self.offset,
+                self.primary.offset,
                 goal,
                 (snap_viewport, range),
                 request.is_some(),
@@ -530,7 +528,7 @@ impl Widget for ScrollWidget {
                     self.queue_primary_wheel_target(target, cx.tree.event_time);
                 }
             } else {
-                self.offset = target;
+                self.primary.offset = target;
             }
         }
         self.constrain_wheel_motion();
@@ -540,13 +538,13 @@ impl Widget for ScrollWidget {
         {
             cx.tree.layout_needs_rebuild = true;
         }
-        if rtl || both_axes || (self.offset - previous).abs() > Self::OFFSET_EPSILON {
+        if rtl || both_axes || (self.primary.offset - previous).abs() > Self::OFFSET_EPSILON {
             let mut cursor = start + along_inset;
             let cross_offset = self.secondary_offset();
             for child in children {
                 let size = axis.size(cx.tree.pod(child).size);
                 let extent = size.height;
-                let leading = cursor - self.offset;
+                let leading = cursor - self.primary.offset;
                 let position = if rtl {
                     viewport.height - leading - extent
                 } else {
@@ -562,10 +560,10 @@ impl Widget for ScrollWidget {
                 cursor += extent + self.style.gap;
             }
         }
-        self.placed_offset = self.offset;
+        self.primary.placed_offset = self.primary.offset;
         if !self.scrollable() {
             self.bars.reset();
-        } else if old_offsets != [self.offset, self.secondary_offset()] {
+        } else if old_offsets != [self.primary.offset, self.secondary_offset()] {
             self.bars.reveal(cx.tree.event_time);
         }
         self.place_headers(cx.tree);
@@ -596,7 +594,7 @@ impl Widget for ScrollWidget {
         let close = scene.commands.len();
         scene.pop_layer();
         if self.scrollable() && self.headers.ids().is_empty() && self.zoomed_content.is_none() {
-            let along = -self.logical_delta(self.offset);
+            let along = -self.logical_delta(self.primary.offset);
             let cross = -self.axis_delta(self.axis.other(), self.secondary_offset());
             let (x, y) = self.axis.orient(cross, along);
             scene.mark_scroll_paint(plico_renderer::paint::ScrollPaint {
@@ -797,7 +795,7 @@ impl Scroll {
             let offset = ui
                 .current_widget_mut::<ScrollWidget>()
                 .expect("mounted scroll")
-                .offset;
+                .offset();
             (offset, children(ui))
         });
         if track {
@@ -887,7 +885,7 @@ impl Scroll {
                 .expect("mounted scroll");
             let first_visible = scroll.first_visible_row(row_height);
             scroll.declared_row = Some((row_height, first_visible));
-            let viewport = scroll.viewport_extent;
+            let viewport = scroll.primary.viewport;
             children(ui, first_visible, viewport);
         })
         .0
@@ -928,12 +926,9 @@ impl WidgetSpec for Scroll {
             ScrollWidget {
                 style: self.style,
                 axis: self.axis,
-                offset: 0.,
-                placed_offset: 0.,
+                primary: AxisPosition::default(),
                 secondary: self.both_axes.then(AxisPosition::default),
                 headers: Default::default(),
-                content_extent: 0.,
-                viewport_extent: 0.,
                 pending_scroll: self.request,
                 fit_content: self.fit_content,
                 fit_cross: self.fit_cross,
@@ -965,17 +960,13 @@ impl WidgetSpec for Scroll {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.axis != self.axis {
+        let axis_changed = widget.axis != self.axis;
+        if axis_changed {
             widget.axis = self.axis;
-            widget.offset = 0.;
+            widget.primary.offset = 0.;
             widget.pending_scroll = None;
-            widget.secondary = self.both_axes.then(AxisPosition::default);
-            widget.drag = None;
-            widget.touch_drag = None;
-            widget.wheel_motion = None;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.secondary.is_some() != self.both_axes {
+        if axis_changed || widget.secondary.is_some() != self.both_axes {
             widget.secondary = self.both_axes.then(AxisPosition::default);
             widget.drag = None;
             widget.touch_drag = None;

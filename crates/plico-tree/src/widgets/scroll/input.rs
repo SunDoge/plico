@@ -41,7 +41,7 @@ impl ScrollWidget {
                 pointer: event.properties.id,
                 start_x: event.position.x,
                 start_y: event.position.y,
-                start_offset: self.offset,
+                start_offset: self.primary.offset,
                 start_cross_offset: self.secondary_offset(),
                 active: false,
             });
@@ -87,7 +87,7 @@ impl ScrollWidget {
                         || y != 0.
                         || matches!(event.phase, GesturePhase::Started | GesturePhase::Changed))
                     && self.wheel_motion.take().is_some();
-                let previous = self.offset;
+                let previous = self.primary.offset;
                 let previous_cross = self.secondary_offset();
                 let cross_axis = self.axis.other();
                 let along_delta = self.logical_delta(delta as f32);
@@ -115,12 +115,14 @@ impl ScrollWidget {
                     };
                     (result, used)
                 } else {
-                    let result = self
-                        .scroll_axes_to(self.offset + normal_delta, previous_cross + cross_delta);
+                    let result = self.scroll_axes_to(
+                        self.primary.offset + normal_delta,
+                        previous_cross + cross_delta,
+                    );
                     (
                         result,
                         [
-                            self.offset - previous,
+                            self.primary.offset - previous,
                             self.secondary_offset() - previous_cross,
                         ],
                     )
@@ -154,7 +156,7 @@ impl ScrollWidget {
                     let (x, y) = self.axis.orient(cross, along);
                     route.remaining = Some(kurbo::Vec2::new(x, y));
                 }
-                if notch.is_none() && !smooth && (self.offset != previous || interrupted) {
+                if notch.is_none() && !smooth && (self.primary.offset != previous || interrupted) {
                     self.defer_snap(cx.now, result)
                 } else {
                     result
@@ -168,8 +170,8 @@ impl ScrollWidget {
                     ("ArrowDown", ScrollAxis::Vertical) => 40.,
                     ("ArrowLeft", ScrollAxis::Horizontal) => self.logical_delta(-40.),
                     ("ArrowRight", ScrollAxis::Horizontal) => self.logical_delta(40.),
-                    ("PageUp", _) => -self.viewport_extent,
-                    ("PageDown", _) => self.viewport_extent,
+                    ("PageUp", _) => -self.primary.viewport,
+                    ("PageDown", _) => self.primary.viewport,
                     _ => return EventResult::IGNORED,
                 };
                 self.snap_notch(delta, cx.now, cx.smooth_wheel)
@@ -204,7 +206,7 @@ impl ScrollWidget {
                             .then(|| self.scrollbar_at(cx.rect(), point))
                             .flatten();
                         let Some((axis, bar)) = bar else {
-                            if self.pull_to_refresh && self.offset <= Self::OFFSET_EPSILON {
+                            if self.pull_to_refresh && self.primary.offset <= Self::OFFSET_EPSILON {
                                 self.pull_start = Some((event.properties.id, pull_position));
                                 return EventResult::HANDLED;
                             }
@@ -217,9 +219,7 @@ impl ScrollWidget {
                             return EventResult::IGNORED;
                         };
                         let position = self.position(axis).unwrap();
-                        self.snap_at = None;
-                        self.wheel_motion = None;
-                        self.clear_snap_anchor();
+                        self.stop_scroll_motion();
                         self.bars.reveal(cx.now);
                         let thumb = axis.rect(bar.thumb);
                         let (_, along) = axis.orient(point.x, point.y);
@@ -339,7 +339,7 @@ impl ScrollWidget {
                         let touch = self.touch_drag.take().unwrap();
                         if !touch.active {
                             EventResult::IGNORED
-                        } else if touch.start_offset != self.offset {
+                        } else if touch.start_offset != self.primary.offset {
                             self.defer_snap(cx.now, EventResult::HANDLED)
                         } else {
                             EventResult::HANDLED

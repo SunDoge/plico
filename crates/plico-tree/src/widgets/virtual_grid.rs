@@ -9,8 +9,10 @@ use plico_renderer::{KeyPhase, SemanticNode, SemanticRole, UiEvent};
 use crate::{
     AccessCx, Align, Color, DirtyFlags, EventCx, EventResult, Length, Ui, Widget, WidgetSpec,
     style::BoxStyle,
-    widgets::{box_, button_base, grid, scroll},
+    widgets::{button_base, grid, scroll},
 };
+
+use super::virtual_list::{fixed_row_spacer, fixed_row_window};
 
 #[derive(Default)]
 struct GridNavState {
@@ -248,17 +250,9 @@ impl VirtualGridView<'_> {
                 .width_full()
                 .height(self.viewport_height)
                 .show_virtual(ui, row_stride, None, |ui, first_visible, _| {
-                    let first_row = first_visible.saturating_sub(OVERSCAN).min(row_count);
-                    let end_row = first_row
-                        .saturating_add(window_rows.saturating_add(OVERSCAN * 2))
-                        .min(row_count);
-                    if first_row > 0 {
-                        box_()
-                            .width_full()
-                            .height(first_row as f32 * row_stride)
-                            .show(ui);
-                    }
-                    for r in first_row..end_row {
+                    let window = fixed_row_window(first_visible, window_rows, row_count, OVERSCAN);
+                    fixed_row_spacer(ui, window.start, row_stride);
+                    for r in window.clone() {
                         grid()
                             .key(("row", r))
                             .width_full()
@@ -310,12 +304,7 @@ impl VirtualGridView<'_> {
                                 }
                             });
                     }
-                    if end_row < row_count {
-                        box_()
-                            .width_full()
-                            .height((row_count - end_row) as f32 * row_stride)
-                            .show(ui);
-                    }
+                    fixed_row_spacer(ui, row_count - window.end, row_stride);
                 });
         });
 
