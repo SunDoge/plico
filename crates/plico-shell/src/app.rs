@@ -70,6 +70,12 @@ mod native_drag;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod popup_window;
 mod redraw;
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", feature = "linux-webview"),
+    all(target_os = "windows", feature = "wgpu")
+))]
+mod webview_host;
 mod window_event;
 #[cfg(all(target_os = "windows", feature = "wgpu"))]
 pub mod windows_webview;

@@ -8,7 +8,7 @@ impl ExtensionContext<'_> {
             .find(|app| app.window_key == window_key)
     }
 
-    fn visible_shell(&self, window_key: WindowResourceKey) -> Option<&Shell> {
+    pub(super) fn visible_shell(&self, window_key: WindowResourceKey) -> Option<&Shell> {
         self.visible_app(window_key)?.state.as_ref()
     }
 
