@@ -7,6 +7,7 @@ pub(crate) mod click_sequence;
 mod cloth;
 mod editable_text;
 mod feedback;
+mod field_frame;
 pub use cloth::cloth_surface;
 pub use editable_text::{EditableText, EditableTextResponse, editable_text};
 mod glass_surface;

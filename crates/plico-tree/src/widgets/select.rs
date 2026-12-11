@@ -12,7 +12,9 @@ use crate::{
     Key, NodeId, Ui,
     style::{Align, Color, Justify, Length},
     widgets::{
-        box_, button_base, column, icon,
+        box_, button_base, column,
+        field_frame::choice_trigger,
+        icon,
         popup::{PanelGeometry, Placement, PopupAccess, Portal},
         row,
         select_input::{Direction, SelectInput, Trigger, TriggerSpec},
@@ -256,22 +258,16 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         let width = self
             .width
             .or_else(|| self.stretch_glass.then_some(space * 35.));
-        let mut visual = button_base(self.label.as_ref())
+        let mut visual = choice_trigger(self.label.as_ref(), metrics)
             .width(width.map_or(Length::Auto, Length::Px))
             .min_width(if intrinsic { space * 35. } else { 0. })
-            .max_width(Length::Percent(100.))
-            .padding_x(if self.checkmarks { 10. } else { space * 2.5 })
-            .padding_y(if self.checkmarks { 6. } else { space * 1.5 })
             .gap(if self.checkmarks { 6. } else { space * 1.5 })
-            .align(Align::Center)
             .justify(Justify::SpaceBetween)
-            .radius(f32::from(metrics.radius))
-            .background(Color::Control)
-            .hover_background(Color::ControlHover)
-            .pressed_background(Color::ControlPressed)
-            .border(1., Color::Border)
             .clip(true)
             .disabled(disabled);
+        if self.checkmarks {
+            visual = visual.padding_x(10.).padding_y(6.);
+        }
         if let Some(material) = self.material {
             visual = visual.material(material);
         }
