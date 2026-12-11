@@ -1,6 +1,6 @@
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::{Size, prelude::*};
 
 use super::{Controls, TreeSession};
 
@@ -72,7 +72,7 @@ pub fn mount_alert(config: AlertConfig) -> Result<TreeSession> {
         config,
         actions: Vec::new(),
     });
-    Ok(TreeSession::mount(TreeTester::with_viewport(view, size)))
+    Ok(TreeSession::with_viewport(view, size))
 }
 
 #[napi(object, object_from_js = false)]

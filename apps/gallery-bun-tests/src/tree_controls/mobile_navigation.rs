@@ -1,6 +1,6 @@
 use napi_derive::napi;
 use plico_tree::{
-    Size, TreeTester, Ui,
+    Size, Ui,
     widgets::mobile::{BottomBarOptions, Destination, bottom_bar},
 };
 
@@ -33,5 +33,5 @@ impl Navigation {
 #[napi]
 pub fn mount_mobile_navigation() -> TreeSession {
     let view = Controls::MobileNavigation(Navigation::default());
-    TreeSession::mount(TreeTester::with_viewport(view, Size::new(390., 640.)))
+    TreeSession::with_viewport(view, Size::new(390., 640.))
 }

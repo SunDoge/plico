@@ -1,6 +1,6 @@
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::{Size, prelude::*};
 
 use super::{Controls, TreeSession};
 
@@ -81,7 +81,7 @@ pub fn mount_mail_sidebar() -> TreeSession {
         open: true,
         edit: String::new(),
     });
-    TreeSession::mount(TreeTester::with_viewport(view, Size::new(340., 250.)))
+    TreeSession::with_viewport(view, Size::new(340., 250.))
 }
 
 #[napi]
@@ -91,7 +91,7 @@ pub fn mount_sidebar_choices() -> TreeSession {
         selected: "personal".into(),
         changes: 0,
     });
-    TreeSession::mount(TreeTester::with_viewport(view, Size::new(240., 180.)))
+    TreeSession::with_viewport(view, Size::new(240., 180.))
 }
 
 #[napi(object, object_from_js = false)]

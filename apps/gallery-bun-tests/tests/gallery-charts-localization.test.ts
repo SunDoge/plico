@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
 import { mountRetainedGallery } from "../generated";
-import { button, target } from "./fixtures";
+import { button, mountGalleryPage, target } from "./fixtures";
 
 test("the Gallery mounts the chart cards and retains the selected month across navigation", () => {
-  const ui = mountRetainedGallery();
   const charts = target("treeitem", "Charts");
-  ui.click(charts);
+  const ui = mountGalleryPage(charts);
   const captions = [
     "Sales", "Live data", "Visits by source", "Weight and fuel use",
     "Users by platform", "Latency across orders of magnitude", "Signed changes around zero",

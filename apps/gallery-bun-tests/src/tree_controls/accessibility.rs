@@ -1,6 +1,6 @@
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::{Size, prelude::*};
 
 use super::{Controls, TreeSession};
 
@@ -61,10 +61,7 @@ pub fn mount_checkout() -> TreeSession {
         invalid: true,
         caption: "Card number".into(),
     };
-    TreeSession::mount(TreeTester::with_viewport(
-        Controls::Checkout(checkout),
-        Size::new(500., 620.),
-    ))
+    TreeSession::with_viewport(Controls::Checkout(checkout), Size::new(500., 620.))
 }
 
 #[napi(object)]

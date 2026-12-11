@@ -1,15 +1,13 @@
 import { expect, test } from "bun:test";
-import { mountRetainedGallery } from "../generated";
-import { button, target } from "./fixtures";
+import { button, mountGalleryPage, target } from "./fixtures";
 
 test("the Gallery table keeps project selections through sorting, filtering and navigation", () => {
-  const ui = mountRetainedGallery();
   const table = target("treeitem", "Data table");
+  const ui = mountGalleryPage(table);
   const filter = target("textbox", "Filter projects");
   const router = target("checkbox", "Router");
   const accessible = target("checkbox", "Accessibility");
   const selectVisible = target("checkbox", "Select visible");
-  ui.click(table);
   const ownerHeader = ui.control(button("Owner")).bounds.left;
   const ownerCell = ui.controls("label").find(control => control.label === "Mina");
   expect(Math.abs(ownerHeader - ownerCell!.bounds.left)).toBeLessThan(0.5);
@@ -51,9 +49,8 @@ test("the Gallery table keeps project selections through sorting, filtering and 
 });
 
 test("the Gallery tree keeps selection when a folder is collapsed and never selects disabled rows", () => {
-  const ui = mountRetainedGallery();
   const tree = target("treeitem", "Tree navigation");
-  ui.click(tree);
+  const ui = mountGalleryPage(tree);
   expect(ui.control(button("crates")).expanded).toBe(true);
   expect(ui.control(button("target (ignored)")).disabled).toBe(true);
   ui.click(button("plico-renderer"));

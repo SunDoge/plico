@@ -1,63 +1,40 @@
 import { expect, test } from "bun:test";
-import { mountRetainedGallery } from "../generated";
-import { target } from "./fixtures";
+import { mountRetainedGallery, type Target, type TreeSession } from "../generated";
+import { mountGalleryPage, target } from "./fixtures";
 
-test("the desktop sidebar opens registered previews and searchable variants", () => {
-  const ui = mountRetainedGallery();
-  ui.resize(1120, 820);
-  ui.click(target("treeitem", "Component browser"));
-  const picker = target("combobox", "Component browser");
-  expect(ui.control(picker).value).toBe("Loading indicators");
-  expect(ui.controls("progressbar")).toHaveLength(29);
+function choosePreview(ui: TreeSession, picker: Target, label: string) {
   ui.click(picker);
   ui.key("a", ["control"]);
-  ui.typeText("Command palette / recent");
-  ui.click(target("option", "Command palette / recent"));
-  expect(ui.visible(target("button", "Search recent files"))).toBe(true);
-  expect(ui.controls("progressbar")).toHaveLength(0);
-});
-
-test("the Chinese Gallery exposes the component browser in its sidebar", () => {
-  const ui = mountRetainedGallery();
-  ui.resize(1120, 820);
-  ui.click(target("button", "中文"));
-  ui.click(target("treeitem", "组件浏览器"));
-  expect(ui.control(target("combobox", "组件浏览器")).value).toBe("Loading indicators");
-});
+  ui.typeText(label);
+  ui.click(target("option", label));
+}
 
 test.each([
-  ["English", false, "Component browser"],
-  ["Chinese", true, "组件浏览器"],
-] as const)("the retained browser mounts and replaces registered previews (%s)", (_, chinese, label) => {
+  ["English pointer", false, false, "Component browser"],
+  ["Chinese pointer", true, false, "组件浏览器"],
+  ["English focused sidebar", false, true, "Component browser"],
+  ["Chinese focused sidebar", true, true, "组件浏览器"],
+] as const)("the retained browser mounts and replaces registered previews (%s)", (_, chinese, focusTree, label) => {
   const ui = mountRetainedGallery();
-  ui.resize(1120, 820);
   if (chinese) ui.click(target("button", "中文"));
   const navigation = target("tree", chinese ? "导航" : "Navigation");
-  ui.focus(navigation);
-  const owner = ui.control(navigation).id;
+  if (focusTree) ui.focus(navigation);
+  const owner = focusTree ? ui.control(navigation).id : undefined;
   ui.click(target("treeitem", label));
-  expect(ui.control(navigation)).toMatchObject({ id: owner, focused: true });
+  if (focusTree) expect(ui.control(navigation)).toMatchObject({ id: owner, focused: true });
   const picker = target("combobox", label);
   expect(ui.control(picker).value).toBe("Loading indicators");
   expect(ui.controls("progressbar")).toHaveLength(29);
-  ui.click(picker);
-  ui.key("a", ["control"]);
-  ui.typeText("Command palette / recent");
-  ui.click(target("option", "Command palette / recent"));
+  choosePreview(ui, picker, "Command palette / recent");
   expect(ui.control(picker).value).toBe("Command palette / recent");
   expect(ui.visible(target("button", "Search recent files"))).toBe(true);
   expect(ui.controls("progressbar")).toHaveLength(0);
 });
 
 test("a searchable select filters options and commits the keyboard choice", () => {
-  const ui = mountRetainedGallery();
-  ui.resize(1120, 820);
-  ui.click(target("treeitem", "Component browser"));
+  const ui = mountGalleryPage("Component browser");
   const picker = target("combobox", "Component browser");
-  ui.click(picker);
-  ui.key("a", ["control"]);
-  ui.typeText("Select / search");
-  ui.click(target("option", "Select / search"));
+  choosePreview(ui, picker, "Select / search");
 
   const fruit = target("combobox", "Fruit");
   ui.click(fruit);

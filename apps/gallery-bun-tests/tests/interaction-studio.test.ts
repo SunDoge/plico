@@ -1,10 +1,8 @@
 import { expect, test } from "bun:test";
-import { mountRetainedGallery } from "../generated";
-import { button, target } from "./fixtures";
+import { button, mountGalleryPage, target } from "./fixtures";
 
 function mountStudio(scene?: string) {
-  const ui = mountRetainedGallery();
-  ui.click(target("treeitem", "Interaction studio"));
+  const ui = mountGalleryPage("Interaction studio");
   ui.advance(300_000_000);
   if (scene) {
     ui.click(button(scene));

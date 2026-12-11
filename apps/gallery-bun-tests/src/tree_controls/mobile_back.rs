@@ -90,10 +90,7 @@ pub fn mount_mobile_back(rtl: Option<bool>, fade: Option<bool>) -> TreeSession {
     if fade == Some(true) {
         screen.router.history.transition = RouterTransition::Fade;
     }
-    TreeSession::mount(TreeTester::with_viewport(
-        Controls::MobileBack(screen),
-        Size::new(390., 640.),
-    ))
+    TreeSession::with_viewport(Controls::MobileBack(screen), Size::new(390., 640.))
 }
 
 #[napi]

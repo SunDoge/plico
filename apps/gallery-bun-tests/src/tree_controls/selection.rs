@@ -1,7 +1,7 @@
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico::Direction;
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::{Size, prelude::*};
 
 use super::{Controls, TreeSession};
 
@@ -95,16 +95,13 @@ pub fn mount_segments(equal: bool, rtl: bool) -> TreeSession {
         direction: if rtl { Direction::Rtl } else { Direction::Ltr },
         ..Default::default()
     });
-    TreeSession::mount(TreeTester::with_viewport(
-        view,
-        Size::new(if equal { 520. } else { 400. }, 260.),
-    ))
+    TreeSession::with_viewport(view, Size::new(if equal { 520. } else { 400. }, 260.))
 }
 
 #[napi]
 pub fn mount_toggle_group() -> TreeSession {
     let view = Controls::ToggleGroup(Format::default());
-    TreeSession::mount(TreeTester::with_viewport(view, Size::new(360., 260.)))
+    TreeSession::with_viewport(view, Size::new(360., 260.))
 }
 
 #[napi(object, object_from_js = false)]
