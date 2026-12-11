@@ -15,7 +15,7 @@ cargo run --locked --release -p plico-desktop --example scene_work
 cargo run --locked --release -p plico-desktop --example scene_work -- --rows 1000 --unculled
 ```
 
-当前基准输出 Tree 的构建与 Scene 时间、布局和绘制次数。`--allocations` 在采样帧统计分配和 realloc 请求。当前基准还覆盖只切换主题颜色时的零布局更新，每类前 8 帧与新建 Tree 的完整绘制逐条核对。
+当前基准输出 Tree 的构建与 Scene 时间、布局和绘制次数。 `--flatten` 将每帧显式扁平导出计入整帧时间和可选的分配统计。`--allocations` 在采样帧统计分配和 realloc 请求。当前基准还覆盖只切换主题颜色时的零布局更新，每类前 8 帧与新建 Tree 的完整绘制逐条核对。
 历史 A/B 使用 release、三个串行交替 trial；原始 CSV 属于本地 reports 产物，不参与提交。
 
 这是 CPU 实验，不创建窗口、不提交 GPU、不等待 VSync，不测功耗或 FPS。

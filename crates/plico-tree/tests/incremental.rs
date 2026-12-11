@@ -215,6 +215,11 @@ fn sparse_paint_animation_touches_only_active_path_and_skips_layout() {
 fn sparse_layout_animation_updates_only_the_changed_row_geometry() {
     let mut ui = TreeTester::with_viewport(Sparse::new(), VIEWPORT);
     let original = row_geometry(&ui);
+    let cold_calls = ui.view().calls;
+    ui.frame();
+    assert_eq!(ui.view().calls, cold_calls);
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+    assert_eq!(ui.source.tree.last_paint_runs(), 0);
     ui.source.update(|view| view.wider = true);
     ui.frame();
     let calls = ui.view().calls;
@@ -227,10 +232,15 @@ fn sparse_layout_animation_updates_only_the_changed_row_geometry() {
             (1..=12).contains(&layouts),
             "unrelated rows ran layout: {layouts}"
         );
+        assert!(ui.source.tree.last_paint_runs() > 0);
         assert_eq!(row_geometry(&ui)[1..], original[1..]);
         assert_eq!(geometry(&ui, "Row 0").0, original[0].0);
     }
     assert!(!ui.frame_pending());
+    ui.frame();
+    assert_eq!(ui.view().calls, calls);
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+    assert_eq!(ui.source.tree.last_paint_runs(), 0);
 }
 
 #[test]

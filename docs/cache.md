@@ -7,22 +7,25 @@
 
 1. Scene.commands 从 Vec 改为 `CommandBuffer(Arc<Vec<PaintCommand>>)`。Scene.clone 和主题快照共享不可变命令；push/extend 等写入通过 COW 保留快照隔离。clear/reset 遇到共享存储直接丢弃引用，避免“先复制全部命令再清空”。唯一持有者清空时仍复用容量。读取、索引和迭代保持常见 Vec 用法；显式 Vec 赋值需要 `.into()`，需要拥有独立命令时使用 `.to_vec()`。
 2. `FrameSource::render_frame` 负责准备布局、编码与合成主题层，返回节点数和 build/scene 毫秒数。运行时直接绘制留存场景，自定义帧源默认通过布局快照和绘制方法生成场景。原生 shell 与离屏 capture 走同一入口。
-3. Plico 准备事件目标、推进动画、同步 backend 时不再顺便导出 Vec。真正调用兼容 build_frame 时才生成拥有所有权的快照。BackendStats.placed_node_clones 记录 Plico 导出时实际复制的节点数；不统计调用方自行 clone 的结果。
+3. 原运行时将事件准备、动画推进和 backend 同步从 Vec 导出中拆开。历史报告里的 `BackendStats.placed_node_clones` 只计入该运行时导出时复制的节点，调用方自行 clone 不计入。
 4. 主树和 Tooltip 分别借用为绘制根层，renderer 编码时顺序遍历，无需拼接复制。shader 的 DPI 修正也直接读取当前保留节点，避免 paint 阶段再复制一次整树。
 
-旧的 build_frame / Adapter.layout 仍返回拥有所有权的 Vec，适合测试、检查与需要快照的调用者；它们没有伪装成零拷贝。原生 fast path 包含 paint_debug_overlay 的主题合成，调用方不应重复合成。
+旧的 `build_frame` / `Adapter.layout` 曾为测试和调试器返回拥有所有权的 Vec。当前 Tree 的测量使用保留 Scene 和显式的 `Scene::flattened()` 导出。
 
 ## 测量
 
 ```sh
-cargo run -p plico-desktop --example cache
-cargo run -p plico-desktop --example incremental
+cargo run --locked --release -p plico-desktop --example scene_work -- --rows 1000 --unculled > retained.csv
+cargo run --locked --release -p plico-desktop --example scene_work -- --rows 1000 --unculled --flatten > flattened.csv
+cargo test --locked -p plico-tree --test incremental
 ```
 
-当前示例使用新版 Tree 和 1000 个文本节点。每种路径采样 80 个模拟时钟帧。
-`reports/cache/report.json` 对比直接保留场景片段与每帧显式导出扁平场景的 CPU 时间。
-`reports/incremental/report.json` 记录单个宽度或透明度动画在各阶段的声明、布局和绘制次数。
-两个示例都不提交 GPU 或测量 present。
+两个 CSV 使用同一组 Tree 工作负载。`--flatten` 把显式导出计入整帧 CPU 时间。
+两组都输出原始 Scene 编码时间，以及声明、布局和绘制计数。独立的增量测试
+在虚拟时钟下验证单个宽度与透明度动画在空闲、运行和收尾时的执行范围。
+
+旧的 `cache` 和 `incremental` 探针，以及原 JSON 报告的生成方式，可在提交
+`60615259` 的 `crates/plico-desktop/examples/` 下复查。
 
 下表保留旧 immediate 后端的历史样本。该实验测量的是导出 placed 快照的开销，
 与新版示例显式导出扁平场景的开销不同。

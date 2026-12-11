@@ -1,7 +1,10 @@
 //! Full scene encoding and cache-reuse costs. CPU only; no GPU or window.
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::prelude::*;
-use std::time::{Duration, Instant};
+use std::{
+    hint::black_box,
+    time::{Duration, Instant},
+};
 
 #[path = "../../../tests/support/counted_allocator.rs"]
 mod counted_allocator;
@@ -22,6 +25,9 @@ struct Options {
     /// Count allocations in the measured frames.
     #[usage(long)]
     allocations: bool,
+    /// Include an explicit export to flat paint commands in each measured frame.
+    #[usage(long)]
+    flatten: bool,
 }
 #[derive(Clone, Copy, Debug)]
 enum Case {
@@ -118,7 +124,13 @@ fn run(rows: usize, case: Case, options: &Options) {
             source.update(|view| view.flip = frame % 2 == 0);
         }
         let calls = source.view().calls;
-        let mut render = || source.render_frame(&mut scene, &mut text, (800, height), 1.);
+        let mut render = || {
+            let result = source.render_frame(&mut scene, &mut text, (800, height), 1.);
+            if options.flatten && result.is_ok() {
+                black_box(scene.flattened());
+            }
+            result
+        };
         let start = Instant::now();
         let result = if options.allocations && frame >= 20 {
             let (result, calls, requested) = counted_allocator::measure(render);
