@@ -1339,16 +1339,17 @@ fn new_button(label: Cow<'_, str>, variant: ButtonVariant) -> Button<'_> {
 
 /// An unstyled switch with custom content. Update the controlled value when clicked.
 pub fn switch_base<'t>(accessible_label: impl Into<Cow<'t, str>>, checked: bool) -> Button<'t> {
-    let mut base = button_base(accessible_label).shrink(0.);
-    base.semantics.role = Some(SemanticRole::Switch);
-    base.semantics.checked = Some(checked);
-    base
+    toggle_base(accessible_label.into(), checked, SemanticRole::Switch)
 }
 
 /// An unstyled checkbox with custom content. Update the controlled value when clicked.
 pub fn checkbox_base<'t>(accessible_label: impl Into<Cow<'t, str>>, checked: bool) -> Button<'t> {
-    let mut base = button_base(accessible_label).shrink(0.);
-    base.semantics.role = Some(SemanticRole::CheckBox);
+    toggle_base(accessible_label.into(), checked, SemanticRole::CheckBox)
+}
+
+fn toggle_base(label: Cow<'_, str>, checked: bool, role: SemanticRole) -> Button<'_> {
+    let mut base = new_button(label, ButtonVariant::CustomBase).shrink(0.);
+    base.semantics.role = Some(role);
     base.semantics.checked = Some(checked);
     base
 }

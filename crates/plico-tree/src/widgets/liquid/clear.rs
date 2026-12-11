@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use plico::SvgAsset;
 
-use super::{ClearButtonResponse, spring};
+use super::{ClearButtonResponse, PRESS_SPRING, spring};
 use crate::{
     Align, Justify, LiquidGlass, Ui,
     widgets::{button_base, glass_surface::paint_glass, icon, row, text},
@@ -48,11 +48,11 @@ pub fn clear_button_with_pulse(
                     let max_growth = 12. / width.max(1.);
                     let hover = !reduced && (pulse || ui.tree.hovered == Some(ui.parent));
                     let down = !reduced && (pulse || ui.current_pressed());
-                    let press = ui.animate_to(f32::from(down), spring(16., 0.6));
+                    let press = ui.animate_to(f32::from(down), PRESS_SPRING);
                     let x = ui.animate_to(f32::from(hover), spring(17., 0.42));
                     let y = ui.animate_to(f32::from(hover), spring(12., 0.34));
                     let target: f32 = if down { 0.08 } else { 0.04 * f32::from(hover) };
-                    let scale = 1. + ui.animate_to(target.min(max_growth), spring(16., 0.6));
+                    let scale = 1. + ui.animate_to(target.min(max_growth), PRESS_SPRING);
                     let press_growth =
                         0.5 * 0.08_f32.min(max_growth) * press.clamp(-0.12, 1.15);
                     let hover_growth = 0.08 * HEIGHT;

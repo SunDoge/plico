@@ -295,10 +295,7 @@ impl WidgetSpec for DragArea {
             widget.label = self.label;
             dirty |= DirtyFlags::ACCESS;
         }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         widget.native = self.native;
         if widget.activate_on_click != self.activate_on_click
             || widget.switch_state != self.switch_state
@@ -498,10 +495,7 @@ impl<T: Copy + 'static> WidgetSpec for DragSourceSpec<T> {
         let mut dirty = DirtyFlags::empty();
         widget.payload = self.payload;
         widget.scope = self.scope;
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         (dirty, ())
     }
 }
@@ -756,10 +750,7 @@ impl WidgetSpec for SpringDragSpec {
             widget.label = self.label;
             dirty |= DirtyFlags::ACCESS;
         }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         if widget.presentation != self.presentation {
             widget.presentation = self.presentation;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS;

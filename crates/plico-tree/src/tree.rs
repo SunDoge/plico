@@ -2586,7 +2586,7 @@ impl Tree {
                     self.inner.secondary_pressed = Some(SecondaryPress { owner, click: true });
                     return EventResult::HANDLED;
                 }
-                let result = self.dispatch_secondary(owner, event);
+                let result = self.dispatch_to_widget(owner, event);
                 if result.handled {
                     self.inner.secondary_pressed = Some(SecondaryPress {
                         owner,
@@ -2606,21 +2606,25 @@ impl Tree {
                         EventResult::HANDLED
                     }
                 }
-                Some(press) => self.dispatch_secondary(press.owner, event),
+                Some(press) => self.dispatch_to_widget(press.owner, event),
                 None => hit.map_or(EventResult::IGNORED, |owner| {
-                    self.dispatch_secondary(owner, event)
+                    self.dispatch_to_widget(owner, event)
                 }),
             },
             _ => hit.map_or(EventResult::IGNORED, |owner| {
-                self.dispatch_secondary(owner, event)
+                self.dispatch_to_widget(owner, event)
             }),
         }
     }
 
-    fn dispatch_secondary(&mut self, owner: NodeId, event: &UiEvent) -> EventResult {
-        let result = self.inner.dispatch_to(owner, event);
+    fn record_event_requests(&mut self, result: &EventResult) {
         self.needs_rebuild |= result.request_rebuild;
         self.needs_paint |= result.request_paint;
+    }
+
+    fn dispatch_to_widget(&mut self, target: NodeId, event: &UiEvent) -> EventResult {
+        let result = self.inner.dispatch_to(target, event);
+        self.record_event_requests(&result);
         result
     }
 
@@ -2690,8 +2694,7 @@ impl Tree {
                     return result;
                 }
                 if let Some(result) = self.inner.select_with_pointer(ev, pt) {
-                    self.needs_rebuild |= result.request_rebuild;
-                    self.needs_paint |= result.request_paint;
+                    self.record_event_requests(&result);
                     if result.handled || self.inner.pointer_target(pt).is_none() {
                         return result;
                     }
@@ -2736,18 +2739,7 @@ impl Tree {
                                     anc = self.inner.pod(parent_id).parent;
                                 }
                             }
-                            result.handled |= r.handled;
-                            result.request_rebuild |= r.request_rebuild;
-                            result.request_paint |= r.request_paint;
-                            result.request_layout |= r.request_layout;
-                            result.consume_key_text |= r.consume_key_text;
-                            result.clipboard = r.clipboard;
-                        }
-                        if result.request_rebuild {
-                            self.needs_rebuild = true;
-                        }
-                        if result.request_paint {
-                            self.needs_paint = true;
+                            result.merge(r);
                         }
                         result
                     }
@@ -2759,10 +2751,7 @@ impl Tree {
                         }
                         if is_touch && !ev.properties.primary {
                             if let Some(target) = self.inner.pressed.or(hit) {
-                                let r = self.inner.dispatch_to(target, event);
-                                self.needs_rebuild |= r.request_rebuild;
-                                self.needs_paint |= r.request_paint;
-                                return r;
+                                return self.dispatch_to_widget(target, event);
                             }
                             return EventResult::IGNORED;
                         }
@@ -2792,8 +2781,6 @@ impl Tree {
                         } else {
                             result.request_paint = true;
                         }
-                        self.needs_rebuild |= result.request_rebuild;
-                        self.needs_paint |= result.request_paint;
                         result
                     }
                     PointerPhase::Up | PointerPhase::Cancel => {
@@ -2820,8 +2807,6 @@ impl Tree {
                             result.request_rebuild |= hover.request_rebuild;
                             result.request_paint |= hover.request_paint;
                         }
-                        self.needs_rebuild |= result.request_rebuild;
-                        self.needs_paint |= result.request_paint;
                         result
                     }
                     PointerPhase::Leave => {
@@ -2832,14 +2817,12 @@ impl Tree {
                         let hover = self.inner.set_hovered(None);
                         result.request_paint |= hover.request_paint;
                         result.request_rebuild |= hover.request_rebuild;
-                        self.needs_paint |= result.request_paint;
-                        self.needs_rebuild |= result.request_rebuild;
                         result
                     }
                     PointerPhase::Enter => EventResult::IGNORED,
                 };
                 result.request_paint |= scrollbar_redraw;
-                self.needs_paint |= scrollbar_redraw;
+                self.record_event_requests(&result);
                 result
             }
             UiEvent::Key(ev) => {
@@ -2870,12 +2853,7 @@ impl Tree {
                 {
                     let r = self.inner.dispatch_to(overlay_id, event);
                     if r.handled {
-                        if r.request_rebuild {
-                            self.needs_rebuild = true;
-                        }
-                        if r.request_paint {
-                            self.needs_paint = true;
-                        }
+                        self.record_event_requests(&r);
                         return r;
                     }
                 }
@@ -2942,13 +2920,7 @@ impl Tree {
                 }
                 let mut result = EventResult::IGNORED;
                 if let Some(target) = self.inner.focused {
-                    let r = self.inner.dispatch_to(target, event);
-                    if r.request_rebuild {
-                        self.needs_rebuild = true;
-                    }
-                    if r.request_paint {
-                        self.needs_paint = true;
-                    }
+                    let r = self.dispatch_to_widget(target, event);
                     if r.handled {
                         return r;
                     }
@@ -2973,13 +2945,7 @@ impl Tree {
                     if Some(target) == self.inner.focused {
                         continue;
                     }
-                    let r = self.inner.dispatch_to(target, event);
-                    if r.request_rebuild {
-                        self.needs_rebuild = true;
-                    }
-                    if r.request_paint {
-                        self.needs_paint = true;
-                    }
+                    let r = self.dispatch_to_widget(target, event);
                     if r.handled {
                         return r;
                     }
@@ -3019,12 +2985,7 @@ impl Tree {
                     if !reply.handled {
                         continue;
                     }
-                    result.handled = true;
-                    result.request_rebuild |= reply.request_rebuild;
-                    result.request_paint |= reply.request_paint;
-                    result.request_layout |= reply.request_layout;
-                    result.consume_key_text |= reply.consume_key_text;
-                    result.clipboard = reply.clipboard.or(result.clipboard);
+                    result.merge(reply);
                     let Some(remaining) = route.remaining.take() else {
                         break;
                     };
@@ -3109,13 +3070,7 @@ impl Tree {
             }
             UiEvent::TextInput(_) | UiEvent::Ime(_) | UiEvent::Paste(_) => {
                 if let Some(target) = self.inner.focused {
-                    let r = self.inner.dispatch_to(target, event);
-                    if r.request_rebuild {
-                        self.needs_rebuild = true;
-                    }
-                    if r.request_paint {
-                        self.needs_paint = true;
-                    }
+                    let r = self.dispatch_to_widget(target, event);
                     return r;
                 }
                 EventResult::IGNORED

@@ -142,6 +142,17 @@ impl EventResult {
         consume_key_text: false,
         clipboard: None,
     };
+
+    pub(crate) fn merge(&mut self, next: Self) {
+        self.handled |= next.handled;
+        self.request_rebuild |= next.request_rebuild;
+        self.request_paint |= next.request_paint;
+        self.request_layout |= next.request_layout;
+        self.consume_key_text |= next.consume_key_text;
+        if next.clipboard.is_some() {
+            self.clipboard = next.clipboard;
+        }
+    }
 }
 
 /// Immutable interaction snapshot returned by interactive widgets.

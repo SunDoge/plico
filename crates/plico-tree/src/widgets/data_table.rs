@@ -71,6 +71,14 @@ impl CollectionController {
         }
     }
 
+    fn outline_items<K>(&self, count: usize, item: impl FnMut(usize) -> Option<K>) -> Vec<K> {
+        if self.actions.is_empty() {
+            Vec::new()
+        } else {
+            (0..count).filter_map(item).collect()
+        }
+    }
+
     fn record_row_heights(&mut self, ui: &Ui<'_>, measured: Vec<(usize, NodeId)>) {
         for (index, id) in measured {
             if let Some(rect) = ui.rect_of(id)
@@ -271,10 +279,7 @@ impl WidgetSpec for CollectionSpec {
             widget.label = self.label;
             dirty |= DirtyFlags::ACCESS;
         }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         (dirty, Rc::clone(&widget.controller))
     }
 }
@@ -396,10 +401,7 @@ impl WidgetSpec for CollectionRowSpec {
             widget.expanded = self.expanded;
             dirty |= DirtyFlags::ACCESS;
         }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         (dirty, ())
     }
 }
@@ -567,13 +569,8 @@ fn process_collection_actions<K: Clone + Eq + Hash>(
                             mac,
                         );
                         ctrl.cursor = Some(index);
-                    } else if primary {
-                        choose_key(chosen, &key, true);
-                        ctrl.cursor = Some(index);
-                        ctrl.pivot = Some(index);
-                        ctrl.span = RowSpan::between(index, index);
                     } else {
-                        choose_key(chosen, &key, false);
+                        choose_key(chosen, &key, primary);
                         ctrl.cursor = Some(index);
                         ctrl.pivot = Some(index);
                         ctrl.span = RowSpan::between(index, index);
@@ -926,6 +923,160 @@ impl DataTable {
     }
 }
 
+const OUTLINE_ROW_HEIGHT: f32 = 28.;
+const TABLE_HEADER_HEIGHT: f32 = 28.;
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Selection and hierarchy have distinct identities"
+)]
+fn outline_actions<K: Clone, S: Clone + Eq + Hash>(
+    ui: &mut Ui<'_>,
+    controller: &mut CollectionController,
+    items: &[K],
+    selected: &mut Option<S>,
+    selection: &mut Option<HashSet<S>>,
+    key: impl Fn(&K) -> S,
+    label: impl Fn(&K) -> String,
+) -> Option<(K, Option<bool>)> {
+    let mut request = None;
+    if process_collection_actions(
+        controller,
+        items.len(),
+        OUTLINE_ROW_HEIGHT,
+        selected,
+        selection,
+        |_| true,
+        |i| items.get(i).map(&key),
+        |i| items.get(i).map_or_else(String::new, &label),
+        |i, force| {
+            if let Some(item) = items.get(i) {
+                request = Some((item.clone(), force));
+            }
+        },
+    ) {
+        ui.request_rebuild();
+    }
+    request
+}
+
+fn apply_outline_disclosure<'a, K: Clone + Eq + Hash + 'a>(
+    ui: &mut Ui<'_>,
+    state: &mut OutlineState<K>,
+    request: Option<(K, Option<bool>)>,
+    roots: &'a [K],
+    children: &impl Fn(&K) -> Option<&'a [K]>,
+    generation: Option<u64>,
+) {
+    if let Some((item, force)) = request {
+        let open = force.unwrap_or_else(|| !state.is_expanded(&item));
+        if state.set_expanded(item, open) {
+            state.sync_hierarchy(roots, children, generation);
+            ui.request_rebuild();
+        }
+    }
+}
+
+struct OutlineBody<'a> {
+    owner: NodeId,
+    controller: &'a Rc<RefCell<CollectionController>>,
+    height: f32,
+    columns: Option<&'a [TableColumnSpec<'a>]>,
+}
+
+impl OutlineBody<'_> {
+    fn show<K: Clone + Eq + Hash>(
+        self,
+        ui: &mut Ui<'_>,
+        state: &OutlineState<K>,
+        key: impl Fn(&K) -> PlicoKey,
+        label: impl Fn(&K) -> String,
+        selected: impl Fn(&K, PlicoKey) -> bool,
+        mut content: impl FnMut(&mut Ui<'_>, &K, usize),
+    ) {
+        let mut measured = Vec::new();
+        let Self {
+            owner,
+            controller,
+            height,
+            columns,
+        } = self;
+        ui.with_parent(owner, |ui| {
+            if let Some(columns) = columns {
+                table_header(ui, columns, TABLE_HEADER_HEIGHT);
+            }
+            scroll().width_full().height(height).show(ui, |ui| {
+                for i in 0..state.row_count() {
+                    let Some(item) = state.item(i) else {
+                        continue;
+                    };
+                    let item_key = key(item);
+                    let is_open = state.is_branch(i).then(|| state.is_expanded(item));
+                    let selected = selected(item, item_key);
+                    let indent = state.depth(i).unwrap_or(0) as f32 * 16.;
+                    let (left, gap) = if columns.is_some() {
+                        (8., 8.)
+                    } else {
+                        (6. + indent, 4.)
+                    };
+                    let (id, (), ()) = ui.container(
+                        CollectionRowSpec {
+                            key: Key::of(item_key),
+                            owner,
+                            index: i,
+                            selectable: true,
+                            role: SemanticRole::TreeItem,
+                            label: label(item),
+                            selected,
+                            expanded: is_open,
+                            controller: Rc::clone(controller),
+                            style: BoxStyle {
+                                width: Length::Percent(100.),
+                                height: Length::Px(OUTLINE_ROW_HEIGHT),
+                                padding: crate::Edges {
+                                    top: 0.,
+                                    right: 8.,
+                                    bottom: 0.,
+                                    left,
+                                },
+                                gap,
+                                align: Some(Align::Center),
+                                background: Some(if selected {
+                                    Color::Selection
+                                } else {
+                                    Color::Panel
+                                }),
+                                ..BoxStyle::default()
+                            },
+                        },
+                        |ui| {
+                            if let Some(columns) = columns {
+                                for (ci, column) in columns.iter().enumerate() {
+                                    let mut cell = table_cell(ci, column).gap(4.);
+                                    if ci == 0 {
+                                        cell = cell.padding_left(indent);
+                                    }
+                                    cell.show(ui, |ui| {
+                                        if ci == 0 {
+                                            row_disclosure(ui, owner, i, is_open, controller);
+                                        }
+                                        content(ui, item, ci);
+                                    });
+                                }
+                            } else {
+                                row_disclosure(ui, owner, i, is_open, controller);
+                                content(ui, item, 0);
+                            }
+                        },
+                    );
+                    measured.push((i, id));
+                }
+            });
+        });
+        controller.borrow_mut().record_row_heights(ui, measured);
+    }
+}
+
 /// Owned virtualized outline builder backed by [`OutlineState`].
 #[must_use = "call .rows(...) to render"]
 pub struct Outline {
@@ -973,109 +1124,49 @@ impl Outline {
         mut row_fn: impl FnMut(&mut Ui<'_>, &K),
     ) {
         state.sync_hierarchy(roots, &children, self.generation);
-        let count = state.row_count();
-        let default_row_h = 28.;
         let (owner, controller) = ui.widget(CollectionSpec::new(
             SemanticRole::Tree,
             self.aria_label,
             self.height,
         ));
 
-        let mut disclosure_change: Option<(K, Option<bool>)> = None;
-        {
+        let request = {
             let mut ctrl = controller.borrow_mut();
+            let count = state.row_count();
             ctrl.set_body(self.height, count);
-            let items: Vec<K> = (0..count).filter_map(|i| state.item(i).cloned()).collect();
-            if process_collection_actions(
+            let items: Vec<_> = ctrl.outline_items(count, |i| state.item(i).cloned());
+            outline_actions(
+                ui,
                 &mut ctrl,
-                count,
-                default_row_h,
+                &items,
                 &mut state.selected,
                 &mut state.selection,
-                |_| true,
-                |i| items.get(i).cloned(),
-                |i| {
-                    items
-                        .get(i)
-                        .map_or_else(String::new, |k| label_fn(k).to_owned())
-                },
-                |idx, force| {
-                    if let Some(k) = items.get(idx).cloned() {
-                        disclosure_change = Some((k, force));
-                    }
-                },
-            ) {
-                ui.request_rebuild();
-            }
+                K::clone,
+                |item| label_fn(item).to_owned(),
+            )
+        };
+        apply_outline_disclosure(ui, state, request, roots, &children, self.generation);
+        OutlineBody {
+            owner,
+            controller: &controller,
+            height: self.height,
+            columns: None,
         }
-        if let Some((k, force)) = disclosure_change {
-            let next = force.unwrap_or(!state.is_expanded(&k));
-            if state.set_expanded(k, next) {
-                state.sync_hierarchy(roots, &children, self.generation);
-                ui.request_rebuild();
-            }
-        }
-
-        let count = state.row_count();
-        let mut measured = Vec::new();
-        ui.with_parent(owner, |ui| {
-            scroll().width_full().height(self.height).show(ui, |ui| {
-                for i in 0..count {
-                    let Some(item) = state.item(i).cloned() else {
-                        continue;
-                    };
-                    let depth = state.depth(i).unwrap_or(0);
-                    let branch = state.is_branch(i);
-                    let is_open = branch.then(|| state.is_expanded(&item));
-                    let is_selected = state
-                        .selection
-                        .as_ref()
-                        .map_or(state.selected.as_ref() == Some(&item), |set| {
-                            set.contains(&item)
-                        });
-                    let indent = 6. + depth as f32 * 16.;
-                    let row_style = BoxStyle {
-                        width: Length::Percent(100.),
-                        height: Length::Px(default_row_h),
-                        padding: crate::Edges {
-                            top: 0.,
-                            right: 8.,
-                            bottom: 0.,
-                            left: indent,
-                        },
-                        gap: 4.,
-                        align: Some(Align::Center),
-                        background: Some(if is_selected {
-                            Color::Selection
-                        } else {
-                            Color::Panel
-                        }),
-                        ..BoxStyle::default()
-                    };
-                    let (row_id, (), ()) = ui.container(
-                        CollectionRowSpec {
-                            key: Key::of(key_fn(&item)),
-                            owner,
-                            index: i,
-                            selectable: true,
-                            role: SemanticRole::TreeItem,
-                            label: label_fn(&item).to_owned(),
-                            selected: is_selected,
-                            expanded: is_open,
-                            controller: Rc::clone(&controller),
-                            style: row_style,
-                        },
-                        |ui| {
-                            row_disclosure(ui, owner, i, is_open, &controller);
-                            row_fn(ui, &item);
-                        },
-                    );
-                    measured.push((i, row_id));
-                }
-            });
-        });
-
-        controller.borrow_mut().record_row_heights(ui, measured);
+        .show(
+            ui,
+            state,
+            key_fn,
+            |item| label_fn(item).to_owned(),
+            |item, _| {
+                state
+                    .selection
+                    .as_ref()
+                    .map_or(state.selected.as_ref() == Some(item), |set| {
+                        set.contains(item)
+                    })
+            },
+            |ui, item, _| row_fn(ui, item),
+        );
     }
 }
 
@@ -1124,128 +1215,60 @@ impl OutlineTable {
         children: impl Fn(&K) -> Option<&'a [K]>,
         key_fn: impl Fn(&K) -> PlicoKey,
         label_fn: impl Fn(&K) -> &'a str,
-        mut cell_fn: impl FnMut(&mut Ui<'_>, &K, usize),
+        cell_fn: impl FnMut(&mut Ui<'_>, &K, usize),
     ) {
         state
             .tree_mut()
             .sync_hierarchy(roots, &children, self.generation);
-        let header_h = 28.;
-        let body_h = (self.height - header_h).max(32.);
-        let default_row_h = 28.;
-        let count = state.row_count();
+        let body_h = (self.height - TABLE_HEADER_HEIGHT).max(32.);
         let (owner, controller) = ui.widget(CollectionSpec::new(
             SemanticRole::Tree,
             self.aria_label,
             self.height,
         ));
 
-        let mut disclosure_change: Option<(K, Option<bool>)> = None;
-        {
+        let request = {
             let mut ctrl = controller.borrow_mut();
+            let count = state.row_count();
             ctrl.set_body(body_h, count);
-            let items: Vec<K> = (0..count).filter_map(|i| state.item(i).cloned()).collect();
-            if process_collection_actions(
+            let items: Vec<_> = ctrl.outline_items(count, |i| state.item(i).cloned());
+            outline_actions(
+                ui,
                 &mut ctrl,
-                count,
-                default_row_h,
+                &items,
                 &mut state.table.selected,
                 &mut state.table.selection,
-                |_| true,
-                |i| items.get(i).map(&key_fn),
-                |i| {
-                    items
-                        .get(i)
-                        .map_or_else(String::new, |k| label_fn(k).to_owned())
-                },
-                |idx, force| {
-                    if let Some(k) = items.get(idx).cloned() {
-                        disclosure_change = Some((k, force));
-                    }
-                },
-            ) {
-                ui.request_rebuild();
-            }
+                &key_fn,
+                |item| label_fn(item).to_owned(),
+            )
+        };
+        apply_outline_disclosure(
+            ui,
+            state.tree_mut(),
+            request,
+            roots,
+            &children,
+            self.generation,
+        );
+        OutlineBody {
+            owner,
+            controller: &controller,
+            height: body_h,
+            columns: Some(columns),
         }
-        if let Some((k, force)) = disclosure_change {
-            let next = force.unwrap_or(!state.is_expanded(&k));
-            if state.set_expanded(k, next) {
+        .show(
+            ui,
+            state.tree(),
+            key_fn,
+            |item| label_fn(item).to_owned(),
+            |_, key| {
                 state
-                    .tree_mut()
-                    .sync_hierarchy(roots, &children, self.generation);
-                ui.request_rebuild();
-            }
-        }
-
-        let count = state.row_count();
-        let mut measured = Vec::new();
-        ui.with_parent(owner, |ui| {
-            table_header(ui, columns, header_h);
-            scroll().width_full().height(body_h).show(ui, |ui| {
-                for i in 0..count {
-                    let Some(item) = state.item(i).cloned() else {
-                        continue;
-                    };
-                    let key = key_fn(&item);
-                    let depth = state.depth(i).unwrap_or(0);
-                    let branch = state.tree_mut().is_branch(i);
-                    let is_open = branch.then(|| state.is_expanded(&item));
-                    let is_selected = state
-                        .table
-                        .selection
-                        .as_ref()
-                        .map_or(state.table.selected == Some(key), |set| set.contains(&key));
-                    let indent = depth as f32 * 16.;
-                    let row_style = BoxStyle {
-                        width: Length::Percent(100.),
-                        height: Length::Px(default_row_h),
-                        padding: crate::Edges {
-                            top: 0.,
-                            right: 8.,
-                            bottom: 0.,
-                            left: 8.,
-                        },
-                        gap: 8.,
-                        align: Some(Align::Center),
-                        background: Some(if is_selected {
-                            Color::Selection
-                        } else {
-                            Color::Panel
-                        }),
-                        ..BoxStyle::default()
-                    };
-                    let (row_id, (), ()) = ui.container(
-                        CollectionRowSpec {
-                            key: Key::of(key),
-                            owner,
-                            index: i,
-                            selectable: true,
-                            role: SemanticRole::TreeItem,
-                            label: label_fn(&item).to_owned(),
-                            selected: is_selected,
-                            expanded: is_open,
-                            controller: Rc::clone(&controller),
-                            style: row_style,
-                        },
-                        |ui| {
-                            for (ci, col) in columns.iter().enumerate() {
-                                let mut cell = table_cell(ci, col).gap(4.);
-                                if ci == 0 {
-                                    cell = cell.padding_left(indent);
-                                }
-                                cell.show(ui, |ui| {
-                                    if ci == 0 {
-                                        row_disclosure(ui, owner, i, is_open, &controller);
-                                    }
-                                    cell_fn(ui, &item, ci);
-                                });
-                            }
-                        },
-                    );
-                    measured.push((i, row_id));
-                }
-            });
-        });
-
-        controller.borrow_mut().record_row_heights(ui, measured);
+                    .table
+                    .selection
+                    .as_ref()
+                    .map_or(state.table.selected == Some(key), |set| set.contains(&key))
+            },
+            cell_fn,
+        );
     }
 }

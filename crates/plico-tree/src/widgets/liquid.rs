@@ -153,6 +153,15 @@ pub(super) const fn spring(omega: f64, damping: f64) -> Animation {
     }
 }
 
+const PRESS_SPRING: Animation = spring(16., 0.6);
+
+fn control_lens(ui: &mut Ui<'_>, glass: LiquidGlass, radius: f32, bend: f32) {
+    super::glass_surface::paint_glass(ui, glass, radius, 0., |ui, glass| {
+        glass.control_lens_shader_surface(ui.theme(), radius, bend)
+    })
+    .expect("valid glass control lens shader");
+}
+
 mod slide;
 pub use slide::{slide_to_confirm, slide_to_confirm_xl};
 

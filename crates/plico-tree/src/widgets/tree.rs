@@ -160,10 +160,7 @@ impl WidgetSpec for TreeSpec {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         if widget.label != self.label {
             widget.label = self.label;
             dirty |= DirtyFlags::ACCESS;

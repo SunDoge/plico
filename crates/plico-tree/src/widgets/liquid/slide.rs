@@ -31,8 +31,8 @@ struct SlideToConfirmWidget {
     taffy_layout: super::super::flex::TaffyLayout,
 }
 
-impl Widget for SlideToConfirmWidget {
-    fn taffy_style(&self) -> taffy::Style {
+impl SlideToConfirmWidget {
+    fn box_style(&self) -> BoxStyle {
         BoxStyle {
             width: Length::Px(self.width),
             height: Length::Px(self.height),
@@ -42,7 +42,12 @@ impl Widget for SlideToConfirmWidget {
             material: Some(LiquidGlass::regular()),
             ..BoxStyle::default()
         }
-        .to_taffy_flex(FlexDirection::Row)
+    }
+}
+
+impl Widget for SlideToConfirmWidget {
+    fn taffy_style(&self) -> taffy::Style {
+        self.box_style().to_taffy_flex(FlexDirection::Row)
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
@@ -52,14 +57,10 @@ impl Widget for SlideToConfirmWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let style = BoxStyle {
-            width: Length::Px(self.width),
-            height: Length::Px(self.height),
-            radius: self.height * 0.5,
             background: Some(Color::Control),
             border_width: 1.,
             border_color: Some(Color::Border),
-            material: Some(LiquidGlass::regular()),
-            ..BoxStyle::default()
+            ..self.box_style()
         };
         cx.paint_box(scene, &style);
         cx.paint_children(scene);

@@ -8,13 +8,12 @@ use std::time::Duration;
 use plico::{Align, Color, Justify, Position};
 use plico_renderer::{
     PointerButton, PointerPhase, PointerType, SemanticNode, SemanticRole, UiEvent,
-    platform::event::PointerId,
 };
 
 pub use plico::widgets::mobile::{ActionSheetOptions, SheetAction, SheetOptions};
 
 use super::overlay::{ModalOverlay, PanelOrigin};
-use super::spring::DragSpring;
+use super::spring::{AxisDrag, DragSpring};
 use super::{CloseModalFlag, is_cupertino, resolve_look, with_look};
 use crate::style::FlexDirection;
 use crate::widgets::{button_base, column, text};
@@ -24,7 +23,6 @@ use crate::{
 };
 
 const DRAG_THRESHOLD: f32 = 8.;
-const STALE_VELOCITY: Duration = Duration::from_millis(50);
 
 struct SheetPhysics {
     /// Top Y coordinate of the sheet in viewport pixels.
@@ -32,14 +30,7 @@ struct SheetPhysics {
     target_top: f32,
     detent_index: usize,
     last_vh: f32,
-    dragging: bool,
-    pointer: Option<PointerId>,
-    start_x: f32,
-    start_y: f32,
-    start_top: f32,
-    last_y: f32,
-    last_move_time: Option<Duration>,
-    locked_vertical: bool,
+    drag: AxisDrag,
     was_open: bool,
     dismiss_requested: bool,
 }
@@ -51,14 +42,7 @@ impl Default for SheetPhysics {
             target_top: 800.,
             detent_index: 0,
             last_vh: 800.,
-            dragging: false,
-            pointer: None,
-            start_x: 0.,
-            start_y: 0.,
-            start_top: 0.,
-            last_y: 0.,
-            last_move_time: None,
-            locked_vertical: false,
+            drag: AxisDrag::default(),
             was_open: false,
             dismiss_requested: false,
         }
@@ -72,7 +56,7 @@ impl SheetPhysics {
             DragSpring::STANDARD,
             now,
             target,
-            self.dragging,
+            self.drag.dragging,
             reduce_motion,
         )
     }
@@ -122,7 +106,7 @@ pub fn sheet(
                 } else if !*open && phys.was_open {
                     phys.target_top = vh;
                     phys.spring.last_time = Some(now);
-                } else if *open && (phys.last_vh - vh).abs() > 0.5 && !phys.dragging {
+                } else if *open && (phys.last_vh - vh).abs() > 0.5 && !phys.drag.dragging {
                     let idx = phys.detent_index.min(tops.len() - 1);
                     phys.target_top = tops[idx];
                     phys.spring.last_time = Some(now);
@@ -187,9 +171,7 @@ pub fn sheet(
                 *open = false;
                 let mut phys = phys_rc.borrow_mut();
                 phys.was_open = false;
-                phys.dragging = false;
-                phys.pointer = None;
-                phys.locked_vertical = false;
+                phys.drag.end();
                 phys.target_top = vh;
                 phys.spring.last_time = Some(now);
                 ui.request_animation_frame();
@@ -398,18 +380,13 @@ impl Widget for SheetPanelWidget {
             return;
         }
         let mut phys = self.physics.borrow_mut();
-        if phys.dragging {
+        if phys.drag.dragging {
             return;
         }
-        phys.pointer = Some(ev.properties.id);
-        phys.start_x = ev.position.x as f32;
-        phys.start_y = ev.position.y as f32;
-        phys.last_y = phys.start_y;
-        phys.start_top = phys.spring.position;
-        phys.last_move_time = Some(cx.now());
+        let position = phys.spring.position;
+        phys.drag
+            .begin(ev, cx.now(), position, ev.position.y as f32, false);
         phys.spring.velocity = 0.;
-        phys.locked_vertical = false;
-        phys.dragging = false;
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -422,62 +399,46 @@ impl Widget for SheetPanelWidget {
         let mut phys = self.physics.borrow_mut();
         match ev.phase {
             PointerPhase::Down if ev.button == Some(PointerButton::Primary) || is_touch => {
-                phys.pointer = Some(ev.properties.id);
-                phys.start_x = ev.position.x as f32;
-                phys.start_y = ev.position.y as f32;
-                phys.last_y = phys.start_y;
-                phys.start_top = phys.spring.position;
-                phys.last_move_time = Some(now);
+                let position = phys.spring.position;
+                phys.drag
+                    .begin(ev, now, position, ev.position.y as f32, true);
                 phys.spring.velocity = 0.;
-                phys.locked_vertical = false;
-                phys.dragging = true;
                 EventResult::HANDLED
             }
-            PointerPhase::Move if phys.pointer == Some(ev.properties.id) => {
+            PointerPhase::Move if phys.drag.pointer == Some(ev.properties.id) => {
                 let x = ev.position.x as f32;
                 let y = ev.position.y as f32;
-                let dx = x - phys.start_x;
-                let dy = y - phys.start_y;
-                if !phys.locked_vertical {
+                let dx = x - phys.drag.start[0];
+                let dy = y - phys.drag.start[1];
+                if !phys.drag.locked {
                     if dx.abs() > DRAG_THRESHOLD && dx.abs() > dy.abs() {
-                        phys.pointer = None;
-                        phys.dragging = false;
+                        phys.drag.pointer = None;
+                        phys.drag.dragging = false;
                         return EventResult::IGNORED;
                     }
                     if dy.abs() > DRAG_THRESHOLD {
-                        phys.locked_vertical = true;
-                        phys.dragging = true;
+                        phys.drag.locked = true;
+                        phys.drag.dragging = true;
                     } else {
-                        return if phys.dragging {
+                        return if phys.drag.dragging {
                             EventResult::HANDLED
                         } else {
                             EventResult::IGNORED
                         };
                     }
                 }
-                if let Some(prev_t) = phys.last_move_time {
-                    let dt = now.saturating_sub(prev_t).as_secs_f32();
-                    if dt > 1e-4 {
-                        phys.spring.velocity = (y - phys.last_y) / dt;
-                    }
+                if let Some(velocity) = phys.drag.sample(now, y, 1.) {
+                    phys.spring.velocity = velocity;
                 }
-                phys.last_y = y;
-                phys.last_move_time = Some(now);
-                phys.spring.position = (phys.start_top + dy).clamp(min_top, self.vh);
+                phys.spring.position = (phys.drag.start_position + dy).clamp(min_top, self.vh);
                 EventResult::REBUILD
             }
-            PointerPhase::Up if phys.pointer == Some(ev.properties.id) => {
-                let was_locked = phys.locked_vertical;
-                phys.pointer = None;
-                phys.dragging = false;
-                phys.locked_vertical = false;
+            PointerPhase::Up if phys.drag.pointer == Some(ev.properties.id) => {
+                let was_locked = phys.drag.end();
                 if !was_locked {
                     return EventResult::IGNORED;
                 }
-                let stale = phys
-                    .last_move_time
-                    .is_none_or(|t| now.saturating_sub(t) > STALE_VELOCITY);
-                let v = if stale { 0. } else { phys.spring.velocity };
+                let v = phys.drag.release_velocity(now, phys.spring.velocity);
                 let projected = phys.spring.position + v * 0.25;
                 let lowest_detent = self.tops.iter().copied().fold(0.0_f32, f32::max);
                 if !self.no_dismiss && projected > (lowest_detent + self.vh) * 0.5 {
@@ -500,10 +461,8 @@ impl Widget for SheetPanelWidget {
                 phys.spring.last_time = Some(now);
                 EventResult::REBUILD
             }
-            PointerPhase::Cancel if phys.pointer == Some(ev.properties.id) => {
-                phys.pointer = None;
-                phys.dragging = false;
-                phys.locked_vertical = false;
+            PointerPhase::Cancel if phys.drag.pointer == Some(ev.properties.id) => {
+                phys.drag.end();
                 let idx = phys.detent_index.min(self.tops.len() - 1);
                 phys.target_top = self.tops[idx];
                 phys.spring.velocity = 0.;

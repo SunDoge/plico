@@ -5,13 +5,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use plico::{Align, Color, Direction, Justify, Position};
-use plico_renderer::{
-    PointerButton, PointerPhase, PointerType, UiEvent, platform::event::PointerId,
-};
+use plico_renderer::{PointerButton, PointerPhase, PointerType, UiEvent};
 
 pub use plico::widgets::mobile::{SwipeAction, SwipeOptions, SwipeSelection};
 
-use super::spring::{DragSpring, elastic};
+use super::spring::{AxisDrag, DragSpring, elastic};
 use crate::style::FlexDirection;
 use crate::widgets::{button_base, column, row, text};
 use crate::{
@@ -21,7 +19,6 @@ use crate::{
 
 const ACTION_WIDTH: f32 = 80.;
 const DRAG_THRESHOLD: f32 = 6.;
-const STALE_VELOCITY: Duration = Duration::from_millis(50);
 
 /// Controlled swipe state that can be retained across unmounts and closed programmatically.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -45,26 +42,19 @@ struct SwipePhysics {
     spring: DragSpring,
     target: f32,
     pending_target: Option<f32>,
-    dragging: bool,
-    pointer: Option<PointerId>,
-    start_x: f32,
-    start_y: f32,
-    start_pos: f32,
-    last_x: f32,
-    last_move_time: Option<Duration>,
-    locked_horizontal: bool,
+    drag: AxisDrag,
     width: f32,
 }
 
 impl SwipePhysics {
     fn at_rest(&self) -> bool {
-        !self.dragging && self.spring.at_rest(self.target)
+        !self.drag.dragging && self.spring.at_rest(self.target)
     }
 
     fn step(&mut self, now: Duration) -> bool {
         let target = self.target;
         self.spring
-            .step(DragSpring::STANDARD, now, target, self.dragging, false)
+            .step(DragSpring::STANDARD, now, target, self.drag.dragging, false)
     }
 }
 
@@ -102,7 +92,7 @@ pub fn swipe_row(
                     state.offset = next_target * sign;
                 } else {
                     let desired_target = sign * state.offset;
-                    if !phys.dragging && (phys.target - desired_target).abs() > 0.5 {
+                    if !phys.drag.dragging && (phys.target - desired_target).abs() > 0.5 {
                         phys.target = desired_target;
                         phys.spring.last_time = Some(now);
                     }
@@ -290,18 +280,13 @@ impl Widget for SwipeFaceWidget {
             return;
         }
         let mut phys = self.physics.borrow_mut();
-        if phys.pointer.is_some() {
+        if phys.drag.pointer.is_some() {
             return;
         }
-        phys.pointer = Some(ev.properties.id);
-        phys.start_x = ev.position.x as f32;
-        phys.start_y = ev.position.y as f32;
-        phys.last_x = phys.start_x;
-        phys.start_pos = phys.spring.position;
-        phys.last_move_time = Some(cx.now());
+        let position = phys.spring.position;
+        phys.drag
+            .begin(ev, cx.now(), position, ev.position.x as f32, false);
         phys.spring.velocity = 0.;
-        phys.locked_horizontal = false;
-        phys.dragging = false;
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -313,68 +298,44 @@ impl Widget for SwipeFaceWidget {
         let mut phys = self.physics.borrow_mut();
         match ev.phase {
             PointerPhase::Down if ev.button == Some(PointerButton::Primary) || is_touch => {
-                if phys.pointer.is_some() {
+                if phys.drag.pointer.is_some() {
                     return EventResult::IGNORED;
                 }
-                phys.pointer = Some(ev.properties.id);
-                phys.start_x = ev.position.x as f32;
-                phys.start_y = ev.position.y as f32;
-                phys.last_x = phys.start_x;
-                phys.start_pos = phys.spring.position;
-                phys.last_move_time = Some(now);
+                let position = phys.spring.position;
+                phys.drag
+                    .begin(ev, now, position, ev.position.x as f32, false);
                 phys.spring.velocity = 0.;
-                phys.locked_horizontal = false;
-                phys.dragging = false;
                 EventResult::HANDLED
             }
-            PointerPhase::Move if phys.pointer == Some(ev.properties.id) => {
+            PointerPhase::Move if phys.drag.pointer == Some(ev.properties.id) => {
                 let x = ev.position.x as f32;
                 let y = ev.position.y as f32;
-                let dx = x - phys.start_x;
-                let dy = y - phys.start_y;
-                if !phys.locked_horizontal {
-                    if dy.abs() > DRAG_THRESHOLD && dy.abs() > dx.abs() {
-                        // Yield to vertical scroll!
-                        phys.pointer = None;
-                        phys.dragging = false;
-                        return EventResult::IGNORED;
-                    }
-                    if dx.abs() < DRAG_THRESHOLD && !is_touch {
-                        return EventResult::HANDLED;
-                    }
-                    if dx.abs() >= DRAG_THRESHOLD
-                        || (is_touch && dx.abs() > dy.abs() && dx.abs() > 2.)
-                    {
-                        phys.locked_horizontal = true;
-                        phys.dragging = true;
-                    } else {
-                        return EventResult::HANDLED;
-                    }
+                let dx = x - phys.drag.start[0];
+                let dy = y - phys.drag.start[1];
+                if let Some(result) =
+                    phys.drag
+                        .wait_for_horizontal(dx, dy, is_touch, DRAG_THRESHOLD)
+                {
+                    return result;
                 }
-                if let Some(prev_t) = phys.last_move_time {
-                    let dt = now.saturating_sub(prev_t).as_secs_f32();
-                    if dt > 1e-4 {
-                        phys.spring.velocity = (x - phys.last_x) / dt;
-                    }
+                if let Some(velocity) = phys.drag.sample(now, x, 1.) {
+                    phys.spring.velocity = velocity;
                 }
-                phys.last_x = x;
-                phys.last_move_time = Some(now);
-                phys.spring.position =
-                    elastic(phys.start_pos + dx, self.min_x, self.max_x, phys.width);
+                phys.spring.position = elastic(
+                    phys.drag.start_position + dx,
+                    self.min_x,
+                    self.max_x,
+                    phys.width,
+                );
                 EventResult::REBUILD
             }
-            PointerPhase::Up if phys.pointer == Some(ev.properties.id) => {
-                let was_dragging = phys.dragging;
-                phys.pointer = None;
-                phys.dragging = false;
-                phys.locked_horizontal = false;
+            PointerPhase::Up if phys.drag.pointer == Some(ev.properties.id) => {
+                let was_dragging = phys.drag.dragging;
+                phys.drag.end();
                 if !was_dragging {
                     return EventResult::IGNORED;
                 }
-                let stale = phys
-                    .last_move_time
-                    .is_none_or(|t| now.saturating_sub(t) > STALE_VELOCITY);
-                let v = if stale { 0. } else { phys.spring.velocity };
+                let v = phys.drag.release_velocity(now, phys.spring.velocity);
                 let projected = (phys.spring.position + v * 0.499).clamp(self.min_x, self.max_x);
                 let mut best = self.snaps[0];
                 let mut best_dist = (projected - best).abs();
@@ -391,12 +352,10 @@ impl Widget for SwipeFaceWidget {
                 phys.spring.last_time = Some(now);
                 EventResult::REBUILD
             }
-            PointerPhase::Cancel if phys.pointer == Some(ev.properties.id) => {
-                phys.pointer = None;
-                phys.dragging = false;
-                phys.locked_horizontal = false;
-                phys.target = phys.start_pos;
-                phys.pending_target = Some(phys.start_pos);
+            PointerPhase::Cancel if phys.drag.pointer == Some(ev.properties.id) => {
+                phys.drag.end();
+                phys.target = phys.drag.start_position;
+                phys.pending_target = Some(phys.drag.start_position);
                 phys.spring.velocity = 0.;
                 phys.spring.last_time = Some(now);
                 EventResult::REBUILD

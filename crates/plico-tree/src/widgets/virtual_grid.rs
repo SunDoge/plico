@@ -123,10 +123,7 @@ impl WidgetSpec for VirtualGridListSpec {
             widget.label = self.label;
             dirty |= DirtyFlags::ACCESS;
         }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         (dirty, Rc::clone(&widget.state))
     }
 }

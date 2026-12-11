@@ -1,5 +1,9 @@
 use std::time::Duration;
 
+use plico_renderer::{PointerEvent, platform::event::PointerId};
+
+use crate::EventResult;
+
 #[derive(Default)]
 pub(super) struct DragSpring {
     pub position: f32,
@@ -55,6 +59,94 @@ impl DragSpring {
         self.velocity = 0.;
         self.last_time = None;
         false
+    }
+}
+
+/// Pointer tracking and velocity sampling shared by the mobile controls.
+#[derive(Default)]
+pub(super) struct AxisDrag {
+    pub pointer: Option<PointerId>,
+    pub dragging: bool,
+    pub locked: bool,
+    pub start: [f32; 2],
+    pub start_position: f32,
+    last_along: f32,
+    last_move: Option<Duration>,
+}
+
+impl AxisDrag {
+    pub(super) fn begin(
+        &mut self,
+        event: &PointerEvent,
+        now: Duration,
+        position: f32,
+        along: f32,
+        dragging: bool,
+    ) {
+        *self = Self {
+            pointer: Some(event.properties.id),
+            dragging,
+            locked: false,
+            start: [event.position.x as f32, event.position.y as f32],
+            start_position: position,
+            last_along: along,
+            last_move: Some(now),
+        };
+    }
+
+    pub(super) fn end(&mut self) -> bool {
+        let was_locked = self.locked;
+        self.pointer = None;
+        self.dragging = false;
+        self.locked = false;
+        was_locked
+    }
+
+    /// Yield to vertical scrolling until this gesture locks to the horizontal axis.
+    pub(super) fn wait_for_horizontal(
+        &mut self,
+        dx: f32,
+        dy: f32,
+        touch: bool,
+        threshold: f32,
+    ) -> Option<EventResult> {
+        if self.locked {
+            return None;
+        }
+        let dx = dx.abs();
+        let dy = dy.abs();
+        if dy > threshold && dy > dx {
+            self.end();
+            return Some(EventResult::IGNORED);
+        }
+        if dx >= threshold || (touch && dx > dy && dx > 2.) {
+            self.locked = true;
+            self.dragging = true;
+            None
+        } else {
+            Some(EventResult::HANDLED)
+        }
+    }
+
+    pub(super) fn sample(&mut self, now: Duration, along: f32, sign: f32) -> Option<f32> {
+        let delta = (along - self.last_along) * sign;
+        self.last_along = along;
+        let seconds = now
+            .saturating_sub(self.last_move.replace(now)?)
+            .as_secs_f32();
+        (seconds > 1e-4).then(|| delta / seconds)
+    }
+
+    pub(super) fn release_velocity(&self, now: Duration, velocity: f32) -> f32 {
+        const STALE_VELOCITY: Duration = Duration::from_millis(50);
+        if self
+            .last_move
+            .is_none_or(|time| now.saturating_sub(time) > STALE_VELOCITY)
+        {
+            0.
+        } else {
+            velocity
+        }
     }
 }
 

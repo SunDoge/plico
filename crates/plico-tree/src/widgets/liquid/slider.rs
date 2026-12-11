@@ -1,9 +1,9 @@
 //! Liquid slider using Plico's shared control-lens shader and MyGO-style thumb grab.
 
-use super::spring;
+use super::{PRESS_SPRING, control_lens, spring};
 use crate::{
     Color, Elevation, LiquidGlass, Ui,
-    widgets::{box_, glass_surface::paint_glass, row, slider},
+    widgets::{box_, row, slider},
 };
 use plico::BoxShadow;
 use std::{ops::RangeInclusive, time::Duration};
@@ -55,7 +55,7 @@ pub fn glass_slider(
             .size(width, HEIGHT).show(ui);
         let fraction = if max > min { ((*value - min) / (max - min)).clamp(0., 1.) as f32 } else { 0. };
         let shown = ui.animate_to(fraction, spring(30., 1.)).clamp(0., 1.);
-        let pressed = ui.animate_to(f32::from(response.pressed()), spring(16., 0.6));
+        let pressed = ui.animate_to(f32::from(response.pressed()), PRESS_SPRING);
         let time = ui.now();
         let reduced = ui.display_preferences().reduce_motion;
         let stretch = ui.local(
@@ -113,8 +113,6 @@ fn thumb(ui: &mut Ui<'_>, track_width: f32, fraction: f32, pressed: f32, stretch
         ambient: None,
     }).show(ui, |ui| {
         let deformation = (6. + 31. * clear) * (0.06 + 0.94 * clear) * UNIT;
-        paint_glass(ui, glass, radius, 0., |ui, glass| {
-            glass.control_lens_shader_surface(ui.theme(), radius, deformation)
-        }).expect("valid glass slider shader");
+        control_lens(ui, glass, radius, deformation);
     });
 }
