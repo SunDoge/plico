@@ -168,11 +168,10 @@ struct CollectionWidget {
     label: String,
     controller: Rc<RefCell<CollectionController>>,
     style: BoxStyle,
-    taffy_layout: super::flex::TaffyLayout,
 }
 
 impl Widget for CollectionWidget {
-    crate::widget::impl_taffy_box_style!(Column, taffy_layout);
+    crate::widget::impl_taffy_box_style!(Column, layout);
 
     crate::widget::impl_paint_children!(style);
 
@@ -272,7 +271,6 @@ impl WidgetSpec for CollectionSpec {
                 label: self.label,
                 controller: Rc::clone(&controller),
                 style: self.style,
-                taffy_layout: super::flex::TaffyLayout::default(),
             },
             controller,
         )
@@ -300,11 +298,10 @@ struct CollectionRowWidget {
     expanded: Option<bool>,
     controller: Rc<RefCell<CollectionController>>,
     style: BoxStyle,
-    taffy_layout: super::flex::TaffyLayout,
 }
 
 impl Widget for CollectionRowWidget {
-    crate::widget::impl_taffy_box_style!(Row, taffy_layout);
+    crate::widget::impl_taffy_box_style!(Row, layout);
 
     crate::widget::impl_paint_children!(style);
 
@@ -384,7 +381,6 @@ impl WidgetSpec for CollectionRowSpec {
                 expanded: self.expanded,
                 controller: self.controller,
                 style: self.style,
-                taffy_layout: super::flex::TaffyLayout::default(),
             },
             (),
         )

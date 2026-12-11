@@ -55,11 +55,10 @@ struct VirtualGridListWidget {
     label: String,
     state: Rc<RefCell<GridNavState>>,
     style: BoxStyle,
-    taffy_layout: super::flex::TaffyLayout,
 }
 
 impl Widget for VirtualGridListWidget {
-    crate::widget::impl_taffy_box_style!(Column, taffy_layout);
+    crate::widget::impl_taffy_box_style!(Column, layout);
 
     crate::widget::impl_paint_children!(style);
 
@@ -113,7 +112,6 @@ impl WidgetSpec for VirtualGridListSpec {
                 label: self.label,
                 state: Rc::clone(&state),
                 style: self.style,
-                taffy_layout: super::flex::TaffyLayout::default(),
             },
             state,
         )

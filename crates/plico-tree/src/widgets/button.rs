@@ -117,7 +117,6 @@ pub struct ButtonWidget {
     cached_arc: Arc<str>,
     cached_icon_rgb: u32,
     cached_icon: Option<SvgImage>,
-    children_layout: Option<Box<super::flex::TaffyLayout>>,
     face_motion: Option<Box<FaceMotion>>,
     glass_motion: Option<Box<GlassMotion>>,
     pub(super) popup_morphing: bool,
@@ -303,12 +302,7 @@ impl Widget for ButtonWidget {
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         if cx.has_children() {
-            let style = self.taffy_style();
-            return self.children_layout.get_or_insert_with(Box::default).run(
-                style,
-                cx,
-                constraints,
-            );
+            return cx.layout_children(self.taffy_style(), constraints);
         }
 
         if self.cached_arc.as_ref() != self.label.as_str() {
@@ -1172,7 +1166,6 @@ impl WidgetSpec for Button<'_> {
                 cached_arc,
                 cached_icon_rgb: 0,
                 cached_icon: None,
-                children_layout: None,
                 glass_motion: self
                     .style
                     .material

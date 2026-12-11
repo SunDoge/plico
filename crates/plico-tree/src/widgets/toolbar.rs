@@ -11,7 +11,6 @@ use crate::{
 
 use super::{
     ButtonWidget, ToggleWidget, button, column, divider,
-    flex::TaffyLayout,
     popup::{Placement, Portal},
 };
 
@@ -227,7 +226,6 @@ pub struct ToolbarWidget {
     pub(crate) style: BoxStyle,
     label: String,
     hidden: Vec<NodeId>,
-    layout: TaffyLayout,
     widths: Vec<f32>,
 }
 
@@ -292,8 +290,7 @@ impl Widget for ToolbarWidget {
         if overflow {
             children.push(more);
         }
-        self.layout
-            .run_children(self.taffy_style(), cx, constraints, &children)
+        crate::shared_layout::run(self.taffy_style(), cx, constraints, &children).0
     }
 
     crate::widget::impl_taffy_box_style!(Row);
@@ -341,7 +338,6 @@ impl WidgetSpec for Toolbar {
                 label: self.label,
                 hidden: Vec::new(),
                 last_focus: None,
-                layout: TaffyLayout::default(),
                 widths: Vec::new(),
             },
             (),

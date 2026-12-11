@@ -189,7 +189,6 @@ struct SwipeFaceWidget {
     min_x: f32,
     max_x: f32,
     snaps: [f32; 3],
-    taffy_layout: super::super::flex::TaffyLayout,
 }
 
 impl SwipeFaceWidget {
@@ -214,7 +213,6 @@ impl WidgetSpec for SwipeFaceSpec {
                 min_x: self.min_x,
                 max_x: self.max_x,
                 snaps: self.snaps,
-                taffy_layout: super::super::flex::TaffyLayout::default(),
             },
             (),
         )
@@ -246,7 +244,7 @@ impl Widget for SwipeFaceWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let size = self.taffy_layout.run(self.taffy_style(), cx, constraints);
+        let size = cx.layout_children(self.taffy_style(), constraints);
         self.physics.borrow_mut().width = size.width;
         size
     }

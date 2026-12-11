@@ -213,7 +213,6 @@ struct BottomBarListWidget {
     count: usize,
     selected: usize,
     pending_nav: Option<usize>,
-    taffy_layout: super::flex::TaffyLayout,
 }
 
 impl BottomBarListWidget {
@@ -246,7 +245,6 @@ impl WidgetSpec for BottomBarListSpec {
                 count: self.count,
                 selected: self.selected,
                 pending_nav: None,
-                taffy_layout: super::flex::TaffyLayout::default(),
             },
             None,
         )
@@ -275,7 +273,7 @@ impl Widget for BottomBarListWidget {
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let style = self.box_style().to_taffy_flex(FlexDirection::Row);
-        self.taffy_layout.run(style, cx, constraints)
+        cx.layout_children(style, constraints)
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {

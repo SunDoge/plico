@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use plico_renderer::{PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 
-use super::{data_table::CollectionController, flex::TaffyLayout};
+use super::data_table::CollectionController;
 use crate::{
     AccessCx, Align, BoxConstraints, DirtyFlags, EventCx, EventResult, Justify, LayoutCx, Length,
     NodeId, Size, Widget, WidgetSpec,
@@ -29,7 +29,6 @@ pub(super) struct DisclosureWidget {
     spec: Disclosure,
     pressed: bool,
     toggled: bool,
-    layout: TaffyLayout,
 }
 
 impl Widget for DisclosureWidget {
@@ -46,7 +45,7 @@ impl Widget for DisclosureWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.layout.run(self.taffy_style(), cx, constraints)
+        cx.layout_children(self.taffy_style(), constraints)
     }
 
     crate::widget::impl_paint_children!();
@@ -117,7 +116,6 @@ impl WidgetSpec for Disclosure {
                 spec: self,
                 pressed: false,
                 toggled: false,
-                layout: TaffyLayout::default(),
             },
             false,
         )

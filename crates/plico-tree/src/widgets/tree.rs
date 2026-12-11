@@ -107,7 +107,6 @@ pub(crate) struct TreeWidget {
     state: Rc<RefCell<TreeState>>,
     style: BoxStyle,
     label: Option<String>,
-    taffy_layout: super::flex::TaffyLayout,
 }
 
 impl TreeWidget {
@@ -126,7 +125,7 @@ impl TreeWidget {
 }
 
 impl Widget for TreeWidget {
-    crate::widget::impl_taffy_box_style!(Column, taffy_layout);
+    crate::widget::impl_taffy_box_style!(Column, layout);
 
     crate::widget::impl_paint_children!(style);
 
@@ -154,7 +153,6 @@ impl WidgetSpec for TreeSpec {
                 state: Rc::clone(&state),
                 style: self.style,
                 label: self.label,
-                taffy_layout: super::flex::TaffyLayout::default(),
             },
             state,
         )

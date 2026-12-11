@@ -195,7 +195,6 @@ struct ZoomWidget {
     label: String,
     options: ZoomOptions,
     internal: Rc<RefCell<ZoomInternal>>,
-    taffy_layout: super::super::flex::TaffyLayout,
 }
 
 impl WidgetSpec for ZoomSpec {
@@ -208,7 +207,6 @@ impl WidgetSpec for ZoomSpec {
                 label: self.label,
                 options: self.options,
                 internal: self.internal,
-                taffy_layout: super::super::flex::TaffyLayout::default(),
             },
             (),
         )
@@ -238,7 +236,7 @@ impl Widget for ZoomWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let size = self.taffy_layout.run(self.taffy_style(), cx, constraints);
+        let size = cx.layout_children(self.taffy_style(), constraints);
         self.internal.borrow_mut().size = [size.width, size.height];
         size
     }

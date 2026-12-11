@@ -268,6 +268,23 @@ impl<'a> LayoutCx<'a> {
         !self.tree.pod(self.node_id).children.is_empty()
     }
 
+    /// Lay out the current widget's children in the shared layout graph.
+    pub(crate) fn layout_children(
+        &mut self,
+        style: taffy::Style,
+        constraints: BoxConstraints,
+    ) -> Size {
+        self.layout_children_with_baselines(style, constraints).0
+    }
+
+    pub(crate) fn layout_children_with_baselines(
+        &mut self,
+        style: taffy::Style,
+        constraints: BoxConstraints,
+    ) -> (Size, [Option<f32>; 2]) {
+        crate::shared_layout::run(style, self, constraints, &self.children())
+    }
+
     /// Measure and lay out a child widget in a single pass.
     pub fn layout_child(&mut self, child: NodeId, constraints: BoxConstraints) -> Size {
         self.tree
@@ -1019,7 +1036,7 @@ macro_rules! impl_taffy_box_style {
                 .to_taffy_flex($crate::style::FlexDirection::$direction)
         }
     };
-    ($direction:ident, $layout:ident) => {
+    ($direction:ident, layout) => {
         $crate::widget::impl_taffy_box_style!($direction);
 
         fn layout(
@@ -1027,10 +1044,7 @@ macro_rules! impl_taffy_box_style {
             cx: &mut $crate::LayoutCx<'_>,
             constraints: $crate::BoxConstraints,
         ) -> $crate::Size {
-            let root_style = self
-                .style
-                .to_taffy_flex($crate::style::FlexDirection::$direction);
-            self.$layout.run(root_style, cx, constraints)
+            cx.layout_children(self.taffy_style(), constraints)
         }
     };
 }

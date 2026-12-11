@@ -295,7 +295,6 @@ struct PagerPageSpec {
 
 struct PagerPageWidget {
     width: f32,
-    taffy_layout: super::super::flex::TaffyLayout,
 }
 
 impl WidgetSpec for PagerPageSpec {
@@ -303,13 +302,7 @@ impl WidgetSpec for PagerPageSpec {
     type Response = ();
 
     fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            PagerPageWidget {
-                width: self.width,
-                taffy_layout: super::super::flex::TaffyLayout::default(),
-            },
-            (),
-        )
+        (PagerPageWidget { width: self.width }, ())
     }
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
@@ -334,7 +327,7 @@ impl Widget for PagerPageWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.taffy_layout.run(self.taffy_style(), cx, constraints)
+        cx.layout_children(self.taffy_style(), constraints)
     }
 
     crate::widget::impl_paint_children!();

@@ -10,8 +10,7 @@ use plico_renderer::{
 
 use crate::{
     AccessCx, Align, BoxConstraints, BoxStyle, Color, DirtyFlags, FlexDirection, InnerResponse,
-    LayoutCx, PaintCx, Size, Ui, Widget, WidgetSpec,
-    widgets::{flex::TaffyLayout, shader::validate},
+    LayoutCx, PaintCx, Size, Ui, Widget, WidgetSpec, widgets::shader::validate,
 };
 
 /// One glass body for a row or column of actions.
@@ -61,7 +60,6 @@ pub fn button_group(vertical: bool) -> ButtonGroup {
 pub struct GroupWidget {
     direction: FlexDirection,
     style: BoxStyle,
-    layout: TaffyLayout,
     effect: ShaderEffectId,
     motion: RefCell<[ValueChannel; 2]>,
 }
@@ -72,7 +70,7 @@ impl Widget for GroupWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.layout.run(self.taffy_style(), cx, constraints)
+        cx.layout_children(self.taffy_style(), constraints)
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -160,7 +158,6 @@ impl WidgetSpec for ButtonGroup {
             GroupWidget {
                 direction: self.direction,
                 style: self.style,
-                layout: TaffyLayout::default(),
                 effect: ShaderEffectId::new(),
                 motion: RefCell::new([ValueChannel::new(0., self.now); 2]),
             },

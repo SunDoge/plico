@@ -43,7 +43,6 @@ pub struct DragAreaWidget {
     last_pos: (f64, f64),
     pending_delta: (f64, f64),
     style: BoxStyle,
-    taffy_layout: super::flex::TaffyLayout,
     native: Option<Box<DragTransfer>>,
 }
 
@@ -61,7 +60,7 @@ impl DragAreaWidget {
 }
 
 impl Widget for DragAreaWidget {
-    crate::widget::impl_taffy_box_style!(Column, taffy_layout);
+    crate::widget::impl_taffy_box_style!(Column, layout);
 
     fn clips_children(&self) -> bool {
         self.style.clip
@@ -282,7 +281,6 @@ impl WidgetSpec for DragArea {
                 last_pos: (0., 0.),
                 pending_delta: (0., 0.),
                 style: self.style,
-                taffy_layout: super::flex::TaffyLayout::default(),
                 native: self.native,
             },
             DragAreaResponse::default(),
@@ -396,11 +394,10 @@ struct DragSourceWidget<T: Copy + 'static> {
     scope: Option<Rc<RefCell<DragDropState<T>>>>,
     dragging: bool,
     style: BoxStyle,
-    taffy_layout: super::flex::TaffyLayout,
 }
 
 impl<T: Copy + 'static> Widget for DragSourceWidget<T> {
-    crate::widget::impl_taffy_box_style!(Row, taffy_layout);
+    crate::widget::impl_taffy_box_style!(Row, layout);
 
     crate::widget::impl_paint_children!(style);
 
@@ -485,7 +482,6 @@ impl<T: Copy + 'static> WidgetSpec for DragSourceSpec<T> {
                 scope: self.scope,
                 dragging: false,
                 style: self.style,
-                taffy_layout: super::flex::TaffyLayout::default(),
             },
             (),
         )
@@ -573,7 +569,6 @@ struct SpringDragWidget {
     pending_release: Option<DragRelease>,
     style: BoxStyle,
     presentation: crate::Presentation,
-    taffy_layout: super::flex::TaffyLayout,
 }
 
 impl SpringDragWidget {
@@ -604,7 +599,7 @@ impl SpringDragWidget {
 }
 
 impl Widget for SpringDragWidget {
-    crate::widget::impl_taffy_box_style!(Column, taffy_layout);
+    crate::widget::impl_taffy_box_style!(Column, layout);
 
     crate::widget::impl_paint_children!(style);
 
@@ -733,7 +728,6 @@ impl WidgetSpec for SpringDragSpec {
                 pending_release: None,
                 style: self.style,
                 presentation: self.presentation,
-                taffy_layout: super::flex::TaffyLayout::default(),
             },
             SpringDragStatus {
                 pressed: false,

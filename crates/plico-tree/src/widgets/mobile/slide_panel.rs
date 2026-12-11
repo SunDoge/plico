@@ -8,7 +8,6 @@ use plico_renderer::{
 use super::spring::{AxisDrag, DragSpring};
 use super::{drawer::DrawerPanel, sheet::SheetPanel};
 use crate::style::FlexDirection;
-use crate::widgets::flex::TaffyLayout;
 use crate::{
     AccessCx, BoxConstraints, BoxStyle, DirtyFlags, EventCx, EventResult, LayoutCx, Length, NodeId,
     PaintCx, Presentation, Scene, Size, Ui, Widget, WidgetSpec,
@@ -65,7 +64,6 @@ const GEOMETRY_DIRTY: DirtyFlags = DirtyFlags::LAYOUT
 
 pub(super) struct SlidePanelWidget {
     panel: SlidePanel,
-    layout: TaffyLayout,
 }
 
 impl SlidePanelWidget {
@@ -82,13 +80,7 @@ impl WidgetSpec for SlidePanel {
     type Response = ();
 
     fn mount(self) -> (Self::Widget, ()) {
-        (
-            SlidePanelWidget {
-                panel: self,
-                layout: TaffyLayout::default(),
-            },
-            (),
-        )
+        (SlidePanelWidget { panel: self }, ())
     }
 
     fn update(mut self, widget: &mut Self::Widget) -> (DirtyFlags, ()) {
@@ -133,8 +125,7 @@ impl Widget for SlidePanelWidget {
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, _constraints: BoxConstraints) -> Size {
         let size = self.panel.size;
-        self.layout
-            .run(self.taffy_style(), cx, BoxConstraints::tight(size));
+        cx.layout_children(self.taffy_style(), BoxConstraints::tight(size));
         size
     }
 

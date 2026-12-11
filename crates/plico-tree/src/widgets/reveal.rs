@@ -7,7 +7,7 @@ use plico_renderer::Scene;
 
 use crate::{
     BoxConstraints, BoxStyle, Color, DirtyFlags, FlexDirection, LayoutCx, PaintCx, Size, Ui,
-    Widget, WidgetSpec, impl_box_style_methods, widgets::flex::TaffyLayout,
+    Widget, WidgetSpec, impl_box_style_methods,
 };
 
 #[must_use = "call .show(ui, ...) to declare the content"]
@@ -19,7 +19,6 @@ pub struct Reveal {
 
 pub struct RevealWidget {
     settings: Reveal,
-    layout: TaffyLayout,
 }
 
 /// Keep one layout box while an optional entrance animates the content at paint time.
@@ -57,7 +56,7 @@ impl Widget for RevealWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.layout.run(self.taffy_style(), cx, constraints)
+        cx.layout_children(self.taffy_style(), constraints)
     }
 
     fn clips_children(&self) -> bool {
@@ -115,13 +114,7 @@ impl WidgetSpec for Reveal {
     type Response = ();
 
     fn mount(self) -> (Self::Widget, ()) {
-        (
-            RevealWidget {
-                settings: self,
-                layout: TaffyLayout::default(),
-            },
-            (),
-        )
+        (RevealWidget { settings: self }, ())
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, ()) {

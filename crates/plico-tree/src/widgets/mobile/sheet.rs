@@ -346,7 +346,6 @@ struct ActionSheetPanelWidget {
     width: f32,
     vh: f32,
     bottom_inset: f32,
-    taffy_layout: super::super::flex::TaffyLayout,
 }
 
 impl ActionSheetPanelWidget {
@@ -369,7 +368,6 @@ impl WidgetSpec for ActionSheetPanelSpec {
                 width: self.width,
                 vh: self.vh,
                 bottom_inset: self.bottom_inset,
-                taffy_layout: super::super::flex::TaffyLayout::default(),
             },
             (),
         )
@@ -404,7 +402,7 @@ impl Widget for ActionSheetPanelWidget {
             min: Size::new(self.width, 0.),
             max: Size::new(self.width, constraints.max.height),
         };
-        self.taffy_layout.run(self.taffy_style(), cx, loose)
+        cx.layout_children(self.taffy_style(), loose)
     }
 
     crate::widget::impl_paint_children!();

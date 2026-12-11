@@ -28,7 +28,6 @@ struct SlideToConfirmWidget {
     confirmed: bool,
     success: bool,
     motion: RefCell<plico::ValueChannel>,
-    taffy_layout: super::super::flex::TaffyLayout,
 }
 
 impl SlideToConfirmWidget {
@@ -52,7 +51,7 @@ impl Widget for SlideToConfirmWidget {
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let root_style = self.taffy_style();
-        self.taffy_layout.run(root_style, cx, constraints)
+        cx.layout_children(root_style, constraints)
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -218,7 +217,6 @@ impl WidgetSpec for SlideToConfirmSpec<'_> {
                 confirmed: false,
                 success: self.success,
                 motion: RefCell::new(plico::ValueChannel::new(f32::from(self.success), self.now)),
-                taffy_layout: Default::default(),
             },
             false,
         )
