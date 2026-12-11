@@ -49,7 +49,7 @@ jobs:
           target: aarch64-linux-android,x86_64-linux-android
           cache-key: android-core-deps-v1
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun
       - run: bun install --frozen-lockfile
@@ -84,7 +84,7 @@ jobs:
           components: clippy
           cache-on-failure: false
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun
       - run: bun install --frozen-lockfile
@@ -147,7 +147,7 @@ jobs:
           cache-workspace-crates: false
           cache-on-failure: false
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun
       - run: bun install --frozen-lockfile
@@ -188,7 +188,7 @@ jobs:
         run: |
           export RUSTFMT="$(rustup which rustfmt)"
           cargo run --locked --profile ci -p plico-cli -- fmt --check
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun
       - run: bun install --frozen-lockfile
@@ -219,7 +219,7 @@ jobs:
           cache-workspace-crates: false
           cache-on-failure: false
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun
       - run: bun install --frozen-lockfile
@@ -243,7 +243,7 @@ jobs:
           cache-workspace-crates: false
           cache-on-failure: false
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: bun
       - run: bun install --frozen-lockfile
