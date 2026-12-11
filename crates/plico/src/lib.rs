@@ -6,23 +6,16 @@ mod bitmap;
 pub use bitmap::{Bitmap, BitmapError};
 pub mod chart;
 mod clock;
-mod context_menu;
 mod cursor;
 pub use cursor::CursorStyle;
 pub mod drawing;
 #[doc(hidden)]
-pub use context_menu::MenuKeyboardFocus;
-pub use context_menu::{
-    ContextMenuCommand, ContextMenuItem, ContextMenuSelection, MenuMark, MenuShortcut,
-};
-mod drag_drop;
+pub use plico_platform::effect::MenuKeyboardFocus;
+pub use plico_platform::effect::{ContextMenuCommand, ContextMenuItem, MenuMark, MenuShortcut};
 mod native_drag;
-#[doc(hidden)]
-pub use drag_drop::DragValue;
-pub use drag_drop::{DragResponse, DropResponse};
 pub use native_drag::{
     DragImage, DropAction, DropData, DropFormat, NativeDragOffer, NativeDragOptions,
-    NativeDragOutcome, NativeDragResponse, NativeDrop, NativeDropResponse,
+    NativeDragOutcome, NativeDragResponse, NativeDrop,
 };
 #[doc(hidden)]
 pub use native_drag::{DropAcceptance, NativeDragEvent, NativeDragPreview, NativeDragRequest};
@@ -96,11 +89,9 @@ pub use virtual_list::row_snap::{RowSnapGeometry, SnapTargets};
 mod decimal;
 pub use decimal::DecimalDraft;
 mod numeric;
-pub use numeric::{
-    NumberFormat, NumericRange, NumericTextRange, SliderResponse, ValueControlResponse,
-};
+pub use numeric::{NumberFormat, NumericRange, NumericTextRange};
 mod shader;
-pub use shader::{ShaderAsset, ShaderBuiltin, ShaderParams, ShaderTransition, ShaderValue};
+pub use shader::{ShaderAsset, ShaderBuiltin, ShaderTransition, ShaderValue};
 mod selection;
 pub use plico_platform::document_link;
 pub use plico_platform::effect::HapticFeedback;

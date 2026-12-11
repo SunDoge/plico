@@ -126,12 +126,12 @@ MyGO `ui/split.go` 实现。分栏共享自己的实际布局尺寸，窗口缩�
 - 焦点留在容器，选中行作为辅助功能的活动项。方向键、Home/End 和前缀搜索跳过
   分组标题及不可选项，选择后自动滚动。重复输入同一首字母会轮换匹配项。
 
-使用 `Router::view().show()` 托管页面时，返回历史页面会恢复该页仍挂载的上次焦点。
+使用 `Router::show(ui, |ui, route| …)` 托管页面时，返回历史页面会恢复该页仍挂载的上次焦点。
 关闭转场或开启减少动效时也会恢复。页面外已有焦点，或新页面显式请求焦点时，保留该焦点。
 没有可恢复的控件时，焦点落在新页面的容器上。Tab 进入页面，Shift+Tab 回到页面前的
-控件。页面容器本身跳过普通 Tab 顺序，可用 `.page_label(...)` 为辅助技术提供页面名称。
+控件。页面容器本身跳过普通 Tab 顺序，可用 `router.history.set_title(...)` 为辅助技术提供页面名称。
 从侧边栏等页外控件导航时，焦点留在原处，辅助技术播报新页面的名称一次。
-控件也可在处理用户操作时通过 `cx.announce(...)` 报告一次状态更新。
+控件也可在处理用户操作时通过 `ui.announce(...)` 报告一次状态更新。
 
 `search_field(cx, label, placeholder, value)` 参考 MyGO `ui/combobox.go`，在原生文本输入上
 提供搜索语义、放大镜和清空按钮。点击放大镜会聚焦编辑器。字段有内容时，点击清空按钮或
@@ -189,11 +189,8 @@ Alt+Down 从主区段打开菜单，辅助功能会报告菜单及其展开状�
 键盘焦点环环绕当前区段，包含组外侧的边框。焦点环在相邻区段上方绘制，
 组自身的圆角裁剪仍约束区段背景，外层窗口和滚动区域的裁剪仍然适用。
 
-`menu_button(cx, label).items(build)` 和
-`native_split_button(cx, label).items(build)` 通过桌面宿主在按钮下方打开菜单。
-主题按钮与 `button_base` 也可用 `.native_menu` 自定义触发面的内容。
-拆分按钮可通过 `.aria_label` 独立命名整组，原生版本的 `.items_with_action` 支持图标等主操作内容。
-菜单构建器在激活时运行，返回的命令通过 `ContextMenuSelection` 读取。
+`native_menu_button(label).show(ui, build)` 通过桌面宿主在按钮下方打开菜单。
+菜单构建器在激活时运行，选中时 `show` 返回命令 ID。
 macOS 使用 AppKit，Windows 和 Linux 使用独立窗口绘制的菜单。
 自绘菜单打开后可直接用方向键选择，Home 和 End 跳到首尾可用项。
 进入子菜单时跳过禁用项，返回会恢复上一级的高亮和滚动位置。
@@ -374,16 +371,10 @@ Gallery 的 **Build table** 可切换单元格选择、表内重排和拖到接�
 同一窗口中的其他控件。这个手势与表内重排、单元格框选互斥。回调在
 指针越过拖动阈值时执行，按显示顺序提供索引。返回 `None` 时保留原始点击。
 
-接收控件在自己的 `children` 里调用 `cx.drop_target::<T>()`。可用
-`drop_target_if` 对值做进一步筛选。最内层匹配控件从 `over` 读取鼠标下
-的数据，松开指针时从 `dropped` 读取一次。Escape、失焦或在接收区外松开
-都会取消。
-
-普通控件可在自己的声明区域调用 `cx.drag(value)`，用同样的接收 API 传值。
-指针移动至少四个逻辑像素后开始拖动。内部按钮的短按仍可点击，编辑器和滑块
-保留各自的拖动手势。源控件在拖动中移出视图时保留预览和数据。
-从 `DragResponse::dragging` 读取源状态，从 `missed` 读取未命中的释放坐标。
-按 Escape 取消时不会产生释放坐标。拖到滚动区边缘时，滚动会更新指针下的目标。
+用 `drag_drop_scope::<T, _>(ui, |ui| …)` 包住同一窗口内的拖放源和接收区。
+用 `drag_source(value).show(ui, |ui| …)` 声明拖放源，并在接收区用
+`drop_target_for::<T>(ui, node_id)` 查询状态。`over` 提供指针下的数据，
+`dropped` 在释放后交付一次。
 Gallery 的 **Drag and drop** 展示普通控件之间的拖放。
 
 Tree 桌面组件可以用 `native_drop_target(formats, actions).show(ui, |ui, response| { … })` 接收系统拖入的纯文本、URI 列表、HTML 或 PNG。`response.over` 是当前悬停的拖放提议，`response.dropped` 交付本次声明收到的内容。HTML 以字符串交付，PNG 保留编码后的字节。
@@ -403,7 +394,7 @@ Tree 用 `drag_area(label).native_drag(data, options).show(ui, |ui, response| { 
 Windows 宿主按显示缩放同步调整图像和热点，AppKit 和 Wayland 接收逻辑尺寸。图片解码失败时回退到控件截图。`NativeDragResponse::outcome`
 报告投递、取消或失败。系统返回的操作必须属于拖动开始时实际提供的操作，
 否则源控件收到失败结果。系统确认投递但未报告操作时，源控件收到 `Dropped(None)`。
-只有收到 `Dropped(Some(DropAction::Move))` 才可按移动处理原数据。同窗口拖放仍可用 `cx.drag(value)`。
+只有收到 `Dropped(Some(DropAction::Move))` 才可按移动处理原数据。同窗口拖放可用 `drag_source(value)`。
 Winit 在 Wayland、macOS 和 Windows 提供发起接口，X11 后端提供系统拖入。
 Wayland 使用 Winit 0.31.0-beta.4 保留到释放时的数据 offer。
 

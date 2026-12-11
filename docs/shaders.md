@@ -1,17 +1,18 @@
 # Custom WGSL surfaces
 
-Plico 的 shader 是普通声明叶子。`plico-wgpu` 承载 WGSL 校验及效果管线；Skia 可使用资源附带的独立 SkSL 实现。shader 不替代布局、文字或输入节点。
+Plico 的 shader 是普通声明叶子。`plico-wgpu` 承载 WGSL 校验及效果管线。shader 不替代布局、文字或输入节点。
 
 ## Rust 静态资源
 
 ```rust
 static AURORA: ShaderAsset = plico::shader_asset!("aurora.wgsl");
-shader(cx, &AURORA)
+shader(&AURORA)
     .width_percent(100.)
     .height(160.)
     .values(&[0.8])
     .animated(true)
-    .paused(self.paused);
+    .paused(self.paused)
+    .show(ui)?;
 ```
 
 ```wgsl
@@ -33,9 +34,9 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
 
 完整模块的 uniform 字段（含嵌套结构、数组、向量、矩阵）仅支持 `f32`。`values` 上传的是浮点字节，`u32/i32` 字段会被提前拒绝，避免把 `1.0` 误读成整数位模式。整数用途请声明 `f32` 字段后在 WGSL 中显式转换，如 `u32(u.count)`；WGSL 的 padding/stride 仍需按实际字节槽位处理。局部整数和顶点 builtin 不受此限制。
 
-WGSL 经 Naga 解析与接口验证，源码上限 64KiB；参数必须有限、speed 非负。每个已挂载节点保留 ShaderEffectId、有效程序和 uniform 数据。源码错误保留上一个有效程序，首次编译错误则不绘制效果；Adapter::shader_diagnostics() 提供诊断。GPU pipeline 和输出纹理由 renderer 管理、复用及回收。卸载或暂停不会继续请求 shader 动画帧。
+WGSL 经 Naga 解析与接口验证，源码上限 64KiB；参数必须有限、speed 非负。每个已挂载节点保留 ShaderEffectId、有效程序和 uniform 数据。源码错误保留上一个有效程序，首次编译错误则不绘制效果；Tree::shader_diagnostics() 提供诊断。GPU pipeline 和输出纹理由 renderer 管理、复用及回收。卸载或暂停不会继续请求 shader 动画帧。
 
-核心只保存可序列化源码与 ShaderParams，不携带 GPU handle。Rust 的 include 静态资源修改后重新编译应用；静态资源只 include 实际使用的 WGSL 文件。控件身份稳定时，宿主播放进度和 GPU surface 可以保留。当前是 native GPU 接口，不宣称 WebGL/Bevy 后端已接好。
+ShaderAsset 保存源码与接口元数据。Rust 的 include 静态资源修改后重新编译应用；静态资源只 include 实际使用的 WGSL 文件。控件身份稳定时，宿主播放进度和 GPU surface 可以保留。
 
 values(&[...]) 在应用声明时创建拥有所有权的参数 Vec；动画中间帧不执行应用声明，也不重复创建这份参数。还没有共享 uniform block API，不宣称多 surface 的所有分配已优化。
 
@@ -47,7 +48,7 @@ Gallery 的 Motion 页包含实时 WGSL aurora 和暂停按钮，Effects 页提�
 
 ```sh
 cargo run -p gallery
-cargo test --locked -p plico-desktop --no-default-features --features vello --test shader
+cargo test --locked -p plico-desktop --test shader --test shader_transition
 cargo run -p gallery --example capture -- --page motion --out /tmp/shader.png
 ```
 
@@ -81,37 +82,6 @@ cargo test --locked -p plico-wgpu --test effects -- --include-ignored
 
 实际 GPU 回归测试先复现了“红色旧快照被绿色新参数覆盖”，再验证并排的旧／新版本、重复绘制、单版本清理后恢复，以及 Plico 主题圆形揭示的中心新色／角落旧色和最终完整新色。该修复维护在 Plico 内置后端，不修改原 Wabou checkout。
 
-## Skia / SkSL variant
-
-A shader asset can carry separate WGSL and SkSL implementations:
-
-```rust
-static EFFECT: plico::ShaderAsset =
-    plico::shader_asset!("effect.wgsl")
-        .with_sksl(include_str!("effect.sksl"));
-```
-
-WGSL defines `fn plico_effect(uv: vec2<f32>) -> vec4<f32>`;
-SkSL defines `half4 plico_effect(float2 uv)`. Both receive normalized local
-coordinates and the same injected clock and parameters. SkSL returns
-premultiplied RGBA (multiply RGB by alpha for translucent output).
-
-The SkSL prelude declares `uniform float4 resolution_time_scale` (physical
-width, physical height, seconds, device scale), and `uniform float4 values[64]`
-(up to 256 scalars, zero-filled when absent). WGSL exposes the same fields
-through `plico`. These names are reserved; additional uniforms and child
-shaders are not part of this interface. This is not a WGSL-to-SkSL translator.
-
-Skia compiles RuntimeEffects on first use and reuses them across frames with
-a cache limited to 64 sources per rendering resource context. Its CPU raster
-and Vulkan paths consume the same effects. Invalid SkSL produces a diagnostic
-error; a WGSL-only asset requires the wgpu or Vello backend. WGSL validation remains part of
-asset preparation on both paths. Browser WebGL2 does not support these effects.
-
-The gallery Motion page's Aurora effect supplies both implementations.
-Tests cover time/parameter pixels, compilation errors and recovery, and
-rendering the complete page with Skia at two viewport sizes.
-
 ## MyGO 效果研究（Effects 页）
 
 `apps/gallery/src/effects.rs` 使用框架 Liquid Glass，并从
@@ -127,7 +97,7 @@ rendering the complete page with Skia at two viewport sizes.
 
 差异与边界：MyGO 的效果是跨 Metal/D3D11/OpenGL/WebGL2 与 CPU 的同一份
 shader 源；这里只提供 WGSL，因此仅在 native wgpu（以及支持 effect 的后端）
-上绘制，Skia 需要另行提供 SkSL。Liquid Glass 读取有界 backdrop，damage tracker
+上绘制。Liquid Glass 读取有界 backdrop，damage tracker
 按 3σ 输入范围传播变化；orb 与 wind 不读 backdrop。Liquid Glass 的 wgpu 后端会先执行
 面积缩减与两轴 Gaussian，另外两个效果保持单 pass。Effects 页可在无窗口下捕获：
 

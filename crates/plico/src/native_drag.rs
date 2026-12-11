@@ -116,10 +116,3 @@ pub struct NativeDragRequest {
     pub preview: Option<NativeDragPreview>,
     pub image: Option<DragImage>,
 }
-
-/// Current offer and a completed drop, if any, for this declaration.
-#[derive(Default)]
-pub struct NativeDropResponse {
-    pub over: Option<NativeDragOffer>,
-    pub dropped: Option<NativeDrop>,
-}

@@ -22,12 +22,6 @@ pub enum RouterTransition {
     None,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct PageRef<Route> {
-    id: u64,
-    route: Route,
-}
-
 #[derive(Debug, Clone)]
 struct RouterRuntime {
     page_ids: Arc<Vec<u64>>,
@@ -46,13 +40,11 @@ impl Default for RouterRuntime {
 
 /// One owned declaration snapshot. It deliberately does not borrow the
 /// `Router`, so a page closure can borrow the rest of its application normally.
-#[must_use = "call .show(...) to declare the routed page"]
-pub struct RouterView<Route> {
-    current: PageRef<Route>,
+#[must_use]
+pub struct RouterView {
     history: Arc<Vec<u64>>,
     cursor: usize,
     direction: i8,
-    label: Option<String>,
 }
 
 fn default_limit() -> usize {
@@ -165,24 +157,14 @@ impl<Route: Copy + Eq> Router<Route> {
         self.runtime.direction = direction.signum();
     }
 
-    /// Create the UI host for this frame. The returned value owns its routing
-    /// snapshot instead of borrowing `self`, so the page closure can freely
-    /// borrow sibling fields from the application.
-    ///
-    /// At most ten nearby history pages stay mounted. Hidden pages retain their
-    /// node, input and scroll state without running application page code.
-    pub fn view(&mut self) -> RouterView<Route> {
+    /// Snapshot the visible history for the Tree page host.
+    #[doc(hidden)]
+    pub fn view(&mut self) -> RouterView {
         self.ensure_page_ids();
-        let current = PageRef {
-            id: self.runtime.page_ids[self.cursor],
-            route: self.current,
-        };
         RouterView {
-            current,
             history: self.runtime.page_ids.clone(),
             cursor: self.cursor,
             direction: self.runtime.direction,
-            label: self.title().map(str::to_owned),
         }
     }
     /// Whether this route should be declared in the current frame.
@@ -263,11 +245,11 @@ impl<Route: crate::Route> Router<Route> {
     }
 }
 
-impl<Route: Copy + Eq + 'static> RouterView<Route> {
+impl RouterView {
     /// Identity of this visit, independent of repeated route values.
     #[doc(hidden)]
     pub fn page_key(&self) -> u64 {
-        self.current.id
+        self.history[self.cursor]
     }
 
     /// Stable identities of the bounded history entries, with the active index.
@@ -280,13 +262,6 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
     #[doc(hidden)]
     pub fn navigation_direction(&self) -> i8 {
         self.direction
-    }
-
-    /// Name the current page for assistive technology. The name is announced
-    /// on navigation when focus stays outside the router.
-    pub fn page_label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
     }
 }
 
