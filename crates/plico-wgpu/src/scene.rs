@@ -3266,32 +3266,6 @@ impl Renderer {
     }
 }
 
-// Exercise the production planner/encoder without submitting yet, so a manual
-// test can bracket the entire GPU command buffer with timestamp queries.
-#[cfg(all(test, target_os = "linux", feature = "system-text"))]
-impl Renderer {
-    pub(crate) fn encode_scene_for_profile(
-        &mut self,
-        scene: &Scene,
-        size: [u32; 2],
-        damage: bool,
-    ) -> Result<Option<wgpu::CommandEncoder>> {
-        let plan = self.plan_scene_frame(scene, size, [1.; 4], damage)?;
-        if plan.unchanged() {
-            return Ok(None);
-        }
-        self.encode_frame_with_shift(
-            DrawSource::Prepared(&plan.prepared),
-            plan.size,
-            plan.background,
-            0.,
-            plan.regions.as_deref(),
-            None,
-        )
-        .map(Some)
-    }
-}
-
 #[cfg(test)]
 mod storage_profile {
     use super::*;

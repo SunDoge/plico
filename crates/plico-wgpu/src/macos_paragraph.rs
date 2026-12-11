@@ -1,19 +1,24 @@
 //! Experimental retained CoreText geometry and bounded per-line RGBA cache.
 use crate::byte_lru::ByteLru;
+#[cfg(test)]
+use crate::native_text_engine::Engine;
 use crate::{
     Error, Renderer, Result,
-    native_text_engine::{Engine, NativeTextCache, rejected, valid_device_scale},
+    native_text_engine::{NativeTextCache, rejected, valid_device_scale},
 };
 use plico_native::macos_text::{
     Alignment, FontCollection, FontStyle, FontWeight, Line, Paragraph as Layout, Request, StyleSpan,
 };
+#[cfg(test)]
+use plico_renderer::TextContext;
 use plico_renderer::{
-    TextContext,
     paragraph::{NativeParagraph, ParagraphError, ParagraphMetrics, ParagraphRequest},
     style::TextAlign,
     text::FontAsset,
 };
-use std::{cell::RefCell, num::NonZeroUsize, rc::Rc, sync::Arc};
+#[cfg(test)]
+use std::cell::RefCell;
+use std::{num::NonZeroUsize, rc::Rc, sync::Arc};
 const LIMIT: usize = 64 * 1024 * 1024;
 const INTRINSIC_LIMIT: usize = 8 * 1024 * 1024;
 type Images = Vec<(peniko::ImageData, [i32; 2])>;
@@ -175,7 +180,7 @@ pub(crate) struct Cache {
     intrinsic_measurements: u64,
 }
 impl Cache {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             layouts: ByteLru::new(512),
             rasters: ByteLru::new(1024),
@@ -619,22 +624,6 @@ impl NativeTextCache for Cache {
     }
 }
 impl Renderer {
-    /// Install shared CoreText measurement/editing geometry (experimental).
-    pub fn configure_text(&mut self, text: &mut TextContext, scale: f64) -> Result<()> {
-        if !valid_device_scale(scale) {
-            return Err(Error::InvalidInput {
-                reason: "invalid CoreText device scale".into(),
-            });
-        }
-        let cache = self
-            .macos_paragraphs
-            .get_or_insert_with(|| Rc::new(RefCell::new(Cache::new())))
-            .clone();
-        text.set_paragraph_engine(Box::new(Engine { cache, scale }));
-        self.install_positioned_ink_measurer(text);
-        self.invalidate_native_text_scene();
-        Ok(())
-    }
     pub(crate) fn macos_paragraph_images(
         &mut self,
         request: Arc<ParagraphRequest>,
@@ -653,10 +642,7 @@ impl Renderer {
                 reason: "invalid CoreText sampling/clip".into(),
             });
         }
-        let cache = self
-            .macos_paragraphs
-            .get_or_insert_with(|| Rc::new(RefCell::new(Cache::new())));
-        let mut cache = cache.borrow_mut();
+        let mut cache = self.native_text_cache()?.borrow_mut();
         let p = cache
             .layout(request.clone())
             .map_err(|source| Error::Paragraph { source })?;

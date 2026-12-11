@@ -401,8 +401,6 @@ pub struct Renderer {
     /// Comparison switch disabling class specialization (mygo's NoClasses).
     force_general: bool,
     #[cfg(test)]
-    profile_no_batch_cull: bool,
-    #[cfg(test)]
     profile_no_clip_skip: bool,
     material_module: wgpu::ShaderModule,
     source: String,
@@ -1161,13 +1159,5 @@ mod tests;
 mod atlas_tests;
 
 #[cfg(all(test, target_os = "linux", feature = "system-text"))]
-#[path = "damage_profile.rs"]
-mod damage_profile;
-
-#[cfg(all(test, target_os = "linux", feature = "system-text"))]
-#[path = "scroll_tile_profile.rs"]
-mod scroll_tile_profile;
-
-#[cfg(all(test, target_os = "linux", feature = "system-text"))]
-#[path = "scroll_shift_profile.rs"]
-mod scroll_shift_profile;
+#[path = "damage_fallback_tests.rs"]
+mod damage_fallback_tests;

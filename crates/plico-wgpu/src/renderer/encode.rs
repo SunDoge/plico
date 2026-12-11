@@ -966,16 +966,11 @@ impl Renderer {
     ) {
         // Resolve every self borrow before the pass ops so the caller's
         // encoder/pass lifetimes stay disjoint from self.
-        #[cfg(test)]
-        let cull_batches = !self.profile_no_batch_cull;
-        #[cfg(not(test))]
-        let cull_batches = true;
         let run_instances = &instances[run.start..run.end];
-        let partial = regions.filter(|_| cull_batches);
-        let combined = partial
+        let combined = regions
             .filter(|_| run.scissor.is_none())
             .and_then(|areas| combined_damage_scissor(&scissors[run.start..run.end], areas));
-        let bounds = partial.filter(|_| combined.is_none()).and_then(|_| {
+        let bounds = regions.filter(|_| combined.is_none()).and_then(|_| {
             run_instances.iter().try_fold(
                 [
                     f32::INFINITY,

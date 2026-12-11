@@ -1,19 +1,22 @@
 //! DirectWrite geometry shared by retained measurement and subsequent painting.
 use crate::byte_lru::ByteLru;
+#[cfg(test)]
+use crate::native_text_engine::Engine;
 use crate::{
     Error, Renderer, Result,
-    native_text_engine::{Engine, NativeTextCache, rejected, valid_device_scale},
+    native_text_engine::{NativeTextCache, rejected, valid_device_scale},
 };
 use plico_native::windows_text::{
     Alignment, Context, Paragraph as Layout, Rasterized, Request, StyleSpan,
 };
 use plico_renderer::{
-    TextContext,
     paragraph::{NativeParagraph, ParagraphError, ParagraphMetrics, ParagraphRequest},
     style::TextAlign,
     text::FontAsset,
 };
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+#[cfg(test)]
+use std::cell::RefCell;
+use std::{rc::Rc, sync::Arc};
 
 type RunImages = Vec<(peniko::ImageData, [i32; 2])>;
 struct Raster {
@@ -99,7 +102,7 @@ pub(crate) struct Cache {
     colorizations: u64,
 }
 impl Cache {
-    fn new() -> std::result::Result<Self, ParagraphError> {
+    pub(crate) fn new() -> std::result::Result<Self, ParagraphError> {
         Ok(Self {
             context: Context::new().map_err(|e| rejected(e.to_string()))?,
             entries: ByteLru::new(512),
@@ -388,12 +391,7 @@ impl Renderer {
         unhinted: bool,
         visible: impl FnOnce([f32; 4]) -> bool,
     ) -> Result<Option<Rc<RunImages>>> {
-        if self.windows_paragraphs.is_none() {
-            self.windows_paragraphs = Some(Rc::new(RefCell::new(
-                Cache::new().map_err(|source| Error::Paragraph { source })?,
-            )));
-        }
-        let mut cache = self.windows_paragraphs.as_ref().unwrap().borrow_mut();
+        let mut cache = self.native_text_cache()?.borrow_mut();
         let paragraph = cache
             .layout(request.clone(), scale)
             .map_err(|source| Error::Paragraph { source })?;
@@ -411,28 +409,6 @@ impl Renderer {
             cache.borrow_mut().clear();
         }
         self.invalidate_native_text_scene();
-    }
-
-    /// Install shared DirectWrite measurement, editing and painting geometry.
-    /// Unsupported declarations remain observable as paragraph errors.
-    pub fn configure_text(&mut self, text: &mut TextContext, scale: f64) -> Result<()> {
-        if !valid_device_scale(scale) {
-            return Err(Error::InvalidInput {
-                reason: "invalid system text device scale".into(),
-            });
-        }
-        if self.windows_paragraphs.is_none() {
-            self.windows_paragraphs = Some(Rc::new(RefCell::new(
-                Cache::new().map_err(|source| Error::Paragraph { source })?,
-            )));
-        }
-        self.invalidate_native_text_scene();
-        text.set_paragraph_engine(Box::new(Engine {
-            cache: self.windows_paragraphs.as_ref().unwrap().clone(),
-            scale,
-        }));
-        self.install_positioned_ink_measurer(text);
-        Ok(())
     }
 }
 

@@ -2,25 +2,19 @@
 use crate::byte_lru::ByteLru;
 use crate::{
     Error, Renderer, Result,
-    native_text_engine::{Engine, NativeTextCache, rejected, valid_device_scale},
+    native_text_engine::{NativeTextCache, rejected},
 };
 use plico_native::text::{
     TextRequest,
     atlas::{GlyphLayout, LayoutContext},
 };
 use plico_renderer::{
-    TextContext,
     paragraph::{
         NativeParagraph, ParagraphError, ParagraphGeometry, ParagraphMetrics, ParagraphRequest,
     },
     text::FontAsset,
 };
-use std::{
-    cell::{OnceCell, RefCell},
-    num::NonZeroUsize,
-    rc::Rc,
-    sync::Arc,
-};
+use std::{cell::OnceCell, num::NonZeroUsize, rc::Rc, sync::Arc};
 const PARAGRAPH_BYTES: usize = 64 * 1024 * 1024;
 /// Accounted cache payload, not native-library allocation size or process RSS.
 #[derive(Clone, Copy, Debug, Default)]
@@ -107,7 +101,7 @@ impl NativeParagraph for Paragraph {
 }
 
 impl Cache {
-    fn new() -> std::result::Result<Self, ParagraphError> {
+    pub(crate) fn new() -> std::result::Result<Self, ParagraphError> {
         Ok(Self {
             context: LayoutContext::new().map_err(|e| rejected(e.to_string()))?,
             entries: ByteLru::new(512),
@@ -338,30 +332,6 @@ impl Renderer {
         self.invalidate_native_text_scene();
     }
 
-    fn paragraph_cache(&mut self) -> Result<Rc<RefCell<Cache>>> {
-        if self.paragraphs.is_none() {
-            self.paragraphs = Some(Rc::new(RefCell::new(
-                Cache::new().map_err(|source| Error::Paragraph { source })?,
-            )));
-        }
-        Ok(self.paragraphs.as_ref().unwrap().clone())
-    }
-    /// Install the system provider before Source layout. Call again after DPI changes.
-    /// Layout failures remain observable via TextContext::take_native_paragraph_error.
-    pub fn configure_text(&mut self, text: &mut TextContext, scale: f64) -> Result<()> {
-        if !valid_device_scale(scale) {
-            return Err(Error::InvalidInput {
-                reason: "invalid system text device scale".into(),
-            });
-        }
-        self.invalidate_native_text_scene();
-        text.set_paragraph_engine(Box::new(Engine {
-            cache: self.paragraph_cache()?,
-            scale,
-        }));
-        self.install_positioned_ink_measurer(text);
-        Ok(())
-    }
     #[tracing::instrument(
         level = "debug",
         target = "plico::perf",
@@ -374,7 +344,7 @@ impl Renderer {
         scale: f64,
     ) -> Result<Rc<GlyphLayout>> {
         let p = self
-            .paragraph_cache()?
+            .native_text_cache()?
             .borrow_mut()
             .layout(request, scale)
             .map_err(|source| Error::Paragraph { source })?;

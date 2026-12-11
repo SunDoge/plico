@@ -91,6 +91,8 @@ Intel ARL 的 GPU p50 从 8.581–8.677 ms 降到 0.469–0.470 ms，CPU 提交 
 降到 0.183–0.200 ms。RTX 5080 的 GPU p50 从 0.345–0.347 ms 降到 0.036 ms，
 CPU 提交 p50 从 0.196–0.201 ms 降到 0.104–0.129 ms。测试使用离屏纹理，开启后每轮 96 帧都复用了像素。
 
+下列 A/B 命令在历史版本 `7d578f9c` 可运行。当前版本仍保留横向与双轴滚动复用的逐像素测试。
+
 ```sh
 cargo test --locked --release -p plico-wgpu --lib profile_horizontal_scroll_copy -- --ignored --nocapture
 ```

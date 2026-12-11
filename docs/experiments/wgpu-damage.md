@@ -10,7 +10,7 @@
 使用实际 Intel Graphics (ARL) 核显、Mesa 25.0.7、Vulkan，非软件 adapter。
 工作站为 Core Ultra 9 285K，Linux、Rust 1.99.1；使用仓库现有优化 dev/test 配置。
 
-手动 ignored test 位于 `crates/plico-wgpu/src/damage_profile.rs`，不作为 CI 性能门槛。
+下文手动性能探针及命令均对应历史版本 `7d578f9c`。当前版本保留完整回放、局部重绘与回退路径的像素回归。[历史探针](https://github.com/SunDoge/plico/blob/7d578f9c/crates/plico-wgpu/src/damage_profile.rs)
 它调用真实 `plan_scene_frame` 和 `encode_frame_regions`，包括与窗口相同的全屏 blit。
 测试专用编码入口只在 Linux/system-text 单元测试构建中存在，不增加公开 renderer API。
 
