@@ -105,32 +105,3 @@ fn limits_corrupt_data_and_orientation_follow_the_full_decoder() {
     assert_eq!(image.size(), [3., 4.]);
     assert_eq!(image.rgba(), reference(&bytes, 4).0.as_raw());
 }
-
-#[test]
-#[ignore = "manual CPU decode benchmark"]
-fn benchmark_png_thumbnail() {
-    use std::time::Instant;
-
-    let bytes = png_bytes(2000, 2000, ColorType::Rgba, true);
-    let limits = DecodeLimits::default();
-    for stream in [false, true, true, false] {
-        let mut elapsed = Vec::new();
-        for sample in 0..22 {
-            let start = Instant::now();
-            let result = if stream {
-                decode(&bytes, limits, 200).unwrap()
-            } else {
-                reference(&bytes, 200)
-            };
-            std::hint::black_box(result);
-            if sample >= 2 {
-                elapsed.push(start.elapsed());
-            }
-        }
-        elapsed.sort_unstable();
-        eprintln!(
-            "scanlines={stream} p50={:?} p95={:?}",
-            elapsed[10], elapsed[19]
-        );
-    }
-}

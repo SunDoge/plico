@@ -761,11 +761,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "manual CPU benchmark of exposed semantic tree projection"]
-    fn profile_exposed_node_indices() {
-        use std::{hint::black_box, time::Instant};
-
-        const FRAMES: usize = 4096;
+    fn exposed_indices_skip_unreachable_nodes_on_large_pages() {
         let children: Vec<_> = (2..642).collect();
         let mut nodes = vec![node(1, &children)];
         nodes.extend(children.into_iter().map(|id| node(id, &[])));
@@ -775,20 +771,7 @@ mod tests {
             root_children: vec![1],
             ..Default::default()
         };
-        let mut elapsed = Vec::with_capacity(FRAMES);
-        for _ in 0..FRAMES {
-            let start = Instant::now();
-            let count = black_box(&snapshot).exposed_node_indices().count();
-            elapsed.push(start.elapsed());
-            assert_eq!(count, 641);
-        }
-        elapsed.sort_unstable();
-        eprintln!(
-            "{} nodes, {FRAMES} frames, exposed indices p50={:.3?}, p95={:.3?}",
-            snapshot.nodes.len(),
-            elapsed[FRAMES / 2],
-            elapsed[FRAMES * 95 / 100],
-        );
+        assert_eq!(snapshot.exposed_node_indices().count(), 641);
     }
 
     #[test]

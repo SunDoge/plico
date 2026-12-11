@@ -185,11 +185,7 @@ fn repeated_log_children_are_read_once_even_with_a_back_link() {
 }
 
 #[test]
-#[ignore = "manual CPU benchmark of live-region updates on an active page"]
-fn profile_live_regions_on_large_page() {
-    use std::{hint::black_box, time::Instant};
-
-    const FRAMES: usize = 2048;
+fn one_live_region_publishes_each_change_on_a_large_page() {
     let children: Vec<_> = (2..642).collect();
     let mut nodes = vec![node(1, Group, "", &children)];
     nodes.extend(children.iter().map(|&id| node(id, Label, "Row", &[])));
@@ -197,20 +193,9 @@ fn profile_live_regions_on_large_page() {
     let mut snapshot = tree(&[1, 642], nodes);
     let mut tracker = LiveRegions::default();
     assert_eq!(tracker.update(&snapshot), LiveAnnouncements::default());
-    let mut elapsed = Vec::with_capacity(FRAMES);
-    for frame in 0..FRAMES {
-        let status = if frame % 2 == 0 { "Playing" } else { "Paused" };
+    for status in ["Playing", "Paused", "Playing", "Paused"] {
         snapshot.nodes.last_mut().unwrap().label = Some(status.into());
-        let start = Instant::now();
-        let messages = tracker.update(black_box(&snapshot));
-        elapsed.push(start.elapsed());
-        assert_eq!(messages.polite, [status]);
+        assert_eq!(tracker.update(&snapshot).polite, [status]);
+        assert_eq!(tracker.update(&snapshot), LiveAnnouncements::default());
     }
-    elapsed.sort_unstable();
-    eprintln!(
-        "{} nodes, {FRAMES} frames, live regions p50={:.3?}, p95={:.3?}",
-        snapshot.nodes.len(),
-        elapsed[FRAMES / 2],
-        elapsed[FRAMES * 95 / 100],
-    );
 }

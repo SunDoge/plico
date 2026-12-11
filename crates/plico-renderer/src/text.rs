@@ -702,23 +702,6 @@ impl TextContext {
         scene
     }
 
-    /// Draw a synthesis-free hinted glyph layout directly into the destination scene.
-    ///
-    /// This follows Xilem/Masonry's Parley-to-Vello path. Direct encoding
-    /// avoids retained bitmap resampling while hinting keeps small UI text
-    /// aligned to the device rasterizer. Geometric weight synthesis remains
-    /// disabled so fallback CJK faces do not become artificially heavy.
-    #[cfg(test)]
-    pub(crate) fn draw_native_weight_layout_into(
-        &self,
-        scene: &mut Scene,
-        layout: &Layout<[u8; 4]>,
-        transform: Affine,
-        device_scale: f64,
-    ) {
-        Self::draw_layout_into(scene, layout, device_scale, transform, true, false);
-    }
-
     fn draw_layout_into(
         scene: &mut Scene,
         layout: &Layout<[u8; 4]>,
@@ -1722,53 +1705,6 @@ mod tests {
 
         assert!(!Arc::ptr_eq(&synthetic, &native_weight));
         assert_eq!(context.glyph_cache.len(), 2);
-    }
-
-    #[test]
-    #[ignore = "manual CPU profile"]
-    fn profile_cached_glyph_scene_replay() {
-        fn median(values: &mut [f64]) -> f64 {
-            values.sort_by(f64::total_cmp);
-            values[values.len() / 2]
-        }
-        const ITERATIONS: usize = 100_000;
-        let mut context = TextContext::new();
-        let layout = layout_text(&mut context, "Retained row A", 16.0);
-        let cached = context.native_weight_glyph_scene_scaled(&layout, 1.0);
-        let mut scene = Scene::new();
-        let mut fast = Vec::new();
-        let mut old = Vec::new();
-        for sample in 0..10 {
-            let started = std::time::Instant::now();
-            for _ in 0..ITERATIONS {
-                scene.reset();
-                if sample % 2 == 0 {
-                    scene.append_scene(
-                        (**std::hint::black_box(&cached)).clone(),
-                        std::hint::black_box(Affine::IDENTITY),
-                    );
-                } else {
-                    context.draw_native_weight_layout_into(
-                        &mut scene,
-                        std::hint::black_box(&layout),
-                        std::hint::black_box(Affine::IDENTITY),
-                        1.0,
-                    );
-                }
-                std::hint::black_box(scene.commands.len());
-            }
-            let elapsed = started.elapsed().as_secs_f64() * 1e9 / ITERATIONS as f64;
-            if sample % 2 == 0 {
-                fast.push(elapsed);
-            } else {
-                old.push(elapsed);
-            }
-        }
-        eprintln!(
-            "glyph scene replay ns/op: old={:.2} fast={:.2}",
-            median(&mut old),
-            median(&mut fast)
-        );
     }
 
     #[test]
