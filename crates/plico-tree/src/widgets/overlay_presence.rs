@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use plico::{Animation, Easing, Motion, ValueChannel};
 
-use crate::PaintCx;
+use crate::{NodeId, PaintCx, Ui};
 
 pub(super) struct Presence {
     channel: ValueChannel,
@@ -56,5 +56,36 @@ impl Presence {
             cx.repaint_next_frame();
         }
         opacity
+    }
+}
+
+pub struct OverlayStatus {
+    pub(super) opened: bool,
+    pub(super) closed: bool,
+    pub(super) presence_changed: bool,
+    pub(super) dismissed: bool,
+    pub(super) exit_at: Option<Duration>,
+}
+
+impl OverlayStatus {
+    pub(super) fn mounted(present: bool, interactive: bool) -> Self {
+        Self {
+            opened: interactive,
+            closed: false,
+            presence_changed: present,
+            dismissed: false,
+            exit_at: None,
+        }
+    }
+
+    pub(super) fn finish_closed(&self, ui: &mut Ui<'_>, node: NodeId) {
+        if let Some(deadline) = self.exit_at {
+            ui.request_rebuild_at(deadline);
+        } else {
+            ui.tree.paint_deadlines.remove(&node);
+            if !ui.tree.pod(node).children.is_empty() {
+                ui.with_parent(node, |_| {});
+            }
+        }
     }
 }
