@@ -7,11 +7,19 @@ use plico_renderer::{
 };
 use plico_tree::{Size, TreeTester};
 
-#[test]
-fn motion_wall_resumes_its_clock_and_supports_manual_interaction() {
+fn wall_with(
+    viewport: Size,
+    setup: impl FnOnce(&mut RetainedGallery),
+) -> TreeTester<RetainedGallery> {
     let mut view = RetainedGallery::default();
     view.shell.navigation.go(Page::MotionWall);
-    let mut test = TreeTester::with_viewport(view, Size::new(1470., 950.));
+    setup(&mut view);
+    TreeTester::with_viewport(view, viewport)
+}
+
+#[test]
+fn motion_wall_resumes_its_clock_and_supports_manual_interaction() {
+    let mut test = wall_with(Size::new(1470., 950.), |_| {});
     assert!(test.has_text("Motion Wall"));
     assert!(test.frame_pending());
     assert!(test.has_text("74.2"));
@@ -68,10 +76,9 @@ fn motion_wall_resumes_its_clock_and_supports_manual_interaction() {
 
 #[test]
 fn presentation_fills_the_window_and_can_reflow_the_wall() {
-    let mut view = RetainedGallery::default();
-    view.shell.navigation.go(Page::MotionWall);
-    view.motion_wall.presentation = true;
-    let mut test = TreeTester::with_viewport(view, Size::new(1280., 800.));
+    let mut test = wall_with(Size::new(1280., 800.), |view| {
+        view.motion_wall.presentation = true;
+    });
     assert!(test.has_text("Plico Gallery"));
     assert!(test.find("Play animations").is_none());
 
@@ -95,10 +102,9 @@ fn presentation_fills_the_window_and_can_reflow_the_wall() {
 
 #[test]
 fn price_roll_moves_by_fractional_pixels_at_120_hz() {
-    let mut view = RetainedGallery::default();
-    view.shell.navigation.go(Page::MotionWall);
-    view.shell.navigation.collapsed = true;
-    let mut test = TreeTester::with_viewport(view, Size::new(1470., 950.));
+    let mut test = wall_with(Size::new(1470., 950.), |view| {
+        view.shell.navigation.collapsed = true;
+    });
     test.click_toggle("Play animations");
     let yearly = test.find("Yearly").unwrap().id;
     assert!(
@@ -121,10 +127,9 @@ fn price_roll_moves_by_fractional_pixels_at_120_hz() {
 
 #[test]
 fn publish_requires_a_continuous_hold() {
-    let mut view = RetainedGallery::default();
-    view.shell.navigation.go(Page::MotionWall);
-    view.shell.navigation.collapsed = true;
-    let mut test = TreeTester::with_viewport(view, Size::new(1470., 990.));
+    let mut test = wall_with(Size::new(1470., 990.), |view| {
+        view.shell.navigation.collapsed = true;
+    });
     test.click_toggle("Play animations");
     let [left, top, right, bottom] = test.find("Hold to publish").unwrap().bounds;
     let position = Point {
