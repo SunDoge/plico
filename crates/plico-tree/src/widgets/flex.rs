@@ -799,28 +799,8 @@ pub fn column() -> Flex {
 #[inline]
 pub fn row() -> Flex {
     Flex {
-        key: None,
         direction: FlexDirection::Row,
-        style: BoxStyle::default(),
-        style_animation: None,
-        presentation: Presentation::default(),
-        animated_placement: false,
-        grid_cell: None,
-        grid_area: None,
-        grid_column_span: None,
-        basis: None,
-        align_self: None,
-        semantics: None,
-        selectable: false,
-        font_size: None,
-        text_color: None,
-        copy_provider: None,
-        tooltip: None,
-        context_focusable: None,
-        track_hover: false,
-        sticky_header: None,
-        snap_align: None,
-        toggle_group_equal: None,
+        ..column()
     }
 }
 
