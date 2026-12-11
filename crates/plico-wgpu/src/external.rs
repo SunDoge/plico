@@ -44,8 +44,9 @@ pub enum ChromaSiting {
 /// A sampleable opaque NV12 frame on the renderer's device.
 /// Colorimetry specifies the matrix and code range, independent of HDR transfer.
 pub struct ExternalNv12Texture {
-    luma: wgpu::Texture,
-    chroma: wgpu::Texture,
+    luma: wgpu::TextureView,
+    chroma: wgpu::TextureView,
+    size: [u32; 2],
     matrix: YuvMatrix,
     full_range: bool,
     siting: ChromaSiting,
@@ -63,17 +64,8 @@ impl ExternalNv12Texture {
         siting: ChromaSiting,
     ) -> crate::Result<Self> {
         let expected_chroma = [luma.width().div_ceil(2), luma.height().div_ceil(2)];
-        let valid = |texture: &wgpu::Texture, format| {
-            texture.format() == format
-                && texture.dimension() == wgpu::TextureDimension::D2
-                && texture.depth_or_array_layers() == 1
-                && texture.sample_count() == 1
-                && texture
-                    .usage()
-                    .contains(wgpu::TextureUsages::TEXTURE_BINDING)
-        };
-        if !valid(&luma, wgpu::TextureFormat::R8Unorm)
-            || !valid(&chroma, wgpu::TextureFormat::Rg8Unorm)
+        if !sampleable_plane(&luma, wgpu::TextureFormat::R8Unorm)
+            || !sampleable_plane(&chroma, wgpu::TextureFormat::Rg8Unorm)
             || [chroma.width(), chroma.height()] != expected_chroma
         {
             return Err(crate::Error::InvalidInput {
@@ -81,8 +73,41 @@ impl ExternalNv12Texture {
             });
         }
         Ok(Self {
-            luma,
-            chroma,
+            luma: luma.create_view(&Default::default()),
+            chroma: chroma.create_view(&Default::default()),
+            size: [luma.width(), luma.height()],
+            matrix,
+            full_range,
+            siting,
+            binding: Default::default(),
+        })
+    }
+
+    /// Sample both planes of a single NV12 texture without repacking them.
+    /// The caller must synchronize any external producer before rendering.
+    pub fn from_nv12(
+        texture: wgpu::Texture,
+        matrix: YuvMatrix,
+        full_range: bool,
+        siting: ChromaSiting,
+    ) -> crate::Result<Self> {
+        if !sampleable_plane(&texture, wgpu::TextureFormat::NV12) {
+            return Err(crate::Error::InvalidInput {
+                reason: "NV12 requires a sampleable two-dimensional NV12 texture".into(),
+            });
+        }
+        let plane = |aspect, format| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                aspect,
+                format: Some(format),
+                usage: Some(wgpu::TextureUsages::TEXTURE_BINDING),
+                ..Default::default()
+            })
+        };
+        Ok(Self {
+            luma: plane(wgpu::TextureAspect::Plane0, wgpu::TextureFormat::R8Unorm),
+            chroma: plane(wgpu::TextureAspect::Plane1, wgpu::TextureFormat::Rg8Unorm),
+            size: [texture.width(), texture.height()],
             matrix,
             full_range,
             siting,
@@ -92,7 +117,7 @@ impl ExternalNv12Texture {
 
     /// Physical luma dimensions.
     pub fn size(&self) -> [u32; 2] {
-        [self.luma.width(), self.luma.height()]
+        self.size
     }
 
     pub(crate) fn shader_parameters(&self) -> ([f32; 4], [f32; 4]) {
@@ -116,8 +141,6 @@ impl ExternalNv12Texture {
     ) -> wgpu::BindGroup {
         self.binding
             .get_or_init(|| {
-                let luma = self.luma.create_view(&Default::default());
-                let chroma = self.chroma.create_view(&Default::default());
                 let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
                     label: Some("Plico video bilinear sampler"),
                     mag_filter: wgpu::FilterMode::Linear,
@@ -129,14 +152,24 @@ impl ExternalNv12Texture {
                     Some("Plico video planes"),
                     layout,
                     [
-                        wgpu::BindingResource::TextureView(&luma),
+                        wgpu::BindingResource::TextureView(&self.luma),
                         wgpu::BindingResource::Sampler(&sampler),
-                        wgpu::BindingResource::TextureView(&chroma),
+                        wgpu::BindingResource::TextureView(&self.chroma),
                     ],
                 )
             })
             .clone()
     }
+}
+
+fn sampleable_plane(texture: &wgpu::Texture, format: wgpu::TextureFormat) -> bool {
+    texture.format() == format
+        && texture.dimension() == wgpu::TextureDimension::D2
+        && texture.depth_or_array_layers() == 1
+        && texture.sample_count() == 1
+        && texture
+            .usage()
+            .contains(wgpu::TextureUsages::TEXTURE_BINDING)
 }
 
 /// Resolve the physical size of the supported GPU payloads.

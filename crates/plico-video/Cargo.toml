@@ -63,6 +63,10 @@ name = "gstreamer_player"
 required-features = ["gstreamer-player"]
 
 [[example]]
+name = "decoder_memory_probe"
+required-features = ["gstreamer"]
+
+[[example]]
 name = "probe"
 required-features = ["mpv"]
 

@@ -43,6 +43,67 @@ fn nv12(
 }
 
 #[test]
+#[ignore = "requires an adapter with NV12 texture support"]
+fn scene_samples_both_planes_of_one_nv12_texture() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN,
+        ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+    });
+    let adapter = pollster::block_on(wgpu::util::initialize_adapter_from_env_or_default(
+        &instance, None,
+    ))
+    .unwrap();
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: wgpu::Features::TEXTURE_FORMAT_NV12,
+        ..Default::default()
+    }))
+    .unwrap();
+    let size = [4, 2];
+    let y = [50, 70, 138, 180, 65, 89, 155, 195];
+    let uv = [82, 152, 157, 108];
+    let texture = super::textures::texture(
+        &device,
+        size,
+        TextureFormat::NV12,
+        wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+    );
+    for (aspect, width, height, samples) in [
+        (wgpu::TextureAspect::Plane0, 4, 2, y.as_slice()),
+        (wgpu::TextureAspect::Plane1, 2, 1, uv.as_slice()),
+    ] {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                aspect,
+                ..texture.as_image_copy()
+            },
+            samples,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    let siting = ChromaSiting::Centered;
+    let external =
+        ExternalNv12Texture::from_nv12(texture, YuvMatrix::Bt709, false, siting).unwrap();
+    let mut renderer = pollster::block_on(Renderer::from_device(adapter, device, queue)).unwrap();
+    let mut scene = Scene::new();
+    scene.draw_external_surface(
+        ExternalSurface::new(1, 1, size, "wgpu", Arc::new(external)),
+        Affine::IDENTITY,
+        1.,
+    );
+    let actual = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+    compare(&actual, &reference::rgba(size, &y, &uv, 1, false, siting));
+}
+
+#[test]
 #[ignore = "requires a working wgpu adapter"]
 fn scene_nv12_matches_cpu_reference_on_odd_dimensions() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();

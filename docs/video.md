@@ -609,6 +609,39 @@ P010 with multiple plane layouts, so decoder integration still needs a small
 raw-ash import boundary plus plane-aware sampling and explicit producer/consumer
 synchronization. It does not require replacing Plico's wgpu renderer.
 
+### VA-API decoder output for remote desktop
+
+The Linux probe reads encoded H.264 through `h264parse ! vah264dec ! appsink`.
+It checks the backing memory of every output buffer and prints the negotiated
+DRM format and the first frame's plane layout without mapping pixels. The
+appsink advertises `GstVideoMeta` in its allocation query. On GStreamer 1.26.2,
+requesting DMA-BUF without offering this metadata failed to negotiate.
+
+```sh
+ffmpeg -f lavfi -i testsrc2=size=3840x2160:rate=60 -frames:v 120 \
+  -pix_fmt yuv420p -c:v libx264 -preset ultrafast -f h264 /tmp/plico-4k60.h264
+cargo run --locked -p plico-video --features gstreamer --example decoder_memory_probe -- \
+  /tmp/plico-4k60.h264 dma-buf
+cargo run --locked -p plico-video --features gstreamer --example decoder_memory_probe -- \
+  /tmp/plico-4k60.h264 nv12
+WGPU_ADAPTER_NAME=Intel cargo run --locked -p plico-wgpu --features vulkan-dmabuf \
+  --example dmabuf-probe -- 0x0100000000000009
+```
+
+On Intel ARL, both runs in DMA-BUF mode received all 120 frames as tiled NV12
+with DRM modifier `0x0100000000000009`, one memory object, plane offsets
+`[0, 8355840]`, and strides `[3840, 3840]`. Both raw NV12 runs received
+120 frames without DMA-BUF memory. Neither path maps the output, so the
+timings exclude downloads on map, uploads to wgpu, composition and display.
+
+Mesa 25.0.7 on the same Intel adapter reports that this modifier is importable
+into a sampled native NV12 Vulkan image with two memory planes. The RTX 5080
+does not advertise this Intel modifier. Select the same GPU for decode and
+rendering, and check their negotiated format before choosing the import path.
+The Vulkan query does not import a decoder buffer. Importing both plane
+layouts, synchronizing ownership, and returning the buffer to the decoder
+after rendering remain open.
+
 ## Persistent host player and separate audio
 
 `Player::with_options(PlayerOptions { .. })` creates an idle host player. Keep

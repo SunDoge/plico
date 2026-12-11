@@ -22,13 +22,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         backends: wgpu::Backends::VULKAN,
         ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
     });
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        force_fallback_adapter: false,
-        compatible_surface: None,
-        ..Default::default()
-    }))?;
+    let adapter = if std::env::var_os("WGPU_ADAPTER_NAME").is_some() {
+        pollster::block_on(wgpu::util::initialize_adapter_from_env(&instance, None))?
+    } else {
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        }))?
+    };
     let adapter_name = adapter.get_info().name;
+    if let Some(modifier) = std::env::args().nth(1) {
+        let modifier = u64::from_str_radix(modifier.trim_start_matches("0x"), 16)?;
+        return check_nv12_modifier(&adapter, modifier);
+    }
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
 
     let allocator = GbmAllocator::open_default().ok_or("no usable DRM render node")?;
@@ -128,6 +134,101 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "PASS: GBM {WIDTH}x{HEIGHT} ARGB8888 DMA-BUF imported into wgpu and composed by Plico on {adapter_name}"
     );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn check_nv12_modifier(
+    adapter: &wgpu::Adapter,
+    modifier: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use wgpu_dmabuf::ash::vk;
+
+    // SAFETY: the adapter is kept alive while the borrowed Vulkan handles are used.
+    let hal =
+        unsafe { adapter.as_hal::<wgpu::hal::api::Vulkan>() }.ok_or("expected a Vulkan adapter")?;
+    let instance = hal.shared_instance().raw_instance();
+    let physical = hal.raw_physical_device();
+    let format = vk::Format::G8_B8R8_2PLANE_420_UNORM;
+    let mut list = vk::DrmFormatModifierPropertiesListEXT::default();
+    // SAFETY: Vulkan writes the required list length to the extension structure.
+    unsafe {
+        instance.get_physical_device_format_properties2(
+            physical,
+            format,
+            &mut vk::FormatProperties2::default().push_next(&mut list),
+        );
+    }
+    let mut properties = vec![
+        vk::DrmFormatModifierPropertiesEXT::default();
+        list.drm_format_modifier_count as usize
+    ];
+    let mut list = vk::DrmFormatModifierPropertiesListEXT::default()
+        .drm_format_modifier_properties(&mut properties);
+    // SAFETY: the supplied array has the length returned by the first query.
+    unsafe {
+        instance.get_physical_device_format_properties2(
+            physical,
+            format,
+            &mut vk::FormatProperties2::default().push_next(&mut list),
+        );
+    }
+    let property = properties
+        .iter()
+        .find(|entry| entry.drm_format_modifier == modifier)
+        .ok_or_else(|| {
+            let supported: Vec<_> = properties
+                .iter()
+                .map(|entry| format!("{:#018x}", entry.drm_format_modifier))
+                .collect();
+            format!(
+                "{} does not advertise Vulkan NV12 modifier {modifier:#018x} (available: {})",
+                adapter.get_info().name,
+                supported.join(", ")
+            )
+        })?;
+
+    let mut modifier_info = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
+        .drm_format_modifier(modifier)
+        .sharing_mode(vk::SharingMode::EXCLUSIVE);
+    let mut external_info = vk::PhysicalDeviceExternalImageFormatInfo::default()
+        .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+    let image = vk::PhysicalDeviceImageFormatInfo2::default()
+        .format(format)
+        .ty(vk::ImageType::TYPE_2D)
+        .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+        .usage(vk::ImageUsageFlags::SAMPLED)
+        .flags(vk::ImageCreateFlags::MUTABLE_FORMAT)
+        .push_next(&mut modifier_info)
+        .push_next(&mut external_info);
+    let mut external_properties = vk::ExternalImageFormatProperties::default();
+    // SAFETY: all structures chained into the query live for the call.
+    unsafe {
+        instance
+            .get_physical_device_image_format_properties2(
+                physical,
+                &image,
+                &mut vk::ImageFormatProperties2::default().push_next(&mut external_properties),
+            )
+            .map_err(|error| {
+                format!(
+                    "Vulkan sampled NV12 DMA-BUF query for {} modifier {modifier:#018x}: {error}",
+                    adapter.get_info().name,
+                )
+            })?;
+    }
+    let features = external_properties
+        .external_memory_properties
+        .external_memory_features;
+    println!(
+        "adapter={} nv12_modifier={modifier:#018x} memory_planes={} importable={} features={features:?}",
+        adapter.get_info().name,
+        property.drm_format_modifier_plane_count,
+        features.contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE),
+    );
+    if !features.contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE) {
+        return Err("Vulkan cannot import this modifier as a sampled NV12 DMA-BUF".into());
+    }
     Ok(())
 }
 
