@@ -1,7 +1,7 @@
 //! Vector drawing in a layout container's local logical coordinates.
 
 use crate::Color;
-pub use kurbo::{Affine, BezPath, Point, Rect, RoundedRect, Shape};
+pub use kurbo::{Affine, Arc as EllipticArc, BezPath, Cap, Point, Rect, RoundedRect, Shape, Vec2};
 use std::sync::Arc;
 mod trim;
 pub use trim::trim_path;

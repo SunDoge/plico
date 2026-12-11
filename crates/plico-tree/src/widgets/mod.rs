@@ -44,6 +44,7 @@ mod indicator;
 pub mod input;
 mod inset_shadow;
 pub(crate) mod inspector;
+pub mod interaction;
 mod intrinsic_table;
 pub mod kit;
 pub mod liquid;
@@ -104,7 +105,9 @@ pub use data::{
 pub use data_table::{DataTable, Outline, OutlineTable, data_table, outline, outline_table};
 pub use date_input::{DateInput, date_input};
 pub use decimal_input::{DecimalInput, decimal_input};
-pub use disclosure::{Accordion, Disclosure, accordion, accordion_item, collapsible};
+pub use disclosure::{
+    Accordion, Disclosure, DisclosurePose, accordion, accordion_item, collapsible, disclosure_panel,
+};
 pub use discrete_control::{rating, rating_base, stepper};
 pub use drag::{
     DragArea, DragAreaResponse, DragEnd, DragSource, DraggableBox, DropTargetResponse,
@@ -169,7 +172,7 @@ pub use suggestions::{
     SuggestionField, SuggestionResponse, TokenField, autocomplete, combobox, token_field,
 };
 pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
-pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
+pub use text::{FormattedText, Text, TextHighlight, TextWidget, text, text_fmt};
 pub use time_input::{TimeInput, time_input};
 pub use toggle::{CheckboxValue, Toggle, ToggleWidget, checkbox, switch};
 pub use toggle_group::{ToggleGroup, toggle_group};

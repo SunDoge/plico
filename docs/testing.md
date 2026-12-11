@@ -4,6 +4,35 @@
 and native-menu helpers for any `FrameSource`. Use `plico_tree::TreeTester` for
 Tree views with a virtual clock.
 
+## Motion trajectories
+
+Use `TreeTester::trace_motion` to observe layout, semantics, or paint at
+exact clock offsets. Offsets are relative to the start of the call. Each sample
+reports its absolute virtual time. Array-valued observations can use
+`velocity_to` to compare the incoming and outgoing velocity across a handoff.
+
+```rust,ignore
+let before = ui.trace_motion(&[ms(92), ms(100)], panel_size);
+ui.source.update(|view| view.select_third_pose());
+ui.frame();
+let after = ui.trace_motion(&[ms(0), ms(8), ms(160), ms(1800)], panel_size);
+assert_eq!(before[1], after[0]);
+let velocity = after[0].velocity_to(&after[1]).unwrap();
+assert!(velocity[0] > 0.0);
+```
+
+Spring-backed style updates retain each interpolated property's velocity across
+interruptions. Explicit tweens retain their declared timing and easing. Test
+position, velocity, stage order, and rest using the virtual clock. For first and
+last frames, the desktop style trajectory test also compares the actual GPU
+pixels at handoff and at rest.
+
+```sh
+cargo test --locked --profile ci -p plico-tree --test style_motion
+cargo test --locked --profile ci -p gallery --lib trajectory_tests
+cargo test --locked --profile ci -p plico-desktop --features wgpu --test style_trajectory -- --ignored
+```
+
 ## Run the test suites
 
 Run these commands from the repository root with mise activated. Local development

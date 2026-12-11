@@ -500,6 +500,44 @@ impl<'t> Ui<'t> {
         self.tree.rect_of(id)
     }
 
+    /// Window-space rectangles for a UTF-8 byte range in a laid-out text node.
+    /// An unlaid node or an invalid range has no rectangles.
+    pub fn text_range_rects(&self, id: NodeId, range: std::ops::Range<usize>) -> Vec<kurbo::Rect> {
+        let Some(pod) = self.tree.get_pod(id) else {
+            return Vec::new();
+        };
+        let Some(text) = pod
+            .widget
+            .as_deref()
+            .and_then(|widget| widget.as_any().downcast_ref::<crate::widgets::TextWidget>())
+        else {
+            return Vec::new();
+        };
+        if self.tree.layout_hidden(id)
+            || range.is_empty()
+            || text.content.get(range.clone()).is_none()
+        {
+            return Vec::new();
+        }
+        let Some(layout) = text.selection_layout() else {
+            return Vec::new();
+        };
+        let transform = kurbo::Affine::translate(pod.world_rect.origin().to_vec2())
+            * kurbo::Affine::scale(pod.world_scale);
+        layout
+            .selection_rects(range)
+            .into_iter()
+            .map(|[x0, y0, x1, y1]| {
+                transform.transform_rect_bbox(kurbo::Rect::new(
+                    x0.into(),
+                    y0.into(),
+                    x1.into(),
+                    y1.into(),
+                ))
+            })
+            .collect()
+    }
+
     pub(crate) fn current_widget_mut<W: Widget>(&mut self) -> Option<&mut W> {
         self.tree
             .pod_mut(self.parent)

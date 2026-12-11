@@ -18,6 +18,21 @@ use crate::{
     widgets::{ButtonWidget, TextInputWidget, ToggleWidget},
 };
 
+/// An observation made at one exact virtual-clock instant.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrajectorySample<T> {
+    pub at: Duration,
+    pub value: T,
+}
+
+impl<const N: usize> TrajectorySample<[f64; N]> {
+    /// Average velocity per second up to a later sample, on each observed axis.
+    pub fn velocity_to(&self, next: &Self) -> Option<[f64; N]> {
+        let seconds = next.at.checked_sub(self.at)?.as_secs_f64();
+        (seconds > 0.).then(|| std::array::from_fn(|i| (next.value[i] - self.value[i]) / seconds))
+    }
+}
+
 /// Headless driver for deterministic `plico-tree` unit & integration tests.
 pub struct TreeTester<V: TreeView> {
     pub source: TreeSource<V>,
@@ -116,6 +131,34 @@ impl<V: TreeView> TreeTester<V> {
             self.advance(frame_interval);
         }
         !self.frame_pending()
+    }
+
+    /// Observe an animation at increasing offsets relative to the current
+    /// virtual time. An initial zero captures the already presented frame.
+    /// Observations can include geometry, state, or paint commands.
+    pub fn trace_motion<T>(
+        &mut self,
+        offsets: &[Duration],
+        mut observe: impl FnMut(&Self) -> T,
+    ) -> Vec<TrajectorySample<T>> {
+        assert!(
+            offsets.windows(2).all(|pair| pair[0] < pair[1]),
+            "motion offsets must be strictly increasing"
+        );
+        let mut previous = Duration::ZERO;
+        offsets
+            .iter()
+            .map(|&offset| {
+                if offset > previous {
+                    self.advance(offset - previous);
+                }
+                previous = offset;
+                TrajectorySample {
+                    at: self.clock.now(),
+                    value: observe(self),
+                }
+            })
+            .collect()
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {

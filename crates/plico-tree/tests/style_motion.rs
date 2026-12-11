@@ -14,6 +14,7 @@ struct Demo {
     clicks: u32,
     declarations: usize,
     mounted: bool,
+    spring: bool,
 }
 
 impl TreeView for Demo {
@@ -32,7 +33,11 @@ impl TreeView for Demo {
                     }))
                     .radius(if self.expanded { 20. } else { 4. })
                     .opacity(if self.expanded { 0.5 } else { 1. })
-                    .animate_style(TWEEN)
+                    .animate_style(if self.spring {
+                        Animation::SMOOTH
+                    } else {
+                        TWEEN
+                    })
                     .show(ui)
                     .clicked()
                 {
@@ -255,6 +260,172 @@ fn retarget_starts_from_the_presented_style() {
     ui.advance(Duration::from_millis(100));
     assert_eq!(bounds(&ui, "Animated").width(), 100.);
     assert!(!ui.source.has_anim());
+}
+
+#[test]
+fn spring_style_reversal_keeps_momentum_and_lands_on_the_original_style() {
+    let ms = Duration::from_millis;
+    let mut ui = tester();
+    let original = bounds(&ui, "Animated");
+    let original_color = face(&ui);
+    ui.source.update(|view| {
+        view.spring = true;
+        view.expanded = true;
+    });
+    ui.frame();
+    ui.advance(ms(80));
+    let before_reverse = bounds(&ui, "Animated");
+    let before_color = face(&ui);
+
+    ui.source.update(|view| view.expanded = false);
+    ui.frame();
+    assert_eq!(bounds(&ui, "Animated"), before_reverse);
+    assert_eq!(face(&ui), before_color);
+    ui.advance(ms(8));
+    assert!(bounds(&ui, "Animated").width() > before_reverse.width());
+
+    ui.advance(ms(72));
+    let before_reopen = bounds(&ui, "Animated");
+    ui.source.update(|view| view.expanded = true);
+    ui.frame();
+    assert_eq!(bounds(&ui, "Animated"), before_reopen);
+    ui.advance(ms(8));
+    assert!(bounds(&ui, "Animated").width() < before_reopen.width());
+
+    ui.source.update(|view| view.expanded = false);
+    ui.frame();
+    ui.advance(ms(2000));
+    assert_eq!(bounds(&ui, "Animated"), original);
+    assert_eq!(face(&ui), original_color);
+    assert!(!ui.source.has_anim());
+}
+
+#[test]
+fn style_spring_carries_each_axis_into_a_third_pose() {
+    struct Panel(usize);
+
+    impl TreeView for Panel {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let (width, height) = [(100., 40.), (300., 160.), (160., 210.), (270., 190.)][self.0];
+            column().align(Align::Start).show(ui, |ui| {
+                button("Panel")
+                    .size(width, height)
+                    .animate_style(Animation::SMOOTH)
+                    .show(ui);
+            });
+        }
+    }
+
+    let observe = |ui: &TreeTester<Panel>| {
+        let panel = bounds(ui, "Panel");
+        [panel.width(), panel.height()]
+    };
+    let ms = Duration::from_millis;
+    let mut ui = TreeTester::new(Panel(0));
+    ui.source.update(|view| view.0 = 1);
+    ui.frame();
+    let approach = ui.trace_motion(&[ms(92), ms(100)], observe);
+    let incoming = approach[0].velocity_to(&approach[1]).unwrap();
+    ui.source.update(|view| view.0 = 2);
+    ui.frame();
+    let handoff = ui.trace_motion(&[ms(0), ms(8), ms(65), ms(160), ms(250), ms(1800)], observe);
+    assert_eq!(approach[1], handoff[0]);
+    let outgoing = handoff[0].velocity_to(&handoff[1]).unwrap();
+    for (before, after) in incoming.into_iter().zip(outgoing) {
+        assert!(before > 0. && after > 0., "{before} -> {after}");
+        // Eight milliseconds of integration and integer-pixel layout rounding.
+        assert!((before - after).abs() < 350., "{before} -> {after}");
+    }
+    assert!(handoff[2].value[0] > handoff[3].value[0], "{handoff:?}");
+    assert!(handoff[3].value[1] > handoff[2].value[1]);
+    assert_eq!(handoff[5].value, [160., 210.]);
+    assert!(!ui.frame_pending());
+
+    // A coarser presentation schedule gives the same position at matching instants.
+    let mut coarse = TreeTester::new(Panel(0));
+    coarse.source.update(|view| view.0 = 1);
+    coarse.frame();
+    coarse.advance(ms(100));
+    coarse.source.update(|view| view.0 = 2);
+    coarse.frame();
+    let coarse = coarse.trace_motion(&[ms(0), ms(160), ms(1800)], observe);
+    assert_eq!(coarse, [handoff[0], handoff[3], handoff[5]]);
+
+    // Once the axes have split, a subsequent takeover still keeps both velocities.
+    ui.source.update(|view| view.0 = 0);
+    ui.frame();
+    ui.advance(ms(100));
+    ui.source.update(|view| view.0 = 1);
+    ui.frame();
+    let approach = ui.trace_motion(&[ms(32), ms(40)], observe);
+    assert!(approach[0].velocity_to(&approach[1]).unwrap()[1] < 0.);
+    ui.source.update(|view| view.0 = 3);
+    ui.frame();
+    let handoff = ui.trace_motion(&[ms(0), ms(8)], observe);
+    assert_eq!(approach[1], handoff[0]);
+    assert!(handoff[0].velocity_to(&handoff[1]).unwrap()[1] < 0.);
+    ui.source.tree.set_display_preferences(DisplayPreferences {
+        reduce_motion: true,
+        ..Default::default()
+    });
+    ui.frame();
+    assert_eq!(observe(&ui), [270., 190.]);
+    assert!(!ui.frame_pending());
+}
+
+#[test]
+fn delayed_style_takeover_keeps_following_the_previous_curve() {
+    struct Panel {
+        pose: usize,
+        first: Animation,
+    }
+
+    impl TreeView for Panel {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let (width, animation) = match self.pose {
+                0 => (100., self.first),
+                1 => (300., self.first),
+                _ => (
+                    120.,
+                    Animation {
+                        delay: Duration::from_millis(50),
+                        ..Animation::SNAPPY
+                    },
+                ),
+            };
+            column().align(Align::Start).show(ui, |ui| {
+                button("Panel")
+                    .size(width, 40.)
+                    .animate_style(animation)
+                    .show(ui);
+            });
+        }
+    }
+
+    let ms = Duration::from_millis;
+    for first in [Animation::SMOOTH, TWEEN] {
+        let started = || {
+            let mut ui = TreeTester::new(Panel { pose: 0, first });
+            ui.source.update(|view| view.pose = 1);
+            ui.frame();
+            ui.advance(ms(100));
+            ui
+        };
+        let mut continued = started();
+        let mut interrupted = started();
+        interrupted.source.update(|view| view.pose = 2);
+        interrupted.frame();
+
+        let checkpoints = [ms(0), ms(16), ms(40), ms(50), ms(66), ms(140), ms(1600)];
+        let width = |ui: &TreeTester<Panel>| [bounds(ui, "Panel").width()];
+        let reference = continued.trace_motion(&checkpoints, width);
+        let changed = interrupted.trace_motion(&checkpoints, width);
+        assert_eq!(&changed[..4], &reference[..4]);
+        assert!(changed[3].velocity_to(&changed[4]).unwrap()[0] > 0.);
+        assert!(changed[5].value[0] < reference[5].value[0]);
+        assert_eq!(changed[6].value, [120.]);
+        assert!(!interrupted.frame_pending());
+    }
 }
 
 #[test]

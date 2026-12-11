@@ -4,6 +4,7 @@ mod scenario;
 pub use scenario::ScenarioState;
 
 use plico::Localizer;
+use plico_renderer::platform::{EffectPayload, EffectQueue};
 use plico_tree::{Component, Theme, TreeView, Ui, component, component_view};
 
 use crate::{
@@ -40,10 +41,10 @@ pub struct RetainedGallery {
     pub game2048: crate::game2048::Game,
     pub mines: crate::mines::Mines,
     pub markdown_chat: crate::markdown_chat::Chat,
-    #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
-    effects_queue: plico_desktop::EffectQueue,
+    effects_queue: EffectQueue,
     pub liquid_showcase: crate::liquid_showcase::Showcase,
     pub patterns: crate::patterns::Patterns,
+    interaction_studio: crate::interaction_studio::Studio,
     pub motion_wall: crate::motion_wall::MotionWall,
     pub node_editor: crate::node_editor_demo::NodeEditorDemo,
     #[cfg(not(target_arch = "wasm32"))]
@@ -98,11 +99,15 @@ impl TreeView for RetainedGallery {
         false
     }
 
-    #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
     fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
+        #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
         if let Some(url) = self.liquid_showcase.card_link.take() {
             self.effects_queue
-                .push(plico_desktop::EffectPayload::OpenUrl { url: url.into() });
+                .push(EffectPayload::OpenUrl { url: url.into() });
+        }
+        if let Some(text) = self.interaction_studio.copy.take() {
+            self.effects_queue
+                .push(EffectPayload::ClipboardWrite { text });
         }
         self.effects_queue.pop()
     }
@@ -110,6 +115,13 @@ impl TreeView for RetainedGallery {
     fn on_unhandled_key(&mut self, event: &plico::KeyEvent, now: std::time::Duration) -> bool {
         #[cfg(feature = "inspector")]
         if self.inspector.handle_key(event) {
+            return true;
+        }
+        if self.interaction_studio.presentation
+            && event.phase == plico::KeyPhase::Down
+            && event.key == "Escape"
+        {
+            self.interaction_studio.leave_presentation();
             return true;
         }
         if self.shell.navigation.handle_key(event) {
@@ -162,6 +174,12 @@ impl TreeView for RetainedGallery {
 impl RetainedGallery {
     #[component]
     fn show_content(&mut self, ui: &mut Ui<'_>) {
+        if self.interaction_studio.presentation
+            && self.shell.navigation.page() == Page::InteractionStudio
+        {
+            component_view(|ui| self.interaction_studio.show(ui)).show(ui);
+            return;
+        }
         if self.motion_wall.presentation && self.shell.navigation.page() == Page::MotionWall {
             component_view(|ui| self.motion_wall.show_retained(ui, ui.viewport_width())).show(ui);
             return;
@@ -211,6 +229,9 @@ impl RetainedGallery {
             .show(ui),
             Page::ShaderPlayground => component_view(|ui| self.shaders.show(ui)).show(ui),
             Page::Motion => component_view(|ui| self.motion.show(ui, language)).show(ui),
+            Page::InteractionStudio => {
+                component_view(|ui| self.interaction_studio.show(ui)).show(ui)
+            }
             Page::Patterns => {
                 component_view(|ui| pattern_action = self.patterns.show_retained(ui, history))
                     .show(ui)
@@ -262,10 +283,9 @@ impl RetainedGallery {
                 NavigationAction::Forward => self.shell.navigation.forward(),
                 NavigationAction::OpenRepository => {
                     #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
-                    self.effects_queue
-                        .push(plico_desktop::EffectPayload::OpenUrl {
-                            url: "https://github.com/SunDoge/plico".into(),
-                        });
+                    self.effects_queue.push(EffectPayload::OpenUrl {
+                        url: "https://github.com/SunDoge/plico".into(),
+                    });
                 }
             }
             ui.request_rebuild();

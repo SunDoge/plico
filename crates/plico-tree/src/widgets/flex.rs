@@ -374,6 +374,13 @@ impl Flex {
         self
     }
 
+    /// Blur the container and its children together, in logical pixels.
+    /// The layout and hit-test bounds are unaffected.
+    pub fn blur(mut self, sigma: f32) -> Self {
+        self.presentation = self.presentation.blurred(sigma);
+        self
+    }
+
     /// Place this container at its resting layout rectangle and paint it at the
     /// sampled rectangle, preserving fractional motion relative to layout.
     pub fn pinned_rect(self, pose: plico::PinnedRect) -> Self {

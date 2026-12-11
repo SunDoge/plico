@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "viewport": { "width": 540, "height": 540, "scale": 2.0 },
+  "state": {
+    "router": { "current": "InteractionStudio" },
+    "interaction_studio_presentation": true
+  },
+  "time_ms": 38000
+}

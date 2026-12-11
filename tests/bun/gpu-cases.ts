@@ -38,9 +38,9 @@ export const gpuCases: Selection[] = [
     ],
   },
   {
-    title: "desktop material and recording pixels",
+    title: "desktop material, recording and interrupted motion pixels",
     package: "plico-desktop",
-    targets: [{ test: "materials" }, { test: "preview_session" }],
+    targets: [{ test: "materials" }, { test: "preview_session" }, { test: "style_trajectory" }],
     args: ["--include-ignored", "--test-threads=1"],
   },
   {

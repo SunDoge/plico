@@ -45,6 +45,7 @@ pub struct ScenarioState {
     shader_playground: Playground,
     liquid_showcase: Showcase,
     motion_wall: MotionWall,
+    interaction_studio_presentation: bool,
     patterns: Patterns,
 }
 
@@ -86,6 +87,7 @@ impl RetainedGallery {
             shader_playground: self.shaders.settings.clone(),
             liquid_showcase: self.liquid_showcase.clone(),
             motion_wall: self.motion_wall.clone(),
+            interaction_studio_presentation: self.interaction_studio.presentation,
             patterns: self.patterns.clone(),
         }
     }
@@ -109,6 +111,8 @@ impl ScenarioState {
             patterns: self.patterns,
             ..Default::default()
         };
+        gallery.interaction_studio.presentation = self.interaction_studio_presentation;
+        gallery.interaction_studio.start_on_mount = self.interaction_studio_presentation;
         gallery.controls.count = self.count;
         gallery
             .controls

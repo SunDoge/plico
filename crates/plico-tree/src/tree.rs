@@ -142,10 +142,24 @@ pub(crate) fn hint_glyphs_at_scale(scale: f64) -> bool {
     (scale - 1.).abs() < 1e-9
 }
 
-fn append_presented(scene: &mut Scene, content: Scene, transform: Affine, opacity: f32) {
-    if opacity == 1. {
+fn append_presented(scene: &mut Scene, content: Scene, transform: Affine, opacity: f32, blur: f32) {
+    if opacity <= 0. {
+        return;
+    }
+    if blur > 0. {
+        scene.push_filtered_layer(
+            opacity,
+            transform,
+            plico_renderer::filter::GaussianBlur {
+                sigma: blur,
+                edge: plico_renderer::filter::BlurEdge::Transparent,
+            },
+        );
         scene.append_cached_scene(content, transform);
-    } else if opacity > 0. {
+        scene.pop_layer();
+    } else if opacity == 1. {
+        scene.append_cached_scene(content, transform);
+    } else {
         scene.push_opacity_layer(opacity);
         scene.append_cached_scene(content, transform);
         scene.pop_layer();
@@ -871,7 +885,7 @@ impl TreeInner {
             focused,
             focused && self.focus_visible,
         );
-        let (transform, size, opacity, text_motion) = {
+        let (transform, size, opacity, blur, text_motion) = {
             let pod = self.pod(id);
             if pod.world_scale == 0. {
                 return;
@@ -883,6 +897,14 @@ impl TreeInner {
                     motion.text_motion(pod.presentation)
                 });
             let transform = parent_transform * pod.placement();
+            let blur = if pod.presentation.blur > 0. {
+                // The backend caps the kernel in physical pixels. Stay below
+                // the cap after nested uniform scales and HiDPI are applied.
+                let physical_scale = (pod.world_scale * self.device_scale).max(1.);
+                pod.presentation.blur.min((63. / physical_scale) as f32)
+            } else {
+                0.
+            };
             if !pod.dirty.contains(DirtyFlags::PAINT)
                 && pod.last_paint_state == state
                 && let Some(cached) = &pod.cached_scene
@@ -892,10 +914,17 @@ impl TreeInner {
                     cached.clone().with_text_motion(text_motion),
                     transform,
                     pod.presentation.opacity,
+                    blur,
                 );
                 return;
             }
-            (transform, pod.size, pod.presentation.opacity, text_motion)
+            (
+                transform,
+                pod.size,
+                pod.presentation.opacity,
+                blur,
+                text_motion,
+            )
         };
 
         self.paint_runs += 1;
@@ -928,6 +957,7 @@ impl TreeInner {
             local_scene.clone().with_text_motion(text_motion),
             transform,
             opacity,
+            blur,
         );
 
         let pod = self.pod_mut(id);

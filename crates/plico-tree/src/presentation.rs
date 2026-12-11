@@ -7,13 +7,14 @@ use plico::{Animation, ValueChannel};
 
 use crate::{DirtyFlags, NodeId, Point, Size, tree::TreeInner};
 
-/// Translation, uniform center scaling and group opacity in the paint tree.
+/// Translation, uniform center scaling, group opacity and blur in the paint tree.
 /// Layout keeps using the node's untransformed size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Presentation {
     translation: [f32; 2],
     scale: f32,
     pub(crate) opacity: f32,
+    pub(crate) blur: f32,
 }
 
 impl Default for Presentation {
@@ -22,6 +23,7 @@ impl Default for Presentation {
             translation: [0.; 2],
             scale: 1.,
             opacity: 1.,
+            blur: 0.,
         }
     }
 }
@@ -48,6 +50,14 @@ impl Presentation {
         self
     }
 
+    /// Gaussian standard deviation in logical units.
+    pub fn blurred(mut self, sigma: f32) -> Self {
+        if sigma.is_finite() {
+            self.blur = sigma.clamp(0., 64.);
+        }
+        self
+    }
+
     pub(crate) fn same_transform(self, other: Self) -> bool {
         self.translation == other.translation && self.scale == other.scale
     }
@@ -70,7 +80,7 @@ impl Presentation {
 
 /// Active channels live beside the arena only while a declared pose is moving.
 pub(crate) struct PlacementMotion {
-    channels: [ValueChannel; 4],
+    channels: [ValueChannel; 5],
     resting_translation: [f32; 2],
     target: Presentation,
     animation: Animation,
@@ -80,7 +90,8 @@ impl PlacementMotion {
     fn new(from: Presentation, target: Presentation, animation: Animation, now: Duration) -> Self {
         let [x, y] = from.translation;
         Self {
-            channels: [x, y, from.scale, from.opacity].map(|value| ValueChannel::new(value, now)),
+            channels: [x, y, from.scale, from.opacity, from.blur]
+                .map(|value| ValueChannel::new(value, now)),
             resting_translation: from.translation,
             target,
             animation,
@@ -101,7 +112,7 @@ impl PlacementMotion {
 
     fn sample(&mut self, now: Duration, reduced: bool) -> (Presentation, bool) {
         let [x, y] = self.target.translation;
-        let [horizontal, vertical, scale, opacity] = &mut self.channels;
+        let [horizontal, vertical, scale, opacity, blur] = &mut self.channels;
         let spatial = Animation {
             non_motion: false,
             ..self.animation
@@ -110,12 +121,14 @@ impl PlacementMotion {
         let (y, ty) = vertical.sample(now, y, spatial, reduced);
         let (scale, ts) = scale.sample(now, self.target.scale, spatial, reduced);
         let (opacity, ta) = opacity.sample(now, self.target.opacity, self.animation, reduced);
-        let moving = tx || ty || ts || ta;
+        let (blur, tb) = blur.sample(now, self.target.blur, self.animation, reduced);
+        let moving = tx || ty || ts || ta || tb;
         let value = if moving {
             Presentation::default()
                 .translated(x, y)
                 .scaled(scale.max(0.))
                 .with_opacity(opacity)
+                .blurred(blur)
         } else {
             self.target
         };

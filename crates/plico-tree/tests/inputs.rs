@@ -1,3 +1,4 @@
+use plico_renderer::FrameSource;
 use plico_tree::{Size, TreeTester, prelude::*};
 
 struct InputsApp {
@@ -102,4 +103,40 @@ fn all_input_family_controls_work() {
     // Color picker preset
     t.click("Green");
     assert_eq!(t.view().color, Color::Literal(0x22c55e));
+}
+
+#[test]
+fn transparent_text_input_keeps_focus_and_ime_without_painting() {
+    #[derive(Default)]
+    struct Input {
+        value: String,
+    }
+
+    impl TreeView for Input {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            text_input("Code", &mut self.value)
+                .placeholder("Six digits")
+                .validation_error("Invalid code")
+                .opacity(0.)
+                .show(ui);
+        }
+    }
+
+    let mut tester = TreeTester::with_viewport(Input::default(), Size::new(240., 60.));
+    tester.focus_input("Code");
+    assert!(matches!(
+        tester.scene.flattened().commands.as_slice(),
+        [plico_renderer::PaintCommand::Fill { .. }]
+    ));
+    tester.type_text("204");
+    assert_eq!(tester.view().value, "204");
+    assert!(tester.source.ime_state().is_some());
+    let commands = tester.scene.flattened().commands;
+    assert!(
+        matches!(
+            commands.as_slice(),
+            [plico_renderer::PaintCommand::Fill { .. }]
+        ),
+        "expected only the viewport background, got {commands:?}"
+    );
 }

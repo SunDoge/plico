@@ -753,7 +753,7 @@ impl Animated {
         let from = self.value(now);
         let velocity = self.velocity_at(now);
         self.target = target;
-        if self.reduced || from == target {
+        if self.reduced || (from == target && velocity == 0.) {
             self.flight = Flight::Rest;
             return;
         }
@@ -1418,6 +1418,21 @@ mod tests {
         let late = Duration::from_secs(6);
         assert_eq!(animated.value(late), 0.);
         assert!(!animated.active(late));
+    }
+
+    #[test]
+    fn animated_spring_keeps_momentum_when_it_retargets_at_the_new_goal() {
+        let ms = Duration::from_millis;
+        let mut animated = Animated::new(0.);
+        animated.retarget(Duration::ZERO, 100., ms(100), Easing::Linear);
+        let handoff = ms(50);
+        animated.retarget_spring(handoff, 50., SpringPhysics::default());
+
+        assert_eq!(animated.value(handoff), 50.);
+        assert_eq!(animated.velocity_at(handoff), 1000.);
+        assert!(animated.value(ms(55)) > 50.);
+        assert_eq!(animated.value(ms(5000)), 50.);
+        assert!(!animated.active(ms(5000)));
     }
 
     #[test]

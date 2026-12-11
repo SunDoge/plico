@@ -33,6 +33,8 @@ test("the Gallery mounts the chart cards and retains the selected month across n
 
 test("the Gallery localizes the surrounding page while the nested calendar stays English", () => {
   const ui = mountRetainedGallery();
+  ui.scroll(112, 680, 0, 120);
+  ui.advance(300_000_000);
   ui.click(target("treeitem", "Localization"));
   expect(ui.hasText("Formatted number")).toBe(true);
   expect(ui.hasText("1,234,567")).toBe(true);

@@ -16,6 +16,7 @@ pub mod i18n;
 pub mod icons;
 #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
 pub mod images;
+mod interaction_studio;
 mod legacy_icons;
 mod liquid_showcase;
 pub mod markdown_chat;
@@ -81,6 +82,8 @@ pub enum Page {
     BlackHole,
     #[route(label = "Patterns", icon = color_icons::SETTINGS)]
     Patterns,
+    #[route(label = "Interaction studio", icon = color_icons::DESIGN_IDEAS)]
+    InteractionStudio,
     #[route(label = "Liquid Glass", icon = color_icons::DESIGN_IDEAS)]
     LiquidGlass,
     #[route(label = "Liquid Glass Showcase", icon = color_icons::DESIGN_IDEAS)]

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use plico_renderer::{FrameSource, SemanticRole, UiEvent, WindowMetrics};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::{Size, TreeTester, prelude::*, widgets::DisclosurePose};
 
 #[derive(Default)]
 struct DisclosureDemo {
@@ -24,6 +24,59 @@ fn after_y(ui: &TreeTester<DisclosureDemo>) -> f32 {
         .node_by_role(SemanticRole::Button, "After", None)
         .unwrap()
         .bounds[1]
+}
+
+#[test]
+fn sampled_accordion_transfers_height_without_playback_history() {
+    struct Demo(f32);
+    impl TreeView for Demo {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().show(ui, |ui| {
+                accordion().plain_rows(42.).show(ui, |ui| {
+                    accordion_item("First", &mut false)
+                        .at_pose(DisclosurePose {
+                            extent: 1. - self.0,
+                            opacity: 1. - self.0,
+                        })
+                        .show(ui, |ui| {
+                            button("Closed content").height(80.).show(ui);
+                        });
+                    accordion_item("Second", &mut true)
+                        .at_pose(DisclosurePose {
+                            extent: self.0,
+                            opacity: self.0,
+                        })
+                        .show(ui, |ui| {
+                            button("Open content").height(80.).show(ui);
+                        });
+                });
+                button("After").show(ui);
+            });
+        }
+    }
+    let mut test = TreeTester::new(Demo(0.5));
+    let y = |test: &TreeTester<Demo>, label| {
+        test.semantics()
+            .node_by_role(SemanticRole::Button, label, None)
+            .unwrap()
+            .bounds[1]
+    };
+    let middle = y(&test, "Second");
+    let after = y(&test, "After");
+    assert!(
+        test.semantics()
+            .node_by_role(SemanticRole::Button, "Closed content", None)
+            .is_none()
+    );
+    assert!(!test.frame_pending());
+    test.source.update(|view| view.0 = 1.);
+    test.frame();
+    assert!(y(&test, "Second") < middle);
+    assert_eq!(y(&test, "After"), after);
+    test.source.update(|view| view.0 = 0.5);
+    test.frame();
+    assert_eq!(y(&test, "Second"), middle);
+    assert!(!test.frame_pending());
 }
 
 #[test]

@@ -11,7 +11,11 @@ pub(crate) const SECTIONS: &[(&str, &str, &[Page])] = &[
     (
         "sidebar-workspace",
         "Workspace",
-        &[Page::Workspace, Page::ComponentBrowser],
+        &[
+            Page::Workspace,
+            Page::ComponentBrowser,
+            Page::InteractionStudio,
+        ],
     ),
     (
         "sidebar-experiments",
@@ -191,9 +195,11 @@ pub(crate) fn route_icon(page: Page) -> &'static SvgAsset {
         Page::Lists | Page::DataTable | Page::TreeView => &icons::LIST,
         Page::Charts => &icons::LAYERS,
         Page::Calendar => &icons::LAYOUT_GRID,
-        Page::Patterns | Page::ComponentKit | Page::CuiShowcase | Page::NodeEditor => {
-            &icons::LAYERS
-        }
+        Page::Patterns
+        | Page::InteractionStudio
+        | Page::ComponentKit
+        | Page::CuiShowcase
+        | Page::NodeEditor => &icons::LAYERS,
         Page::LiquidGlass
         | Page::LiquidGlassShowcase
         | Page::MotionWall

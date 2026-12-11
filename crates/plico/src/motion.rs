@@ -207,19 +207,23 @@ impl SpringOptions {
         1. + displacement
     }
 
-    /// Time for a normalized spring to satisfy the runtime's rest thresholds.
-    /// The search is deterministic to one millisecond and bounded to one minute.
+    /// Time for a normalized spring to satisfy the runtime's rest criterion.
+    /// Rounded up to the next millisecond and capped at one minute.
     pub fn settle_time(self) -> Duration {
         let spring = self.physics();
-        let mut displacement = -1.;
-        let mut velocity = f64::from(self.velocity);
-        for millis in 1..=60_000 {
-            (displacement, velocity) = spring.sample(displacement, velocity, 0.001);
+        let mut low = 0;
+        let mut high = 60_000;
+        while low < high {
+            let millis = (low + high) / 2;
+            let (displacement, velocity) =
+                spring.sample(-1., f64::from(self.velocity), millis as f64 / 1000.);
             if spring.at_rest(displacement, velocity) {
-                return Duration::from_millis(millis);
+                high = millis;
+            } else {
+                low = millis + 1;
             }
         }
-        Duration::from_secs(60)
+        Duration::from_millis(low)
     }
 }
 
@@ -265,10 +269,14 @@ impl Default for SpringPhysics {
 }
 
 impl SpringPhysics {
-    /// Shared rest criterion for both declaration and renderer motion.
+    /// Whether the remaining energy is too low to leave the rest tolerance.
+    /// Damping can only dissipate energy, so later samples stay at rest
+    /// regardless of the frame cadence.
     pub fn at_rest(self, displacement: f64, velocity: f64) -> bool {
-        displacement.abs() <= self.precision
-            && velocity.abs() <= self.precision * (self.stiffness / self.mass).sqrt()
+        let frequency = (self.stiffness / self.mass).sqrt();
+        let position = displacement / self.precision;
+        let speed = velocity / frequency / self.precision;
+        position * position + speed * speed <= 1.
     }
 }
 
@@ -316,6 +324,31 @@ impl ValueChannel {
         }
     }
 
+    /// Copy a normalized channel into property units while keeping its clock,
+    /// momentum and any scheduled target.
+    pub fn map_range(mut self, start: f32, end: f32) -> Self {
+        if start == end {
+            return Self::new(start, self.at);
+        }
+        let start = f64::from(start);
+        let span = f64::from(end) - start;
+        let map = |value| start + span * value;
+        self.value = map(self.value);
+        self.target = map(self.target);
+        self.from = map(self.from);
+        self.velocity *= span;
+        self.spring.precision *= span.abs();
+        if let Some(pending) = &mut self.pending {
+            pending.target = map(pending.target);
+            if pending.animation.duration.is_zero() {
+                let spring = &mut pending.animation.spring;
+                spring.precision = spring.physics().precision * span.abs();
+                spring.velocity *= span as f32;
+            }
+        }
+        self
+    }
+
     pub fn sample(
         &mut self,
         now: Duration,
@@ -343,7 +376,11 @@ impl ValueChannel {
                     },
                 });
             }
-        } else if self.moving && !self.curve && animation.duration.is_zero() {
+        } else if self.pending.is_none()
+            && self.moving
+            && !self.curve
+            && animation.duration.is_zero()
+        {
             self.spring = animation.spring.physics();
         }
         (self.value as f32, self.moving || self.pending.is_some())
@@ -507,6 +544,60 @@ mod tests {
             "{direct} {partitioned}"
         );
         assert!(direct > 100., "bouncy preset should overshoot: {direct}");
+    }
+
+    #[test]
+    fn a_spring_cannot_come_to_rest_only_on_one_frame_schedule() {
+        let ms = Duration::from_millis;
+        let options = SpringOptions {
+            duration: ms(350),
+            bounce: 0.6,
+            ..SpringOptions::default()
+        };
+        let animation = Animation {
+            spring: options,
+            ..Animation::SMOOTH
+        };
+        let mut continuous = ValueChannel::new(0., Duration::ZERO);
+        continuous.sample(Duration::ZERO, 1., animation, false);
+        let mut skipped_frame = continuous;
+
+        assert!(continuous.sample(ms(913), 1., animation, false).1);
+        let sampled = continuous.sample(ms(938), 1., animation, false);
+        assert_eq!(sampled, skipped_frame.sample(ms(938), 1., animation, false));
+        assert!((f64::from(sampled.0) - options.progress(ms(938))).abs() < 1e-7);
+
+        let settled = options.settle_time();
+        assert!(settled > ms(938));
+        assert_eq!(
+            continuous.sample(settled, 1., animation, false),
+            (1., false)
+        );
+        assert_eq!(
+            skipped_frame.sample(settled, 1., animation, false),
+            (1., false)
+        );
+    }
+
+    #[test]
+    fn retarget_between_frames_preserves_the_sampled_position_and_velocity() {
+        let ms = Duration::from_millis;
+        let mut channel = ValueChannel::new(0., Duration::ZERO);
+        channel.sample(Duration::ZERO, 100., Animation::SMOOTH, false);
+        channel.sample(ms(120), 100., Animation::SMOOTH, false);
+        let mut uninterrupted = channel;
+        let (position, _) = uninterrupted.sample(ms(150), 100., Animation::SMOOTH, false);
+
+        assert_eq!(
+            channel.sample(ms(150), -50., Animation::SMOOTH, false).0,
+            position
+        );
+        assert_eq!(channel.velocity(), uninterrupted.velocity());
+        assert!(channel.sample(ms(155), -50., Animation::SMOOTH, false).0 > position);
+        assert_eq!(
+            channel.sample(ms(5000), -50., Animation::SMOOTH, false),
+            (-50., false)
+        );
     }
 
     #[test]

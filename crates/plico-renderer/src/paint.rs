@@ -1069,6 +1069,22 @@ impl Scene {
         });
     }
 
+    /// Composite a filtered group using the inherited output clip.
+    pub fn push_filtered_layer(
+        &mut self,
+        alpha: f32,
+        transform: Affine,
+        filter: crate::filter::GaussianBlur,
+    ) {
+        self.commands.push(PaintCommand::PushLayer {
+            blend: BlendMode::default(),
+            alpha,
+            transform,
+            clip: None,
+            filter: Some(filter),
+        });
+    }
+
     /// Push a clip-only scope.
     pub fn push_clip_layer(&mut self, transform: Affine, clip: &impl Shape) {
         self.push_clip_shape(transform, PaintShape::record(clip, self.tolerance));

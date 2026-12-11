@@ -128,6 +128,10 @@ impl Tween {
 pub struct TimelineOptions {
     /// Changing this value restarts playback.
     pub run: u64,
+    /// A known clip length. It makes a seek, fractional progress or reversed
+    /// start exact on the first frame. When omitted, the last declaration
+    /// determines the duration, as in MyGO's dynamically built timelines.
+    pub duration: Option<Duration>,
     /// Additional plays after the first, or [`REPEAT_FOREVER`].
     pub repeat: i32,
     pub alternate: bool,
@@ -198,7 +202,7 @@ impl TimelinePlayhead {
         self.epoch = self.epoch.wrapping_add(1);
         let epoch = self.epoch;
         self.state.declared_epoch = epoch;
-        self.state.duration = self.state.build;
+        self.state.duration = options.duration.unwrap_or(self.state.build);
         self.state.build = Duration::ZERO;
         let mut request_frame = false;
         tick(
@@ -213,6 +217,7 @@ impl TimelinePlayhead {
             state: &mut self.state,
             epoch,
             request_frame,
+            fixed_duration: options.duration.is_some(),
             previous_start: Duration::ZERO,
             previous_end: Duration::ZERO,
             labels: Vec::new(),
@@ -225,6 +230,7 @@ pub struct TimelinePass<'a> {
     state: &'a mut TimelineState,
     epoch: u64,
     request_frame: bool,
+    fixed_duration: bool,
     previous_start: Duration,
     previous_end: Duration,
     labels: Vec<(&'static str, Duration)>,
@@ -255,7 +261,8 @@ impl TimelinePass<'_> {
         let end = start.saturating_add(tween.duration);
         if end > self.state.build {
             self.state.build = end;
-            if self.state.done
+            if !self.fixed_duration
+                && self.state.done
                 && !self.state.over
                 && !self.state.reverse
                 && !self.state.holding
@@ -265,7 +272,7 @@ impl TimelinePass<'_> {
                 self.request_frame = true;
             }
         }
-        let value = show(self.state, segment);
+        let value = show(self.state, segment, self.fixed_duration);
         self.previous_start = start;
         self.previous_end = end;
         value
@@ -285,7 +292,11 @@ impl TimelinePass<'_> {
     }
 
     pub fn duration(&self) -> Duration {
-        self.state.build.max(self.state.duration)
+        if self.fixed_duration {
+            self.state.duration
+        } else {
+            self.state.build.max(self.state.duration)
+        }
     }
 
     pub fn time(&self) -> Duration {
@@ -293,12 +304,10 @@ impl TimelinePass<'_> {
             return if self.state.at_start {
                 Duration::ZERO
             } else {
-                self.state.build.max(self.state.duration)
+                self.duration()
             };
         }
-        self.state
-            .time
-            .min(self.state.build.max(self.state.duration))
+        self.state.time.min(self.duration())
     }
 
     pub fn progress(&self) -> f32 {
@@ -311,7 +320,10 @@ impl TimelinePass<'_> {
 
     pub fn settled(&self) -> bool {
         self.state.done
-            && (self.state.over || self.state.reverse || self.state.build <= self.state.duration)
+            && (self.fixed_duration
+                || self.state.over
+                || self.state.reverse
+                || self.state.build <= self.state.duration)
     }
 
     pub fn arrived(&self) -> bool {
@@ -350,8 +362,8 @@ fn add_offset(base: Duration, offset: TimelineOffset) -> Duration {
     }
 }
 
-fn show(state: &TimelineState, segment: Segment) -> f32 {
-    if state.over {
+fn show(state: &TimelineState, segment: Segment, fixed_duration: bool) -> f32 {
+    if state.over && (!fixed_duration || state.at_start) {
         return if state.at_start {
             segment.from
         } else {
@@ -389,6 +401,11 @@ fn tick(
         state.started = true;
         state.last_now = now;
         state.run = options.run;
+        if options.reverse && options.duration.is_some() {
+            state.raw = options
+                .delay
+                .saturating_add(total_duration(state.duration, options).unwrap_or(state.duration));
+        }
         cue(state, options, reduced_motion, epoch, request_frame);
         return;
     }
@@ -485,7 +502,7 @@ fn cue(
         return;
     }
     state.rested_epoch = 0;
-    if state.moving || held && !state.built {
+    if state.moving || held && !state.built && options.duration.is_none() {
         *request_frame = true;
     }
 }
@@ -537,4 +554,75 @@ fn playhead(
         at = duration.saturating_sub(at);
     }
     (at, iteration, false)
+}
+
+#[cfg(test)]
+mod fixed_duration_tests {
+    use super::*;
+
+    const CLIP: Duration = Duration::from_millis(400);
+    const TRACK: Tween = Tween::new(0., 1., CLIP).easing(Easing::Linear);
+
+    #[test]
+    fn fractional_seek_uses_the_clip_extent_on_the_first_frame() {
+        let mut playhead = TimelinePlayhead::default();
+        let mut pass = playhead.begin(
+            TimelineOptions {
+                duration: Some(CLIP),
+                progress: Some(0.5),
+                ..Default::default()
+            },
+            Duration::ZERO,
+            false,
+        );
+        assert_eq!(pass.tween(TRACK), 0.5);
+        assert_eq!(pass.time(), CLIP / 2);
+        assert!(!pass.needs_animation_frame());
+    }
+
+    #[test]
+    fn reverse_from_a_held_time_preserves_the_pose_and_stops_at_zero() {
+        let mut playhead = TimelinePlayhead::default();
+        let reversed = TimelineOptions {
+            duration: Some(CLIP),
+            reverse: true,
+            ..Default::default()
+        };
+        let held = TimelineOptions {
+            seek: Some(CLIP / 2),
+            ..reversed
+        };
+        assert_eq!(
+            playhead.begin(held, Duration::ZERO, false).tween(TRACK),
+            0.5
+        );
+        let resume = Duration::from_secs(1);
+        assert_eq!(playhead.begin(reversed, resume, false).tween(TRACK), 0.5);
+        assert_eq!(
+            playhead
+                .begin(reversed, resume + CLIP / 4, false)
+                .tween(TRACK),
+            0.25
+        );
+        let mut end = playhead.begin(reversed, resume + CLIP / 2, false);
+        assert_eq!(end.tween(TRACK), 0.);
+        assert!(end.settled());
+        assert!(!end.needs_animation_frame());
+    }
+
+    #[test]
+    fn a_fixed_clip_can_start_backwards_without_a_warmup_frame() {
+        let mut playhead = TimelinePlayhead::default();
+        let mut end = playhead.begin(
+            TimelineOptions {
+                duration: Some(CLIP),
+                reverse: true,
+                ..Default::default()
+            },
+            Duration::ZERO,
+            false,
+        );
+        assert_eq!(end.tween(TRACK), 1.);
+        assert!(end.needs_animation_frame());
+    }
 }

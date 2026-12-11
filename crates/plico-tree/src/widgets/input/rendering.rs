@@ -46,7 +46,10 @@ impl TextInputWidget {
                 Color::Border
             });
         }
-        cx.paint_box(scene, &style);
+        let visible = style.opacity > 0.;
+        if visible {
+            cx.paint_box(scene, &style);
+        }
 
         let secret = self.buffer.is_secret();
         let presentation = (self.is_composing() || secret && !self.buffer.is_empty())
@@ -142,49 +145,62 @@ impl TextInputWidget {
             };
             Rect::new(x, top, x + 1., top + height)
         };
-        scene.push_clip_layer(
-            Affine::IDENTITY,
-            &Rect::new(x0, rect.y0, x0 + inner_width, rect.y1),
-        );
-        if cx.focused() && !style.disabled {
-            let logical = head.min(anchor)..head.max(anchor);
-            let ranges = visual
-                .as_ref()
-                .map_or(std::slice::from_ref(&logical), |(ranges, _)| ranges);
-            for range in ranges.iter().filter(|range| !range.is_empty()) {
-                for [left, top, right, bottom] in layout.selection_rects(range.clone()) {
-                    scene.fill(
-                        peniko::Fill::NonZero,
-                        Affine::translate((x, y)),
-                        resolve_color(cx.theme(), Color::Selection),
-                        None,
-                        &Rect::new(left.into(), top.into(), right.into(), bottom.into()),
-                    );
+        let focused = cx.focused() && !style.disabled;
+        let caret_width = 1. / cx.device_scale();
+        if visible {
+            if style.opacity < 1. {
+                scene.push_opacity_layer(style.opacity);
+            }
+            scene.push_clip_layer(
+                Affine::IDENTITY,
+                &Rect::new(x0, rect.y0, x0 + inner_width, rect.y1),
+            );
+            if focused {
+                let logical = head.min(anchor)..head.max(anchor);
+                let ranges = visual
+                    .as_ref()
+                    .map_or(std::slice::from_ref(&logical), |(ranges, _)| ranges);
+                for range in ranges.iter().filter(|range| !range.is_empty()) {
+                    for [left, top, right, bottom] in layout.selection_rects(range.clone()) {
+                        scene.fill(
+                            peniko::Fill::NonZero,
+                            Affine::translate((x, y)),
+                            resolve_color(cx.theme(), Color::Selection),
+                            None,
+                            &Rect::new(left.into(), top.into(), right.into(), bottom.into()),
+                        );
+                    }
                 }
             }
-        }
-        let transform = Affine::translate((x, y));
-        match layout {
-            ParagraphLayout::Native(_) => scene.draw_paragraph(
-                hit.native_request.clone().expect("native input request"),
-                transform,
-            ),
-            ParagraphLayout::Parley(layout) => {
-                let glyph_scene = cx.text().glyph_scene(layout);
-                scene.append_cached_scene((*glyph_scene).clone(), transform);
+            let transform = Affine::translate((x, y));
+            match layout {
+                ParagraphLayout::Native(_) => scene.draw_paragraph(
+                    hit.native_request.clone().expect("native input request"),
+                    transform,
+                ),
+                ParagraphLayout::Parley(layout) => {
+                    let glyph_scene = cx.text().glyph_scene(layout);
+                    scene.append_cached_scene((*glyph_scene).clone(), transform);
+                }
+            }
+            if focused {
+                let caret_x = caret.x0 + caret_width * 0.5;
+                let caret_line = Line::new((caret_x, caret.y0), (caret_x, caret.y1));
+                scene.stroke(
+                    &Stroke::new(caret_width),
+                    Affine::IDENTITY,
+                    resolve_color(cx.theme(), Color::Accent),
+                    None,
+                    &caret_line,
+                );
+            }
+            scene.pop_layer();
+            if style.opacity < 1. {
+                scene.pop_layer();
             }
         }
-        if cx.focused() && !style.disabled {
-            let caret_width = 1. / cx.device_scale();
-            let caret_x = caret.x0 + caret_width * 0.5;
-            let caret_line = Line::new((caret_x, caret.y0), (caret_x, caret.y1));
-            scene.stroke(
-                &Stroke::new(caret_width),
-                Affine::IDENTITY,
-                resolve_color(cx.theme(), Color::Accent),
-                None,
-                &caret_line,
-            );
+        // Geometry is still needed for hit testing, IME and accessibility.
+        if focused {
             let caret_area = [
                 caret.x0 as f32,
                 caret.y0 as f32,
@@ -207,7 +223,6 @@ impl TextInputWidget {
         if self.buffer.is_empty() && presentation.is_none() {
             *cached = None;
         }
-        scene.pop_layer();
     }
 }
 

@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::hash::Hash;
+use std::ops::Range;
 use std::sync::Arc;
 
 use kurbo::{Affine, Rect};
@@ -26,10 +27,19 @@ use crate::{
 
 mod inline_target;
 
+/// A paint-only background behind a byte range in a shaped paragraph.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextHighlight {
+    pub range: Range<usize>,
+    pub color: Color,
+    pub radius: f32,
+}
+
 /// Retained text widget caching its string and style.
 pub struct TextWidget {
     pub content: String,
     pub font_size: f32,
+    line_height: Option<f32>,
     font_family: Option<Arc<str>>,
     pub weight: u16,
     pub color: Color,
@@ -45,6 +55,7 @@ pub struct TextWidget {
     wrap: bool,
     text_align: TextAlign,
     spans: Box<[plico::TextSpan]>,
+    highlights: Box<[TextHighlight]>,
     links: Option<Box<TextLinks>>,
     last_max_width: Option<f32>,
     selection_layout: Option<ParagraphLayout>,
@@ -215,6 +226,7 @@ impl TextWidget {
             text_color: color,
             font_family: self.font_family.clone(),
             font_size: self.font_size,
+            line_height: self.line_height.map(|height| (height, false)),
             font_weight: f32::from(self.weight),
             wrap_text: self.wrap,
             text_align: self.text_align,
@@ -244,7 +256,7 @@ impl TextWidget {
             f32::from(self.weight),
             false,
             0.,
-            None,
+            self.line_height.map(|height| (height, false)),
             self.text_align,
             brush_for_color(color),
             runs,
@@ -343,6 +355,34 @@ impl Widget for TextWidget {
             Arc::from(self.content.as_str())
         };
         let origin = cx.rect().origin();
+        if let Some(layout) = &self.selection_layout {
+            for highlight in &self.highlights {
+                if highlight.range.is_empty() || self.content.get(highlight.range.clone()).is_none()
+                {
+                    continue;
+                }
+                let fill = resolve_color(cx.theme(), highlight.color).multiply_alpha(self.opacity);
+                if fill.components[3] == 0. {
+                    continue;
+                }
+                for [x0, y0, x1, y1] in layout.selection_rects(highlight.range.clone()) {
+                    let inset = f64::from((y1 - y0) * 0.14);
+                    let rect = Rect::new(
+                        x0.into(),
+                        f64::from(y0) + inset,
+                        x1.into(),
+                        f64::from(y1) - inset,
+                    ) + origin.to_vec2();
+                    scene.fill(
+                        Fill::NonZero,
+                        Affine::IDENTITY,
+                        fill,
+                        None,
+                        &rect.to_rounded_rect(f64::from(highlight.radius.max(0.))),
+                    );
+                }
+            }
+        }
         if let Some(range) = cx.tree.text_selection.range(cx.node_id)
             && let Some(layout) = &self.selection_layout
         {
@@ -485,6 +525,7 @@ pub struct Text<'t> {
     key: Option<Key>,
     content: Cow<'t, str>,
     font_size: Option<f32>,
+    line_height: Option<f32>,
     font_family: Option<Arc<str>>,
     weight: u16,
     color: Option<Color>,
@@ -499,11 +540,20 @@ pub struct Text<'t> {
     wrap: bool,
     text_align: TextAlign,
     spans: &'t [plico::TextSpan],
+    highlights: &'t [TextHighlight],
     links: &'t [InlineLink],
 }
 
 impl<'t> Text<'t> {
     impl_text_style_methods!();
+
+    /// Set line height in logical pixels, independently of font size.
+    pub fn line_height(mut self, height: f32) -> Self {
+        if height.is_finite() && height > 0. {
+            self.line_height = Some(height);
+        }
+        self
+    }
 
     /// Allow soft wrapping at the available width. Explicit newlines still start new lines.
     pub fn wrap(mut self, wrap: bool) -> Self {
@@ -547,6 +597,12 @@ impl<'t> Text<'t> {
     /// Shape styled byte ranges together as one paragraph. Invalid ranges are ignored.
     pub fn spans(mut self, spans: &'t [plico::TextSpan]) -> Self {
         self.spans = spans;
+        self
+    }
+
+    /// Paint backgrounds behind glyph ranges without changing line breaks or size.
+    pub fn highlights(mut self, highlights: &'t [TextHighlight]) -> Self {
+        self.highlights = highlights;
         self
     }
 
@@ -613,8 +669,10 @@ impl WidgetSpec for Text<'_> {
                 wrap: self.wrap,
                 text_align: self.text_align,
                 spans: self.spans.into(),
+                highlights: self.highlights.into(),
                 links: TextLinks::new(self.links),
                 font_size: self.font_size.unwrap_or(14.),
+                line_height: self.line_height,
                 font_family: self.font_family,
                 weight: self.weight,
                 color: self.color.unwrap_or(Color::Foreground),
@@ -660,12 +718,18 @@ impl WidgetSpec for Text<'_> {
             widget.spans = self.spans.into();
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.ellipsis != self.ellipsis
+        if widget.highlights.as_ref() != self.highlights {
+            widget.highlights = self.highlights.into();
+            dirty |= DirtyFlags::PAINT;
+        }
+        if widget.line_height != self.line_height
+            || widget.ellipsis != self.ellipsis
             || widget.wrap != self.wrap
             || widget.text_align != self.text_align
             || widget.font_family != self.font_family
         {
             widget.font_family = self.font_family;
+            widget.line_height = self.line_height;
             widget.ellipsis = self.ellipsis;
             widget.wrap = self.wrap;
             widget.text_align = self.text_align;
@@ -734,6 +798,7 @@ impl<'a> FormattedText<'a> {
             key: self.key,
             content: Cow::Borrowed(buf.as_str()),
             font_size: Some(font_size),
+            line_height: None,
             font_family: self.font_family,
             weight: self.weight,
             color: Some(self.color.unwrap_or(ui.label_style.color)),
@@ -748,6 +813,7 @@ impl<'a> FormattedText<'a> {
             wrap: true,
             text_align: TextAlign::Start,
             spans: &[],
+            highlights: &[],
             links: &[],
         };
         let (id, (_, replaced)) = ui.widget(spec);
@@ -765,6 +831,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         key: None,
         content: content.into(),
         font_size: None,
+        line_height: None,
         font_family: None,
         weight: 400,
         color: None,
@@ -779,6 +846,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         wrap: true,
         text_align: TextAlign::Start,
         spans: &[],
+        highlights: &[],
         links: &[],
     }
 }

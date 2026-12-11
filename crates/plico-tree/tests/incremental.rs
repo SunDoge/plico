@@ -95,6 +95,91 @@ fn opacity(ui: &TreeTester<Sparse>) -> f32 {
 }
 
 #[test]
+fn foreground_blur_animates_with_opacity_using_one_cached_paint_layer() {
+    struct Filtered(bool);
+    impl TreeView for Filtered {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column()
+                .group("Filtered")
+                .size(100., 24.)
+                .opacity(if self.0 { 0.5 } else { 1. })
+                .blur(if self.0 { 4. } else { 0. })
+                .show_animated(ui, TWEEN, |ui| {
+                    text("Label").show(ui);
+                });
+        }
+    }
+    let mut ui = TreeTester::with_viewport(Filtered(false), Size::new(320., 200.));
+    let geometry_before = geometry(&ui, "Filtered");
+    ui.source.update(|view| view.0 = true);
+    ui.frame();
+    ui.advance(Duration::from_millis(100));
+
+    let flattened = ui.scene.flattened();
+    let layers: Vec<_> = flattened
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            PaintCommand::PushLayer { alpha, filter, .. } => {
+                Some((*alpha, filter.map(|blur| blur.sigma)))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(layers, [(0.75, Some(2.))]);
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+    assert_eq!(geometry(&ui, "Filtered"), geometry_before);
+}
+
+#[test]
+fn word_reveal_and_inline_highlight_leave_the_shaped_paragraph_in_layout() {
+    use plico_tree::widgets::{TextHighlight, interaction::WordReveal};
+
+    struct Reply(f32, Vec<kurbo::Rect>);
+    impl TreeView for Reply {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let answer = "Answer with a source";
+            let reveal = WordReveal {
+                start: 0.,
+                stagger: 0.08,
+                fade: 0.3,
+                easing: Easing::EaseOut,
+                weight: 400,
+            };
+            let theme = *ui.theme();
+            let brush = theme.with_alpha(Color::Accent, reveal.opacity(3, self.0));
+            let shades = reveal.spans(answer, &[], Color::Foreground, self.0, theme);
+            let id = text(answer)
+                .line_height(22.)
+                .spans(&shades)
+                .highlights(&[TextHighlight {
+                    range: 14..20,
+                    color: brush,
+                    radius: 4.,
+                }])
+                .show_id(ui);
+            self.1 = ui.text_range_rects(id, 14..20);
+        }
+    }
+    let mut ui = TreeTester::with_viewport(Reply(0., Vec::new()), Size::new(280., 140.));
+    let before = geometry(&ui, "Answer with a source");
+    let quiet_scene = ui.scene.clone();
+    let mut first_range = None;
+    for age in [0.18, 0.43, 0.75] {
+        ui.source.update(|view| view.0 = age);
+        ui.frame();
+        assert_eq!(ui.source.tree.last_layout_runs(), 0);
+        assert_eq!(geometry(&ui, "Answer with a source"), before);
+        let [rect] = ui.view().1.as_slice() else {
+            panic!("expected one source rectangle");
+        };
+        assert!(rect.width() > 0. && rect.height() > 0.);
+        assert_eq!(*first_range.get_or_insert(*rect), *rect);
+    }
+    assert_ne!(ui.scene.flattened(), quiet_scene.flattened());
+}
+
+#[test]
 fn sparse_paint_animation_touches_only_active_path_and_skips_layout() {
     let mut ui = TreeTester::with_viewport(Sparse::new(), VIEWPORT);
     let geometry = row_geometry(&ui);

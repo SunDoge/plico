@@ -40,6 +40,22 @@ pub const BELL_OFF: SvgAsset = lucide_svg!(
   <path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05" />
 "#
 );
+pub const BIKE: SvgAsset = lucide_svg!(
+    r#"  <circle cx="18.5" cy="17.5" r="3.5" />
+  <circle cx="5.5" cy="17.5" r="3.5" />
+  <circle cx="15" cy="5" r="1" />
+  <path d="M12 17.5V14l-3-3 4-3 2 3h2" />
+"#
+);
+pub const CAR_FRONT: SvgAsset = lucide_svg!(
+    r#"  <path d="m21 8-2 2-1.5-3.7A2 2 0 0 0 15.646 5H8.4a2 2 0 0 0-1.903 1.257L5 10 3 8" />
+  <path d="M7 14h.01" />
+  <path d="M17 14h.01" />
+  <rect width="18" height="8" x="3" y="10" rx="2" />
+  <path d="M5 18v2" />
+  <path d="M19 18v2" />
+"#
+);
 pub const CLOCK: SvgAsset = lucide_svg!(
     r#"  <circle cx="12" cy="12" r="10" />
   <path d="M12 6v6l4 2" />
@@ -90,6 +106,13 @@ pub const PENCIL: SvgAsset = lucide_svg!(
   <path d="m15 5 4 4" />
 "#
 );
+pub const PERSON_STANDING: SvgAsset = lucide_svg!(
+    r#"  <circle cx="12" cy="5" r="1" />
+  <path d="m9 20 3-6 3 6" />
+  <path d="m6 8 6 2 6-2" />
+  <path d="M12 10v4" />
+"#
+);
 pub const SHARE_2: SvgAsset = lucide_svg!(
     r#"  <circle cx="18" cy="5" r="3" />
   <circle cx="6" cy="12" r="3" />
@@ -112,6 +135,16 @@ pub const SUNRISE: SvgAsset = lucide_svg!(
 pub const TAG: SvgAsset = lucide_svg!(
     r#"  <path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" />
   <circle cx="7.5" cy="7.5" r=".5" fill="currentColor" />
+"#
+);
+pub const TRAM_FRONT: SvgAsset = lucide_svg!(
+    r#"  <rect width="16" height="16" x="4" y="3" rx="2" />
+  <path d="M4 11h16" />
+  <path d="M12 3v8" />
+  <path d="m8 19-2 3" />
+  <path d="m18 22-2-3" />
+  <path d="M8 15h.01" />
+  <path d="M16 15h.01" />
 "#
 );
 pub const TRASH: SvgAsset = lucide_svg!(

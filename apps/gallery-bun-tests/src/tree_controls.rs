@@ -77,6 +77,13 @@ impl TreeView for Controls {
         }
     }
 
+    fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
+        match self {
+            Self::Gallery(view) => view.take_effect(),
+            _ => None,
+        }
+    }
+
     fn on_unhandled_key(&mut self, key: &plico::KeyEvent, now: std::time::Duration) -> bool {
         match self {
             Self::Gallery(view) => view.on_unhandled_key(key, now),
@@ -234,6 +241,9 @@ impl TreeSession {
             )
             .map_err(test_error)?;
         self.tester.frame();
+        if matches!(self.tester.source.view(), Controls::Gallery(_)) {
+            self.collect_effects()?;
+        }
         Ok(())
     }
 }

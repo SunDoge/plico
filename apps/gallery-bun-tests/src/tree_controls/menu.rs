@@ -51,7 +51,7 @@ fn menu_rows<'a>(
 }
 
 impl TreeSession {
-    fn collect_native_menu(&mut self) -> Result<()> {
+    pub(super) fn collect_effects(&mut self) -> Result<()> {
         while let Some(mut request) = self.tester.source.take_effect() {
             if let Some(completion) = self.clipboard.complete_effect(&mut request) {
                 self.tester.source.complete_effect(completion);
@@ -61,7 +61,7 @@ impl TreeSession {
                 }
             } else {
                 return Err(Error::from_reason(
-                    "unexpected effect from retained menu fixture",
+                    "unexpected effect from retained fixture",
                 ));
             }
         }
@@ -149,7 +149,7 @@ impl TreeSession {
                     .collect(),
             ));
         }
-        self.collect_native_menu()?;
+        self.collect_effects()?;
         Ok(self.native_menu.as_ref().and_then(|request| {
             let EffectPayload::ContextMenuShow(menu) = &request.payload else {
                 return None;
@@ -163,7 +163,7 @@ impl TreeSession {
         if let Some(menu) = root_menu(&self.tester.semantics()).map(|menu| menu.id) {
             return self.choose_drawn_menu(menu, &path);
         }
-        self.collect_native_menu()?;
+        self.collect_effects()?;
         let Some(request) = &self.native_menu else {
             return Err(Error::from_reason("no retained menu is open"));
         };
@@ -174,7 +174,7 @@ impl TreeSession {
         let command = native_menu_choice(&menu.items, &path).map_err(test_error)?;
         let request = self.native_menu.take().unwrap();
         self.finish_native_menu(request, Some(command));
-        self.collect_native_menu()?;
+        self.collect_effects()?;
         self.tester.frame();
         Ok(())
     }
@@ -196,7 +196,7 @@ impl TreeSession {
             }
             return Err(Error::from_reason("could not close the drawn menu"));
         }
-        self.collect_native_menu()?;
+        self.collect_effects()?;
         if let Some(request) = self.native_menu.take() {
             self.finish_native_menu(request, None);
         }

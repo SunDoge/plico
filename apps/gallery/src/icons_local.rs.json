@@ -7,6 +7,8 @@
   "files": {
     "alarm-clock.svg": "28b99c01c718b004fbeb35afd06a7deb5d854ae81d4dc31fe043c8074353d45d",
     "bell-off.svg": "14ad2775c3a594f09a79c195531778ae51302f847a9c558f720340d1e450bd6a",
+    "bike.svg": "eb129250bb946117fce7ecb22f33f89dcb64c6d69a4b86724f6f75b363c91e76",
+    "car-front.svg": "9a0f210d67464e67dcf0bb17efced326ebe9df662905336428d720c071f9f739",
     "clock.svg": "e9d3e3acf4d1c280fcf8092293439dc0a4756a908ceb859de144b12451cd1cb9",
     "cloud.svg": "28a34022ed00177eb1f218eea5d2b7af30d09b529187fe32219e4dd8ea2b9740",
     "ellipsis.svg": "4f495cc72013ffdfec677f03b33a150f7b4dd741979283fd6853a09024bca112",
@@ -17,11 +19,13 @@
     "message-square.svg": "5812a3be783fdcd73efd2b6026e03131e4b8c6649e7d52aa2dc7bf2e2023a59d",
     "navigation.svg": "3c1adf655f06c733013ddf00848c3efe905ed70d7b3eba7a6be5e60e65880503",
     "pencil.svg": "7e1ca7a6f5c1eb949671df762f2baadd32f5bd841d43153c3a15279af7d78d0c",
+    "person-standing.svg": "02960f63be14df8543ec5dabf5250a47509c35f177eb90ef9c864aa7acc1161a",
     "share-2.svg": "de283acf45610a564ade56bc55bb94e7cf4040bc942efe9163fd98cdfe07672c",
     "sunrise.svg": "0ca8d5d0b0eda9f79c87c07b04cfcdbd968fda13d942668b4ddfba36817ed8e1",
     "tag.svg": "85e11c07b29f5b67410e0f14c84799d9406320cd4575b7c8322f31910e0582cc",
+    "tram-front.svg": "44e1b7e2b5fb9b6c56341286a3fb93e75f1dae28cbbf6a04a6528e246767d895",
     "trash.svg": "27299f69ad7c6272be64b1b8e2d48cbd6dcf0ef0d4f92827a1affa945c91700e"
   },
-  "rust_sha256": "5cf6e9e04099e3e4406fc23d34156b36a194f0f0f1e130fe6e453fe5a6ba9264",
+  "rust_sha256": "7c63e08983cc7134ddbedd170b1af6578bf4b56ab9aba9c980db249539b081b2",
   "license_sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57"
 }

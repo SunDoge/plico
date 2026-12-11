@@ -8,6 +8,7 @@ use crate::{
 
 pub(super) struct Panel {
     pub(super) progress: f32,
+    pub(super) opacity: f32,
     pub(super) open: bool,
 }
 
@@ -47,11 +48,22 @@ impl Widget for Panel {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        if self.progress >= 1. {
-            cx.paint_children(scene);
-        } else if self.progress > 0. {
+        if self.progress <= 0. || self.opacity <= 0. {
+            return;
+        }
+        if self.opacity < 1. {
+            scene.push_layer(
+                peniko::BlendMode::default(),
+                self.opacity,
+                Affine::IDENTITY,
+                &cx.rect(),
+                None,
+            );
+        } else if self.progress < 1. {
             scene.push_clip_layer(Affine::IDENTITY, &cx.rect());
-            cx.paint_children(scene);
+        }
+        cx.paint_children(scene);
+        if self.progress < 1. || self.opacity < 1. {
             scene.pop_layer();
         }
     }
@@ -71,6 +83,9 @@ impl WidgetSpec for Panel {
         let mut dirty = DirtyFlags::empty();
         if self.progress != widget.progress {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if self.opacity != widget.opacity {
+            dirty |= DirtyFlags::PAINT;
         }
         if self.open != widget.open {
             dirty |= DirtyFlags::ACCESS;

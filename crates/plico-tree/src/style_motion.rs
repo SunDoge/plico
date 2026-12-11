@@ -5,87 +5,77 @@ use std::time::Duration;
 
 use plico::{Animation, ValueChannel};
 
-use crate::{
-    Color, DirtyFlags, Edges, Length, NodeId, Theme, Widget,
-    style::{BoxStyle, resolve_color},
-    tree::TreeInner,
-};
+use crate::{DirtyFlags, NodeId, Theme, Widget, style::BoxStyle, tree::TreeInner};
+
+mod values;
+use values::PropertyFlight;
 
 pub(crate) struct StyleMotion {
     from: BoxStyle,
-    target: BoxStyle,
+    to: BoxStyle,
+    reversed: bool,
     animation: Animation,
     progress: ValueChannel,
+    properties: Option<PropertyFlight>,
 }
 
 impl StyleMotion {
-    fn style_at(&self, amount: f32, theme: &Theme) -> BoxStyle {
-        if amount == 1. {
-            return self.target;
+    fn target(&self) -> BoxStyle {
+        if self.reversed { self.from } else { self.to }
+    }
+
+    fn source(&self) -> BoxStyle {
+        if self.reversed { self.to } else { self.from }
+    }
+
+    fn sample(&mut self, now: Duration, theme: &Theme, reduced: bool) -> (BoxStyle, bool) {
+        if let Some(properties) = &mut self.properties {
+            return properties.sample(self.from, self.to, now, theme, reduced);
         }
-        let from = self.from;
-        let to = self.target;
-        let number = |start: f32, end: f32| start + (end - start) * amount;
-        let extent = |start, end| match (start, end) {
-            (Length::Px(start), Length::Px(end)) => Length::Px(number(start, end)),
-            (Length::Percent(start), Length::Percent(end)) => Length::Percent(number(start, end)),
-            _ => end,
+        let goal = if self.reversed { 0. } else { 1. };
+        let (amount, active) = self.progress.sample(now, goal, self.animation, reduced);
+        let style = if active {
+            self.style_at(amount, theme)
+        } else {
+            self.target()
         };
-        let edges = |start: Edges<f32>, end: Edges<f32>| {
-            Edges::new(
-                number(start.top, end.top),
-                number(start.right, end.right),
-                number(start.bottom, end.bottom),
-                number(start.left, end.left),
-            )
-        };
-        let color = |start, end| match (start, end) {
-            (Some(start), Some(end)) if start != end => {
-                if amount == 0. {
-                    return Some(start);
-                }
-                let start = resolve_color(theme, start).premultiply();
-                let end = resolve_color(theme, end).premultiply();
-                let [r, g, b, a] = start
-                    .lerp_rect(end, amount.clamp(0., 1.))
-                    .un_premultiply()
-                    .to_rgba8()
-                    .to_u8_array();
-                Some(Color::rgba(r, g, b, a))
+        (style, active)
+    }
+
+    fn retarget_properties(
+        &mut self,
+        target: BoxStyle,
+        now: Duration,
+        theme: &Theme,
+        animation: Animation,
+    ) -> (BoxStyle, bool) {
+        let (current, active) = self.sample(now, theme, false);
+        let mut properties = self.properties.take().unwrap_or_else(|| {
+            let goal = if self.reversed { 0. } else { 1. };
+            let (position, _) = self.progress.sample(now, goal, self.animation, false);
+            if active {
+                PropertyFlight::from_curve(self.from, self.to, theme, self.progress, position)
+            } else {
+                PropertyFlight::default()
             }
-            _ => end,
-        };
-        BoxStyle {
-            width: extent(from.width, to.width),
-            height: extent(from.height, to.height),
-            min_width: extent(from.min_width, to.min_width),
-            min_height: extent(from.min_height, to.min_height),
-            max_width: extent(from.max_width, to.max_width),
-            max_height: extent(from.max_height, to.max_height),
-            inset_left: extent(from.inset_left, to.inset_left),
-            inset_right: extent(from.inset_right, to.inset_right),
-            inset_top: extent(from.inset_top, to.inset_top),
-            inset_bottom: extent(from.inset_bottom, to.inset_bottom),
-            padding: edges(from.padding, to.padding),
-            margin: Edges::new(
-                extent(from.margin.top, to.margin.top),
-                extent(from.margin.right, to.margin.right),
-                extent(from.margin.bottom, to.margin.bottom),
-                extent(from.margin.left, to.margin.left),
-            ),
-            gap: number(from.gap, to.gap),
-            aspect_ratio: match (from.aspect_ratio, to.aspect_ratio) {
-                (Some(start), Some(end)) => Some(number(start, end).max(f32::MIN_POSITIVE)),
-                _ => to.aspect_ratio,
-            },
-            border_width: number(from.border_width, to.border_width).max(0.),
-            radius: number(from.radius, to.radius).max(0.),
-            corner_smoothing: number(from.corner_smoothing, to.corner_smoothing).clamp(0., 1.),
-            opacity: number(from.opacity, to.opacity).clamp(0., 1.),
-            background: color(from.background, to.background),
-            border_color: color(from.border_color, to.border_color),
-            ..to
+        });
+
+        self.from = current;
+        self.to = target;
+        self.reversed = false;
+        self.animation = animation;
+        let sample = properties.retarget(current, target, now, theme, animation);
+        self.properties = Some(properties);
+        sample
+    }
+
+    fn style_at(&self, amount: f32, theme: &Theme) -> BoxStyle {
+        if amount == 1. && !self.reversed {
+            return self.to;
         }
+        values::mix(self.from, self.to, self.reversed, theme, |property| {
+            property.interpolate(amount)
+        })
     }
 }
 
@@ -121,7 +111,7 @@ fn style_dirty(old: BoxStyle, new: BoxStyle) -> DirtyFlags {
 impl TreeInner {
     /// Let reconciliation compare declarations while retaining the current sample.
     pub(crate) fn begin_style_update(&mut self, id: NodeId) -> Option<BoxStyle> {
-        let target = self.style_motions.get(&id).map(|motion| motion.target);
+        let target = self.style_motions.get(&id).map(StyleMotion::target);
         let style = self
             .pod_mut(id)
             .widget
@@ -144,29 +134,48 @@ impl TreeInner {
     ) -> DirtyFlags {
         let reduced = self.display_preferences.reduce_motion;
         let target = *self.sampled_box_style(id);
-        if !reduced
-            && let Some(motion) = self.style_motions.get(&id)
-            && motion.target == target
-            && motion.animation == animation
-        {
-            *self.sampled_box_style(id) = from;
-            return DirtyFlags::empty();
+        let mut start = from;
+        if !reduced && let Some(motion) = self.style_motions.get_mut(&id) {
+            if motion.target() == target && motion.animation == animation {
+                *self.sampled_box_style(id) = from;
+                return DirtyFlags::empty();
+            }
+            // Keep the same coordinate for an exact reversal, so the spring
+            // can carry the velocity of every interpolated property.
+            if animation.duration.is_zero() {
+                let (next, active) = if motion.properties.is_none() && motion.source() == target {
+                    motion.reversed = !motion.reversed;
+                    motion.animation = animation;
+                    motion.sample(now, theme, false)
+                } else {
+                    motion.retarget_properties(target, now, theme, animation)
+                };
+                *self.sampled_box_style(id) = next;
+                if !active {
+                    self.style_motions.remove(&id);
+                    self.pod_mut(id).style_motion_active = false;
+                }
+                return style_dirty(from, next) | self.style_placement_dirty(id);
+            }
+            start = motion.sample(now, theme, false).0;
         }
         self.style_motions.remove(&id);
         self.pod_mut(id).style_motion_active = false;
         if reduced {
             return style_dirty(from, target) | self.style_placement_dirty(id);
         }
-        if from == target {
-            return DirtyFlags::empty();
+        if start == target {
+            return style_dirty(from, target) | self.style_placement_dirty(id);
         }
         let mut progress = ValueChannel::new(0., now);
         progress.sample(now, 1., animation, false);
         let motion = StyleMotion {
-            from,
-            target,
+            from: start,
+            to: target,
+            reversed: false,
             animation,
             progress,
+            properties: None,
         };
         let first = motion.style_at(0., theme);
         if first != target {
@@ -206,8 +215,7 @@ impl TreeInner {
         let mut motions = std::mem::take(&mut self.style_motions);
         let mut changed = false;
         motions.retain(|&id, motion| {
-            let (progress, active) = motion.progress.sample(now, 1., motion.animation, reduced);
-            let next = motion.style_at(if active { progress } else { 1. }, theme);
+            let (next, active) = motion.sample(now, theme, reduced);
             let style = self.sampled_box_style(id);
             let previous = *style;
             let opacity_changed = previous.opacity != next.opacity;
