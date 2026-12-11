@@ -4,15 +4,16 @@
 use std::{cell::RefCell, collections::HashSet, hash::Hash, rc::Rc};
 
 use plico::{
-    Key as PlicoKey, icons,
+    Key as PlicoKey, KeyEvent, icons,
     widgets::{
         OutlineState, OutlineTableState, PrefixSearch, RowSpan, TableColumnSpec, TableState,
         choose_key,
     },
 };
-use plico_renderer::{KeyPhase, PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
+use plico_renderer::{PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 
 use super::branch_disclosure::{Disclosure, Target};
+use super::collection_surface::{CollectionNavigation, CollectionSurface};
 
 use crate::{
     AccessCx, Align, Color, DirtyFlags, Edges, EventCx, EventResult, Key, Length, NodeId, Ui,
@@ -163,33 +164,8 @@ impl CollectionController {
     }
 }
 
-struct CollectionWidget {
-    role: SemanticRole,
-    label: String,
-    controller: Rc<RefCell<CollectionController>>,
-    style: BoxStyle,
-}
-
-impl Widget for CollectionWidget {
-    crate::widget::impl_taffy_box_style!(Column, layout);
-
-    crate::widget::impl_paint_children!(style);
-
-    fn focusable(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
-
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        let UiEvent::Key(ev) = event else {
-            return EventResult::IGNORED;
-        };
-        if ev.phase != KeyPhase::Down {
-            return EventResult::IGNORED;
-        }
+impl CollectionNavigation for CollectionController {
+    fn key_down(&mut self, ev: &KeyEvent, now: std::time::Duration) -> bool {
         let kind = match ev.key.as_str() {
             "ArrowDown" => Some(CollectionKey::Down),
             "ArrowUp" => Some(CollectionKey::Up),
@@ -203,88 +179,21 @@ impl Widget for CollectionWidget {
             _ => None,
         };
         if let Some(kind) = kind {
-            self.controller
-                .borrow_mut()
-                .actions
-                .push(CollectionAction::Key {
-                    kind,
-                    shift: ev.modifiers.shift(),
-                    ctrl: ev.modifiers.control(),
-                });
-            return EventResult::REBUILD;
+            self.actions.push(CollectionAction::Key {
+                kind,
+                shift: ev.modifiers.shift(),
+                ctrl: ev.modifiers.control(),
+            });
+            return true;
         }
         let mut chars = ev.key.chars();
         if let (Some(ch), None) = (chars.next(), chars.next())
             && !ch.is_control()
         {
-            self.controller
-                .borrow_mut()
-                .actions
-                .push(CollectionAction::TypeChar { ch, now: cx.now() });
-            return EventResult::REBUILD;
+            self.actions.push(CollectionAction::TypeChar { ch, now });
+            return true;
         }
-        EventResult::IGNORED
-    }
-
-    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = self.role;
-        node.label = Some(self.label.clone());
-    }
-
-    crate::impl_widget_any!();
-}
-
-struct CollectionSpec {
-    role: SemanticRole,
-    label: String,
-    style: BoxStyle,
-}
-
-impl CollectionSpec {
-    fn new(role: SemanticRole, label: String, height: f32) -> Self {
-        Self {
-            role,
-            label,
-            style: BoxStyle {
-                width: Length::Percent(100.),
-                height: Length::Px(height),
-                radius: 8.,
-                border_width: 1.,
-                border_color: Some(Color::Border),
-                background: Some(Color::Panel),
-                clip: true,
-                ..BoxStyle::default()
-            },
-        }
-    }
-}
-
-impl WidgetSpec for CollectionSpec {
-    type Widget = CollectionWidget;
-    type Response = Rc<RefCell<CollectionController>>;
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        let controller = Rc::new(RefCell::new(CollectionController::default()));
-        (
-            CollectionWidget {
-                role: self.role,
-                label: self.label,
-                controller: Rc::clone(&controller),
-                style: self.style,
-            },
-            controller,
-        )
-    }
-
-    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        if widget.role != self.role || widget.label != self.label {
-            widget.role = self.role;
-            widget.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
-        dirty |= widget.style.update(self.style);
-        (dirty, Rc::clone(&widget.controller))
+        false
     }
 }
 
@@ -895,7 +804,20 @@ impl<'a> CollectionBody<'a> {
         height: f32,
         columns: Option<&'a [TableColumnSpec<'a>]>,
     ) -> Self {
-        let (owner, controller) = ui.widget(CollectionSpec::new(role, label, height));
+        let (owner, controller) = ui.widget(CollectionSurface::<CollectionController>::new(
+            role,
+            label,
+            BoxStyle {
+                width: Length::Percent(100.),
+                height: Length::Px(height),
+                radius: 8.,
+                border_width: 1.,
+                border_color: Some(Color::Border),
+                background: Some(Color::Panel),
+                clip: true,
+                ..BoxStyle::default()
+            },
+        ));
         let height = columns.map_or(height, |_| (height - TABLE_HEADER_HEIGHT).max(32.));
         Self {
             owner,

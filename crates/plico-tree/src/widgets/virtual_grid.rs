@@ -1,17 +1,18 @@
 //! Vertically virtualized grid with keyboard navigation and type-to-select,
 //! following MyGO ui/gridview.go at 74c3f26d8725e839a611e7ce0ef38388a906db20.
 
-use std::{cell::RefCell, hash::Hash, rc::Rc};
+use std::hash::Hash;
 
-use plico::{Track, widgets::PrefixSearch};
-use plico_renderer::{KeyPhase, SemanticNode, SemanticRole, UiEvent};
+use plico::{KeyEvent, Track, widgets::PrefixSearch};
+use plico_renderer::SemanticRole;
 
 use crate::{
-    AccessCx, Align, Color, DirtyFlags, EventCx, EventResult, Length, Ui, Widget, WidgetSpec,
+    Align, Color, Length, Ui,
     style::BoxStyle,
     widgets::{button_base, grid, scroll},
 };
 
+use super::collection_surface::{CollectionNavigation, CollectionSurface};
 use super::virtual_list::{fixed_row_spacer, fixed_row_window};
 
 #[derive(Default)]
@@ -51,80 +52,9 @@ impl GridNavState {
     }
 }
 
-struct VirtualGridListWidget {
-    label: String,
-    state: Rc<RefCell<GridNavState>>,
-    style: BoxStyle,
-}
-
-impl Widget for VirtualGridListWidget {
-    crate::widget::impl_taffy_box_style!(Column, layout);
-
-    crate::widget::impl_paint_children!(style);
-
-    fn focusable(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
-
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        let UiEvent::Key(key) = event else {
-            return EventResult::IGNORED;
-        };
-        if key.phase != KeyPhase::Down {
-            return EventResult::IGNORED;
-        }
-        if self
-            .state
-            .borrow_mut()
-            .handle_key(&key.key, cx.now())
-            .is_some()
-        {
-            return EventResult::REBUILD;
-        }
-        EventResult::IGNORED
-    }
-
-    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::List;
-        node.label = Some(self.label.clone());
-    }
-
-    crate::impl_widget_any!();
-}
-
-struct VirtualGridListSpec {
-    label: String,
-    style: BoxStyle,
-}
-
-impl WidgetSpec for VirtualGridListSpec {
-    type Widget = VirtualGridListWidget;
-    type Response = Rc<RefCell<GridNavState>>;
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        let state = Rc::new(RefCell::new(GridNavState::default()));
-        (
-            VirtualGridListWidget {
-                label: self.label,
-                state: Rc::clone(&state),
-                style: self.style,
-            },
-            state,
-        )
-    }
-
-    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        if widget.label != self.label {
-            widget.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
-        dirty |= widget.style.update(self.style);
-        (dirty, Rc::clone(&widget.state))
+impl CollectionNavigation for GridNavState {
+    fn key_down(&mut self, event: &KeyEvent, now: std::time::Duration) -> bool {
+        self.handle_key(&event.key, now).is_some()
     }
 }
 
@@ -206,10 +136,11 @@ impl VirtualGridView<'_> {
             height: Length::Px(self.viewport_height),
             ..BoxStyle::default()
         };
-        let (owner, nav_state) = ui.widget(VirtualGridListSpec {
-            label: self.aria_label,
+        let (owner, nav_state) = ui.widget(CollectionSurface::<GridNavState>::new(
+            SemanticRole::List,
+            self.aria_label,
             style,
-        });
+        ));
 
         let viewport_w = ui
             .rect_of(owner)
