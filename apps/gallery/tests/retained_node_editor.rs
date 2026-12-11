@@ -48,13 +48,31 @@ fn drag(ui: &mut TreeTester<RetainedGallery>, start: [f32; 2], end: [f32; 2]) {
     }
 }
 
+fn click_port(ui: &mut TreeTester<RetainedGallery>, label: &str) {
+    let [left, top, right, bottom] = ui.find(label).unwrap().bounds;
+    assert!(
+        (right - left - 18.).abs() < 0.01,
+        "{label} has incorrect width"
+    );
+    assert!(
+        (bottom - top - 18.).abs() < 0.01,
+        "{label} has incorrect height"
+    );
+    let x = if label.starts_with("Output") {
+        right - 3.
+    } else {
+        left + 3.
+    };
+    ui.click_point(x, (top + bottom) * 0.5);
+}
+
 #[test]
 fn ports_connect_and_selection_deletes_incident_edges() {
     let mut ui = app();
     assert_eq!(ui.view().node_editor.graph.edges.len(), 2);
-    activate(&mut ui, "Output Image source: Image");
+    click_port(&mut ui, "Output Image source: Image");
     assert!(ui.has_text("Choose a compatible input"));
-    activate(&mut ui, "Input Preview: Mask");
+    click_port(&mut ui, "Input Preview: Mask");
     assert!(ui.has_text("3 nodes · 3 edges"));
     assert!(!ui.has_text("Choose a compatible input"));
 
