@@ -1,75 +1,71 @@
-//! Rules for the component DSL while its remaining declarations migrate.
+//! Formatting for native Rust operator children and detection of the retired spelling.
 
 use std::collections::BTreeSet;
 
 use tree_sitter::{Node, Tree};
 
-use super::{Formatter, compact, edit, is_multiline_literal_or_comment, nodes};
+use super::{
+    Formatter, compact, edit, function_attributes, is_component_attribute,
+    is_multiline_literal_or_comment, nodes,
+};
 use crate::Result;
 
-pub(super) fn is_component_attribute(source: &[u8]) -> bool {
-    matches!(source, b"#[component]" | b"#[plico::component]")
+pub(super) fn uses_retired_children(tree: &Tree, source: &[u8]) -> bool {
+    nodes(tree.root_node())
+        .into_iter()
+        .filter(|node| node.kind() == "block")
+        .any(|block| {
+            let mut cursor = block.walk();
+            let children: Vec<_> = block
+                .named_children(&mut cursor)
+                .filter(|node| !matches!(node.kind(), "line_comment" | "block_comment"))
+                .collect();
+            if !children.windows(3).any(|three| {
+                let (head, empty, body) = (three[0], three[1], three[2]);
+                head.kind() == "expression_statement"
+                    && empty.kind() == "empty_statement"
+                    && (body.kind() == "block"
+                        || body
+                            .named_children(&mut body.walk())
+                            .any(|node| node.kind() == "block"))
+            }) {
+                return false;
+            }
+            std::iter::successors(block.parent(), Node::parent)
+                .find(|node| node.kind() == "function_item")
+                .is_some_and(|function| {
+                    function_attributes(function)
+                        .any(|attr| is_component_attribute(&compact(&source[attr.byte_range()])))
+                })
+        })
 }
 
-fn is_component(node: Node<'_>, source: &[u8]) -> bool {
-    let mut previous = node.prev_named_sibling();
-    while let Some(attr) = previous {
-        match attr.kind() {
-            "attribute_item" => {
-                let text = compact(&source[attr.byte_range()]);
-                if is_component_attribute(&text) {
-                    return true;
-                }
-            }
-            "line_comment" | "block_comment" => {}
-            _ => break,
-        }
-        previous = attr.prev_named_sibling();
-    }
-    false
+fn operator_parts<'tree>(
+    binary: Node<'tree>,
+    source: &[u8],
+) -> Option<(Node<'tree>, Node<'tree>, Node<'tree>)> {
+    let left = binary.child_by_field_name("left")?;
+    let right = binary.child_by_field_name("right")?;
+    let body = right.child_by_field_name("body")?;
+    (right.kind() == "closure_expression"
+        && body.kind() == "block"
+        && compact(&source[left.end_byte()..right.start_byte()]) == b"+")
+        .then_some((left, right, body))
 }
-fn markers(tree: &Tree) -> Vec<(Node<'_>, Node<'_>, Node<'_>)> {
-    let mut result = Vec::new();
-    for node in nodes(tree.root_node())
-        .into_iter()
-        .filter(|n| n.kind() == "block")
-    {
-        let mut cursor = node.walk();
-        let children: Vec<_> = node
-            .named_children(&mut cursor)
-            .filter(|n| !matches!(n.kind(), "line_comment" | "block_comment"))
-            .collect();
-        for three in children.windows(3) {
-            let (head, empty, body) = (three[0], three[1], three[2]);
-            let block = if body.kind() == "block" {
-                Some(body)
-            } else {
-                let mut cursor = body.walk();
-                body.named_children(&mut cursor)
-                    .find(|n| n.kind() == "block")
-            };
-            if head.kind() == "expression_statement"
-                && empty.kind() == "empty_statement"
-                && let Some(block) = block
-            {
-                result.push((head, empty, block));
-            }
-        }
+
+fn newline(source: &[u8]) -> &[u8] {
+    if source.windows(2).any(|pair| pair == b"\r\n") {
+        b"\r\n"
+    } else {
+        b"\n"
     }
-    result.sort_by_key(|(_, empty, _)| empty.start_byte());
-    result
 }
-pub(super) fn uses_retired_children(tree: &Tree, source: &[u8]) -> bool {
-    markers(tree).into_iter().any(|(_, empty, _)| {
-        let mut parent = empty.parent();
-        while let Some(node) = parent {
-            if node.kind() == "function_item" {
-                return is_component(node, source);
-            }
-            parent = node.parent();
-        }
-        false
-    })
+
+fn line_start(source: &[u8], offset: usize) -> usize {
+    source[..offset]
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |i| i + 1)
 }
 
 impl Formatter<'_> {
@@ -93,33 +89,14 @@ impl Formatter<'_> {
                 if aligned.contains(&index) {
                     continue;
                 }
-                let (Some(left), Some(right)) = (
-                    binary.child_by_field_name("left"),
-                    binary.child_by_field_name("right"),
-                ) else {
+                let Some((left, right, body)) = operator_parts(*binary, &source) else {
                     continue;
-                };
-                let operator = compact(&source[left.end_byte()..right.start_byte()]);
-                if right.kind() != "closure_expression" || operator != b"+" {
-                    continue;
-                }
-                let Some(body) = right
-                    .child_by_field_name("body")
-                    .filter(|n| n.kind() == "block")
-                else {
-                    continue;
-                };
-                let line_start = |offset: usize| {
-                    source[..offset]
-                        .iter()
-                        .rposition(|b| *b == b'\n')
-                        .map_or(0, |i| i + 1)
                 };
                 let indent =
                     |start: usize| source[start..].iter().take_while(|b| **b == b' ').count();
-                let base = indent(line_start(binary.start_byte()));
-                let old = indent(line_start(body.end_byte() - 1));
-                let tail = &source[line_start(left.end_byte())..left.end_byte()];
+                let base = indent(line_start(&source, binary.start_byte()));
+                let old = indent(line_start(&source, body.end_byte() - 1));
+                let tail = &source[line_start(&source, left.end_byte())..left.end_byte()];
                 let header = &source[right.start_byte()..=body.start_byte()];
                 let fits = !header.contains(&b'\n')
                     && String::from_utf8_lossy(tail).chars().count()
@@ -130,12 +107,7 @@ impl Formatter<'_> {
                 let gap = if fits {
                     b" + ".to_vec()
                 } else {
-                    let newline: &[u8] = if source.windows(2).any(|w| w == b"\r\n") {
-                        b"\r\n"
-                    } else {
-                        b"\n"
-                    };
-                    [newline, &vec![b' '; base], b"+ "].concat()
+                    [newline(&source), &vec![b' '; base], b"+ "].concat()
                 };
                 let mut edits = Vec::new();
                 if source[left.end_byte()..right.start_byte()] != gap {
@@ -184,27 +156,10 @@ impl Formatter<'_> {
     pub(super) fn align_operator_braces(&mut self, mut source: Vec<u8>) -> Result<Vec<u8>> {
         let tree = self.parse(&source)?;
         let all = nodes(tree.root_node());
-        let newline: &[u8] = if source.windows(2).any(|w| w == b"\r\n") {
-            b"\r\n"
-        } else {
-            b"\n"
-        };
+        let newline = newline(&source);
         let mut edits = Vec::new();
         for binary in all.iter().filter(|node| node.kind() == "binary_expression") {
-            let (Some(left), Some(right)) = (
-                binary.child_by_field_name("left"),
-                binary.child_by_field_name("right"),
-            ) else {
-                continue;
-            };
-            let operator = compact(&source[left.end_byte()..right.start_byte()]);
-            if right.kind() != "closure_expression" || operator != b"+" {
-                continue;
-            }
-            let Some(body) = right
-                .child_by_field_name("body")
-                .filter(|node| node.kind() == "block")
-            else {
+            let Some((_, right, body)) = operator_parts(*binary, &source) else {
                 continue;
             };
             let mut end = body.start_byte();
@@ -218,10 +173,7 @@ impl Formatter<'_> {
                     .iter()
                     .any(|node| node.kind() == "line_comment" && node.end_byte() == end);
             let gap = if multiline {
-                let line = source[..binary.start_byte()]
-                    .iter()
-                    .rposition(|b| *b == b'\n')
-                    .map_or(0, |i| i + 1);
+                let line = line_start(&source, binary.start_byte());
                 let indent = source[line..]
                     .iter()
                     .take_while(|b| matches!(b, b' ' | b'\t'))

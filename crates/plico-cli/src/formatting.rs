@@ -10,7 +10,7 @@ use std::{
 };
 use tree_sitter::{Node, Parser, Tree};
 
-mod legacy;
+mod operator_children;
 mod owned_builders;
 
 const SKIP: &[u8] = b"#[rustfmt::skip]";
@@ -75,27 +75,34 @@ fn is_multiline_literal_or_comment(node: &Node<'_>) -> bool {
     )
 }
 
+fn function_attributes(function: Node<'_>) -> impl Iterator<Item = Node<'_>> {
+    std::iter::successors(function.prev_named_sibling(), Node::prev_named_sibling)
+        .take_while(|node| {
+            matches!(
+                node.kind(),
+                "attribute_item" | "line_comment" | "block_comment"
+            )
+        })
+        .filter(|node| node.kind() == "attribute_item")
+}
+
+fn is_component_attribute(source: &[u8]) -> bool {
+    matches!(source, b"#[component]" | b"#[plico::component]")
+}
+
 fn components<'t>(tree: &'t Tree, source: &[u8], masked: bool) -> Vec<Component<'t>> {
     let mut result = Vec::new();
     for node in nodes(tree.root_node())
         .into_iter()
         .filter(|n| n.kind() == "function_item")
     {
-        let mut previous = node.prev_named_sibling();
         let (mut component, mut skip) = (false, None);
-        while let Some(attr) = previous {
-            match attr.kind() {
-                "attribute_item" => {
-                    let text = compact(&source[attr.byte_range()]);
-                    component |= legacy::is_component_attribute(&text);
-                    if text == compact(if masked { MARKER } else { SKIP }) {
-                        skip = Some(attr);
-                    }
-                }
-                "line_comment" | "block_comment" => {}
-                _ => break,
+        for attr in function_attributes(node) {
+            let text = compact(&source[attr.byte_range()]);
+            component |= is_component_attribute(&text);
+            if text == compact(if masked { MARKER } else { SKIP }) {
+                skip = Some(attr);
             }
-            previous = attr.prev_named_sibling();
         }
         let owned = owned_builders::has_ui_param(node, source);
         if (component || owned)
@@ -672,7 +679,7 @@ impl<'p> Formatter<'p> {
         }
         let selected = components(&tree, source, false);
         // Reject retired syntax before rustfmt can erase its empty statement.
-        if legacy::uses_retired_children(&tree, source) {
+        if operator_children::uses_retired_children(&tree, source) {
             return Err(failure(
                 self.path,
                 "layout;; children was removed; use layout + |cx| { ... }; no files written",
