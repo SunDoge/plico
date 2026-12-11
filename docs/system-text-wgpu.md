@@ -9,7 +9,7 @@ separate reference column, not the implementation of the experiment.
 
 Install Pango/Cairo development packages and Noto Sans, CJK and color-emoji fonts
 (the same prerequisites as [native text](native-text.md)), then run from the
-repository root:
+repository root of [the last revision containing the complete probe](https://github.com/SunDoge/plico/tree/8135850ee29e907e7523b601d0b02c20d1cccc81).
 
 ```sh
 cargo run --locked -p plico-native --features linux-text --example system_text_wgpu

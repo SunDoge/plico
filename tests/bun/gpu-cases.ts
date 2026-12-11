@@ -93,10 +93,10 @@ export const gpuCases: Selection[] = [
   },
   ...(process.platform === "linux"
     ? [{
-      title: "positioned glyph atlas preserves raster pixels",
+      title: "positioned glyph atlas and native bitmaps preserve raster pixels",
       package: "plico-wgpu",
       targets: ["lib" as const, { test: "glyph_atlas" }],
-      args: ["positioned_glyph", ...ignored],
+      args: ["positioned_glyph", "native_bitmaps_survive", ...ignored],
     }, {
       title: "Gallery Tree placement and Liquid Glass animation on wgpu",
       package: "gallery",
