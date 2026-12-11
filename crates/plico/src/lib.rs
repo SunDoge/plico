@@ -42,18 +42,13 @@ pub use keyboard::{
     StandardShortcut,
 };
 mod layout;
-mod local;
 mod localization;
 mod masonry;
+pub use calendar::{CalendarDate, CalendarMode, CalendarState, WeekStart};
 pub use localization::{
     DayPeriods, DecimalValidation, Localizer, TextEditMenuLabels, TimeInputFormat, english,
 };
 pub use masonry::{MasonryLayout, MasonrySlot};
-mod storage;
-pub use calendar::{CalendarDate, CalendarMode, CalendarState, WeekStart};
-pub use local::LocalState;
-#[doc(hidden)]
-pub use storage::{StateStorage, StorageError, StorageKey};
 mod calendar;
 pub mod effects;
 pub mod materials;
@@ -101,7 +96,6 @@ pub use plico_platform::window_lifecycle::AppLifecycleEvent;
 pub use selection::{ClipboardContent, SelectedText, SelectionCopyMode};
 #[doc(hidden)]
 pub use selection::{edge_scroll_speed, grapheme_floor, unit_range};
-mod path_key;
 mod time;
 pub use time::TimeOfDay;
 mod preferences;
@@ -115,80 +109,11 @@ pub use model::{
     Align, BoxShadow, CheckState, Color, CornerRadii, CubicBezier, Easing, FontFamily, Justify,
     Key, Motion, Snap, TextSpan,
 };
-pub use path_key::PathKey;
 pub use plico_macros::Route;
 pub use router::{BackGesture, DEFAULT_HISTORY_LIMIT, Route, Router, RouterTransition};
 pub use theme::{Metrics, Theme, Tone};
 #[doc(hidden)]
 pub use widgets::SplitAxis;
-/// Implementation surface that `plico-macros` generated code links against.
-///
-/// These are as public and stable as any other API: the macros compile into
-/// downstream code that references these items by path. `site_id` and the
-/// FNV-1a hasher back deterministic identity across builds.
-pub mod macro_support {
-    /// Deterministic namespace hash, evaluated at compile time by macros.
-    pub const fn site_id(namespace: &str, site: u32) -> u64 {
-        let bytes = namespace.as_bytes();
-        let mut hash = 0xcbf29ce484222325u64;
-        let mut i = 0;
-        while i < bytes.len() {
-            hash = (hash ^ bytes[i] as u64).wrapping_mul(0x100000001b3);
-            i += 1;
-        }
-        (hash ^ site as u64).wrapping_mul(0x100000001b3)
-    }
-    /// FNV-1a hasher for runtime scope identity. Unlike `DefaultHasher`, its
-    /// output is stable across compiler versions, so declaration paths and
-    /// persisted snapshots share identities with `site_id`.
-    pub struct StableHasher(u64);
-    impl Default for StableHasher {
-        fn default() -> Self {
-            Self::new()
-        }
-    }
-    impl StableHasher {
-        pub const fn new() -> Self {
-            Self(0xcbf29ce484222325)
-        }
-        pub fn write(&mut self, bytes: &[u8]) {
-            for &b in bytes {
-                self.0 = (self.0 ^ b as u64).wrapping_mul(0x100000001b3);
-            }
-        }
-        pub fn write_u64(&mut self, value: u64) {
-            self.write(&value.to_le_bytes());
-        }
-        pub fn finish(&self) -> u64 {
-            self.0
-        }
-    }
-    /// Stable seed for one logical key: equal keys hash equally across builds,
-    /// and the discriminant byte keeps different variants from colliding.
-    pub fn key_seed(key: crate::Key) -> u64 {
-        let mut hash = StableHasher::new();
-        match key {
-            crate::Key::Static(s) => {
-                hash.write(&[0]);
-                hash.write(s.as_bytes());
-            }
-            crate::Key::Number(n) => {
-                hash.write(&[1]);
-                hash.write_u64(n);
-            }
-            crate::Key::Auto(n) => {
-                hash.write(&[2]);
-                hash.write_u64(n as u64);
-            }
-            crate::Key::Generated(n) => {
-                hash.write(&[3]);
-                hash.write_u64(n);
-            }
-        }
-        hash.finish()
-    }
-}
-
 /// Portable style translation shared by native-widget backends.
 #[cfg(feature = "taffy")]
 pub mod taffy_layout;

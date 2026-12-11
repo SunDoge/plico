@@ -112,7 +112,7 @@ let draft = ui.persisted_state("draft", String::new);
 let expanded = ui.persisted_state("advanced", || false);
 ```
 
-`Ui::persisted_state` returns a typed `LocalState<T>` with read, set and update
+`Ui::persisted_state` returns a typed `plico_tree::LocalState<T>` with read, set and update
 methods. Values survive route or component unmount. The declared ancestor keys
 and the component scope isolate slots with the same name. Use business keys in
 dynamic lists and keep the entire key path stable when the app needs to restore

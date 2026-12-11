@@ -1,7 +1,13 @@
 //! Host-owned checkpoints for named retained values.
 
-use plico::{LocalState, PathKey, StateStorage, StorageError, StorageKey};
+mod local;
+mod storage;
+
+pub use local::LocalState;
 use serde::{Serialize, de::DeserializeOwned};
+pub(crate) use storage::StateStorage;
+pub use storage::StorageError;
+use storage::{PathKey, StorageKey};
 
 use crate::{Tree, Ui};
 

@@ -121,7 +121,7 @@ fn a_failed_value_encoder_rejects_the_whole_checkpoint() {
     });
     assert!(matches!(
         tree.dump_persisted(),
-        Err(plico::StorageError::Encode { .. })
+        Err(plico_tree::StorageError::Encode { .. })
     ));
     tree.declare(|ui| {
         assert!(ui.remove_persisted_state("invalid"));

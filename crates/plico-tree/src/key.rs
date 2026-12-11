@@ -4,6 +4,19 @@ use std::hash::{Hash, Hasher};
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+/// Deterministic namespace hash used by downstream component expansions.
+#[doc(hidden)]
+pub const fn component_site(namespace: &str, site: u32) -> u64 {
+    let bytes = namespace.as_bytes();
+    let mut hash = 0xcbf29ce484222325u64;
+    let mut i = 0;
+    while i < bytes.len() {
+        hash = (hash ^ bytes[i] as u64).wrapping_mul(0x100000001b3);
+        i += 1;
+    }
+    (hash ^ site as u64).wrapping_mul(0x100000001b3)
+}
+
 /// Identity of one mounted widget. Use its business [`Key`] to match declarations
 /// across frames. Remounting a widget creates a new identity even if it keeps its key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

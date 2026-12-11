@@ -241,7 +241,7 @@ pub(crate) struct TreeInner {
     checkpoint_local_keys: Vec<Key>,
     free: Vec<usize>,
     pub(crate) root: NodeId,
-    pub(crate) storage: Option<Box<plico::StateStorage>>,
+    pub(crate) storage: Option<Box<crate::persisted_state::StateStorage>>,
     pub(crate) memo_generation: u64,
     pub(crate) inspector_picker: Option<crate::widgets::inspector::picker::PickerTarget>,
     pub(crate) hovered: Option<NodeId>,

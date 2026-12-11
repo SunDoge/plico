@@ -1,5 +1,5 @@
 //! Value-only persistent component storage. Disk policy belongs to the host.
-use crate::{LocalState, PathKey};
+use super::LocalState;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     any::Any,
@@ -19,8 +19,19 @@ pub enum StorageError {
     #[snafu(display("duplicate state storage key: {name}"))]
     Duplicate { name: String },
 }
+// The host checkpoint wire format predates the retained Tree. Tree writes
+// Number keys, but decoding the named variants preserves existing snapshots.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub(super) enum PathKey {
+    Named(String),
+    Number(u64),
+    Auto(u32),
+    Generated(u64),
+    Scoped { scope: u64, key: Box<PathKey> },
+}
+
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StorageKey {
+pub(super) struct StorageKey {
     pub path: Vec<PathKey>,
     pub scope: u64,
     pub name: String,
@@ -49,13 +60,13 @@ enum Slot {
     Live(Box<dyn Stored>),
 }
 #[derive(Default)]
-pub struct StateStorage {
+pub(crate) struct StateStorage {
     slots: HashMap<StorageKey, Slot>,
     changed: Rc<Cell<bool>>,
     resets: Vec<String>,
 }
 impl StateStorage {
-    pub fn get<T: Serialize + DeserializeOwned + 'static>(
+    pub(super) fn get<T: Serialize + DeserializeOwned + 'static>(
         &mut self,
         key: StorageKey,
         init: impl FnOnce() -> T,
@@ -131,14 +142,14 @@ impl StateStorage {
         self.changed.set(true);
         Ok(())
     }
-    pub fn remove(&mut self, key: &StorageKey) -> bool {
+    pub(super) fn remove(&mut self, key: &StorageKey) -> bool {
         let removed = self.slots.remove(key).is_some();
         if removed {
             self.changed.set(true);
         }
         removed
     }
-    pub fn clear_scope(&mut self, path: &[PathKey], scope: u64) {
+    pub(super) fn clear_scope(&mut self, path: &[PathKey], scope: u64) {
         let old = self.slots.len();
         self.slots
             .retain(|key, _| key.path != path || key.scope != scope);

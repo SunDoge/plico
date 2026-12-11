@@ -3,9 +3,6 @@
 pub enum Key {
     Static(&'static str),
     Number(u64),
-    Auto(u32),
-    /// Lexical declaration ID emitted by component/view macros.
-    Generated(u64),
 }
 impl From<&'static str> for Key {
     #[inline(always)]
