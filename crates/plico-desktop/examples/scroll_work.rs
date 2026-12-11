@@ -1,8 +1,11 @@
 //! CPU-only scroll declaration experiment. No window, GPU submission or sleeps.
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
+
 use plico::VirtualClock;
 use plico_renderer::{
-    FrameSource, GesturePhase, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent,
-    PointerPhase, Scene, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
+    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
+    Scene, TextContext, UiEvent, WheelDeltaMode,
 };
 use plico_tree::{TreeSource, prelude::*};
 use std::time::{Duration, Instant};
@@ -188,14 +191,12 @@ fn main() {
             for frame in 0..10 {
                 clock.advance(Duration::from_millis(16)).unwrap();
                 let before = source.view().calls;
-                let event = UiEvent::Wheel(WheelEvent {
-                    position: Point { x: 20., y: 20. },
-                    delta_x: 0.,
-                    delta_y: if cycle % 2 == 0 { 24. } else { -24. },
-                    delta_mode: WheelDeltaMode::Pixel,
-                    phase: GesturePhase::Changed,
-                    modifiers: Modifiers::empty(),
-                });
+                let delta = if cycle % 2 == 0 { 24. } else { -24. };
+                let event = wheel_events::scroll(
+                    Point { x: 20., y: 20. },
+                    [0., delta],
+                    WheelDeltaMode::Pixel,
+                );
                 source.prepare_for_input(&mut text, &event).unwrap();
                 assert!(source.handle_event(event).handled);
                 if mode == "forced_declaration" {

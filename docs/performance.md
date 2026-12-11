@@ -735,7 +735,7 @@ Intel Vulkan、真实封面及歌词逐字高亮/滚动的一次离屏结果：
 
 ```sh
 cargo run --release -p gallery --features profiling --example flatten_profile
-cargo run --release -p plico-desktop --example scroll_cost
+cargo run --locked --release -p plico-desktop --example wheel_work
 ```
 
 `flatten_profile` 使用虚拟时钟驱动静态、重新声明、颜色、透明度、位移、尺寸、
@@ -745,8 +745,9 @@ Gallery 预热 60 帧，默认各采样 120 帧。可以用 `--samples` 和 `--r
 `build_mean_us` 的一部分。Scene 克隆和显式展开在帧计时之外单独测量。
 帧总时间覆盖 Tree 构建与 CPU 绘制，输入分发、GPU 和窗口呈现另计。
 
-`scroll_cost` 分开测普通滚轮分发、普通滚轮加帧、固定行高虚拟列表和可变行高虚拟列表。
+`wheel_work` 分开测普通滚轮分发、普通滚轮加帧、固定行高虚拟列表和可变行高虚拟列表。
 两种虚拟列表都断言 100 万行时只声明当前窗口和缓冲范围，记录峰值行回调和保留节点数。
+旧的 `scroll_cost` 可在提交 `3a576c82` 复测。
 
 旧版 immediate 后端的历史 release 样本（微秒）：
 
