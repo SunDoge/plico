@@ -57,8 +57,7 @@ impl TreeSession {
             ));
         };
         view.nested = false;
-        self.tester.source.request_rebuild();
-        self.tester.frame();
+        self.refresh_fixture();
         Ok(())
     }
 }

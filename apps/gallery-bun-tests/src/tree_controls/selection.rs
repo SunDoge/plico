@@ -143,8 +143,7 @@ impl TreeSession {
             ));
         };
         view.equal = equal;
-        self.tester.source.request_rebuild();
-        self.tester.frame();
+        self.refresh_fixture();
         Ok(())
     }
 
@@ -173,8 +172,7 @@ impl TreeSession {
             ));
         };
         view.disabled = true;
-        self.tester.source.request_rebuild();
-        self.tester.frame();
+        self.refresh_fixture();
         Ok(())
     }
 }

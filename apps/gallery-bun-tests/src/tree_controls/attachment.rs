@@ -108,8 +108,7 @@ impl TreeSession {
             return Err(Error::from_reason("session does not contain an attachment"));
         };
         update(view);
-        self.tester.source.request_rebuild();
-        self.tester.frame();
+        self.refresh_fixture();
         Ok(())
     }
 }

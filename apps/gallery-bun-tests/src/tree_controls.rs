@@ -20,13 +20,13 @@ use gallery::component_preview::{ComponentPreview, PreviewView};
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico_renderer::testing::{Command, TestClipboard};
-use plico_renderer::{FrameSource, ImeEvent, SemanticRole, UiEvent};
+use plico_renderer::{EventResponse, FrameSource, ImeEvent, UiEvent};
 use plico_tree::{TreeTester, prelude::*};
 
 use crate::{
     accessibility::ControlState,
     ime::{ImeSelection, ImeSnapshot, preedit_event},
-    input::KeyModifier,
+    input::{KeyModifier, key_event, modifier_flags},
     session::{Bounds, Target, frame_interval, test_error, virtual_duration},
 };
 
@@ -202,18 +202,13 @@ impl TreeSession {
         target: Target,
         read: impl FnOnce(&plico_renderer::SemanticSnapshot, &plico_renderer::SemanticNode) -> T,
     ) -> Result<T> {
-        let role = SemanticRole::from_name(&target.role).ok_or_else(|| {
-            Error::from_reason(format!("unknown semantic role {:?}", target.role))
-        })?;
         let snapshot = self.tester.semantics();
-        let node = snapshot
-            .node_by_role(role, &target.label, target.occurrence())
-            .ok_or_else(|| {
-                Error::from_reason(format!(
-                    "missing or ambiguous {} {:?}",
-                    target.role, target.label
-                ))
-            })?;
+        let node = target.find(&snapshot)?.ok_or_else(|| {
+            Error::from_reason(format!(
+                "missing or ambiguous {} {:?}",
+                target.role, target.label
+            ))
+        })?;
         Ok(read(&snapshot, node))
     }
 
@@ -237,9 +232,19 @@ impl TreeSession {
 
     fn dispatch_input(&mut self, event: UiEvent) -> Result<()> {
         let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
-        self.tester.source.dispatch(&mut self.tester.text, event);
-        self.tester.frame();
+        self.dispatch_event(event);
         Ok(())
+    }
+
+    fn dispatch_event(&mut self, event: UiEvent) -> EventResponse {
+        let response = self.tester.source.dispatch(&mut self.tester.text, event);
+        self.tester.frame();
+        response
+    }
+
+    fn refresh_fixture(&mut self) {
+        self.tester.source.request_rebuild();
+        self.tester.frame();
     }
 
     fn target_center(&self, label: &str) -> Result<(f64, f64)> {
@@ -274,15 +279,6 @@ impl TreeSession {
     }
 }
 
-fn modifier_flags(modifiers: Option<Vec<KeyModifier>>) -> plico::Modifiers {
-    modifiers
-        .unwrap_or_default()
-        .into_iter()
-        .fold(plico::Modifiers::empty(), |flags, modifier| {
-            flags | modifier.into()
-        })
-}
-
 #[napi]
 impl TreeSession {
     /// Apply the Gallery's large-text preference to a retained preview.
@@ -296,8 +292,7 @@ impl TreeSession {
             theme.metrics.font_size = theme.metrics.font_size.saturating_add(2);
         }
         view.set_theme(theme);
-        self.tester.source.request_rebuild();
-        self.tester.frame();
+        self.refresh_fixture();
         Ok(())
     }
 
@@ -343,13 +338,8 @@ impl TreeSession {
 
     #[napi]
     pub fn visible(&self, target: Target) -> Result<bool> {
-        let role = SemanticRole::from_name(&target.role).ok_or_else(|| {
-            Error::from_reason(format!("unknown semantic role {:?}", target.role))
-        })?;
-        Ok(self
-            .tester
-            .semantics()
-            .node_by_role(role, &target.label, target.occurrence())
+        Ok(target
+            .find(&self.tester.semantics())?
             .is_some_and(|node| node.bounds[0] < node.bounds[2] && node.bounds[1] < node.bounds[3]))
     }
 
@@ -470,19 +460,13 @@ impl TreeSession {
 
     #[napi]
     pub fn ime_preedit(&mut self, text: String, selection: Option<ImeSelection>) -> Result<()> {
-        self.tester
-            .source
-            .dispatch(&mut self.tester.text, preedit_event(text, selection)?);
-        self.tester.frame();
+        self.dispatch_event(preedit_event(text, selection)?);
         Ok(())
     }
 
     #[napi]
     pub fn ime_commit(&mut self, text: String) {
-        self.tester
-            .source
-            .dispatch(&mut self.tester.text, UiEvent::Ime(ImeEvent::Commit(text)));
-        self.tester.frame();
+        self.dispatch_event(UiEvent::Ime(ImeEvent::Commit(text)));
     }
 
     #[napi]
@@ -520,18 +504,14 @@ impl TreeSession {
                 "scroll coordinates and deltas must be finite",
             ));
         }
-        self.tester.source.dispatch(
-            &mut self.tester.text,
-            UiEvent::Wheel(WheelEvent {
-                position: Point { x, y },
-                delta_x: dx,
-                delta_y: dy,
-                delta_mode: WheelDeltaMode::Pixel,
-                phase: GesturePhase::Changed,
-                modifiers: plico::Modifiers::empty(),
-            }),
-        );
-        self.tester.frame();
+        self.dispatch_event(UiEvent::Wheel(WheelEvent {
+            position: Point { x, y },
+            delta_x: dx,
+            delta_y: dy,
+            delta_mode: WheelDeltaMode::Pixel,
+            phase: GesturePhase::Changed,
+            modifiers: plico::Modifiers::empty(),
+        }));
         Ok(())
     }
 
@@ -632,14 +612,13 @@ impl TreeSession {
         repeat: Option<bool>,
         code: Option<String>,
     ) -> Result<()> {
-        let mods = modifier_flags(modifiers);
-        let mut ev = plico_renderer::KeyEvent::logical(plico_renderer::KeyPhase::Down, key, mods);
-        if let Some(code) = code {
-            ev.code = code;
-        }
-        ev.repeat = repeat.unwrap_or(false);
-        let event = UiEvent::Key(ev);
-        self.dispatch_input(event)
+        self.dispatch_input(key_event(
+            plico::KeyPhase::Down,
+            key,
+            modifiers,
+            repeat.unwrap_or(false),
+            code,
+        ))
     }
 
     #[napi]
@@ -649,21 +628,12 @@ impl TreeSession {
         modifiers: Option<Vec<KeyModifier>>,
         code: Option<String>,
     ) -> Result<()> {
-        let mods = modifier_flags(modifiers);
-        let mut ev = plico_renderer::KeyEvent::logical(plico_renderer::KeyPhase::Up, key, mods);
-        if let Some(code) = code {
-            ev.code = code;
-        }
-        let event = UiEvent::Key(ev);
-        self.dispatch_input(event)
+        self.dispatch_input(key_event(plico::KeyPhase::Up, key, modifiers, false, code))
     }
 
     #[napi]
     pub fn set_window_focus(&mut self, focused: bool) {
-        self.tester
-            .source
-            .dispatch(&mut self.tester.text, UiEvent::Focus(focused));
-        self.tester.frame();
+        self.dispatch_event(UiEvent::Focus(focused));
     }
 
     #[napi]

@@ -5,7 +5,7 @@ use napi_derive::napi;
 use plico::{BackGesture, Direction, DisplayPreferences, KeyEvent, RouterTransition};
 use plico_renderer::UiEvent;
 use plico_tree::{
-    Size, TreeTester,
+    Size,
     prelude::*,
     widgets::mobile::{SheetOptions, sheet},
 };
@@ -103,11 +103,6 @@ impl TreeSession {
             "cancelled" => BackGesture::Cancelled,
             _ => return Err(Error::from_reason("unknown back gesture phase")),
         };
-        let response = self
-            .tester
-            .source
-            .dispatch(&mut self.tester.text, UiEvent::BackGesture(event));
-        self.tester.frame();
-        Ok(response.handled)
+        Ok(self.dispatch_event(UiEvent::BackGesture(event)).handled)
     }
 }

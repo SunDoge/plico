@@ -114,8 +114,7 @@ impl TreeSession {
         if let Some(value) = update.invalid {
             view.invalid = value;
         }
-        self.tester.source.request_rebuild();
-        self.tester.frame();
+        self.refresh_fixture();
         Ok(())
     }
 }
