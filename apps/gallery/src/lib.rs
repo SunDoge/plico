@@ -7,6 +7,7 @@ mod component_kit;
 pub mod component_preview;
 mod cui_showcase;
 pub mod data_table;
+mod demo_photos;
 #[cfg(not(target_arch = "wasm32"))]
 mod diff_viewer;
 mod effects;

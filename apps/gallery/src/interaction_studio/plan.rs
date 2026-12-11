@@ -38,14 +38,8 @@ impl Plan {
     pub(super) fn show(&mut self, ui: &mut Ui<'_>, phase: Option<f32>) {
         let reduced = ui.display_preferences().reduce_motion;
         let pose = if let Some(phase) = phase {
-            ui.timeline(
-                TimelineOptions {
-                    duration: Some(LENGTH),
-                    seek: Some(Duration::from_secs_f32(phase.max(0.))),
-                    ..Default::default()
-                },
-                |_, timeline| recorded(timeline, reduced),
-            )
+            ui.timeline(super::seek_timeline(LENGTH, super::phase_time(phase)),
+                |_, timeline| recorded(timeline, reduced))
         } else {
             self.interactive_pose(ui)
         };

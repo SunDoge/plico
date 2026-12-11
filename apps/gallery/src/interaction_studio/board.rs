@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use plico_tree::prelude::*;
 
-use super::action;
+use super::{action, phase_time, seek_timeline};
 
 const DARK: Color = Color::Literal(0x1c1d20);
 const WHITE: Color = Color::Literal(0xf1f1f3);
@@ -44,13 +44,8 @@ impl Board {
                     f32::from(group == 0),
                 )
             } else {
-                let time = Duration::from_secs_f32(p.max(0.));
                 ui.timeline(
-                    TimelineOptions {
-                        seek: Some(time),
-                        duration: Some(Duration::from_millis(1867)),
-                        ..Default::default()
-                    },
+                    seek_timeline(Duration::from_millis(1867), phase_time(p)),
                     |_, t| {
                         let ms = Duration::from_millis;
                         (

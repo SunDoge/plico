@@ -159,14 +159,8 @@ impl Verification {
             if phase.is_none() && !reduced && elapsed < RESULT_DURATION {
                 ui.request_rebuild_at(now + Duration::from_millis(16));
             }
-            ui.timeline(
-                TimelineOptions {
-                    duration: Some(RESULT_DURATION),
-                    seek: Some(if reduced { RESULT_DURATION } else { elapsed }),
-                    ..Default::default()
-                },
-                |_, timeline| confirmation(timeline),
-            )
+            ui.timeline(super::seek_timeline(RESULT_DURATION, if reduced { RESULT_DURATION } else { elapsed }),
+                |_, timeline| confirmation(timeline))
         });
         let shake = rejected.filter(|&p| !reduced && p < 0.28).map_or(0., |p| (p * 65.).sin() * (1. - p / 0.28) * 5.);
         let feedback = if rejected.is_some() {

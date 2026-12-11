@@ -15,7 +15,6 @@ mod onboarding;
 mod plan;
 mod snippet;
 mod verification;
-mod visual;
 mod weather;
 mod weather_timing;
 mod writing;
@@ -229,37 +228,26 @@ impl Studio {
         let preview_height = (viewport_height - 210.).max(415.);
         let cropped_board = presentation && self.scene == 10;
         let edge_to_edge = presentation && matches!(self.scene, 7 | 10);
-        let pinned_top = if presentation && self.scene == 0 {
-            Some(27.)
-        } else if presentation && self.scene == 2 {
-            Some(96.)
-        } else if presentation && self.scene == 9 {
-            Some(35.)
-        } else if presentation && self.scene == 11 {
-            Some(122.)
-        } else if presentation && self.scene == 14 {
-            Some(109.)
-        } else if presentation && self.scene == 15 {
-            Some(36.)
-        } else if presentation && self.scene == 6 {
-            Some(94.)
-        } else if !presentation && matches!(self.scene, 3 | 11) {
-            Some(((preview_height - files::EXPANDED_HEIGHT) * 0.5).max(24.))
-        } else {
-            None
+        let pinned_top = match (presentation, self.scene) {
+            (true, 0) => Some(27.),
+            (true, 2) => Some(96.),
+            (true, 6) => Some(94.),
+            (true, 9) => Some(35.),
+            (true, 11) => Some(122.),
+            (true, 14) => Some(109.),
+            (true, 15) => Some(36.),
+            (false, 3 | 11) => Some(((preview_height - files::EXPANDED_HEIGHT) * 0.5).max(24.)),
+            _ => None,
         };
+        let padding = if edge_to_edge {
+            0.
+        } else if presentation { 18. } else { 24. };
+        let padding_top = pinned_top.unwrap_or(if cropped_board { viewport_height * 0.27 } else { padding });
         scroll().width_full().height(if presentation { viewport_height } else { 0. }).grow(1.)
             .radius(if presentation { 0. } else { 18. }).background(background).show(ui, |ui| {
                 column().width_full().position(Position::Relative)
-                    .min_height(if presentation { viewport_height } else { preview_height }).padding(if edge_to_edge {
-                        0.
-                    } else if presentation { 18. } else { 24. }).padding_top(if let Some(top) = pinned_top {
-                        top
-                    } else if cropped_board {
-                        viewport_height * 0.27
-                    } else if edge_to_edge {
-                        0.
-                    } else if presentation { 18. } else { 24. }).align(Align::Center)
+                    .min_height(if presentation { viewport_height } else { preview_height }).padding(padding)
+                    .padding_top(padding_top).align(Align::Center)
                     .justify(if cropped_board || pinned_top.is_some() { Justify::Start } else { Justify::Center })
                     .show(ui, |ui| {
                         column().key(self.scene).width_full().max_width(if cropped_board {
@@ -345,6 +333,18 @@ fn primary(label: &str) -> plico_tree::widgets::Button<'_> {
     action(label)
         .background(Color::Literal(0x1c1d1b))
         .text_color(Color::Literal(0xffffff))
+}
+
+fn phase_time(seconds: f32) -> Duration {
+    Duration::from_secs_f32(seconds.max(0.))
+}
+
+fn seek_timeline(duration: Duration, time: Duration) -> TimelineOptions {
+    TimelineOptions {
+        duration: Some(duration),
+        seek: Some(time),
+        ..Default::default()
+    }
 }
 
 /// Ease a scripted beat without tying its progress to the render rate.

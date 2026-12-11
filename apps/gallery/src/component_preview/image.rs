@@ -1,11 +1,11 @@
 //! Fit a raster image inside a bounded rounded frame.
 //! @family Content
 
-use plico_tree::prelude::*;
+use crate::demo_photos::SHORE;
+use plico_tree::Ui;
 
-#[rustfmt::skip]
+use super::support::photos::framed_photo;
+
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    static PHOTO: plico::ImageAsset =
-        plico::ImageAsset::new(include_bytes!("../../../framebank/assets/shore.jpg"));
-    image(&PHOTO).size(218., 158.).cover(true).radius(10.).show(ui);
+    framed_photo(&SHORE).show(ui);
 }
