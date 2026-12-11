@@ -1,5 +1,5 @@
 use crate::image_fixture::{rgba8_image, sample_image};
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, render_on_white};
 
 use kurbo::Affine;
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality};
@@ -426,9 +426,7 @@ fn trimming_image_gpu_cache_preserves_pixels_and_reuploads_on_next_change() {
     );
     let mut scene = Scene::new();
     scene.draw_image((&image).into(), Affine::translate((3., 4.)));
-    let original = renderer
-        .render_scene(&scene, [32, 32], [1.; 4], true)
-        .unwrap();
+    let original = render_on_white(&mut renderer, &scene, [32, 32], true);
     let warm = renderer.image_cache_stats();
     assert_eq!(warm.0, 1);
     assert!(warm.1 > 0);
@@ -437,9 +435,7 @@ fn trimming_image_gpu_cache_preserves_pixels_and_reuploads_on_next_change() {
     assert_eq!(renderer.image_cache_stats(), (0, 0, warm.2, warm.3));
     assert_eq!(renderer.image_binding_stats().0, 0);
     assert_eq!(
-        renderer
-            .render_scene(&scene, [32, 32], [1.; 4], true)
-            .unwrap(),
+        render_on_white(&mut renderer, &scene, [32, 32], true),
         original
     );
     assert_eq!(
@@ -449,12 +445,8 @@ fn trimming_image_gpu_cache_preserves_pixels_and_reuploads_on_next_change() {
     );
     let mut moved = Scene::new();
     moved.draw_image((&image).into(), Affine::translate((12., 9.)));
-    let actual = renderer
-        .render_scene(&moved, [32, 32], [1.; 4], true)
-        .unwrap();
-    let expected = oracle
-        .render_scene(&moved, [32, 32], [1.; 4], false)
-        .unwrap();
+    let actual = render_on_white(&mut renderer, &moved, [32, 32], true);
+    let expected = render_on_white(&mut oracle, &moved, [32, 32], false);
     assert_eq!(actual, expected);
     assert_eq!(renderer.image_cache_stats().2, warm.2 + 1);
     assert_eq!(renderer.image_cache_stats().0, 1);

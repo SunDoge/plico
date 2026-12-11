@@ -1,3 +1,4 @@
+use crate::render_fixture::render_full;
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_renderer::Scene;
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
@@ -117,17 +118,13 @@ fn hidden_isolated_layer_allocates_no_offscreen_target() {
     );
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let culled = renderer
-        .render_scene(&scene, [192, 144], [0.; 4], false)
-        .unwrap();
+    let culled = render_full(&mut renderer, &scene, [192, 144]);
     assert_eq!(renderer.batch_stats().occlusion_culled_draws, 1);
     assert_eq!(renderer.layer_frame_bytes(), 0);
 
     let mut oracle = pollster::block_on(Renderer::new()).unwrap();
     oracle.force_no_occlusion_culling(true);
-    let complete = oracle
-        .render_scene(&scene, [192, 144], [0.; 4], false)
-        .unwrap();
+    let complete = render_full(&mut oracle, &scene, [192, 144]);
     assert!(oracle.layer_frame_bytes() > 0);
     assert_eq!(culled, complete);
 }

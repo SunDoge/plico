@@ -1,3 +1,4 @@
+use crate::render_fixture::{render_full, render_on_white};
 use kurbo::{Affine, Rect};
 use peniko::Color;
 use plico_renderer::{Scene, ShadowProfile};
@@ -24,9 +25,7 @@ fn shadow(x: f64, radius: f64, sigma: f64) -> Scene {
 #[ignore = "requires a working wgpu adapter"]
 fn gaussian_edges_round_corners_and_zero_sigma_are_well_defined() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_scene(&shadow(0., 0., 4.), [128, 128], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &shadow(0., 0., 4.), [128, 128]);
     let alpha = |x: usize, y: usize| pixels[(y * 128 + x) * 4 + 3];
     // The cast starts at 33 after pixel snapping. Pixel 32 samples at 32.5,
     // half a pixel outside; at a square corner both axes contribute.
@@ -41,9 +40,7 @@ fn gaussian_edges_round_corners_and_zero_sigma_are_well_defined() {
     );
     assert_eq!(alpha(64, 64), 255);
     assert_eq!(alpha(8, 64), 0);
-    let rounded = renderer
-        .render_scene(&shadow(0., 16., 4.), [128, 128], [0.; 4], false)
-        .unwrap();
+    let rounded = render_full(&mut renderer, &shadow(0., 16., 4.), [128, 128]);
     for y in 16..112 {
         for x in 16..112 {
             let a = rounded[(y * 128 + x) * 4 + 3];
@@ -52,9 +49,7 @@ fn gaussian_edges_round_corners_and_zero_sigma_are_well_defined() {
         }
     }
     assert!(rounded[(32 * 128 + 32) * 4 + 3] < alpha(32, 32));
-    let sharp = renderer
-        .render_scene(&shadow(0., 8., 0.), [128, 128], [0.; 4], false)
-        .unwrap();
+    let sharp = render_full(&mut renderer, &shadow(0., 8., 0.), [128, 128]);
     assert_eq!(sharp[(64 * 128 + 64) * 4 + 3], 255);
     assert_eq!(sharp[(20 * 128 + 20) * 4 + 3], 0);
 }
@@ -70,12 +65,8 @@ fn moving_clipped_shadow_damage_matches_full_redraw_and_removal() {
             scene.append_scene(shadow(frame as f64 * 0.25, 12., 3.5), Affine::IDENTITY);
             scene.pop_layer();
         }
-        let actual = partial
-            .render_scene(&scene, [160, 144], [1.; 4], true)
-            .unwrap();
-        let expected = full
-            .render_scene(&scene, [160, 144], [1.; 4], false)
-            .unwrap();
+        let actual = render_on_white(&mut partial, &scene, [160, 144], true);
+        let expected = render_on_white(&mut full, &scene, [160, 144], false);
         assert_eq!(actual, expected, "frame {frame}");
     }
 }
@@ -109,9 +100,7 @@ fn rounded_shadow_matches_high_resolution_gaussian_convolution() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for sigma in [0.3, 1., 4., 16.] {
         for r in [2., 16., 32.] {
-            let pixels = renderer
-                .render_scene(&shadow(0., r, sigma), [128, 128], [0.; 4], false)
-                .unwrap();
+            let pixels = render_full(&mut renderer, &shadow(0., r, sigma), [128, 128]);
             for (x, y) in [
                 (31, 32),
                 (32, 32),

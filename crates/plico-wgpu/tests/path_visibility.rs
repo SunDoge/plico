@@ -1,3 +1,4 @@
+use crate::render_fixture::{render_full, render_incremental};
 use kurbo::{Affine, BezPath, Point, Rect, Shape, Stroke};
 use peniko::{Color, Fill, Gradient};
 use plico_renderer::Scene;
@@ -57,8 +58,8 @@ fn clipped_gradients_and_dashes_only_rasterize_when_visible() {
         scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 32., 40.));
         scene.append_cached_scene(content.clone(), Affine::IDENTITY);
         scene.pop_layer();
-        let actual = partial.render_scene(&scene, size, [0.; 4], true).unwrap();
-        let mut expected = full.render_scene(&content, size, [0.; 4], false).unwrap();
+        let actual = render_incremental(&mut partial, &scene, size);
+        let mut expected = render_full(&mut full, &content, size);
         for row in expected.as_chunks_mut::<{ 256 * 4 }>().0 {
             row[32 * 4..].fill(0);
         }
@@ -147,12 +148,8 @@ fn offscreen_paths_skip_raster_but_keep_drawing_padded_edges() {
         scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 32., 40.));
         scene.append_cached_scene(content.clone(), Affine::IDENTITY);
         scene.pop_layer();
-        let actual = partial
-            .render_scene(&scene, [112, 40], [0.; 4], true)
-            .unwrap();
-        let mut expected = reference
-            .render_scene(&content, [112, 40], [0.; 4], false)
-            .unwrap();
+        let actual = render_incremental(&mut partial, &scene, [112, 40]);
+        let mut expected = render_full(&mut reference, &content, [112, 40]);
         for row in expected.as_chunks_mut::<{ 112 * 4 }>().0 {
             row[32 * 4..].fill(0);
         }

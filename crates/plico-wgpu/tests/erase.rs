@@ -1,3 +1,4 @@
+use crate::render_fixture::{render_full, render_incremental};
 use crate::scene_fixture::fill_rect;
 use kurbo::{Affine, Circle, Rect, RoundedRect};
 use peniko::Color;
@@ -36,9 +37,7 @@ fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
         );
         scene
     };
-    let pixels = renderer
-        .render_scene(&frame(12.), SIZE, [0.; 4], true)
-        .unwrap();
+    let pixels = render_incremental(&mut renderer, &frame(12.), SIZE);
     assert_eq!(pixel(&pixels, 96, 23, 20), [0, 0, 0, 0]);
     assert_eq!(pixel(&pixels, 96, 12, 8), [255, 0, 0, 255]);
     assert_eq!(pixel(&pixels, 96, 34, 20), [0, 0, 255, 255]);
@@ -46,14 +45,11 @@ fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
     assert!((127..=128).contains(&partial[3]));
     assert_eq!(partial, [partial[3], 0, 0, partial[3]]);
     let moved = frame(24.);
-    let pixels = renderer.render_scene(&moved, SIZE, [0.; 4], true).unwrap();
+    let pixels = render_incremental(&mut renderer, &moved, SIZE);
     assert_eq!(pixel(&pixels, 96, 23, 20), [255, 0, 0, 255]);
     assert_eq!(pixel(&pixels, 96, 45, 20), [0, 0, 0, 0]);
     assert!(renderer.scene_damage_coverage(SIZE) < 0.5);
-    assert_eq!(
-        pixels,
-        direct.render_scene(&moved, SIZE, [0.; 4], false).unwrap()
-    );
+    assert_eq!(pixels, render_full(&mut direct, &moved, SIZE));
 }
 
 #[test]
@@ -68,9 +64,7 @@ fn path_erase_respects_rounded_ancestor_clip_and_restores_it() {
     scene.erase(Affine::IDENTITY, &Circle::new((27., 27.), 17.), 1.);
     fill_rect(&mut scene, blue, [39., 39., 52., 52.]);
     scene.pop_layer();
-    let pixels = renderer
-        .render_scene(&scene, [64, 64], [0.; 4], true)
-        .unwrap();
+    let pixels = render_incremental(&mut renderer, &scene, [64, 64]);
     assert_eq!(pixel(&pixels, 64, 12, 27), [255, 0, 0, 255]);
     assert_eq!(pixel(&pixels, 64, 16, 16), [255, 0, 0, 255]);
     assert_eq!(pixel(&pixels, 64, 27, 27), [0, 0, 0, 0]);

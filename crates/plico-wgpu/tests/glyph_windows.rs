@@ -1,5 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
+use crate::render_fixture::{render_full, render_incremental};
 use kurbo::Affine;
 use plico_renderer::{PaintCommand, PaintContext, Scene, TextContext};
 use plico_wgpu::Renderer;
@@ -66,12 +67,8 @@ fn glyph_windows_preserve_mixed_text_and_fractional_clip_edges() {
             scenes.push(window);
         }
         assert!(glyph_count(&scenes[0]) * 3 < glyph_count(&scenes[1]));
-        let actual = windowed
-            .render_scene(&scenes[0], size, [0.; 4], true)
-            .unwrap();
-        let expected = reference
-            .render_scene(&scenes[1], size, [0.; 4], false)
-            .unwrap();
+        let actual = render_incremental(&mut windowed, &scenes[0], size);
+        let expected = render_full(&mut reference, &scenes[1], size);
         assert!(
             expected
                 .as_chunks::<4>()

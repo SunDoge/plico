@@ -1,6 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, render_on_white};
 
 use crate::image_fixture::rgba8_image;
 
@@ -44,42 +44,33 @@ fn subpixel_gaussian_keeps_rgba8_coverage_and_skips_filter_dispatches() {
             BlurEdge::Repeat,
             BlurEdge::Mirror,
         ] {
-            let actual = renderer
-                .render_scene(
-                    &scene_with_filter(Some(GaussianBlur { sigma, edge })),
-                    [48, 40],
-                    [0.; 4],
-                    false,
-                )
-                .unwrap();
+            let actual = render_full(
+                &mut renderer,
+                &scene_with_filter(Some(GaussianBlur { sigma, edge })),
+                [48, 40],
+            );
             assert_eq!(actual, expected, "{sigma} {edge:?}");
             assert_eq!(renderer.batch_stats().foreground_filter_samples, 0);
         }
     }
-    let just_above_cutoff = renderer
-        .render_scene(
-            &scene_with_filter(Some(GaussianBlur {
-                sigma: 0.27,
-                edge: BlurEdge::Transparent,
-            })),
-            [48, 40],
-            [0.; 4],
-            false,
-        )
-        .unwrap();
+    let just_above_cutoff = render_full(
+        &mut renderer,
+        &scene_with_filter(Some(GaussianBlur {
+            sigma: 0.27,
+            edge: BlurEdge::Transparent,
+        })),
+        [48, 40],
+    );
     assert_ne!(just_above_cutoff, expected);
     assert!(renderer.batch_stats().foreground_filter_samples > 0);
-    let blurred = renderer
-        .render_scene(
-            &scene_with_filter(Some(GaussianBlur {
-                sigma: 0.35,
-                edge: BlurEdge::Transparent,
-            })),
-            [48, 40],
-            [0.; 4],
-            false,
-        )
-        .unwrap();
+    let blurred = render_full(
+        &mut renderer,
+        &scene_with_filter(Some(GaussianBlur {
+            sigma: 0.35,
+            edge: BlurEdge::Transparent,
+        })),
+        [48, 40],
+    );
     assert_ne!(blurred, expected);
     assert!(renderer.batch_stats().foreground_filter_samples > 0);
 }
@@ -334,9 +325,7 @@ fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot(
         transform: Affine::translate((24.25, 22.5)) * Affine::scale(1.25),
     });
     direct.pop_layer();
-    let expected = renderer
-        .render_scene(&direct, [128, 96], [1.; 4], false)
-        .unwrap();
+    let expected = render_on_white(&mut renderer, &direct, [128, 96], false);
     let mut group = Scene::new();
     group.push_layer(BlendMode::default(), 1., Affine::IDENTITY, &clip, None);
     group.commands.push(PaintCommand::Paragraph {
@@ -344,9 +333,7 @@ fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot(
         transform: Affine::translate((24.25, 22.5)) * Affine::scale(1.25),
     });
     group.pop_layer();
-    let actual = renderer
-        .render_scene(&group, [128, 96], [1.; 4], false)
-        .unwrap();
+    let actual = render_on_white(&mut renderer, &group, [128, 96], false);
     assert!(
         actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1),
         "cropped layer changed native text phase"
@@ -414,8 +401,8 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
         let scene = scene(frame);
         let size = if frame < 8 { [96, 64] } else { [112, 72] };
         fresh.trim_layer_pool();
-        let expected = fresh.render_scene(&scene, size, [1.; 4], false).unwrap();
-        last = pooled.render_scene(&scene, size, [1.; 4], true).unwrap();
+        let expected = render_on_white(&mut fresh, &scene, size, false);
+        last = render_on_white(&mut pooled, &scene, size, true);
         assert_eq!(
             last, expected,
             "pool reused live sibling or uncleared pixels at frame {frame}"
@@ -425,10 +412,7 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
         assert!(stats.entries <= 128);
         assert_eq!(stats.allocations, if frame < 12 { 3 } else { 4 });
         // An unchanged readback must not throw away the warmed targets.
-        assert_eq!(
-            pooled.render_scene(&scene, size, [1.; 4], true).unwrap(),
-            last
-        );
+        assert_eq!(render_on_white(&mut pooled, &scene, size, true), last);
         assert_eq!(pooled.layer_pool_stats().allocations, stats.allocations);
     }
     assert_eq!(fresh.layer_pool_stats().allocations, 72);
@@ -438,19 +422,13 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
     assert_eq!(pooled.layer_pool_stats().entries, 0);
     // Final retained pixels remain valid after trimming only intermediates.
     assert_eq!(
-        pooled
-            .render_scene(&scene(23), [112, 72], [1.; 4], true)
-            .unwrap(),
+        render_on_white(&mut pooled, &scene(23), [112, 72], true),
         last
     );
     assert_eq!(pooled.layer_pool_stats().allocations, 4);
-    pooled
-        .render_scene(&scene(22), [112, 72], [1.; 4], true)
-        .unwrap();
+    render_on_white(&mut pooled, &scene(22), [112, 72], true);
     assert_eq!(pooled.layer_pool_stats().allocations, 7);
-    pooled
-        .render_scene(&Scene::new(), [112, 72], [1.; 4], true)
-        .unwrap();
+    render_on_white(&mut pooled, &Scene::new(), [112, 72], true);
     assert_eq!(pooled.layer_pool_stats().entries, 0);
 }
 
@@ -477,13 +455,9 @@ fn damage_skips_unaffected_layer_rendering_before_texture_work() {
         scene
     };
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    renderer
-        .render_scene(&make(0.4, 200), [96, 40], [1.; 4], true)
-        .unwrap();
+    render_on_white(&mut renderer, &make(0.4, 200), [96, 40], true);
     let before = renderer.layer_pool_stats();
-    let actual = renderer
-        .render_scene(&make(0.7, 200), [96, 40], [1.; 4], true)
-        .unwrap();
+    let actual = render_on_white(&mut renderer, &make(0.7, 200), [96, 40], true);
     let after = renderer.layer_pool_stats();
     assert_eq!(after.allocations, before.allocations);
     assert_eq!(
@@ -502,9 +476,7 @@ fn damage_skips_unaffected_layer_rendering_before_texture_work() {
     );
 
     let changed = make(0.7, 225);
-    let actual = renderer
-        .render_scene(&changed, [96, 40], [1.; 4], true)
-        .unwrap();
+    let actual = render_on_white(&mut renderer, &changed, [96, 40], true);
     assert_eq!(renderer.layer_frame_bytes(), 24 * 24 * 4);
     assert_eq!(
         actual,
@@ -780,12 +752,8 @@ fn small_opacity_groups_at_retina_resolution_fit_the_unchanged_frame_budget() {
             &rect,
         );
     }
-    let expected = renderer
-        .render_scene(&reference, size, [1.; 4], false)
-        .unwrap();
-    let pixels = renderer
-        .render_scene(&grouped, size, [1.; 4], true)
-        .unwrap();
+    let expected = render_on_white(&mut renderer, &reference, size, false);
+    let pixels = render_on_white(&mut renderer, &grouped, size, true);
     assert!(renderer.layer_frame_bytes() < 3 * 1024 * 1024);
     assert!(
         pixels
@@ -801,9 +769,7 @@ fn small_opacity_groups_at_retina_resolution_fit_the_unchanged_frame_budget() {
             *alpha = 0.4;
         }
     }
-    renderer
-        .render_scene(&grouped, size, [1.; 4], false)
-        .unwrap();
+    render_on_white(&mut renderer, &grouped, size, false);
     let after = renderer.layer_pool_stats();
     assert_eq!(after.allocations, before.allocations);
     assert!(after.reuses > before.reuses);

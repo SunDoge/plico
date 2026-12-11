@@ -1,3 +1,4 @@
+use crate::render_fixture::render_on_white;
 use kurbo::{Affine, PathEl, Point, Rect, Shape};
 use peniko::Color;
 use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
@@ -84,9 +85,7 @@ fn continuous_shadow_pixels_match_cpu_contour_gaussian_across_scales_and_blends(
                     let mut scene = Scene::new();
                     scene.append_scene(local, Affine::scale(scale));
                     let size = (160. * scale) as u32;
-                    let pixels = renderer
-                        .render_scene(&scene, [size, size], [1.; 4], true)
-                        .unwrap();
+                    let pixels = render_on_white(&mut renderer, &scene, [size, size], true);
                     let shape = corner_shape(
                         Affine::scale(scale).transform_rect_bbox(rect),
                         CornerRadii::uniform((radius * scale) as f32),
@@ -139,12 +138,8 @@ fn zero_blur_continuous_shadow_tracks_fill_and_inset_hole_complements_it() {
                 profile,
             );
             let size = (96. * scale) as u32;
-            let a = renderer
-                .render_scene(&outer, [size, size], [1.; 4], true)
-                .unwrap();
-            let b = renderer
-                .render_scene(&inset, [size, size], [1.; 4], true)
-                .unwrap();
+            let a = render_on_white(&mut renderer, &outer, [size, size], true);
+            let b = render_on_white(&mut renderer, &inset, [size, size], true);
             let mut fill = Scene::new();
             fill.fill(
                 peniko::Fill::NonZero,
@@ -153,9 +148,7 @@ fn zero_blur_continuous_shadow_tracks_fill_and_inset_hole_complements_it() {
                 None,
                 &corner_shape(rect, CornerRadii::uniform(20.), smoothing),
             );
-            let expected = renderer
-                .render_scene(&fill, [size, size], [1.; 4], true)
-                .unwrap();
+            let expected = render_on_white(&mut renderer, &fill, [size, size], true);
             let mut total = 0_u64;
             for ((a, b), expected) in a
                 .as_chunks::<4>()
@@ -214,12 +207,8 @@ fn continuous_shadows_preserve_partial_damage_and_do_not_allocate_layer_targets(
             scene.pop_layer();
             scene.pop_layer();
         }
-        let actual = partial
-            .render_scene(&scene, [112, 104], [1.; 4], true)
-            .unwrap();
-        let expected = full
-            .render_scene(&scene, [112, 104], [1.; 4], false)
-            .unwrap();
+        let actual = render_on_white(&mut partial, &scene, [112, 104], true);
+        let expected = render_on_white(&mut full, &scene, [112, 104], false);
         assert_eq!(actual, expected, "frame {frame}");
         assert_eq!(partial.layer_pool_stats().allocations, 0);
         assert_eq!(partial.layer_pool_stats().retained_bytes, 0);

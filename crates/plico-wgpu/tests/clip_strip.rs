@@ -1,4 +1,5 @@
 use crate::image_fixture::rgba8_image;
+use crate::render_fixture::render_on_white;
 
 use crate::scene_fixture::{clip_rect, fill_rect};
 use kurbo::{Affine, Circle, Rect};
@@ -51,8 +52,8 @@ fn resizing_a_rect_clip_repaints_the_edge_and_keeps_overlap_pixels() {
         scene.draw_svg(icon.document().clone(), Affine::translate((112., 160.)));
         scene.pop_layer();
         scene.pop_layer();
-        let actual = partial.render_scene(&scene, size, [1.; 4], true).unwrap();
-        let expected = full.render_scene(&scene, size, [1.; 4], false).unwrap();
+        let actual = render_on_white(&mut partial, &scene, size, true);
+        let expected = render_on_white(&mut full, &scene, size, false);
         assert!(actual == expected, "frame {i}");
         let coverage = partial.scene_damage_coverage(size);
         if i == 8 {
@@ -94,8 +95,8 @@ fn disjoint_clip_moves_repaint_both_footprints_and_keep_the_gap() {
             [0., 0., 280., 160.],
         );
         scene.pop_layer();
-        let actual = partial.render_scene(&scene, size, [1.; 4], true).unwrap();
-        let expected = full.render_scene(&scene, size, [1.; 4], false).unwrap();
+        let actual = render_on_white(&mut partial, &scene, size, true);
+        let expected = render_on_white(&mut full, &scene, size, false);
         assert!(actual == expected, "frame {frame}");
         if frame != 0 {
             let coverage = partial.scene_damage_coverage(size);
@@ -138,8 +139,8 @@ fn two_clip_edits_repaint_only_the_changed_edges() {
             if nested {
                 scene.pop_layer();
             }
-            let actual = partial.render_scene(&scene, size, [1.; 4], true).unwrap();
-            let expected = full.render_scene(&scene, size, [1.; 4], false).unwrap();
+            let actual = render_on_white(&mut partial, &scene, size, true);
+            let expected = render_on_white(&mut full, &scene, size, false);
             assert!(actual == expected, "nested={nested}, frame={frame}");
             if frame != 0 {
                 let coverage = partial.scene_damage_coverage(size);
@@ -195,8 +196,8 @@ fn resized_bitmap_clip_preserves_overlap_and_repaints_replaced_pixels() {
             true,
         );
         scene.pop_layer();
-        let actual = partial.render_scene(&scene, size, [1.; 4], true).unwrap();
-        let expected = full.render_scene(&scene, size, [1.; 4], false).unwrap();
+        let actual = render_on_white(&mut partial, &scene, size, true);
+        let expected = render_on_white(&mut full, &scene, size, false);
         assert!(actual == expected, "frame {frame}");
         let coverage = partial.scene_damage_coverage(size);
         match frame {

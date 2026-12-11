@@ -35,6 +35,7 @@ mod inset_shadows;
 mod join;
 mod layer_visibility;
 mod layers;
+mod native_text;
 mod occlusion;
 mod path_visibility;
 mod pixel_snap;

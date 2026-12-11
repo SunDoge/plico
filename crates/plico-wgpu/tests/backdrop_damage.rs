@@ -1,3 +1,4 @@
+use crate::render_fixture::render_on_white;
 use crate::target_fixture::color_target;
 
 use kurbo::{Affine, Rect};
@@ -31,8 +32,8 @@ fn compare(
     size: [u32; 2],
     frame: usize,
 ) {
-    let a = partial.render_scene(scene, size, [1.; 4], true).unwrap();
-    let b = full.render_scene(scene, size, [1.; 4], false).unwrap();
+    let a = render_on_white(partial, scene, size, true);
+    let b = render_on_white(full, scene, size, false);
     let mismatch = a.iter().zip(&b).position(|(a, b)| a != b);
     assert!(
         mismatch.is_none(),
@@ -109,9 +110,7 @@ fn stable_backdrop_snapshots_reuse_textures_until_the_pool_is_trimmed() {
             );
         }
 
-        let expected = renderer
-            .render_scene(&scene, [180, 100], [1.; 4], false)
-            .unwrap();
+        let expected = render_on_white(&mut renderer, &scene, [180, 100], false);
         let first = renderer.layer_pool_stats();
         let textures = renderer.batch_stats().backdrop_textures;
         assert!(textures > 0);
@@ -124,9 +123,7 @@ fn stable_backdrop_snapshots_reuse_textures_until_the_pool_is_trimmed() {
 
         for _ in 0..3 {
             assert_eq!(
-                renderer
-                    .render_scene(&scene, [180, 100], [1.; 4], false)
-                    .unwrap(),
+                render_on_white(&mut renderer, &scene, [180, 100], false),
                 expected
             );
         }
@@ -146,9 +143,7 @@ fn stable_backdrop_snapshots_reuse_textures_until_the_pool_is_trimmed() {
         assert_eq!(trimmed.backdrop_uniform_entries, 0);
         assert_eq!(trimmed.backdrop_effect_uniform_entries, 2);
         assert_eq!(
-            renderer
-                .render_scene(&scene, [180, 100], [1.; 4], false)
-                .unwrap(),
+            render_on_white(&mut renderer, &scene, [180, 100], false),
             expected
         );
         assert!(renderer.layer_pool_stats().backdrop_allocations > reused.backdrop_allocations);
@@ -525,9 +520,7 @@ fn consecutive_groups_composite_before_the_next_backdrop_capture() {
     }
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let output = renderer
-        .render_scene(&scene, [112, 96], [1.; 4], false)
-        .unwrap();
+    let output = render_on_white(&mut renderer, &scene, [112, 96], false);
     for (x, y, expected) in [(48, 48, [180, 95, 60, 255]), (48, 78, [81, 90, 100, 255])] {
         let offset = (y * 112 + x) * 4;
         let pixel = &output[offset..offset + 4];
@@ -608,10 +601,8 @@ fn same_stage_arrays_preserve_private_uv_mips_and_interleaved_foreground_exactly
                     );
                 }
                 let size = [(320. * scale) as u32, (200. * scale) as u32];
-                let a = batched.render_scene(&scene, size, [1.; 4], false).unwrap();
-                let b = reference
-                    .render_scene(&scene, size, [1.; 4], false)
-                    .unwrap();
+                let a = render_on_white(&mut batched, &scene, size, false);
+                let b = render_on_white(&mut reference, &scene, size, false);
                 let mismatch = a.iter().zip(&b).position(|(a, b)| a != b);
                 assert!(
                     mismatch.is_none(),
@@ -678,12 +669,8 @@ fn intervening_writes_and_overlaps_split_background_stages_instead_of_reordering
                 blur_surface(&mut text, ids[2], Rect::new(164., 84., 228., 148.), 1., 8.),
                 Affine::IDENTITY,
             );
-            let a = batched
-                .render_scene(&scene, [240, 160], [1.; 4], true)
-                .unwrap();
-            let b = reference
-                .render_scene(&scene, [240, 160], [1.; 4], false)
-                .unwrap();
+            let a = render_on_white(&mut batched, &scene, [240, 160], true);
+            let b = render_on_white(&mut reference, &scene, [240, 160], false);
             assert!(
                 a == b,
                 "stage split mismatch, overlap {overlap}, frame {frame}"
@@ -762,10 +749,8 @@ fn grouped_arrays_inside_cropped_opacity_and_distinct_masks_match_separate_snaps
             }
             scene.pop_layer();
             let size = [(320. * scale) as u32, (180. * scale) as u32];
-            let a = batched.render_scene(&scene, size, [1.; 4], true).unwrap();
-            let b = reference
-                .render_scene(&scene, size, [1.; 4], false)
-                .unwrap();
+            let a = render_on_white(&mut batched, &scene, size, true);
+            let b = render_on_white(&mut reference, &scene, size, false);
             let mismatch = a.iter().zip(&b).position(|(a, b)| a != b);
             assert!(
                 mismatch.is_none(),
@@ -825,10 +810,8 @@ fn sparse_damage_can_change_array_members_without_retaining_old_slice_contents()
                 scale,
             );
             let size = [(400. * scale) as u32, (160. * scale) as u32];
-            let a = batched.render_scene(&scene, size, [1.; 4], true).unwrap();
-            let b = reference
-                .render_scene(&scene, size, [1.; 4], false)
-                .unwrap();
+            let a = render_on_white(&mut batched, &scene, size, true);
+            let b = render_on_white(&mut reference, &scene, size, false);
             let mismatch = a.iter().zip(&b).position(|(a, b)| a != b);
             assert!(
                 mismatch.is_none(),
@@ -934,12 +917,8 @@ fn batched_capture_never_includes_offscreen_future_members_at_aa_boundaries() {
             Affine::IDENTITY,
         );
     }
-    let a = batched
-        .render_scene(&scene, [320, 160], [1.; 4], false)
-        .unwrap();
-    let b = reference
-        .render_scene(&scene, [320, 160], [1.; 4], false)
-        .unwrap();
+    let a = render_on_white(&mut batched, &scene, [320, 160], false);
+    let b = render_on_white(&mut reference, &scene, [320, 160], false);
     assert!(a == b);
     assert_eq!(batched.batch_stats().backdrop_copies, 2);
     // The two visible surfaces overlap through their 3σ backdrop reach, so

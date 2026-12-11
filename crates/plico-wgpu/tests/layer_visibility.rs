@@ -1,3 +1,4 @@
+use crate::render_fixture::{render_full, render_incremental};
 use kurbo::{Affine, Circle, Rect};
 use peniko::{BlendMode, Color, Fill};
 use plico_renderer::{
@@ -56,8 +57,8 @@ fn clipped_isolated_layers_skip_children_but_keep_visible_blur_halos() {
             scene.draw_svg(document.clone(), Affine::translate((offset + 14., 16.)));
             scene.pop_layer();
             scene.pop_layer();
-            let actual = partial.render_scene(&scene, size, [0.; 4], true).unwrap();
-            let expected = full.render_scene(&scene, size, [0.; 4], false).unwrap();
+            let actual = render_incremental(&mut partial, &scene, size);
+            let expected = render_full(&mut full, &scene, size);
             assert_eq!(actual, expected, "masked={masked} frame={frame}");
             assert_eq!(partial.raster_cache_stats()[1].0, usize::from(frame > 0));
             if frame == 1 {
@@ -93,9 +94,7 @@ fn empty_masked_blur_does_not_clip_the_following_draw() {
         &Rect::new(28., 8., 44., 24.),
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let actual = renderer
-        .render_scene(&scene, [48, 32], [0.; 4], false)
-        .unwrap();
+    let actual = render_full(&mut renderer, &scene, [48, 32]);
     assert_eq!(&actual[(16 * 48 + 36) * 4..][..4], &[255; 4]);
 }
 

@@ -1,4 +1,5 @@
 use crate::image_fixture::rgba8_image;
+use crate::render_fixture::{render_full, render_on_white};
 
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData};
 use plico_renderer::Scene;
@@ -64,9 +65,7 @@ fn adjacent_identical_image_bindings_use_one_ordered_draw_call() {
         scene.draw_image((&brush).into(), kurbo::Affine::translate((x as f64, 0.)));
     }
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_scene(&scene, [100, 1], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [100, 1]);
     assert!(
         pixels
             .as_chunks::<4>()
@@ -80,12 +79,7 @@ fn adjacent_identical_image_bindings_use_one_ordered_draw_call() {
     assert_eq!(stats.passes, 1);
     assert_eq!(renderer.image_cache_stats().2, 1);
     // Registry reuse must not leave stale slots on another frame.
-    assert_eq!(
-        pixels,
-        renderer
-            .render_scene(&scene, [100, 1], [0.; 4], false)
-            .unwrap()
-    );
+    assert_eq!(pixels, render_full(&mut renderer, &scene, [100, 1]));
     assert_eq!(renderer.batch_stats().draw_calls, 1);
 }
 #[test]
@@ -185,9 +179,7 @@ fn layer_local_slot_maps_cannot_alias_parent_bindings() {
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for frame in 0..3 {
-        let pixels = renderer
-            .render_scene(&scene, [32, 8], [0.; 4], false)
-            .unwrap();
+        let pixels = render_full(&mut renderer, &scene, [32, 8]);
         for y in 0..8 {
             for x in 0..32 {
                 let expected = if (8..16).contains(&x) {
@@ -210,9 +202,7 @@ fn layer_local_slot_maps_cannot_alias_parent_bindings() {
         assert_eq!(stats.draw_calls, if cold { 5 } else { 4 });
     }
     renderer.trim_layer_pool();
-    renderer
-        .render_scene(&scene, [32, 8], [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &scene, [32, 8]);
     assert_eq!(renderer.batch_stats().draw_calls, 5);
 }
 
@@ -352,8 +342,8 @@ fn separate_damage_regions_do_not_replay_unrelated_image_batches() {
                         * kurbo::Affine::scale(16.),
                 );
             }
-            let actual = partial.render_scene(&scene, size, [1.; 4], true).unwrap();
-            let expected = full.render_scene(&scene, size, [1.; 4], false).unwrap();
+            let actual = render_on_white(&mut partial, &scene, size, true);
+            let expected = render_on_white(&mut full, &scene, size, false);
             assert!(
                 actual == expected,
                 "batch replay mismatch: frame={frame}, scale={scale}"

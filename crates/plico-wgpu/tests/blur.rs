@@ -59,9 +59,7 @@ fn gaussian_layer_preserves_premultiplication_alpha_and_damage() {
 #[ignore = "requires a working wgpu adapter"]
 fn zero_sigma_is_identity_and_large_sigma_is_rejected_before_submission() {
     let mut r = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = r
-        .render_scene(&scene(0., 0.), [64, 64], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut r, &scene(0., 0.), [64, 64]);
     // Half opacity can round to either adjacent RGBA8 value.
     assert!((127..=128).contains(&pixels[(32 * 64 + 32) * 4 + 3]));
     assert_eq!(r.batch_stats().foreground_filter_samples, 0);
@@ -144,9 +142,7 @@ fn sibling_filter_workspaces_are_distinct_and_reused_across_frames() {
     assert_eq!(fresh.layer_pool_stats().filter_allocations, 36);
     pooled.trim_layer_pool();
     assert_eq!(pooled.layer_pool_stats().retained_bytes, 0);
-    pooled
-        .render_scene(&scene(0., 3.), [64, 64], [0.; 4], false)
-        .unwrap();
+    render_full(&mut pooled, &scene(0., 3.), [64, 64]);
     assert_eq!(pooled.layer_pool_stats().filter_allocations, 4);
     render_full(&mut pooled, &Scene::new(), [64, 64]);
     assert_eq!(pooled.layer_pool_stats().retained_bytes, 0);

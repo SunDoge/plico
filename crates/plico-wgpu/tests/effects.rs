@@ -1,6 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, render_on_white};
 
 use crate::target_fixture::color_target;
 
@@ -219,14 +219,11 @@ fn device_pipeline_rejection_is_reported_and_the_next_valid_effect_recovers() {
     let source =
         ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,1.,0.,1.);}")
             .unwrap();
-    let pixels = renderer
-        .render_scene(
-            &effect_scene(&mut text, source, id, &[]),
-            [16, 16],
-            [0.; 4],
-            true,
-        )
-        .unwrap();
+    let pixels = render_incremental(
+        &mut renderer,
+        &effect_scene(&mut text, source, id, &[]),
+        [16, 16],
+    );
     assert_eq!(&pixels[..4], [0, 255, 0, 255]);
     assert!(matches!(
         renderer.render_scene(&scene, [16, 16], [0.; 4], true),
@@ -255,9 +252,7 @@ fn effects_compose_through_nonrectangular_clip_and_isolated_opacity() {
     scene.append_scene(child, Affine::translate((4., 4.)));
     scene.pop_layer();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_scene(&scene, [32, 32], [1.; 4], true)
-        .unwrap();
+    let pixels = render_on_white(&mut renderer, &scene, [32, 32], true);
     let pixel = |x: usize, y: usize| &pixels[(y * 32 + x) * 4..(y * 32 + x) * 4 + 4];
     assert!(
         pixel(12, 12)
@@ -377,14 +372,11 @@ fn frame_preflight_skips_resources_and_shader_failure_recovers() {
     let fixed =
         ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,1.,0.,1.);}")
             .unwrap();
-    let result = renderer
-        .render_scene(
-            &effect_scene(&mut text, fixed, id, &[]),
-            [16, 16],
-            [0.; 4],
-            true,
-        )
-        .unwrap();
+    let result = render_incremental(
+        &mut renderer,
+        &effect_scene(&mut text, fixed, id, &[]),
+        [16, 16],
+    );
     assert!(
         result
             .as_chunks::<4>()

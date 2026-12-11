@@ -1,3 +1,4 @@
+use crate::render_fixture::{render_full, render_on_white};
 use crate::scene_fixture::{clip_rect, fill_rect};
 use kurbo::{Affine, Rect, RoundedRect};
 use peniko::{Color, Fill};
@@ -101,9 +102,7 @@ fn nested_clip_keeps_the_existing_mask_path() {
     scene.pop_layer();
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    renderer
-        .render_scene(&scene, [128, 96], [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &scene, [128, 96]);
     assert_eq!(renderer.batch_stats().analytic_clip_draws, 0);
     assert!(renderer.raster_cache_stats()[0].0 > 0);
 }
@@ -166,10 +165,8 @@ fn translating_a_continuous_clip_reuses_its_raster() {
                 plico_renderer::style::CornerRadii::uniform(12.),
                 1.,
             );
-            let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-            let expected = reference
-                .render_scene(&original, size, [1.; 4], false)
-                .unwrap();
+            let actual = render_on_white(&mut renderer, &scene, size, true);
+            let expected = render_on_white(&mut reference, &original, size, false);
             assert!(actual == expected, "scale {scale}, left {left}");
             if left >= 0. {
                 assert_eq!(renderer.raster_cache_stats()[0].0, 1);
@@ -241,10 +238,8 @@ fn translating_a_continuous_border_reuses_its_raster() {
             };
             *transform = Affine::scale(scale);
             *shape = ring.into();
-            let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-            let expected = reference
-                .render_scene(&original, size, [1.; 4], false)
-                .unwrap();
+            let actual = render_on_white(&mut renderer, &scene, size, true);
+            let expected = render_on_white(&mut reference, &original, size, false);
             assert!(actual == expected, "scale {scale}, left {left}");
             if left >= 0. {
                 assert_eq!(renderer.raster_cache_stats()[0].0, 1);
@@ -274,9 +269,7 @@ fn rounded_clip_never_becomes_a_rectangular_occluder() {
     scene.pop_layer();
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_scene(&scene, [96, 72], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [96, 72]);
     assert_eq!(&pixels[..4], &[220, 30, 40, 255]);
     assert_eq!(renderer.batch_stats().occlusion_culled_draws, 0);
     assert_eq!(renderer.batch_stats().analytic_clip_draws, 1);
