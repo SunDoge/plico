@@ -9,9 +9,6 @@ use std::{collections::HashMap, hash::Hash, time::Duration};
 use serde::Deserialize;
 use slotmap::{SlotMap, new_key_type};
 
-#[cfg(test)]
-mod arena_profile;
-
 /// Opaque identifier for a runtime-owned scalar animation curve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ValueMotionId(u32);
@@ -1239,6 +1236,26 @@ mod tests {
 
     fn approx(left: f64, right: f64, epsilon: f64) {
         assert!((left - right).abs() <= epsilon, "{left} != {right}");
+    }
+
+    #[test]
+    fn bulk_retarget_reports_active_tracks_in_insertion_order() {
+        let duration = Duration::from_millis(200);
+        let frame = Duration::from_millis(8);
+        for tracks in [128, 2048, 8192] {
+            let mut arena = MotionArena::<43>::default();
+            let ids: Vec<_> = (0..tracks)
+                .map(|_| arena.insert_tween([0.; 43], [0.; 43], duration, Easing::EaseInOut))
+                .collect();
+            let mut dirty = Vec::new();
+            for target in [1., -1., 1.] {
+                for &id in &ids {
+                    arena.retarget_tween(id, [target; 43], duration, Easing::EaseInOut);
+                }
+                arena.advance_into(frame, &mut dirty);
+                assert_eq!(dirty, ids);
+            }
+        }
     }
 
     #[test]

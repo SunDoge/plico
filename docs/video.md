@@ -142,6 +142,8 @@ vectorize the scan, with early termination after the first nonopaque block.
 In four Release runs per version on the same CPU, 4K p50 went from
 1.53–1.57 ms to 0.86–0.88 ms and 1080p p50 from 161–162 µs to 153 µs.
 
+The timing probe is available at Git revision `7d578f9c`.
+
 ```sh
 cargo test --locked --release -p plico --lib profile_uncached_bitmap_opacity -- --ignored --nocapture
 ```

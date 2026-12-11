@@ -109,11 +109,7 @@ fn focus_update_keeps_local_geometry_and_filters_unexposed_nodes() {
 }
 
 #[test]
-#[ignore = "manual comparison of Linux accessibility update construction"]
-fn profile_relative_focus_update() {
-    use std::{hint::black_box, time::Instant};
-
-    const ROUNDS: usize = 1024;
+fn relative_focus_update_matches_full_update_in_a_large_tree() {
     let previous = SemanticSnapshot {
         nodes: (1..=1024)
             .map(|id| {
@@ -131,38 +127,19 @@ fn profile_relative_focus_update() {
     };
     let mut current = previous.clone();
     current.focus = Some(800);
-    let full = || {
-        let mut update = root_update_with_offset(
-            "Library".into(),
-            200.,
-            600.,
-            1.5,
-            [0., 0.],
-            false,
-            Some(&current),
-        );
-        make_relative(&mut update);
-        update
-    };
-    let incremental = || focus_only_update(&previous, &current).unwrap();
-    assert_eq!(full().focus, incremental().focus);
-    let mut durations = [Vec::with_capacity(ROUNDS), Vec::with_capacity(ROUNDS)];
-    for round in 0..ROUNDS {
-        for variant in [round % 2, 1 - round % 2] {
-            let start = Instant::now();
-            let update = if variant == 0 { full() } else { incremental() };
-            durations[variant].push(start.elapsed());
-            black_box(update);
-        }
-    }
-    durations
-        .iter_mut()
-        .for_each(|samples| samples.sort_unstable());
-    eprintln!(
-        "1,024 nodes, update construction p50 full={:.3?} focus={:.3?}",
-        durations[0][ROUNDS / 2],
-        durations[1][ROUNDS / 2]
+    let mut full = root_update_with_offset(
+        "Library".into(),
+        200.,
+        600.,
+        1.5,
+        [0., 0.],
+        false,
+        Some(&current),
     );
+    make_relative(&mut full);
+    let focus_only = focus_only_update(&previous, &current).unwrap();
+    assert_eq!(full.focus, focus_only.focus);
+    assert!(focus_only.nodes.is_empty());
 }
 
 #[test]

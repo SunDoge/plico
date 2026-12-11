@@ -170,27 +170,17 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "release benchmark"]
-    fn profile_uncached_bitmap_opacity() {
-        use std::{hint::black_box, time::Instant};
+    fn opaque_frames_can_reuse_their_pixel_buffers_at_video_sizes() {
         for (width, height) in [(1920, 1080), (3840, 2160)] {
             let mut pixels = [30, 120, 230, 255].repeat((width * height) as usize);
-            let mut samples = Vec::with_capacity(160);
-            for frame in 0..180 {
+            let allocation = pixels.as_ptr();
+            for alpha in [255, 1, 255] {
+                *pixels.last_mut().unwrap() = alpha;
                 let bitmap = Bitmap::from_rgba(width, height, pixels).unwrap();
-                let start = Instant::now();
-                assert!(black_box(&bitmap).opaque());
-                let elapsed = start.elapsed();
+                assert_eq!(bitmap.opaque(), alpha == 255);
                 pixels = bitmap.try_into_rgba().unwrap();
-                if frame >= 20 {
-                    samples.push(elapsed);
-                }
+                assert_eq!(pixels.as_ptr(), allocation);
             }
-            samples.sort_unstable();
-            eprintln!(
-                "{width}x{height} alpha scan p50 {:?}, p95 {:?}",
-                samples[80], samples[152]
-            );
         }
     }
 
