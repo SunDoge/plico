@@ -319,16 +319,14 @@ impl SheetPanel {
                     phys.detent_index = best_i;
                     phys.slide.target = self.tops[best_i];
                 }
-                phys.slide.spring.velocity = v;
-                phys.slide.spring.last_time = Some(now);
+                phys.slide.spring.start_settle(now, v);
                 EventResult::REBUILD
             }
             PointerPhase::Cancel if phys.slide.drag.pointer == Some(ev.properties.id) => {
                 phys.slide.drag.end();
                 let idx = phys.detent_index.min(self.tops.len() - 1);
                 phys.slide.target = self.tops[idx];
-                phys.slide.spring.velocity = 0.;
-                phys.slide.spring.last_time = Some(now);
+                phys.slide.spring.start_settle(now, 0.);
                 EventResult::REBUILD
             }
             _ => EventResult::IGNORED,

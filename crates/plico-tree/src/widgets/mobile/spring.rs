@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use plico_renderer::{PointerEvent, platform::event::PointerId};
+use plico_renderer::{PointerEvent, PointerType, platform::event::PointerId};
 
 use crate::EventResult;
 
@@ -20,6 +20,11 @@ impl DragSpring {
             position,
             ..Self::default()
         }
+    }
+
+    pub(super) fn start_settle(&mut self, now: Duration, velocity: f32) {
+        self.velocity = velocity;
+        self.last_time = Some(now);
     }
 
     pub(super) fn at_rest(&self, target: f32) -> bool {
@@ -79,7 +84,7 @@ impl AxisDrag {
         &mut self,
         event: &PointerEvent,
         now: Duration,
-        position: f32,
+        spring: &mut DragSpring,
         along: f32,
         dragging: bool,
     ) {
@@ -88,10 +93,41 @@ impl AxisDrag {
             dragging,
             locked: false,
             start: [event.position.x as f32, event.position.y as f32],
-            start_position: position,
+            start_position: spring.position,
             last_along: along,
             last_move: Some(now),
         };
+        spring.velocity = 0.;
+    }
+
+    pub(super) fn begin_horizontal(
+        &mut self,
+        event: &PointerEvent,
+        now: Duration,
+        spring: &mut DragSpring,
+        dragging: bool,
+    ) {
+        self.begin(event, now, spring, event.position.x as f32, dragging);
+    }
+
+    pub(super) fn track_horizontal(
+        &mut self,
+        event: &PointerEvent,
+        now: Duration,
+        spring: &mut DragSpring,
+        sign: f32,
+    ) -> Result<f32, EventResult> {
+        let x = event.position.x as f32;
+        let dx = x - self.start[0];
+        let dy = event.position.y as f32 - self.start[1];
+        let touch = event.properties.pointer_type == PointerType::Touch;
+        if let Some(result) = self.wait_for_horizontal(dx, dy, touch) {
+            return Err(result);
+        }
+        if let Some(velocity) = self.sample(now, x, sign) {
+            spring.velocity = velocity;
+        }
+        Ok(self.start_position + dx * sign)
     }
 
     pub(super) fn end(&mut self) -> bool {
@@ -103,23 +139,18 @@ impl AxisDrag {
     }
 
     /// Yield to vertical scrolling until this gesture locks to the horizontal axis.
-    pub(super) fn wait_for_horizontal(
-        &mut self,
-        dx: f32,
-        dy: f32,
-        touch: bool,
-        threshold: f32,
-    ) -> Option<EventResult> {
+    fn wait_for_horizontal(&mut self, dx: f32, dy: f32, touch: bool) -> Option<EventResult> {
+        const THRESHOLD: f32 = 6.;
         if self.locked {
             return None;
         }
         let dx = dx.abs();
         let dy = dy.abs();
-        if dy > threshold && dy > dx {
+        if dy > THRESHOLD && dy > dx {
             self.end();
             return Some(EventResult::IGNORED);
         }
-        if dx >= threshold || (touch && dx > dy && dx > 2.) {
+        if dx >= THRESHOLD || (touch && dx > dy && dx > 2.) {
             self.locked = true;
             self.dragging = true;
             None

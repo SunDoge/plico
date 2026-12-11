@@ -18,8 +18,6 @@ use crate::{
     Scene, Size, Ui, Widget, WidgetSpec,
 };
 
-const DRAG_THRESHOLD: f32 = 6.;
-
 struct PagerPhysics {
     /// Current horizontal offset in pixels (negative for later pages: `-index * width`).
     spring: DragSpring,
@@ -227,14 +225,12 @@ impl Widget for PagerWidget {
         if ev.button != Some(PointerButton::Primary) && !is_touch {
             return;
         }
-        let mut phys = self.physics.borrow_mut();
+        let phys = &mut *self.physics.borrow_mut();
         if phys.drag.dragging {
             return;
         }
-        let position = phys.spring.position;
         phys.drag
-            .begin(ev, cx.now(), position, ev.position.x as f32, false);
-        phys.spring.velocity = 0.;
+            .begin_horizontal(ev, cx.now(), &mut phys.spring, false);
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -243,33 +239,20 @@ impl Widget for PagerWidget {
         };
         let is_touch = ev.properties.pointer_type == PointerType::Touch;
         let now = cx.now();
-        let mut phys = self.physics.borrow_mut();
+        let phys = &mut *self.physics.borrow_mut();
         let width = phys.last_width.max(1.);
         let min_offset = -((self.count.saturating_sub(1)) as f32) * width;
         match ev.phase {
             PointerPhase::Down if ev.button == Some(PointerButton::Primary) || is_touch => {
-                let position = phys.spring.position;
-                phys.drag
-                    .begin(ev, now, position, ev.position.x as f32, true);
-                phys.spring.velocity = 0.;
+                phys.drag.begin_horizontal(ev, now, &mut phys.spring, true);
                 EventResult::HANDLED
             }
             PointerPhase::Move if phys.drag.pointer == Some(ev.properties.id) => {
-                let x = ev.position.x as f32;
-                let y = ev.position.y as f32;
-                let dx = x - phys.drag.start[0];
-                let dy = y - phys.drag.start[1];
-                if let Some(result) =
-                    phys.drag
-                        .wait_for_horizontal(dx, dy, is_touch, DRAG_THRESHOLD)
-                {
-                    return result;
-                }
-                if let Some(velocity) = phys.drag.sample(now, x, 1.) {
-                    phys.spring.velocity = velocity;
-                }
-                phys.spring.position =
-                    elastic(phys.drag.start_position + dx, min_offset, 0., width);
+                let offset = match phys.drag.track_horizontal(ev, now, &mut phys.spring, 1.) {
+                    Ok(offset) => offset,
+                    Err(result) => return result,
+                };
+                phys.spring.position = elastic(offset, min_offset, 0., width);
                 EventResult::REBUILD
             }
             PointerPhase::Up if phys.drag.pointer == Some(ev.properties.id) => {
@@ -286,14 +269,12 @@ impl Widget for PagerWidget {
                 ) as usize;
                 phys.target_page = desired;
                 phys.pending_page = Some(desired);
-                phys.spring.velocity = v;
-                phys.spring.last_time = Some(now);
+                phys.spring.start_settle(now, v);
                 EventResult::REBUILD
             }
             PointerPhase::Cancel if phys.drag.pointer == Some(ev.properties.id) => {
                 phys.drag.end();
-                phys.spring.velocity = 0.;
-                phys.spring.last_time = Some(now);
+                phys.spring.start_settle(now, 0.);
                 EventResult::REBUILD
             }
             _ => EventResult::IGNORED,

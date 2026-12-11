@@ -238,8 +238,7 @@ impl SlideState {
         dragging: bool,
     ) {
         self.drag
-            .begin(event, now, self.spring.position, along, dragging);
-        self.spring.velocity = 0.;
+            .begin(event, now, &mut self.spring, along, dragging);
     }
 
     pub(super) fn step(&mut self, spring: [f32; 2], now: Duration, reduce_motion: bool) -> bool {

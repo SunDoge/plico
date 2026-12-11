@@ -18,7 +18,6 @@ use crate::{
 };
 
 const ACTION_WIDTH: f32 = 80.;
-const DRAG_THRESHOLD: f32 = 6.;
 
 /// Controlled swipe state that can be retained across unmounts and closed programmatically.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -279,14 +278,12 @@ impl Widget for SwipeFaceWidget {
         if ev.button != Some(PointerButton::Primary) && !is_touch {
             return;
         }
-        let mut phys = self.physics.borrow_mut();
+        let phys = &mut *self.physics.borrow_mut();
         if phys.drag.pointer.is_some() {
             return;
         }
-        let position = phys.spring.position;
         phys.drag
-            .begin(ev, cx.now(), position, ev.position.x as f32, false);
-        phys.spring.velocity = 0.;
+            .begin_horizontal(ev, cx.now(), &mut phys.spring, false);
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -295,38 +292,21 @@ impl Widget for SwipeFaceWidget {
         };
         let is_touch = ev.properties.pointer_type == PointerType::Touch;
         let now = cx.now();
-        let mut phys = self.physics.borrow_mut();
+        let phys = &mut *self.physics.borrow_mut();
         match ev.phase {
             PointerPhase::Down if ev.button == Some(PointerButton::Primary) || is_touch => {
                 if phys.drag.pointer.is_some() {
                     return EventResult::IGNORED;
                 }
-                let position = phys.spring.position;
-                phys.drag
-                    .begin(ev, now, position, ev.position.x as f32, false);
-                phys.spring.velocity = 0.;
+                phys.drag.begin_horizontal(ev, now, &mut phys.spring, false);
                 EventResult::HANDLED
             }
             PointerPhase::Move if phys.drag.pointer == Some(ev.properties.id) => {
-                let x = ev.position.x as f32;
-                let y = ev.position.y as f32;
-                let dx = x - phys.drag.start[0];
-                let dy = y - phys.drag.start[1];
-                if let Some(result) =
-                    phys.drag
-                        .wait_for_horizontal(dx, dy, is_touch, DRAG_THRESHOLD)
-                {
-                    return result;
-                }
-                if let Some(velocity) = phys.drag.sample(now, x, 1.) {
-                    phys.spring.velocity = velocity;
-                }
-                phys.spring.position = elastic(
-                    phys.drag.start_position + dx,
-                    self.min_x,
-                    self.max_x,
-                    phys.width,
-                );
+                let offset = match phys.drag.track_horizontal(ev, now, &mut phys.spring, 1.) {
+                    Ok(offset) => offset,
+                    Err(result) => return result,
+                };
+                phys.spring.position = elastic(offset, self.min_x, self.max_x, phys.width);
                 EventResult::REBUILD
             }
             PointerPhase::Up if phys.drag.pointer == Some(ev.properties.id) => {
@@ -348,16 +328,14 @@ impl Widget for SwipeFaceWidget {
                 }
                 phys.target = best;
                 phys.pending_target = Some(best);
-                phys.spring.velocity = v;
-                phys.spring.last_time = Some(now);
+                phys.spring.start_settle(now, v);
                 EventResult::REBUILD
             }
             PointerPhase::Cancel if phys.drag.pointer == Some(ev.properties.id) => {
                 phys.drag.end();
                 phys.target = phys.drag.start_position;
                 phys.pending_target = Some(phys.drag.start_position);
-                phys.spring.velocity = 0.;
-                phys.spring.last_time = Some(now);
+                phys.spring.start_settle(now, 0.);
                 EventResult::REBUILD
             }
             _ => EventResult::IGNORED,

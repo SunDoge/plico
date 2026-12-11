@@ -15,7 +15,6 @@ use crate::widgets::column;
 use crate::{EventCx, EventResult, Size, Ui, Widget};
 
 const DEFAULT_WIDTH: f32 = 300.;
-const DRAG_THRESHOLD: f32 = 6.;
 
 /// Slide a modal navigation panel in from either edge.
 #[rustfmt::skip]
@@ -115,9 +114,11 @@ impl DrawerPanel {
         cx: &mut EventCx<'_>,
         event: &plico_renderer::PointerEvent,
     ) {
-        let mut physics = self.physics.borrow_mut();
+        let physics = &mut *self.physics.borrow_mut();
         if !physics.drag.dragging {
-            physics.begin_drag(event, cx.now(), event.position.x as f32, false);
+            physics
+                .drag
+                .begin_horizontal(event, cx.now(), &mut physics.spring, false);
         }
     }
 
@@ -133,27 +134,18 @@ impl DrawerPanel {
         let is_touch = ev.properties.pointer_type == PointerType::Touch;
         let now = cx.now();
         let sign = if self.end { 1. } else { -1. };
-        let mut phys = self.physics.borrow_mut();
+        let phys = &mut *self.physics.borrow_mut();
         match ev.phase {
             PointerPhase::Down if ev.button == Some(PointerButton::Primary) || is_touch => {
-                phys.begin_drag(ev, now, ev.position.x as f32, true);
+                phys.drag.begin_horizontal(ev, now, &mut phys.spring, true);
                 EventResult::HANDLED
             }
             PointerPhase::Move if phys.drag.pointer == Some(ev.properties.id) => {
-                let x = ev.position.x as f32;
-                let y = ev.position.y as f32;
-                let dx = x - phys.drag.start[0];
-                let dy = y - phys.drag.start[1];
-                if let Some(result) =
-                    phys.drag
-                        .wait_for_horizontal(dx, dy, is_touch, DRAG_THRESHOLD)
-                {
-                    return result;
-                }
-                if let Some(velocity) = phys.drag.sample(now, x, sign) {
-                    phys.spring.velocity = velocity;
-                }
-                phys.spring.position = (phys.drag.start_position + dx * sign).clamp(0., width);
+                let offset = match phys.drag.track_horizontal(ev, now, &mut phys.spring, sign) {
+                    Ok(offset) => offset,
+                    Err(result) => return result,
+                };
+                phys.spring.position = offset.clamp(0., width);
                 EventResult::REBUILD
             }
             PointerPhase::Up if phys.drag.pointer == Some(ev.properties.id) => {
@@ -171,15 +163,13 @@ impl DrawerPanel {
                 } else {
                     phys.target = 0.;
                 }
-                phys.spring.velocity = v;
-                phys.spring.last_time = Some(now);
+                phys.spring.start_settle(now, v);
                 EventResult::REBUILD
             }
             PointerPhase::Cancel if phys.drag.pointer == Some(ev.properties.id) => {
                 phys.drag.end();
                 phys.target = 0.;
-                phys.spring.velocity = 0.;
-                phys.spring.last_time = Some(now);
+                phys.spring.start_settle(now, 0.);
                 EventResult::REBUILD
             }
             _ => EventResult::IGNORED,
