@@ -33,11 +33,10 @@ use plico_renderer::platform::window_lifecycle::{
     WindowCapabilities, WindowEffect, WindowIntent, WindowLifecycle, WindowPresence,
 };
 use plico_renderer::source::{
-    AppLifecycleEvent, ClipboardRequest, EventResponse, FileDropEvent, FileDropPhase, FrameSource,
-    FrameStats, GestureEvent, ImeEvent, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
-    PointerEvent, PointerId, PointerPhase, PointerProperties, PointerType, SemanticAction,
-    SemanticRole, UiEvent, WakeCallback, WheelDeltaMode, WheelEvent, WindowCommand, WindowMetrics,
-    WindowOptions,
+    AppLifecycleEvent, ClipboardRequest, EventResponse, FrameSource, FrameStats, GestureEvent,
+    ImeEvent, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerId,
+    PointerPhase, PointerProperties, PointerType, SemanticAction, SemanticRole, UiEvent,
+    WakeCallback, WheelDeltaMode, WheelEvent, WindowCommand, WindowMetrics, WindowOptions,
 };
 use plico_renderer::{NativeDragRequest, style::CursorStyle};
 
@@ -91,12 +90,6 @@ type ModalEffectFuture = Pin<Box<dyn Future<Output = crate::EffectCompletion>>>;
 
 slotmap::new_key_type! {
     struct WindowSlotKey;
-}
-
-/// Convert a `file://` URI (as delivered by winit's uri-list data transfer)
-/// into a native path, percent-decoding escapes. Non-file URIs are dropped.
-fn file_uri_path(uri: &str) -> Option<std::path::PathBuf> {
-    url::Url::parse(uri).ok()?.to_file_path().ok()
 }
 
 struct PendingWindowEffect {

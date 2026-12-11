@@ -386,17 +386,16 @@ Gallery 的 **Build table** 可切换单元格选择、表内重排和拖到接�
 按 Escape 取消时不会产生释放坐标。拖到滚动区边缘时，滚动会更新指针下的目标。
 Gallery 的 **Drag and drop** 展示普通控件之间的拖放。
 
-Tree 桌面组件可以用 `native_drop_target(formats, actions).show(ui, |ui, response| { … })` 接收系统拖入的纯文本、URI 列表、HTML 或 PNG。`response.over` 是当前悬停的拖放提议，`response.dropped` 交付本次声明收到的内容。HTML 以字符串交付，PNG 保留编码后的字节。旧 immediate API 的入口是 `cx.native_drop(formats, actions)`。
+Tree 桌面组件可以用 `native_drop_target(formats, actions).show(ui, |ui, response| { … })` 接收系统拖入的纯文本、URI 列表、HTML 或 PNG。`response.over` 是当前悬停的拖放提议，`response.dropped` 交付本次声明收到的内容。HTML 以字符串交付，PNG 保留编码后的字节。
 `over` 提供格式和系统建议的操作。宿主在释放后读取匹配的表示，按接收方的
 格式顺序一次交付给接收控件。分段读取会等待后续数据，任一格式读取失败会放弃整次交付。
 释放时，系统报告的操作必须被目标接受，运行时从内向外寻找匹配的控件。
 组件可声明允许 Copy、Move 和 Link，操作列表为空时默认接受 Copy，
-实际可用的操作由平台和拖动源协商。已有的窗口级文件事件仍提供从文件 URI
-解析的本地路径。Gallery 同一面板内可测试从其他应用拖入。
+实际可用的操作由平台和拖动源协商。接收文件时，控件声明 `DropFormat::UriList`，
+从 `DropData::Uris` 读取文件 URI。Gallery 同一面板内可测试从其他应用拖入。
 
 Tree 用 `drag_area(label).native_drag(data, options).show(ui, |ui, response| { … })`
 发起系统拖放。指针移动四个逻辑像素后从 `transfer::Data` 建立一次传输快照。
-旧 immediate API 提供 `cx.native_drag(data, actions)` 和 `native_drag_from`。
 操作列表为空时使用 Copy。宿主按目标请求编码所提供的格式，默认从最近提交的画面裁出控件作为拖动预览。
 要指定图片，可传入
 `NativeDragOptions { preview: Some(&image), ..Default::default() }`。

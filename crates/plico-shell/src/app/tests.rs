@@ -634,17 +634,6 @@ fn focus_loss_cancels_pressed_pointers_and_resets_physical_modifiers() {
 }
 
 #[test]
-fn file_uris_preserve_unicode_and_reject_non_file_resources() {
-    let path = std::env::temp_dir().join("工作区 with spaces.txt");
-    let uri = url::Url::from_file_path(&path).unwrap();
-    assert_eq!(file_uri_path(uri.as_str()), Some(path));
-    assert!(file_uri_path("https://example.com/file").is_none());
-    // Windows supports file://server/share as a native UNC path.
-    #[cfg(not(target_os = "windows"))]
-    assert!(file_uri_path("file://localhost.evil/tmp/file").is_none());
-}
-
-#[test]
 fn skipped_present_keeps_animation_paced_without_polling() {
     let now = Instant::now();
     let deadline = now + std::time::Duration::from_millis(8);

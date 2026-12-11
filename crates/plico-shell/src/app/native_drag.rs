@@ -8,8 +8,8 @@ mod source;
 use super::*;
 use formats::{drop_format, format_hint, outgoing_transfer, read_representation};
 use plico_renderer::{
-    DropAcceptance, DropAction, DropData, DropFormat, NativeDragEvent, NativeDragOffer,
-    NativeDragOutcome, NativeDrop,
+    DropAction, DropData, DropFormat, NativeDragEvent, NativeDragOffer, NativeDragOutcome,
+    NativeDrop,
 };
 use read::{DropRead, PendingDrop};
 pub(super) use source::{OutgoingDrag, OutgoingResult};
@@ -71,7 +71,7 @@ impl App {
             formats,
             proposed_action: None,
         };
-        self.incoming_drag_hover(event_loop, id, &offer, FileDropPhase::Entered);
+        self.incoming_drag_hover(event_loop, id, offer.clone());
         self.incoming_drags.insert(
             id,
             IncomingDrag {
@@ -99,24 +99,19 @@ impl App {
         drag.offer.position = Some(position);
         drag.offer.proposed_action = action.and_then(core_action);
         let offer = drag.offer.clone();
-        self.incoming_drag_hover(event_loop, id, &offer, FileDropPhase::Moved);
+        self.incoming_drag_hover(event_loop, id, offer);
     }
 
     fn incoming_drag_hover(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
         id: DataTransferId,
-        offer: &NativeDragOffer,
-        phase: FileDropPhase,
+        offer: NativeDragOffer,
     ) {
-        let response =
-            self.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Hover(offer.clone())));
-        let acceptance = Self::with_file_fallback(response.native_drop, offer);
+        let response = self.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Hover(offer)));
+        let acceptance = response.native_drop.unwrap_or_default();
         let actions = self.supported_native_actions(&acceptance.actions);
         let _ = event_loop.set_valid_dnd_actions(id, &actions);
-        if offer.formats.contains(&DropFormat::UriList) {
-            self.legacy_file_phase(phase, offer.position, Vec::new());
-        }
     }
 
     fn drag_window_handle(&self) -> Option<RawWindowHandle> {
@@ -140,22 +135,6 @@ impl App {
             .collect()
     }
 
-    fn with_file_fallback(
-        acceptance: Option<DropAcceptance>,
-        offer: &NativeDragOffer,
-    ) -> DropAcceptance {
-        acceptance.unwrap_or_else(|| {
-            if offer.formats.contains(&DropFormat::UriList) {
-                DropAcceptance {
-                    formats: vec![DropFormat::UriList],
-                    actions: vec![DropAction::Copy],
-                }
-            } else {
-                DropAcceptance::default()
-            }
-        })
-    }
-
     pub(super) fn incoming_drag_left(&mut self, id: DataTransferId) {
         self.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Leave(id.into_raw())));
         if self
@@ -166,11 +145,7 @@ impl App {
             // A platform can close its drag feedback before the asynchronous reads finish.
             return;
         }
-        if let Some(drag) = self.incoming_drags.remove(&id)
-            && drag.offer.formats.contains(&DropFormat::UriList)
-        {
-            self.legacy_file_phase(FileDropPhase::Left, drag.offer.position, Vec::new());
-        }
+        self.incoming_drags.remove(&id);
     }
 
     pub(super) fn incoming_drag_dropped(
@@ -188,10 +163,9 @@ impl App {
         };
         drag.offer.proposed_action = action.and_then(core_action);
         let offer = drag.offer.clone();
-        let response = self.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::RequestDrop(
-            offer.clone(),
-        )));
-        let acceptance = Self::with_file_fallback(response.native_drop, &offer);
+        let response =
+            self.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::RequestDrop(offer)));
+        let acceptance = response.native_drop.unwrap_or_default();
         let actions = self.supported_native_actions(&acceptance.actions);
         let mut reads = Vec::new();
         if !actions.is_empty() && action.is_none_or(|action| actions.contains(&action)) {
@@ -243,37 +217,10 @@ impl App {
         else {
             return;
         };
-        let drag = self
-            .incoming_drags
-            .remove(&id)
-            .expect("completed native transfer");
-        let paths = drop.data.iter().find_map(|data| match data {
-            DropData::Uris(uris) => {
-                Some(uris.iter().filter_map(|uri| file_uri_path(uri)).collect())
-            }
-            _ => None,
-        });
+        self.incoming_drags.remove(&id);
         self.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Drop {
             id: id.into_raw(),
             drop: (!drop.data.is_empty()).then_some(drop),
-        }));
-        if let Some(paths) = paths {
-            self.legacy_file_phase(FileDropPhase::Dropped, drag.offer.position, paths);
-        } else if drag.offer.formats.contains(&DropFormat::UriList) {
-            self.legacy_file_phase(FileDropPhase::Left, drag.offer.position, Vec::new());
-        }
-    }
-
-    fn legacy_file_phase(
-        &mut self,
-        phase: FileDropPhase,
-        position: Option<[f64; 2]>,
-        paths: Vec<std::path::PathBuf>,
-    ) {
-        self.dispatch_event(UiEvent::FileDrop(FileDropEvent {
-            phase,
-            position: position.map(|[x, y]| Point { x, y }),
-            paths,
         }));
     }
 }
@@ -359,25 +306,6 @@ mod tests {
                 data: vec![text, uris],
                 action: Some(DropAction::Copy)
             }
-        );
-    }
-
-    #[test]
-    fn explicit_rejection_does_not_enable_legacy_window_file_acceptance() {
-        let offer = NativeDragOffer {
-            id: 1,
-            position: None,
-            formats: vec![DropFormat::UriList],
-            proposed_action: None,
-        };
-        assert!(
-            App::with_file_fallback(Some(DropAcceptance::default()), &offer)
-                .formats
-                .is_empty()
-        );
-        assert_eq!(
-            App::with_file_fallback(None, &offer).formats,
-            [DropFormat::UriList]
         );
     }
 }
