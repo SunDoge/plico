@@ -3334,16 +3334,15 @@ mod storage_profile {
     }
 
     #[test]
-    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
-    fn profile_retained_backdrop_planning() {
+    #[ignore = "requires a working wgpu adapter"]
+    fn retained_backdrop_plan_skips_unchanged_frames() {
         use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext};
-        use std::time::Instant;
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let size = [512, 384];
         let mut scene = Scene::new();
-        for i in 0..32_768 {
-            let x = f64::from(i % 256);
-            let y = f64::from(i / 256);
+        for i in 0..256 {
+            let x = f64::from(i % 32);
+            let y = f64::from(i / 32);
             scene.fill(
                 peniko::Fill::NonZero,
                 Affine::IDENTITY,
@@ -3362,59 +3361,27 @@ mod storage_profile {
         paint.draw_shader_effect(ShaderEffectId::new(), source, 0., [].into());
         scene.append_scene(paint.finish(), Affine::translate((384., 280.)));
         let prepared = renderer.prepare_scene(&scene, size).unwrap();
-        assert_eq!(prepared.flattened.len(), 32_769);
+        assert_eq!(prepared.flattened.len(), 257);
         assert!(
             renderer
                 .scene_regions(&prepared, size, [1.; 4], true)
                 .is_none()
         );
-        let mut times = Vec::new();
-        for frame in 0..144 {
-            let start = Instant::now();
-            let regions = renderer
+        assert!(
+            renderer
                 .scene_regions(&prepared, size, [1.; 4], true)
-                .unwrap();
-            let elapsed = start.elapsed();
-            assert!(regions.is_empty());
-            if frame >= 24 {
-                times.push(elapsed);
-            }
-        }
-        times.sort_unstable();
-        eprintln!(
-            "32768 fills + backdrop: plan p50={:?}, p95={:?}",
-            times[60], times[114]
+                .unwrap()
+                .is_empty()
         );
-        let mut old_path = Vec::new();
-        let mut fast_path = Vec::new();
-        for frame in 0..144 {
-            for fast in [frame % 2 == 0, frame % 2 != 0] {
-                let frame_state = PreparedFrame {
-                    prepared: prepared.clone(),
-                    size,
-                    background: [1.; 4],
-                };
-                let start = Instant::now();
-                if fast {
-                    assert!(renderer.skip_unchanged_prepared_frame(&frame_state, true));
-                } else {
-                    assert!(renderer.prepared_frame_unchanged(&frame_state, true));
-                    assert!(renderer.plan_prepared_frame(frame_state, true).unchanged());
-                }
-                let elapsed = start.elapsed();
-                if frame >= 24 {
-                    let series = if fast { &mut fast_path } else { &mut old_path };
-                    series.push(elapsed);
-                }
-                assert_eq!(renderer.scene_damage_coverage(size), 0.);
-            }
-        }
-        old_path.sort_unstable();
-        fast_path.sort_unstable();
-        eprintln!(
-            "window unchanged check + plan p50={:?}, fast p50={:?}",
-            old_path[60], fast_path[60],
-        );
+        let frame = PreparedFrame {
+            prepared,
+            size,
+            background: [1.; 4],
+        };
+        assert!(renderer.prepared_frame_unchanged(&frame, true));
+        assert!(renderer.skip_unchanged_prepared_frame(&frame, true));
+        assert!(renderer.plan_prepared_frame(frame, true).unchanged());
+        assert_eq!(renderer.scene_damage_coverage(size), 0.);
     }
 
     #[test]

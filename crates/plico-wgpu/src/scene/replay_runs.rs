@@ -158,44 +158,4 @@ mod tests {
             .unwrap();
         assert_eq!(actual, expected);
     }
-
-    #[test]
-    #[ignore = "manual CPU scene preparation measurement with a wgpu adapter"]
-    fn profile_replay_run_lookup() {
-        use std::{hint::black_box, time::Instant};
-
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        for count in [8, 128, 1024] {
-            let fragments: Vec<_> = (0..count)
-                .map(|index| fragment(index, Color::BLACK))
-                .collect();
-            for reordered in [false, true] {
-                let frames = [
-                    frame(fragments.iter().cloned(), 0.),
-                    if reordered {
-                        frame(fragments.iter().rev().cloned(), 1.)
-                    } else {
-                        frame(fragments.iter().cloned(), 1.)
-                    },
-                ];
-                let mut sample = || {
-                    let start = Instant::now();
-                    for scene in frames.iter().cycle().take(32) {
-                        let prepared = renderer.prepare_scene(black_box(scene), SIZE).unwrap();
-                        assert_eq!(black_box(prepared.replay_runs.len()), count);
-                    }
-                    start.elapsed().as_secs_f64() * 1e6 / 32.
-                };
-                for _ in 0..8 {
-                    sample();
-                }
-                let mut samples: Vec<_> = (0..49).map(|_| sample()).collect();
-                samples.sort_by(f64::total_cmp);
-                eprintln!(
-                    "runs={count} reordered={reordered} prepare us p50={:.3} p95={:.3}",
-                    samples[24], samples[46],
-                );
-            }
-        }
-    }
 }
