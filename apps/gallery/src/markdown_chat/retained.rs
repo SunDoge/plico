@@ -27,8 +27,9 @@ impl Chat {
                 && self.follow
         }).inner;
         divider().show(ui);
-        scroll().aria_label("Reply").height(0.).min_height(0.).grow(1.).padding(16.).padding_right(24.).gap(20.)
-            .radius(14.).background(Color::Surface).track_offset().show_with_viewport(ui, |ui, _, _, moved_back| {
+        scroll().aria_label("Reply").width_full().height(0.).min_height(0.).grow(1.).padding(16.).padding_right(24.)
+            .gap(20.).radius(14.).background(Color::Surface).track_offset()
+            .show_with_viewport(ui, |ui, _, _, moved_back| {
             if self.follow && !resume_follow && moved_back {
                 self.follow = false;
                 ui.request_rebuild();
@@ -37,7 +38,7 @@ impl Chat {
                 text("YOU").font_size(10.).weight(700).color(Color::Muted).show(ui);
                 text("What makes a streaming interface feel good?").font_size(16.).show(ui);
             });
-            column().gap(12.).padding(4.).show(ui, |ui| {
+            column().width_full().gap(12.).padding(4.).show(ui, |ui| {
                 row().gap(8.).align(Align::Center).show(ui, |ui| {
                     icon(&crate::icons::SPARKLES).size(18., 18.).show(ui);
                     text("PLICO").font_size(11.).weight(700).color(Color::Muted).show(ui);
