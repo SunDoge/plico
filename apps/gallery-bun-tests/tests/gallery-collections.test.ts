@@ -10,6 +10,9 @@ test("the Gallery table keeps project selections through sorting, filtering and 
   const accessible = target("checkbox", "Accessibility");
   const selectVisible = target("checkbox", "Select visible");
   ui.click(table);
+  const ownerHeader = ui.control(button("Owner")).bounds.left;
+  const ownerCell = ui.controls("label").find(control => control.label === "Mina");
+  expect(Math.abs(ownerHeader - ownerCell!.bounds.left)).toBeLessThan(0.5);
   const routerId = ui.control(router).id;
   expect(ui.control(router).bounds.top).toBeLessThan(ui.control(accessible).bounds.top);
 
@@ -34,8 +37,12 @@ test("the Gallery table keeps project selections through sorting, filtering and 
   expect(ui.hasText("2 selected")).toBe(true);
 
   ui.click(target("treeitem", "Workspace"));
-  ui.click(table);
+  ui.key("BrowserBack");
   expect(ui.control(filter).value).toBe("Arun");
+  ui.click(button("Clear filter"));
+  ui.focus(filter);
+  ui.typeText("does not exist");
+  expect(ui.hasText("No matching projects")).toBe(true);
   ui.click(button("Clear filter"));
   expect(ui.control(router).checked).toBe("on");
   ui.click(button("Clear selection"));
@@ -70,4 +77,19 @@ test("the Gallery tree keeps selection when a folder is collapsed and never sele
   ui.click(tree);
   expect(ui.control(button("Plico")).expanded).toBe(false);
   expect(ui.hasText("plico-renderer")).toBe(true);
+
+  ui.click(button("Expand all"));
+  ui.click(button("Collapse apps"));
+  ui.focus(button("Expand apps"));
+  ui.key("Enter");
+  ui.click(button("gallery"));
+  ui.click(button("Background worker"));
+  const expectIndependentSelections = () => {
+    expect(ui.control(button("gallery")).selected).toBe(true);
+    expect(ui.control(button("Background worker")).selected).toBe(true);
+  };
+  expectIndependentSelections();
+  ui.click(target("treeitem", "Layout"));
+  ui.key("BrowserBack");
+  expectIndependentSelections();
 });

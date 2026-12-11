@@ -1,5 +1,9 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
+#[path = "support/render_fixture.rs"]
+mod render_fixture;
+use render_fixture::{render_full, render_incremental};
+
 #[path = "support/image_fixture.rs"]
 mod image_fixture;
 #[path = "support/scene_fixture.rs"]
@@ -38,9 +42,7 @@ fn subpixel_gaussian_keeps_rgba8_coverage_and_skips_filter_dispatches() {
         scene.pop_layer();
         scene
     };
-    let expected = renderer
-        .render_scene(&scene_with_filter(None), [48, 40], [0.; 4], false)
-        .unwrap();
+    let expected = render_full(&mut renderer, &scene_with_filter(None), [48, 40]);
     for sigma in [0.25, 0.2685] {
         for edge in [
             BlurEdge::Transparent,
@@ -131,8 +133,8 @@ fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
             [x, 48.75, x + 24., 69.25],
         );
         scene.pop_layer();
-        let actual = partial.render_scene(&scene, size, [0.; 4], true).unwrap();
-        let expected = full.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let actual = render_incremental(&mut partial, &scene, size);
+        let expected = render_full(&mut full, &scene, size);
         assert_eq!(actual, expected, "frame {index}");
         if index > 0 {
             let coverage = partial.scene_damage_coverage(size);
@@ -181,9 +183,7 @@ fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
     );
     scene.pop_layer();
     scene.pop_layer();
-    let pixels = renderer
-        .render_scene(&scene, [64, 32], [0.; 4], true)
-        .unwrap();
+    let pixels = render_incremental(&mut renderer, &scene, [64, 32]);
     let pixel = |x: usize| &pixels[(16 * 64 + x) * 4..(16 * 64 + x) * 4 + 4];
     let red = pixel(4);
     assert!((127..=128).contains(&red[3]));
@@ -261,16 +261,13 @@ fn isolated_groups_preserve_native_text_masks_images_and_damage() {
             PaintColor::from_rgba8(0, 200, 100, 255),
             [0., 0., 8., 8.],
         );
-        let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let actual = render_incremental(&mut renderer, &scene, size);
         assert_eq!(
             actual,
-            full.render_scene(&scene, size, [0.; 4], false).unwrap(),
+            render_full(&mut full, &scene, size),
             "layer damage mismatch frame={frame}"
         );
-        assert_eq!(
-            renderer.render_scene(&scene, size, [0.; 4], true).unwrap(),
-            actual
-        );
+        assert_eq!(render_incremental(&mut renderer, &scene, size), actual);
         assert_eq!(
             &actual[(4 * size[0] as usize + 4) * 4..(4 * size[0] as usize + 4) * 4 + 4],
             [0, 200, 100, 255]
@@ -308,19 +305,12 @@ fn layer_depth_limit_rejects_unbounded_recursion_and_recovers() {
         renderer.prepare_scene(&make(17), [1, 1]),
         Err(Error::Unsupported { .. })
     ));
-    let actual = renderer
-        .render_scene(&make(16), [1, 1], [0.; 4], true)
-        .unwrap();
+    let actual = render_incremental(&mut renderer, &make(16), [1, 1]);
     assert_eq!(actual, [20, 40, 60, 255]);
     let mut unclosed = make(1);
     unclosed.commands.pop();
     assert!(renderer.prepare_scene(&unclosed, [1, 1]).is_err());
-    assert_eq!(
-        renderer
-            .render_scene(&make(0), [1, 1], [0.; 4], true)
-            .unwrap(),
-        actual
-    );
+    assert_eq!(render_incremental(&mut renderer, &make(0), [1, 1]), actual);
 }
 
 #[test]
@@ -550,9 +540,7 @@ fn pool_eviction_keeps_current_frame_layers_distinct_and_alive() {
         scene.pop_layer();
     }
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_scene(&scene, [224, 2], [0.; 4], true)
-        .unwrap();
+    let pixels = render_incremental(&mut renderer, &scene, [224, 2]);
     for x in 0..204_usize {
         let pixel = &pixels[x * 4..x * 4 + 4];
         assert_eq!(&pixel[..3], [(x % 120) as u8, 40, 100]);
@@ -626,10 +614,8 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
                 .unwrap();
             }
             let compilations = partial.pipeline_compilations();
-            let actual = partial
-                .render_scene(&scene, [64, 32], [0.; 4], true)
-                .unwrap();
-            let expected = full.render_scene(&scene, [64, 32], [0.; 4], false).unwrap();
+            let actual = render_incremental(&mut partial, &scene, [64, 32]);
+            let expected = render_full(&mut full, &scene, [64, 32]);
             assert_eq!(actual, expected, "{compose:?} frame {frame}");
             if frame == 2 && compose != peniko::Compose::SrcOver {
                 assert!(
@@ -742,18 +728,14 @@ fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
     source
         .render_frame(&mut scene, &mut text, (800, 600), 1.)
         .unwrap();
-    renderer
-        .render_scene(&scene, [800, 600], [0.; 4], true)
-        .unwrap();
+    render_incremental(&mut renderer, &scene, [800, 600]);
     for step in 0..80 {
         clock.advance(Duration::from_millis(30)).unwrap();
         source.update(|view| view.dark = step % 2 == 0);
         source
             .render_frame(&mut scene, &mut text, (800, 600), 1.)
             .unwrap();
-        renderer
-            .render_scene(&scene, [800, 600], [0.; 4], true)
-            .unwrap();
+        render_incremental(&mut renderer, &scene, [800, 600]);
         assert!(source.has_anim());
         assert!(
             renderer.layer_frame_bytes() <= 800 * 600 * 4 * 2,
@@ -765,9 +747,7 @@ fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
     source
         .render_frame(&mut scene, &mut text, (800, 600), 1.)
         .unwrap();
-    let settled = renderer
-        .render_scene(&scene, [800, 600], [0.; 4], true)
-        .unwrap();
+    let settled = render_incremental(&mut renderer, &scene, [800, 600]);
     assert!(!source.has_anim());
     let mut direct = TreeSource::new(Demo {
         dark: source.view().dark,
@@ -775,12 +755,7 @@ fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
     direct
         .render_frame(&mut scene, &mut text, (800, 600), 1.)
         .unwrap();
-    assert_eq!(
-        settled,
-        renderer
-            .render_scene(&scene, [800, 600], [0.; 4], false)
-            .unwrap()
-    );
+    assert_eq!(settled, render_full(&mut renderer, &scene, [800, 600]));
 }
 
 #[test]

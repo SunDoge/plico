@@ -138,11 +138,12 @@ encode CPU 的中位数由 0.15 ms 降为 0.12 ms；输出只保留两位小数�
 ```sh
 cargo test -p plico-renderer --lib damage
 cargo test -p plico-wgpu --lib backdrop_batch
-cargo test -p plico-wgpu --test backdrop_damage -- --ignored --skip profile_backdrop
-cargo test -p plico-wgpu --test backdrop_damage profile_backdrop_architecture -- --ignored --nocapture
-cargo test -p plico-wgpu --test effects --test layers --test backdrop_prefilter -- --ignored --skip profile_many
+cargo test -p plico-wgpu --test backdrop_damage -- --ignored --skip profile_
+cargo test -p plico-wgpu --test effects --test layers --test backdrop_prefilter -- --ignored
 cargo test -p plico-desktop --test materials --test interactive_glass --test scroll_clip -- --ignored
 ```
+
+当时的分组架构计时探针保存在 `4b632f06`，当前版本保留了逐像素回归和前景局部重绘基准。
 
 `Renderer::force_separate_backdrops(true)` 可关闭分组做像素/性能对照；默认启用。
 batch stats `backdrop_textures`、`backdrop_shared_reads` 区分本帧纹理资源与读者数，

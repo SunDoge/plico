@@ -3148,10 +3148,7 @@ provide a byte-exact A/B oracle. Reproduction:
 
 ```sh
 cargo test --locked -p plico-wgpu --lib renderer::ring::tests
-cargo test --locked -p plico-wgpu --test ring_split -- \
-  --ignored --skip profile_large_border_only_panel
-PLICO_GPU_TIMER=1 cargo test --release --locked -p plico-wgpu \
-  --test ring_split profile_large_border_only_panel -- --ignored --nocapture
+cargo test --locked -p plico-wgpu --test ring_split -- --ignored
 ```
 
 On 2026-11-12, the same Linux Intel/Mesa Vulkan adapter measured a 1920×1080,
@@ -3209,11 +3206,11 @@ analytically. A static warm clip had no repeatable GPU change (representative
 quality result, not a GPU-throughput claim. Reproduction:
 
 ```sh
-cargo test --locked -p plico-wgpu --test analytic_clips -- \
-  --ignored --skip profile_leaf_rounded_clip
-PLICO_GPU_TIMER=1 cargo test --release --locked -p plico-wgpu \
-  --test analytic_clips profile_leaf_rounded_clip -- --ignored --nocapture
+cargo test --locked -p plico-wgpu --test analytic_clips -- --ignored
 ```
+
+The one-off analytic clip and border ring timing probes are archived in
+`4b632f06`. The pixel comparisons above still run against the current renderer.
 
 ## Scene and image residency
 

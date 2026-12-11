@@ -1,3 +1,6 @@
+#[path = "support/render_fixture.rs"]
+mod render_fixture;
+use render_fixture::{render_full, render_incremental};
 #[path = "support/image_fixture.rs"]
 mod image_fixture;
 use image_fixture::rgba8_image;
@@ -39,9 +42,7 @@ fn rotated_sheared_and_reflected_images_sample_the_original_source() {
     ] {
         let mut scene = Scene::new();
         scene.draw_image((&brush).into(), transform);
-        let actual = renderer
-            .render_scene(&scene, [96, 64], [0.; 4], false)
-            .unwrap();
+        let actual = render_full(&mut renderer, &scene, [96, 64]);
         let inverse = transform.inverse();
         let mut checked = 0;
         for y in 0..64 {
@@ -81,9 +82,7 @@ fn arbitrary_image_fill_preserves_shape_and_affine_brush_coordinates() {
         &shape,
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let actual = renderer
-        .render_scene(&scene, [80, 64], [0.; 4], false)
-        .unwrap();
+    let actual = render_full(&mut renderer, &scene, [80, 64]);
     let inverse = transform.inverse();
     let sample = (transform * brush_transform).inverse();
     let mut checked = 0;
@@ -140,13 +139,8 @@ fn affine_image_motion_clips_and_mask_restoration_match_full_redraw() {
             &Rect::new(50., 22., 60., 32.),
         );
         scene.pop_layer();
-        let actual = partial
-            .render_scene(&scene, [80, 64], [0.; 4], true)
-            .unwrap();
-        assert_eq!(
-            actual,
-            full.render_scene(&scene, [80, 64], [0.; 4], false).unwrap()
-        );
+        let actual = render_incremental(&mut partial, &scene, [80, 64]);
+        assert_eq!(actual, render_full(&mut full, &scene, [80, 64]));
         assert_eq!(
             &actual[(27 * 80 + 55) * 4..(27 * 80 + 55) * 4 + 4],
             [0, 191, 0, 191],
@@ -180,9 +174,7 @@ fn image_path_fill_preserves_even_odd_holes() {
     let mut scene = Scene::new();
     scene.fill(Fill::EvenOdd, transform, &brush, None, &path);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_scene(&scene, [80, 64], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [80, 64]);
     let mut hole = 0;
     let mut filled = 0;
     for y in 0..64 {
@@ -223,9 +215,7 @@ fn image_stroke_keeps_ring_coverage_and_independent_brush_coordinates() {
         &circle,
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let actual = renderer
-        .render_scene(&scene, [96, 80], [0.; 4], false)
-        .unwrap();
+    let actual = render_full(&mut renderer, &scene, [96, 80]);
     let local = transform.inverse();
     let sample = (transform * brush_transform).inverse();
     let mut checked = 0;
@@ -253,12 +243,7 @@ fn image_stroke_keeps_ring_coverage_and_independent_brush_coordinates() {
     }
     assert!(checked > 100);
     let uploads = renderer.image_cache_stats().2;
-    assert_eq!(
-        renderer
-            .render_scene(&scene, [96, 80], [0.; 4], false)
-            .unwrap(),
-        actual
-    );
+    assert_eq!(render_full(&mut renderer, &scene, [96, 80]), actual);
     assert_eq!(
         renderer.image_cache_stats().2,
         uploads,
@@ -306,10 +291,8 @@ fn moving_dashed_image_strokes_restore_parent_masks_and_match_full_redraw() {
             &Rect::new(35., 25., 45., 35.),
         );
         scene.pop_layer();
-        let actual = partial
-            .render_scene(&scene, [80, 64], [0.; 4], true)
-            .unwrap();
-        let expected = full.render_scene(&scene, [80, 64], [0.; 4], false).unwrap();
+        let actual = render_incremental(&mut partial, &scene, [80, 64]);
+        let expected = render_full(&mut full, &scene, [80, 64]);
         assert_eq!(actual, expected, "image stroke frame {frame}");
         assert_eq!(
             &actual[(30 * 80 + 40) * 4..(30 * 80 + 40) * 4 + 4],
@@ -364,15 +347,11 @@ fn mipmapped_affine_brushes_cross_extension_seams_and_match_partial_redraw() {
                 &Rect::new(0., 0., 128., 96.),
             );
             scene.pop_layer();
-            let actual = partial
-                .render_scene(&scene, [128, 96], [0.; 4], true)
-                .unwrap();
+            let actual = render_incremental(&mut partial, &scene, [128, 96]);
             if partial.scene_damage_coverage([128, 96]) < 1. {
                 partial_frames += 1;
             }
-            let expected = full
-                .render_scene(&scene, [128, 96], [0.; 4], false)
-                .unwrap();
+            let expected = render_full(&mut full, &scene, [128, 96]);
             assert_eq!(actual, expected, "damage: {quality:?} {extend:?} {frame}");
             for y in 0..96 {
                 for x in 0..128 {

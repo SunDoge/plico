@@ -358,10 +358,14 @@ fn final_scroll_position_is_presented_even_when_an_event_hits_nothing() {
     test.source.prepare_for_event(&mut test.text).unwrap();
     assert_eq!(test.source.view().calls, calls);
     assert_eq!(test.offset(), 480.);
+    assert_eq!(test.source.tree.last_layout_runs(), 0);
     assert!(!test.source.has_anim());
     let response = test.pointer(PointerPhase::Move, Point { x: 550., y: 350. });
+    assert!(!response.handled);
     assert!(response.request_redraw);
     test.frame();
+    let projected = test.scene.project_scroll_paint().unwrap();
+    assert_eq!(projected.scroll_paint().unwrap().offset, [0., -480.]);
     assert!(test.source.animation_deadline().is_some());
     assert!(test.source.tree.last_paint_runs() > 0);
     assert_eq!(test.source.view().calls, calls);

@@ -1,4 +1,8 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
+
+#[path = "support/render_fixture.rs"]
+mod render_fixture;
+use render_fixture::{render_full, render_incremental};
 #[path = "../../../tests/support/key.rs"]
 mod key_events;
 #[path = "../../../tests/support/wheel.rs"]
@@ -679,12 +683,8 @@ fn images_preserve_alpha_channels_painter_order_cache_and_damage() {
                 PaintColor::from_rgba8(0, 255, 0, 255),
                 [x + 8., 8., x + 10., 10.],
             );
-            let actual = renderer
-                .render_scene(&scene, [64, 32], [0.; 4], true)
-                .unwrap();
-            let expected = oracle
-                .render_scene(&scene, [64, 32], [0.; 4], false)
-                .unwrap();
+            let actual = render_incremental(&mut renderer, &scene, [64, 32]);
+            let expected = render_full(&mut oracle, &scene, [64, 32]);
             assert_eq!(actual, expected);
             let pixel = |px: usize, py: usize| &actual[(py * 64 + px) * 4..(py * 64 + px) * 4 + 4];
             assert_eq!(pixel(x as usize + 2, 2), [100, 0, 0, 128]);
@@ -704,9 +704,7 @@ fn images_preserve_alpha_channels_painter_order_cache_and_damage() {
             Some(Affine::translate((-16., 0.)) * Affine::scale(16.)),
             &Rect::new(0., 0., 16., 16.),
         );
-        let pixels = renderer
-            .render_scene(&crop, [64, 32], [0.; 4], true)
-            .unwrap();
+        let pixels = render_incremental(&mut renderer, &crop, [64, 32]);
         assert_eq!(
             &pixels[(5 * 64 + 12) * 4..(5 * 64 + 12) * 4 + 4],
             [0, 255, 0, 255],
@@ -734,9 +732,7 @@ fn svg_fallback_matches_resvg_and_reuses_raster_across_position_changes() {
         let side = (32. * scale) as u32;
         let mut scene = Scene::new();
         scene.draw_svg(document.clone(), Affine::scale(scale));
-        let actual = renderer
-            .render_scene(&scene, [side, side], [0.; 4], false)
-            .unwrap();
+        let actual = render_full(&mut renderer, &scene, [side, side]);
         let mut reference = resvg::tiny_skia::Pixmap::new(side, side).unwrap();
         resvg::render(
             &document.0,
@@ -750,9 +746,7 @@ fn svg_fallback_matches_resvg_and_reuses_raster_across_position_changes() {
             document.clone(),
             Affine::translate((2., 0.)) * Affine::scale(scale),
         );
-        renderer
-            .render_scene(&moved, [side, side], [0.; 4], true)
-            .unwrap();
+        render_incremental(&mut renderer, &moved, [side, side]);
         assert_eq!(
             renderer.image_cache_stats().2,
             uploads,
@@ -768,9 +762,7 @@ fn svg_fallback_matches_resvg_and_reuses_raster_across_position_changes() {
         document.clone(),
         Affine::translate((5.25, 3.5)) * Affine::scale(22.5 / 32.),
     );
-    let actual = renderer
-        .render_scene(&fractional, [40, 40], [0.; 4], false)
-        .unwrap();
+    let actual = render_full(&mut renderer, &fractional, [40, 40]);
     let mut reference = resvg::tiny_skia::Pixmap::new(40, 40).unwrap();
     // Rounded destination edges are (5, 4)–(28, 26), hence 23×22.
     resvg::render(
@@ -800,9 +792,7 @@ fn image_cache_eviction_keeps_in_flight_painter_order_resources_alive() {
         .with_quality(ImageQuality::Low);
         scene.draw_image((&brush).into(), Affine::translate((x as f64, 0.)));
     }
-    let actual = renderer
-        .render_scene(&scene, [300, 1], [0.; 4], true)
-        .unwrap();
+    let actual = render_incremental(&mut renderer, &scene, [300, 1]);
     for x in 0..300_usize {
         assert_eq!(&actual[x * 4..x * 4 + 4], [(x % 251) as u8, 80, 200, 255]);
     }
@@ -823,9 +813,7 @@ fn image_filtering_is_premultiplied_and_invalid_resources_are_rejected() {
     .with_alpha(0.5);
     let mut scene = Scene::new();
     scene.draw_image((&brush).into(), Affine::scale(16.));
-    let pixels = renderer
-        .render_scene(&scene, [32, 16], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [32, 16]);
     let pixel = |x: usize| &pixels[(8 * 32 + x) * 4..(8 * 32 + x) * 4 + 4];
     assert_eq!(pixel(2), [50, 0, 0, 64]);
     assert_eq!(
@@ -838,9 +826,7 @@ fn image_filtering_is_premultiplied_and_invalid_resources_are_rejected() {
     brush.sampler.quality = ImageQuality::High;
     let mut invalid = Scene::new();
     invalid.draw_image((&brush).into(), Affine::IDENTITY);
-    let cubic = renderer
-        .render_scene(&invalid, [32, 16], [0.; 4], false)
-        .unwrap();
+    let cubic = render_full(&mut renderer, &invalid, [32, 16]);
     assert!(
         cubic.as_chunks::<4>().0.iter().all(|p| p[1] == 0),
         "transparent green contaminated bicubic interpolation"
@@ -854,12 +840,7 @@ fn image_filtering_is_premultiplied_and_invalid_resources_are_rejected() {
             .render_scene(&invalid, [32, 16], [0.; 4], true)
             .is_err()
     );
-    assert_eq!(
-        renderer
-            .render_scene(&scene, [32, 16], [0.; 4], true)
-            .unwrap(),
-        pixels
-    );
+    assert_eq!(render_incremental(&mut renderer, &scene, [32, 16]), pixels);
 }
 
 #[test]
@@ -903,9 +884,7 @@ fn general_path_coverage_matches_tiny_skia_and_reuses_integer_motion() {
                 None,
                 &shape,
             );
-            let pixels = renderer
-                .render_scene(&scene, [224, 176], [0.; 4], true)
-                .unwrap();
+            let pixels = render_incremental(&mut renderer, &scene, [224, 176]);
             let mut reference = sk::Pixmap::new(224, 176).unwrap();
             reference.fill_path(
                 &path,
@@ -951,7 +930,7 @@ fn small_fallback_paths_share_one_upload_with_identical_pixels() {
         scene.fill(Fill::NonZero, transform, color, None, &shape);
         let mut single = Scene::new();
         single.fill(Fill::NonZero, transform, color, None, &shape);
-        separate.render_scene(&single, size, [0.; 4], true).unwrap();
+        render_incremental(&mut separate, &single, size);
     }
     let add_alias = |scene: &mut Scene, color| {
         scene.fill(
@@ -963,27 +942,18 @@ fn small_fallback_paths_share_one_upload_with_identical_pixels() {
         );
     };
     add_alias(&mut scene, PaintColor::from_rgba8(40, 180, 40, 150));
-    let reference = separate.render_scene(&scene, size, [0.; 4], true).unwrap();
+    let reference = render_incremental(&mut separate, &scene, size);
     assert_eq!(separate.image_cache_stats().2, 12);
 
     let mut packed = pollster::block_on(Renderer::new()).unwrap();
-    assert_eq!(
-        packed.render_scene(&scene, size, [0.; 4], true).unwrap(),
-        reference
-    );
+    assert_eq!(render_incremental(&mut packed, &scene, size), reference);
     assert_eq!(packed.image_cache_stats().2, 1);
-    assert_eq!(
-        packed.render_scene(&scene, size, [0.; 4], true).unwrap(),
-        reference
-    );
+    assert_eq!(render_incremental(&mut packed, &scene, size), reference);
     assert_eq!(packed.image_cache_stats().2, 1);
 
     add_alias(&mut scene, PaintColor::from_rgba8(180, 40, 40, 150));
-    let reference = separate.render_scene(&scene, size, [0.; 4], true).unwrap();
-    assert_eq!(
-        packed.render_scene(&scene, size, [0.; 4], true).unwrap(),
-        reference
-    );
+    let reference = render_incremental(&mut separate, &scene, size);
+    assert_eq!(render_incremental(&mut packed, &scene, size), reference);
     assert_eq!(packed.image_cache_stats().2, 1);
     assert_eq!(packed.image_binding_stats(), (1, 1));
 
@@ -994,11 +964,8 @@ fn small_fallback_paths_share_one_upload_with_identical_pixels() {
         None,
         &shape,
     );
-    let reference = separate.render_scene(&scene, size, [0.; 4], false).unwrap();
-    assert_eq!(
-        packed.render_scene(&scene, size, [0.; 4], true).unwrap(),
-        reference
-    );
+    let reference = render_full(&mut separate, &scene, size);
+    assert_eq!(render_incremental(&mut packed, &scene, size), reference);
     assert_eq!(packed.image_cache_stats().2, 2);
     assert_eq!(packed.image_binding_stats(), (1, 1));
 }
@@ -1015,7 +982,7 @@ fn solid_path_reuses_coverage_when_color_and_opacity_change() {
     ] {
         let mut scene = Scene::new();
         scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &shape);
-        let pixels = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let pixels = render_incremental(&mut renderer, &scene, size);
         let center = (24 * 48 + 24) * 4;
         assert_eq!(pixels[center..center + 4], pixel);
         assert_eq!(renderer.raster_cache_stats()[0], (1, 32 * 32));
@@ -1104,7 +1071,7 @@ fn rigid_path_rotates_without_rasterizing_or_uploading_again() {
     let references = poses.map(|(transform, color)| {
         let mut scene = Scene::new();
         scene.fill(Fill::NonZero, transform, color, None, &path);
-        renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+        render_full(&mut renderer, &scene, size)
     });
     renderer.trim_raster_cache();
     renderer.trim_image_cache();
@@ -1112,7 +1079,7 @@ fn rigid_path_rotates_without_rasterizing_or_uploading_again() {
     for ((transform, color), reference) in poses.into_iter().zip(references) {
         let mut scene = Scene::new();
         scene.fill_reusable_path(transform, path.clone(), color, None);
-        let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let actual = render_incremental(&mut renderer, &scene, size);
         let area = reference
             .iter()
             .skip(3)
@@ -1174,7 +1141,7 @@ fn rotating_sweep_gradient_reuses_a_color_texture_and_preserves_damage() {
         group.map(|transform| {
             let mut scene = Scene::new();
             scene.fill(Fill::NonZero, transform, &gradient, brush_transform, &path);
-            cached.render_scene(&scene, size, [0.; 4], false).unwrap()
+            render_full(&mut cached, &scene, size)
         })
     });
     cached.trim_raster_cache();
@@ -1185,8 +1152,8 @@ fn rotating_sweep_gradient_reuses_a_color_texture_and_preserves_damage() {
         for (transform, expected) in group.into_iter().zip(references) {
             let mut scene = Scene::new();
             scene.fill_reusable_path(transform, path.clone(), &gradient, brush_transform);
-            let partial = cached.render_scene(&scene, size, [0.; 4], true).unwrap();
-            let full = cached.render_scene(&scene, size, [0.; 4], false).unwrap();
+            let partial = render_incremental(&mut cached, &scene, size);
+            let full = render_full(&mut cached, &scene, size);
             assert_eq!(partial, full);
 
             let ink: u32 = expected.iter().map(|&v| u32::from(v)).sum();
@@ -1226,7 +1193,7 @@ fn transformed_masks_share_one_atlas_across_rotations() {
         let layers = std::array::from_fn::<_, 2, _>(|index| {
             let mut scene = Scene::new();
             scene.fill_reusable_path(pair[index], paths[index].clone(), colors[index], None);
-            renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+            render_full(&mut renderer, &scene, size)
         });
         // The shapes are disjoint in the viewport. The two standalone
         // textures must produce the same coverage as adjacent atlas tiles.
@@ -1246,7 +1213,7 @@ fn transformed_masks_share_one_atlas_across_rotations() {
         for index in order {
             scene.fill_reusable_path(pair[index], paths[index].clone(), colors[index], None);
         }
-        let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let actual = render_incremental(&mut renderer, &scene, size);
         assert!(
             actual
                 .iter()
@@ -1269,7 +1236,7 @@ fn fractional_ring_stays_analytic_and_preserves_its_hole() {
         2.5,
     );
     let size = [48, 48];
-    let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+    let pixels = render_full(&mut renderer, &scene, size);
     let alpha = |x, y| pixels[(y * size[0] as usize + x) * 4 + 3];
     assert_eq!(alpha(23, 22), 0);
     assert_eq!(alpha(34, 22), 255);
@@ -1308,7 +1275,7 @@ fn circular_arc_strokes_preserve_caps_and_damage_without_a_mask() {
         );
         let mut scene = Scene::new();
         scene.fill(Fill::NonZero, transform, color, None, &outline);
-        renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+        render_full(&mut renderer, &scene, size)
     });
     renderer.trim_raster_cache();
     renderer.trim_image_cache();
@@ -1316,8 +1283,8 @@ fn circular_arc_strokes_preserve_caps_and_damage_without_a_mask() {
     for ((arc, transform, cap), reference) in cases.into_iter().zip(references) {
         let mut scene = Scene::new();
         scene.stroke_circular_arc(transform, arc, color, 3.5, cap);
-        let partial = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
-        let full = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let partial = render_incremental(&mut renderer, &scene, size);
+        let full = render_full(&mut renderer, &scene, size);
         assert_eq!(partial, full);
         let ink = reference
             .iter()
@@ -1365,7 +1332,7 @@ fn tilted_circular_strokes_keep_elliptical_coverage_without_uploads() {
         .map(|transform| {
             let mut scene = Scene::new();
             scene.fill(Fill::NonZero, *transform, color, None, &outline);
-            renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+            render_full(&mut renderer, &scene, size)
         })
         .collect::<Vec<_>>();
     renderer.trim_raster_cache();
@@ -1375,8 +1342,8 @@ fn tilted_circular_strokes_keep_elliptical_coverage_without_uploads() {
     for (index, transform) in poses.into_iter().enumerate() {
         let mut scene = Scene::new();
         scene.stroke_fractional_rounded_rect(transform, centerline, color, 2.);
-        let pixels = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
-        let full = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let pixels = render_incremental(&mut renderer, &scene, size);
+        let full = render_full(&mut renderer, &scene, size);
         assert_eq!(pixels, full);
         let alpha = |image: &[u8]| {
             image
@@ -1423,7 +1390,7 @@ fn rotated_capsule_keeps_analytic_coverage_and_updates_damage() {
         scene.push_clip_layer(Affine::IDENTITY, &clip);
         scene.fill(Fill::NonZero, transform, color, None, &path);
         scene.pop_layer();
-        renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+        render_full(&mut renderer, &scene, size)
     });
     renderer.trim_raster_cache();
     renderer.trim_image_cache();
@@ -1434,7 +1401,7 @@ fn rotated_capsule_keeps_analytic_coverage_and_updates_damage() {
         scene.push_clip_layer(Affine::IDENTITY, &clip);
         scene.fill_fractional_rounded_rect(transform, capsule, color);
         scene.pop_layer();
-        let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let actual = render_incremental(&mut renderer, &scene, size);
         let (mut area, mut error) = (0, 0);
         for (&a, &b) in actual.iter().zip(&reference).skip(3).step_by(4) {
             area += u32::from(b);
@@ -1463,7 +1430,7 @@ fn small_path_set_packs_into_a_narrower_atlas() {
         );
     }
     let size = [112, 32];
-    let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+    let pixels = render_full(&mut renderer, &scene, size);
     for i in 0..2 {
         let at = (10 * size[0] as usize + 16 + i * 24) * 4;
         assert_eq!(&pixels[at..at + 4], &[20, 100, 250, 255]);
@@ -1492,9 +1459,7 @@ fn curved_dashed_stroke_matches_cpu_reference_under_rotation() {
         &shape,
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let actual = renderer
-        .render_scene(&scene, [128, 96], [0.; 4], true)
-        .unwrap();
+    let actual = render_incremental(&mut renderer, &scene, [128, 96]);
     let mut path = sk::PathBuilder::new();
     path.move_to(4., 8.);
     path.cubic_to(20., 0., 30., 32., 48., 8.);
@@ -1591,13 +1556,8 @@ fn nested_path_clip_masks_match_cpu_intersection_and_damage() {
             PaintColor::from_rgba8(255, 0, 200, 255),
             [0., 0., 3., 3.],
         );
-        let actual = partial
-            .render_scene(&scene, [96, 96], [0.; 4], true)
-            .unwrap();
-        assert_eq!(
-            actual,
-            full.render_scene(&scene, [96, 96], [0.; 4], false).unwrap()
-        );
+        let actual = render_incremental(&mut partial, &scene, [96, 96]);
+        assert_eq!(actual, render_full(&mut full, &scene, [96, 96]));
         let mut mask = sk::Mask::new(96, 96).unwrap();
         mask.fill_path(
             &op,
@@ -1678,7 +1638,7 @@ fn large_nested_clip_and_isolated_group_use_the_visible_ancestor_extent() {
         scene.pop_layer();
         scene.pop_layer();
 
-        let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let pixels = render_full(&mut renderer, &scene, size);
         let alpha = |x: usize, y: usize| pixels[(y * size[0] as usize + x) * 4 + 3];
         assert_eq!(alpha(1200, 580), if isolated { 128 } else { 255 });
         assert_eq!(alpha(1020, 580), 0, "outside the inner ellipse");
@@ -1713,9 +1673,7 @@ fn native_text_respects_nonrectangular_clip_without_whole_layout_rasterization()
         transform: Affine::translate((0., 16.)),
     });
     scene.pop_layer();
-    let actual = renderer
-        .render_scene(&scene, [96, 64], [0.; 4], true)
-        .unwrap();
+    let actual = render_incremental(&mut renderer, &scene, [96, 64]);
     assert!(actual.iter().any(|v| *v > 0));
     for y in 0..64 {
         for x in 0..96 {
@@ -1742,9 +1700,7 @@ fn disjoint_clip_masks_are_empty_and_pop_restores_the_parent() {
         [0., 0., 96., 32.],
     );
     scene.pop_layer();
-    let pixels = renderer
-        .render_scene(&scene, [96, 32], [0.; 4], true)
-        .unwrap();
+    let pixels = render_incremental(&mut renderer, &scene, [96, 32]);
     assert_eq!(
         &pixels[(16 * 96 + 16) * 4..(16 * 96 + 16) * 4 + 4],
         [255, 0, 0, 255]
@@ -2100,8 +2056,8 @@ fn rich_paragraph_colors_typography_and_damage_share_native_geometry() {
                 transform: Affine::scale(scale) * Affine::translate((8., 8.)),
             });
             let size = [(320. * scale) as u32, (100. * scale) as u32];
-            let expected = oracle.render_scene(&scene, size, [0.; 4], false).unwrap();
-            let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+            let expected = render_full(&mut oracle, &scene, size);
+            let actual = render_incremental(&mut renderer, &scene, size);
             assert_eq!(actual, expected, "rich text damage at scale={scale}");
             let has = |channel: usize| {
                 actual
@@ -2175,8 +2131,8 @@ fn application_font_registered_before_or_after_provider_survives_dpi_changes() {
                 transform: Affine::scale(scale) * Affine::translate((8., 8.)),
             });
             let size = [(300. * scale) as u32, (80. * scale) as u32];
-            let full = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
-            let partial = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+            let full = render_full(&mut renderer, &scene, size);
+            let partial = render_incremental(&mut renderer, &scene, size);
             assert_eq!(partial, full);
             let uploads = renderer.text_stats().uploaded_bytes;
             assert!(renderer.paragraph_cache_stats().layouts > 0);
@@ -2192,7 +2148,7 @@ fn application_font_registered_before_or_after_provider_survives_dpi_changes() {
             assert_eq!(renderer.text_stats().atlas_cpu_bytes, 0);
             assert_eq!(renderer.text_stats().atlas_gpu_bytes, 4);
             assert!(paragraph.caret_rect(1).is_some());
-            let restored = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+            let restored = render_incremental(&mut renderer, &scene, size);
             assert_eq!(restored, full, "trim broke a retained scene/font");
             assert!(renderer.text_stats().uploaded_bytes > uploads);
             assert!(partial.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
@@ -2221,9 +2177,7 @@ fn clipped_native_lines_keep_full_layout_pixels_and_damage_when_limit_changes() 
             request: Arc::new(base.clone()),
             transform,
         });
-        let complete_pixels = oracle
-            .render_scene(&complete, size, [0.; 4], false)
-            .unwrap();
+        let complete_pixels = render_full(&mut oracle, &complete, size);
         for limit in [1, 2, 3, 1, 0, 2] {
             let mut request = base.clone();
             request.max_lines = limit;
@@ -2235,8 +2189,8 @@ fn clipped_native_lines_keep_full_layout_pixels_and_damage_when_limit_changes() 
                 request: Arc::new(request),
                 transform,
             });
-            let expected = oracle.render_scene(&scene, size, [0.; 4], false).unwrap();
-            let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+            let expected = render_full(&mut oracle, &scene, size);
+            let actual = render_incremental(&mut renderer, &scene, size);
             assert_eq!(
                 actual, expected,
                 "line-limit damage: scale={scale}, limit={limit}"
@@ -2411,9 +2365,7 @@ fn retired_page_image_sources_are_released_after_resize_and_removal() {
         });
         let mut scene = Scene::new();
         scene.draw_image((&image).into(), Affine::IDENTITY);
-        renderer
-            .render_scene(&scene, [64 + frame as u32, 48], [0.; 4], true)
-            .unwrap();
+        render_incremental(&mut renderer, &scene, [64 + frame as u32, 48]);
         assert_eq!(
             live.load(Ordering::SeqCst),
             1,
@@ -2421,9 +2373,7 @@ fn retired_page_image_sources_are_released_after_resize_and_removal() {
         );
         assert_eq!(renderer.image_cache_stats().0, 1);
     }
-    renderer
-        .render_scene(&Scene::new(), [80, 48], [0.; 4], true)
-        .unwrap();
+    render_incremental(&mut renderer, &Scene::new(), [80, 48]);
     assert_eq!(renderer.image_cache_stats().0, 0);
     assert_eq!(live.load(Ordering::SeqCst), 0);
 }

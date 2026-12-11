@@ -1,5 +1,9 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
+#[path = "support/render_fixture.rs"]
+mod render_fixture;
+use render_fixture::{render_full, render_incremental};
+
 #[path = "support/scene_fixture.rs"]
 mod scene_fixture;
 #[path = "support/target_fixture.rs"]
@@ -183,9 +187,7 @@ fn shader_versions_in_one_snapshot_keep_distinct_uniforms_and_premultiplied_outp
         kurbo::Affine::translate((16., 0.)),
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_scene(&scene, [32, 16], [0.; 4], true)
-        .unwrap();
+    let pixels = render_incremental(&mut renderer, &scene, [32, 16]);
     assert_eq!(
         &pixels[(8 * 32 + 8) * 4..(8 * 32 + 8) * 4 + 4],
         [128, 0, 0, 128]
@@ -298,10 +300,8 @@ fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
             Color::from_rgb8(step * 30, 0, 0),
             [48., 0., 64., 16.],
         );
-        let actual = partial
-            .render_scene(&scene, [64, 16], [0.; 4], true)
-            .unwrap();
-        let expected = full.render_scene(&scene, [64, 16], [0.; 4], false).unwrap();
+        let actual = render_incremental(&mut partial, &scene, [64, 16]);
+        let expected = render_full(&mut full, &scene, [64, 16]);
         assert_eq!(actual, expected, "frame {step}");
         assert_eq!(
             partial.effect_cache_stats().0,
@@ -329,9 +329,7 @@ fn frame_preflight_skips_resources_and_shader_failure_recovers() {
         None,
         &kurbo::Rect::new(0., 0., 16., 16.),
     );
-    let baseline = renderer
-        .render_scene(&good, [16, 16], [0.; 4], true)
-        .unwrap();
+    let baseline = render_incremental(&mut renderer, &good, [16, 16]);
     let invalid = ShaderEffectSource::new_module(
         r#"
         struct VertexOutput { @builtin(position) position: vec4f, @location(0) uv: vec2f };
@@ -374,21 +372,14 @@ fn frame_preflight_skips_resources_and_shader_failure_recovers() {
             (0, 0, 0),
             "invalid frame allocated effects"
         );
-        let restored = renderer
-            .render_scene(&good, [16, 16], [0.; 4], true)
-            .unwrap();
+        let restored = render_incremental(&mut renderer, &good, [16, 16]);
         assert_eq!(restored, baseline);
     }
     assert!(matches!(
         renderer.render_scene(&bad, [16, 16], [0.; 4], true),
         Err(Error::Shader { .. })
     ));
-    assert_eq!(
-        renderer
-            .render_scene(&good, [16, 16], [0.; 4], true)
-            .unwrap(),
-        baseline
-    );
+    assert_eq!(render_incremental(&mut renderer, &good, [16, 16]), baseline);
     let fixed =
         ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,1.,0.,1.);}")
             .unwrap();
@@ -467,9 +458,7 @@ struct U { size: vec2f, time: f32, progress: f32, color: vec3f, alpha: f32 };
         source
             .render_frame(&mut scene, &mut text, (64, 64), 1.)
             .unwrap();
-        let rgba = renderer
-            .render_scene(&scene, [64, 64], [0.; 4], true)
-            .unwrap();
+        let rgba = render_incremental(&mut renderer, &scene, [64, 64]);
         <[u8; 4]>::try_from(&rgba[(8 * 64 + 8) * 4..(8 * 64 + 8) * 4 + 4]).unwrap()
     };
     assert_eq!(draw(&mut source), [32, 64, 96, 255]);
@@ -533,12 +522,8 @@ fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
     for scene in [&mut actual, &mut expected] {
         fill_rect(scene, Color::from_rgba8(0, 255, 0, 255), [0., 0., 4., 4.]);
     }
-    let actual = renderer
-        .render_scene(&actual, [16, 16], [0.; 4], false)
-        .unwrap();
-    let expected = renderer
-        .render_scene(&expected, [16, 16], [0.; 4], false)
-        .unwrap();
+    let actual = render_full(&mut renderer, &actual, [16, 16]);
+    let expected = render_full(&mut renderer, &expected, [16, 16]);
     for (a, b) in actual.iter().zip(&expected) {
         assert!(a.abs_diff(*b) <= 1, "{a} != {b}");
     }
@@ -558,9 +543,7 @@ fn backdrop_subregion_uses_local_coordinates() {
         Color::from_rgba8(20, 60, 230, 255),
     ]);
     fill_rect(&mut base, &gradient, [0., 0., 64., 48.]);
-    let expected = renderer
-        .render_scene(&base, [64, 48], [0.; 4], false)
-        .unwrap();
+    let expected = render_full(&mut renderer, &base, [64, 48]);
     let source = ShaderEffectSource::with_backdrop(
         "fn plico_effect(uv: vec2f) -> vec4f { return plico_backdrop_at(uv); }",
         true,
@@ -570,9 +553,7 @@ fn backdrop_subregion_uses_local_coordinates() {
         effect_scene(&mut text, source, ShaderEffectId::new(), &[]),
         Affine::translate((23., 11.)),
     );
-    let actual = renderer
-        .render_scene(&base, [64, 48], [0.; 4], false)
-        .unwrap();
+    let actual = render_full(&mut renderer, &base, [64, 48]);
     for (index, (a, b)) in actual.iter().zip(&expected).enumerate() {
         assert!(a.abs_diff(*b) <= 1, "channel {index}: {a} != {b}");
     }
@@ -603,9 +584,7 @@ fn builtin_liquid_glass_renders_a_local_pane() {
         ),
         Affine::translate((23., 11.)),
     );
-    let pixels = renderer
-        .render_scene(&scene, [64, 48], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [64, 48]);
     assert_eq!(&pixels[..4], &[30, 90, 140, 255]);
     let center = (19 * 64 + 31) * 4;
     assert!(pixels[center] > 30 && pixels[center + 1] > 90 && pixels[center + 2] > 140);
@@ -758,9 +737,7 @@ fn capsule_mask_matches_the_webgl_reference_at_fractional_scale() {
     let mut scene = Scene::new();
     scene.append_scene(paint.finish(), Affine::IDENTITY);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_scene(&scene, [200, 80], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [200, 80]);
 
     // The same signed distance and coverage from engine.ts (48d2260), run
     // in WebGL2 at 125%. Compare linear coverage via the WGPU alpha channel.
@@ -820,12 +797,8 @@ fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
     let mut fast = pollster::block_on(Renderer::new()).unwrap();
     let mut generic = pollster::block_on(Renderer::new()).unwrap();
     generic.force_generic_backdrop(true);
-    let fast_pixels = fast
-        .render_scene(&scene, [320, 220], [0.; 4], false)
-        .unwrap();
-    let generic_pixels = generic
-        .render_scene(&scene, [320, 220], [0.; 4], false)
-        .unwrap();
+    let fast_pixels = render_full(&mut fast, &scene, [320, 220]);
+    let generic_pixels = render_full(&mut generic, &scene, [320, 220]);
     assert!(
         fast_pixels
             .as_chunks::<4>()
@@ -845,8 +818,7 @@ fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
     assert_eq!(generic.batch_stats().backdrop_mip_passes, 4);
     let first = fast.layer_pool_stats();
     assert_eq!(first.backdrop_entries, 4);
-    fast.render_scene(&scene, [320, 220], [0.; 4], false)
-        .unwrap();
+    render_full(&mut fast, &scene, [320, 220]);
     let reused = fast.layer_pool_stats();
     assert_eq!(reused.backdrop_allocations, first.backdrop_allocations);
     assert!(reused.backdrop_reuses > first.backdrop_reuses);
@@ -857,10 +829,8 @@ fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
         Color::from_rgb8(12, 18, 24),
         [0., 0., 320., 220.],
     );
-    fast.render_scene(&plain, [320, 220], [0.; 4], false)
-        .unwrap();
-    fast.render_scene(&scene, [320, 220], [0.; 4], false)
-        .unwrap();
+    render_full(&mut fast, &plain, [320, 220]);
+    render_full(&mut fast, &scene, [320, 220]);
     let after_gap = fast.layer_pool_stats();
     assert_eq!(after_gap.backdrop_allocations, first.backdrop_allocations);
     assert!(after_gap.backdrop_reuses > reused.backdrop_reuses);
@@ -924,12 +894,8 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
             incremental.trim_layer_pool();
         }
 
-        let actual = incremental
-            .render_scene(&scene, size, [0.; 4], true)
-            .unwrap();
-        let expected = reference
-            .render_scene(&scene, size, [0.; 4], false)
-            .unwrap();
+        let actual = render_incremental(&mut incremental, &scene, size);
+        let expected = render_full(&mut reference, &scene, size);
         assert_eq!(actual, expected, "stale backdrop at frame {frame}");
         if frame == 1 {
             let gpu = incremental.external_gpu_context();
@@ -1003,10 +969,8 @@ fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
             paint.draw_shader_effect(id, source.clone(), frame as f32 * 0.1, Vec::new().into());
             scene.append_scene(paint.finish(), Affine::translate((x, 28.)));
         }
-        let actual = incremental
-            .render_scene(&scene, size, [0.; 4], true)
-            .unwrap();
-        let expected = full.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let actual = render_incremental(&mut incremental, &scene, size);
+        let expected = render_full(&mut full, &scene, size);
         assert_eq!(actual, expected, "frame {frame}");
         let captures = if frame == 0 { 2 } else { 1 };
         assert_eq!(
@@ -1056,9 +1020,7 @@ fn liquid_glass_bends_straight_edges_along_their_surface_normal() {
             .into(),
         );
         scene.append_scene(paint.finish(), Affine::IDENTITY);
-        renderer
-            .render_scene(&scene, [160, 120], [0.; 4], false)
-            .unwrap()
+        render_full(&mut renderer, &scene, [160, 120])
     };
     let expected = render(0.);
     let actual = render(8.);
@@ -1094,9 +1056,7 @@ fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
         };
         fill_rect(&mut base, color, [x as f64, 0., x as f64 + 1., 16.]);
     }
-    let expected = renderer
-        .render_scene(&base, [16, 16], [0.; 4], false)
-        .unwrap();
+    let expected = render_full(&mut renderer, &base, [16, 16]);
     let source =
         ShaderEffectSource::with_backdrop(plico_renderer::shader::BACKDROP_BLUR_WGSL, true)
             .unwrap();
@@ -1110,9 +1070,7 @@ fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
         ),
         Affine::IDENTITY,
     );
-    let pixels = renderer
-        .render_scene(&actual, [16, 16], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &actual, [16, 16]);
     let top = (16 + 8) * 4;
     assert!(
         pixels[top] < expected[top] - 10 && pixels[top + 2] > expected[top + 2] + 10,
@@ -1136,9 +1094,7 @@ fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
         effect_scene(&mut text, source, ShaderEffectId::new(), &[0.; 8]),
         Affine::IDENTITY,
     );
-    let unchanged = renderer
-        .render_scene(&zero, [16, 16], [0.; 4], false)
-        .unwrap();
+    let unchanged = render_full(&mut renderer, &zero, [16, 16]);
     for (a, b) in unchanged.iter().zip(&expected) {
         assert!(a.abs_diff(*b) <= 1);
     }
@@ -1205,12 +1161,8 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
     let actual = make(true);
     let expected = make(false);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let actual = renderer
-        .render_scene(&actual, [16, 16], [0.; 4], false)
-        .unwrap();
-    let expected = renderer
-        .render_scene(&expected, [16, 16], [0.; 4], false)
-        .unwrap();
+    let actual = render_full(&mut renderer, &actual, [16, 16]);
+    let expected = render_full(&mut renderer, &expected, [16, 16]);
     for (a, b) in actual.iter().zip(expected) {
         assert!(a.abs_diff(b) <= 1, "{a} != {b}");
     }
@@ -1244,9 +1196,7 @@ fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
             [16., 0., 32., 16.],
         );
         scene.append_scene(effect.clone(), Affine::translate((16., 0.)));
-        let pixels = renderer
-            .render_scene(&scene, [32, 16], [0.; 4], false)
-            .unwrap();
+        let pixels = render_full(&mut renderer, &scene, [32, 16]);
         assert_eq!(
             &pixels[(8 * 32 + 8) * 4..(8 * 32 + 8) * 4 + 4],
             &[frame, 0, 0, 255]
@@ -1266,9 +1216,7 @@ fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
         assert_eq!(uniforms.backdrop_effect_uniform_allocations, 2);
         assert_eq!(uniforms.backdrop_effect_uniform_reuses, frame as u64 * 2);
     }
-    renderer
-        .render_scene(&Scene::new(), [32, 16], [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &Scene::new(), [32, 16]);
     assert_eq!(
         (
             renderer.effect_cache_stats().0,
@@ -1311,9 +1259,7 @@ fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
     scene.append_scene(effect, Affine::translate((320., 128.)));
     scene.pop_layer();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_scene(&scene, [512, 256], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [512, 256]);
     let offset = (136 * 512 + 328) * 4;
     let pixel = &pixels[offset..offset + 4];
     // Half opacity is between two RGBA8 values. Keep the source color and
@@ -1349,9 +1295,7 @@ fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
     scene.append_scene(effect, Affine::translate((320., 128.)));
     scene.pop_layer();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_scene(&scene, [512, 256], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [512, 256]);
     assert_eq!(
         pixels[(128 * 512 + 320) * 4 + 3],
         0,
@@ -1411,9 +1355,7 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
                     }
                     scene
                 };
-                let actual = renderer
-                    .render_scene(&make(true), [48, 48], [0.; 4], false)
-                    .unwrap();
+                let actual = render_full(&mut renderer, &make(true), [48, 48]);
                 if !isolated {
                     let stats = renderer.batch_stats();
                     let expected_pixels = match shift as i32 {
@@ -1428,9 +1370,7 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
                         "effect fragments were not scissored to the inherited clip: rounded={rounded}, isolated={isolated}, shift={shift}, stats={stats:?}"
                     );
                 }
-                let expected = renderer
-                    .render_scene(&make(false), [48, 48], [0.; 4], false)
-                    .unwrap();
+                let expected = render_full(&mut renderer, &make(false), [48, 48]);
                 for (i, (a, b)) in actual.iter().zip(&expected).enumerate() {
                     assert!(
                         a.abs_diff(*b) <= 1,
@@ -1490,12 +1430,8 @@ fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside
         scene
     };
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let actual = renderer
-        .render_scene(&make(true), [48, 48], [0.; 4], false)
-        .unwrap();
-    let expected = renderer
-        .render_scene(&make(false), [48, 48], [0.; 4], false)
-        .unwrap();
+    let actual = render_full(&mut renderer, &make(true), [48, 48]);
+    let expected = render_full(&mut renderer, &make(false), [48, 48]);
     for (i, (a, b)) in actual.iter().zip(&expected).enumerate() {
         assert!(
             a.abs_diff(*b) <= 1,
@@ -1569,8 +1505,8 @@ fn fixed_gaussians_batch_only_independent_painter_prefixes() {
 
     for write_x in [142., 212., 142.] {
         let scene = make_scene(write_x, 0.);
-        let expected = separate.render_scene(&scene, size, [0.; 4], false).unwrap();
-        let actual = batched.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let expected = render_full(&mut separate, &scene, size);
+        let actual = render_full(&mut batched, &scene, size);
         assert_eq!(actual, expected);
         let intervening_write = write_x == 212.;
         assert_eq!(
@@ -1590,8 +1526,8 @@ fn fixed_gaussians_batch_only_independent_painter_prefixes() {
             batched.trim_layer_pool();
         }
         let scene = make_scene(142., time);
-        let expected = separate.render_scene(&scene, size, [0.; 4], false).unwrap();
-        let actual = batched.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let expected = render_full(&mut separate, &scene, size);
+        let actual = render_incremental(&mut batched, &scene, size);
         assert_eq!(actual, expected, "time {time}");
         let stats = batched.batch_stats();
         assert_eq!(
