@@ -109,55 +109,42 @@ pub fn swipe_row(
 
             column().width_percent(100.).clip(true).position(Position::Relative).show(ui, |ui| {
                 // Action buttons behind the face, only mounted when revealed.
-                if !options.leading.is_empty() && exposed > 0.5 {
-                    let is_right = dir == Direction::Rtl;
-                    row().absolute(0., 0.).width_percent(100.).height_percent(100.).align(Align::Stretch)
-                        .justify(if is_right { Justify::End } else { Justify::Start }).show(ui, |ui| {
-                            for (i, action) in options.leading.iter().enumerate() {
-                                if exposed <= ACTION_WIDTH * i as f32 {
-                                    continue;
+                for (leading, revealed, actions) in [
+                    (true, exposed, options.leading),
+                    (false, -exposed, options.trailing),
+                ] {
+                    if revealed > 0.5 && !actions.is_empty() {
+                        let align_start = leading != (dir == Direction::Rtl);
+                        row().key(leading).absolute(0., 0.).width_percent(100.).height_percent(100.)
+                            .align(Align::Stretch).justify(if align_start { Justify::Start } else { Justify::End })
+                            .show(ui, |ui| {
+                                for (i, action) in actions.iter().enumerate() {
+                                    let from_edge =
+                                        if leading { i } else { actions.len() - 1 - i };
+                                    if revealed <= ACTION_WIDTH * from_edge as f32 {
+                                        continue;
+                                    }
+                                    let bg = action.color.unwrap_or(if action.destructive {
+                                        Color::Danger
+                                    } else {
+                                        Color::Accent
+                                    });
+                                    if button_base(action.label).key(i).width(ACTION_WIDTH).shrink(0.)
+                                        .align(Align::Center).justify(Justify::Center).background(bg)
+                                        .show_children(ui, |ui| {
+                                            text(action.label).font_size(14.).color(Color::Literal(0xffffff))
+                                                .show(ui);
+                                        }).response.clicked()
+                                    {
+                                        activated = Some(if leading {
+                                            SwipeSelection::Leading(i)
+                                        } else {
+                                            SwipeSelection::Trailing(i)
+                                        });
+                                    }
                                 }
-                                let bg = action.color.unwrap_or(if action.destructive {
-                                    Color::Danger
-                                } else {
-                                    Color::Accent
-                                });
-                                if button_base(action.label).key(("leading", i)).width(ACTION_WIDTH).shrink(0.)
-                                    .align(Align::Center).justify(Justify::Center).background(bg)
-                                    .show_children(ui, |ui| {
-                                        text(action.label).font_size(14.).color(Color::Literal(0xffffff)).show(ui);
-                                    }).response.clicked()
-                                {
-                                    activated = Some(SwipeSelection::Leading(i));
-                                }
-                            }
-                        });
-                }
-                if !options.trailing.is_empty() && exposed < -0.5 {
-                    let is_left = dir == Direction::Rtl;
-                    row().absolute(0., 0.).width_percent(100.).height_percent(100.).align(Align::Stretch)
-                        .justify(if is_left { Justify::Start } else { Justify::End }).show(ui, |ui| {
-                            let count = options.trailing.len();
-                            for (i, action) in options.trailing.iter().enumerate() {
-                                let from_edge = count - 1 - i;
-                                if (-exposed) <= ACTION_WIDTH * from_edge as f32 {
-                                    continue;
-                                }
-                                let bg = action.color.unwrap_or(if action.destructive {
-                                    Color::Danger
-                                } else {
-                                    Color::Accent
-                                });
-                                if button_base(action.label).key(("trailing", i)).width(ACTION_WIDTH).shrink(0.)
-                                    .align(Align::Center).justify(Justify::Center).background(bg)
-                                    .show_children(ui, |ui| {
-                                        text(action.label).font_size(14.).color(Color::Literal(0xffffff)).show(ui);
-                                    }).response.clicked()
-                                {
-                                    activated = Some(SwipeSelection::Trailing(i));
-                                }
-                            }
-                        });
+                            });
+                    }
                 }
 
                 // Sliding face.

@@ -24,6 +24,16 @@ use crate::{
 const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(400);
 const DOUBLE_TAP_DISTANCE: f32 = 24.;
 
+fn distance([x0, y0]: [f32; 2], [x1, y1]: [f32; 2]) -> f32 {
+    (x1 - x0).hypot(y1 - y0)
+}
+
+fn scale_limits(options: ZoomOptions) -> [f32; 2] {
+    let min = if options.min > 0. { options.min } else { 1. };
+    let max = if options.max > min { options.max } else { 4. };
+    [min, max]
+}
+
 struct ZoomInternal {
     state: ZoomState,
     pending: Option<ZoomState>,
@@ -31,9 +41,7 @@ struct ZoomInternal {
     last_pointer: Option<[f32; 2]>,
     touches: Vec<(PointerId, [f32; 2])>,
     pinch_distance: Option<f32>,
-    pinch_midpoint: Option<[f32; 2]>,
-    last_tap_time: Option<Duration>,
-    last_tap_pos: Option<[f32; 2]>,
+    last_tap: Option<(Duration, [f32; 2])>,
     down_pos: Option<(PointerId, [f32; 2])>,
     size: [f32; 2],
 }
@@ -47,9 +55,7 @@ impl Default for ZoomInternal {
             last_pointer: None,
             touches: Vec::new(),
             pinch_distance: None,
-            pinch_midpoint: None,
-            last_tap_time: None,
-            last_tap_pos: None,
+            last_tap: None,
             down_pos: None,
             size: [280., 180.],
         }
@@ -101,9 +107,32 @@ impl ZoomInternal {
         self.clamp(min_scale, max_scale);
     }
 
-    fn toggle_double_tap(&mut self, focal: [f32; 2], options: ZoomOptions) {
-        let min_s = if options.min > 0. { options.min } else { 1. };
-        let max_s = if options.max > min_s { options.max } else { 4. };
+    fn finish_tap(
+        &mut self,
+        pointer: PointerId,
+        position: [f32; 2],
+        now: Duration,
+        options: ZoomOptions,
+    ) -> EventResult {
+        if !self.down_pos.take().is_some_and(|(id, start)| {
+            id == pointer && distance(start, position) <= DOUBLE_TAP_DISTANCE
+        }) {
+            return EventResult::HANDLED;
+        }
+        if self.last_tap.is_some_and(|(at, previous)| {
+            now.saturating_sub(at) <= DOUBLE_TAP_WINDOW
+                && distance(previous, position) <= DOUBLE_TAP_DISTANCE
+        }) {
+            self.last_tap = None;
+            self.toggle_double_tap(position, options)
+        } else {
+            self.last_tap = Some((now, position));
+            EventResult::HANDLED
+        }
+    }
+
+    fn toggle_double_tap(&mut self, focal: [f32; 2], options: ZoomOptions) -> EventResult {
+        let [min_s, max_s] = scale_limits(options);
         let double_s = if options.double_tap > min_s {
             options.double_tap
         } else {
@@ -114,6 +143,8 @@ impl ZoomInternal {
         } else {
             self.zoom_around(double_s, focal, min_s, max_s);
         }
+        self.pending = Some(self.state);
+        EventResult::REBUILD
     }
 }
 
@@ -232,16 +263,7 @@ impl Widget for ZoomWidget {
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let rect = cx.rect();
-        let min_s = if self.options.min > 0. {
-            self.options.min
-        } else {
-            1.
-        };
-        let max_s = if self.options.max > min_s {
-            self.options.max
-        } else {
-            4.
-        };
+        let [min_s, max_s] = scale_limits(self.options);
         let mut internal = self.internal.borrow_mut();
         internal.size = [rect.width() as f32, rect.height() as f32];
 
@@ -270,12 +292,9 @@ impl Widget for ZoomWidget {
                                 internal.down_pos = Some((ev.properties.id, local));
                             } else if internal.touches.len() == 2 {
                                 internal.down_pos = None;
-                                let p0 = internal.touches[0].1;
-                                let p1 = internal.touches[1].1;
-                                let dist = (p1[0] - p0[0]).hypot(p1[1] - p0[1]);
-                                let mid = [(p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5];
-                                internal.pinch_distance = Some(dist.max(1.));
-                                internal.pinch_midpoint = Some(mid);
+                                internal.pinch_distance = Some(
+                                    distance(internal.touches[0].1, internal.touches[1].1).max(1.),
+                                );
                             }
                             return EventResult::HANDLED;
                         }
@@ -289,7 +308,7 @@ impl Widget for ZoomWidget {
                                 if internal.touches.len() >= 2 {
                                     let p0 = internal.touches[0].1;
                                     let p1 = internal.touches[1].1;
-                                    let dist = (p1[0] - p0[0]).hypot(p1[1] - p0[1]).max(1.);
+                                    let dist = distance(p0, p1).max(1.);
                                     let mid = [(p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5];
                                     if let Some(prev_dist) = internal.pinch_distance {
                                         let ratio = dist / prev_dist;
@@ -298,7 +317,6 @@ impl Widget for ZoomWidget {
                                         internal.pending = Some(internal.state);
                                     }
                                     internal.pinch_distance = Some(dist);
-                                    internal.pinch_midpoint = Some(mid);
                                     return EventResult::REBUILD;
                                 }
                             }
@@ -308,29 +326,14 @@ impl Widget for ZoomWidget {
                             internal.touches.retain(|(id, _)| *id != ev.properties.id);
                             if internal.touches.len() < 2 {
                                 internal.pinch_distance = None;
-                                internal.pinch_midpoint = None;
                             }
-                            if ev.phase == PointerPhase::Up
-                                && let Some((id, start)) = internal.down_pos.take()
-                                && id == ev.properties.id
-                                && (local[0] - start[0]).hypot(local[1] - start[1])
-                                    <= DOUBLE_TAP_DISTANCE
-                            {
-                                let now = cx.now();
-                                if let (Some(prev_t), Some(prev_p)) =
-                                    (internal.last_tap_time, internal.last_tap_pos)
-                                    && now.saturating_sub(prev_t) <= DOUBLE_TAP_WINDOW
-                                    && (local[0] - prev_p[0]).hypot(local[1] - prev_p[1])
-                                        <= DOUBLE_TAP_DISTANCE
-                                {
-                                    internal.last_tap_time = None;
-                                    internal.last_tap_pos = None;
-                                    internal.toggle_double_tap(local, self.options);
-                                    internal.pending = Some(internal.state);
-                                    return EventResult::REBUILD;
-                                }
-                                internal.last_tap_time = Some(now);
-                                internal.last_tap_pos = Some(local);
+                            if ev.phase == PointerPhase::Up {
+                                return internal.finish_tap(
+                                    ev.properties.id,
+                                    local,
+                                    cx.now(),
+                                    self.options,
+                                );
                             }
                             return EventResult::HANDLED;
                         }
@@ -345,28 +348,7 @@ impl Widget for ZoomWidget {
                         EventResult::HANDLED
                     }
                     PointerPhase::Up if ev.button == Some(PointerButton::Primary) => {
-                        if let Some((id, start)) = internal.down_pos.take()
-                            && id == ev.properties.id
-                            && (local[0] - start[0]).hypot(local[1] - start[1])
-                                <= DOUBLE_TAP_DISTANCE
-                        {
-                            let now = cx.now();
-                            if let (Some(prev_t), Some(prev_p)) =
-                                (internal.last_tap_time, internal.last_tap_pos)
-                                && now.saturating_sub(prev_t) <= DOUBLE_TAP_WINDOW
-                                && (local[0] - prev_p[0]).hypot(local[1] - prev_p[1])
-                                    <= DOUBLE_TAP_DISTANCE
-                            {
-                                internal.last_tap_time = None;
-                                internal.last_tap_pos = None;
-                                internal.toggle_double_tap(local, self.options);
-                                internal.pending = Some(internal.state);
-                                return EventResult::REBUILD;
-                            }
-                            internal.last_tap_time = Some(now);
-                            internal.last_tap_pos = Some(local);
-                        }
-                        EventResult::HANDLED
+                        internal.finish_tap(ev.properties.id, local, cx.now(), self.options)
                     }
                     PointerPhase::Move => EventResult::HANDLED,
                     _ => EventResult::IGNORED,
@@ -411,9 +393,7 @@ impl Widget for ZoomWidget {
                     let focal = internal
                         .last_pointer
                         .unwrap_or([internal.size[0] * 0.5, internal.size[1] * 0.5]);
-                    internal.toggle_double_tap(focal, self.options);
-                    internal.pending = Some(internal.state);
-                    EventResult::REBUILD
+                    internal.toggle_double_tap(focal, self.options)
                 }
                 _ => EventResult::IGNORED,
             },
