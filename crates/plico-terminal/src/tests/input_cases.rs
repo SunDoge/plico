@@ -285,18 +285,7 @@ fn sgr_underline_color_does_not_recolor_strikeout() {
 #[test]
 fn headless_input_uses_terminal_escape_sequences() {
     let mut widget = TerminalWidget::headless(20, 4);
-    widget.handle_event(&UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: "ArrowUp".into(),
-        key_without_modifiers: "ArrowUp".into(),
-        code: "ArrowUp".into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: Default::default(),
-        modifiers: Modifiers::default(),
-        repeat: false,
-        synthetic: false,
-    }));
+    widget.handle_event(&key("ArrowUp", Modifiers::default()));
     widget.handle_event(&UiEvent::TextInput("λ".into()));
     assert_eq!(widget.take_input(), b"\x1b[A\xce\xbb");
 }
@@ -305,21 +294,6 @@ fn headless_input_uses_terminal_escape_sequences() {
 fn key_encoding_honors_terminal_modes_and_modifiers() {
     let mut widget = TerminalWidget::headless(20, 4);
     widget.feed(b"\x1b[?1h");
-    let key = |name: &str, modifiers: Modifiers| {
-        UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: name.into(),
-            key_without_modifiers: name.into(),
-            code: name.into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: Default::default(),
-            modifiers,
-            repeat: false,
-            synthetic: false,
-        })
-    };
-
     widget.handle_event(&key("ArrowUp", Modifiers::default()));
     widget.handle_event(&key("ArrowRight", Modifiers::SHIFT));
     let alt = widget.handle_event(&key("x", Modifiers::ALT));
@@ -331,21 +305,6 @@ fn key_encoding_honors_terminal_modes_and_modifiers() {
 #[test]
 fn legacy_keyboard_encodes_extended_function_keys() {
     let mut widget = TerminalWidget::headless(20, 4);
-    let key = |name: &str, modifiers: Modifiers| {
-        UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: name.into(),
-            key_without_modifiers: name.into(),
-            code: name.into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: KeyLocation::Standard,
-            modifiers,
-            repeat: false,
-            synthetic: false,
-        })
-    };
-
     for (name, sequence) in [
         ("F13", "\x1b[1;2P"),
         ("F14", "\x1b[1;2Q"),
@@ -489,21 +448,6 @@ fn kitty_disambiguation_does_not_repeat_key_on_release() {
 #[test]
 fn legacy_control_keys_cover_ascii_control_range() {
     let mut widget = TerminalWidget::headless(20, 4);
-    let key = |name: &str, modifiers: Modifiers| {
-        UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: name.into(),
-            key_without_modifiers: name.into(),
-            code: name.into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: Default::default(),
-            modifiers,
-            repeat: false,
-            synthetic: false,
-        })
-    };
-
     for name in ["@", "a", "[", "\\", "]", "^", "_", "?", "3", "8"] {
         widget.handle_event(&key(name, Modifiers::CONTROL));
     }
@@ -538,21 +482,6 @@ fn legacy_control_keys_cover_ascii_control_range() {
 fn scrollback_shortcuts_are_local_and_typing_returns_to_bottom() {
     let mut widget = TerminalWidget::headless(20, 2);
     widget.feed(b"one\r\ntwo\r\nthree\r\nfour");
-    let key = |name: &str, modifiers: Modifiers| {
-        UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: name.into(),
-            key_without_modifiers: name.into(),
-            code: name.into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: Default::default(),
-            modifiers,
-            repeat: false,
-            synthetic: false,
-        })
-    };
-
     widget.handle_event(&key("PageUp", Modifiers::SHIFT));
     assert!(widget.terminal.lock().display_offset() > 0);
     assert!(widget.take_input().is_empty());

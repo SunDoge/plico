@@ -529,45 +529,20 @@ fn exited_terminal_is_read_only_but_remains_selectable_and_copyable() {
     assert_eq!(widget.selected_text().as_deref(), Some("abcdef"));
     assert!(widget.take_input().is_empty());
 
-    let modifiers = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL | Modifiers::SHIFT
-    };
-    let key = |name: &str| {
-        UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: name.into(),
-            key_without_modifiers: name.into(),
-            code: format!("Key{}", name.to_ascii_uppercase()),
-            text: None,
-            text_with_all_modifiers: None,
-            location: KeyLocation::Standard,
-            modifiers,
-            repeat: false,
-            synthetic: false,
-        })
-    };
+    let modifiers = clipboard_modifiers();
+    let shortcut = |name: &str| letter_key(name, name, modifiers);
     assert_eq!(
-        widget.handle_event(&key("c")).clipboard_request(),
+        widget.handle_event(&shortcut("c")).clipboard_request(),
         Some(&ClipboardRequest::Write("abcdef".into()))
     );
-    assert_eq!(widget.handle_event(&key("v")).clipboard_request(), None);
+    assert_eq!(
+        widget.handle_event(&shortcut("v")).clipboard_request(),
+        None
+    );
 
     widget.handle_event(&UiEvent::TextInput("x".into()));
     widget.handle_event(&UiEvent::Paste("paste".into()));
-    widget.handle_event(&UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: "Enter".into(),
-        key_without_modifiers: "Enter".into(),
-        code: "Enter".into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::empty(),
-        repeat: false,
-        synthetic: false,
-    }));
+    widget.handle_event(&key("Enter", Modifiers::empty()));
     widget.focus_changed(true);
 
     assert_eq!(widget.selected_text().as_deref(), Some("abcdef"));
