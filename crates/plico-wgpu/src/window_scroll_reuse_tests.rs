@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    native_tests::{hold_acquire, run_event_loop},
+    *,
+};
 use crate::scene::scroll_reuse_tests::{HorizontalCards, ScrollingCards, wheel};
 use kurbo::{Affine, Rect};
 use plico_renderer::{FrameSource, TextContext};
@@ -7,8 +10,7 @@ use std::time::{Duration, Instant};
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    platform::x11::EventLoopBuilderExtX11,
+    event_loop::{ActiveEventLoop, ControlFlow},
     window::{WindowAttributes, WindowId},
 };
 
@@ -168,18 +170,12 @@ fn native_window_scroll_reuse_matches_full_pixels() {
         }
     }
 
-    let mut builder = EventLoop::builder();
-    builder.with_x11().with_any_thread(true);
     let done = Arc::new(AtomicBool::new(false));
-    builder
-        .build()
-        .unwrap()
-        .run_app(Probe {
-            done: done.clone(),
-            resize: None,
-            deadline: Instant::now() + Duration::from_secs(12),
-        })
-        .unwrap();
+    run_event_loop(Probe {
+        done: done.clone(),
+        resize: None,
+        deadline: Instant::now() + Duration::from_secs(12),
+    });
     assert!(done.load(Ordering::SeqCst));
 }
 
@@ -269,31 +265,7 @@ fn verify_pending_cancel(gpu: &mut WgpuWindow, size: [u32; 2]) {
     let before = moved_scene(&body, clip, (0., 0.));
     assert!(gpu.present(&before, Color::WHITE).unwrap());
     let previous = gpu.read_retained_rgba().unwrap().unwrap();
-    let (release, gate) = std::sync::mpsc::channel();
-    let (began, begins) = std::sync::mpsc::channel();
-    let (ready, wakes) = std::sync::mpsc::channel();
-    let surface = gpu.surface.clone();
-    let mut first = true;
-    let wake = Arc::new(move || {
-        let _ = ready.send(());
-    });
-    gpu.surface_wake = Some(wake.clone());
-    gpu.surface_acquire = Some(
-        crate::surface_acquire::Acquire::new(
-            move || {
-                if first {
-                    first = false;
-                    let _ = began.send(());
-                    let _ = gate.recv_timeout(Duration::from_secs(2));
-                }
-                surface.get_current_texture()
-            },
-            wake,
-        )
-        .unwrap(),
-    );
-    gpu.surface_acquire.as_ref().unwrap().start();
-    begins.recv_timeout(Duration::from_secs(2)).unwrap();
+    let (release, wakes) = hold_acquire(gpu, false);
 
     let queued = moved_scene(&body, clip, (-7., -5.));
     assert!(!gpu.present(&queued, Color::WHITE).unwrap());

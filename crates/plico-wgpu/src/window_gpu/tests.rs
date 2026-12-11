@@ -1,14 +1,12 @@
 use super::*;
 use crate::WgpuWindow;
+use crate::window::native_tests::run_on_x11;
 use peniko::Color;
 use plico_renderer::Scene;
 use std::time::{Duration, Instant};
 use winit::{
-    application::ApplicationHandler,
-    event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoop},
-    platform::x11::EventLoopBuilderExtX11,
-    window::{Window, WindowAttributes, WindowId},
+    event_loop::ActiveEventLoop,
+    window::{Window, WindowAttributes},
 };
 
 fn create_window(event_loop: &dyn ActiveEventLoop) -> Arc<dyn Window> {
@@ -21,28 +19,6 @@ fn create_window(event_loop: &dyn ActiveEventLoop) -> Arc<dyn Window> {
             )
             .unwrap(),
     )
-}
-
-fn run_on_x11(test: impl FnOnce(&dyn ActiveEventLoop) + 'static) {
-    struct Probe<F>(Option<F>, Rc<std::cell::Cell<bool>>);
-    impl<F: FnOnce(&dyn ActiveEventLoop)> ApplicationHandler for Probe<F> {
-        fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
-            self.0.take().unwrap()(event_loop);
-            self.1.set(true);
-            event_loop.exit();
-        }
-
-        fn window_event(&mut self, _: &dyn ActiveEventLoop, _: WindowId, _: WindowEvent) {}
-    }
-    let mut builder = EventLoop::builder();
-    builder.with_x11().with_any_thread(true);
-    let ran = Rc::new(std::cell::Cell::new(false));
-    builder
-        .build()
-        .unwrap()
-        .run_app(Probe(Some(test), ran.clone()))
-        .unwrap();
-    assert!(ran.get());
 }
 
 #[test]
