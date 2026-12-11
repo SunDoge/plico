@@ -41,8 +41,8 @@ mod positioned_glyph_atlas;
 // phases. Keep the working set while still bounding each cache by bytes.
 const POSITIONED_GLYPH_RASTERS: usize = 4096;
 #[cfg(test)]
-#[path = "glyphs/profile.rs"]
-mod positioned_glyph_profile;
+#[path = "glyphs/tests.rs"]
+mod positioned_glyph_tests;
 mod raster_atlas;
 mod renderer;
 #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]

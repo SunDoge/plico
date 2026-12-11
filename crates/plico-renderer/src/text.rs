@@ -1810,4 +1810,4 @@ mod tests {
 }
 
 #[cfg(test)]
-mod cache_profile;
+mod cache_tests;
