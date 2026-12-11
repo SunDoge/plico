@@ -519,15 +519,4 @@ mod tests {
         worker.join().unwrap();
         result.expect("dropping the receiver must interrupt the read");
     }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    #[ignore = "trace system calls during a quiet activation session"]
-    fn profile_idle_activation_worker() {
-        let app_id = unique_app_id("idle");
-        let primary =
-            SingleInstance::acquire(&app_id, &AppActivation::default(), Arc::new(|| {})).unwrap();
-        assert!(matches!(primary, SingleInstanceOutcome::Primary(_)));
-        thread::sleep(Duration::from_millis(500));
-    }
 }

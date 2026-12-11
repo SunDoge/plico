@@ -1,5 +1,4 @@
 use super::*;
-use std::{hint::black_box, time::Instant};
 
 fn sample(width: i32, height: i32, byte: u8) -> gst::Sample {
     let caps = gst::Caps::builder("video/x-raw")
@@ -9,37 +8,6 @@ fn sample(width: i32, height: i32, byte: u8) -> gst::Sample {
         .build();
     let buffer = gst::Buffer::from_mut_slice(vec![byte; (width * height * 4) as usize]);
     gst::Sample::builder().caps(&caps).buffer(&buffer).build()
-}
-
-#[test]
-#[ignore = "release benchmark"]
-fn profile_rgba_frame_handoff() {
-    gst::init().unwrap();
-    for (width, height) in [(1920, 1080), (3840, 2160)] {
-        let samples = [sample(width, height, 42), sample(width, height, 197)];
-        let mut decoder = RgbaFrames::default();
-        let mut latest: Option<GstreamerFrame> = None;
-        let mut retained: Option<GstreamerFrame> = None;
-        let mut timings = Vec::with_capacity(240);
-        for frame in 0..260 {
-            let start = Instant::now();
-            let next = decoder.decode(&samples[frame % 2]).unwrap();
-            let retired = latest.replace(next);
-            let elapsed = start.elapsed();
-            if frame >= 20 {
-                timings.push(elapsed);
-            }
-            black_box(&retained);
-            if let Some(frame) = std::mem::replace(&mut retained, retired) {
-                decoder.recycle(frame.image);
-            }
-        }
-        timings.sort_unstable();
-        eprintln!(
-            "{width}x{height} handoff p50 {:?}, p95 {:?}",
-            timings[120], timings[228],
-        );
-    }
 }
 
 #[test]

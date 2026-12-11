@@ -119,6 +119,8 @@ were alternated on one CPU core. At 1080p, handoff p95 fell from 680–730 µs t
 1.61–1.62 ms before and 1.62–1.64 ms after. Timing starts with a decoded
 GStreamer sample and ends with an immutable Plico bitmap.
 
+The timing probe is available at Git revision `7d578f9c`.
+
 ```sh
 cargo test --locked --release -p plico-video --features gstreamer --lib profile_rgba_frame_handoff -- --ignored --nocapture
 ```
@@ -284,6 +286,8 @@ mapping, optional plane packing, and publication of the read-only picture.
 Decoder execution, GPU upload and display presentation are separate.
 The live 4K60 profile also submitted 90 consecutive frames on both RTX 5080
 and Intel ARL with this handoff.
+
+The timing probe is available at Git revision `7d578f9c`.
 
 ```sh
 cargo test --locked --release -p plico-video --features gstreamer-wgpu --lib profile_native_frame_handoff -- --ignored --nocapture --test-threads=1

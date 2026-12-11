@@ -1,5 +1,4 @@
 use super::*;
-use std::{hint::black_box, time::Instant};
 
 fn sample(info: &VideoInfo, data: Vec<u8>) -> gst::Sample {
     gst::Sample::builder()
@@ -14,40 +13,6 @@ fn picture(decoder: &mut NativeFrames, input: &gst::Sample) -> GstreamerNv12Fram
         panic!("expected NV12")
     };
     picture
-}
-
-#[test]
-#[ignore = "release benchmark"]
-fn profile_native_frame_handoff() {
-    gst::init().unwrap();
-    for format in [VideoFormat::I420, VideoFormat::Nv12] {
-        let info = VideoInfo::builder(format, 3840, 2160).build().unwrap();
-        let inputs = [
-            sample(&info, vec![42; info.size()]),
-            sample(&info, vec![197; info.size()]),
-        ];
-        let mut decoder = NativeFrames::default();
-        let mut latest = None;
-        let mut timings = Vec::with_capacity(240);
-        for index in 0..260 {
-            let start = Instant::now();
-            let frame = picture(&mut decoder, &inputs[index % 2]);
-            let (y, uv) = frame.planes();
-            black_box((y[0], uv[0]));
-            if let Some(retired) = latest.replace(frame) {
-                decoder.recycle(retired);
-            }
-            let elapsed = start.elapsed();
-            if index >= 20 {
-                timings.push(elapsed);
-            }
-        }
-        timings.sort_unstable();
-        eprintln!(
-            "{format:?} handoff p50 {:?}, p95 {:?}",
-            timings[120], timings[228]
-        );
-    }
 }
 
 #[test]

@@ -322,4 +322,4 @@ fn prepare_nv12(
 }
 
 #[cfg(test)]
-mod profile;
+mod tests;

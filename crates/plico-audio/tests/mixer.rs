@@ -131,10 +131,7 @@ fn returning_to_original_speed_keeps_the_fractional_cursor() {
 }
 
 #[test]
-#[ignore = "manual Release benchmark for the realtime mixer"]
-fn profile_mixer_resampling() {
-    use std::{hint::black_box, time::Instant};
-
+fn mixed_voices_stay_active_across_loops_at_each_speed() {
     for (channels, speed) in [(1, 1.), (1, 2.), (1, 3.2), (2, 1.), (2, 2.), (2, 3.2)] {
         let mut players: Vec<_> = (0..4)
             .map(|voice| {
@@ -154,25 +151,9 @@ fn profile_mixer_resampling() {
             })
             .collect();
         let mut output = [[0.; 2]; 512];
-        let mut samples = Vec::new();
-        let mut digest = 0xcbf29ce484222325_u64;
-        for i in 0..160 {
-            let started = Instant::now();
-            assert!(mix(black_box(&mut output), &mut players, 1.));
-            if i >= 16 {
-                samples.push(started.elapsed());
-            }
-            for pair in output {
-                for value in pair {
-                    digest = (digest ^ u64::from(value.to_bits())).wrapping_mul(0x100000001b3);
-                }
-            }
+        for _ in 0..12 {
+            assert!(mix(&mut output, &mut players, 1.));
         }
-        samples.sort_unstable();
-        eprintln!(
-            "channels={channels} speed={speed} four voices p50={:.3?} digest={digest:016x}",
-            samples[samples.len() / 2],
-        );
     }
 }
 
