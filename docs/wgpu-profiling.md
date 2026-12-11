@@ -2874,6 +2874,8 @@ Fifteen image/affine GPU regressions, Clippy and the WASM check passed.
 
 ## Upload CPU work versus subsequent GPU wait
 
+Run this historical probe from [the archived revision](https://github.com/SunDoge/plico/blob/7d578f9cb71d767034ce4bce0a4d1d951567c3fa/crates/plico-wgpu/src/renderer/tests.rs).
+
 ```sh
 cargo test --locked -p plico-wgpu --lib profile_image_upload_cpu_and_gpu_wait -- --ignored --nocapture
 ```
@@ -2959,6 +2961,8 @@ these results alone do not justify changing render scheduling or blaming the GPU
 shader. No production behavior changed in this diagnostic extension.
 
 ### Explicit staging buffer control
+
+Run this historical probe from [the archived revision](https://github.com/SunDoge/plico/blob/7d578f9cb71d767034ce4bce0a4d1d951567c3fa/crates/plico-wgpu/src/renderer/tests.rs).
 
 ```sh
 cargo test --locked -p plico-wgpu --lib profile_explicit_staging -- --ignored --nocapture
@@ -3262,6 +3266,11 @@ Plico 参考 MyGO `Builder.markFill`（`ee3d4bd9`），对普通实色填充检�
 
 ```sh
 cargo test --locked -p plico-wgpu --lib interior_clip -- --include-ignored --test-threads=1
+```
+
+历史耗时探针可在 [原版本](https://github.com/SunDoge/plico/blob/7d578f9cb71d767034ce4bce0a4d1d951567c3fa/crates/plico-wgpu/src/renderer/tests.rs) 复跑。
+
+```sh
 cargo test --locked --release -p plico-wgpu --lib profile_interior_clip -- --ignored --nocapture --test-threads=1
 ```
 
