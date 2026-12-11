@@ -30,7 +30,8 @@ impl TreeView for Channels {
 #[test]
 fn selecting_offscreen_options_reveals_them_without_taking_focus() {
     let mut ui = TreeTester::with_viewport(Channels::default(), Size::new(180., 156.));
-    ui.click("Channel");
+    ui.press_key("Tab");
+    ui.press_key("Enter");
 
     let snapshot = ui.semantics();
     let trigger = snapshot
@@ -309,7 +310,8 @@ impl TreeView for LongList {
 #[test]
 fn selected_option_and_keyboard_navigation_scroll_into_the_constrained_panel() {
     let mut ui = TreeTester::with_viewport(LongList { value: 110 }, Size::new(400., 900.));
-    ui.click("Long list");
+    ui.press_key("Tab");
+    ui.press_key("Enter");
     let panel = node(&ui, SemanticRole::ListBox, "Long list");
     assert!(panel.bounds[3] - panel.bounds[1] > 280.);
     assert!(panel.bounds[3] <= 892.);

@@ -37,7 +37,7 @@ impl TreeView for Choices {
 #[test]
 fn tabs_have_one_tab_stop_and_move_focus_with_selection() {
     let mut ui = TreeTester::new(Choices::default());
-    ui.click("Before");
+    ui.click_button("Before");
     ui.press_key("Tab");
     let snapshot = ui.semantics();
     let first = snapshot

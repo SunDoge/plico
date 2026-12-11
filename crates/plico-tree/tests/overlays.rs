@@ -316,14 +316,14 @@ fn split_button_keeps_one_tab_stop_and_attaches_its_menu_without_reflow() {
         .unwrap()
         .clone();
     let arrow = node(&t, "More options");
-    t.click("Before");
+    t.click_button("Before");
     t.press_key("Tab");
     assert_eq!(t.semantics().focus, Some(main.id));
     t.press_key("ArrowRight");
     assert_eq!(t.semantics().focus, Some(arrow.id));
     t.press_key("Tab");
     assert_eq!(t.semantics().focus, Some(after.id));
-    t.click("Before");
+    t.click_button("Before");
     t.press_key("Tab");
     t.press_key("ArrowLeft");
     assert_eq!(t.semantics().focus, Some(main.id));
