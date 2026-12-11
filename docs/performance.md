@@ -208,15 +208,14 @@ recipe 创建独立 App/Engine，批处理只复用 renderer 资源。大数据�
 执行：
 
 ```sh
-cargo run --release -p plico-desktop --example performance
+cargo run --locked --release -p plico-desktop --example scene_work -- --rows 1000 --samples 200 --allocations
 cargo test -p plico-desktop --test structural_sync
 cargo test -p services-demo --test native_services
 ```
 
 探针现在通过 `TreeSource::render_frame` 测量声明、布局与 CPU Scene 编码。
-每种场景先预热 20 帧，再统计 200 帧，每帧显式请求声明。输出包含
-构建与绘制时间、布局和绘制节点计数。进程级 allocator 记录分配与 realloc
-的请求次数和字节数。运行无需创建窗口或提交 GPU。
+每种场景先预热 20 帧。空闲样本只采样，其他样本请求重新声明。
+CSV 输出构建、绘制、布局和分配数据。`--allocations` 统计分配和 realloc 的请求次数与字节数。
 
 下表是 2026-10-20 原 `Source` 实现的历史基线。当时使用 1,000 个固定文字节点和
 一个动态容器，后端同步节点计数来自旧管线。
