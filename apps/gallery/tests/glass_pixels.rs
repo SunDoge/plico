@@ -117,10 +117,10 @@ fn assert_confined(on: &mut Glass, off: &Glass, expected_passes: usize) {
 }
 
 #[test]
-fn blur_only_changes_pixels_inside_the_glass_card() {
-    for dark in [false, true] {
-        let mut on = Glass::new(dark, true, 1.);
-        let mut off = Glass::new(dark, false, 1.);
+fn blur_only_changes_pixels_inside_the_glass_card_at_both_scales() {
+    for (scale, dark) in [(1., false), (1., true), (2., false), (2., true)] {
+        let mut on = Glass::new(dark, true, scale);
+        let mut off = Glass::new(dark, false, scale);
         on.frame(1000);
         off.frame(1000);
         assert_confined(&mut on, &off, 1);
@@ -141,17 +141,6 @@ fn blur_tracks_the_moving_background_across_frames() {
         seen.len() > 4,
         "blurred probe froze while the background moved: {seen:?}"
     );
-}
-
-#[test]
-fn blur_stays_inside_the_card_at_hidpi() {
-    for dark in [false, true] {
-        let mut on = Glass::new(dark, true, 2.);
-        let mut off = Glass::new(dark, false, 2.);
-        on.frame(1000);
-        off.frame(1000);
-        assert_confined(&mut on, &off, 1);
-    }
 }
 
 #[test]

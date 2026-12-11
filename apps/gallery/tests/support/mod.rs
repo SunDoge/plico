@@ -7,6 +7,9 @@ pub mod pointer_events;
 #[path = "../../../../tests/support/semantic.rs"]
 mod semantic;
 
+#[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+pub mod gif;
+
 #[allow(
     unused_imports,
     reason = "each integration test uses different fixtures"
