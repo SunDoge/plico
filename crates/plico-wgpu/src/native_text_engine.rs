@@ -4,24 +4,12 @@ use plico_renderer::{
 };
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-pub(crate) trait NativeTextCache {
-    const ENGINE_NAME: &'static str;
-
-    fn layout_for_engine(
-        &mut self,
-        request: Arc<ParagraphRequest>,
-        scale: f64,
-    ) -> Result<Rc<dyn NativeParagraph>, ParagraphError>;
-    fn register_font(&mut self, asset: &FontAsset);
-    fn clear(&mut self);
-}
-
-pub(crate) struct Engine<C> {
-    pub(crate) cache: Rc<RefCell<C>>,
+pub(crate) struct Engine {
+    pub(crate) cache: Rc<RefCell<Cache>>,
     pub(crate) scale: f64,
 }
 
-impl<C: NativeTextCache> ParagraphEngine for Engine<C> {
+impl ParagraphEngine for Engine {
     fn set_device_scale(&mut self, scale: f64) -> bool {
         if self.scale == scale || !valid_device_scale(scale) {
             return false;
@@ -35,16 +23,19 @@ impl<C: NativeTextCache> ParagraphEngine for Engine<C> {
     }
 
     fn name(&self) -> &'static str {
-        C::ENGINE_NAME
+        Cache::ENGINE_NAME
     }
 
     fn layout(
         &mut self,
         request: Arc<ParagraphRequest>,
     ) -> Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.cache
-            .borrow_mut()
-            .layout_for_engine(request, self.scale)
+        let mut cache = self.cache.borrow_mut();
+        #[cfg(target_os = "macos")]
+        let paragraph = cache.layout(request)?;
+        #[cfg(not(target_os = "macos"))]
+        let paragraph = cache.layout(request, self.scale)?;
+        Ok(paragraph)
     }
 
     fn register_font(&mut self, asset: &FontAsset) {

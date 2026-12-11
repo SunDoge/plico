@@ -2,7 +2,7 @@
 use crate::byte_lru::ByteLru;
 use crate::{
     Error, Renderer, Result,
-    native_text_engine::{NativeTextCache, layout_request, register_font_asset, rejected},
+    native_text_engine::{layout_request, register_font_asset, rejected},
 };
 use plico_native::text::{
     TextRequest,
@@ -53,7 +53,7 @@ struct FontsetKey {
     italic: bool,
     pixels: u64,
 }
-struct Paragraph {
+pub(crate) struct Paragraph {
     request: Arc<ParagraphRequest>,
     layout: Rc<GlyphLayout>,
     geometry: OnceCell<ParagraphGeometry>,
@@ -101,6 +101,8 @@ impl NativeParagraph for Paragraph {
 }
 
 impl Cache {
+    pub(crate) const ENGINE_NAME: &'static str = "pango-wgpu";
+
     pub(crate) fn new() -> std::result::Result<Self, ParagraphError> {
         Ok(Self {
             context: LayoutContext::new().map_err(|e| rejected(e.to_string()))?,
@@ -148,7 +150,7 @@ impl Cache {
         self.context.prefetch_latin_font(&native, previous);
         self.can_prefetch = false;
     }
-    fn layout(
+    pub(crate) fn layout(
         &mut self,
         request: Arc<ParagraphRequest>,
         scale: f64,
@@ -262,20 +264,8 @@ impl Cache {
         }
         Ok(p)
     }
-}
-impl NativeTextCache for Cache {
-    const ENGINE_NAME: &'static str = "pango-wgpu";
 
-    fn layout_for_engine(
-        &mut self,
-        request: Arc<ParagraphRequest>,
-        scale: f64,
-    ) -> std::result::Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.layout(request, scale)
-            .map(|paragraph| paragraph as Rc<dyn NativeParagraph>)
-    }
-
-    fn register_font(&mut self, asset: &FontAsset) {
+    pub(crate) fn register_font(&mut self, asset: &FontAsset) {
         let context = &mut self.context;
         if let Some(result) = register_font_asset(&mut self.fonts, asset, |bytes, family| {
             context.register_font(bytes, family)
@@ -287,7 +277,7 @@ impl NativeTextCache for Cache {
         }
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.entries.clear();
         self.prefetched.clear();
         self.generation = self.generation.wrapping_add(1);

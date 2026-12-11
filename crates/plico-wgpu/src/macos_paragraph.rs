@@ -4,9 +4,7 @@ use crate::byte_lru::ByteLru;
 use crate::native_text_engine::Engine;
 use crate::{
     Error, Renderer, Result,
-    native_text_engine::{
-        NativeTextCache, layout_request, register_font_asset, rejected, valid_device_scale,
-    },
+    native_text_engine::{layout_request, register_font_asset, rejected, valid_device_scale},
 };
 use plico_native::macos_text::{
     Alignment, FontCollection, FontStyle, FontWeight, Line, Paragraph as Layout, Request, StyleSpan,
@@ -32,7 +30,7 @@ pub(crate) struct PreparedParagraph {
     pub clip_height: Option<f64>,
 }
 
-struct Paragraph {
+pub(crate) struct Paragraph {
     request: Arc<ParagraphRequest>,
     layout: Layout,
     ink: [f64; 4],
@@ -182,6 +180,8 @@ pub(crate) struct Cache {
     intrinsic_measurements: u64,
 }
 impl Cache {
+    pub(crate) const ENGINE_NAME: &'static str = "coretext-wgpu";
+
     pub(crate) fn new() -> Self {
         Self {
             layouts: ByteLru::new(512),
@@ -235,7 +235,7 @@ impl Cache {
         Err(rejected("no requested CoreText family is installed"))
     }
     #[tracing::instrument(name = "plico_wgpu.coretext_layout", skip_all, fields(text_bytes = request.text.len()))]
-    fn layout(
+    pub(crate) fn layout(
         &mut self,
         request: Arc<ParagraphRequest>,
     ) -> std::result::Result<Rc<Paragraph>, ParagraphError> {
@@ -589,20 +589,7 @@ impl Cache {
         }
         Ok(Rc::new(images))
     }
-}
-impl NativeTextCache for Cache {
-    const ENGINE_NAME: &'static str = "coretext-wgpu";
-
-    fn layout_for_engine(
-        &mut self,
-        request: Arc<ParagraphRequest>,
-        _scale: f64,
-    ) -> std::result::Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.layout(request)
-            .map(|paragraph| paragraph as Rc<dyn NativeParagraph>)
-    }
-
-    fn register_font(&mut self, asset: &FontAsset) {
+    pub(crate) fn register_font(&mut self, asset: &FontAsset) {
         let fonts = &mut self.fonts;
         match register_font_asset(&mut self.font_assets, asset, |bytes, family| {
             fonts.register(bytes, family)
@@ -613,7 +600,7 @@ impl NativeTextCache for Cache {
         }
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.families.clear();
         self.layouts.clear();
         self.rasters.clear();

@@ -613,9 +613,7 @@ impl ImageCache {
         // an equal-sized donor already made room for the new entry.
         let mut eviction = eviction.filter(|_| previous.is_none());
         while let Some(key) = eviction {
-            let evicted = self.entries.pop(&key).expect("cache eviction candidate");
-            self.bytes -= evicted.bytes;
-            self.bindings -= usize::from(evicted.primary.is_some()) + evicted.additional.len();
+            self.evict(&key);
             eviction = self.eviction_candidate(texture_bytes);
         }
         let mut entry = if let Some(mut previous) = previous {
@@ -649,6 +647,12 @@ impl ImageCache {
             "uploaded immutable texture"
         );
         Ok(binding)
+    }
+
+    fn evict(&mut self, key: &Key) {
+        let entry = self.entries.pop(key).expect("cache eviction candidate");
+        self.bytes -= entry.bytes;
+        self.bindings -= usize::from(entry.primary.is_some()) + entry.additional.len();
     }
 
     fn eviction_candidate(&self, additional_bytes: usize) -> Option<Key> {
@@ -722,10 +726,7 @@ impl ImageCache {
             })
             .collect();
         for key in stale {
-            if let Some(entry) = self.entries.pop(&key) {
-                self.bytes -= entry.bytes;
-                self.bindings -= usize::from(entry.primary.is_some()) + entry.additional.len();
-            }
+            self.evict(&key);
         }
     }
     pub fn clear(&mut self) {

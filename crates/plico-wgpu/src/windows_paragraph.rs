@@ -4,9 +4,7 @@ use crate::byte_lru::ByteLru;
 use crate::native_text_engine::Engine;
 use crate::{
     Error, Renderer, Result,
-    native_text_engine::{
-        NativeTextCache, layout_request, register_font_asset, rejected, valid_device_scale,
-    },
+    native_text_engine::{layout_request, register_font_asset, rejected, valid_device_scale},
 };
 use plico_native::windows_text::{
     Alignment, Context, Paragraph as Layout, Rasterized, Request, StyleSpan,
@@ -52,7 +50,7 @@ pub struct WindowsTextCacheStats {
     pub colorizations: u64,
 }
 
-struct Paragraph {
+pub(crate) struct Paragraph {
     request: Arc<ParagraphRequest>,
     layout: Layout,
     scale: f64,
@@ -104,6 +102,8 @@ pub(crate) struct Cache {
     colorizations: u64,
 }
 impl Cache {
+    pub(crate) const ENGINE_NAME: &'static str = "directwrite-wgpu";
+
     pub(crate) fn new() -> std::result::Result<Self, ParagraphError> {
         Ok(Self {
             context: Context::new().map_err(|e| rejected(e.to_string()))?,
@@ -199,8 +199,7 @@ impl Cache {
         );
         Ok(images)
     }
-
-    fn layout(
+    pub(crate) fn layout(
         &mut self,
         request: Arc<ParagraphRequest>,
         scale: f64,
@@ -330,20 +329,8 @@ impl Cache {
         self.entries.push(key, p.clone(), bytes, BYTE_LIMIT);
         Ok(p)
     }
-}
-impl NativeTextCache for Cache {
-    const ENGINE_NAME: &'static str = "directwrite-wgpu";
 
-    fn layout_for_engine(
-        &mut self,
-        request: Arc<ParagraphRequest>,
-        scale: f64,
-    ) -> std::result::Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.layout(request, scale)
-            .map(|paragraph| paragraph as Rc<dyn NativeParagraph>)
-    }
-
-    fn register_font(&mut self, asset: &FontAsset) {
+    pub(crate) fn register_font(&mut self, asset: &FontAsset) {
         let context = &mut self.context;
         if let Some(result) = register_font_asset(&mut self.fonts, asset, |bytes, family| {
             context.register_font(bytes, family)
@@ -355,7 +342,7 @@ impl NativeTextCache for Cache {
         }
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.rasters.clear();
         self.entries.clear();
     }
