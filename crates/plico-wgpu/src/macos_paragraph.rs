@@ -658,16 +658,9 @@ impl Renderer {
             clip_height,
         })
     }
-    /// Clear derived native text caches; live externally retained layouts stay valid.
-    pub fn trim_text_cache(&mut self) {
-        if let Some(c) = &self.macos_paragraphs {
-            c.borrow_mut().clear();
-        }
-        self.invalidate_native_text_scene();
-    }
     /// Inspect bounded Rust-owned CoreText caches, excluding native/GPU allocations.
     pub fn macos_text_cache_stats(&self) -> MacosTextCacheStats {
-        self.macos_paragraphs
+        self.native_paragraphs
             .as_ref()
             .map_or_else(MacosTextCacheStats::default, |c| {
                 let c = c.borrow();

@@ -301,14 +301,14 @@ impl NativeTextCache for Cache {
 }
 impl Renderer {
     pub(crate) fn paragraph_generation(&self) -> Option<u64> {
-        self.paragraphs
+        self.native_paragraphs
             .as_ref()
             .map(|cache| cache.borrow().generation)
     }
 
     /// Inspect paragraph payload separately from the raster atlas and positioned glyphs.
     pub fn paragraph_cache_stats(&self) -> ParagraphCacheStats {
-        self.paragraphs
+        self.native_paragraphs
             .as_ref()
             .map_or(ParagraphCacheStats::default(), |cache| {
                 let cache = cache.borrow();
@@ -321,15 +321,6 @@ impl Renderer {
                     ..cache.stats
                 }
             })
-    }
-    /// Release derived native paragraph/atlas storage. Registered fonts and live
-    /// layout references remain valid; the next scene redraw repopulates glyphs.
-    pub fn trim_text_cache(&mut self) {
-        if let Some(cache) = &self.paragraphs {
-            cache.borrow_mut().clear();
-        }
-        self.trim_native_atlas();
-        self.invalidate_native_text_scene();
     }
 
     #[tracing::instrument(
@@ -357,7 +348,7 @@ impl Renderer {
         density: f64,
         previous: &GlyphLayout,
     ) {
-        if let Some(cache) = &self.paragraphs {
+        if let Some(cache) = &self.native_paragraphs {
             cache
                 .borrow_mut()
                 .prefetch_next_scale(request, density, previous);
@@ -365,7 +356,7 @@ impl Renderer {
     }
 
     pub(crate) fn begin_font_prefetch(&mut self) {
-        if let Some(cache) = &self.paragraphs {
+        if let Some(cache) = &self.native_paragraphs {
             cache.borrow_mut().can_prefetch = true;
         }
     }

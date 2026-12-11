@@ -427,14 +427,12 @@ pub struct Renderer {
     #[cfg(test)]
     pub(crate) force_cpu_path_gradients: bool,
     compilations: usize,
-    #[cfg(all(target_os = "linux", feature = "system-text"))]
-    pub(crate) paragraphs: Option<std::rc::Rc<std::cell::RefCell<crate::paragraph::Cache>>>,
-    #[cfg(all(target_os = "windows", feature = "system-text"))]
-    pub(crate) windows_paragraphs:
-        Option<std::rc::Rc<std::cell::RefCell<crate::windows_paragraph::Cache>>>,
-    #[cfg(all(target_os = "macos", feature = "system-text"))]
-    pub(crate) macos_paragraphs:
-        Option<std::rc::Rc<std::cell::RefCell<crate::macos_paragraph::Cache>>>,
+    #[cfg(all(
+        feature = "system-text",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    ))]
+    pub(crate) native_paragraphs:
+        Option<std::rc::Rc<std::cell::RefCell<crate::native_text_engine::Cache>>>,
     #[cfg(all(target_arch = "wasm32", feature = "web"))]
     pub(crate) web_paragraphs: Option<std::rc::Rc<std::cell::RefCell<crate::web_text::Cache>>>,
     pub(crate) prepared_cache: crate::scene::PreparedCache,

@@ -66,32 +66,35 @@ pub(crate) fn rejected(message: impl Into<String>) -> ParagraphError {
     }
 }
 
-fn get_cache<C>(
-    slot: &mut Option<Rc<RefCell<C>>>,
-    create: impl FnOnce() -> Result<C, ParagraphError>,
-) -> crate::Result<&Rc<RefCell<C>>> {
-    if slot.is_none() {
-        let value = create().map_err(|source| crate::Error::Paragraph { source })?;
-        return Ok(slot.insert(Rc::new(RefCell::new(value))));
-    }
-    Ok(slot.as_ref().unwrap())
-}
-
 #[cfg(target_os = "macos")]
-use crate::macos_paragraph::Cache;
+pub(crate) use crate::macos_paragraph::Cache;
 #[cfg(target_os = "linux")]
-use crate::paragraph::Cache;
+pub(crate) use crate::paragraph::Cache;
 #[cfg(target_os = "windows")]
-use crate::windows_paragraph::Cache;
+pub(crate) use crate::windows_paragraph::Cache;
 
 impl crate::Renderer {
     pub(crate) fn native_text_cache(&mut self) -> crate::Result<&Rc<RefCell<Cache>>> {
-        #[cfg(target_os = "linux")]
-        return get_cache(&mut self.paragraphs, Cache::new);
+        let slot = &mut self.native_paragraphs;
+        if let Some(cache) = slot {
+            return Ok(cache);
+        }
+
         #[cfg(target_os = "macos")]
-        return get_cache(&mut self.macos_paragraphs, || Ok(Cache::new()));
-        #[cfg(target_os = "windows")]
-        return get_cache(&mut self.windows_paragraphs, Cache::new);
+        let cache = Cache::new();
+        #[cfg(not(target_os = "macos"))]
+        let cache = Cache::new().map_err(|source| crate::Error::Paragraph { source })?;
+        Ok(slot.insert(Rc::new(RefCell::new(cache))))
+    }
+
+    /// Clear derived system text storage. Registered fonts and live layouts remain valid.
+    pub fn trim_text_cache(&mut self) {
+        if let Some(cache) = &self.native_paragraphs {
+            cache.borrow_mut().clear();
+        }
+        #[cfg(target_os = "linux")]
+        self.trim_native_atlas();
+        self.invalidate_native_text_scene();
     }
 
     /// Install the system text provider before layout and after DPI changes.

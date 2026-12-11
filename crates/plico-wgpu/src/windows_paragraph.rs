@@ -365,7 +365,7 @@ impl NativeTextCache for Cache {
 impl Renderer {
     /// Inspect DirectWrite coverage work independently of recoloring and uploads.
     pub fn windows_text_cache_stats(&self) -> WindowsTextCacheStats {
-        self.windows_paragraphs
+        self.native_paragraphs
             .as_ref()
             .map_or_else(WindowsTextCacheStats::default, |cache| {
                 let cache = cache.borrow();
@@ -402,13 +402,6 @@ impl Renderer {
             .raster_layout(paragraph, request.color, scale, phase, unhinted)
             .map(Some)
             .map_err(|source| Error::Paragraph { source })
-    }
-    /// Drop derived DirectWrite layouts and run images; live geometry remains valid.
-    pub fn trim_text_cache(&mut self) {
-        if let Some(cache) = &self.windows_paragraphs {
-            cache.borrow_mut().clear();
-        }
-        self.invalidate_native_text_scene();
     }
 }
 
