@@ -2,7 +2,7 @@
 use crate::byte_lru::ByteLru;
 use crate::{
     Error, Renderer, Result,
-    native_text_engine::{NativeTextCache, rejected},
+    native_text_engine::{NativeTextCache, layout_request, register_font_asset, rejected},
 };
 use plico_native::text::{
     TextRequest,
@@ -157,10 +157,7 @@ impl Cache {
             self.stats.misses += 1;
             return Err(rejected(error.clone()));
         }
-        // Base tint is independent of coverage. Range colors remain in the key:
-        // native itemization must preserve their shaping/ligature boundaries.
-        let mut geometry = (*request).clone();
-        geometry.color = [0; 4];
+        let geometry = layout_request(&request);
         let key = (geometry.fingerprint(), scale.to_bits());
         if let Some(p) = self.entries.get(&key)
             && *p.request == geometry
@@ -279,18 +276,15 @@ impl NativeTextCache for Cache {
     }
 
     fn register_font(&mut self, asset: &FontAsset) {
-        if self
-            .fonts
-            .iter()
-            .any(|font| font.family() == asset.family() && font.bytes() == asset.bytes())
-        {
-            return;
+        let context = &mut self.context;
+        if let Some(result) = register_font_asset(&mut self.fonts, asset, |bytes, family| {
+            context.register_font(bytes, family)
+        }) {
+            if let Err(error) = result {
+                self.asset_error = Some(error.to_string());
+            }
+            self.clear();
         }
-        match self.context.register_font(asset.bytes(), asset.family()) {
-            Ok(()) => self.fonts.push(asset.clone()),
-            Err(error) => self.asset_error = Some(error.to_string()),
-        }
-        self.clear();
     }
 
     fn clear(&mut self) {

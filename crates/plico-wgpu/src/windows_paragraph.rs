@@ -4,7 +4,9 @@ use crate::byte_lru::ByteLru;
 use crate::native_text_engine::Engine;
 use crate::{
     Error, Renderer, Result,
-    native_text_engine::{NativeTextCache, rejected, valid_device_scale},
+    native_text_engine::{
+        NativeTextCache, layout_request, register_font_asset, rejected, valid_device_scale,
+    },
 };
 use plico_native::windows_text::{
     Alignment, Context, Paragraph as Layout, Rasterized, Request, StyleSpan,
@@ -232,8 +234,7 @@ impl Cache {
         if request.family.len() > 4096 || request.text.len() > 1024 * 1024 {
             return Err(rejected("oversized DirectWrite paragraph request"));
         }
-        let mut geometry = (*request).clone();
-        geometry.color = [0; 4];
+        let geometry = layout_request(&request);
         let key = (geometry.fingerprint(), scale.to_bits());
         if let Some(p) = self.entries.get(&key)
             && *p.request == geometry
@@ -343,18 +344,15 @@ impl NativeTextCache for Cache {
     }
 
     fn register_font(&mut self, asset: &FontAsset) {
-        if self
-            .fonts
-            .iter()
-            .any(|f| f.family() == asset.family() && f.bytes() == asset.bytes())
-        {
-            return;
+        let context = &mut self.context;
+        if let Some(result) = register_font_asset(&mut self.fonts, asset, |bytes, family| {
+            context.register_font(bytes, family)
+        }) {
+            if let Err(error) = result {
+                self.font_error = Some(error.to_string());
+            }
+            self.clear();
         }
-        match self.context.register_font(asset.bytes(), asset.family()) {
-            Ok(()) => self.fonts.push(asset.clone()),
-            Err(error) => self.font_error = Some(error.to_string()),
-        }
-        self.clear();
     }
 
     fn clear(&mut self) {
@@ -465,25 +463,7 @@ mod tests {
         assert_eq!(renderer.windows_text_cache_stats().rasterizations, 1);
     }
     fn request() -> Arc<ParagraphRequest> {
-        Arc::new(ParagraphRequest {
-            font_revision: 0,
-            raster_scale_hint: None,
-            raster_unhinted: false,
-            text: "Hello ffi".into(),
-            font_size: 16.,
-            font_weight: 400.,
-            italic: false,
-            letter_spacing: 0.,
-            line_height: None,
-            align: TextAlign::Start,
-            color: [20, 30, 40, 255],
-            runs: Arc::from([]),
-            family: "system-ui".into(),
-            width: None,
-            wrap: true,
-            max_lines: 0,
-            ellipsis: false,
-        })
+        Arc::new(crate::native_text_engine::test_request("Hello ffi", 400.))
     }
     #[test]
     fn shared_native_layout_reuses_color_independent_geometry() {

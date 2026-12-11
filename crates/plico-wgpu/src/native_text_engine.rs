@@ -56,6 +56,58 @@ impl<C: NativeTextCache> ParagraphEngine for Engine<C> {
     }
 }
 
+/// Base tint is paint-only; run colors still define native shaping boundaries.
+pub(crate) fn layout_request(request: &ParagraphRequest) -> ParagraphRequest {
+    ParagraphRequest {
+        color: [0; 4],
+        ..request.clone()
+    }
+}
+
+/// Record an application font only after the platform accepts it.
+/// A duplicate returns None so the caller can leave its derived caches intact.
+pub(crate) fn register_font_asset<E>(
+    registered: &mut Vec<FontAsset>,
+    asset: &FontAsset,
+    add: impl FnOnce(&[u8], Option<&str>) -> Result<(), E>,
+) -> Option<Result<(), E>> {
+    if registered.iter().any(|font| {
+        font.family() == asset.family()
+            && if cfg!(target_os = "macos") {
+                std::ptr::eq(font.bytes(), asset.bytes())
+            } else {
+                font.bytes() == asset.bytes()
+            }
+    }) {
+        return None;
+    }
+    Some(add(asset.bytes(), asset.family()).map(|()| registered.push(asset.clone())))
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "windows")))]
+pub(crate) fn test_request(text: &str, weight: f32) -> ParagraphRequest {
+    use plico_renderer::style::TextAlign;
+    ParagraphRequest {
+        font_revision: 0,
+        raster_scale_hint: None,
+        raster_unhinted: false,
+        text: text.into(),
+        font_size: 16.,
+        font_weight: weight,
+        italic: false,
+        letter_spacing: 0.,
+        line_height: None,
+        align: TextAlign::Start,
+        color: [20, 30, 40, 255],
+        runs: Arc::from([]),
+        family: "system-ui".into(),
+        width: None,
+        wrap: true,
+        max_lines: 0,
+        ellipsis: false,
+    }
+}
+
 pub(crate) fn valid_device_scale(scale: f64) -> bool {
     scale.is_finite() && scale > 0. && scale <= 8.
 }
