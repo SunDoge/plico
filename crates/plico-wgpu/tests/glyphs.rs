@@ -1,11 +1,9 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-#[path = "support/render_fixture.rs"]
-mod render_fixture;
+use crate::render_fixture::{render_full, render_incremental};
 use kurbo::{Affine, Rect};
 use plico_renderer::{PaintCommand, PaintContext, Scene, TextContext};
 use plico_wgpu::Renderer;
-use render_fixture::{render_full, render_incremental};
 
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]

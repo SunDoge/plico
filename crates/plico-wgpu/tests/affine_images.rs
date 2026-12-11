@@ -1,9 +1,5 @@
-#[path = "support/render_fixture.rs"]
-mod render_fixture;
-use render_fixture::{render_full, render_incremental};
-#[path = "support/image_fixture.rs"]
-mod image_fixture;
-use image_fixture::rgba8_image;
+use crate::image_fixture::sample_image;
+use crate::render_fixture::{render_full, render_incremental};
 
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{
@@ -12,26 +8,10 @@ use peniko::{
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
 use std::sync::Arc;
-fn source() -> (ImageData, Vec<u8>) {
-    let pixels: Vec<u8> = (0..12)
-        .flat_map(|i| {
-            [
-                ((i * 73) % 256) as u8,
-                ((i * 117 + 31) % 256) as u8,
-                ((i * 43 + 19) % 256) as u8,
-                255,
-            ]
-        })
-        .collect();
-    (
-        rgba8_image([4, 3], ImageAlphaType::AlphaPremultiplied, pixels.clone()),
-        pixels,
-    )
-}
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn rotated_sheared_and_reflected_images_sample_the_original_source() {
-    let (image, pixels) = source();
+    let (image, pixels) = sample_image();
     let mut brush = ImageBrush::new(image);
     brush.sampler.quality = ImageQuality::Low;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -64,7 +44,7 @@ fn rotated_sheared_and_reflected_images_sample_the_original_source() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn arbitrary_image_fill_preserves_shape_and_affine_brush_coordinates() {
-    let (image, pixels) = source();
+    let (image, pixels) = sample_image();
     let mut brush = ImageBrush::new(image);
     brush.sampler.quality = ImageQuality::Low;
     brush.sampler.x_extend = Extend::Repeat;
@@ -109,7 +89,7 @@ fn arbitrary_image_fill_preserves_shape_and_affine_brush_coordinates() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn affine_image_motion_clips_and_mask_restoration_match_full_redraw() {
-    let (image, _) = source();
+    let (image, _) = sample_image();
     let mut brush = ImageBrush::new(image.clone());
     brush.sampler.quality = ImageQuality::High;
     let mut partial = pollster::block_on(Renderer::new()).unwrap();
@@ -165,7 +145,7 @@ fn affine_image_motion_clips_and_mask_restoration_match_full_redraw() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn image_path_fill_preserves_even_odd_holes() {
-    let (image, _) = source();
+    let (image, _) = sample_image();
     let mut brush = ImageBrush::new(image);
     brush.sampler.quality = ImageQuality::Low;
     let mut path = Rect::new(0., 0., 4., 3.).to_path(0.1);
@@ -197,7 +177,7 @@ fn image_path_fill_preserves_even_odd_holes() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn image_stroke_keeps_ring_coverage_and_independent_brush_coordinates() {
-    let (image, pixels) = source();
+    let (image, pixels) = sample_image();
     let mut brush = ImageBrush::new(image);
     brush.sampler.quality = ImageQuality::Low;
     brush.sampler.x_extend = Extend::Repeat;
@@ -254,7 +234,7 @@ fn image_stroke_keeps_ring_coverage_and_independent_brush_coordinates() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn moving_dashed_image_strokes_restore_parent_masks_and_match_full_redraw() {
-    let (image, _) = source();
+    let (image, _) = sample_image();
     let mut brush = ImageBrush::new(image);
     brush.sampler.quality = ImageQuality::High;
     brush.sampler.x_extend = Extend::Repeat;

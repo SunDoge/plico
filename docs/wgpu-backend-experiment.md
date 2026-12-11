@@ -107,7 +107,7 @@ around rounded/antialiased borders. Images are generated locally and not committ
 
 ```sh
 cargo clippy --locked -p plico-wgpu --all-targets -- -D warnings
-cargo test --locked -p plico-wgpu --test render -- --ignored --nocapture
+cargo test --locked -p plico-wgpu --test renderer_gpu render:: -- --ignored --nocapture
 ```
 
 The GPU test is intentionally ignored by default so routine CI does not need an

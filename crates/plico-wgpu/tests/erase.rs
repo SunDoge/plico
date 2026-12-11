@@ -1,10 +1,8 @@
-#[path = "support/scene_fixture.rs"]
-mod scene_fixture;
+use crate::scene_fixture::fill_rect;
 use kurbo::{Affine, Circle, Rect, RoundedRect};
 use peniko::Color;
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
-use scene_fixture::fill_rect;
 
 fn pixel(frame: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
     frame[(width * y + x) * 4..][..4].try_into().unwrap()

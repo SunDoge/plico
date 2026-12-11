@@ -1,6 +1,4 @@
-#[path = "support/target_fixture.rs"]
-mod target_fixture;
-use target_fixture::color_target;
+use crate::target_fixture::color_target;
 
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};

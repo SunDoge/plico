@@ -1,20 +1,14 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-#[path = "support/render_fixture.rs"]
-mod render_fixture;
-use render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental};
 
-#[path = "support/scene_fixture.rs"]
-mod scene_fixture;
-#[path = "support/target_fixture.rs"]
-mod target_fixture;
-use target_fixture::color_target;
+use crate::target_fixture::color_target;
 
+use crate::scene_fixture::{clip_rect, fill_rect};
 use plico::{ShaderAsset, VirtualClock};
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::prelude::*;
 use plico_wgpu::Renderer;
-use scene_fixture::{clip_rect, fill_rect};
 use std::time::Duration;
 static EFFECT: ShaderAsset = ShaderAsset::new(
     r#"

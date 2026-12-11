@@ -138,8 +138,8 @@ encode CPU 的中位数由 0.15 ms 降为 0.12 ms；输出只保留两位小数�
 ```sh
 cargo test -p plico-renderer --lib damage
 cargo test -p plico-wgpu --lib backdrop_batch
-cargo test -p plico-wgpu --test backdrop_damage -- --ignored --skip profile_
-cargo test -p plico-wgpu --test effects --test layers --test backdrop_prefilter -- --ignored
+cargo test -p plico-wgpu --test renderer_gpu backdrop_damage:: -- --ignored --skip profile_
+cargo test -p plico-wgpu --test renderer_gpu -- --ignored effects:: layers:: backdrop_prefilter::
 cargo test -p plico-desktop --test materials --test interactive_glass --test scroll_clip -- --ignored
 ```
 

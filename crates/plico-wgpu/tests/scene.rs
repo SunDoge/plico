@@ -1,26 +1,20 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-#[path = "support/render_fixture.rs"]
-mod render_fixture;
-use render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental};
 #[path = "../../../tests/support/key.rs"]
 mod key_events;
 #[path = "../../../tests/support/wheel.rs"]
 mod wheel_events;
 
-#[path = "support/image_fixture.rs"]
-mod image_fixture;
-#[path = "support/scene_fixture.rs"]
-mod scene_fixture;
-use image_fixture::rgba8_image;
+use crate::image_fixture::rgba8_image;
 
+use crate::scene_fixture::{clip_rect, fill_rect};
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{Color as PaintColor, Fill};
 use plico_renderer::{
     FrameSource, PaintCommand, Scene, TextContext, paragraph::ParagraphRequest, style::Paint,
 };
 use plico_wgpu::{Error, Renderer};
-use scene_fixture::{clip_rect, fill_rect};
 use std::sync::Arc;
 struct View {
     value: i32,

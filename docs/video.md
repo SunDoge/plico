@@ -253,7 +253,7 @@ through the scene, and uses an actual QuickTime Animation video to verify
 alpha in the RGBA fallback.
 
 ```sh
-cargo test --locked --release -p plico-wgpu --test video_planes -- --ignored --nocapture
+cargo test --locked --release -p plico-wgpu --test renderer_gpu video_planes:: -- --ignored --nocapture
 cargo test --locked -p plico-video --features gstreamer-wgpu --test gstreamer_playback gstreamer_gpu -- --ignored
 ```
 

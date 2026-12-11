@@ -1,13 +1,9 @@
-#[path = "support/render_fixture.rs"]
-mod render_fixture;
-use render_fixture::{render_full, render_incremental};
-#[path = "support/scene_fixture.rs"]
-mod scene_fixture;
+use crate::render_fixture::{render_full, render_incremental};
+use crate::scene_fixture::fill_rect;
 use kurbo::{Affine, Rect, Shape};
 use peniko::{Color, Fill, Gradient, InterpolationAlphaSpace};
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
-use scene_fixture::fill_rect;
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn path_gradient_pixels_and_fractional_damage_match_full_render() {

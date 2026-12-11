@@ -1,10 +1,8 @@
-#[path = "support/scene_fixture.rs"]
-mod scene_fixture;
+use crate::scene_fixture::{clip_rect, fill_rect};
 use kurbo::{Affine, Rect, RoundedRect};
 use peniko::{Color, Fill};
 use plico_renderer::{FrameSource, Scene};
 use plico_wgpu::{Quad, Renderer};
-use scene_fixture::{clip_rect, fill_rect};
 
 const CLIP_RECT: [f32; 4] = [31.25, 27.5, 961.25, 664.75];
 const CLIP_RADIUS: f32 = 42.;

@@ -1,5 +1,4 @@
-#[path = "support/render_fixture.rs"]
-mod render_fixture;
+use crate::render_fixture::{render_full, render_incremental};
 use kurbo::{Affine, Rect};
 use peniko::{BlendMode, Color, Fill};
 use plico_renderer::{
@@ -7,7 +6,6 @@ use plico_renderer::{
     filter::{BlurEdge, GaussianBlur},
 };
 use plico_wgpu::Renderer;
-use render_fixture::{render_full, render_incremental};
 fn scene(offset: f64, sigma: f32) -> Scene {
     let mut s = Scene::new();
     s.push_layer(

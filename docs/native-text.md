@@ -11,7 +11,7 @@ Linux needs `pkg-config`, Pango/Cairo development libraries and fonts. On Debian
 ```sh
 sudo apt-get install libpango1.0-dev fonts-noto-cjk fonts-noto-color-emoji
 cargo test -p plico-native --features linux-text
-cargo test --locked -p plico-wgpu --test glyphs native_bitmaps_survive -- --ignored --test-threads=1
+cargo test --locked -p plico-wgpu --test renderer_gpu glyph_atlas::native_bitmaps_survive -- --ignored --test-threads=1
 ```
 
 The GPU regression exercises Pango bitmaps at 1x, 1.5x and 2x. The side-by-side

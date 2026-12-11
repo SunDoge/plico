@@ -2,13 +2,11 @@
 //! cache entry ping-ponged between the root and its layers, so frames with
 //! isolated groups never hit; the keyed map must serve both.
 
-#[path = "support/render_fixture.rs"]
-mod render_fixture;
+use crate::render_fixture::render_full;
 use kurbo::{Affine, Rect};
 use peniko::{BlendMode, Color, Fill};
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
-use render_fixture::render_full;
 
 /// A root scene containing an isolated layer: blue sheet, an opacity group
 /// holding a green sheet, and a red sheet after it. The layer's child content

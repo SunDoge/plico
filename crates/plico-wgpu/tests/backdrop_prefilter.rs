@@ -1,13 +1,9 @@
-#[path = "support/render_fixture.rs"]
-mod render_fixture;
-use render_fixture::{render_full, render_incremental};
-#[path = "support/scene_fixture.rs"]
-mod scene_fixture;
+use crate::render_fixture::{render_full, render_incremental};
+use crate::scene_fixture::fill_rect;
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
-use scene_fixture::fill_rect;
 
 fn effect(
     text: &mut TextContext,

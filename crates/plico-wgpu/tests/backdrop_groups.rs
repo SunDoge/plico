@@ -1,10 +1,8 @@
-#[path = "support/render_fixture.rs"]
-mod render_fixture;
+use crate::render_fixture::{render_full, render_incremental};
 use kurbo::{Affine, Rect};
 use peniko::{BlendMode, Color, Fill};
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
-use render_fixture::{render_full, render_incremental};
 fn effect(text: &mut TextContext, id: ShaderEffectId) -> Scene {
     let source = ShaderEffectSource::with_backdrop(
         "fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_at(uv); }",

@@ -1,14 +1,10 @@
-#[path = "support/image_fixture.rs"]
-mod image_fixture;
-#[path = "support/scene_fixture.rs"]
-mod scene_fixture;
-use image_fixture::rgba8_image;
+use crate::image_fixture::rgba8_image;
 
+use crate::scene_fixture::{clip_rect, fill_rect};
 use kurbo::{Affine, Circle, Rect};
 use peniko::{Color, Fill};
 use plico_renderer::{Scene, svg::SvgImage};
 use plico_wgpu::Renderer;
-use scene_fixture::{clip_rect, fill_rect};
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]

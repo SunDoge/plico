@@ -69,7 +69,7 @@ GPU 回归测试覆盖虚拟时间、暂停、参数、预乘输出、非矩形�
 
 ```sh
 cargo test --locked -p plico-renderer --lib shader::tests
-cargo test --locked -p plico-wgpu --test effects -- --include-ignored
+cargo test --locked -p plico-wgpu --test renderer_gpu effects:: -- --include-ignored
 ```
 
 后一条需要可用的 GPU adapter。Naga 注册校验不代替设备管线验证：例如顶点与

@@ -1,9 +1,5 @@
-#[path = "support/render_fixture.rs"]
-mod render_fixture;
-use render_fixture::{render_full, render_incremental};
-#[path = "support/image_fixture.rs"]
-mod image_fixture;
-use image_fixture::rgba8_image;
+use crate::image_fixture::{rgba8_image, sample_image};
+use crate::render_fixture::{render_full, render_incremental};
 
 use kurbo::Affine;
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality};
@@ -103,21 +99,8 @@ fn mitchell(x: f64) -> f64 {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn high_quality_matches_f64_mitchell_reference_and_is_not_bilinear() {
-    let source: Vec<u8> = (0..12)
-        .flat_map(|i| {
-            [
-                ((i * 73) % 256) as u8,
-                ((i * 117 + 31) % 256) as u8,
-                ((i * 43 + 19) % 256) as u8,
-                255,
-            ]
-        })
-        .collect();
-    let mut brush = ImageBrush::new(rgba8_image(
-        [4, 3],
-        ImageAlphaType::AlphaPremultiplied,
-        source.clone(),
-    ));
+    let (image, source) = sample_image();
+    let mut brush = ImageBrush::new(image);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for [width, height] in [[28, 20], [3, 2]] {
         brush.sampler.quality = ImageQuality::High;
@@ -230,17 +213,7 @@ fn cubic_pad_extension_handles_large_finite_uvs() {
 fn image_extension_modes_match_cpu_sampling_across_negative_uvs_and_seams() {
     use peniko::Extend;
     use plico_wgpu::{Draw, Quad, image::ImageQuad};
-    let pixels: Vec<u8> = (0..12)
-        .flat_map(|i| {
-            [
-                ((i * 73) % 256) as u8,
-                ((i * 117 + 31) % 256) as u8,
-                ((i * 43 + 19) % 256) as u8,
-                255,
-            ]
-        })
-        .collect();
-    let image = rgba8_image([4, 3], ImageAlphaType::AlphaPremultiplied, pixels.clone());
+    let (image, pixels) = sample_image();
     let coordinate = |v: i32, n: i32, mode: Extend| -> usize {
         (match mode {
             Extend::Pad => v.clamp(0, n - 1),

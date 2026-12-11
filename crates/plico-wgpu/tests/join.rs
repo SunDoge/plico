@@ -1,9 +1,7 @@
 //! Run joining (mygo joinLast): adjacent runs differing only in class, each
 //! below the join area, merge into one general-pipeline call. Large runs
 //! keep their specialized shader, and texture boundaries never join.
-#[path = "support/image_fixture.rs"]
-mod image_fixture;
-use image_fixture::rgba8_image;
+use crate::image_fixture::rgba8_image;
 
 use peniko::{ImageAlphaType, ImageData};
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};

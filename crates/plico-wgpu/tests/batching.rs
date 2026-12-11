@@ -1,6 +1,4 @@
-#[path = "support/image_fixture.rs"]
-mod image_fixture;
-use image_fixture::rgba8_image;
+use crate::image_fixture::rgba8_image;
 
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData};
 use plico_renderer::Scene;

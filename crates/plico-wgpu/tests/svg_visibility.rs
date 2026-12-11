@@ -1,6 +1,4 @@
-#[path = "support/render_fixture.rs"]
-mod render_fixture;
-use render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental};
 
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};

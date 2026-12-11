@@ -3023,16 +3023,15 @@ Reproduction:
 The timing probe is available at commit `7d578f9c`.
 
 ```sh
-cargo test --locked -p plico-wgpu --test classes -- --ignored --test-threads=1
+cargo test --locked -p plico-wgpu --test renderer_gpu classes:: -- --ignored --test-threads=1
 cargo test --locked -p plico-wgpu --lib \
   unavailable_class_pipelines_fall_back_to_identical_general_pixels \
   -- --ignored --test-threads=1
 PLICO_GPU_TIMER=1 cargo test --locked -p plico-wgpu --test classes \
   profile_glyph_and_image_class_gpu_cost -- --ignored --test-threads=1 --nocapture
 cargo test --locked -p plico-wgpu \
-  --test gradients --test render --test scene --test shadows \
-  --test inset_shadows --test continuous_shadows --test batching --test join \
-  -- --ignored --test-threads=1
+  --test renderer_gpu -- --ignored --test-threads=1 \
+  gradients:: render:: scene:: shadow_pixels:: inset_shadows:: continuous_shadows:: batching:: join::
 PLICO_GPU_TIMER=1 target/release/gallery \
   --scenario apps/gallery/scenarios/controls.json \
   --capture /tmp/controls.png --frames 10 --frame-budget
@@ -3106,8 +3105,8 @@ The timing probe is available at commit `7d578f9c`.
 
 ```sh
 cargo test --locked -p plico-wgpu --lib occlusion_tests
-cargo test --locked -p plico-wgpu --test occlusion \
-  opaque_cover_culls_hidden_work_before_resource_preparation_with_identical_pixels \
+cargo test --locked -p plico-wgpu --test renderer_gpu \
+  occlusion::opaque_cover_culls_hidden_work_before_resource_preparation_with_identical_pixels \
   -- --ignored --test-threads=1
 PLICO_GPU_TIMER=1 cargo test --locked -p plico-wgpu --test occlusion \
   profile_opaque_panel_stack -- --ignored --test-threads=1 --nocapture
@@ -3156,7 +3155,7 @@ provide a byte-exact A/B oracle. Reproduction:
 
 ```sh
 cargo test --locked -p plico-wgpu --lib renderer::ring::tests
-cargo test --locked -p plico-wgpu --test ring_split -- --ignored
+cargo test --locked -p plico-wgpu --test renderer_gpu ring_split:: -- --ignored
 ```
 
 On 2026-11-12, the same Linux Intel/Mesa Vulkan adapter measured a 1920×1080,
@@ -3214,7 +3213,7 @@ analytically. A static warm clip had no repeatable GPU change (representative
 quality result, not a GPU-throughput claim. Reproduction:
 
 ```sh
-cargo test --locked -p plico-wgpu --test analytic_clips -- --ignored
+cargo test --locked -p plico-wgpu --test renderer_gpu analytic_clips:: -- --ignored
 ```
 
 The one-off analytic clip and border ring timing probes are archived in

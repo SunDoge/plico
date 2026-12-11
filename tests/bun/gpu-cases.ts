@@ -7,17 +7,14 @@ export const gpuCases: Selection[] = [
   {
     title: "wgpu pixel snapping, analytic clips, shadows, and retained style motion",
     package: "plico-wgpu",
-    targets: [
-      { test: "pixel_snap" }, { test: "analytic_clips" },
-      { test: "shadows" }, { test: "style_presentation" },
-    ],
-    args: serial,
+    targets: [{ test: "renderer_gpu" }],
+    args: ["pixel_snap::", "analytic_clips::", "shadow_pixels::", "style_presentation::", ...serial],
   },
   {
     title: "wgpu SVG atlas preserves pixels through recolor, rotation, and atlas pressure",
     package: "plico-wgpu",
-    targets: [{ test: "svg_visibility" }],
-    args: serial,
+    targets: [{ test: "renderer_gpu" }],
+    args: ["svg_visibility::", ...serial],
   },
   {
     title: "wgpu scroll copy matches full replay",
@@ -58,13 +55,13 @@ export const gpuCases: Selection[] = [
   {
     title: "wgpu defers mipmaps until an image is minified",
     package: "plico-wgpu",
-    targets: [{ test: "image_mip_demand" }],
-    args: ignored,
+    targets: [{ test: "renderer_gpu" }],
+    args: ["image_mip_demand::", ...ignored],
   },
   {
     title: "wgpu NV12 video pixels and retained compositing",
     package: "plico-wgpu",
-    targets: [{ test: "video_planes" }],
+    targets: [{ test: "renderer_gpu" }],
     args: ["scene_nv12", "--ignored"],
   },
   {
@@ -95,8 +92,14 @@ export const gpuCases: Selection[] = [
     ? [{
       title: "positioned glyph atlas and native bitmaps preserve raster pixels",
       package: "plico-wgpu",
-      targets: ["lib" as const, { test: "glyph_atlas" }],
-      args: ["positioned_glyph", "native_bitmaps_survive", ...ignored],
+      targets: ["lib" as const, { test: "renderer_gpu" }],
+      args: [
+        "positioned_glyph_pressure_keeps_live_tiles",
+        "positioned_glyph_cards_keep_rasters",
+        "glyph_atlas::positioned_glyphs",
+        "glyph_atlas::native_bitmaps_survive",
+        ...ignored,
+      ],
     }, {
       title: "Gallery Tree placement and Liquid Glass animation on wgpu",
       package: "gallery",

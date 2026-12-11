@@ -2,9 +2,7 @@
 //! box shadows draw through small dedicated pipelines (mygo's ClassPlain,
 //! ClassFill and ClassShadow). Specialized paths must be pixel-identical to the
 //! general shader, and class runs must never reorder painter sequence.
-#[path = "support/image_fixture.rs"]
-mod image_fixture;
-use image_fixture::rgba8_image;
+use crate::image_fixture::rgba8_image;
 
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad, mask::CoverageMask};

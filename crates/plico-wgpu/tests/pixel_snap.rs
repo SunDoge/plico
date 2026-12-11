@@ -1,10 +1,8 @@
-#[path = "support/render_fixture.rs"]
-mod render_fixture;
+use crate::render_fixture::render_full;
 use kurbo::Affine;
 use peniko::Color as PaintColor;
 use plico_renderer::{FrameSource, Scene};
 use plico_wgpu::Renderer;
-use render_fixture::render_full;
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
