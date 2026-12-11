@@ -16,7 +16,7 @@ cargo run -p terminal
 cargo run -p terminal -- --command /bin/sh --command-args '["-l"]'
 ```
 
-参数数组直接传给 PTY 程序，不由 CLI 拼接成 shell command。
+CLI 解析一次参数数组，再通过 `TerminalWidget::configure_launch` 把参数和工作目录交给终端。各参数直接传给 PTY 程序。
 终端本身运行 shell 时，该 shell 仍按正常规则解释用户键入的命令。
 
 示例用 Plico children 构建标题栏和布局，TerminalWidget 保持常驻。点击 Compact chrome
@@ -33,15 +33,11 @@ wabou-host-api、wabou-shell-api 或 wabou-protocol。
 读取类型化的 `TerminalEvent`。时钟使用 `Arc<dyn plico::Clock>`，原生等待使用 `Instant`。
 光标和选择自动滚动继续使用注入时钟；PTY 等待/子进程回收的机械超时不改为 UI 时钟。
 
-## SurfaceSource
+## 挂载
 
-plico-desktop::SurfaceSource<V,W> 把一个宿主拥有的 Widget 放进一个唯一静态 key 的布局 slot。
-终端对象不放进 UI checkpoint。slot 的尺寸由 Plico 布局提供，窗口缩放后更新本地几何，
-widget scene 放在该节点的绘制位置，保留场景的裁剪和上下绘制顺序。
-
-该第一版针对普通、显式尺寸的布局 slot，不提供多 surface 注册系统、intrinsic-size
-反向布局或经过 transform 的 native surface。它保留渲染宿主中的终端生命周期，
-当前 terminal 示例仍是静态链接应用，没有增加终端的 dylib 热重载入口。
+`hosted(&terminal)` 将宿主持有的 `Rc<RefCell<TerminalWidget>>` 挂到 Tree 布局中。
+使用稳定的 key 保持同一个终端实例。窗口缩放时，布局更新本地绘制几何与 PTY 网格。
+终端对象由宿主持有，场景配置只保存需要重建的应用数据。
 
 路由支持焦点、局部指针/滚轮、拖动捕获、键盘、文本/IME 事件与候选框基础几何。
 原生控件通过 effect 请求剪贴板读写，宿主把结果按原请求 ID 交给对应控件。

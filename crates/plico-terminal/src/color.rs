@@ -29,54 +29,6 @@ impl TerminalColor {
     }
 }
 
-pub(crate) fn parse_terminal_color(value: &str) -> Option<TerminalColor> {
-    let value = value.trim();
-    if let Some(hex) = value.strip_prefix('#') {
-        return match hex.len() {
-            3 => Some(TerminalColor::rgb(
-                u8::from_str_radix(&hex[0..1].repeat(2), 16).ok()?,
-                u8::from_str_radix(&hex[1..2].repeat(2), 16).ok()?,
-                u8::from_str_radix(&hex[2..3].repeat(2), 16).ok()?,
-            )),
-            6 => Some(TerminalColor::rgb(
-                u8::from_str_radix(&hex[0..2], 16).ok()?,
-                u8::from_str_radix(&hex[2..4], 16).ok()?,
-                u8::from_str_radix(&hex[4..6], 16).ok()?,
-            )),
-            8 => Some(TerminalColor::rgba(
-                u8::from_str_radix(&hex[0..2], 16).ok()?,
-                u8::from_str_radix(&hex[2..4], 16).ok()?,
-                u8::from_str_radix(&hex[4..6], 16).ok()?,
-                u8::from_str_radix(&hex[6..8], 16).ok()?,
-            )),
-            _ => None,
-        };
-    }
-    let rgb = value
-        .strip_prefix("rgba(")
-        .or_else(|| value.strip_prefix("rgb("))
-        .and_then(|value| value.strip_suffix(')'))?;
-    let (components, alpha) = rgb
-        .split_once('/')
-        .map_or((rgb, None), |(rgb, alpha)| (rgb, Some(alpha.trim())));
-    let values = components
-        .split([',', ' '])
-        .filter(|part| !part.trim().is_empty())
-        .map(|part| part.trim().parse::<f32>())
-        .collect::<Result<Vec<_>, _>>()
-        .ok()?;
-    let alpha = alpha
-        .and_then(|alpha| alpha.parse::<f32>().ok())
-        .or_else(|| values.get(3).copied())
-        .unwrap_or(1.0);
-    Some(TerminalColor::rgba(
-        *values.first()? as u8,
-        *values.get(1)? as u8,
-        *values.get(2)? as u8,
-        (alpha.clamp(0.0, 1.0) * 255.0) as u8,
-    ))
-}
-
 pub(crate) fn terminal_named_color(color: NamedColor, foreground: bool) -> TerminalColor {
     let fallback = if foreground { 0xe2e8f0 } else { 0x0f172a };
     let rgb = match color {

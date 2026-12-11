@@ -64,14 +64,14 @@ use graphics::TerminalGraphics;
 use input_encoding::*;
 #[cfg(unix)]
 use process::spawn_child_reaper;
-use process::{LaunchConfig, default_shell_command, validate_launch_command};
+use process::{LaunchConfig, validate_launch_command};
 #[cfg(test)]
 use process::{pty_spawn_parts, quote_windows_command_arg};
 pub use prompt::TerminalPrompt;
 use rendering::*;
 pub use session::{
-    TerminalEvent, TerminalFrame, TerminalInputResult, TerminalInvalidation, TerminalProgressState,
-    TerminalSelection, TerminalSelectionKind,
+    TerminalEvent, TerminalFrame, TerminalInputResult, TerminalProgressState, TerminalSelection,
+    TerminalSelectionKind,
 };
 use vello_graphics::KittyLayer;
 mod clock_bridge;
@@ -282,7 +282,6 @@ pub struct TerminalWidget {
     launch: Option<LaunchConfig>,
     launch_started: bool,
     exit_reported: bool,
-    launch_error: Option<String>,
     pending_input: Vec<u8>,
     effects: EffectQueue,
     pending_events: VecDeque<TerminalEvent>,
@@ -363,7 +362,6 @@ impl TerminalWidget {
             launch: None,
             launch_started: false,
             exit_reported: false,
-            launch_error: None,
             pending_input: Vec::new(),
             effects: EffectQueue::default(),
             pending_events: VecDeque::new(),
@@ -406,8 +404,7 @@ impl TerminalWidget {
 
     /// Spawn the user's default shell in a Rio PTY reader thread.
     pub fn spawn_default_shell() -> Self {
-        let mut widget = Self::default();
-        widget.launch = Some(LaunchConfig::default_shell());
+        let mut widget = Self::lazy_default_shell();
         widget.ensure_launched();
         widget
     }
@@ -415,12 +412,7 @@ impl TerminalWidget {
     /// Spawn a command attached to the terminal's PTY.
     pub fn spawn(command: &str, args: Vec<String>, cwd: Option<String>) -> Self {
         let mut widget = Self::default();
-        widget.launch = Some(LaunchConfig {
-            command: command.to_owned(),
-            args,
-            cwd,
-            login_shell: false,
-        });
+        widget.launch = Some(LaunchConfig::new(Some(command.to_owned()), args, cwd));
         widget.ensure_launched();
         widget
     }
@@ -441,13 +433,13 @@ impl TerminalWidget {
         self.line_height
     }
 
-    /// Font family requested by the terminal's host attributes.
+    /// Requested terminal font family.
     pub fn font_family(&self) -> &str {
         &self.font_family
     }
 
     fn ensure_launched(&mut self) {
-        if self.launch_started || self.launch_error.is_some() {
+        if self.launch_started {
             return;
         }
         let Some(launch) = self.launch.clone() else {
