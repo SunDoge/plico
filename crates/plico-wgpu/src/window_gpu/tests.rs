@@ -1,5 +1,5 @@
 use super::*;
-use crate::{WgpuWindow, window::SurfaceHost};
+use crate::WgpuWindow;
 use peniko::Color;
 use plico_renderer::Scene;
 use std::time::{Duration, Instant};
@@ -224,53 +224,5 @@ fn windows_share_one_device_and_keep_independent_frames() {
         drop(third);
         assert!(last_device.upgrade().is_none());
         assert!(last_pool.upgrade().is_none());
-    });
-}
-
-#[test]
-#[ignore = "manual window initialization benchmark; requires X11 and a wgpu adapter"]
-fn profile_secondary_window_device_reuse() {
-    run_on_x11(|event_loop| {
-        let primary = WgpuWindow::new(create_window(event_loop), false).unwrap();
-        let mut samples = [Vec::new(), Vec::new(), Vec::new()];
-        let measure = |mode: usize| -> Duration {
-            let native: Arc<dyn SurfaceHost> = Arc::new(create_window(event_loop));
-            let start = Instant::now();
-            let pool = if mode == 0 {
-                Rc::new(WindowGpuPool::new())
-            } else {
-                WindowGpuPool::current()
-            };
-            pool.rebuild_pipelines.set(mode == 1);
-            let secondary = WgpuWindow::from_host_in_pool(native, false, false, pool).unwrap();
-            let elapsed = start.elapsed();
-            assert_eq!(Rc::ptr_eq(&primary.device, &secondary.device), mode != 0);
-            assert_eq!(
-                secondary.renderer.pipeline_compilations(),
-                usize::from(mode != 2)
-            );
-            assert_eq!(primary.adapter_info(), secondary.adapter_info());
-            elapsed
-        };
-        for mode in 0..3 {
-            measure(mode);
-        }
-        for round in 0..12 {
-            for offset in 0..3 {
-                let mode = (round + offset) % 3;
-                samples[mode].push(measure(mode));
-            }
-        }
-        for entries in &mut samples {
-            entries.sort_unstable();
-        }
-        eprintln!(
-            "{} ({:?}), 96×64 secondary window initialization p50: independent {:.3?}, shared device {:.3?}, shared device and pipelines {:.3?}",
-            primary.adapter_info().name,
-            primary.adapter_info().backend,
-            samples[0][6],
-            samples[1][6],
-            samples[2][6],
-        );
     });
 }

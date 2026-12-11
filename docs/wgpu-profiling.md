@@ -2843,7 +2843,7 @@ TRACE 资源事件新增 `target_color_bytes`、`readback_buffer_bytes`，以及
 A specialized even 2×2 reduction now replaces general area-weight arithmetic for
 that case. Both use the same rounding; complete-chain byte comparisons cover
 square, rectangular, odd-start and one-axis-terminal dimensions. Odd reductions
-retain exact area weights.
+retain exact area weights. The historical timing loop is available at commit `7d578f9c`.
 
 ```sh
 cargo test --locked -p plico-wgpu --lib profile_mip_area_cost -- --ignored --nocapture

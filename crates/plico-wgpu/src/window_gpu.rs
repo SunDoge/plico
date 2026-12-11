@@ -18,8 +18,6 @@ thread_local! {
 pub(super) struct WindowGpuPool {
     pub(super) instance: wgpu::Instance,
     devices: RefCell<Vec<Weak<WindowDevice>>>,
-    #[cfg(test)]
-    rebuild_pipelines: std::cell::Cell<bool>,
 }
 
 impl WindowGpuPool {
@@ -29,8 +27,6 @@ impl WindowGpuPool {
         Self {
             instance: wgpu::Instance::new(crate::instance_descriptor()),
             devices: RefCell::new(Vec::new()),
-            #[cfg(test)]
-            rebuild_pipelines: std::cell::Cell::new(false),
         }
     }
 
@@ -51,15 +47,6 @@ impl WindowGpuPool {
         surface: &wgpu::Surface<'_>,
     ) -> Result<(Rc<WindowDevice>, Renderer)> {
         let (device, compiled_defaults) = self.device_for(surface)?;
-        #[cfg(test)]
-        if !compiled_defaults && self.rebuild_pipelines.get() {
-            let renderer = pollster::block_on(Renderer::from_device(
-                device.adapter.clone(),
-                device.device.clone(),
-                device.queue.clone(),
-            ))?;
-            return Ok((device, renderer));
-        }
         let renderer = Renderer::with_pipelines(
             device.adapter.clone(),
             device.device.clone(),

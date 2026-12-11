@@ -336,54 +336,6 @@ fn scroll_copy_proves_that_opacity_groups_move_intact() {
 }
 
 #[test]
-#[ignore = "manual release benchmark"]
-fn profile_retained_scroll_body_validation() {
-    use crate::renderer::scroll_reuse::ScrollFrame;
-    use peniko::{BlendMode, Color, Fill};
-    use std::{hint::black_box, time::Instant};
-
-    let mut row = Scene::new();
-    let clip = Rect::new(20., 24., 180., 44.);
-    row.push_layer(BlendMode::default(), 0.75, Affine::IDENTITY, &clip, None);
-    row.fill(Fill::NonZero, Affine::IDENTITY, Color::BLACK, None, &clip);
-    row.pop_layer();
-    for count in [56, 2048] {
-        let mut body = Scene::new();
-        for index in 0..count {
-            body.append_cached_scene(row.clone(), Affine::translate((0., f64::from(index) * 24.)));
-        }
-        let old = scroll(&body, 0.);
-        let next = scroll(&body, -6.);
-        let size = [256, 240];
-        let before = ScrollFrame::new(&old, size, [1.; 4], None, None).unwrap();
-        for previous in [None, Some(&before), Some(&before), None] {
-            let mut timings = Vec::new();
-            for _ in 0..30 {
-                let start = Instant::now();
-                for _ in 0..512 {
-                    let frame = ScrollFrame::new(
-                        black_box(&next),
-                        size,
-                        [1.; 4],
-                        None,
-                        black_box(previous),
-                    )
-                    .unwrap();
-                    black_box(frame);
-                }
-                timings.push(start.elapsed().as_secs_f64() * 1e6 / 512.);
-            }
-            timings.sort_by(f64::total_cmp);
-            eprintln!(
-                "{count} rows, reuse={} p50={:.3} µs",
-                previous.is_some(),
-                timings[15]
-            );
-        }
-    }
-}
-
-#[test]
 #[ignore = "requires a GPU adapter"]
 fn scroll_reuse_uses_only_submitted_pixels_and_matches_replay() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();

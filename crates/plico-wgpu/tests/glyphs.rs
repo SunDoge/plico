@@ -52,45 +52,28 @@ fn clipped_positioned_glyphs_submit_only_intersecting_bitmap_draws() {
 }
 
 #[test]
-#[ignore = "manual CPU preparation benchmark requiring wgpu and system fonts"]
-fn profile_positioned_glyph_viewport() {
-    use std::time::Instant;
-
+#[ignore = "requires a working wgpu adapter and system fonts"]
+fn positioned_glyph_viewport_bounds_prepared_draws() {
     let mut text = TextContext::new();
     let lines: String = (0..110)
         .map(|index| format!("{index} Plico café A\u{301}\u{308} 中文\n"))
         .collect();
     let layout = plico_renderer::text::layout_text(&mut text, &lines, 20.);
     let glyphs = text.glyph_scene(&layout);
-    let renderers = &mut [
-        pollster::block_on(Renderer::new()).unwrap(),
-        pollster::block_on(Renderer::new()).unwrap(),
-    ];
-    let mut times = [Vec::new(), Vec::new()];
-    let mut draws = [0; 2];
-    for step in 0..60 {
-        let transform = Affine::translate((4. + f64::from(step) / 64., 4.));
-        for run in 0..2 {
-            let i = (step % 2) as usize ^ run;
-            let mut scene = Scene::new();
-            let height = [3600., 160.][i];
-            scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 320., height));
-            scene.append_cached_scene((*glyphs).clone(), transform);
-            scene.pop_layer();
-            let start = Instant::now();
-            let frame = renderers[i].prepare_scene(&scene, [320, 3600]).unwrap();
-            times[i].push(start.elapsed());
-            draws[i] = frame.storage_stats().draws;
-        }
-    }
-    for samples in &mut times {
-        samples.sort_unstable();
-    }
-    assert!(draws[0] > 10 * draws[1]);
-    eprintln!(
-        "full: {} draws, p50 {:.3?}; viewport: {} draws, p50 {:.3?}",
-        draws[0], times[0][30], draws[1], times[1][30]
-    );
+    let counts = [3600., 160.].map(|height| {
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        let mut scene = Scene::new();
+        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 320., height));
+        scene.append_cached_scene((*glyphs).clone(), Affine::translate((4.5, 4.)));
+        scene.pop_layer();
+        renderer
+            .prepare_scene(&scene, [320, 3600])
+            .unwrap()
+            .storage_stats()
+            .draws
+    });
+    assert!(counts[1] > 0);
+    assert!(counts[0] > 10 * counts[1]);
 }
 
 #[test]

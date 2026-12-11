@@ -1082,41 +1082,4 @@ mod mip_tests {
             }
         }
     }
-
-    #[test]
-    #[ignore = "manual CPU profile; run with --ignored --nocapture"]
-    fn profile_mip_area_cost() {
-        use std::{hint::black_box, time::Instant};
-        for size in [[4096, 3072], [4095, 3071]] {
-            let source: Vec<u8> = (0..size[0] * size[1] * 4)
-                .map(|i| (i % 251) as u8)
-                .collect();
-            for (name, reduce) in [
-                (
-                    "weighted",
-                    area_reduce_reference as fn(&[u8], [u32; 2], [u32; 2]) -> Vec<u8>,
-                ),
-                ("optimized", area_reduce),
-            ] {
-                let mut samples = Vec::new();
-                for _ in 0..7 {
-                    let start = Instant::now();
-                    let mut current = [size[0] / 2, size[1] / 2];
-                    let mut pixels = reduce(black_box(&source), size, current);
-                    while current != [1, 1] {
-                        let next = [(current[0] / 2).max(1), (current[1] / 2).max(1)];
-                        pixels = reduce(black_box(&pixels), current, next);
-                        current = next;
-                    }
-                    black_box(pixels);
-                    samples.push(start.elapsed());
-                }
-                samples.sort();
-                eprintln!(
-                    "{name}: {size:?} complete mip chain median={:?}, range={:?}..{:?}",
-                    samples[3], samples[0], samples[6]
-                );
-            }
-        }
-    }
 }

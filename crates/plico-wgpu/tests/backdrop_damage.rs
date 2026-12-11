@@ -844,17 +844,14 @@ fn sparse_damage_can_change_array_members_without_retaining_old_slice_contents()
 }
 
 #[test]
-#[ignore = "manual Release benchmark; requires a working wgpu adapter"]
-fn profile_retained_liquid_glass_foreground() {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    use std::time::Instant;
-
+#[ignore = "requires a working wgpu adapter"]
+fn retained_liquid_glass_foreground_reuses_its_snapshot() {
     let size = [1280, 720];
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let gpu = renderer.external_gpu_context();
     let target = color_target(
         &gpu.device,
-        "Retained glass foreground benchmark",
+        "Retained glass foreground",
         size,
         wgpu::TextureFormat::Rgba8Unorm,
     );
@@ -884,46 +881,28 @@ fn profile_retained_liquid_glass_foreground() {
         scene
     });
 
-    let mut timings = Vec::new();
-    let mut shaded = 0;
-    for frame in 0..140 {
-        let start = Instant::now();
-        renderer
-            .render_scene_to_view(
-                &scenes[frame % 2],
-                size,
-                [0.1, 0.2, 0.3, 1.],
-                true,
-                &view,
-                wgpu::TextureFormat::Rgba8Unorm,
-            )
-            .unwrap();
-        gpu.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
-        if frame >= 20 {
-            timings.push(start.elapsed());
+    for (frame, scene) in scenes.iter().cycle().take(4).enumerate() {
+        assert!(
+            renderer
+                .render_scene_to_view(
+                    scene,
+                    size,
+                    [0.1, 0.2, 0.3, 1.],
+                    true,
+                    &view,
+                    wgpu::TextureFormat::Rgba8Unorm,
+                )
+                .unwrap()
+        );
+        if frame > 0 {
             let stats = renderer.batch_stats();
             assert_eq!(stats.backdrop_copies, 0);
-            shaded += stats.backdrop_effect_pixels;
+            assert!(stats.backdrop_effect_pixels > 0);
         }
     }
-    let mut hash = DefaultHasher::new();
-    renderer
-        .read_retained_rgba()
-        .unwrap()
-        .unwrap()
-        .1
-        .hash(&mut hash);
-    timings.sort_unstable();
-    eprintln!(
-        "{}: p50={:?} p95={:?}, pixels/frame={}, rgba={:016x}",
-        gpu.adapter.name,
-        timings[timings.len() / 2],
-        timings[timings.len() * 95 / 100],
-        shaded / timings.len() as u64,
-        hash.finish(),
-    );
+    gpu.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .unwrap();
 }
 
 #[test]
