@@ -58,6 +58,7 @@ pub(crate) mod native_menu;
 mod navigation;
 mod number_input;
 mod numeric_text;
+mod option_rows;
 pub mod overlay;
 mod overlay_presence;
 pub mod overlays;

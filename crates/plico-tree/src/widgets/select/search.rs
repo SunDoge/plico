@@ -3,7 +3,7 @@
 
 use crate::{
     Key, NodeId, Ui,
-    widgets::{InputNavigation, text_input},
+    widgets::{InputNavigation, option_rows::rank_matches, text_input},
 };
 
 use super::{SelectOption, State};
@@ -25,7 +25,7 @@ pub(super) fn show<'a, T>(
 ) -> SearchFrame<'a, T> {
     let (editor, input) = search_input(ui, query, focus_on_open);
     let dismissed = std::mem::replace(&mut state.search_had_focus, input.focused) && !input.focused;
-    let options = matches(options, query);
+    let options = rank_matches(options.iter().map(|option| (option.label, option)), query);
     if input.changed {
         state.active = None;
     }
@@ -70,33 +70,6 @@ fn search_input(
         .rebuild_on_focus(true)
         .navigation(true)
         .show_id(ui)
-}
-
-fn matches<'a, T>(options: &'a [SelectOption<'_, T>], query: &str) -> Vec<&'a SelectOption<'a, T>> {
-    let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        return options.iter().collect();
-    }
-    let mut matches = Vec::new();
-    let mut contains = Vec::new();
-    for option in options {
-        let position = if option.label.is_ascii() {
-            option
-                .label
-                .as_bytes()
-                .windows(query.len())
-                .position(|part| part.eq_ignore_ascii_case(query.as_bytes()))
-        } else {
-            option.label.to_lowercase().find(&query)
-        };
-        match position {
-            Some(0) => matches.push(option),
-            Some(_) => contains.push(option),
-            None => {}
-        }
-    }
-    matches.extend(contains);
-    matches
 }
 
 fn navigate<T>(
