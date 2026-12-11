@@ -1,7 +1,5 @@
 #![cfg(feature = "wgpu")]
 
-#[path = "split-scroll-scene/profile.rs"]
-mod profile;
 #[path = "../../../tests/support/wheel.rs"]
 mod wheel;
 

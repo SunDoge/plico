@@ -375,11 +375,11 @@ Release 下用 `cargo run --locked --release -p plico-desktop --example scroll_w
 
 ### 带 GPU 提交的分栏对照
 
-同一类分栏场景接入正式的 wgpu 损伤计算和提交路径。1280×800 视口中，左栏有 120 行，右栏有 880 行并保持静止。前 48 帧的输出逐帧与全量重绘比对，同一适配器上两版的像素哈希一致。之后采样 192 帧，每个 GPU 交替执行 `223d9ae2` 和当前工作树各两轮。下表以毫秒记录两轮各自的中位数，计时起点为应用接收滚轮事件。[基准代码](../crates/plico-desktop/tests/split-scroll-scene/profile.rs)
+同一类分栏场景接入正式的 wgpu 损伤计算和提交路径。1280×800 视口中，左栏有 120 行，右栏有 880 行并保持静止。前 48 帧的输出逐帧与全量重绘比对，同一适配器上两版的像素哈希一致。之后采样 192 帧，每个 GPU 交替执行 `223d9ae2` 和当前工作树各两轮。下表以毫秒记录两轮各自的中位数，计时起点为应用接收滚轮事件。[历史基准代码](https://github.com/SunDoge/plico/blob/7d578f9cb71d767034ce4bce0a4d1d951567c3fa/crates/plico-desktop/tests/split-scroll-scene/profile.rs)
 
 | Vulkan 适配器 | 应用处理到 Scene 编码 | 应用处理到离屏提交 | 应用处理到 GPU 完成 |
 | --- | ---: | ---: | ---: |
 | Intel ARL 核显 | 0.364–0.380 → 0.166–0.173 | 0.570–0.583 → 0.329–0.374 | 1.977–2.014 → 1.674–1.866 |
 | RTX 5080 | 0.321–0.330 → 0.136–0.140 | 0.418–0.432 → 0.227–0.233 | 0.472–0.483 → 0.278–0.285 |
 
-四组的重绘覆盖中位数均为 37.088%。探针测量到 GPU 完成，窗口合成和屏幕呈现另计。运行 `cargo test --locked --release -p plico-desktop --test split_scroll_scene profile_split_scroll_scene_end_to_end -- --ignored --nocapture --test-threads=1` 复测。用基线对照时，在独立工作树复制测试和基准文件，并使用独立的 Cargo target 目录。
+四组的重绘覆盖中位数均为 37.088%。探针测量到 GPU 完成，窗口合成和屏幕呈现另计。检出 `7d578f9c` 后运行 `cargo test --locked --release -p plico-desktop --test split_scroll_scene profile_split_scroll_scene_end_to_end -- --ignored --nocapture --test-threads=1` 复测。用基线对照时，在独立工作树复制测试和基准文件，并使用独立的 Cargo target 目录。

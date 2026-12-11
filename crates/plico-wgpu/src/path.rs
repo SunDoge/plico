@@ -1191,6 +1191,30 @@ mod tests {
     }
 
     #[test]
+    fn nested_clip_raster_storage_is_bounded_by_the_visible_area() {
+        let mut scene = plico_renderer::Scene::new();
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            Color::WHITE,
+            None,
+            &kurbo::Ellipse::new((2100., 580.), (1040., 710.), 0.1),
+        );
+        let bytes = [
+            Rect::new(0., 0., 2400., 1500.),
+            Rect::new(1000.25, 500.5, 1240.75, 660.25).inflate(1., 1.),
+        ]
+        .map(|viewport| {
+            let (raster, _) = PathCache::default()
+                .raster_coverage(&scene.commands[0], viewport)
+                .unwrap()
+                .unwrap();
+            raster.data.data().len()
+        });
+        assert!(bytes[1] * 20 < bytes[0]);
+    }
+
+    #[test]
     fn coverage_raster_preserves_white_alpha_without_rgba_storage() {
         let mut scene = plico_renderer::Scene::new();
         let viewport = Rect::new(3.25, 3.5, 100., 90.);
@@ -1536,7 +1560,3 @@ mod tests {
         assert_eq!(ids[0], ids[2]);
     }
 }
-
-#[cfg(test)]
-#[path = "path_clip_profile.rs"]
-mod clip_profile;

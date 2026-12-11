@@ -132,6 +132,8 @@ X11 窗口在 Intel Vulkan 上验证了连续提交、换向和相位换档。�
 `queue.present` 各低于 1 ms 的典型值。该会话的窗口计时受图像获取等待主导，
 不能由此推断窗口刷新帧率或其他桌面会话的性能。
 
+原生窗口计时命令可以在提交 `7d578f9c` 复跑。
+
 ```sh
 RUST_LOG=plico::perf::surface=trace cargo test --locked --release -p plico-wgpu   --features window --lib profile_native_diagonal_scroll_copy -- --ignored --nocapture
 ```

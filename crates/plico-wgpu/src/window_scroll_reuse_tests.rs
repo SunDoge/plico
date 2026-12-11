@@ -12,9 +12,6 @@ use winit::{
     window::{WindowAttributes, WindowId},
 };
 
-#[path = "window_scroll_reuse_tests/profile.rs"]
-mod profile;
-
 #[test]
 #[ignore = "requires an X11 display and working wgpu adapter (can run under Xvfb)"]
 fn native_window_scroll_reuse_matches_full_pixels() {
