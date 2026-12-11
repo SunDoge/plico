@@ -2,7 +2,7 @@ use super::{
     native_tests::{hold_acquire, run_event_loop},
     *,
 };
-use crate::scene::scroll_reuse_tests::{HorizontalCards, ScrollingCards, wheel};
+use crate::scene::scroll_damage_tests::{HorizontalCards, ScrollingCards, wheel};
 use kurbo::{Affine, Rect};
 use plico_renderer::{FrameSource, TextContext};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,7 +16,7 @@ use winit::{
 
 #[test]
 #[ignore = "requires an X11 display and working wgpu adapter (can run under Xvfb)"]
-fn native_window_scroll_reuse_matches_full_pixels() {
+fn native_window_scroll_damage_matches_full_pixels() {
     struct Probe {
         done: Arc<AtomicBool>,
         resize: Option<(WgpuWindow, Arc<dyn Window>, [u32; 2])>,
@@ -37,7 +37,6 @@ fn native_window_scroll_reuse_matches_full_pixels() {
             let size = [actual.width, actual.height];
             let mut gpu = WgpuWindow::new(window.clone(), false).unwrap();
             gpu.damage_enabled = true;
-            gpu.set_experimental_scroll_reuse(true);
             let mut submitted = Vec::new();
             let mut content = Scene::new();
             let height = f64::from(size[1]);
@@ -53,13 +52,7 @@ fn native_window_scroll_reuse_matches_full_pixels() {
                     &Rect::new(17., y, width - 22., y + 14.).to_rounded_rect(3.),
                 );
             }
-            for (offset, expected_shift) in [
-                (0.25, false),
-                (6.25, true),
-                (9.25, true),
-                (9.5, false),
-                (2.5, true),
-            ] {
+            for offset in [0.25, 6.25, 9.25, 9.5, 2.5] {
                 let mut scene = Scene::new();
                 scene.fill(
                     peniko::Fill::NonZero,
@@ -79,13 +72,6 @@ fn native_window_scroll_reuse_matches_full_pixels() {
                     &Rect::new(0., 0., width, 10.),
                 );
                 assert!(gpu.present(&scene, Color::WHITE).unwrap());
-                assert_eq!(
-                    gpu.renderer.batch_stats().scroll_copy_pixels > 0,
-                    expected_shift,
-                    "offset {offset}, skipped={}, coverage={}",
-                    gpu.last_present_skipped(),
-                    gpu.last_damage_coverage(),
-                );
                 let (presented_size, pixels) = gpu.read_retained_rgba().unwrap().unwrap();
                 assert_eq!(presented_size, size);
                 submitted.push((offset, scene, pixels));
@@ -100,28 +86,21 @@ fn native_window_scroll_reuse_matches_full_pixels() {
             gpu.configure_text(&mut text).unwrap();
             let mut scene = Scene::new();
             let mut submitted = Vec::new();
-            let mut shifted = 0;
             for delta in [0., 2., 3., 4., 6., -2., -3., 0.5, 4.] {
                 if delta != 0. {
-                    source.handle_event(wheel(delta));
+                    assert!(source.handle_event(wheel(delta)).handled);
                 }
                 source
                     .render_frame(&mut scene, &mut text, (size[0], size[1]), 1.)
                     .unwrap();
                 assert!(gpu.present(&scene, Color::WHITE).unwrap());
-                shifted += usize::from(gpu.renderer.batch_stats().scroll_copy_pixels > 0);
                 let (_, pixels) = gpu.read_retained_rgba().unwrap().unwrap();
                 submitted.push((delta, scene.clone(), pixels));
             }
-            assert!(
-                shifted > 0,
-                "ordinary wheel input did not reuse window pixels"
-            );
             for (delta, scene, pixels) in submitted {
                 let full = gpu.capture_rgba(&scene, size, Color::WHITE).unwrap();
                 assert!(pixels == full, "wheel delta {delta}");
             }
-            eprintln!("native layout scroll reused {shifted}/8 wheel updates");
             eprintln!("native scroll adapter={:?}", gpu.adapter_info());
             verify_diagonal_wheel(&mut gpu, size);
             verify_pending_cancel(&mut gpu, size);
@@ -188,7 +167,6 @@ fn verify_diagonal_wheel(gpu: &mut WgpuWindow, size: [u32; 2]) {
         direction: plico::Direction::Ltr,
         vertical: true,
     });
-    let mut shifted = 0;
     for [x, y] in [
         [0., 0.],
         [4., 3.],
@@ -212,17 +190,8 @@ fn verify_diagonal_wheel(gpu: &mut WgpuWindow, size: [u32; 2]) {
             .render_frame(&mut scene, &mut text, (size[0], size[1]), 1.)
             .unwrap();
         assert!(gpu.present(&scene, Color::WHITE).unwrap());
-        let copy = gpu.renderer.batch_stats().scroll_copy_pixels > 0;
-        if x.fract() != 0. || y.fract() != 0. {
-            assert!(!copy);
-        }
-        shifted += usize::from(copy);
         submitted.push((scene.clone(), gpu.read_retained_rgba().unwrap().unwrap().1));
     }
-    assert!(
-        shifted > 0,
-        "diagonal wheel input never reused window pixels"
-    );
     for (scene, pixels) in submitted {
         let reference = gpu.capture_rgba(&scene, size, Color::WHITE).unwrap();
         assert!(
@@ -230,7 +199,6 @@ fn verify_diagonal_wheel(gpu: &mut WgpuWindow, size: [u32; 2]) {
             "diagonal wheel rendering differs from full replay"
         );
     }
-    eprintln!("native diagonal wheel reused {shifted}/5 updates");
 }
 
 fn retained_fixture(size: [u32; 2]) -> (Scene, Rect) {
@@ -271,14 +239,11 @@ fn verify_pending_cancel(gpu: &mut WgpuWindow, size: [u32; 2]) {
     assert!(!gpu.present(&queued, Color::WHITE).unwrap());
     assert!(gpu.surface_acquire_pending());
     assert!(gpu.pending_frame.is_some());
-    assert!(gpu.renderer.scroll_reuse.pending.is_some());
-    assert!(gpu.renderer.batch_stats().scroll_copy_pixels > 0);
     assert!(gpu.read_retained_rgba().unwrap().unwrap() == previous);
     let abandoned = gpu.pending_frame_stats()[2];
     gpu.invalidate_presentation();
     assert!(gpu.pending_frame.is_none());
     assert_eq!(gpu.pending_frame_stats()[2], abandoned + 1);
-    assert!(gpu.renderer.scroll_reuse.pending.is_none());
     assert!(gpu.read_retained_rgba().unwrap().unwrap() == previous);
 
     release.send(()).unwrap();
@@ -286,7 +251,6 @@ fn verify_pending_cancel(gpu: &mut WgpuWindow, size: [u32; 2]) {
     gpu.surface_acquire = None;
     let next = moved_scene(&body, clip, (-10., -8.));
     assert!(gpu.present(&next, Color::WHITE).unwrap());
-    assert_eq!(gpu.renderer.batch_stats().scroll_copy_pixels, 0);
     let next_pixels = gpu.read_retained_rgba().unwrap().unwrap().1;
     assert!(next_pixels == gpu.capture_rgba(&next, size, Color::WHITE).unwrap());
 }
@@ -297,12 +261,10 @@ fn verify_resize(gpu: &mut WgpuWindow, size: [u32; 2]) {
     let (body, clip) = retained_fixture(size);
     let first = moved_scene(&body, clip, (-4., -3.));
     assert!((0..3).any(|_| gpu.present(&first, Color::WHITE).unwrap()));
-    assert_eq!(gpu.renderer.batch_stats().scroll_copy_pixels, 0);
     let (first_size, first_pixels) = gpu.read_retained_rgba().unwrap().unwrap();
     assert_eq!(first_size, size);
     let next = moved_scene(&body, clip, (-8., -6.));
     assert!(gpu.present(&next, Color::WHITE).unwrap());
-    assert!(gpu.renderer.batch_stats().scroll_copy_pixels > 0);
     let (next_size, next_pixels) = gpu.read_retained_rgba().unwrap().unwrap();
     assert_eq!(next_size, size);
     assert!(first_pixels == gpu.capture_rgba(&first, size, Color::WHITE).unwrap());

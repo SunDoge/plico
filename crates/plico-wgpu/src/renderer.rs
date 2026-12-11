@@ -276,8 +276,6 @@ pub struct FrameBatchStats {
     pub clears: u64,
     /// Draw calls that clear those rectangles, excluding load-op clears.
     pub clear_draw_calls: u64,
-    /// Retained viewport pixels moved before repainting its newly exposed strip.
-    pub scroll_copy_pixels: u64,
     /// Output pixels written across both axes of foreground Gaussian filtering.
     pub foreground_filter_pixels: u64,
     /// Nominal Gaussian taps over those pixels, including transparent edges.
@@ -440,7 +438,6 @@ pub struct Renderer {
     pub(crate) scene_cache_hits: u64,
     pub(crate) scene_damage: plico_renderer::damage::SceneDamageTracker,
     pub(crate) scene_background: Option<[f32; 4]>,
-    pub(crate) scroll_reuse: scroll_reuse::ScrollReuse,
     images: crate::image::ImageCache,
     path_masks: Option<crate::path_atlas::MaskAtlas>,
     pub(crate) svgs: crate::svg::SvgCache,
@@ -528,9 +525,6 @@ impl Renderer {
         }
         if let Some(masks) = &mut self.path_masks {
             masks.unsubmitted = false;
-        }
-        if let Some(frame) = self.scroll_reuse.pending.take() {
-            self.scroll_reuse.submitted = Some(frame);
         }
         self.images.commit_pending_mips();
         if let Some(effects) = &mut self.effects {
@@ -1141,8 +1135,6 @@ mod layers;
 mod render;
 mod ring;
 mod runs;
-mod scroll_compare;
-pub(crate) mod scroll_reuse;
 mod setup;
 pub(crate) use device_pipelines::DevicePipelines;
 mod surface;

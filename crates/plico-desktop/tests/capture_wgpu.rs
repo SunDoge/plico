@@ -285,15 +285,29 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
         }
     }
 
-    fn scroll_offsets(scene: &Scene, offsets: &mut Vec<f64>) {
-        if let Some(scroll) = scene.scroll_paint() {
-            offsets.push(scroll.offset[1]);
-        }
-        for command in &scene.commands {
-            if let PaintCommand::Fragment { scene, .. } = command {
-                scroll_offsets(scene, offsets);
-            }
-        }
+    fn stripe_y(scene: &Scene, red: u8) -> f64 {
+        let color = peniko::Color::from_rgb8(red, 0xac, 0x9c);
+        scene
+            .flattened()
+            .commands
+            .iter()
+            .find_map(|command| {
+                let PaintCommand::Fill {
+                    brush: peniko::Brush::Solid(brush),
+                    shape,
+                    transform,
+                    ..
+                } = command
+                else {
+                    return None;
+                };
+                (*brush == color).then(|| {
+                    transform
+                        .transform_rect_bbox(kurbo::Shape::bounding_box(shape))
+                        .y0
+                })
+            })
+            .unwrap()
     }
 
     let size = (216, 160);
@@ -322,6 +336,7 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
         assert!(retained_source.tree.last_paint_runs() < nodes);
 
         retained_source.update(|view| view.selected = selected);
+        let before = [stripe_y(&retained, 0x29), stripe_y(&retained, 0x41)];
         scroll_pair(&mut retained_source, delta);
         retained_source
             .render_frame(&mut retained, &mut text, size, scale)
@@ -329,9 +344,9 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
         assert_eq!(retained_source.tree.last_layout_runs(), 0);
         assert!(retained_source.tree.last_paint_runs() < nodes);
 
-        let mut retained_offsets = Vec::new();
-        scroll_offsets(&retained, &mut retained_offsets);
-        assert_eq!(retained_offsets, vec![if index == 0 { -4. } else { 0. }; 2]);
+        for (red, y) in [0x29, 0x41].into_iter().zip(before) {
+            assert_eq!(stripe_y(&retained, red) - y, -delta * scale);
+        }
 
         // Paint a separate retained tree from scratch with the same state and
         // scroll inputs so the reference cannot reuse the updated fragments.

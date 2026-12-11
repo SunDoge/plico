@@ -1,8 +1,7 @@
 use crate::wheel_events;
-use kurbo::Shape;
 use plico_renderer::{
-    FrameSource, Modifiers, PaintCommand, Point, PointerButton, PointerEvent, PointerPhase,
-    SemanticAction, SemanticRole, UiEvent, WheelDeltaMode,
+    FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase, SemanticAction,
+    SemanticRole, UiEvent, WheelDeltaMode,
 };
 use plico_tree::{
     Size, TreeTester,
@@ -47,17 +46,10 @@ fn wheel_moves_without_relayout_and_keyboard_focus_reveals_clipped_items() {
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
     assert_eq!(ui.scroll_offsets(Vertical), [64.]);
 
-    let projected = ui.scene.project_scroll_paint().unwrap();
-    let hint = projected.scroll_paint().unwrap();
-    let [
-        PaintCommand::Fill {
-            transform, shape, ..
-        },
-    ] = &projected.commands[hint.overlay..hint.horizontal_overlay]
-    else {
-        panic!("missing vertical scrollbar");
-    };
-    let thumb = transform.transform_rect_bbox(shape.bounding_box()).center();
+    let thumb = crate::painted_thumb(&ui.scene, Vertical)
+        .unwrap()
+        .0
+        .center();
     for (phase, y) in [
         (PointerPhase::Down, thumb.y),
         (PointerPhase::Move, thumb.y + 20.),

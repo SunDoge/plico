@@ -572,7 +572,6 @@ impl Widget for ScrollWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         cx.paint_box(scene, &self.style);
-        let clip = scene.commands.len();
         scene.push_box_clip(
             Affine::IDENTITY,
             cx.rect(),
@@ -580,7 +579,6 @@ impl Widget for ScrollWidget {
             self.style.corner_smoothing,
         );
         self.headers.paint(cx, scene);
-        let overlay = scene.commands.len();
 
         let alpha = if self.scrollable() && !self.style.disabled {
             self.bars.opacity(cx, self.drag.is_some())
@@ -589,22 +587,8 @@ impl Widget for ScrollWidget {
         };
         self.bars.shown.set(alpha > 0.);
         self.paint_scrollbar(ScrollAxis::Vertical, cx.rect(), cx.theme(), alpha, scene);
-        let horizontal_overlay = scene.commands.len();
         self.paint_scrollbar(ScrollAxis::Horizontal, cx.rect(), cx.theme(), alpha, scene);
-        let close = scene.commands.len();
         scene.pop_layer();
-        if self.scrollable() && self.headers.ids().is_empty() && self.zoomed_content.is_none() {
-            let along = -self.logical_delta(self.primary.offset);
-            let cross = -self.axis_delta(self.axis.other(), self.secondary_offset());
-            let (x, y) = self.axis.orient(cross, along);
-            scene.mark_scroll_paint(plico_renderer::paint::ScrollPaint {
-                clip,
-                overlay,
-                horizontal_overlay,
-                close,
-                offset: [f64::from(x), f64::from(y)],
-            });
-        }
     }
 
     fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {

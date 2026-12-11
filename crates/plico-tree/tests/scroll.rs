@@ -13,6 +13,31 @@ use plico_renderer::{
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
+// Inspect the visible 6-DIP thumbs produced by the test scrollports.
+fn painted_thumb(scene: &plico_renderer::Scene, axis: ScrollAxis) -> Option<(kurbo::Rect, f32)> {
+    let scene = scene.flattened();
+    let mut thumbs = scene.commands.iter().filter_map(|command| {
+        let plico_renderer::PaintCommand::Fill {
+            brush: peniko::Brush::Solid(color),
+            shape,
+            transform,
+            ..
+        } = command
+        else {
+            return None;
+        };
+        let rect = transform.transform_rect_bbox(kurbo::Shape::bounding_box(shape));
+        let matches_axis = match axis {
+            ScrollAxis::Vertical => rect.width() == 6. && rect.height() > 6.,
+            ScrollAxis::Horizontal => rect.height() == 6. && rect.width() > 6.,
+        };
+        matches_axis.then_some((rect, color.components[3]))
+    });
+    let thumb = thumbs.next();
+    assert!(thumbs.next().is_none(), "multiple painted scrollbar thumbs");
+    thumb
+}
+
 fn wheel<V: TreeView>(ui: &mut TreeTester<V>, delta_y: f64, delta_mode: WheelDeltaMode) {
     ui.source.dispatch(
         &mut ui.text,
@@ -414,10 +439,9 @@ fn sticky_section_headers_push_in_flow_and_keep_paint_and_input_aligned() {
 
 #[test]
 fn dual_axis_viewport_moves_both_offsets_and_drags_the_horizontal_thumb() {
-    use kurbo::Shape;
     use plico::Direction;
     use plico_renderer::{
-        PaintCommand, PointerButton, PointerEvent, PointerPhase, PointerProperties, PointerType,
+        PointerButton, PointerEvent, PointerPhase, PointerProperties, PointerType,
     };
     use plico_tree::widgets::ScrollAxis::{Horizontal, Vertical};
 
@@ -466,17 +490,7 @@ fn dual_axis_viewport_moves_both_offsets_and_drags_the_horizontal_thumb() {
         assert_eq!(ui.scroll_offsets(Vertical), [28.]);
         assert_eq!(ui.source.tree.last_layout_runs(), 0);
 
-        let projected = ui.scene.project_scroll_paint().unwrap();
-        let hint = projected.scroll_paint().unwrap();
-        let [
-            PaintCommand::Fill {
-                transform, shape, ..
-            },
-        ] = &projected.commands[hint.horizontal_overlay..hint.close]
-        else {
-            panic!("missing horizontal thumb");
-        };
-        let start = transform.transform_rect_bbox(shape.bounding_box()).center();
+        let start = painted_thumb(&ui.scene, Horizontal).unwrap().0.center();
         let pointer_event = |phase, x, y, pointer_type| {
             UiEvent::Pointer(PointerEvent {
                 position: Point { x, y },

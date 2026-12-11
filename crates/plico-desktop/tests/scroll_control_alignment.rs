@@ -290,13 +290,12 @@ fn projected_control_alignment_matches_full_layout_during_scroll() {
                 };
                 assert_eq!(bounds(&mut projected), bounds(&mut full));
             }
-            let actual = actual.project_scroll_paint().unwrap();
-            let reference = reference.project_scroll_paint().unwrap();
-            let actual_hint = actual.scroll_paint().unwrap();
-            let reference_hint = reference.scroll_paint().unwrap();
-            assert_eq!(actual_hint.offset, reference_hint.offset);
-            let painted = &actual.commands[actual_hint.clip..=actual_hint.close];
-            let expected = &reference.commands[reference_hint.clip..=reference_hint.close];
+            let actual = actual.flattened();
+            let reference = reference.flattened();
+            // The reference viewport is wider to force layout. Its first
+            // command paints the window background at that different width.
+            let painted = &actual.commands[1..];
+            let expected = &reference.commands[1..];
             assert_eq!(painted.len(), expected.len());
             for (actual, expected) in painted.iter().zip(expected) {
                 assert!(

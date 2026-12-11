@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use plico::VirtualClock;
 use plico_renderer::{
-    EventResponse, FrameSource, Modifiers, PaintCommand, Point, PointerButton, PointerEvent,
-    PointerPhase, SemanticRole, UiEvent, WheelDeltaMode,
+    EventResponse, FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
+    SemanticRole, UiEvent, WheelDeltaMode,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -133,18 +133,7 @@ fn click_row_20(ui: &mut TreeTester<Demo>) {
 }
 
 fn bar_alpha(ui: &TreeTester<Demo>) -> Option<f32> {
-    let scene = ui.scene.project_scroll_paint().unwrap();
-    let marker = scene.scroll_paint().unwrap();
-    match &scene.commands[marker.overlay..marker.horizontal_overlay] {
-        [] => None,
-        [
-            PaintCommand::Fill {
-                brush: peniko::Brush::Solid(color),
-                ..
-            },
-        ] => Some(color.components[3]),
-        _ => panic!("expected one vertical scrollbar"),
-    }
+    crate::painted_thumb(&ui.scene, ScrollAxis::Vertical).map(|(_, alpha)| alpha)
 }
 
 fn reduce_motion(ui: &mut TreeTester<Demo>) {
@@ -313,8 +302,7 @@ fn final_scroll_position_is_presented_even_when_an_event_hits_nothing() {
     assert!(!response.handled);
     assert!(response.request_redraw);
     test.frame();
-    let projected = test.scene.project_scroll_paint().unwrap();
-    assert_eq!(projected.scroll_paint().unwrap().offset, [0., -480.]);
+    assert_eq!(vertical_offset(&test), 480.);
     assert!(test.source.animation_deadline().is_some());
     assert!(test.source.tree.last_paint_runs() > 0);
     assert_eq!(test.view().calls, calls);

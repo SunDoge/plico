@@ -399,7 +399,7 @@ impl WgpuWindow {
         let wayland_clock = self.wayland_clock;
         #[cfg(not(all(target_os = "linux", feature = "window")))]
         let wayland_clock = false;
-        let (device, mut renderer) = self.gpu_pool.renderer_for(&self.surface)?;
+        let (device, renderer) = self.gpu_pool.renderer_for(&self.surface)?;
         let config = Self::surface_configuration(
             &renderer,
             &self.surface,
@@ -420,7 +420,6 @@ impl WgpuWindow {
             composition.commit()?;
         }
 
-        renderer.scroll_reuse.enabled = self.renderer.scroll_reuse.enabled;
         #[cfg(target_os = "macos")]
         {
             if renderer.adapter_info().backend == wgpu::Backend::Metal {
@@ -1223,16 +1222,6 @@ impl WgpuWindow {
         }
         self.damage_enabled = enabled;
     }
-    /// Opt into experimental scroll pixel reuse for this window.
-    ///
-    /// Unsupported frames use normal damage replay. Changing the policy
-    /// discards any queued frame and forces a fresh baseline.
-    pub fn set_experimental_scroll_reuse(&mut self, enabled: bool) {
-        if self.renderer.scroll_reuse.enabled != enabled {
-            self.invalidate_presentation();
-            self.renderer.scroll_reuse.enabled = enabled;
-        }
-    }
 
     /// Submit a GPU copy of the last retained frame without repainting or waiting
     /// for pixels. Reuse a completed readback from this window when available.
@@ -1299,8 +1288,8 @@ impl Drop for WgpuWindow {
 }
 
 #[cfg(all(test, target_os = "linux", feature = "window"))]
-#[path = "window_scroll_reuse_tests.rs"]
-mod scroll_reuse_tests;
+#[path = "window_scroll_damage_tests.rs"]
+mod scroll_damage_tests;
 
 #[cfg(all(test, target_os = "linux", feature = "window"))]
 #[path = "window_native_tests.rs"]

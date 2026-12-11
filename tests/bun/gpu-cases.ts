@@ -17,10 +17,10 @@ export const gpuCases: Selection[] = [
     args: ["svg_visibility::", ...serial],
   },
   {
-    title: "wgpu scroll copy matches full replay",
+    title: "wgpu scroll damage matches full replay",
     package: "plico-wgpu",
     targets: ["lib"],
-    args: ["scene::scroll_reuse_tests", "--include-ignored"],
+    args: ["scene::scroll_damage_tests", "--include-ignored"],
   },
   {
     title: "wgpu opacity groups crop and reuse rasters, and shadows skip their opaque center",

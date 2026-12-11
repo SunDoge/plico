@@ -217,7 +217,6 @@ impl Renderer {
                 tracker
             },
             scene_background: None,
-            scroll_reuse: Default::default(),
             path_masks: None,
             svgs: Default::default(),
             paths: Default::default(),

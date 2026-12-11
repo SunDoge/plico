@@ -474,23 +474,10 @@ impl<'a> IntoIterator for &'a CommandBuffer {
     }
 }
 
-/// Paint spans of a regular scrollport, before fragment expansion.
-#[doc(hidden)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ScrollPaint {
-    pub clip: usize,
-    pub overlay: usize,
-    /// First horizontal scrollbar command. Vertical commands precede it.
-    pub horizontal_overlay: usize,
-    pub close: usize,
-    pub offset: [f64; 2],
-}
-
 /// Cloneable, backend-specific retained scene fragment used by Wabou widgets.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
     tolerance: f64,
-    pub(crate) scroll_paint: Option<ScrollPaint>,
     text_motion: kurbo::Vec2,
     /// Recorded paint commands.
     pub commands: CommandBuffer,
@@ -500,7 +487,6 @@ impl Default for Scene {
     fn default() -> Self {
         Self {
             tolerance: 0.1,
-            scroll_paint: None,
             text_motion: kurbo::Vec2::ZERO,
             commands: CommandBuffer::default(),
         }
@@ -508,17 +494,6 @@ impl Default for Scene {
 }
 
 impl Scene {
-    #[doc(hidden)]
-    pub fn scroll_paint(&self) -> Option<ScrollPaint> {
-        self.scroll_paint
-    }
-
-    /// Record the moving body and fixed scrollbar spans in this local fragment.
-    #[doc(hidden)]
-    pub fn mark_scroll_paint(&mut self, paint: ScrollPaint) {
-        self.scroll_paint = Some(paint);
-    }
-
     /// Translate a retained fragment's native text while sampling glyph coverage
     /// at the original position. The displacement is in fragment-local pixels.
     #[doc(hidden)]
@@ -537,104 +512,6 @@ impl Scene {
                 a * self.text_motion.x + c * self.text_motion.y,
                 b * self.text_motion.x + d * self.text_motion.y,
             )
-    }
-
-    /// Project a single marked scrollport into output coordinates for a pixel-copy proof.
-    /// Leave the retained command stream available for ordinary replay.
-    #[doc(hidden)]
-    pub fn project_scroll_paint(&self) -> Option<Self> {
-        if !self.has_scroll_paint() {
-            return None;
-        }
-        let mut output = Self::with_tolerance(self.tolerance);
-        let mut commands = Vec::with_capacity(self.expanded_command_count());
-        self.project_scroll_commands(
-            Affine::IDENTITY,
-            kurbo::Vec2::ZERO,
-            &mut commands,
-            &mut output.scroll_paint,
-        )?;
-        output.commands = commands.into();
-        output.scroll_paint?;
-        Some(output)
-    }
-
-    fn has_scroll_paint(&self) -> bool {
-        self.scroll_paint.is_some()
-            || self.commands.iter().any(|command| {
-                matches!(command, PaintCommand::Fragment { scene, .. } if scene.has_scroll_paint())
-            })
-    }
-
-    fn project_scroll_commands(
-        &self,
-        transform: Affine,
-        inherited_motion: kurbo::Vec2,
-        output: &mut Vec<PaintCommand>,
-        projected: &mut Option<ScrollPaint>,
-    ) -> Option<()> {
-        let motion = self.accumulated_text_motion(transform, inherited_motion);
-        let mut markers = [usize::MAX; 4];
-        if let Some(paint) = self.scroll_paint {
-            if projected.is_some() {
-                return None;
-            }
-            markers = [
-                paint.clip,
-                paint.overlay,
-                paint.horizontal_overlay,
-                paint.close,
-            ];
-            let [a, b, c, d, _, _] = transform.as_coeffs();
-            if b != 0. || c != 0. || !a.is_finite() || !d.is_finite() || a <= 0. || d <= 0. {
-                return None;
-            }
-            let [x, y] = paint.offset;
-            *projected = Some(ScrollPaint {
-                offset: [a * x, d * y],
-                ..paint
-            });
-        }
-
-        let mut indices = [usize::MAX; 4];
-        for (index, command) in self.commands.iter().enumerate() {
-            for (marker, projected) in markers.into_iter().zip(&mut indices) {
-                if index == marker {
-                    *projected = output.len();
-                }
-            }
-            match command {
-                PaintCommand::Fragment {
-                    scene,
-                    transform: local,
-                } => {
-                    scene.project_scroll_commands(transform * *local, motion, output, projected)?;
-                }
-                command => output.push(
-                    command
-                        .clone()
-                        .transformed_with_text_motion(transform, motion),
-                ),
-            }
-        }
-        if self.scroll_paint.is_some() {
-            let [clip, overlay, horizontal_overlay, close] = indices;
-            if close == usize::MAX
-                || !(clip < overlay && overlay <= horizontal_overlay && horizontal_overlay <= close)
-            {
-                return None;
-            }
-            let hint = projected.as_mut()?;
-            (hint.clip, hint.overlay, hint.horizontal_overlay, hint.close) =
-                (clip, overlay, horizontal_overlay, close);
-        }
-        Some(())
-    }
-
-    /// Number of commands after expanding all retained fragments.
-    #[doc(hidden)]
-    pub fn expanded_command_count(&self) -> usize {
-        self.commands.expanded_size().commands
     }
 
     /// Whether two snapshots share command storage and the same text displacement.
@@ -740,7 +617,6 @@ impl Scene {
         Self {
             tolerance: self.tolerance,
             commands: commands.into(),
-            scroll_paint: None,
             text_motion: kurbo::Vec2::ZERO,
         }
     }
@@ -776,7 +652,6 @@ impl Scene {
     pub fn with_tolerance(tolerance: f64) -> Self {
         Self {
             tolerance,
-            scroll_paint: None,
             text_motion: kurbo::Vec2::ZERO,
             commands: CommandBuffer::default(),
         }
@@ -1018,7 +893,6 @@ impl Scene {
     /// Remove every recorded operation.
     pub fn reset(&mut self) {
         self.commands.clear();
-        self.scroll_paint = None;
         self.text_motion = kurbo::Vec2::ZERO;
     }
 

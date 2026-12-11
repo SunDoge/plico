@@ -1,10 +1,9 @@
 use crate::{line_or_pixel_wheel as event, vertical_offset as offset, wheel_events};
 use std::time::Duration;
 
-use kurbo::Shape;
 use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, PaintCommand, Point, PointerButton, PointerEvent,
-    PointerPhase, SemanticAction, SemanticRole, UiEvent, WheelDeltaMode,
+    FrameSource, GesturePhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
+    SemanticAction, SemanticRole, UiEvent, WheelDeltaMode,
 };
 use plico_tree::{
     Size, TreeTester,
@@ -138,17 +137,10 @@ fn grabbing_thumb_interrupts_animation_and_dragging_is_direct() {
     let mut ui = setup();
     assert!(send(&mut ui, notch(4000.)));
     ui.advance(HALF);
-    let scene = ui.scene.project_scroll_paint().unwrap();
-    let marker = scene.scroll_paint().unwrap();
-    let [
-        PaintCommand::Fill {
-            transform, shape, ..
-        },
-    ] = &scene.commands[marker.overlay..marker.horizontal_overlay]
-    else {
-        panic!("missing vertical thumb");
-    };
-    let position = transform.transform_rect_bbox(shape.bounding_box()).center();
+    let position = crate::painted_thumb(&ui.scene, Vertical)
+        .unwrap()
+        .0
+        .center();
     let pointer = |phase, y| {
         UiEvent::Pointer(PointerEvent {
             phase,
