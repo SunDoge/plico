@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use peniko::Color;
 use plico_renderer::Scene;
+use raw_window_handle::HasWindowHandle;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowAttributes};
 
@@ -658,6 +659,11 @@ impl Shell {
     /// Borrow the platform window.
     pub fn window(&self) -> &Arc<dyn Window> {
         &self.window
+    }
+    pub(crate) fn raw_window_handle(
+        &self,
+    ) -> Result<raw_window_handle::RawWindowHandle, raw_window_handle::HandleError> {
+        self.window.window_handle().map(|handle| handle.as_raw())
     }
     /// Mutably borrow shared text shaping resources.
     pub fn tcx_mut(&mut self) -> &mut TextContext {

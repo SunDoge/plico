@@ -201,19 +201,7 @@ impl ApplicationHandler for App {
     }
 
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
-        if self.state.is_some() {
-            return;
-        }
-        // Initial size: prefer the source's notion of viewport if it exposes one;
-        // otherwise default. For now we read none from the source, so use a sane
-        // default that the first resize will correct.
-        if let Err(error) = self.create_surface(event_loop) {
-            *self
-                .startup_error
-                .lock()
-                .expect("startup error mutex poisoned") = Some(error);
-            event_loop.exit();
-        }
+        self.ensure_surface(event_loop);
     }
 
     fn destroy_surfaces(&mut self, _event_loop: &dyn ActiveEventLoop) {
@@ -306,65 +294,39 @@ fn find_window_by_key<'a>(
 }
 
 fn apply_window_command(app: &mut App, command: WindowCommand) {
+    // These commands also apply to logical windows with no native surface.
     match command {
         WindowCommand::Close => app.close_requested = true,
+        WindowCommand::SetDecorations(decorations) => app.window_options.decorations = decorations,
+        _ => {}
+    }
+    let Some(shell) = app.state.as_mut() else {
+        return;
+    };
+    match command {
         WindowCommand::Minimize => {
-            if let Some(shell) = app.state.as_mut() {
-                shell.prepare_hide();
-                shell.window().set_minimized(true);
-            }
+            shell.prepare_hide();
+            shell.window().set_minimized(true);
         }
-        WindowCommand::SetMaximized(maximized) => {
-            if let Some(shell) = app.state.as_ref() {
-                shell.window().set_maximized(maximized);
-            }
-        }
-        WindowCommand::ToggleMaximized => {
-            if let Some(shell) = app.state.as_ref() {
-                shell.window().set_maximized(!shell.is_maximized());
-            }
-        }
-        WindowCommand::SetFullscreen(fullscreen) => {
-            if let Some(shell) = app.state.as_ref() {
-                shell.set_fullscreen(fullscreen);
-            }
-        }
+        WindowCommand::SetMaximized(maximized) => shell.window().set_maximized(maximized),
+        WindowCommand::ToggleMaximized => shell.window().set_maximized(!shell.is_maximized()),
+        WindowCommand::SetFullscreen(fullscreen) => shell.set_fullscreen(fullscreen),
         WindowCommand::ToggleFullscreen => {
-            if let Some(shell) = app.state.as_ref() {
-                shell.set_fullscreen(shell.window().fullscreen().is_none());
-            }
+            shell.set_fullscreen(shell.window().fullscreen().is_none())
         }
-        WindowCommand::SetTitle(title) => {
-            if let Some(shell) = app.state.as_ref() {
-                shell.window().set_title(&title);
-            }
-        }
-        WindowCommand::RestoreTitle => {
-            if let Some(shell) = app.state.as_ref() {
-                shell.window().set_title(&app.window_options.title);
-            }
-        }
-        WindowCommand::RequestAttention => {
-            if let Some(shell) = app.state.as_ref() {
-                shell
-                    .window()
-                    .request_user_attention(Some(UserAttentionType::Informational));
-            }
-        }
+        WindowCommand::SetTitle(title) => shell.window().set_title(&title),
+        WindowCommand::RestoreTitle => shell.window().set_title(&app.window_options.title),
+        WindowCommand::RequestAttention => shell
+            .window()
+            .request_user_attention(Some(UserAttentionType::Informational)),
         WindowCommand::SetDecorations(decorations) => {
-            app.window_options.decorations = decorations;
-            if let Some(shell) = app.state.as_mut() {
-                shell.set_decorations(decorations, app.window_options.corner_radius);
-            }
+            shell.set_decorations(decorations, app.window_options.corner_radius);
         }
         WindowCommand::StartDragging => {
-            if let Some(shell) = app.state.as_mut() {
-                shell.start_window_drag();
-            }
+            shell.start_window_drag();
         }
-        // Surface restoration is a MultiWindowApp operation; a visible
-        // window's Show is already a no-op in the lifecycle machine.
-        WindowCommand::Show => {}
+        // MultiWindowApp owns transitions that change native surface presence.
+        WindowCommand::Close | WindowCommand::Show => {}
     }
 }
 

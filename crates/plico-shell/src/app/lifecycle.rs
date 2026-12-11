@@ -151,7 +151,27 @@ impl App {
         }
     }
 
-    pub(super) fn create_surface(&mut self, event_loop: &dyn ActiveEventLoop) -> crate::Result<()> {
+    pub(super) fn ensure_surface(&mut self, event_loop: &dyn ActiveEventLoop) -> Option<WindowId> {
+        if let Some(shell) = &self.state {
+            return Some(shell.window().id());
+        }
+        match self.create_surface(event_loop) {
+            Ok(id) => Some(id),
+            Err(error) => {
+                *self
+                    .startup_error
+                    .lock()
+                    .expect("startup error mutex poisoned") = Some(error);
+                event_loop.exit();
+                None
+            }
+        }
+    }
+
+    pub(super) fn create_surface(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+    ) -> crate::Result<WindowId> {
         let mut shell = Shell::create(event_loop, &self.window_options)?;
         if let Some(wake) = self.wake_callback.clone() {
             shell.observe_native_events(wake);
@@ -163,7 +183,7 @@ impl App {
         self.sync_multi_click_settings();
         self.sync_window_metrics();
         window.request_redraw();
-        Ok(())
+        Ok(window.id())
     }
 
     pub(super) fn set_wake_callback(&mut self, wake: WakeCallback) {

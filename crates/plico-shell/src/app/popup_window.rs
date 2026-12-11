@@ -175,7 +175,7 @@ impl Popup {
     ) -> Result<Self, String> {
         let (width, height) = dimensions(parent.tcx_mut(), &menu.items, false);
         let owner = parent.window().clone();
-        let raw = owner.window_handle().map_err(|e| e.to_string())?.as_raw();
+        let raw = parent.raw_window_handle().map_err(|e| e.to_string())?;
         let options = WindowOptions::new()
             .title("Menu")
             .initial_inner_size(width, height)
