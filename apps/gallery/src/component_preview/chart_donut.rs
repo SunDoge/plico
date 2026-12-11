@@ -1,15 +1,11 @@
 //! Point at a platform to see its share of users.
 //! @family Charts
-use plico_tree::prelude::*;
+use plico_tree::Ui;
+
+use crate::charts::retained::donut;
+
+use super::support::charts::with_chart_state;
 
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.local(
-        || None,
-        |state, ui| {
-            column()
-                .width_full()
-                .gap(8.)
-                .show(ui, |ui| crate::charts::retained::donut(ui, state));
-        },
-    );
+    with_chart_state(ui, || None, donut);
 }

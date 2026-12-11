@@ -3,6 +3,8 @@
 use plico::{AttachmentPoint, Direction};
 use plico_tree::prelude::*;
 
+use super::support::review::review_settings;
+
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(
@@ -12,17 +14,8 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 switch("Right to left", rtl).show(ui);
                 let direction = if *rtl { Direction::Rtl } else { Direction::Ltr };
                 ui.provide(direction, |ui| {
-                    let closed = anchored_popover("Review settings", open).width(220.)
-                        .attachment(AttachmentPoint::TopEnd, AttachmentPoint::TopStart).show(ui, |ui| {
-                            column().gap(8.).show(ui, |ui| {
-                                switch("Review reminders", reminders).show(ui);
-                                button("Done").show(ui).clicked()
-                            }).inner
-                        });
-                    if closed == Some(true) {
-                        *open = false;
-                        ui.request_rebuild();
-                    }
+                    review_settings(ui, open, reminders,
+                        Some((AttachmentPoint::TopEnd, AttachmentPoint::TopStart)));
                 });
             });
         },
