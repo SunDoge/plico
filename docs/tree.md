@@ -121,7 +121,7 @@ block indentation. Moving a children block keeps the interior of multiline
 strings, block comments, and macro invocations intact.
 
 ```sh
-cargo run --locked --profile ci -p plico-cli -- fmt crates/plico-tree/examples/gallery.rs
+cargo run --locked --profile ci -p plico-cli -- fmt crates/plico-tree/examples/owned_children.rs
 cargo run --locked --profile ci -p plico-cli -- fmt --check
 ```
 
