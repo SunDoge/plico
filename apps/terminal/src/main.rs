@@ -6,8 +6,7 @@ mod native {
     use std::rc::Rc;
 
     use plico_desktop::{WakeCallback, WindowOptions};
-    use plico_renderer::Widget as RendererWidget;
-    use plico_terminal::{TerminalWidget, event};
+    use plico_terminal::{TerminalEvent, TerminalWidget};
     use plico_tree::prelude::*;
     use snafu::{ResultExt, Snafu};
 
@@ -41,20 +40,19 @@ mod native {
 
     impl TreeView for TerminalApp {
         fn set_wake_callback(&mut self, wake: WakeCallback) {
-            self.terminal.borrow_mut().set_wake_callback(wake);
+            self.terminal.borrow_mut().install_native_wake(wake);
         }
 
         fn poll_updates(&mut self) -> bool {
-            let mut changed = self.terminal.borrow_mut().poll_async();
-            while let Some(ev) = self.terminal.borrow_mut().take_node_event() {
-                match ev.event_code {
-                    event::TERMINALTITLECHANGE => {
-                        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&ev.json) {
-                            self.title = value["title"].as_str().unwrap_or("Shell").to_owned();
-                            changed = true;
-                        }
+            let mut terminal = self.terminal.borrow_mut();
+            let mut changed = terminal.poll_native_events();
+            while let Some(event) = terminal.take_event() {
+                match event {
+                    TerminalEvent::TitleChange { title, .. } => {
+                        self.title = title.unwrap_or_else(|| "Shell".into());
+                        changed = true;
                     }
-                    event::TERMINALEXIT => {
+                    TerminalEvent::Exit => {
                         self.exited = true;
                         changed = true;
                     }

@@ -52,7 +52,7 @@ pub use text::TextContext;
 pub use widget::{
     MeasureContext, PaintContext, Widget, WidgetAccessibility, WidgetAvailableSpace, WidgetChanges,
     WidgetEventResult, WidgetGeometry, WidgetHarness, WidgetImePurpose, WidgetImeState,
-    WidgetNodeEvent, WidgetRasterImage, WidgetRasterImageError, WidgetStyle,
+    WidgetRasterImage, WidgetRasterImageError, WidgetStyle,
 };
 
 pub mod image_canvas;

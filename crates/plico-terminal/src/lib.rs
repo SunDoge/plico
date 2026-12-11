@@ -23,7 +23,7 @@ use plico_renderer::{
 };
 #[cfg(test)]
 use plico_renderer::{
-    Widget, WidgetEventResult, WidgetNodeEvent, WidgetStyle,
+    Widget, WidgetEventResult, WidgetStyle,
     style::Paint,
     text::{TextContext, layout_text_styled},
 };
@@ -70,11 +70,11 @@ use process::{pty_spawn_parts, quote_windows_command_arg};
 pub use prompt::TerminalPrompt;
 use rendering::*;
 pub use session::{
-    TerminalEventKind, TerminalFrame, TerminalInputResult, TerminalInvalidation, TerminalNodeEvent,
+    TerminalEvent, TerminalFrame, TerminalInputResult, TerminalInvalidation, TerminalProgressState,
+    TerminalSelection, TerminalSelectionKind,
 };
 use vello_graphics::KittyLayer;
 mod clock_bridge;
-pub use widget::terminal_widget;
 
 const DEFAULT_COLUMNS: usize = 80;
 const DEFAULT_ROWS: usize = 24;
@@ -94,12 +94,6 @@ enum CursorVisual {
 type Terminal = Crosswords<TerminalListener>;
 type PtySend = Arc<dyn Fn(Msg) + Send + Sync>;
 type ClipboardFormatter = Arc<dyn Fn(&str) -> String + Send + Sync + 'static>;
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct TerminalSelectionSnapshot {
-    text: Option<String>,
-    kind: Option<&'static str>,
-}
 
 #[derive(Debug, Clone, PartialEq)]
 struct PendingHyperlink {
@@ -291,8 +285,8 @@ pub struct TerminalWidget {
     launch_error: Option<String>,
     pending_input: Vec<u8>,
     effects: EffectQueue,
-    pending_node_events: VecDeque<TerminalNodeEvent>,
-    last_reported_selection: TerminalSelectionSnapshot,
+    pending_events: VecDeque<TerminalEvent>,
+    last_reported_selection: TerminalSelection,
     last_reported_directory: Option<PathBuf>,
     pending_clipboard_loads: HashMap<EffectId, ClipboardFormatter>,
     allow_clipboard_read: bool,
@@ -372,8 +366,8 @@ impl TerminalWidget {
             launch_error: None,
             pending_input: Vec::new(),
             effects: EffectQueue::default(),
-            pending_node_events: VecDeque::new(),
-            last_reported_selection: TerminalSelectionSnapshot::default(),
+            pending_events: VecDeque::new(),
+            last_reported_selection: TerminalSelection::default(),
             last_reported_directory: None,
             pending_clipboard_loads: HashMap::new(),
             allow_clipboard_read: false,
@@ -515,10 +509,7 @@ impl TerminalWidget {
         self.pty_send = None;
         self.next_cursor_blink = None;
         self.pending_clipboard_loads.clear();
-        self.pending_node_events.push_back(TerminalNodeEvent::json(
-            TerminalEventKind::Exit,
-            r#"{"reason":"exit"}"#,
-        ));
+        self.pending_events.push_back(TerminalEvent::Exit);
     }
 
     /// Feed raw PTY output into the VT parser (useful for tests/replay).
@@ -786,30 +777,27 @@ impl TerminalWidget {
             RioEvent::Bell(_) => {
                 self.effects
                     .push(EffectPayload::window(WindowCommand::RequestAttention));
-                self.pending_node_events
-                    .push_back(TerminalNodeEvent::json(TerminalEventKind::Bell, "{}"));
+                self.pending_events.push_back(TerminalEvent::Bell);
             }
             RioEvent::CloseTerminal(_) | RioEvent::Exit | RioEvent::Quit => {
                 self.report_exit_once();
             }
             RioEvent::ProgressReport(report) => {
                 let state = match report.state {
-                    ProgressState::Remove => "remove",
-                    ProgressState::Set => "set",
-                    ProgressState::Error => "error",
-                    ProgressState::Indeterminate => "indeterminate",
-                    ProgressState::Pause => "pause",
+                    ProgressState::Remove => TerminalProgressState::Remove,
+                    ProgressState::Set => TerminalProgressState::Set,
+                    ProgressState::Error => TerminalProgressState::Error,
+                    ProgressState::Indeterminate => TerminalProgressState::Indeterminate,
+                    ProgressState::Pause => TerminalProgressState::Pause,
                 };
-                self.pending_node_events.push_back(TerminalNodeEvent::json(
-                    TerminalEventKind::Progress,
-                    serde_json::json!({ "state": state, "progress": report.progress }).to_string(),
-                ));
+                self.pending_events.push_back(TerminalEvent::Progress {
+                    state,
+                    progress: report.progress,
+                });
             }
             RioEvent::DesktopNotification { title, body } => {
-                self.pending_node_events.push_back(TerminalNodeEvent::json(
-                    TerminalEventKind::Notification,
-                    serde_json::json!({ "title": title, "body": body }).to_string(),
-                ))
+                self.pending_events
+                    .push_back(TerminalEvent::Notification { title, body });
             }
             _ => {}
         }
@@ -824,10 +812,8 @@ impl TerminalWidget {
                     .map_or(WindowCommand::RestoreTitle, WindowCommand::SetTitle),
             ));
         }
-        self.pending_node_events.push_back(TerminalNodeEvent::json(
-            TerminalEventKind::TitleChange,
-            serde_json::json!({ "title": title, "subtitle": subtitle }).to_string(),
-        ));
+        self.pending_events
+            .push_back(TerminalEvent::TitleChange { title, subtitle });
     }
 
     fn sync_current_directory(&mut self) {
@@ -843,24 +829,10 @@ impl TerminalWidget {
         let path = percent_encoding::percent_decode_str(&encoded_path)
             .decode_utf8_lossy()
             .into_owned();
-        self.pending_node_events.push_back(TerminalNodeEvent::json(
-            TerminalEventKind::CurrentDirectoryChange,
-            serde_json::json!({ "path": path }).to_string(),
-        ));
+        self.pending_events
+            .push_back(TerminalEvent::CurrentDirectoryChange { path });
     }
 }
 
 #[cfg(test)]
 mod tests;
-
-// Compatibility identifiers for the native WidgetNodeEvent envelope. New Rust
-// consumers should prefer TerminalNodeEvent/TerminalEventKind.
-pub mod event {
-    pub const TERMINALEXIT: u8 = 24;
-    pub const TERMINALPROGRESS: u8 = 25;
-    pub const TERMINALNOTIFICATION: u8 = 26;
-    pub const TERMINALTITLECHANGE: u8 = 27;
-    pub const TERMINALCWDCHANGE: u8 = 28;
-    pub const TERMINALSELECTIONCHANGE: u8 = 29;
-    pub const TERMINALBELL: u8 = 31;
-}

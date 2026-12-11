@@ -10938,7 +10938,6 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-example-icons",
- "plico-renderer",
  "plico-terminal",
  "plico-tree",
  "serde_json",

@@ -351,11 +351,13 @@ fn osc_titles_are_node_scoped_while_clipboard_store_remains_a_host_action() {
         })
     );
     assert_eq!(widget.take_effect(), None);
-    let title = widget.take_node_event().expect("title node event");
-    assert_eq!(title.event_code, event::TERMINALTITLECHANGE);
+    let title = widget.take_event().expect("title node event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&title.json).unwrap(),
-        serde_json::json!({ "title": "project shell", "subtitle": null })
+        title,
+        TerminalEvent::TitleChange {
+            title: Some("project shell".into()),
+            subtitle: None
+        }
     );
 
     let mut synced = TerminalWidget::headless(20, 4);
@@ -396,7 +398,7 @@ fn pty_output_routes_osc_titles_through_the_widget_listener() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     let event = loop {
         widget.poll_async();
-        if let Some(event) = widget.take_node_event() {
+        if let Some(event) = widget.take_event() {
             break event;
         }
         assert!(
@@ -405,10 +407,12 @@ fn pty_output_routes_osc_titles_through_the_widget_listener() {
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
     };
-    assert_eq!(event.event_code, event::TERMINALTITLECHANGE);
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&event.json).unwrap(),
-        serde_json::json!({ "title": "pty-title", "subtitle": null })
+        event,
+        TerminalEvent::TitleChange {
+            title: Some("pty-title".into()),
+            subtitle: None
+        }
     );
 }
 
@@ -425,17 +429,21 @@ fn terminal_subtitle_and_title_reset_remain_scoped_to_the_widget_node() {
 
     widget.poll_async();
     assert_eq!(widget.take_effect(), None);
-    let titled = widget.take_node_event().expect("title event");
-    assert_eq!(titled.event_code, event::TERMINALTITLECHANGE);
+    let titled = widget.take_event().expect("title event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&titled.json).unwrap(),
-        serde_json::json!({ "title": "editor", "subtitle": "README.md" })
+        titled,
+        TerminalEvent::TitleChange {
+            title: Some("editor".into()),
+            subtitle: Some("README.md".into())
+        }
     );
-    let reset = widget.take_node_event().expect("reset event");
-    assert_eq!(reset.event_code, event::TERMINALTITLECHANGE);
+    let reset = widget.take_event().expect("reset event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&reset.json).unwrap(),
-        serde_json::json!({ "title": null, "subtitle": null })
+        reset,
+        TerminalEvent::TitleChange {
+            title: None,
+            subtitle: None
+        }
     );
 }
 
@@ -445,23 +453,26 @@ fn osc_current_directory_is_scoped_and_deduplicated() {
     widget.feed(b"\x1b]7;file://localhost/tmp/project%20dir\x07");
     widget.poll_async();
 
-    let cwd = widget.take_node_event().expect("cwd event");
-    assert_eq!(cwd.event_code, event::TERMINALCWDCHANGE);
+    let cwd = widget.take_event().expect("cwd event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&cwd.json).unwrap(),
-        serde_json::json!({ "path": "/tmp/project dir" })
+        cwd,
+        TerminalEvent::CurrentDirectoryChange {
+            path: "/tmp/project dir".into()
+        }
     );
 
     widget.feed(b"\x1b]7;file://localhost/tmp/project%20dir\x07");
     widget.poll_async();
-    assert_eq!(widget.take_node_event(), None);
+    assert_eq!(widget.take_event(), None);
 
     widget.feed(b"\x1b]7;file://localhost/tmp/next\x07");
     widget.poll_async();
-    let next = widget.take_node_event().expect("changed cwd event");
+    let next = widget.take_event().expect("changed cwd event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&next.json).unwrap(),
-        serde_json::json!({ "path": "/tmp/next" })
+        next,
+        TerminalEvent::CurrentDirectoryChange {
+            path: "/tmp/next".into()
+        }
     );
 }
 
@@ -493,29 +504,24 @@ fn terminal_lifecycle_reports_are_exposed_as_node_events() {
         .send_event(RioEvent::Quit, WindowId::from(0));
 
     widget.poll_async();
-    let progress = widget.take_node_event().expect("progress event");
-    assert_eq!(progress.event_code, event::TERMINALPROGRESS);
+    let progress = widget.take_event().expect("progress event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&progress.json).unwrap(),
-        serde_json::json!({ "state": "set", "progress": 42 })
+        progress,
+        TerminalEvent::Progress {
+            state: TerminalProgressState::Set,
+            progress: Some(42)
+        }
     );
-    let notification = widget.take_node_event().expect("notification event");
-    assert_eq!(notification.event_code, event::TERMINALNOTIFICATION);
+    let notification = widget.take_event().expect("notification event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&notification.json).unwrap(),
-        serde_json::json!({
-            "title": "Build \"done\"",
-            "body": "All tests passed"
-        })
+        notification,
+        TerminalEvent::Notification {
+            title: "Build \"done\"".into(),
+            body: "All tests passed".into()
+        }
     );
-    assert_eq!(
-        widget.take_node_event(),
-        Some(WidgetNodeEvent::json(
-            event::TERMINALEXIT,
-            r#"{"reason":"exit"}"#
-        ))
-    );
-    assert_eq!(widget.take_node_event(), None);
+    assert_eq!(widget.take_event(), Some(TerminalEvent::Exit));
+    assert_eq!(widget.take_event(), None);
     assert!(widget.exit_reported);
     assert!(widget.next_cursor_blink.is_none());
 }
@@ -714,10 +720,7 @@ fn cursor_blink_mode_and_bell_reach_the_frontend() {
         widget.take_effect().map(|request| request.payload),
         Some(EffectPayload::window(WindowCommand::RequestAttention))
     );
-    assert_eq!(
-        widget.take_node_event(),
-        Some(WidgetNodeEvent::json(event::TERMINALBELL, "{}"))
-    );
+    assert_eq!(widget.take_event(), Some(TerminalEvent::Bell));
 }
 
 #[test]

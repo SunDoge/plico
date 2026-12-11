@@ -37,34 +37,50 @@ pub struct TerminalCell {
     pub strikeout: bool,
 }
 
-/// An event emitted by the terminal session toward its JavaScript owner.
-///
-/// The session owns this DTO so it does not depend on a particular native
-/// widget backend. Adapters translate it into their backend event envelope.
+/// An asynchronous event scoped to one terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TerminalNodeEvent {
-    pub kind: TerminalEventKind,
-    pub json: String,
-}
-
-impl TerminalNodeEvent {
-    pub(super) fn json(kind: TerminalEventKind, json: impl Into<String>) -> Self {
-        Self {
-            kind,
-            json: json.into(),
-        }
-    }
+pub enum TerminalEvent {
+    Exit,
+    Progress {
+        state: TerminalProgressState,
+        progress: Option<u8>,
+    },
+    Notification {
+        title: String,
+        body: String,
+    },
+    TitleChange {
+        title: Option<String>,
+        subtitle: Option<String>,
+    },
+    CurrentDirectoryChange {
+        path: String,
+    },
+    SelectionChange(TerminalSelection),
+    Bell,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TerminalEventKind {
-    Exit,
-    Progress,
-    Notification,
-    TitleChange,
-    CurrentDirectoryChange,
-    SelectionChange,
-    Bell,
+pub enum TerminalProgressState {
+    Remove,
+    Set,
+    Error,
+    Indeterminate,
+    Pause,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TerminalSelection {
+    pub text: Option<String>,
+    pub kind: Option<TerminalSelectionKind>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerminalSelectionKind {
+    Simple,
+    Block,
+    Word,
+    Line,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -300,6 +316,11 @@ impl TerminalWidget {
 
     pub fn poll_native_events(&mut self) -> bool {
         self.handle_rio_events()
+    }
+
+    /// Drain one pending terminal event in the order it was produced.
+    pub fn take_event(&mut self) -> Option<TerminalEvent> {
+        self.pending_events.pop_front()
     }
 
     pub(super) fn handle_native_event(&mut self, event: &UiEvent) -> TerminalInputResult {

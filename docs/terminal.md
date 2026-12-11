@@ -29,8 +29,8 @@ rio-graphics 处理已有 Kitty 图形能力。它们只由可选终端 crate/�
 普通 Plico/gallery 不依赖终端。未恢复 Wabou 的 JS runtime、bindgen、
 wabou-host-api、wabou-shell-api 或 wabou-protocol。
 
-原事件/Widget contracts 改用 plico-renderer，旧事件号仅保留为原生 WidgetNodeEvent
-兼容常量。时钟改接 Arc<dyn plico::Clock>，内部桥接到既有原生 Instant deadline。
+测量和绘制走 `plico_renderer::Widget`。应用通过 `TerminalWidget::take_event()`
+读取类型化的 `TerminalEvent`。时钟使用 `Arc<dyn plico::Clock>`，原生等待使用 `Instant`。
 光标和选择自动滚动继续使用注入时钟；PTY 等待/子进程回收的机械超时不改为 UI 时钟。
 
 ## SurfaceSource

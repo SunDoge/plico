@@ -1,5 +1,12 @@
 use super::*;
 
+fn selection_change(text: Option<&str>, kind: Option<TerminalSelectionKind>) -> TerminalEvent {
+    TerminalEvent::SelectionChange(TerminalSelection {
+        text: text.map(str::to_owned),
+        kind,
+    })
+}
+
 #[test]
 fn pointer_drag_selects_terminal_grid_text() {
     let mut widget = TerminalWidget::headless(20, 4);
@@ -67,32 +74,28 @@ fn selection_changes_are_deduplicated_and_exposed_to_solid() {
     widget.feed(b"hello world");
     let cell = f64::from(DEFAULT_CELL_WIDTH);
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, 1.0, 1));
-    assert!(widget.take_node_event().is_none());
+    assert!(widget.take_event().is_none());
     for index in 0..1_000 {
         let column = 1.25 + f64::from(index % 4);
         widget.handle_event(&pointer(PointerPhase::Move, cell * column, 1.0, 1));
     }
     widget.handle_event(&pointer(PointerPhase::Move, cell * 4.75, 1.0, 1));
     assert!(
-        widget.take_node_event().is_none(),
+        widget.take_event().is_none(),
         "dragging updates paint locally without serializing selection text"
     );
     widget.handle_event(&pointer(PointerPhase::Up, cell * 4.75, 1.0, 0));
-    let selected = widget.take_node_event().expect("committed selection event");
-    assert_eq!(selected.event_code, event::TERMINALSELECTIONCHANGE);
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&selected.json).unwrap(),
-        serde_json::json!({ "text": "hello", "kind": "simple" })
+        widget.take_event(),
+        Some(selection_change(
+            Some("hello"),
+            Some(TerminalSelectionKind::Simple)
+        ))
     );
-    assert!(widget.take_node_event().is_none());
+    assert!(widget.take_event().is_none());
 
     widget.handle_event(&UiEvent::TextInput("x".into()));
-    let cleared = widget.take_node_event().expect("selection clear event");
-    assert_eq!(cleared.event_code, event::TERMINALSELECTIONCHANGE);
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&cleared.json).unwrap(),
-        serde_json::json!({ "text": null, "kind": null })
-    );
+    assert_eq!(widget.take_event(), Some(selection_change(None, None)));
     assert_eq!(widget.take_input(), b"x");
 }
 
@@ -108,15 +111,17 @@ fn live_pty_output_cannot_publish_an_uncommitted_selection() {
     widget.feed(b"!");
     widget.handle_rio_events();
     assert!(
-        widget.take_node_event().is_none(),
+        widget.take_event().is_none(),
         "PTY output must not bypass the pointer gesture's commit boundary"
     );
 
     widget.handle_event(&pointer(PointerPhase::Up, cell * 4.75, 1.0, 0));
-    let selected = widget.take_node_event().expect("committed selection event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&selected.json).unwrap(),
-        serde_json::json!({ "text": "hello", "kind": "simple" })
+        widget.take_event(),
+        Some(selection_change(
+            Some("hello"),
+            Some(TerminalSelectionKind::Simple)
+        ))
     );
 }
 
@@ -132,10 +137,12 @@ fn selection_event_kind_changes_even_when_text_is_identical() {
     simple.update(Pos::new(Line(0), Column(4)), Side::Right);
     widget.terminal.lock().selection = Some(simple);
     widget.sync_selection_change();
-    let simple = widget.take_node_event().unwrap();
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&simple.json).unwrap(),
-        serde_json::json!({ "text": "hello", "kind": "simple" })
+        widget.take_event(),
+        Some(selection_change(
+            Some("hello"),
+            Some(TerminalSelectionKind::Simple)
+        ))
     );
 
     widget.terminal.lock().selection = Some(Selection::new(
@@ -144,10 +151,12 @@ fn selection_event_kind_changes_even_when_text_is_identical() {
         Side::Left,
     ));
     widget.sync_selection_change();
-    let word = widget.take_node_event().expect("selection kind changed");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&word.json).unwrap(),
-        serde_json::json!({ "text": "hello", "kind": "word" })
+        widget.take_event(),
+        Some(selection_change(
+            Some("hello"),
+            Some(TerminalSelectionKind::Word)
+        ))
     );
 }
 
@@ -500,13 +509,12 @@ fn terminal_select_all_covers_scrollback_and_publishes_a_line_selection() {
         widget.selected_text().as_deref(),
         Some("one\ntwo\nthree\nfour\nfive\n")
     );
-    let event = widget.take_node_event().expect("select-all event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&event.json).unwrap(),
-        serde_json::json!({
-            "text": "one\ntwo\nthree\nfour\nfive\n",
-            "kind": "line"
-        })
+        widget.take_event(),
+        Some(selection_change(
+            Some("one\ntwo\nthree\nfour\nfive\n"),
+            Some(TerminalSelectionKind::Line)
+        ))
     );
 
     if !cfg!(target_os = "macos") {
@@ -860,15 +868,17 @@ fn focus_loss_finishes_an_in_progress_selection_gesture() {
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, 1.0, 1));
     widget.handle_event(&pointer(PointerPhase::Move, cell * 3.75, 1.0, 1));
     assert!(widget.selecting);
-    assert!(widget.take_node_event().is_none());
+    assert!(widget.take_event().is_none());
 
     widget.focus_changed(false);
 
     assert!(!widget.selecting);
     assert!(widget.last_click.is_none());
     assert_eq!(widget.selected_text().as_deref(), Some("abcd"));
-    let node_event = widget.take_node_event().expect("committed selection");
-    assert_eq!(node_event.event_code, event::TERMINALSELECTIONCHANGE);
+    assert!(matches!(
+        widget.take_event(),
+        Some(TerminalEvent::SelectionChange(_))
+    ));
 }
 
 #[test]
