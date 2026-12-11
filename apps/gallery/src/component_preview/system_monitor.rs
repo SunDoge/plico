@@ -7,6 +7,8 @@ use std::time::Duration;
 use plico::drawing::{BezPath, Drawing, Rect, Shape};
 use plico_tree::prelude::*;
 
+use super::support::table::fixed_column;
+
 const ACCENT: Color = Color::Literal(0x17698b);
 const TRACE: Color = Color::Literal(0x287ca4);
 const PLOT: Color = Color::Literal(0xf3f8fa);
@@ -21,79 +23,47 @@ struct Process {
     memory: u32,
 }
 
+impl Process {
+    const fn new(name: &'static str, pid: u32, cpu: u32, memory: u32) -> Self {
+        Self {
+            name,
+            pid,
+            cpu,
+            memory,
+        }
+    }
+
+    fn cpu_at(&self, second: u64) -> u32 {
+        let variation = (second * 3 + u64::from(self.pid)) % 5;
+        self.cpu.saturating_add_signed(variation as i32 - 2)
+    }
+
+    fn key(&self) -> plico::Key {
+        u64::from(self.pid).into()
+    }
+}
+
 const PROCESSES: &[Process] = &[
-    Process {
-        name: "Aurora Browser",
-        pid: 1840,
-        cpu: 24,
-        memory: 1284,
-    },
-    Process {
-        name: "Studio",
-        pid: 6216,
-        cpu: 12,
-        memory: 840,
-    },
-    Process {
-        name: "Window Server",
-        pid: 568,
-        cpu: 7,
-        memory: 198,
-    },
-    Process {
-        name: "Index Worker",
-        pid: 9820,
-        cpu: 5,
-        memory: 94,
-    },
-    Process {
-        name: "Music",
-        pid: 3372,
-        cpu: 3,
-        memory: 216,
-    },
-    Process {
-        name: "Terminal",
-        pid: 5044,
-        cpu: 1,
-        memory: 78,
-    },
-    Process {
-        name: "Sync Service",
-        pid: 2312,
-        cpu: 2,
-        memory: 153,
-    },
-    Process {
-        name: "File Manager",
-        pid: 1332,
-        cpu: 1,
-        memory: 124,
-    },
-    Process {
-        name: "Preview",
-        pid: 4236,
-        cpu: 2,
-        memory: 187,
-    },
-    Process {
-        name: "Notes",
-        pid: 4672,
-        cpu: 0,
-        memory: 114,
-    },
-    Process {
-        name: "Clipboard",
-        pid: 1248,
-        cpu: 0,
-        memory: 28,
-    },
-    Process {
-        name: "Print Service",
-        pid: 888,
-        cpu: 0,
-        memory: 32,
-    },
+    Process::new("Aurora Browser", 1840, 24, 1284),
+    Process::new("Studio", 6216, 12, 840),
+    Process::new("Window Server", 568, 7, 198),
+    Process::new("Index Worker", 9820, 5, 94),
+    Process::new("Music", 3372, 3, 216),
+    Process::new("Terminal", 5044, 1, 78),
+    Process::new("Sync Service", 2312, 2, 153),
+    Process::new("File Manager", 1332, 1, 124),
+    Process::new("Preview", 4236, 2, 187),
+    Process::new("Notes", 4672, 0, 114),
+    Process::new("Clipboard", 1248, 0, 28),
+    Process::new("Print Service", 888, 0, 32),
+];
+
+const PROCESS_COLUMNS: &[TableColumnSpec<'_>] = &[
+    TableColumnSpec::new("name", "Process"),
+    fixed_column("cpu", "CPU", 42.),
+    fixed_column("memory", "Memory", 70.),
+    fixed_column("pid", "PID", 52.),
+    fixed_column("io", "I/O", 77.),
 ];
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -141,6 +111,22 @@ fn sample(second: i64) -> f64 {
     25. + jitter + wave + burst
 }
 
+fn draw_trace(
+    drawing: &mut Drawing,
+    trace: BezPath,
+    (width, height): (f64, f64),
+    color: Color,
+    opacity: f32,
+    line_width: f64,
+) {
+    let mut area = trace.clone();
+    area.line_to((width, height));
+    area.line_to((0., height));
+    area.close_path();
+    drawing.fill_with_opacity(area, color, opacity);
+    drawing.stroke(trace, color, line_width);
+}
+
 fn paint_cpu(paused: &Option<Duration>, frame: CanvasFrame, drawing: &mut Drawing) -> bool {
     let width = f64::from(frame.size.width);
     let height = f64::from(frame.size.height);
@@ -172,12 +158,7 @@ fn paint_cpu(paused: &Option<Duration>, frame: CanvasFrame, drawing: &mut Drawin
         trace.line_to((x, y(sample(second))));
     }
     trace.line_to((width, y(value_at(time))));
-    let mut area = trace.clone();
-    area.line_to((width, height));
-    area.line_to((0., height));
-    area.close_path();
-    drawing.fill_with_opacity(area, TRACE, 0.17);
-    drawing.stroke(trace, TRACE, 1.8);
+    draw_trace(drawing, trace, (width, height), TRACE, 0.17, 1.8);
     animated
 }
 
@@ -388,12 +369,7 @@ fn paint_sparkline(
             trace.line_to((x, y));
         }
     }
-    let mut area = trace.clone();
-    area.line_to((width, height));
-    area.line_to((0., height));
-    area.close_path();
-    drawing.fill_with_opacity(area, *color, 0.12);
-    drawing.stroke(trace, *color, 1.);
+    draw_trace(drawing, trace, (width, height), *color, 0.12, 1.);
     false
 }
 
@@ -405,10 +381,6 @@ fn process_page(
     height: f32,
     second: u64,
 ) {
-    let cpu = |process: &Process| {
-        let variation = (second * 3 + u64::from(process.pid)) % 5;
-        process.cpu.saturating_add_signed(variation as i32 - 2)
-    };
     if compact {
         process_search(ui, state, (ui.viewport_width() - 58.).max(170.));
     }
@@ -462,7 +434,7 @@ fn process_page(
     rows.sort_by(|a, b| {
         let order = match state.sort {
             Sort::Name => a.name.cmp(b.name),
-            Sort::Cpu => cpu(b).cmp(&cpu(a)),
+            Sort::Cpu => b.cpu_at(second).cmp(&a.cpu_at(second)),
             Sort::Memory => b.memory.cmp(&a.memory),
         };
         let order = if state.reversed {
@@ -485,9 +457,9 @@ fn process_page(
             column().width_full()
         };
         list.show(ui, |ui| {
-            render_process_table(ui, state, compact, height, &rows, cpu)
+            render_process_table(ui, state, compact, height, &rows, second)
         });
-        process_detail(ui, state, split, height, cpu);
+        process_detail(ui, state, split, height, second);
     });
 }
 
@@ -497,23 +469,8 @@ fn render_process_table(
     compact: bool,
     height: f32,
     rows: &[&Process],
-    cpu: impl Fn(&Process) -> u32,
+    second: u64,
 ) {
-    let mut cpu_column = TableColumnSpec::new("cpu", "CPU");
-    let mut memory = TableColumnSpec::new("memory", "Memory");
-    let mut pid = TableColumnSpec::new("pid", "PID");
-    cpu_column.width = 42.;
-    memory.width = 70.;
-    pid.width = 52.;
-    let mut io = TableColumnSpec::new("io", "I/O");
-    io.width = 77.;
-    let columns = [
-        TableColumnSpec::new("name", "Process"),
-        cpu_column,
-        memory,
-        pid,
-        io,
-    ];
     if rows.is_empty() {
         column()
             .height(height)
@@ -537,15 +494,15 @@ fn render_process_table(
         data_table().height(height).aria_label("Processes").rows(
             ui,
             &mut state.table,
-            &columns[..if compact { 3 } else { 5 }],
+            &PROCESS_COLUMNS[..if compact { 3 } else { PROCESS_COLUMNS.len() }],
             rows.len(),
-            |index| (rows[index].pid as u64).into(),
+            |index| rows[index].key(),
             |index| rows[index].name.into(),
             |ui, index, column| {
                 let process = rows[index];
                 match column {
                     0 => text(process.name).font_size(13.).ellipsis(true).show(ui),
-                    1 => fmt!("{}%", cpu(process)).font_size(12.).show(ui),
+                    1 => fmt!("{}%", process.cpu_at(second)).font_size(12.).show(ui),
                     2 => fmt!("{} MB", process.memory).font_size(12.).show(ui),
                     3 => fmt!("{}", process.pid)
                         .font_size(12.)
@@ -564,16 +521,10 @@ fn render_process_table(
     }
 }
 
-fn process_detail(
-    ui: &mut Ui<'_>,
-    state: &mut Monitor,
-    split: bool,
-    height: f32,
-    cpu: impl Fn(&Process) -> u32,
-) {
+fn process_detail(ui: &mut Ui<'_>, state: &mut Monitor, split: bool, height: f32, second: u64) {
     let selected = PROCESSES
         .iter()
-        .find(|p| Some((p.pid as u64).into()) == state.table.selected);
+        .find(|p| Some(p.key()) == state.table.selected);
     let detail_opacity = ui.animate_to(
         if selected.is_some() { 1. } else { 0. },
         plico::Animation::tween(Duration::from_millis(150), plico::Easing::EaseOut),
@@ -613,7 +564,7 @@ fn process_detail(
                     column().opacity(detail_opacity).gap(5.).show(ui, |ui| {
                         for (label, value) in [
                             ("PID", process.pid.to_string()),
-                            ("CPU", format!("{}%", cpu(process))),
+                            ("CPU", format!("{}%", process.cpu_at(second))),
                             ("Memory", format!("{} MB", process.memory)),
                         ] {
                             row()
@@ -631,7 +582,7 @@ fn process_detail(
                     fmt!(
                         "PID {}  ·  CPU {}%  ·  {} MB RAM",
                         process.pid,
-                        cpu(process),
+                        process.cpu_at(second),
                         process.memory
                     )
                     .color(Color::Muted)

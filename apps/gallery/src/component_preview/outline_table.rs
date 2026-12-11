@@ -5,6 +5,8 @@ use plico_tree::prelude::*;
 
 use super::support::file_tree::{ROOTS, children, label};
 
+use super::support::table::fixed_column;
+
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(
@@ -15,12 +17,10 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             state
         },
         |state, ui| {
-            let mut columns = [
-                TableColumnSpec::new("name", "File"),
-                TableColumnSpec::new("type", "Type"),
+            let columns = [
+                fixed_column("name", "File", 160.),
+                fixed_column("type", "Type", 72.),
             ];
-            columns[0].width = 160.;
-            columns[1].width = 72.;
             column().width_full().max_width(px(270.)).show(ui, |ui| {
                 outline_table().height(168.).aria_label("Project files").generation(1).rows(
                     ui,
