@@ -87,20 +87,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 wgpu::TextureFormat::Rgba8Unorm,
             );
             let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-            for n in 0..3 {
-                renderer.render_scene_to_view(
-                    &frame(scale, smoothing, n),
-                    size,
-                    [0.92, 0.93, 0.95, 1.],
-                    false,
-                    &view,
-                    wgpu::TextureFormat::Rgba8Unorm,
-                )?;
-                device.poll(wgpu::PollType::wait_indefinitely())?;
-            }
             let mut times = Vec::new();
-            for n in 0..8 {
-                let start = Instant::now();
+            for (sample, n) in (0..3).chain(0..8).enumerate() {
+                let start = (sample >= 3).then(Instant::now);
                 renderer.render_scene_to_view(
                     &frame(scale, smoothing, n),
                     size,
@@ -110,7 +99,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     wgpu::TextureFormat::Rgba8Unorm,
                 )?;
                 device.poll(wgpu::PollType::wait_indefinitely())?;
-                times.push(start.elapsed().as_secs_f64() * 1000.);
+                if let Some(start) = start {
+                    times.push(start.elapsed().as_secs_f64() * 1000.);
+                }
             }
             times.sort_by(f64::total_cmp);
             println!(
