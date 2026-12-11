@@ -1,5 +1,5 @@
 use crate::image_fixture::sample_image;
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{
@@ -92,8 +92,7 @@ fn affine_image_motion_clips_and_mask_restoration_match_full_redraw() {
     let (image, _) = sample_image();
     let mut brush = ImageBrush::new(image.clone());
     brush.sampler.quality = ImageQuality::High;
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for frame in 0..7 {
         let mut scene = Scene::new();
         scene.push_layer(
@@ -240,8 +239,7 @@ fn moving_dashed_image_strokes_restore_parent_masks_and_match_full_redraw() {
     brush.sampler.x_extend = Extend::Repeat;
     brush.sampler.y_extend = Extend::Reflect;
     brush.sampler.alpha = 0.8;
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for frame in 0..8 {
         let mut scene = Scene::new();
         scene.push_layer(
@@ -301,8 +299,7 @@ fn mipmapped_affine_brushes_cross_extension_seams_and_match_partial_redraw() {
         format: ImageFormat::Rgba8,
         alpha_type: ImageAlphaType::AlphaPremultiplied,
     };
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut partial_frames = 0;
     for quality in [ImageQuality::Medium, ImageQuality::High] {
         for (frame, extend) in [Extend::Repeat, Extend::Reflect, Extend::Pad, Extend::Repeat]

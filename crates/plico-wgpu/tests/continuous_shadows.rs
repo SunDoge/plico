@@ -1,4 +1,4 @@
-use crate::render_fixture::render_on_white;
+use crate::render_fixture::{render_on_white, renderer_pair};
 use kurbo::{Affine, PathEl, Point, Rect, Shape};
 use peniko::Color;
 use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
@@ -174,8 +174,7 @@ fn zero_blur_continuous_shadow_tracks_fill_and_inset_hole_complements_it() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn continuous_shadows_preserve_partial_damage_and_do_not_allocate_layer_targets() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for frame in 0..16 {
         let mut scene = Scene::new();
         if frame < 15 {

@@ -1,11 +1,10 @@
 use crate::image_fixture::rgba8_image;
-use crate::render_fixture::render_on_white;
+use crate::render_fixture::{render_on_white, renderer_pair};
 
 use crate::scene_fixture::{clip_rect, fill_rect};
 use kurbo::{Affine, Circle, Rect};
 use peniko::{Color, Fill};
 use plico_renderer::{Scene, svg::SvgImage};
-use plico_wgpu::Renderer;
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
@@ -17,8 +16,7 @@ fn resizing_a_rect_clip_repaints_the_edge_and_keeps_overlap_pixels() {
     )
     .unwrap();
     let size = [256, 192];
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for (i, bounds) in [
         Rect::new(16.25, 12.5, 248.25, 162.25),
         Rect::new(16.25, 12.5, 248.25, 174.75),
@@ -71,8 +69,7 @@ fn resizing_a_rect_clip_repaints_the_edge_and_keeps_overlap_pixels() {
 #[ignore = "requires a working wgpu adapter"]
 fn disjoint_clip_moves_repaint_both_footprints_and_keep_the_gap() {
     let size = [240, 160];
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for (frame, clip) in [
         Rect::new(10.25, 10.25, 55.75, 45.75),
         Rect::new(178.25, 108.25, 224.75, 148.75),
@@ -112,8 +109,7 @@ fn disjoint_clip_moves_repaint_both_footprints_and_keep_the_gap() {
 #[ignore = "requires a working wgpu adapter"]
 fn two_clip_edits_repaint_only_the_changed_edges() {
     let size = [240, 160];
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for nested in [false, true] {
         for (frame, movement) in [0., 3.5, 8., -2.25, 0.].into_iter().enumerate() {
             let mut scene = Scene::new();
@@ -168,8 +164,7 @@ fn resized_bitmap_clip_preserves_overlap_and_repaints_replaced_pixels() {
     let original = brush(36);
     let changed = brush(220);
     let size = [256, 192];
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
 
     for (frame, (clip, image)) in [
         (Rect::new(13.25, 14.75, 232.75, 147.25), &original),

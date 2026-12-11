@@ -1,10 +1,10 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-use crate::render_fixture::{render_full, render_incremental, render_on_white};
+use crate::render_fixture::{render_full, render_incremental, render_on_white, renderer_pair};
 
 use crate::image_fixture::rgba8_image;
 
-use crate::scene_fixture::{clip_rect, fill_rect};
+use crate::scene_fixture::{backdrop_copy, clip_rect, fill_rect};
 use crate::target_fixture::texture_2d;
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{Color as PaintColor, Fill};
@@ -60,11 +60,7 @@ fn external_gpu_surface_participates_in_scene_composition() {
     assert_eq!(&pixels[center..center + 4], &[255, 255, 255, 255]);
 
     let id = plico_renderer::ShaderEffectId::new();
-    let source = plico_renderer::ShaderEffectSource::with_backdrop(
-        "fn plico_effect(uv: vec2f) -> vec4f { return plico_backdrop_at(uv); }",
-        true,
-    )
-    .unwrap();
+    let source = backdrop_copy();
     let mut text = TextContext::new();
     let mut paint = plico_renderer::widget::PaintContext::new(8., 8., 1., &mut text);
     paint.draw_shader_effect(id, source, 0., [].into());
@@ -470,8 +466,7 @@ fn disjoint_damage_shares_a_draw_without_repainting_the_gap() {
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     partial.configure_text(&mut text, 1.).unwrap();
     full.configure_text(&mut text, 1.).unwrap();
@@ -1457,8 +1452,7 @@ fn nested_path_clip_masks_match_cpu_intersection_and_damage() {
     ip.line_to(20., 75.);
     ip.close();
     let ip = ip.finish().unwrap();
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for frame in 0..4 {
         let dx = frame as f64 + 4.25;
         let mut scene = Scene::new();

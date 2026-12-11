@@ -1,6 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use kurbo::{Affine, Rect};
 use plico_renderer::{PaintCommand, PaintContext, Scene, TextContext};
 use plico_wgpu::Renderer;
@@ -260,8 +260,7 @@ fn per_glyph_skew_updates_cache_and_damage_without_moving_layout() {
     let mut text = TextContext::new();
     let layout = plico_renderer::text::layout_text(&mut text, "A A", 24.);
     let base = text.glyph_scene(&layout);
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let transforms = [
         None,
         Some(Affine::skew(0.3, 0.)),
@@ -302,8 +301,7 @@ fn affine_runs_match_transformed_positions_and_outline_matrices() {
     let mut text = TextContext::new();
     let layout = plico_renderer::text::layout_text(&mut text, "A B", 24.);
     let base = text.glyph_scene(&layout);
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
     for run in [
         Affine::translate((12., 10.)) * Affine::skew(-0.18, 0.),

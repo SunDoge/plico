@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use crate::scene_fixture::fill_rect;
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
@@ -189,8 +189,7 @@ fn explicit_lod_preserves_premultiplied_color_odd_axes_and_releases_removed_surf
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn prefiltered_blur_keeps_crop_mapping_parent_mask_and_moving_partial_damage() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     for n in 0..12 {
         let mut scene = Scene::new();

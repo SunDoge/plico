@@ -5,7 +5,7 @@ mod key_events;
 #[path = "../../../tests/support/wheel.rs"]
 mod wheel_events;
 
-use crate::render_fixture::{render_full, render_incremental, render_on_white};
+use crate::render_fixture::{render_full, render_incremental, render_on_white, renderer_pair};
 use crate::scene_fixture::{clip_rect, fill_rect};
 use kurbo::{Affine, Circle};
 use peniko::Color as PaintColor;
@@ -594,8 +594,7 @@ fn clipped_native_lines_keep_full_layout_pixels_and_damage_when_limit_changes() 
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn fractional_text_damage_matches_full_replay_at_phase_and_clip_boundaries() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let request = Arc::new(
         ParagraphRequest::from_paint(
             &Paint {

@@ -1,5 +1,5 @@
 use crate::image_fixture::rgba8_image;
-use crate::render_fixture::{render_full, render_on_white};
+use crate::render_fixture::{render_full, render_on_white, renderer_pair};
 
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData};
 use plico_renderer::Scene;
@@ -326,8 +326,7 @@ fn transient_masks_do_not_displace_a_reused_clip() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn separate_damage_regions_do_not_replay_unrelated_image_batches() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for scale in [1., 1.25, 2.] {
         let size = [(160. * scale) as u32, (48. * scale) as u32];
         partial.invalidate_scene_damage();

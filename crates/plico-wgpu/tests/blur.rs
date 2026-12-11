@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use kurbo::{Affine, Rect};
 use peniko::{BlendMode, Color, Fill};
 use plico_renderer::{
@@ -31,8 +31,7 @@ fn scene(offset: f64, sigma: f32) -> Scene {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn gaussian_layer_preserves_premultiplication_alpha_and_damage() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for i in 0..5 {
         let s = if i == 4 {
             Scene::new()

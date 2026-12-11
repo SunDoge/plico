@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use kurbo::{Affine, BezPath, Point, Rect, Shape, Stroke};
 use peniko::{Color, Fill, Gradient};
 use plico_renderer::Scene;
@@ -46,8 +46,7 @@ fn complex_path(scene: &mut Scene, kind: usize, shape: BezPath, transform: Affin
 #[ignore = "requires a working wgpu adapter"]
 fn clipped_gradients_and_dashes_only_rasterize_when_visible() {
     let size = [256, 40];
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for (scroll, entries) in [(0., 0), (60., 1), (124., 2), (188., 3), (0., 3)] {
         let mut content = Scene::new();
         for kind in 0..3 {
@@ -120,8 +119,7 @@ fn offscreen_paths_skip_raster_but_keep_drawing_padded_edges() {
     let first = path(1.25);
     let distant = path(2.75);
     let stroked = Rect::new(0., 0., 13., 18.).to_path(0.1);
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut reference) = renderer_pair();
     for (scroll, entries) in [(0., 2), (92., 3), (-24., 3), (0., 3)] {
         let mut content = Scene::new();
         content.fill_reusable_path(

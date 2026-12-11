@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use kurbo::{Affine, Circle, Rect};
 use peniko::{BlendMode, Color, Fill};
 use plico_renderer::{
@@ -29,8 +29,7 @@ fn clipped_isolated_layers_skip_children_but_keep_visible_blur_halos() {
         edge: BlurEdge::Transparent,
     };
     for masked in [false, true] {
-        let mut partial = pollster::block_on(Renderer::new()).unwrap();
-        let mut full = pollster::block_on(Renderer::new()).unwrap();
+        let (mut partial, mut full) = renderer_pair();
         for (frame, offset) in [84., 36., 84.].into_iter().enumerate() {
             let mut scene = Scene::new();
             scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 48., 48.));

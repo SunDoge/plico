@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use std::sync::Arc;
 
 use kurbo::{Affine, Rect};
@@ -34,8 +34,7 @@ fn bitmap_list(image: &ImageBrush, count: u32, clip: Rect) -> Scene {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn hidden_bitmaps_skip_preparation_and_reappear_with_their_original_pixels() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let size = [64, 320];
     let source = image([199, 65, 37, 255].repeat(256));
     let tall = bitmap_list(&source, 8, Rect::new(0., 0., 64., 320.));

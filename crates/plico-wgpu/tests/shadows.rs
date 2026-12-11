@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_on_white};
+use crate::render_fixture::{render_full, render_on_white, renderer_pair};
 use kurbo::{Affine, Rect};
 use peniko::Color;
 use plico_renderer::{Scene, ShadowProfile};
@@ -56,8 +56,7 @@ fn gaussian_edges_round_corners_and_zero_sigma_are_well_defined() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn moving_clipped_shadow_damage_matches_full_redraw_and_removal() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for frame in 0..8 {
         let mut scene = Scene::new();
         if frame < 7 {

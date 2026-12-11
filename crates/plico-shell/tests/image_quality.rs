@@ -40,7 +40,7 @@ fn native_size_pixels_and_integer_nearest_zoom_are_exact() {
     }
 }
 #[test]
-fn bilinear_interior_matches_reference_and_alpha_has_no_dark_fringe() {
+fn bilinear_pad_matches_reference_and_alpha_has_no_dark_fringe() {
     let mut source = image::RgbaImage::new(2, 2);
     for y in 0..2 {
         source.put_pixel(0, y, image::Rgba([0, 0, 0, 255]));
@@ -48,8 +48,7 @@ fn bilinear_interior_matches_reference_and_alpha_has_no_dark_fringe() {
     }
     let raster = RasterImage::from_rgba(source).with_quality(ImageQuality::Medium);
     let output = render(&raster, Affine::scale(4.), 8, 8, Color::BLACK);
-    // Interior sampling is correct; Pad at the far edge has an upstream bug.
-    for x in 0..4 {
+    for x in 0..8 {
         let expected = (((x as f32 + 0.5) / 4. - 0.5).clamp(0., 1.) * 255.).round() as u8;
         let pixel = output.get_pixel(x, 4).0;
         assert!(
@@ -95,24 +94,5 @@ fn animated_webp_composited_frames_reach_gpu_pixels() {
                 );
             }
         }
-    }
-}
-
-// Keep the exact failing assertion for an upstream sampler fix. The shader's
-// extend_mode(Pad) clamps to size - 1 before subtracting the half-texel offset.
-#[test]
-#[ignore = "vello_gpu 0.3 Pad clamps before half-texel correction at the far edge"]
-fn bilinear_pad_far_edge_matches_reference() {
-    let source =
-        image::RgbaImage::from_fn(2, 2, |x, _| image::Rgba([if x == 0 { 0 } else { 255 }; 4]));
-    let mut source = source;
-    for p in source.pixels_mut() {
-        p[3] = 255;
-    }
-    let raster = RasterImage::from_rgba(source).with_quality(ImageQuality::Medium);
-    let output = render(&raster, Affine::scale(4.), 8, 8, Color::BLACK);
-    for x in 4..8 {
-        let expected = (((x as f32 + 0.5) / 4. - 0.5).clamp(0., 1.) * 255.).round() as u8;
-        assert!(output.get_pixel(x, 4)[0].abs_diff(expected) <= 1);
     }
 }

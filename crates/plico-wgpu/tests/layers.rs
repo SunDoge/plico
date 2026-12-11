@@ -1,6 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-use crate::render_fixture::{render_full, render_incremental, render_on_white};
+use crate::render_fixture::{render_full, render_incremental, render_on_white, renderer_pair};
 
 use crate::image_fixture::rgba8_image;
 
@@ -81,8 +81,7 @@ fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
     use plico_renderer::filter::{BlurEdge, GaussianBlur};
     let size = [256, 160];
     let viewport = Rect::new(0., 0., 256., 160.);
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for (index, (x, alpha, sigma)) in [
         (45.5, 0.5, 0.),
         (48.25, 0.7, 0.),
@@ -525,8 +524,7 @@ fn pool_eviction_keeps_current_frame_layers_distinct_and_alive() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for compose in [
         peniko::Compose::SrcOver,
         peniko::Compose::Plus,

@@ -1,10 +1,13 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-use crate::render_fixture::{render_full, render_incremental, render_on_white};
+use crate::render_fixture::{
+    assert_pixels_within, backdrop_comparison, render_full, render_incremental, render_on_white,
+    renderer_pair,
+};
 
 use crate::target_fixture::color_target;
 
-use crate::scene_fixture::{clip_rect, fill_rect};
+use crate::scene_fixture::{backdrop_copy, clip_rect, fill_rect};
 use plico::{ShaderAsset, VirtualClock};
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::prelude::*;
@@ -274,8 +277,7 @@ fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
             .unwrap();
     let mut text = TextContext::new();
     let effect = effect_scene(&mut text, source, ShaderEffectId::new(), &[]);
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for step in 0..6 {
         let mut scene = Scene::new();
         if step != 5 {
@@ -485,7 +487,7 @@ struct U { size: vec2f, time: f32, progress: f32, color: vec3f, alpha: f32 };
 fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
     use kurbo::Affine;
     use peniko::{Color, Gradient};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::ShaderEffectId;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
@@ -495,11 +497,7 @@ fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
     ]);
     fill_rect(&mut base, &gradient, [0., 0., 16., 16.]);
     let mut expected = base.clone();
-    let source = ShaderEffectSource::with_backdrop(
-        "fn plico_effect(uv: vec2f) -> vec4f { return plico_backdrop_at(uv); }",
-        true,
-    )
-    .unwrap();
+    let source = backdrop_copy();
     let mut actual = base;
     actual.append_scene(
         effect_scene(&mut text, source, ShaderEffectId::new(), &[]),
@@ -510,9 +508,7 @@ fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
     }
     let actual = render_full(&mut renderer, &actual, [16, 16]);
     let expected = render_full(&mut renderer, &expected, [16, 16]);
-    for (a, b) in actual.iter().zip(&expected) {
-        assert!(a.abs_diff(*b) <= 1, "{a} != {b}");
-    }
+    assert_pixels_within(&actual, &expected, 1, format_args!("full backdrop copy"));
 }
 
 #[test]
@@ -520,7 +516,7 @@ fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
 fn backdrop_subregion_uses_local_coordinates() {
     use kurbo::Affine;
     use peniko::{Color, Gradient};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::ShaderEffectId;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
@@ -530,19 +526,13 @@ fn backdrop_subregion_uses_local_coordinates() {
     ]);
     fill_rect(&mut base, &gradient, [0., 0., 64., 48.]);
     let expected = render_full(&mut renderer, &base, [64, 48]);
-    let source = ShaderEffectSource::with_backdrop(
-        "fn plico_effect(uv: vec2f) -> vec4f { return plico_backdrop_at(uv); }",
-        true,
-    )
-    .unwrap();
+    let source = backdrop_copy();
     base.append_scene(
         effect_scene(&mut text, source, ShaderEffectId::new(), &[]),
         Affine::translate((23., 11.)),
     );
     let actual = render_full(&mut renderer, &base, [64, 48]);
-    for (index, (a, b)) in actual.iter().zip(&expected).enumerate() {
-        assert!(a.abs_diff(*b) <= 1, "channel {index}: {a} != {b}");
-    }
+    assert_pixels_within(&actual, &expected, 1, format_args!("translated backdrop"));
 }
 
 #[test]
@@ -1081,9 +1071,7 @@ fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
         Affine::IDENTITY,
     );
     let unchanged = render_full(&mut renderer, &zero, [16, 16]);
-    for (a, b) in unchanged.iter().zip(&expected) {
-        assert!(a.abs_diff(*b) <= 1);
-    }
+    assert_pixels_within(&unchanged, &expected, 1, format_args!("zero blur"));
 }
 
 #[test]
@@ -1092,11 +1080,7 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
     use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color};
     use plico_renderer::{ShaderEffectId, ShaderEffectSource};
-    let copy = ShaderEffectSource::with_backdrop(
-        "fn plico_effect(uv:vec2f)->vec4f {return plico_backdrop_at(uv);}",
-        true,
-    )
-    .unwrap();
+    let copy = backdrop_copy();
     let blue = ShaderEffectSource::with_backdrop(
         "fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,0.,1.,1.);}",
         true,
@@ -1159,12 +1143,8 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
 fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
     use kurbo::Affine;
     use peniko::Color;
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
-    let copy = ShaderEffectSource::with_backdrop(
-        "fn plico_effect(uv:vec2f)->vec4f {return plico_backdrop_at(uv);}",
-        true,
-    )
-    .unwrap();
+    use plico_renderer::ShaderEffectId;
+    let copy = backdrop_copy();
     let mut text = TextContext::new();
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -1221,12 +1201,8 @@ fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
 fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
     use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
-    let copy = ShaderEffectSource::with_backdrop(
-        "fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_at(uv); }",
-        true,
-    )
-    .unwrap();
+    use plico_renderer::ShaderEffectId;
+    let copy = backdrop_copy();
     let mut text = TextContext::new();
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
     let mut scene = Scene::new();
@@ -1357,15 +1333,12 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
                     );
                 }
                 let expected = render_full(&mut renderer, &make(false), [48, 48]);
-                for (i, (a, b)) in actual.iter().zip(&expected).enumerate() {
-                    assert!(
-                        a.abs_diff(*b) <= 1,
-                        "rounded={rounded}, isolated={isolated}, shift={shift}, ({},{}), channel {}: {a} != {b}",
-                        i / 4 % 48,
-                        i / 4 / 48,
-                        i % 4
-                    );
-                }
+                assert_pixels_within(
+                    &actual,
+                    &expected,
+                    1,
+                    format_args!("rounded={rounded}, isolated={isolated}, shift={shift}"),
+                );
             }
         }
     }
@@ -1376,12 +1349,8 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
 fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside_target() {
     use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color, Fill};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
-    let copy = ShaderEffectSource::with_backdrop(
-        "fn plico_effect(uv:vec2f)->vec4f {return plico_backdrop_at(uv);}",
-        true,
-    )
-    .unwrap();
+    use plico_renderer::ShaderEffectId;
+    let copy = backdrop_copy();
     let mut text = TextContext::new();
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
     let make = |with_effect: bool| {
@@ -1418,14 +1387,7 @@ fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let actual = render_full(&mut renderer, &make(true), [48, 48]);
     let expected = render_full(&mut renderer, &make(false), [48, 48]);
-    for (i, (a, b)) in actual.iter().zip(&expected).enumerate() {
-        assert!(
-            a.abs_diff(*b) <= 1,
-            "crop moved a backdrop pixel at ({},{}): {a} != {b}",
-            i / 4 % 48,
-            i / 4 / 48
-        );
-    }
+    assert_pixels_within(&actual, &expected, 1, format_args!("cropped backdrop"));
 }
 
 #[test]
@@ -1453,9 +1415,7 @@ fn fixed_gaussians_batch_only_independent_painter_prefixes() {
     values[13] = 1.;
     values[14] = 0.5;
     let mut text = TextContext::new();
-    let mut separate = pollster::block_on(Renderer::new()).unwrap();
-    separate.force_separate_backdrops(true);
-    let mut batched = pollster::block_on(Renderer::new()).unwrap();
+    let (mut batched, mut separate) = backdrop_comparison();
     let size = [400, 180];
     let ids = [ShaderEffectId::new(), ShaderEffectId::new()];
 

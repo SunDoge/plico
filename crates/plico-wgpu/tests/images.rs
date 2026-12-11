@@ -1,5 +1,5 @@
 use crate::image_fixture::{rgba8_image, sample_image};
-use crate::render_fixture::{render_full, render_incremental, render_on_white};
+use crate::render_fixture::{render_full, render_incremental, render_on_white, renderer_pair};
 
 use kurbo::Affine;
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality};
@@ -154,8 +154,7 @@ fn cubic_transparent_edges_remain_premultiplied_and_partial_frames_match() {
         vec![200, 0, 0, 128, 0, 255, 0, 0],
     ));
     brush.sampler.quality = ImageQuality::High;
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for frame in 0..8 {
         let mut scene = Scene::new();
         if frame != 7 {

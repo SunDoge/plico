@@ -1,4 +1,6 @@
-use crate::render_fixture::render_on_white;
+use crate::render_fixture::{
+    assert_pixels_within, backdrop_comparison, render_on_white, renderer_pair,
+};
 use crate::target_fixture::color_target;
 
 use kurbo::{Affine, Rect};
@@ -34,11 +36,7 @@ fn compare(
 ) {
     let a = render_on_white(partial, scene, size, true);
     let b = render_on_white(full, scene, size, false);
-    let mismatch = a.iter().zip(&b).position(|(a, b)| a != b);
-    assert!(
-        mismatch.is_none(),
-        "frame {frame}, first differing byte {mismatch:?}"
-    );
+    assert_pixels_within(&a, &b, 0, format_args!("frame {frame}"));
 }
 
 #[test]
@@ -53,8 +51,7 @@ fn removed_ink_reaches_a_shifted_backdrop_without_repainting_the_suffix() {
         1.,
         0.,
     );
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for (frame, show_ink) in [false, true, false, true].into_iter().enumerate() {
         let mut scene = Scene::new();
         fill(
@@ -153,8 +150,7 @@ fn stable_backdrop_snapshots_reuse_textures_until_the_pool_is_trimmed() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn unchanged_backdrops_idle_and_unrelated_changes_do_not_resample_them() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     for frame in 0..8 {
@@ -266,8 +262,7 @@ fn animated_backdrops_reuse_only_clean_submitted_snapshots() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn background_and_foreground_edits_restore_the_entire_input_without_feedback_at_multiple_dpi() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     for scale in [1., 1.5, 2.] {
@@ -321,8 +316,7 @@ fn background_and_foreground_edits_restore_the_entire_input_without_feedback_at_
 #[ignore = "requires a working wgpu adapter"]
 fn retained_backdrop_replays_only_dirty_foreground_rectangles() {
     let size = [256, 144];
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     for frame in 0..5 {
@@ -385,8 +379,7 @@ fn retained_backdrop_replays_only_dirty_foreground_rectangles() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn overlapping_dependency_chains_and_removed_panes_match_full_replay() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     let ids = [
         ShaderEffectId::new(),
@@ -431,8 +424,7 @@ fn overlapping_dependency_chains_and_removed_panes_match_full_replay() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn masked_cropped_opacity_groups_do_not_read_stale_foreground_outside_the_output_clip() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     for scale in [1., 1.5, 2.] {
@@ -559,9 +551,7 @@ fn blur_surface(
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn same_stage_arrays_preserve_private_uv_mips_and_interleaved_foreground_exactly() {
-    let mut batched = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
-    reference.force_separate_backdrops(true);
+    let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
     let ids: Vec<_> = (0..8).map(|_| ShaderEffectId::new()).collect();
     for scale in [1., 1.5, 2.] {
@@ -627,9 +617,7 @@ fn same_stage_arrays_preserve_private_uv_mips_and_interleaved_foreground_exactly
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn intervening_writes_and_overlaps_split_background_stages_instead_of_reordering() {
-    let mut batched = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
-    reference.force_separate_backdrops(true);
+    let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
     let ids = [
         ShaderEffectId::new(),
@@ -701,9 +689,7 @@ fn intervening_writes_and_overlaps_split_background_stages_instead_of_reordering
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn grouped_arrays_inside_cropped_opacity_and_distinct_masks_match_separate_snapshots() {
-    let mut batched = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
-    reference.force_separate_backdrops(true);
+    let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
     let ids = [ShaderEffectId::new(), ShaderEffectId::new()];
     for scale in [1., 1.5, 2.] {
@@ -764,9 +750,7 @@ fn grouped_arrays_inside_cropped_opacity_and_distinct_masks_match_separate_snaps
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn sparse_damage_can_change_array_members_without_retaining_old_slice_contents() {
-    let mut batched = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
-    reference.force_separate_backdrops(true);
+    let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
     let ids: Vec<_> = (0..4).map(|_| ShaderEffectId::new()).collect();
     for scale in [1., 1.5, 2.] {
@@ -889,9 +873,7 @@ fn retained_liquid_glass_foreground_reuses_its_snapshot() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn batched_capture_never_includes_offscreen_future_members_at_aa_boundaries() {
-    let mut batched = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
-    reference.force_separate_backdrops(true);
+    let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
     let ids: Vec<_> = (0..8).map(|_| ShaderEffectId::new()).collect();
     let positions = [

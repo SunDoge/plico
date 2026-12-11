@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
@@ -26,8 +26,7 @@ fn offscreen_svg_skips_raster_and_reappears_during_scroll() {
     let first = icon();
     let rotated = icon();
     let distant = icon();
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut reference) = renderer_pair();
     for (scroll, expected_cache_entries) in [(0., 2), (40., 2), (112., 3), (0., 3)] {
         let mut content = Scene::new();
         content.draw_svg(first.clone(), Affine::translate((8. - scroll, 8.)));

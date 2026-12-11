@@ -1,14 +1,11 @@
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
+use crate::scene_fixture::backdrop_copy;
 use kurbo::{Affine, Rect};
 use peniko::{BlendMode, Color, Fill};
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
 fn effect(text: &mut TextContext, id: ShaderEffectId) -> Scene {
-    let source = ShaderEffectSource::with_backdrop(
-        "fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_at(uv); }",
-        true,
-    )
-    .unwrap();
+    let source = backdrop_copy();
     let mut cx = plico_renderer::widget::PaintContext::new(40., 40., 1., text);
     cx.draw_shader_effect(id, source, 0., Vec::<f32>::new().into());
     cx.finish()
@@ -181,8 +178,7 @@ fn changing_prior_and_later_ink_matches_full_replay_for_nested_groups() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn small_backdrop_group_replays_its_input_alongside_unrelated_damage() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     let source = ShaderEffectSource::with_backdrop(
