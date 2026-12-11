@@ -50,7 +50,7 @@ Scene 构建时截取面板之前的绘制前缀，补齐前缀中尚未关闭�
 
 ```sh
 cargo test -p plico-desktop --test backdrop
-cargo test -p plico-desktop --test glass_pixels
+cargo test -p gallery --test glass_pixels
 cargo test -p gallery --test glass
 cargo run -p gallery --example capture -- --page glass --out /tmp/glass.png
 cargo run -p gallery --example capture -- --page glass --dark --width 760 --height 740 --out /tmp/glass-dark.png

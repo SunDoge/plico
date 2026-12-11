@@ -735,7 +735,7 @@ Intel Vulkan、真实封面及歌词逐字高亮/滚动的一次离屏结果：
 ## Tree 帧与 Scene 展开 profiling
 
 ```sh
-cargo run --release -p plico-desktop --features profiling --example flatten_profile
+cargo run --release -p gallery --features profiling --example flatten_profile
 cargo run --release -p plico-desktop --example scroll_cost
 ```
 

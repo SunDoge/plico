@@ -3907,6 +3907,7 @@ dependencies = [
  "directories",
  "fastrand",
  "image",
+ "kurbo",
  "peniko",
  "plico",
  "plico-audio",
@@ -3932,6 +3933,7 @@ dependencies = [
  "serde_json",
  "snafu",
  "tracing",
+ "tracing-subscriber",
  "ureq",
  "usage-rs",
  "wgpu 31.0.1",
@@ -8177,7 +8179,6 @@ dependencies = [
 name = "plico-desktop"
 version = "0.8.1"
 dependencies = [
- "gallery",
  "image",
  "kurbo",
  "peniko",

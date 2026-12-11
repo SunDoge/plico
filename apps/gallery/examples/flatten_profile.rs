@@ -1,5 +1,5 @@
 //! CPU profiling of retained Tree frames and independent Scene operations.
-//! Run: cargo run --release -p plico-desktop --features profiling --example flatten_profile
+//! Run: cargo run --release -p gallery --features profiling --example flatten_profile
 use plico::VirtualClock;
 use plico_renderer::{
     FrameSource, GesturePhase, Modifiers, Point, Scene, SemanticAction, SemanticRole, TextContext,

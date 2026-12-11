@@ -67,6 +67,8 @@ name = "diff_editor"
 required-features = ["desktop"]
 
 [dev-dependencies]
+kurbo.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 peniko.workspace = true
 image = { workspace = true, features = ["gif"] }
 plico-shell = { workspace = true }
@@ -120,3 +122,20 @@ required-features = ["desktop"]
 [[example]]
 name = "rich_text"
 required-features = ["desktop"]
+
+
+[[example]]
+name = "layout-style"
+required-features = ["wgpu"]
+
+[[example]]
+name = "flatten_profile"
+required-features = ["host", "profiling"]
+
+[[test]]
+name = "glass_pixels"
+required-features = ["wgpu"]
+
+[[test]]
+name = "retained_frame"
+required-features = ["wgpu"]
