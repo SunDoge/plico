@@ -1,10 +1,10 @@
+mod support;
+use support::{activate, dispatch_frame, node, pointer_events, set_value};
+
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{
-    FrameSource, Modifiers, PaintCommand, Point, PointerButton, PointerEvent, PointerPhase,
-    SemanticAction, SemanticRole, UiEvent,
-};
+use plico_renderer::{Modifiers, PaintCommand, Point, PointerButton, PointerPhase, SemanticRole};
 use plico_tree::{Size, TreeTester};
 
 fn viewer() -> TreeTester<RetainedGallery> {
@@ -14,34 +14,6 @@ fn viewer() -> TreeTester<RetainedGallery> {
     TreeTester::with_viewport(gallery, Size::new(1440., 1500.))
 }
 
-fn activate(tester: &mut TreeTester<RetainedGallery>, role: SemanticRole, label: &str) {
-    let id = tester
-        .semantics()
-        .node_by_role(role, label, None)
-        .unwrap()
-        .id;
-    assert!(
-        tester
-            .source
-            .handle_semantic_action(SemanticAction::Click { target: id })
-    );
-    tester.frame();
-}
-
-fn set_value(tester: &mut TreeTester<RetainedGallery>, label: &str, value: f64) {
-    let id = tester
-        .semantics()
-        .node_by_role(SemanticRole::Slider, label, None)
-        .unwrap()
-        .id;
-    assert!(
-        tester
-            .source
-            .handle_semantic_action(SemanticAction::SetNumericValue { target: id, value })
-    );
-    tester.frame();
-}
-
 fn pointer(
     tester: &mut TreeTester<RetainedGallery>,
     phase: PointerPhase,
@@ -49,21 +21,19 @@ fn pointer(
     y: f32,
     pressed: bool,
 ) {
-    tester.source.dispatch(
-        &mut tester.text,
-        UiEvent::Pointer(PointerEvent {
+    dispatch_frame(
+        tester,
+        pointer_events::event(
             phase,
-            position: Point {
+            Point {
                 x: f64::from(x),
                 y: f64::from(y),
             },
-            button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            buttons: u32::from(pressed),
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        }),
+            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+            u32::from(pressed),
+            Modifiers::empty(),
+        ),
     );
-    tester.frame();
 }
 
 #[test]
@@ -116,11 +86,7 @@ fn pointer_press_changes_glass_optics_without_moving_the_hit_target() {
     let mut tester = viewer();
     activate(&mut tester, SemanticRole::Button, "Regular");
     let bounds = |tester: &TreeTester<RetainedGallery>| {
-        tester
-            .semantics()
-            .node_by_role(SemanticRole::Button, "Continue", None)
-            .unwrap()
-            .bounds
+        node(tester, SemanticRole::Button, "Continue").bounds
     };
     let resting = bounds(&tester);
     let [left, top, right, bottom] = resting;

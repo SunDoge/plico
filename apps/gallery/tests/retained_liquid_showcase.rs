@@ -1,11 +1,11 @@
+mod support;
+use support::{activate, center, mount, node, pointer_events};
+
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
 use plico_tree::{Size, TreeTester};
-
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
 
 #[path = "retained_liquid_showcase/autoplay.rs"]
 mod autoplay;
@@ -17,18 +17,7 @@ mod optics;
 mod recording;
 
 fn gallery(page: Page) -> TreeTester<RetainedGallery> {
-    let mut view = RetainedGallery::default();
-    view.shell.navigation.go(page);
-    TreeTester::with_viewport(view, Size::new(1920., 1750.))
-}
-
-fn activate(ui: &mut TreeTester<RetainedGallery>, role: SemanticRole, label: &str) {
-    let node = ui.semantics().node_by_role(role, label, None).unwrap().id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Click { target: node })
-    );
-    ui.frame();
+    mount(page, 1920., 1750.)
 }
 
 #[test]
@@ -107,24 +96,16 @@ fn centered_showcase_panels_throw_in_opposite_directions_then_return_to_the_trig
 }
 
 fn exhibition() -> TreeTester<RetainedGallery> {
-    let mut view = RetainedGallery::default();
-    view.shell.navigation.go(Page::LiquidGlass);
-    TreeTester::with_viewport(view, Size::new(1280., 4400.))
+    mount(Page::LiquidGlass, 1280., 4400.)
 }
 
 fn bounds(ui: &TreeTester<RetainedGallery>, role: SemanticRole, label: &str) -> [f32; 4] {
-    ui.semantics()
-        .node_by_role(role, label, None)
-        .unwrap()
-        .bounds
+    node(ui, role, label).bounds
 }
 
-fn tap(ui: &mut TreeTester<RetainedGallery>, [left, top, right, bottom]: [f32; 4]) {
-    use plico_renderer::{Modifiers, Point, PointerButton, PointerPhase};
-    let point = Point {
-        x: f64::from((left + right) * 0.5),
-        y: f64::from((top + bottom) * 0.5),
-    };
+fn tap(ui: &mut TreeTester<RetainedGallery>, bounds: [f32; 4]) {
+    use plico_renderer::{Modifiers, PointerButton, PointerPhase};
+    let point = center(bounds);
     for phase in [PointerPhase::Down, PointerPhase::Up] {
         let event = pointer_events::event(
             phase,

@@ -1,15 +1,12 @@
+#[path = "../../../tests/support/semantic.rs"]
+mod semantic;
+use semantic::node;
+
 use std::time::Duration;
 
 use plico::Direction;
-use plico_renderer::{FrameSource, SemanticAction, SemanticNode, SemanticRole};
+use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
 use plico_tree::{Size, TreeTester, prelude::*};
-
-fn node<V: TreeView>(ui: &TreeTester<V>, role: SemanticRole, name: &str) -> SemanticNode {
-    ui.semantics()
-        .node_by_role(role, name, None)
-        .unwrap()
-        .clone()
-}
 
 fn focus<V: TreeView>(ui: &mut TreeTester<V>, target: u64) {
     assert!(

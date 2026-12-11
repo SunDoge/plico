@@ -1,7 +1,10 @@
+#[path = "../../../tests/support/semantic.rs"]
+mod semantic;
+use semantic::node;
+
 use plico::{Modifiers, Shortcut};
 use plico_renderer::{
-    KeyEvent, KeyPhase, Point, PointerButton, PointerEvent, PointerPhase, SemanticNode,
-    SemanticRole, UiEvent,
+    KeyEvent, KeyPhase, Point, PointerButton, PointerEvent, PointerPhase, SemanticRole, UiEvent,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -46,13 +49,6 @@ impl TreeView for Demo {
                 button("After").show(ui);
             });
     }
-}
-
-fn node(ui: &TreeTester<Demo>, role: SemanticRole, label: &str) -> SemanticNode {
-    ui.semantics()
-        .node_by_role(role, label, None)
-        .unwrap()
-        .clone()
 }
 
 fn key(ui: &mut TreeTester<Demo>, name: &str, modifiers: Modifiers) -> bool {

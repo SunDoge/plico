@@ -1,8 +1,8 @@
 //! Hovering and saving keep the Workspace action row stable in the presented Scene.
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
-
 use std::time::Duration;
+
+mod support;
+use support::{center, dispatch_frame, pointer_events};
 
 use gallery::retained_gallery::RetainedGallery;
 use plico_renderer::{
@@ -29,18 +29,10 @@ fn actions(ui: &TreeTester<RetainedGallery>) -> [SemanticNode; 3] {
 }
 
 fn move_pointer(ui: &mut TreeTester<RetainedGallery>, position: Point) {
-    ui.source.dispatch(
-        &mut ui.text,
+    dispatch_frame(
+        ui,
         pointer_events::event(PointerPhase::Move, position, None, 0, Modifiers::empty()),
     );
-    ui.frame();
-}
-
-fn center([left, top, right, bottom]: [f32; 4]) -> Point {
-    Point {
-        x: f64::from((left + right) * 0.5),
-        y: f64::from((top + bottom) * 0.5),
-    }
 }
 
 fn glyph_counts(scene: &Scene) -> (usize, usize) {

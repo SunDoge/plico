@@ -1,9 +1,13 @@
+#[path = "../../../tests/support/semantic.rs"]
+mod semantic;
+use semantic::node;
+
 use std::time::Duration;
 
 use plico::Direction;
 use plico_renderer::{
     FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase, PointerProperties,
-    SemanticAction, SemanticNode, SemanticRole, UiEvent,
+    SemanticAction, SemanticRole, UiEvent,
 };
 use plico_tree::{TreeTester, prelude::*};
 
@@ -23,14 +27,6 @@ impl TreeView for Controls {
             });
         });
     }
-}
-
-fn node(tester: &TreeTester<Controls>, role: SemanticRole, label: &str) -> SemanticNode {
-    tester
-        .semantics()
-        .node_by_role(role, label, None)
-        .unwrap()
-        .clone()
 }
 
 #[test]

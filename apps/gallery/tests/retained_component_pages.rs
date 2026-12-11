@@ -1,5 +1,8 @@
+mod support;
+use support::{activate, set_value};
+
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
+use plico_renderer::SemanticRole;
 use plico_tree::TreeTester;
 
 fn page(page: Page) -> TreeTester<RetainedGallery> {
@@ -8,34 +11,6 @@ fn page(page: Page) -> TreeTester<RetainedGallery> {
     let mut tester = TreeTester::new(gallery);
     tester.resize(1600, 1000);
     tester
-}
-
-fn activate(tester: &mut TreeTester<RetainedGallery>, role: SemanticRole, label: &str) {
-    let target = tester
-        .semantics()
-        .node_by_role(role, label, None)
-        .unwrap()
-        .id;
-    assert!(
-        tester
-            .source
-            .handle_semantic_action(SemanticAction::Click { target })
-    );
-    tester.frame();
-}
-
-fn set_value(tester: &mut TreeTester<RetainedGallery>, label: &str, value: f64) {
-    let target = tester
-        .semantics()
-        .node_by_role(SemanticRole::Slider, label, None)
-        .unwrap()
-        .id;
-    assert!(
-        tester
-            .source
-            .handle_semantic_action(SemanticAction::SetNumericValue { target, value })
-    );
-    tester.frame();
 }
 
 #[test]

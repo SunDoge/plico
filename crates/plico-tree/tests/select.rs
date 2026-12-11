@@ -1,3 +1,7 @@
+#[path = "../../../tests/support/semantic.rs"]
+mod semantic;
+use semantic::node;
+
 use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -123,17 +127,6 @@ impl TreeView for ReleaseChannel {
             button("After").show(ui);
         });
     }
-}
-
-fn node<V: TreeView>(
-    ui: &TreeTester<V>,
-    role: SemanticRole,
-    label: &str,
-) -> plico_renderer::SemanticNode {
-    ui.semantics()
-        .node_by_role(role, label, None)
-        .unwrap()
-        .clone()
 }
 
 fn focus_channel(ui: &mut TreeTester<ReleaseChannel>) -> u64 {
