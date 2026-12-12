@@ -795,6 +795,7 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
         polls: Arc<AtomicUsize>,
         capture: Arc<Mutex<Option<crate::ScreenshotRequest>>>,
         captured: Arc<AtomicBool>,
+        visibility: Arc<Mutex<Vec<bool>>>,
     }
     impl FrameSource for CountingSource {
         fn prepare_layout(
@@ -805,6 +806,12 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
         ) -> Result<(), plico_renderer::FrameSourceError> {
             self.frames.fetch_add(1, Ordering::SeqCst);
             Ok(())
+        }
+        fn handle_event(&mut self, event: UiEvent) -> EventResponse {
+            if let UiEvent::WindowMetrics(metrics) = event {
+                self.visibility.lock().unwrap().push(metrics.occluded);
+            }
+            EventResponse::IGNORED
         }
         fn poll_async(&mut self) -> bool {
             self.polls.fetch_add(1, Ordering::SeqCst);
@@ -832,6 +839,7 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
         polls: Arc<AtomicUsize>,
         capture: Arc<Mutex<Option<crate::ScreenshotRequest>>>,
         captured: Arc<AtomicBool>,
+        visibility: Arc<Mutex<Vec<bool>>>,
     }
     impl ApplicationHandler for Probe {
         fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -914,8 +922,12 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
                     .is_some(),
                 "drawing after trim restores the surface and rearms maintenance"
             );
-            self.app
-                .handle_window_event(event_loop, id, WindowEvent::Occluded(true));
+            self.visibility.lock().unwrap().clear();
+            for _ in 0..2 {
+                self.app
+                    .handle_window_event(event_loop, id, WindowEvent::Occluded(true));
+            }
+            assert_eq!(*self.visibility.lock().unwrap(), [true]);
             let before_occluded = self.frames.load(Ordering::SeqCst);
             let polls = self.polls.load(Ordering::SeqCst);
             assert!(
@@ -956,6 +968,7 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
             );
             self.app
                 .handle_window_event(event_loop, id, WindowEvent::Occluded(false));
+            assert_eq!(*self.visibility.lock().unwrap(), [true, false]);
             self.app.redraw();
             assert!(
                 self.app
@@ -1005,6 +1018,7 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
         }
         fn window_event(&mut self, _: &dyn ActiveEventLoop, _: WindowId, _: WindowEvent) {}
     }
+    let visibility = Arc::new(Mutex::new(Vec::new()));
     let frames = Arc::new(AtomicUsize::new(0));
     let polls = Arc::new(AtomicUsize::new(0));
     let capture = Arc::new(Mutex::new(None));
@@ -1017,6 +1031,7 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
         .run_app(Probe {
             app: App::with_size(
                 Box::new(CountingSource {
+                    visibility: visibility.clone(),
                     frames: frames.clone(),
                     polls: polls.clone(),
                     capture: capture.clone(),
@@ -1026,6 +1041,7 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
                 240,
             ),
             frames,
+            visibility,
             checked: checked.clone(),
             polls,
             capture,

@@ -202,6 +202,10 @@ impl App {
     }
 
     pub(super) fn sync_window_metrics(&mut self) {
+        self.sync_window_metrics_with_occlusion(self.window_metrics.occluded);
+    }
+
+    pub(super) fn sync_window_metrics_with_occlusion(&mut self, occluded: bool) {
         let Some(shell) = self.state.as_ref() else {
             return;
         };
@@ -227,7 +231,7 @@ impl App {
             focused: shell.window().has_focus(),
             outer_x: outer_position.map(|position| position.x),
             outer_y: outer_position.map(|position| position.y),
-            occluded: self.window_metrics.occluded,
+            occluded,
             color_scheme: shell.window().theme().map(|theme| match theme {
                 winit::window::Theme::Light => crate::ColorScheme::Light,
                 winit::window::Theme::Dark => crate::ColorScheme::Dark,
