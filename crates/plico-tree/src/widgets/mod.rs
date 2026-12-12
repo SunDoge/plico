@@ -6,10 +6,12 @@
 pub(crate) mod click_sequence;
 mod cloth;
 mod editable_text;
+mod external_surface;
 mod feedback;
 mod field_frame;
 pub use cloth::cloth_surface;
 pub use editable_text::{EditableText, EditableTextResponse, editable_text};
+pub use external_surface::{ExternalSurfaceView, external_surface};
 mod glass_surface;
 pub use glass_surface::glass_surface;
 mod alert_dialog;

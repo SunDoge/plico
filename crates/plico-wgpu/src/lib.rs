@@ -66,6 +66,8 @@ pub mod web;
 mod web_text;
 #[cfg(feature = "surface")]
 mod window;
+#[cfg(feature = "surface")]
+pub use window::WindowDeviceFactory;
 #[cfg(all(feature = "surface", target_os = "windows"))]
 pub use window::WindowsUnderlay;
 #[cfg(feature = "surface")]

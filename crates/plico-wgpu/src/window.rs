@@ -8,6 +8,7 @@ use raw_window_handle::{
 use std::sync::Arc;
 #[path = "window_gpu.rs"]
 mod gpu;
+pub use gpu::WindowDeviceFactory;
 use gpu::{LossWatch, WindowDevice, WindowGpuPool};
 use std::rc::Rc;
 #[cfg(target_os = "windows")]
@@ -194,6 +195,15 @@ pub struct WgpuWindow {
     text_scale: Option<u64>,
 }
 impl WgpuWindow {
+    /// Use a custom device factory for windows opened by this event-loop scope.
+    /// The returned device must support the supplied surface.
+    pub fn with_device_factory<T>(
+        factory: std::rc::Rc<crate::WindowDeviceFactory>,
+        run: impl FnOnce() -> T,
+    ) -> T {
+        WindowGpuPool::with_factory(factory, run)
+    }
+
     #[cfg(feature = "window")]
     pub fn new(window: Arc<dyn Window>, transparent: bool) -> Result<Self> {
         Self::from_host(Arc::new(window), transparent)

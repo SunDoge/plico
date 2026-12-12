@@ -37,6 +37,9 @@ pub trait TreeView {
 
     fn set_wake_callback(&mut self, _wake: WakeCallback) {}
 
+    /// Observe the native renderer's device, including replacements after device loss.
+    fn set_gpu_context(&mut self, _context: Option<&plico_renderer::source::GpuContext>) {}
+
     fn poll_updates(&mut self) -> bool {
         false
     }
@@ -476,6 +479,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn set_gpu_context(&mut self, context: Option<plico_renderer::source::GpuContext>) {
+        self.view.set_gpu_context(context.as_ref());
         self.tree.inner.hosted.gpu = context;
         self.tree.inner.install_host_services();
     }

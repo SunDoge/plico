@@ -11,13 +11,22 @@ use std::{
     },
 };
 
+/// Alternate device creation for a window surface. Return `None` to let Plico open its default device.
+pub type WindowDeviceFactory = dyn Fn(
+    &wgpu::Instance,
+    &wgpu::Surface<'_>,
+)
+    -> Result<Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)>>;
+
 thread_local! {
+    static DEVICE_FACTORY: RefCell<Option<Rc<WindowDeviceFactory>>> = const { RefCell::new(None) };
     static WINDOW_GPU: RefCell<Weak<WindowGpuPool>> = const { RefCell::new(Weak::new()) };
 }
 
 pub(super) struct WindowGpuPool {
     pub(super) instance: wgpu::Instance,
     devices: RefCell<Vec<Weak<WindowDevice>>>,
+    factory: Option<Rc<WindowDeviceFactory>>,
 }
 
 impl WindowGpuPool {
@@ -27,6 +36,7 @@ impl WindowGpuPool {
         Self {
             instance: wgpu::Instance::new(crate::instance_descriptor()),
             devices: RefCell::new(Vec::new()),
+            factory: DEVICE_FACTORY.with(|factory| factory.borrow().clone()),
         }
     }
 
@@ -40,6 +50,22 @@ impl WindowGpuPool {
             *entry = Rc::downgrade(&pool);
             pool
         })
+    }
+
+    pub(super) fn with_factory<T>(factory: Rc<WindowDeviceFactory>, run: impl FnOnce() -> T) -> T {
+        struct Restore(Option<Rc<WindowDeviceFactory>>, Weak<WindowGpuPool>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                DEVICE_FACTORY.with(|slot| slot.replace(self.0.take()));
+                WINDOW_GPU.with(|slot| slot.replace(std::mem::take(&mut self.1)));
+            }
+        }
+
+        let _restore = Restore(
+            DEVICE_FACTORY.with(|slot| slot.replace(Some(factory))),
+            WINDOW_GPU.with(|slot| slot.take()),
+        );
+        run()
     }
 
     pub(super) fn renderer_for(
@@ -79,7 +105,18 @@ impl WindowGpuPool {
         let (adapter, device, queue) = {
             let _span = tracing::trace_span!(target: "plico::perf::startup", "startup.gpu_device")
                 .entered();
-            pollster::block_on(Renderer::request_gpu(&self.instance, Some(surface), false))?
+            let custom = self
+                .factory
+                .as_ref()
+                .map(|factory| factory(&self.instance, surface))
+                .transpose()?
+                .flatten();
+            match custom {
+                Some(handles) => handles,
+                None => {
+                    pollster::block_on(Renderer::request_gpu(&self.instance, Some(surface), false))?
+                }
+            }
         };
         let loss = Arc::new(DeviceLoss::default());
         let callback = loss.clone();
