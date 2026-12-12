@@ -303,6 +303,7 @@ fn apply_window_command(app: &mut App, command: WindowCommand) {
     // These commands also apply to logical windows with no native surface.
     match command {
         WindowCommand::Close => app.close_requested = true,
+        WindowCommand::SetWindowLevel(level) => app.window_options.window_level = level,
         WindowCommand::SetDecorations(decorations) => app.window_options.decorations = decorations,
         _ => {}
     }
@@ -316,6 +317,7 @@ fn apply_window_command(app: &mut App, command: WindowCommand) {
         }
         WindowCommand::SetMaximized(maximized) => shell.window().set_maximized(maximized),
         WindowCommand::ToggleMaximized => shell.window().set_maximized(!shell.is_maximized()),
+        WindowCommand::SetWindowLevel(level) => shell.set_window_level(level),
         WindowCommand::SetFullscreen(fullscreen) => shell.set_fullscreen(fullscreen),
         WindowCommand::ToggleFullscreen => {
             shell.set_fullscreen(shell.window().fullscreen().is_none())

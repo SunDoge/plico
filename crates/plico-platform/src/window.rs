@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Initial stacking level requested for a native window.
+/// Stacking level requested for a native window.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WindowLevel {
@@ -369,6 +369,8 @@ pub enum WindowCommand {
     RequestAttention,
     /// Enable or disable native window-manager decorations at runtime.
     SetDecorations(bool),
+    /// Request a stacking level, subject to window manager support.
+    SetWindowLevel(WindowLevel),
     /// Begin an OS-managed window drag from the current pointer gesture.
     /// macOS titlebar double clicks follow the system action instead.
     StartDragging,

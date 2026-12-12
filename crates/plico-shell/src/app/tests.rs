@@ -304,6 +304,22 @@ fn decoration_commands_update_the_window_contract_before_surface_creation() {
 }
 
 #[test]
+fn stacking_level_updates_before_native_surface_creation() {
+    use plico_renderer::source::WindowLevel;
+
+    let source = Box::new(EventRecordingSource(Arc::new(Mutex::new(Vec::new()))));
+    let mut app = App::with_options(source, WindowOptions::new());
+    for level in [
+        WindowLevel::AlwaysOnTop,
+        WindowLevel::AlwaysOnBottom,
+        WindowLevel::Normal,
+    ] {
+        apply_window_command(&mut app, WindowCommand::SetWindowLevel(level));
+        assert_eq!(app.window_options.window_level, level);
+    }
+}
+
+#[test]
 fn closed_window_handles_cannot_target_reused_slots() {
     let mut resources = SlotMap::<WindowSlotKey, ()>::with_key();
     let closed = resources.insert(());

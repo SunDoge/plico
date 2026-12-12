@@ -57,7 +57,19 @@ pub struct Shell {
     pub accessibility: AccessibilityState,
 }
 
+fn native_level(level: WindowLevel) -> winit::window::WindowLevel {
+    match level {
+        WindowLevel::AlwaysOnBottom => winit::window::WindowLevel::AlwaysOnBottom,
+        WindowLevel::Normal => winit::window::WindowLevel::Normal,
+        WindowLevel::AlwaysOnTop => winit::window::WindowLevel::AlwaysOnTop,
+    }
+}
+
 impl Shell {
+    pub(crate) fn set_window_level(&self, level: WindowLevel) {
+        self.window().set_window_level(native_level(level));
+    }
+
     pub(crate) fn gpu_context(&self) -> Option<plico_renderer::source::GpuContext> {
         self.renderer.gpu_context()
     }
@@ -166,11 +178,7 @@ impl Shell {
                 "native compositor material is not implemented; using a transparent surface"
             );
         }
-        let level = match options.window_level {
-            WindowLevel::AlwaysOnBottom => winit::window::WindowLevel::AlwaysOnBottom,
-            WindowLevel::Normal => winit::window::WindowLevel::Normal,
-            WindowLevel::AlwaysOnTop => winit::window::WindowLevel::AlwaysOnTop,
-        };
+        let level = native_level(options.window_level);
         let mut attrs = WindowAttributes::default()
             .with_title(options.title.clone())
             .with_visible(false)
