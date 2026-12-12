@@ -166,6 +166,11 @@ impl Shell {
                 "native compositor material is not implemented; using a transparent surface"
             );
         }
+        let level = match options.window_level {
+            WindowLevel::AlwaysOnBottom => winit::window::WindowLevel::AlwaysOnBottom,
+            WindowLevel::Normal => winit::window::WindowLevel::Normal,
+            WindowLevel::AlwaysOnTop => winit::window::WindowLevel::AlwaysOnTop,
+        };
         let mut attrs = WindowAttributes::default()
             .with_title(options.title.clone())
             .with_visible(false)
@@ -173,11 +178,7 @@ impl Shell {
             .with_resizable(options.resizable)
             .with_decorations(options.decorations)
             .with_transparent(transparent)
-            .with_window_level(match options.window_level {
-                WindowLevel::AlwaysOnBottom => winit::window::WindowLevel::AlwaysOnBottom,
-                WindowLevel::Normal => winit::window::WindowLevel::Normal,
-                WindowLevel::AlwaysOnTop => winit::window::WindowLevel::AlwaysOnTop,
-            })
+            .with_window_level(level)
             .with_surface_size(winit::dpi::LogicalSize::new(
                 initial_surface_size.0,
                 initial_surface_size.1,
@@ -300,6 +301,12 @@ impl Shell {
         let deferred_show = renderer.defers_initial_show();
         if !deferred_show {
             window.set_visible(true);
+            // X11 window managers can ignore _NET_WM_STATE requests issued
+            // before a hidden window is mapped. Repeat explicit levels only.
+            #[cfg(target_os = "linux")]
+            if options.window_level != WindowLevel::Normal {
+                window.set_window_level(level);
+            }
         }
 
         Ok(Shell {
