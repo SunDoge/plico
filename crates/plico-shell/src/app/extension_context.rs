@@ -77,6 +77,16 @@ impl ExtensionContext<'_> {
         self.visible_app(window_key).map(|app| app.window_metrics)
     }
 
+    /// Physical pixel dimensions of the display hosting this window.
+    ///
+    /// Includes taskbars and other reserved space. A backend that cannot
+    /// identify the current display or its active mode returns `None`.
+    pub fn window_monitor_size(&self, window_key: WindowResourceKey) -> Option<[u32; 2]> {
+        let monitor = self.visible_shell(window_key)?.window().current_monitor()?;
+        let size = monitor.current_video_mode()?.size();
+        (size.width > 0 && size.height > 0).then_some([size.width, size.height])
+    }
+
     /// Request a new logical inner size for a visible native window.
     ///
     /// The platform remains authoritative: minimum/maximum constraints are
