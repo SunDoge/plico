@@ -124,6 +124,7 @@ impl<S: BrowserSource> WebHost<S> {
             CursorStyle::NsResize => "ns-resize",
             CursorStyle::Grab => "grab",
             CursorStyle::Grabbing => "grabbing",
+            CursorStyle::Hidden => "none",
         };
         self.canvas.style().set_property("cursor", css)?;
         self.cursor = cursor;

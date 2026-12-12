@@ -32,11 +32,18 @@ impl App {
             .as_ref()
             .and_then(|views| views.cursor())
         {
+            shell.window().set_cursor_visible(true);
             shell.window().set_cursor(Cursor::Icon(cursor));
             return;
         }
-        let cursor = self.custom_resize_direction().map_or_else(
-            || match self.source.pointer_cursor() {
+        let cursor = if let Some(direction) = self.custom_resize_direction() {
+            CursorIcon::from(direction)
+        } else {
+            match self.source.pointer_cursor() {
+                CursorStyle::Hidden => {
+                    shell.window().set_cursor_visible(false);
+                    return;
+                }
                 CursorStyle::Default => CursorIcon::Default,
                 CursorStyle::Pointer => CursorIcon::Pointer,
                 CursorStyle::Text => CursorIcon::Text,
@@ -48,10 +55,10 @@ impl App {
                 CursorStyle::NotAllowed => CursorIcon::NotAllowed,
                 CursorStyle::EwResize => CursorIcon::EwResize,
                 CursorStyle::NsResize => CursorIcon::NsResize,
-            },
-            CursorIcon::from,
-        );
+            }
+        };
         shell.window().set_cursor(Cursor::Icon(cursor));
+        shell.window().set_cursor_visible(true);
     }
     pub(super) fn dispatch_focus_change(&mut self, focused: bool) {
         if !focused {

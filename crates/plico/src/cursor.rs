@@ -24,4 +24,6 @@ pub enum CursorStyle {
     Grab,
     /// A drag has crossed the movement threshold.
     Grabbing,
+    /// Hide the pointer while it is over this node, e.g. during video playback.
+    Hidden,
 }
