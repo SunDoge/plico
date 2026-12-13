@@ -102,3 +102,11 @@ incremental = false
 
 [profile.ci.package."*"]
 opt-level = 0
+
+# Gallery tests decode full-size photos on the UI thread. Keep those decoders
+# fast enough for the per-test deadline on shared Windows runners.
+[profile.ci.package.zune-jpeg]
+opt-level = 1
+
+[profile.ci.package.image-webp]
+opt-level = 1
