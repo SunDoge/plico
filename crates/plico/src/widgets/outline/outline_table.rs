@@ -2,7 +2,7 @@
 use super::{Hash, OutlineState};
 use crate::widgets::TableState;
 
-/// Selection and columns live on the table, expansion lives on the tree.
+/// Row selection lives on the table, expansion lives on the tree.
 #[derive(Clone, Debug)]
 pub struct OutlineTableState<K> {
     pub table: TableState,
@@ -43,6 +43,10 @@ impl<K: Clone + Eq + Hash> OutlineTableState<K> {
 
     pub fn depth(&self, index: usize) -> Option<usize> {
         self.tree.depth(index)
+    }
+
+    pub fn tree(&self) -> &OutlineState<K> {
+        &self.tree
     }
 
     pub fn tree_mut(&mut self) -> &mut OutlineState<K> {

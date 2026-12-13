@@ -1,3 +1,7 @@
+#[path = "../../../tests/support/semantic.rs"]
+mod semantic;
+use semantic::node;
+
 use plico::Direction;
 use plico_renderer::{
     FrameSource, Point, PointerButton, PointerEvent, PointerPhase, SemanticAction, SemanticNode,
@@ -55,13 +59,6 @@ impl TreeView for Demo {
             );
         });
     }
-}
-
-fn node(ui: &TreeTester<Demo>, role: SemanticRole, label: &str) -> SemanticNode {
-    ui.semantics()
-        .node_by_role(role, label, None)
-        .unwrap()
-        .clone()
 }
 
 fn divider(ui: &TreeTester<Demo>) -> SemanticNode {

@@ -6,7 +6,10 @@ use std::{
 };
 
 use plico::drawing::Rect;
-use plico_tree::{prelude::*, widgets::progress_ring_sized};
+use plico_tree::{
+    prelude::*,
+    widgets::{Button, Text, progress_ring_sized},
+};
 
 use crate::{LOGO, icons};
 
@@ -246,5 +249,24 @@ fn update_state<T: PartialEq>(ui: &mut Ui<'_>, target: &mut T, value: T) {
     if *target != value {
         *target = value;
         ui.request_rebuild();
+    }
+}
+
+fn capsule_button(label: &str, height: f32) -> Button<'_> {
+    button_base(label)
+        .height(height)
+        .radius(height * 0.5)
+        .align(Align::Center)
+}
+
+fn caption<'a>(label: &'a str, look: Look) -> Text<'a> {
+    text(label).font_size(13.).color(look.muted)
+}
+
+fn continue_progress(ui: &mut Ui<'_>, started: Option<Duration>, duration: Duration) {
+    if !ui.display_preferences().reduce_motion {
+        ui.request_animation_frame();
+    } else if let Some(start) = started {
+        ui.request_rebuild_at(start + duration);
     }
 }

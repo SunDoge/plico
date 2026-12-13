@@ -49,50 +49,22 @@ fn scrolling_reuses_bidi_runs_but_resizing_reflows_them() {
 }
 
 #[test]
-#[ignore = "manual CPU benchmark for accessibility snapshot reuse"]
-fn profile_richtext_accessible_scroll() {
-    use std::{hint::black_box, time::Instant};
-
+fn scrolled_accessibility_snapshot_matches_uncached_geometry() {
     let (mut editor, mut text) = wrapped_editor(2_000);
-    let first = editor.semantic_text();
-    let mut times = [Vec::with_capacity(80), Vec::with_capacity(80)];
-    for step in 0..90 {
-        editor.scroll += 11.5;
+    editor.semantic_text();
+    for offset in [11.5, 23., 460., 1_035.] {
+        editor.scroll = offset;
         editor.prepare(&mut text, &editor.view());
-        // Keep the same logical text cache for both paths, and restore the
-        // previous visual result if the cold path is sampled first.
-        let cached = {
-            let mut cache = editor.accessibility_text.borrow_mut();
-            cache.as_mut().unwrap().visual.remove(&0).unwrap()
-        };
-        let mut results = [None, None];
-        for path in [step % 2, 1 - step % 2] {
-            let mut cache = editor.accessibility_text.borrow_mut();
-            let visual = &mut cache.as_mut().unwrap().visual;
-            if path == 0 {
-                visual.remove(&0);
-            } else {
-                visual.insert(
-                    0,
-                    CachedVisual {
-                        layout: cached.layout.clone(),
-                        runs: cached.runs.clone(),
-                    },
-                );
-            }
-            drop(cache);
-            let start = Instant::now();
-            results[path] = Some(black_box(editor.semantic_text()));
-            let elapsed = start.elapsed();
-            if step >= 10 {
-                times[path].push(elapsed);
-            }
-        }
-        assert!(results[0] == results[1]);
-    }
-    eprintln!("{} positioned runs", first.visible[0].runs.len());
-    for (label, samples) in ["rebuild", "reuse"].into_iter().zip(&mut times) {
-        samples.sort_unstable();
-        eprintln!("{label}: p50 {:?} p95 {:?}", samples[40], samples[76]);
+        let reused = editor.semantic_text();
+        editor
+            .accessibility_text
+            .borrow_mut()
+            .as_mut()
+            .unwrap()
+            .visual
+            .remove(&0)
+            .unwrap();
+        let rebuilt = editor.semantic_text();
+        assert!(reused == rebuilt, "scroll offset {offset}");
     }
 }

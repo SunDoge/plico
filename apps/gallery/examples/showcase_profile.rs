@@ -358,7 +358,7 @@ fn start_autoplay(
     viewport: (u32, u32),
 ) -> Result<(), Box<dyn std::error::Error>> {
     source.set_semantics_enabled(true);
-    source.try_build_frame(text, viewport.0, viewport.1)?;
+    source.prepare_layout(text, viewport.0, viewport.1)?;
 
     dispatch(
         source,

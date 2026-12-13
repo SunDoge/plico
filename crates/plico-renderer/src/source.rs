@@ -1,9 +1,7 @@
 //! The frame-producer contract a host implements to drive a native window or browser canvas.
 //!
-//! Hosts may use `render_frame` to avoid exporting an owned layout list,
-//! falling back to `build_frame` and `paint_scene` for other sources. `has_anim` gates the continuous-redraw loop: a
-//! reactive source (e.g. the SolidJS applier) returns true while rAF callbacks
-//! are queued; a static source returns false so the loop idles until a resize.
+//! Sources own layout and provide scene commands to the host. Hosts use
+//! `has_anim` to decide whether to keep redrawing or wait for another event.
 
 #![warn(missing_docs)]
 
@@ -15,7 +13,6 @@ use std::sync::Arc;
 use web_time::Instant;
 
 use crate::Scene;
-use crate::layout::PlacedNode;
 use crate::style::CursorStyle;
 use crate::text::TextContext;
 
@@ -158,18 +155,15 @@ pub trait FrameSource {
         self.prepare_for_event(tcx)
     }
 
-    /// Lay out for `width x height` and return the paint-ordered node list.
-    /// Borrowed `tcx` is used for text measurement (parley).
-    fn build_frame(&mut self, tcx: &mut TextContext, width: u32, height: u32) -> Vec<PlacedNode>;
-
-    /// Build an owned node list, reporting declaration errors to callers that require a fresh frame.
-    fn try_build_frame(
+    /// Prepare layout for a viewport without painting it. Preview and recipe
+    /// drivers use this before resolving input targets.
+    fn prepare_layout(
         &mut self,
-        text: &mut TextContext,
-        width: u32,
-        height: u32,
-    ) -> Result<Vec<PlacedNode>, FrameSourceError> {
-        Ok(self.build_frame(text, width, height))
+        _text: &mut TextContext,
+        _width: u32,
+        _height: u32,
+    ) -> Result<(), FrameSourceError> {
+        Ok(())
     }
 
     /// The window can present these resources below its alpha-capable UI surface.
@@ -189,31 +183,29 @@ pub trait FrameSource {
         Vec::new()
     }
 
-    /// Encode the application scene. Sources may reuse retained scene commands
-    /// during presentation-only animation, without rebuilding text or layout.
+    /// Encode the application scene after layout.
     fn paint_scene(
         &mut self,
         scene: &mut Scene,
-        nodes: &[PlacedNode],
-        tcx: &mut TextContext,
-        size: (u32, u32),
+        _text: &mut TextContext,
+        (width, height): (u32, u32),
         scale: f64,
     ) {
-        crate::scene::build_scene_scaled(
-            scene,
-            nodes,
-            tcx,
-            size.0,
-            size.1,
-            self.base_color(),
-            scale,
-        );
+        scene.reset();
+        let background = self.base_color();
+        if background != Color::TRANSPARENT {
+            scene.fill(
+                peniko::Fill::NonZero,
+                kurbo::Affine::scale(scale),
+                background,
+                None,
+                &kurbo::Rect::new(0., 0., f64::from(width), f64::from(height)),
+            );
+        }
     }
 
-    /// Render one frame at the given logical size and physical-pixel scale.
-    /// Returns (node count, build milliseconds, scene milliseconds).
-    /// Sources can override this to paint retained state directly. The default
-    /// builds a checked node list, paints it and adds the debug overlay.
+    /// Render one frame and report (node count, layout time, scene time).
+    /// Retained sources can override this to paint their tree directly.
     fn render_frame(
         &mut self,
         scene: &mut Scene,
@@ -223,12 +215,11 @@ pub trait FrameSource {
     ) -> Result<(usize, f64, f64), FrameSourceError> {
         tcx.set_native_paragraph_scale(scale);
         let start = Instant::now();
-        let nodes = self.try_build_frame(tcx, width, height)?;
+        self.prepare_layout(tcx, width, height)?;
         let build_ms = start.elapsed().as_secs_f64() * 1000.;
         let start = Instant::now();
-        self.paint_scene(scene, &nodes, tcx, (width, height), scale);
-        self.paint_debug_overlay(scene, &nodes, tcx, scale);
-        Ok((nodes.len(), build_ms, start.elapsed().as_secs_f64() * 1000.))
+        self.paint_scene(scene, tcx, (width, height), scale);
+        Ok((0, build_ms, start.elapsed().as_secs_f64() * 1000.))
     }
 
     /// Render a possibly fractional logical viewport. Existing integer-only sources
@@ -348,18 +339,6 @@ pub trait FrameSource {
     /// Cursor requested by the node currently under the pointer.
     fn pointer_cursor(&self) -> CursorStyle {
         CursorStyle::Default
-    }
-
-    /// Paint optional diagnostics after the application scene. Decorations are
-    /// deliberately outside the retained tree, so they cannot affect layout,
-    /// clipping, or hit testing.
-    fn paint_debug_overlay(
-        &mut self,
-        _scene: &mut Scene,
-        _nodes: &[PlacedNode],
-        _tcx: &mut TextContext,
-        _device_scale: f64,
-    ) {
     }
 
     /// Viewport background color.

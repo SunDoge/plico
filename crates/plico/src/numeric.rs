@@ -1,10 +1,6 @@
 //! Controlled scalar input shared by sliders and future numeric editors.
 
 /// Optional numeric metadata for an editor whose actual value is a string.
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NumericTextRange {
     pub min: Option<f64>,
@@ -128,10 +124,6 @@ fn display_bound(bound: f64, scale: f64, lower: bool) -> f64 {
     }
 }
 
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NumericRange {
     pub min: f64,
@@ -250,52 +242,4 @@ pub(crate) fn decimal_places(value: f64) -> u32 {
     let (mantissa, exponent) = scientific.split_once('e').expect("scientific notation");
     let fraction = mantissa.split_once('.').map_or(0, |(_, tail)| tail.len());
     (fraction as i32 - exponent.parse::<i32>().expect("scientific exponent")).max(0) as u32
-}
-
-#[derive(Default, Clone, Copy, Debug, PartialEq)]
-pub struct SliderResponse {
-    changed: bool,
-    value: f64,
-    /// The upper thumb value for a range slider.
-    high: Option<f64>,
-    pressed: bool,
-}
-impl SliderResponse {
-    pub const fn pressed(self) -> bool {
-        self.pressed
-    }
-    pub const fn changed(self) -> bool {
-        self.changed
-    }
-    pub const fn value(self) -> f64 {
-        self.value
-    }
-    pub const fn high(self) -> Option<f64> {
-        self.high
-    }
-}
-
-/// Result from a composed numeric value control.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ValueControlResponse<R> {
-    pub inner: R,
-    /// True when this declaration consumed a new numeric input value.
-    input: bool,
-    changed: bool,
-    value: f64,
-    focused: bool,
-}
-impl<R> ValueControlResponse<R> {
-    pub const fn input(&self) -> bool {
-        self.input
-    }
-    pub const fn changed(&self) -> bool {
-        self.changed
-    }
-    pub const fn value(&self) -> f64 {
-        self.value
-    }
-    pub const fn focused(&self) -> bool {
-        self.focused
-    }
 }

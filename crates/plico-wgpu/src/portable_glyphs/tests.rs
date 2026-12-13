@@ -85,10 +85,10 @@ fn portable_ink_encloses_outline_and_bitmap_rasters_at_fractional_phases() {
 }
 
 #[test]
-#[ignore = "manual CPU benchmark requiring system fonts"]
-fn profile_portable_glyph_windows() {
+#[ignore = "requires system fonts"]
+fn portable_glyph_windows_limit_commands_to_viewport() {
     use plico_renderer::{PaintContext, text::layout_text_styled_with_spacing};
-    use std::{hint::black_box, sync::Arc, time::Instant};
+    use std::sync::Arc;
 
     let mut text = TextContext::new();
     let mut cache = GlyphCache::default();
@@ -116,32 +116,8 @@ fn profile_portable_glyph_windows() {
         }
         paint.finish().flattened()
     };
-    let mut counts = [0; 2];
-    for (mode, label) in [(0, "full"), (1, "windowed")] {
-        let start = Instant::now();
-        counts[mode] = draw(mode == 1, 0.).commands.len();
-        eprintln!(
-            "Swash {label}: {} commands, first encoding and expansion {:.3?}",
-            counts[mode],
-            start.elapsed()
-        );
-    }
-    let mut samples = [Vec::new(), Vec::new()];
-    for step in 0..120 {
-        let offset = -11.5 * f64::from(step);
-        for trial in 0..2 {
-            let mode = (step % 2) as usize ^ trial;
-            let start = Instant::now();
-            black_box(draw(mode == 1, offset));
-            samples[mode].push(start.elapsed());
-        }
-    }
-    for timings in &mut samples {
-        timings.sort_unstable();
-    }
-    assert!(counts[0] > 100 * counts[1]);
-    eprintln!(
-        "Swash full frame p50 {:.3?}; windowed frame p50 {:.3?}",
-        samples[0][60], samples[1][60]
-    );
+    let full = draw(false, 0.).commands.len();
+    let window = draw(true, 0.).commands.len();
+    assert!(window > 0);
+    assert!(full > 100 * window);
 }

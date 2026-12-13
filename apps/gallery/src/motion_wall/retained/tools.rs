@@ -65,13 +65,10 @@ pub(super) fn export(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionSt
             }
         }
     }
-    if button_base("Export frames")
+    if capsule_button("Export frames", 42.)
         .width(width.max(42.))
-        .height(42.)
-        .radius(21.)
         .clip(true)
         .background(frame.look.ink)
-        .align(Align::Center)
         .justify(Justify::Center)
         .disabled(pending || complete)
         .show_children(cx, |cx| {
@@ -113,13 +110,10 @@ pub(super) fn reaction(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut Motion
     } else {
         frame.look.muted
     };
-    if button_base("Like preview")
-        .height(36.)
+    if capsule_button("Like preview", 36.)
         .padding_x(12.)
-        .radius(18.)
         .background(frame.look.soft)
         .gap(8.)
-        .align(Align::Center)
         .show_children(cx, |cx| {
             column().scale(scale).show(cx, |cx| {
                 text(if on { "♥" } else { "♡" })
@@ -161,7 +155,7 @@ pub(super) fn seats(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionSta
         if component_view(|cx| seat_button(cx, "Add seat", "+", value == 8, frame.look)).show(cx) {
             update_state(cx, count, value + 1);
         }
-        text("of 8").font_size(13.).color(frame.look.muted).show(cx);
+        caption("of 8", frame.look).show(cx);
     });
 }
 
@@ -172,13 +166,10 @@ pub(super) fn seat_button(
     disabled: bool,
     look: Look,
 ) -> bool {
-    button_base(label)
+    capsule_button(label, 34.)
         .width(34.)
-        .height(34.)
-        .radius(17.)
         .background(look.soft)
         .disabled(disabled)
-        .align(Align::Center)
         .justify(Justify::Center)
         .show_children(cx, |cx| {
             text(symbol)
@@ -223,15 +214,12 @@ pub(super) fn view(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionStat
             let p = cx
                 .animate_to_keyed(i, f32::from(i == selected), Animation::SNAPPY)
                 .clamp(0., 1.);
-            if button_base(label)
+            if capsule_button(label, 35.)
                 .key(i)
                 .width(29. + p * 47.)
-                .height(35.)
-                .radius(17.5)
                 .clip(true)
                 .padding_x(7.)
                 .gap(5.)
-                .align(Align::Center)
                 .background(cx.theme().with_alpha(frame.look.soft, p))
                 .show_children(cx, |cx| {
                     column().size(15., 15.).shrink(0.).show(cx, |cx| {

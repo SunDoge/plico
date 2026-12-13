@@ -1,16 +1,11 @@
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
+use crate::scene_fixture::{backdrop_copy, shader_scene};
 use kurbo::{Affine, Rect};
 use peniko::{BlendMode, Color, Fill};
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
 fn effect(text: &mut TextContext, id: ShaderEffectId) -> Scene {
-    let source = ShaderEffectSource::with_backdrop(
-        "fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_at(uv); }",
-        true,
-    )
-    .unwrap();
-    let mut cx = plico_renderer::widget::PaintContext::new(40., 40., 1., text);
-    cx.draw_shader_effect(id, source, 0., Vec::<f32>::new().into());
-    cx.finish()
+    shader_scene(text, id, backdrop_copy(), [40., 40.], 1., 0., &[])
 }
 fn fill(scene: &mut Scene, rect: Rect, color: Color) {
     scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
@@ -50,9 +45,7 @@ fn opacity_groups_sample_prior_context_and_mix_premultiplied_alpha_once() {
                     scene.pop_layer();
                 }
                 scene.pop_layer();
-                let pixels = renderer
-                    .render_scene(&scene, [80, 80], [0.; 4], false)
-                    .unwrap();
+                let pixels = render_full(&mut renderer, &scene, [80, 80]);
                 // An identity backdrop adds no new content. Its group must
                 // neither darken color nor increase destination alpha.
                 let at = |x, y| &pixels[((y * 80 + x) * 4) as usize..][..4];
@@ -77,9 +70,7 @@ fn grouped_effect_and_foreground_crossfade_together_and_release_contexts() {
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     let source=ShaderEffectSource::with_backdrop("fn plico_effect(uv:vec2f)->vec4f {let c=plico_backdrop_at(uv);return vec4f(c.b,c.r,c.g,c.a);}",true).unwrap();
-    let mut cx = plico_renderer::widget::PaintContext::new(40., 40., 1., &mut text);
-    cx.draw_shader_effect(id, source, 0., Vec::<f32>::new().into());
-    let effect = cx.finish();
+    let effect = shader_scene(&mut text, id, source, [40., 40.], 1., 0., &[]);
     let base = || {
         let mut s = Scene::new();
         fill(
@@ -93,14 +84,10 @@ fn grouped_effect_and_foreground_crossfade_together_and_release_contexts() {
         s.append_scene(effect.clone(), Affine::translate((20., 20.)));
         fill(s, Rect::new(30., 30., 40., 40.), Color::WHITE);
     };
-    let before = full
-        .render_scene(&base(), [80, 80], [0.; 4], false)
-        .unwrap();
+    let before = render_full(&mut full, &base(), [80, 80]);
     let mut reference = base();
     append(&mut reference);
-    let after = full
-        .render_scene(&reference, [80, 80], [0.; 4], false)
-        .unwrap();
+    let after = render_full(&mut full, &reference, [80, 80]);
     for alpha in [0.01, 0.1, 0.25, 0.5, 0.75, 0.99, 1.] {
         let mut s = base();
         s.push_layer(
@@ -112,7 +99,7 @@ fn grouped_effect_and_foreground_crossfade_together_and_release_contexts() {
         );
         append(&mut s);
         s.pop_layer();
-        let actual = renderer.render_scene(&s, [80, 80], [0.; 4], true).unwrap();
+        let actual = render_incremental(&mut renderer, &s, [80, 80]);
         for ((a, b), c) in before.iter().zip(&after).zip(&actual) {
             let expected = (*a as f32 * (1. - alpha) + *b as f32 * alpha).round() as u8;
             assert!(
@@ -123,9 +110,7 @@ fn grouped_effect_and_foreground_crossfade_together_and_release_contexts() {
         assert!(renderer.layer_pool_stats().backdrop_context_bytes <= 80 * 80 * 4);
         assert!(renderer.layer_frame_bytes() < 80 * 80 * 8);
     }
-    renderer
-        .render_scene(&base(), [80, 80], [0.; 4], true)
-        .unwrap();
+    render_incremental(&mut renderer, &base(), [80, 80]);
     assert_eq!(renderer.layer_pool_stats().backdrop_context_bytes, 0);
 }
 
@@ -179,8 +164,8 @@ fn changing_prior_and_later_ink_matches_full_replay_for_nested_groups() {
                 Color::BLACK
             },
         );
-        let actual = renderer.render_scene(&s, [100, 80], [0.; 4], true).unwrap();
-        let expected = full.render_scene(&s, [100, 80], [0.; 4], false).unwrap();
+        let actual = render_incremental(&mut renderer, &s, [100, 80]);
+        let expected = render_full(&mut full, &s, [100, 80]);
         assert_eq!(actual, expected, "paint order / partial replay frame {i}");
     }
 }
@@ -188,17 +173,14 @@ fn changing_prior_and_later_ink_matches_full_replay_for_nested_groups() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn small_backdrop_group_replays_its_input_alongside_unrelated_damage() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     let source = ShaderEffectSource::with_backdrop(
         "fn plico_effect(uv:vec2f)->vec4f { let c = plico_backdrop_at(uv); return vec4f(c.bgr,c.a); }",
         true,
     ).unwrap();
-    let mut cx = plico_renderer::widget::PaintContext::new(40., 40., 1., &mut text);
-    cx.draw_shader_effect(id, source, 0., Vec::<f32>::new().into());
-    let effect = cx.finish();
+    let effect = shader_scene(&mut text, id, source, [40., 40.], 1., 0., &[]);
     for i in 0..6 {
         let mut scene = Scene::new();
         fill(
@@ -222,14 +204,8 @@ fn small_backdrop_group_replays_its_input_alongside_unrelated_damage() {
         scene.pop_layer();
         let x = f64::from(200 + i);
         fill(&mut scene, Rect::new(x, 135., x + 9., 142.), Color::WHITE);
-        let pixels = partial
-            .render_scene(&scene, [256, 192], [0.; 4], true)
-            .unwrap();
-        assert_eq!(
-            pixels,
-            full.render_scene(&scene, [256, 192], [0.; 4], false)
-                .unwrap()
-        );
+        let pixels = render_incremental(&mut partial, &scene, [256, 192]);
+        assert_eq!(pixels, render_full(&mut full, &scene, [256, 192]));
         if i > 0 {
             assert!(partial.scene_damage_coverage([256, 192]) < 0.2);
             assert!(partial.batch_stats().clears > 0, "expected bounded replay");

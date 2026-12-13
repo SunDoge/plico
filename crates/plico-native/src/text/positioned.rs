@@ -4,8 +4,7 @@ use super::Error;
 type Result<T> = std::result::Result<T, Error>;
 mod outline;
 #[cfg(test)]
-#[path = "positioned/profile.rs"]
-mod profile;
+mod outline_tests;
 
 use cairo::{
     Antialias, Context, FontOptions, Format, HintMetrics, HintStyle, ImageSurface, Matrix,

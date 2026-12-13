@@ -7,6 +7,15 @@ use std::{
 #[test]
 #[ignore = "requires an isolated X11 display and xdotool; run under xvfb-run"]
 fn native_registration_delivery_conflict_and_release() {
+    if std::env::var_os("PLICO_HOTKEY_TEST_CONFLICT_CHILD").is_some() {
+        let mut keys = GlobalShortcuts::<()>::new(Arc::new(|| {})).unwrap();
+        let error = keys
+            .register("foreign", "Ctrl+Shift+K", "Conflict", ())
+            .unwrap_err();
+        assert!(error.to_string().contains("already registered"), "{error}");
+        return;
+    }
+
     let (tx, rx) = mpsc::channel();
     let mut keys = GlobalShortcuts::new(Arc::new(move || {
         let _ = tx.send(());
@@ -25,6 +34,18 @@ fn native_registration_delivery_conflict_and_release() {
             .register("duplicate", "Ctrl+Shift+K", "Conflict", 0)
             .is_err()
     );
+    assert!(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "native_registration_delivery_conflict_and_release",
+            ])
+            .env("PLICO_HOTKEY_TEST_CONFLICT_CHILD", "1")
+            .status()
+            .unwrap()
+            .success()
+    );
     // Root has focus, not any application window. This exercises the OS grab.
     assert!(
         std::process::Command::new("xdotool")
@@ -35,13 +56,23 @@ fn native_registration_delivery_conflict_and_release() {
     );
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut pressed = false;
-    while !pressed {
+    let mut released = false;
+    while !released {
         rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .unwrap();
         while let Some(event) = keys.try_next() {
-            if let HotkeyEvent::Pressed { id, .. } = event {
-                assert_eq!(keys.action(&id), Some(&17));
-                pressed = true;
+            match event {
+                HotkeyEvent::Pressed { id, .. } => {
+                    assert!(!pressed);
+                    assert_eq!(keys.action(&id), Some(&17));
+                    pressed = true;
+                }
+                HotkeyEvent::Released { id } => {
+                    assert!(pressed);
+                    assert_eq!(keys.action(&id), Some(&17));
+                    released = true;
+                }
+                _ => {}
             }
         }
     }

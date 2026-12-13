@@ -172,62 +172,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "manual CPU benchmark"]
-    fn profile_clip_mask_intersection() {
-        use std::hint::black_box;
-        use std::time::Instant;
-
-        for [width, height] in [[64, 64], [241, 160], [1200, 800]] {
-            let stride = width + 12;
-            let child: Vec<_> = (0..stride * height).map(|i| (i * 97) as u8).collect();
-            let dense: Vec<_> = (0..stride * height).map(|i| (i * 211) as u8).collect();
-            let mut rounded = dense.clone();
-            // Model a crop through the interior of a rounded parent, with
-            // partial coverage near the top and bottom, and mixed child alpha.
-            for row in rounded.chunks_exact_mut(stride).skip(12).take(height - 24) {
-                row.fill(255);
-            }
-            for (label, parent) in [("rounded parent", rounded), ("dense alpha", dense)] {
-                let mut samples = [Vec::new(), Vec::new()];
-                for iteration in 0..200 {
-                    for step in 0..2 {
-                        let mode = (iteration % 2) ^ step;
-                        let child = black_box(&child[3..]);
-                        let parent = black_box(&parent[7..]);
-                        let start = Instant::now();
-                        let pixels = if mode == 0 {
-                            let mut pixels = Vec::with_capacity(width * height);
-                            for y in 0..height {
-                                let start = y * stride;
-                                pixels.extend(
-                                    child[start..][..width]
-                                        .iter()
-                                        .zip(&parent[start..][..width])
-                                        .map(|(&a, &b)| {
-                                            ((u16::from(a) * u16::from(b) + 127) / 255) as u8
-                                        }),
-                                );
-                            }
-                            pixels
-                        } else {
-                            intersect(child, parent, [stride; 2], [width, height])
-                        };
-                        samples[mode].push(start.elapsed());
-                        black_box(pixels);
-                    }
-                }
-                samples
-                    .iter_mut()
-                    .for_each(|samples| samples.sort_unstable());
-                eprintln!(
-                    "{label} {width}x{height}: baseline p50 {:.3?}; solid rows p50 {:.3?}",
-                    samples[0][100], samples[1][100],
-                );
-            }
-        }
-    }
-
-    #[test]
     fn white_expansion_and_alpha_extraction_match_byte_references_with_tails() {
         for count in [
             0, 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 1406, 6400, 27213,

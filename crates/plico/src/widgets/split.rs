@@ -3,10 +3,6 @@
 
 /// Which dimension the divider moves along.
 #[doc(hidden)]
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SplitAxis {
     Horizontal,

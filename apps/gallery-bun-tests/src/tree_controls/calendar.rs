@@ -1,7 +1,7 @@
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico::{CalendarDate, CalendarState, Direction, WeekStart};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::{Size, prelude::*};
 
 use super::{Controls, TreeSession};
 
@@ -73,11 +73,10 @@ impl Fixture {
         if width == 0 || height == 0 {
             return Err(Error::from_reason("viewport size must be positive"));
         }
-        let tester = TreeTester::with_viewport(
+        Ok(TreeSession::with_viewport(
             Controls::Calendar(self),
             Size::new(width as f32, height as f32),
-        );
-        Ok(TreeSession::mount(tester))
+        ))
     }
 }
 

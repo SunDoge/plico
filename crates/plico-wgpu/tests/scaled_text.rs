@@ -1,3 +1,4 @@
+use crate::render_fixture::render_full;
 use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
 use plico_tree::prelude::*;
 use plico_wgpu::Renderer;
@@ -35,17 +36,13 @@ fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
             _ => None,
         });
         assert_eq!(before, Some(scale == 1.));
-        let actual = renderer
-            .render_scene(&text, [210, 150], [0.; 4], false)
-            .unwrap();
+        let actual = render_full(&mut renderer, &text, [210, 150]);
         for command in text.commands.iter_mut() {
             if let PaintCommand::GlyphRun { hint, .. } = command {
                 *hint = true;
             }
         }
-        let fitted = renderer
-            .render_scene(&text, [210, 150], [0.; 4], false)
-            .unwrap();
+        let fitted = render_full(&mut renderer, &text, [210, 150]);
         (actual, fitted)
     };
     let (rest, fitted_rest) = render(1., &mut source);
@@ -96,9 +93,7 @@ fn native_paragraph_renderer_honors_the_unhinted_raster_request() {
         let mut scene = Scene::new();
         let transform = Affine::translate((36., 36.)) * Affine::scale(1.5 * scale);
         scene.draw_paragraph(Arc::new(request.clone()), transform);
-        renderer
-            .render_scene(&scene, [210, 150], [0.; 4], false)
-            .unwrap()
+        render_full(&mut renderer, &scene, [210, 150])
     };
     assert!(
         [1.02, 1.065]

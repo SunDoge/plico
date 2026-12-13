@@ -7,7 +7,9 @@ use plico_tree::{
     widgets::interaction::{interaction_card, photo_reveal},
 };
 
-use super::{action, caption, primary, visual::PHOTOS};
+use crate::demo_photos::PHOTO_LIBRARY;
+
+use super::{action, caption, primary};
 
 static COAST: ImageAsset =
     ImageAsset::new(include_bytes!("../../assets/interaction/coast-street.webp"));
@@ -35,17 +37,16 @@ impl MediaPicker {
     #[rustfmt::skip]
     pub(super) fn show(&mut self, ui: &mut Ui<'_>, phase: Option<f32>) {
         let photos = [
-            ("woodland.jpg", PHOTOS[3].1),
-            PHOTOS[2],
+            ("woodland.jpg", PHOTO_LIBRARY[3].1),
+            PHOTO_LIBRARY[2],
             ("coast-street.jpg", &COAST),
-            PHOTOS[1],
+            PHOTO_LIBRARY[1],
         ];
         let selected = if phase.is_some() { 2 } else { self.selected };
         let reduced = ui.display_preferences().reduce_motion;
         let playback = phase.is_some();
         let total = Duration::from_millis(if playback { 1825 } else { 1000 });
-        let seek = phase.map(|p| Duration::from_secs_f32(p.max(0.)))
-            .or_else(|| (self.import_run == 0).then_some(total));
+        let seek = phase.map(super::phase_time).or_else(|| (self.import_run == 0).then_some(total));
         let pose = ui.timeline(
             TimelineOptions {
                 run: self.import_run,

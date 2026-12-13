@@ -13,9 +13,7 @@ pub mod drawing;
 pub mod filter;
 pub use damage::DamageRegion;
 pub mod image;
-pub mod layout;
 /// Renderer and value animation algorithms shared by native and web hosts.
-pub use plico_motion as motion;
 pub mod paint;
 mod paint_shape;
 pub use paint_shape::{ContinuousBox, PaintShape, PrimitiveShape, RecordedPathMetadata};
@@ -23,7 +21,6 @@ pub mod paragraph;
 pub mod platform;
 pub use platform::accessibility::SemanticRelations;
 pub mod scene;
-pub mod scrollbar;
 pub mod shader;
 pub mod shortcut;
 pub mod source;
@@ -42,20 +39,20 @@ pub use paint::{
 };
 pub use shader::{BackdropGaussian, ShaderEffect, ShaderEffectId, ShaderEffectSource};
 pub use source::{
-    AppLifecycleEvent, ClipboardRequest, ColorScheme, EventResponse, FileDropEvent, FileDropPhase,
-    FrameBudgetSample, FrameSource, FrameSourceError, FrameStats, GestureEvent, GesturePhase,
-    GpuContext, ImeEvent, ImeState, KeyEvent, KeyLocation, KeyPhase, Modifiers, MultiClickSettings,
-    Point, PointerButton, PointerEvent, PointerId, PointerPhase, PointerProperties, PointerType,
-    ScreenshotRequest, SemanticAction, SemanticCurrent, SemanticNode, SemanticPopup, SemanticRole,
-    SemanticSnapshot, SemanticSortDirection, SemanticStates, SemanticToggleState, UiEvent,
-    WHEEL_LINE_DELTA, WakeCallback, WheelDeltaMode, WheelEvent, WindowCommand, WindowInputMode,
-    WindowLevel, WindowMetrics, WindowOptions, WindowResizeEdges,
+    AppLifecycleEvent, ClipboardRequest, ColorScheme, EventResponse, FrameBudgetSample,
+    FrameSource, FrameSourceError, FrameStats, GestureEvent, GesturePhase, GpuContext, ImeEvent,
+    ImeState, KeyEvent, KeyLocation, KeyPhase, Modifiers, MultiClickSettings, Point, PointerButton,
+    PointerEvent, PointerId, PointerPhase, PointerProperties, PointerType, ScreenshotRequest,
+    SemanticAction, SemanticCurrent, SemanticNode, SemanticPopup, SemanticRole, SemanticSnapshot,
+    SemanticSortDirection, SemanticStates, SemanticToggleState, UiEvent, WHEEL_LINE_DELTA,
+    WakeCallback, WheelDeltaMode, WheelEvent, WindowCommand, WindowInputMode, WindowLevel,
+    WindowMetrics, WindowOptions, WindowResizeEdges,
 };
 pub use text::TextContext;
 pub use widget::{
     MeasureContext, PaintContext, Widget, WidgetAccessibility, WidgetAvailableSpace, WidgetChanges,
     WidgetEventResult, WidgetGeometry, WidgetHarness, WidgetImePurpose, WidgetImeState,
-    WidgetNodeEvent, WidgetRasterImage, WidgetRasterImageError, WidgetStyle,
+    WidgetRasterImage, WidgetRasterImageError, WidgetStyle,
 };
 
 pub mod image_canvas;

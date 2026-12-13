@@ -14,6 +14,8 @@ struct Range {
     reversed: bool,
 }
 
+use super::support::charts::chart_column;
+
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(
         || Range {
@@ -21,7 +23,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             reversed: false,
         },
         |range, ui| {
-            column().width_full().gap(8.).show(ui, |ui| {
+            chart_column().show(ui, |ui| {
                 row().gap(8.).wrap(true).show(ui, |ui| {
                     let label = if range.rounded {
                         "Use exact range"

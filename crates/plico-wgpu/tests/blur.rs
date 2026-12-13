@@ -1,3 +1,4 @@
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use kurbo::{Affine, Rect};
 use peniko::{BlendMode, Color, Fill};
 use plico_renderer::{
@@ -30,19 +31,15 @@ fn scene(offset: f64, sigma: f32) -> Scene {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn gaussian_layer_preserves_premultiplication_alpha_and_damage() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for i in 0..5 {
         let s = if i == 4 {
             Scene::new()
         } else {
             scene(i as f64 * 0.5, 3.)
         };
-        let actual = partial.render_scene(&s, [64, 64], [0.; 4], true).unwrap();
-        assert_eq!(
-            actual,
-            full.render_scene(&s, [64, 64], [0.; 4], false).unwrap()
-        );
+        let actual = render_incremental(&mut partial, &s, [64, 64]);
+        assert_eq!(actual, render_full(&mut full, &s, [64, 64]));
         if i == 0 {
             for pixel in actual.as_chunks::<4>().0 {
                 assert_eq!(pixel[0], pixel[3]);
@@ -61,9 +58,7 @@ fn gaussian_layer_preserves_premultiplication_alpha_and_damage() {
 #[ignore = "requires a working wgpu adapter"]
 fn zero_sigma_is_identity_and_large_sigma_is_rejected_before_submission() {
     let mut r = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = r
-        .render_scene(&scene(0., 0.), [64, 64], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut r, &scene(0., 0.), [64, 64]);
     // Half opacity can round to either adjacent RGBA8 value.
     assert!((127..=128).contains(&pixels[(32 * 64 + 32) * 4 + 3]));
     assert_eq!(r.batch_stats().foreground_filter_samples, 0);
@@ -96,7 +91,7 @@ fn filter_reads_outside_final_clip_but_composites_only_inside() {
     );
     s.pop_layer();
     let mut r = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = r.render_scene(&s, [64, 64], [0.; 4], false).unwrap();
+    let pixels = render_full(&mut r, &s, [64, 64]);
     let alpha = |x: usize, y: usize| pixels[(y * 64 + x) * 4 + 3];
     assert!(
         alpha(16, 32) > 80,
@@ -123,10 +118,10 @@ fn sibling_filter_workspaces_are_distinct_and_reused_across_frames() {
             );
         }
         fresh.trim_layer_pool();
-        let actual = pooled.render_scene(&s, [192, 64], [0.; 4], false).unwrap();
+        let actual = render_full(&mut pooled, &s, [192, 64]);
         assert_eq!(
             actual,
-            fresh.render_scene(&s, [192, 64], [0.; 4], false).unwrap(),
+            render_full(&mut fresh, &s, [192, 64]),
             "frame {frame}"
         );
     }
@@ -146,13 +141,9 @@ fn sibling_filter_workspaces_are_distinct_and_reused_across_frames() {
     assert_eq!(fresh.layer_pool_stats().filter_allocations, 36);
     pooled.trim_layer_pool();
     assert_eq!(pooled.layer_pool_stats().retained_bytes, 0);
-    pooled
-        .render_scene(&scene(0., 3.), [64, 64], [0.; 4], false)
-        .unwrap();
+    render_full(&mut pooled, &scene(0., 3.), [64, 64]);
     assert_eq!(pooled.layer_pool_stats().filter_allocations, 4);
-    pooled
-        .render_scene(&Scene::new(), [64, 64], [0.; 4], false)
-        .unwrap();
+    render_full(&mut pooled, &Scene::new(), [64, 64]);
     assert_eq!(pooled.layer_pool_stats().retained_bytes, 0);
 }
 
@@ -195,12 +186,8 @@ fn viewport_cropping_happens_after_filter_sampling() {
             scene.pop_layer();
             let mut large = Scene::new();
             large.append_scene(scene.clone(), Affine::translate((32., 32.)));
-            let expected = renderer
-                .render_scene(&large, [96, 96], [0.; 4], false)
-                .unwrap();
-            let actual = renderer
-                .render_scene(&scene, [32, 32], [0.; 4], false)
-                .unwrap();
+            let expected = render_full(&mut renderer, &large, [96, 96]);
+            let actual = render_full(&mut renderer, &scene, [32, 32]);
             assert!(actual.iter().any(|v| *v > 60), "empty filtered output");
             for y in 0..32 {
                 assert_eq!(

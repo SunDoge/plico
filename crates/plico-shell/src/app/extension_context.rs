@@ -2,6 +2,16 @@ use super::*;
 use peniko::Color;
 
 impl ExtensionContext<'_> {
+    fn visible_app(&self, window_key: WindowResourceKey) -> Option<&App> {
+        self.windows
+            .values()
+            .find(|app| app.window_key == window_key)
+    }
+
+    pub(super) fn visible_shell(&self, window_key: WindowResourceKey) -> Option<&Shell> {
+        self.visible_app(window_key)?.state.as_ref()
+    }
+
     /// Serialize the primary window's persisted state, when its source has any.
     pub fn persisted_snapshot(&mut self) -> Option<Vec<u8>> {
         self.windows
@@ -64,10 +74,17 @@ impl ExtensionContext<'_> {
 
     /// Return the latest logical and physical metrics for a visible window.
     pub fn window_metrics(&self, window_key: WindowResourceKey) -> Option<WindowMetrics> {
-        self.windows
-            .values()
-            .find(|app| app.window_key == window_key)
-            .map(|app| app.window_metrics)
+        self.visible_app(window_key).map(|app| app.window_metrics)
+    }
+
+    /// Physical pixel dimensions of the display hosting this window.
+    ///
+    /// Includes taskbars and other reserved space. A backend that cannot
+    /// identify the current display or its active mode returns `None`.
+    pub fn window_monitor_size(&self, window_key: WindowResourceKey) -> Option<[u32; 2]> {
+        let monitor = self.visible_shell(window_key)?.window().current_monitor()?;
+        let size = monitor.current_video_mode()?.size();
+        (size.width > 0 && size.height > 0).then_some([size.width, size.height])
     }
 
     /// Request a new logical inner size for a visible native window.
@@ -117,10 +134,7 @@ impl ExtensionContext<'_> {
     /// Request a physical desktop position, clamped to an available monitor.
     /// Compositors that do not expose absolute positions return false.
     pub fn position_window(&mut self, window_key: WindowResourceKey, x: i32, y: i32) -> bool {
-        let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) else {
-            return false;
-        };
-        let Some(shell) = app.state.as_ref() else {
+        let Some(shell) = self.visible_shell(window_key) else {
             return false;
         };
         if shell.window().outer_position().is_err() {
@@ -159,10 +173,7 @@ impl ExtensionContext<'_> {
 
     /// Place a utility window near the upper-right of its current monitor.
     pub fn place_window_top_right(&mut self, window_key: WindowResourceKey, margin: u32) -> bool {
-        let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) else {
-            return false;
-        };
-        let Some(shell) = app.state.as_ref() else {
+        let Some(shell) = self.visible_shell(window_key) else {
             return false;
         };
         let Some(monitor) = shell
@@ -240,12 +251,7 @@ impl ExtensionContext<'_> {
         let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) else {
             return false;
         };
-        let response = app.dispatch_event(event);
-        if response.request_redraw
-            && let Some(shell) = app.state.as_ref()
-        {
-            shell.window().request_redraw();
-        }
+        app.dispatch_event(event);
         true
     }
 
@@ -329,37 +335,18 @@ impl ExtensionContext<'_> {
             x: f64::from((node.bounds[0] + node.bounds[2]) * 0.5),
             y: f64::from((node.bounds[1] + node.bounds[3]) * 0.5),
         };
-        app.dispatch_event(UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Down,
-            position,
-            button: Some(PointerButton::Primary),
-            buttons: 1,
-            modifiers: Modifiers::default(),
-            properties: PointerProperties {
-                id: namespaced_pointer_id(0, 1),
-                pointer_type: PointerType::Mouse,
-                primary: true,
-                ..PointerProperties::default()
-            },
-        }));
-        let response = app.dispatch_event(UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Up,
-            position,
-            button: Some(PointerButton::Primary),
-            buttons: 0,
-            modifiers: Modifiers::default(),
-            properties: PointerProperties {
-                id: namespaced_pointer_id(0, 1),
-                pointer_type: PointerType::Mouse,
-                primary: true,
-                ..PointerProperties::default()
-            },
-        }));
-        if response.request_redraw
-            && let Some(shell) = app.state.as_ref()
-        {
-            shell.window().request_redraw();
-        }
+        let click = |phase, buttons| {
+            UiEvent::Pointer(PointerEvent {
+                phase,
+                position,
+                button: Some(PointerButton::Primary),
+                buttons,
+                modifiers: Modifiers::default(),
+                properties: pointer_kind_properties(None, true, winit::event::PointerKind::Mouse),
+            })
+        };
+        app.dispatch_event(click(PointerPhase::Down, 1));
+        app.dispatch_event(click(PointerPhase::Up, 0));
         true
     }
 
@@ -378,32 +365,17 @@ impl ExtensionContext<'_> {
 
     /// Return a visible window's raw handle for a platform extension.
     pub fn window_handle(&self, window_key: WindowResourceKey) -> Option<RawWindowHandle> {
-        self.windows
-            .values()
-            .find(|app| app.window_key == window_key)?
-            .state
-            .as_ref()?
-            .window()
-            .window_handle()
-            .ok()
-            .map(|handle| handle.as_raw())
+        self.visible_shell(window_key)?.raw_window_handle().ok()
     }
 
     /// Return a visible window's physical-pixels-per-logical-pixel scale.
     pub fn window_scale_factor(&self, window_key: WindowResourceKey) -> Option<f64> {
-        self.windows
-            .values()
-            .find(|app| app.window_key == window_key)?
-            .state
-            .as_ref()
-            .map(|shell| shell.scale_factor())
+        self.visible_shell(window_key).map(Shell::scale_factor)
     }
 
     /// Return lifecycle state for a visible or surface-released window.
     pub fn window_lifecycle(&self, window_key: WindowResourceKey) -> Option<WindowLifecycle> {
-        self.windows
-            .values()
-            .find(|app| app.window_key == window_key)
+        self.visible_app(window_key)
             .or_else(|| self.hidden_windows.get(&window_key))
             .map(|app| app.lifecycle)
     }
@@ -414,49 +386,37 @@ impl ExtensionContext<'_> {
             let Some(shell) = app.state.as_mut() else {
                 return false;
             };
-            let capabilities = window_capabilities(
-                shell
-                    .window()
-                    .window_handle()
-                    .ok()
-                    .map(|handle| handle.as_raw()),
-            );
-            return match app.lifecycle.transition(WindowIntent::Show, capabilities) {
+            let capabilities = window_capabilities(shell.raw_window_handle().ok());
+            match app.lifecycle.transition(WindowIntent::Show, capabilities) {
                 Some(WindowEffect::SetVisible(true)) => {
                     app.skipped_present_deadline = None;
                     shell.invalidate_presentation();
                     shell.window().set_visible(true);
-                    shell.window().set_minimized(false);
-                    shell.window().focus_window();
-                    shell.window().request_redraw();
-                    true
                 }
-                None => {
-                    shell.window().set_minimized(false);
-                    shell.window().focus_window();
-                    shell.window().request_redraw();
-                    true
-                }
-                _ => false,
-            };
+                None => {}
+                _ => return false,
+            }
+            shell.window().set_minimized(false);
+            shell.window().focus_window();
+            shell.window().request_redraw();
+            return true;
         }
 
         let Some(mut app) = self.hidden_windows.remove(&window_key) else {
             return false;
         };
-        if app
-            .lifecycle
-            .transition(WindowIntent::Show, WindowCapabilities::default())
+        let mut lifecycle = app.lifecycle;
+        if lifecycle.transition(WindowIntent::Show, WindowCapabilities::default())
             != Some(WindowEffect::RecreateSurface)
         {
             self.hidden_windows.insert(window_key, app);
             return false;
         }
-        app.can_create_surfaces(self.event_loop);
-        let Some(window_id) = app.state.as_ref().map(|shell| shell.window().id()) else {
+        let Some(window_id) = app.ensure_surface(self.event_loop) else {
             self.hidden_windows.insert(window_key, app);
             return false;
         };
+        app.lifecycle = lifecycle;
         self.windows.insert(window_id, app);
         true
     }
@@ -474,31 +434,20 @@ impl ExtensionContext<'_> {
         window_key: WindowResourceKey,
         override_capabilities: Option<WindowCapabilities>,
     ) -> bool {
-        let Some(window_id) = self
-            .windows
-            .iter()
-            .find_map(|(window_id, app)| (app.window_key == window_key).then_some(*window_id))
-        else {
+        let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) else {
             return false;
         };
-        let Some(handle) = self
-            .windows
-            .get(&window_id)
-            .and_then(|app| app.state.as_ref())
-            .and_then(|shell| shell.window().window_handle().ok())
-            .map(|handle| handle.as_raw())
-        else {
+        let Some(shell) = app.state.as_mut() else {
             return false;
         };
-
+        let Ok(handle) = shell.raw_window_handle() else {
+            return false;
+        };
         let capabilities =
             override_capabilities.unwrap_or_else(|| window_capabilities(Some(handle)));
-        let effect = self
-            .windows
-            .get_mut(&window_id)
-            .and_then(|app| app.lifecycle.transition(WindowIntent::Hide, capabilities));
-        match effect {
+        match app.lifecycle.transition(WindowIntent::Hide, capabilities) {
             Some(WindowEffect::ReleaseSurface) => {
+                let window_id = shell.window().id();
                 let Some(mut app) = self.windows.remove(&window_id) else {
                     return false;
                 };
@@ -507,20 +456,15 @@ impl ExtensionContext<'_> {
                 true
             }
             Some(WindowEffect::SetVisible(false)) => {
-                self.windows.get_mut(&window_id).is_some_and(|app| {
-                    let Some(shell) = app.state.as_mut() else {
-                        return false;
-                    };
-                    if let Some(views) = &mut app.embedded_views {
-                        views.hide();
-                        if views.sync_tab_stops(app.source.as_mut()) {
-                            shell.publish_semantics(app.source.semantic_snapshot());
-                        }
+                if let Some(views) = &mut app.embedded_views {
+                    views.hide();
+                    if views.sync_tab_stops(app.source.as_mut()) {
+                        shell.publish_semantics(app.source.semantic_snapshot());
                     }
-                    shell.prepare_hide();
-                    shell.window().set_visible(false);
-                    true
-                })
+                }
+                shell.prepare_hide();
+                shell.window().set_visible(false);
+                true
             }
             None => true,
             _ => false,

@@ -13,13 +13,7 @@ pub(super) fn storage(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Mot
     let recovered = smooth((progress - 0.8) * 5.) * 3.8;
     let amount = 74.2 - recovered;
     if phase.is_none() && current.is_some_and(|p| p < 1.) {
-        if cx.display_preferences().reduce_motion {
-            if let Some(start) = *started {
-                cx.request_rebuild_at(start + Duration::from_millis(1400));
-            }
-        } else {
-            cx.request_animation_frame();
-        }
+        continue_progress(cx, *started, Duration::from_millis(1400));
     }
     row().align(Align::Baseline).gap(6.).show(cx, |cx| {
         text_fmt(format_args!("{amount:.1}"))
@@ -28,10 +22,7 @@ pub(super) fn storage(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Mot
             .weight(650)
             .color(frame.look.ink)
             .show(cx);
-        text("GB of 128")
-            .font_size(13.)
-            .color(frame.look.muted)
-            .show(cx);
+        caption("GB of 128", frame.look).show(cx);
     });
     let portions = [
         ("Images", 31.4, frame.look.accent),
@@ -142,13 +133,7 @@ pub(super) fn plan(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionStat
     let busy = (0. ..0.9).contains(&phase);
     let confirmed = phase >= 0.9 && (phase < 1.8 || frame.time.is_none());
     if busy && frame.time.is_none() {
-        if cx.display_preferences().reduce_motion {
-            if let Some(start) = *started {
-                cx.request_rebuild_at(start + Duration::from_millis(900));
-            }
-        } else {
-            cx.request_animation_frame();
-        }
+        continue_progress(cx, *started, Duration::from_millis(900));
     }
     let mut selected = frame
         .time
@@ -188,14 +173,9 @@ pub(super) fn plan(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionStat
             .show(cx);
     });
     column().gap(5.).show(cx, |cx| {
-        text("✓  Shared workspaces")
-            .font_size(13.)
-            .color(frame.look.muted)
-            .show(cx);
-        text("✓  Private builds")
-            .font_size(13.)
-            .color(frame.look.muted)
-            .show(cx);
+        for label in ["✓  Shared workspaces", "✓  Private builds"] {
+            caption(label, frame.look).show(cx);
+        }
     });
     let size = cx
         .animate_to(if busy { 36. } else { 150. }, Animation::SNAPPY)
@@ -205,17 +185,14 @@ pub(super) fn plan(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionStat
     } else {
         "Select Studio"
     };
-    if button_base(name)
+    if capsule_button(name, 36.)
         .width(size)
-        .height(36.)
-        .radius(18.)
         .clip(true)
         .background(if confirmed {
             frame.look.accent
         } else {
             frame.look.ink
         })
-        .align(Align::Center)
         .justify(Justify::Center)
         .disabled(busy || confirmed)
         .show_children(cx, |cx| {
@@ -271,20 +248,7 @@ pub(super) fn activity(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut Motion
                         frame.look.coral,
                         Color::Literal(0x587492),
                     ][(i + cycle) % 3];
-                    column()
-                        .width(27.)
-                        .height(27.)
-                        .radius(13.5)
-                        .background(color)
-                        .align(Align::Center)
-                        .justify(Justify::Center)
-                        .show(cx, |cx| {
-                            text(initial)
-                                .font_size(12.)
-                                .weight(700)
-                                .color(Color::Literal(0xffffff))
-                                .show(cx);
-                        });
+                    initials(cx, initial, color, 27.);
                     column().show(cx, |cx| {
                         text(name)
                             .font_size(13.)

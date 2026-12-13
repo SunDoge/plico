@@ -35,30 +35,22 @@ Key-up and synthetic focus-recovery events never trigger `Shortcut`.
 
 Native, WASM and scripted fallback input uses the same `KeyEvent` route.
 
-## Optional action map and explicit scopes
+## Shortcuts scoped to a container
 
-For larger applications, create a `ShortcutMap<Action>` once (for example in a
-serde-skipped field with a default initializer):
+Declare shortcuts once inside the container's children. The nearest matching
+ancestor of the focused control receives the activation after the control has
+had a chance to handle input.
 
 ```rust
-use plico::{Shortcut, ShortcutMap};
-#[derive(Clone, Copy)]
-enum Action { OpenPalette, SearchEditor }
-let mut keys = ShortcutMap::default();
-keys.register("window", Shortcut::primary("k"), Action::OpenPalette)?;
-keys.register("editor", Shortcut::primary("k"), Action::SearchEditor)?;
-// In on_key_event, supply active scopes from inner to outer:
-if let Some(action) = keys.resolve(event, &["editor", "window"]) {
-    // Match the action and mutate ordinary application state.
+use plico::Shortcut;
+
+const SEARCH: &[Shortcut] = &[Shortcut::primary("k")];
+if ui.scoped_shortcuts(SEARCH).is_some() {
+    open_editor_search();
 }
 ```
 
-The map stores action values, not callbacks or state captures. Duplicate bindings
-in the same scope return `ShortcutConflict` (a Snafu error); another scope may
-intentionally shadow them. Scope order is explicit application state, not a
-second focus tree. Logical and physical bindings may overlap; if both match,
-registration order breaks the tie within a scope. Register only scopes that are
-currently active. No per-frame registration or allocation is required to resolve.
+Window-wide shortcuts can still use `on_unhandled_key`.
 
 ## Routing and static hosts
 
@@ -78,9 +70,7 @@ The Rust testing protocol supports `Command::KeyEvent { event }` alongside the
 existing simple `Command::Key`. Tests can send real combinations without OS
 coordinates or a window.
 
-System-wide hotkeys are a separate optional [host service](global-hotkeys.md).
-This window-local API does not update native menu accelerators,
-implement multi-stroke chords, or automatically derive active scopes from widgets.
+Use the optional [global hotkey service](global-hotkeys.md) for system-wide bindings.
 
 `Router::handle_key_event` implements the usual history bindings after controls
 decline them: mouse Back/Forward, Command+[ / Command+] on macOS, and Alt+Left /

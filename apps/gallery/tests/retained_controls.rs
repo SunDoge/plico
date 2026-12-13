@@ -1,14 +1,13 @@
 //! Retained frame and input-geometry contracts for the interactive Controls page.
 
+mod support;
+use support::{node as named, pointer_events};
+
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{
-    FrameSource, PointerButton, PointerPhase, SemanticAction, SemanticNode, SemanticRole,
-};
+use plico_renderer::{FrameSource, PointerButton, PointerPhase, SemanticAction, SemanticRole};
 
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
 use plico_tree::{Size, TreeTester};
 
 type Driver = TreeTester<RetainedGallery>;
@@ -18,13 +17,6 @@ fn controls(width: f32, large: bool) -> Driver {
     gallery.shell.navigation.go(Page::Controls);
     gallery.shell.large = large;
     TreeTester::with_viewport(gallery, Size::new(width, 780.))
-}
-
-fn named(ui: &Driver, role: SemanticRole, label: &str) -> SemanticNode {
-    ui.semantics()
-        .node_by_role(role, label, None)
-        .unwrap()
-        .clone()
 }
 
 #[test]

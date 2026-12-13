@@ -39,9 +39,7 @@ pub fn node_editor(
             canvas(edge_paths(graph, state), paint_edges).absolute(0., 0.)
                 .size(options.surface_size[0], options.surface_size[1]).clip(true).show(ui);
             for node in &graph.nodes {
-                ui.keyed(node.id.0, |ui| {
-                    canvas_node(ui, graph, state, node, &mut edits)
-                });
+                canvas_node(ui, graph, state, node, &mut edits);
             }
             edits.toolbar = toolbar(ui, state);
             if state.connecting.is_some() {
@@ -76,7 +74,7 @@ fn canvas_node(
     let rows = node.inputs.len().max(node.outputs.len());
     let height = node.size[1].max(66. + rows as f32 * 28.) * zoom;
     let selected = state.selected.contains(&node.id);
-    column().absolute(x, y).size(width, height).radius(14.).background(Color::Panel).border(
+    column().key(node.id.0).absolute(x, y).size(width, height).radius(14.).background(Color::Panel).border(
         if selected { 2. } else { 1. },
         if selected { Color::Accent } else { Color::Border },
     ).elevation(if selected { Elevation::CONTROL } else { Elevation::SUBTLE }).show(ui, |ui| {
@@ -93,40 +91,35 @@ fn canvas_node(
         if header.clicked {
             edits.selected = Some(node.id);
         }
-        for (output, ports) in [(false, &node.inputs), (true, &node.outputs)] {
-            for (index, port) in ports.iter().enumerate() {
-                ui.keyed(port.id.0, |ui| {
-                    let endpoint = Endpoint {
-                        node: node.id,
-                        port: port.id,
-                    };
-                    let highlit = if output {
-                        state.connecting == Some(endpoint)
-                    } else {
-                        state.connecting.is_some_and(|from| compatible_input(graph, from, endpoint))
-                    };
-                    let y = (48. + index as f32 * 28.) * zoom;
-                    let x = if output { width - 12. * zoom } else { -6. * zoom };
-                    let dir = if output { "Output" } else { "Input" };
-                    if button_base(format!("{dir} {}: {}", node.title, port.label)).absolute(x, y)
-                        .size(18. * zoom, 18. * zoom).padding(0.).radius(9. * zoom)
-                        .background(if highlit { Color::Success } else { Color::Accent }).show_children(ui, |_| {})
-                        .clicked()
-                    {
-                        edits.port = Some((endpoint, output));
-                    }
-                    let label_x = if output {
-                        width - (18. + port.label.len() as f32 * 7.) * zoom
-                    } else {
-                        18. * zoom
-                    };
-                    row().absolute(label_x, y - 1.).show(ui, |ui| {
-                        text(&port.label).font_size((12. * zoom).clamp(10., 16.)).color(Color::Muted).show(ui);
-                    });
-                });
-            }
-        }
     });
+    // Ports straddle the card boundary, so the canvas owns their full hit area.
+    for (output, ports) in [(false, &node.inputs), (true, &node.outputs)] {
+        for (index, port) in ports.iter().enumerate() {
+            let endpoint = Endpoint {
+                node: node.id,
+                port: port.id,
+            };
+            let highlit = if output {
+                state.connecting == Some(endpoint)
+            } else {
+                state.connecting.is_some_and(|from| compatible_input(graph, from, endpoint))
+            };
+            let radius = 9. * zoom;
+            let top = y + super::port_offset_y(index) * zoom - radius;
+            let left = x + if output { width - radius } else { -radius };
+            let dir = if output { "Output" } else { "Input" };
+            if button_base(format!("{dir} {}: {}", node.title, port.label)).key(("port", node.id.0, port.id.0))
+                .absolute(left, top).size(radius * 2., radius * 2.).padding(0.).radius(radius)
+                .background(if highlit { Color::Success } else { Color::Accent }).show_children(ui, |_| {}).clicked()
+            {
+                edits.port = Some((endpoint, output));
+            }
+            let label_x = x + if output { width - (18. + port.label.len() as f32 * 7.) * zoom } else { 18. * zoom };
+            row().key(("port label", node.id.0, port.id.0)).absolute(label_x, top - 1.).show(ui, |ui| {
+                text(&port.label).font_size((12. * zoom).clamp(10., 16.)).color(Color::Muted).show(ui);
+            });
+        }
+    }
 }
 
 #[rustfmt::skip]
@@ -134,13 +127,17 @@ fn toolbar(ui: &mut Ui<'_>, state: &EditorState) -> Option<Toolbar> {
     row().absolute_right(12., 12.).padding(4.).gap(4.).radius(12.).background(Color::Panel)
         .elevation(Elevation::CONTROL).show(ui, |ui| {
             let mut action = None;
-            if button("−").aria_label("Zoom out").ghost().width(32.).padding(0.).font_size(18.).show(ui).clicked() {
+            if button("−").aria_label("Zoom out").ghost().width(32.).padding_x(4.).padding_y(6.).font_size(18.).show(ui)
+                .clicked()
+            {
                 action = Some(Toolbar::Zoom(-0.1));
             }
             row().width(44.).align(Align::Center).show(ui, |ui| {
                 text_fmt(format_args!("{:.0}%", state.zoom * 100.)).font_size(12.).show(ui);
             });
-            if button("+").aria_label("Zoom in").ghost().width(32.).padding(0.).font_size(18.).show(ui).clicked() {
+            if button("+").aria_label("Zoom in").ghost().width(32.).padding_x(4.).padding_y(6.).font_size(18.).show(ui)
+                .clicked()
+            {
                 action = Some(Toolbar::Zoom(0.1));
             }
             if button("Reset").ghost().show(ui).clicked() {

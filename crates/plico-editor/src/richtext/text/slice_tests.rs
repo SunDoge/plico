@@ -122,12 +122,8 @@ fn reading_ranges_matches_attributed_slices_across_runs_and_separators() {
 }
 
 #[test]
-#[ignore = "manual CPU benchmark for retaining attributed selections"]
-fn profile_richtext_attributed_slice() {
-    use std::{hint::black_box, time::Instant};
-
-    let paragraphs = 8_192;
-    let text = Text::from_paragraphs((0..paragraphs).map(|i| Paragraph {
+fn large_attributed_slices_match_copies_and_reuse_interior_paragraphs() {
+    let text = Text::from_paragraphs((0..8_192).map(|i| Paragraph {
         runs: vec![Run::new(
             "café 日本語 🙂 ".repeat(6),
             Attributes {
@@ -137,69 +133,27 @@ fn profile_richtext_attributed_slice() {
         )],
         ..Default::default()
     }));
-    let mut times = [Vec::with_capacity(60), Vec::with_capacity(60)];
-    for step in 0..72 {
-        let first = 14 + step * 39;
+    for first in [14, 14 + 39 * 31, 14 + 39 * 71] {
         let range = text.leaf_at(first).0 + 5..text.leaf_at(first + 4_095).0 + 52;
-        let mut results = [Text::default(), Text::default()];
-        for path in [step % 2, 1 - step % 2] {
-            let start = Instant::now();
-            results[path] = black_box(if path == 0 {
-                copy_slice(&text, range.clone())
-            } else {
-                text.slice(range.clone())
-            });
-            if step >= 12 {
-                times[path].push(start.elapsed());
-            }
-        }
-        assert_eq!(results[0], results[1]);
+        let slice = text.slice(range.clone());
+        assert_eq!(slice, copy_slice(&text, range));
         assert!(Arc::ptr_eq(
-            results[1].leaf_at(100).1,
+            slice.leaf_at(100).1,
             text.leaf_at(first + 100).1
         ));
-    }
-    for (label, samples) in ["copy", "retain"].into_iter().zip(&mut times) {
-        samples.sort_unstable();
-        eprintln!("{label}: p50 {:?} p95 {:?}", samples[30], samples[57]);
     }
 }
 
 #[test]
-#[ignore = "manual CPU benchmark for reading small ranges in a long rich-text paragraph"]
-fn profile_richtext_range_reads() {
-    use std::{hint::black_box, time::Instant};
-
+fn small_ranges_in_a_large_mixed_paragraph_match_attributed_slices() {
     let text = Text::new("Plico café עברית العربية 漢字 🙂 e\u{301}𐐷 ".repeat(4_000));
-    let mut times = [Vec::with_capacity(80), Vec::with_capacity(80)];
     for step in 0..90 {
         let caret = text.len() / 2 + step * 593;
-        let ranges = [caret.saturating_sub(1024)..caret, caret..caret + 1024];
-        let mut results = [
-            [String::new(), String::new()],
-            [String::new(), String::new()],
-        ];
-        for path in [step % 2, 1 - step % 2] {
-            let start = Instant::now();
-            for (result, range) in results[path].iter_mut().zip(&ranges) {
-                *result = black_box(if path == 0 {
-                    copy_slice(&text, range.clone()).to_string()
-                } else {
-                    text.text_in(range.clone())
-                });
-            }
-            let elapsed = start.elapsed();
-            if step >= 10 {
-                times[path].push(elapsed);
-            }
+        for range in [caret.saturating_sub(1024)..caret, caret..caret + 1024] {
+            assert_eq!(
+                text.text_in(range.clone()),
+                copy_slice(&text, range).to_string()
+            );
         }
-        assert_eq!(results[0], results[1]);
-    }
-    for (label, samples) in ["attributed slice", "direct range"]
-        .into_iter()
-        .zip(&mut times)
-    {
-        samples.sort_unstable();
-        eprintln!("{label}: p50 {:?} p95 {:?}", samples[40], samples[76]);
     }
 }

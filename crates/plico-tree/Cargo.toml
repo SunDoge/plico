@@ -11,8 +11,9 @@ parley.workspace = true
 peniko.workspace = true
 plico = { workspace = true, features = ["taffy"] }
 plico-macros = { path = "../plico-macros" }
-plico-motion.workspace = true
 plico-renderer.workspace = true
+rmp-serde.workspace = true
+snafu.workspace = true
 rustc-hash = "2"
 serde.workspace = true
 taffy.workspace = true
@@ -21,6 +22,3 @@ web-time = "1.1"
 
 [features]
 profiling = ["dep:tracing", "plico-renderer/profiling"]
-
-[dev-dependencies]
-plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"] }

@@ -9,6 +9,8 @@ Pango/Cairo。本实验只回答 Cosmic Text 是否足以替代 Pango，probe �
 
 ## 运行
 
+下列命令对应 [保留实验的历史版本](https://github.com/SunDoge/plico/tree/7d578f9c)。
+
 ```sh
 cargo build --release -p plico-native \
   --example cosmic_pango_probe --features linux-text

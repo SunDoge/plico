@@ -542,10 +542,7 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
             widget.services_installed = false;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         if widget.aria_label != self.aria_label {
             widget.aria_label = self.aria_label;
             dirty |= DirtyFlags::ACCESS;

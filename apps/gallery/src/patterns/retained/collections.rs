@@ -24,20 +24,9 @@ pub(super) fn show(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) 
     }).show(ui);
     panel(Some("Outline table"), None, |ui| {
         let columns = [
-            TableColumnSpec {
-                frozen: true,
-                width: 176.,
-                ..TableColumnSpec::new("project", "Project")
-            },
-            TableColumnSpec {
-                width: 106.,
-                ..TableColumnSpec::new("kind", "Kind")
-            },
-            TableColumnSpec {
-                width: 104.,
-                align: Justify::End,
-                ..TableColumnSpec::new("bytes", "Size")
-            },
+            TableColumnSpec::new("Project").width(176.),
+            TableColumnSpec::new("Kind").width(106.),
+            TableColumnSpec::new("Size").width(104.),
         ];
         outline_table().height(184.).aria_label("Project outline table").generation(1).rows(
             ui,
@@ -150,43 +139,20 @@ fn move_before<T: Copy + Eq>(order: &mut Vec<T>, source: T, target: T) {
 
 #[rustfmt::skip]
 fn builds(ui: &mut Ui<'_>, state: &mut Patterns) {
-    segmented(&mut state.build_interaction, &["Select cells", "Reorder rows", "Drag rows"]).show(ui);
+    segmented(&mut state.build_interaction, &["Select rows", "Reorder rows", "Drag rows"]).show(ui);
     let reorder = state.build_interaction == 1;
     let external = state.build_interaction == 2;
     let columns = [
-        TableColumnSpec {
-            sortable: !reorder,
-            frozen: true,
-            width: 136.,
-            min_width: 120.,
-            ..TableColumnSpec::new("project", "Project")
-        },
-        TableColumnSpec {
-            sortable: !reorder,
-            width: 112.,
-            min_width: 72.,
-            align: Justify::End,
-            ..TableColumnSpec::new("time", "Build time")
-        },
-        TableColumnSpec {
-            width: 98.,
-            ..TableColumnSpec::new("status", "Status")
-        },
+        TableColumnSpec::new("Project").width(136.),
+        TableColumnSpec::new("Build time").width(112.),
+        TableColumnSpec::new("Status").width(98.),
     ];
     let names = state.build_names.clone();
     let name = |id| project_name(&names, id);
     let time = |id| 180 + (id * 37) % 900;
     let mut order = state.build_order.clone();
     if !reorder {
-        order.sort_by(|&a, &b| {
-            for sort in &state.build_table.sort {
-                let result = if sort.column == "time" { time(a).cmp(&time(b)) } else { name(a).cmp(&name(b)) };
-                if !result.is_eq() {
-                    return if sort.descending { result.reverse() } else { result };
-                }
-            }
-            a.cmp(&b)
-        });
+        order.sort_unstable();
     }
     let rows: Rc<[Option<u64>]> = order.chunks(12)
         .flat_map(|group| std::iter::once(None).chain(group.iter().copied().map(Some))).collect();
@@ -194,8 +160,8 @@ fn builds(ui: &mut Ui<'_>, state: &mut Patterns) {
     let mut moved = None;
     drag_drop_scope::<u64, _>(ui, |ui| {
         column().width_full().gap(8.).show(ui, |ui| {
-            data_table().height(196.).cell_select(!reorder && !external).aria_label("Recent builds")
-                .section_headers(move |index| headers[index].is_none()).rows(
+            data_table().height(196.).aria_label("Recent builds").section_headers(move |index| headers[index].is_none())
+                .rows(
                 ui,
                 &mut state.build_table,
                 &columns,

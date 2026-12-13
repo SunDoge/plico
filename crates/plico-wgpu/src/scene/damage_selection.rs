@@ -156,21 +156,16 @@ mod tests {
     use kurbo::Affine;
     use peniko::{Color, Fill};
     use plico_renderer::Scene;
-    use std::{hint::black_box, time::Instant};
 
     #[test]
-    #[ignore = "manual CPU damage selection benchmark; requires a wgpu adapter to prepare"]
-    fn profile_retained_damage_blocks() {
-        profile_damage_blocks(false);
+    #[ignore = "requires a working wgpu adapter"]
+    fn damage_blocks_match_scan_for_shared_and_mixed_clips() {
+        for mixed_clips in [false, true] {
+            check_damage_blocks(mixed_clips);
+        }
     }
 
-    #[test]
-    #[ignore = "manual CPU damage-block construction benchmark; requires a wgpu adapter"]
-    fn profile_retained_mixed_damage_blocks() {
-        profile_damage_blocks(true);
-    }
-
-    fn profile_damage_blocks(mixed_clips: bool) {
+    fn check_damage_blocks(mixed_clips: bool) {
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let mut scene = Scene::new();
         scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 2048., 4096.));
@@ -196,95 +191,38 @@ mod tests {
         }
         scene.pop_layer();
         let prepared = renderer.prepare_scene(&scene, [2048, 4096]).unwrap();
-        let mut builds = [Vec::new(), Vec::new()];
         let blocks = prepared.build_damage_blocks();
         assert_eq!(blocks.len(), 512);
-        for round in 0..48 {
-            for offset in 0..2 {
-                let mode = (round % 2) ^ offset;
-                let started = Instant::now();
-                let result = if mode == 0 {
-                    prepared
-                        .draws
-                        .chunks(QUAD_BLOCK_LEN)
-                        .map(|draws| prepared.mixed_damage_bounds(Rect::ZERO, draws))
-                        .collect::<Box<[_]>>()
-                } else {
-                    prepared.build_damage_blocks()
-                };
-                builds[mode].push(started.elapsed());
-                for (current, baseline) in blocks.iter().zip(result.iter()) {
-                    match (current, baseline) {
-                        (Some(a), Some(b)) if !b.is_zero_area() => {
-                            assert!(a.union(*b) == *a);
-                        }
-                        (Some(_), None) => panic!("index omitted a painter-state command"),
-                        _ => {}
-                    }
-                }
-                black_box(result);
+        for (current, draws) in blocks.iter().zip(prepared.draws.chunks(QUAD_BLOCK_LEN)) {
+            let baseline = prepared.mixed_damage_bounds(Rect::ZERO, draws);
+            match (current, baseline) {
+                (Some(a), Some(b)) if !b.is_zero_area() => assert_eq!(a.union(b), *a),
+                (Some(_), None) => panic!("index omitted a painter-state command"),
+                _ => {}
             }
         }
-        builds
-            .iter_mut()
-            .for_each(|samples| samples.sort_unstable());
-        let mut samples = [Vec::new(), Vec::new()];
-        let mut selected = Vec::new();
+
         for frame in 0..256 {
-            let width = 72;
             let y = frame * 16;
-            let regions = [[65, y, width, 12], [1050, 4080 - y, width, 12]];
-            let mut counts = [0; 2];
-            for step in 0..2 {
-                let mode = (frame as usize % 2) ^ step;
-                selected.clear();
-                let started = Instant::now();
-                prepared.append_local_damage(
-                    0..prepared.draws.len(),
-                    (mode == 1).then_some(&blocks),
-                    black_box(&regions),
-                    &mut selected,
-                );
-                samples[mode].push(started.elapsed());
-                counts[mode] = black_box(selected.len());
-            }
-            assert_eq!(counts[0], counts[1]);
+            let regions = [[65, y, 72, 12], [1050, 4080 - y, 72, 12]];
+            let select = |index: Option<&[Option<Rect>]>| {
+                let mut draws = Vec::new();
+                prepared.append_local_damage(0..prepared.draws.len(), index, &regions, &mut draws);
+                draws.len()
+            };
+            assert_eq!(select(Some(&blocks)), select(None));
         }
-        samples
-            .iter_mut()
-            .for_each(|samples| samples.sort_unstable());
-        eprintln!(
-            "{} draws, index build p50 {:.3?} -> {:.3?} ({} bytes), scan p50={:.3?}; indexed p50={:.3?}",
-            prepared.draws.len(),
-            builds[0][24],
-            builds[1][24],
-            std::mem::size_of_val(blocks.as_ref()),
-            samples[0][128],
-            samples[1][128],
-        );
     }
 
     #[test]
-    #[ignore = "manual GPU frame benchmark; not a CI speed threshold"]
-    fn profile_retained_damage_submission() {
-        let size = [1280, 800];
-        let format = wgpu::TextureFormat::Rgba8Unorm;
+    #[ignore = "requires a working wgpu adapter"]
+    fn retained_damage_index_preserves_pixels_and_reuses_snapshot() {
+        let size = [336, 240];
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        let gpu = renderer.external_gpu_context();
-        eprintln!("adapter={:?}", renderer.adapter_info());
-        let output = crate::texture::create_2d(
-            &gpu.device,
-            Some("retained damage profile destination"),
-            crate::texture::extent_2d(size),
-            1,
-            format,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
-        );
-        let destination = output.create_view(&Default::default());
         let mut body = Scene::new();
-        body.push_clip_layer(Affine::IDENTITY, &Rect::new(8., 8., 1272., 792.));
-        for row in 0..120 {
-            for col in 0..256 {
+        body.push_clip_layer(Affine::IDENTITY, &Rect::new(8., 8., 328., 232.));
+        for row in 0..32 {
+            for col in 0..64 {
                 let x = f64::from(col) * 5.;
                 let y = f64::from(row) * 6.5;
                 body.fill(
@@ -297,10 +235,10 @@ mod tests {
             }
         }
         body.pop_layer();
-        let frames: Vec<_> = (0..48)
+        let frames: Vec<_> = (0..8)
             .map(|frame| {
                 let x = 44. + f64::from(frame) * 22.;
-                let y = 34. + f64::from(frame % 12) * 46.;
+                let y = 34. + f64::from(frame % 6) * 31.;
                 let mut scene = Scene::new();
                 scene.append_cached_scene(body.clone(), Affine::IDENTITY);
                 scene.fill(
@@ -315,12 +253,12 @@ mod tests {
             .collect();
         let first = renderer.prepare_scene(&frames[0], size).unwrap();
         let retained = first.replay_runs[0].scene.clone();
-        assert_eq!(retained.draws.len(), 30_720);
+        assert_eq!(retained.draws.len(), 2048);
 
         let mut oracle = pollster::block_on(Renderer::new()).unwrap();
         for indexed in [false, true] {
             renderer.invalidate_scene_damage();
-            for frame in &frames[..8] {
+            for frame in &frames {
                 retained.damage_visited.set(indexed);
                 let actual = renderer.render_scene(frame, size, [1.; 4], true).unwrap();
                 let expected = oracle.render_scene(frame, size, [1.; 4], false).unwrap();
@@ -329,46 +267,10 @@ mod tests {
         }
         assert!(retained.damage_blocks.get().is_some());
 
-        for indexed in [false, true, true, false] {
-            let (mut cpu, mut coverage) = (Vec::new(), Vec::new());
-            for _ in 0..3 {
-                renderer.invalidate_scene_damage();
-                for (i, frame) in frames.iter().enumerate() {
-                    // On the scan side emulate a snapshot being seen for the
-                    // first time, without changing the scene or GPU pipeline.
-                    retained.damage_visited.set(indexed);
-                    let start = Instant::now();
-                    assert!(
-                        renderer
-                            .render_scene_to_view(frame, size, [1.; 4], true, &destination, format)
-                            .unwrap()
-                    );
-                    let cpu_ms = start.elapsed().as_secs_f64() * 1000.;
-                    gpu.device
-                        .poll(wgpu::PollType::wait_indefinitely())
-                        .unwrap();
-                    if i != 0 {
-                        cpu.push(cpu_ms);
-                        coverage.push(renderer.scene_damage_coverage(size));
-                    }
-                }
-                let last = renderer
-                    .prepare_scene(frames.last().unwrap(), size)
-                    .unwrap();
-                assert!(std::rc::Rc::ptr_eq(&retained, &last.replay_runs[0].scene));
-                assert!(retained.damage_visited.get());
-            }
-            let p = |ms: &mut [f64], i| {
-                ms.sort_by(f64::total_cmp);
-                ms[ms.len() * i / 100]
-            };
-            eprintln!(
-                "indexed={indexed} n={} cpu_p50={:.3}ms cpu_p95={:.3}ms coverage_p50={:.3}%",
-                cpu.len(),
-                p(&mut cpu, 50),
-                p(&mut cpu, 95),
-                p(&mut coverage, 50) * 100.,
-            );
-        }
+        let last = renderer
+            .prepare_scene(frames.last().unwrap(), size)
+            .unwrap();
+        assert!(std::rc::Rc::ptr_eq(&retained, &last.replay_runs[0].scene));
+        assert!(retained.damage_visited.get());
     }
 }

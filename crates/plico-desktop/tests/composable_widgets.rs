@@ -70,7 +70,7 @@ fn clicking_an_svg_child_and_keyboard_activation_target_the_composite_parent() {
     let kurbo::Point { x, y } = transform * kurbo::Point::new(9., 9.);
     s.handle_event(pointer(PointerPhase::Down, x, y));
     s.handle_event(pointer(PointerPhase::Up, x, y));
-    s.build_frame(&mut tcx, 320, 200);
+    s.prepare_layout(&mut tcx, 320, 200).unwrap();
     assert_eq!(s.view().count, 1);
     let save = s
         .semantics()
@@ -79,7 +79,7 @@ fn clicking_an_svg_child_and_keyboard_activation_target_the_composite_parent() {
         .id;
     assert_eq!(s.semantics().focus, Some(save));
     s.handle_event(key("Enter"));
-    s.build_frame(&mut tcx, 320, 200);
+    s.prepare_layout(&mut tcx, 320, 200).unwrap();
     assert_eq!(s.view().count, 2);
     s.handle_event(key("Tab"));
     let bare = s
@@ -89,7 +89,7 @@ fn clicking_an_svg_child_and_keyboard_activation_target_the_composite_parent() {
         .id;
     assert_eq!(s.semantics().focus, Some(bare));
     s.update(|view| view.disabled = true);
-    s.build_frame(&mut tcx, 320, 200);
+    s.prepare_layout(&mut tcx, 320, 200).unwrap();
     assert!(!s.handle_semantic_action(SemanticAction::Click { target: save }));
     assert!(
         s.semantics()

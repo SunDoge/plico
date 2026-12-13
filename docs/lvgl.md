@@ -36,6 +36,7 @@ adapter 按子先父的顺序释放控件后程序退出，避免 LVGL 先删除
 
 `TreeAdapter` 将容器、滚动区、文本、按钮、SVG 和输入框映射为原生对象。超出支持范围的控件会返回错误。
 支持基本尺寸、百分比、间距、内边距、颜色、圆角、边框和禁用状态。使用原生 flex，排版细节不保证与 Taffy 相同。
+适配器只从 Tree 控件投影 LVGL 能使用的样式属性。更新时比较解析后的本机属性，只写入实际变化的值。
 
 - 普通 Rust 状态在按钮事件后改变，通过新的保留树重新声明。
 - LVGL callback 只通过弱引用队列提交带世代的 NodeId，不捕获应用状态或借用声明上下文。
@@ -62,7 +63,7 @@ xvfb-run -a python3 scripts/check-lvgl-sdl.py
 
 ## 未实现
 
-不映射全部 Style 字段；字体只选内置 16/24 两档，不承诺富文本、字体 fallback、Grid、
+字体只选内置 16/24 两档，不承诺富文本、字体 fallback、Grid、
 虚拟列表、shader、motion、IME、无障碍或热重载。没有新增通用 Backend trait，
 也不要求应用实现另一套 widget trait。Plico 仍持有自己的声明树，LVGL 持有原生对象树，
 本实验尚未测量双份树的内存与更新成本。

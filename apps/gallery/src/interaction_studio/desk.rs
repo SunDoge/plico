@@ -5,7 +5,9 @@ use std::time::Duration;
 use plico::{PinnedRect, SpringOptions};
 use plico_tree::{prelude::*, widgets::interaction::interaction_card};
 
-use super::{action, beat, visual::PHOTOS};
+use crate::demo_photos::PHOTO_LIBRARY;
+
+use super::{action, beat};
 
 pub(super) const DESK: Color = Color::Literal(0xeae8dc);
 const INK: Color = Color::Literal(0x38372f);
@@ -277,10 +279,10 @@ fn drop_stack(ui: &mut Ui<'_>, pose: StackPose) {
         }
         column().absolute(18., 16.).width(71.).height(94.).padding(5.).gap(3.).radius(4.).background(WHITE)
             .elevation(Elevation::SUBTLE).show(ui, |ui| {
-                image(PHOTOS[1].1).width_full().height(52.).fit(ImageFit::Cover).radius(1.).show(ui);
+                image(PHOTO_LIBRARY[1].1).width_full().height(52.).fit(ImageFit::Cover).radius(1.).show(ui);
                 row().width_full().height(25.).gap(3.).show(ui, |ui| {
-                    image(PHOTOS[2].1).width(0.).grow(1.).height_full().fit(ImageFit::Cover).show(ui);
-                    image(PHOTOS[3].1).width(0.).grow(1.).height_full().fit(ImageFit::Cover).show(ui);
+                    image(PHOTO_LIBRARY[2].1).width(0.).grow(1.).height_full().fit(ImageFit::Cover).show(ui);
+                    image(PHOTO_LIBRARY[3].1).width(0.).grow(1.).height_full().fit(ImageFit::Cover).show(ui);
                 });
             });
         if pose.badge > 0.005 {
@@ -316,7 +318,7 @@ fn paper(ui: &mut Ui<'_>, document: Option<usize>, width: f32, height: f32) {
                             let _ = ui;
                         });
                 } else {
-                    image(PHOTOS[i + 1].1).width_full().height(if height > 80. { 54. } else { 36. })
+                    image(PHOTO_LIBRARY[i + 1].1).width_full().height(if height > 80. { 54. } else { 36. })
                         .fit(ImageFit::Cover).radius(3.).show(ui);
                 }
             }

@@ -13,6 +13,7 @@ use plico_tree::{Size, TreeTester, prelude::*};
 
 struct SelectionView {
     diff: DiffState,
+    height: f32,
     changes: Vec<Option<DiffLineRange>>,
 }
 
@@ -20,7 +21,7 @@ impl TreeView for SelectionView {
     fn show(&mut self, ui: &mut Ui<'_>) {
         let response = column()
             .size_full()
-            .show(ui, |ui| diff_view(ui, &mut self.diff, 200.))
+            .show(ui, |ui| diff_view(ui, &mut self.diff, self.height))
             .inner;
         if response.selection_changed {
             self.changes.push(self.diff.selected_lines());
@@ -36,15 +37,28 @@ fn fixture(
     let mut diff = DiffState::new(DiffDocument::new(old.into(), new.into()));
     diff.layout = layout;
     diff.line_selection = true;
-    let mut ui = TreeTester::with_viewport(
-        SelectionView {
-            diff,
-            changes: Vec::new(),
-        },
-        Size::new(640., 320.),
-    );
+    let mut ui = selection_fixture(diff, 200., Size::new(640., 320.));
     settle(&mut ui);
     ui
+}
+
+fn selection_fixture(diff: DiffState, height: f32, viewport: Size) -> TreeTester<SelectionView> {
+    TreeTester::with_viewport(
+        SelectionView {
+            diff,
+            height,
+            changes: Vec::new(),
+        },
+        viewport,
+    )
+}
+
+fn large_unchanged_diff() -> TreeTester<SelectionView> {
+    let source: String = (1..=200).map(|n| format!("code({n});\n")).collect();
+    let mut diff = DiffState::new(DiffDocument::new(source.as_str(), source.as_str()));
+    diff.expand_unchanged = true;
+    diff.line_selection = true;
+    selection_fixture(diff, 160., Size::new(700., 500.))
 }
 
 fn gutter(ui: &TreeTester<SelectionView>, label: &str) -> Point {
@@ -60,18 +74,26 @@ fn settle(ui: &mut TreeTester<SelectionView>) {
     assert!(ui.settle_for(60, Duration::from_millis(16)));
 }
 
-fn pointer(ui: &mut TreeTester<SelectionView>, phase: PointerPhase, x: f64, y: f64) {
-    let button = (phase != PointerPhase::Move).then_some(PointerButton::Primary);
+fn send_pointer(
+    ui: &mut TreeTester<SelectionView>,
+    phase: PointerPhase,
+    position: Point,
+    modifiers: Modifiers,
+) {
     ui.source.dispatch(
         &mut ui.text,
         pointer_events::event(
             phase,
-            Point { x, y },
-            button,
+            position,
+            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
             u32::from(phase != PointerPhase::Up),
-            Modifiers::empty(),
+            modifiers,
         ),
     );
+}
+
+fn pointer(ui: &mut TreeTester<SelectionView>, phase: PointerPhase, x: f64, y: f64) {
+    send_pointer(ui, phase, Point { x, y }, Modifiers::empty());
     ui.frame();
 }
 
@@ -87,16 +109,7 @@ fn range(side: DiffSide, start: usize, end: usize) -> Option<DiffLineRange> {
 
 fn shift_down(ui: &mut TreeTester<SelectionView>, label: &str) {
     let position = gutter(ui, label);
-    ui.source.dispatch(
-        &mut ui.text,
-        pointer_events::event(
-            PointerPhase::Down,
-            position,
-            Some(PointerButton::Primary),
-            1,
-            Modifiers::SHIFT,
-        ),
-    );
+    send_pointer(ui, PointerPhase::Down, position, Modifiers::SHIFT);
     ui.frame();
 }
 
@@ -231,5 +244,58 @@ fn dragging_past_the_view_keeps_the_press_and_selects_through_virtualized_rows()
     assert_eq!((range.side, range.start), (DiffSide::New, 0));
     assert!(range.end >= 20, "{range:?}");
     pointer(&mut ui, PointerPhase::Up, start.x, 270.);
+    assert!(!ui.view().diff.dragging_lines());
+}
+
+#[test]
+fn split_gutter_drag_reverses_anchor_and_then_shift_extends_unchanged_lines() {
+    let mut ui = large_unchanged_diff();
+    let start = gutter(&ui, "Old line 3");
+    let across = gutter(&ui, "New line 6");
+    let back = gutter(&ui, "Old line 2");
+    pointer(&mut ui, PointerPhase::Down, start.x, start.y);
+    assert!(ui.view().diff.dragging_lines());
+    pointer(&mut ui, PointerPhase::Move, across.x, across.y);
+    assert_eq!(ui.view().diff.selected_lines(), range(DiffSide::Old, 2, 5));
+    pointer(&mut ui, PointerPhase::Move, back.x, back.y);
+    pointer(&mut ui, PointerPhase::Up, back.x, back.y);
+    assert!(!ui.view().diff.dragging_lines());
+    assert_eq!(ui.view().diff.selected_lines(), range(DiffSide::Old, 1, 2));
+
+    shift_down(&mut ui, "Old line 5");
+    let extend = gutter(&ui, "Old line 5");
+    send_pointer(&mut ui, PointerPhase::Up, extend, Modifiers::SHIFT);
+    ui.frame();
+    assert_eq!(ui.view().diff.selected_lines(), range(DiffSide::Old, 1, 4));
+}
+
+#[test]
+fn gutter_drag_scrolls_unchanged_lines_past_overscan_and_releases_capture() {
+    let mut ui = large_unchanged_diff();
+    let from = gutter(&ui, "New line 2");
+    pointer(&mut ui, PointerPhase::Down, from.x, from.y);
+    pointer(&mut ui, PointerPhase::Move, from.x, 270.);
+    ui.advance(Duration::from_millis(500));
+    let moved = ui.view().diff.selected_lines().unwrap();
+    assert_eq!((moved.side, moved.start), (DiffSide::New, 1));
+    assert!(moved.end > 15, "drag stopped at row {}", moved.end);
+    assert!(ui.view().diff.dragging_lines());
+
+    pointer(&mut ui, PointerPhase::Up, from.x, 270.);
+    let release = ui.view().diff.selected_lines();
+    assert!(!ui.view().diff.dragging_lines());
+    ui.advance(Duration::from_millis(200));
+    assert_eq!(ui.view().diff.selected_lines(), release);
+}
+
+#[test]
+fn gutter_keeps_both_endpoints_when_events_arrive_in_one_frame() {
+    let mut ui = large_unchanged_diff();
+    let start = gutter(&ui, "New line 2");
+    let end = gutter(&ui, "New line 6");
+    send_pointer(&mut ui, PointerPhase::Down, start, Modifiers::empty());
+    send_pointer(&mut ui, PointerPhase::Up, end, Modifiers::empty());
+    ui.frame();
+    assert_eq!(ui.view().diff.selected_lines(), range(DiffSide::New, 1, 5));
     assert!(!ui.view().diff.dragging_lines());
 }

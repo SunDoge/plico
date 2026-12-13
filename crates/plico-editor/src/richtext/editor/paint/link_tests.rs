@@ -102,49 +102,17 @@ fn indexed_link_hits_match_full_geometry_at_wrap_and_bidi_boundaries() {
 }
 
 #[test]
-#[ignore = "manual CPU benchmark for link hit testing"]
-fn profile_richtext_link_hit() {
-    use std::{hint::black_box, time::Instant};
-
+fn sparse_queries_match_full_link_hit_testing_in_a_dense_paragraph() {
     let mut text_context = TextContext::new();
     let text = document(8_192);
     let paragraph = shape(&mut text_context, &text, 0, 400., Theme::default());
     let count = paragraph.links.len();
     assert_eq!(count, 8_192);
-    let mut times = [Vec::with_capacity(120), Vec::with_capacity(120)];
-    let mut candidate_counts = Vec::with_capacity(120);
-    for step in 0..140 {
+    for step in [0, 19, 69, 139] {
         let rects = link_rects(&paragraph, count * (step + 1) / 141);
         let point = rects[rects.len() / 2].center();
-        let mut hits = [None; 2];
-        for path in [step % 2, 1 - step % 2] {
-            let start = Instant::now();
-            hits[path] = black_box(if path == 0 {
-                link_at_spans(&paragraph, &paragraph.links, black_box(point))
-            } else {
-                link_at_local(&paragraph, black_box(point))
-            });
-            let elapsed = start.elapsed();
-            if step >= 20 {
-                times[path].push(elapsed);
-            }
-        }
-        assert!(hits[0].is_some());
-        assert_eq!(hits[0], hits[1]);
-        if step >= 20 {
-            let candidates = paragraph.selection_lines.visible_spans(
-                &paragraph.layout,
-                &paragraph.links,
-                &(point.y..point.y),
-                |(range, _)| range,
-            );
-            candidate_counts.push(candidates.len());
-        }
-    }
-    candidate_counts.sort_unstable();
-    eprintln!("{count} links, median {} candidates", candidate_counts[60]);
-    for (label, samples) in ["full", "indexed"].into_iter().zip(&mut times) {
-        samples.sort_unstable();
-        eprintln!("{label}: p50 {:?} p95 {:?}", samples[60], samples[114]);
+        let expected = link_at_spans(&paragraph, &paragraph.links, point);
+        assert!(expected.is_some());
+        assert_eq!(link_at_local(&paragraph, point), expected);
     }
 }

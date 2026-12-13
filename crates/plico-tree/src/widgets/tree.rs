@@ -8,10 +8,12 @@ use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
 };
 
+use super::branch_disclosure::{Disclosure, Target};
+
 use crate::{
     AccessCx, Align, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, Justify, Key,
     LayoutCx, NodeId, PaintCx, Response, Size, Ui, Widget, WidgetSpec,
-    style::{BoxStyle, FlexDirection},
+    style::BoxStyle,
     widgets::{Button, ButtonWidget, button_base, column, icon, text},
 };
 
@@ -105,7 +107,6 @@ pub(crate) struct TreeWidget {
     state: Rc<RefCell<TreeState>>,
     style: BoxStyle,
     label: Option<String>,
-    taffy_layout: super::flex::TaffyLayout,
 }
 
 impl TreeWidget {
@@ -124,7 +125,7 @@ impl TreeWidget {
 }
 
 impl Widget for TreeWidget {
-    crate::widget::impl_taffy_box_style!(Column, taffy_layout);
+    crate::widget::impl_taffy_box_style!(Column, layout);
 
     crate::widget::impl_paint_children!(style);
 
@@ -152,7 +153,6 @@ impl WidgetSpec for TreeSpec {
                 state: Rc::clone(&state),
                 style: self.style,
                 label: self.label,
-                taffy_layout: super::flex::TaffyLayout::default(),
             },
             state,
         )
@@ -160,10 +160,7 @@ impl WidgetSpec for TreeSpec {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         if widget.label != self.label {
             widget.label = self.label;
             dirty |= DirtyFlags::ACCESS;
@@ -325,121 +322,6 @@ impl WidgetSpec for TreeItemSpec<'_> {
     }
 }
 
-struct DisclosureWidget {
-    label: String,
-    row_id: NodeId,
-    size: f32,
-    pressed: bool,
-    toggled: bool,
-    taffy_layout: super::flex::TaffyLayout,
-}
-
-impl Widget for DisclosureWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        BoxStyle {
-            width: crate::Length::Px(self.size),
-            height: crate::Length::Px(self.size),
-            shrink: 0.,
-            align: Some(Align::Center),
-            justify: Some(Justify::Center),
-            ..BoxStyle::default()
-        }
-        .to_taffy_flex(FlexDirection::Row)
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let root_style = self.taffy_style();
-        self.taffy_layout.run(root_style, cx, constraints)
-    }
-
-    crate::widget::impl_paint_children!();
-
-    fn focusable(&self) -> bool {
-        false
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
-
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        let UiEvent::Pointer(pointer) = event else {
-            return EventResult::IGNORED;
-        };
-        match pointer.phase {
-            PointerPhase::Down if pointer.button == Some(PointerButton::Primary) => {
-                self.pressed = true;
-                cx.focus_node(self.row_id);
-                let mut r = EventResult::HANDLED;
-                r.request_rebuild = true;
-                r
-            }
-            PointerPhase::Up if self.pressed && pointer.button == Some(PointerButton::Primary) => {
-                self.pressed = false;
-                cx.focus_node(self.row_id);
-                let mut r = EventResult::HANDLED;
-                if cx.rect().contains((pointer.position.x, pointer.position.y)) {
-                    self.toggled = true;
-                    r.request_rebuild = true;
-                }
-                r
-            }
-            PointerPhase::Cancel => {
-                self.pressed = false;
-                EventResult::IGNORED
-            }
-            _ => EventResult::IGNORED,
-        }
-    }
-
-    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Button;
-        node.label = Some(self.label.clone());
-    }
-
-    crate::impl_widget_any!();
-}
-
-struct DisclosureSpec {
-    label: &'static str,
-    row_id: NodeId,
-    size: f32,
-}
-
-impl WidgetSpec for DisclosureSpec {
-    type Widget = DisclosureWidget;
-    type Response = bool;
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            DisclosureWidget {
-                label: self.label.to_owned(),
-                row_id: self.row_id,
-                size: self.size,
-                pressed: false,
-                toggled: false,
-                taffy_layout: super::flex::TaffyLayout::default(),
-            },
-            false,
-        )
-    }
-
-    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        if widget.label != self.label {
-            self.label.clone_into(&mut widget.label);
-            dirty |= DirtyFlags::ACCESS;
-        }
-        widget.row_id = self.row_id;
-        if (widget.size - self.size).abs() > f32::EPSILON {
-            widget.size = self.size;
-            dirty |= DirtyFlags::LAYOUT;
-        }
-        let toggled = std::mem::take(&mut widget.toggled);
-        (dirty, toggled)
-    }
-}
-
 /// One row of a [`tree`]: a pointer disclosure arrow for branches, then a
 /// selectable label. Indentation belongs to the row so clicking it selects
 /// and focuses the item.
@@ -515,10 +397,11 @@ pub fn tree_item(
         if let Some(is_open) = is_open_initial {
             let arrow_label = if is_open { "Collapse" } else { "Expand" };
             let (_, toggled, ()) = ui.container(
-                DisclosureSpec {
+                Disclosure {
                     label: arrow_label,
-                    row_id,
+                    owner: row_id,
                     size: icon_size,
+                    target: Target::TreeRow,
                 },
                 |ui| {
                     let glyph = if is_open {

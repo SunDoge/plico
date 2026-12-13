@@ -1,6 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
-#[path = "../../../tests/support/key.rs"]
-mod key_events;
+use crate::key_events;
+use crate::render_fixture::render_on_white;
 #[path = "../../../tests/support/pointer.rs"]
 mod pointer_events;
 
@@ -36,9 +36,7 @@ fn render_pixels(renderer: &mut Renderer, test: &mut TreeTester<Demo>, scale: f6
         (f64::from(VIEWPORT.0) * scale) as u32,
         (f64::from(VIEWPORT.1) * scale) as u32,
     ];
-    renderer
-        .render_scene(&test.scene, size, [1.; 4], true)
-        .unwrap()
+    render_on_white(renderer, &test.scene, size, true)
 }
 
 #[test]

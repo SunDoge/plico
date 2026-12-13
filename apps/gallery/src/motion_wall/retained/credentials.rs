@@ -148,10 +148,7 @@ pub(super) fn search(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionSt
             }
         }
         if count == 0 && !lower.is_empty() {
-            text("No results")
-                .font_size(13.)
-                .color(frame.look.muted)
-                .show(cx);
+            caption("No results", frame.look).show(cx);
         }
     });
 }

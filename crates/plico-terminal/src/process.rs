@@ -15,11 +15,16 @@ pub(super) struct LaunchConfig {
 
 impl LaunchConfig {
     pub(super) fn default_shell() -> Self {
+        Self::new(None, Vec::new(), None)
+    }
+
+    pub(super) fn new(command: Option<String>, args: Vec<String>, cwd: Option<String>) -> Self {
+        let login_shell = command.is_none();
         Self {
-            command: default_shell_command(),
-            args: Vec::new(),
-            cwd: None,
-            login_shell: true,
+            command: command.unwrap_or_else(default_shell_command),
+            args,
+            cwd,
+            login_shell,
         }
     }
 }

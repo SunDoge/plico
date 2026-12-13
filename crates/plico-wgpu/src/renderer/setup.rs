@@ -182,8 +182,6 @@ impl Renderer {
             class_pipelines_pending: false,
             force_general: false,
             #[cfg(test)]
-            profile_no_batch_cull: false,
-            #[cfg(test)]
             profile_no_clip_skip: false,
             source: DEFAULT_MATERIAL.into(),
             target: None,
@@ -203,12 +201,11 @@ impl Renderer {
             backdrop_contexts: Vec::new(),
             context_charged: Vec::new(),
             compilations: usize::from(compiled_defaults),
-            #[cfg(all(target_os = "linux", feature = "system-text"))]
-            paragraphs: None,
-            #[cfg(all(target_os = "windows", feature = "system-text"))]
-            windows_paragraphs: None,
-            #[cfg(all(target_os = "macos", feature = "system-text"))]
-            macos_paragraphs: None,
+            #[cfg(all(
+                feature = "system-text",
+                any(target_os = "linux", target_os = "macos", target_os = "windows")
+            ))]
+            native_paragraphs: None,
             #[cfg(all(target_arch = "wasm32", feature = "web"))]
             web_paragraphs: None,
             prepared_cache: crate::scene::PreparedCache::default(),
@@ -220,7 +217,6 @@ impl Renderer {
                 tracker
             },
             scene_background: None,
-            scroll_reuse: Default::default(),
             path_masks: None,
             svgs: Default::default(),
             paths: Default::default(),

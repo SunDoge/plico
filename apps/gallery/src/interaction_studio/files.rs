@@ -322,5 +322,5 @@ fn spring_progress(elapsed: f32, velocity: f32) -> f32 {
         velocity,
         ..FOLD_SPRING
     }
-    .progress(Duration::from_secs_f32(elapsed.max(0.))) as f32
+    .progress(super::phase_time(elapsed)) as f32
 }

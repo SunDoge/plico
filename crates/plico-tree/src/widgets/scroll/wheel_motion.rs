@@ -42,7 +42,7 @@ impl ScrollWidget {
     }
 
     pub(super) fn queue_primary_wheel_target(&mut self, target: f32, now: Duration) {
-        self.queue_wheel_target(0, self.offset, target, now);
+        self.queue_wheel_target(0, self.primary.offset, target, now);
     }
 
     fn queue_wheel_target(&mut self, axis: usize, position: f32, target: f32, now: Duration) {
@@ -90,7 +90,7 @@ impl ScrollWidget {
         let Some(mut motion) = self.wheel_motion.take() else {
             return self.settle_snap(now, reduced);
         };
-        let offset = [self.offset, self.secondary_offset()];
+        let offset = [self.primary.offset, self.secondary_offset()];
         let sampled = std::array::from_fn(|axis| {
             let Some(glide) = &mut motion.axes[axis] else {
                 return offset[axis];

@@ -1,7 +1,7 @@
 //! Immutable image resources, separate from the glyph atlas and bounded by bytes.
 use crate::bindings;
 use crate::{Error, Quad, Result};
-use peniko::{Extend, ImageAlphaType, ImageData, ImageFormat, ImageQuality, WeakBlob};
+use peniko::{Blob, Extend, ImageAlphaType, ImageData, ImageFormat, ImageQuality, WeakBlob};
 use rustc_hash::{FxBuildHasher, FxHashSet};
 use std::{
     cell::OnceCell,
@@ -9,6 +9,16 @@ use std::{
     num::{NonZeroU64, NonZeroUsize},
     rc::Rc,
 };
+
+pub(crate) fn premultiplied_rgba([width, height]: [u32; 2], pixels: Vec<u8>) -> ImageData {
+    ImageData {
+        data: Blob::new(std::sync::Arc::new(pixels)),
+        format: ImageFormat::Rgba8,
+        alpha_type: ImageAlphaType::AlphaPremultiplied,
+        width,
+        height,
+    }
+}
 
 /// A physical-pixel textured quad. UVs are normalized source coordinates.
 pub struct ImageQuad {
@@ -494,11 +504,7 @@ impl ImageCache {
                 }
             }
         };
-        let size = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
+        let size = crate::texture::extent_2d([width, height]);
         // A mip extent is determined by its level. Count the allocation here
         // and derive extents on demand for the levels uploaded by the CPU.
         let (levels, texture_bytes) = if flags & MIP_CHAIN != 0 {
@@ -585,10 +591,8 @@ impl ImageCache {
             .entered();
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
                     mip_level: level,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
+                    ..texture.as_image_copy()
                 },
                 &pixels,
                 wgpu::TexelCopyBufferLayout {
@@ -609,9 +613,7 @@ impl ImageCache {
         // an equal-sized donor already made room for the new entry.
         let mut eviction = eviction.filter(|_| previous.is_none());
         while let Some(key) = eviction {
-            let evicted = self.entries.pop(&key).expect("cache eviction candidate");
-            self.bytes -= evicted.bytes;
-            self.bindings -= usize::from(evicted.primary.is_some()) + evicted.additional.len();
+            self.evict(&key);
             eviction = self.eviction_candidate(texture_bytes);
         }
         let mut entry = if let Some(mut previous) = previous {
@@ -645,6 +647,12 @@ impl ImageCache {
             "uploaded immutable texture"
         );
         Ok(binding)
+    }
+
+    fn evict(&mut self, key: &Key) {
+        let entry = self.entries.pop(key).expect("cache eviction candidate");
+        self.bytes -= entry.bytes;
+        self.bindings -= usize::from(entry.primary.is_some()) + entry.additional.len();
     }
 
     fn eviction_candidate(&self, additional_bytes: usize) -> Option<Key> {
@@ -718,10 +726,7 @@ impl ImageCache {
             })
             .collect();
         for key in stale {
-            if let Some(entry) = self.entries.pop(&key) {
-                self.bytes -= entry.bytes;
-                self.bindings -= usize::from(entry.primary.is_some()) + entry.additional.len();
-            }
+            self.evict(&key);
         }
     }
     pub fn clear(&mut self) {
@@ -981,11 +986,7 @@ mod mip_tests {
     fn mip_allocation_counts_odd_extents_and_drops_chains_over_budget() {
         let allocation = |width: u32, height: u32| {
             mip_chain_allocation(
-                wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
+                crate::texture::extent_2d([width, height]),
                 width as usize * height as usize * 4,
             )
         };
@@ -1078,43 +1079,6 @@ mod mip_tests {
                     area_reduce(&pixels, [width, height], target),
                     area_reduce_reference(&pixels, [width, height], target),
                     "{width}x{height}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    #[ignore = "manual CPU profile; run with --ignored --nocapture"]
-    fn profile_mip_area_cost() {
-        use std::{hint::black_box, time::Instant};
-        for size in [[4096, 3072], [4095, 3071]] {
-            let source: Vec<u8> = (0..size[0] * size[1] * 4)
-                .map(|i| (i % 251) as u8)
-                .collect();
-            for (name, reduce) in [
-                (
-                    "weighted",
-                    area_reduce_reference as fn(&[u8], [u32; 2], [u32; 2]) -> Vec<u8>,
-                ),
-                ("optimized", area_reduce),
-            ] {
-                let mut samples = Vec::new();
-                for _ in 0..7 {
-                    let start = Instant::now();
-                    let mut current = [size[0] / 2, size[1] / 2];
-                    let mut pixels = reduce(black_box(&source), size, current);
-                    while current != [1, 1] {
-                        let next = [(current[0] / 2).max(1), (current[1] / 2).max(1)];
-                        pixels = reduce(black_box(&pixels), current, next);
-                        current = next;
-                    }
-                    black_box(pixels);
-                    samples.push(start.elapsed());
-                }
-                samples.sort();
-                eprintln!(
-                    "{name}: {size:?} complete mip chain median={:?}, range={:?}..{:?}",
-                    samples[3], samples[0], samples[6]
                 );
             }
         }

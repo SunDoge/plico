@@ -3,7 +3,7 @@
 //! This is a Rust wire protocol, not a C ABI.
 
 /// Wire schema version for serialized effect requests and completions.
-pub const EFFECT_PROTOCOL_VERSION: u16 = 12;
+pub const EFFECT_PROTOCOL_VERSION: u16 = 13;
 
 /// Read text from the system clipboard.
 pub const CLIPBOARD_READ: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 1);
@@ -35,6 +35,8 @@ pub const WINDOW_SHOW: crate::effect::EffectOp = crate::effect::EffectOp::new(2,
 pub const WINDOW_SET_FULLSCREEN: crate::effect::EffectOp = crate::effect::EffectOp::new(2, 8);
 /// Enable or disable native window-manager decorations.
 pub const WINDOW_SET_DECORATIONS: crate::effect::EffectOp = crate::effect::EffectOp::new(2, 9);
+/// Change the stacking level of a native window.
+pub const WINDOW_SET_LEVEL: crate::effect::EffectOp = crate::effect::EffectOp::new(2, 10);
 /// Show a native context menu.
 pub const CONTEXT_MENU_SHOW: crate::effect::EffectOp = crate::effect::EffectOp::new(3, 1);
 /// Resolve platform application directories.

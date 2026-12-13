@@ -12,14 +12,11 @@ pub(super) fn release(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Mot
             Animation::SNAPPY,
         )
         .max(1.);
-    button_base("Hold to publish")
+    capsule_button("Hold to publish", 40.)
         .track_press()
         .width(width)
-        .height(40.)
-        .radius(20.)
         .clip(true)
         .background(frame.look.soft)
-        .align(Align::Center)
         .justify(Justify::Center)
         .show_children(cx, |cx| {
             let now = cx.now();
@@ -106,13 +103,7 @@ pub(super) fn status_island(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &m
         |p| (p * 4.).fract(),
     );
     if phase.is_none() && selected != 0 && within < 1. {
-        if cx.display_preferences().reduce_motion {
-            if let Some(start) = *started {
-                cx.request_rebuild_at(start + Duration::from_secs(2));
-            }
-        } else {
-            cx.request_animation_frame();
-        }
+        continue_progress(cx, *started, Duration::from_secs(2));
     }
     let w = cx
         .animate_to(
@@ -126,13 +117,10 @@ pub(super) fn status_island(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &m
         1.
     };
     let labels = ["Next status", "Uploading", "Focus timer", "Incoming call"];
-    if button_base(labels[selected])
+    if capsule_button(labels[selected], 37.)
         .width(w)
-        .height(37.)
-        .radius(18.5)
         .clip(true)
         .background(frame.look.soft)
-        .align(Align::Center)
         .justify(Justify::Center)
         .show_children(cx, |cx| {
             row()
@@ -178,7 +166,7 @@ pub(super) fn status_island(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &m
                         text("↗").font_size(16.).color(frame.look.accent).show(cx);
                     }
                     _ => {
-                        text("•••").font_size(13.).color(frame.look.muted).show(cx);
+                        caption("•••", frame.look).show(cx);
                     }
                 });
         })
@@ -197,42 +185,36 @@ pub(super) fn preview(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionS
     let p = cx
         .animate_to(f32::from(on), Animation::SNAPPY)
         .clamp(0., 1.);
-    if button_base(if on {
+    let label = if on {
         "Preview ready"
     } else {
         "Prepare preview"
-    })
-    .width(165. + 18. * p)
-    .height(42.)
-    .radius(21.)
-    .background(if on {
-        frame.look.accent
-    } else {
-        frame.look.ink
-    })
-    .hover_background(frame.look.accent)
-    .align(Align::Center)
-    .justify(Justify::Center)
-    .gap(9.)
-    .show_children(cx, |cx| {
-        text(if on {
-            "Preview ready"
+    };
+    if capsule_button(label, 42.)
+        .width(165. + 18. * p)
+        .background(if on {
+            frame.look.accent
         } else {
-            "Prepare preview"
+            frame.look.ink
         })
-        .font_size(14.)
-        .weight(650)
-        .color(frame.look.card)
-        .show(cx);
-        column().translate(6. * p, 0.).show(cx, |cx| {
-            text(if on { "✓" } else { "→" })
+        .hover_background(frame.look.accent)
+        .justify(Justify::Center)
+        .gap(9.)
+        .show_children(cx, |cx| {
+            text(label)
+                .font_size(14.)
+                .weight(650)
                 .color(frame.look.card)
-                .font_size(17.)
                 .show(cx);
-        });
-    })
-    .response
-    .clicked()
+            column().translate(6. * p, 0.).show(cx, |cx| {
+                text(if on { "✓" } else { "→" })
+                    .color(frame.look.card)
+                    .font_size(17.)
+                    .show(cx);
+            });
+        })
+        .response
+        .clicked()
     {
         update_state(cx, ready, !on);
     }

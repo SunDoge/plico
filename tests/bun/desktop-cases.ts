@@ -13,15 +13,15 @@ export const desktopCases: Selection[] = [
     targets: [{ test: "closed_loop" }, { test: "component" }, { test: "presentation" }, { test: "popup_motion" }, { test: "inputs" }, { test: "discrete_controls" }, { test: "menu" }, { test: "scroll" }, { test: "source_transaction" }],
   },
   {
-    title: "desktop SVG lifetimes, toggles, and retained frame rendering",
+    title: "desktop SVG lifetimes, toggles, and native surfaces",
     package: "plico-desktop",
-    targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }, { test: "retained_frame" }],
+    targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }, { test: "tree_capture" }, { test: "interactive_glass" }],
   },
   {
     title: "desktop Gallery host, navigation, sidebar motion, and hosted editor input and zoom",
     package: "gallery",
     directory: "apps",
-    targets: ["lib", { test: "sidebar" }, { test: "component_state" }, { test: "retained_controls" }, { test: "retained_effects" }, { test: "retained_liquid_showcase" }, { test: "theme_transition" }, { example: "code_editor" }, { example: "zoom" }],
+    targets: ["lib", { test: "sidebar" }, { test: "component_state" }, { test: "retained_controls" }, { test: "retained_frame" }, { test: "retained_effects" }, { test: "retained_liquid_showcase" }, { test: "theme_transition" }, { example: "code_editor" }, { example: "zoom" }],
   },
   {
     title: "desktop controller state and connection lifetimes",

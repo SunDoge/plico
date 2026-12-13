@@ -715,7 +715,6 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-example-icons",
- "plico-motion",
  "plico-renderer",
  "plico-shell",
  "plico-tree",
@@ -2571,30 +2570,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cosmic-text"
-version = "0.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
-dependencies = [
- "bitflags 2.13.2",
- "fontdb 0.23.0",
- "harfrust 0.5.2",
- "linebender_resource_handle",
- "log",
- "rangemap",
- "rustc-hash 2.1.3",
- "self_cell",
- "skrifa 0.40.0",
- "smol_str 0.3.7",
- "swash",
- "sys-locale",
- "unicode-bidi",
- "unicode-linebreak",
- "unicode-script",
- "unicode-segmentation",
-]
-
-[[package]]
 name = "countme"
 version = "3.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3638,15 +3613,6 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "font-types"
-version = "0.11.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b38ad915f6dadd993ced50848a8291a543bd41ca62bc10740d5e64e2ab4cfd7"
-dependencies = [
- "bytemuck",
-]
-
-[[package]]
-name = "font-types"
 version = "0.12.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d"
@@ -3698,7 +3664,7 @@ dependencies = [
  "linebender_resource_handle",
  "memmap2",
  "parlance",
- "read-fonts 0.41.0",
+ "read-fonts",
  "smallvec",
 ]
 
@@ -3716,7 +3682,7 @@ dependencies = [
  "objc2-core-text",
  "objc2-foundation 0.3.2",
  "parlance",
- "read-fonts 0.41.0",
+ "read-fonts",
  "roxmltree 0.21.2",
  "smallvec",
  "windows 0.62.2",
@@ -3940,6 +3906,7 @@ dependencies = [
  "directories",
  "fastrand",
  "image",
+ "kurbo",
  "peniko",
  "plico",
  "plico-audio",
@@ -3950,7 +3917,6 @@ dependencies = [
  "plico-game",
  "plico-i18n",
  "plico-markdown",
- "plico-motion",
  "plico-netimage",
  "plico-node-editor",
  "plico-permissionflow",
@@ -3965,6 +3931,7 @@ dependencies = [
  "serde_json",
  "snafu",
  "tracing",
+ "tracing-subscriber",
  "ureq",
  "usage-rs",
  "wgpu 31.0.1",
@@ -4456,6 +4423,8 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 [[package]]
 name = "global-hotkey"
 version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "adda8c76a5139df3bae0eb0413c2cd746f66594e0bb66231a4daa0be3172da70"
 dependencies = [
  "crossbeam-channel",
  "keyboard-types",
@@ -4903,19 +4872,6 @@ dependencies = [
 
 [[package]]
 name = "harfrust"
-version = "0.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9da2e5ae821f6e96664977bf974d6d6a2d6682f9ccee23e62ec1d134246845f9"
-dependencies = [
- "bitflags 2.13.2",
- "bytemuck",
- "core_maths",
- "read-fonts 0.37.0",
- "smallvec",
-]
-
-[[package]]
-name = "harfrust"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9"
@@ -4923,7 +4879,7 @@ dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
  "core_maths",
- "read-fonts 0.41.0",
+ "read-fonts",
  "smallvec",
 ]
 
@@ -7856,7 +7812,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "22d2ff88bd3f7d68d1d9b09c7e6209f9a8e8c05088295140a2bcf2e9b17038c5"
 dependencies = [
  "fontique 0.11.1",
- "harfrust 0.12.0",
+ "harfrust",
  "hashbrown 0.17.1",
  "icu_normalizer",
  "icu_properties",
@@ -7864,7 +7820,7 @@ dependencies = [
  "linebender_resource_handle",
  "parlance",
  "parley_data 0.11.1",
- "skrifa 0.44.0",
+ "skrifa",
 ]
 
 [[package]]
@@ -7914,7 +7870,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b74c0d373e462e504ad4436710a39f099e18e848e1ee711f70cd2dcd5a69b290"
 dependencies = [
  "fontique 0.12.0",
- "harfrust 0.12.0",
+ "harfrust",
  "hashbrown 0.17.1",
  "icu_locale_core",
  "icu_normalizer",
@@ -7924,7 +7880,7 @@ dependencies = [
  "parlance",
  "parley_data 0.12.0",
  "parley_emoji",
- "skrifa 0.44.0",
+ "skrifa",
 ]
 
 [[package]]
@@ -8136,10 +8092,8 @@ dependencies = [
  "portable-atomic",
  "regex-syntax",
  "rkyv",
- "rmp-serde",
  "serde",
  "serde_json",
- "slotmap",
  "snafu",
  "taffy 0.16.1",
  "unicode-bidi",
@@ -8223,7 +8177,6 @@ dependencies = [
 name = "plico-desktop"
 version = "0.8.1"
 dependencies = [
- "gallery",
  "image",
  "kurbo",
  "peniko",
@@ -8387,28 +8340,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "plico-motion"
-version = "0.8.1"
-dependencies = [
- "plico",
- "serde",
- "serde_json",
- "slotmap",
-]
-
-[[package]]
 name = "plico-native"
 version = "0.8.1"
 dependencies = [
  "ashpd",
- "bytemuck",
  "cairo-rs 0.22.9",
- "cosmic-text",
  "freetype-rs",
  "futures-util",
  "global-hotkey",
- "image",
- "kurbo",
  "lru 0.19.0",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -8417,17 +8356,15 @@ dependencies = [
  "objc2-core-text",
  "pango 0.22.9",
  "pangocairo",
- "peniko",
- "plico-renderer",
- "plico-shell",
  "serde_json",
  "snafu",
  "tempfile",
  "tokio",
  "unicode-bidi",
- "wgpu 31.0.1",
  "windows 0.62.2",
  "windows-core 0.62.2",
+ "x11rb 0.13.2",
+ "xkeysym",
  "yeslogic-fontconfig-sys",
 ]
 
@@ -8546,15 +8483,12 @@ dependencies = [
  "parley 0.12.0",
  "peniko",
  "plico",
- "plico-motion",
  "plico-platform",
  "png 0.18.1",
  "portable-atomic",
  "rustc-hash 2.1.3",
  "serde",
- "serde_json",
  "snafu",
- "taffy 0.16.1",
  "tracing",
  "unicode-bidi",
  "unicode-segmentation",
@@ -8619,10 +8553,9 @@ dependencies = [
  "rustix 1.1.5",
  "serde",
  "serde_json",
- "skrifa 0.44.0",
+ "skrifa",
  "slotmap",
  "snafu",
- "taffy 0.16.1",
  "tempfile",
  "tokio",
  "tracing",
@@ -8667,7 +8600,6 @@ dependencies = [
  "rio-graphics",
  "rio-vt",
  "rustc-hash 2.1.3",
- "serde_json",
  "teletypewriter",
  "tracing",
  "usage-rs",
@@ -8683,12 +8615,12 @@ dependencies = [
  "parley 0.12.0",
  "peniko",
  "plico",
- "plico-desktop",
  "plico-macros",
- "plico-motion",
  "plico-renderer",
+ "rmp-serde",
  "rustc-hash 2.1.3",
  "serde",
+ "snafu",
  "taffy 0.16.1",
  "tracing",
  "web-time",
@@ -9258,12 +9190,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
 
 [[package]]
-name = "rangemap"
-version = "1.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a611d15b50743feb4c76b7d03edcb0e64f399c26961e4efe6975bc398be6aa3d"
-
-[[package]]
 name = "ratatui"
 version = "0.30.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9349,24 +9275,13 @@ dependencies = [
 
 [[package]]
 name = "read-fonts"
-version = "0.37.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b634fabf032fab15307ffd272149b622260f55974d9fad689292a5d33df02e5"
-dependencies = [
- "bytemuck",
- "core_maths",
- "font-types 0.11.3",
-]
-
-[[package]]
-name = "read-fonts"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709"
 dependencies = [
  "bytemuck",
  "core_maths",
- "font-types 0.12.7",
+ "font-types",
  "once_cell",
 ]
 
@@ -10336,23 +10251,13 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "skrifa"
-version = "0.40.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7fbdfe3d2475fbd7ddd1f3e5cf8288a30eb3e5f95832829570cd88115a7434ac"
-dependencies = [
- "bytemuck",
- "read-fonts 0.37.0",
-]
-
-[[package]]
-name = "skrifa"
 version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
 dependencies = [
  "bytemuck",
  "core_maths",
- "read-fonts 0.41.0",
+ "read-fonts",
 ]
 
 [[package]]
@@ -10668,7 +10573,7 @@ version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c2499c2d826531388872b2268718aed907a39bd785ab0dcfe57fab26283f92e"
 dependencies = [
- "skrifa 0.44.0",
+ "skrifa",
  "yazi",
  "zeno",
 ]
@@ -11047,7 +10952,6 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-example-icons",
- "plico-renderer",
  "plico-terminal",
  "plico-tree",
  "serde_json",
@@ -11884,7 +11788,7 @@ dependencies = [
  "base64 0.23.1",
  "data-url",
  "fontdb 0.24.0",
- "harfrust 0.12.0",
+ "harfrust",
  "imagesize 0.15.0",
  "kurbo",
  "log",
@@ -11892,7 +11796,7 @@ dependencies = [
  "roxmltree 0.21.2",
  "simplecss",
  "siphasher",
- "skrifa 0.44.0",
+ "skrifa",
  "strict-num",
  "svgtypes",
  "tiny-skia-path 0.12.0",

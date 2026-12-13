@@ -1,9 +1,9 @@
 //! Immutable pages for batching raster images with padded tile boundaries.
 
-use crate::image::ImageQuad;
-use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+use crate::image::{ImageQuad, premultiplied_rgba};
+use peniko::{ImageAlphaType, ImageData, ImageFormat};
 use rustc_hash::FxHashMap;
-use std::{num::NonZeroUsize, sync::Arc};
+use std::num::NonZeroUsize;
 
 const WIDTH: u32 = 512;
 const MAX_HEIGHT: u32 = 512;
@@ -159,14 +159,10 @@ fn build_page(
             page_width as usize * 4,
         );
     }
-    let page = ImageData {
-        data: Blob::new(Arc::new(pixels)),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: page_width,
-        height,
-    };
-    Some(Page { image: page, slots })
+    Some(Page {
+        image: premultiplied_rgba([page_width, height], pixels),
+        slots,
+    })
 }
 
 fn copy_padded_rgba(image: &ImageData, target: &mut [u8], pitch: usize) {

@@ -1,9 +1,9 @@
 # 状态样式与动画权重实验
 
-这是 `crates/plico-desktop/examples/state_style.rs` 中的独立实验，未增加正式 API，
+这是历史版本 `7d578f9c` 中的独立实验，未增加正式 API，
 未复制 Glacex 代码，也未引入依赖。参考的是交互目标值与连续状态权重分离的设计。
 
-运行：
+在 [历史版本](https://github.com/SunDoge/plico/tree/7d578f9c) 运行下列命令。当前按钮状态动画由 [Tree 生产控件测试](../crates/plico-tree/tests/button_states.rs) 验证。
 
 ```sh
 cargo test --locked -p plico-desktop --example state_style

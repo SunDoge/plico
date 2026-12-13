@@ -44,9 +44,8 @@
 ## 帧构建与导出迁移
 
 - 宿主通过 `FrameSource::render_frame(scene, text, (width, height), scale)` 提交一帧。
-  体积较小的帧源可保留默认布局和绘制；运行时直接绘制留存场景。快照检查继续使用
-  `build_frame`、`try_build_frame`，预览脚本只提交布局时可用 `prepare_layout`。
-  对照探针可用 `Source::try_build_and_paint` 强制采样声明。
+  自定义帧源可用 `prepare_layout` 更新内部布局，再由 `paint_scene` 编码场景。
+  Tree 帧源直接绘制留存场景，预览脚本可以单独提交布局后再解析输入目标。
 - 原生控件从这次渲染调用接收 DPI。桌面和离屏路径复用这一契约。原生宿主遥测统一使用
   `frame/build.cpu`。移除了只供测试使用的独立 headless profiler。
 - 单帧用 `capture(source, CaptureOptions)`。连续捕获、预览和 recipe 共用 `CaptureSession`。
@@ -72,7 +71,6 @@
 
 - `View` 声明界面，`App` 提供应用生命周期，`HostView` 接收宿主能力，
   `FrameSource` 面向通用渲染宿主。窗口启动用对应的适配器组合这些接口。
-- `build_frame` 导出布局快照，`prepare_layout` 提交供事件与查询使用的布局，
-  `render_frame` 生成场景。按调用方需要的产物选择。
+- `prepare_layout` 提交供事件与查询使用的布局，`render_frame` 生成场景。
 - 普通文本编辑可在一次输入分发内完成读取后粘贴。终端等原生控件通过 effect 请求，
   在稍后的完成事件中读取原请求 ID。

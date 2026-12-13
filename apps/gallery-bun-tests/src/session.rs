@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
-use plico_renderer::testing::Error as TesterError;
+use plico_renderer::{SemanticNode, SemanticRole, SemanticSnapshot, testing::Error as TesterError};
 
 // N-API's u32 conversion truncates even an ordinary five-second JS interval.
 pub(crate) fn virtual_duration(ns: f64) -> Result<Duration> {
@@ -33,6 +33,15 @@ pub struct Target {
 impl Target {
     pub(crate) fn occurrence(&self) -> Option<usize> {
         self.occurrence.map(|index| index as usize)
+    }
+
+    pub(crate) fn find<'a>(
+        &self,
+        snapshot: &'a SemanticSnapshot,
+    ) -> Result<Option<&'a SemanticNode>> {
+        let role = SemanticRole::from_name(&self.role)
+            .ok_or_else(|| Error::from_reason(format!("unknown semantic role {:?}", self.role)))?;
+        Ok(snapshot.node_by_role(role, &self.label, self.occurrence()))
     }
 }
 

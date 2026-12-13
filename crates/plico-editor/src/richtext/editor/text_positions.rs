@@ -89,44 +89,17 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "manual CPU benchmark for paragraph offset lookups"]
-    fn profile_richtext_position_lookup() {
-        use std::{hint::black_box, time::Instant};
-
+    fn sparse_lookups_match_char_indices_in_a_large_mixed_paragraph() {
         let text = "Plico café עברית العربية 漢字 🙂 e\u{301}\u{200b}\n".repeat(4_000);
         let starts: Vec<_> = text.char_indices().map(|(byte, _)| byte).collect();
         let positions = TextPositions::new(&text);
-        let queries: Vec<_> = (0..192)
-            .map(|i| {
-                let rune = (i * 8191 + starts.len() / 2) % starts.len();
-                (rune, starts[rune])
-            })
-            .collect();
-        let reference = TextPositions::Linear;
-        let mut samples = [Vec::new(), Vec::new()];
-        for trial in 0..120 {
-            for path in [trial % 2, 1 - trial % 2] {
-                let index = [&reference, &positions][path];
-                let start = Instant::now();
-                for &(rune, byte) in &queries {
-                    assert_eq!(index.byte_at(&text, black_box(rune)), byte);
-                    assert_eq!(index.rune_at(&text, black_box(byte)), rune);
-                }
-                let elapsed = start.elapsed();
-                if trial >= 20 {
-                    samples[path].push(elapsed);
-                }
+        for i in 0..192 {
+            let rune = (i * 8191 + starts.len() / 2) % starts.len();
+            let byte = starts[rune];
+            for index in [&TextPositions::Linear, &positions] {
+                assert_eq!(index.byte_at(&text, rune), byte);
+                assert_eq!(index.rune_at(&text, byte), rune);
             }
-        }
-        for (name, mut timings) in ["linear", "indexed"].into_iter().zip(samples) {
-            timings.sort_unstable();
-            eprintln!(
-                "{name}: {} bytes, {} query pairs, p50 {:?}, p95 {:?}",
-                text.len(),
-                queries.len(),
-                timings[50],
-                timings[95]
-            );
         }
     }
 }

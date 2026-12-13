@@ -11,7 +11,7 @@ fn capture(source: &mut TreeSource<Settings>, tcx: &mut TextContext, path: &str)
 }
 
 fn capture_at(source: &mut TreeSource<Settings>, tcx: &mut TextContext, path: &str, width: u32) {
-    source.build_frame(tcx, width, 820);
+    source.prepare_layout(tcx, width, 820).unwrap();
     let mut scene = Scene::new();
     source.paint_scene(&mut scene, tcx, (width, 820), 1.);
     plico_shell::renderer::render_to_png(&scene, width, 820, source.base_color(), path)
@@ -39,7 +39,7 @@ fn main() {
 
     // Collapse and catch the mid-flight frame (labels half-faded, sidebar 88).
     click(&mut source, "Toggle sidebar");
-    source.build_frame(&mut tcx, 1100, 820); // settle the click at t=0
+    source.prepare_layout(&mut tcx, 1100, 820).unwrap(); // settle the click at t=0
     clock.set(Duration::from_millis(130)).unwrap();
     capture(&mut source, &mut tcx, "reports/sidebar/intermediate.png");
 
@@ -48,9 +48,9 @@ fn main() {
     capture(&mut source, &mut tcx, "reports/sidebar/compact.png");
 
     click(&mut source, "Toggle sidebar");
-    source.build_frame(&mut tcx, 1100, 820);
+    source.prepare_layout(&mut tcx, 1100, 820).unwrap();
     clock.set(Duration::from_millis(800)).unwrap();
-    source.build_frame(&mut tcx, 1100, 820);
+    source.prepare_layout(&mut tcx, 1100, 820).unwrap();
     click(&mut source, "Preferences");
     capture(&mut source, &mut tcx, "reports/sidebar/preferences.png");
     capture_at(

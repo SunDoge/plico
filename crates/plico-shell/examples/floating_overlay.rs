@@ -11,27 +11,11 @@ use plico_shell::run_window;
 struct Overlay;
 
 impl FrameSource for Overlay {
-    fn build_frame(
-        &mut self,
-        _: &mut TextContext,
-        _: u32,
-        _: u32,
-    ) -> Vec<plico_renderer::layout::PlacedNode> {
-        Vec::new()
-    }
-
     fn base_color(&self) -> Color {
         Color::TRANSPARENT
     }
 
-    fn paint_scene(
-        &mut self,
-        scene: &mut Scene,
-        _: &[plico_renderer::layout::PlacedNode],
-        _: &mut TextContext,
-        _: (u32, u32),
-        scale: f64,
-    ) {
+    fn paint_scene(&mut self, scene: &mut Scene, _: &mut TextContext, _: (u32, u32), scale: f64) {
         scene.reset();
         for rect in [
             Rect::new(35., 35., 350., 76.),

@@ -143,7 +143,6 @@ mod tests {
     use super::super::*;
     use kurbo::{BezPath, Point, Stroke};
     use peniko::{Color, Gradient};
-    use std::{hint::black_box, time::Instant};
 
     const VIEWPORT: Rect = Rect::new(0., 0., 180., 140.);
 
@@ -208,32 +207,6 @@ mod tests {
                 assert_eq!(entries, 1);
                 assert!(bytes > 0);
             }
-        }
-    }
-
-    #[test]
-    #[ignore = "manual CPU gradient coverage reuse profile"]
-    fn profile_gradient_coverage_reuse() {
-        for mode in ["fill", "stroke", "moving"] {
-            let commands = commands(mode);
-            let mut samples = Vec::with_capacity(31);
-            for sample in 0..35 {
-                let mut cache = PathCache::default();
-                let start = Instant::now();
-                for command in &commands {
-                    black_box(cache.raster_clipped(command, VIEWPORT).unwrap().unwrap());
-                }
-                let elapsed = start.elapsed().as_secs_f64() * 1000.;
-                assert_eq!(cache.stats().0, commands.len());
-                if sample >= 4 {
-                    samples.push(elapsed);
-                }
-            }
-            samples.sort_by(f64::total_cmp);
-            eprintln!(
-                "{mode} gradient batch ms p50={:.3} p95={:.3}",
-                samples[15], samples[29]
-            );
         }
     }
 }

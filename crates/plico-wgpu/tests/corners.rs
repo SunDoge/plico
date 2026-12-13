@@ -1,6 +1,7 @@
 //! Per-corner radii coverage: mygo-style individual corner rounding on quads
 //! and shared scenes, which previously fell back to CPU raster with a
 //! "nonuniform corner radii" rejection.
+use crate::render_fixture::render_full;
 use kurbo::{Affine, RoundedRect};
 use peniko::{Color, Fill};
 use plico_renderer::Scene;
@@ -177,9 +178,7 @@ fn continuous_fill_and_content_clip_use_identical_coverage() {
     );
     let mut filled = Scene::new();
     filled.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &shape);
-    let expected = renderer
-        .render_scene(&filled, size, [0.; 4], false)
-        .unwrap();
+    let expected = render_full(&mut renderer, &filled, size);
     let mut clipped = Scene::new();
     clipped.push_clip_layer(Affine::IDENTITY, &shape);
     clipped.fill(
@@ -190,9 +189,7 @@ fn continuous_fill_and_content_clip_use_identical_coverage() {
         &kurbo::Rect::new(0., 0., 160., 120.),
     );
     clipped.pop_layer();
-    let actual = renderer
-        .render_scene(&clipped, size, [0.; 4], false)
-        .unwrap();
+    let actual = render_full(&mut renderer, &clipped, size);
     let maximum = expected
         .iter()
         .zip(&actual)

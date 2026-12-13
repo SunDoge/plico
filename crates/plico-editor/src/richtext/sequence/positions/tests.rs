@@ -48,46 +48,18 @@ fn checkpoints_preserve_surrogate_flooring_across_runs_and_edits() {
 }
 
 #[test]
-#[ignore = "manual CPU benchmark for UTF-16 lookups in large rich-text paragraphs"]
-fn profile_richtext_utf16_boundaries() {
-    use std::{hint::black_box, time::Instant};
-
+fn sparse_utf16_queries_match_a_scan_in_a_large_mixed_paragraph() {
     let value = "Plico café עברית العربية 漢字 🙂 e\u{301}𐐷 ".repeat(4_000);
     let text = Text::new(value.as_str());
-    let queries: Vec<_> = (0..128)
-        .map(|i| (i * 2713 + text.len() / 2) % text.len())
-        .collect();
-    let mut times = [Vec::with_capacity(65), Vec::with_capacity(65)];
-    for step in 0..80 {
-        let mut sums = [0; 2];
-        for path in [step % 2, 1 - step % 2] {
-            let start = Instant::now();
-            for &offset in &queries {
-                let offset = black_box(offset);
-                let (rune, units, forward) = if path == 0 {
-                    let (rune, units) = scan(value.chars(), 0, 0, offset, true);
-                    (rune, units, scan(value.chars(), 0, 0, offset, false).1)
-                } else {
-                    let (rune, units) = text.utf16_boundary(offset);
-                    (rune, units, text.utf16_offset(offset))
-                };
-                sums[path] += black_box(rune + units + forward);
-            }
-            let elapsed = start.elapsed();
-            if step >= 15 {
-                times[path].push(elapsed);
-            }
-        }
-        assert_eq!(sums[0], sums[1]);
-    }
-    eprintln!(
-        "{} bytes, {} scalar positions, {} query pairs",
-        value.len(),
-        text.len(),
-        queries.len()
-    );
-    for (label, samples) in ["linear", "indexed"].into_iter().zip(&mut times) {
-        samples.sort_unstable();
-        eprintln!("{label}: p50 {:?} p95 {:?}", samples[32], samples[61]);
+    for i in 0..128 {
+        let offset = (i * 2713 + text.len() / 2) % text.len();
+        assert_eq!(
+            text.utf16_boundary(offset),
+            scan(value.chars(), 0, 0, offset, true)
+        );
+        assert_eq!(
+            text.utf16_offset(offset),
+            scan(value.chars(), 0, 0, offset, false).1
+        );
     }
 }

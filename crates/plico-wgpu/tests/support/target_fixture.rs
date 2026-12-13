@@ -1,8 +1,24 @@
 pub fn color_target(
     device: &wgpu::Device,
     label: &str,
+    size: [u32; 2],
+    format: wgpu::TextureFormat,
+) -> wgpu::Texture {
+    texture_2d(
+        device,
+        label,
+        size,
+        format,
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+    )
+}
+
+pub fn texture_2d(
+    device: &wgpu::Device,
+    label: &str,
     [width, height]: [u32; 2],
     format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
 ) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
@@ -17,7 +33,7 @@ pub fn color_target(
         #[cfg(not(plico_wgpu_30))]
         texture_binding_view_dimension: None,
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage,
         view_formats: &[],
     })
 }

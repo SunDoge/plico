@@ -1,19 +1,24 @@
 //! Experimental retained CoreText geometry and bounded per-line RGBA cache.
 use crate::byte_lru::ByteLru;
+#[cfg(test)]
+use crate::native_text_engine::Engine;
 use crate::{
     Error, Renderer, Result,
-    native_text_engine::{Engine, NativeTextCache, rejected, valid_device_scale},
+    native_text_engine::{layout_request, register_font_asset, rejected, valid_device_scale},
 };
 use plico_native::macos_text::{
     Alignment, FontCollection, FontStyle, FontWeight, Line, Paragraph as Layout, Request, StyleSpan,
 };
+#[cfg(test)]
+use plico_renderer::TextContext;
 use plico_renderer::{
-    TextContext,
     paragraph::{NativeParagraph, ParagraphError, ParagraphMetrics, ParagraphRequest},
     style::TextAlign,
     text::FontAsset,
 };
-use std::{cell::RefCell, num::NonZeroUsize, rc::Rc, sync::Arc};
+#[cfg(test)]
+use std::cell::RefCell;
+use std::{num::NonZeroUsize, rc::Rc, sync::Arc};
 const LIMIT: usize = 64 * 1024 * 1024;
 const INTRINSIC_LIMIT: usize = 8 * 1024 * 1024;
 type Images = Vec<(peniko::ImageData, [i32; 2])>;
@@ -25,7 +30,7 @@ pub(crate) struct PreparedParagraph {
     pub clip_height: Option<f64>,
 }
 
-struct Paragraph {
+pub(crate) struct Paragraph {
     request: Arc<ParagraphRequest>,
     layout: Layout,
     ink: [f64; 4],
@@ -175,7 +180,9 @@ pub(crate) struct Cache {
     intrinsic_measurements: u64,
 }
 impl Cache {
-    fn new() -> Self {
+    pub(crate) const ENGINE_NAME: &'static str = "coretext-wgpu";
+
+    pub(crate) fn new() -> Self {
         Self {
             layouts: ByteLru::new(512),
             rasters: ByteLru::new(1024),
@@ -228,7 +235,7 @@ impl Cache {
         Err(rejected("no requested CoreText family is installed"))
     }
     #[tracing::instrument(name = "plico_wgpu.coretext_layout", skip_all, fields(text_bytes = request.text.len()))]
-    fn layout(
+    pub(crate) fn layout(
         &mut self,
         request: Arc<ParagraphRequest>,
     ) -> std::result::Result<Rc<Paragraph>, ParagraphError> {
@@ -267,8 +274,7 @@ impl Cache {
         {
             return Err(rejected("invalid CoreText paragraph width"));
         }
-        let mut geometry = (*request).clone();
-        geometry.color = [0; 4];
+        let geometry = layout_request(&request);
         let key = geometry.fingerprint();
         if let Some(p) = self.layouts.get(&key)
             && *p.request == geometry
@@ -583,35 +589,18 @@ impl Cache {
         }
         Ok(Rc::new(images))
     }
-}
-impl NativeTextCache for Cache {
-    const ENGINE_NAME: &'static str = "coretext-wgpu";
-
-    fn layout_for_engine(
-        &mut self,
-        request: Arc<ParagraphRequest>,
-        _scale: f64,
-    ) -> std::result::Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.layout(request)
-            .map(|paragraph| paragraph as Rc<dyn NativeParagraph>)
-    }
-
-    fn register_font(&mut self, asset: &FontAsset) {
-        if self.font_assets.iter().any(|registered| {
-            registered.family() == asset.family() && std::ptr::eq(registered.bytes(), asset.bytes())
+    pub(crate) fn register_font(&mut self, asset: &FontAsset) {
+        let fonts = &mut self.fonts;
+        match register_font_asset(&mut self.font_assets, asset, |bytes, family| {
+            fonts.register(bytes, family)
         }) {
-            return;
-        }
-        match self.fonts.register(asset.bytes(), asset.family()) {
-            Ok(()) => {
-                self.font_assets.push(asset.clone());
-                self.clear();
-            }
-            Err(error) => tracing::warn!(%error, "CoreText rejected application font"),
+            Some(Ok(())) => self.clear(),
+            Some(Err(error)) => tracing::warn!(%error, "CoreText rejected application font"),
+            None => {}
         }
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.families.clear();
         self.layouts.clear();
         self.rasters.clear();
@@ -619,22 +608,6 @@ impl NativeTextCache for Cache {
     }
 }
 impl Renderer {
-    /// Install shared CoreText measurement/editing geometry (experimental).
-    pub fn configure_text(&mut self, text: &mut TextContext, scale: f64) -> Result<()> {
-        if !valid_device_scale(scale) {
-            return Err(Error::InvalidInput {
-                reason: "invalid CoreText device scale".into(),
-            });
-        }
-        let cache = self
-            .macos_paragraphs
-            .get_or_insert_with(|| Rc::new(RefCell::new(Cache::new())))
-            .clone();
-        text.set_paragraph_engine(Box::new(Engine { cache, scale }));
-        self.install_positioned_ink_measurer(text);
-        self.invalidate_native_text_scene();
-        Ok(())
-    }
     pub(crate) fn macos_paragraph_images(
         &mut self,
         request: Arc<ParagraphRequest>,
@@ -653,10 +626,7 @@ impl Renderer {
                 reason: "invalid CoreText sampling/clip".into(),
             });
         }
-        let cache = self
-            .macos_paragraphs
-            .get_or_insert_with(|| Rc::new(RefCell::new(Cache::new())));
-        let mut cache = cache.borrow_mut();
+        let mut cache = self.native_text_cache()?.borrow_mut();
         let p = cache
             .layout(request.clone())
             .map_err(|source| Error::Paragraph { source })?;
@@ -672,16 +642,9 @@ impl Renderer {
             clip_height,
         })
     }
-    /// Clear derived native text caches; live externally retained layouts stay valid.
-    pub fn trim_text_cache(&mut self) {
-        if let Some(c) = &self.macos_paragraphs {
-            c.borrow_mut().clear();
-        }
-        self.invalidate_native_text_scene();
-    }
     /// Inspect bounded Rust-owned CoreText caches, excluding native/GPU allocations.
     pub fn macos_text_cache_stats(&self) -> MacosTextCacheStats {
-        self.macos_paragraphs
+        self.native_paragraphs
             .as_ref()
             .map_or_else(MacosTextCacheStats::default, |c| {
                 let c = c.borrow();
@@ -707,25 +670,10 @@ mod tests {
     use super::*;
     use plico_renderer::paragraph::ParagraphEngine;
     fn request() -> Arc<ParagraphRequest> {
-        Arc::new(ParagraphRequest {
-            font_revision: 0,
-            raster_scale_hint: None,
-            raster_unhinted: false,
-            text: "Hello ffi 中文🙂".into(),
-            font_size: 16.,
-            font_weight: 500.,
-            italic: false,
-            letter_spacing: 0.,
-            line_height: None,
-            align: TextAlign::Start,
-            color: [20, 30, 40, 255],
-            runs: Arc::from([]),
-            family: "system-ui".into(),
-            width: None,
-            wrap: true,
-            max_lines: 0,
-            ellipsis: false,
-        })
+        Arc::new(crate::native_text_engine::test_request(
+            "Hello ffi 中文🙂",
+            500.,
+        ))
     }
     #[test]
     fn text_and_width_changes_reuse_family_resolution_without_empty_line_probes() {
@@ -1134,6 +1082,7 @@ mod tests {
 #[cfg(test)]
 mod gpu_tests {
     use super::*;
+    use crate::native_text_engine::test_request;
     fn metal_renderer() -> Renderer {
         let renderer = pollster::block_on(Renderer::new()).unwrap();
         assert_eq!(renderer.adapter_info().backend, wgpu::Backend::Metal);
@@ -1145,23 +1094,9 @@ mod gpu_tests {
     fn scrolling_native_line_reuses_cpu_raster_and_gpu_upload() {
         let mut renderer = metal_renderer();
         let request = Arc::new(ParagraphRequest {
-            font_revision: 0,
-            raster_scale_hint: None,
-            raster_unhinted: false,
-            text: "Scrolling UI".into(),
             font_size: 20.,
-            font_weight: 500.,
-            italic: false,
-            letter_spacing: 0.,
-            line_height: None,
-            align: TextAlign::Start,
-            color: [20, 30, 40, 255],
-            runs: Arc::from([]),
-            family: "system-ui".into(),
-            width: None,
             wrap: false,
-            max_lines: 0,
-            ellipsis: false,
+            ..test_request("Scrolling UI", 500.)
         });
         let mut calls = None;
         for offset in 0..8 {
@@ -1202,23 +1137,11 @@ mod gpu_tests {
         let mut renderer = metal_renderer();
         let make = |text: &str, max_lines| {
             Arc::new(ParagraphRequest {
-                font_revision: 0,
-                raster_scale_hint: None,
-                raster_unhinted: false,
-                text: text.into(),
                 font_size: 20.,
-                font_weight: 500.,
-                italic: false,
-                letter_spacing: 0.,
                 line_height: Some((7.3, false)),
-                align: TextAlign::Start,
-                color: [20, 30, 40, 255],
-                runs: Arc::from([]),
-                family: "system-ui".into(),
                 width: Some(240.),
-                wrap: true,
                 max_lines,
-                ellipsis: false,
+                ..test_request(text, 500.)
             })
         };
         let transform = kurbo::Affine::new([1.25, 0., 0., 1.25, 20.25, 10.]);
@@ -1266,23 +1189,10 @@ mod gpu_tests {
         renderer.configure_text(&mut text, 1.25).unwrap();
         assert_eq!(text.raster_backend_name(), "coretext-wgpu");
         let request = Arc::new(ParagraphRequest {
-            font_revision: 0,
-            raster_scale_hint: None,
-            raster_unhinted: false,
-            text: "CoreText S 中文 日本語🙂".into(),
             font_size: 20.,
-            font_weight: 500.,
-            italic: false,
             letter_spacing: 0.25,
-            line_height: None,
-            align: TextAlign::Start,
-            color: [20, 30, 40, 255],
-            runs: Arc::from([]),
-            family: "system-ui".into(),
             width: Some(240.),
-            wrap: true,
-            max_lines: 0,
-            ellipsis: false,
+            ..test_request("CoreText S 中文 日本語🙂", 500.)
         });
         let mut scene = plico_renderer::Scene::new();
         scene

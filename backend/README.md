@@ -10,7 +10,7 @@ Rust crate 统一位于根目录 `crates/plico-*`；本目录保留来源、许�
 
 | 上游/旧名称 | Plico 名称 |
 |---|---|
-| wabou-motion | plico-motion |
+| wabou-motion | `plico::Animated` |
 | wabou-renderer | plico-renderer |
 | wabou-shell | plico-shell |
 | wabou-terminal-widget | plico-terminal |
@@ -20,7 +20,7 @@ Rust crate 统一位于根目录 `crates/plico-*`；本目录保留来源、许�
 
 - plico-renderer：Taffy 布局、Parley 文字、paint scene、widget 和 FrameSource。
 - plico-shell：Winit 窗口、平台输入、无窗口捕获与 wgpu 呈现。
-- plico-motion：活跃动画 arena 与补间。
+- `plico::Animated`：按宿主提供的时间采样补间和弹簧。
 - plico-terminal：按需使用的 rio-vt / PTY 终端，已移除旧 runtime/protocol 依赖，见 [终端文档](../docs/terminal.md)。
 - plico-renderer::platform：平台、事件、语义 contracts 和带类型的资源句柄（原 wabou-shell-api）。
 

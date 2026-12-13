@@ -1,7 +1,6 @@
 use std::{cell::Cell, time::Duration};
 
-use plico::Easing;
-use plico_motion::Animated;
+use plico::{Animated, Easing};
 
 use crate::{
     Color, PaintCx,

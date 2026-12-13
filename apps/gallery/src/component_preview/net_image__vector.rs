@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use plico_tree::prelude::*;
 
+use super::support::photos::thumbnail;
+
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     static LOGO: plico::ImageAsset =
@@ -31,17 +33,16 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                         ..Default::default()
                     },
                 ).aria_label("Plico logo").size(160., 80.).show(ui);
-                column().width(32.).height(32.).align(Align::Start).show(ui, |ui| {
-                    if source.is_some() {
-                        net_image(
-                            source,
-                            NetImageOptions {
-                                max_side: 8,
-                                ..Default::default()
-                            },
-                        ).aria_label("Original logo").show(ui);
-                    }
-                });
+                thumbnail(
+                    ui,
+                    source,
+                    "Original logo",
+                    32.,
+                    NetImageOptions {
+                        max_side: 8,
+                        ..Default::default()
+                    },
+                );
             });
             if (*arrival, *cover) != previous {
                 ui.request_rebuild();

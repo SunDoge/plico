@@ -1,5 +1,7 @@
 //! Opt-in real application coverage; no display server is needed.
 #![cfg(all(feature = "wgpu", target_os = "linux"))]
+mod support;
+
 use gallery::{Page, i18n::Language, retained_gallery::RetainedGallery};
 use plico::{Route, VirtualClock};
 use plico_renderer::{FrameSource, Scene, TextContext};
@@ -141,26 +143,7 @@ fn zoomed_surface_host_measures_and_paints_text_at_the_same_scale() {
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
-    use plico_renderer::animated_image::{AnimatedImage, AnimationLimits};
-    use std::sync::Arc;
-    let mut bytes = Vec::new();
-    {
-        let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
-        encoder
-            .set_repeat(image::codecs::gif::Repeat::Infinite)
-            .unwrap();
-        for rgba in [[255, 0, 0, 255], [0, 0, 255, 255]] {
-            encoder
-                .encode_frame(image::Frame::from_parts(
-                    image::RgbaImage::from_pixel(32, 16, image::Rgba(rgba)),
-                    0,
-                    0,
-                    image::Delay::from_numer_denom_ms(100, 1),
-                ))
-                .unwrap();
-        }
-    }
-    let resource = Arc::new(AnimatedImage::decode_gif(&bytes, AnimationLimits::default()).unwrap());
+    let resource = support::gif::animated_gif([32, 16], [[255, 0, 0, 255], [0, 0, 255, 255]]);
     assert_eq!(resource.frame_count(), 2);
     let mut partial = pollster::block_on(Renderer::new()).unwrap();
     let mut full = pollster::block_on(Renderer::new()).unwrap();

@@ -1,6 +1,5 @@
-#[path = "support/image_fixture.rs"]
-mod image_fixture;
-use image_fixture::rgba8_image;
+use crate::image_fixture::rgba8_image;
+use crate::render_fixture::{render_full, render_incremental};
 
 use kurbo::{Affine, Rect};
 use peniko::{Brush, Color, Fill, ImageAlphaType, ImageBrush};
@@ -87,10 +86,8 @@ fn bitmap_replay_preserves_pixels_and_observes_replaced_cover() {
         {
             let scene = frame(grid, x);
             let before = kept.scene_prepare_stats().0;
-            let actual = kept.render_scene(&scene, size, [0.; 4], true).unwrap();
-            let expected = full
-                .render_scene(&scene.flattened(), size, [0.; 4], false)
-                .unwrap();
+            let actual = render_incremental(&mut kept, &scene, size);
+            let expected = render_full(&mut full, &scene.flattened(), size);
             assert!(actual == expected, "clipped={clipped}, frame={index}");
             assert_eq!(kept.scene_prepare_stats().0 - before, prepares);
             if prepares == 1 {
@@ -103,17 +100,4 @@ fn bitmap_replay_preserves_pixels_and_observes_replaced_cover() {
             }
         }
     }
-}
-
-#[path = "support/replay_profile.rs"]
-mod replay_profile;
-
-#[test]
-#[ignore = "manual GPU bitmap snapshot submission benchmark; not a CI threshold"]
-fn profile_retained_bitmap_submission() {
-    let grid = grid(64, 36, false);
-    let retained: Vec<_> = (0..48)
-        .map(|index| frame(&grid, 10. + f64::from(index) * 25.))
-        .collect();
-    replay_profile::profile_submission(&retained, [1280, 800]);
 }

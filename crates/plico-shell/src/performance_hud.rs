@@ -94,15 +94,6 @@ impl HudSource {
 }
 
 impl FrameSource for HudSource {
-    fn build_frame(
-        &mut self,
-        _: &mut TextContext,
-        _: u32,
-        _: u32,
-    ) -> Vec<plico_renderer::layout::PlacedNode> {
-        Vec::new()
-    }
-
     fn base_color(&self) -> Color {
         Color::from_rgb8(232, 235, 240)
     }

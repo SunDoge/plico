@@ -6,8 +6,7 @@ mod native {
     use std::rc::Rc;
 
     use plico_desktop::{WakeCallback, WindowOptions};
-    use plico_renderer::Widget as RendererWidget;
-    use plico_terminal::{TerminalWidget, event};
+    use plico_terminal::{TerminalEvent, TerminalWidget};
     use plico_tree::prelude::*;
     use snafu::{ResultExt, Snafu};
 
@@ -41,20 +40,19 @@ mod native {
 
     impl TreeView for TerminalApp {
         fn set_wake_callback(&mut self, wake: WakeCallback) {
-            self.terminal.borrow_mut().set_wake_callback(wake);
+            self.terminal.borrow_mut().install_native_wake(wake);
         }
 
         fn poll_updates(&mut self) -> bool {
-            let mut changed = self.terminal.borrow_mut().poll_async();
-            while let Some(ev) = self.terminal.borrow_mut().take_node_event() {
-                match ev.event_code {
-                    event::TERMINALTITLECHANGE => {
-                        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&ev.json) {
-                            self.title = value["title"].as_str().unwrap_or("Shell").to_owned();
-                            changed = true;
-                        }
+            let mut terminal = self.terminal.borrow_mut();
+            let mut changed = terminal.poll_native_events();
+            while let Some(event) = terminal.take_event() {
+                match event {
+                    TerminalEvent::TitleChange { title, .. } => {
+                        self.title = title.unwrap_or_else(|| "Shell".into());
+                        changed = true;
                     }
-                    event::TERMINALEXIT => {
+                    TerminalEvent::Exit => {
                         self.exited = true;
                         changed = true;
                     }
@@ -88,19 +86,26 @@ mod native {
         }
     }
 
+    impl Args {
+        fn into_terminal(self) -> Result<TerminalWidget, Error> {
+            let args = self
+                .command_args
+                .map(|json| serde_json::from_str(&json))
+                .transpose()
+                .context(ArgumentsSnafu)?
+                .unwrap_or_default();
+            let mut terminal = TerminalWidget::default();
+            terminal.configure_launch(
+                self.command.filter(|value| !value.is_empty()),
+                args,
+                self.cwd.filter(|value| !value.is_empty()),
+            );
+            Ok(terminal)
+        }
+    }
+
     pub fn run() -> Result<(), Error> {
-        let args = Args::parse();
-        let mut terminal = TerminalWidget::lazy_default_shell();
-        if let Some(command) = args.command {
-            terminal.apply_native_attribute("command", &command);
-        }
-        if let Some(arguments) = args.command_args {
-            let _: Vec<String> = serde_json::from_str(&arguments).context(ArgumentsSnafu)?;
-            terminal.apply_native_attribute("args", &arguments);
-        }
-        if let Some(cwd) = args.cwd {
-            terminal.apply_native_attribute("cwd", &cwd);
-        }
+        let terminal = Args::parse().into_terminal()?;
         plico_desktop::run_tree(
             TerminalApp {
                 terminal: Rc::new(RefCell::new(terminal)),
@@ -115,6 +120,17 @@ mod native {
                 .min_inner_size(640, 400),
         )
         .context(WindowSnafu)
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn invalid_launch_arguments_are_rejected_by_the_cli() {
+        let args = Args {
+            command: None,
+            command_args: Some("not-json".into()),
+            cwd: None,
+        };
+        assert!(matches!(args.into_terminal(), Err(Error::Arguments { .. })));
     }
 }
 

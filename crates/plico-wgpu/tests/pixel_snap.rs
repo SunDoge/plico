@@ -1,3 +1,4 @@
+use crate::render_fixture::render_full;
 use kurbo::Affine;
 use peniko::Color as PaintColor;
 use plico_renderer::{FrameSource, Scene};
@@ -101,9 +102,7 @@ fn styled_boxes_keep_fractional_translation_after_layout_snapping() {
         source
             .render_frame(&mut scene, &mut text, (64, 64), 1.25)
             .unwrap();
-        renderer
-            .render_scene(&scene, [80, 80], [0.; 4], false)
-            .unwrap()
+        render_full(&mut renderer, &scene, [80, 80])
     };
     let initial = sample(0.);
     let first = sample(0.1);
@@ -136,9 +135,7 @@ fn fractional_rounded_fills_move_between_pixel_boundaries() {
                 &face,
             );
         }
-        renderer
-            .render_scene(&scene, [32, 32], [0.; 4], false)
-            .unwrap()
+        render_full(&mut renderer, &scene, [32, 32])
     };
     assert_eq!(render(8.125, false), render(8.375, false));
     assert_ne!(render(8.125, true), render(8.375, true));
@@ -156,9 +153,7 @@ fn fractional_dpi_checkbox_rim_snaps_to_one_physical_pixel() {
         &kurbo::RoundedRect::new(0.5, 0.5, 15.5, 15.5, 3.5),
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_scene(&scene, [32, 32], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [32, 32]);
     let alpha = |x: usize, y: usize| pixels[(y * 32 + x) * 4 + 3];
     // The physical outer rectangle snaps to [4, 24) on both axes. Sample
     // perpendicular to each straight edge, clear on either side of the rim.
@@ -217,9 +212,7 @@ fn checkbox_click_preserves_four_edges_and_draws_both_check_strokes() {
         source
             .render_frame(&mut scene, &mut text, (96, 48), 1.25)
             .unwrap();
-        renderer
-            .render_scene(&scene, [120, 60], [0.; 4], false)
-            .unwrap()
+        render_full(&mut renderer, &scene, [120, 60])
     };
     render(&mut source);
     let target = source

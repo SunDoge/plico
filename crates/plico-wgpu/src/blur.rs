@@ -10,8 +10,6 @@ enum Pass {
 }
 pub(crate) struct Blur {
     pass: Pass,
-    #[cfg(test)]
-    tiled: bool,
 }
 pub(crate) struct Workspace {
     temporary: wgpu::Texture,
@@ -93,40 +91,17 @@ impl Workspace {
 }
 impl Blur {
     pub fn new(device: &wgpu::Device) -> Self {
-        Self::with_source(
-            device,
-            concat!(include_str!("blur.wgsl"), include_str!("blur_edge.wgsl")),
-            false,
-            &[],
-        )
+        Self::with_constants(device, &[])
     }
     pub fn for_backdrop(device: &wgpu::Device) -> Self {
-        Self::with_source(
-            device,
-            concat!(include_str!("blur.wgsl"), include_str!("blur_edge.wgsl")),
-            false,
-            &[("FIXED_CLAMP", 1.)],
-        )
+        Self::with_constants(device, &[("FIXED_CLAMP", 1.)])
     }
-    #[cfg(test)]
-    pub fn tiled(device: &wgpu::Device) -> Self {
-        Self::with_source(
+    fn with_constants(device: &wgpu::Device, constants: &[(&str, f64)]) -> Self {
+        let module = crate::pipeline::shader_module(
             device,
-            concat!(
-                include_str!("../tests/assets/blur-tiled.wgsl"),
-                include_str!("blur_edge.wgsl")
-            ),
-            true,
-            &[],
-        )
-    }
-    fn with_source(
-        device: &wgpu::Device,
-        source: &str,
-        _tiled: bool,
-        constants: &[(&str, f64)],
-    ) -> Self {
-        let module = crate::pipeline::shader_module(device, "Plico Gaussian blur", source.into());
+            "Plico Gaussian blur",
+            concat!(include_str!("blur.wgsl"), include_str!("blur_edge.wgsl")).into(),
+        );
         let pass = if crate::mipmap::MipGenerator::supported(device) {
             Pass::Compute(crate::pipeline::compute(
                 device,
@@ -171,11 +146,7 @@ impl Blur {
                 &[],
             ))
         };
-        Self {
-            #[cfg(test)]
-            tiled: _tiled,
-            pass,
-        }
+        Self { pass }
     }
     pub fn workspace(
         &self,
@@ -354,10 +325,6 @@ impl Blur {
     }
 
     pub fn supports_pass_timing(&self) -> bool {
-        #[cfg(test)]
-        if self.tiled {
-            return false;
-        }
         matches!(&self.pass, Pass::Compute(_))
     }
 
@@ -466,15 +433,6 @@ impl Blur {
                     });
                     pass.set_pipeline(pipeline);
                     pass.set_bind_group(0, &workspace.binds[axis], &[]);
-                    #[cfg(test)]
-                    if self.tiled {
-                        if axis == 0 {
-                            pass.dispatch_workgroups(size.width.div_ceil(32), size.height, 1);
-                        } else {
-                            pass.dispatch_workgroups(size.width, size.height.div_ceil(32), 1);
-                        }
-                        continue;
-                    }
                     let rows = if axis == 0 {
                         horizontal_rows
                     } else {

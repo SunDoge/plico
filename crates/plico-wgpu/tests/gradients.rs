@@ -1,15 +1,13 @@
-#[path = "support/scene_fixture.rs"]
-mod scene_fixture;
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
+use crate::scene_fixture::fill_rect;
 use kurbo::{Affine, Rect, Shape};
 use peniko::{Color, Fill, Gradient, InterpolationAlphaSpace};
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
-use scene_fixture::fill_rect;
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn path_gradient_pixels_and_fractional_damage_match_full_render() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for frame in 0..6 {
         let gradient = Gradient::new_linear((0., 0.), (32., 0.))
             .with_stops([
@@ -31,10 +29,8 @@ fn path_gradient_pixels_and_fractional_damage_match_full_render() {
                 &Rect::new(0., 0., 32., 24.).to_path(0.1),
             );
         }
-        let actual = partial
-            .render_scene(&scene, [64, 32], [0.; 4], true)
-            .unwrap();
-        let expected = full.render_scene(&scene, [64, 32], [0.; 4], false).unwrap();
+        let actual = render_incremental(&mut partial, &scene, [64, 32]);
+        let expected = render_full(&mut full, &scene, [64, 32]);
         assert_eq!(actual, expected, "frame {frame}");
         if frame == 0 {
             let pixel = &actual[(12 * 64 + 16) * 4..(12 * 64 + 16) * 4 + 4];
@@ -48,8 +44,7 @@ fn path_gradient_pixels_and_fractional_damage_match_full_render() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn transformed_multistop_rectangle_gradient_matches_source_coordinates_and_damage() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let gradient = Gradient::new_linear((0., 0.), (20., 0.)).with_stops([
         (0., Color::BLACK),
         (0.5, Color::WHITE),
@@ -69,10 +64,8 @@ fn transformed_multistop_rectangle_gradient_matches_source_coordinates_and_damag
                 &Rect::new(0., 0., 64., 40.),
             );
         }
-        let actual = partial
-            .render_scene(&scene, [80, 48], [0.; 4], true)
-            .unwrap();
-        let expected = full.render_scene(&scene, [80, 48], [0.; 4], false).unwrap();
+        let actual = render_incremental(&mut partial, &scene, [80, 48]);
+        let expected = render_full(&mut full, &scene, [80, 48]);
         assert_eq!(actual, expected, "frame={frame}");
         if frame == 0 {
             let inverse = (transform * brush_transform).inverse();
@@ -154,12 +147,8 @@ fn gradient_stroke_and_rounded_rectangle_use_the_same_brush_space_as_paths() {
                 &rounded.to_path(0.1),
             );
         }
-        let expected = renderer
-            .render_scene(&path, [96, 64], [0.; 4], false)
-            .unwrap();
-        let actual = renderer
-            .render_scene(&primitive, [96, 64], [0.; 4], false)
-            .unwrap();
+        let expected = render_full(&mut renderer, &path, [96, 64]);
+        let actual = render_full(&mut renderer, &primitive, [96, 64]);
         assert_eq!(actual, expected);
         assert!(actual.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
     }
@@ -168,8 +157,7 @@ fn gradient_stroke_and_rounded_rectangle_use_the_same_brush_space_as_paths() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn radial_alpha_brush_transform_and_damage_match_reference() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let gradient = Gradient::new_radial((32., 24.), 20.).with_stops([
         Color::from_rgba8(255, 0, 0, 0),
         Color::from_rgba8(0, 0, 255, 200),
@@ -187,10 +175,8 @@ fn radial_alpha_brush_transform_and_damage_match_reference() {
                 &Rect::new(0., 0., 72., 48.),
             );
         }
-        let actual = partial
-            .render_scene(&scene, [80, 56], [0.; 4], true)
-            .unwrap();
-        let expected = full.render_scene(&scene, [80, 56], [0.; 4], false).unwrap();
+        let actual = render_incremental(&mut partial, &scene, [80, 56]);
+        let expected = render_full(&mut full, &scene, [80, 56]);
         assert_eq!(actual, expected, "radial damage frame={frame}");
         if frame == 0 {
             let inverse = (transform * brush_transform).inverse();
@@ -211,8 +197,7 @@ fn radial_alpha_brush_transform_and_damage_match_reference() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn sweep_transformed_alpha_pixels_and_partial_updates_match_full() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let brush_transform = Affine::translate((4., 2.)) * Affine::rotate(0.2);
     for frame in 0..8 {
         let gradient = Gradient::new_sweep(
@@ -243,10 +228,8 @@ fn sweep_transformed_alpha_pixels_and_partial_updates_match_full() {
                 &Rect::new(0., 0., 64., 48.),
             );
         }
-        let actual = partial
-            .render_scene(&scene, [80, 56], [0.; 4], true)
-            .unwrap();
-        let expected = full.render_scene(&scene, [80, 56], [0.; 4], false).unwrap();
+        let actual = render_incremental(&mut partial, &scene, [80, 56]);
+        let expected = render_full(&mut full, &scene, [80, 56]);
         assert_eq!(actual, expected, "sweep frame={frame}");
         if frame == 0 {
             let inverse = (transform * brush_transform).inverse();
@@ -272,8 +255,7 @@ fn gradient_color_spaces_match_color_library_and_partial_replay() {
     use peniko::color::{ColorSpaceTag as Cs, DynamicColor, HueDirection, Srgb};
     let start: DynamicColor = Color::from_rgba8(255, 0, 0, 64).into();
     let end: DynamicColor = Color::from_rgba8(0, 0, 255, 200).into();
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for cs in [
         Cs::Srgb,
         Cs::LinearSrgb,
@@ -294,13 +276,8 @@ fn gradient_color_spaces_match_color_library_and_partial_replay() {
                     .with_hue_direction(direction);
                 let mut scene = Scene::new();
                 fill_rect(&mut scene, &gradient, [0., 0., 32., 16.]);
-                let actual = partial
-                    .render_scene(&scene, [40, 24], [0.; 4], true)
-                    .unwrap();
-                assert_eq!(
-                    actual,
-                    full.render_scene(&scene, [40, 24], [0.; 4], false).unwrap()
-                );
+                let actual = render_incremental(&mut partial, &scene, [40, 24]);
+                assert_eq!(actual, render_full(&mut full, &scene, [40, 24]));
                 for x in 1..31 {
                     let t = (x as f32 + 0.5) / 32.;
                     let color = match alpha {
@@ -351,9 +328,7 @@ fn gradient_color_spaces_match_color_library_and_partial_replay() {
         let gradient = Gradient::new_linear((0., 0.), (32., 0.)).with_stops(stops);
         let mut scene = Scene::new();
         fill_rect(&mut scene, &gradient, [0., 0., 32., 16.]);
-        let actual = partial
-            .render_scene(&scene, [40, 24], [0.; 4], true)
-            .unwrap();
+        let actual = render_incremental(&mut partial, &scene, [40, 24]);
         let pixel = &actual[(8 * 40 + 16) * 4..(8 * 40 + 16) * 4 + 4];
         assert!(
             pixel.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1),

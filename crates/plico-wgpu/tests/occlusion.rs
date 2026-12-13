@@ -1,3 +1,4 @@
+use crate::render_fixture::render_full;
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_renderer::Scene;
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
@@ -117,34 +118,20 @@ fn hidden_isolated_layer_allocates_no_offscreen_target() {
     );
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let culled = renderer
-        .render_scene(&scene, [192, 144], [0.; 4], false)
-        .unwrap();
+    let culled = render_full(&mut renderer, &scene, [192, 144]);
     assert_eq!(renderer.batch_stats().occlusion_culled_draws, 1);
     assert_eq!(renderer.layer_frame_bytes(), 0);
 
     let mut oracle = pollster::block_on(Renderer::new()).unwrap();
     oracle.force_no_occlusion_culling(true);
-    let complete = oracle
-        .render_scene(&scene, [192, 144], [0.; 4], false)
-        .unwrap();
+    let complete = render_full(&mut oracle, &scene, [192, 144]);
     assert!(oracle.layer_frame_bytes() > 0);
     assert_eq!(culled, complete);
 }
 
 #[test]
-#[ignore = "manual GPU profile"]
-fn profile_opaque_panel_stack() {
-    fn median(values: &mut [f64]) -> f64 {
-        values.sort_by(f64::total_cmp);
-        let middle = values.len() / 2;
-        if values.len().is_multiple_of(2) {
-            (values[middle - 1] + values[middle]) * 0.5
-        } else {
-            values[middle]
-        }
-    }
-
+#[ignore = "requires a working wgpu adapter"]
+fn opaque_panel_culls_the_stack_inside_its_rounded_edges() {
     let size = [1920, 1080];
     let mut quads = (0..12)
         .map(|index| Quad::new([8., 8., 1904., 1064.], [index as f32 / 24., 0.2, 0.5, 0.75]))
@@ -157,10 +144,7 @@ fn profile_opaque_panel_stack() {
     quads.push(cover);
     let draws = quads.iter().map(Draw::Quad).collect::<Vec<_>>();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut whole = Vec::new();
-    let mut culled = Vec::new();
-    for sample in 0..42 {
-        let disabled = sample % 2 == 0;
+    for disabled in [true, false] {
         renderer.force_no_occlusion_culling(disabled);
         renderer.render_items(&draws, size, [0.; 4], 0.).unwrap();
         let stats = renderer.batch_stats();
@@ -171,23 +155,5 @@ fn profile_opaque_panel_stack() {
             assert_eq!(stats.occlusion_culled_draws, 12);
             assert_eq!(stats.instances, 1);
         }
-        if sample >= 10
-            && let Some(gpu) = renderer.frame_budget().gpu_ms
-        {
-            if disabled {
-                whole.push(gpu);
-            } else {
-                culled.push(gpu);
-            }
-        }
     }
-    if whole.is_empty() || culled.is_empty() {
-        eprintln!("GPU timestamps unavailable; rerun with PLICO_GPU_TIMER=1");
-        return;
-    }
-    eprintln!(
-        "opaque stack whole_gpu_ms={:.3} culled_gpu_ms={:.3}",
-        median(&mut whole),
-        median(&mut culled)
-    );
 }

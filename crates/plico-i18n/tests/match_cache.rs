@@ -1,30 +1,16 @@
 //! This single-test binary starts with an empty process cache.
 use plico_i18n::match_locale;
-use std::{
-    alloc::{GlobalAlloc, Layout, System},
-    cell::Cell,
-};
+#[path = "../../../tests/support/counted_allocator.rs"]
+mod counted_allocator;
 
-struct Count;
-thread_local! { static ALLOCS: Cell<usize> = const { Cell::new(0) }; }
+use counted_allocator::{Counted, measure_thread};
 
-// SAFETY: all allocation/deallocation is delegated unchanged to the system allocator.
-unsafe impl GlobalAlloc for Count {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCS.with(|n| n.set(n.get() + 1));
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
 #[global_allocator]
-static ALLOCATOR: Count = Count;
+static ALLOCATOR: Counted<false, true> = Counted;
 
-fn allocations(f: impl FnOnce()) -> usize {
-    let before = ALLOCS.get();
-    f();
-    ALLOCS.get() - before
+fn allocations(run: impl FnOnce()) -> usize {
+    let (_, calls, _) = measure_thread(run);
+    calls
 }
 
 #[test]

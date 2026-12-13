@@ -1,11 +1,10 @@
 use std::time::Duration;
 
 use plico::{
-    Easing,
+    Animated, Easing,
     chart::{self, Band, Curve, Linear},
     drawing::{Drawing, Point},
 };
-use plico_motion::Animated;
 use plico_tree::{
     chart::{Axes, Inspection, anchor, grid_lines, inspect, plot, point, rect},
     prelude::*,

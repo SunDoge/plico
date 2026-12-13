@@ -1,15 +1,15 @@
 //! Bounded CPU coverage fallback for uncommon paths; text stays native.
 use crate::byte_lru::ByteLru;
+use crate::image::premultiplied_rgba;
 use crate::mask::CoveragePixels;
 use crate::{Error, Result};
 use kurbo::{Affine, PathEl, Rect, Shape};
-use peniko::{Blob, Brush, Fill, ImageAlphaType, ImageData, ImageFormat};
+use peniko::{Brush, Fill, ImageData};
 use plico_renderer::PaintCommand;
 use resvg::tiny_skia as sk;
 use std::{
     hash::{Hash, Hasher},
     rc::Rc,
-    sync::Arc,
 };
 
 mod gradient_coverage;
@@ -855,13 +855,7 @@ impl PathCache {
             };
             RasterImage::Coverage(coverage)
         } else {
-            RasterImage::Color(ImageData {
-                data: Blob::new(Arc::new(pixels)),
-                format: ImageFormat::Rgba8,
-                alpha_type: ImageAlphaType::AlphaPremultiplied,
-                width: width as u32,
-                height: height as u32,
-            })
+            RasterImage::Color(premultiplied_rgba([width as u32, height as u32], pixels))
         };
         self.entries.put(
             key,
@@ -1188,6 +1182,30 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn nested_clip_raster_storage_is_bounded_by_the_visible_area() {
+        let mut scene = plico_renderer::Scene::new();
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            Color::WHITE,
+            None,
+            &kurbo::Ellipse::new((2100., 580.), (1040., 710.), 0.1),
+        );
+        let bytes = [
+            Rect::new(0., 0., 2400., 1500.),
+            Rect::new(1000.25, 500.5, 1240.75, 660.25).inflate(1., 1.),
+        ]
+        .map(|viewport| {
+            let (raster, _) = PathCache::default()
+                .raster_coverage(&scene.commands[0], viewport)
+                .unwrap()
+                .unwrap();
+            raster.data.data().len()
+        });
+        assert!(bytes[1] * 20 < bytes[0]);
     }
 
     #[test]
@@ -1536,7 +1554,3 @@ mod tests {
         assert_eq!(ids[0], ids[2]);
     }
 }
-
-#[cfg(test)]
-#[path = "path_clip_profile.rs"]
-mod clip_profile;

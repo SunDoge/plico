@@ -1,5 +1,4 @@
 //! Native application zoom, independent from OS pixel density.
-use crate::layout::PlacedNode;
 use crate::{
     EventResponse, FrameSource, GestureEvent, KeyPhase, Scene, SemanticSnapshot, TextContext,
     UiEvent,
@@ -153,31 +152,25 @@ impl FrameSource for ZoomSource {
     ) -> Result<(), crate::FrameSourceError> {
         self.inner.prepare_for_input(text, event)
     }
-    fn build_frame(&mut self, text: &mut TextContext, width: u32, height: u32) -> Vec<PlacedNode> {
-        self.sync();
-        let (w, h) = self.viewport((width, height));
-        self.inner.build_frame(text, w, h)
-    }
-    fn try_build_frame(
+    fn prepare_layout(
         &mut self,
         text: &mut TextContext,
         width: u32,
         height: u32,
-    ) -> Result<Vec<PlacedNode>, crate::FrameSourceError> {
+    ) -> Result<(), crate::FrameSourceError> {
         self.sync();
         let (w, h) = self.viewport((width, height));
-        self.inner.try_build_frame(text, w, h)
+        self.inner.prepare_layout(text, w, h)
     }
     fn paint_scene(
         &mut self,
         scene: &mut Scene,
-        nodes: &[PlacedNode],
         text: &mut TextContext,
         size: (u32, u32),
         scale: f64,
     ) {
         self.inner
-            .paint_scene(scene, nodes, text, self.viewport(size), scale * self.zoom)
+            .paint_scene(scene, text, self.viewport(size), scale * self.zoom)
     }
     fn render_frame(
         &mut self,
@@ -354,16 +347,6 @@ impl FrameSource for ZoomSource {
             y: point.y / self.zoom,
         })
     }
-    fn paint_debug_overlay(
-        &mut self,
-        scene: &mut Scene,
-        nodes: &[PlacedNode],
-        text: &mut TextContext,
-        scale: f64,
-    ) {
-        self.inner
-            .paint_debug_overlay(scene, nodes, text, scale * self.zoom)
-    }
     fn take_native_drag(&mut self) -> Option<crate::NativeDragRequest> {
         let mut request = self.inner.take_native_drag()?;
         self.scale_drag_preview(&mut request);
@@ -417,9 +400,6 @@ mod tests {
         use crate::GesturePhase;
         struct Receiver(std::rc::Rc<std::cell::Cell<Option<GestureEvent>>>);
         impl FrameSource for Receiver {
-            fn build_frame(&mut self, _: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
-                Vec::new()
-            }
             fn base_color(&self) -> peniko::Color {
                 peniko::Color::BLACK
             }
@@ -434,7 +414,8 @@ mod tests {
         let seen = std::rc::Rc::new(std::cell::Cell::new(None));
         let mut zoom = ZoomSource::new(Box::new(Receiver(seen.clone())));
         zoom.controller().set(1.5);
-        zoom.build_frame(&mut TextContext::new(), 300, 180);
+        zoom.prepare_layout(&mut TextContext::new(), 300, 180)
+            .unwrap();
         let pinch = |position| GestureEvent::Pinch {
             position,
             delta: 0.75,
@@ -462,9 +443,6 @@ mod tests {
         use crate::MultiClickSettings;
         struct Capture(Arc<std::sync::Mutex<Vec<MultiClickSettings>>>);
         impl FrameSource for Capture {
-            fn build_frame(&mut self, _: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
-                Vec::new()
-            }
             fn base_color(&self) -> peniko::Color {
                 peniko::Color::BLACK
             }
@@ -484,7 +462,8 @@ mod tests {
         assert_eq!(first.distance, 3.);
         assert_eq!(first.interval, std::time::Duration::from_millis(750));
         controller.set(1.5);
-        zoom.build_frame(&mut TextContext::new(), 300, 200);
+        zoom.prepare_layout(&mut TextContext::new(), 300, 200)
+            .unwrap();
         assert_eq!(received.lock().unwrap().last().unwrap().distance, 4.);
         zoom.set_multi_click_settings(MultiClickSettings {
             distance: f64::NAN,

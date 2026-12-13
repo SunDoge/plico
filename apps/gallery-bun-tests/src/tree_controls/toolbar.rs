@@ -1,6 +1,6 @@
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::{Size, prelude::*};
 
 use super::{Controls, TreeSession};
 
@@ -71,16 +71,16 @@ pub fn mount_toolbar_commands(width: u32, height: u32, wraps: bool) -> Result<Tr
         wraps,
         ..Default::default()
     }));
-    Ok(TreeSession::mount(TreeTester::with_viewport(
+    Ok(TreeSession::with_viewport(
         view,
         Size::new(width as f32, height as f32),
-    )))
+    ))
 }
 
 #[napi]
 pub fn mount_toolbar_spacer() -> TreeSession {
     let view = Controls::Toolbar(Fixture::Spacer);
-    TreeSession::mount(TreeTester::with_viewport(view, Size::new(400., 200.)))
+    TreeSession::with_viewport(view, Size::new(400., 200.))
 }
 
 #[napi(object, object_from_js = false)]

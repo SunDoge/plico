@@ -86,7 +86,7 @@ fn idle_time_between_rename_presses_is_measured_without_intermediate_redraws() {
     let mut source = TreeSource::with_clock(Filename("Notes.md".into()), clock.clone());
     source.set_semantics_enabled(true);
     let mut text = TextContext::new();
-    source.build_frame(&mut text, 480, 300);
+    source.prepare_layout(&mut text, 480, 300).unwrap();
     let bounds = source
         .semantics()
         .node_by_role(SemanticRole::Label, "Notes.md", None)

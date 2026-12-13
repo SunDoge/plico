@@ -1,14 +1,12 @@
 use super::*;
-use crate::{WgpuWindow, window::SurfaceHost};
+use crate::WgpuWindow;
+use crate::window::native_tests::run_on_x11;
 use peniko::Color;
 use plico_renderer::Scene;
 use std::time::{Duration, Instant};
 use winit::{
-    application::ApplicationHandler,
-    event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoop},
-    platform::x11::EventLoopBuilderExtX11,
-    window::{Window, WindowAttributes, WindowId},
+    event_loop::ActiveEventLoop,
+    window::{Window, WindowAttributes},
 };
 
 fn create_window(event_loop: &dyn ActiveEventLoop) -> Arc<dyn Window> {
@@ -21,28 +19,6 @@ fn create_window(event_loop: &dyn ActiveEventLoop) -> Arc<dyn Window> {
             )
             .unwrap(),
     )
-}
-
-fn run_on_x11(test: impl FnOnce(&dyn ActiveEventLoop) + 'static) {
-    struct Probe<F>(Option<F>, Rc<std::cell::Cell<bool>>);
-    impl<F: FnOnce(&dyn ActiveEventLoop)> ApplicationHandler for Probe<F> {
-        fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
-            self.0.take().unwrap()(event_loop);
-            self.1.set(true);
-            event_loop.exit();
-        }
-
-        fn window_event(&mut self, _: &dyn ActiveEventLoop, _: WindowId, _: WindowEvent) {}
-    }
-    let mut builder = EventLoop::builder();
-    builder.with_x11().with_any_thread(true);
-    let ran = Rc::new(std::cell::Cell::new(false));
-    builder
-        .build()
-        .unwrap()
-        .run_app(Probe(Some(test), ran.clone()))
-        .unwrap();
-    assert!(ran.get());
 }
 
 #[test]
@@ -224,53 +200,5 @@ fn windows_share_one_device_and_keep_independent_frames() {
         drop(third);
         assert!(last_device.upgrade().is_none());
         assert!(last_pool.upgrade().is_none());
-    });
-}
-
-#[test]
-#[ignore = "manual window initialization benchmark; requires X11 and a wgpu adapter"]
-fn profile_secondary_window_device_reuse() {
-    run_on_x11(|event_loop| {
-        let primary = WgpuWindow::new(create_window(event_loop), false).unwrap();
-        let mut samples = [Vec::new(), Vec::new(), Vec::new()];
-        let measure = |mode: usize| -> Duration {
-            let native: Arc<dyn SurfaceHost> = Arc::new(create_window(event_loop));
-            let start = Instant::now();
-            let pool = if mode == 0 {
-                Rc::new(WindowGpuPool::new())
-            } else {
-                WindowGpuPool::current()
-            };
-            pool.rebuild_pipelines.set(mode == 1);
-            let secondary = WgpuWindow::from_host_in_pool(native, false, false, pool).unwrap();
-            let elapsed = start.elapsed();
-            assert_eq!(Rc::ptr_eq(&primary.device, &secondary.device), mode != 0);
-            assert_eq!(
-                secondary.renderer.pipeline_compilations(),
-                usize::from(mode != 2)
-            );
-            assert_eq!(primary.adapter_info(), secondary.adapter_info());
-            elapsed
-        };
-        for mode in 0..3 {
-            measure(mode);
-        }
-        for round in 0..12 {
-            for offset in 0..3 {
-                let mode = (round + offset) % 3;
-                samples[mode].push(measure(mode));
-            }
-        }
-        for entries in &mut samples {
-            entries.sort_unstable();
-        }
-        eprintln!(
-            "{} ({:?}), 96×64 secondary window initialization p50: independent {:.3?}, shared device {:.3?}, shared device and pipelines {:.3?}",
-            primary.adapter_info().name,
-            primary.adapter_info().backend,
-            samples[0][6],
-            samples[1][6],
-            samples[2][6],
-        );
     });
 }

@@ -1,8 +1,11 @@
+#[path = "../../../tests/support/semantic.rs"]
+mod semantic;
+
 use std::time::Duration;
 
 use kurbo::Shape;
 use plico::{Direction, DisplayPreferences, Easing};
-use plico_renderer::{FrameSource, PaintCommand, SemanticAction, SemanticRole};
+use plico_renderer::{PaintCommand, SemanticRole};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 #[derive(Default)]
@@ -43,16 +46,7 @@ fn knob(test: &TreeTester<Feedback>) -> f64 {
 }
 
 fn click(test: &mut TreeTester<Feedback>) {
-    let target = test
-        .semantics()
-        .node_by_role(SemanticRole::Switch, "Toggle", None)
-        .unwrap()
-        .id;
-    assert!(
-        test.source
-            .handle_semantic_action(SemanticAction::Click { target })
-    );
-    test.frame();
+    semantic::activate(test, SemanticRole::Switch, "Toggle");
 }
 
 #[test]

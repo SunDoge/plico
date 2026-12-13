@@ -6,15 +6,15 @@
 //! bytes. This is also independent of fonts installed on the host machine.
 
 use crate::byte_lru::ByteLru;
+use crate::glyph_raster::{
+    MAX_RASTER_BYTES, Raster, RasterKey, integer_origin, position_glyphs, translated_bounds,
+    unsupported,
+};
 use crate::{Error, Result};
 use kurbo::Rect;
-use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+use peniko::ImageData;
 use plico_renderer::{Glyph, PaintCommand};
-use std::{
-    borrow::Cow,
-    hash::{Hash, Hasher},
-    sync::Arc,
-};
+use std::borrow::Cow;
 use swash::{
     FontRef,
     scale::{Render, ScaleContext, Source, StrikeWith, image::Content},
@@ -35,38 +35,11 @@ mod ink;
 #[path = "portable_glyphs/tests.rs"]
 mod tests;
 
-#[derive(Clone, PartialEq)]
-struct Key<'a> {
-    font: u64,
-    index: u32,
-    size: f32,
-    coordinates: Cow<'a, [i16]>,
-    glyph_transform: [f32; 6],
-    embolden: f32,
-    hint: bool,
-    color: [f32; 4],
-    glyphs: Cow<'a, [Glyph]>,
-}
-
-impl Key<'_> {
-    fn into_owned(self) -> Key<'static> {
-        Key {
-            coordinates: Cow::Owned(self.coordinates.into_owned()),
-            glyphs: Cow::Owned(self.glyphs.into_owned()),
-            ..self
-        }
-    }
-}
-
-struct Raster {
-    key: Key<'static>,
-    image: ImageData,
-    origin: [i32; 2],
-}
+type Key<'a> = RasterKey<'a, f32, f32, Glyph>;
 
 pub(crate) struct GlyphCache {
     context: ScaleContext,
-    rasters: ByteLru<u64, Raster>,
+    rasters: ByteLru<u64, Raster<Key<'static>>>,
     glyph_scratch: Vec<Glyph>,
     #[cfg(any(
         test,
@@ -95,13 +68,6 @@ impl Default for GlyphCache {
             ))]
             ink: ink::InkCache::default(),
         }
-    }
-}
-
-fn unsupported(reason: &str) -> Error {
-    Error::Unsupported {
-        command: 0,
-        reason: reason.into(),
     }
 }
 
@@ -196,27 +162,25 @@ impl GlyphCache {
                 reason: "invalid positioned glyph transform or alpha".into(),
             });
         }
-        // Anchor the integer origin to the run to reuse identical glyphs on
-        // different lines without discarding the subpixel phase.
-        let first = &glyphs[0];
-        let [gx, gy] = [f64::from(first.x), f64::from(first.y)];
-        let shift = [(a * gx + c * gy + x).floor(), (b * gx + d * gy + y).floor()];
+        let shift = integer_origin([a, b, c, d, x, y], glyphs.first());
         let [ra, rb, rc, rd, re, rf] = crate::glyph_transform::normalized_glyph_transform(
             [a, b, c, d],
             scale,
             *glyph_transform,
         );
-        let color = {
-            let mut value = color.components;
-            value[3] *= *brush_alpha;
-            value
-        };
-        self.glyph_scratch.clear();
-        self.glyph_scratch.extend(glyphs.iter().map(|glyph| Glyph {
-            id: glyph.id,
-            x: (a * f64::from(glyph.x) + c * f64::from(glyph.y) + x - shift[0]) as f32,
-            y: (b * f64::from(glyph.x) + d * f64::from(glyph.y) + y - shift[1]) as f32,
-        }));
+        let mut color = color.components;
+        color[3] *= brush_alpha;
+        position_glyphs(
+            &mut self.glyph_scratch,
+            glyphs,
+            [a, b, c, d, x, y],
+            shift,
+            |id, x, y| Glyph {
+                id,
+                x: x as f32,
+                y: y as f32,
+            },
+        );
         let key = Key {
             font: font.data.id(),
             index: font.index,
@@ -230,38 +194,18 @@ impl GlyphCache {
             color,
             glyphs: Cow::Borrowed(&self.glyph_scratch),
         };
-        let mut hasher = rustc_hash::FxHasher::default();
-        key.font.hash(&mut hasher);
-        key.index.hash(&mut hasher);
-        key.size.to_bits().hash(&mut hasher);
-        key.coordinates.hash(&mut hasher);
-        key.hint.hash(&mut hasher);
-        for value in key.glyph_transform.into_iter().chain([key.embolden]) {
-            value.to_bits().hash(&mut hasher);
-        }
-        for value in key.color {
-            value.to_bits().hash(&mut hasher);
-        }
-        for glyph in key.glyphs.iter() {
-            glyph.id.hash(&mut hasher);
-            glyph.x.to_bits().hash(&mut hasher);
-            glyph.y.to_bits().hash(&mut hasher);
-        }
-        let id = hasher.finish();
-        let bounds = |origin: [i32; 2], [width, height]: [u32; 2]| {
-            Rect::new(
-                shift[0] + f64::from(origin[0]),
-                shift[1] + f64::from(origin[1]),
-                shift[0] + f64::from(origin[0]) + f64::from(width),
-                shift[1] + f64::from(origin[1]) + f64::from(height),
-            )
-        };
+        let id = key.cache_id(
+            key.size.to_bits(),
+            key.glyph_transform
+                .into_iter()
+                .chain([key.embolden])
+                .map(f32::to_bits),
+            |glyph| (glyph.id, glyph.x.to_bits(), glyph.y.to_bits()),
+        );
         if let Some(raster) = self.rasters.get(&id)
             && raster.key == key
         {
-            let ink = bounds(raster.origin, [raster.image.width, raster.image.height]);
-            let image = (!ink.intersect(clip).is_zero_area()).then(|| raster.image.clone());
-            return Ok(Some((image, ink)));
+            return Ok(Some(raster.clipped_image(shift, clip)));
         }
 
         let font_ref = FontRef::from_index(font.data.as_ref(), font.index as usize)
@@ -316,13 +260,13 @@ impl GlyphCache {
         let width = (bounds_i[2] - bounds_i[0]) as u32;
         let height = (bounds_i[3] - bounds_i[1]) as u32;
         let bytes = width as usize * height as usize * 4;
-        if width > 16_384 || height > 16_384 || bytes > 64 * 1024 * 1024 {
+        if width > 16_384 || height > 16_384 || bytes > MAX_RASTER_BYTES {
             return Err(Error::InvalidInput {
                 reason: "positioned glyph raster exceeds 64 MiB".into(),
             });
         }
         let origin = [bounds_i[0], bounds_i[1]];
-        let ink = bounds(origin, [width, height]);
+        let ink = translated_bounds(shift, origin, [width, height]);
         if ink.intersect(clip).is_zero_area() {
             return Ok(Some((None, ink)));
         }
@@ -361,23 +305,9 @@ impl GlyphCache {
                 }
             }
         }
-        let image = ImageData {
-            data: Blob::new(Arc::new(rgba)),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width,
-            height,
-        };
-        self.rasters.put(
-            id,
-            Raster {
-                key: key.into_owned(),
-                image: image.clone(),
-                origin,
-            },
-            bytes,
-            64 * 1024 * 1024,
-        );
+        let raster = Raster::new(key.into_owned(), origin, [width, height], rgba);
+        let image = raster.image.clone();
+        self.rasters.put(id, raster, bytes, MAX_RASTER_BYTES);
         Ok(Some((Some(image), ink)))
     }
 }

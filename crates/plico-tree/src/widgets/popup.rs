@@ -19,7 +19,7 @@ use crate::{
 };
 
 use super::{
-    overlay_presence::Presence,
+    overlay_presence::{OverlayStatus, Presence},
     panel_glass::{PanelGlass, paint_panel},
 };
 
@@ -357,17 +357,9 @@ struct PopupSpec<'a> {
     glass: Option<(LiquidGlass, bool)>,
 }
 
-struct PopupState {
-    opened: bool,
-    closed: bool,
-    presence_changed: bool,
-    dismissed: bool,
-    exit_at: Option<Duration>,
-}
-
 impl WidgetSpec for PopupSpec<'_> {
     type Widget = PopupWidget;
-    type Response = PopupState;
+    type Response = OverlayStatus;
 
     fn mount(self) -> (PopupWidget, Self::Response) {
         let presence = Presence::new(self.now, self.open, self.motion);
@@ -396,13 +388,7 @@ impl WidgetSpec for PopupSpec<'_> {
                 .then(|| Box::new(PanelGlass::new())),
                 flipped: false,
             },
-            PopupState {
-                opened: self.open && !self.preview,
-                closed: false,
-                presence_changed: self.open,
-                dismissed: false,
-                exit_at: None,
-            },
+            OverlayStatus::mounted(self.open, self.open && !self.preview),
         )
     }
 
@@ -480,7 +466,7 @@ impl WidgetSpec for PopupSpec<'_> {
         }
         (
             dirty,
-            PopupState {
+            OverlayStatus {
                 opened: interactive && !was_interactive,
                 closed: !interactive && was_interactive,
                 presence_changed,
@@ -659,14 +645,7 @@ impl Portal<'_> {
             ui.tree.mark_dirty(parent, DirtyFlags::LAYOUT);
         }
         if !*open {
-            if let Some(deadline) = status.exit_at {
-                ui.request_rebuild_at(deadline);
-            } else {
-                ui.tree.paint_deadlines.remove(&popup);
-                if !ui.tree.pod(popup).children.is_empty() {
-                    ui.with_parent(popup, |_| {});
-                }
-            }
+            status.finish_closed(ui, popup);
             return None;
         }
         let previous_focus = ui.tree.focused;

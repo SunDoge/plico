@@ -1,3 +1,4 @@
+use crate::render_fixture::render_full;
 use plico::VirtualClock;
 use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
 use plico_tree::prelude::*;
@@ -76,9 +77,7 @@ fn retained_style_presentation_matches_fresh_pixels() {
                 } => Some(*alpha),
                 _ => None,
             });
-        let pixels = renderer
-            .render_scene(&scene, [144, 96], [0.; 4], false)
-            .unwrap();
+        let pixels = render_full(&mut renderer, &scene, [144, 96]);
         (pixels, opacity)
     };
     let (rest, resting_alpha) = render(&mut source);

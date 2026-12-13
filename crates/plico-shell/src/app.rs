@@ -33,11 +33,10 @@ use plico_renderer::platform::window_lifecycle::{
     WindowCapabilities, WindowEffect, WindowIntent, WindowLifecycle, WindowPresence,
 };
 use plico_renderer::source::{
-    AppLifecycleEvent, ClipboardRequest, EventResponse, FileDropEvent, FileDropPhase, FrameSource,
-    FrameStats, GestureEvent, ImeEvent, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
-    PointerEvent, PointerId, PointerPhase, PointerProperties, PointerType, SemanticAction,
-    SemanticRole, UiEvent, WakeCallback, WheelDeltaMode, WheelEvent, WindowCommand, WindowMetrics,
-    WindowOptions,
+    AppLifecycleEvent, ClipboardRequest, EventResponse, FrameSource, FrameStats, GestureEvent,
+    ImeEvent, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerId,
+    PointerPhase, PointerProperties, SemanticAction, SemanticRole, UiEvent, WakeCallback,
+    WheelDeltaMode, WheelEvent, WindowCommand, WindowMetrics, WindowOptions,
 };
 use plico_renderer::{NativeDragRequest, style::CursorStyle};
 
@@ -71,6 +70,12 @@ mod native_drag;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod popup_window;
 mod redraw;
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", feature = "linux-webview"),
+    all(target_os = "windows", feature = "wgpu")
+))]
+mod webview_host;
 mod window_event;
 #[cfg(all(target_os = "windows", feature = "wgpu"))]
 pub mod windows_webview;
@@ -81,7 +86,7 @@ use event_translate::{
     CUSTOM_DECORATION_RESIZE_BORDER, FrameWake, WakeSchedule, WindowWake, allowed_external_url,
     button_mask, button_source_properties, committed_key_text, display_wait_wake, gesture_phase,
     ime_client_changed, ime_cursor_rect, ime_hint_and_purpose, key_location, logical_key_name,
-    modifiers as translate_modifiers, ms, namespaced_pointer_id, physical_key_name, pointer_button,
+    modifiers as translate_modifiers, ms, physical_key_name, pointer_button,
     pointer_kind_properties, pointer_navigation_key, pointer_source_properties, presentation_work,
     resize_direction_at, scheduled_frame_wake, unconsumed_key_text, update_present_retry,
     window_capabilities,
@@ -91,12 +96,6 @@ type ModalEffectFuture = Pin<Box<dyn Future<Output = crate::EffectCompletion>>>;
 
 slotmap::new_key_type! {
     struct WindowSlotKey;
-}
-
-/// Convert a `file://` URI (as delivered by winit's uri-list data transfer)
-/// into a native path, percent-decoding escapes. Non-file URIs are dropped.
-fn file_uri_path(uri: &str) -> Option<std::path::PathBuf> {
-    url::Url::parse(uri).ok()?.to_file_path().ok()
 }
 
 struct PendingWindowEffect {
@@ -208,19 +207,7 @@ impl ApplicationHandler for App {
     }
 
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
-        if self.state.is_some() {
-            return;
-        }
-        // Initial size: prefer the source's notion of viewport if it exposes one;
-        // otherwise default. For now we read none from the source, so use a sane
-        // default that the first resize will correct.
-        if let Err(error) = self.create_surface(event_loop) {
-            *self
-                .startup_error
-                .lock()
-                .expect("startup error mutex poisoned") = Some(error);
-            event_loop.exit();
-        }
+        self.ensure_surface(event_loop);
     }
 
     fn destroy_surfaces(&mut self, _event_loop: &dyn ActiveEventLoop) {
@@ -263,11 +250,7 @@ impl ApplicationHandler for App {
         // resize/close.
         let mut schedule = WakeSchedule::default();
         schedule.add(self.service_frame_wake(event_loop, Instant::now()));
-        event_loop.set_control_flow(
-            schedule
-                .deadline()
-                .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
-        );
+        event_loop.set_control_flow(schedule.control_flow());
     }
 }
 
@@ -317,65 +300,41 @@ fn find_window_by_key<'a>(
 }
 
 fn apply_window_command(app: &mut App, command: WindowCommand) {
+    // These commands also apply to logical windows with no native surface.
     match command {
         WindowCommand::Close => app.close_requested = true,
+        WindowCommand::SetWindowLevel(level) => app.window_options.window_level = level,
+        WindowCommand::SetDecorations(decorations) => app.window_options.decorations = decorations,
+        _ => {}
+    }
+    let Some(shell) = app.state.as_mut() else {
+        return;
+    };
+    match command {
         WindowCommand::Minimize => {
-            if let Some(shell) = app.state.as_mut() {
-                shell.prepare_hide();
-                shell.window().set_minimized(true);
-            }
+            shell.prepare_hide();
+            shell.window().set_minimized(true);
         }
-        WindowCommand::SetMaximized(maximized) => {
-            if let Some(shell) = app.state.as_ref() {
-                shell.window().set_maximized(maximized);
-            }
-        }
-        WindowCommand::ToggleMaximized => {
-            if let Some(shell) = app.state.as_ref() {
-                shell.window().set_maximized(!shell.is_maximized());
-            }
-        }
-        WindowCommand::SetFullscreen(fullscreen) => {
-            if let Some(shell) = app.state.as_ref() {
-                shell.set_fullscreen(fullscreen);
-            }
-        }
+        WindowCommand::SetMaximized(maximized) => shell.window().set_maximized(maximized),
+        WindowCommand::ToggleMaximized => shell.window().set_maximized(!shell.is_maximized()),
+        WindowCommand::SetWindowLevel(level) => shell.set_window_level(level),
+        WindowCommand::SetFullscreen(fullscreen) => shell.set_fullscreen(fullscreen),
         WindowCommand::ToggleFullscreen => {
-            if let Some(shell) = app.state.as_ref() {
-                shell.set_fullscreen(shell.window().fullscreen().is_none());
-            }
+            shell.set_fullscreen(shell.window().fullscreen().is_none())
         }
-        WindowCommand::SetTitle(title) => {
-            if let Some(shell) = app.state.as_ref() {
-                shell.window().set_title(&title);
-            }
-        }
-        WindowCommand::RestoreTitle => {
-            if let Some(shell) = app.state.as_ref() {
-                shell.window().set_title(&app.window_options.title);
-            }
-        }
-        WindowCommand::RequestAttention => {
-            if let Some(shell) = app.state.as_ref() {
-                shell
-                    .window()
-                    .request_user_attention(Some(UserAttentionType::Informational));
-            }
-        }
+        WindowCommand::SetTitle(title) => shell.window().set_title(&title),
+        WindowCommand::RestoreTitle => shell.window().set_title(&app.window_options.title),
+        WindowCommand::RequestAttention => shell
+            .window()
+            .request_user_attention(Some(UserAttentionType::Informational)),
         WindowCommand::SetDecorations(decorations) => {
-            app.window_options.decorations = decorations;
-            if let Some(shell) = app.state.as_mut() {
-                shell.set_decorations(decorations, app.window_options.corner_radius);
-            }
+            shell.set_decorations(decorations, app.window_options.corner_radius);
         }
         WindowCommand::StartDragging => {
-            if let Some(shell) = app.state.as_mut() {
-                shell.start_window_drag();
-            }
+            shell.start_window_drag();
         }
-        // Surface restoration is a MultiWindowApp operation; a visible
-        // window's Show is already a no-op in the lifecycle machine.
-        WindowCommand::Show => {}
+        // MultiWindowApp owns transitions that change native surface presence.
+        WindowCommand::Close | WindowCommand::Show => {}
     }
 }
 

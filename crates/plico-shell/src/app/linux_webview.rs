@@ -3,20 +3,16 @@
 mod keyboard;
 
 use self::keyboard::{Keyboard, TabExit};
-use super::{EmbeddedViewHost, ExtensionContext, WindowResourceKey, find_window_by_key};
+use super::{EmbeddedViewHost, ExtensionContext, WindowResourceKey, webview_host};
 use gtk::{cairo, gdk, glib, prelude::*};
 use kurbo::{Point, Shape};
 use plico_renderer::platform::{EmbeddedViewFocus, EmbeddedViewKey, EmbeddedViewPlacement};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use raw_window_handle::RawWindowHandle;
 use std::{
     cell::RefCell,
     collections::HashMap,
     rc::{Rc, Weak},
-    sync::{
-        Arc, OnceLock, Weak as SyncWeak,
-        atomic::{AtomicU32, Ordering},
-        mpsc,
-    },
+    sync::{Arc, OnceLock, Weak as SyncWeak, mpsc},
 };
 use webkit2gtk::WebViewExt;
 use winit::window::Window;
@@ -161,7 +157,7 @@ impl NativeHost {
                 window,
             } => {
                 for (key, page) in self.pages.iter().filter(|(_, page)| page.parent == parent) {
-                    if !placements.iter().any(|placement| placement.key == *key) {
+                    if !webview_host::is_placed(&placements, *key) {
                         page.keyboard.set_active(false);
                         page.window.hide();
                     }
@@ -176,7 +172,7 @@ impl NativeHost {
                 self.pages.retain(|key, page| {
                     page.parent != parent
                         || live.contains(key)
-                        || placements.iter().any(|placement| placement.key == *key)
+                        || webview_host::is_placed(&placements, *key)
                 });
                 // The parent submitted the frame while the old child bounds
                 // still occluded its drawable. Repaint after both X11 clients
@@ -185,9 +181,7 @@ impl NativeHost {
                     let _ = barrier.reply();
                 }
                 self.display.sync();
-                if let Some(window) = window.upgrade() {
-                    window.request_redraw();
-                }
+                webview_host::request_redraw(&window);
             }
             Command::Close(key) => {
                 if self
@@ -512,17 +506,14 @@ impl WebViews {
         context: &mut ExtensionContext<'_>,
         key: WindowResourceKey,
     ) -> Result<Self, WebViewError> {
-        let app =
-            find_window_by_key(context.windows.values_mut(), key).ok_or(WebViewError::Closed)?;
-        let shell = app.state.as_ref().ok_or(WebViewError::Closed)?;
+        let shell = context.visible_shell(key).ok_or(WebViewError::Closed)?;
         let window = shell.window();
         if !shell.renderer.supports_transparency() {
             return Err(WebViewError::WindowUnavailable);
         }
-        let parent = match window
-            .window_handle()
+        let parent = match shell
+            .raw_window_handle()
             .map_err(|_| WebViewError::Closed)?
-            .as_raw()
         {
             RawWindowHandle::Xlib(handle) => handle.window as u32,
             RawWindowHandle::Xcb(handle) => handle.window.get(),
@@ -537,22 +528,19 @@ impl WebViews {
             tab_out,
             tab_exits,
         });
-        if !context.attach_embedded_view_host(key, Box::new(Host(state.clone()))) {
-            return Err(WebViewError::WindowUnavailable);
-        }
-        Ok(Self(Rc::downgrade(&state)))
+        let views = Self(Rc::downgrade(&state));
+        context
+            .attach_embedded_view_host(key, Box::new(Host(state)))
+            .then_some(views)
+            .ok_or(WebViewError::WindowUnavailable)
     }
 
     /// Allocate a persistent page for a `web_view` layout slot.
     pub fn create(&self) -> Result<WebView, WebViewError> {
-        static NEXT: AtomicU32 = AtomicU32::new(1);
         let state = self.0.upgrade().ok_or(WebViewError::Closed)?;
-        let id = NEXT
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-            .map_err(|_| WebViewError::Native {
-                message: "resource keys exhausted".into(),
-            })?;
-        let key = EmbeddedViewKey::from_parts(id, 1).ok_or(WebViewError::Closed)?;
+        let key = webview_host::next_key().ok_or_else(|| WebViewError::Native {
+            message: "resource keys exhausted".into(),
+        })?;
         let (reply, complete) = mpsc::sync_channel(1);
         let exit = TabExit {
             key,

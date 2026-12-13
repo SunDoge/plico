@@ -50,6 +50,8 @@ fn paint(state: &Streaming, frame: CanvasFrame, drawing: &mut Drawing) -> bool {
     false
 }
 
+use super::support::charts::chart_column;
+
 pub(super) fn preview(ui: &mut Ui<'_>) {
     let now = ui.now();
     ui.local(
@@ -63,7 +65,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 + state
                     .start
                     .map_or(Duration::ZERO, |start| now.saturating_sub(start));
-            column().width_full().gap(8.).show(ui, |ui| {
+            chart_column().show(ui, |ui| {
                 let is_playing = state.start.is_some();
                 if button(if is_playing { "Pause" } else { "Resume" })
                     .show(ui)

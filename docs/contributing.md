@@ -94,8 +94,7 @@ release-plz 负责根版本、changelog 和 Cargo.lock 更新，不另写版本�
 成员使用 Cargo 原生的版本继承；CI 的 `--locked` 构建负责拒绝过期锁文件。
 旧 release PR 若早于 workspace 结构变更，应重新生成后再合并。
 
-排除在 workspace 之外的 `crates/plico-desktop/reference` 保留历史版本；`plico new` 创建的
-独立用户应用有自己的版本，不随框架一起修改。包版本不代替热重载协议或 ABI 的兼容性检查。
+`plico new` 创建的独立用户应用有自己的版本，不随框架一起修改。包版本不代替热重载协议或 ABI 的兼容性检查。
 统一包版本不改变协议版本；目前通过 release-plz 管理 Git-only 发布。
 
 ## Git-only release

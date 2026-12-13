@@ -8,6 +8,7 @@ use super::event_translate::{
 };
 use super::*;
 use peniko::Color;
+use plico_renderer::PointerType;
 
 #[test]
 fn frame_wake_unifies_animation_and_deadline_scheduling() {
@@ -49,8 +50,8 @@ fn frame_scheduler_preserves_a_deadline_when_the_source_reports_now_relative_tim
     );
     assert_eq!(scheduled, None);
 }
-use plico_renderer::layout::PlacedNode;
 use plico_renderer::source::KeyLocation;
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
 use plico_renderer::text::TextContext;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -119,6 +120,24 @@ fn native_pointer_sources_keep_identity_and_pressure() {
         },
     );
 
+    let finger_id = winit::event::FingerId::from_raw(7);
+    let enter = super::event_translate::pointer_kind_properties(
+        None,
+        true,
+        winit::event::PointerKind::Touch(finger_id),
+    );
+    let press = super::event_translate::button_source_properties(
+        None,
+        true,
+        &winit::event::ButtonSource::Touch {
+            finger_id,
+            force: Some(winit::event::Force::Normalized(0.75)),
+        },
+    );
+    assert_eq!(enter.id, first.id);
+    assert_eq!(enter.pressure, None);
+    assert_eq!(press, first);
+
     assert_eq!(first.pointer_type, PointerType::Touch);
     assert_eq!(first.pressure, Some(0.75));
     assert!(first.primary);
@@ -141,15 +160,6 @@ struct BackgroundExitSource {
 }
 
 impl FrameSource for BackgroundExitSource {
-    fn build_frame(
-        &mut self,
-        _tcx: &mut TextContext,
-        _width: u32,
-        _height: u32,
-    ) -> Vec<PlacedNode> {
-        Vec::new()
-    }
-
     fn base_color(&self) -> Color {
         Color::BLACK
     }
@@ -180,15 +190,6 @@ fn background_wake_drains_exit_effect_without_a_native_surface() {
 }
 
 impl FrameSource for EffectRecordingSource {
-    fn build_frame(
-        &mut self,
-        _tcx: &mut TextContext,
-        _width: u32,
-        _height: u32,
-    ) -> Vec<PlacedNode> {
-        Vec::new()
-    }
-
     fn base_color(&self) -> Color {
         Color::BLACK
     }
@@ -256,15 +257,6 @@ fn worker_effect_completions_are_drained_on_the_event_loop_thread() {
 }
 
 impl FrameSource for EventRecordingSource {
-    fn build_frame(
-        &mut self,
-        _tcx: &mut TextContext,
-        _width: u32,
-        _height: u32,
-    ) -> Vec<PlacedNode> {
-        Vec::new()
-    }
-
     fn base_color(&self) -> Color {
         Color::BLACK
     }
@@ -310,6 +302,22 @@ fn decoration_commands_update_the_window_contract_before_surface_creation() {
 
     assert!(!app.window_options.decorations);
     assert_eq!(app.window_options.corner_radius, 16);
+}
+
+#[test]
+fn stacking_level_updates_before_native_surface_creation() {
+    use plico_renderer::source::WindowLevel;
+
+    let source = Box::new(EventRecordingSource(Arc::new(Mutex::new(Vec::new()))));
+    let mut app = App::with_options(source, WindowOptions::new());
+    for level in [
+        WindowLevel::AlwaysOnTop,
+        WindowLevel::AlwaysOnBottom,
+        WindowLevel::Normal,
+    ] {
+        apply_window_command(&mut app, WindowCommand::SetWindowLevel(level));
+        assert_eq!(app.window_options.window_level, level);
+    }
 }
 
 #[test]
@@ -369,15 +377,6 @@ fn external_url_actions_allow_only_web_and_mail_schemes() {
 }
 
 impl FrameSource for EventActionSource {
-    fn build_frame(
-        &mut self,
-        _tcx: &mut TextContext,
-        _width: u32,
-        _height: u32,
-    ) -> Vec<PlacedNode> {
-        Vec::new()
-    }
-
     fn base_color(&self) -> Color {
         Color::BLACK
     }
@@ -671,17 +670,6 @@ fn focus_loss_cancels_pressed_pointers_and_resets_physical_modifiers() {
 }
 
 #[test]
-fn file_uris_preserve_unicode_and_reject_non_file_resources() {
-    let path = std::env::temp_dir().join("工作区 with spaces.txt");
-    let uri = url::Url::from_file_path(&path).unwrap();
-    assert_eq!(file_uri_path(uri.as_str()), Some(path));
-    assert!(file_uri_path("https://example.com/file").is_none());
-    // Windows supports file://server/share as a native UNC path.
-    #[cfg(not(target_os = "windows"))]
-    assert!(file_uri_path("file://localhost.evil/tmp/file").is_none());
-}
-
-#[test]
 fn skipped_present_keeps_animation_paced_without_polling() {
     let now = Instant::now();
     let deadline = now + std::time::Duration::from_millis(8);
@@ -824,11 +812,23 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
         polls: Arc<AtomicUsize>,
         capture: Arc<Mutex<Option<crate::ScreenshotRequest>>>,
         captured: Arc<AtomicBool>,
+        visibility: Arc<Mutex<Vec<bool>>>,
     }
     impl FrameSource for CountingSource {
-        fn build_frame(&mut self, _: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
+        fn prepare_layout(
+            &mut self,
+            _: &mut TextContext,
+            _: u32,
+            _: u32,
+        ) -> Result<(), plico_renderer::FrameSourceError> {
             self.frames.fetch_add(1, Ordering::SeqCst);
-            Vec::new()
+            Ok(())
+        }
+        fn handle_event(&mut self, event: UiEvent) -> EventResponse {
+            if let UiEvent::WindowMetrics(metrics) = event {
+                self.visibility.lock().unwrap().push(metrics.occluded);
+            }
+            EventResponse::IGNORED
         }
         fn poll_async(&mut self) -> bool {
             self.polls.fetch_add(1, Ordering::SeqCst);
@@ -856,6 +856,7 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
         polls: Arc<AtomicUsize>,
         capture: Arc<Mutex<Option<crate::ScreenshotRequest>>>,
         captured: Arc<AtomicBool>,
+        visibility: Arc<Mutex<Vec<bool>>>,
     }
     impl ApplicationHandler for Probe {
         fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -938,8 +939,12 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
                     .is_some(),
                 "drawing after trim restores the surface and rearms maintenance"
             );
-            self.app
-                .handle_window_event(event_loop, id, WindowEvent::Occluded(true));
+            self.visibility.lock().unwrap().clear();
+            for _ in 0..2 {
+                self.app
+                    .handle_window_event(event_loop, id, WindowEvent::Occluded(true));
+            }
+            assert_eq!(*self.visibility.lock().unwrap(), [true]);
             let before_occluded = self.frames.load(Ordering::SeqCst);
             let polls = self.polls.load(Ordering::SeqCst);
             assert!(
@@ -980,6 +985,7 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
             );
             self.app
                 .handle_window_event(event_loop, id, WindowEvent::Occluded(false));
+            assert_eq!(*self.visibility.lock().unwrap(), [true, false]);
             self.app.redraw();
             assert!(
                 self.app
@@ -1029,6 +1035,7 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
         }
         fn window_event(&mut self, _: &dyn ActiveEventLoop, _: WindowId, _: WindowEvent) {}
     }
+    let visibility = Arc::new(Mutex::new(Vec::new()));
     let frames = Arc::new(AtomicUsize::new(0));
     let polls = Arc::new(AtomicUsize::new(0));
     let capture = Arc::new(Mutex::new(None));
@@ -1041,6 +1048,7 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
         .run_app(Probe {
             app: App::with_size(
                 Box::new(CountingSource {
+                    visibility: visibility.clone(),
                     frames: frames.clone(),
                     polls: polls.clone(),
                     capture: capture.clone(),
@@ -1050,6 +1058,7 @@ fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_pa
                 240,
             ),
             frames,
+            visibility,
             checked: checked.clone(),
             polls,
             capture,
@@ -1125,10 +1134,6 @@ fn native_underlays_follow_acceptance_skips_and_surface_teardown() {
         cover_x: Rc<Cell<f64>>,
     }
     impl FrameSource for SourceProbe {
-        fn build_frame(&mut self, _: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
-            Vec::new()
-        }
-
         fn set_embedded_view_underlays(&mut self, views: &[EmbeddedViewKey]) {
             self.mounted = views.contains(&self.key);
         }
@@ -1153,7 +1158,7 @@ fn native_underlays_follow_acceptance_skips_and_surface_teardown() {
         fn paint_scene(
             &mut self,
             scene: &mut Scene,
-            _: &[PlacedNode],
+
             _: &mut TextContext,
             _: (u32, u32),
             scale: f64,

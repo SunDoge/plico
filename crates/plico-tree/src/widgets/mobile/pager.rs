@@ -8,10 +8,9 @@ use std::time::Duration;
 use plico::{Align, Color, Justify, Position};
 use plico_renderer::{
     PointerButton, PointerPhase, PointerType, SemanticNode, SemanticRole, UiEvent,
-    platform::event::PointerId,
 };
 
-use super::spring::{DragSpring, elastic};
+use super::spring::{AxisDrag, DragSpring, elastic};
 use crate::style::FlexDirection;
 use crate::widgets::{column, row};
 use crate::{
@@ -19,23 +18,13 @@ use crate::{
     Scene, Size, Ui, Widget, WidgetSpec,
 };
 
-const DRAG_THRESHOLD: f32 = 6.;
-const STALE_VELOCITY: Duration = Duration::from_millis(50);
-
 struct PagerPhysics {
     /// Current horizontal offset in pixels (negative for later pages: `-index * width`).
     spring: DragSpring,
     target_page: usize,
     pending_page: Option<usize>,
     last_width: f32,
-    dragging: bool,
-    pointer: Option<PointerId>,
-    start_x: f32,
-    start_y: f32,
-    start_offset: f32,
-    last_x: f32,
-    last_move_time: Option<Duration>,
-    locked_horizontal: bool,
+    drag: AxisDrag,
 }
 
 impl Default for PagerPhysics {
@@ -45,14 +34,7 @@ impl Default for PagerPhysics {
             target_page: 0,
             pending_page: None,
             last_width: 0.,
-            dragging: false,
-            pointer: None,
-            start_x: 0.,
-            start_y: 0.,
-            start_offset: 0.,
-            last_x: 0.,
-            last_move_time: None,
-            locked_horizontal: false,
+            drag: AxisDrag::default(),
         }
     }
 }
@@ -68,7 +50,7 @@ impl PagerPhysics {
             DragSpring::STANDARD,
             now,
             target,
-            self.dragging,
+            self.drag.dragging,
             reduce_motion,
         )
     }
@@ -101,7 +83,7 @@ pub fn page_view(
                     let clamped = next_page.min(count - 1);
                     *selected = clamped;
                     phys.target_page = clamped;
-                } else if !phys.dragging && phys.target_page != *selected {
+                } else if !phys.drag.dragging && phys.target_page != *selected {
                     phys.target_page = *selected;
                     phys.spring.last_time = Some(now);
                 }
@@ -211,7 +193,7 @@ impl Widget for PagerWidget {
             let mut phys = self.physics.borrow_mut();
             if (phys.last_width - size.width).abs() > 0.5 && size.width > 0. {
                 phys.last_width = size.width;
-                if !phys.dragging {
+                if !phys.drag.dragging {
                     phys.spring.position = -(phys.target_page as f32) * size.width;
                 }
             }
@@ -243,19 +225,12 @@ impl Widget for PagerWidget {
         if ev.button != Some(PointerButton::Primary) && !is_touch {
             return;
         }
-        let mut phys = self.physics.borrow_mut();
-        if phys.dragging {
+        let phys = &mut *self.physics.borrow_mut();
+        if phys.drag.dragging {
             return;
         }
-        phys.pointer = Some(ev.properties.id);
-        phys.start_x = ev.position.x as f32;
-        phys.start_y = ev.position.y as f32;
-        phys.last_x = phys.start_x;
-        phys.start_offset = phys.spring.position;
-        phys.last_move_time = Some(cx.now());
-        phys.spring.velocity = 0.;
-        phys.locked_horizontal = false;
-        phys.dragging = false;
+        phys.drag
+            .begin_horizontal(ev, cx.now(), &mut phys.spring, false);
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -264,65 +239,28 @@ impl Widget for PagerWidget {
         };
         let is_touch = ev.properties.pointer_type == PointerType::Touch;
         let now = cx.now();
-        let mut phys = self.physics.borrow_mut();
+        let phys = &mut *self.physics.borrow_mut();
         let width = phys.last_width.max(1.);
         let min_offset = -((self.count.saturating_sub(1)) as f32) * width;
         match ev.phase {
             PointerPhase::Down if ev.button == Some(PointerButton::Primary) || is_touch => {
-                phys.pointer = Some(ev.properties.id);
-                phys.start_x = ev.position.x as f32;
-                phys.start_y = ev.position.y as f32;
-                phys.last_x = phys.start_x;
-                phys.start_offset = phys.spring.position;
-                phys.last_move_time = Some(now);
-                phys.spring.velocity = 0.;
-                phys.locked_horizontal = false;
-                phys.dragging = true;
+                phys.drag.begin_horizontal(ev, now, &mut phys.spring, true);
                 EventResult::HANDLED
             }
-            PointerPhase::Move if phys.pointer == Some(ev.properties.id) => {
-                let x = ev.position.x as f32;
-                let y = ev.position.y as f32;
-                let dx = x - phys.start_x;
-                let dy = y - phys.start_y;
-                if !phys.locked_horizontal {
-                    if dy.abs() > DRAG_THRESHOLD && dy.abs() > dx.abs() {
-                        phys.pointer = None;
-                        phys.dragging = false;
-                        return EventResult::IGNORED;
-                    }
-                    if dx.abs() >= DRAG_THRESHOLD
-                        || (is_touch && dx.abs() > dy.abs() && dx.abs() > 2.)
-                    {
-                        phys.locked_horizontal = true;
-                        phys.dragging = true;
-                    } else {
-                        return EventResult::HANDLED;
-                    }
-                }
-                if let Some(prev_t) = phys.last_move_time {
-                    let dt = now.saturating_sub(prev_t).as_secs_f32();
-                    if dt > 1e-4 {
-                        phys.spring.velocity = (x - phys.last_x) / dt;
-                    }
-                }
-                phys.last_x = x;
-                phys.last_move_time = Some(now);
-                phys.spring.position = elastic(phys.start_offset + dx, min_offset, 0., width);
+            PointerPhase::Move if phys.drag.pointer == Some(ev.properties.id) => {
+                let offset = match phys.drag.track_horizontal(ev, now, &mut phys.spring, 1.) {
+                    Ok(offset) => offset,
+                    Err(result) => return result,
+                };
+                phys.spring.position = elastic(offset, min_offset, 0., width);
                 EventResult::REBUILD
             }
-            PointerPhase::Up if phys.pointer == Some(ev.properties.id) => {
-                let was_locked = phys.locked_horizontal;
-                phys.pointer = None;
-                phys.dragging = false;
-                phys.locked_horizontal = false;
+            PointerPhase::Up if phys.drag.pointer == Some(ev.properties.id) => {
+                let was_locked = phys.drag.end();
                 if !was_locked {
                     return EventResult::IGNORED;
                 }
-                let stale = phys
-                    .last_move_time
-                    .is_none_or(|t| now.saturating_sub(t) > STALE_VELOCITY);
-                let v = if stale { 0. } else { phys.spring.velocity };
+                let v = phys.drag.release_velocity(now, phys.spring.velocity);
                 let projected = phys.spring.position + v * 0.3;
                 let current_page = phys.target_page;
                 let desired = ((-projected / width).round() as isize).clamp(
@@ -331,16 +269,12 @@ impl Widget for PagerWidget {
                 ) as usize;
                 phys.target_page = desired;
                 phys.pending_page = Some(desired);
-                phys.spring.velocity = v;
-                phys.spring.last_time = Some(now);
+                phys.spring.start_settle(now, v);
                 EventResult::REBUILD
             }
-            PointerPhase::Cancel if phys.pointer == Some(ev.properties.id) => {
-                phys.pointer = None;
-                phys.dragging = false;
-                phys.locked_horizontal = false;
-                phys.spring.velocity = 0.;
-                phys.spring.last_time = Some(now);
+            PointerPhase::Cancel if phys.drag.pointer == Some(ev.properties.id) => {
+                phys.drag.end();
+                phys.spring.start_settle(now, 0.);
                 EventResult::REBUILD
             }
             _ => EventResult::IGNORED,
@@ -361,7 +295,6 @@ struct PagerPageSpec {
 
 struct PagerPageWidget {
     width: f32,
-    taffy_layout: super::super::flex::TaffyLayout,
 }
 
 impl WidgetSpec for PagerPageSpec {
@@ -369,13 +302,7 @@ impl WidgetSpec for PagerPageSpec {
     type Response = ();
 
     fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            PagerPageWidget {
-                width: self.width,
-                taffy_layout: super::super::flex::TaffyLayout::default(),
-            },
-            (),
-        )
+        (PagerPageWidget { width: self.width }, ())
     }
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
@@ -400,7 +327,7 @@ impl Widget for PagerPageWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.taffy_layout.run(self.taffy_style(), cx, constraints)
+        cx.layout_children(self.taffy_style(), constraints)
     }
 
     crate::widget::impl_paint_children!();

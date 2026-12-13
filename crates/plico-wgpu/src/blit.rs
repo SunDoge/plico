@@ -107,11 +107,10 @@ impl Blitter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
 
     #[test]
-    #[ignore = "manual benchmark requiring a working wgpu adapter"]
-    fn profile_present_pipeline_reuse() {
+    #[ignore = "requires a working wgpu adapter"]
+    fn present_pipeline_is_reused_only_within_its_cache() {
         let renderer = pollster::block_on(crate::Renderer::new()).unwrap();
         let device = renderer.external_gpu_context().device;
         let shared = BlitPipelines::default();
@@ -127,30 +126,13 @@ mod tests {
                 .blitter(&device, TextureFormat::Rgba16Float)
                 .is_none()
         );
-        let mut timings = [Vec::new(), Vec::new()];
-        for round in 0..48 {
-            let slot = round % formats.len();
-            let format = formats[slot];
-            for step in 0..2 {
-                let mode = (round / formats.len() + step) % 2;
-                let independent = BlitPipelines::default();
-                let cache = if mode == 0 { &independent } else { &shared };
-                let start = Instant::now();
-                let blitter = cache.blitter(&device, format).unwrap();
-                timings[mode].push(start.elapsed());
-                assert_eq!(blitter.pipeline == cached[slot].pipeline, mode == 1);
-                assert!(blitter.source.is_none());
-            }
+        for (format, reference) in formats.into_iter().zip(cached) {
+            let independent = BlitPipelines::default();
+            let cold = independent.blitter(&device, format).unwrap();
+            let warm = shared.blitter(&device, format).unwrap();
+            assert!(cold.pipeline != reference.pipeline);
+            assert!(warm.pipeline == reference.pipeline);
+            assert!(cold.source.is_none() && warm.source.is_none());
         }
-        for samples in &mut timings {
-            samples.sort_unstable();
-        }
-        eprintln!(
-            "{} ({:?}), present-pipeline setup p50: independent {:.3?}, shared {:.3?}",
-            renderer.adapter_info().name,
-            renderer.adapter_info().backend,
-            timings[0][24],
-            timings[1][24],
-        );
     }
 }

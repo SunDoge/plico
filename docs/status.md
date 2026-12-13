@@ -111,12 +111,9 @@ Rust Gallery 新增 Component kit 与圆角对照页；玻璃和 opaque fallback
 
 ## 当前主线
 
-plico 的 Engine / UiContext / widgets 与 plico-desktop 的真实后端继续共用；
-新工作、生成模板和 backend-settings 统一采用 Immediate `App::show`。类型安全的
-`Router::view().show(...)` 统一稳定页面身份、有限保活和转场，但不引入第二套状态模型。Regions/Reactive
-机制、宿主 replay hooks、测试与示例已经删除，不保留第二套应用状态模型。旧 crates/plico 响应式 Runtime、
-图实验、共享响应式 2048 组件与 archive-gallery / game2048 / task-workspace 旧应用
-已删除。当前 2048 功能在主 Gallery 中维护。旧 Rune 应用运行时实验已退役。
+应用通过 `TreeView` 声明界面，使用 `TreeSource` 接入宿主。组件、节点身份和状态入口见
+[Tree 文档](tree.md)。`Router::show` 负责导航页面的身份与保留。
+旧 Engine、`UiContext`、`plico-runtime` 和 Rune 实验已移除。2048 由 Gallery 维护。
 Gallery 的组件脚本测试使用可选的 Bun/N-API 测试包，复用 Rust 语义测试驱动，
 从 Rust 导出同步生成 TypeScript 类型。用法见 [确定性应用测试](testing.md#bun-component-tests)。
 
@@ -124,7 +121,7 @@ Gallery 的组件脚本测试使用可选的 Bun/N-API 测试包，复用 Rust �
 `animate_to`、`spring`、`jump`、`velocity`、`settled` 和 `loop_progress`。channel 按当前
 元素、组件 scope 与 key 保存，卸载释放；curve→spring 与拖拽→spring 保留速度，支持
 delay、解析弹簧、reduced-motion 和 non-spatial 例外。Gallery sidebar、Motion spring
-与液态搜索已迁移，不再由应用保存 `plico_motion::Animated`。
+与液态搜索已迁移，不再由应用保存 `plico::Animated`。
 
 `collapsible` / `accordion` 复用同一 scalar channel 与稀疏布局尺寸反馈：展开面板先透明测量
 真实内容高度，再以 200ms ease-out 裁剪；关闭期间保留节点但禁用交互并从语义树隐藏，结束后卸载。
@@ -152,16 +149,15 @@ reduced motion 直接挂载／卸载，不增加应用侧动画状态。
 
 - 普通 Rust 函数、调用点身份、动态业务 key、受控输入和事件稳定化。
 - 保留节点、属性变化 journal、节点/结构删除与布局/绘制/语义失效。
-- Immediate dirty journal 贯通布局、flatten 与 Scene 失效；mount/unmount/reorder 由稳定 Entity 和业务 key 保持身份，大范围结构变化保守回退全量路径。
+- Tree 以业务 key 保留节点身份，按布局、绘制和语义的变化范围更新。
 - 语义 `Arc` 快照与节点自身记录缓存、placed preorder 的 hit-testing 子树包围盒剔除；`HitTestDiagnostics` 提供只读 rebuild/check/pruned 计数，不公开 Adapter 缓存结构。动态 modal/tooltip/portal 上下文仍逐次计算，ButtonBase/ComboBox 不进入节点缓存。wgpu 窗口消费 retained Fragment 并跟踪局部 damage。
-- 声明父子关系使用引擎级连续日志，复用节点 children 容量；不为每个节点保留第二份 children Vec。`Engine::trim_declaration_buffers()` 可显式释放声明日志、格式化暂存和 children 多余容量，不改变 Entity 或清除待处理事件。
 - `plico-tree` 的 allocations 示例验证 2 万节点场景第二次声明及之后的无变化、颜色变化和同容量文本更新均无分配。计数范围是声明阶段。
 - Taffy 布局、系统文字与 Parley 后备排版；字体、选择复制、输入法和 SVG。
 - 普通文字默认不额外几何加粗，保留 hint 与真实字重，避免淡边；显式扩张按实际扩张量收紧轮廓容差，避免直边变斜。Linux 默认优先 Noto 中英文字体栈，保留应用字体覆盖能力。
 - hinted 字形在轮廓缓存插入时精细离散化，减小小字号曲线的局部粗细误差；当前通过本地 Glifo 补丁实现，无 hint 与位图字体不受影响，仍存在亚像素采样导致的局部覆盖率变化。
 - Gallery 的布局、控件、动画、2048、[Mines 扫雷](../apps/gallery/docs/mines.md)、流式 Markdown 与应用内毛玻璃。
 - Vello 样式按钮的宿主交互权重：hover/press 颜色、焦点环和禁用透明度；支持打断、reduced motion 与闲时停帧。
-- [通用声明期裁剪](visibility.md)：VisibleRegion 的矩形相交、保守逆变换与固定行列索引范围；固定行虚拟列表复用该计算。可变行列表另有按需尺寸观察、MyGO 式稀疏测量缓存、业务 key 锚点平移与测量修正，不为普通节点订阅几何。
+- [显示范围与裁剪](visibility.md)：Tree 按实际视口和祖先裁剪判断可见性，固定行和混合行高列表只挂载视口附近的行。
 - 宿主直接绘制 retained 状态，干净帧和纯表现帧不必导出全量节点。
 - 普通 main.rs + lib.rs、静态编译重启、JSON 场景离屏截图与宿主服务桥。
 - [窗口内快捷键](shortcuts.md)：`TreeView` 和 `TreeServiceApp` 支持完整键盘事件、显式作用域 action 表和冲突检查。
@@ -174,21 +170,18 @@ reduced motion 直接挂载／卸载，不增加应用侧动画状态。
 
 ## 同步组件的 local state 与宿主任务
 
-`UiContext::state` 按父节点、组件作用域与调用位置保存局部状态；读写 handle 不借用
-UiContext，变化触发现有 settle 流程，卸载释放。普通 state 在进程重启时重置；
-persisted_state 使用显式名称，跨卸载保留；宿主可导入/导出
-MessagePack 字节实现磁盘或浏览器存储，不默认自动落盘。
+Tree 的 `Ui::local` 在声明时提供局部状态，随节点卸载而释放。
+`Ui::persisted_state` 使用显式名称，跨卸载保留。宿主可导入或导出 MessagePack 检查点。
 `plico_dev::tasks::Task` 封装宿主 Future 的结果、唤醒、替换与取消；执行器及服务快照
 仍由应用提供，不让 Future 进入 UI 状态。TaskService 提供单任务服务协议，
 UI 可用 services.task().status() 匹配状态并发送 start/cancel/reset。见 [说明](local-state-and-tasks.md)。
 
 ## 当前代价和限制
 
-未显式使用 `UiContext::memo` 的业务声明仍会执行视图函数、匹配节点并扫描提交状态；memo 命中可跳过
-局部声明闭包，但当前仍递归保活该 retained 子树并扫描提交状态，因此增量后端不等于整条链路 O(Δ)。
-依赖布局约束的变化可能扩大重排范围。图标、文字、场景等缓存分别由对应层管理。
-布局、Scene、语义和 hit-testing 已有多层缓存，跨层失效规则是当前主要维护风险；typing、reverse 和部分 Skia 动画仍有实测回退。不计划增加 Region 独立布局求解；继续扩大缓存前应先补充全量差分和真实窗口验收。
-桌面 CLI 支持可选的 `plico dev --wasm`。已在 Linux 阅读器样例验证 Rust UI 热替换、后台任务连续性和静态 native 发布。`plico-wasm` 提供受信任模块的调用与后台加载接口。第三方插件权限和分发仍是后续设计。[开发与验证方式](preview.md#保留窗口的-rust-ui-热重载)
+`Ui::memo` 可以跳过依赖未变化的子树声明。布局约束发生变化时仍可能扩大重排范围，
+布局、Scene、语义和命中测试分别维护缓存。
+WASM 作为浏览器宿主与独立 UI 模块的交付路径保留。旧桌面热替换结果见
+[历史实验记录](hotreload-protocol.md)。
 [LVGL 后端实验](lvgl.md) 使用 lightvgl-sys，提供原生控件映射、对象复用与事件回传，
 不是完整后端。ESP32-P4 / ESP-IDF 已有上板验证，范围见 [P4 实验记录](p4-counter-measurements.md)。
 Bevy 已有实验性 primary window 覆盖层插件，见 [Bevy 接入](bevy.md)。尚未支持 no_std，也不承诺其他 ESP32 型号。

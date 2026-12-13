@@ -1,16 +1,10 @@
 use super::Renderer;
-use crate::image::ImageSampling;
-use peniko::{Extend, ImageAlphaType, ImageData, ImageFormat, ImageQuality};
+use crate::image::{ImageSampling, premultiplied_rgba};
+use peniko::{Extend, ImageData, ImageQuality};
 use std::sync::Arc;
 
 fn source() -> ImageData {
-    ImageData {
-        data: peniko::Blob::new(Arc::new(vec![255; 4])),
-        width: 1,
-        height: 1,
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-    }
+    premultiplied_rgba([1, 1], vec![255; 4])
 }
 
 fn upload(renderer: &mut Renderer, image: &ImageData) {
@@ -33,69 +27,28 @@ fn upload(renderer: &mut Renderer, image: &ImageData) {
 }
 
 #[test]
-#[ignore = "manual CPU image-cache hit benchmark; requires a wgpu adapter"]
-fn profile_image_cache_hits() {
-    use std::time::Instant;
-
-    const FRAMES: usize = 4096;
+#[ignore = "requires a working wgpu adapter"]
+fn warm_image_cache_hits_do_not_upload_again() {
+    const FRAMES: usize = 4;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let sources: Vec<_> = (0..256).map(|_| source()).collect();
     for image in &sources {
         upload(&mut renderer, image);
     }
     let (_, _, initial_uploads, _) = renderer.image_cache_stats();
-    let mut elapsed = Vec::with_capacity(FRAMES);
     for frame in 0..FRAMES {
         renderer.images.begin_frame(None);
-        let start = Instant::now();
         // Vary the access order while visiting every entry once per frame.
         for index in 0..sources.len() {
             let index = (index * 97 + frame) % sources.len();
             upload(&mut renderer, &sources[index]);
         }
-        elapsed.push(start.elapsed());
         renderer.images.finish_frame();
     }
     let (entries, _, uploads, hits) = renderer.image_cache_stats();
     assert_eq!(entries, sources.len());
     assert_eq!(uploads, initial_uploads);
     assert_eq!(hits, (FRAMES * sources.len()) as u64);
-    elapsed.sort_unstable();
-    eprintln!(
-        "{entries} live textures, {FRAMES} frames, lookup p50={:.3?}, p95={:.3?}",
-        elapsed[FRAMES / 2],
-        elapsed[FRAMES * 95 / 100]
-    );
-}
-
-#[test]
-#[ignore = "manual CPU image-cache housekeeping benchmark; requires a wgpu adapter"]
-fn profile_image_liveness_scan() {
-    use std::time::Instant;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let sources: Vec<_> = (0..256).map(|_| source()).collect();
-    for image in &sources {
-        upload(&mut renderer, image);
-    }
-    let mut elapsed = Vec::new();
-    for _ in 0..4096 {
-        renderer.images.begin_frame(None);
-        for source in &sources {
-            renderer.images.retain_source(source.data.id());
-        }
-        let start = Instant::now();
-        renderer.images.finish_frame();
-        elapsed.push(start.elapsed());
-    }
-    assert_eq!(renderer.image_cache_stats().0, sources.len());
-    elapsed.sort_unstable();
-    eprintln!(
-        "{} live textures, {} frames, finish p50={:.3?}, p95={:.3?}",
-        sources.len(),
-        elapsed.len(),
-        elapsed[elapsed.len() / 2],
-        elapsed[elapsed.len() * 95 / 100]
-    );
 }
 
 #[test]
@@ -175,12 +128,7 @@ fn one_large_upload_can_evict_multiple_older_textures() {
     for image in &prior {
         upload(&mut renderer, image);
     }
-    let incoming = ImageData {
-        data: peniko::Blob::new(Arc::new(vec![255; 64 * MIB])),
-        width: 4096,
-        height: 4096,
-        ..source()
-    };
+    let incoming = premultiplied_rgba([4096, 4096], vec![255; 64 * MIB]);
     upload(&mut renderer, &incoming);
     let (count, bytes, uploads, _) = renderer.image_cache_stats();
     assert_eq!((count, bytes, uploads), (3, 112 * MIB, 5));
@@ -197,12 +145,8 @@ fn pressure_reuses_compatible_textures_with_live_cpu_snapshots() {
     use plico_renderer::Scene;
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let with_pixels = |pixels| ImageData {
-        data: peniko::Blob::new(Arc::new(pixels)),
-        ..source()
-    };
     let images: Vec<_> = (0..=256)
-        .map(|index| with_pixels(vec![index as u8, (index >> 8) as u8, 123, 255]))
+        .map(|index| premultiplied_rgba([1, 1], vec![index as u8, (index >> 8) as u8, 123, 255]))
         .collect();
     let render = |renderer: &mut Renderer, image: &ImageData| {
         let mut scene = Scene::new();
@@ -241,7 +185,7 @@ fn pressure_reuses_compatible_textures_with_live_cpu_snapshots() {
     assert_eq!(renderer.image_cache_stats().2, 258);
 
     // The next eviction candidate is still referenced by this draw stream.
-    let new = with_pixels(vec![0, 64, 255, 255]);
+    let new = premultiplied_rgba([1, 1], vec![0, 64, 255, 255]);
     let mut scene = Scene::new();
     scene.draw_image((&new).into(), Affine::IDENTITY);
     scene.draw_image((&images[2]).into(), Affine::translate((1., 0.)));
@@ -250,48 +194,6 @@ fn pressure_reuses_compatible_textures_with_live_cpu_snapshots() {
         .unwrap();
     assert_eq!(&pixels[..4], new.data.data());
     assert_eq!(&pixels[4..], images[2].data.data());
-}
-
-#[test]
-#[ignore = "manual CPU resource benchmark; requires a working wgpu adapter"]
-fn profile_image_sources_for_retained_board() {
-    use kurbo::Affine;
-    use peniko::ImageBrush;
-    use plico_renderer::Scene;
-    use std::{hint::black_box, time::Instant};
-
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    for count in [128u32, 1024, 4096] {
-        let mut scene = Scene::new();
-        for index in 0..count {
-            let image = ImageBrush::new(source());
-            let x = f64::from(index % 64);
-            let y = f64::from(index / 64);
-            scene.draw_image((&image).into(), Affine::translate((x, y)));
-        }
-        let prepared = renderer.prepare_scene(&scene, [64; 2]).unwrap();
-        assert_eq!(prepared.draw_iter().len(), count as usize);
-        let source = super::DrawSource::Prepared(&prepared);
-        for _ in 0..4 {
-            renderer.begin_image_frame(source);
-            renderer.images.finish_frame();
-        }
-        let mut samples = [0.; 30];
-        for sample in &mut samples {
-            let start = Instant::now();
-            for _ in 0..2048 {
-                renderer.begin_image_frame(black_box(source));
-                black_box(&renderer.images);
-                renderer.images.finish_frame();
-            }
-            *sample = start.elapsed().as_secs_f64() * 1e6 / 2048.;
-        }
-        samples.sort_unstable_by(f64::total_cmp);
-        eprintln!(
-            "{count} image sources: frame table p50={:.3} µs",
-            samples[15]
-        );
-    }
 }
 
 #[test]
@@ -333,10 +235,9 @@ fn prepared_image_sources_follow_the_current_frame_after_switches_and_trim() {
 }
 
 #[test]
-#[ignore = "manual CPU mask atlas benchmark; requires a working wgpu adapter"]
-fn profile_transient_mask_liveness() {
+#[ignore = "requires a working wgpu adapter"]
+fn unchanged_mask_liveness_keeps_all_cached_masks() {
     use rustc_hash::FxHashSet;
-    use std::{hint::black_box, time::Instant};
 
     let renderer = pollster::block_on(Renderer::new()).unwrap();
     for count in [256, 4096] {
@@ -350,23 +251,10 @@ fn profile_transient_mask_liveness() {
         atlas.upload(&renderer.queue);
         atlas.unsubmitted = false;
         atlas.begin_frame(false, |id| live.contains(&id));
-        let mut samples = [0.; 30];
-        for sample in &mut samples {
-            let start = Instant::now();
-            for _ in 0..4096 {
-                atlas.begin_frame(black_box(true), |id| live.contains(&id));
-                black_box(&atlas);
-            }
-            *sample = start.elapsed().as_secs_f64() * 1e6 / 4096.;
-        }
+        atlas.begin_frame(true, |id| live.contains(&id));
         for mask in &masks {
             assert!(atlas.place(mask, false).unwrap().1);
         }
-        samples.sort_unstable_by(f64::total_cmp);
-        eprintln!(
-            "{count} transient masks: liveness p50={:.3} µs",
-            samples[15]
-        );
     }
 }
 

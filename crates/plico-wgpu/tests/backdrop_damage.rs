@@ -1,6 +1,8 @@
-#[path = "support/target_fixture.rs"]
-mod target_fixture;
-use target_fixture::color_target;
+use crate::render_fixture::{
+    assert_pixels_within, backdrop_comparison, render_on_white, renderer_pair,
+};
+use crate::scene_fixture::{BACKDROP_BLUR, fixed_liquid_glass, shader_scene};
+use crate::target_fixture::color_target;
 
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
@@ -9,16 +11,28 @@ use plico_wgpu::Renderer;
 
 fn pane(text: &mut TextContext, id: ShaderEffectId, rect: Rect, scale: f64, time: f32) -> Scene {
     let source=ShaderEffectSource::with_backdrop("fn plico_effect(uv:vec2f)->vec4f { let c=plico_backdrop_blur(uv,3.*plico.resolution_time_scale.w); return vec4f(c.rgb*vec3f(0.8,0.9,1.),c.a); }",true).unwrap().with_backdrop_prefilter(Some(3.)).unwrap();
-    let mut paint = plico_renderer::widget::PaintContext::new(
-        rect.width() as f32,
-        rect.height() as f32,
-        scale,
-        text,
-    );
-    paint.draw_shader_effect(id, source, time, Vec::<f32>::new().into());
+    place_shader(text, id, source, rect, scale, time, &[])
+}
+fn place_shader(
+    text: &mut TextContext,
+    id: ShaderEffectId,
+    source: ShaderEffectSource,
+    rect: Rect,
+    scale: f64,
+    time: f32,
+    values: &[f32],
+) -> Scene {
     let mut scene = Scene::new();
     scene.append_scene(
-        paint.finish(),
+        shader_scene(
+            text,
+            id,
+            source,
+            [rect.width() as f32, rect.height() as f32],
+            scale,
+            time,
+            values,
+        ),
         Affine::scale(scale) * Affine::translate((rect.x0, rect.y0)),
     );
     scene
@@ -33,13 +47,9 @@ fn compare(
     size: [u32; 2],
     frame: usize,
 ) {
-    let a = partial.render_scene(scene, size, [1.; 4], true).unwrap();
-    let b = full.render_scene(scene, size, [1.; 4], false).unwrap();
-    let mismatch = a.iter().zip(&b).position(|(a, b)| a != b);
-    assert!(
-        mismatch.is_none(),
-        "frame {frame}, first differing byte {mismatch:?}"
-    );
+    let a = render_on_white(partial, scene, size, true);
+    let b = render_on_white(full, scene, size, false);
+    assert_pixels_within(&a, &b, 0, format_args!("frame {frame}"));
 }
 
 #[test]
@@ -54,8 +64,7 @@ fn removed_ink_reaches_a_shifted_backdrop_without_repainting_the_suffix() {
         1.,
         0.,
     );
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for (frame, show_ink) in [false, true, false, true].into_iter().enumerate() {
         let mut scene = Scene::new();
         fill(
@@ -111,9 +120,7 @@ fn stable_backdrop_snapshots_reuse_textures_until_the_pool_is_trimmed() {
             );
         }
 
-        let expected = renderer
-            .render_scene(&scene, [180, 100], [1.; 4], false)
-            .unwrap();
+        let expected = render_on_white(&mut renderer, &scene, [180, 100], false);
         let first = renderer.layer_pool_stats();
         let textures = renderer.batch_stats().backdrop_textures;
         assert!(textures > 0);
@@ -126,9 +133,7 @@ fn stable_backdrop_snapshots_reuse_textures_until_the_pool_is_trimmed() {
 
         for _ in 0..3 {
             assert_eq!(
-                renderer
-                    .render_scene(&scene, [180, 100], [1.; 4], false)
-                    .unwrap(),
+                render_on_white(&mut renderer, &scene, [180, 100], false),
                 expected
             );
         }
@@ -148,9 +153,7 @@ fn stable_backdrop_snapshots_reuse_textures_until_the_pool_is_trimmed() {
         assert_eq!(trimmed.backdrop_uniform_entries, 0);
         assert_eq!(trimmed.backdrop_effect_uniform_entries, 2);
         assert_eq!(
-            renderer
-                .render_scene(&scene, [180, 100], [1.; 4], false)
-                .unwrap(),
+            render_on_white(&mut renderer, &scene, [180, 100], false),
             expected
         );
         assert!(renderer.layer_pool_stats().backdrop_allocations > reused.backdrop_allocations);
@@ -160,8 +163,7 @@ fn stable_backdrop_snapshots_reuse_textures_until_the_pool_is_trimmed() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn unchanged_backdrops_idle_and_unrelated_changes_do_not_resample_them() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     for frame in 0..8 {
@@ -273,8 +275,7 @@ fn animated_backdrops_reuse_only_clean_submitted_snapshots() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn background_and_foreground_edits_restore_the_entire_input_without_feedback_at_multiple_dpi() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     for scale in [1., 1.5, 2.] {
@@ -328,8 +329,7 @@ fn background_and_foreground_edits_restore_the_entire_input_without_feedback_at_
 #[ignore = "requires a working wgpu adapter"]
 fn retained_backdrop_replays_only_dirty_foreground_rectangles() {
     let size = [256, 144];
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     for frame in 0..5 {
@@ -392,8 +392,7 @@ fn retained_backdrop_replays_only_dirty_foreground_rectangles() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn overlapping_dependency_chains_and_removed_panes_match_full_replay() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     let ids = [
         ShaderEffectId::new(),
@@ -438,8 +437,7 @@ fn overlapping_dependency_chains_and_removed_panes_match_full_replay() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn masked_cropped_opacity_groups_do_not_read_stale_foreground_outside_the_output_clip() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     for scale in [1., 1.5, 2.] {
@@ -527,9 +525,7 @@ fn consecutive_groups_composite_before_the_next_backdrop_capture() {
     }
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let output = renderer
-        .render_scene(&scene, [112, 96], [1.; 4], false)
-        .unwrap();
+    let output = render_on_white(&mut renderer, &scene, [112, 96], false);
     for (x, y, expected) in [(48, 48, [180, 95, 60, 255]), (48, 78, [81, 90, 100, 255])] {
         let offset = (y * 112 + x) * 4;
         let pixel = &output[offset..offset + 4];
@@ -550,27 +546,16 @@ fn blur_surface(
     scale: f64,
     sigma: f32,
 ) -> Scene {
-    let source=ShaderEffectSource::with_backdrop("fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_blur(uv,plico.values[0].x*plico.resolution_time_scale.w); }",true).unwrap().with_backdrop_prefilter(Some(sigma)).unwrap();
-    let mut paint = plico_renderer::widget::PaintContext::new(
-        rect.width() as f32,
-        rect.height() as f32,
-        scale,
-        text,
-    );
-    paint.draw_shader_effect(id, source, 0., vec![sigma].into());
-    let mut scene = Scene::new();
-    scene.append_scene(
-        paint.finish(),
-        Affine::scale(scale) * Affine::translate((rect.x0, rect.y0)),
-    );
-    scene
+    let source = ShaderEffectSource::with_backdrop(BACKDROP_BLUR, true)
+        .unwrap()
+        .with_backdrop_prefilter(Some(sigma))
+        .unwrap();
+    place_shader(text, id, source, rect, scale, 0., &[sigma])
 }
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn same_stage_arrays_preserve_private_uv_mips_and_interleaved_foreground_exactly() {
-    let mut batched = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
-    reference.force_separate_backdrops(true);
+    let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
     let ids: Vec<_> = (0..8).map(|_| ShaderEffectId::new()).collect();
     for scale in [1., 1.5, 2.] {
@@ -610,10 +595,8 @@ fn same_stage_arrays_preserve_private_uv_mips_and_interleaved_foreground_exactly
                     );
                 }
                 let size = [(320. * scale) as u32, (200. * scale) as u32];
-                let a = batched.render_scene(&scene, size, [1.; 4], false).unwrap();
-                let b = reference
-                    .render_scene(&scene, size, [1.; 4], false)
-                    .unwrap();
+                let a = render_on_white(&mut batched, &scene, size, false);
+                let b = render_on_white(&mut reference, &scene, size, false);
                 let mismatch = a.iter().zip(&b).position(|(a, b)| a != b);
                 assert!(
                     mismatch.is_none(),
@@ -638,9 +621,7 @@ fn same_stage_arrays_preserve_private_uv_mips_and_interleaved_foreground_exactly
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn intervening_writes_and_overlaps_split_background_stages_instead_of_reordering() {
-    let mut batched = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
-    reference.force_separate_backdrops(true);
+    let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
     let ids = [
         ShaderEffectId::new(),
@@ -680,12 +661,8 @@ fn intervening_writes_and_overlaps_split_background_stages_instead_of_reordering
                 blur_surface(&mut text, ids[2], Rect::new(164., 84., 228., 148.), 1., 8.),
                 Affine::IDENTITY,
             );
-            let a = batched
-                .render_scene(&scene, [240, 160], [1.; 4], true)
-                .unwrap();
-            let b = reference
-                .render_scene(&scene, [240, 160], [1.; 4], false)
-                .unwrap();
+            let a = render_on_white(&mut batched, &scene, [240, 160], true);
+            let b = render_on_white(&mut reference, &scene, [240, 160], false);
             assert!(
                 a == b,
                 "stage split mismatch, overlap {overlap}, frame {frame}"
@@ -716,9 +693,7 @@ fn intervening_writes_and_overlaps_split_background_stages_instead_of_reordering
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn grouped_arrays_inside_cropped_opacity_and_distinct_masks_match_separate_snapshots() {
-    let mut batched = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
-    reference.force_separate_backdrops(true);
+    let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
     let ids = [ShaderEffectId::new(), ShaderEffectId::new()];
     for scale in [1., 1.5, 2.] {
@@ -764,10 +739,8 @@ fn grouped_arrays_inside_cropped_opacity_and_distinct_masks_match_separate_snaps
             }
             scene.pop_layer();
             let size = [(320. * scale) as u32, (180. * scale) as u32];
-            let a = batched.render_scene(&scene, size, [1.; 4], true).unwrap();
-            let b = reference
-                .render_scene(&scene, size, [1.; 4], false)
-                .unwrap();
+            let a = render_on_white(&mut batched, &scene, size, true);
+            let b = render_on_white(&mut reference, &scene, size, false);
             let mismatch = a.iter().zip(&b).position(|(a, b)| a != b);
             assert!(
                 mismatch.is_none(),
@@ -781,9 +754,7 @@ fn grouped_arrays_inside_cropped_opacity_and_distinct_masks_match_separate_snaps
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn sparse_damage_can_change_array_members_without_retaining_old_slice_contents() {
-    let mut batched = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
-    reference.force_separate_backdrops(true);
+    let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
     let ids: Vec<_> = (0..4).map(|_| ShaderEffectId::new()).collect();
     for scale in [1., 1.5, 2.] {
@@ -827,10 +798,8 @@ fn sparse_damage_can_change_array_members_without_retaining_old_slice_contents()
                 scale,
             );
             let size = [(400. * scale) as u32, (160. * scale) as u32];
-            let a = batched.render_scene(&scene, size, [1.; 4], true).unwrap();
-            let b = reference
-                .render_scene(&scene, size, [1.; 4], false)
-                .unwrap();
+            let a = render_on_white(&mut batched, &scene, size, true);
+            let b = render_on_white(&mut reference, &scene, size, false);
             let mismatch = a.iter().zip(&b).position(|(a, b)| a != b);
             assert!(
                 mismatch.is_none(),
@@ -844,140 +813,20 @@ fn sparse_damage_can_change_array_members_without_retaining_old_slice_contents()
 }
 
 #[test]
-#[ignore = "manual interleaved full/partial and separate/batched timing, no image readback"]
-fn profile_backdrop_architecture() {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::LowPower,
-        ..Default::default()
-    }))
-    .unwrap();
-    eprintln!("adapter={:?}", adapter.get_info());
-    let (device, queue) =
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
-    let mut renderers: Vec<_> = (0..4)
-        .map(|i| {
-            let mut r = pollster::block_on(Renderer::from_device(
-                adapter.clone(),
-                device.clone(),
-                queue.clone(),
-            ))
-            .unwrap();
-            r.force_separate_backdrops(i % 2 == 0);
-            r
-        })
-        .collect();
-    let targets: Vec<_> = (0..4)
-        .map(|_| {
-            color_target(
-                &device,
-                "backdrop architecture probe",
-                [640, 400],
-                wgpu::TextureFormat::Rgba8Unorm,
-            )
-        })
-        .collect();
-    let views: Vec<_> = targets
-        .iter()
-        .map(|t| t.create_view(&Default::default()))
-        .collect();
-    let mut text = TextContext::new();
-    let ids: Vec<_> = (0..16).map(|_| ShaderEffectId::new()).collect();
-    let mut base = Scene::new();
-    for x in 0..640 {
-        fill(
-            &mut base,
-            Rect::new(f64::from(x), 0., f64::from(x + 1), 400.),
-            if x % 2 == 0 {
-                Color::BLACK
-            } else {
-                Color::WHITE
-            },
-            1.,
-        );
-    }
-    for (i, id) in ids.iter().enumerate() {
-        let x = 12. + (i % 4) as f64 * 156.;
-        let y = 12. + (i / 4) as f64 * 96.;
-        base.append_scene(
-            blur_surface(&mut text, *id, Rect::new(x, y, x + 128., y + 64.), 1., 8.),
-            Affine::IDENTITY,
-        );
-    }
-    for inside in [false, true] {
-        let frames: Vec<_> = (0..2)
-            .map(|i| {
-                let mut s = base.clone();
-                let (x, y) = if inside { (30., 30.) } else { (630., 380.) };
-                fill(
-                    &mut s,
-                    Rect::new(x, y, x + 3., y + 14.),
-                    if i == 0 { Color::BLACK } else { Color::WHITE },
-                    1.,
-                );
-                s
-            })
-            .collect();
-        let mut times: Vec<Vec<f64>> = (0..4).map(|_| Vec::new()).collect();
-        for n in 0..38 {
-            for k in 0..4 {
-                let i = if n % 2 == 0 { k } else { 3 - k };
-                let start = std::time::Instant::now();
-                renderers[i]
-                    .render_scene_to_view(
-                        &frames[n % 2],
-                        [640, 400],
-                        [1.; 4],
-                        i >= 2,
-                        &views[i],
-                        wgpu::TextureFormat::Rgba8Unorm,
-                    )
-                    .unwrap();
-                device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-                if n >= 6 {
-                    times[i].push(start.elapsed().as_secs_f64() * 1000.);
-                }
-            }
-        }
-        for (i, r) in renderers.iter().enumerate() {
-            times[i].sort_by(f64::total_cmp);
-            eprintln!(
-                "inside={inside} partial={} batched={} median_ms={:.3} max_ms={:.3} coverage={:.6} stats={:?} pool={:?}",
-                i >= 2,
-                i % 2 == 1,
-                (times[i][15] + times[i][16]) * 0.5,
-                times[i][31],
-                r.scene_damage_coverage([640, 400]),
-                r.batch_stats(),
-                r.layer_pool_stats()
-            );
-        }
-    }
-}
-
-#[test]
-#[ignore = "manual Release benchmark; requires a working wgpu adapter"]
-fn profile_retained_liquid_glass_foreground() {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    use std::time::Instant;
-
+#[ignore = "requires a working wgpu adapter"]
+fn retained_liquid_glass_foreground_reuses_its_snapshot() {
     let size = [1280, 720];
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let gpu = renderer.external_gpu_context();
     let target = color_target(
         &gpu.device,
-        "Retained glass foreground benchmark",
+        "Retained glass foreground",
         size,
         wgpu::TextureFormat::Rgba8Unorm,
     );
     let view = target.create_view(&Default::default());
     let mut text = TextContext::new();
-    let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
-        .unwrap()
-        .with_backdrop_prefilter(Some(10.))
-        .unwrap()
-        .with_builtin(Some(plico::ShaderBuiltin::LiquidGlass))
-        .unwrap();
+    let source = fixed_liquid_glass();
     let mut paint = plico_renderer::widget::PaintContext::new(1180., 640., 1., &mut text);
     paint.draw_shader_effect(ShaderEffectId::new(), source, 0., Vec::new().into());
     let mut base = Scene::new();
@@ -996,54 +845,34 @@ fn profile_retained_liquid_glass_foreground() {
         scene
     });
 
-    let mut timings = Vec::new();
-    let mut shaded = 0;
-    for frame in 0..140 {
-        let start = Instant::now();
-        renderer
-            .render_scene_to_view(
-                &scenes[frame % 2],
-                size,
-                [0.1, 0.2, 0.3, 1.],
-                true,
-                &view,
-                wgpu::TextureFormat::Rgba8Unorm,
-            )
-            .unwrap();
-        gpu.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
-        if frame >= 20 {
-            timings.push(start.elapsed());
+    for (frame, scene) in scenes.iter().cycle().take(4).enumerate() {
+        assert!(
+            renderer
+                .render_scene_to_view(
+                    scene,
+                    size,
+                    [0.1, 0.2, 0.3, 1.],
+                    true,
+                    &view,
+                    wgpu::TextureFormat::Rgba8Unorm,
+                )
+                .unwrap()
+        );
+        if frame > 0 {
             let stats = renderer.batch_stats();
             assert_eq!(stats.backdrop_copies, 0);
-            shaded += stats.backdrop_effect_pixels;
+            assert!(stats.backdrop_effect_pixels > 0);
         }
     }
-    let mut hash = DefaultHasher::new();
-    renderer
-        .read_retained_rgba()
-        .unwrap()
-        .unwrap()
-        .1
-        .hash(&mut hash);
-    timings.sort_unstable();
-    eprintln!(
-        "{}: p50={:?} p95={:?}, pixels/frame={}, rgba={:016x}",
-        gpu.adapter.name,
-        timings[timings.len() / 2],
-        timings[timings.len() * 95 / 100],
-        shaded / timings.len() as u64,
-        hash.finish(),
-    );
+    gpu.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .unwrap();
 }
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn batched_capture_never_includes_offscreen_future_members_at_aa_boundaries() {
-    let mut batched = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
-    reference.force_separate_backdrops(true);
+    let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
     let ids: Vec<_> = (0..8).map(|_| ShaderEffectId::new()).collect();
     let positions = [
@@ -1069,12 +898,8 @@ fn batched_capture_never_includes_offscreen_future_members_at_aa_boundaries() {
             Affine::IDENTITY,
         );
     }
-    let a = batched
-        .render_scene(&scene, [320, 160], [1.; 4], false)
-        .unwrap();
-    let b = reference
-        .render_scene(&scene, [320, 160], [1.; 4], false)
-        .unwrap();
+    let a = render_on_white(&mut batched, &scene, [320, 160], false);
+    let b = render_on_white(&mut reference, &scene, [320, 160], false);
     assert!(a == b);
     assert_eq!(batched.batch_stats().backdrop_copies, 2);
     // The two visible surfaces overlap through their 3σ backdrop reach, so

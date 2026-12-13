@@ -81,38 +81,16 @@ fn list_numbers_match_backward_scan_after_formatting_and_splices() {
 }
 
 #[test]
-#[ignore = "manual CPU benchmark for rich-text list marker numbering"]
-fn profile_richtext_list_numbers() {
-    use std::{hint::black_box, time::Instant};
-
+fn cached_list_numbers_match_the_scan_in_a_long_nested_list() {
     let count = 32_768;
     let text = Text::from_paragraphs(
         (0..count).map(|i| paragraph(ListKind::Numbers, u8::from(i % 3 != 0))),
     );
-    let mut times = [Vec::with_capacity(72), Vec::with_capacity(72)];
     for step in 0..80 {
         let first = count / 2 + (step * 187) % (count / 2 - 16);
-        let mut sums = [0; 2];
-        for path in [step % 2, 1 - step % 2] {
-            let start = Instant::now();
-            for index in first..first + 16 {
-                let depth = u8::from(index % 3 != 0);
-                sums[path] += black_box(if path == 0 {
-                    scan(&text, index, depth)
-                } else {
-                    text.list_number(index, depth)
-                });
-            }
-            let elapsed = start.elapsed();
-            if step >= 8 {
-                times[path].push(elapsed);
-            }
+        for index in first..first + 16 {
+            let depth = u8::from(index % 3 != 0);
+            assert_eq!(text.list_number(index, depth), scan(&text, index, depth));
         }
-        assert_eq!(sums[0], sums[1]);
-    }
-    eprintln!("sequence node size: {} bytes", size_of::<Node>());
-    for (label, samples) in ["scan", "indexed"].into_iter().zip(&mut times) {
-        samples.sort_unstable();
-        eprintln!("{label}: p50 {:?} p95 {:?}", samples[36], samples[68]);
     }
 }

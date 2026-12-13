@@ -208,15 +208,14 @@ recipe 创建独立 App/Engine，批处理只复用 renderer 资源。大数据�
 执行：
 
 ```sh
-cargo run --release -p plico-desktop --example performance
+cargo run --locked --release -p plico-desktop --example scene_work -- --rows 1000 --samples 200 --allocations
 cargo test -p plico-desktop --test structural_sync
 cargo test -p services-demo --test native_services
 ```
 
 探针现在通过 `TreeSource::render_frame` 测量声明、布局与 CPU Scene 编码。
-每种场景先预热 20 帧，再统计 200 帧，每帧显式请求声明。输出包含
-构建与绘制时间、布局和绘制节点计数。进程级 allocator 记录分配与 realloc
-的请求次数和字节数。运行无需创建窗口或提交 GPU。
+每种场景先预热 20 帧。空闲样本只采样，其他样本请求重新声明。
+CSV 输出构建、绘制、布局和分配数据。`--allocations` 统计分配和 realloc 的请求次数与字节数。
 
 下表是 2026-10-20 原 `Source` 实现的历史基线。当时使用 1,000 个固定文字节点和
 一个动态容器，后端同步节点计数来自旧管线。
@@ -735,8 +734,8 @@ Intel Vulkan、真实封面及歌词逐字高亮/滚动的一次离屏结果：
 ## Tree 帧与 Scene 展开 profiling
 
 ```sh
-cargo run --release -p plico-desktop --features profiling --example flatten_profile
-cargo run --release -p plico-desktop --example scroll_cost
+cargo run --release -p gallery --features profiling --example flatten_profile
+cargo run --locked --release -p plico-desktop --example wheel_work
 ```
 
 `flatten_profile` 使用虚拟时钟驱动静态、重新声明、颜色、透明度、位移、尺寸、
@@ -746,8 +745,9 @@ Gallery 预热 60 帧，默认各采样 120 帧。可以用 `--samples` 和 `--r
 `build_mean_us` 的一部分。Scene 克隆和显式展开在帧计时之外单独测量。
 帧总时间覆盖 Tree 构建与 CPU 绘制，输入分发、GPU 和窗口呈现另计。
 
-`scroll_cost` 分开测普通滚轮分发、普通滚轮加帧、固定行高虚拟列表和可变行高虚拟列表。
+`wheel_work` 分开测普通滚轮分发、普通滚轮加帧、固定行高虚拟列表和可变行高虚拟列表。
 两种虚拟列表都断言 100 万行时只声明当前窗口和缓冲范围，记录峰值行回调和保留节点数。
+旧的 `scroll_cost` 可在提交 `3a576c82` 复测。
 
 旧版 immediate 后端的历史 release 样本（微秒）：
 
@@ -1024,7 +1024,8 @@ SIGSEGV，未确认原因，不把该并行运行记为通过，也未修改 CI 
 
 ## 完整 flatten：复用资源存储与一次性排序键（2026-10-29）
 
-在 `8d5e10a` 的控件对齐优化之后，继续拆查 `layout.flatten`。新增独立探针：
+在 `8d5e10a` 的控件对齐优化之后，继续拆查 `layout.flatten`。以下记录的是已退役的
+PlacedNode 管线与其探针。当前 Tree 的性能基准使用 `bench_tree` 和 `scene_work`。
 
 ```sh
 cargo run --release -p plico-renderer --example flatten_probe

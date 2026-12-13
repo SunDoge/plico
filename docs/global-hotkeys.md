@@ -3,8 +3,9 @@
 Plico follows MyGo's host-owned global shortcut model: register once outside
 `show`, keep resources in the executable across UI reloads, and deliver activations
 on the event-loop thread. The Rust implementation uses
-[Tauri's global-hotkey](https://github.com/tauri-apps/global-hotkey) 0.9 for
-Windows, macOS and X11, and [ashpd](https://docs.rs/ashpd/0.13.13/ashpd/) for the
+[Tauri's global-hotkey](https://github.com/tauri-apps/global-hotkey) 0.9.0 for
+accelerator parsing and native Windows and macOS registration. Plico uses
+`x11rb` for X11 grabs and [ashpd](https://docs.rs/ashpd/0.13.13/ashpd/) for the
 Wayland XDG GlobalShortcuts portal. MyGo's `modules.go` and Linux
 `hotkey_portal.go` were read as design references; no Go implementation was copied.
 
@@ -65,9 +66,9 @@ IDs identify application actions and should remain stable across runs. Equivalen
 accelerators and duplicate IDs in a manager are rejected without replacing the
 existing action. OS registration errors retain their details. An already queued
 event from an unregistered or rebound ID cannot invoke its replacement action.
-The native router filters repeat presses while a key is held. It owns
-`global-hotkey`'s process-wide event handler: do not separately install another
-handler or consume that crate's global receiver in the same process.
+The native router filters repeat presses while a key is held. On macOS and
+Windows it owns `global-hotkey`'s process-wide event handler. Use that handler
+through Plico when the hotkey service is active.
 
 ## Wayland semantics
 
@@ -94,7 +95,7 @@ portal's optional `activation_token`, but Plico does **not yet** apply it to
 Winit window activation. Receiving a global action works independently of focus;
 `show_window` cannot promise compositor-authorized foreground focus on Wayland.
 
-## Validation and upstream patch
+## Validation and X11 provenance
 
 Headless unit tests cover alias conflicts, action preservation, status transitions,
 stale deliveries, failures and portal trigger conversion. Local Linux/Xvfb tests
@@ -115,10 +116,9 @@ validated against a real authorization/activation session; Windows (`x86_64-pc-w
 services pass cross-compilation, but runtime behavior still needs those native
 environments.
 
-The local X11 experiment exposed upstream errors: unregister left XUngrabKey
-requests buffered, and worker-connection/reply failures could report success.
-The small vendor patch is documented in
-[PLICO-PATCH.md](../vendor/global-hotkey/PLICO-PATCH.md), with original licenses
-and provenance retained. It is a direct path dependency, so application consumers
-need no extra root Cargo patch. Upstream's X11 polling interval is unchanged;
-this is not a zero-latency input claim.
+The [X11 adapter](../crates/plico-native/src/hotkeys/native/x11.rs) derives from
+`global-hotkey` 0.9.0, revision `b4185ab2f37b62e4d1bd2b8410fcf93e338f55fc`.
+It waits for X11 setup, propagates worker failures, and checks each XUngrabKey
+before reporting successful release. It retains the upstream 50 ms polling
+interval for X11 events and wakes the worker immediately for commands.
+[Original licenses](../licenses/global-hotkey/) are included.

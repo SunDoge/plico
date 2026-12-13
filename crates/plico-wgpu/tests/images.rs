@@ -1,6 +1,5 @@
-#[path = "support/image_fixture.rs"]
-mod image_fixture;
-use image_fixture::rgba8_image;
+use crate::image_fixture::{rgba8_image, sample_image};
+use crate::render_fixture::{render_full, render_incremental, render_on_white, renderer_pair};
 
 use kurbo::Affine;
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality};
@@ -47,7 +46,7 @@ fn straight_rgba_and_bgra_uploads_match_premultiplied_rgba() {
         });
         brush.sampler.quality = ImageQuality::Low;
         scene.draw_image((&brush).into(), Affine::IDENTITY);
-        renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+        render_full(renderer, &scene, size)
     };
     let reference = render(
         &mut renderer,
@@ -60,12 +59,7 @@ fn straight_rgba_and_bgra_uploads_match_premultiplied_rgba() {
         plico_renderer::image::RasterImage::from_bitmap(&bitmap).with_quality(ImageQuality::Low);
     let mut bitmap_scene = Scene::new();
     bitmap_scene.draw_image(image.brush().into(), Affine::IDENTITY);
-    assert_eq!(
-        reference,
-        renderer
-            .render_scene(&bitmap_scene, size, [0.; 4], false)
-            .unwrap(),
-    );
+    assert_eq!(reference, render_full(&mut renderer, &bitmap_scene, size),);
     assert_eq!(
         reference,
         render(
@@ -105,21 +99,8 @@ fn mitchell(x: f64) -> f64 {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn high_quality_matches_f64_mitchell_reference_and_is_not_bilinear() {
-    let source: Vec<u8> = (0..12)
-        .flat_map(|i| {
-            [
-                ((i * 73) % 256) as u8,
-                ((i * 117 + 31) % 256) as u8,
-                ((i * 43 + 19) % 256) as u8,
-                255,
-            ]
-        })
-        .collect();
-    let mut brush = ImageBrush::new(rgba8_image(
-        [4, 3],
-        ImageAlphaType::AlphaPremultiplied,
-        source.clone(),
-    ));
+    let (image, source) = sample_image();
+    let mut brush = ImageBrush::new(image);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for [width, height] in [[28, 20], [3, 2]] {
         brush.sampler.quality = ImageQuality::High;
@@ -128,9 +109,7 @@ fn high_quality_matches_f64_mitchell_reference_and_is_not_bilinear() {
             (&brush).into(),
             Affine::scale_non_uniform(width as f64 / 4., height as f64 / 3.),
         );
-        let pixels = renderer
-            .render_scene(&scene, [width, height], [0.; 4], false)
-            .unwrap();
+        let pixels = render_full(&mut renderer, &scene, [width, height]);
         for y in 0..height {
             for x in 0..width {
                 let px = (x as f64 + 0.5) * 4. / width as f64 - 0.5;
@@ -163,12 +142,7 @@ fn high_quality_matches_f64_mitchell_reference_and_is_not_bilinear() {
             (&brush).into(),
             Affine::scale_non_uniform(width as f64 / 4., height as f64 / 3.),
         );
-        assert_ne!(
-            pixels,
-            renderer
-                .render_scene(&linear, [width, height], [0.; 4], false)
-                .unwrap()
-        );
+        assert_ne!(pixels, render_full(&mut renderer, &linear, [width, height]));
     }
 }
 #[test]
@@ -180,8 +154,7 @@ fn cubic_transparent_edges_remain_premultiplied_and_partial_frames_match() {
         vec![200, 0, 0, 128, 0, 255, 0, 0],
     ));
     brush.sampler.quality = ImageQuality::High;
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for frame in 0..8 {
         let mut scene = Scene::new();
         if frame != 7 {
@@ -190,13 +163,8 @@ fn cubic_transparent_edges_remain_premultiplied_and_partial_frames_match() {
                 Affine::translate((4. + frame as f64 * 0.25, 4.)) * Affine::scale(12.),
             );
         }
-        let actual = partial
-            .render_scene(&scene, [48, 32], [0.; 4], true)
-            .unwrap();
-        assert_eq!(
-            actual,
-            full.render_scene(&scene, [48, 32], [0.; 4], false).unwrap()
-        );
+        let actual = render_incremental(&mut partial, &scene, [48, 32]);
+        assert_eq!(actual, render_full(&mut full, &scene, [48, 32]));
         for p in actual.as_chunks::<4>().0 {
             assert_eq!(p[1], 0);
             assert_eq!(p[2], 0);
@@ -244,17 +212,7 @@ fn cubic_pad_extension_handles_large_finite_uvs() {
 fn image_extension_modes_match_cpu_sampling_across_negative_uvs_and_seams() {
     use peniko::Extend;
     use plico_wgpu::{Draw, Quad, image::ImageQuad};
-    let pixels: Vec<u8> = (0..12)
-        .flat_map(|i| {
-            [
-                ((i * 73) % 256) as u8,
-                ((i * 117 + 31) % 256) as u8,
-                ((i * 43 + 19) % 256) as u8,
-                255,
-            ]
-        })
-        .collect();
-    let image = rgba8_image([4, 3], ImageAlphaType::AlphaPremultiplied, pixels.clone());
+    let (image, pixels) = sample_image();
     let coordinate = |v: i32, n: i32, mode: Extend| -> usize {
         (match mode {
             Extend::Pad => v.clamp(0, n - 1),
@@ -374,12 +332,7 @@ fn shared_image_brush_preserves_independent_extend_axes() {
     let expected = renderer
         .render_items(&[Draw::Image(&quad)], [32, 24], [0.; 4], 0.)
         .unwrap();
-    assert_eq!(
-        expected,
-        renderer
-            .render_scene(&scene, [32, 24], [0.; 4], false)
-            .unwrap()
-    );
+    assert_eq!(expected, render_full(&mut renderer, &scene, [32, 24]));
     assert_eq!(renderer.image_cache_stats().2, 1);
 }
 
@@ -405,9 +358,7 @@ fn source_eviction_releases_all_bindings_without_corrupting_in_flight_draws() {
         scene.draw_image((&brush).into(), Affine::translate(((2 * x + 1) as f64, 0.)));
     }
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let actual = renderer
-        .render_scene(&scene, [600, 1], [0.; 4], false)
-        .unwrap();
+    let actual = render_full(&mut renderer, &scene, [600, 1]);
     for x in 0..600 {
         assert_eq!(
             &actual[x * 4..x * 4 + 4],
@@ -425,9 +376,7 @@ fn source_eviction_releases_all_bindings_without_corrupting_in_flight_draws() {
     assert_eq!(renderer.image_binding_stats(), (512, 600));
     let mut return_to_first = Scene::new();
     return_to_first.draw_image((&ImageBrush::new(first.unwrap())).into(), Affine::IDENTITY);
-    renderer
-        .render_scene(&return_to_first, [1, 1], [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &return_to_first, [1, 1]);
     assert_eq!(renderer.image_cache_stats().2, 301);
     assert_eq!(renderer.image_cache_stats().0, 256);
     assert_eq!(renderer.image_binding_stats(), (511, 601));
@@ -444,18 +393,12 @@ fn live_image_texture_stays_warm_while_temporarily_absent_then_ages_out() {
     let mut scene = Scene::new();
     scene.draw_image((&image).into(), Affine::IDENTITY);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    renderer
-        .render_scene(&scene, [4, 4], [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &scene, [4, 4]);
     assert_eq!(renderer.image_cache_stats().2, 1);
 
-    renderer
-        .render_scene(&Scene::new(), [4, 4], [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &Scene::new(), [4, 4]);
     assert_eq!(renderer.image_cache_stats().0, 1);
-    renderer
-        .render_scene(&scene, [4, 4], [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &scene, [4, 4]);
     assert_eq!(
         renderer.image_cache_stats().2,
         1,
@@ -463,14 +406,10 @@ fn live_image_texture_stays_warm_while_temporarily_absent_then_ages_out() {
     );
 
     for _ in 0..241 {
-        renderer
-            .render_scene(&Scene::new(), [4, 4], [0.; 4], false)
-            .unwrap();
+        render_full(&mut renderer, &Scene::new(), [4, 4]);
     }
     assert_eq!(renderer.image_cache_stats().0, 0);
-    renderer
-        .render_scene(&scene, [4, 4], [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &scene, [4, 4]);
     assert_eq!(renderer.image_cache_stats().2, 2);
 }
 
@@ -486,9 +425,7 @@ fn trimming_image_gpu_cache_preserves_pixels_and_reuploads_on_next_change() {
     );
     let mut scene = Scene::new();
     scene.draw_image((&image).into(), Affine::translate((3., 4.)));
-    let original = renderer
-        .render_scene(&scene, [32, 32], [1.; 4], true)
-        .unwrap();
+    let original = render_on_white(&mut renderer, &scene, [32, 32], true);
     let warm = renderer.image_cache_stats();
     assert_eq!(warm.0, 1);
     assert!(warm.1 > 0);
@@ -497,9 +434,7 @@ fn trimming_image_gpu_cache_preserves_pixels_and_reuploads_on_next_change() {
     assert_eq!(renderer.image_cache_stats(), (0, 0, warm.2, warm.3));
     assert_eq!(renderer.image_binding_stats().0, 0);
     assert_eq!(
-        renderer
-            .render_scene(&scene, [32, 32], [1.; 4], true)
-            .unwrap(),
+        render_on_white(&mut renderer, &scene, [32, 32], true),
         original
     );
     assert_eq!(
@@ -509,12 +444,8 @@ fn trimming_image_gpu_cache_preserves_pixels_and_reuploads_on_next_change() {
     );
     let mut moved = Scene::new();
     moved.draw_image((&image).into(), Affine::translate((12., 9.)));
-    let actual = renderer
-        .render_scene(&moved, [32, 32], [1.; 4], true)
-        .unwrap();
-    let expected = oracle
-        .render_scene(&moved, [32, 32], [1.; 4], false)
-        .unwrap();
+    let actual = render_on_white(&mut renderer, &moved, [32, 32], true);
+    let expected = render_on_white(&mut oracle, &moved, [32, 32], false);
     assert_eq!(actual, expected);
     assert_eq!(renderer.image_cache_stats().2, warm.2 + 1);
     assert_eq!(renderer.image_cache_stats().0, 1);
@@ -558,9 +489,7 @@ fn large_minification_prefilters_odd_images_without_transparent_color_bleed() {
                     (&brush).into(),
                     Affine::scale_non_uniform(w as f64 / 257., h as f64 / 193.),
                 );
-                let actual = renderer
-                    .render_scene(&scene, [w, h], [0.; 4], false)
-                    .unwrap();
+                let actual = render_full(&mut renderer, &scene, [w, h]);
                 for pixel in actual.as_chunks::<4>().0 {
                     assert_eq!(pixel[1], 0, "transparent white leaked green at {quality:?}");
                     assert_eq!(pixel[2], 0, "transparent white leaked blue at {quality:?}");

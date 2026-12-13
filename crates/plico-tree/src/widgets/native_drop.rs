@@ -1,14 +1,10 @@
 use plico::{DropAcceptance, DropAction, DropData, DropFormat, NativeDragOffer, NativeDrop};
 
-use crate::{
-    BoxConstraints, BoxStyle, DirtyFlags, Key, LayoutCx, PaintCx, Scene, Size, Ui, Widget,
-    WidgetSpec,
-};
+use crate::{BoxStyle, DirtyFlags, Key, PaintCx, Scene, Ui, Widget, WidgetSpec};
 
 pub(crate) struct DropWidget {
     acceptance: DropAcceptance,
     style: BoxStyle,
-    layout: super::flex::TaffyLayout,
 }
 
 impl DropWidget {
@@ -58,11 +54,7 @@ impl DropWidget {
 }
 
 impl Widget for DropWidget {
-    crate::widget::impl_taffy_box_style!(Column);
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.layout.run(self.taffy_style(), cx, constraints)
-    }
+    crate::widget::impl_taffy_box_style!(Column, layout);
 
     fn clips_children(&self) -> bool {
         self.style.clip
@@ -146,7 +138,6 @@ impl WidgetSpec for DropSpec {
             DropWidget {
                 acceptance: self.0.acceptance,
                 style: self.0.style,
-                layout: super::flex::TaffyLayout::default(),
             },
             (),
         )

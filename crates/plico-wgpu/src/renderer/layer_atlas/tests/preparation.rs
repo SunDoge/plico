@@ -1,11 +1,10 @@
-use super::{DrawSource, Instant, MAX_TILES, Renderer, card_cover, card_scene};
+use super::{DrawSource, MAX_TILES, Renderer, card_cover, card_scene};
 
 #[test]
-#[ignore = "manual release benchmark; requires a working wgpu adapter"]
-fn profile_committed_layer_atlas() {
+#[ignore = "requires a working wgpu adapter"]
+fn committed_layer_atlas_reuses_its_placements() {
     use kurbo::{Affine, Rect};
     use plico_renderer::Scene;
-    use std::hint::black_box;
 
     for count in [8, 32, MAX_TILES] {
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -43,42 +42,22 @@ fn profile_committed_layer_atlas() {
         let prepared = renderer.prepare_scene(&scene, [192; 2]).unwrap();
         let source = DrawSource::Prepared(&prepared);
         let mut encoder = renderer.device.create_command_encoder(&Default::default());
-        let mut samples = Vec::new();
-        for _ in 0..30 {
-            let start = Instant::now();
-            for _ in 0..2048 {
-                let slots = renderer
-                    .encode_atlas_layers(source, [192; 2], &mut encoder, false)
-                    .unwrap();
-                assert!(black_box(slots).packed_slot.is_some());
-                assert_eq!(
-                    renderer.layer_atlas.as_ref().unwrap().placements.len(),
-                    count
-                );
-            }
-            samples.push(start.elapsed().as_secs_f64() * 1e6 / 2048.);
+        for _ in 0..2 {
+            let slots = renderer
+                .encode_atlas_layers(source, [192; 2], &mut encoder, false)
+                .unwrap();
+            assert!(slots.packed_slot.is_some());
+            assert_eq!(
+                renderer.layer_atlas.as_ref().unwrap().placements.len(),
+                count
+            );
+            let parent = renderer
+                .encode_items(source, [192; 2], [0.; 2], &mut encoder, false, false)
+                .unwrap();
+            assert_eq!(parent.instances.len(), count);
+            renderer.pass_scratch.instances = parent.instances;
+            renderer.pass_scratch.scissors = parent.scissors;
         }
-        samples.sort_by(f64::total_cmp);
-        eprintln!("{count} committed tiles: p50={:.3} µs", samples[15]);
-
-        samples.clear();
-        for _ in 0..30 {
-            let start = Instant::now();
-            for _ in 0..2048 {
-                let parent = renderer
-                    .encode_items(source, [192; 2], [0.; 2], &mut encoder, false, false)
-                    .unwrap();
-                assert_eq!(black_box(&parent.instances).len(), count);
-                renderer.pass_scratch.instances = parent.instances;
-                renderer.pass_scratch.scissors = parent.scissors;
-            }
-            samples.push(start.elapsed().as_secs_f64() * 1e6 / 2048.);
-        }
-        samples.sort_by(f64::total_cmp);
-        eprintln!(
-            "{count} tiles and parent instances: p50={:.3} µs",
-            samples[15]
-        );
     }
 }
 

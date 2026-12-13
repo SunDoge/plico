@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
-import { mountRetainedGallery } from "../generated";
-import { button, target } from "./fixtures";
+import { button, mountGalleryPage, target } from "./fixtures";
 
-function mountStudio() {
-  const ui = mountRetainedGallery();
-  ui.click(target("treeitem", "Interaction studio"));
+function mountStudio(scene?: string) {
+  const ui = mountGalleryPage("Interaction studio");
   ui.advance(300_000_000);
+  if (scene) {
+    ui.click(button(scene));
+    ui.advance(300_000_000);
+  }
   return ui;
 }
 
@@ -20,9 +22,7 @@ test("onboarding waits before completing a task and can reset", () => {
 });
 
 test("verification accepts a pasted numeric code in one field", () => {
-  const ui = mountStudio();
-  ui.click(button("Verification"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("Verification");
   ui.click(target("textbox", "Verification code"));
   ui.typeText("20a4861");
   ui.advance(550_000_000);
@@ -54,9 +54,7 @@ test("onboarding playback updates the ring after the completed task moves", () =
 });
 
 test("code samples keep one tab selection and copy the active source", () => {
-  const ui = mountStudio();
-  ui.click(button("Code sample"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("Code sample");
   ui.click(target("radio", "Go"));
   ui.advance(300_000_000);
   expect(ui.hasText("client := pulse.New()")).toBe(true);
@@ -73,9 +71,7 @@ test("code samples keep one tab selection and copy the active source", () => {
 });
 
 test("file selection deletes and restores the same entries", () => {
-  const ui = mountStudio();
-  ui.click(button("File selection"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("File selection");
   const file = target("checkbox", "Brand guidelines.pdf");
   ui.click(file);
   ui.click(button("Delete"));
@@ -85,9 +81,7 @@ test("file selection deletes and restores the same entries", () => {
 });
 
 test("the surviving file moves continuously and undo reverses its position", () => {
-  const ui = mountStudio();
-  ui.click(button("File selection"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("File selection");
   for (const name of ["Brand guidelines.pdf", "Landing page v3.fig", "Moodboard.png"]) {
     ui.click(target("checkbox", name));
   }
@@ -150,9 +144,7 @@ test("each scene mounts and presentation can return to the Gallery", () => {
 });
 
 test("commute shares keyboard selection with the route estimate and badge", () => {
-  const ui = mountStudio();
-  ui.click(button("Commute"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("Commute");
   ui.focus(target("radio", "Drive"));
   ui.key("ArrowRight");
   expect(ui.hasText("16")).toBe(true);
@@ -168,9 +160,7 @@ test("commute shares keyboard selection with the route estimate and badge", () =
 });
 
 test("the forecast slider covers the same hours as the canvas for mouse and keyboard", () => {
-  const ui = mountStudio();
-  ui.click(button("Weather"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("Weather");
   const hour = target("slider", "Forecast hour");
   const heading = ui.placedTextBounds("Seoul");
   expect(ui.hasText("Partly cloudy")).toBe(true);
@@ -190,9 +180,7 @@ test("the forecast slider covers the same hours as the canvas for mouse and keyb
 });
 
 test("selecting a project cover shows import progress before saving", () => {
-  const ui = mountStudio();
-  ui.click(button("Media picker"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("Media picker");
   ui.click(button("Shore"));
   expect(ui.hasText("Importing")).toBe(true);
   expect(ui.control(button("Save")).disabled).toBe(true);
@@ -215,9 +203,7 @@ test("presentation starts from its reference state and preserves manual changes"
 });
 
 test("chat reveals the same paragraph in place and can stop without restarting", () => {
-  const ui = mountStudio();
-  ui.click(button("Chat"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("Chat");
   ui.click(target("textbox", "Message"));
   ui.typeText("What should I see in Kyoto?");
   ui.click(button("Send"));
@@ -234,9 +220,7 @@ test("chat reveals the same paragraph in place and can stop without restarting",
 });
 
 test("writing suggestions animate in and apply to the draft", () => {
-  const ui = mountStudio();
-  ui.click(button("Writing suggestions"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("Writing suggestions");
   expect(ui.hasText("Facts removed   3")).toBe(false);
   ui.click(button("Review suggestions"));
   ui.advance(400_000_000);
@@ -255,9 +239,7 @@ test("writing suggestions animate in and apply to the draft", () => {
 });
 
 test("switching pause months updates both the date and the total", () => {
-  const ui = mountStudio();
-  ui.click(button("Plan pause"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("Plan pause");
   ui.click(target("radio", "2 months"));
   ui.advance(300_000_000);
   expect(ui.hasText("Feb 14,")).toBe(true);
@@ -270,9 +252,7 @@ test("switching pause months updates both the date and the total", () => {
 });
 
 test("choosing a breadcrumb parent replaces both the title and the listing", () => {
-  const ui = mountStudio();
-  ui.click(button("Breadcrumbs"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("Breadcrumbs");
   expect(ui.hasText("OLV_H26_0142.jpg")).toBe(true);
   ui.click(button("Parent folders"));
   ui.advance(300_000_000);
@@ -302,9 +282,7 @@ test("breadcrumb playback carries the title from a list row into the path", () =
 });
 
 test("a key is readable only between Reveal and Done", () => {
-  const ui = mountStudio();
-  ui.click(button("API keys"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("API keys");
   const panelHeader = button("+ Create key");
   const restingHeader = ui.control(panelHeader).bounds;
   const key = "demo_live_L7PtMP4c3D2tZE4bhwNEy0h";
@@ -347,9 +325,7 @@ test("key playback masks before the next card starts to move", () => {
 });
 
 test("the plain FAQ retains arrow navigation and keyboard disclosure", () => {
-  const ui = mountStudio();
-  ui.click(button("Help center"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("Help center");
   ui.focus(button("Is there a free trial?"));
   ui.key("ArrowDown");
   const plans = button("Can I change plans later?");
@@ -361,9 +337,7 @@ test("the plain FAQ retains arrow navigation and keyboard disclosure", () => {
 });
 
 test("the checkout keeps its header still and retries a declined payment with a different card", () => {
-  const ui = mountStudio();
-  ui.click(button("Checkout"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("Checkout");
   const heading = ui.placedTextBounds("Pay with card");
   ui.click(button("Subscribe"));
   expect(ui.visible(button("Processing…"))).toBe(true);
@@ -383,9 +357,7 @@ test("the checkout keeps its header still and retries a declined payment with a 
 });
 
 test("browser tabs can be grouped and restored with their selection intact", () => {
-  const ui = mountStudio();
-  ui.click(button("Tab groups"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("Tab groups");
   ui.click(button("Inspiration"));
   ui.click(button("Materials"));
   expect(ui.hasText("2 tabs selected")).toBe(true);
@@ -410,9 +382,7 @@ test("browser tabs can be grouped and restored with their selection intact", () 
 });
 
 test("selecting two desk documents files both into the same folder and undoes them together", () => {
-  const ui = mountStudio();
-  ui.click(button("Document desk"));
-  ui.advance(300_000_000);
+  const ui = mountStudio("Document desk");
   ui.click(button("Q4 budget"));
   ui.click(button("Pitch"));
   const folderTop = () => ui.control(button("Clients")).bounds.top;

@@ -7,6 +7,7 @@ mod component_kit;
 pub mod component_preview;
 mod cui_showcase;
 pub mod data_table;
+mod demo_photos;
 #[cfg(not(target_arch = "wasm32"))]
 mod diff_viewer;
 mod effects;
@@ -17,7 +18,6 @@ pub mod icons;
 #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
 pub mod images;
 mod interaction_studio;
-mod legacy_icons;
 mod liquid_showcase;
 pub mod markdown_chat;
 pub mod mines;

@@ -3,7 +3,7 @@
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use peniko::Color;
-    use plico_renderer::{FrameSource, TextContext, WindowOptions};
+    use plico_renderer::{FrameSource, WindowOptions};
     use plico_shell::{
         ExtensionContext, WindowResourceKey,
         hotkeys::{GlobalHotkeyBinding, GlobalHotkeyExtension, HotkeyEvent},
@@ -11,14 +11,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     struct Background;
     impl FrameSource for Background {
-        fn build_frame(
-            &mut self,
-            _: &mut TextContext,
-            _: u32,
-            _: u32,
-        ) -> Vec<plico_renderer::layout::PlacedNode> {
-            Vec::new()
-        }
         fn base_color(&self) -> Color {
             Color::from_rgb8(32, 36, 44)
         }

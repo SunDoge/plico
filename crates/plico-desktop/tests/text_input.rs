@@ -83,13 +83,13 @@ fn native_events_mask_secret_ime_and_clipboard_and_submit_from_enter() {
     let mut s = TreeSource::new(Form::default());
     s.set_semantics_enabled(true);
     let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 300);
+    s.prepare_layout(&mut tcx, 400, 300).unwrap();
     focus(&mut s, "Password");
     assert!(
         s.handle_event(UiEvent::TextInput("🌱synthetic-input".into()))
             .handled
     );
-    s.build_frame(&mut tcx, 400, 300);
+    s.prepare_layout(&mut tcx, 400, 300).unwrap();
     assert_eq!(s.ime_state().unwrap().purpose, WidgetImePurpose::Password);
     assert_eq!(s.ime_state().unwrap().surrounding_text, "");
     let mut scene = Scene::new();
@@ -144,7 +144,7 @@ fn native_events_mask_secret_ime_and_clipboard_and_submit_from_enter() {
         s.handle_event(key("Enter", Modifiers::empty()))
             .consume_key_text
     );
-    s.build_frame(&mut tcx, 400, 300);
+    s.prepare_layout(&mut tcx, 400, 300).unwrap();
     assert!(s.view().submitted);
     focus(&mut s, "Email");
     s.handle_event(UiEvent::TextInput("hello@example.invalid".into()));

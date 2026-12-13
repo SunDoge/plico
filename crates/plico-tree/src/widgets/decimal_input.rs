@@ -6,7 +6,7 @@ use plico::{DecimalDraft, Localizer};
 
 use crate::{
     Ui,
-    widgets::{number_input::stepped_input, text_input},
+    widgets::{field_frame::stepped_input, text_input},
 };
 
 #[derive(Default)]

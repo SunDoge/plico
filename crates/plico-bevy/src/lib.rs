@@ -16,7 +16,7 @@ use bevy::{
         ExtractSchedule, MainWorld, RenderApp,
         renderer::{RenderAdapter, RenderDevice, RenderGraph, RenderGraphSystems, RenderQueue},
     },
-    window::{CursorIcon, PrimaryWindow, SystemCursorIcon},
+    window::{CursorIcon, CursorOptions, PrimaryWindow, SystemCursorIcon},
 };
 use plico_renderer::{FrameSource, FrameSourceError, Scene, TextContext};
 use plico_tree::{TreeSource, TreeView};
@@ -196,6 +196,8 @@ fn prepare<V: TreeView + 'static>(
     mut commands: Commands,
     time: Res<Time>,
     mut windows: Query<(Entity, &mut Window, Option<&CursorIcon>), With<PrimaryWindow>>,
+    mut cursors: Query<&mut CursorOptions>,
+    mut hidden_by_ui: Local<Option<Entity>>,
     device: Option<Res<RenderDevice>>,
     queue: Option<Res<RenderQueue>>,
     adapter: Option<Res<RenderAdapter>>,
@@ -300,7 +302,20 @@ fn prepare<V: TreeView + 'static>(
             ui.size = size;
             output.0 = Some(slot);
         }
-        let cursor = match ui.source.pointer_cursor() {
+        let style = ui.source.pointer_cursor();
+        // Restore only cursors we hid, leaving game-controlled visibility alone.
+        if let Ok(mut options) = cursors.get_mut(entity) {
+            if style == plico::CursorStyle::Hidden {
+                if options.visible {
+                    options.visible = false;
+                    *hidden_by_ui = Some(entity);
+                }
+            } else if hidden_by_ui.take() == Some(entity) {
+                options.visible = true;
+            }
+        }
+        let cursor = match style {
+            plico::CursorStyle::Hidden => SystemCursorIcon::Default,
             plico_renderer::style::CursorStyle::Default => SystemCursorIcon::Default,
             plico_renderer::style::CursorStyle::Pointer => SystemCursorIcon::Pointer,
             plico_renderer::style::CursorStyle::Text => SystemCursorIcon::Text,

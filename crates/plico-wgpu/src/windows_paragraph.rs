@@ -1,19 +1,22 @@
 //! DirectWrite geometry shared by retained measurement and subsequent painting.
 use crate::byte_lru::ByteLru;
+#[cfg(test)]
+use crate::native_text_engine::Engine;
 use crate::{
     Error, Renderer, Result,
-    native_text_engine::{Engine, NativeTextCache, rejected, valid_device_scale},
+    native_text_engine::{layout_request, register_font_asset, rejected, valid_device_scale},
 };
 use plico_native::windows_text::{
     Alignment, Context, Paragraph as Layout, Rasterized, Request, StyleSpan,
 };
 use plico_renderer::{
-    TextContext,
     paragraph::{NativeParagraph, ParagraphError, ParagraphMetrics, ParagraphRequest},
     style::TextAlign,
     text::FontAsset,
 };
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+#[cfg(test)]
+use std::cell::RefCell;
+use std::{rc::Rc, sync::Arc};
 
 type RunImages = Vec<(peniko::ImageData, [i32; 2])>;
 struct Raster {
@@ -47,7 +50,7 @@ pub struct WindowsTextCacheStats {
     pub colorizations: u64,
 }
 
-struct Paragraph {
+pub(crate) struct Paragraph {
     request: Arc<ParagraphRequest>,
     layout: Layout,
     scale: f64,
@@ -99,7 +102,9 @@ pub(crate) struct Cache {
     colorizations: u64,
 }
 impl Cache {
-    fn new() -> std::result::Result<Self, ParagraphError> {
+    pub(crate) const ENGINE_NAME: &'static str = "directwrite-wgpu";
+
+    pub(crate) fn new() -> std::result::Result<Self, ParagraphError> {
         Ok(Self {
             context: Context::new().map_err(|e| rejected(e.to_string()))?,
             entries: ByteLru::new(512),
@@ -194,8 +199,7 @@ impl Cache {
         );
         Ok(images)
     }
-
-    fn layout(
+    pub(crate) fn layout(
         &mut self,
         request: Arc<ParagraphRequest>,
         scale: f64,
@@ -229,8 +233,7 @@ impl Cache {
         if request.family.len() > 4096 || request.text.len() > 1024 * 1024 {
             return Err(rejected("oversized DirectWrite paragraph request"));
         }
-        let mut geometry = (*request).clone();
-        geometry.color = [0; 4];
+        let geometry = layout_request(&request);
         let key = (geometry.fingerprint(), scale.to_bits());
         if let Some(p) = self.entries.get(&key)
             && *p.request == geometry
@@ -326,35 +329,20 @@ impl Cache {
         self.entries.push(key, p.clone(), bytes, BYTE_LIMIT);
         Ok(p)
     }
-}
-impl NativeTextCache for Cache {
-    const ENGINE_NAME: &'static str = "directwrite-wgpu";
 
-    fn layout_for_engine(
-        &mut self,
-        request: Arc<ParagraphRequest>,
-        scale: f64,
-    ) -> std::result::Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.layout(request, scale)
-            .map(|paragraph| paragraph as Rc<dyn NativeParagraph>)
+    pub(crate) fn register_font(&mut self, asset: &FontAsset) {
+        let context = &mut self.context;
+        if let Some(result) = register_font_asset(&mut self.fonts, asset, |bytes, family| {
+            context.register_font(bytes, family)
+        }) {
+            if let Err(error) = result {
+                self.font_error = Some(error.to_string());
+            }
+            self.clear();
+        }
     }
 
-    fn register_font(&mut self, asset: &FontAsset) {
-        if self
-            .fonts
-            .iter()
-            .any(|f| f.family() == asset.family() && f.bytes() == asset.bytes())
-        {
-            return;
-        }
-        match self.context.register_font(asset.bytes(), asset.family()) {
-            Ok(()) => self.fonts.push(asset.clone()),
-            Err(error) => self.font_error = Some(error.to_string()),
-        }
-        self.clear();
-    }
-
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.rasters.clear();
         self.entries.clear();
     }
@@ -362,7 +350,7 @@ impl NativeTextCache for Cache {
 impl Renderer {
     /// Inspect DirectWrite coverage work independently of recoloring and uploads.
     pub fn windows_text_cache_stats(&self) -> WindowsTextCacheStats {
-        self.windows_paragraphs
+        self.native_paragraphs
             .as_ref()
             .map_or_else(WindowsTextCacheStats::default, |cache| {
                 let cache = cache.borrow();
@@ -388,12 +376,7 @@ impl Renderer {
         unhinted: bool,
         visible: impl FnOnce([f32; 4]) -> bool,
     ) -> Result<Option<Rc<RunImages>>> {
-        if self.windows_paragraphs.is_none() {
-            self.windows_paragraphs = Some(Rc::new(RefCell::new(
-                Cache::new().map_err(|source| Error::Paragraph { source })?,
-            )));
-        }
-        let mut cache = self.windows_paragraphs.as_ref().unwrap().borrow_mut();
+        let mut cache = self.native_text_cache()?.borrow_mut();
         let paragraph = cache
             .layout(request.clone(), scale)
             .map_err(|source| Error::Paragraph { source })?;
@@ -404,35 +387,6 @@ impl Renderer {
             .raster_layout(paragraph, request.color, scale, phase, unhinted)
             .map(Some)
             .map_err(|source| Error::Paragraph { source })
-    }
-    /// Drop derived DirectWrite layouts and run images; live geometry remains valid.
-    pub fn trim_text_cache(&mut self) {
-        if let Some(cache) = &self.windows_paragraphs {
-            cache.borrow_mut().clear();
-        }
-        self.invalidate_native_text_scene();
-    }
-
-    /// Install shared DirectWrite measurement, editing and painting geometry.
-    /// Unsupported declarations remain observable as paragraph errors.
-    pub fn configure_text(&mut self, text: &mut TextContext, scale: f64) -> Result<()> {
-        if !valid_device_scale(scale) {
-            return Err(Error::InvalidInput {
-                reason: "invalid system text device scale".into(),
-            });
-        }
-        if self.windows_paragraphs.is_none() {
-            self.windows_paragraphs = Some(Rc::new(RefCell::new(
-                Cache::new().map_err(|source| Error::Paragraph { source })?,
-            )));
-        }
-        self.invalidate_native_text_scene();
-        text.set_paragraph_engine(Box::new(Engine {
-            cache: self.windows_paragraphs.as_ref().unwrap().clone(),
-            scale,
-        }));
-        self.install_positioned_ink_measurer(text);
-        Ok(())
     }
 }
 
@@ -496,25 +450,7 @@ mod tests {
         assert_eq!(renderer.windows_text_cache_stats().rasterizations, 1);
     }
     fn request() -> Arc<ParagraphRequest> {
-        Arc::new(ParagraphRequest {
-            font_revision: 0,
-            raster_scale_hint: None,
-            raster_unhinted: false,
-            text: "Hello ffi".into(),
-            font_size: 16.,
-            font_weight: 400.,
-            italic: false,
-            letter_spacing: 0.,
-            line_height: None,
-            align: TextAlign::Start,
-            color: [20, 30, 40, 255],
-            runs: Arc::from([]),
-            family: "system-ui".into(),
-            width: None,
-            wrap: true,
-            max_lines: 0,
-            ellipsis: false,
-        })
+        Arc::new(crate::native_text_engine::test_request("Hello ffi", 400.))
     }
     #[test]
     fn shared_native_layout_reuses_color_independent_geometry() {

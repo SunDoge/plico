@@ -16,7 +16,7 @@ default = []
 # Native vertical-rl layout and rasterization on the current desktop OS.
 vertical-text = ["linux-text", "macos-text", "windows-text"]
 screen-capture = ["dep:ashpd", "ashpd/screenshot", "dep:tokio"]
-global-hotkeys = ["dep:global-hotkey", "dep:ashpd", "dep:tokio", "dep:futures-util", "dep:serde_json"]
+global-hotkeys = ["dep:global-hotkey", "dep:ashpd", "dep:tokio", "dep:futures-util", "dep:serde_json", "dep:x11rb", "dep:xkeysym"]
 macos-text = ["dep:objc2", "dep:objc2-app-kit", "dep:unicode-bidi", "dep:objc2-core-foundation", "dep:objc2-core-text", "dep:objc2-core-graphics"]
 windows-text = ["dep:windows", "dep:windows-core", "dep:unicode-bidi"]
 linux-text = ["dep:cairo-rs", "dep:pango", "dep:pangocairo", "dep:lru", "dep:fontconfig-sys", "dep:tempfile"]
@@ -27,9 +27,11 @@ snafu.workspace = true
 unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data"], optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
-global-hotkey = { version = "0.9", path = "../../vendor/global-hotkey", optional = true }
+global-hotkey = { version = "=0.9.0", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13.2", optional = true, features = ["xkb"] }
+xkeysym = { version = "0.2.1", optional = true }
 ashpd = { version = "0.13.13", default-features = false, features = ["tokio", "global_shortcuts"], optional = true }
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"], optional = true }
 futures-util = { version = "0.3", optional = true }
@@ -45,26 +47,8 @@ fontconfig-sys = { package = "yeslogic-fontconfig-sys", version = "6.0.1", optio
 tempfile = { workspace = true, optional = true }
 
 [[example]]
-name = "system_text"
-required-features = ["linux-text"]
-
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-cosmic-text = "0.19"
-wgpu.workspace = true
-bytemuck = { workspace = true, features = ["derive"] }
-kurbo.workspace = true
-peniko.workspace = true
-plico-renderer.workspace = true
-plico-shell.workspace = true
-image = { workspace = true, features = ["png"] }
-
-[[example]]
 name = "screenshot"
 required-features = ["screen-capture"]
-
-[[example]]
-name = "cosmic_pango_probe"
-required-features = ["linux-text"]
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62.2", optional = true, default-features = false, features = ["std", "Win32_Graphics_DirectWrite", "Win32_Globalization", "Win32_Foundation"] }

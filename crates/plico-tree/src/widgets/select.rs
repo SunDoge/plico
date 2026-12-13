@@ -12,7 +12,10 @@ use crate::{
     Key, NodeId, Ui,
     style::{Align, Color, Justify, Length},
     widgets::{
-        box_, button_base, column, icon,
+        box_, column,
+        field_frame::choice_trigger,
+        icon,
+        option_rows::{OptionRows, option_button, option_label},
         popup::{PanelGeometry, Placement, PopupAccess, Portal},
         row,
         select_input::{Direction, SelectInput, Trigger, TriggerSpec},
@@ -256,22 +259,16 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         let width = self
             .width
             .or_else(|| self.stretch_glass.then_some(space * 35.));
-        let mut visual = button_base(self.label.as_ref())
+        let mut visual = choice_trigger(self.label.as_ref(), metrics)
             .width(width.map_or(Length::Auto, Length::Px))
             .min_width(if intrinsic { space * 35. } else { 0. })
-            .max_width(Length::Percent(100.))
-            .padding_x(if self.checkmarks { 10. } else { space * 2.5 })
-            .padding_y(if self.checkmarks { 6. } else { space * 1.5 })
             .gap(if self.checkmarks { 6. } else { space * 1.5 })
-            .align(Align::Center)
             .justify(Justify::SpaceBetween)
-            .radius(f32::from(metrics.radius))
-            .background(Color::Control)
-            .hover_background(Color::ControlHover)
-            .pressed_background(Color::ControlPressed)
-            .border(1., Color::Border)
             .clip(true)
             .disabled(disabled);
+        if self.checkmarks {
+            visual = visual.padding_x(10.).padding_y(6.);
+        }
         if let Some(material) = self.material {
             visual = visual.material(material);
         }
@@ -450,10 +447,7 @@ fn options_panel<T: PartialEq>(
     space: f32,
     glass: bool,
 ) -> (Option<NodeId>, Option<Key>) {
-    let mut hovered = None;
-    let mut active_node = None;
-    let mut chosen = None;
-    let mut commanded = None;
+    let mut rows = OptionRows::new();
     let (list, _) = column().width_full().show_id(ui, |ui| {
         let radius = f32::from(ui.theme().metrics.radius);
         for index in 0..options.len() {
@@ -465,11 +459,8 @@ fn options_panel<T: PartialEq>(
                 } else {
                     Color::Foreground
                 };
-                let button = button_base(option.label)
-                    .select_option(index, options.len())
-                    .selected(active)
+                let button = option_button(option.label, index, options.len(), active)
                     .disabled(option.disabled)
-                    .width_full()
                     .padding_x(10.)
                     .padding_y(6.)
                     .radius(radius)
@@ -499,45 +490,22 @@ fn options_panel<T: PartialEq>(
                                     box_().width(16.).show(ui);
                                 }
                             }
-                            text(option.label)
-                                .grow(1.)
-                                .ellipsis(true)
-                                .color(if option.disabled { Color::Muted } else { color })
-                                .semantic_hidden()
-                                .show(ui);
+                            option_label(
+                                option.label,
+                                if option.disabled { Color::Muted } else { color },
+                            )
+                            .show(ui);
                         });
                 });
-                if active {
-                    active_node = Some(id);
-                }
-                if response.response.hovered() && !option.disabled {
-                    hovered = Some(option.key);
-                }
-                if ui.tree.option_focus == Some(id) {
-                    ui.tree.option_focus = None;
-                    if !option.disabled {
-                        commanded = Some(option.key);
-                    }
-                }
-                if response.response.clicked() {
-                    chosen = Some(option.key);
-                }
+                rows.observe(ui, id, option.key, active, response.response);
             });
         }
     });
     if glass {
         super::popup::register_popup_rows(ui, list);
     }
-    let entered = (hovered != state.hovered).then_some(hovered).flatten();
-    state.hovered = hovered;
-    if let Some(key) = commanded
-        .or(entered)
-        .filter(|key| Some(*key) != state.active)
-    {
-        state.active = Some(key);
-        ui.request_rebuild();
-    }
-    (active_node, chosen)
+    rows.update_highlight(ui, &mut state.active, &mut state.hovered);
+    (rows.active_node, rows.chosen)
 }
 
 /// Declare a selection field. A value changes only when the user commits an option.

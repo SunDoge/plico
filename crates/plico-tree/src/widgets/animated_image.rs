@@ -79,10 +79,7 @@ impl WidgetSpec for AnimatedImageView<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, ()) {
         let mut dirty = DirtyFlags::empty();
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         let revision = self.state.revision();
         if !widget.state.same_source(self.state) {
             widget.state = self.state.clone();

@@ -107,7 +107,7 @@ around rounded/antialiased borders. Images are generated locally and not committ
 
 ```sh
 cargo clippy --locked -p plico-wgpu --all-targets -- -D warnings
-cargo test --locked -p plico-wgpu --test render -- --ignored --nocapture
+cargo test --locked -p plico-wgpu --test renderer_gpu render:: -- --ignored --nocapture
 ```
 
 The GPU test is intentionally ignored by default so routine CI does not need an
@@ -627,7 +627,7 @@ filter graphs and physical-display checks remain outstanding.
 
 ## Filter timing experiment
 
-Run manually (ignored by default, no CI performance threshold):
+Reproduce from [the historical probe](https://github.com/SunDoge/plico/blob/7d578f9cb71d767034ce4bce0a4d1d951567c3fa/crates/plico-wgpu/src/renderer/tests.rs):
 
 ```sh
 cargo test --locked -p plico-wgpu --lib profile_gaussian_workspace_cost -- --ignored --nocapture
@@ -684,15 +684,14 @@ instead of repeatedly sampling the texture. Four edge modes, partial workgroups,
 small sigma and the maximum supported sigma are compared with the direct kernel;
 all tested output channels differ by at most one 8-bit level.
 
-Reproduce the candidate timing with:
+Reproduce the candidate from [the historical probe](https://github.com/SunDoge/plico/blob/7d578f9cb71d767034ce4bce0a4d1d951567c3fa/crates/plico-wgpu/src/renderer/tests.rs):
 
 ```sh
 PLICO_TEST_TILED_BLUR=1 cargo test --locked -p plico-wgpu --lib profile_gaussian_workspace_cost -- --ignored --nocapture
 ```
 
-The environment switch exists only in the ignored test. The candidate WGSL is
-included only in unit-test builds; ordinary applications continue to use direct
-sampling and do not gain an experimental switch or extra dispatch branch.
+The historical test contained the environment switch and candidate WGSL. The
+current renderer uses direct sampling.
 
 On the local Intel ARL Vulkan adapter the candidate regressed: 384x256/sigma=3
 compute p50 was around 1.25–1.38 ms versus the direct kernel's 0.31 ms;
@@ -933,7 +932,7 @@ order, typed-payload and ink-vector capacity bytes. These exclude command snapsh
 shared backing resources, nested scene allocations and GPU/driver memory; they are
 not process RSS. The shared GPU instance format is unchanged.
 
-Manual reproduction (ignored by default):
+Reproduce from [the historical probe](https://github.com/SunDoge/plico/blob/7d578f9cb71d767034ce4bce0a4d1d951567c3fa/crates/plico-wgpu/src/scene.rs):
 
 ```sh
 cargo test --locked -p plico-wgpu --lib prepared_scene_storage_and_materialization -- --ignored --nocapture

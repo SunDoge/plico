@@ -49,7 +49,11 @@ impl<V: TreeView> TreeTester<V> {
     }
 
     pub fn with_viewport(view: V, viewport: Size) -> Self {
-        let clock = VirtualClock::default();
+        Self::with_clock(view, viewport, VirtualClock::default())
+    }
+
+    /// Mount with a shared clock so tests can advance time before dispatching input.
+    pub fn with_clock(view: V, viewport: Size, clock: VirtualClock) -> Self {
         let mut tester = Self {
             source: TreeSource::with_clock(view, clock.clone()),
             text: TextContext::new(),

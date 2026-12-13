@@ -3,6 +3,9 @@
 
 use plico::Theme;
 
+#[path = "component_preview/support/mod.rs"]
+mod support;
+
 type TreePreviewFn = fn(&mut plico_tree::Ui<'_>);
 
 include!(concat!(env!("OUT_DIR"), "/component_previews.rs"));

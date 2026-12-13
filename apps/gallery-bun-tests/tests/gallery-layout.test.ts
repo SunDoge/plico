@@ -1,10 +1,8 @@
 import { expect, test } from "bun:test";
-import { mountRetainedGallery } from "../generated";
-import { button, target } from "./fixtures";
+import { button, mountGalleryPage, target } from "./fixtures";
 
 test("the Gallery layout changes its grid tracks and animates only the flexible item", () => {
-  const ui = mountRetainedGallery();
-  ui.click(target("treeitem", "Layout"));
+  const ui = mountGalleryPage("Layout");
   const bounds = (label: string) => ui.control(target("label", label)).bounds;
   const navBefore = bounds("The remaining space").left;
   const leadBefore = bounds("flex-basis");
@@ -24,8 +22,7 @@ test("the Gallery layout changes its grid tracks and animates only the flexible 
 });
 
 test("the Gallery list keeps stable rows through a swap and virtualizes a distant scroll", () => {
-  const ui = mountRetainedGallery();
-  ui.click(target("treeitem", "Lists"));
+  const ui = mountGalleryPage("Lists");
   const second = target("label", "Record 00002");
   const third = target("label", "Record 00003");
   const before = [ui.control(second), ui.control(third)];

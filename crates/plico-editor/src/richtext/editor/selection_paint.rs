@@ -192,11 +192,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "manual CPU benchmark for viewport selection geometry"]
-    fn benchmark_viewport_selection() {
-        use std::{hint::black_box, time::Instant};
-
-        let text = "Plico café עברית العربية 漢字 🙂 ".repeat(25_000);
+    fn indexed_viewport_geometry_keeps_all_visible_rectangles_in_a_long_selection() {
+        let text = "Plico café עברית العربية 漢字 🙂 ".repeat(2_500);
         let mut context = TextContext::new();
         let layout = plico_renderer::text::layout_text_styled_with_spacing(
             &mut context,
@@ -214,34 +211,17 @@ mod tests {
         );
         let unindexed = SelectionLines::default();
         let indexed = SelectionLines::new(&layout);
-        let mut samples = [Vec::new(), Vec::new()];
-        for step in 0..120 {
+        for step in [0, 29, 59, 119] {
             let top = f64::from(layout.height()) * f64::from(step + 1) / 122.;
-            let mut count = [0; 2];
-            for run in 0..2 {
-                let index = (step % 2) as usize ^ run;
-                let path = [&unindexed, &indexed][index];
-                let start = Instant::now();
-                path.geometry_in(&layout, 0..text.len(), top..top + 240., |rect| {
-                    black_box(rect);
-                    count[index] += 1;
-                });
-                samples[index].push(start.elapsed());
-            }
-            assert_eq!(count[0], count[1]);
-            assert!(count[1] > 0);
+            let count = |path: &SelectionLines| {
+                let mut count = 0;
+                path.geometry_in(&layout, 0..text.len(), top..top + 240., |_| count += 1);
+                count
+            };
+            let actual = count(&indexed);
+            assert!(actual > 0);
+            assert_eq!(actual, count(&unindexed));
         }
-        for sample in &mut samples {
-            sample.sort_unstable();
-        }
-        eprintln!(
-            "{} wrapped lines | full p50 {:.3?} p95 {:.3?} | indexed p50 {:.3?} p95 {:.3?}",
-            layout.len(),
-            samples[0][60],
-            samples[0][113],
-            samples[1][60],
-            samples[1][113]
-        );
     }
 }
 

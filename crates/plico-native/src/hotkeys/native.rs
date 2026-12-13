@@ -1,6 +1,11 @@
 use super::*;
-use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use std::sync::{Mutex, Once, OnceLock};
+#[cfg(not(target_os = "linux"))]
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager as Manager, HotKeyState};
+use std::sync::{Mutex, OnceLock};
+#[cfg(target_os = "linux")]
+mod x11;
+#[cfg(target_os = "linux")]
+use x11::Manager;
 struct Route {
     sender: Sender,
     generation: u64,
@@ -11,15 +16,14 @@ fn routes() -> &'static Mutex<BTreeMap<u32, Route>> {
     static ROUTES: OnceLock<Mutex<BTreeMap<u32, Route>>> = OnceLock::new();
     ROUTES.get_or_init(Mutex::default)
 }
-fn deliver(event: GlobalHotKeyEvent) {
+fn deliver(id: u32, pressed: bool) {
     let delivery = {
         let Ok(mut routes) = routes().lock() else {
             return;
         };
-        let Some(route) = routes.get_mut(&event.id) else {
+        let Some(route) = routes.get_mut(&id) else {
             return;
         };
-        let pressed = event.state == HotKeyState::Pressed;
         if route.pressed == pressed {
             return;
         } // No repeated activation while held.
@@ -42,14 +46,21 @@ fn deliver(event: GlobalHotKeyEvent) {
     delivery.0.send(delivery.1, delivery.2);
 }
 pub(super) struct Native {
-    manager: GlobalHotKeyManager,
+    manager: Manager,
     owned: BTreeMap<u32, HotKey>,
 }
 impl Native {
     pub fn new() -> Result<Self, Error> {
-        let manager = GlobalHotKeyManager::new().map_err(|e| Error::new(e.to_string()))?;
-        static INSTALL: Once = Once::new();
-        INSTALL.call_once(|| GlobalHotKeyEvent::set_event_handler(Some(deliver)));
+        let manager = Manager::new().map_err(|e| Error::new(e.to_string()))?;
+        #[cfg(not(target_os = "linux"))]
+        {
+            static INSTALL: std::sync::Once = std::sync::Once::new();
+            INSTALL.call_once(|| {
+                GlobalHotKeyEvent::set_event_handler(Some(|event: GlobalHotKeyEvent| {
+                    deliver(event.id, event.state == HotKeyState::Pressed);
+                }))
+            });
+        }
         Ok(Self {
             manager,
             owned: BTreeMap::new(),

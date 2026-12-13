@@ -8,13 +8,14 @@ use plico::{
 use plico_renderer::{SemanticPopup, SemanticRole};
 
 use super::{
-    CanvasFrame, button_base,
+    CanvasFrame,
     calendar::{calendar, month_width},
     canvas,
+    field_frame::choice_trigger,
     popup::{Placement, Portal},
     text,
 };
-use crate::{Align, Color, Length, Ui};
+use crate::{Color, Length, Ui};
 
 #[must_use = "call .show(ui) to render"]
 pub struct DateInput<'a> {
@@ -108,20 +109,11 @@ impl<'a> DateInput<'a> {
         let value = locale.short_date(date);
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
-        let button = button_base(self.label.as_ref())
+        let button = choice_trigger(self.label.as_ref(), metrics)
             .aria_value(value.as_str())
             .popup(SemanticPopup::Dialog, state.open)
-            .radius(f32::from(metrics.radius))
-            .background(Color::Control)
-            .border(1., Color::Border)
-            .hover_background(Color::ControlHover)
-            .pressed_background(Color::ControlPressed)
-            .align(Align::Center)
             .gap(spacing * 2.)
-            .padding_x(spacing * 2.5)
-            .padding_y(spacing * 1.5)
-            .width(self.width)
-            .max_width(Length::Percent(100.));
+            .width(self.width);
         let button = if self.caption.is_none() {
             button.min_width(spacing * 32.5)
         } else {

@@ -1,16 +1,14 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-#[path = "support/image_fixture.rs"]
-mod image_fixture;
-#[path = "support/scene_fixture.rs"]
-mod scene_fixture;
-use image_fixture::rgba8_image;
+use crate::render_fixture::{render_full, render_incremental, render_on_white, renderer_pair};
 
+use crate::image_fixture::rgba8_image;
+
+use crate::scene_fixture::fill_rect;
 use kurbo::{Affine, Circle, Rect};
 use peniko::{Color as PaintColor, Fill};
 use plico_renderer::{PaintCommand, Scene, TextContext, paragraph::ParagraphRequest, style::Paint};
 use plico_wgpu::{Error, Renderer};
-use scene_fixture::fill_rect;
 use std::sync::Arc;
 
 #[test]
@@ -38,9 +36,7 @@ fn subpixel_gaussian_keeps_rgba8_coverage_and_skips_filter_dispatches() {
         scene.pop_layer();
         scene
     };
-    let expected = renderer
-        .render_scene(&scene_with_filter(None), [48, 40], [0.; 4], false)
-        .unwrap();
+    let expected = render_full(&mut renderer, &scene_with_filter(None), [48, 40]);
     for sigma in [0.25, 0.2685] {
         for edge in [
             BlurEdge::Transparent,
@@ -48,42 +44,33 @@ fn subpixel_gaussian_keeps_rgba8_coverage_and_skips_filter_dispatches() {
             BlurEdge::Repeat,
             BlurEdge::Mirror,
         ] {
-            let actual = renderer
-                .render_scene(
-                    &scene_with_filter(Some(GaussianBlur { sigma, edge })),
-                    [48, 40],
-                    [0.; 4],
-                    false,
-                )
-                .unwrap();
+            let actual = render_full(
+                &mut renderer,
+                &scene_with_filter(Some(GaussianBlur { sigma, edge })),
+                [48, 40],
+            );
             assert_eq!(actual, expected, "{sigma} {edge:?}");
             assert_eq!(renderer.batch_stats().foreground_filter_samples, 0);
         }
     }
-    let just_above_cutoff = renderer
-        .render_scene(
-            &scene_with_filter(Some(GaussianBlur {
-                sigma: 0.27,
-                edge: BlurEdge::Transparent,
-            })),
-            [48, 40],
-            [0.; 4],
-            false,
-        )
-        .unwrap();
+    let just_above_cutoff = render_full(
+        &mut renderer,
+        &scene_with_filter(Some(GaussianBlur {
+            sigma: 0.27,
+            edge: BlurEdge::Transparent,
+        })),
+        [48, 40],
+    );
     assert_ne!(just_above_cutoff, expected);
     assert!(renderer.batch_stats().foreground_filter_samples > 0);
-    let blurred = renderer
-        .render_scene(
-            &scene_with_filter(Some(GaussianBlur {
-                sigma: 0.35,
-                edge: BlurEdge::Transparent,
-            })),
-            [48, 40],
-            [0.; 4],
-            false,
-        )
-        .unwrap();
+    let blurred = render_full(
+        &mut renderer,
+        &scene_with_filter(Some(GaussianBlur {
+            sigma: 0.35,
+            edge: BlurEdge::Transparent,
+        })),
+        [48, 40],
+    );
     assert_ne!(blurred, expected);
     assert!(renderer.batch_stats().foreground_filter_samples > 0);
 }
@@ -94,8 +81,7 @@ fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
     use plico_renderer::filter::{BlurEdge, GaussianBlur};
     let size = [256, 160];
     let viewport = Rect::new(0., 0., 256., 160.);
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for (index, (x, alpha, sigma)) in [
         (45.5, 0.5, 0.),
         (48.25, 0.7, 0.),
@@ -131,8 +117,8 @@ fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
             [x, 48.75, x + 24., 69.25],
         );
         scene.pop_layer();
-        let actual = partial.render_scene(&scene, size, [0.; 4], true).unwrap();
-        let expected = full.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let actual = render_incremental(&mut partial, &scene, size);
+        let expected = render_full(&mut full, &scene, size);
         assert_eq!(actual, expected, "frame {index}");
         if index > 0 {
             let coverage = partial.scene_damage_coverage(size);
@@ -181,9 +167,7 @@ fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
     );
     scene.pop_layer();
     scene.pop_layer();
-    let pixels = renderer
-        .render_scene(&scene, [64, 32], [0.; 4], true)
-        .unwrap();
+    let pixels = render_incremental(&mut renderer, &scene, [64, 32]);
     let pixel = |x: usize| &pixels[(16 * 64 + x) * 4..(16 * 64 + x) * 4 + 4];
     let red = pixel(4);
     assert!((127..=128).contains(&red[3]));
@@ -261,16 +245,13 @@ fn isolated_groups_preserve_native_text_masks_images_and_damage() {
             PaintColor::from_rgba8(0, 200, 100, 255),
             [0., 0., 8., 8.],
         );
-        let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let actual = render_incremental(&mut renderer, &scene, size);
         assert_eq!(
             actual,
-            full.render_scene(&scene, size, [0.; 4], false).unwrap(),
+            render_full(&mut full, &scene, size),
             "layer damage mismatch frame={frame}"
         );
-        assert_eq!(
-            renderer.render_scene(&scene, size, [0.; 4], true).unwrap(),
-            actual
-        );
+        assert_eq!(render_incremental(&mut renderer, &scene, size), actual);
         assert_eq!(
             &actual[(4 * size[0] as usize + 4) * 4..(4 * size[0] as usize + 4) * 4 + 4],
             [0, 200, 100, 255]
@@ -308,19 +289,12 @@ fn layer_depth_limit_rejects_unbounded_recursion_and_recovers() {
         renderer.prepare_scene(&make(17), [1, 1]),
         Err(Error::Unsupported { .. })
     ));
-    let actual = renderer
-        .render_scene(&make(16), [1, 1], [0.; 4], true)
-        .unwrap();
+    let actual = render_incremental(&mut renderer, &make(16), [1, 1]);
     assert_eq!(actual, [20, 40, 60, 255]);
     let mut unclosed = make(1);
     unclosed.commands.pop();
     assert!(renderer.prepare_scene(&unclosed, [1, 1]).is_err());
-    assert_eq!(
-        renderer
-            .render_scene(&make(0), [1, 1], [0.; 4], true)
-            .unwrap(),
-        actual
-    );
+    assert_eq!(render_incremental(&mut renderer, &make(0), [1, 1]), actual);
 }
 
 #[test]
@@ -350,9 +324,7 @@ fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot(
         transform: Affine::translate((24.25, 22.5)) * Affine::scale(1.25),
     });
     direct.pop_layer();
-    let expected = renderer
-        .render_scene(&direct, [128, 96], [1.; 4], false)
-        .unwrap();
+    let expected = render_on_white(&mut renderer, &direct, [128, 96], false);
     let mut group = Scene::new();
     group.push_layer(BlendMode::default(), 1., Affine::IDENTITY, &clip, None);
     group.commands.push(PaintCommand::Paragraph {
@@ -360,9 +332,7 @@ fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot(
         transform: Affine::translate((24.25, 22.5)) * Affine::scale(1.25),
     });
     group.pop_layer();
-    let actual = renderer
-        .render_scene(&group, [128, 96], [1.; 4], false)
-        .unwrap();
+    let actual = render_on_white(&mut renderer, &group, [128, 96], false);
     assert!(
         actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1),
         "cropped layer changed native text phase"
@@ -430,8 +400,8 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
         let scene = scene(frame);
         let size = if frame < 8 { [96, 64] } else { [112, 72] };
         fresh.trim_layer_pool();
-        let expected = fresh.render_scene(&scene, size, [1.; 4], false).unwrap();
-        last = pooled.render_scene(&scene, size, [1.; 4], true).unwrap();
+        let expected = render_on_white(&mut fresh, &scene, size, false);
+        last = render_on_white(&mut pooled, &scene, size, true);
         assert_eq!(
             last, expected,
             "pool reused live sibling or uncleared pixels at frame {frame}"
@@ -441,10 +411,7 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
         assert!(stats.entries <= 128);
         assert_eq!(stats.allocations, if frame < 12 { 3 } else { 4 });
         // An unchanged readback must not throw away the warmed targets.
-        assert_eq!(
-            pooled.render_scene(&scene, size, [1.; 4], true).unwrap(),
-            last
-        );
+        assert_eq!(render_on_white(&mut pooled, &scene, size, true), last);
         assert_eq!(pooled.layer_pool_stats().allocations, stats.allocations);
     }
     assert_eq!(fresh.layer_pool_stats().allocations, 72);
@@ -454,19 +421,13 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
     assert_eq!(pooled.layer_pool_stats().entries, 0);
     // Final retained pixels remain valid after trimming only intermediates.
     assert_eq!(
-        pooled
-            .render_scene(&scene(23), [112, 72], [1.; 4], true)
-            .unwrap(),
+        render_on_white(&mut pooled, &scene(23), [112, 72], true),
         last
     );
     assert_eq!(pooled.layer_pool_stats().allocations, 4);
-    pooled
-        .render_scene(&scene(22), [112, 72], [1.; 4], true)
-        .unwrap();
+    render_on_white(&mut pooled, &scene(22), [112, 72], true);
     assert_eq!(pooled.layer_pool_stats().allocations, 7);
-    pooled
-        .render_scene(&Scene::new(), [112, 72], [1.; 4], true)
-        .unwrap();
+    render_on_white(&mut pooled, &Scene::new(), [112, 72], true);
     assert_eq!(pooled.layer_pool_stats().entries, 0);
 }
 
@@ -493,13 +454,9 @@ fn damage_skips_unaffected_layer_rendering_before_texture_work() {
         scene
     };
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    renderer
-        .render_scene(&make(0.4, 200), [96, 40], [1.; 4], true)
-        .unwrap();
+    render_on_white(&mut renderer, &make(0.4, 200), [96, 40], true);
     let before = renderer.layer_pool_stats();
-    let actual = renderer
-        .render_scene(&make(0.7, 200), [96, 40], [1.; 4], true)
-        .unwrap();
+    let actual = render_on_white(&mut renderer, &make(0.7, 200), [96, 40], true);
     let after = renderer.layer_pool_stats();
     assert_eq!(after.allocations, before.allocations);
     assert_eq!(
@@ -518,9 +475,7 @@ fn damage_skips_unaffected_layer_rendering_before_texture_work() {
     );
 
     let changed = make(0.7, 225);
-    let actual = renderer
-        .render_scene(&changed, [96, 40], [1.; 4], true)
-        .unwrap();
+    let actual = render_on_white(&mut renderer, &changed, [96, 40], true);
     assert_eq!(renderer.layer_frame_bytes(), 24 * 24 * 4);
     assert_eq!(
         actual,
@@ -550,9 +505,7 @@ fn pool_eviction_keeps_current_frame_layers_distinct_and_alive() {
         scene.pop_layer();
     }
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_scene(&scene, [224, 2], [0.; 4], true)
-        .unwrap();
+    let pixels = render_incremental(&mut renderer, &scene, [224, 2]);
     for x in 0..204_usize {
         let pixel = &pixels[x * 4..x * 4 + 4];
         assert_eq!(&pixel[..3], [(x % 120) as u8, 40, 100]);
@@ -571,8 +524,7 @@ fn pool_eviction_keeps_current_frame_layers_distinct_and_alive() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for compose in [
         peniko::Compose::SrcOver,
         peniko::Compose::Plus,
@@ -626,10 +578,8 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
                 .unwrap();
             }
             let compilations = partial.pipeline_compilations();
-            let actual = partial
-                .render_scene(&scene, [64, 32], [0.; 4], true)
-                .unwrap();
-            let expected = full.render_scene(&scene, [64, 32], [0.; 4], false).unwrap();
+            let actual = render_incremental(&mut partial, &scene, [64, 32]);
+            let expected = render_full(&mut full, &scene, [64, 32]);
             assert_eq!(actual, expected, "{compose:?} frame {frame}");
             if frame == 2 && compose != peniko::Compose::SrcOver {
                 assert!(
@@ -742,18 +692,14 @@ fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
     source
         .render_frame(&mut scene, &mut text, (800, 600), 1.)
         .unwrap();
-    renderer
-        .render_scene(&scene, [800, 600], [0.; 4], true)
-        .unwrap();
+    render_incremental(&mut renderer, &scene, [800, 600]);
     for step in 0..80 {
         clock.advance(Duration::from_millis(30)).unwrap();
         source.update(|view| view.dark = step % 2 == 0);
         source
             .render_frame(&mut scene, &mut text, (800, 600), 1.)
             .unwrap();
-        renderer
-            .render_scene(&scene, [800, 600], [0.; 4], true)
-            .unwrap();
+        render_incremental(&mut renderer, &scene, [800, 600]);
         assert!(source.has_anim());
         assert!(
             renderer.layer_frame_bytes() <= 800 * 600 * 4 * 2,
@@ -765,9 +711,7 @@ fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
     source
         .render_frame(&mut scene, &mut text, (800, 600), 1.)
         .unwrap();
-    let settled = renderer
-        .render_scene(&scene, [800, 600], [0.; 4], true)
-        .unwrap();
+    let settled = render_incremental(&mut renderer, &scene, [800, 600]);
     assert!(!source.has_anim());
     let mut direct = TreeSource::new(Demo {
         dark: source.view().dark,
@@ -775,12 +719,7 @@ fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
     direct
         .render_frame(&mut scene, &mut text, (800, 600), 1.)
         .unwrap();
-    assert_eq!(
-        settled,
-        renderer
-            .render_scene(&scene, [800, 600], [0.; 4], false)
-            .unwrap()
-    );
+    assert_eq!(settled, render_full(&mut renderer, &scene, [800, 600]));
 }
 
 #[test]
@@ -811,12 +750,8 @@ fn small_opacity_groups_at_retina_resolution_fit_the_unchanged_frame_budget() {
             &rect,
         );
     }
-    let expected = renderer
-        .render_scene(&reference, size, [1.; 4], false)
-        .unwrap();
-    let pixels = renderer
-        .render_scene(&grouped, size, [1.; 4], true)
-        .unwrap();
+    let expected = render_on_white(&mut renderer, &reference, size, false);
+    let pixels = render_on_white(&mut renderer, &grouped, size, true);
     assert!(renderer.layer_frame_bytes() < 3 * 1024 * 1024);
     assert!(
         pixels
@@ -832,9 +767,7 @@ fn small_opacity_groups_at_retina_resolution_fit_the_unchanged_frame_budget() {
             *alpha = 0.4;
         }
     }
-    renderer
-        .render_scene(&grouped, size, [1.; 4], false)
-        .unwrap();
+    render_on_white(&mut renderer, &grouped, size, false);
     let after = renderer.layer_pool_stats();
     assert_eq!(after.allocations, before.allocations);
     assert!(after.reuses > before.reuses);

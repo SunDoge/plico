@@ -61,7 +61,6 @@ changelog_include = [
     "plico-lvgl",
     "plico-macros",
     "plico-markdown",
-    "plico-motion",
     "plico-native",
     "plico-renderer",
     "plico-shell",
@@ -99,11 +98,6 @@ git_only = true
 
 [[package]]
 name = "plico-markdown"
-release = true
-git_only = true
-
-[[package]]
-name = "plico-motion"
 release = true
 git_only = true
 

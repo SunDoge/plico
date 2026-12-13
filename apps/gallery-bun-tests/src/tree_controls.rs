@@ -20,13 +20,13 @@ use gallery::component_preview::{ComponentPreview, PreviewView};
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico_renderer::testing::{Command, TestClipboard};
-use plico_renderer::{FrameSource, ImeEvent, SemanticRole, UiEvent};
+use plico_renderer::{EventResponse, FrameSource, ImeEvent, UiEvent};
 use plico_tree::{TreeTester, prelude::*};
 
 use crate::{
     accessibility::ControlState,
     ime::{ImeSelection, ImeSnapshot, preedit_event},
-    input::KeyModifier,
+    input::{KeyModifier, key_event, modifier_flags},
     session::{Bounds, Target, frame_interval, test_error, virtual_duration},
 };
 
@@ -202,18 +202,13 @@ impl TreeSession {
         target: Target,
         read: impl FnOnce(&plico_renderer::SemanticSnapshot, &plico_renderer::SemanticNode) -> T,
     ) -> Result<T> {
-        let role = SemanticRole::from_name(&target.role).ok_or_else(|| {
-            Error::from_reason(format!("unknown semantic role {:?}", target.role))
-        })?;
         let snapshot = self.tester.semantics();
-        let node = snapshot
-            .node_by_role(role, &target.label, target.occurrence())
-            .ok_or_else(|| {
-                Error::from_reason(format!(
-                    "missing or ambiguous {} {:?}",
-                    target.role, target.label
-                ))
-            })?;
+        let node = target.find(&snapshot)?.ok_or_else(|| {
+            Error::from_reason(format!(
+                "missing or ambiguous {} {:?}",
+                target.role, target.label
+            ))
+        })?;
         Ok(read(&snapshot, node))
     }
 
@@ -225,6 +220,42 @@ impl TreeSession {
             #[cfg(feature = "gpu-tests")]
             capture: Default::default(),
         }
+    }
+
+    fn from_view(view: Controls) -> Self {
+        Self::mount(TreeTester::new(view))
+    }
+
+    fn with_viewport(view: Controls, size: plico_tree::Size) -> Self {
+        Self::mount(TreeTester::with_viewport(view, size))
+    }
+
+    fn dispatch_input(&mut self, event: UiEvent) -> Result<()> {
+        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
+        self.dispatch_event(event);
+        Ok(())
+    }
+
+    fn dispatch_event(&mut self, event: UiEvent) -> EventResponse {
+        let response = self.tester.source.dispatch(&mut self.tester.text, event);
+        self.tester.frame();
+        response
+    }
+
+    fn refresh_fixture(&mut self) {
+        self.tester.source.request_rebuild();
+        self.tester.frame();
+    }
+
+    fn target_center(&self, label: &str) -> Result<(f64, f64)> {
+        let snapshot = self.tester.semantics();
+        let node = snapshot
+            .exposed_nodes()
+            .into_iter()
+            .find(|node| node.label.as_deref() == Some(label))
+            .ok_or_else(|| Error::from_reason(format!("missing target {label:?}")))?;
+        let [left, top, right, bottom] = node.bounds;
+        Ok((f64::from(left + right) * 0.5, f64::from(top + bottom) * 0.5))
     }
 
     fn apply(&mut self, command: Command) -> Result<()> {
@@ -248,15 +279,6 @@ impl TreeSession {
     }
 }
 
-fn modifier_flags(modifiers: Option<Vec<KeyModifier>>) -> plico::Modifiers {
-    modifiers
-        .unwrap_or_default()
-        .into_iter()
-        .fold(plico::Modifiers::empty(), |flags, modifier| {
-            flags | modifier.into()
-        })
-}
-
 #[napi]
 impl TreeSession {
     /// Apply the Gallery's large-text preference to a retained preview.
@@ -270,8 +292,7 @@ impl TreeSession {
             theme.metrics.font_size = theme.metrics.font_size.saturating_add(2);
         }
         view.set_theme(theme);
-        self.tester.source.request_rebuild();
-        self.tester.frame();
+        self.refresh_fixture();
         Ok(())
     }
 
@@ -317,13 +338,8 @@ impl TreeSession {
 
     #[napi]
     pub fn visible(&self, target: Target) -> Result<bool> {
-        let role = SemanticRole::from_name(&target.role).ok_or_else(|| {
-            Error::from_reason(format!("unknown semantic role {:?}", target.role))
-        })?;
-        Ok(self
-            .tester
-            .semantics()
-            .node_by_role(role, &target.label, target.occurrence())
+        Ok(target
+            .find(&self.tester.semantics())?
             .is_some_and(|node| node.bounds[0] < node.bounds[2] && node.bounds[1] < node.bounds[3]))
     }
 
@@ -444,19 +460,13 @@ impl TreeSession {
 
     #[napi]
     pub fn ime_preedit(&mut self, text: String, selection: Option<ImeSelection>) -> Result<()> {
-        self.tester
-            .source
-            .dispatch(&mut self.tester.text, preedit_event(text, selection)?);
-        self.tester.frame();
+        self.dispatch_event(preedit_event(text, selection)?);
         Ok(())
     }
 
     #[napi]
     pub fn ime_commit(&mut self, text: String) {
-        self.tester
-            .source
-            .dispatch(&mut self.tester.text, UiEvent::Ime(ImeEvent::Commit(text)));
-        self.tester.frame();
+        self.dispatch_event(UiEvent::Ime(ImeEvent::Commit(text)));
     }
 
     #[napi]
@@ -494,18 +504,14 @@ impl TreeSession {
                 "scroll coordinates and deltas must be finite",
             ));
         }
-        self.tester.source.dispatch(
-            &mut self.tester.text,
-            UiEvent::Wheel(WheelEvent {
-                position: Point { x, y },
-                delta_x: dx,
-                delta_y: dy,
-                delta_mode: WheelDeltaMode::Pixel,
-                phase: GesturePhase::Changed,
-                modifiers: plico::Modifiers::empty(),
-            }),
-        );
-        self.tester.frame();
+        self.dispatch_event(UiEvent::Wheel(WheelEvent {
+            position: Point { x, y },
+            delta_x: dx,
+            delta_y: dy,
+            delta_mode: WheelDeltaMode::Pixel,
+            phase: GesturePhase::Changed,
+            modifiers: plico::Modifiers::empty(),
+        }));
         Ok(())
     }
 
@@ -595,10 +601,7 @@ impl TreeSession {
                 ..Default::default()
             },
         });
-        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
-        self.tester.source.dispatch(&mut self.tester.text, event);
-        self.tester.frame();
-        Ok(())
+        self.dispatch_input(event)
     }
 
     #[napi]
@@ -609,17 +612,13 @@ impl TreeSession {
         repeat: Option<bool>,
         code: Option<String>,
     ) -> Result<()> {
-        let mods = modifier_flags(modifiers);
-        let mut ev = plico_renderer::KeyEvent::logical(plico_renderer::KeyPhase::Down, key, mods);
-        if let Some(code) = code {
-            ev.code = code;
-        }
-        ev.repeat = repeat.unwrap_or(false);
-        let event = UiEvent::Key(ev);
-        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
-        self.tester.source.dispatch(&mut self.tester.text, event);
-        self.tester.frame();
-        Ok(())
+        self.dispatch_input(key_event(
+            plico::KeyPhase::Down,
+            key,
+            modifiers,
+            repeat.unwrap_or(false),
+            code,
+        ))
     }
 
     #[napi]
@@ -629,24 +628,12 @@ impl TreeSession {
         modifiers: Option<Vec<KeyModifier>>,
         code: Option<String>,
     ) -> Result<()> {
-        let mods = modifier_flags(modifiers);
-        let mut ev = plico_renderer::KeyEvent::logical(plico_renderer::KeyPhase::Up, key, mods);
-        if let Some(code) = code {
-            ev.code = code;
-        }
-        let event = UiEvent::Key(ev);
-        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
-        self.tester.source.dispatch(&mut self.tester.text, event);
-        self.tester.frame();
-        Ok(())
+        self.dispatch_input(key_event(plico::KeyPhase::Up, key, modifiers, false, code))
     }
 
     #[napi]
     pub fn set_window_focus(&mut self, focused: bool) {
-        self.tester
-            .source
-            .dispatch(&mut self.tester.text, UiEvent::Focus(focused));
-        self.tester.frame();
+        self.dispatch_event(UiEvent::Focus(focused));
     }
 
     #[napi]
@@ -685,10 +672,7 @@ impl TreeSession {
                 .unwrap_or(crate::gestures::GestureStage::Changed)
                 .into(),
         });
-        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
-        self.tester.source.dispatch(&mut self.tester.text, ev);
-        self.tester.frame();
-        Ok(())
+        self.dispatch_input(ev)
     }
 
     #[napi]
@@ -705,31 +689,18 @@ impl TreeSession {
                 .unwrap_or(crate::gestures::GestureStage::Changed)
                 .into(),
         });
-        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
-        self.tester.source.dispatch(&mut self.tester.text, ev);
-        self.tester.frame();
-        Ok(())
+        self.dispatch_input(ev)
     }
 
     #[napi]
     pub fn smart_zoom(&mut self) -> Result<()> {
         let ev = UiEvent::Gesture(plico_renderer::GestureEvent::DoubleTap);
-        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
-        self.tester.source.dispatch(&mut self.tester.text, ev);
-        self.tester.frame();
-        Ok(())
+        self.dispatch_input(ev)
     }
 
     #[napi]
     pub fn hover(&mut self, label: String) -> Result<()> {
-        let snap = self.tester.semantics();
-        let node = snap
-            .exposed_nodes()
-            .into_iter()
-            .find(|n| n.label.as_deref() == Some(label.as_str()))
-            .ok_or_else(|| Error::from_reason(format!("missing target {label:?}")))?;
-        let x = f64::from(node.bounds[0] + node.bounds[2]) * 0.5;
-        let y = f64::from(node.bounds[1] + node.bounds[3]) * 0.5;
+        let (x, y) = self.target_center(&label)?;
         self.apply(Command::PointerMove { x, y })
     }
 
@@ -738,14 +709,7 @@ impl TreeSession {
         if !dx.is_finite() || !dy.is_finite() {
             return Err(test_error(plico_renderer::testing::Error::PointerPosition));
         }
-        let snap = self.tester.semantics();
-        let node = snap
-            .exposed_nodes()
-            .into_iter()
-            .find(|n| n.label.as_deref() == Some(label.as_str()))
-            .ok_or_else(|| Error::from_reason(format!("missing target {label:?}")))?;
-        let x = f64::from(node.bounds[0] + node.bounds[2]) * 0.5;
-        let y = f64::from(node.bounds[1] + node.bounds[3]) * 0.5;
+        let (x, y) = self.target_center(&label)?;
         self.drag(x, y, x + dx, y + dy)
     }
 
@@ -766,7 +730,7 @@ pub fn mount_retained_preview(slug: String) -> Result<TreeSession> {
     let view = ComponentPreview::from_slug(&slug)
         .map(|preview| preview.tree_view(Theme::light()))
         .ok_or_else(|| Error::from_reason(format!("unknown Gallery preview: {slug}")))?;
-    Ok(TreeSession::mount(TreeTester::new(Controls::Preview(view))))
+    Ok(TreeSession::from_view(Controls::Preview(view)))
 }
 
 #[napi]
@@ -781,44 +745,44 @@ pub fn mount_slider(config: SliderConfig) -> Result<TreeSession> {
             "slider requires an initial value in [0, 100], a positive finite step, and a finite length of at least one pixel",
         ));
     }
-    Ok(TreeSession::mount(TreeTester::new(Controls::Slider {
+    Ok(TreeSession::from_view(Controls::Slider {
         value: config.initial,
         config,
-    })))
+    }))
 }
 
 #[napi]
 pub fn mount_switch(config: SwitchConfig) -> TreeSession {
-    TreeSession::mount(TreeTester::new(Controls::Switch {
+    TreeSession::from_view(Controls::Switch {
         checked: config.initial,
         disabled: config.disabled,
-    }))
+    })
 }
 
 #[napi]
 pub fn mount_decimal_field(initial: String) -> TreeSession {
-    TreeSession::mount(TreeTester::new(Controls::DecimalField { value: initial }))
+    TreeSession::from_view(Controls::DecimalField { value: initial })
 }
 
 #[napi]
 pub fn mount_number_field(initial: f64) -> TreeSession {
-    TreeSession::mount(TreeTester::new(Controls::NumberField { value: initial }))
+    TreeSession::from_view(Controls::NumberField { value: initial })
 }
 
 #[napi]
 pub fn mount_text_input(initial: String) -> TreeSession {
-    TreeSession::mount(TreeTester::new(Controls::TextInput {
+    TreeSession::from_view(Controls::TextInput {
         value: initial,
         multiline: false,
-    }))
+    })
 }
 
 #[napi]
 pub fn mount_text_area(initial: String) -> TreeSession {
-    TreeSession::mount(TreeTester::new(Controls::TextInput {
+    TreeSession::from_view(Controls::TextInput {
         value: initial,
         multiline: true,
-    }))
+    })
 }
 
 #[derive(Clone)]
@@ -831,12 +795,12 @@ pub struct FilenameState {
 
 #[napi]
 pub fn mount_editable_filename(name: String) -> TreeSession {
-    TreeSession::mount(TreeTester::with_viewport(
+    TreeSession::with_viewport(
         Controls::Filename(FilenameState {
             name,
             changes: 0,
             other_clicks: 0,
         }),
         plico_tree::Size::new(420., 160.),
-    ))
+    )
 }

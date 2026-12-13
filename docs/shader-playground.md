@@ -38,7 +38,7 @@ shader(cx, &wave).width_percent(100.).height(240.)
 ```sh
 cargo run --locked -p gallery
 cargo test --locked -p gallery --lib framework_playground_assets_validate
-cargo test --locked -p plico-wgpu --features window --test playground -- --ignored --test-threads=1
+cargo test --locked -p plico-wgpu --features window --test renderer_gpu playground:: -- --ignored --test-threads=1
 cargo build --locked -p gallery
 # 后续场景直接复用 executable，无需再编译。
 target/debug/gallery --scenario apps/gallery/scenarios/shader-lens.json --capture reports/lens.png

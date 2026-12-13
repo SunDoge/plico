@@ -23,7 +23,6 @@ kurbo.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 image = { workspace = true }
-gallery = { path = "../../apps/gallery", default-features = false, features = ["host"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 plico-platform = { path = "../plico-platform", features = ["preferences"] }
@@ -49,10 +48,6 @@ profiling = [
 
 [[example]]
 name = "trace_span"
-required-features = ["profiling"]
-
-[[example]]
-name = "flatten_profile"
 required-features = ["profiling"]
 
 [[example]]

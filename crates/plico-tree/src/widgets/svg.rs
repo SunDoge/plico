@@ -343,23 +343,7 @@ impl WidgetSpec for Svg<'_> {
 /// Declare an embedded SVG asset.
 #[inline]
 pub fn svg(asset: &SvgAsset) -> Svg<'static> {
-    Svg {
-        key: None,
-        source: Cow::Borrowed(asset.source()),
-        size: None,
-        width_full: false,
-        placement: ImagePlacement {
-            fit: ImageFit::FillBox,
-            ..ImagePlacement::default()
-        },
-        radius: 0.,
-        color: None,
-        font_size: None,
-        label: None,
-        animate: false,
-        now: Duration::ZERO,
-        icon: false,
-    }
+    svg_source(asset.source())
 }
 
 /// Declare an icon in the inherited foreground, sized to the inherited font height.

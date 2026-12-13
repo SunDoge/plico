@@ -20,7 +20,6 @@ plico-tree.workspace = true
 plico-example-icons.workspace = true
 tracing-subscriber = { version = "0.3", optional = true, features = ["env-filter"] }
 plico-renderer.workspace = true
-plico-motion.workspace = true
 plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-features = false }
 plico-shell = { path = "../../crates/plico-shell", optional = true }
 

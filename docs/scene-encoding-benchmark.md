@@ -15,7 +15,7 @@ cargo run --locked --release -p plico-desktop --example scene_work
 cargo run --locked --release -p plico-desktop --example scene_work -- --rows 1000 --unculled
 ```
 
-当前基准输出 Tree 的构建与 Scene 时间、布局和绘制次数。每类前 8 帧还会与新建 Tree 的完整绘制逐条核对。
+当前基准输出 Tree 的构建与 Scene 时间、布局和绘制次数。 `--flatten` 将每帧显式扁平导出计入整帧时间和可选的分配统计。`--allocations` 在采样帧统计分配和 realloc 请求。当前基准还覆盖只切换主题颜色时的零布局更新，每类前 8 帧与新建 Tree 的完整绘制逐条核对。
 历史 A/B 使用 release、三个串行交替 trial；原始 CSV 属于本地 reports 产物，不参与提交。
 
 这是 CPU 实验，不创建窗口、不提交 GPU、不等待 VSync，不测功耗或 FPS。
@@ -170,7 +170,7 @@ release 下同进程交替 A/B 每轮各 replay 50 万次 `Retained row A`，
 96.75 / 98.74 / 98.39 ns/op。完整 4000 行场景的六个重编 workload，
 scene p50 从 2.38–2.59 ms 进一步降至 1.47–1.68 ms，各自减少约
 0.87–0.97 ms。这是大量重复文字的压力场景；真实收益取决于可见 layout 的
-复用率和 2048 项 glyph-scene 缓存的命中率。手工复现：
+复用率和 2048 项 glyph-scene 缓存的命中率。旧计时探针可在提交 `7d578f9c` 复跑：
 
 ```sh
 cargo test --release -p plico-renderer profile_cached_glyph_scene_replay -- --ignored --nocapture

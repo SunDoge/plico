@@ -87,6 +87,28 @@ pub fn virtual_list_keyed<K: Hash>(
     );
 }
 
+pub(super) fn fixed_row_window(
+    first_visible: usize,
+    visible_rows: usize,
+    count: usize,
+    overscan: usize,
+) -> Range<usize> {
+    let first = first_visible.saturating_sub(overscan).min(count);
+    let end = first
+        .saturating_add(visible_rows.saturating_add(overscan * 2))
+        .min(count);
+    first..end
+}
+
+pub(super) fn fixed_row_spacer(ui: &mut Ui<'_>, rows: usize, row_height: f32) {
+    if rows != 0 {
+        box_()
+            .width_full()
+            .height(rows as f32 * row_height)
+            .show(ui);
+    }
+}
+
 #[rustfmt::skip]
 pub(super) fn virtual_rows<K: Hash>(
     ui: &mut Ui<'_>,
@@ -115,19 +137,14 @@ pub(super) fn virtual_rows<K: Hash>(
         |ui, first_visible, allocated_height| {
             reconcile_virtual_snap(ui, count, &|row| Key::of(row_key(row)));
             window_rows = visible_rows(viewport_height.unwrap_or(allocated_height));
-            let first = first_visible.saturating_sub(OVERSCAN).min(count);
-            let end = first.saturating_add(window_rows.saturating_add(OVERSCAN * 2)).min(count);
-            if first != 0 {
-                box_().width_full().height(first as f32 * row_height).show(ui);
-            }
-            for index in first..end {
+            let window = fixed_row_window(first_visible, window_rows, count, OVERSCAN);
+            fixed_row_spacer(ui, window.start, row_height);
+            for index in window.clone() {
                 column().key(row_key(index)).width_full().height(row_height).show(ui, |ui| {
                     render_row(ui, index);
                 });
             }
-            if end < count {
-                box_().width_full().height((count - end) as f32 * row_height).show(ui);
-            }
+            fixed_row_spacer(ui, count - window.end, row_height);
         },
     );
     if viewport_height.is_none() {

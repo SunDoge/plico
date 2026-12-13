@@ -11,14 +11,12 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             ..Default::default()
         },
         |state, ui| {
-            let mut columns = [
-                TableColumnSpec::new("project", "Project"),
-                TableColumnSpec::new("status", "Status"),
+            let columns = [
+                TableColumnSpec::new("Project").width(130.),
+                TableColumnSpec::new("Status").width(90.),
             ];
-            columns[0].width = 130.;
-            columns[1].width = 90.;
             column().width_full().max_width(px(360.)).show(ui, |ui| {
-                data_table().height(180.).cell_select(true).aria_label("Recent builds").rows(
+                data_table().height(180.).aria_label("Recent builds").rows(
                     ui,
                     state,
                     &columns,

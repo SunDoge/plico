@@ -3,7 +3,7 @@ mod keyboard;
 
 use self::keyboard::KeyLoop;
 use super::embedded_views::{accepts_pointer, view_outline as outline};
-use super::{EmbeddedViewHost, ExtensionContext, WindowResourceKey, find_window_by_key};
+use super::{EmbeddedViewHost, ExtensionContext, WindowResourceKey, webview_host};
 use kurbo::{PathEl, Point, Shape};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
 use objc2_app_kit::{NSView, NSWindowOrderingMode};
@@ -15,15 +15,12 @@ use plico_renderer::{
     PaintShape,
     platform::{EmbeddedViewFocus, EmbeddedViewKey, EmbeddedViewPlacement},
 };
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use raw_window_handle::RawWindowHandle;
 use std::{
     cell::RefCell,
     collections::HashMap,
     rc::{Rc, Weak},
-    sync::{
-        Arc, Weak as WindowWeak,
-        atomic::{AtomicU32, Ordering},
-    },
+    sync::{Arc, Weak as WindowWeak},
 };
 use winit::window::Window;
 
@@ -252,12 +249,6 @@ impl State {
         self.router = Some(router);
         Ok(())
     }
-
-    fn request_redraw(&self) {
-        if let Some(window) = self.window.upgrade() {
-            window.request_redraw();
-        }
-    }
 }
 
 impl Drop for State {
@@ -353,7 +344,7 @@ impl EmbeddedViewHost for Host {
         }
         let mut retired = Vec::new();
         for (key, page) in &state.pages {
-            if !placements.iter().any(|placement| placement.key == *key) {
+            if !webview_host::is_placed(placements, *key) {
                 page.hide(&state.surface);
                 if !state.mounted.contains(key) {
                     page.clip.removeFromSuperview();
@@ -378,17 +369,13 @@ impl WebViews {
         context: &mut ExtensionContext<'_>,
         key: WindowResourceKey,
     ) -> Result<Self, WebViewError> {
-        let app = find_window_by_key(context.windows.values_mut(), key)
+        let shell = context
+            .visible_shell(key)
             .ok_or(WebViewError::WindowUnavailable)?;
-        let window = app
-            .state
-            .as_ref()
-            .ok_or(WebViewError::WindowUnavailable)?
-            .window();
-        let RawWindowHandle::AppKit(handle) = window
-            .window_handle()
+        let window = shell.window();
+        let RawWindowHandle::AppKit(handle) = shell
+            .raw_window_handle()
             .map_err(|_| WebViewError::WindowUnavailable)?
-            .as_raw()
         else {
             return Err(WebViewError::WindowUnavailable);
         };
@@ -404,23 +391,20 @@ impl WebViews {
             mounted: Vec::new(),
             tab_exits: Rc::default(),
         }));
-        if !context.attach_embedded_view_host(key, Box::new(Host(state.clone()))) {
-            return Err(WebViewError::HostUnavailable);
-        }
-        Ok(Self(Rc::downgrade(&state)))
+        let views = Self(Rc::downgrade(&state));
+        context
+            .attach_embedded_view_host(key, Box::new(Host(state)))
+            .then_some(views)
+            .ok_or(WebViewError::HostUnavailable)
     }
 
     /// Create a persistent WKWebView. Declare its key in the intended layout slot.
     pub fn create(&self) -> Result<WebView, WebViewError> {
-        static NEXT_KEY: AtomicU32 = AtomicU32::new(1);
         let state = self.0.upgrade().ok_or(WebViewError::Closed)?;
         let mut host = state.borrow_mut();
         let mtm = MainThreadMarker::new().ok_or(WebViewError::WindowUnavailable)?;
         host.install_router(mtm)?;
-        let id = NEXT_KEY
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-            .map_err(|_| WebViewError::KeyExhausted)?;
-        let key = EmbeddedViewKey::from_parts(id, 1).ok_or(WebViewError::KeyExhausted)?;
+        let key = webview_host::next_key().ok_or(WebViewError::KeyExhausted)?;
         let page = Page::new(
             key,
             Rc::downgrade(&host.tab_exits),
@@ -429,7 +413,7 @@ impl WebViews {
         );
         host.pages.insert(key, page);
         host.mounted.push(key);
-        host.request_redraw();
+        webview_host::request_redraw(&host.window);
         Ok(WebView {
             state: self.0.clone(),
             key,
@@ -483,7 +467,7 @@ impl WebView {
             {
                 page.clip.removeFromSuperview();
             }
-            state.request_redraw();
+            webview_host::request_redraw(&state.window);
         }
     }
 

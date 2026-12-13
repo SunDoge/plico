@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
 import { mountRetainedGallery } from "../generated";
-import { button, target } from "./fixtures";
+import { button, mountGalleryPage, radio, target } from "./fixtures";
 
 test("the Gallery mounts the chart cards and retains the selected month across navigation", () => {
-  const ui = mountRetainedGallery();
   const charts = target("treeitem", "Charts");
-  ui.click(charts);
+  const ui = mountGalleryPage(charts);
   const captions = [
     "Sales", "Live data", "Visits by source", "Weight and fuel use",
     "Users by platform", "Latency across orders of magnitude", "Signed changes around zero",
@@ -14,6 +13,10 @@ test("the Gallery mounts the chart cards and retains the selected month across n
   expect(captions.every(label => labels.has(label))).toBe(true);
 
   const month = button("Jan");
+  const { bounds, describedBy } = ui.control(month);
+  expect(bounds.right - bounds.left).toBeGreaterThan(8);
+  expect(bounds.bottom - bounds.top).toBeGreaterThan(16);
+  expect(describedBy).toHaveLength(1);
   const caption = () => ui.controls("label").find(({ label }) => label?.startsWith("Jan:"))?.label;
   ui.click(month);
   const original = caption();
@@ -29,6 +32,17 @@ test("the Gallery mounts the chart cards and retains the selected month across n
   ui.click(target("treeitem", "Workspace"));
   ui.click(charts);
   expect(caption()).toBe(changed);
+
+  const live = target("group", "Live samples");
+  ui.focus(live);
+  ui.key("End");
+  expect(ui.control(live).value).toMatch(/^0 s ago/);
+  ui.key("Escape");
+  expect(ui.control(live).value ?? null).toBeNull();
+
+  ui.semanticClick(radio("Shares"));
+  expect(ui.controls("label").filter(({ label }) => label === "100%").length)
+    .toBeGreaterThanOrEqual(2);
 });
 
 test("the Gallery localizes the surrounding page while the nested calendar stays English", () => {

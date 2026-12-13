@@ -76,8 +76,8 @@ impl App {
                 {
                     shell.set_occluded(occluded, Instant::now());
                 }
-                self.window_metrics.occluded = occluded;
-                self.sync_window_metrics();
+                // Keep the previous metrics intact until the change is dispatched.
+                self.sync_window_metrics_with_occlusion(occluded);
                 if !occluded {
                     if let Some(shell) = self.state.as_mut() {
                         shell.invalidate_presentation();

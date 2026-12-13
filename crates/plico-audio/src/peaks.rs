@@ -72,7 +72,6 @@ pub fn read_peaks(
 mod tests {
     use super::*;
     use crate::Sound;
-    use std::{hint::black_box, time::Instant};
 
     #[test]
     fn batched_peaks_match_samplewise_clipping_for_partial_multichannel_reads() {
@@ -156,9 +155,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "release benchmark"]
-    fn profile_waveform_reduction() {
-        let frames = 60 * 48_000;
+    fn waveform_reduction_counts_the_partial_final_group() {
+        let frames = 20_019;
         for channels in [1, 2] {
             let data = (0..frames * usize::from(channels))
                 .map(|index| match index % 9973 {
@@ -170,22 +168,9 @@ mod tests {
                 .collect();
             let sound = Sound::new(48_000, channels, data).unwrap();
             for group in [64, 4097] {
-                let mut durations = Vec::with_capacity(32);
-                for iteration in 0..36 {
-                    let start = Instant::now();
-                    let result = black_box(read_peaks(&mut sound.decoder(), group).unwrap());
-                    let elapsed = start.elapsed();
-                    assert_eq!(result.1, frames as u64);
-                    assert_eq!(result.0.len(), frames.div_ceil(group));
-                    if iteration >= 4 {
-                        durations.push(elapsed);
-                    }
-                }
-                durations.sort_unstable();
-                eprintln!(
-                    "{channels}ch, {group} frames per peak: p50 {:?}, p95 {:?}",
-                    durations[16], durations[30]
-                );
+                let (peaks, total) = read_peaks(&mut sound.decoder(), group).unwrap();
+                assert_eq!(total, frames as u64);
+                assert_eq!(peaks.len(), frames.div_ceil(group));
             }
         }
     }

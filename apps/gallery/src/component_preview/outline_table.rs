@@ -3,6 +3,8 @@
 
 use plico_tree::prelude::*;
 
+use super::support::file_tree::{ROOTS, children, label};
+
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(
@@ -13,18 +15,16 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             state
         },
         |state, ui| {
-            let mut columns = [
-                TableColumnSpec::new("name", "File"),
-                TableColumnSpec::new("type", "Type"),
+            let columns = [
+                TableColumnSpec::new("File").width(160.),
+                TableColumnSpec::new("Type").width(72.),
             ];
-            columns[0].width = 160.;
-            columns[1].width = 72.;
             column().width_full().max_width(px(270.)).show(ui, |ui| {
                 outline_table().height(168.).aria_label("Project files").generation(1).rows(
                     ui,
                     state,
                     &columns,
-                    &[1, 4],
+                    ROOTS,
                     children,
                     |&id| u64::from(id).into(),
                     label,
@@ -37,17 +37,4 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             });
         },
     );
-}
-
-fn children(id: &u8) -> Option<&'static [u8]> {
-    (*id == 1).then_some(&[2, 3])
-}
-
-fn label(id: &u8) -> &'static str {
-    match id {
-        1 => "src",
-        2 => "lib.rs",
-        3 => "widgets.rs",
-        _ => "README.md",
-    }
 }

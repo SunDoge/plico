@@ -37,37 +37,3 @@ fn edit_keeps_matching_layouts_and_updates_offsets_and_styles() {
     lines.refresh(&mut text, &after, 1..3, &styles, &family);
     assert!(!Arc::ptr_eq(&second, &lines.lines[0].layout));
 }
-
-#[test]
-#[ignore = "manual CPU layout benchmark"]
-fn benchmark_editor_single_line_edit() {
-    const ROWS: usize = 80;
-    let base = (0..ROWS)
-        .map(|number| format!("let output_{number} = format!(\"rendered line {number}\");\n"))
-        .collect::<String>();
-    let edited = base.replacen("output_0", "output_00", 1);
-    let buffers = [Buffer::new(base.as_str()), Buffer::new(edited.as_str())];
-    let family = Arc::from("monospace");
-    for retain in [false, true, true, false] {
-        let mut elapsed = Vec::new();
-        let mut lines = VisibleLines::default();
-        let mut text = TextContext::new();
-        for index in 0..400 {
-            let start = std::time::Instant::now();
-            if !retain {
-                lines.lines.clear();
-            }
-            lines.refresh(&mut text, &buffers[index % 2], 0..ROWS, &[], &family);
-            std::hint::black_box(&lines);
-            if index >= 100 {
-                elapsed.push(start.elapsed());
-            }
-        }
-        elapsed.sort_unstable();
-        eprintln!(
-            "retained={retain} p50={:?} p95={:?}",
-            elapsed[elapsed.len() / 2],
-            elapsed[elapsed.len() * 95 / 100],
-        );
-    }
-}

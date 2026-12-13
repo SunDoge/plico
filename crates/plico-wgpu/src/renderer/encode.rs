@@ -188,19 +188,17 @@ impl Renderer {
                 gaussian.prepare_frame(&self.backdrop_read_keys, None);
             }
         }
-        self.encode_frame_with_shift(items, size, background, time, regions, None)
+        self.encode_prepared_regions(items, size, background, time, regions)
     }
 
-    pub(crate) fn encode_frame_with_shift(
+    pub(crate) fn encode_prepared_regions(
         &mut self,
         items: DrawSource<'_>,
         size: [u32; 2],
         background: [f32; 4],
         time: f32,
         regions: Option<&[[u32; 4]]>,
-        shift: Option<super::scroll_reuse::ScrollShift>,
     ) -> Result<wgpu::CommandEncoder> {
-        self.scroll_reuse.invalidate();
         self.batch_stats = FrameBatchStats::default();
         self.frame_budget = plico_renderer::FrameBudgetSample::default();
         if self.layer_depth == 0 {
@@ -239,7 +237,7 @@ impl Renderer {
             }
             self.prepare_effect_frame(items)?;
         }
-        let result = self.encode_frame_at(items, size, background, time, regions, shift);
+        let result = self.encode_frame_at(items, size, background, time, regions);
         if result.is_ok()
             && let Some(masks) = &mut self.path_masks
         {
@@ -351,13 +349,9 @@ impl Renderer {
         background: [f32; 4],
         time: f32,
         regions: Option<&[[u32; 4]]>,
-        shift: Option<super::scroll_reuse::ScrollShift>,
     ) -> Result<wgpu::CommandEncoder> {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.begin_gpu_budget(&mut encoder);
-        if let Some(shift) = shift {
-            self.encode_scroll_shift(shift, &mut encoder);
-        }
         self.encode_frame_into(
             items,
             size,
@@ -966,16 +960,11 @@ impl Renderer {
     ) {
         // Resolve every self borrow before the pass ops so the caller's
         // encoder/pass lifetimes stay disjoint from self.
-        #[cfg(test)]
-        let cull_batches = !self.profile_no_batch_cull;
-        #[cfg(not(test))]
-        let cull_batches = true;
         let run_instances = &instances[run.start..run.end];
-        let partial = regions.filter(|_| cull_batches);
-        let combined = partial
+        let combined = regions
             .filter(|_| run.scissor.is_none())
             .and_then(|areas| combined_damage_scissor(&scissors[run.start..run.end], areas));
-        let bounds = partial.filter(|_| combined.is_none()).and_then(|_| {
+        let bounds = regions.filter(|_| combined.is_none()).and_then(|_| {
             run_instances.iter().try_fold(
                 [
                     f32::INFINITY,

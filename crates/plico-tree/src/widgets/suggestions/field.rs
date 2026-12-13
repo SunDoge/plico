@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use crate::widgets::{InputNavigation, button_base, icon, row, text_input};
+use crate::widgets::{InputNavigation, button_base, field_frame::field_row, icon, text_input};
 use crate::{Align, Color, Justify, Length, Ui};
 
 use super::{Suggestions, ranked_matches, select_editor_text};
@@ -99,13 +99,9 @@ impl<'a> SuggestionField<'a> {
         }
         let rtl = ui.env::<plico::Direction>() == Some(&plico::Direction::Rtl);
         let arrow_width = spacing * 7.;
-        let (field, response) = row()
+        let (field, response) = field_row(metrics)
             .width(width)
             .max_width(Length::Percent(100.))
-            .align(Align::Center)
-            .radius(f32::from(metrics.radius))
-            .background(Color::Surface)
-            .border(1., Color::Border)
             .show_id(ui, |ui| {
                 let editor = text_input(self.label.as_ref(), &mut state.draft)
                     .placeholder(self.placeholder)

@@ -35,7 +35,7 @@ fn timer(cx: &mut UiContext) {
 
 Changes::ANIMATE 请求未来一帧，不导致同帧稳定化循环。Changes::VIEW 则请求同帧再声明；点击消费自动设置它，普通应用不维护 changed。计时逻辑结束后不再请求 ANIMATE，宿主恢复休眠。
 
-同一时间源还驱动主题转场、layout/style MotionArena 和声明层 scalar channel。时间不是每个控件自己的 now。宿主只在事件、deadline 或应用请求动画时重新声明；普通 hover/宿主 tween 帧可以复用应用声明。
+同一时间源还驱动主题转场、Tree 的布局和样式转场及声明层值动画。时间不是每个控件自己的 now。宿主只在事件、deadline 或应用请求动画时重新声明；普通 hover/宿主 tween 帧可以复用应用声明。
 
 长时间 idle 后开始动画会先更新时间基线，避免把 idle 时间计入新动画。若整个宿主停顿，下一帧按经过的逻辑时间快进，这是 elapsed-time 动画语义。VirtualClock 可以通过手动推进实现完全可重复的实验。
 

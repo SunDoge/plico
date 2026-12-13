@@ -145,31 +145,9 @@ pub(crate) fn capture(
     snapshot.retain_snapshots(requests.iter().map(|request| request.snapshot));
     for (slot, r) in requests.iter().enumerate() {
         encoder.copy_texture_to_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: source,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: r.region[0],
-                    y: r.region[1],
-                    z: 0,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyTextureInfo {
-                texture: &snapshot.texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: 0,
-                    y: 0,
-                    z: slot as u32,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+            crate::texture::copy_at(source, [r.region[0], r.region[1], 0]),
+            crate::texture::copy_at(&snapshot.texture, [0, 0, slot as u32]),
+            crate::texture::extent_2d([width, height]),
         );
     }
     if levels > 1 {

@@ -53,10 +53,7 @@ fn paste_reuses_unnamed_interior_paragraphs_and_strips_source_ids() {
 }
 
 #[test]
-#[ignore = "manual CPU benchmark for splicing a large formatted fragment"]
-fn profile_richtext_fragment_paste() {
-    use std::{hint::black_box, time::Instant};
-
+fn large_fragments_with_and_without_source_ids_match_a_copy() {
     let count = 4_096;
     let label = "café 日本語 🙂 ".repeat(12);
     let fragments = [false, true].map(|named| {
@@ -73,38 +70,18 @@ fn profile_richtext_fragment_paste() {
     let target = leaf(paragraph("original", "target"));
     let first = leaf(paragraph("merged first", "target"));
     let last = leaf(paragraph("merged last", ""));
-    for (group, fragment) in ["unnamed", "sparse IDs"].into_iter().zip(fragments) {
-        let mut times = [Vec::with_capacity(60), Vec::with_capacity(60)];
-        for step in 0..72 {
-            let mut results = [target.clone(), target.clone()];
-            for path in [step % 2, 1 - step % 2] {
-                let start = Instant::now();
-                results[path] = black_box(if path == 0 {
-                    let mut rows = Vec::with_capacity(count);
-                    rows.push(first.clone());
-                    for paragraph in fragment.range(1, count - 1) {
-                        let mut paragraph = paragraph.clone();
-                        paragraph.style.id.clear();
-                        rows.push(leaf(paragraph));
-                    }
-                    rows.push(last.clone());
-                    replace(&target, 0, 1, &rows)
-                } else {
-                    paste(&target, 0..1, &fragment, first.clone(), last.clone())
-                });
-                if step >= 12 {
-                    times[path].push(start.elapsed());
-                }
-            }
-            assert_eq!(results[0].runes, results[1].runes);
-            assert!(results[0].range(0, count).eq(results[1].range(0, count)));
+    for fragment in fragments {
+        let mut rows = Vec::with_capacity(count);
+        rows.push(first.clone());
+        for paragraph in fragment.range(1, count - 1) {
+            let mut paragraph = paragraph.clone();
+            paragraph.style.id.clear();
+            rows.push(leaf(paragraph));
         }
-        for (label, samples) in ["copy", "splice"].into_iter().zip(&mut times) {
-            samples.sort_unstable();
-            eprintln!(
-                "{group} {label}: p50 {:?} p95 {:?}",
-                samples[30], samples[57]
-            );
-        }
+        rows.push(last.clone());
+        let expected = replace(&target, 0, 1, &rows);
+        let actual = paste(&target, 0..1, &fragment, first.clone(), last.clone());
+        assert_eq!(actual.runes, expected.runes);
+        assert!(actual.range(0, count).eq(expected.range(0, count)));
     }
 }

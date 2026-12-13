@@ -81,7 +81,10 @@ fn overflow_delivers_previously_unreported_changes() {
     assert_eq!(events, [change("nested/new", Operation::Create, false)]);
 }
 
-fn measure(directories: usize, files: usize, repeats: usize) {
+#[test]
+fn sparse_and_directory_hints_bound_the_work_and_match_full_snapshot_diffs() {
+    let directories = 8;
+    let files = 8;
     let temp = tempfile::tempdir().unwrap();
     let base = temp.path();
     for d in 0..directories {
@@ -105,26 +108,19 @@ fn measure(directories: usize, files: usize, repeats: usize) {
     assert_eq!(probes.swap(0, Ordering::Relaxed), total);
     let key = "branch-0/file-0";
     let writes = HashSet::from([key.to_owned()]);
-    let mut sparse_times = Vec::new();
-    let mut scan_times = Vec::new();
-    for i in 0..repeats {
+    for i in 0..3 {
         fs::write(base.join(key), format!("change-{i}")).unwrap();
-        let start = Instant::now();
         let result = scanner
             .incremental(&mut sparse, BTreeMap::from([(key.into(), false)]), &writes)
             .unwrap();
-        sparse_times.push(start.elapsed());
         assert_eq!(probes.swap(0, Ordering::Relaxed), 1);
-        let start = Instant::now();
         let next = scanner.scan().unwrap();
         let expected = changes(&baseline, &next, &writes);
-        scan_times.push(start.elapsed());
         assert_eq!(probes.swap(0, Ordering::Relaxed), total);
         assert_eq!(result, expected);
         assert_eq!(result, [change(key, Operation::Write, false)]);
         baseline = next;
     }
-    let start = Instant::now();
     scanner
         .incremental(
             &mut sparse,
@@ -132,7 +128,6 @@ fn measure(directories: usize, files: usize, repeats: usize) {
             &HashSet::new(),
         )
         .unwrap();
-    let branch_time = start.elapsed();
     assert_eq!(probes.swap(0, Ordering::Relaxed), files + 1);
     scanner
         .incremental(
@@ -146,66 +141,34 @@ fn measure(directories: usize, files: usize, repeats: usize) {
         directories,
         "listing root must not descend"
     );
-    sparse_times.sort();
-    scan_times.sort();
-    println!(
-        "{directories} directories × {files} files, {repeats} updates: named write median {:?} (1 entry), directory hint {:?} ({} entries), full+diff median {:?} ({total} entries)",
-        sparse_times[repeats / 2],
-        branch_time,
-        files + 1,
-        scan_times[repeats / 2]
-    );
-    if repeats >= 15 {
-        drop(scanner);
-        let mut times = Vec::new();
-        let service = Service::new(options(root(base, true))).unwrap();
-        let watch = service
-            .watch(
-                1,
-                Request {
-                    debounce: Some(Duration::ZERO),
-                    ..request(".", true)
-                },
-            )
-            .unwrap();
-        use std::io::{Seek, Write};
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .open(base.join(key))
-            .unwrap();
-        for i in 0..repeats {
-            file.rewind().unwrap();
-            let contents = format!("{i:04}");
-            let start = Instant::now();
-            file.write_all(contents.as_bytes()).unwrap();
-            let batch = loop {
-                match watch.try_recv() {
-                    Ok(result) => break result.unwrap(),
-                    Err(TryRecvError::Empty) if start.elapsed() < Duration::from_secs(5) => {
-                        std::thread::yield_now()
-                    }
-                    other => panic!("missing native write: {other:?}"),
-                }
-            };
-            times.push(start.elapsed());
-            assert_eq!(batch, [change(key, Operation::Write, false)]);
-        }
-        times.sort();
-        println!(
-            "Native write syscall through delivery, zero debounce: median {:?}",
-            times[repeats / 2]
-        );
-    }
 }
 
 #[test]
-fn sparse_and_directory_hints_bound_the_work_and_match_full_snapshot_diffs() {
-    measure(8, 8, 3);
-}
-#[test]
-#[ignore = "opt-in filesystem cost measurement"]
-fn measure_sparse_updates_on_four_thousand_files() {
-    measure(64, 64, 15);
+fn native_writes_are_delivered_with_zero_debounce() {
+    let temp = tempfile::tempdir().unwrap();
+    let key = "file";
+    let path = temp.path().join(key);
+    fs::write(&path, "base").unwrap();
+    let service = Service::new(options(root(temp.path(), true))).unwrap();
+    let watch = service
+        .watch(
+            1,
+            Request {
+                debounce: Some(Duration::ZERO),
+                ..request(".", true)
+            },
+        )
+        .unwrap();
+    use std::io::{Seek, Write};
+    let mut file = fs::OpenOptions::new().write(true).open(path).unwrap();
+    for value in [b"0001", b"0002", b"0003"] {
+        file.rewind().unwrap();
+        file.write_all(value).unwrap();
+        assert_eq!(
+            receive(&watch).unwrap(),
+            [change(key, Operation::Write, false)]
+        );
+    }
 }
 
 #[test]

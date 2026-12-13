@@ -1,6 +1,5 @@
 use super::*;
 use parley::InlineBoxKind;
-use std::{hint::black_box, time::Instant};
 
 fn objects(count: usize) -> Vec<PositionedInlineBox> {
     (0..count)
@@ -53,46 +52,22 @@ fn candidates_match_full_scan_in_paint_order() {
 }
 
 #[test]
-#[ignore = "manual CPU benchmark for rich-text attachment lookup"]
-fn profile_attachment_windows() {
+fn dense_attachment_windows_match_a_full_scan() {
     let objects = objects(32_768);
     let windows = AttachmentWindows::new(&objects);
-    let mut timings = [Vec::new(), Vec::new()];
-    let mut visits = [Vec::new(), Vec::new()];
-    for step in 0..600 {
-        let origin = -201.375 - step as f64 * 293.375;
-        let mut counts = [0; 2];
-        for run in 0..2 {
-            let index = (step % 2) ^ run;
-            let started = Instant::now();
-            let candidates = if index == 0 {
-                objects.as_slice()
-            } else {
-                windows.candidates(&objects, origin, 0., 240.)
-            };
-            counts[index] = black_box(candidates)
+    for step in [0, 1, 127, 301, 599] {
+        let origin = -201.375 - f64::from(step) * 293.375;
+        let count = |candidates: &[PositionedInlineBox]| {
+            candidates
                 .iter()
                 .filter(|object| visible(object, origin, 240.))
-                .count();
-            timings[index].push(started.elapsed());
-            visits[index].push(candidates.len());
-        }
-        assert_eq!(counts[0], counts[1]);
-        assert!(counts[0] > 0);
+                .count()
+        };
+        let expected = count(&objects);
+        assert!(expected > 0);
+        assert_eq!(
+            count(windows.candidates(&objects, origin, 0., 240.)),
+            expected
+        );
     }
-    for samples in &mut timings {
-        samples.sort_unstable();
-    }
-    for samples in &mut visits {
-        samples.sort_unstable();
-    }
-    eprintln!(
-        "full {:?} p50 {:?} p95; windows {:?} p50 {:?} p95; median candidates {} -> {}",
-        timings[0][300],
-        timings[0][570],
-        timings[1][300],
-        timings[1][570],
-        visits[0][300],
-        visits[1][300],
-    );
 }

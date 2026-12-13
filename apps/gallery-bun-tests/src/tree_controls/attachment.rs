@@ -1,7 +1,7 @@
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico::{AttachmentPoint, Direction, Motion};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::{Size, prelude::*};
 
 use super::{Controls, TreeSession};
 
@@ -99,10 +99,7 @@ pub fn mount_attachment(config: AttachmentConfig) -> Result<TreeSession> {
         offset: [0.; 2],
         other_offset: 0.,
     };
-    Ok(TreeSession::mount(TreeTester::with_viewport(
-        Controls::Attachment(view),
-        size,
-    )))
+    Ok(TreeSession::with_viewport(Controls::Attachment(view), size))
 }
 
 impl TreeSession {
@@ -111,8 +108,7 @@ impl TreeSession {
             return Err(Error::from_reason("session does not contain an attachment"));
         };
         update(view);
-        self.tester.source.request_rebuild();
-        self.tester.frame();
+        self.refresh_fixture();
         Ok(())
     }
 }

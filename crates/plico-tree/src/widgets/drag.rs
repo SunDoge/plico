@@ -43,7 +43,6 @@ pub struct DragAreaWidget {
     last_pos: (f64, f64),
     pending_delta: (f64, f64),
     style: BoxStyle,
-    taffy_layout: super::flex::TaffyLayout,
     native: Option<Box<DragTransfer>>,
 }
 
@@ -61,7 +60,7 @@ impl DragAreaWidget {
 }
 
 impl Widget for DragAreaWidget {
-    crate::widget::impl_taffy_box_style!(Column, taffy_layout);
+    crate::widget::impl_taffy_box_style!(Column, layout);
 
     fn clips_children(&self) -> bool {
         self.style.clip
@@ -282,7 +281,6 @@ impl WidgetSpec for DragArea {
                 last_pos: (0., 0.),
                 pending_delta: (0., 0.),
                 style: self.style,
-                taffy_layout: super::flex::TaffyLayout::default(),
                 native: self.native,
             },
             DragAreaResponse::default(),
@@ -295,10 +293,7 @@ impl WidgetSpec for DragArea {
             widget.label = self.label;
             dirty |= DirtyFlags::ACCESS;
         }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         widget.native = self.native;
         if widget.activate_on_click != self.activate_on_click
             || widget.switch_state != self.switch_state
@@ -399,11 +394,10 @@ struct DragSourceWidget<T: Copy + 'static> {
     scope: Option<Rc<RefCell<DragDropState<T>>>>,
     dragging: bool,
     style: BoxStyle,
-    taffy_layout: super::flex::TaffyLayout,
 }
 
 impl<T: Copy + 'static> Widget for DragSourceWidget<T> {
-    crate::widget::impl_taffy_box_style!(Row, taffy_layout);
+    crate::widget::impl_taffy_box_style!(Row, layout);
 
     crate::widget::impl_paint_children!(style);
 
@@ -488,7 +482,6 @@ impl<T: Copy + 'static> WidgetSpec for DragSourceSpec<T> {
                 scope: self.scope,
                 dragging: false,
                 style: self.style,
-                taffy_layout: super::flex::TaffyLayout::default(),
             },
             (),
         )
@@ -498,10 +491,7 @@ impl<T: Copy + 'static> WidgetSpec for DragSourceSpec<T> {
         let mut dirty = DirtyFlags::empty();
         widget.payload = self.payload;
         widget.scope = self.scope;
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         (dirty, ())
     }
 }
@@ -579,7 +569,6 @@ struct SpringDragWidget {
     pending_release: Option<DragRelease>,
     style: BoxStyle,
     presentation: crate::Presentation,
-    taffy_layout: super::flex::TaffyLayout,
 }
 
 impl SpringDragWidget {
@@ -610,7 +599,7 @@ impl SpringDragWidget {
 }
 
 impl Widget for SpringDragWidget {
-    crate::widget::impl_taffy_box_style!(Column, taffy_layout);
+    crate::widget::impl_taffy_box_style!(Column, layout);
 
     crate::widget::impl_paint_children!(style);
 
@@ -739,7 +728,6 @@ impl WidgetSpec for SpringDragSpec {
                 pending_release: None,
                 style: self.style,
                 presentation: self.presentation,
-                taffy_layout: super::flex::TaffyLayout::default(),
             },
             SpringDragStatus {
                 pressed: false,
@@ -756,10 +744,7 @@ impl WidgetSpec for SpringDragSpec {
             widget.label = self.label;
             dirty |= DirtyFlags::ACCESS;
         }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         if widget.presentation != self.presentation {
             widget.presentation = self.presentation;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS;
@@ -874,22 +859,22 @@ impl DraggableBox {
     ) {
         let now = ui.now();
         let reduced = ui.display_preferences().reduce_motion;
+        let clamp = |p: [f32; 2]| {
+            [
+                p[0].clamp(self.limits[0][0], self.limits[0][1]),
+                p[1].clamp(self.limits[1][0], self.limits[1][1]),
+            ]
+        };
+        let presentation = |[x, y]: [f32; 2]| {
+            crate::Presentation::default()
+                .translated(x, y)
+                .scaled(self.scale)
+        };
         if !state.initialized {
-            let clamped = [
-                target[0].clamp(self.limits[0][0], self.limits[0][1]),
-                target[1].clamp(self.limits[1][0], self.limits[1][1]),
-            ];
-            state.shown = clamped;
-            state.channels = [
-                ValueChannel::new(clamped[0], now),
-                ValueChannel::new(clamped[1], now),
-            ];
+            state.shown = clamp(*target);
+            state.channels = state.shown.map(|value| ValueChannel::new(value, now));
             state.initialized = true;
         }
-
-        let presentation = crate::Presentation::default()
-            .translated(state.shown[0], state.shown[1])
-            .scaled(self.scale);
 
         let (node_id, status, ()) = ui.container(
             SpringDragSpec {
@@ -897,17 +882,10 @@ impl DraggableBox {
                 horizontal: self.horizontal,
                 vertical: self.vertical,
                 style: self.style,
-                presentation,
+                presentation: presentation(state.shown),
             },
             children,
         );
-
-        let clamp = |p: [f32; 2]| {
-            [
-                p[0].clamp(self.limits[0][0], self.limits[0][1]),
-                p[1].clamp(self.limits[1][0], self.limits[1][1]),
-            ]
-        };
 
         if status.pressed {
             let origin = *state.press_origin.get_or_insert(state.shown);
@@ -920,29 +898,10 @@ impl DraggableBox {
                 if next_shown != state.shown {
                     state.shown = next_shown;
                     *target = next_shown;
-                    let next_pres = crate::Presentation::default()
-                        .translated(state.shown[0], state.shown[1])
-                        .scaled(self.scale);
-                    if let Some(w) = ui
-                        .tree
-                        .pod_mut(node_id)
-                        .widget
-                        .as_deref_mut()
-                        .and_then(|w| w.as_any_mut().downcast_mut::<SpringDragWidget>())
-                    {
-                        w.presentation = next_pres;
-                    }
-                    ui.tree.pod_mut(node_id).presentation = next_pres;
-                    ui.tree.mark_dirty(
-                        node_id,
-                        DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS,
-                    );
+                    update_spring_drag_presentation(ui, node_id, presentation(state.shown));
                 }
             }
-            state.channels = [
-                ValueChannel::new(state.shown[0], now),
-                ValueChannel::new(state.shown[1], now),
-            ];
+            state.channels = state.shown.map(|value| ValueChannel::new(value, now));
             return;
         }
 
@@ -995,26 +954,30 @@ impl DraggableBox {
             moving |= active;
         }
         if state.shown != prev_shown {
-            let next_pres = crate::Presentation::default()
-                .translated(state.shown[0], state.shown[1])
-                .scaled(self.scale);
-            if let Some(w) = ui
-                .tree
-                .pod_mut(node_id)
-                .widget
-                .as_deref_mut()
-                .and_then(|w| w.as_any_mut().downcast_mut::<SpringDragWidget>())
-            {
-                w.presentation = next_pres;
-            }
-            ui.tree.pod_mut(node_id).presentation = next_pres;
-            ui.tree.mark_dirty(
-                node_id,
-                DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS,
-            );
+            update_spring_drag_presentation(ui, node_id, presentation(state.shown));
         }
         if moving {
             ui.request_animation_frame();
         }
     }
+}
+
+fn update_spring_drag_presentation(
+    ui: &mut Ui<'_>,
+    node_id: crate::NodeId,
+    presentation: crate::Presentation,
+) {
+    let pod = ui.tree.pod_mut(node_id);
+    if let Some(widget) = pod
+        .widget
+        .as_deref_mut()
+        .and_then(|widget| widget.as_any_mut().downcast_mut::<SpringDragWidget>())
+    {
+        widget.presentation = presentation;
+    }
+    pod.presentation = presentation;
+    ui.tree.mark_dirty(
+        node_id,
+        DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS,
+    );
 }

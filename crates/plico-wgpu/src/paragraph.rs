@@ -2,25 +2,19 @@
 use crate::byte_lru::ByteLru;
 use crate::{
     Error, Renderer, Result,
-    native_text_engine::{Engine, NativeTextCache, rejected, valid_device_scale},
+    native_text_engine::{layout_request, register_font_asset, rejected},
 };
 use plico_native::text::{
     TextRequest,
     atlas::{GlyphLayout, LayoutContext},
 };
 use plico_renderer::{
-    TextContext,
     paragraph::{
         NativeParagraph, ParagraphError, ParagraphGeometry, ParagraphMetrics, ParagraphRequest,
     },
     text::FontAsset,
 };
-use std::{
-    cell::{OnceCell, RefCell},
-    num::NonZeroUsize,
-    rc::Rc,
-    sync::Arc,
-};
+use std::{cell::OnceCell, num::NonZeroUsize, rc::Rc, sync::Arc};
 const PARAGRAPH_BYTES: usize = 64 * 1024 * 1024;
 /// Accounted cache payload, not native-library allocation size or process RSS.
 #[derive(Clone, Copy, Debug, Default)]
@@ -59,7 +53,7 @@ struct FontsetKey {
     italic: bool,
     pixels: u64,
 }
-struct Paragraph {
+pub(crate) struct Paragraph {
     request: Arc<ParagraphRequest>,
     layout: Rc<GlyphLayout>,
     geometry: OnceCell<ParagraphGeometry>,
@@ -107,7 +101,9 @@ impl NativeParagraph for Paragraph {
 }
 
 impl Cache {
-    fn new() -> std::result::Result<Self, ParagraphError> {
+    pub(crate) const ENGINE_NAME: &'static str = "pango-wgpu";
+
+    pub(crate) fn new() -> std::result::Result<Self, ParagraphError> {
         Ok(Self {
             context: LayoutContext::new().map_err(|e| rejected(e.to_string()))?,
             entries: ByteLru::new(512),
@@ -154,7 +150,7 @@ impl Cache {
         self.context.prefetch_latin_font(&native, previous);
         self.can_prefetch = false;
     }
-    fn layout(
+    pub(crate) fn layout(
         &mut self,
         request: Arc<ParagraphRequest>,
         scale: f64,
@@ -163,10 +159,7 @@ impl Cache {
             self.stats.misses += 1;
             return Err(rejected(error.clone()));
         }
-        // Base tint is independent of coverage. Range colors remain in the key:
-        // native itemization must preserve their shaping/ligature boundaries.
-        let mut geometry = (*request).clone();
-        geometry.color = [0; 4];
+        let geometry = layout_request(&request);
         let key = (geometry.fingerprint(), scale.to_bits());
         if let Some(p) = self.entries.get(&key)
             && *p.request == geometry
@@ -271,35 +264,20 @@ impl Cache {
         }
         Ok(p)
     }
-}
-impl NativeTextCache for Cache {
-    const ENGINE_NAME: &'static str = "pango-wgpu";
 
-    fn layout_for_engine(
-        &mut self,
-        request: Arc<ParagraphRequest>,
-        scale: f64,
-    ) -> std::result::Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.layout(request, scale)
-            .map(|paragraph| paragraph as Rc<dyn NativeParagraph>)
+    pub(crate) fn register_font(&mut self, asset: &FontAsset) {
+        let context = &mut self.context;
+        if let Some(result) = register_font_asset(&mut self.fonts, asset, |bytes, family| {
+            context.register_font(bytes, family)
+        }) {
+            if let Err(error) = result {
+                self.asset_error = Some(error.to_string());
+            }
+            self.clear();
+        }
     }
 
-    fn register_font(&mut self, asset: &FontAsset) {
-        if self
-            .fonts
-            .iter()
-            .any(|font| font.family() == asset.family() && font.bytes() == asset.bytes())
-        {
-            return;
-        }
-        match self.context.register_font(asset.bytes(), asset.family()) {
-            Ok(()) => self.fonts.push(asset.clone()),
-            Err(error) => self.asset_error = Some(error.to_string()),
-        }
-        self.clear();
-    }
-
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.entries.clear();
         self.prefetched.clear();
         self.generation = self.generation.wrapping_add(1);
@@ -307,14 +285,14 @@ impl NativeTextCache for Cache {
 }
 impl Renderer {
     pub(crate) fn paragraph_generation(&self) -> Option<u64> {
-        self.paragraphs
+        self.native_paragraphs
             .as_ref()
             .map(|cache| cache.borrow().generation)
     }
 
     /// Inspect paragraph payload separately from the raster atlas and positioned glyphs.
     pub fn paragraph_cache_stats(&self) -> ParagraphCacheStats {
-        self.paragraphs
+        self.native_paragraphs
             .as_ref()
             .map_or(ParagraphCacheStats::default(), |cache| {
                 let cache = cache.borrow();
@@ -328,40 +306,7 @@ impl Renderer {
                 }
             })
     }
-    /// Release derived native paragraph/atlas storage. Registered fonts and live
-    /// layout references remain valid; the next scene redraw repopulates glyphs.
-    pub fn trim_text_cache(&mut self) {
-        if let Some(cache) = &self.paragraphs {
-            cache.borrow_mut().clear();
-        }
-        self.trim_native_atlas();
-        self.invalidate_native_text_scene();
-    }
 
-    fn paragraph_cache(&mut self) -> Result<Rc<RefCell<Cache>>> {
-        if self.paragraphs.is_none() {
-            self.paragraphs = Some(Rc::new(RefCell::new(
-                Cache::new().map_err(|source| Error::Paragraph { source })?,
-            )));
-        }
-        Ok(self.paragraphs.as_ref().unwrap().clone())
-    }
-    /// Install the system provider before Source layout. Call again after DPI changes.
-    /// Layout failures remain observable via TextContext::take_native_paragraph_error.
-    pub fn configure_text(&mut self, text: &mut TextContext, scale: f64) -> Result<()> {
-        if !valid_device_scale(scale) {
-            return Err(Error::InvalidInput {
-                reason: "invalid system text device scale".into(),
-            });
-        }
-        self.invalidate_native_text_scene();
-        text.set_paragraph_engine(Box::new(Engine {
-            cache: self.paragraph_cache()?,
-            scale,
-        }));
-        self.install_positioned_ink_measurer(text);
-        Ok(())
-    }
     #[tracing::instrument(
         level = "debug",
         target = "plico::perf",
@@ -374,7 +319,7 @@ impl Renderer {
         scale: f64,
     ) -> Result<Rc<GlyphLayout>> {
         let p = self
-            .paragraph_cache()?
+            .native_text_cache()?
             .borrow_mut()
             .layout(request, scale)
             .map_err(|source| Error::Paragraph { source })?;
@@ -387,7 +332,7 @@ impl Renderer {
         density: f64,
         previous: &GlyphLayout,
     ) {
-        if let Some(cache) = &self.paragraphs {
+        if let Some(cache) = &self.native_paragraphs {
             cache
                 .borrow_mut()
                 .prefetch_next_scale(request, density, previous);
@@ -395,7 +340,7 @@ impl Renderer {
     }
 
     pub(crate) fn begin_font_prefetch(&mut self) {
-        if let Some(cache) = &self.paragraphs {
+        if let Some(cache) = &self.native_paragraphs {
             cache.borrow_mut().can_prefetch = true;
         }
     }

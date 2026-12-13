@@ -2,8 +2,6 @@
 mod ime_geometry;
 #[path = "../../../tests/support/pointer.rs"]
 mod pointer_events;
-#[path = "richtext_view/scroll_profile.rs"]
-mod scroll_profile;
 use plico::{KeyEvent, KeyPhase, Modifiers, Theme};
 use plico_editor::richtext::{
     Attachment, Attributes, Document, InlineFormat, ListKind, Paragraph, ParagraphStyle,
