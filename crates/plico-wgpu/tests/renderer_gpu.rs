@@ -2,6 +2,9 @@
 
 #[path = "support/image_fixture.rs"]
 mod image_fixture;
+#[cfg(all(feature = "system-text", target_os = "linux"))]
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
 #[path = "support/render_fixture.rs"]
 mod render_fixture;
 #[path = "support/scene_fixture.rs"]

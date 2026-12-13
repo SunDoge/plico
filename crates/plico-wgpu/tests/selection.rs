@@ -1,7 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
+use crate::key_events;
 use crate::render_fixture::render_on_white;
-#[path = "../../../tests/support/key.rs"]
-mod key_events;
 #[path = "../../../tests/support/pointer.rs"]
 mod pointer_events;
 

@@ -697,10 +697,6 @@ impl DataTable {
 
 const OUTLINE_ROW_HEIGHT: f32 = 28.;
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Selection and hierarchy have distinct identities"
-)]
 fn outline_actions<K: Clone, S: Clone + Eq + Hash>(
     ui: &mut Ui<'_>,
     controller: &mut CollectionController,

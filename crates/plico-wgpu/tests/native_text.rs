@@ -1,7 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-#[path = "../../../tests/support/key.rs"]
-mod key_events;
+use crate::key_events;
 #[path = "../../../tests/support/wheel.rs"]
 mod wheel_events;
 

@@ -51,6 +51,7 @@ fn frame_scheduler_preserves_a_deadline_when_the_source_reports_now_relative_tim
     assert_eq!(scheduled, None);
 }
 use plico_renderer::source::KeyLocation;
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
 use plico_renderer::text::TextContext;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
