@@ -8335,6 +8335,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "plico-ios"
+version = "0.8.1"
+dependencies = [
+ "plico",
+ "plico-renderer",
+ "plico-tree",
+ "plico-wgpu",
+ "winit 0.31.0-beta.4",
+]
+
+[[package]]
 name = "plico-lvgl"
 version = "0.8.1"
 dependencies = [
