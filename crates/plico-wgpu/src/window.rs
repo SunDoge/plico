@@ -72,7 +72,6 @@ struct IdleResources {
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
 impl IdleResources {
     const VISIBLE_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
-    #[cfg(any(target_os = "macos", test))]
     const OCCLUDED_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
 
     fn used(&mut self, now: std::time::Instant) {
@@ -163,9 +162,9 @@ pub struct WgpuWindow {
     transparent: bool,
     #[cfg(target_os = "windows")]
     composition: Option<Composition>,
-    #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+    #[cfg(not(target_arch = "wasm32"))]
     surface_acquire: Option<crate::surface_acquire::Acquire<wgpu::CurrentSurfaceTexture>>,
-    #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+    #[cfg(not(target_arch = "wasm32"))]
     surface_wake: Option<plico_renderer::WakeCallback>,
     window: Arc<dyn SurfaceHost>,
     config: wgpu::SurfaceConfiguration,
@@ -299,9 +298,9 @@ impl WgpuWindow {
             transparent,
             #[cfg(target_os = "windows")]
             composition,
-            #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+            #[cfg(not(target_arch = "wasm32"))]
             surface_acquire: None,
-            #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+            #[cfg(not(target_arch = "wasm32"))]
             surface_wake: None,
             window,
             configured_size: [config.width, config.height],
@@ -419,7 +418,7 @@ impl WgpuWindow {
         )?;
 
         self.abandon_pending_frame();
-        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+        #[cfg(not(target_arch = "wasm32"))]
         {
             // Drop any prefetched drawable before wgpu unconfigures the old device.
             self.surface_acquire = None;
@@ -468,7 +467,7 @@ impl WgpuWindow {
         {
             self.text_scale = None;
         }
-        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+        #[cfg(not(target_arch = "wasm32"))]
         self.reset_surface_acquire();
         if let Some(watch) = &self.loss_watch {
             watch.take_signal();
@@ -476,21 +475,30 @@ impl WgpuWindow {
         }
         Ok(true)
     }
-    /// Enable bounded background acquisition on macOS. The callback must only
+    /// Install bounded background acquisition on supported desktop backends. The callback must only
     /// wake the event loop; it must never synchronously wait for the UI thread.
     pub fn set_surface_wake(&mut self, wake: plico_renderer::WakeCallback) {
         let watch = Arc::new(LossWatch::new(wake.clone()));
         self.device.watch_loss(&watch);
         self.loss_watch = Some(watch);
-        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+        #[cfg(not(target_arch = "wasm32"))]
         {
             self.abandon_pending_frame();
             self.acquire_pending = false;
             // Startup-only A/B switch; no environment lookup in the frame loop.
-            if matches!(
-                std::env::var("PLICO_WGPU_ASYNC_SURFACE").ok().as_deref(),
-                Some("0" | "false")
-            ) {
+            let enabled = match std::env::var("PLICO_WGPU_ASYNC_SURFACE").ok().as_deref() {
+                Some("0" | "false") => false,
+                Some("1" | "true") => {
+                    cfg!(target_os = "macos")
+                        || (cfg!(any(target_os = "linux", target_os = "windows"))
+                            && matches!(
+                                self.adapter_info().backend,
+                                wgpu::Backend::Vulkan | wgpu::Backend::Dx12
+                            ))
+                }
+                _ => cfg!(target_os = "macos"),
+            };
+            if !enabled {
                 self.surface_acquire = None;
                 self.surface_wake = None;
                 return;
@@ -498,10 +506,10 @@ impl WgpuWindow {
             self.surface_wake = Some(wake);
             self.reset_surface_acquire();
         }
-        #[cfg(not(any(target_os = "macos", all(test, not(target_arch = "wasm32")))))]
+        #[cfg(target_arch = "wasm32")]
         let _ = wake;
     }
-    #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+    #[cfg(not(target_arch = "wasm32"))]
     fn reset_surface_acquire(&mut self) {
         self.abandon_pending_frame();
         self.surface_acquire = None;
@@ -517,7 +525,7 @@ impl WgpuWindow {
         }
     }
     fn drain_surface_acquire(&self) {
-        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(worker) = &self.surface_acquire {
             worker.drain();
         }
@@ -549,11 +557,11 @@ impl WgpuWindow {
     /// Whether a background acquisition worker is installed. Useful for A/B
     /// diagnostics to distinguish requested configuration from a sync fallback.
     pub fn surface_prefetch_enabled(&self) -> bool {
-        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+        #[cfg(not(target_arch = "wasm32"))]
         {
             self.surface_acquire.is_some()
         }
-        #[cfg(not(any(target_os = "macos", all(test, not(target_arch = "wasm32")))))]
+        #[cfg(target_arch = "wasm32")]
         {
             false
         }
@@ -565,17 +573,17 @@ impl WgpuWindow {
             .loss_watch
             .as_ref()
             .is_some_and(|watch| watch.take_signal());
-        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+        #[cfg(not(target_arch = "wasm32"))]
         let surface_ready = self
             .surface_acquire
             .as_ref()
             .is_some_and(|worker| worker.take_signal());
-        #[cfg(not(any(target_os = "macos", all(test, not(target_arch = "wasm32")))))]
+        #[cfg(target_arch = "wasm32")]
         let surface_ready = false;
         device_ready | surface_ready
     }
     fn cancel_surface_waiter(&self) {
-        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(worker) = &self.surface_acquire {
             worker.cancel_waiter();
         }
@@ -775,7 +783,7 @@ impl WgpuWindow {
             .transaction
             .as_ref()
             .is_some_and(|tx| tx.sync(initial || self.surface_needs_fit()));
-        #[cfg(all(not(target_os = "macos"), test, not(target_arch = "wasm32")))]
+        #[cfg(all(not(target_os = "macos"), not(target_arch = "wasm32")))]
         let sync_frame = false;
         #[cfg(target_os = "macos")]
         if self
@@ -791,7 +799,7 @@ impl WgpuWindow {
                 tx.apply(&self.surface, sync_frame)?;
             }
         }
-        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+        #[cfg(not(target_arch = "wasm32"))]
         if !sync_frame
             && !initial
             && !self.surface_needs_fit()
@@ -840,7 +848,7 @@ impl WgpuWindow {
             self.cancel_transaction_wait();
             return Ok(true);
         }
-        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+        #[cfg(not(target_arch = "wasm32"))]
         let prefetched = match (
             sync_frame || initial || self.surface_needs_fit(),
             self.surface_acquire.as_ref(),
@@ -903,9 +911,9 @@ impl WgpuWindow {
         };
         let encode_scene_ms = encode_started.map(|start| start.elapsed().as_secs_f64() * 1e3);
         let acquire_started = profile_surface.then(std::time::Instant::now);
-        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+        #[cfg(not(target_arch = "wasm32"))]
         let acquired = prefetched.unwrap_or_else(|| self.surface.get_current_texture());
-        #[cfg(not(any(target_os = "macos", all(test, not(target_arch = "wasm32")))))]
+        #[cfg(target_arch = "wasm32")]
         let acquired = self.surface.get_current_texture();
         let acquire_ms = acquire_started.map(|start| start.elapsed().as_secs_f64() * 1e3);
         let frame = match acquired {
@@ -923,7 +931,7 @@ impl WgpuWindow {
             wgpu::CurrentSurfaceTexture::Lost => {
                 self.renderer.abandon_scene_frame(encoder);
                 self.drain_surface_acquire();
-                #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+                #[cfg(not(target_arch = "wasm32"))]
                 {
                     self.surface_acquire = None;
                 }
@@ -938,7 +946,7 @@ impl WgpuWindow {
                 if let Some(tx) = &mut self.transaction {
                     tx.replaced();
                 }
-                #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+                #[cfg(not(target_arch = "wasm32"))]
                 self.reset_surface_acquire();
                 return Ok(false);
             }
@@ -993,8 +1001,13 @@ impl WgpuWindow {
         if let Some(pass) = &mut self.frame_pass {
             pass.presented();
         }
-        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
-        if !sync_frame && let Some(worker) = &self.surface_acquire {
+        #[cfg(not(target_arch = "wasm32"))]
+        // Metal can prefetch a drawable. On Vulkan a discarded image may stay
+        // acquired until reconfiguration, so request only on demand via ready().
+        if cfg!(target_os = "macos")
+            && !sync_frame
+            && let Some(worker) = &self.surface_acquire
+        {
             worker.start();
         }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -1130,7 +1143,6 @@ impl WgpuWindow {
     pub fn maintain(&mut self, now: std::time::Instant) {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         if !self.acquire_pending && self.idle_resources.due(now) {
-            #[cfg(any(target_os = "macos", test))]
             if self.device.is_available()
                 && self
                     .surface_acquire
@@ -1288,7 +1300,7 @@ impl Drop for WgpuWindow {
         self.abandon_pending_frame();
         // Join before renderer/surface/window field destruction. Wake callbacks
         // are event-loop proxies and cannot wait on this dropping host thread.
-        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+        #[cfg(not(target_arch = "wasm32"))]
         {
             self.surface_acquire = None;
         }

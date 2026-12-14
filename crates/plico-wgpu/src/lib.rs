@@ -52,10 +52,7 @@ mod retained_readback;
 #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]
 pub use retained_readback::RetainedFrameReadback;
 mod shader;
-#[cfg(any(
-    all(target_os = "macos", feature = "surface"),
-    all(test, not(target_arch = "wasm32"))
-))]
+#[cfg(all(not(target_arch = "wasm32"), any(feature = "surface", test)))]
 mod surface_acquire;
 #[cfg(any(all(target_os = "macos", feature = "surface"), test))]
 mod transaction_policy;

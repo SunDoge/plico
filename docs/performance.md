@@ -1200,3 +1200,22 @@ PLICO_POWER_PREFERENCE=high PLICO_GPU_TIMER=1 \
 Accepted values are `high`/`high-performance`, `low` (the default), and
 `none`. The frame-budget line reports the raw queue submission count; a normal
 frame, including isolated child layers and backdrop segments, is submitted once.
+
+### 按需异步获取交换链图像
+
+Linux Vulkan、Windows Vulkan 和 DX12 可用 `PLICO_WGPU_ASYNC_SURFACE=1`
+试用后台获取。宿主需要安装表面唤醒回调。默认仍同步获取，macOS 维持原有的
+预取策略。后台线程只负责获取图像，窗口配置和提交仍在原路径。
+这是为了让事件循环在等待交换链时有机会处理输入，不能由此推断 GPU 更快。
+
+在 Xvfb 的 X11 会话中验证 Linux Vulkan 时，可执行
+
+```bash
+cargo build --locked --profile ci -p plico-wgpu --features window --example surface-lifecycle
+env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET PLICO_WGPU_ASYNC_SURFACE=1 xvfb-run -a target/ci/examples/surface-lifecycle
+```
+
+本地 RTX 5080 运行 65 帧，62 次等待均复用已编码帧，空闲唤醒与放弃帧均为 0。
+原桌面 Wayland 同步和异步两组都在预热阶段超时。改用独立 KWin 虚拟会话，
+Intel ARL Vulkan 同步、异步均通过 65 帧，异步组复用 62 帧，无放弃帧。
+这些结果只验证了生命周期。Windows 后端尚未实机验证。
