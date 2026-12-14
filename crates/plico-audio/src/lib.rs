@@ -1,5 +1,6 @@
 //! Host-independent PCM and waveform processing. Adapted from MyGO audio at
 //! 2b2ff53df70eea8fe5edf74e05b941e6e44cb4dc (licenses/MyGo-MIT.txt).
+pub mod capture;
 mod stream;
 pub use stream::Stream;
 #[cfg(feature = "codecs")]
