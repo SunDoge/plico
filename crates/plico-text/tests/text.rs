@@ -1,5 +1,5 @@
 #![cfg(all(target_os = "linux", feature = "linux-text"))]
-use plico_native::text::{Error, SystemText, TextRequest};
+use plico_text::text::{Error, SystemText, TextRequest};
 use std::sync::Arc;
 
 #[test]
@@ -99,7 +99,7 @@ fn rejects_bad_sizes_and_inputs_before_native_calls() {
 
 #[test]
 fn glyph_layout_geometry_preserves_utf8_utf16_and_dpi_boundaries() {
-    use plico_native::text::atlas::Atlas;
+    use plico_text::text::atlas::Atlas;
     let atlas = Atlas::new().unwrap();
     for scale in [1., 1.25, 1.5, 2.] {
         let mut request = TextRequest::new("A👩‍💻中文 e\u{301}\nمرحبا بالعالم");
@@ -148,7 +148,7 @@ fn glyph_layout_geometry_preserves_utf8_utf16_and_dpi_boundaries() {
 
 #[test]
 fn native_layout_options_align_space_and_ellipsize_at_the_target_scale() {
-    use plico_native::text::atlas::{Alignment, LayoutContext, LayoutOptions};
+    use plico_text::text::atlas::{Alignment, LayoutContext, LayoutOptions};
     let context = LayoutContext::new().unwrap();
     for scale in [1., 1.25, 2.] {
         let mut request = TextRequest::new("Small aligned text");
@@ -219,4 +219,31 @@ fn native_layout_options_align_space_and_ellipsize_at_the_target_scale() {
                 .is_err()
         );
     }
+}
+
+#[test]
+#[ignore = "requires Inter Variable, whose default digits are proportional"]
+fn tabular_digits_change_native_advances_without_leaking_to_plain_text() {
+    use plico_text::text::atlas::{LayoutContext, LayoutOptions};
+
+    let context = LayoutContext::new().unwrap();
+    let width = |digits: &str, tabular_nums| {
+        let mut request = TextRequest::new(digits);
+        request.family = "Inter Variable";
+        request.size = 40.;
+        let layout = context
+            .layout_styled(
+                &request,
+                LayoutOptions {
+                    tabular_nums,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        layout.logical_size[0]
+    };
+    let narrow = width("1111", false);
+    assert!(narrow < width("8888", false));
+    assert_eq!(width("1111", true), width("8888", true));
+    assert_eq!(width("1111", false), narrow);
 }

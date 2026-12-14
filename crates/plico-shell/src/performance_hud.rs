@@ -427,27 +427,11 @@ impl PerformanceHud {
         color: [u8; 4],
         scale: f64,
     ) {
-        let layout = plico_renderer::text::layout_text_styled(
+        let layout = text.layout_label(Arc::from(value), size, weight, color, None, false);
+        layout.draw(
             text,
-            Arc::from(value),
-            size,
-            weight,
-            false,
-            None,
-            plico_renderer::style::TextAlign::Start,
-            color,
-            Arc::from([]),
-            None,
-            None,
-        );
-        let device = Affine::scale(scale);
-        plico_renderer::scene::draw_text_layout_into(
             scene,
-            text,
-            &layout,
-            Affine::IDENTITY,
-            device * Affine::translate((origin[0], origin[1])),
-            scale,
+            Affine::scale(scale) * Affine::translate((origin[0], origin[1])),
         );
     }
 }

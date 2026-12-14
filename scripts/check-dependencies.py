@@ -45,6 +45,10 @@ forbidden = {
         "plico-renderer", "plico-app-host", "plico-wgpu",
         "plico-shell", "plico-desktop",
     },
+    "plico-text": {
+        "plico", "plico-native", "plico-renderer", "plico-tree", "plico-app-host",
+        "plico-wgpu", "plico-shell", "plico-desktop", "wgpu", "winit", "parley", "swash",
+    },
     "plico-renderer": {
         "plico-dev", "plico-app-host", "plico-wgpu",
         "plico-shell", "plico-desktop",

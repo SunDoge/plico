@@ -6,10 +6,8 @@ use kurbo::{Affine, Circle, Rect, Vec2};
 use peniko::Fill;
 use plico::CheckState;
 use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, TextContext, UiEvent,
-    corner_shape::corner_shape,
-    style::{CornerRadii, TextAlign},
-    text::{brush_for_color, layout_text_styled, single_line_text_metrics},
+    KeyPhase, PointerButton, PointerPhase, Scene, TextContext, UiEvent, corner_shape::corner_shape,
+    style::CornerRadii, text::brush_for_color,
 };
 
 use crate::{
@@ -114,19 +112,18 @@ impl ToggleWidget {
             ToggleKind::Checkbox => (unit * 4., unit * 4.),
         }
     }
-    fn label_layout(&self, text: &mut TextContext, color: [u8; 4]) -> Arc<parley::Layout<[u8; 4]>> {
-        layout_text_styled(
-            text,
+    fn label_layout(
+        &self,
+        text: &mut TextContext,
+        color: [u8; 4],
+    ) -> plico_renderer::text::ShapedParagraph {
+        text.layout_label(
             self.cached_arc.clone(),
             self.font_size,
             400.,
-            false,
-            None,
-            TextAlign::Start,
             color,
-            Arc::from([]),
-            None,
             self.label_width,
+            false,
         )
     }
 }
@@ -202,16 +199,13 @@ impl Widget for ToggleWidget {
             let rgba = brush_for_color(resolve_color(cx.theme(), Color::Foreground));
             self.label_layout(cx.text(), rgba)
         });
-        let label_top = label_layout
-            .as_ref()
-            .and_then(|layout| single_line_text_metrics(layout, rect.height() as f32))
-            .map_or(rect.y0, |metrics| rect.y0 + f64::from(metrics.line_box[1]));
-        let marker_center = label_layout
-            .as_ref()
-            .and_then(|layout| layout.lines().next())
-            .map_or(rect.center().y, |first| {
-                label_top + f64::from(first.metrics().line_height) * 0.5
-            });
+        let label_top = rect.y0
+            + label_layout
+                .as_ref()
+                .map_or(0., |l| l.center_offset(rect.height() as f32));
+        let marker_center = label_layout.as_ref().map_or(rect.center().y, |l| {
+            label_top + f64::from(l.first_line_height()) * 0.5
+        });
         let y = marker_center - f64::from(ind_h) * 0.5;
         let indicator = Rect::new(
             indicator_x,
@@ -262,7 +256,6 @@ impl Widget for ToggleWidget {
         let Some(layout) = label_layout else {
             return;
         };
-        let glyph_scene = cx.text().glyph_scene(&layout);
         let gap = f64::from(self.gap);
         let label_bounds = if rtl {
             Rect::new(rect.x0, rect.y0, (indicator_x - gap).max(rect.x0), rect.y1)
@@ -279,7 +272,7 @@ impl Widget for ToggleWidget {
         if needs_clip {
             scene.push_clip_layer(Affine::IDENTITY, &label_bounds);
         }
-        scene.append_cached_scene((*glyph_scene).clone(), Affine::translate((x, label_top)));
+        layout.draw(cx.text(), scene, Affine::translate((x, label_top)));
         if needs_clip {
             scene.pop_layer();
         }

@@ -11,7 +11,7 @@ impl Renderer {
         request: &crate::text::TextRequest<'_>,
     ) -> Result<crate::text::GlyphLayout> {
         if self.atlas.is_none() {
-            self.atlas = Some(plico_native::text::atlas::Atlas::new().context(crate::TextSnafu)?);
+            self.atlas = Some(plico_text::text::atlas::Atlas::new().context(crate::TextSnafu)?);
         }
         self.atlas
             .as_ref()
@@ -40,10 +40,10 @@ impl Renderer {
     ) -> Result<()> {
         let clip = run.validated_clip(size)?;
         if self.atlas.is_none() {
-            self.atlas = Some(plico_native::text::atlas::Atlas::new().context(crate::TextSnafu)?);
+            self.atlas = Some(plico_text::text::atlas::Atlas::new().context(crate::TextSnafu)?);
         }
         let atlas = self.atlas.as_mut().unwrap();
-        let side = plico_native::text::atlas::ATLAS_SIZE as f32;
+        let side = plico_text::text::atlas::ATLAS_SIZE as f32;
         for glyph in run.layout.glyphs() {
             let x = glyph.x * run.scale + run.origin[0];
             let y = glyph.y * run.scale * run.vertical_ratio + run.origin[1];
@@ -108,7 +108,7 @@ impl Renderer {
         let Some(atlas) = &mut self.atlas else {
             return;
         };
-        let side = plico_native::text::atlas::ATLAS_SIZE;
+        let side = plico_text::text::atlas::ATLAS_SIZE;
         self.atlas_texture.ensure_size(&self.device, side);
         for [x, y, w, h] in atlas.take_dirty() {
             let start = ((y * side + x) * 4) as usize;

@@ -9,12 +9,7 @@ use kurbo::{Affine, Rect, Stroke};
 use plico::SvgAsset;
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticRole, SemanticToggleState, UiEvent,
-    corner_shape::corner_shape,
-    style::{CornerRadii, TextAlign},
-    svg::SvgImage,
-    text::{
-        brush_for_color, layout_text_styled, layout_text_styled_overflow, single_line_text_metrics,
-    },
+    corner_shape::corner_shape, style::CornerRadii, svg::SvgImage, text::brush_for_color,
 };
 
 use crate::{
@@ -171,18 +166,11 @@ impl ButtonWidget {
                 - gap
                 - f64::from(self.style.padding.left + self.style.padding.right))
             .max(0.);
-            Some(layout_text_styled_overflow(
-                cx.text(),
+            Some(cx.text().layout_label(
                 arc,
                 self.font_size,
                 f32::from(self.weight),
-                false,
-                0.,
-                None,
-                TextAlign::Start,
                 rgba,
-                Arc::from([]),
-                None,
                 Some(available as f32),
                 true,
             ))
@@ -207,11 +195,10 @@ impl ButtonWidget {
             }
         }
         if let Some(layout) = text_layout {
-            let glyph_scene = cx.text().glyph_scene(&layout);
-            let y_off = single_line_text_metrics(&layout, rect.height() as f32)
-                .map_or(0., |m| f64::from(m.line_box[1]));
-            scene.append_cached_scene(
-                (*glyph_scene).clone(),
+            let y_off = layout.center_offset(rect.height() as f32);
+            layout.draw(
+                cx.text(),
+                scene,
                 Affine::translate((cursor_x, rect.y0 + y_off)),
             );
         }
@@ -328,18 +315,13 @@ impl Widget for ButtonWidget {
             (0., 0.)
         } else {
             let rgba = brush_for_color(resolve_color(cx.theme(), fg));
-            let layout = layout_text_styled(
-                cx.text(),
+            let layout = cx.text().layout_label(
                 self.cached_arc.clone(),
                 self.font_size,
                 f32::from(self.weight),
-                false,
-                None,
-                TextAlign::Center,
                 rgba,
-                Arc::from([]),
                 None,
-                None,
+                false,
             );
             (layout.width().ceil(), layout.height().ceil())
         };

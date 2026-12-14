@@ -72,6 +72,8 @@ pub struct StyleSpan {
 }
 /// Basic system-font paragraph. Sizes and widths are logical DIPs.
 pub struct Request<'a> {
+    /// Enable OpenType tabular figures.
+    pub tabular_nums: bool,
     /// Original UTF-8 contents.
     pub text: &'a str,
     /// One system or registered private font family/alias (not a CSS list).
@@ -117,6 +119,7 @@ impl<'a> Request<'a> {
             rtl: false,
             alignment: Alignment::Start,
             line_height: None,
+            tabular_nums: false,
             letter_spacing: 0.,
             ellipsis: false,
             max_lines: 0,
@@ -363,6 +366,27 @@ impl Context {
                             DWRITE_FONT_STYLE_NORMAL
                         },
                         range,
+                    )
+                    .context(NativeSnafu)?;
+            }
+        }
+        if request.tabular_nums && !utf16.is_empty() {
+            // SAFETY: the feature is copied by DirectWrite and covers the validated UTF-16 buffer.
+            unsafe {
+                let typography = self.factory.CreateTypography().context(NativeSnafu)?;
+                typography
+                    .AddFontFeature(DWRITE_FONT_FEATURE {
+                        nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+                        parameter: 1,
+                    })
+                    .context(NativeSnafu)?;
+                layout
+                    .SetTypography(
+                        &typography,
+                        DWRITE_TEXT_RANGE {
+                            startPosition: 0,
+                            length: utf16.len() as u32,
+                        },
                     )
                     .context(NativeSnafu)?;
             }

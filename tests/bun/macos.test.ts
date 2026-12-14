@@ -29,11 +29,11 @@ beforeAll(() => {
 const stages: [string, string[]][] = [
   ["permissionflow", ["cargo", "test", "--locked", "--profile", "ci", "-p", "plico-permissionflow", "--features", "ui"]],
   ["sf-symbols", ["cargo", "test", "--locked", "-p", "plico-sf-symbols", "--lib"]],
-  ["coretext", nativeTests("plico-native", "macos-text", "macos_text::")],
-  ["vertical", nativeTests("plico-native", "vertical-text", "vertical::")],
+  ["coretext", nativeTests("plico-text", "macos-text", "macos_text::")],
+  ["vertical", nativeTests("plico-text", "vertical-text", "vertical::")],
   [
     "bridge",
-    nativeTests("plico-wgpu", "window,system-text", "macos_paragraph::tests::"),
+    nativeTests("plico-text", "macos-text", "macos_paragraph::tests::"),
   ],
   [
     "surface-worker",

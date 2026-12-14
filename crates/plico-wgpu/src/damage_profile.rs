@@ -3,7 +3,7 @@
 use super::Renderer;
 use kurbo::{Affine, Circle, Rect};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintCommand, Scene, paragraph::ParagraphRequest, style::Paint};
+use plico_renderer::{PaintCommand, Scene, paragraph::request_from_paint, style::Paint};
 use std::{sync::Arc, time::Instant};
 
 #[path = "bitmap_board_profile.rs"]
@@ -16,7 +16,7 @@ mod clip_reveal;
 mod scroll_visibility;
 
 pub(super) fn label(scene: &mut Scene, text: String, x: f64, y: f64) {
-    let request = ParagraphRequest::from_paint(
+    let request = request_from_paint(
         &Paint {
             text: Some(text.into()),
             font_size: 16.,

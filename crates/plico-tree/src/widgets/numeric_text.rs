@@ -5,18 +5,14 @@ use std::{cell::RefCell, sync::Arc, time::Duration};
 
 use kurbo::{Affine, Rect};
 use plico::{Animation, SpringOptions, ValueChannel};
-use plico_renderer::{
-    Scene, SemanticNode, SemanticRole, TextContext,
-    style::TextAlign,
-    text::{brush_for_color, layout_text_styled_overflow},
-};
+use plico_renderer::{Scene, SemanticNode, SemanticRole, TextContext, text::brush_for_color};
 
 use crate::{
     AccessCx, BoxConstraints, Color, DirtyFlags, LayoutCx, PaintCx, Size, Theme, Ui, Widget,
     WidgetSpec, style::resolve_color,
 };
 
-type Layout = parley::Layout<[u8; 4]>;
+use plico_renderer::text::ShapedParagraph as Layout;
 
 struct Replacement {
     previous: Arc<str>,
@@ -154,28 +150,8 @@ pub struct NumericTextWidget {
 }
 
 impl NumericTextWidget {
-    fn shape(
-        &self,
-        text: &mut TextContext,
-        value: Arc<str>,
-        size: f32,
-        color: [u8; 4],
-    ) -> Arc<Layout> {
-        layout_text_styled_overflow(
-            text,
-            value,
-            size,
-            f32::from(self.weight),
-            false,
-            0.,
-            None,
-            TextAlign::Start,
-            color,
-            Arc::from([]),
-            None,
-            None,
-            false,
-        )
+    fn shape(&self, text: &mut TextContext, value: Arc<str>, size: f32, color: [u8; 4]) -> Layout {
+        text.layout_label(value, size, f32::from(self.weight), color, None, false)
     }
 
     fn size_and_color(&self, theme: &Theme) -> (f32, [u8; 4]) {
@@ -197,7 +173,7 @@ impl Widget for NumericTextWidget {
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let (size, color) = self.size_and_color(cx.theme());
         let current = self.shape(cx.text(), Arc::clone(&self.value), size, color);
-        let current_scene = cx.text().glyph_scene(&current);
+        let current_scene = current.scene(cx.text());
         let mut replacement = self.replacement.borrow_mut();
         let Some(flight) = replacement.as_mut() else {
             scene.append_cached_scene((*current_scene).clone(), Affine::IDENTITY);
@@ -205,8 +181,8 @@ impl Widget for NumericTextWidget {
         };
         if !flight.digits.is_empty() && !cx.display_preferences().reduce_motion {
             let old = self.shape(cx.text(), Arc::clone(&flight.previous), size, color);
-            if old.len() == 1 && current.len() == 1 {
-                let old_scene = cx.text().glyph_scene(&old);
+            if old.is_single_line() && current.is_single_line() {
+                let old_scene = old.scene(cx.text());
                 if flight.paint_digits(
                     scene,
                     (&old, &old_scene),
@@ -234,13 +210,16 @@ impl Widget for NumericTextWidget {
             progress
         };
         let old = self.shape(cx.text(), Arc::clone(&flight.previous), size, color);
-        let old_scene = cx.text().glyph_scene(&old);
+        let old_scene = old.scene(cx.text());
         let k = f64::from(progress.clamp(0., 1.));
         let height = f64::from(current.height().max(old.height()));
         let left = -height;
         let right = f64::from(current.width().max(old.width())) + height;
         let band = |x0, x1| Rect::new(x0, -height, x1, height * 2.);
-        if cx.display_preferences().reduce_motion || current.len() != 1 || old.len() != 1 {
+        if cx.display_preferences().reduce_motion
+            || !current.is_single_line()
+            || !old.is_single_line()
+        {
             paint_band(scene, &old_scene, band(left, right), (0., 0.), 1. - k);
             paint_band(scene, &current_scene, band(left, right), (0., 0.), k);
             return;
@@ -375,9 +354,7 @@ fn staggered_digits(
 }
 
 fn caret_x(layout: &Layout, byte: usize) -> f64 {
-    parley::Cursor::from_byte_index(layout, byte, parley::Affinity::Downstream)
-        .geometry(layout, 0.)
-        .x0
+    layout.caret_x(byte)
 }
 
 fn paint_band(scene: &mut Scene, text: &Scene, clip: Rect, offset: (f64, f64), alpha: f64) {

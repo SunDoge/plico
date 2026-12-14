@@ -65,6 +65,8 @@ changelog_include = [
     "plico-native",
     "plico-renderer",
     "plico-shell",
+    "plico-cache",
+    "plico-text",
     "plico-terminal",
     "plico-video",
     "plico-web-host",
@@ -104,6 +106,16 @@ git_only = true
 
 [[package]]
 name = "plico-motion"
+release = true
+git_only = true
+
+[[package]]
+name = "plico-cache"
+release = true
+git_only = true
+
+[[package]]
+name = "plico-text"
 release = true
 git_only = true
 

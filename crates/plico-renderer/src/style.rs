@@ -20,19 +20,7 @@ pub enum IrLength {
     Auto,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-/// Resolved horizontal alignment for shaped text.
-pub enum TextAlign {
-    #[default]
-    /// Start edge determined by writing direction.
-    Start,
-    /// Center each line in its available width.
-    Center,
-    /// End edge determined by writing direction.
-    End,
-    /// Expand inter-word spacing to fill each eligible line.
-    Justify,
-}
+pub use plico_text::TextAlign;
 
 mod paint;
 mod sticky;

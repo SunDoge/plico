@@ -3,12 +3,12 @@ use super::*;
 #[ignore = "requires system fonts and a working wgpu adapter"]
 fn child_layer_cannot_recycle_parent_glyph_uvs() {
     use kurbo::{Affine, Rect};
-    use plico_renderer::{PaintCommand, Scene, paragraph::ParagraphRequest, style::Paint};
+    use plico_renderer::{PaintCommand, Scene, paragraph::request_from_paint, style::Paint};
     use std::sync::Arc;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let request = |text: &str, color| {
         Arc::new(
-            ParagraphRequest::from_paint(
+            request_from_paint(
                 &Paint {
                     text: Some(text.into()),
                     font_size: 1000.,
@@ -62,7 +62,7 @@ fn child_layer_cannot_recycle_parent_glyph_uvs() {
         for phase in 0..4 {
             match atlas.get(glyph, phase) {
                 Ok(_) => {}
-                Err(plico_native::text::Error::AtlasFull) => {
+                Err(plico_text::text::Error::AtlasFull) => {
                     full = true;
                     break 'fill;
                 }
@@ -122,7 +122,7 @@ fn full_atlas_recycles_before_draw_without_stale_uvs() {
         for phase in 0..4 {
             match atlas.get(glyph, phase) {
                 Ok(_) => {}
-                Err(plico_native::text::Error::AtlasFull) => {
+                Err(plico_text::text::Error::AtlasFull) => {
                     full = true;
                     break 'fill;
                 }

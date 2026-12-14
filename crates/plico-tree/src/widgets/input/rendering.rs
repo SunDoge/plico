@@ -5,12 +5,11 @@ use std::{cell::OnceCell, collections::BTreeMap, rc::Rc, sync::Arc};
 use kurbo::{Affine, Line, Rect, Stroke};
 use plico_renderer::{
     Scene,
-    paragraph::{ParagraphLayout, ParagraphRequest, VisualCaret, VisualCarets},
+    paragraph::{ParagraphLayout, VisualCaret, VisualCarets},
     platform::accessibility::{
         SemanticTextLayout, SemanticTextRun, TextCharacterGeometry, positioned_text_runs,
     },
-    style::{Paint, TextAlign},
-    text::{brush_for_color, layout_text_styled, single_line_text_metrics},
+    text::brush_for_color,
 };
 
 use super::TextInputWidget;
@@ -19,7 +18,6 @@ use crate::{Color, PaintCx, style::resolve_color};
 pub(super) struct InputLayout {
     pub(super) revision: u64,
     layout: ParagraphLayout,
-    native_request: Option<Arc<ParagraphRequest>>,
     text: Arc<str>,
     visual: OnceCell<VisualCarets>,
     offset: [f64; 2],
@@ -71,24 +69,26 @@ impl TextInputWidget {
             (rect.width() - f64::from(style.padding.left + style.padding.right)).max(0.);
         let width = self.multiline.then_some(inner_width as f32);
         let foreground = resolve_color(cx.theme(), color);
-        let (layout, native_request) = shape(
-            cx.text(),
-            secret && self.password_visible,
-            content.clone(),
-            self.font_size,
-            foreground,
-            width,
-        );
+        let text = cx.text();
+        let mut request = text.text_request(content.clone(), self.font_size);
+        request.color = brush_for_color(foreground);
+        request.width = width;
+        request.wrap = width.is_some();
+        let shaped = if secret && self.password_visible {
+            text.portable_paragraph(request)
+        } else {
+            text.shape_paragraph(request)
+        };
+        let layout = shaped.layout();
         let revision = self.buffer.value_revision();
         let mut cached = self.hit_layout.borrow_mut();
         if cached
             .as_ref()
-            .is_none_or(|hit| hit.revision != revision || !same_layout(&hit.layout, &layout))
+            .is_none_or(|hit| hit.revision != revision || !same_layout(&hit.layout, layout))
         {
             *cached = Some(InputLayout {
                 revision,
-                layout,
-                native_request,
+                layout: layout.clone(),
                 text: content,
                 visual: OnceCell::new(),
                 offset: [0.; 2],
@@ -102,15 +102,7 @@ impl TextInputWidget {
             + if self.multiline {
                 f64::from(style.padding.top)
             } else {
-                match layout {
-                    ParagraphLayout::Parley(layout) => {
-                        single_line_text_metrics(layout, rect.height() as f32)
-                            .map_or(0., |metrics| f64::from(metrics.line_box[1]))
-                    }
-                    ParagraphLayout::Native(_) => {
-                        ((rect.height() - f64::from(hit.height())) * 0.5).max(0.)
-                    }
-                }
+                shaped.center_offset(rect.height() as f32)
             };
         let visual = presentation
             .is_none()
@@ -173,16 +165,7 @@ impl TextInputWidget {
                 }
             }
             let transform = Affine::translate((x, y));
-            match layout {
-                ParagraphLayout::Native(_) => scene.draw_paragraph(
-                    hit.native_request.clone().expect("native input request"),
-                    transform,
-                ),
-                ParagraphLayout::Parley(layout) => {
-                    let glyph_scene = cx.text().glyph_scene(layout);
-                    scene.append_cached_scene((*glyph_scene).clone(), transform);
-                }
-            }
+            shaped.draw(cx.text(), scene, transform);
             if focused {
                 let caret_x = caret.x0 + caret_width * 0.5;
                 let caret_line = Line::new((caret_x, caret.y0), (caret_x, caret.y1));
@@ -224,54 +207,6 @@ impl TextInputWidget {
             *cached = None;
         }
     }
-}
-
-fn shape(
-    text: &mut plico_renderer::TextContext,
-    revealed_password: bool,
-    content: Arc<str>,
-    size: f32,
-    color: peniko::Color,
-    width: Option<f32>,
-) -> (ParagraphLayout, Option<Arc<ParagraphRequest>>) {
-    // Canvas2D provides text ink, but its prefix widths do not expose the
-    // visual ordering of bidi graphemes. Use the Web host's Parley fallback.
-    if !revealed_password
-        && !cfg!(target_arch = "wasm32")
-        && text.has_native_editing()
-        && let Some(request) = text.paragraph_request(
-            &Paint {
-                text: Some(content.clone()),
-                text_color: color,
-                font_size: size,
-                font_weight: 400.,
-                wrap_text: width.is_some(),
-                ..Default::default()
-            },
-            width,
-        )
-    {
-        let request = Arc::new(request);
-        if let Some(native) = text.native_paragraph(request.clone())
-            && native.caret_rect(0).is_some()
-        {
-            return (ParagraphLayout::Native(native), Some(request));
-        }
-    }
-    let layout = layout_text_styled(
-        text,
-        content,
-        size,
-        400.,
-        false,
-        None,
-        TextAlign::Start,
-        brush_for_color(color),
-        Arc::from([]),
-        None,
-        width,
-    );
-    (ParagraphLayout::Parley(layout), None)
 }
 
 fn same_layout(left: &ParagraphLayout, right: &ParagraphLayout) -> bool {

@@ -6,7 +6,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     use image::{Rgba, RgbaImage};
     use pango::prelude::*;
-    use plico_native::text::{SystemText, TextRequest};
+    use plico_text::text::{SystemText, TextRequest};
     use std::{hint::black_box, path::Path, time::Instant};
 
     const WIDTH: u32 = 520;

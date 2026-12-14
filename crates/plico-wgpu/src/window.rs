@@ -580,16 +580,17 @@ impl WgpuWindow {
         {
             let scale = self.window.scale_factor();
             if self.text_scale != Some(scale.to_bits())
-                || text.raster_backend_name()
-                    != if cfg!(target_os = "windows") {
-                        "directwrite-wgpu"
-                    } else if cfg!(target_os = "macos") {
-                        "coretext-wgpu"
-                    } else {
-                        "pango-wgpu"
-                    }
+                || (self.renderer.paragraphs.is_some()
+                    && text.raster_backend_name() != plico_text::TextSystem::BACKEND)
             {
-                self.renderer.configure_text(text, scale)?;
+                match self.renderer.configure_text(text, scale) {
+                    Ok(()) => {}
+                    Err(Error::Paragraph { source }) => {
+                        tracing::warn!(%source, "native fonts unavailable, using portable text");
+                        text.use_portable_paragraphs();
+                    }
+                    Err(error) => return Err(error),
+                }
                 self.text_scale = Some(scale.to_bits());
             }
             Ok(())
@@ -600,10 +601,7 @@ impl WgpuWindow {
         )))]
         {
             let _ = text;
-            Err(Error::Unsupported {
-                command: 0,
-                reason: "system text provider is not implemented for this platform".into(),
-            })
+            Ok(())
         }
     }
     /// Record a desired extent without restoring idle drawables. Presentation

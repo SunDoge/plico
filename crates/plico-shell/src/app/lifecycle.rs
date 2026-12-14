@@ -247,9 +247,9 @@ impl App {
                 .render_frame(&mut shell.scene, &mut shell.tcx, (w, h), scale)
                 .map_err(|source| crate::Error::Frame { source })?
         };
-        if let Some(message) = shell.tcx.take_native_paragraph_error() {
-            return Err(crate::Error::Renderer { message });
-        }
+        // A rejected native layout has already been shaped and painted with Parley.
+        // Only actual scene submission errors should abort presentation.
+        let _ = shell.tcx.take_native_paragraph_error();
         Ok(timings)
     }
 }

@@ -596,6 +596,9 @@ impl LayoutContext {
             return Err(super::Error::InvalidRequest);
         }
         let attrs = pango::AttrList::new();
+        if options.tabular_nums {
+            attrs.insert(pango::AttrFontFeatures::new("tnum=1"));
+        }
         if options.letter_spacing != 0. {
             attrs.insert(pango::AttrInt::new_letter_spacing(
                 (options.letter_spacing * request.scale * UNIT).round() as i32,
@@ -870,6 +873,8 @@ pub enum Alignment {
 /// Native paragraph presentation options beyond the basic glyph request.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LayoutOptions {
+    /// Enable OpenType tabular figures.
+    pub tabular_nums: bool,
     /// Alignment inside the available width.
     pub alignment: Alignment,
     /// Ellipsize the final visible line; currently one native paragraph.

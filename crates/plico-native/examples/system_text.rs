@@ -3,10 +3,10 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use kurbo::Affine;
     use peniko::{Color, ImageQuality};
-    use plico_native::text::{SystemText, TextRequest};
     use plico_renderer::{
         Scene, TextContext, image::RasterImage, style::TextAlign, text::layout_text_styled,
     };
+    use plico_text::text::{SystemText, TextRequest};
     use std::sync::Arc;
     let output = std::path::Path::new("reports/system-text");
     std::fs::create_dir_all(output)?;

@@ -13,7 +13,7 @@ use image_fixture::rgba8_image;
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{Color as PaintColor, Fill};
 use plico_renderer::{
-    FrameSource, PaintCommand, Scene, TextContext, paragraph::ParagraphRequest, style::Paint,
+    FrameSource, PaintCommand, Scene, TextContext, paragraph::request_from_paint, style::Paint,
 };
 use plico_wgpu::{Error, Renderer};
 use scene_fixture::{clip_rect, fill_rect};
@@ -247,7 +247,7 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
     let mut bad = Scene::new();
     bad.commands.push(PaintCommand::PopLayer);
     assert!(renderer.prepare_scene(&bad, [320, 180]).is_err());
-    let plain = ParagraphRequest::from_paint(
+    let plain = request_from_paint(
         &Paint {
             text: Some("tintable".into()),
             ..Default::default()
@@ -264,7 +264,7 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
         "a tint change reshaped native text"
     );
     let request = Arc::new(
-        ParagraphRequest::from_paint(
+        request_from_paint(
             &Paint {
                 text: Some("unsupported\nparagraph ellipsis".into()),
                 text_max_lines: 1,
@@ -285,7 +285,7 @@ fn static_paragraph_reuses_preparation_when_its_clip_changes() {
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.).unwrap();
     let request = Arc::new(
-        ParagraphRequest::from_paint(
+        request_from_paint(
             &Paint {
                 text: Some("Clipped label".into()),
                 font_size: 20.,
@@ -559,7 +559,7 @@ fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
             );
         }
         clip_rect(&mut scene, [4.25, 3., 220. - frame as f64, 110.]);
-        let request = ParagraphRequest::from_paint(
+        let request = request_from_paint(
             &Paint {
                 text: Some(format!("Hello 世界 {}", frame / 3).into()),
                 ..Default::default()
@@ -1699,7 +1699,7 @@ fn native_text_respects_nonrectangular_clip_without_whole_layout_rasterization()
     renderer.configure_text(&mut text, 1.).unwrap();
     let mut scene = Scene::new();
     scene.push_clip_layer(Affine::IDENTITY, &Circle::new((32., 32.), 16.));
-    let request = ParagraphRequest::from_paint(
+    let request = request_from_paint(
         &Paint {
             text: Some("WWWWWWWW".into()),
             font_size: 24.,
@@ -2035,7 +2035,7 @@ fn rich_paragraph_colors_typography_and_damage_share_native_geometry() {
         font_size: 20.,
         ..Paint::default()
     };
-    let mut request = ParagraphRequest::from_paint(&paint, None).unwrap();
+    let mut request = request_from_paint(&paint, None).unwrap();
     request.color = [0, 0, 0, 255];
     request.runs = vec![
         TextRun {
@@ -2210,7 +2210,7 @@ fn clipped_native_lines_keep_full_layout_pixels_and_damage_when_limit_changes() 
         text: Some("First paragraph with wrapping words 日本語.\n\nSecond paragraph with more content and 中文文字.\nThird paragraph.".into()),
         font_size: 18., ..Paint::default()
     };
-    let base = ParagraphRequest::from_paint(&paint, Some(130.)).unwrap();
+    let base = request_from_paint(&paint, Some(130.)).unwrap();
     for scale in [1., 1.25, 2.] {
         let mut text = TextContext::new();
         renderer.configure_text(&mut text, scale).unwrap();
@@ -2268,7 +2268,7 @@ fn fractional_text_damage_matches_full_replay_at_phase_and_clip_boundaries() {
     let mut partial = pollster::block_on(Renderer::new()).unwrap();
     let mut full = pollster::block_on(Renderer::new()).unwrap();
     let request = Arc::new(
-        ParagraphRequest::from_paint(
+        request_from_paint(
             &Paint {
                 text: Some("Sss 中文 日本語".into()),
                 font_size: 15.,

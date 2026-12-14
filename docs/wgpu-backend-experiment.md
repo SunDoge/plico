@@ -8,7 +8,7 @@ were added in the milestone below. The shared-paint/desktop milestone below inte
 it is **not yet an implementation of the full `plico_renderer::Scene` contract**.
 
 Base dependencies are wgpu, Naga, bytemuck, Snafu, tracing and pollster.
-Linux system text additionally uses the optional `plico-native` Pango/Cairo provider
+Linux system text additionally uses the optional `plico-text` Pango/Cairo provider
 (Pango >= 1.50). The independent quad core does not invoke Vello. The built-in Scene bridge
 now depends on `plico-renderer` and its legacy transitive dependencies; see below.
 The Vello window consumer itself remains a comparison-only development dependency.
@@ -134,7 +134,7 @@ See [source references](../crates/plico-wgpu/SOURCES.md) for the MyGO code read.
 
 The prototype now supports ordered `Draw::Quad` / `Draw::Text` commands in the
 same GPU pass on Linux. The default `system-text` feature uses the reusable
-`plico-native::text::atlas` service. Native layouts retain resolved fonts, glyph
+`plico-text::text::atlas` service. Native layouts retain resolved fonts, glyph
 positions and Pango editing geometry. Glyphs are rasterized at the requested DPI;
 color/tint changes do not force monochrome glyph rasterization. Four X phases and
 one Y phase are the default. `TextRun.continuous` permits fractional bitmap motion
@@ -200,7 +200,7 @@ Tracing spans distinguish frame encoding, text layout and view submission withou
 logging document text. To verify current behavior:
 
 ```sh
-cargo test --locked -p plico-native --features linux-text --test text
+cargo test --locked -p plico-text --features linux-text --test text
 cargo test --locked -p plico-wgpu -- --ignored
 cargo clippy --locked -p plico-wgpu --all-targets -- -D warnings
 cargo clippy --locked -p plico-wgpu --no-default-features --all-targets -- -D warnings
@@ -752,7 +752,7 @@ solid fills, positive uniform scaling/translation, hinting and brush alpha.
 Nondefault variable coordinates, synthetic emboldening/skew, stroke and non-solid
 brushes still fail explicitly. It is not yet full arbitrary glyph-run coverage.
 
-`plico-native::text::positioned::Font` retains shared font storage without copying
+`plico-text::text::positioned::Font` retains shared font storage without copying
 it. A real editor run encountered a roughly 793 MiB CJK collection; copying or
 limiting every collection to 64 MiB was unsuitable. The resource cache keeps up to
 32 native faces and 1 GiB of unique retained source bytes, deduplicated across
@@ -764,7 +764,7 @@ This fallback caches whole runs, not individual glyph atlas entries; fractional
 scrolling may generate new rasters and remains performance work.
 
 The native font constructor extends cairo-rs' FreeType user-data ownership pattern
-to shared byte owners, with provenance/license notices in plico-native. Tests check
+to shared byte owners, with provenance/license notices in plico-text. Tests check
 font ownership, baseline positioning, integer translation invariance, premultiplied
 alpha and invalid glyph/font errors. Shared replay tests check a Parley-generated
 English/CJK run, integer-motion upload reuse and explicit cache clearing. Native

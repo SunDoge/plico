@@ -3,8 +3,8 @@ use crate::byte_lru::ByteLru;
 use crate::{Error, Result};
 use kurbo::Rect;
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
-use plico_native::text::positioned::{Font, Glyph, RasterStyle};
 use plico_renderer::PaintCommand;
+use plico_text::text::positioned::{Font, Glyph, RasterStyle};
 use std::{
     borrow::Cow,
     hash::{Hash, Hasher},
@@ -71,6 +71,7 @@ fn unsupported(reason: &str) -> Error {
     }
 }
 impl GlyphCache {
+    #[cfg(feature = "system-text")]
     pub(crate) fn measure_ink(&mut self, command: &PaintCommand) -> Option<Rect> {
         let Some((_, ink)) = self.raster(command, Rect::ZERO).ok()? else {
             return Some(Rect::ZERO);

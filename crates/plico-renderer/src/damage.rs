@@ -1149,7 +1149,7 @@ mod tracker_tests {
     fn aa_commands_expand_partial_intersections_but_plain_fills_do_not() {
         let paragraph = PaintCommand::Paragraph {
             request: std::sync::Arc::new(
-                crate::paragraph::ParagraphRequest::from_paint(
+                crate::paragraph::request_from_paint(
                     &crate::style::Paint {
                         text: Some("AA text".into()),
                         ..Default::default()

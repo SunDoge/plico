@@ -726,13 +726,10 @@ fn unsupported(index: usize, reason: impl Into<String>) -> Error {
     )
 ))]
 fn paragraph_raster(
-    request: &std::sync::Arc<plico_renderer::paragraph::ParagraphRequest>,
+    request: &std::sync::Arc<plico_text::ParagraphRequest>,
     scale: f64,
     index: usize,
-) -> Result<(
-    std::sync::Arc<plico_renderer::paragraph::ParagraphRequest>,
-    f64,
-)> {
+) -> Result<(std::sync::Arc<plico_text::ParagraphRequest>, f64)> {
     let density = request.raster_scale_hint.unwrap_or(scale);
     if !density.is_finite() || density <= 0. {
         return Err(unsupported(index, "invalid paragraph raster density"));

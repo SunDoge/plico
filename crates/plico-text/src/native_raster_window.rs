@@ -7,7 +7,7 @@ const GRID: [f64; 2] = [128., 32.];
 
 /// Inputs are outward-rounded physical ink and its nonempty visible intersection,
 /// relative to an integer baseline. The result contains all visible pixels.
-pub(crate) fn cache_window(ink: [f64; 4], visible: [f64; 4]) -> [f64; 4] {
+pub fn cache_window(ink: [f64; 4], visible: [f64; 4]) -> [f64; 4] {
     let fits = |rect: [f64; 4], bytes: f64| {
         let width = rect[2] - rect[0];
         let height = rect[3] - rect[1];

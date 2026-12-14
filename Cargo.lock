@@ -8200,6 +8200,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "plico-cache"
+version = "0.8.1"
+dependencies = [
+ "lru 0.19.0",
+]
+
+[[package]]
 name = "plico-cli"
 version = "0.8.1"
 dependencies = [
@@ -8273,6 +8280,7 @@ dependencies = [
  "plico",
  "plico-platform",
  "plico-renderer",
+ "plico-text",
  "plico-tree",
  "pulldown-cmark",
  "serde",
@@ -8402,33 +8410,21 @@ version = "0.8.1"
 dependencies = [
  "ashpd",
  "bytemuck",
- "cairo-rs 0.22.9",
  "cosmic-text",
- "freetype-rs",
  "futures-util",
  "global-hotkey",
  "image",
  "kurbo",
- "lru 0.19.0",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-text",
  "pango 0.22.9",
  "pangocairo",
  "peniko",
  "plico-renderer",
  "plico-shell",
+ "plico-text",
  "serde_json",
  "snafu",
- "tempfile",
  "tokio",
- "unicode-bidi",
  "wgpu 31.0.1",
- "windows 0.62.2",
- "windows-core 0.62.2",
- "yeslogic-fontconfig-sys",
 ]
 
 [[package]]
@@ -8548,6 +8544,7 @@ dependencies = [
  "plico",
  "plico-motion",
  "plico-platform",
+ "plico-text",
  "png 0.18.1",
  "portable-atomic",
  "rustc-hash 2.1.3",
@@ -8675,6 +8672,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "plico-text"
+version = "0.8.1"
+dependencies = [
+ "cairo-rs 0.22.9",
+ "freetype-rs",
+ "linebender_resource_handle",
+ "lru 0.19.0",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-text",
+ "pango 0.22.9",
+ "pangocairo",
+ "peniko",
+ "plico-cache",
+ "rustc-hash 2.1.3",
+ "snafu",
+ "tempfile",
+ "tracing",
+ "unicode-bidi",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+ "yeslogic-fontconfig-sys",
+]
+
+[[package]]
 name = "plico-tree"
 version = "0.8.1"
 dependencies = [
@@ -8687,6 +8711,7 @@ dependencies = [
  "plico-macros",
  "plico-motion",
  "plico-renderer",
+ "plico-text",
  "rustc-hash 2.1.3",
  "serde",
  "taffy 0.16.1",
@@ -8801,8 +8826,9 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "peniko",
  "plico",
- "plico-native",
+ "plico-cache",
  "plico-renderer",
+ "plico-text",
  "plico-tree",
  "pollster 1.0.1",
  "raw-window-handle",
@@ -8833,8 +8859,9 @@ dependencies = [
  "lru 0.19.0",
  "naga 31.0.1",
  "peniko",
- "plico-native",
+ "plico-cache",
  "plico-renderer",
+ "plico-text",
  "pollster 1.0.1",
  "resvg 0.48.1",
  "rustc-hash 2.1.3",

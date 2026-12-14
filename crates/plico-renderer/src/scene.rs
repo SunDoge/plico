@@ -1098,10 +1098,10 @@ fn draw_text_at_raster_scale(scene: &mut Scene, tcx: &mut TextContext, enc: &Enc
         raster_density,
         ..
     } = enc;
-    if tcx.uses_native_paragraph(&node.paint) {
-        let Some(request) = node_paragraph_request(tcx, node) else {
-            return;
-        };
+    if tcx.uses_native_paragraph(&node.paint)
+        && let Some(request) = node_paragraph_request(tcx, node)
+        && let Some(paragraph) = tcx.native_paragraph(request.clone())
+    {
         let origin = transform
             * Affine::translate((node.content_origin[0] as f64, node.content_origin[1] as f64));
         for &[x0, y0, x1, y1] in node.paint.selection_rects.iter() {
@@ -1118,11 +1118,7 @@ fn draw_text_at_raster_scale(scene: &mut Scene, tcx: &mut TextContext, enc: &Enc
                 &rect,
             );
         }
-        // Measurements and hit-testing populate the host's shared paragraph cache.
-        let paragraph = tcx.native_paragraph(request.clone());
-        if node.paint.flags.contains(PaintFlags::UNDERLINE)
-            && let Some(paragraph) = paragraph
-        {
+        if node.paint.flags.contains(PaintFlags::UNDERLINE) {
             let metrics = paragraph.metrics();
             for [x0, y0, x1, y1] in paragraph.selection_rects(0..request.text.len()) {
                 let baseline = metrics
@@ -1156,6 +1152,7 @@ fn draw_text_at_raster_scale(scene: &mut Scene, tcx: &mut TextContext, enc: &Enc
         } else {
             request
         };
+        scene.draw_strikethroughs(&request, paragraph.as_ref(), origin);
         if text_phase == [0.; 2] {
             scene.draw_paragraph(request, origin);
         } else {
@@ -1228,16 +1225,13 @@ pub fn layout_node_paragraph(
     tcx: &mut TextContext,
     node: &PlacedNode,
 ) -> Option<crate::paragraph::ParagraphLayout> {
-    if tcx.uses_native_paragraph(&node.paint) {
-        let request = node_paragraph_request(tcx, node)?;
-        Some(crate::paragraph::ParagraphLayout::Native(
-            tcx.native_paragraph(request)?,
-        ))
-    } else {
-        Some(crate::paragraph::ParagraphLayout::Parley(layout_node_text(
-            tcx, node,
-        )?))
+    if tcx.uses_native_paragraph(&node.paint)
+        && let Some(request) = node_paragraph_request(tcx, node)
+        && let Some(layout) = tcx.native_paragraph(request)
+    {
+        return Some(crate::paragraph::ParagraphLayout::Native(layout));
     }
+    layout_node_text(tcx, node).map(crate::paragraph::ParagraphLayout::Parley)
 }
 
 /// Paint a shaped layout as hinted Vello glyph runs at the final device scale.

@@ -2,11 +2,11 @@
 
 Plico 的分工是：系统文字引擎处理排版、字体选择/回退、方向、字形和栅格化；wgpu 处理纹理、遮罩、合成、damage 与特效；Rust 管理边界、资源、缓存和生命周期。已有平台能力优先补绑定，不因为语言纯度重新实现文字系统。
 
-`plico-native` 的 `vertical-text` feature 在当前桌面 OS 上选用已有系统服务，提供 `vertical::{Engine, Request, Bitmap}`：
+`plico-text` 的 `vertical-text` feature 在当前桌面 OS 上选用已有系统服务，提供 `vertical::{Engine, Request, Bitmap}`：
 
 ```rust,ignore
-let mut text = plico_native::vertical::Engine::new()?;
-let request = plico_native::vertical::Request::new("中文（测试）ABC 123", [120., 240.], 24.);
+let mut text = plico_text::vertical::Engine::new()?;
+let request = plico_text::vertical::Request::new("中文（测试）ABC 123", [120., 240.], 24.);
 let bitmap = text.rasterize(&request)?;
 if !bitmap.fits { /* 缩小字号或扩大文本框，不能静默导出前缀 */ }
 ```

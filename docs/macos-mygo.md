@@ -246,7 +246,7 @@ Plico 的 CoreText 行位图不再直接把每帧精确 viewport 交集作为缓
 位图应用相同精确裁剪的结果逐通道误差不超过 1，可重建命令：
 
 ```sh
-cargo test --locked -p plico-wgpu --lib native_raster_window
+cargo test --locked -p plico-text --features macos-text --lib native_raster_window
 cargo test --locked -p plico-wgpu --lib stable_native_raster_windows_preserve -- --ignored
 ```
 

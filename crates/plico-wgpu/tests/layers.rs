@@ -8,7 +8,9 @@ use image_fixture::rgba8_image;
 
 use kurbo::{Affine, Circle, Rect};
 use peniko::{Color as PaintColor, Fill};
-use plico_renderer::{PaintCommand, Scene, TextContext, paragraph::ParagraphRequest, style::Paint};
+use plico_renderer::{
+    PaintCommand, Scene, TextContext, paragraph::request_from_paint, style::Paint,
+};
 use plico_wgpu::{Error, Renderer};
 use scene_fixture::fill_rect;
 use std::sync::Arc;
@@ -237,7 +239,7 @@ fn isolated_groups_preserve_native_text_masks_images_and_damage() {
             (&image).into(),
             Affine::translate((20., 20.)) * Affine::scale(30.),
         );
-        let request = ParagraphRequest::from_paint(
+        let request = request_from_paint(
             &Paint {
                 text: Some(format!("文字 {frame}").into()),
                 font_size: 20.,
@@ -333,7 +335,7 @@ fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot(
         .unwrap();
     let clip = Rect::new(20.25, 10.25, 100.25, 65.25);
     let request = Arc::new(
-        ParagraphRequest::from_paint(
+        request_from_paint(
             &Paint {
                 text: Some("W W W W W".into()),
                 font_size: 20.,

@@ -1033,6 +1033,26 @@ impl Scene {
         self.commands
             .push(PaintCommand::Paragraph { request, transform });
     }
+    /// Decorate the retained native layout without reshaping text. Selection
+    /// geometry splits a logical range at line wraps and bidi boundaries.
+    pub fn draw_strikethroughs(
+        &mut self,
+        request: &crate::paragraph::ParagraphRequest,
+        layout: &dyn crate::paragraph::NativeParagraph,
+        transform: Affine,
+    ) {
+        request.visit_strikethroughs(layout, &mut |[x0, y0, x1, y1], [r, g, b, a]| {
+            let rect = Rect::new(x0.into(), y0.into(), x1.into(), y1.into());
+            self.fill(
+                Fill::NonZero,
+                transform,
+                Color::from_rgba8(r, g, b, a),
+                None,
+                &rect,
+            );
+        });
+    }
+
     /// Remove every recorded operation.
     pub fn reset(&mut self) {
         self.commands.clear();
