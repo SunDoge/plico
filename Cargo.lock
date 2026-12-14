@@ -8312,6 +8312,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "plico-lottie"
+version = "0.9.0"
+dependencies = [
+ "kurbo",
+ "peniko",
+ "plico-renderer",
+ "serde_json",
+ "snafu",
+]
+
+[[package]]
 name = "plico-lvgl"
 version = "0.9.0"
 dependencies = [

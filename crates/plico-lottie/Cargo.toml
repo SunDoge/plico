@@ -1,0 +1,14 @@
+[package]
+name = "plico-lottie"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Deterministic Lottie vector animation for Plico scenes"
+
+[dependencies]
+kurbo.workspace = true
+peniko.workspace = true
+plico-renderer.workspace = true
+serde_json.workspace = true
+snafu.workspace = true
