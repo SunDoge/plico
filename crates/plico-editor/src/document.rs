@@ -49,6 +49,9 @@ pub(crate) struct Document {
     pub head: usize,
     pub revision: u64,
     changes: VecDeque<LineChange>,
+    pub index: crate::index::Index,
+    pub semantic: Vec<crate::SemanticToken>,
+    pub generation: u64,
 }
 impl CodeEditorState {
     pub fn new(text: &str) -> Self {
@@ -58,6 +61,9 @@ impl CodeEditorState {
             head: 0,
             revision: 0,
             changes: VecDeque::new(),
+            index: Default::default(),
+            semantic: Vec::new(),
+            generation: 0,
         })))
     }
     /// Explicit text export. Rendering and ordinary edits do not call this.
@@ -172,6 +178,14 @@ impl Default for CodeEditorState {
 impl Document {
     fn record_change(&mut self, invalidated: InvalLines) {
         let start = invalidated.start_line;
+        self.index.invalidate(
+            start,
+            invalidated.inval_count,
+            invalidated.new_count,
+            self.buffer.last_line() + 1,
+        );
+        self.semantic.clear();
+        self.generation += 1;
         let before_end = if invalidated.old_text.is_empty() {
             0
         } else {
@@ -194,7 +208,7 @@ impl Document {
     pub fn range(&self) -> Range<usize> {
         self.anchor.min(self.head)..self.anchor.max(self.head)
     }
-    fn boundary(&self, offset: usize) -> bool {
+    pub(crate) fn boundary(&self, offset: usize) -> bool {
         offset <= self.buffer.len()
             && (offset == self.buffer.len() || self.buffer.text().is_codepoint_boundary(offset))
     }

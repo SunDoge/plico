@@ -243,3 +243,58 @@ fn ime_geometry_uses_visible_lines_and_virtual_utf16_offsets() {
     state.insert("different");
     assert!(editor.ime_bounds_for_range(start..start + 1).is_none());
 }
+
+#[test]
+fn overview_scroll_drag_semantic_revision_and_pinned_header() {
+    use plico_editor::{EditorViewport, SemanticToken};
+    let doc = CodeEditorState::new(&format!("fn main() {{\n{}}}", "  work();\n".repeat(300)));
+    let viewport = EditorViewport::default();
+    let mut e = CodeEditor::new(doc.clone())
+        .viewport(viewport.clone())
+        .minimap(true)
+        .sticky_scroll(true);
+    let mut tcx = TextContext::new();
+    prepare(&mut e, &mut tcx);
+    let token = SemanticToken {
+        range: 3..7,
+        color: [210, 50, 25, 255],
+    };
+    assert!(doc.set_semantic_tokens(0, vec![token.clone()]));
+    assert!(!doc.set_semantic_tokens(0, vec![token.clone(), token.clone()]));
+    assert!(!e.poll_async_changes().is_empty());
+    viewport.scroll_to_line(100);
+    e.prepare_for_event(&mut tcx);
+    let snap = viewport.snapshot();
+    assert!(snap.visible.contains(&100));
+    assert_eq!(snap.pinned, [0]);
+    let mut paint = PaintContext::new(600., 240., 1., &mut tcx);
+    e.paint(&mut paint);
+    assert!(paint.finish().commands.len() < 1000);
+    let pointer = |phase, y| {
+        pointer_events::event(
+            phase,
+            Point { x: 570., y },
+            Some(PointerButton::Primary),
+            1,
+            Modifiers::empty(),
+        )
+    };
+    e.handle_event(&pointer(PointerPhase::Down, 160.));
+    e.prepare_for_event(&mut tcx);
+    let clicked = viewport.snapshot().visible.start;
+    assert!(clicked > 100);
+    e.handle_event(&pointer(PointerPhase::Move, 190.));
+    e.handle_event(&pointer(PointerPhase::Up, 190.));
+    e.prepare_for_event(&mut tcx);
+    assert!(viewport.snapshot().visible.start > clicked);
+    assert_eq!(doc.selection(), [0, 0]);
+    doc.insert("中");
+    assert!(!doc.set_semantic_tokens(0, vec![token]));
+    assert!(!doc.set_semantic_tokens(
+        1,
+        vec![SemanticToken {
+            range: 1..3,
+            color: [0; 4]
+        }]
+    ));
+}

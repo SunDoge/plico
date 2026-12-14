@@ -1,3 +1,5 @@
+mod overview;
+pub use overview::{EditorViewport, ViewportSnapshot};
 mod ime;
 mod visible_lines;
 use crate::{
@@ -35,6 +37,7 @@ use visible_lines::VisibleLines;
 /// Native code surface. Mount with `plico_tree::widgets::hosted`.
 /// Single cursor, no soft wrapping; Parley owns all visual hit testing.
 pub struct CodeEditor {
+    overview: overview::Overview,
     state: CodeEditorState,
     extension: String,
     family: Arc<str>,
@@ -79,6 +82,7 @@ struct ProjectedLine {
 impl CodeEditor {
     pub fn new(state: CodeEditorState) -> Self {
         Self {
+            overview: Default::default(),
             state,
             extension: "rs".into(),
             family: Arc::from("monospace"),
@@ -203,6 +207,7 @@ impl CodeEditor {
             self.reveal = true;
         }
         self.highlight(&d);
+        self.take_scroll();
         // Composition is a temporary projection; committed text and undo stay untouched.
         let preview = if self.preedit.is_empty() {
             None
@@ -238,7 +243,7 @@ impl CodeEditor {
             (d.anchor, d.head)
         };
         let key = (
-            d.revision,
+            d.generation,
             first,
             self.preedit.clone(),
             anchor_key,
@@ -251,8 +256,14 @@ impl CodeEditor {
             } else {
                 &[]
             };
-            self.lines
-                .refresh(tcx, buffer, first..first + count, styles, &self.family);
+            self.lines.refresh(
+                tcx,
+                buffer,
+                first..first + count,
+                styles,
+                if preview.is_none() { &d.semantic } else { &[] },
+                &self.family,
+            );
             self.cache = Some(key);
         }
         if let Some((target, x, shift)) = self.pending_vertical.take()
@@ -271,7 +282,7 @@ impl CodeEditor {
             let c = Cursor::from_byte_index(&line.layout, index, Affinity::Downstream)
                 .geometry(&line.layout, 1.);
             if self.reveal {
-                let width = (self.size[0] - GUTTER - 12.).max(1.);
+                let width = (self.size[0] - self.map_width() - GUTTER - 12.).max(1.);
                 if c.x0 < self.scroll[0] as f64 {
                     self.scroll[0] = c.x0.max(0.) as f32;
                 }
@@ -288,6 +299,7 @@ impl CodeEditor {
                 c.y1 as f32 + y,
             ];
         }
+        self.refresh_overview(tcx, &mut d);
         self.reveal = false;
     }
 
@@ -945,6 +957,9 @@ impl Widget for CodeEditor {
     }
 
     fn poll_async_changes(&mut self) -> WidgetChanges {
+        if self.overview_changed() {
+            return WidgetChanges::REDRAW;
+        }
         if self
             .comparisons
             .as_ref()
@@ -1103,8 +1118,16 @@ impl Widget for CodeEditor {
                 ],
             );
         }
+        self.paint_overview(cx, &d);
     }
+
     fn handle_event(&mut self, event: &UiEvent) -> WidgetEventResult {
+        if let UiEvent::Pointer(p) = event
+            && (p.phase != PointerPhase::Down || p.button == Some(PointerButton::Primary))
+            && self.overview_pointer(p.phase, p.position)
+        {
+            return WidgetEventResult::HANDLED;
+        }
         let selection = self.projection.as_ref().map(|_| self.state.selection());
         let result = match event {
             UiEvent::Key(k) if k.phase == KeyPhase::Down => {

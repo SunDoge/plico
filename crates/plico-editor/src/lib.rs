@@ -3,6 +3,9 @@
 #![forbid(unsafe_code)]
 mod diff;
 mod document;
+mod index;
+mod semantic;
+pub use semantic::SemanticToken;
 mod projection;
 pub mod richtext;
 mod widget;
@@ -12,4 +15,4 @@ pub use diff::{
     DiffReviewAction, DiffReviewRequest, DiffReviewResult, DiffSide, DiffState, DiffViewResponse,
 };
 pub use document::CodeEditorState;
-pub use widget::CodeEditor;
+pub use widget::{CodeEditor, EditorViewport, ViewportSnapshot};

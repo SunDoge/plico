@@ -42,6 +42,7 @@ impl VisibleLines {
         buffer: &Buffer,
         numbers: Range<usize>,
         styles: &[Arc<[TextRun]>],
+        tokens: &[crate::SemanticToken],
         family: &Arc<str>,
     ) {
         if self.text_generation != Some(text.cache_generation()) {
@@ -59,7 +60,7 @@ impl VisibleLines {
             let content = buffer.line_content(number);
             let content = content.trim_end_matches(['\r', '\n']);
             let end = start + content.len();
-            let runs = styles.get(number).unwrap_or(&empty);
+            let runs = &overlay(styles.get(number).unwrap_or(&empty), tokens, start, end);
             let (value, layout) = if let Some(prior) =
                 prior.filter(|prior| &*prior.text == content && prior.runs == *runs)
             {
@@ -112,3 +113,52 @@ impl<'a> IntoIterator for &'a VisibleLines {
 
 #[cfg(test)]
 mod tests;
+
+// Split only visible syntax runs. On large documents the syntax pass is
+// disabled, so semantic tokens must also work without an underlying run.
+fn overlay(
+    base: &Arc<[TextRun]>,
+    tokens: &[crate::SemanticToken],
+    start: usize,
+    end: usize,
+) -> Arc<[TextRun]> {
+    let first = tokens.partition_point(|t| t.range.end <= start);
+    let last = tokens.partition_point(|t| t.range.start < end);
+    if first >= last {
+        return base.clone();
+    }
+    let mut out = Vec::new();
+    let mut syntax = base.iter().peekable();
+    let mut cursor = 0;
+    let mut retain = |cursor: usize, to: usize, out: &mut Vec<TextRun>| {
+        while let Some(run) = syntax.peek() {
+            let range = cursor.max(run.range.start)..to.min(run.range.end);
+            if !range.is_empty() {
+                out.push(TextRun {
+                    range,
+                    ..(**run).clone()
+                });
+            }
+            if run.range.end > to {
+                break;
+            }
+            syntax.next();
+        }
+    };
+    for t in &tokens[first..last] {
+        let range = t.range.start.saturating_sub(start)..t.range.end.min(end) - start;
+        retain(cursor, range.start, &mut out);
+        cursor = range.end;
+        out.push(TextRun {
+            range,
+            font_size: FONT,
+            font_weight: 400.,
+            font_italic: false,
+            line_height: Some((LINE, false)),
+            strikethrough: false,
+            color: t.color,
+        });
+    }
+    retain(cursor, end - start, &mut out);
+    out.into()
+}
