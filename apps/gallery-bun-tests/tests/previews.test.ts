@@ -61,6 +61,12 @@ const previewLabels = new Map<string, string>([
   ["color-well", "Accent color"],
   ["calendar--pseudo-locales", "Pseudo-locale"],
   ["date-input", "Publish date"],
+  ["date-range-input", "Travel dates"],
+  ["range-calendar", "Select a stay"],
+  ["one-time-code-input", "One-time code"],
+  ["preview-card", "Project summary"],
+  ["scrub-area", "Drag to adjust"],
+  ["shortcut-recorder", "Record shortcut"],
   ["time-input", "Start time hours"],
   ["search--choose", "Font"],
   ["combobox", "Font"],
@@ -197,4 +203,38 @@ test("retained button preview increments, resets, and ignores a disabled button"
   expect(ui.hasText("Count: 2")).toBe(true);
   click("Reset");
   expect(ui.hasText("Count: 0")).toBe(true);
+});
+
+test("one-time code preview completes once a filtered IME commit fills the editor", () => {
+  const ui = mountRetainedPreview("one-time-code-input");
+  ui.focus(target("textbox", "One-time code"));
+  ui.imePreedit("１２");
+  expect(ui.hasText("Code complete")).toBe(false);
+  ui.imeCommit("１２３-456");
+  expect(ui.hasText("Code complete")).toBe(true);
+  ui.key("Backspace");
+  expect(ui.hasText("Code complete")).toBe(false);
+});
+
+test("preview card stays interactive while the pointer crosses the anchor gap", () => {
+  const ui = mountRetainedPreview("preview-card");
+  ui.movePointer(...centerOf(ui.control(target("button", "Project summary"))));
+  ui.advance(500_000_000);
+  expect(ui.hasText("Pin project")).toBe(false);
+  ui.advance(250_000_000);
+  ui.settle();
+  const pin = target("button", "Pin project");
+  ui.movePointer(...centerOf(ui.control(pin)));
+  ui.advance(350_000_000);
+  ui.click(pin);
+  expect(ui.hasText("Unpin")).toBe(true);
+});
+
+test("scrubbing a label changes its adjacent value", () => {
+  const ui = mountRetainedPreview("scrub-area");
+  const [x, y] = centerOf(ui.control(target("label", "Drag to adjust")));
+  ui.pressAt(x, y);
+  ui.movePointer(x + 20, y);
+  ui.releaseAt(x + 20, y);
+  expect(ui.hasText("Opacity 90%")).toBe(true);
 });
