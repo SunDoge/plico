@@ -138,6 +138,32 @@ to animate changes to `.translate(...)`, `.scale(...)` and `.opacity(...)`.
 The first declaration appears at its target. Later frames reuse local drawings
 while sampling the transform and opacity, and keep layout in logical pixels.
 
+For independently timed tracks, pass snapshots of application-owned
+`Animated` values to the flex builder. For example, keep `offset` and `fade`
+in your view, initialized with `Animated::new(0.)` and `Animated::new(1.)`.
+
+```rust
+if button("Move").show(ui).clicked() {
+    let span = std::time::Duration::from_millis(180);
+    self.offset.retarget(ui.now(), 80., span, Easing::EaseOut);
+    self.fade.retarget(ui.now(), 0.6, span, Easing::Linear);
+}
+row()
+    .live_pose(LivePose { x: self.offset, ..Default::default() })
+    .live_opacity(self.fade)
+    .show(ui, |ui| {
+        text("Moving").show(ui);
+    });
+```
+
+Use the flex builder's `.show`, `.show_id` or `.show_animated` to install the
+tracks. Reuse a snapshot on multiple containers to synchronize them. Submit
+another declaration when retargeting. Intermediate frames sample the host
+clock without rerunning the view. Live translation adds to the base offset,
+uniform scale and opacity multiply their base values. Under reduced motion
+the spatial tracks snap to their targets and the opacity fade continues.
+Removing the bindings restores the underlying presentation.
+
 ## Picture replacement
 
 Add `.content_transition()` to an image, SVG or icon to animate changes at
@@ -273,3 +299,66 @@ Gallery, the Bun fixtures, the Ratatui host, the NSH native projection, and the
 standalone WASM reader benchmark use retained declarations. The [migration guard](../scripts/check-legacy-v1.py)
 checks application, example, and benchmark declarations. Framework crates
 still contain the v1 engine, runtime and related integration tests.
+
+### Ordered flows and focus
+
+The tree checks long sibling lists for disjoint monotonic world bounds on
+demand. A layout or placement change invalidates the axis. Hit testing can
+then binary-search it. Child painting can also skip offscreen rows under a
+local clip when all rows have bounded ink. See the
+[frame cost experiment](experiments/retained-frame-cost.md) for conditions
+and measurements. Prefer virtual lists for large collections.
+
+Call `tree.set_spatial_focus(true)` for arrow-key navigation by geometry.
+Widgets and menus handle keys first. The host can translate D-pad input into
+the same arrow keys. Standard Tab traversal is unchanged.
+
+### Gallery examples
+
+- [Shortcut capture](../apps/gallery/src/component_preview/shortcut_recorder.rs)
+  binds an optional Shortcut. Use `Shortcut::accelerator()` and string parsing
+  for persistence. Escape cancels, Delete clears, and Tab leaves the field.
+- [Interactive preview](../apps/gallery/src/component_preview/preview_card.rs)
+  uses the trigger's mounted ID. Hover or focus opens it after 600 ms.
+  The 300 ms close delay allows crossing the gap.
+- [Scrub area](../apps/gallery/src/component_preview/scrub_area.rs)
+  binds a scalar. The committed pair groups a drag into one undo action.
+- [Range calendar](../apps/gallery/src/component_preview/range_calendar.rs)
+  and [date range input](../apps/gallery/src/component_preview/date_range_input.rs)
+  commit an inclusive range after both endpoints have been selected.
+- [One-time code](../apps/gallery/src/component_preview/one_time_code_input.rs)
+  uses a single accessible text editor and accepts typing, paste and IME
+  commits. Use `.group_size(0)` to hide separators. The string is plain text.
+  iOS and Web request one-time-code suggestions from the platform. Plico
+  never reads messages. The platform decides whether to offer a suggestion.
+
+### Typography and editor
+
+Use `.break_all(true)` on wrapping text to allow breaks within words. Ellipsis
+still requests a single line. For deterministic, plain left-to-right layout
+tests, use `TextContext::set_paragraph_engine(Box::new(plico_text::FixedTextEngine))`.
+The fixture measures text and caret geometry without loading fonts. It does
+not rasterize glyphs or support rich runs and ellipsis.
+
+For a normal hosted CodeEditor, opt into `.minimap(true)` and
+`.sticky_scroll(true)`. Attach an `EditorViewport` to each view to read its
+snapshot and request a line on the next refresh. Two views sharing a document
+can scroll independently. The host schedules a frame after external updates.
+These features do not alter diff projections.
+
+`CodeEditorState::set_semantic_tokens` accepts non-overlapping UTF-8 byte
+ranges for one document revision. Edits discard stale colors. The editor
+keeps line-relative hits for the latest single-line literal query and lazily
+indexes ASCII brackets. Matching skips line-local quotes and // comments,
+with a 1,000-line and 64 KiB search limit. Sticky scroll uses these bracket
+summaries or indentation for Python and YAML. This is a lexical heuristic
+with no parser dependency.
+
+### Optional media
+
+[plico-lottie](../crates/plico-lottie/README.md) draws a vector subset into
+a Scene at an explicit timestamp. The `capture` feature of plico-audio
+exposes `capture::Microphone::start()` on desktop. Start only upon user
+request, drain the one-second queue regularly, monitor `dropped_frames()`,
+and export PCM with `Sound::write_wav`. The separate level meter and energy
+detector accept offline samples and require no device.
