@@ -8346,10 +8346,15 @@ dependencies = [
 name = "plico-ios"
 version = "0.8.1"
 dependencies = [
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "objc2-ui-kit 0.3.2",
  "plico",
  "plico-renderer",
  "plico-tree",
  "plico-wgpu",
+ "raw-window-handle",
  "winit 0.31.0-beta.4",
 ]
 

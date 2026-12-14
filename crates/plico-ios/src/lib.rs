@@ -1,6 +1,18 @@
 //! Experimental single-window UIKit host backed by Metal.
 #![cfg(target_os = "ios")]
 
+mod accessibility;
+mod effects;
+mod native;
+
+use native::{Action, Native};
+use objc2_ui_kit::{
+    UIAccessibilityDarkerSystemColorsEnabled, UIAccessibilityIsReduceMotionEnabled,
+    UIAccessibilityIsReduceTransparencyEnabled,
+};
+use plico_renderer::{GestureEvent, GesturePhase, KeyEvent, KeyPhase, WakeCallback};
+use winit::{event::TouchPhase, platform::ios::WindowExtIOS};
+
 use plico_renderer::{
     AppLifecycleEvent, FrameSource, Point, PointerButton, PointerEvent, PointerId, PointerPhase,
     PointerProperties, PointerType, Scene, TextContext, UiEvent, WindowMetrics,
@@ -20,11 +32,14 @@ pub fn run(view: impl TreeView + 'static, font: &[u8]) -> Result<(), winit::erro
     let events = EventLoop::new()?;
     let proxy = events.create_proxy();
     let mut source = TreeSource::with_clock(view, plico::SystemClock::default());
-    source.set_wake_callback(Arc::new(move || proxy.wake_up()));
+    let wake: WakeCallback = Arc::new(move || proxy.wake_up());
+    source.set_wake_callback(wake.clone());
+    source.set_semantics_enabled(true);
     let mut text = TextContext::new();
     text.load_font(font.to_vec());
     events.run_app(Host {
         surface: None,
+        wake,
         source,
         text,
         scene: Scene::new(),
@@ -34,6 +49,7 @@ pub fn run(view: impl TreeView + 'static, font: &[u8]) -> Result<(), winit::erro
 }
 
 struct Surface {
+    native: Native,
     gpu: WgpuWindow,
     window: Arc<dyn Window>,
     metrics: Option<WindowMetrics>,
@@ -41,6 +57,7 @@ struct Surface {
 
 struct Host<V: TreeView> {
     surface: Option<Surface>,
+    wake: WakeCallback,
     source: TreeSource<V>,
     text: TextContext,
     scene: Scene,
@@ -68,16 +85,23 @@ impl<V: TreeView> Host<V> {
         }
         let logical = size.to_logical::<f32>(scale);
         let edges = window.safe_area();
-        let metrics = WindowMetrics {
+        let mut metrics = WindowMetrics {
             physical_width: size.width,
             physical_height: size.height,
             logical_width: logical.width.round() as u32,
             logical_height: logical.height.round() as u32,
             scale_factor: scale,
             focused: window.has_focus(),
+            reduced_motion: UIAccessibilityIsReduceMotionEnabled(),
+            reduced_transparency: UIAccessibilityIsReduceTransparencyEnabled(),
+            high_contrast: UIAccessibilityDarkerSystemColorsEnabled(),
             ..Default::default()
         }
         .with_physical_safe_area([edges.top, edges.right, edges.bottom, edges.left]);
+        metrics.safe_area.bottom = metrics
+            .safe_area
+            .bottom
+            .max(surface.native.keyboard_inset());
         if surface.metrics != Some(metrics) {
             self.source
                 .dispatch(&mut self.text, UiEvent::WindowMetrics(metrics));
@@ -91,6 +115,13 @@ impl<V: TreeView> Host<V> {
         ) {
             eprintln!("iOS frame construction failed: {error}");
             return;
+        }
+        surface.native.sync(self.source.ime_state());
+        if let Some(snapshot) = self.source.semantic_snapshot() {
+            surface
+                .native
+                .elements
+                .sync(&surface.native.view, &snapshot);
         }
         window.pre_present_notify();
         match surface.gpu.present(&self.scene, self.source.base_color()) {
@@ -117,10 +148,14 @@ impl<V: TreeView> ApplicationHandler for Host<V> {
             .create_window(WindowAttributes::default())
             .expect("UIKit window")
             .into();
+        window.recognize_pinch_gesture(true);
+        window.recognize_rotation_gesture(true);
+        let native = Native::new(window.as_ref(), self.wake.clone());
         let gpu = WgpuWindow::new(window.clone(), false).expect("Metal surface");
         self.source.set_gpu_context(Some(gpu.gpu_context()));
         window.request_redraw();
         self.surface = Some(Surface {
+            native,
             window,
             gpu,
             metrics: None,
@@ -150,19 +185,63 @@ impl<V: TreeView> ApplicationHandler for Host<V> {
     }
 
     fn proxy_wake_up(&mut self, _: &dyn ActiveEventLoop) {
-        if self.source.poll_async()
-            && let Some(s) = &self.surface
-        {
+        let actions = self
+            .surface
+            .as_ref()
+            .map(|s| s.native.drain())
+            .unwrap_or_default();
+        let changed = self.source.poll_async() || !actions.is_empty();
+        for action in actions {
+            match action {
+                Action::RefreshMetrics => {}
+                Action::Access(action) => {
+                    self.source.handle_semantic_action(action);
+                }
+                Action::CommitBack => {
+                    if self.source.prepare_for_event(&mut self.text).is_ok() {
+                        self.source.system_back();
+                    }
+                }
+                Action::Back(gesture) => {
+                    self.source
+                        .dispatch(&mut self.text, UiEvent::BackGesture(gesture));
+                }
+                Action::Edit(client, event)
+                    if self
+                        .source
+                        .ime_state()
+                        .is_some_and(|s| s.client_id == client) =>
+                {
+                    self.source.dispatch(&mut self.text, UiEvent::Ime(event));
+                }
+                Action::Key(client, key)
+                    if self
+                        .source
+                        .ime_state()
+                        .is_some_and(|s| s.client_id == client) =>
+                {
+                    for phase in [KeyPhase::Down, KeyPhase::Up] {
+                        self.source.dispatch(
+                            &mut self.text,
+                            UiEvent::Key(KeyEvent::logical(phase, key, Default::default())),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        if changed && let Some(s) = &self.surface {
             s.window.request_redraw();
         }
     }
 
     fn about_to_wait(&mut self, events: &dyn ActiveEventLoop) {
         let mut flow = ControlFlow::Wait;
+        let completed = effects::drain(&mut self.source);
         if !self.suspended
             && let Some(s) = &self.surface
         {
-            if self.source.has_anim() {
+            if completed || self.source.has_anim() {
                 s.window.request_redraw();
             } else if let Some(deadline) = self.source.animation_deadline() {
                 if deadline <= Instant::now() {
@@ -253,6 +332,25 @@ impl<V: TreeView> ApplicationHandler for Host<V> {
                 self.source
                     .dispatch(&mut self.text, end_contact(contact, PointerPhase::Cancel));
             }
+            WindowEvent::PinchGesture { delta, phase, .. } => {
+                self.source.dispatch(
+                    &mut self.text,
+                    UiEvent::Gesture(GestureEvent::Pinch {
+                        position: None,
+                        delta,
+                        phase: gesture_phase(phase),
+                    }),
+                );
+            }
+            WindowEvent::RotationGesture { delta, phase, .. } => {
+                self.source.dispatch(
+                    &mut self.text,
+                    UiEvent::Gesture(GestureEvent::Rotation {
+                        delta: delta.into(),
+                        phase: gesture_phase(phase),
+                    }),
+                );
+            }
             WindowEvent::RedrawRequested => return self.draw(),
             _ => return,
         }
@@ -266,5 +364,14 @@ fn touch_id(raw: usize) -> PointerId {
     PointerId {
         lo: raw as u32,
         hi: (raw as u64 >> 32) as u32,
+    }
+}
+
+fn gesture_phase(phase: TouchPhase) -> GesturePhase {
+    match phase {
+        TouchPhase::Started => GesturePhase::Started,
+        TouchPhase::Moved => GesturePhase::Changed,
+        TouchPhase::Ended => GesturePhase::Ended,
+        TouchPhase::Cancelled => GesturePhase::Cancelled,
     }
 }
