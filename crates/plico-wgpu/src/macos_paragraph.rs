@@ -55,6 +55,7 @@ mod gpu_tests {
             family: "system-ui".into(),
             width: None,
             wrap: false,
+            break_all: false,
             max_lines: 0,
             ellipsis: false,
         });
@@ -113,6 +114,7 @@ mod gpu_tests {
                 family: "system-ui".into(),
                 width: Some(240.),
                 wrap: true,
+                break_all: false,
                 max_lines,
                 ellipsis: false,
             })
@@ -178,6 +180,7 @@ mod gpu_tests {
             family: "system-ui".into(),
             width: Some(240.),
             wrap: true,
+            break_all: false,
             max_lines: 0,
             ellipsis: false,
         });

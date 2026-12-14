@@ -32,6 +32,7 @@ pub struct ParagraphCacheStats {
     pub evictions: u64,
 }
 pub(crate) struct Cache {
+    pub(crate) last_layout_hit: bool,
     context: LayoutContext,
     entries: ByteLru<(u64, u64), Rc<Paragraph>>,
     prefetched: lru::LruCache<FontsetKey, ()>,
@@ -99,6 +100,7 @@ impl NativeParagraph for Paragraph {
 impl Cache {
     pub(crate) fn new() -> std::result::Result<Self, ParagraphError> {
         Ok(Self {
+            last_layout_hit: false,
             context: LayoutContext::new().map_err(|e| rejected(e.to_string()))?,
             entries: ByteLru::new(512),
             prefetched: lru::LruCache::new(NonZeroUsize::new(16).unwrap()),
@@ -150,6 +152,7 @@ impl Cache {
     ) -> std::result::Result<Rc<Paragraph>, ParagraphError> {
         // Base tint is independent of coverage. Range colors remain in the key:
         // native itemization must preserve their shaping/ligature boundaries.
+        self.last_layout_hit = false;
         let mut geometry = (*request).clone();
         geometry.color = [0; 4];
         let key = (geometry.fingerprint(), scale.to_bits());
@@ -157,6 +160,7 @@ impl Cache {
             && *p.request == geometry
         {
             self.stats.hits += 1;
+            self.last_layout_hit = true;
             return Ok(p.clone());
         }
         self.stats.misses += 1;
@@ -193,6 +197,7 @@ impl Cache {
         };
         let options = crate::text::atlas::LayoutOptions {
             tabular_nums: request.tabular_nums,
+            break_all: request.wrap && request.break_all,
             alignment: match request.align {
                 crate::TextAlign::Start => crate::text::atlas::Alignment::Start,
                 crate::TextAlign::Center => crate::text::atlas::Alignment::Center,

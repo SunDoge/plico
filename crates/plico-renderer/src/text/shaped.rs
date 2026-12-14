@@ -47,26 +47,41 @@ impl TextContext {
     /// Prefer the host engine for the entire paragraph, including editing geometry.
     /// A rejected request falls back locally, without changing the next paragraph.
     pub fn shape_paragraph(&mut self, request: ParagraphRequest) -> ShapedParagraph {
-        if self.native.as_ref().is_some_and(|engine| {
-            engine.supports_editing()
-                && (!request.tabular_nums || engine.supports_tabular_nums())
-                && (request.runs.is_empty() || engine.supports_rich_text())
-        }) && !(request.ellipsis && request.text.contains(['\r', '\n']))
-        {
-            let request = Arc::new(request);
-            if let Some(layout) = self.native_paragraph(request.clone()) {
-                return ShapedParagraph {
-                    layout: ParagraphLayout::Native(layout),
-                    request: Some(request),
-                };
+        match self.native.as_ref() {
+            None => self.stats.unavailable += 1,
+            Some(_) if request.ellipsis && request.text.contains(['\r', '\n']) => {
+                self.stats.multiline += 1
             }
-            return self.portable_paragraph(Arc::unwrap_or_clone(request));
+            Some(engine)
+                if !engine.supports_editing()
+                    || (request.tabular_nums && !engine.supports_tabular_nums())
+                    || (!request.runs.is_empty() && !engine.supports_rich_text()) =>
+            {
+                self.stats.unsupported += 1
+            }
+            Some(_) => {
+                let request = Arc::new(request);
+                if let Some(layout) = self.native_paragraph(request.clone()) {
+                    return ShapedParagraph {
+                        layout: ParagraphLayout::Native(layout),
+                        request: Some(request),
+                    };
+                }
+                self.stats.rejected += 1;
+                return self.shape_portable(Arc::unwrap_or_clone(request));
+            }
         }
-        self.portable_paragraph(request)
+        self.shape_portable(request)
     }
 
     /// Shape without sending content to the host, including explicitly revealed passwords.
     pub fn portable_paragraph(&mut self, request: ParagraphRequest) -> ShapedParagraph {
+        self.stats.explicit += 1;
+        self.shape_portable(request)
+    }
+
+    fn shape_portable(&mut self, request: ParagraphRequest) -> ShapedParagraph {
+        let previous = std::mem::replace(&mut self.break_all, request.wrap && request.break_all);
         let layout = self.with_tabular_nums(request.tabular_nums, |text| {
             let width = if request.wrap || request.ellipsis {
                 request.width
@@ -108,6 +123,7 @@ impl TextContext {
                 )
             }
         });
+        self.break_all = previous;
         ShapedParagraph {
             layout: ParagraphLayout::Parley(layout),
             request: None,

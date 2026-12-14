@@ -50,7 +50,13 @@ impl Line {
             // SAFETY: start is a validated source UTF-16 boundary. CoreText owns
             // line-breaking/contextual shaping; no Rust scalar slicing chooses a
             // linguistic cluster boundary.
-            let count = unsafe { typesetter.suggest_line_break(start as isize, width) };
+            let count = unsafe {
+                if request.break_all {
+                    typesetter.suggest_cluster_break(start as isize, width)
+                } else {
+                    typesetter.suggest_line_break(start as isize, width)
+                }
+            };
             let count = u32::try_from(count).map_err(|_| Error::Wrapping)?;
             let end = start
                 .checked_add(count)

@@ -160,6 +160,7 @@ pub struct MacosTextCacheStats {
     pub intrinsic_measurements: u64,
 }
 pub(crate) struct Cache {
+    pub(crate) last_layout_hit: bool,
     layouts: ByteLru<u64, Rc<Paragraph>>,
     rasters: ByteLru<RasterKey, Raster>,
     rasterizations: u64,
@@ -174,6 +175,7 @@ pub(crate) struct Cache {
 impl Cache {
     pub(crate) fn new() -> Self {
         Self {
+            last_layout_hit: false,
             layouts: ByteLru::new(512),
             rasters: ByteLru::new(1024),
             rasterizations: 0,
@@ -264,12 +266,14 @@ impl Cache {
         {
             return Err(rejected("invalid CoreText paragraph width"));
         }
+        self.last_layout_hit = false;
         let mut geometry = (*request).clone();
         geometry.color = [0; 4];
         let key = geometry.fingerprint();
         if let Some(p) = self.layouts.get(&key)
             && *p.request == geometry
         {
+            self.last_layout_hit = true;
             return Ok(p.clone());
         }
         let family = self.resolve_family(&request.family)?;
@@ -277,6 +281,7 @@ impl Cache {
         source_native.family = &family;
         source_native.fonts = Some(&self.fonts);
         source_native.size = request.font_size as f64;
+        source_native.break_all = request.break_all;
         source_native.tabular_nums = request.tabular_nums;
         source_native.letter_spacing = request.letter_spacing as f64;
         source_native.style = Some(FontStyle {
@@ -687,6 +692,7 @@ mod tests {
             family: "system-ui".into(),
             width: None,
             wrap: true,
+            break_all: false,
             max_lines: 0,
             ellipsis: false,
         })

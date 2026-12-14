@@ -163,6 +163,8 @@ pub struct ResolvedFontStyle {
 pub struct Request<'a> {
     /// Enable OpenType tabular figures.
     pub tabular_nums: bool,
+    /// Prefer grapheme boundaries over word boundaries when wrapping.
+    pub break_all: bool,
     /// Original UTF-8 text, at most 1 MiB and 100,000 scalar values.
     pub text: &'a str,
     /// System/PostScript family name; `system-ui` or empty selects the UI font.
@@ -189,6 +191,7 @@ impl<'a> Request<'a> {
             fonts: None,
             size: 14.,
             tabular_nums: false,
+            break_all: false,
             letter_spacing: 0.,
             style: None,
         }

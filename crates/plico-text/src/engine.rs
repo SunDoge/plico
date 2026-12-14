@@ -84,6 +84,10 @@ impl ParagraphEngine for TextSystem {
         self.set_device_scale(scale)
     }
 
+    fn last_layout_cache_hit(&self) -> Option<bool> {
+        Some(self.cache.borrow().last_layout_hit)
+    }
+
     fn supports_tabular_nums(&self) -> bool {
         true
     }

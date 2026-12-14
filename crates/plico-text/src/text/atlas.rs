@@ -578,7 +578,11 @@ impl LayoutContext {
         use pango::glib::translate::from_glib;
         layout.set_font_description(Some(&description));
         layout.set_text(request.text);
-        layout.set_wrap(pango::WrapMode::WordChar);
+        layout.set_wrap(if options.break_all {
+            pango::WrapMode::Char
+        } else {
+            pango::WrapMode::WordChar
+        });
         layout.set_alignment(match options.alignment {
             Alignment::Start => pango::Alignment::Left,
             Alignment::Center => pango::Alignment::Center,
@@ -844,7 +848,9 @@ impl GlyphLayout {
     pub fn intrinsic_widths(&self) -> [f64; 2] {
         let minimum = self.native.copy();
         minimum.set_ellipsize(pango::EllipsizeMode::None);
-        minimum.set_wrap(pango::WrapMode::Word);
+        if minimum.wrap() != pango::WrapMode::Char {
+            minimum.set_wrap(pango::WrapMode::Word);
+        }
         minimum.set_width(0);
         let maximum = self.native.copy();
         maximum.set_ellipsize(pango::EllipsizeMode::None);
@@ -874,6 +880,8 @@ pub enum Alignment {
 pub struct LayoutOptions {
     /// Enable OpenType tabular figures.
     pub tabular_nums: bool,
+    /// Prefer grapheme boundaries over word boundaries when wrapping.
+    pub break_all: bool,
     /// Alignment inside the available width.
     pub alignment: Alignment,
     /// Ellipsize the final visible line; currently one native paragraph.

@@ -88,3 +88,24 @@ fn failed_registration_does_not_poison_layout_or_the_font_collection() {
     system.register_font(&asset.clone()).unwrap();
     assert!(Rc::ptr_eq(&first, &system.layout(request).unwrap()));
 }
+
+#[test]
+fn break_all_changes_cached_native_line_boundaries() {
+    let mut system = TextSystem::new().unwrap();
+    let mut r = ParagraphRequest::new("ab cdef", 20.);
+    let width = system
+        .layout(ParagraphRequest::new("ab cd", 20.))
+        .unwrap()
+        .metrics()
+        .width;
+    r.width = Some(width + 0.5);
+    let words = system.layout(r.clone()).unwrap();
+    let old = r.fingerprint();
+    r.break_all = true;
+    assert_ne!(old, r.fingerprint());
+    let chars = system.layout(r.clone()).unwrap();
+    assert!(chars.line_range_at(0.).unwrap().end > words.line_range_at(0.).unwrap().end);
+    r.wrap = false;
+    let single = system.layout(r).unwrap();
+    assert_eq!(single.line_range_at(0.), Some(0..7));
+}

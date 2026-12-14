@@ -15,6 +15,8 @@ mod engine;
     all(target_os = "windows", feature = "windows-text"),
 ))]
 pub use engine::*;
+mod fixed;
+pub use fixed::FixedTextEngine;
 mod font;
 mod heights;
 #[cfg(all(target_os = "linux", feature = "linux-text"))]

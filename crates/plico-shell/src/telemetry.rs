@@ -273,6 +273,23 @@ impl Span<'_> {
             .copied()
             .unwrap_or(0)
     }
+    // Share the two existing frame spans, each limited to eight attributes.
+    pub(crate) fn text_routes(&mut self, stats: plico_renderer::text::TextFrameStats) {
+        self.attribute("text_explicit", stats.explicit.into());
+        self.attribute("text_unavailable", stats.unavailable.into());
+        self.attribute("text_unsupported", stats.unsupported.into());
+        self.attribute("text_multiline", stats.multiline.into());
+        self.attribute("text_rejected", stats.rejected.into());
+    }
+
+    pub(crate) fn text_sample(&mut self, stats: plico_renderer::text::TextFrameStats) {
+        self.attribute("text_native", stats.native.into());
+        self.attribute("text_fallback", stats.fallbacks().into());
+        self.attribute("text_native_hits", stats.native_hits.into());
+        self.attribute("text_native_misses", stats.native_misses.into());
+        self.attribute("text_parley_hits", stats.parley_hits.into());
+        self.attribute("text_parley_misses", stats.parley_misses.into());
+    }
     /// Attach a bounded numeric attribute to this measurement.
     pub fn attribute(&mut self, name: &str, value: u64) {
         if let Some(e) = self.event.as_mut()
@@ -430,6 +447,37 @@ impl Drop for ExportOnDrop {
 mod tests {
     use super::*;
     #[test]
+    fn paragraph_counts_follow_the_frame_without_recording_text() {
+        let recorder = Recorder::new();
+        recorder.configure(Mode::Trace, 2).unwrap();
+        let mut frame = recorder.span("frame", "redraw.cpu");
+        let mut build = recorder.span("frame", "build.cpu");
+        build.attribute("parent", frame.id());
+        let mut text = plico_renderer::TextContext::new();
+        for _ in 0..2 {
+            text.layout_label("private input".into(), 16., 400., [0; 4], None, false);
+        }
+        let stats = text.take_text_stats();
+        assert_eq!(stats.hit_rate(), Some(0.5));
+        assert_eq!(text.take_text_stats(), Default::default());
+        build.text_routes(stats);
+        frame.text_sample(stats);
+        drop(build);
+        drop(frame);
+        let snapshot = recorder.snapshot();
+        let events = &snapshot["traceEvents"];
+        let routes = &events[0]["args"];
+        let counts = &events[1]["args"];
+        assert_eq!(routes["parent"], counts["id"]);
+        assert_eq!(routes["text_unavailable"], 2);
+        assert_eq!(routes["text_rejected"], 0);
+        assert_eq!(counts["text_fallback"], 2);
+        assert_eq!(counts["text_parley_hits"], 1);
+        assert_eq!(counts["text_parley_misses"], 1);
+        assert!(!snapshot.to_string().contains("private input"));
+    }
+
+    #[test]
     fn bounded_trace_and_summary() {
         let r = Recorder::new();
         r.configure(Mode::Trace, 2).unwrap();
@@ -575,7 +623,7 @@ mod tracing_setup {
         }
         probe!("plico::cache");
         probe!("plico::layout");
-        probe!("plico::perf");
+        probe!("plico::perf::frame");
         let mut targets = seen.span_targets.lock().unwrap().clone();
         targets.sort_unstable();
         targets
@@ -586,7 +634,13 @@ mod tracing_setup {
         // artifact, so its default admits only our own span targets.
         assert_eq!(
             targets_reaching_layer(FMT_DEFAULT),
-            vec!["my_app", "plico::perf"]
+            vec![
+                "my_app",
+                "plico::cache",
+                "plico::layout",
+                "plico::perf",
+                "plico::perf::frame"
+            ]
         );
         assert_eq!(
             targets_reaching_layer(TRACE_DEFAULT),
@@ -594,7 +648,7 @@ mod tracing_setup {
                 "plico::cache",
                 "plico::layout",
                 "plico::perf",
-                "plico::perf"
+                "plico::perf::frame"
             ]
         );
     }

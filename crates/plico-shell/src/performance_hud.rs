@@ -15,7 +15,8 @@ use plico_renderer::source::{FrameSource, FrameSourceError, WindowLevel, WindowO
 use plico_renderer::{FrameStats, Scene, TextContext};
 
 const PANEL_WIDTH: f64 = 320.0;
-const PANEL_HEIGHT: f64 = 212.0;
+const BASE_HEIGHT: f64 = 212.0;
+const PANEL_HEIGHT: f64 = BASE_HEIGHT + 48.;
 const PANEL_MARGIN: f64 = 12.0;
 const HISTORY_FRAMES: usize = 96;
 const PRIMARY_TEXT: [u8; 4] = [15, 23, 42, 255];
@@ -181,13 +182,21 @@ impl PerformanceHud {
     ) {
         if !self.enabled
             || f64::from(viewport[0]) < PANEL_WIDTH + PANEL_MARGIN * 2.0
-            || f64::from(viewport[1]) < PANEL_HEIGHT + PANEL_MARGIN * 2.0
+            || f64::from(viewport[1]) < BASE_HEIGHT + PANEL_MARGIN * 2.0
         {
             return;
         }
         let left = f64::from(viewport[0]) - PANEL_WIDTH - PANEL_MARGIN;
         let top = PANEL_MARGIN;
-        let panel = Rect::new(left, top, left + PANEL_WIDTH, top + PANEL_HEIGHT);
+        let rows = ((f64::from(viewport[1]) - BASE_HEIGHT - 2. * PANEL_MARGIN) / 24.)
+            .floor()
+            .min(2.);
+        let panel = Rect::new(
+            left,
+            top,
+            left + PANEL_WIDTH,
+            top + BASE_HEIGHT + 24. * rows,
+        );
         let device = Affine::scale(scale);
         scene.draw_box_shadow(device, panel, Color::from_rgba8(15, 23, 42, 22), 8.0, 8.0);
         scene.fill(
@@ -371,6 +380,65 @@ impl PerformanceHud {
                 [left + label_x, left + value_x, top + 184.],
                 scale,
             );
+        }
+        if rows >= 1. {
+            let t = stats.text;
+            let hit = t
+                .hit_rate()
+                .map_or_else(|| "n/a".to_owned(), |rate| format!("{:.0}%", rate * 100.));
+            for (label, value, x, vx) in [
+                ("Native", t.native.to_string(), 14., 60.),
+                ("Fallback", t.fallbacks().to_string(), 111., 169.),
+                ("Cache", hit, 218., 261.),
+            ] {
+                self.metric(
+                    scene,
+                    text,
+                    label,
+                    &value,
+                    [left + x, left + vx, top + 208.],
+                    scale,
+                );
+            }
+            if rows >= 2. {
+                let mut reasons = String::new();
+                for (label, count) in [
+                    ("rejected", t.rejected),
+                    ("unsupported", t.unsupported),
+                    ("multiline", t.multiline),
+                    ("no host", t.unavailable),
+                    ("explicit", t.explicit),
+                ] {
+                    if count != 0 {
+                        use std::fmt::Write;
+                        if reasons.len() + label.len() + count.ilog10() as usize + 4 > 37 {
+                            reasons.push_str("  …");
+                            break;
+                        }
+                        if !reasons.is_empty() {
+                            reasons.push_str("  ");
+                        }
+                        let _ = write!(reasons, "{label} {count}");
+                    }
+                }
+                if reasons.is_empty() {
+                    reasons.push_str(if t.native == 0 {
+                        "No paragraph requests"
+                    } else {
+                        "All requests native"
+                    });
+                }
+                self.text(
+                    scene,
+                    text,
+                    &reasons,
+                    [left + 14., top + 232.],
+                    12.,
+                    400.,
+                    SECONDARY_TEXT,
+                    scale,
+                );
+            }
         }
     }
 
@@ -600,6 +668,43 @@ mod tests {
             1.0,
         );
         assert!(tiny_scene.commands.is_empty());
+    }
+
+    #[test]
+    fn text_row_displays_the_owner_sample_at_both_densities() {
+        for scale in [1u32, 2] {
+            let mut text = hud_text_context(scale.into());
+            let mut scene = Scene::new();
+            let stats = FrameStats {
+                text: plico_renderer::text::TextFrameStats {
+                    native: 3,
+                    rejected: 1,
+                    native_hits: 2,
+                    native_misses: 1,
+                    parley_misses: 1,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            PerformanceHud::new(true, false).paint(
+                &mut scene,
+                &mut text,
+                stats,
+                [344, 284],
+                scale.into(),
+            );
+            let image =
+                crate::renderer::render_to_image(&scene, 344 * scale, 284 * scale, Color::WHITE)
+                    .unwrap();
+            for (x, y, width) in [(26, 220, 80), (123, 220, 90), (230, 220, 81), (26, 244, 80)] {
+                assert!(
+                    image
+                        .view(x * scale, y * scale, width * scale, 20 * scale)
+                        .pixels()
+                        .any(|(_, _, p)| p.0[0] < 130)
+                );
+            }
+        }
     }
 
     #[test]

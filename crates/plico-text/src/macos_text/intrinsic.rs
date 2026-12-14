@@ -109,6 +109,15 @@ impl Paragraph {
             };
             maximum = maximum.max(measure(0, units, false)?);
             let mut end = 0;
+            if request.break_all {
+                use unicode_segmentation::UnicodeSegmentation;
+                for (i, cluster) in part.text.grapheme_indices(true) {
+                    let next = indices.utf16(i + cluster.len()).ok_or(Error::Metrics)?;
+                    minimum = minimum.max(measure(end, next, true)?);
+                    end = next;
+                }
+                continue;
+            }
             let mut tokens = 0usize;
             while tokenizer.advance_to_next_token() != CFStringTokenizerTokenType::None {
                 tokens += 1;

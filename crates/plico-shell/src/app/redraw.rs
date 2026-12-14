@@ -4,7 +4,7 @@ impl App {
     pub(super) fn redraw(&mut self) {
         #[cfg(target_os = "linux")]
         let started = Instant::now();
-        let frame_measurement = crate::telemetry::span("frame", "redraw.cpu");
+        let mut frame_measurement = crate::telemetry::span("frame", "redraw.cpu");
         #[cfg(feature = "profiling")]
         let frame_span = tracing::trace_span!(
             target: "plico::perf",
@@ -71,6 +71,9 @@ impl App {
                     return;
                 }
             };
+        let text_stats = shell.tcx.take_text_stats();
+        self.frame_stats.text = text_stats;
+        frame_measurement.text_sample(text_stats);
         let embedded_frame =
             embedded_geometry.map(|geometry| (geometry, self.source.composited_embedded_views()));
         let base_color = self.source.base_color();
@@ -252,6 +255,18 @@ impl App {
             scene_ms,
             scene_commands = source_sample.scene_commands,
             scene_reused = source_sample.scene_reused,
+            text_native = text_stats.native,
+            text_fallback = text_stats.fallbacks(),
+            text_explicit = text_stats.explicit,
+            text_unavailable = text_stats.unavailable,
+            text_unsupported = text_stats.unsupported,
+            text_multiline = text_stats.multiline,
+            text_rejected = text_stats.rejected,
+            text_native_hits = text_stats.native_hits,
+            text_native_misses = text_stats.native_misses,
+            text_parley_hits = text_stats.parley_hits,
+            text_parley_misses = text_stats.parley_misses,
+            text_hit_rate = text_stats.hit_rate(),
             present_ms,
             prepare_ms = budget.map(|sample| sample.prepare_ms),
             upload_ms = budget.map(|sample| sample.upload_ms),

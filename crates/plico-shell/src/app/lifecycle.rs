@@ -267,6 +267,8 @@ impl App {
         shell.renderer.configure_text(&mut shell.tcx)?;
         let (w, h) = shell.logical_size();
         let scale = shell.scale_factor();
+        // Ignore work outside render_frame, especially the previous inline HUD.
+        shell.tcx.take_text_stats();
         let timings = {
             #[cfg(feature = "profiling")]
             let span = tracing::trace_span!(target: "plico::perf", "frame.build");
@@ -274,9 +276,11 @@ impl App {
             let _guard = span.enter();
             let mut phase = crate::telemetry::span("frame", "build.cpu");
             phase.attribute("parent", parent);
-            source
+            let result = source
                 .render_frame(&mut shell.scene, &mut shell.tcx, (w, h), scale)
-                .map_err(|source| crate::Error::Frame { source })?
+                .map_err(|source| crate::Error::Frame { source })?;
+            phase.text_routes(shell.tcx.text_stats());
+            result
         };
         // A rejected native layout has already been shaped and painted with Parley.
         // Only actual scene submission errors should abort presentation.

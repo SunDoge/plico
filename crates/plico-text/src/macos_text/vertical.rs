@@ -13,6 +13,7 @@ use objc2_core_text::{
 pub(crate) fn rasterize(request: &VerticalRequest<'_>) -> Result<Bitmap> {
     let native = Request {
         tabular_nums: false,
+        break_all: false,
         text: request.text,
         family: if request.family.is_empty() {
             "system-ui"

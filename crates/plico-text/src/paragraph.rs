@@ -69,6 +69,8 @@ pub struct ParagraphRequest {
     pub width: Option<f32>,
     /// Whether wrapping is enabled.
     pub wrap: bool,
+    /// Prefer grapheme boundaries over word boundaries when wrapping.
+    pub break_all: bool,
     /// Zero means unlimited.
     pub max_lines: usize,
     /// Append an ellipsis to the final truncated line.
@@ -87,6 +89,7 @@ impl ParagraphRequest {
             color: [0, 0, 0, 255],
             runs: Arc::from([]),
             wrap: true,
+            break_all: false,
             width: None,
             ellipsis: false,
             max_lines: 0,
@@ -142,6 +145,7 @@ impl ParagraphRequest {
         self.max_lines.hash(&mut h);
         self.ellipsis.hash(&mut h);
         self.wrap.hash(&mut h);
+        self.break_all.hash(&mut h);
         for r in self.runs.iter() {
             r.range.hash(&mut h);
             r.font_size.to_bits().hash(&mut h);
@@ -260,6 +264,10 @@ pub trait ParagraphEngine {
         &mut self,
         request: Arc<ParagraphRequest>,
     ) -> Result<Rc<dyn NativeParagraph>, ParagraphError>;
+    /// Cache outcome of the last successful layout, if instrumented.
+    fn last_layout_cache_hit(&self) -> Option<bool> {
+        None
+    }
     /// Register an application font before layout.
     fn register_font(&mut self, asset: &FontAsset);
     /// Release derived paragraph caches.

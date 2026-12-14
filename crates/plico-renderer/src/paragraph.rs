@@ -30,6 +30,7 @@ pub fn request_from_paint(paint: &Paint, width: Option<f32>) -> Option<Paragraph
             .unwrap_or_else(|| crate::text::DEFAULT_UI_FONT_FAMILY.into()),
         width,
         wrap: paint.wrap_text || paint.text_max_lines > 0,
+        break_all: false,
         max_lines: paint.text_max_lines as usize,
         ellipsis: paint.text_ellipsis || (paint.text_max_lines > 0 && !paint.text_clip_lines),
     })

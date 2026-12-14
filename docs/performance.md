@@ -401,6 +401,24 @@ P95 从 0.04 ms 变为 0.05 ms，应用呈现间隔 P95 分别是 17.60、17.81 
 带 Wayland 帧时钟的 Vulkan 窗口在交换链支持时使用 Mailbox，合成器落后时可以合并中间帧。
 实测覆盖虚拟输出上的主线程等待，实体显示器和端到端输入延迟待测。
 
+## 文字排版诊断
+
+`PLICO_PERFORMANCE_HUD=1` 和 `PLICO_PERFORMANCE_HUD=inline` 都显示应用构帧期间的文字统计。
+内嵌模式在窗口高度达到 260 和 284 逻辑像素时依次显示计数和原因。
+数字统计这一帧的段落排版请求，同一段话可能测量多次。复用静态场景时可以为零。
+不含 HUD 自己的排版、绘制阶段的图集查询或编辑器自行完成的整形。
+
+- **Native** 表示宿主成功排版的请求数。**Fallback** 表示自动转到 Parley 的请求数。
+- **Cache** 按命中次数除以查询次数计算，包含原生段落和 Parley 整形、省略、行数限制缓存。单个请求可能查多个缓存，无查询时显示 n/a。
+- **rejected** 表示引擎拒绝，**unsupported** 表示缺少编辑、富文本或等宽数字能力，**multiline** 表示多行省略，**no host** 表示未安装宿主引擎。**explicit** 表示主动使用便携路径或重绘已有的便携布局，不计入自动回退。
+
+启用 profiling 并设置 `PLICO_TRACE_FILE` 后，在 Perfetto 的 `frame.complete` 事件中查看
+`text_native`、`text_fallback`、`text_hit_rate`（0 到 1）、`text_native_hits`、`text_native_misses`、
+`text_parley_hits`、`text_parley_misses` 以及原因计数。使用 `PLICO_PROFILE=trace` 和
+`PLICO_TELEMETRY_FILE` 时，在 `redraw.cpu` 查看计数、在对应的 `build.cpu` 查看
+`text_rejected`、`text_unsupported`、`text_multiline`、`text_unavailable` 和 `text_explicit`。
+这些字段只含数值，不包含文字内容。
+
 ## Damage 覆盖率测量
 
 `PLICO_PERFORMANCE_HUD=1` 打开独立的诊断窗口，采样应用第一个窗口的帧数据。

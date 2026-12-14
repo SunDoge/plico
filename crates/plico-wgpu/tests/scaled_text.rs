@@ -250,6 +250,20 @@ fn native_control_labels_use_the_shared_headless_system() {
     }
     assert!(system.cache_stats().layouts >= labels.len());
     assert_eq!(context.cache_entries(), (0, 0));
+    let stats = context.take_text_stats();
+    assert_eq!(stats.fallbacks(), 0);
+    assert_eq!(stats.native, stats.native_hits + stats.native_misses);
+    assert!(stats.native_misses > 0);
+    for _ in 0..2 {
+        context.layout_label("Repeated".into(), 14., 400., [0; 4], None, false);
+    }
+    let repeat = context.take_text_stats();
+    assert_eq!((repeat.native_hits, repeat.native_misses), (1, 1));
+    assert_eq!(repeat.hit_rate(), Some(0.5));
+    context.layout_label("one\ntwo".into(), 14., 400., [0; 4], Some(100.), true);
+    let multiline = context.take_text_stats();
+    assert_eq!(multiline.multiline, 1);
+    assert_eq!(multiline.fallbacks(), 1);
 }
 
 #[cfg(all(
@@ -312,6 +326,18 @@ fn rejected_native_layout_falls_back_per_paragraph_and_renders() {
             .take_native_paragraph_error()
             .unwrap()
             .contains("test rejection")
+    );
+    let stats = context.take_text_stats();
+    assert!(stats.native > 0 && stats.rejected > 0);
+    assert_eq!(stats.fallbacks(), stats.rejected);
+    let mut request = ParagraphRequest::new("123", 14.);
+    request.tabular_nums = true;
+    context.shape_paragraph(request.clone());
+    context.portable_paragraph(request);
+    let other = context.take_text_stats();
+    assert_eq!(
+        (other.unsupported, other.explicit, other.fallbacks()),
+        (1, 1, 1)
     );
     let scene = scene.flattened();
     assert!(

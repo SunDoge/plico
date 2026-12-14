@@ -98,3 +98,8 @@ following the primary/style font and attribute reuse principle in MyGO
 MIT). Plico uses a bounded 128-entry LRU, skips availability shaping for known
 system/private families, and invalidates choices with its own font/cache lifecycle.
 No MyGO family lookup or runtime source is linked; the existing MIT notice applies.
+
+- MyGO, MIT, `492277acc`, `internal/text/fixed.go` and
+  `internal/text/breakall.go`. Plico uses a font-free paragraph fixture for
+  reproducible layout and caret tests. The native adapters select the
+  corresponding character wrapping mode when wrapping is enabled.

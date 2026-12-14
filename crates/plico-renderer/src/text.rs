@@ -24,6 +24,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::style::TextAlign;
 use peniko::Color;
 
+mod stats;
+pub use stats::TextFrameStats;
 mod shaped;
 pub use shaped::ShapedParagraph;
 mod glyph_windows;
@@ -128,6 +130,7 @@ struct TextLayoutKey {
     runs: TextRunsKey,
     font_family: Option<Arc<str>>,
     tabular_nums: bool,
+    break_all: bool,
 }
 
 fn next_cache_generation() -> usize {
@@ -142,6 +145,7 @@ fn next_cache_generation() -> usize {
 
 /// Shared fonts, paragraph engines and bounded caches for derived text data.
 pub struct TextContext {
+    stats: TextFrameStats,
     #[cfg(feature = "profiling")]
     profile: TextProfile,
     native: Option<Box<dyn crate::paragraph::ParagraphEngine>>,
@@ -156,6 +160,7 @@ pub struct TextContext {
     pub layout_cx: LayoutContext,
     loaded_fonts: std::collections::HashSet<(u64, Option<Arc<str>>)>,
     tabular_nums: bool,
+    break_all: bool,
     cache: LruCache<TextLayoutKey, Arc<Layout<[u8; 4]>>>,
     intrinsic_width_cache: LruCache<(TextLayoutKey, bool), [f32; 2]>,
     ellipsis_cache: LruCache<TextLayoutKey, Arc<Layout<[u8; 4]>>>,
@@ -275,6 +280,7 @@ impl TextContext {
                     ..Default::default()
                 }
             },
+            stats: TextFrameStats::default(),
             native: None,
             native_error: None,
             font_assets: Vec::new(),
@@ -285,6 +291,7 @@ impl TextContext {
             layout_cx: LayoutContext::new(),
             loaded_fonts: Default::default(),
             tabular_nums: false,
+            break_all: false,
             cache: LruCache::new(NonZeroUsize::new(2048).unwrap()),
             intrinsic_width_cache: LruCache::new(NonZeroUsize::new(2048).unwrap()),
             ellipsis_cache: LruCache::new(NonZeroUsize::new(1024).unwrap()),
@@ -392,8 +399,17 @@ impl TextContext {
         &mut self,
         request: Arc<crate::paragraph::ParagraphRequest>,
     ) -> Option<std::rc::Rc<dyn crate::paragraph::NativeParagraph>> {
-        match self.native.as_mut()?.layout(request) {
-            Ok(paragraph) => Some(paragraph),
+        let engine = self.native.as_mut()?;
+        match engine.layout(request) {
+            Ok(paragraph) => {
+                self.stats.native += 1;
+                match engine.last_layout_cache_hit() {
+                    Some(true) => self.stats.native_hits += 1,
+                    Some(false) => self.stats.native_misses += 1,
+                    None => {}
+                }
+                Some(paragraph)
+            }
             Err(error) => {
                 tracing::warn!(%error,"native layout rejected; using portable text");
                 self.native_error = Some(error.to_string());
@@ -793,6 +809,7 @@ fn text_layout_key(
     font_family: Option<&Arc<str>>,
     max_width: Option<f32>,
     tabular_nums: bool,
+    break_all: bool,
 ) -> TextLayoutKey {
     TextLayoutKey {
         text,
@@ -807,6 +824,7 @@ fn text_layout_key(
         runs: TextRunsKey(runs.clone()),
         font_family: font_family.cloned(),
         tabular_nums,
+        break_all,
     }
 }
 
@@ -839,14 +857,17 @@ pub fn layout_text_styled_with_spacing(
         font_family,
         max_width,
         tcx.tabular_nums,
+        tcx.break_all,
     );
     if let Some(layout) = tcx.cache.get(&key) {
+        tcx.stats.parley_hits += 1;
         #[cfg(feature = "profiling")]
         {
             tcx.profile.shape_hits += 1;
         }
         return layout.clone();
     }
+    tcx.stats.parley_misses += 1;
     #[cfg(feature = "profiling")]
     {
         tcx.profile.shape_misses += 1;
@@ -880,6 +901,9 @@ pub fn layout_text_styled_with_spacing(
             .or(tcx.default_font_family.as_ref())
             .map_or(DEFAULT_UI_FONT_FAMILY, |family| family.as_ref()),
     )));
+    if tcx.break_all {
+        builder.push_default(StyleProperty::WordBreak(parley::WordBreak::BreakAll));
+    }
     if tcx.tabular_nums {
         builder.push_default(StyleProperty::FontFeatures(parley::FontFeatures::from(
             "'tnum' 1",
@@ -1006,6 +1030,7 @@ pub fn measure_text_intrinsic_widths(
         font_family,
         None,
         tcx.tabular_nums,
+        tcx.break_all,
     );
     if let Some(widths) = tcx.intrinsic_width_cache.get(&(key.clone(), wrap)) {
         return *widths;
@@ -1095,10 +1120,13 @@ pub fn layout_text_styled_clamped(
         font_family,
         max_width,
         tcx.tabular_nums,
+        tcx.break_all,
     );
     if let Some(layout) = tcx.clamp_cache.get(&(key.clone(), max_lines, ellipsis)) {
+        tcx.stats.parley_hits += 1;
         return layout.clone();
     }
+    tcx.stats.parley_misses += 1;
     let final_line_end = base
         .lines()
         .nth(line_limit - 1)
@@ -1191,10 +1219,13 @@ pub fn layout_text_styled_overflow(
         font_family,
         Some(max_width),
         tcx.tabular_nums,
+        tcx.break_all,
     );
     if let Some(layout) = tcx.ellipsis_cache.get(&overflow_key) {
+        tcx.stats.parley_hits += 1;
         return layout.clone();
     }
+    tcx.stats.parley_misses += 1;
 
     let unconstrained = layout(tcx, text.clone(), runs.clone(), None);
     if unconstrained.len() <= 1 && unconstrained.width() <= max_width.max(0.0) {

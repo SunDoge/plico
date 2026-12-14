@@ -88,6 +88,8 @@ pub struct Request<'a> {
     pub width: Option<f32>,
     /// Wrap within width. Hard line breaks remain effective without wrapping.
     pub wrap: bool,
+    /// Prefer grapheme boundaries over word boundaries when wrapping.
+    pub break_all: bool,
     /// Explicit paragraph base direction; character bidi still uses DirectWrite.
     pub rtl: bool,
     /// Alignment performed by the retained native layout, including hit testing.
@@ -116,6 +118,7 @@ impl<'a> Request<'a> {
             italic: false,
             width: None,
             wrap: true,
+            break_all: false,
             rtl: false,
             alignment: Alignment::Start,
             line_height: None,
@@ -421,7 +424,11 @@ impl Context {
             }
             min_content_width = if request.wrap {
                 layout
-                    .SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)
+                    .SetWordWrapping(if request.break_all {
+                        DWRITE_WORD_WRAPPING_CHARACTER
+                    } else {
+                        DWRITE_WORD_WRAPPING_WRAP
+                    })
                     .context(NativeSnafu)?;
                 layout.DetermineMinWidth().context(NativeSnafu)?
             } else {

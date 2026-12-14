@@ -5,6 +5,12 @@ const hostedMsvc = process.platform === "win32" && process.env.RUNNER_ENVIRONMEN
 
 if (process.platform === "win32") {
   cargoTest(
+    "DirectWrite layout, caret, DPI and raster cache",
+    "-p", "plico-text", "--features", "windows-text", "--lib",
+    "--", "windows_paragraph::tests::shared_native_layout_reuses_color_independent_geometry",
+    "windows_paragraph::tests::app_font_registration_is_deduplicated_and_survives_cache_trim",
+  );
+  cargoTest(
     "native single-instance forwarding and cancellation",
     "-p", "plico-shell", "--no-default-features", "--lib", "single_instance::",
   );

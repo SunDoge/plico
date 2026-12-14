@@ -44,6 +44,7 @@ pub struct TextWidget {
     font_family: Option<Arc<str>>,
     pub weight: u16,
     tabular_nums: bool,
+    break_all: bool,
     pub color: Color,
     pub grow: f32,
     pub opacity: f32,
@@ -229,6 +230,7 @@ impl TextWidget {
         request.runs = runs;
         request.ellipsis = self.ellipsis;
         request.max_lines = usize::from(self.ellipsis);
+        request.break_all = self.break_all;
         request.wrap = self.wrap && !self.ellipsis;
         request.width = self.last_max_width;
         request
@@ -430,6 +432,12 @@ impl Widget for TextWidget {
 
 macro_rules! impl_text_style_methods {
     () => {
+        /// Wrap at grapheme boundaries, including inside words. Does not enable wrapping.
+        pub fn break_all(mut self, enabled: bool) -> Self {
+            self.break_all = enabled;
+            self
+        }
+
         pub fn key(mut self, key: impl Hash) -> Self {
             self.key = Some(Key::of(key));
             self
@@ -495,6 +503,7 @@ pub struct Text<'t> {
     font_family: Option<Arc<str>>,
     weight: u16,
     tabular_nums: bool,
+    break_all: bool,
     color: Option<Color>,
     grow: f32,
     opacity: f32,
@@ -643,6 +652,7 @@ impl WidgetSpec for Text<'_> {
                 font_family: self.font_family,
                 weight: self.weight,
                 tabular_nums: self.tabular_nums,
+                break_all: self.break_all,
                 color: self.color.unwrap_or(Color::Foreground),
                 grow: self.grow,
                 opacity: self.opacity,
@@ -693,6 +703,7 @@ impl WidgetSpec for Text<'_> {
         if widget.tabular_nums != self.tabular_nums
             || widget.line_height != self.line_height
             || widget.ellipsis != self.ellipsis
+            || widget.break_all != self.break_all
             || widget.wrap != self.wrap
             || widget.text_align != self.text_align
             || widget.font_family != self.font_family
@@ -701,6 +712,7 @@ impl WidgetSpec for Text<'_> {
             widget.tabular_nums = self.tabular_nums;
             widget.line_height = self.line_height;
             widget.ellipsis = self.ellipsis;
+            widget.break_all = self.break_all;
             widget.wrap = self.wrap;
             widget.text_align = self.text_align;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
@@ -750,6 +762,7 @@ pub struct FormattedText<'a> {
     font_family: Option<Arc<str>>,
     weight: u16,
     tabular_nums: bool,
+    break_all: bool,
     color: Option<Color>,
     grow: f32,
     opacity: f32,
@@ -773,6 +786,7 @@ impl<'a> FormattedText<'a> {
             font_family: self.font_family,
             weight: self.weight,
             tabular_nums: self.tabular_nums,
+            break_all: self.break_all,
             color: Some(self.color.unwrap_or(ui.label_style.color)),
             grow: self.grow,
             opacity: self.opacity,
@@ -807,6 +821,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         font_family: None,
         weight: 400,
         tabular_nums: false,
+        break_all: false,
         color: None,
         grow: 0.,
         opacity: 1.,
@@ -834,6 +849,7 @@ pub fn text_fmt(args: std::fmt::Arguments<'_>) -> FormattedText<'_> {
         font_family: None,
         weight: 400,
         tabular_nums: false,
+        break_all: false,
         color: None,
         grow: 0.,
         opacity: 1.,

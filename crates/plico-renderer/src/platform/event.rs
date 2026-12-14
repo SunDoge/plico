@@ -453,6 +453,8 @@ pub type WakeCallback = Arc<dyn Fn() + Send + Sync>;
 /// (`useHost().diagnostics.frameStats()`). All timing is captured at the app/shell seam.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct FrameStats {
+    /// Text requests during the application build, excluding the performance HUD.
+    pub text: crate::text::TextFrameStats,
     /// Actual native monitor refresh rate, when requested and available.
     pub display_refresh_hz: Option<f64>,
     /// Total frame-source construction time in milliseconds.

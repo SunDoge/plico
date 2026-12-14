@@ -84,6 +84,7 @@ impl NativeParagraph for Paragraph {
     }
 }
 pub(crate) struct Cache {
+    pub(crate) last_layout_hit: bool,
     context: Context,
     entries: ByteLru<(u64, u64), Rc<Paragraph>>,
     fonts: Vec<FontAsset>,
@@ -94,6 +95,7 @@ pub(crate) struct Cache {
 impl Cache {
     pub(crate) fn new() -> std::result::Result<Self, ParagraphError> {
         Ok(Self {
+            last_layout_hit: false,
             context: Context::new().map_err(|e| rejected(e.to_string()))?,
             entries: ByteLru::new(512),
             fonts: Vec::new(),
@@ -217,12 +219,14 @@ impl Cache {
         if request.family.len() > 4096 || request.text.len() > 1024 * 1024 {
             return Err(rejected("oversized DirectWrite paragraph request"));
         }
+        self.last_layout_hit = false;
         let mut geometry = (*request).clone();
         geometry.color = [0; 4];
         let key = (geometry.fingerprint(), scale.to_bits());
         if let Some(p) = self.entries.get(&key)
             && *p.request == geometry
         {
+            self.last_layout_hit = true;
             return Ok(p.clone());
         }
         // This adapter accepts an unquoted comma-separated preference list.
@@ -270,6 +274,7 @@ impl Cache {
             TextAlign::End => Alignment::End,
             TextAlign::Justify => Alignment::Justify,
         };
+        native.break_all = request.break_all;
         native.wrap = request.wrap && !(request.ellipsis && request.max_lines == 1);
         native.max_lines = if request.ellipsis {
             0
@@ -439,6 +444,7 @@ mod tests {
             family: "system-ui".into(),
             width: None,
             wrap: true,
+            break_all: false,
             max_lines: 0,
             ellipsis: false,
         })
@@ -448,12 +454,14 @@ mod tests {
         let mut cache = Cache::new().unwrap();
         let request = request();
         let first = cache.layout(request.clone(), 1.).unwrap();
+        assert!(!cache.last_layout_hit);
         let mut colored = (*request).clone();
         colored.color = [255, 0, 0, 255];
         assert!(Rc::ptr_eq(
             &first,
             &cache.layout(Arc::new(colored), 1.).unwrap()
         ));
+        assert!(cache.last_layout_hit);
         let metrics = first.metrics();
         assert!(metrics.width > 0. && metrics.intrinsic[1] >= metrics.intrinsic[0]);
         let caret = first.caret_rect(2).unwrap();
