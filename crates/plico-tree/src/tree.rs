@@ -28,6 +28,7 @@ mod context_menu;
 mod menu_keyboard;
 mod placement;
 mod scrollbar_hover;
+mod spatial;
 mod toolbar_keyboard;
 mod wheel_motion;
 
@@ -124,6 +125,7 @@ pub(crate) struct WidgetPod {
     pub(crate) widget: Option<Box<dyn Widget>>,
     pub(crate) children: Vec<(Key, NodeId)>,
     pub(crate) duplicate_children: bool,
+    pub(crate) hit_axis: std::cell::Cell<placement::HitAxis>,
     pub(crate) origin: Point,
     pub(crate) size: Size,
     pub(crate) layout_hidden: bool,
@@ -280,6 +282,7 @@ pub(crate) struct TreeInner {
     placement_roots: HashSet<NodeId>,
     placement_visits: usize,
     pub(crate) style_motions: FxHashMap<NodeId, crate::style_motion::StyleMotion>,
+    pub(crate) live: crate::presentation::LiveBindings,
     pub(crate) presentation_motions: FxHashMap<NodeId, crate::presentation::PlacementMotion>,
     pub(crate) animate_scroll: bool,
     wheel_motions: HashSet<NodeId>,
@@ -295,6 +298,8 @@ pub(crate) struct TreeInner {
     overlay_layout_runs: usize,
     pub(crate) image_flights: Vec<(NodeId, Scene)>,
     pub(crate) modal_openers: HashMap<NodeId, NodeId>,
+    pub(crate) shortcut_capture: Option<Box<crate::widgets::shortcut_recorder::Capture>>,
+    pub(crate) preview_anchors: rustc_hash::FxHashSet<NodeId>,
     pub(crate) popup_controls: HashMap<NodeId, NodeId>,
     menu_search: Option<(NodeId, PrefixSearch)>,
     // A projected toolbar command opens its original menu from the visible overflow button.
@@ -307,7 +312,6 @@ pub(crate) struct TreeInner {
     pub(crate) hosted: crate::source::hosted::HostedServices,
     pub(crate) semantics_revision: u64,
     pub(crate) announcements: Vec<String>,
-    pub(crate) child_scratch: Vec<Vec<(Key, NodeId)>>,
     pub(crate) format_buf: String,
     pub(crate) canvas_drawing: plico::drawing::Drawing,
     pub(crate) env: EnvStack,
@@ -380,6 +384,7 @@ impl TreeInner {
             deferred_placements: 0,
             placement_roots: HashSet::new(),
             placement_visits: 0,
+            live: Default::default(),
             presentation_motions: FxHashMap::default(),
             style_motions: FxHashMap::default(),
             animate_scroll: false,
@@ -396,6 +401,8 @@ impl TreeInner {
             overlay_layout_runs: 0,
             image_flights: Vec::new(),
             modal_openers: HashMap::new(),
+            shortcut_capture: None,
+            preview_anchors: Default::default(),
             popup_controls: HashMap::new(),
             menu_search: None,
             overflow_openers: HashMap::new(),
@@ -407,7 +414,6 @@ impl TreeInner {
             embedded_views: Default::default(),
             semantics_revision: 0,
             announcements: Vec::new(),
-            child_scratch: Vec::new(),
             format_buf: String::new(),
             canvas_drawing: Default::default(),
             env: EnvStack::default(),
@@ -474,6 +480,7 @@ impl TreeInner {
             widget: Some(widget),
             children: Vec::new(),
             duplicate_children: false,
+            hit_axis: Default::default(),
             origin: Point::ZERO,
             size: Size::ZERO,
             layout_hidden: false,
@@ -489,6 +496,11 @@ impl TreeInner {
     }
 
     pub(crate) fn apply_presentation(&mut self, id: NodeId, value: crate::Presentation) {
+        let composed = self.live.compose(id, value);
+        self.apply_composed_presentation(id, composed);
+    }
+
+    pub(crate) fn apply_composed_presentation(&mut self, id: NodeId, value: crate::Presentation) {
         let pod = self.pod_mut(id);
         if pod.presentation == value {
             return;
@@ -557,6 +569,7 @@ impl TreeInner {
         if let Some(pod) = self.pods[id.slot()].take() {
             self.measurements.remove(&id);
             self.removed += 1;
+            self.live.remove(id);
             self.presentation_motions.remove(&id);
             if pod.style_motion_active {
                 self.style_motions.remove(&id);
@@ -595,6 +608,14 @@ impl TreeInner {
             self.local_states.remove(id);
             self.accessibility.remove(id);
             self.hosted.nodes.retain(|&node| node != id);
+            if self
+                .shortcut_capture
+                .as_ref()
+                .is_some_and(|c| c.owner == id)
+            {
+                self.shortcut_capture = None;
+            }
+            self.preview_anchors.remove(&id);
             self.tooltips.remove(id);
             self.scoped_shortcuts.remove(&id);
             self.native_drags.remove(id);
@@ -989,7 +1010,7 @@ impl TreeInner {
                     .is_some_and(|pod| pod.parent == Some(id))
             })
             .chain(
-                pod.children
+                self.hit_candidates(pod, point)
                     .iter()
                     .rev()
                     .map(|(_, child)| child)
@@ -1163,7 +1184,7 @@ impl TreeInner {
             }
         }
         // Reverse paint order (top-most child wins).
-        for &(_, child) in pod.children.iter().rev() {
+        for &(_, child) in self.hit_candidates(pod, point).iter().rev() {
             if !promoted.contains(&child)
                 && let Some(hit) = self.hit_node(child, point, query)
             {
@@ -1512,7 +1533,7 @@ impl TreeInner {
             return EventResult::IGNORED;
         }
         let old = std::mem::replace(&mut self.hovered, hit);
-        let mut rebuild = false;
+        let mut rebuild = self.preview_owner(old) != self.preview_owner(hit);
         for (id, hovered) in [(old, false), (hit, true)] {
             if let Some(id) = id {
                 if let Some(widget) = self.pod_mut(id).widget.as_deref_mut() {
@@ -1536,7 +1557,15 @@ impl TreeInner {
             .map_or((DirtyFlags::empty(), false), |widget| {
                 (widget.focus_changed(focused), widget.rebuild_on_focus())
             });
-        if rebuild {
+        let stopped = !focused
+            && self
+                .shortcut_capture
+                .as_ref()
+                .is_some_and(|c| c.owner == id);
+        if stopped {
+            self.shortcut_capture = None;
+        }
+        if stopped || rebuild || self.preview_owner(Some(id)).is_some() {
             self.focus_rebuild_revision = self.focus_rebuild_revision.wrapping_add(1);
         }
         self.mark_dirty(id, dirty | DirtyFlags::PAINT);
@@ -1661,6 +1690,7 @@ pub struct Tree {
     pub(crate) inner: TreeInner,
     pub(crate) theme: Theme,
     requested_theme: Theme,
+    spatial_focus: bool,
     text_generation: Option<usize>,
     pub(crate) time: FrameTime,
     pub(crate) needs_rebuild: bool,
@@ -1679,6 +1709,7 @@ impl Tree {
             inner: TreeInner::new(),
             theme: Theme::light(),
             requested_theme: Theme::light(),
+            spatial_focus: false,
             text_generation: None,
             time: FrameTime {
                 now: Duration::ZERO,
@@ -1859,6 +1890,7 @@ impl Tree {
                 .inner
                 .presentation_motions
                 .keys()
+                .chain(self.inner.live.active.iter())
                 .chain(self.inner.style_motions.keys())
                 .copied()
                 .any(contains)
@@ -1923,8 +1955,7 @@ impl Tree {
         self.inner.rebuild_at = None;
         self.inner.local_states.begin_declaration();
         let root = self.inner.root;
-        let scratch = self.inner.child_scratch.pop().unwrap_or_default();
-        let mut ui = Ui::new(&mut self.inner, &self.theme, self.time, root, scratch);
+        let mut ui = Ui::new(&mut self.inner, &self.theme, self.time, root);
         build(&mut ui);
         ui.finish_parent();
         self.inner.layout_observers_pending = !self.inner.layout_observers.is_empty();
@@ -1958,6 +1989,7 @@ impl Tree {
         #[cfg(feature = "profiling")]
         let _guard = span.enter();
 
+        self.inner.sample_live(self.time.now);
         self.inner.sample_presentations(self.time.now);
         self.needs_paint |= self.inner.sample_styles(self.time.now, &self.theme);
         let fractional_layout = viewport.width.fract() != 0. || viewport.height.fract() != 0.;
@@ -2396,6 +2428,12 @@ impl Tree {
         }
         if matches!(event, UiEvent::Focus(false)) {
             self.cancel_caption_press();
+        }
+        if let UiEvent::Key(key) = event
+            && let Some(reply) = self.inner.capture_shortcut(key)
+        {
+            self.needs_rebuild = true;
+            return reply;
         }
         // The active IME client gets Escape before transient overlays.
         if matches!(event, UiEvent::Key(key) if key.phase == KeyPhase::Down && key.key == "Escape")
@@ -2934,6 +2972,13 @@ impl Tree {
                 }
                 if let Some(r) = self.run_context_shortcut(ev) {
                     return r;
+                }
+                if self.spatial_focus
+                    && ev.phase == KeyPhase::Down
+                    && ev.modifiers.is_empty()
+                    && let Some(reply) = self.spatial_arrow(ev.key.as_str(), event)
+                {
+                    return reply;
                 }
                 if let Some(reply) = self.dispatch_scroll_key(event) {
                     return reply;

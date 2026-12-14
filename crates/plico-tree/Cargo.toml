@@ -25,3 +25,7 @@ profiling = ["dep:tracing", "plico-renderer/profiling"]
 
 [dev-dependencies]
 parley.workspace = true
+
+[[example]]
+name = "bench_framecost"
+required-features = ["plico-text/system"]

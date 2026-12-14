@@ -459,6 +459,8 @@ pub struct InputAnchor {
     pub y: f64,
     pub height: f64,
     pub secret: bool,
+    pub otp: bool,
+    pub numeric: bool,
 }
 
 // wasm-bindgen expands the same input and frame bindings for each browser host.

@@ -50,6 +50,7 @@ pub mod input;
 mod inset_shadow;
 pub(crate) mod inspector;
 pub mod interaction;
+pub use interaction::{CodeResponse, OneTimeCodeInput, one_time_code_input};
 mod intrinsic_table;
 pub mod kit;
 pub mod liquid;
@@ -71,6 +72,12 @@ mod popup;
 mod range_slider;
 mod reveal;
 pub mod scroll;
+pub(crate) mod shortcut_recorder;
+pub use shortcut_recorder::{RecorderResponse, ShortcutRecorder, shortcut_recorder};
+mod preview_card;
+pub use preview_card::{PreviewCard, preview_card};
+mod scrub;
+pub use scrub::{ScrubArea, ScrubResponse, scrub_area};
 mod search;
 mod select;
 mod select_input;
@@ -109,7 +116,9 @@ pub use data::{
     RubyText, grid_view, link, outline_row, pagination, ruby_text, settings_row, settings_section,
 };
 pub use data_table::{DataTable, Outline, OutlineTable, data_table, outline, outline_table};
+mod date_range;
 pub use date_input::{DateInput, date_input};
+pub use date_range::{DateRange, DateRangeInput, RangeCalendar, date_range_input, range_calendar};
 pub use decimal_input::{DecimalInput, decimal_input};
 pub use disclosure::{
     Accordion, Disclosure, DisclosurePose, accordion, accordion_item, collapsible, disclosure_panel,

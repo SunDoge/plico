@@ -93,6 +93,8 @@ impl Editor {
                 Pin => 18,
                 Terminal => 0x80001,
                 Number => 0x3002,
+                OneTimeCode { numeric: true } => 2,
+                OneTimeCode { numeric: false } => 0x80001,
                 Phone => 3,
                 Url => 17,
                 Email => 33,

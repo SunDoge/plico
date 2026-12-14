@@ -32,6 +32,8 @@ export function bindTextInput(canvas, app, invoke) {
         element.value = "";
         client = anchor.client;
         element.type = anchor.secret ? "password" : "text";
+        element.autocomplete = anchor.otp ? "one-time-code" : "off";
+        element.inputMode = anchor.numeric ? "numeric" : "text";
       }
       const rect = canvasRect ?? canvas.getBoundingClientRect();
       element.style.left = (rect.left + anchor.x) + "px";
@@ -57,11 +59,22 @@ export function bindTextInput(canvas, app, invoke) {
   });
   element.addEventListener("beforeinput", e => {
     if (composing || e.isComposing || e.inputType.includes("Composition")) return;
+    // Autofill can arrive without beforeinput or with non-cancelable
+    // replacement text. Let input deliver that value exactly once.
+    if (element.autocomplete === "one-time-code" &&
+        (e.inputType === "insertReplacementText" || !e.cancelable)) return;
     e.preventDefault();
     if (e.inputType === "insertText" && e.data) invoke(() => app.text(performance.now(), e.data));
   });
-  element.addEventListener("input", () => {
-    if (!composing) element.value = "";
+  element.addEventListener("input", e => {
+    if (composing || e.isComposing) return;
+    const value = element.value;
+    element.value = "";
+    if (client !== undefined && value && element.autocomplete === "one-time-code" &&
+        !e.inputType?.includes("Composition")) {
+      const recipient = client;
+      invoke(() => app.composition(performance.now(), recipient, value, true));
+    }
   });
   element.addEventListener("blur", () => {
     if (composing) invoke(() => app.composition(performance.now(), client, "", true));

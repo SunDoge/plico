@@ -11,7 +11,29 @@ use taffy::{
 
 use crate::{BoxConstraints, DirtyFlags, LayoutCx, NodeId, Point, Size};
 
+// Rounding and placement only need these flags. Avoid materializing a
+// complete Taffy style again after measurement (including grid tracks).
+#[derive(Clone, Copy, PartialEq)]
+enum Flow {
+    Hidden,
+    Normal,
+    Positioned,
+}
+
+impl From<&Style> for Flow {
+    fn from(style: &Style) -> Self {
+        if style.display == Display::None {
+            Self::Hidden
+        } else if style.position.is_out_of_flow() {
+            Self::Positioned
+        } else {
+            Self::Normal
+        }
+    }
+}
+
 pub(crate) struct NodeLayout {
+    flow: Option<Flow>,
     cache: Cache,
     unrounded: Layout,
     rounded: Layout,
@@ -23,6 +45,7 @@ pub(crate) struct NodeLayout {
 impl Default for NodeLayout {
     fn default() -> Self {
         Self {
+            flow: None,
             cache: Cache::new(),
             unrounded: Layout::new(),
             rounded: Layout::new(),
@@ -35,6 +58,7 @@ impl Default for NodeLayout {
 
 impl NodeLayout {
     pub(crate) fn invalidate(&mut self) {
+        self.flow = None;
         self.cache.clear();
         self.hoisted.clear();
     }
@@ -165,6 +189,12 @@ impl WidgetLayout<'_, '_> {
         }
     }
 
+    fn flow(&self, id: taffy::NodeId) -> Flow {
+        self.state(id)
+            .and_then(|s| s.flow)
+            .unwrap_or_else(|| Flow::from(&self.style(id)))
+    }
+
     fn container(&self, id: NodeId) -> bool {
         let pod = self.cx.tree.pod(id);
         id == self.root
@@ -189,7 +219,8 @@ impl WidgetLayout<'_, '_> {
         let size = Size::new(layout.size.width, layout.size.height);
         let constraints = BoxConstraints::tight(size);
         let origin = Point::new(layout.location.x, layout.location.y);
-        if self.container(id) && self.style(layout_id).display != Display::None {
+        let flow = self.flow(layout_id);
+        if flow != Flow::Hidden && self.container(id) {
             let mut child_baselines = [None; 2];
             let count = self.child_count(layout_id);
             for index in 0..count {
@@ -210,7 +241,7 @@ impl WidgetLayout<'_, '_> {
         }
         self.cx.place_child(id, origin);
 
-        if !self.is_out_of_flow(layout_id)
+        if flow != Flow::Positioned
             && let Some(widget) = self.cx.tree.pod(id).widget.as_deref()
             && !widget.is_overlay()
         {
@@ -315,6 +346,7 @@ impl LayoutPartialTree for WidgetLayout<'_, '_> {
         }
         compute_cached_layout(self, id, inputs, |graph, id, inputs| {
             let style = graph.style(id);
+            graph.state_mut(id).flow = Some(Flow::from(&style));
             let mut output = match (style.display, graph.child_count(id) > 0) {
                 (Display::None, _) => return graph.hide(id),
                 (Display::Flex, true) => compute_flexbox_layout(graph, id, inputs),
@@ -461,8 +493,7 @@ impl RoundTree for WidgetLayout<'_, '_> {
     }
 
     fn is_out_of_flow(&self, id: taffy::NodeId) -> bool {
-        let style = self.style(id);
-        style.display != Display::None && style.position.is_out_of_flow()
+        self.flow(id) == Flow::Positioned
     }
 
     fn hoisted_child_count(&self, id: taffy::NodeId) -> usize {

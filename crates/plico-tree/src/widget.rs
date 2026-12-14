@@ -436,6 +436,28 @@ impl<'a> PaintCx<'a> {
         }
     }
 
+    pub(crate) fn paint_clipped_flow(&mut self, scene: &mut Scene) -> bool {
+        let Some(range) = self.tree.clipped_flow(self.node_id) else {
+            return false;
+        };
+        let count = self.tree.pod(self.node_id).children.len();
+        for index in (0..range.start).chain(range.end..count) {
+            let child = self.tree.pod(self.node_id).children[index].1;
+            // A skipped pending paint must not block a future style change
+            // (e.g. adding a shadow) from propagating to this parent.
+            let pod = self.tree.pod_mut(child);
+            if pod.dirty.contains(DirtyFlags::PAINT) {
+                pod.cached_scene = None;
+                pod.dirty.remove(DirtyFlags::PAINT);
+            }
+        }
+        for index in range {
+            let child = self.tree.pod(self.node_id).children[index].1;
+            self.paint_child(child, scene);
+        }
+        true
+    }
+
     /// Paint a child using the current widget's coordinate space.
     pub(crate) fn paint_child(&mut self, child: NodeId, scene: &mut Scene) {
         self.tree
@@ -454,7 +476,9 @@ impl<'a> PaintCx<'a> {
                 style.corner_smoothing,
             );
         }
-        self.paint_children(scene);
+        if !style.clip || !self.paint_clipped_flow(scene) {
+            self.paint_children(scene);
+        }
         if style.clip {
             scene.pop_layer();
         }

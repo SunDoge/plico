@@ -86,4 +86,9 @@ pub enum WidgetImePurpose {
     Time,
     /// Combined date and time entry.
     DateTime,
+    /// Offer an OS-suggested verification code when supported.
+    OneTimeCode {
+        /// Request a digit keypad when the code contains only digits.
+        numeric: bool,
+    },
 }

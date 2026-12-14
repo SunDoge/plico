@@ -190,3 +190,73 @@ fn reduced_motion_snaps_and_releases_the_placement_channel() {
     );
     assert!(!ui.frame_pending());
 }
+
+#[test]
+fn long_flows_preserve_edges_gaps_and_topmost_hits_after_motion() {
+    struct Flow {
+        horizontal: bool,
+        overlap: bool,
+        ids: Vec<plico_tree::NodeId>,
+    }
+    impl TreeView for Flow {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.ids.clear();
+            column().size_full().show(ui, |ui| {
+                for i in 0..40 {
+                    let along = i as f32 * 50.;
+                    let (x, y) = if self.horizontal {
+                        (along, 0.)
+                    } else {
+                        (0., along)
+                    };
+                    let shift = if self.overlap && i == 39 { -1. } else { 0. };
+                    row()
+                        .key(i)
+                        .absolute(x, y)
+                        .size(40., 40.)
+                        .translate(x * shift, y * shift)
+                        .show(ui, |ui| {
+                            self.ids
+                                .push(button("Hit").width_full().height_full().show_id(ui).0);
+                        });
+                }
+            });
+        }
+    }
+    for horizontal in [false, true] {
+        let size = if horizontal {
+            plico_tree::Size::new(2000., 100.)
+        } else {
+            plico_tree::Size::new(100., 2000.)
+        };
+        let mut ui = TreeTester::with_viewport(
+            Flow {
+                horizontal,
+                overlap: false,
+                ids: Vec::new(),
+            },
+            size,
+        );
+        let hit = |ui: &TreeTester<Flow>, along| {
+            let (x, y) = if horizontal {
+                (along, 20.)
+            } else {
+                (20., along)
+            };
+            ui.source.hit_test(plico_renderer::Point { x, y })
+        };
+        for i in [0, 1, 19, 39] {
+            let start = i as f64 * 50.;
+            assert_eq!(hit(&ui, start + 10.), Some(ui.view().ids[i]));
+            assert_eq!(hit(&ui, start + 40.), None);
+        }
+        ui.source.update(|v| v.overlap = true);
+        ui.frame();
+        assert_eq!(ui.source.tree.last_layout_runs(), 0);
+        assert_eq!(hit(&ui, 10.), Some(ui.view().ids[39]));
+        assert_eq!(hit(&ui, 1960.), None);
+    }
+}
+
+#[path = "presentation/live.rs"]
+mod live;

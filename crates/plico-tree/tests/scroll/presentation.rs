@@ -415,3 +415,132 @@ fn scroll_feedback_observes_the_first_layout_and_stays_local_to_the_watched_port
     assert_eq!(ui.view().reads.last(), Some(&(0., 280.)));
     assert!(!ui.frame_pending());
 }
+
+#[test]
+fn retained_scroll_blocks_match_fresh_paint_after_edits_and_motion() {
+    #[derive(Default, Clone)]
+    struct Rows {
+        active: usize,
+        shift: f32,
+        reverse: bool,
+    }
+
+    impl TreeView for Rows {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            scroll().size(240., 180.).show(ui, |ui| {
+                for slot in 0..320 {
+                    let i = if self.reverse { 319 - slot } else { slot };
+                    row()
+                        .key(i)
+                        .size(160., 20.)
+                        .translate(if i == 65 { self.shift } else { 0. }, 0.)
+                        .show(ui, |ui| {
+                            let color = if self.active == i {
+                                Color::Accent
+                            } else {
+                                Color::Panel
+                            };
+                            box_().size_full().background(color).show(ui);
+                        });
+                }
+            });
+        }
+    }
+
+    fn blocks(scene: &plico_renderer::Scene, out: &mut Vec<plico_renderer::Scene>) {
+        for command in &scene.commands {
+            if let plico_renderer::PaintCommand::Fragment { scene, .. } = command {
+                if scene.commands.len() == 64 {
+                    out.push(scene.clone());
+                } else {
+                    blocks(scene, out);
+                }
+            }
+        }
+    }
+
+    let mut ui = TreeTester::new(Rows::default());
+    let mut previous = Vec::new();
+    for (active, shift, reverse) in [
+        (63, 0., false),
+        (64, 0., false),
+        (64, 12., false),
+        (255, 12., false),
+        (255, 12., true),
+        (256, 12., true),
+        (1, 0., true),
+    ] {
+        ui.source.update(|rows| {
+            *rows = Rows {
+                active,
+                shift,
+                reverse,
+            }
+        });
+        ui.frame();
+        let fresh = TreeTester::new(ui.view().clone());
+        assert!(
+            ui.scene.flattened() == fresh.scene.flattened(),
+            "active={active} shift={shift} reverse={reverse}"
+        );
+        if !reverse && active <= 64 {
+            let mut current = Vec::new();
+            blocks(&ui.scene, &mut current);
+            assert_eq!(current.len(), 5);
+            if active == 64 {
+                // Moving row 65 only replaces block 1. Changing selection
+                // across the 63/64 boundary previously replaced blocks 0 and 1.
+                let shared: Vec<_> = current
+                    .iter()
+                    .zip(&previous)
+                    .map(|(a, b)| a.shares_commands_with(b))
+                    .collect();
+                assert_eq!(shared, [shift != 0., false, true, true, true]);
+            }
+            previous = current;
+        }
+    }
+    let mut fresh = TreeTester::new(ui.view().clone());
+    for port in [&mut ui, &mut fresh] {
+        let event = line_or_pixel_wheel(100., WheelDeltaMode::Pixel);
+        assert!(port.source.dispatch(&mut port.text, event).handled);
+        port.frame();
+        assert_eq!(vertical_offset(port), 100.);
+    }
+    assert!(ui.scene.flattened() == fresh.scene.flattened());
+}
+
+#[test]
+fn clipped_flow_paints_newly_exposed_rows_and_falls_back_for_overflow() {
+    #[derive(Clone)]
+    struct Clipped(bool);
+    impl TreeView for Clipped {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            scroll().size(240., 180.).show(ui, |ui| {
+                for i in 0..320 {
+                    row()
+                        .key(i)
+                        .clip(i != 222 || self.0)
+                        .size(160., 20.)
+                        .background(if i < 100 { Color::Panel } else { Color::Accent })
+                        .show(ui, |_| {});
+                }
+            });
+        }
+    }
+    let mut ui = TreeTester::new(Clipped(true));
+    ui.resize(240, 180);
+    ui.frame();
+    let first = ui.scene.flattened();
+    assert!(first.commands.len() < 60, "count {}", first.commands.len());
+    let event = line_or_pixel_wheel(3200., WheelDeltaMode::Pixel);
+    assert!(ui.source.dispatch(&mut ui.text, event).handled);
+    ui.frame();
+    assert_eq!(vertical_offset(&ui), 3200.);
+    let moved = ui.scene.flattened();
+    assert!(moved.commands.len() < 60 && moved.commands.len() > 10);
+    assert!(moved != first);
+    ui.source.update(|v| v.0 = false);
+    ui.frame();
+    assert!(ui.scene.flattened().commands.len() > 320);
+}

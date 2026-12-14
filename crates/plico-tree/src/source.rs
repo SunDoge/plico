@@ -885,6 +885,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             || self.theme_transition_active()
             || (self.clock.is_some()
                 && (self.tree.animation_requested()
+                    || !self.tree.inner.live.active.is_empty()
                     || !self.tree.inner.presentation_motions.is_empty()
                     || !self.tree.inner.style_motions.is_empty()
                     || self.tree.inner.wheel_motion_pending()

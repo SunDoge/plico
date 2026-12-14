@@ -235,3 +235,40 @@ fn sidebar_selection_follows_its_focus_scope_without_application_focus_state() {
     assert!(has_face(&ui, Color::ControlPressed));
     assert_eq!(ui.view().selected, "inbox");
 }
+
+struct SpatialGrid;
+impl TreeView for SpatialGrid {
+    #[component]
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().show(ui, |ui| {
+            row().show(ui, |ui| {
+                button("A").show(ui);
+                button("B").show(ui);
+            });
+            row().show(ui, |ui| {
+                button("C").show(ui);
+                button("D").show(ui);
+            });
+        });
+    }
+}
+
+#[test]
+fn spatial_focus_is_opt_in_and_follows_rows_without_wrapping() {
+    let mut ui = TreeTester::new(SpatialGrid);
+    ui.press_key("ArrowRight");
+    assert!(ui.source.focused().is_none());
+    ui.source.tree.set_spatial_focus(true);
+    for (arrow, label) in [
+        ("ArrowRight", "A"),
+        ("ArrowRight", "B"),
+        ("ArrowRight", "B"),
+        ("ArrowDown", "D"),
+        ("ArrowLeft", "C"),
+        ("ArrowUp", "A"),
+    ] {
+        ui.press_key(arrow);
+        let focused = ui.source.focused().unwrap();
+        assert_eq!(focused.raw(), node(&ui, SemanticRole::Button, label).id);
+    }
+}

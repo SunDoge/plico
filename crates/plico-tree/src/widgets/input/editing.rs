@@ -32,6 +32,15 @@ pub(super) enum DragSelection {
 
 impl TextInputWidget {
     pub(super) fn apply_edit(&mut self, edit: InputEdit) -> EventResult {
+        if let Some(code) = self.code {
+            match &edit {
+                InputEdit::Insert(text) | InputEdit::Type(text) => {
+                    return self.code_insert(code, text, false);
+                }
+                InputEdit::ReplaceAll(text) => return self.code_insert(code, text, true),
+                _ => {}
+            }
+        }
         self.preferred_x = None;
         let revision = self.buffer.value_revision();
         let was_composing = self.is_composing();
@@ -39,12 +48,16 @@ impl TextInputWidget {
         self.edit_result(revision, was_composing)
     }
 
-    fn edit_result(&mut self, previous_value_revision: u64, was_composing: bool) -> EventResult {
+    pub(super) fn edit_result(
+        &mut self,
+        previous_value_revision: u64,
+        was_composing: bool,
+    ) -> EventResult {
         let changed = self.buffer.value_revision() != previous_value_revision;
         self.pending_edit |= changed;
         EventResult {
             handled: true,
-            request_rebuild: changed || was_composing != self.is_composing(),
+            request_rebuild: self.code.is_some() || changed || was_composing != self.is_composing(),
             request_paint: true,
             consume_key_text: true,
             ..EventResult::IGNORED
@@ -61,6 +74,9 @@ impl TextInputWidget {
                 }
             }
             ImeEvent::Commit(text) => {
+                if let Some(code) = self.code {
+                    return self.code_insert(code, text, false);
+                }
                 let revision = self.buffer.value_revision();
                 let was_composing = self.is_composing();
                 self.buffer
@@ -95,6 +111,14 @@ impl TextInputWidget {
             }
         }
         let rect = cx.rect();
+        if let Some(code) = self.code {
+            let index = code.index((event.position.x - rect.x0) as f32, rect.width() as f32);
+            self.drag_selection = Some(DragSelection::Caret);
+            return self.apply_edit(InputEdit::Select(
+                index.min(self.buffer.with_value(str::len)),
+                !down || event.modifiers.shift(),
+            ));
+        }
         let hit = self
             .hit_layout
             .borrow()
@@ -209,6 +233,20 @@ impl TextInputWidget {
             };
         }
 
+        if let Some(code) = self.code
+            && mods.is_empty()
+            && matches!(key, "ArrowLeft" | "ArrowRight")
+        {
+            let (head, anchor) = self.buffer.selection_bytes();
+            let at = head.min(code.length - 1);
+            let next = match (head == anchor, key == "ArrowLeft") {
+                (false, true) => head.min(anchor),
+                (false, false) => head.max(anchor),
+                (true, true) => at.saturating_sub(1),
+                (true, false) => (at + 1).min(self.buffer.with_value(str::len)),
+            };
+            return self.apply_edit(InputEdit::Select(next, false));
+        }
         if event.matches_standard_shortcut(StandardShortcut::SelectAll) {
             return self.apply_edit(InputEdit::SelectAll);
         }

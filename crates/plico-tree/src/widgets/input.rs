@@ -12,6 +12,7 @@ use plico_renderer::{
 
 pub use plico::InputNavigation;
 
+pub(super) mod code;
 mod editing;
 mod menu;
 mod rendering;
@@ -38,6 +39,8 @@ pub struct TextInputResponse {
     pub focused: bool,
     pub enabled: bool,
     pub(super) pressed: bool,
+    pub(super) code_completed: bool,
+    pub(super) code_selection: (usize, usize),
 }
 
 impl TextInputResponse {
@@ -70,6 +73,9 @@ struct SuggestionPopup {
 }
 
 pub struct TextInputWidget {
+    code: Option<code::CodeOptions>,
+    code_completed: bool,
+    code_width: f32,
     pub label: String,
     pub value: String,
     pub placeholder: String,
@@ -106,6 +112,13 @@ pub struct TextInputWidget {
 
 impl TextInputWidget {
     fn caret_box(&self) -> Option<[f32; 4]> {
+        if let Some(code) = self.code {
+            let x = code.center(
+                self.buffer.selection_bytes().0.min(code.length - 1),
+                self.code_width,
+            );
+            return Some([x, 0., x + 1., 66.]);
+        }
         self.buffer.caret_box().or(self.password_caret.get())
     }
 
@@ -209,11 +222,15 @@ impl Widget for TextInputWidget {
         } else {
             220.
         };
-        self.style.resolve_size(constraints, default_w, default_h)
+        let size = self.style.resolve_size(constraints, default_w, default_h);
+        self.code_width = size.width;
+        size
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        self.paint_input(cx, scene);
+        if self.code.is_none() {
+            self.paint_input(cx, scene);
+        }
     }
 
     fn selected_text(&self) -> Option<String> {
@@ -244,6 +261,10 @@ impl Widget for TextInputWidget {
             marked_range_utf16: state.marked_range,
             purpose: if secret {
                 WidgetImePurpose::Password
+            } else if let Some(code) = self.code {
+                WidgetImePurpose::OneTimeCode {
+                    numeric: !code.letters,
+                }
             } else if self.numeric.is_some() {
                 WidgetImePurpose::Number
             } else {
@@ -386,6 +407,7 @@ impl Widget for TextInputWidget {
 /// Owned controlled text input builder.
 #[must_use = "call .show(ui) to render"]
 pub struct TextInput<'t> {
+    pub(super) code: Option<code::CodeOptions>,
     key: Option<Key>,
     label: Cow<'t, str>,
     value: InputValue<'t>,
@@ -608,6 +630,9 @@ impl WidgetSpec for TextInput<'_> {
         let cached_arc = Arc::from(value.as_str());
         (
             TextInputWidget {
+                code: self.code,
+                code_completed: false,
+                code_width: 0.,
                 label: self.label.into_owned(),
                 value,
                 placeholder: self.placeholder.into_owned(),
@@ -643,6 +668,7 @@ impl WidgetSpec for TextInput<'_> {
             },
             TextInputResponse {
                 enabled: !self.style.disabled,
+                code_selection: (usize::MAX, usize::MAX),
                 ..TextInputResponse::default()
             },
         )
@@ -655,6 +681,10 @@ impl WidgetSpec for TextInput<'_> {
             dirty |= DirtyFlags::PAINT;
         }
         widget.now = self.now;
+        if widget.code != self.code {
+            widget.code = self.code;
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS;
+        }
         widget.rebuild_on_focus = self.rebuild_on_focus;
         widget.localizer = self.localizer;
         widget.numeric = self.numeric;
@@ -767,6 +797,12 @@ impl WidgetSpec for TextInput<'_> {
             dirty,
             TextInputResponse {
                 changed,
+                code_completed: std::mem::take(&mut widget.code_completed),
+                code_selection: if widget.code.is_some() {
+                    widget.buffer.selection_bytes()
+                } else {
+                    (0, 0)
+                },
                 pressed,
                 submitted,
                 navigation,
@@ -795,6 +831,7 @@ pub fn password_input<'t>(label: impl Into<Cow<'t, str>>, buffer: &'t TextBuffer
 
 fn input<'t>(label: Cow<'t, str>, value: InputValue<'t>) -> TextInput<'t> {
     TextInput {
+        code: None,
         key: None,
         label,
         value,

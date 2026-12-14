@@ -571,3 +571,53 @@ fn an_anchor_relayout_keeps_the_cached_popover_at_the_same_position() {
     assert_eq!(tester.find("Details").unwrap().bounds, before);
     assert_eq!(tester.source.tree.overlay_layout_runs(), layouts);
 }
+
+#[test]
+fn preview_waits_then_allows_crossing_the_gap_and_dismissal() {
+    use plico_renderer::{Point, PointerEvent, PointerPhase, UiEvent};
+    use std::time::Duration;
+    struct Example;
+    impl TreeView for Example {
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().show(ui, |ui| {
+                let (id, _) = button("Trigger").size(100., 40.).show_id(ui);
+                preview_card("Details", id).show(ui, |ui| {
+                    text("Preview body").show(ui);
+                    button("Open").show(ui);
+                });
+            });
+        }
+    }
+    let mut t = TreeTester::with_viewport(Example, Size::new(640., 480.));
+    let hover = |t: &mut TreeTester<Example>, x, y| {
+        t.source.dispatch(
+            &mut t.text,
+            UiEvent::Pointer(PointerEvent {
+                phase: PointerPhase::Move,
+                position: Point { x, y },
+                button: None,
+                buttons: 0,
+                modifiers: Default::default(),
+                properties: Default::default(),
+            }),
+        );
+        t.frame();
+    };
+    hover(&mut t, 20., 20.);
+    t.advance(Duration::from_millis(599));
+    assert!(!t.has_text("Preview body"));
+    t.advance(Duration::from_millis(1));
+    assert!(t.has_text("Preview body"));
+    t.advance(Duration::from_millis(180));
+    let panel = t.text_bounds("Preview body").unwrap().center();
+    hover(&mut t, 20., 44.);
+    t.advance(Duration::from_millis(200));
+    hover(&mut t, panel.x, panel.y);
+    t.advance(Duration::from_millis(400));
+    assert!(t.has_text("Preview body"));
+    hover(&mut t, 620., 460.);
+    t.advance(Duration::from_millis(301));
+    t.advance(Duration::from_millis(180));
+    assert!(!t.has_text("Preview body"));
+}

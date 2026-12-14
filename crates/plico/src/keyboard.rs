@@ -1,4 +1,6 @@
 //! Renderer-independent keyboard events and application shortcuts.
+mod shortcut;
+pub use shortcut::InvalidAccelerator;
 bitflags::bitflags! {
     /// Keyboard modifiers active for an input event.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

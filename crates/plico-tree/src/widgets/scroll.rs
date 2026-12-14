@@ -21,6 +21,7 @@ use crate::{
 
 mod axis;
 mod bars;
+mod fragments;
 mod input;
 mod snap;
 mod sticky;
@@ -37,6 +38,7 @@ pub struct ScrollWidget {
     primary: AxisPosition,
     secondary: Option<AxisPosition>,
     headers: sticky::Headers,
+    fragments: fragments::RowFragments,
     pending_scroll: Option<ScrollRequest>,
     fit_content: bool,
     fit_cross: bool,
@@ -273,6 +275,7 @@ impl ScrollWidget {
         let mut shift = self.axis.shift(f64::from(
             self.logical_delta(self.primary.placed_offset - self.primary.offset),
         ));
+        self.fragments.reset();
         self.primary.placed_offset = self.primary.offset;
         let cross_axis = self.axis.other();
         if let Some(mut position) = self.secondary {
@@ -347,6 +350,7 @@ impl Widget for ScrollWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        self.fragments.reset();
         self.bars.timed = cx.tree.animate_scroll;
         let old_offsets = [
             self.primary.placed_offset,
@@ -578,7 +582,11 @@ impl Widget for ScrollWidget {
             CornerRadii::uniform(self.style.radius),
             self.style.corner_smoothing,
         );
-        self.headers.paint(cx, scene);
+        if self.headers.ids().is_empty() {
+            self.fragments.paint(cx, scene);
+        } else {
+            self.headers.paint(cx, scene);
+        }
 
         let alpha = if self.scrollable() && !self.style.disabled {
             self.bars.opacity(cx, self.drag.is_some())
@@ -913,6 +921,7 @@ impl WidgetSpec for Scroll {
                 primary: AxisPosition::default(),
                 secondary: self.both_axes.then(AxisPosition::default),
                 headers: Default::default(),
+                fragments: Default::default(),
                 pending_scroll: self.request,
                 fit_content: self.fit_content,
                 fit_cross: self.fit_cross,

@@ -178,7 +178,7 @@ pub(super) struct Native {
 // objc2 cannot validate via class_getInstanceMethod in debug builds.
 macro_rules! set_trait {
     ($editor:expr, $selector:ident, $ty:ty, $value:expr $(,)?) => {{
-        // SAFETY: these UIKit setters all take one scalar argument with the
+        // SAFETY: these UIKit setters take one scalar or object argument with the
         // indicated ABI and return void. Use normal ObjC forwarding here.
         unsafe {
             let send: unsafe extern "C-unwind" fn(&UITextView, objc2::runtime::Sel, $ty) =
@@ -290,6 +290,18 @@ impl Native {
             return;
         }
         use WidgetImePurpose::*;
+        // UITextContentType is an NSString pointer. Clear the hint when this
+        // shared native editor switches back to a regular input.
+        set_trait!(
+            &self.editor,
+            setTextContentType,
+            *const UITextContentType,
+            if matches!(state.purpose, OneTimeCode { .. }) {
+                UITextContentTypeOneTimeCode
+            } else {
+                std::ptr::null()
+            },
+        );
         set_trait!(
             &self.editor,
             setSecureTextEntry,
@@ -302,7 +314,7 @@ impl Native {
             isize,
             (match state.purpose {
                 Number => UIKeyboardType::NumbersAndPunctuation,
-                Pin => UIKeyboardType::NumberPad,
+                Pin | OneTimeCode { numeric: true } => UIKeyboardType::NumberPad,
                 Phone => UIKeyboardType::PhonePad,
                 Email => UIKeyboardType::EmailAddress,
                 Url => UIKeyboardType::URL,

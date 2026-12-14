@@ -109,31 +109,16 @@ impl<'a> DateInput<'a> {
         let value = locale.short_date(date);
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
-        let button = choice_trigger(self.label.as_ref(), metrics)
-            .aria_value(value.as_str())
-            .popup(SemanticPopup::Dialog, state.open)
-            .gap(spacing * 2.)
-            .width(self.width);
-        let button = if self.caption.is_none() {
-            button.min_width(spacing * 32.5)
-        } else {
-            button
-        };
-        let (anchor, response) = button.show_children_id(ui, |ui| {
-            if self.caption.is_none() && direction == Direction::Rtl {
-                calendar_icon(ui, spacing * 3.5);
-            }
-            text(self.caption.as_deref().unwrap_or(&value))
-                .grow(1.)
-                .ellipsis(true)
-                .semantic_hidden()
-                .show(ui);
-            if self.caption.is_none() && direction == Direction::Ltr {
-                calendar_icon(ui, spacing * 3.5);
-            }
-        });
-        let opened = response.clicked() && !state.open;
-        if response.clicked() {
+        let (anchor, clicked) = date_trigger(
+            ui,
+            &self.label,
+            &value,
+            self.caption.as_deref(),
+            self.width,
+            state.open,
+        );
+        let opened = clicked && !state.open;
+        if clicked {
             state.open = opened;
             if opened {
                 state.reset_calendar(date);
@@ -175,6 +160,43 @@ impl<'a> DateInput<'a> {
         }
         *self.date != date
     }
+}
+
+pub(super) fn date_trigger(
+    ui: &mut Ui<'_>,
+    label: &str,
+    value: &str,
+    caption: Option<&str>,
+    width: Length,
+    open: bool,
+) -> (crate::NodeId, bool) {
+    let direction = ui.env::<Direction>().copied().unwrap_or_default();
+    let metrics = ui.theme().metrics;
+    let spacing = f32::from(metrics.spacing);
+    let button = choice_trigger(label, metrics)
+        .aria_value(value)
+        .popup(SemanticPopup::Dialog, open)
+        .gap(spacing * 2.)
+        .width(width);
+    let button = if caption.is_none() {
+        button.min_width(spacing * 32.5)
+    } else {
+        button
+    };
+    let (anchor, response) = button.show_children_id(ui, |ui| {
+        if caption.is_none() && direction == Direction::Rtl {
+            calendar_icon(ui, spacing * 3.5);
+        }
+        text(caption.unwrap_or(value))
+            .grow(1.)
+            .ellipsis(true)
+            .semantic_hidden()
+            .show(ui);
+        if caption.is_none() && direction == Direction::Ltr {
+            calendar_icon(ui, spacing * 3.5);
+        }
+    });
+    (anchor, response.clicked())
 }
 
 fn calendar_icon(ui: &mut Ui<'_>, size: f32) {

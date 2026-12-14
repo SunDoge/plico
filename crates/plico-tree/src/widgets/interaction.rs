@@ -175,6 +175,8 @@ pub fn code_slots_sampled(
 
 #[derive(Clone, Copy)]
 struct SlotStyle {
+    group: Option<usize>,
+    selection: (usize, usize),
     height: f32,
     gap: f32,
     separator: f32,
@@ -184,6 +186,8 @@ struct SlotStyle {
 
 impl SlotStyle {
     const DEFAULT: Self = Self {
+        group: None,
+        selection: (0, 0),
         height: 66.,
         gap: 9.,
         separator: 7.,
@@ -223,84 +227,100 @@ fn render_code_slots(
         _ => theme.foreground,
     };
     let background = Color::Literal(mix_rgb(theme.surface, tint, strength));
-    row().width_full().gap(style.gap).show(ui, |ui| {
-        for slot in 0..length {
-            if length == 6 && slot == 3 {
+    let group = style.group.unwrap_or(if length == 6 { 3 } else { 0 });
+    row()
+        .direction(plico::Direction::Ltr)
+        .width_full()
+        .gap(style.gap)
+        .show(ui, |ui| {
+            for slot in 0..length {
+                if group != 0 && slot > 0 && slot.is_multiple_of(group) {
+                    column()
+                        .key(("separator", slot))
+                        .width(style.separator)
+                        .height(style.height)
+                        .clip(true)
+                        .align(Align::Center)
+                        .justify(Justify::Center)
+                        .show(ui, |ui| {
+                            text("–")
+                                .selectable(false)
+                                .semantic_hidden()
+                                .font_size(12.)
+                                .color(Color::Muted)
+                                .show(ui);
+                        });
+                }
+                let digit = digits.next();
+                let presence = if reduced {
+                    f32::from(digit.is_some())
+                } else if let Some(presence) = presence {
+                    presence.get(slot).copied().unwrap_or(1.).clamp(0., 1.)
+                } else {
+                    ui.animate_to_keyed(
+                        ("code slot", slot),
+                        f32::from(digit.is_some()),
+                        plico::Animation::SNAPPY,
+                    )
+                };
                 column()
-                    .width(style.separator)
+                    .key(slot)
+                    .width(0.)
+                    .grow(1.)
                     .height(style.height)
-                    .clip(true)
+                    .radius(style.radius)
                     .align(Align::Center)
                     .justify(Justify::Center)
+                    .background(if (style.selection.0..style.selection.1).contains(&slot) {
+                        Color::Selection
+                    } else if digit.is_some() {
+                        background
+                    } else {
+                        Color::Surface
+                    })
+                    .border(
+                        if active == Some(slot) { 1.7 } else { 0. },
+                        Color::Foreground,
+                    )
                     .show(ui, |ui| {
-                        text("–").font_size(12.).color(Color::Muted).show(ui);
+                        if let Some(digit) = digit {
+                            column()
+                                .translate(0., 7. * (1. - presence))
+                                .opacity(presence)
+                                .show(ui, |ui| {
+                                    let opacity = match feedback {
+                                        CodeFeedback::Accepted(progress) => {
+                                            let range =
+                                                if style.success.is_some() { 0.56 } else { 1. };
+                                            1. - (progress / range).clamp(0., 1.)
+                                        }
+                                        CodeFeedback::Checking(progress) => {
+                                            let center = 1.56 * progress.clamp(0., 1.) - 0.28;
+                                            let position = (slot as f32 + 0.5) / length as f32;
+                                            let distance = (position - center) / 0.28;
+                                            1. - 0.46 * (1. - distance * distance).max(0.).powi(2)
+                                        }
+                                        _ => 1.,
+                                    };
+                                    text(digit.to_string())
+                                        .selectable(false)
+                                        .semantic_hidden()
+                                        .font_size(28.)
+                                        .weight(570)
+                                        .color(tone)
+                                        .opacity(opacity)
+                                        .show(ui);
+                                });
+                        } else if active == Some(slot) {
+                            box_()
+                                .width(1.)
+                                .height(21.)
+                                .background(Color::Foreground)
+                                .show(ui);
+                        }
                     });
             }
-            let digit = digits.next();
-            let presence = if reduced {
-                f32::from(digit.is_some())
-            } else if let Some(presence) = presence {
-                presence.get(slot).copied().unwrap_or(1.).clamp(0., 1.)
-            } else {
-                ui.animate_to_keyed(
-                    ("code slot", slot),
-                    f32::from(digit.is_some()),
-                    plico::Animation::SNAPPY,
-                )
-            };
-            column()
-                .key(slot)
-                .width(0.)
-                .grow(1.)
-                .height(style.height)
-                .radius(style.radius)
-                .align(Align::Center)
-                .justify(Justify::Center)
-                .background(if digit.is_some() {
-                    background
-                } else {
-                    Color::Surface
-                })
-                .border(
-                    if active == Some(slot) { 1.7 } else { 0. },
-                    Color::Foreground,
-                )
-                .show(ui, |ui| {
-                    if let Some(digit) = digit {
-                        column()
-                            .translate(0., 7. * (1. - presence))
-                            .opacity(presence)
-                            .show(ui, |ui| {
-                                let opacity = match feedback {
-                                    CodeFeedback::Accepted(progress) => {
-                                        let range = if style.success.is_some() { 0.56 } else { 1. };
-                                        1. - (progress / range).clamp(0., 1.)
-                                    }
-                                    CodeFeedback::Checking(progress) => {
-                                        let center = 1.56 * progress.clamp(0., 1.) - 0.28;
-                                        let position = (slot as f32 + 0.5) / length as f32;
-                                        let distance = (position - center) / 0.28;
-                                        1. - 0.46 * (1. - distance * distance).max(0.).powi(2)
-                                    }
-                                    _ => 1.,
-                                };
-                                text(digit.to_string())
-                                    .font_size(28.)
-                                    .weight(570)
-                                    .color(tone)
-                                    .opacity(opacity)
-                                    .show(ui);
-                            });
-                    } else if active == Some(slot) {
-                        box_()
-                            .width(1.)
-                            .height(21.)
-                            .background(Color::Foreground)
-                            .show(ui);
-                    }
-                });
-        }
-    });
+        });
 }
 
 /// Three coordinated phases of a confirmation transition, normalized to 0–1.
@@ -331,6 +351,7 @@ pub fn code_result(
         separator: 7. * (1. - seam),
         radius: 14. - 14. * seam,
         success: Some(success_rgb),
+        ..SlotStyle::DEFAULT
     };
     column()
         .width_full()
@@ -415,33 +436,131 @@ pub fn numeric_code_with_feedback(
     length: usize,
     feedback: CodeFeedback,
 ) -> crate::widgets::TextInputResponse {
-    use crate::{Position, widgets::text_input};
-    column()
-        .width_full()
-        .height(66.)
-        .position(Position::Relative)
-        .show(ui, |ui| {
-            let caret = (!matches!(
-                feedback,
-                CodeFeedback::Checking(_) | CodeFeedback::Accepted(_)
-            ))
-            .then_some(value.chars().count());
-            code_slots_feedback(ui, value, length, feedback, caret);
-            // The slots are the visual surface. Keep the editor available for input,
-            // accessibility and IME with all of its drawing suppressed.
-            let response = text_input(label, value)
-                .absolute(0., 0.)
-                .size_full()
-                .opacity(0.)
-                .show(ui);
-            if response.changed() {
-                value.retain(|c| c.is_ascii_digit());
-                value.truncate(length);
-                ui.request_rebuild();
-            }
-            response
-        })
-        .inner
+    one_time_code_input(label, value)
+        .length(length)
+        .feedback(feedback)
+        .show(ui)
+        .input
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct CodeResponse {
+    pub input: super::TextInputResponse,
+    /// A user edit filled the final slot or replaced the whole code.
+    pub completed: bool,
+}
+
+#[must_use]
+pub struct OneTimeCodeInput<'a> {
+    label: &'a str,
+    value: &'a mut String,
+    options: super::input::code::CodeOptions,
+    feedback: CodeFeedback,
+    autofocus: bool,
+}
+
+pub fn one_time_code_input<'a>(label: &'a str, value: &'a mut String) -> OneTimeCodeInput<'a> {
+    OneTimeCodeInput {
+        label,
+        value,
+        options: super::input::code::CodeOptions {
+            length: 6,
+            letters: false,
+            group_size: None,
+        },
+        feedback: CodeFeedback::Normal,
+        autofocus: false,
+    }
+}
+
+impl OneTimeCodeInput<'_> {
+    pub fn length(mut self, length: usize) -> Self {
+        self.options.length = length.max(1);
+        self
+    }
+    /// Insert a separator after every group. Zero disables separators.
+    pub fn group_size(mut self, size: usize) -> Self {
+        self.options.group_size = Some(size);
+        self
+    }
+    pub fn alphanumeric(mut self, enabled: bool) -> Self {
+        self.options.letters = enabled;
+        self
+    }
+    pub fn autofocus(mut self, enabled: bool) -> Self {
+        self.autofocus = enabled;
+        self
+    }
+    pub fn feedback(mut self, feedback: CodeFeedback) -> Self {
+        self.feedback = feedback;
+        self
+    }
+    pub fn show(self, ui: &mut Ui<'_>) -> CodeResponse {
+        let options = self.options;
+        if self.value.len() > options.length
+            || !self
+                .value
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (options.letters && b.is_ascii_alphabetic()))
+        {
+            *self.value = options.filter(self.value);
+        }
+        column()
+            .width_full()
+            .height(SlotStyle::DEFAULT.height)
+            .position(crate::Position::Relative)
+            .show(ui, |ui| {
+                let label = if self.label.is_empty() {
+                    let unit = if options.letters {
+                        "character"
+                    } else {
+                        "digit"
+                    };
+                    std::borrow::Cow::Owned(format!("{}-{unit} code", options.length))
+                } else {
+                    std::borrow::Cow::Borrowed(self.label)
+                };
+                let mut editor = super::text_input(label, self.value)
+                    .absolute(0., 0.)
+                    .size_full()
+                    .rebuild_on_focus(true)
+                    .autofocus(self.autofocus);
+                editor.code = Some(options);
+                let input = editor.show(ui);
+                let (head, anchor) = input.code_selection;
+                let caret = (input.focused
+                    && head == anchor
+                    && !matches!(
+                        self.feedback,
+                        CodeFeedback::Checking(_) | CodeFeedback::Accepted(_)
+                    ))
+                .then_some(head.min(self.value.len()).min(options.length - 1));
+                let selection = if input.focused {
+                    (head.min(anchor), head.max(anchor))
+                } else {
+                    (0, 0)
+                };
+                let style = SlotStyle {
+                    group: Some(options.group()),
+                    selection,
+                    ..SlotStyle::DEFAULT
+                };
+                render_code_slots(
+                    ui,
+                    self.value,
+                    options.length,
+                    self.feedback,
+                    caret,
+                    style,
+                    None,
+                );
+                CodeResponse {
+                    completed: input.code_completed,
+                    input,
+                }
+            })
+            .inner
+    }
 }
 
 fn mix_rgb(from: u32, to: u32, amount: f32) -> u32 {

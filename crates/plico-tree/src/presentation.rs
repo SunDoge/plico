@@ -1,5 +1,10 @@
 //! Retained placement channels follow MyGO ui/pose.go at e577a4d7 (MIT).
 //! See licenses/MyGo-MIT.txt.
+mod live;
+pub(crate) use live::LiveBindings;
+pub(crate) use live::LiveEffects;
+pub use live::LivePose;
+
 use std::time::Duration;
 
 use kurbo::{Affine, Vec2};
@@ -150,7 +155,7 @@ impl TreeInner {
             self.apply_presentation(id, target);
             return;
         }
-        let current = self.pod(id).presentation;
+        let current = self.base_presentation(id);
         if current == target && !self.presentation_motions.contains_key(&id) {
             return;
         }
@@ -190,7 +195,7 @@ impl TreeInner {
         let mut motions = std::mem::take(&mut self.presentation_motions);
         motions.retain(|&id, motion| {
             let (value, moving) = motion.sample(now, reduced);
-            if !moving && self.pod(id).presentation == value {
+            if !moving && self.base_presentation(id) == value {
                 self.invalidate_text_phase(id, motion);
             }
             self.apply_presentation(id, value);

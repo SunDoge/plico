@@ -43,17 +43,13 @@ impl GalleryHost {
         focus(self: &mut Self, time: f64, focused: bool) -> Result<(), JsValue>;
     }
 
-    fn input_anchor(&self) -> Option<(u64, [f64; 4], bool)> {
+    fn input_anchor(&self) -> Option<(u64, [f64; 4], WidgetImePurpose)> {
         let state = match self {
             #[cfg(feature = "gallery")]
             Self::Full(host) => host.source.ime_state(),
             Self::Tree(host) => host.source.ime_state(),
         }?;
-        let secret = matches!(
-            state.purpose,
-            WidgetImePurpose::Password | WidgetImePurpose::Pin
-        );
-        Some((state.client_id, state.cursor_area, secret))
+        Some((state.client_id, state.cursor_area, state.purpose))
     }
 
     fn semantics(&self) -> Option<Arc<SemanticSnapshot>> {
@@ -123,13 +119,15 @@ impl Gallery {
         self.host.load_font(bytes);
     }
     pub fn input_anchor(&self) -> Option<InputAnchor> {
-        let (client, [x, y, _, bottom], secret) = self.host.input_anchor()?;
+        let (client, [x, y, _, bottom], purpose) = self.host.input_anchor()?;
         Some(InputAnchor {
             client,
             x,
             y,
             height: (bottom - y).max(1.),
-            secret,
+            secret: matches!(purpose, WidgetImePurpose::Password | WidgetImePurpose::Pin),
+            otp: matches!(purpose, WidgetImePurpose::OneTimeCode { .. }),
+            numeric: matches!(purpose, WidgetImePurpose::OneTimeCode { numeric: true }),
         })
     }
     pub fn composition(

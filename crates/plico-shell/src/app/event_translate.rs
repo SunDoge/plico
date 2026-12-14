@@ -489,7 +489,9 @@ pub(super) fn ime_hint_and_purpose(state: Option<&crate::ImeState>) -> (ImeHint,
         hint |= ImeHint::SPELLCHECK;
     }
     let purpose = match state.purpose {
-        plico_renderer::WidgetImePurpose::Normal => WinitImePurpose::Normal,
+        plico_renderer::WidgetImePurpose::OneTimeCode { numeric: false }
+        | plico_renderer::WidgetImePurpose::Normal => WinitImePurpose::Normal,
+        plico_renderer::WidgetImePurpose::OneTimeCode { numeric: true } => WinitImePurpose::Number,
         plico_renderer::WidgetImePurpose::Password => WinitImePurpose::Password,
         plico_renderer::WidgetImePurpose::Terminal => WinitImePurpose::Terminal,
         plico_renderer::WidgetImePurpose::Number => WinitImePurpose::Number,

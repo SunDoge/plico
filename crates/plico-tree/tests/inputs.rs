@@ -140,3 +140,74 @@ fn transparent_text_input_keeps_focus_and_ime_without_painting() {
         "expected only the viewport background, got {commands:?}"
     );
 }
+
+#[test]
+fn range_picker_commits_sorted_endpoints_and_discards_partial_selection() {
+    struct App(Option<DateRange>);
+    impl TreeView for App {
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            date_range_input(
+                "Dates",
+                &mut self.0,
+                plico::CalendarDate::new(2026, 1, 1).unwrap(),
+            )
+            .show(ui);
+        }
+    }
+    let mut t = TreeTester::with_viewport(App(None), Size::new(850., 540.));
+    t.click_button("Dates");
+    t.press_key("ArrowRight");
+    t.press_key("Enter");
+    assert_eq!(t.view().0, None);
+    t.press_key("ArrowLeft");
+    t.press_key("Enter");
+    let range = t.view().0.unwrap();
+    assert_eq!(range.start().day(), 1);
+    assert_eq!(range.end().day(), 2);
+    assert!(range.contains(range.end()));
+    t.click_button("Dates");
+    t.press_key("ArrowRight");
+    t.press_key("Enter");
+    t.press_key("Escape");
+    assert_eq!(t.view().0, Some(range));
+}
+
+#[test]
+fn shortcut_capture_consumes_reserved_keys_and_releases_on_tab() {
+    use plico::{KeyEvent, KeyPhase, Modifiers, Shortcut};
+    use plico_renderer::UiEvent;
+    #[derive(Default)]
+    struct App(Option<Shortcut>, bool);
+    impl TreeView for App {
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().show(ui, |ui| {
+                self.1 = shortcut_recorder("Bind", &mut self.0).show(ui).recording;
+                button("Next").show(ui);
+            });
+        }
+    }
+    let mut t = TreeTester::new(App::default());
+    t.click_button("Bind");
+    assert!(t.view().1);
+    t.press_key("k");
+    assert!(t.view().1);
+    let event = KeyEvent::logical(KeyPhase::Down, "f", Modifiers::CONTROL);
+    t.source.dispatch(&mut t.text, UiEvent::Key(event.clone()));
+    t.frame();
+    let s = t.view().0.unwrap();
+    assert!(s.matches(&event));
+    assert_eq!(s.accelerator().parse::<Shortcut>().unwrap(), s);
+    assert!("Ctrl+Ctrl+K".parse::<Shortcut>().is_err());
+    t.click_button("Bind");
+    t.press_key("Escape");
+    assert_eq!(t.view().0, Some(s));
+    assert!(!t.view().1);
+    t.click_button("Bind");
+    t.press_key("Delete");
+    assert_eq!(t.view().0, None);
+    t.click_button("Bind");
+    t.press_key("Tab");
+    assert!(!t.view().1);
+}

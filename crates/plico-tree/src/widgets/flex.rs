@@ -42,6 +42,14 @@ pub struct FlexWidget {
 }
 
 impl FlexWidget {
+    pub(crate) fn bounded_ink(&self) -> bool {
+        self.style.clip
+            && self.style.elevation.is_none()
+            && self.style.material.is_none()
+            && self.underline.is_none()
+            && !self.focusable()
+    }
+
     pub fn direction(&self) -> FlexDirection {
         self.direction
     }
@@ -233,6 +241,7 @@ pub struct Flex {
     text_color: Option<Color>,
     copy_provider: Option<crate::selection::CopyProvider>,
     tooltip: Option<String>,
+    live: Option<Box<crate::presentation::LiveEffects>>,
     context_focusable: Option<bool>,
     track_hover: bool,
     sticky_header: Option<f32>,
@@ -460,6 +469,21 @@ impl Flex {
         self
     }
 
+    /// Bind translation and scale tracks sampled by the host between declarations.
+    /// Retarget the application's Animated values and redeclare to replace the tracks.
+    /// Reduced motion snaps spatial tracks to their targets.
+    pub fn live_pose(mut self, pose: crate::LivePose) -> Self {
+        self.live.get_or_insert_with(Box::default).pose = pose;
+        self
+    }
+
+    /// Multiply group opacity by a host-sampled fade. This non-spatial track
+    /// continues under reduced motion. The value is clamped to 0..=1.
+    pub fn live_opacity(mut self, opacity: plico::Animated) -> Self {
+        self.live.get_or_insert_with(Box::default).opacity = opacity;
+        self
+    }
+
     /// Submit this container and build its children.
     pub fn show<R>(
         self,
@@ -470,48 +494,50 @@ impl Flex {
     }
 
     pub fn show_id<R>(
-        mut self,
+        self,
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> (crate::NodeId, InnerResponse<R>) {
-        let selectable = self.selectable;
-        let copy_provider = self.copy_provider.take();
-        let tooltip = self.tooltip.take();
-        let mut style = ui.label_style;
-        style.font_size = self.font_size.unwrap_or(style.font_size);
-        style.color = self.text_color.unwrap_or(style.color);
-        let (id, mut response, inner) =
-            ui.container(self, |ui| ui.with_label_style(style, children));
-        finish_flex(ui, id, &mut response, selectable, tooltip.as_deref());
-        if let Some(provider) = copy_provider {
-            ui.tree.text_selection.copy_providers.insert(id, provider);
-        } else if selectable {
-            ui.tree.text_selection.copy_providers.remove(&id);
-        }
-        (id, InnerResponse { inner, response })
+        self.mount_children(ui, None, children)
     }
 
     /// Animate translation, scale and group opacity between declarations.
     /// The first placement appears at its target. Subsequent frames sample the
     /// active presentation without redeclaring the view or laying out its children.
     pub fn show_animated<R>(
-        mut self,
+        self,
         ui: &mut Ui<'_>,
         animation: plico::Animation,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> InnerResponse<R> {
         animation.validate();
+        self.mount_children(ui, Some(animation), children).1
+    }
+
+    #[inline]
+    fn mount_children<R>(
+        mut self,
+        ui: &mut Ui<'_>,
+        animation: Option<plico::Animation>,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> (crate::NodeId, InnerResponse<R>) {
         let selectable = self.selectable;
         let copy_provider = self.copy_provider.take();
         let tooltip = self.tooltip.take();
+        let live = self.live.take();
         let target = self.presentation.with_opacity(self.style.opacity);
-        self.animated_placement = true;
+        self.animated_placement = animation.is_some();
         let mut style = ui.label_style;
         style.font_size = self.font_size.unwrap_or(style.font_size);
         style.color = self.text_color.unwrap_or(style.color);
         let (id, mut response) = ui.widget(self);
         let now = ui.now();
-        ui.tree.animate_presentation(id, target, animation, now);
+        if live.is_some() || ui.tree.live.is_bound(id) {
+            ui.tree.bind_live(id, live, now);
+        }
+        if let Some(animation) = animation {
+            ui.tree.animate_presentation(id, target, animation, now);
+        }
         let inner = ui.with_parent(id, |ui| ui.with_label_style(style, children));
         finish_flex(ui, id, &mut response, selectable, tooltip.as_deref());
         if let Some(provider) = copy_provider {
@@ -519,7 +545,7 @@ impl Flex {
         } else if selectable {
             ui.tree.text_selection.copy_providers.remove(&id);
         }
-        InnerResponse { inner, response }
+        (id, InnerResponse { inner, response })
     }
 }
 
@@ -760,6 +786,7 @@ pub fn column() -> Flex {
         text_color: None,
         copy_provider: None,
         tooltip: None,
+        live: None,
         context_focusable: None,
         track_hover: false,
         sticky_header: None,

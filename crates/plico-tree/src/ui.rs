@@ -49,9 +49,7 @@ impl<'t> Ui<'t> {
         theme: &'t Theme,
         time: FrameTime,
         parent: NodeId,
-        mut scratch: Vec<(Key, NodeId)>,
     ) -> Self {
-        scratch.clear();
         tree.visibility.begin(parent);
         tree.scoped_shortcuts.remove(&parent);
         tree.accessibility.remove(parent);
@@ -68,7 +66,7 @@ impl<'t> Ui<'t> {
             component: None,
             implicit_index: 0,
             cursor: 0,
-            new_children: scratch,
+            new_children: Vec::new(),
             fast_path,
         }
     }
@@ -427,7 +425,11 @@ impl<'t> Ui<'t> {
         let key = spec
             .explicit_key()
             .unwrap_or_else(|| self.next_implicit_key());
-        self.reconcile_spec(key, spec)
+        let mounted = self.reconcile_spec(key, spec);
+        if !self.tree.preview_anchors.is_empty() {
+            self.tree.preview_anchors.remove(&mounted.0);
+        }
+        mounted
     }
 
     /// Mount or update an open container [`WidgetSpec`] and declare its children.
@@ -799,8 +801,8 @@ impl<'t> Ui<'t> {
     ) -> Option<NodeId> {
         if self.fast_path {
             self.fast_path = false;
-            self.new_children.clear();
             let parent = self.tree.pod_mut(self.parent);
+            parent.hit_axis.set(Default::default());
             self.new_children.extend_from_slice(&parent.children[..idx]);
             parent.children.drain(..idx);
         }
@@ -884,15 +886,13 @@ impl<'t> Ui<'t> {
         self.tree.visibility.begin(child_id);
         self.tree.scoped_shortcuts.remove(&child_id);
         self.tree.accessibility.remove(child_id);
-        let mut scratch = self.tree.child_scratch.pop().unwrap_or_default();
-        scratch.clear();
         let fast_path = !std::mem::take(&mut self.tree.pod_mut(child_id).duplicate_children);
         ParentFrame {
             parent: std::mem::replace(&mut self.parent, child_id),
             component: self.component.take(),
             implicit_index: std::mem::take(&mut self.implicit_index),
             cursor: std::mem::replace(&mut self.cursor, 0),
-            new_children: std::mem::replace(&mut self.new_children, scratch),
+            new_children: std::mem::take(&mut self.new_children),
             fast_path: std::mem::replace(&mut self.fast_path, fast_path),
         }
     }
@@ -939,9 +939,7 @@ impl<'t> Ui<'t> {
         } else {
             let old_tail = {
                 let parent = self.tree.pod_mut(self.parent);
-                let tail = std::mem::take(&mut parent.children);
-                std::mem::swap(&mut parent.children, &mut self.new_children);
-                tail
+                std::mem::replace(&mut parent.children, std::mem::take(&mut self.new_children))
             };
             for (_, id) in old_tail {
                 self.tree.remove_subtree(id);
@@ -951,8 +949,6 @@ impl<'t> Ui<'t> {
                 crate::DirtyFlags::LAYOUT | crate::DirtyFlags::PAINT,
             );
         }
-        let buf = std::mem::take(&mut self.new_children);
-        self.tree.child_scratch.push(buf);
     }
 }
 
