@@ -1,8 +1,8 @@
 # Optional native text
 
-`plico-native` is a renderer/window-independent home for optional desktop capabilities.
-The first implemented capability is Linux text layout and rasterization via
-Pango + Cairo/FreeType, following MyGO's Linux architecture.
+[`plico-text`](../crates/plico-text) owns portable paragraph contracts and optional
+desktop text services. Its `system` feature selects Pango/Cairo on Linux, CoreText
+on macOS and DirectWrite on Windows. No GPU or window is needed for these services.
 
 ## Run
 
@@ -10,7 +10,7 @@ Linux needs `pkg-config`, Pango/Cairo development libraries and fonts. On Debian
 
 ```sh
 sudo apt-get install libpango1.0-dev fonts-noto-cjk fonts-noto-color-emoji
-cargo test -p plico-native --features linux-text
+cargo test -p plico-text --features linux-text
 cargo test --locked -p plico-wgpu --test renderer_gpu glyph_atlas::native_bitmaps_survive -- --ignored --test-threads=1
 ```
 
@@ -19,10 +19,18 @@ Pango and Parley screenshot example is reproducible at
 [the historical revision](https://github.com/SunDoge/plico/tree/7d578f9c) with
 `cargo run -p plico-native --features linux-text --example system_text`.
 
-## Contract
+## Desktop paragraph contract
+
+Use [TextSystem](../crates/plico-text/README.md) with the `system` feature for
+headless layout, metrics, hit testing, caret and selection rectangles. The
+desktop renderer shares this service with its painter. If the native engine
+is unavailable or rejects a request, the renderer can shape that paragraph
+with Parley. Advanced editing that needs positioned glyphs still uses Parley.
+
+## Linux bitmap contract
 
 ```rust,ignore
-use plico_native::text::{SystemText, TextRequest};
+use plico_text::text::{SystemText, TextRequest};
 
 // Create and use on one host thread. Send the returned Arc<TextBitmap> to the UI.
 let mut text = SystemText::new(16 * 1024 * 1024)?;
@@ -81,7 +89,7 @@ service/wgpu bridge are described below. The experimental macOS wgpu bridge is
 now connected, with runtime acceptance and several capabilities still pending. No GTK window or main loop is introduced. `linux-text` is off
 by default and target-gated; default builds, WASM and ESP-IDF do not link Pango/Cairo.
 
-See [source and license notes](../crates/plico-native/SOURCES.md) for the local
+See [source and license notes](../crates/plico-text/SOURCES.md) for the local
 MyGO and WGPUI references. Other useful future platform services include desktop
 appearance/font settings, application activation, native menus and credential
 storage; those are not implemented by this change.
@@ -153,7 +161,7 @@ Use 1.5 or 2 for the other runs. On Xvfb, wait for the window to become visible
 and explicitly focus it before synthesizing keyboard input; merely finding its
 title can precede mapping and give a false input failure.
 
-`plico-native/windows-text` exposes `plico_native::windows_text::{Context, Request,
+`plico-text/windows-text` exposes `plico_text::windows_text::{Context, Request,
 Paragraph}` on Windows. It currently provides an isolated DirectWrite factory,
 user-locale system-font layout, logical metrics/line baselines, UTF-8 caret and
 hit-test APIs, and bidi-aware selection rectangles. Requests have one installed
@@ -180,7 +188,7 @@ and the platform-independent Unicode index tests running on Linux. The native
 API tests compile but have **not run on Windows**. Run them on Windows with:
 
 ```sh
-cargo test --locked -p plico-native --no-default-features --features windows-text --lib
+cargo test --locked -p plico-text --no-default-features --features windows-text --lib
 ```
 
 Before renderer adoption, verify actual Windows fonts,
@@ -275,7 +283,7 @@ integer translations reuse images. Layout and raster caches each have a
 includes its retained paragraph). These are separate budgets and exclude COM
 allocations, externally retained entries and the shared GPU image cache. No
 memory/performance claim follows from these limits alone. On Windows, run the
-bridge tests with `cargo test -p plico-wgpu --lib windows_paragraph::tests`.
+bridge tests with `cargo test -p plico-text --features windows-text --lib windows_paragraph::tests`.
 
 Each raster entry retains color-independent raw coverage and only its latest
 corrected RGBA tint. Changing base text color reuses native coverage rather than
@@ -403,14 +411,14 @@ A future provider must resolve that policy per font run where necessary.
 Portable Rust tests cover the upstream gamma ratios, known colored outputs,
 monotonicity, endpoints, opacity, valid premultiplication and invalid inputs. The
 optional standalone C++ oracle at
-`crates/plico-native/tests/assets/directwrite-correction-reference.cpp` uses the
+`crates/plico-text/tests/assets/directwrite-correction-reference.cpp` uses the
 original pinned C++/HLSL functions with small portable vector wrappers. Its sample
 outputs agree with the Rust port within 1/255. Cargo/CI does not compile C++ or
 fetch upstream sources; the numeric assertions are checked in. Regenerate them
 manually from the repository root with:
 
 ```sh
-c++ -std=c++17 -O2 crates/plico-native/tests/assets/directwrite-correction-reference.cpp -o /tmp/dwrite-reference
+c++ -std=c++17 -O2 crates/plico-text/tests/assets/directwrite-correction-reference.cpp -o /tmp/dwrite-reference
 /tmp/dwrite-reference
 ```
 
@@ -420,7 +428,7 @@ Windows-only colorization and COM tests cross-compile but have not run here.
 
 ### CoreText single-line foundation (macOS)
 
-`plico-native/macos-text` now exposes an experimental retained `macos_text::Line`.
+`plico-text/macos-text` now exposes an experimental retained `macos_text::Line`.
 It selects a UI font (or named CoreText font), shapes one immutable line,
 and reads typographic width/ascent/descent/leading and glyph count from that same
 native result. The base font family is observable; CoreText may select fallback
@@ -443,10 +451,10 @@ native feature does not yet enable macOS wgpu window/capture text.
 
 ```sh
 # On macOS: execute native font/geometry tests.
-cargo test --locked -p plico-native --no-default-features --features macos-text --lib
+cargo test --locked -p plico-text --no-default-features --features macos-text --lib
 # Cross-check both supported macOS architectures without linking/running:
-cargo check --locked -p plico-native --no-default-features --features macos-text --tests --target aarch64-apple-darwin
-cargo check --locked -p plico-native --no-default-features --features macos-text --tests --target x86_64-apple-darwin
+cargo check --locked -p plico-text --no-default-features --features macos-text --tests --target aarch64-apple-darwin
+cargo check --locked -p plico-text --no-default-features --features macos-text --tests --target x86_64-apple-darwin
 ```
 
 Both architecture cross-checks and Apple Silicon Clippy passed locally. On Linux,
@@ -636,7 +644,7 @@ provider/window bridge still require runtime acceptance.
 
 #### Experimental macOS wgpu bridge
 
-`plico-wgpu/system-text` on macOS now installs a `coretext-wgpu` paragraph engine
+`plico-wgpu/system-text` on macOS now installs a `coretext` paragraph engine
 through `Renderer::configure_text` / `WgpuWindow::configure_text`. Measurement,
 caret/selection geometry and raster images use retained native paragraph lines.
 The shared capture/preview path can select this provider too; it has not been
@@ -679,7 +687,7 @@ Native cache/geometry tests and an ignored GPU pixel/damage/trim regression
 cross-compile. Run on macOS with:
 
 ```sh
-cargo test --locked -p plico-native --no-default-features --features macos-text --lib
+cargo test --locked -p plico-text --no-default-features --features macos-text --lib
 cargo test --locked -p plico-wgpu --features window macos_paragraph -- --include-ignored
 ```
 

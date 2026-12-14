@@ -26,6 +26,7 @@ edition = "2024"
 name = "Plico"
 path = {json.dumps(str(EXAMPLES / "ios_counter.rs"))}
 [dependencies]
+plico-renderer = {{ path = {json.dumps(str(ROOT / "crates/plico-renderer"))} }}
 plico-ios = {{ path = {json.dumps(str(EXAMPLES.parent))} }}
 plico-tree = {{ path = {json.dumps(str(ROOT / "crates/plico-tree"))} }}
 [profile.dev]

@@ -12,3 +12,16 @@ plico-tree.workspace = true
 plico-renderer.workspace = true
 plico-wgpu = { path = "../plico-wgpu", default-features = false, features = ["window"] }
 winit.workspace = true
+raw-window-handle = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSObject", "NSArray", "NSRange", "NSNotification"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = [
+    "std", "objc2-core-foundation", "UIAccessibility", "UIAccessibilityConstants",
+    "UIAccessibilityContainer", "UIAccessibilityElement", "UIResponder", "UIView",
+    "UIGeometry", "UIGestureRecognizer", "UIPanGestureRecognizer", "UIScreenEdgePanGestureRecognizer",
+    "UIFeedbackGenerator", "UIImpactFeedbackGenerator", "UISelectionFeedbackGenerator",
+    "UINotificationFeedbackGenerator", "UIPasteboard", "UIScrollView", "UITextInput",
+    "UIKeyboardLayoutGuide", "UITrackingLayoutGuide", "UILayoutGuide", "UIWindow",
+    "UITextInputTraits", "UITextView",
+] }

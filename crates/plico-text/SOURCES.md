@@ -84,3 +84,17 @@ immutable baseline attribute dictionaries in `macos_text/fonts.rs`. Plico stores
 one lazy dictionary per bounded cached face; tracking and rich spans are applied
 only to newly owned attributed strings. No independent unbounded attribute map
 or mutable attributed string is shared.
+
+CoreText bitmap windows (`src/native_raster_window.rs`, `src/macos_paragraph.rs`)
+reference MyGO `internal/text/coretext_darwin.go` and its glyph-cache/draw-time
+clipping separation at `ee3d4bd9bd741f197de231b9fd9b002e9db55577` (MIT).
+Plico retains native line rasters: small lines use full ink and large lines use
+bounded stable viewport windows with a sampling halo. This is newly written
+Rust, not a port of MyGO's glyph atlas. The existing MyGO MIT notice applies.
+
+CoreText family resolution is memoized independently of paragraph text/width,
+following the primary/style font and attribute reuse principle in MyGO
+`internal/text/coretext_darwin.go` (`ee3d4bd9bd741f197de231b9fd9b002e9db55577`,
+MIT). Plico uses a bounded 128-entry LRU, skips availability shaping for known
+system/private families, and invalidates choices with its own font/cache lifecycle.
+No MyGO family lookup or runtime source is linked; the existing MIT notice applies.

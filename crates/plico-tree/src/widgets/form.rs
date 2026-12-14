@@ -6,8 +6,7 @@ use std::sync::Arc;
 use kurbo::Affine;
 use plico_renderer::{
     PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, TextContext, UiEvent,
-    style::TextAlign,
-    text::{brush_for_color, layout_text_styled, single_line_text_metrics},
+    text::brush_for_color,
 };
 
 use crate::{
@@ -99,20 +98,19 @@ pub struct FieldWidget {
 }
 
 impl FieldWidget {
-    fn label_layout(&self, text: &mut TextContext, theme: &Theme) -> Arc<parley::Layout<[u8; 4]>> {
+    fn label_layout(
+        &self,
+        text: &mut TextContext,
+        theme: &Theme,
+    ) -> plico_renderer::text::ShapedParagraph {
         let rgba = brush_for_color(resolve_color(theme, Color::Muted));
-        layout_text_styled(
-            text,
+        text.layout_label(
             self.cached_arc.clone(),
             self.font_size,
             500.,
-            false,
-            None,
-            TextAlign::Start,
             rgba,
-            Arc::from([]),
             None,
-            None,
+            false,
         )
     }
 }
@@ -157,17 +155,12 @@ impl Widget for FieldWidget {
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let theme = *cx.theme();
         let layout = self.label_layout(cx.text(), &theme);
-        let glyph_scene = cx.text().glyph_scene(&layout);
         let rect = cx.rect();
         let label_col = f64::from(self.aligned_label_width.max(self.intrinsic_label_width));
         // Right-align label within the shared label column (matching MyGO Form!)
         let x = rect.x0 + (label_col - f64::from(layout.width())).max(0.);
-        let y_off = single_line_text_metrics(&layout, self.first_line_height)
-            .map_or(0., |m| f64::from(m.line_box[1]));
-        scene.append_cached_scene(
-            (*glyph_scene).clone(),
-            Affine::translate((x, rect.y0 + y_off)),
-        );
+        let y_off = layout.center_offset(self.first_line_height);
+        layout.draw(cx.text(), scene, Affine::translate((x, rect.y0 + y_off)));
         cx.paint_children(scene);
     }
 

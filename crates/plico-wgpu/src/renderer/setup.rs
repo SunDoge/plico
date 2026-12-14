@@ -205,7 +205,7 @@ impl Renderer {
                 feature = "system-text",
                 any(target_os = "linux", target_os = "macos", target_os = "windows")
             ))]
-            native_paragraphs: None,
+            paragraphs: None,
             #[cfg(all(target_arch = "wasm32", feature = "web"))]
             web_paragraphs: None,
             prepared_cache: crate::scene::PreparedCache::default(),

@@ -3,9 +3,26 @@ use plico_tree::prelude::*;
 
 #[cfg(target_os = "ios")]
 #[derive(Default)]
-struct Counter(u32);
+struct Counter {
+    count: u32,
+    name: String,
+    effects: plico_renderer::platform::EffectQueue,
+}
 #[cfg(target_os = "ios")]
 impl TreeView for Counter {
+    fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
+        self.effects.pop()
+    }
+
+    fn on_unhandled_key(&mut self, key: &plico_renderer::KeyEvent, _: std::time::Duration) -> bool {
+        if key.phase == plico_renderer::KeyPhase::Down && key.key == "BrowserBack" {
+            self.name.clear();
+            true
+        } else {
+            false
+        }
+    }
+
     #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column()
@@ -14,8 +31,24 @@ impl TreeView for Counter {
             .justify(Justify::Center)
             .gap(20.)
             .show(ui, |ui| {
-                text("Plico").font_size(32.).show(ui);
-                fmt!("Count  {}", self.0).font_size(24.).show(ui);
+                column()
+                    .absolute(0., 64.)
+                    .width_full()
+                    .align(Align::Center)
+                    .show(ui, |ui| {
+                        text_input("Name", &mut self.name)
+                            .placeholder("Name")
+                            .width(220.)
+                            .show(ui);
+                    });
+                text(if self.name.is_empty() {
+                    "Plico"
+                } else {
+                    self.name.as_str()
+                })
+                .font_size(32.)
+                .show(ui);
+                fmt!("Count  {}", self.count).font_size(24.).show(ui);
                 if button("Increment")
                     .primary()
                     .width(220.)
@@ -23,10 +56,14 @@ impl TreeView for Counter {
                     .show(ui)
                     .clicked()
                 {
-                    self.0 += 1;
+                    self.count += 1;
+                    self.effects
+                        .push(plico_renderer::platform::EffectPayload::Haptic {
+                            feedback: plico_renderer::platform::effect::HapticFeedback::Selection,
+                        });
                 }
                 if button("Reset").width(220.).height(48.).show(ui).clicked() {
-                    self.0 = 0;
+                    self.count = 0;
                 }
             });
     }

@@ -18,13 +18,13 @@ use clipboard::Clipboard;
 use layout::{Shaped, padding, shape};
 use parley::{Affinity, Cursor};
 use plico::{FrameTime, Theme};
-use plico_renderer::paragraph::ParagraphHeights;
 use plico_renderer::platform::EffectQueue;
 use plico_renderer::{
     MultiClickSettings, PaintContext, Point, SemanticRole, TextContext, UiEvent, Widget,
     WidgetAccessibility, WidgetChanges, WidgetEventResult, WidgetGeometry, WidgetImeState,
     WidgetRasterImage,
 };
+use plico_text::ParagraphHeights;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap},

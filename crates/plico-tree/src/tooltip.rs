@@ -10,9 +10,7 @@ use kurbo::{Affine, Rect, Vec2};
 use peniko::Fill;
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, TextContext, UiEvent,
-    corner_shape::corner_shape,
-    style::{CornerRadii, TextAlign},
-    text::{brush_for_color, layout_text_styled},
+    corner_shape::corner_shape, style::CornerRadii, text::brush_for_color,
 };
 
 use crate::{
@@ -450,18 +448,13 @@ impl Tooltips {
             self.bounds = None;
             return;
         }
-        let layout = layout_text_styled(
-            text,
+        let layout = text.layout_label(
             tip.message.clone(),
             f32::from(theme.metrics.font_size.saturating_sub(1)),
             400.,
-            false,
-            None,
-            TextAlign::Start,
             brush_for_color(resolve_color(theme, Color::Surface)),
-            Arc::from([]),
-            None,
             Some(width as f32),
+            false,
         );
         let w = f64::from(layout.width().ceil()).min(width) + 2. * pad_x;
         let h = (f64::from(layout.height().ceil()) + 2. * pad_y).min(max_h - 2. * unit);
@@ -485,9 +478,9 @@ impl Tooltips {
             &shape,
         );
         scene.push_clip_layer(transform, &shape);
-        let glyphs = text.glyph_scene(&layout);
-        scene.append_cached_scene(
-            (*glyphs).clone(),
+        layout.draw(
+            text,
+            scene,
             transform * Affine::translate((x + pad_x, y + pad_y)),
         );
         scene.pop_layer();

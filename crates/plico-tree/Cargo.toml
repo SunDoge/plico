@@ -5,9 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+plico-text.workspace = true
 bitflags.workspace = true
 kurbo.workspace = true
-parley.workspace = true
 peniko.workspace = true
 plico = { workspace = true, features = ["taffy"] }
 plico-macros = { path = "../plico-macros" }
@@ -22,3 +22,6 @@ web-time = "1.1"
 
 [features]
 profiling = ["dep:tracing", "plico-renderer/profiling"]
+
+[dev-dependencies]
+parley.workspace = true

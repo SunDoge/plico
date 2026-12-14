@@ -214,11 +214,11 @@ cargo plico icons check --output crates/plico-example-icons/src/lib.rs
 
 ## Optional native text
 
-Implemented in `plico-native` behind Linux `linux-text`: Pango/Cairo layout and rasterization, system font listing, metrics, bitmap caching and GPU comparison tests. See [native text](native-text.md). The experimental wgpu host now uses native ordinary text and single-line editing geometry. Desktop font settings and CoreText are not implemented. Optional `windows-text`
-now provides a DirectWrite layout/editing service with cross-compiled tests;
-raw grayscale glyph-run masks now cross-compile as well. CPU coverage correction/colorization now follows the MIT-licensed Microsoft
-Terminal algorithm with portable reference tests. wgpu integration, color glyphs
-and Windows runtime validation remain pending.
+[`plico-text`](../crates/plico-text) provides shared paragraph and editing geometry
+contracts. Its standalone `TextSystem` shares native layout and raster caches
+without requiring a window or GPU. Desktop wgpu hosts use Pango/Cairo, CoreText or DirectWrite with
+`system-text`. The renderer retains its portable Parley path. See
+[native text](native-text.md) and [vertical text](native-vertical-text.md).
 
 ## Widget input capabilities
 

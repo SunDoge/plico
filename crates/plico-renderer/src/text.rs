@@ -24,6 +24,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::style::TextAlign;
 use peniko::Color;
 
+mod shaped;
+pub use shaped::ShapedParagraph;
 mod glyph_windows;
 mod run_key;
 use glyph_windows::{GlyphWindows, InkMeasure};
@@ -59,24 +61,7 @@ pub fn brush_for_color(color: Color) -> [u8; 4] {
     color.to_rgba8().to_u8_array()
 }
 
-#[derive(Clone, Debug, PartialEq)]
-/// Styled UTF-8 byte range layered over a text node's base style.
-pub struct TextRun {
-    /// UTF-8 byte range in the owning text string.
-    pub range: std::ops::Range<usize>,
-    /// Font size in logical pixels.
-    pub font_size: f32,
-    /// Numeric CSS font weight.
-    pub font_weight: f32,
-    /// Whether this range uses an italic face or synthetic skew.
-    pub font_italic: bool,
-    /// Line height and whether it is relative to font size.
-    pub line_height: Option<(f32, bool)>,
-    /// Draw the font's strikethrough decoration.
-    pub strikethrough: bool,
-    /// RGBA text brush.
-    pub color: [u8; 4],
-}
+pub use plico_text::{FontAsset, TextRun};
 
 /// Convert declared styled spans into runs for the shared text shaper.
 pub fn runs_for_spans<'a>(
@@ -145,43 +130,6 @@ struct TextLayoutKey {
     tabular_nums: bool,
 }
 
-/// Shared application font data registered once per text context.
-/// Clones retain the same font identity and backing storage.
-#[derive(Clone, Debug)]
-pub struct FontAsset {
-    data: parley::fontique::Blob<u8>,
-    family: Option<Arc<str>>,
-}
-impl FontAsset {
-    /// Original font bytes, shared with the registered collection.
-    pub fn bytes(&self) -> &[u8] {
-        self.data.as_ref()
-    }
-    /// Optional private family alias.
-    pub fn family(&self) -> Option<&str> {
-        self.family.as_deref()
-    }
-    /// Own an in-memory TTF/OTF file.
-    pub fn new(bytes: Vec<u8>) -> Self {
-        Self {
-            data: bytes.into(),
-            family: None,
-        }
-    }
-    /// Reference an embedded font without copying its bytes.
-    pub fn from_static(bytes: &'static [u8]) -> Self {
-        Self {
-            data: parley::fontique::Blob::new(Arc::new(bytes)),
-            family: None,
-        }
-    }
-    /// Register under a private family alias, leaving the original font untouched.
-    pub fn with_family(mut self, family: impl Into<Arc<str>>) -> Self {
-        self.family = Some(family.into());
-        self
-    }
-}
-
 fn next_cache_generation() -> usize {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
     NEXT.try_update(
@@ -203,7 +151,7 @@ pub struct TextContext {
     paragraph_revision: u64,
     cache_generation: usize,
     /// Font discovery and fallback database shared by layouts.
-    pub font_cx: FontContext,
+    pub font_cx: std::cell::LazyCell<FontContext>,
     /// Scratch state used by Parley while constructing layouts.
     pub layout_cx: LayoutContext,
     loaded_fonts: std::collections::HashSet<(u64, Option<Arc<str>>)>,
@@ -296,17 +244,13 @@ impl Default for TextContext {
 }
 
 impl TextContext {
-    /// Use the system fonts discovered on the first text context on this thread.
-    pub fn new() -> Self {
+    fn discover_fonts() -> FontContext {
         // Fontique clones share the discovered system database. Keep the template
         // unmodified so custom families and fallback overrides stay per context.
         thread_local! {
             static SYSTEM_FONTS: FontContext = FontContext::new();
         }
-        Self::with_font_context(SYSTEM_FONTS.with(Clone::clone))
-    }
-
-    fn with_font_context(font_cx: FontContext) -> Self {
+        let font_cx = SYSTEM_FONTS.with(Clone::clone);
         // Parley prunes SourceCache as new layouts are built. The secondary
         // weak cache reuses a Blob still owned by older layouts instead of
         // reloading the same font file under a fresh identity after pruning.
@@ -316,6 +260,11 @@ impl TextContext {
             font_cx.source_cache.make_shared();
             font_cx
         };
+        font_cx
+    }
+
+    /// Discover portable fonts only when an application font or Parley layout needs them.
+    pub fn new() -> Self {
         Self {
             #[cfg(feature = "profiling")]
             profile: {
@@ -332,7 +281,7 @@ impl TextContext {
             default_font_family: None,
             paragraph_revision: 0,
             cache_generation: next_cache_generation(),
-            font_cx,
+            font_cx: std::cell::LazyCell::new(Self::discover_fonts),
             layout_cx: LayoutContext::new(),
             loaded_fonts: Default::default(),
             tabular_nums: false,
@@ -381,13 +330,21 @@ impl TextContext {
         self.native = Some(engine);
         self.paragraph_revision = self.paragraph_revision.wrapping_add(1);
     }
+    /// Detach a previous native service when its replacement could not start.
+    pub fn use_portable_paragraphs(&mut self) {
+        if self.native.take().is_some() {
+            self.clear_caches();
+            self.paragraph_revision = self.paragraph_revision.wrapping_add(1);
+        }
+    }
+
     /// Declare ordinary text with the current font collection's identity.
     pub fn paragraph_request(
         &self,
         paint: &crate::style::Paint,
         width: Option<f32>,
     ) -> Option<crate::paragraph::ParagraphRequest> {
-        let mut request = crate::paragraph::ParagraphRequest::from_paint(paint, width)?;
+        let mut request = crate::paragraph::request_from_paint(paint, width)?;
         request.font_revision = self.paragraph_revision;
         if paint.font_family.is_none()
             && let Some(family) = &self.default_font_family
@@ -402,10 +359,10 @@ impl TextContext {
     }
     /// Select the same paragraph backend for measurement, hit testing and paint.
     pub fn uses_native_paragraph(&self, paint: &crate::style::Paint) -> bool {
-        // Host paragraph rasterizers do not yet expose tabular figures or span decorations.
-        self.has_native_paragraphs()
-            && !paint.tabular_nums
-            && !paint.text_runs.iter().any(|run| run.strikethrough)
+        self.native.as_ref().is_some_and(|engine| {
+            (!paint.tabular_nums || engine.supports_tabular_nums())
+                && (paint.text_runs.is_empty() || engine.supports_rich_text())
+        })
     }
     /// Whether the native provider also supplies caret geometry for editors.
     pub fn has_native_editing(&self) -> bool {
@@ -438,7 +395,7 @@ impl TextContext {
         match self.native.as_mut()?.layout(request) {
             Ok(paragraph) => Some(paragraph),
             Err(error) => {
-                tracing::warn!(%error,"native paragraph layout failed; host must handle fallback paint");
+                tracing::warn!(%error,"native layout rejected; using portable text");
                 self.native_error = Some(error.to_string());
                 None
             }
@@ -474,14 +431,14 @@ impl TextContext {
     /// Register an application font once. Returns true when new fonts were added.
     /// Reusing the same asset is cheap and preserves all shaped-layout caches.
     pub fn register_font(&mut self, asset: &FontAsset) -> bool {
-        let key = (asset.data.id(), asset.family.clone());
+        let key = (asset.blob().id(), asset.family().map(Arc::from));
         if self.loaded_fonts.contains(&key) {
             return false;
         }
         let registered = self.font_cx.collection.register_fonts(
-            asset.data.clone(),
+            asset.blob().clone(),
             Some(parley::fontique::FontInfoOverride {
-                family_name: asset.family.as_deref(),
+                family_name: asset.family(),
                 ..Default::default()
             }),
         );

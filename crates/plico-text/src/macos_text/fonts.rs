@@ -6,6 +6,28 @@ use std::{cell::RefCell, collections::HashMap};
 
 const MAX_FONTS: usize = 256;
 
+fn tabular_face(font: &CTFont) -> CFRetained<CTFont> {
+    use objc2_core_foundation::CFArray;
+    use objc2_core_text::{
+        kCTFontFeatureSettingsAttribute, kCTFontOpenTypeFeatureTag, kCTFontOpenTypeFeatureValue,
+    };
+    // SAFETY: the feature array retains its dictionary. The null matrix preserves
+    // the selected font transform and zero size keeps its original size.
+    unsafe {
+        let feature = CFDictionary::<CFString, CFType>::from_slices(
+            &[kCTFontOpenTypeFeatureTag, kCTFontOpenTypeFeatureValue],
+            &[&CFString::from_str("tnum"), &CFNumber::new_i32(1)],
+        );
+        let features = CFArray::<CFType>::from_objects(&[feature.as_ref()]);
+        let attributes = CFDictionary::<CFString, CFType>::from_slices(
+            &[kCTFontFeatureSettingsAttribute],
+            &[&features],
+        );
+        let descriptor = CTFontDescriptor::with_attributes(attributes.as_ref());
+        font.copy_with_attributes(0., std::ptr::null(), Some(&descriptor))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 enum WeightKey {
     Regular,
@@ -14,6 +36,7 @@ enum WeightKey {
 }
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 struct FaceKey {
+    tabular_nums: bool,
     size: u64,
     style: Option<(WeightKey, bool)>,
 }
@@ -21,6 +44,7 @@ impl FaceKey {
     fn new(request: &Request<'_>) -> Self {
         Self {
             size: request.size.to_bits(),
+            tabular_nums: request.tabular_nums,
             style: request.style.map(|style| {
                 let weight = match style.weight {
                     FontWeight::Regular => WeightKey::Regular,
@@ -93,6 +117,11 @@ impl Fonts {
             }
         } else {
             create(request)?
+        };
+        let font = if request.tabular_nums {
+            tabular_face(&font)
+        } else {
+            font
         };
         // Keep hot UI faces while continuous font-size animations cycle through
         // sampled sizes. Only a miss scans this small bounded cache; hits borrow

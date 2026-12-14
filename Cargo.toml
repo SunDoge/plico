@@ -58,6 +58,8 @@ winit = "=0.31.0-beta.4"
 
 plico = { path = "crates/plico" }
 plico-tree = { path = "crates/plico-tree" }
+plico-cache = { path = "crates/plico-cache" }
+plico-text = { path = "crates/plico-text" }
 plico-example-icons = { path = "crates/plico-example-icons" }
 plico-renderer = { path = "crates/plico-renderer" }
 plico-shell = { path = "crates/plico-shell", default-features = false }

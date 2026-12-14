@@ -9,7 +9,7 @@ use crate::target_fixture::texture_2d;
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{Color as PaintColor, Fill};
 use plico_renderer::{
-    FrameSource, PaintCommand, Scene, TextContext, paragraph::ParagraphRequest, style::Paint,
+    FrameSource, PaintCommand, Scene, TextContext, paragraph::request_from_paint, style::Paint,
 };
 use plico_wgpu::{Error, Renderer};
 use std::sync::Arc;
@@ -225,7 +225,7 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
     let mut bad = Scene::new();
     bad.commands.push(PaintCommand::PopLayer);
     assert!(renderer.prepare_scene(&bad, [320, 180]).is_err());
-    let plain = ParagraphRequest::from_paint(
+    let plain = request_from_paint(
         &Paint {
             text: Some("tintable".into()),
             ..Default::default()
@@ -242,7 +242,7 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
         "a tint change reshaped native text"
     );
     let request = Arc::new(
-        ParagraphRequest::from_paint(
+        request_from_paint(
             &Paint {
                 text: Some("unsupported\nparagraph ellipsis".into()),
                 text_max_lines: 1,
@@ -492,7 +492,7 @@ fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
             );
         }
         clip_rect(&mut scene, [4.25, 3., 220. - frame as f64, 110.]);
-        let request = ParagraphRequest::from_paint(
+        let request = request_from_paint(
             &Paint {
                 text: Some(format!("Hello 世界 {}", frame / 3).into()),
                 ..Default::default()

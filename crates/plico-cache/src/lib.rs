@@ -2,20 +2,20 @@
 use lru::LruCache;
 use std::{hash::Hash, num::NonZeroUsize};
 
-pub(crate) struct ByteLru<K, V> {
+pub struct ByteLru<K, V> {
     entries: LruCache<K, (V, usize)>,
     bytes: usize,
 }
 
 impl<K: Hash + Eq, V> ByteLru<K, V> {
-    pub(crate) fn new(capacity: usize) -> Self {
+    pub fn new(capacity: usize) -> Self {
         Self {
             entries: LruCache::new(NonZeroUsize::new(capacity).unwrap()),
             bytes: 0,
         }
     }
 
-    pub(crate) fn sparse(capacity: usize) -> Self {
+    pub fn sparse(capacity: usize) -> Self {
         Self {
             entries: LruCache::sparse(NonZeroUsize::new(capacity).unwrap()),
             bytes: 0,
@@ -23,23 +23,15 @@ impl<K: Hash + Eq, V> ByteLru<K, V> {
     }
 
     #[inline]
-    pub(crate) fn get(&mut self, key: &K) -> Option<&V> {
+    pub fn get(&mut self, key: &K) -> Option<&V> {
         self.entries.get(key).map(|(value, _)| value)
     }
 
-    pub(crate) fn stats(&self) -> (usize, usize) {
+    pub fn stats(&self) -> (usize, usize) {
         (self.entries.len(), self.bytes)
     }
 
-    #[cfg(any(
-        test,
-        all(
-            feature = "system-text",
-            any(target_os = "linux", target_os = "macos", target_os = "windows")
-        ),
-        all(feature = "web", target_arch = "wasm32"),
-    ))]
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.entries.clear();
         self.bytes = 0;
     }
@@ -47,9 +39,12 @@ impl<K: Hash + Eq, V> ByteLru<K, V> {
     /// Make room before inserting. An oversized entry drains the cache but is
     /// not retained. Returns the number of displaced or replaced entries.
     #[inline]
-    pub(crate) fn put(&mut self, key: K, value: V, bytes: usize, limit: usize) -> u64 {
+    pub fn put(&mut self, key: K, value: V, bytes: usize, limit: usize) -> u64 {
         let mut evicted = 0;
-        while self.bytes + bytes > limit || self.entries.len() == self.entries.cap().get() {
+        while bytes > limit
+            || self.bytes > limit - bytes
+            || self.entries.len() == self.entries.cap().get()
+        {
             let Some((_, (_, old_bytes))) = self.entries.pop_lru() else {
                 break;
             };
@@ -67,15 +62,8 @@ impl<K: Hash + Eq, V> ByteLru<K, V> {
     }
 
     /// Replace matching keys before checking bytes to preserve other entries.
-    #[cfg(any(
-        test,
-        all(
-            feature = "system-text",
-            any(target_os = "macos", target_os = "windows")
-        )
-    ))]
     #[inline]
-    pub(crate) fn push(&mut self, key: K, value: V, bytes: usize, limit: usize) {
+    pub fn push(&mut self, key: K, value: V, bytes: usize, limit: usize) {
         if bytes > limit {
             return;
         }

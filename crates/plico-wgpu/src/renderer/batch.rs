@@ -345,7 +345,7 @@ impl Renderer {
             let result = if matches!(
                 result,
                 Err(Error::Text {
-                    source: plico_native::text::Error::AtlasFull
+                    source: plico_text::text::Error::AtlasFull
                 })
             ) {
                 self.atlas

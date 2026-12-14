@@ -63,13 +63,6 @@ adaptation, Linux leaves swapchain extent/configuration unchanged and releases
 only reconstructible offscreen/derived resources. No GTK frame-clock internals
 or private struct offsets are copied. See `docs/linux-mygo.md`.
 
-CoreText bitmap windows (`src/native_raster_window.rs`, `src/macos_paragraph.rs`)
-reference MyGO `internal/text/coretext_darwin.go` and its glyph-cache/draw-time
-clipping separation at `ee3d4bd9bd741f197de231b9fd9b002e9db55577` (MIT).
-Plico retains native line rasters: small lines use full ink and large lines use
-bounded stable viewport windows with a sampling halo. This is newly written
-Rust, not a port of MyGO's glyph atlas. The existing MyGO MIT notice applies.
-
 `src/window.rs` defers surface extent configuration until a real frame, following
 MyGO `internal/gpu/metal/metal.go::render` / `fit` at
 `ee3d4bd9bd741f197de231b9fd9b002e9db55577` (MIT). Desired/native/configured
@@ -77,13 +70,6 @@ extents remain distinct, so queued resize notifications cannot restore idle
 buffers prematurely. The Rust host retains wgpu's surface ownership and its
 own one-shot maintenance, including allocation attempts without a successful
 presentation; this does not port MyGO's asynchronous drawable presenter.
-
-CoreText family resolution is memoized independently of paragraph text/width,
-following the primary/style font and attribute reuse principle in MyGO
-`internal/text/coretext_darwin.go` (`ee3d4bd9bd741f197de231b9fd9b002e9db55577`,
-MIT). Plico uses a bounded 128-entry LRU, skips availability shaping for known
-system/private families, and invalidates choices with its own font/cache lifecycle.
-No MyGO family lookup or runtime source is linked; the existing MIT notice applies.
 
 The single-slot background surface acquisition worker in `src/surface_acquire.rs`
 and its macOS window integration reference MyGO

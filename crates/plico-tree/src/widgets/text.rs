@@ -10,10 +10,11 @@ use peniko::Fill;
 use plico::{InlineLink, InlineLinkActivation};
 use plico_renderer::{
     PointerButton, PointerPhase, Scene, UiEvent,
-    paragraph::{ParagraphLayout, ParagraphRequest},
-    style::{Paint, TextAlign},
-    text::{TextRun, brush_for_color, layout_text_styled_overflow, runs_for_spans},
+    paragraph::ParagraphLayout,
+    style::TextAlign,
+    text::{TextRun, brush_for_color, runs_for_spans},
 };
+use plico_text::ParagraphRequest;
 
 use crate::{
     key::Key,
@@ -42,6 +43,7 @@ pub struct TextWidget {
     line_height: Option<f32>,
     font_family: Option<Arc<str>>,
     pub weight: u16,
+    tabular_nums: bool,
     pub color: Color,
     pub grow: f32,
     pub opacity: f32,
@@ -208,62 +210,28 @@ impl TextWidget {
         )
     }
 
-    fn native_request(
+    fn request(
         &self,
         text: &plico_renderer::TextContext,
-        content: &Arc<str>,
-        color: peniko::Color,
-        runs: &Arc<[TextRun]>,
-    ) -> Option<Arc<ParagraphRequest>> {
-        // Browsers without visual caret geometry keep the portable text path.
-        // Keep one-line overflow semantics for explicit newlines, which native
-        // providers don't all support together with a single-line ellipsis.
-        if !text.has_native_editing() || (self.ellipsis && content.contains('\n')) {
-            return None;
-        }
-        let paint = Paint {
-            text: Some(content.clone()),
-            text_color: color,
-            font_family: self.font_family.clone(),
-            font_size: self.font_size,
-            line_height: self.line_height.map(|height| (height, false)),
-            font_weight: f32::from(self.weight),
-            wrap_text: self.wrap,
-            text_align: self.text_align,
-            text_runs: runs.clone(),
-            text_ellipsis: self.ellipsis,
-            text_max_lines: u32::from(self.ellipsis),
-            ..Paint::default()
-        };
-        if !text.uses_native_paragraph(&paint) {
-            return None;
-        }
-        text.paragraph_request(&paint, self.last_max_width)
-            .map(Arc::new)
-    }
-
-    fn parley_layout(
-        &self,
-        text: &mut plico_renderer::TextContext,
         content: Arc<str>,
         color: peniko::Color,
         runs: Arc<[TextRun]>,
-    ) -> Arc<parley::Layout<[u8; 4]>> {
-        layout_text_styled_overflow(
-            text,
-            content,
-            self.font_size,
-            f32::from(self.weight),
-            false,
-            0.,
-            self.line_height.map(|height| (height, false)),
-            self.text_align,
-            brush_for_color(color),
-            runs,
-            self.font_family.as_ref(),
-            self.last_max_width,
-            self.ellipsis,
-        )
+    ) -> ParagraphRequest {
+        let mut request = text.text_request(content, self.font_size);
+        request.color = brush_for_color(color);
+        request.tabular_nums = self.tabular_nums;
+        if let Some(family) = &self.font_family {
+            request.family = family.clone();
+        }
+        request.font_weight = f32::from(self.weight);
+        request.line_height = self.line_height.map(|height| (height, false));
+        request.align = self.text_align;
+        request.runs = runs;
+        request.ellipsis = self.ellipsis;
+        request.max_lines = usize::from(self.ellipsis);
+        request.wrap = self.wrap && !self.ellipsis;
+        request.width = self.last_max_width;
+        request
     }
 
     fn ensure_arc(&mut self) -> Arc<str> {
@@ -316,13 +284,8 @@ impl Widget for TextWidget {
         let color = resolve_color(cx.theme(), self.color);
         let runs = self.resolve_spans(cx.theme(), 1.);
         let text = cx.text();
-        let layout = self
-            .native_request(text, &content, color, &runs)
-            .and_then(|request| text.native_paragraph(request))
-            .map_or_else(
-                || ParagraphLayout::Parley(self.parley_layout(text, content, color, runs)),
-                ParagraphLayout::Native,
-            );
+        let request = self.request(text, content, color, runs);
+        let layout = text.shape_paragraph(request).into_layout();
         let [width, height] = layout.size();
         let size = Size::new(width.ceil(), height.ceil());
         if let Some(links) = &mut self.links {
@@ -397,17 +360,14 @@ impl Widget for TextWidget {
         let hint = crate::tree::hint_glyphs_at_scale(world_scale);
         let transform = Affine::translate((origin.x, origin.y));
         let text = cx.text();
-        if matches!(self.selection_layout, Some(ParagraphLayout::Native(_)))
-            && let Some(mut request) = self.native_request(text, &content, color, &runs)
-        {
-            if !hint {
-                Arc::make_mut(&mut request).raster_unhinted = true;
-            }
-            scene.draw_paragraph(request, transform);
+        let mut request = self.request(text, content, color, runs);
+        request.raster_unhinted = !hint;
+        if let Some(ParagraphLayout::Native(layout)) = &self.selection_layout {
+            scene.draw_strikethroughs(&request, layout.as_ref(), transform);
+            scene.draw_paragraph(Arc::new(request), transform);
         } else {
-            let layout = self.parley_layout(text, content, color, runs);
-            let glyph_scene = text.glyph_scene_with_hinting(&layout, hint);
-            scene.append_cached_scene((*glyph_scene).clone(), transform);
+            text.portable_paragraph(request)
+                .draw_with_hinting(text, scene, transform, hint);
         }
         if self.links.is_some() {
             cx.paint_children(scene);
@@ -486,6 +446,12 @@ macro_rules! impl_text_style_methods {
             self
         }
 
+        /// Request equal-width digits for counters, clocks and aligned values.
+        pub fn tabular_nums(mut self, enabled: bool) -> Self {
+            self.tabular_nums = enabled;
+            self
+        }
+
         pub fn weight(mut self, weight: u16) -> Self {
             self.weight = weight;
             self
@@ -528,6 +494,7 @@ pub struct Text<'t> {
     line_height: Option<f32>,
     font_family: Option<Arc<str>>,
     weight: u16,
+    tabular_nums: bool,
     color: Option<Color>,
     grow: f32,
     opacity: f32,
@@ -675,6 +642,7 @@ impl WidgetSpec for Text<'_> {
                 line_height: self.line_height,
                 font_family: self.font_family,
                 weight: self.weight,
+                tabular_nums: self.tabular_nums,
                 color: self.color.unwrap_or(Color::Foreground),
                 grow: self.grow,
                 opacity: self.opacity,
@@ -722,13 +690,15 @@ impl WidgetSpec for Text<'_> {
             widget.highlights = self.highlights.into();
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.line_height != self.line_height
+        if widget.tabular_nums != self.tabular_nums
+            || widget.line_height != self.line_height
             || widget.ellipsis != self.ellipsis
             || widget.wrap != self.wrap
             || widget.text_align != self.text_align
             || widget.font_family != self.font_family
         {
             widget.font_family = self.font_family;
+            widget.tabular_nums = self.tabular_nums;
             widget.line_height = self.line_height;
             widget.ellipsis = self.ellipsis;
             widget.wrap = self.wrap;
@@ -779,6 +749,7 @@ pub struct FormattedText<'a> {
     font_size: Option<f32>,
     font_family: Option<Arc<str>>,
     weight: u16,
+    tabular_nums: bool,
     color: Option<Color>,
     grow: f32,
     opacity: f32,
@@ -801,6 +772,7 @@ impl<'a> FormattedText<'a> {
             line_height: None,
             font_family: self.font_family,
             weight: self.weight,
+            tabular_nums: self.tabular_nums,
             color: Some(self.color.unwrap_or(ui.label_style.color)),
             grow: self.grow,
             opacity: self.opacity,
@@ -834,6 +806,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         line_height: None,
         font_family: None,
         weight: 400,
+        tabular_nums: false,
         color: None,
         grow: 0.,
         opacity: 1.,
@@ -860,6 +833,7 @@ pub fn text_fmt(args: std::fmt::Arguments<'_>) -> FormattedText<'_> {
         font_size: None,
         font_family: None,
         weight: 400,
+        tabular_nums: false,
         color: None,
         grow: 0.,
         opacity: 1.,

@@ -9,7 +9,7 @@ use crate::scene_fixture::{clip_rect, fill_rect};
 use kurbo::{Affine, Circle};
 use peniko::Color as PaintColor;
 use plico_renderer::{
-    FrameSource, PaintCommand, Scene, TextContext, paragraph::ParagraphRequest, style::Paint,
+    FrameSource, PaintCommand, Scene, TextContext, paragraph::request_from_paint, style::Paint,
 };
 use plico_wgpu::Renderer;
 use std::sync::Arc;
@@ -26,7 +26,7 @@ fn static_paragraph_reuses_preparation_when_its_clip_changes() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = configured_text(&mut renderer, 1.);
     let request = Arc::new(
-        ParagraphRequest::from_paint(
+        request_from_paint(
             &Paint {
                 text: Some("Clipped label".into()),
                 font_size: 20.,
@@ -68,7 +68,7 @@ fn native_text_respects_nonrectangular_clip_without_whole_layout_rasterization()
     let text = configured_text(&mut renderer, 1.);
     let mut scene = Scene::new();
     scene.push_clip_layer(Affine::IDENTITY, &Circle::new((32., 32.), 16.));
-    let request = ParagraphRequest::from_paint(
+    let request = request_from_paint(
         &Paint {
             text: Some("WWWWWWWW".into()),
             font_size: 24.,
@@ -367,7 +367,7 @@ fn rich_paragraph_colors_typography_and_damage_share_native_geometry() {
         font_size: 20.,
         ..Paint::default()
     };
-    let mut request = ParagraphRequest::from_paint(&paint, None).unwrap();
+    let mut request = request_from_paint(&paint, None).unwrap();
     request.color = [0, 0, 0, 255];
     request.runs = vec![
         TextRun {
@@ -541,7 +541,7 @@ fn clipped_native_lines_keep_full_layout_pixels_and_damage_when_limit_changes() 
         text: Some("First paragraph with wrapping words 日本語.\n\nSecond paragraph with more content and 中文文字.\nThird paragraph.".into()),
         font_size: 18., ..Paint::default()
     };
-    let base = ParagraphRequest::from_paint(&paint, Some(130.)).unwrap();
+    let base = request_from_paint(&paint, Some(130.)).unwrap();
     for scale in [1., 1.25, 2.] {
         let mut text = configured_text(&mut renderer, scale);
         let size = [(240. * scale) as u32, (260. * scale) as u32];
@@ -595,7 +595,7 @@ fn clipped_native_lines_keep_full_layout_pixels_and_damage_when_limit_changes() 
 fn fractional_text_damage_matches_full_replay_at_phase_and_clip_boundaries() {
     let (mut partial, mut full) = renderer_pair();
     let request = Arc::new(
-        ParagraphRequest::from_paint(
+        request_from_paint(
             &Paint {
                 text: Some("Sss 中文 日本語".into()),
                 font_size: 15.,

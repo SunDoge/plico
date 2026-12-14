@@ -18,9 +18,11 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(plico_wgpu_30)', 'cfg(feat
 
 [features]
 default = ["system-text"]
-system-text = ["dep:plico-native"]
+system-text = ["plico-text/system"]
 
 [dependencies]
+plico-cache = { path = "../../plico-cache" }
+plico-text = { path = "../../plico-text" }
 web-time = "1.1"
 resvg = { version = "0.48.1", default-features = false, features = ["raster-images"] }
 plico-renderer = { path = "../../plico-renderer" }
@@ -38,15 +40,11 @@ rustc-hash = "2"
 [target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64"))'.dependencies]
 fearless_simd = "1.3"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+plico-text = { path = "../../plico-text", features = ["linux-glyphs"] }
+
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 swash = "0.2.10"
 
-[target.'cfg(target_os = "linux")'.dependencies]
-plico-native = { path = "../../plico-native", default-features = false, features = ["linux-text"], optional = true }
-
-[target.'cfg(target_os = "windows")'.dependencies]
-plico-native = { path = "../../plico-native", default-features = false, features = ["windows-text"], optional = true }
-
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
-plico-native = { path = "../../plico-native", default-features = false, features = ["macos-text"], optional = true }

@@ -12,11 +12,10 @@ Install Pango/Cairo development packages and Noto Sans, CJK and color-emoji font
 repository root of [the last revision containing the complete probe](https://github.com/SunDoge/plico/tree/8135850ee29e907e7523b601d0b02c20d1cccc81).
 
 ```sh
-cargo run --locked -p plico-native --features linux-text --example system_text_wgpu
-cargo test --locked -p plico-native --features linux-text
+cargo test --locked -p plico-text --features linux-text
 ```
 
-The probe requests a Vulkan adapter and prints its name/type. Do not interpret a
+The historical standalone probe (no longer built as an example) requests a Vulkan adapter and prints its name/type. Do not interpret a
 software-adapter run as hardware GPU performance. Output goes to ignored
 `reports/system-text-wgpu/`:
 

@@ -1,7 +1,7 @@
 //! Standalone allocation probe; measures the index helper, not native text or UI.
 //! rustc -O --edition=2024 scripts/bench-text-indices.rs -o /tmp/plico-text-indices-bench
 //! /tmp/plico-text-indices-bench
-#[path = "../crates/plico-native/src/text_indices.rs"]
+#[path = "../crates/plico-text/src/text_indices.rs"]
 mod text_indices;
 use std::{
     alloc::{GlobalAlloc, Layout, System},

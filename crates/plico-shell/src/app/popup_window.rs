@@ -75,21 +75,14 @@ fn label_layout(
     size: f32,
     shade: u8,
     max_width: Option<f64>,
-) -> Arc<parley::Layout<[u8; 4]>> {
-    plico_renderer::text::layout_text_styled_overflow(
-        text,
+) -> plico_renderer::text::ShapedParagraph {
+    text.layout_label(
         Arc::from(label),
         size,
         400.,
-        false,
-        0.,
-        None,
-        plico_renderer::style::TextAlign::Start,
         [shade, shade, shade, 255],
-        Arc::from([]),
-        None,
-        max_width.map(|width| width.max(0.) as f32),
-        true,
+        max_width.map(|w| w.max(0.) as f32),
+        max_width.is_some(),
     )
 }
 
@@ -579,7 +572,7 @@ impl Popup {
                 } else {
                     x
                 };
-                let glyphs = self.shell.tcx_mut().glyph_scene(&layout);
+                let glyphs = layout.scene(self.shell.tcx_mut());
                 self.shell
                     .scene_mut()
                     .append_scene((*glyphs).clone(), transform * Affine::translate((x, y)));
@@ -814,7 +807,7 @@ mod tests {
             Some(90.),
         );
         assert!(layout.width() <= 90.);
-        assert_eq!(layout.len(), 1);
+        assert!(layout.is_single_line());
     }
 
     #[test]

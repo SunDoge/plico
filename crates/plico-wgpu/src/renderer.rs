@@ -429,8 +429,7 @@ pub struct Renderer {
         feature = "system-text",
         any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
-    pub(crate) native_paragraphs:
-        Option<std::rc::Rc<std::cell::RefCell<crate::native_text_engine::Cache>>>,
+    pub(crate) paragraphs: Option<plico_text::TextSystem>,
     #[cfg(all(target_arch = "wasm32", feature = "web"))]
     pub(crate) web_paragraphs: Option<std::rc::Rc<std::cell::RefCell<crate::web_text::Cache>>>,
     pub(crate) prepared_cache: crate::scene::PreparedCache,
@@ -481,7 +480,7 @@ pub struct Renderer {
     instance_upload: Option<wgpu::util::StagingBelt>,
     atlas_texture: crate::texture::AtlasTexture,
     #[cfg(all(target_os = "linux", feature = "system-text"))]
-    atlas: Option<plico_native::text::atlas::Atlas>,
+    atlas: Option<plico_text::text::atlas::Atlas>,
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     text_stats: crate::text::TextStats,
 }

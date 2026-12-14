@@ -3,8 +3,20 @@
 Call `plico_ios::run(view, font_bytes)` on the main thread with a `TreeView`
 and a font that covers your text. The host owns one UIKit window, a Metal
 surface and the retained tree. It forwards touch contacts, window metrics,
-safe areas and suspend/resume events. Text input, accessibility and platform
-effects such as file pickers are still unimplemented.
+safe areas (including the docked keyboard) and suspend/resume events.
+Target iOS 17 or newer, matching the simulator example.
+
+Plico draws the controls, text and caret. A transparent UIKit text view
+handles keyboard input, marked text, commits and deletion for the focused
+editor. It stores a temporary composition, not a copy of the document.
+Native selection handles and full-document autocorrection are not provided.
+
+The host publishes accessible elements with labels, values, bounds, traits
+and activation, adjustment and escape actions. It forwards reduced motion,
+reduced transparency and increased contrast preferences. Left-edge swipes
+drive back navigation. Pinch and rotation use the tree gesture events.
+Haptics and plain text clipboard requests use UIKit. Other effects such as
+file pickers report an unsupported result.
 
 ## Check from the repository root
 
@@ -37,6 +49,13 @@ Wait for **Count 0**, tap **Increment** three times and verify **Count 3**.
 Tap **Reset** and verify **Count 0**. On a portrait iPhone 17 Pro at
 1206 × 2622 the two buttons can also be tapped with
 `x86sim --phone plico tap 603 1390` and `x86sim --phone plico tap 603 1620`.
+
+For an automated smoke test with the US English keyboard on that device,
+run `python3 crates/plico-ios/examples/check-simulator.py` after installation.
+Set `X86SIM` to override the executable. The test relaunches the example,
+activates Increment and Name through accessibility, types and deletes with
+the software keyboard, taps Reset and swipes from the left edge to clear
+the name. Check vibration and spoken VoiceOver output on a physical device.
 
 The example build uses a temporary Cargo workspace and a private copy of
 wgpu-hal 31.0.1. The simulator aborts when wgpu probes Metal indirect
