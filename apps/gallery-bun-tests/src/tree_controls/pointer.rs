@@ -1,7 +1,7 @@
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico_renderer::FrameSource;
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::{Size, prelude::*};
 
 use super::{Controls, TreeSession};
 
@@ -35,18 +35,18 @@ impl CursorDemo {
 
 #[napi]
 pub fn mount_cursor_controls() -> TreeSession {
-    TreeSession::mount(TreeTester::with_viewport(
+    TreeSession::with_viewport(
         Controls::Cursor(CursorDemo::Controls { clicks: 0 }),
         Size::new(320., 220.),
-    ))
+    )
 }
 
 #[napi]
 pub fn mount_scroll_cursor() -> TreeSession {
-    TreeSession::mount(TreeTester::with_viewport(
+    TreeSession::with_viewport(
         Controls::Cursor(CursorDemo::ScrollArea),
         Size::new(320., 240.),
-    ))
+    )
 }
 
 #[napi]

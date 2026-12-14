@@ -34,7 +34,7 @@ Gallery 的 `theme_transition` 测试验证实际开关、反向切换期间的�
 动画后的完整像素。此测试需要 GPU，不加入常规 CI：
 
 ```sh
-cargo test --locked -p plico-wgpu --test layers rapid_theme_reversal -- --include-ignored
+cargo test --locked -p plico-wgpu --test renderer_gpu layers::rapid_theme_reversal -- --include-ignored
 ```
 
 运行时错误现在分别报告实际嵌套深度和实际字节预算请求，避免把两种限制混为一谈。

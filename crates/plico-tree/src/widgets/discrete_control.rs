@@ -256,10 +256,7 @@ impl WidgetSpec for Spec<'_> {
 
     fn update(mut self, widget: &mut DiscreteControl) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         if widget.face != self.face || widget.rtl != self.rtl {
             widget.face = self.face;
             widget.rtl = self.rtl;

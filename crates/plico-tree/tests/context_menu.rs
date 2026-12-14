@@ -1,7 +1,10 @@
+#[path = "../../../tests/support/semantic.rs"]
+mod semantic;
+use semantic::node;
+
 use plico::{Modifiers, Shortcut};
 use plico_renderer::{
-    KeyEvent, KeyPhase, Point, PointerButton, PointerEvent, PointerPhase, SemanticNode,
-    SemanticRole, UiEvent,
+    KeyEvent, KeyPhase, Point, PointerButton, PointerEvent, PointerPhase, SemanticRole, UiEvent,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -46,13 +49,6 @@ impl TreeView for Demo {
                 button("After").show(ui);
             });
     }
-}
-
-fn node(ui: &TreeTester<Demo>, role: SemanticRole, label: &str) -> SemanticNode {
-    ui.semantics()
-        .node_by_role(role, label, None)
-        .unwrap()
-        .clone()
 }
 
 fn key(ui: &mut TreeTester<Demo>, name: &str, modifiers: Modifiers) -> bool {
@@ -110,11 +106,19 @@ fn only_enabled_shortcuts_in_the_focused_target_are_dispatched() {
     } else {
         Modifiers::CONTROL
     };
-    ui.click("Before");
+    ui.press_key("Tab");
+    assert_eq!(
+        ui.semantics().focus,
+        Some(node(&ui, SemanticRole::Button, "Before").id)
+    );
     assert!(!key(&mut ui, "ContextMenu", Modifiers::empty()));
     assert!(!key(&mut ui, "d", primary));
     assert_eq!(ui.view().chosen, None);
     ui.press_key("Tab");
+    assert_eq!(
+        ui.semantics().focus,
+        Some(node(&ui, SemanticRole::Button, "Child").id)
+    );
     assert!(!key(&mut ui, "x", primary));
     assert_eq!(ui.view().chosen, None);
     assert!(key(&mut ui, "d", primary));

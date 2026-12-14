@@ -50,7 +50,6 @@ impl Decoder for SoundReader<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{hint::black_box, time::Instant};
 
     #[test]
     fn sound_read_reserves_known_length_and_discards_excess_after_seek() {
@@ -68,10 +67,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "release benchmark"]
-    fn profile_sound_read() {
-        for seconds in [10, 180] {
-            let frames = seconds * 48_000;
+    fn sound_read_keeps_stereo_samples_across_batches() {
+        for frames in [4097, 48_000] {
             let pcm = Sound::new(
                 48_000,
                 2,
@@ -80,22 +77,9 @@ mod tests {
                     .collect(),
             )
             .unwrap();
-            let mut durations = Vec::with_capacity(20);
-            for iteration in 0..24 {
-                let mut decoder = pcm.decoder();
-                let start = Instant::now();
-                let sound = black_box(Sound::read(&mut decoder).unwrap());
-                let elapsed = start.elapsed();
-                assert_eq!(sound.samples().len(), frames * 2);
-                if iteration >= 4 {
-                    durations.push(elapsed);
-                }
-            }
-            durations.sort_unstable();
-            eprintln!(
-                "{seconds}s stereo Sound::read: p50 {:?}, p95 {:?}",
-                durations[10], durations[18]
-            );
+            let sound = Sound::read(&mut pcm.decoder()).unwrap();
+            assert_eq!(sound.samples().len(), frames * 2);
+            assert_eq!(sound.samples(), pcm.samples());
         }
     }
 }

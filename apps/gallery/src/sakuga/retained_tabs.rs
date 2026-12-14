@@ -3,10 +3,9 @@
 use std::{f64::consts::FRAC_PI_2, time::Duration};
 
 use plico::{
-    SpringOptions,
+    Animated, SpringOptions,
     drawing::{Drawing, Point, Rect, RoundedRect},
 };
-use plico_motion::Animated;
 use plico_tree::prelude::*;
 
 use super::{

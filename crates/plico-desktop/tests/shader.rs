@@ -95,7 +95,7 @@ fn actual_gpu_shader_uses_values_clock_and_pause_without_layout_or_redeclaration
     assert_eq!(pixel(&mut s, &mut text, 1.)[1], 191);
     assert_eq!(s.tree.shader_diagnostics().count(), 1);
     s.update(|view| view.present = false);
-    s.build_frame(&mut text, 32, 32);
+    s.prepare_layout(&mut text, 32, 32).unwrap();
     assert_eq!(s.tree.shader_diagnostics().count(), 0);
     assert!(!s.has_anim());
 }

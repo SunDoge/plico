@@ -37,34 +37,50 @@ pub struct TerminalCell {
     pub strikeout: bool,
 }
 
-/// An event emitted by the terminal session toward its JavaScript owner.
-///
-/// The session owns this DTO so it does not depend on a particular native
-/// widget backend. Adapters translate it into their backend event envelope.
+/// An asynchronous event scoped to one terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TerminalNodeEvent {
-    pub kind: TerminalEventKind,
-    pub json: String,
-}
-
-impl TerminalNodeEvent {
-    pub(super) fn json(kind: TerminalEventKind, json: impl Into<String>) -> Self {
-        Self {
-            kind,
-            json: json.into(),
-        }
-    }
+pub enum TerminalEvent {
+    Exit,
+    Progress {
+        state: TerminalProgressState,
+        progress: Option<u8>,
+    },
+    Notification {
+        title: String,
+        body: String,
+    },
+    TitleChange {
+        title: Option<String>,
+        subtitle: Option<String>,
+    },
+    CurrentDirectoryChange {
+        path: String,
+    },
+    SelectionChange(TerminalSelection),
+    Bell,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TerminalEventKind {
-    Exit,
-    Progress,
-    Notification,
-    TitleChange,
-    CurrentDirectoryChange,
-    SelectionChange,
-    Bell,
+pub enum TerminalProgressState {
+    Remove,
+    Set,
+    Error,
+    Indeterminate,
+    Pause,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TerminalSelection {
+    pub text: Option<String>,
+    pub kind: Option<TerminalSelectionKind>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerminalSelectionKind {
+    Simple,
+    Block,
+    Word,
+    Line,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,45 +97,6 @@ impl TerminalInputResult {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct TerminalInvalidation {
-    pub(super) measure: bool,
-    pub(super) redraw: bool,
-}
-
-impl TerminalInvalidation {
-    pub(super) const REDRAW: Self = Self {
-        measure: false,
-        redraw: true,
-    };
-    pub(super) const MEASURE_AND_REDRAW: Self = Self {
-        measure: true,
-        redraw: true,
-    };
-
-    pub const fn needs_measure(self) -> bool {
-        self.measure
-    }
-
-    pub const fn needs_redraw(self) -> bool {
-        self.redraw
-    }
-}
-
-fn attribute_invalidation(name: &str) -> TerminalInvalidation {
-    match name {
-        "font-size" | "line-height" | "font-family" => TerminalInvalidation::MEASURE_AND_REDRAW,
-        "command"
-        | "args"
-        | "cwd"
-        | "selection-background"
-        | "selection-foreground"
-        | "inherit-theme"
-        | "cursor-blink" => TerminalInvalidation::REDRAW,
-        _ => TerminalInvalidation::default(),
-    }
-}
-
 impl TerminalWidget {
     /// Update renderer-measured cell metrics without exposing a backend text
     /// context to the terminal session.
@@ -133,161 +110,78 @@ impl TerminalWidget {
         self.metrics_dirty = false;
     }
 
-    /// Apply one terminal-specific launch or appearance option.
-    pub fn apply_native_attribute(&mut self, name: &str, value: &str) -> TerminalInvalidation {
-        match name {
-            "command" if !self.launch_started || self.spawn_error.is_some() => {
-                self.launch_started = false;
-                self.spawn_error = None;
-                let launch = self.launch.get_or_insert_with(LaunchConfig::default_shell);
-                launch.login_shell = value.is_empty();
-                launch.command = if value.is_empty() {
-                    default_shell_command()
-                } else {
-                    value.to_owned()
-                };
-            }
-            "args" if !self.launch_started || self.spawn_error.is_some() => {
-                match serde_json::from_str::<Vec<String>>(value) {
-                    Ok(args) => {
-                        self.launch_started = false;
-                        self.launch
-                            .get_or_insert_with(LaunchConfig::default_shell)
-                            .args = args;
-                        self.launch_error = None;
-                        self.spawn_error = None;
-                    }
-                    Err(error) => {
-                        let message = format!("invalid terminal args JSON: {error}");
-                        self.launch_error = Some(message.clone());
-                        self.spawn_error = Some(message);
-                    }
-                }
-            }
-            "cwd" if !self.launch_started || self.spawn_error.is_some() => {
-                self.launch_started = false;
-                self.spawn_error = None;
-                self.launch
-                    .get_or_insert_with(LaunchConfig::default_shell)
-                    .cwd = (!value.is_empty()).then(|| value.to_owned());
-            }
-            "command" | "args" | "cwd" => {
-                tracing::warn!(
-                    attribute = name,
-                    "ignored terminal launch option after PTY start"
-                );
-            }
-            "font-size" => {
-                if let Ok(size) = value.trim_end_matches("px").parse::<f32>() {
-                    self.font_size = size.max(6.0);
-                    self.metrics_dirty = true;
-                }
-            }
-            "line-height" => {
-                if let Ok(height) = value.trim_end_matches("px").parse::<f32>() {
-                    self.explicit_line_height = Some(height.max(0.0));
-                    self.metrics_dirty = true;
-                }
-            }
-            "font-family" => {
-                self.font_family = Arc::from(value);
-                self.metrics_dirty = true;
-            }
-            "allow-clipboard-read" => {
-                self.allow_clipboard_read = matches!(value, "" | "true" | "1");
-            }
-            "cursor-blink" => {
-                self.cursor_blink = Some(matches!(value, "" | "true" | "1"));
-                let terminal_blinking = self.terminal.lock().blinking_cursor;
-                self.schedule_cursor_blink(terminal_blinking);
-            }
-            "sync-window-title" => {
-                let enabled = matches!(value, "" | "true" | "1");
-                if self.sync_window_title && !enabled {
-                    self.effects
-                        .push(EffectPayload::window(WindowCommand::RestoreTitle));
-                }
-                self.sync_window_title = enabled;
-            }
-            "selection-background" => {
-                if let Some(color) = color::parse_terminal_color(value) {
-                    self.selection_background = color;
-                }
-            }
-            "selection-foreground" => {
-                if let Some(color) = color::parse_terminal_color(value) {
-                    self.selection_foreground = Some(color);
-                }
-            }
-            "inherit-theme" => {
-                self.inherit_theme = matches!(value, "" | "true" | "1");
-                if !self.inherit_theme {
-                    self.theme_foreground =
-                        color::terminal_named_color(NamedColor::Foreground, true);
-                    self.theme_background =
-                        color::terminal_named_color(NamedColor::Background, false);
-                }
-            }
-            _ => {}
+    /// Configure the next PTY launch, including a retry after a failed launch.
+    /// An absent command selects the user's login shell. A running session keeps its process.
+    pub fn configure_launch(
+        &mut self,
+        command: Option<String>,
+        args: Vec<String>,
+        cwd: Option<String>,
+    ) -> bool {
+        if self.launch_started && self.spawn_error.is_none() {
+            return false;
         }
-        attribute_invalidation(name)
+        self.launch = Some(LaunchConfig::new(command, args, cwd));
+        self.launch_started = false;
+        self.spawn_error = None;
+        true
     }
 
-    /// Restore one terminal option to its default.
-    pub fn reset_native_attribute(&mut self, name: &str) -> TerminalInvalidation {
-        match name {
-            "command" if !self.launch_started || self.spawn_error.is_some() => {
-                let _ = self.apply_native_attribute("command", "");
-            }
-            "args" if !self.launch_started || self.spawn_error.is_some() => {
-                let _ = self.apply_native_attribute("args", "[]");
-            }
-            "cwd" if !self.launch_started || self.spawn_error.is_some() => {
-                let _ = self.apply_native_attribute("cwd", "");
-            }
-            "command" | "args" | "cwd" => {
-                tracing::warn!(
-                    attribute = name,
-                    "ignored terminal launch option removal after PTY start"
-                );
-            }
-            "allow-clipboard-read" => self.allow_clipboard_read = false,
-            "cursor-blink" => {
-                self.cursor_blink = None;
-                let terminal_blinking = self.terminal.lock().blinking_cursor;
-                self.schedule_cursor_blink(terminal_blinking);
-            }
-            "sync-window-title" => {
-                if self.sync_window_title {
-                    self.effects
-                        .push(EffectPayload::window(WindowCommand::RestoreTitle));
-                }
-                self.sync_window_title = false;
-            }
-            "selection-background" => {
-                self.selection_background = DEFAULT_SELECTION_BACKGROUND;
-            }
-            "selection-foreground" => self.selection_foreground = None,
-            "inherit-theme" => {
-                self.inherit_theme = false;
-                self.theme_foreground = color::terminal_named_color(NamedColor::Foreground, true);
-                self.theme_background = color::terminal_named_color(NamedColor::Background, false);
-            }
-            "font-size" => {
-                self.font_size = DEFAULT_FONT_SIZE;
-                self.metrics_dirty = true;
-            }
-            "line-height" => {
-                self.explicit_line_height = None;
-                self.metrics_dirty = true;
-            }
-            "font-family" => {
-                self.font_family = Arc::from("monospace");
-                self.metrics_dirty = true;
-            }
-            _ => {}
+    pub fn set_font_size(&mut self, pixels: f32) {
+        if pixels.is_finite() {
+            self.font_size = pixels.max(6.);
+            self.metrics_dirty = true;
         }
-        attribute_invalidation(name)
+    }
+
+    /// Select a logical line height, or derive it from font metrics with `None`.
+    pub fn set_line_height(&mut self, pixels: Option<f32>) {
+        if pixels.is_none_or(f32::is_finite) {
+            self.explicit_line_height = pixels.map(|value| value.max(0.));
+            self.metrics_dirty = true;
+        }
+    }
+
+    pub fn set_font_family(&mut self, family: &str) {
+        self.font_family = Arc::from(family);
+        self.metrics_dirty = true;
+    }
+
+    /// Use default selection colors for absent overrides.
+    pub fn set_selection_colors(
+        &mut self,
+        background: Option<TerminalColor>,
+        foreground: Option<TerminalColor>,
+    ) {
+        self.selection_background = background.unwrap_or(DEFAULT_SELECTION_BACKGROUND);
+        self.selection_foreground = foreground;
+    }
+
+    pub fn set_inherit_theme(&mut self, enabled: bool) {
+        self.inherit_theme = enabled;
+        if !enabled {
+            self.theme_foreground = color::terminal_named_color(NamedColor::Foreground, true);
+            self.theme_background = color::terminal_named_color(NamedColor::Background, false);
+        }
+    }
+
+    /// Follow the terminal's own cursor setting with `None`.
+    pub fn set_cursor_blink(&mut self, enabled: Option<bool>) {
+        self.cursor_blink = enabled;
+        let terminal_blinking = self.terminal.lock().blinking_cursor;
+        self.schedule_cursor_blink(terminal_blinking);
+    }
+
+    pub fn set_sync_window_title(&mut self, enabled: bool) {
+        if self.sync_window_title && !enabled {
+            self.effects
+                .push(EffectPayload::window(WindowCommand::RestoreTitle));
+        }
+        self.sync_window_title = enabled;
+    }
+
+    pub fn set_allow_clipboard_read(&mut self, enabled: bool) {
+        self.allow_clipboard_read = enabled;
     }
 
     pub fn dispatch_native_event(&mut self, event: &UiEvent) -> TerminalInputResult {
@@ -300,6 +194,11 @@ impl TerminalWidget {
 
     pub fn poll_native_events(&mut self) -> bool {
         self.handle_rio_events()
+    }
+
+    /// Drain one pending terminal event in the order it was produced.
+    pub fn take_event(&mut self) -> Option<TerminalEvent> {
+        self.pending_events.pop_front()
     }
 
     pub(super) fn handle_native_event(&mut self, event: &UiEvent) -> TerminalInputResult {

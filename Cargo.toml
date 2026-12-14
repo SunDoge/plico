@@ -17,12 +17,12 @@ linux-webview = ["plico-desktop/linux-webview"]
 [workspace]
 resolver = "3"
 members = ["apps/*", "crates/*"]
-exclude = ["crates/plico-bevy/wgpu30", "crates/plico-desktop/reference", "vendor/global-hotkey"]
+exclude = ["crates/plico-bevy/wgpu30"]
 # The main development targets: core engine, CLI, and the gallery app.
 default-members = [".", "apps/gallery", "crates/plico", "crates/plico-cli"]
 
 [workspace.package]
-version = "0.8.1"
+version = "0.9.0"
 edition = "2024"
 license = "Apache-2.0"
 
@@ -40,7 +40,6 @@ notify-rust = "=4.18.2"
 open = "5.4.4"
 parley = { version = "0.12", default-features = false, features = ["bytemuck", "complex-scripts"] }
 peniko = "0.6.1"
-plico-motion = { path = "crates/plico-motion" }
 plico-node-editor = { path = "crates/plico-node-editor" }
 rfd = "0.17.2"
 rkyv = { version = "=0.8.18", features = ["little_endian", "pointer_width_32", "unaligned"] }
@@ -105,3 +104,11 @@ incremental = false
 
 [profile.ci.package."*"]
 opt-level = 0
+
+# Gallery tests decode full-size photos on the UI thread. Keep those decoders
+# fast enough for the per-test deadline on shared Windows runners.
+[profile.ci.package.zune-jpeg]
+opt-level = 1
+
+[profile.ci.package.image-webp]
+opt-level = 1

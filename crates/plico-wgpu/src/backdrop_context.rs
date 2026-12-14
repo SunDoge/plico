@@ -64,19 +64,9 @@ impl Context {
         }
         if w > 0 && h > 0 {
             encoder.copy_texture_to_texture(
-                wgpu::TexelCopyTextureInfo {
-                    origin: wgpu::Origin3d { x: sx, y: sy, z: 0 },
-                    ..self.texture.as_image_copy()
-                },
-                wgpu::TexelCopyTextureInfo {
-                    origin: wgpu::Origin3d { x: tx, y: ty, z: 0 },
-                    ..target.as_image_copy()
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
+                crate::texture::copy_at(&self.texture, [sx, sy, 0]),
+                crate::texture::copy_at(target, [tx, ty, 0]),
+                crate::texture::extent_2d([w, h]),
             );
         }
     }

@@ -1,9 +1,9 @@
 //! Cached resvg raster fallback for retained SVG trees. No Vello scene translation.
 use crate::byte_lru::ByteLru;
+use crate::image::premultiplied_rgba;
 use crate::mask::CoveragePixels;
 use crate::path::RasterImage;
 use crate::{Error, Result};
-use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_renderer::SvgDocument;
 use resvg::tiny_skia::{Pixmap, PixmapMut, Transform};
 use std::sync::Arc;
@@ -118,13 +118,7 @@ impl SvgCache {
             let mut pixmap = Pixmap::new(cw, ch).ok_or_else(allocation_error)?;
             resvg::render(&document.0, transform, &mut pixmap.as_mut());
             (
-                RasterImage::Color(ImageData {
-                    data: Blob::new(Arc::new(pixmap.take())),
-                    format: ImageFormat::Rgba8,
-                    alpha_type: ImageAlphaType::AlphaPremultiplied,
-                    width: cw,
-                    height: ch,
-                }),
+                RasterImage::Color(premultiplied_rgba([cw, ch], pixmap.take())),
                 bytes * 4,
             )
         };

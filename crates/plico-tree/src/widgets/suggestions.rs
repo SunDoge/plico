@@ -13,9 +13,9 @@ use plico_renderer::SemanticRole;
 use crate::{NodeId, Ui, style::Color};
 
 use super::{
-    InputNavigation, TextInputWidget, button_base,
+    InputNavigation, TextInputWidget,
+    option_rows::{OptionRows, option_button, option_label, rank_matches},
     popup::{Placement, Portal},
-    text,
 };
 
 #[derive(Default)]
@@ -98,55 +98,30 @@ impl Suggestions {
         };
         let active_node = popup
             .show(ui, &mut open, |ui| {
-                let mut active_node = None;
-                let mut hovered = None;
-                let mut commanded = None;
+                let mut rows = OptionRows::new();
                 for (rank, &(index, label)) in options.iter().enumerate() {
                     let active = self.active == Some(rank);
-                    let (id, response) = button_base(label)
+                    let (id, response) = option_button(label, rank, options.len(), active)
                         .key(index)
-                        .select_option(rank, options.len())
-                        .selected(active)
-                        .width_full()
                         .padding_x(spacing * 2.5)
                         .padding_y(spacing * 1.5)
                         .radius(f32::from(metrics.radius))
                         .background(if active { Color::Accent } else { Color::Panel })
                         .show_children_id(ui, |ui| {
-                            text(label)
-                                .grow(1.)
-                                .ellipsis(true)
-                                .semantic_hidden()
-                                .color(if active {
-                                    Color::OnAccent
-                                } else {
-                                    Color::Foreground
-                                })
-                                .show(ui);
+                            let foreground = if active {
+                                Color::OnAccent
+                            } else {
+                                Color::Foreground
+                            };
+                            option_label(label, foreground).show(ui);
                         });
-                    if active {
-                        active_node = Some(id);
-                    }
-                    if response.response.hovered() {
-                        hovered = Some(rank);
-                    }
-                    if ui.tree.option_focus == Some(id) {
-                        ui.tree.option_focus = None;
-                        commanded = Some(rank);
-                    }
-                    if response.response.clicked() {
-                        choice = Some(index);
-                    }
+                    rows.observe(ui, id, rank, active, response.response);
                 }
-                let entered = (hovered != self.hovered).then_some(hovered).flatten();
-                self.hovered = hovered;
-                if let Some(rank) = commanded.or(entered)
-                    && self.active != Some(rank)
-                {
-                    self.active = Some(rank);
-                    ui.request_rebuild();
+                rows.update_highlight(ui, &mut self.active, &mut self.hovered);
+                if let Some(rank) = rows.chosen {
+                    choice = Some(options[rank].0);
                 }
-                (active_node, choice.is_some())
+                (rows.active_node, choice.is_some())
             })
             .flatten();
         if was_visible && !open {
@@ -197,20 +172,11 @@ fn ranked_matches<'a>(
     query: &str,
     mut include: impl FnMut(&str) -> bool,
 ) -> Vec<(usize, &'a str)> {
-    let query = query.trim().to_lowercase();
-    let mut prefix = Vec::new();
-    let mut other = Vec::new();
-    for (index, &option) in options.iter().enumerate() {
-        if !include(option) {
-            continue;
-        }
-        let folded = option.to_lowercase();
-        if folded.starts_with(&query) {
-            prefix.push((index, option));
-        } else if folded.contains(&query) {
-            other.push((index, option));
-        }
-    }
-    prefix.extend(other);
-    prefix
+    let items = options
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, label)| include(label))
+        .map(|(index, label)| (label, (index, label)));
+    rank_matches(items, query)
 }

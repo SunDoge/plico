@@ -18,7 +18,7 @@ pub fn request_from_paint(paint: &Paint, width: Option<f32>) -> Option<Paragraph
         font_size: paint.font_size,
         font_weight: paint.font_weight,
         italic: paint.font_italic,
-        tabular_nums: paint.flags.contains(crate::style::PaintFlags::TABULAR_NUMS),
+        tabular_nums: paint.tabular_nums,
         letter_spacing: paint.letter_spacing,
         line_height: paint.line_height,
         align: paint.text_align,

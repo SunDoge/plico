@@ -26,12 +26,10 @@ naga.workspace = true
 parley = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 snafu = { workspace = true }
-taffy = { workspace = true, features = ["content_size"] }
 tracing = { workspace = true }
 unicode-segmentation = "1.13"
 unicode-bidi = "0.3"
 usvg.workspace = true
-plico-motion = { workspace = true }
 
 # ESP-IDF has no mmap-based system font discovery. Native widget hosts supply
 # their own fonts, while desktop and browser targets keep the system collection.
@@ -43,6 +41,3 @@ parley = { workspace = true, features = ["libm"] }
 
 [target.'cfg(not(target_has_atomic = "64"))'.dependencies]
 portable-atomic = { version = "1", features = ["std"] }
-
-[dev-dependencies]
-serde_json.workspace = true

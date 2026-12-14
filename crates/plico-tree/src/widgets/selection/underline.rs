@@ -1,8 +1,7 @@
 use std::{cell::Cell, time::Duration};
 
 use kurbo::{Affine, Rect};
-use plico::Easing;
-use plico_motion::Animated;
+use plico::{Animated, Easing};
 use plico_renderer::{Scene, corner_shape::corner_shape, style::CornerRadii};
 
 use crate::{Color, NodeId, PaintCx, style::resolve_color};

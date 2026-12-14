@@ -28,7 +28,7 @@
 | [egui 原生控件后端](egui.md) | Plico 声明、Taffy 外部布局与 egui 文字/控件，替代 Scene 回放实验 |
 | [Bevy plugin](bevy.md) | 共享 GPU 的 3D 场景覆盖层、输入桥接和透明 UI 纹理 |
 | [LVGL 最小后端实验](lvgl.md) | LVGL 原生控件、相同声明 API、对象复用与点击回传 |
-| [NSH 最小后端实验](nsh.md) | NSH element 投影、自带 Taffy/原生文字与 Entity 事件回传 |
+| [NSH 最小后端实验](nsh.md) | NSH element 投影、原生布局与节点激活事件回传 |
 | [同步 local state 与宿主任务](local-state-and-tasks.md) | 组件局部状态、按需重建、宿主任务取消与迟到结果隔离 |
 | [状态、事件与提交](runtime.md) | 同步事件、稳定化、失效传播、卸载与错误边界 |
 | [缓存与输出路径](cache.md) | 共享 Scene、原生保留路径、克隆计数与 CPU 对比 |
@@ -94,7 +94,7 @@
 
 阅读顺序建议：vision → architecture → runtime → status。实现变更时同步更新对应文档，尤其要保留“已实现 / 原实验已验证 / 尚在设计”的区别。
 
-- [通用声明期裁剪](visibility.md)：可见矩形、原图坐标变换、固定行列范围与卸载边界。
+- [显示范围与裁剪](visibility.md)：节点几何、容器裁剪和虚拟列表。
 - [漫画竖排嵌字实验](vertical-text-experiment.md)：HarfRust 竖排整形、固定字数换列与 Skia 离屏合成。
 - [虚拟列表](virtual-list.md)：固定/可变行高、稀疏测量、可见窗口与业务身份。
 

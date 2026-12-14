@@ -3,7 +3,6 @@ use crate::{Draw, Renderer, image::CoverageTint};
 use kurbo::{BezPath, Circle, Stroke};
 use peniko::{Color, Fill, Gradient};
 use plico_renderer::Scene;
-use std::{hint::black_box, time::Instant};
 
 #[test]
 fn translation_alone_does_not_start_gpu_paint() {
@@ -209,86 +208,6 @@ fn sweep_center_on_a_pixel_stays_on_the_cpu() {
             AnimatedGradient::new(&scene.commands[0], viewport).is_some(),
             accelerated
         );
-    }
-}
-
-#[test]
-#[ignore = "manual CPU scene preparation profile with a wgpu adapter"]
-fn profile_recolor_path_gradients() {
-    let mut shape = BezPath::new();
-    shape.move_to((8., 8.));
-    shape.curve_to((160., 9.), (70., 180.), (247., 90.));
-    shape.line_to((182., 148.));
-    shape.line_to((24., 137.));
-    shape.close_path();
-    for (geometry, step) in [
-        ("linear", 0.),
-        ("linear", 1.),
-        ("linear", 0.125),
-        ("linear-repeat", 0.),
-        ("radial", 0.),
-        ("sweep", 0.),
-    ] {
-        let frames: Vec<_> = (0..48)
-            .map(|index| {
-                let mut scene = Scene::new();
-                let seam = Color::from_rgba8(20 + index, 98, 162, 186);
-                let gradient = match geometry {
-                    "radial" => Gradient::new_radial((106., 68.), 116.),
-                    "sweep" => Gradient::new_sweep((106., 68.), 0., std::f32::consts::TAU),
-                    "linear-repeat" => {
-                        Gradient::new_linear((77.5, 0.), (103.5, 0.)).with_extend(Extend::Repeat)
-                    }
-                    _ => Gradient::new_linear((8., 9.), (231., 123.)),
-                }
-                .with_stops([
-                    seam,
-                    Color::from_rgba8(170, 70 + index, 113, 125),
-                    Color::from_rgba8(80, 150, 60 + index, 199),
-                    if matches!(geometry, "sweep" | "linear-repeat") {
-                        seam
-                    } else {
-                        Color::from_rgba8(195, 50, 75, 231)
-                    },
-                ]);
-                for offset in [0., 190.] {
-                    let transform =
-                        Affine::translate((4.75 + f64::from(index) * step, offset + 3.25));
-                    scene.fill(Fill::EvenOdd, transform, &gradient, None, &shape);
-                    scene.stroke(
-                        &Stroke::new(3.5).with_dashes(0.5, [5., 4.]),
-                        transform,
-                        &gradient,
-                        None,
-                        &shape,
-                    );
-                }
-                scene
-            })
-            .collect();
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        let size = [336, 360];
-        for force_cpu in [true, false, false, true] {
-            renderer.force_cpu_path_gradients = force_cpu;
-            let mut samples = Vec::with_capacity(17);
-            for round in 0..21 {
-                renderer.trim_raster_cache();
-                renderer.prepare_scene(&frames[0], size).unwrap();
-                let start = Instant::now();
-                for frame in &frames[1..] {
-                    black_box(renderer.prepare_scene(frame, size).unwrap());
-                }
-                let elapsed = start.elapsed().as_secs_f64() * 1000.;
-                if round >= 4 {
-                    samples.push(elapsed);
-                }
-            }
-            samples.sort_by(f64::total_cmp);
-            eprintln!(
-                "cpu={force_cpu} geometry={geometry} step={step} 47 four-stop recolors preparation ms p50={:.3} p95={:.3}",
-                samples[8], samples[16],
-            );
-        }
     }
 }
 

@@ -9,14 +9,16 @@ fn resizing_updates_rio_grid() {
 }
 
 #[test]
-fn lazy_terminal_collects_initial_process_attributes_before_launch() {
+fn lazy_terminal_configures_process_before_launch() {
     let mut widget = TerminalWidget::lazy_default_shell();
     assert!(!widget.launch_started);
     assert!(widget.pty_send.is_none());
 
-    widget.apply_native_attribute("command", "ssh");
-    widget.apply_native_attribute("args", r#"["-t","example.com"]"#);
-    widget.apply_native_attribute("cwd", "/tmp/project");
+    assert!(widget.configure_launch(
+        Some("ssh".into()),
+        vec!["-t".into(), "example.com".into()],
+        Some("/tmp/project".into()),
+    ));
 
     assert_eq!(
         widget.launch,
@@ -155,6 +157,8 @@ fn unmount_shuts_down_and_reaps_the_terminal_process() {
     let mut widget =
         TerminalWidget::spawn("/bin/sh", vec!["-c".into(), "exec sleep 30".into()], None);
     let pid = widget.child_pid.expect("spawned terminal child");
+    assert!(!widget.configure_launch(None, Vec::new(), None));
+    assert_eq!(widget.child_pid, Some(pid));
 
     widget.unmount();
 
@@ -175,15 +179,14 @@ fn unmount_shuts_down_and_reaps_the_terminal_process() {
 }
 
 #[test]
-fn removing_unlaunched_process_attributes_restores_launch_defaults() {
+fn clearing_unlaunched_process_options_restores_launch_defaults() {
     let mut widget = TerminalWidget::lazy_default_shell();
-    widget.apply_native_attribute("command", "ssh");
-    widget.apply_native_attribute("args", r#"["example.com"]"#);
-    widget.apply_native_attribute("cwd", "/tmp/project");
-
-    widget.reset_native_attribute("command");
-    widget.reset_native_attribute("args");
-    widget.reset_native_attribute("cwd");
+    assert!(widget.configure_launch(
+        Some("ssh".into()),
+        vec!["example.com".into()],
+        Some("/tmp/project".into()),
+    ));
+    assert!(widget.configure_launch(None, Vec::new(), None));
 
     assert_eq!(widget.launch, Some(LaunchConfig::default_shell()));
     assert!(!widget.launch_started);
@@ -191,28 +194,13 @@ fn removing_unlaunched_process_attributes_restores_launch_defaults() {
 }
 
 #[test]
-fn invalid_lazy_terminal_args_block_launch_until_corrected() {
-    let mut widget = TerminalWidget::lazy_default_shell();
-    widget.apply_native_attribute("args", "not-json");
-    widget.ensure_launched();
-    assert!(!widget.launch_started);
-    assert!(
-        widget
-            .spawn_error
-            .as_deref()
-            .is_some_and(|error| { error.starts_with("invalid terminal args JSON:") })
-    );
-
-    widget.apply_native_attribute("args", r#"["-l"]"#);
-    assert!(widget.launch_error.is_none());
-    assert!(widget.spawn_error.is_none());
-    assert_eq!(widget.launch.as_ref().unwrap().args, ["-l"]);
-}
-
-#[test]
 fn failed_terminal_spawn_can_be_reconfigured_without_retrying_each_frame() {
     let mut widget = TerminalWidget::lazy_default_shell();
-    widget.apply_native_attribute("command", "/plico/definitely/missing-terminal-command");
+    assert!(widget.configure_launch(
+        Some("/plico/definitely/missing-terminal-command".into()),
+        Vec::new(),
+        None,
+    ));
     widget.ensure_launched();
 
     assert!(widget.launch_started);
@@ -220,7 +208,7 @@ fn failed_terminal_spawn_can_be_reconfigured_without_retrying_each_frame() {
     widget.ensure_launched();
     assert!(widget.launch_started, "a failed launch remains attempted");
 
-    widget.apply_native_attribute("command", "/bin/sh");
+    assert!(widget.configure_launch(Some("/bin/sh".into()), Vec::new(), None));
     assert!(!widget.launch_started);
     assert!(widget.spawn_error.is_none());
     assert_eq!(widget.launch.as_ref().unwrap().command, "/bin/sh");
@@ -231,7 +219,7 @@ fn missing_working_directory_reports_the_path_before_spawning_env() {
     let missing =
         std::env::temp_dir().join(format!("plico-terminal-missing-cwd-{}", std::process::id()));
     let mut widget = TerminalWidget::lazy_default_shell();
-    widget.apply_native_attribute("cwd", &missing.display().to_string());
+    assert!(widget.configure_launch(None, Vec::new(), Some(missing.display().to_string())));
     widget.ensure_launched();
 
     let error = widget.spawn_error.as_deref().expect("spawn error");
@@ -351,15 +339,17 @@ fn osc_titles_are_node_scoped_while_clipboard_store_remains_a_host_action() {
         })
     );
     assert_eq!(widget.take_effect(), None);
-    let title = widget.take_node_event().expect("title node event");
-    assert_eq!(title.event_code, event::TERMINALTITLECHANGE);
+    let title = widget.take_event().expect("title node event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&title.json).unwrap(),
-        serde_json::json!({ "title": "project shell", "subtitle": null })
+        title,
+        TerminalEvent::TitleChange {
+            title: Some("project shell".into()),
+            subtitle: None
+        }
     );
 
     let mut synced = TerminalWidget::headless(20, 4);
-    synced.apply_native_attribute("sync-window-title", "true");
+    synced.set_sync_window_title(true);
     synced.feed(b"\x1b]0;synced shell\x07");
     synced.poll_async();
     assert_eq!(
@@ -368,13 +358,13 @@ fn osc_titles_are_node_scoped_while_clipboard_store_remains_a_host_action() {
             "synced shell".into()
         )))
     );
-    synced.reset_native_attribute("sync-window-title");
+    synced.set_sync_window_title(false);
     assert!(!synced.sync_window_title);
     assert_eq!(
         synced.take_effect().map(|request| request.payload),
         Some(EffectPayload::window(WindowCommand::RestoreTitle))
     );
-    synced.apply_native_attribute("sync-window-title", "true");
+    synced.set_sync_window_title(true);
     synced.unmount();
     assert_eq!(
         synced.take_effect().map(|request| request.payload),
@@ -396,7 +386,7 @@ fn pty_output_routes_osc_titles_through_the_widget_listener() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     let event = loop {
         widget.poll_async();
-        if let Some(event) = widget.take_node_event() {
+        if let Some(event) = widget.take_event() {
             break event;
         }
         assert!(
@@ -405,10 +395,12 @@ fn pty_output_routes_osc_titles_through_the_widget_listener() {
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
     };
-    assert_eq!(event.event_code, event::TERMINALTITLECHANGE);
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&event.json).unwrap(),
-        serde_json::json!({ "title": "pty-title", "subtitle": null })
+        event,
+        TerminalEvent::TitleChange {
+            title: Some("pty-title".into()),
+            subtitle: None
+        }
     );
 }
 
@@ -425,17 +417,21 @@ fn terminal_subtitle_and_title_reset_remain_scoped_to_the_widget_node() {
 
     widget.poll_async();
     assert_eq!(widget.take_effect(), None);
-    let titled = widget.take_node_event().expect("title event");
-    assert_eq!(titled.event_code, event::TERMINALTITLECHANGE);
+    let titled = widget.take_event().expect("title event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&titled.json).unwrap(),
-        serde_json::json!({ "title": "editor", "subtitle": "README.md" })
+        titled,
+        TerminalEvent::TitleChange {
+            title: Some("editor".into()),
+            subtitle: Some("README.md".into())
+        }
     );
-    let reset = widget.take_node_event().expect("reset event");
-    assert_eq!(reset.event_code, event::TERMINALTITLECHANGE);
+    let reset = widget.take_event().expect("reset event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&reset.json).unwrap(),
-        serde_json::json!({ "title": null, "subtitle": null })
+        reset,
+        TerminalEvent::TitleChange {
+            title: None,
+            subtitle: None
+        }
     );
 }
 
@@ -445,23 +441,26 @@ fn osc_current_directory_is_scoped_and_deduplicated() {
     widget.feed(b"\x1b]7;file://localhost/tmp/project%20dir\x07");
     widget.poll_async();
 
-    let cwd = widget.take_node_event().expect("cwd event");
-    assert_eq!(cwd.event_code, event::TERMINALCWDCHANGE);
+    let cwd = widget.take_event().expect("cwd event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&cwd.json).unwrap(),
-        serde_json::json!({ "path": "/tmp/project dir" })
+        cwd,
+        TerminalEvent::CurrentDirectoryChange {
+            path: "/tmp/project dir".into()
+        }
     );
 
     widget.feed(b"\x1b]7;file://localhost/tmp/project%20dir\x07");
     widget.poll_async();
-    assert_eq!(widget.take_node_event(), None);
+    assert_eq!(widget.take_event(), None);
 
     widget.feed(b"\x1b]7;file://localhost/tmp/next\x07");
     widget.poll_async();
-    let next = widget.take_node_event().expect("changed cwd event");
+    let next = widget.take_event().expect("changed cwd event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&next.json).unwrap(),
-        serde_json::json!({ "path": "/tmp/next" })
+        next,
+        TerminalEvent::CurrentDirectoryChange {
+            path: "/tmp/next".into()
+        }
     );
 }
 
@@ -493,29 +492,24 @@ fn terminal_lifecycle_reports_are_exposed_as_node_events() {
         .send_event(RioEvent::Quit, WindowId::from(0));
 
     widget.poll_async();
-    let progress = widget.take_node_event().expect("progress event");
-    assert_eq!(progress.event_code, event::TERMINALPROGRESS);
+    let progress = widget.take_event().expect("progress event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&progress.json).unwrap(),
-        serde_json::json!({ "state": "set", "progress": 42 })
+        progress,
+        TerminalEvent::Progress {
+            state: TerminalProgressState::Set,
+            progress: Some(42)
+        }
     );
-    let notification = widget.take_node_event().expect("notification event");
-    assert_eq!(notification.event_code, event::TERMINALNOTIFICATION);
+    let notification = widget.take_event().expect("notification event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&notification.json).unwrap(),
-        serde_json::json!({
-            "title": "Build \"done\"",
-            "body": "All tests passed"
-        })
+        notification,
+        TerminalEvent::Notification {
+            title: "Build \"done\"".into(),
+            body: "All tests passed".into()
+        }
     );
-    assert_eq!(
-        widget.take_node_event(),
-        Some(WidgetNodeEvent::json(
-            event::TERMINALEXIT,
-            r#"{"reason":"exit"}"#
-        ))
-    );
-    assert_eq!(widget.take_node_event(), None);
+    assert_eq!(widget.take_event(), Some(TerminalEvent::Exit));
+    assert_eq!(widget.take_event(), None);
     assert!(widget.exit_reported);
     assert!(widget.next_cursor_blink.is_none());
 }
@@ -535,45 +529,20 @@ fn exited_terminal_is_read_only_but_remains_selectable_and_copyable() {
     assert_eq!(widget.selected_text().as_deref(), Some("abcdef"));
     assert!(widget.take_input().is_empty());
 
-    let modifiers = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL | Modifiers::SHIFT
-    };
-    let key = |name: &str| {
-        UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: name.into(),
-            key_without_modifiers: name.into(),
-            code: format!("Key{}", name.to_ascii_uppercase()),
-            text: None,
-            text_with_all_modifiers: None,
-            location: KeyLocation::Standard,
-            modifiers,
-            repeat: false,
-            synthetic: false,
-        })
-    };
+    let modifiers = clipboard_modifiers();
+    let shortcut = |name: &str| letter_key(name, name, modifiers);
     assert_eq!(
-        widget.handle_event(&key("c")).clipboard_request(),
+        widget.handle_event(&shortcut("c")).clipboard_request(),
         Some(&ClipboardRequest::Write("abcdef".into()))
     );
-    assert_eq!(widget.handle_event(&key("v")).clipboard_request(), None);
+    assert_eq!(
+        widget.handle_event(&shortcut("v")).clipboard_request(),
+        None
+    );
 
     widget.handle_event(&UiEvent::TextInput("x".into()));
     widget.handle_event(&UiEvent::Paste("paste".into()));
-    widget.handle_event(&UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: "Enter".into(),
-        key_without_modifiers: "Enter".into(),
-        code: "Enter".into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::empty(),
-        repeat: false,
-        synthetic: false,
-    }));
+    widget.handle_event(&key("Enter", Modifiers::empty()));
     widget.focus_changed(true);
 
     assert_eq!(widget.selected_text().as_deref(), Some("abcdef"));
@@ -590,7 +559,7 @@ fn osc_clipboard_read_requires_opt_in_and_formats_the_reply() {
     assert_eq!(denied.take_input(), b"\x1b]52;c;\x07");
 
     let mut allowed = TerminalWidget::headless(20, 4);
-    allowed.apply_native_attribute("allow-clipboard-read", "true");
+    allowed.set_allow_clipboard_read(true);
     allowed.feed(b"\x1b]52;c;?\x07");
     assert!(allowed.poll_async());
     let request = allowed.take_effect().expect("clipboard read request");
@@ -602,7 +571,7 @@ fn osc_clipboard_read_requires_opt_in_and_formats_the_reply() {
     });
     assert_eq!(allowed.take_input(), b"\x1b]52;c;aGVsbG8=\x07");
 
-    allowed.reset_native_attribute("allow-clipboard-read");
+    allowed.set_allow_clipboard_read(false);
     assert!(!allowed.allow_clipboard_read);
 }
 
@@ -644,7 +613,7 @@ fn host_theme_defaults_are_opt_in_and_osc_overrides_them() {
         widget.theme_foreground,
         color::terminal_named_color(NamedColor::Foreground, true)
     );
-    widget.apply_native_attribute("inherit-theme", "true");
+    widget.set_inherit_theme(true);
     widget.style_changed(&WidgetStyle::from(&paint));
     assert_eq!(
         widget.theme_foreground,
@@ -655,7 +624,7 @@ fn host_theme_defaults_are_opt_in_and_osc_overrides_them() {
         TerminalColor::rgb(0x44, 0x55, 0x66)
     );
 
-    widget.apply_native_attribute("inherit-theme", "false");
+    widget.set_inherit_theme(false);
     assert_eq!(
         widget.theme_foreground,
         color::terminal_named_color(NamedColor::Foreground, true)
@@ -664,7 +633,7 @@ fn host_theme_defaults_are_opt_in_and_osc_overrides_them() {
         widget.theme_background,
         color::terminal_named_color(NamedColor::Background, false)
     );
-    widget.apply_native_attribute("inherit-theme", "true");
+    widget.set_inherit_theme(true);
     widget.style_changed(&WidgetStyle::from(&paint));
 
     widget.feed(b"\x1b]10;#010203\x07\x1b]10;?\x07\x1b]11;?\x07");
@@ -684,7 +653,7 @@ fn host_theme_defaults_are_opt_in_and_osc_overrides_them() {
         ),
         Color::from_rgb8(1, 2, 3)
     );
-    widget.reset_native_attribute("inherit-theme");
+    widget.set_inherit_theme(false);
     assert!(!widget.inherit_theme);
     assert_eq!(
         widget.theme_foreground,
@@ -714,10 +683,7 @@ fn cursor_blink_mode_and_bell_reach_the_frontend() {
         widget.take_effect().map(|request| request.payload),
         Some(EffectPayload::window(WindowCommand::RequestAttention))
     );
-    assert_eq!(
-        widget.take_node_event(),
-        Some(WidgetNodeEvent::json(event::TERMINALBELL, "{}"))
-    );
+    assert_eq!(widget.take_event(), Some(TerminalEvent::Bell));
 }
 
 #[test]
@@ -728,11 +694,11 @@ fn cursor_blink_override_can_keep_live_terminals_stable() {
     assert!(widget.poll_async());
     assert!(widget.next_cursor_blink.is_some());
 
-    widget.apply_native_attribute("cursor-blink", "false");
+    widget.set_cursor_blink(Some(false));
     assert!(widget.cursor_on);
     assert!(widget.next_cursor_blink.is_none());
 
-    widget.reset_native_attribute("cursor-blink");
+    widget.set_cursor_blink(None);
     assert!(widget.next_cursor_blink.is_some());
 }
 

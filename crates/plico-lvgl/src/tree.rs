@@ -6,8 +6,9 @@ use std::{
     rc::{Rc, Weak},
 };
 
+use crate::projection::{Kind, Style};
 use lightvgl_sys as sys;
-use plico::{Color, Kind, Length, Style, StyleProperties, Theme};
+use plico::{Color, Theme};
 use plico_tree::{
     BoxStyle, FlexDirection, NodeId, Tree,
     widgets::{
@@ -23,7 +24,6 @@ use crate::{
         Widget, apply_style, create_widget, delete_widget, set_text, style_diff, sync_svg,
         text_target,
     },
-    projection::class,
     text_field::NativeTextField,
 };
 
@@ -165,7 +165,7 @@ impl TreeAdapter {
                     || self
                         .nodes
                         .get(&entry.id)
-                        .is_some_and(|node| class(node.kind) != class(entry.kind))
+                        .is_some_and(|node| !node.kind.shares_native_type(entry.kind))
                 {
                     remount.insert(entry.id);
                 }
@@ -212,24 +212,13 @@ impl TreeAdapter {
                 std::collections::hash_map::Entry::Occupied(mut slot) => {
                     let node = slot.get_mut();
                     self.stats.reused += usize::from(structural);
-                    let mut properties = style.diff(node.style).properties;
-                    if kind != node.kind {
-                        properties = StyleProperties::all();
-                    }
-                    if reverse != node.reverse {
-                        properties |= StyleProperties::LAYOUT;
-                    }
-                    if node.theme != theme {
-                        properties |= StyleProperties::BACKGROUND
-                            | StyleProperties::FOREGROUND
-                            | StyleProperties::BORDER_COLOR;
-                    }
-                    if !properties.is_empty() {
+                    if (node.kind, node.style, node.theme, node.reverse)
+                        != (kind, style, theme, reverse)
+                    {
                         let count = style_diff::apply(
                             node.widget.object(),
                             (node.kind, node.style, node.theme, node.reverse),
                             (kind, style, theme, reverse),
-                            properties,
                         );
                         self.stats.property_writes += count;
                         self.stats.style_updates += usize::from(count != 0);
@@ -643,10 +632,8 @@ fn project(tree: &Tree, id: NodeId) -> Result<Projected<'_>, Error> {
     if let Some(text) = widget.downcast_ref::<TextWidget>() {
         let style = Style {
             font_size: text.font_size as u16,
-            font_weight: text.weight,
             foreground: text.color,
             opacity: text.opacity,
-            grow: text.grow,
             ..Style::default()
         };
         return Ok(node(Kind::Text, style, &text.content));
@@ -657,8 +644,8 @@ fn project(tree: &Tree, id: NodeId) -> Result<Projected<'_>, Error> {
             return Err(Error::SvgRaster);
         }
         let style = Style {
-            width: Some(width),
-            height: Some(height),
+            width: plico::Length::Px(width),
+            height: plico::Length::Px(height),
             foreground: svg.foreground(),
             ..Style::default()
         };
@@ -701,7 +688,6 @@ fn project(tree: &Tree, id: NodeId) -> Result<Projected<'_>, Error> {
     if let Some(button) = widget.downcast_ref::<ButtonWidget>() {
         let mut style = box_style(&button.style);
         style.font_size = button.font_size as u16;
-        style.font_weight = button.weight;
         style.align.get_or_insert(plico::Align::Center);
         style.justify.get_or_insert(plico::Justify::Center);
         let kind = match button.variant {
@@ -729,23 +715,14 @@ fn project(tree: &Tree, id: NodeId) -> Result<Projected<'_>, Error> {
     Err(error())
 }
 fn box_style(style: &BoxStyle) -> Style {
-    let dimension = |length| match length {
-        Length::Auto => (None, None),
-        Length::Px(value) => (Some(value), None),
-        Length::Percent(value) => (None, Some(value)),
-    };
-    let (width, width_percent) = dimension(style.width);
-    let (height, height_percent) = dimension(style.height);
     Style {
-        width,
-        height,
-        width_percent,
-        height_percent,
+        width: style.width,
+        height: style.height,
         gap: style.gap,
         align: style.align,
         justify: style.justify,
-        padding_x: Some(style.padding.left),
-        padding_y: Some(style.padding.top),
+        padding_x: style.padding.left,
+        padding_y: style.padding.top,
         background: style.background,
         radius: style.radius,
         border_width: style.border_width,

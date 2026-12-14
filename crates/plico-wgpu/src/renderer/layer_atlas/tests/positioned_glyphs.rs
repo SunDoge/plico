@@ -1,4 +1,4 @@
-use super::{Renderer, profile_integer_motion};
+use super::Renderer;
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
@@ -73,10 +73,4 @@ fn positioned_glyph_cards(count: u32, label: &str) -> plico_renderer::Scene {
         cards.pop_layer();
     }
     cards
-}
-
-#[test]
-#[ignore = "manual release benchmark; requires a working wgpu adapter"]
-fn profile_atlas_integer_scroll_with_positioned_glyphs() {
-    profile_integer_motion(&positioned_glyph_cards(32, "M"), [352, 320], 32);
 }

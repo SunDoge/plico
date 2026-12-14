@@ -1,5 +1,12 @@
 use super::*;
 
+fn selection_change(text: Option<&str>, kind: Option<TerminalSelectionKind>) -> TerminalEvent {
+    TerminalEvent::SelectionChange(TerminalSelection {
+        text: text.map(str::to_owned),
+        kind,
+    })
+}
+
 #[test]
 fn pointer_drag_selects_terminal_grid_text() {
     let mut widget = TerminalWidget::headless(20, 4);
@@ -21,78 +28,44 @@ fn pointer_drag_selects_terminal_grid_text() {
     assert_eq!(widget.selected_text().as_deref(), Some("hello"));
     assert!(!widget.selecting);
 
-    let copy = widget.handle_event(&UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: "C".into(),
-        key_without_modifiers: "c".into(),
-        code: "KeyC".into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: Default::default(),
-        modifiers: if cfg!(target_os = "macos") {
-            Modifiers::META
-        } else {
-            Modifiers::CONTROL | Modifiers::SHIFT
-        },
-        repeat: false,
-        synthetic: false,
-    }));
+    let copy = widget.handle_event(&letter_key("C", "c", clipboard_modifiers()));
     assert_eq!(
         copy.clipboard_request(),
         Some(&ClipboardRequest::Write("hello".into()))
     );
 
-    let paste = widget.handle_event(&UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: "V".into(),
-        key_without_modifiers: "v".into(),
-        code: "KeyV".into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: Default::default(),
-        modifiers: if cfg!(target_os = "macos") {
-            Modifiers::META
-        } else {
-            Modifiers::CONTROL | Modifiers::SHIFT
-        },
-        repeat: false,
-        synthetic: false,
-    }));
+    let paste = widget.handle_event(&letter_key("V", "v", clipboard_modifiers()));
     assert_eq!(paste.clipboard_request(), Some(&ClipboardRequest::Read));
 }
 
 #[test]
-fn selection_changes_are_deduplicated_and_exposed_to_solid() {
+fn selection_changes_are_deduplicated_and_reported_on_commit() {
     let mut widget = TerminalWidget::headless(20, 4);
     widget.feed(b"hello world");
     let cell = f64::from(DEFAULT_CELL_WIDTH);
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, 1.0, 1));
-    assert!(widget.take_node_event().is_none());
+    assert!(widget.take_event().is_none());
     for index in 0..1_000 {
         let column = 1.25 + f64::from(index % 4);
         widget.handle_event(&pointer(PointerPhase::Move, cell * column, 1.0, 1));
     }
     widget.handle_event(&pointer(PointerPhase::Move, cell * 4.75, 1.0, 1));
     assert!(
-        widget.take_node_event().is_none(),
+        widget.take_event().is_none(),
         "dragging updates paint locally without serializing selection text"
     );
     widget.handle_event(&pointer(PointerPhase::Up, cell * 4.75, 1.0, 0));
-    let selected = widget.take_node_event().expect("committed selection event");
-    assert_eq!(selected.event_code, event::TERMINALSELECTIONCHANGE);
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&selected.json).unwrap(),
-        serde_json::json!({ "text": "hello", "kind": "simple" })
+        widget.take_event(),
+        Some(selection_change(
+            Some("hello"),
+            Some(TerminalSelectionKind::Simple)
+        ))
     );
-    assert!(widget.take_node_event().is_none());
+    assert!(widget.take_event().is_none());
 
     widget.handle_event(&UiEvent::TextInput("x".into()));
-    let cleared = widget.take_node_event().expect("selection clear event");
-    assert_eq!(cleared.event_code, event::TERMINALSELECTIONCHANGE);
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&cleared.json).unwrap(),
-        serde_json::json!({ "text": null, "kind": null })
-    );
+    assert_eq!(widget.take_event(), Some(selection_change(None, None)));
     assert_eq!(widget.take_input(), b"x");
 }
 
@@ -108,15 +81,17 @@ fn live_pty_output_cannot_publish_an_uncommitted_selection() {
     widget.feed(b"!");
     widget.handle_rio_events();
     assert!(
-        widget.take_node_event().is_none(),
+        widget.take_event().is_none(),
         "PTY output must not bypass the pointer gesture's commit boundary"
     );
 
     widget.handle_event(&pointer(PointerPhase::Up, cell * 4.75, 1.0, 0));
-    let selected = widget.take_node_event().expect("committed selection event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&selected.json).unwrap(),
-        serde_json::json!({ "text": "hello", "kind": "simple" })
+        widget.take_event(),
+        Some(selection_change(
+            Some("hello"),
+            Some(TerminalSelectionKind::Simple)
+        ))
     );
 }
 
@@ -132,10 +107,12 @@ fn selection_event_kind_changes_even_when_text_is_identical() {
     simple.update(Pos::new(Line(0), Column(4)), Side::Right);
     widget.terminal.lock().selection = Some(simple);
     widget.sync_selection_change();
-    let simple = widget.take_node_event().unwrap();
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&simple.json).unwrap(),
-        serde_json::json!({ "text": "hello", "kind": "simple" })
+        widget.take_event(),
+        Some(selection_change(
+            Some("hello"),
+            Some(TerminalSelectionKind::Simple)
+        ))
     );
 
     widget.terminal.lock().selection = Some(Selection::new(
@@ -144,10 +121,12 @@ fn selection_event_kind_changes_even_when_text_is_identical() {
         Side::Left,
     ));
     widget.sync_selection_change();
-    let word = widget.take_node_event().expect("selection kind changed");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&word.json).unwrap(),
-        serde_json::json!({ "text": "hello", "kind": "word" })
+        widget.take_event(),
+        Some(selection_change(
+            Some("hello"),
+            Some(TerminalSelectionKind::Word)
+        ))
     );
 }
 
@@ -356,27 +335,8 @@ fn local_keyboard_shortcuts_break_the_terminal_click_streak() {
         widget.handle_event(&pointer(PointerPhase::Down, x, 1.0, 1));
         widget.handle_event(&pointer(PointerPhase::Up, x, 1.0, 0));
     };
-    let key = |name: &str, modifiers| {
-        UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: name.into(),
-            key_without_modifiers: name.into(),
-            code: name.into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: KeyLocation::Standard,
-            modifiers,
-            repeat: false,
-            synthetic: false,
-        })
-    };
-
     click(&mut widget);
-    let copy_modifiers = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL | Modifiers::SHIFT
-    };
+    let copy_modifiers = clipboard_modifiers();
     widget.handle_event(&key("c", copy_modifiers));
     click(&mut widget);
     assert_eq!(
@@ -422,20 +382,7 @@ fn terminal_clipboard_shortcuts_do_not_consume_control_process_input() {
     widget.feed(b"selected text");
     widget.begin_selection(1.0, 1.0, false);
     widget.update_selection(f64::from(DEFAULT_CELL_WIDTH) * 7.75, 1.0);
-    let key = |name: &str, modifiers| {
-        UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: name.into(),
-            key_without_modifiers: name.into(),
-            code: format!("Key{}", name.to_ascii_uppercase()),
-            text: None,
-            text_with_all_modifiers: None,
-            location: KeyLocation::Standard,
-            modifiers,
-            repeat: false,
-            synthetic: false,
-        })
-    };
+    let key = |name: &str, modifiers| letter_key(name, name, modifiers);
 
     if cfg!(target_os = "macos") {
         let copy = widget.handle_event(&key("c", Modifiers::META));
@@ -474,23 +421,8 @@ fn terminal_clipboard_shortcuts_do_not_consume_control_process_input() {
 fn terminal_select_all_covers_scrollback_and_publishes_a_line_selection() {
     let mut widget = TerminalWidget::headless(10, 3);
     widget.feed(b"one\r\ntwo\r\nthree\r\nfour\r\nfive");
-    let modifiers = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL | Modifiers::SHIFT
-    };
-    let key = UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: "a".into(),
-        key_without_modifiers: "a".into(),
-        code: "KeyA".into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers,
-        repeat: false,
-        synthetic: false,
-    });
+    let modifiers = clipboard_modifiers();
+    let key = letter_key("a", "a", modifiers);
 
     let result = widget.handle_event(&key);
 
@@ -500,28 +432,16 @@ fn terminal_select_all_covers_scrollback_and_publishes_a_line_selection() {
         widget.selected_text().as_deref(),
         Some("one\ntwo\nthree\nfour\nfive\n")
     );
-    let event = widget.take_node_event().expect("select-all event");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&event.json).unwrap(),
-        serde_json::json!({
-            "text": "one\ntwo\nthree\nfour\nfive\n",
-            "kind": "line"
-        })
+        widget.take_event(),
+        Some(selection_change(
+            Some("one\ntwo\nthree\nfour\nfive\n"),
+            Some(TerminalSelectionKind::Line)
+        ))
     );
 
     if !cfg!(target_os = "macos") {
-        let interrupt = UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: "a".into(),
-            key_without_modifiers: "a".into(),
-            code: "KeyA".into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: KeyLocation::Standard,
-            modifiers: Modifiers::CONTROL,
-            repeat: false,
-            synthetic: false,
-        });
+        let interrupt = letter_key("a", "a", Modifiers::CONTROL);
         widget.handle_event(&interrupt);
         assert_eq!(widget.take_input(), [0x01]);
         assert!(widget.selected_text().is_none());
@@ -532,11 +452,7 @@ fn terminal_select_all_covers_scrollback_and_publishes_a_line_selection() {
 fn copy_shortcut_without_selection_never_reaches_the_pty() {
     let mut widget = TerminalWidget::headless(20, 4);
     widget.feed(b"\x1b[>3u");
-    let modifiers = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL | Modifiers::SHIFT
-    };
+    let modifiers = clipboard_modifiers();
     let mut key = KeyEvent {
         phase: KeyPhase::Down,
         key: "c".into(),
@@ -635,16 +551,7 @@ fn selection_autoscroll_stops_at_scrollback_boundaries() {
 fn smooth_wheel_deltas_accumulate_into_terminal_lines() {
     let mut widget = TerminalWidget::headless(20, 2);
     widget.feed(b"one\r\ntwo\r\nthree\r\nfour");
-    let wheel = |delta_y| {
-        UiEvent::Wheel(plico_renderer::WheelEvent {
-            position: plico_renderer::Point { x: 1.0, y: 1.0 },
-            delta_x: 0.0,
-            delta_y,
-            delta_mode: plico_renderer::WheelDeltaMode::Pixel,
-            phase: plico_renderer::GesturePhase::Changed,
-            modifiers: Modifiers::default(),
-        })
-    };
+    let wheel = |delta_y| pixel_scroll(Point { x: 1.0, y: 1.0 }, delta_y);
 
     for _ in 0..3 {
         assert!(widget.handle_event(&wheel(10.0)).is_handled());
@@ -664,16 +571,7 @@ fn smooth_wheel_deltas_accumulate_into_terminal_lines() {
 fn wheel_remainders_do_not_leak_between_terminal_input_owners() {
     let mut widget = TerminalWidget::headless(20, 2);
     widget.feed(b"one\r\ntwo\r\nthree\r\nfour");
-    let wheel = |delta_y| {
-        UiEvent::Wheel(plico_renderer::WheelEvent {
-            position: plico_renderer::Point { x: 1.0, y: 1.0 },
-            delta_x: 0.0,
-            delta_y,
-            delta_mode: plico_renderer::WheelDeltaMode::Pixel,
-            phase: plico_renderer::GesturePhase::Changed,
-            modifiers: Modifiers::default(),
-        })
-    };
+    let wheel = |delta_y| pixel_scroll(Point { x: 1.0, y: 1.0 }, delta_y);
 
     widget.handle_event(&wheel(30.0));
     assert_eq!(widget.terminal.lock().display_offset(), 0);
@@ -860,15 +758,17 @@ fn focus_loss_finishes_an_in_progress_selection_gesture() {
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, 1.0, 1));
     widget.handle_event(&pointer(PointerPhase::Move, cell * 3.75, 1.0, 1));
     assert!(widget.selecting);
-    assert!(widget.take_node_event().is_none());
+    assert!(widget.take_event().is_none());
 
     widget.focus_changed(false);
 
     assert!(!widget.selecting);
     assert!(widget.last_click.is_none());
     assert_eq!(widget.selected_text().as_deref(), Some("abcd"));
-    let node_event = widget.take_node_event().expect("committed selection");
-    assert_eq!(node_event.event_code, event::TERMINALSELECTIONCHANGE);
+    assert!(matches!(
+        widget.take_event(),
+        Some(TerminalEvent::SelectionChange(_))
+    ));
 }
 
 #[test]
@@ -888,14 +788,7 @@ fn active_selection_owns_wheel_input_in_mouse_reporting_mode() {
     ));
     assert!(widget.selecting);
 
-    widget.handle_event(&UiEvent::Wheel(plico_renderer::WheelEvent {
-        position,
-        delta_x: 0.0,
-        delta_y: 40.0,
-        delta_mode: plico_renderer::WheelDeltaMode::Pixel,
-        phase: plico_renderer::GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    }));
+    widget.handle_event(&pixel_scroll(position, 40.0));
 
     assert!(widget.terminal.lock().display_offset() > 0);
     assert!(widget.take_input().is_empty());
@@ -915,14 +808,7 @@ fn mouse_reporting_sends_wheel_buttons_at_pointer_position() {
     };
 
     for delta_y in [-40.0, 40.0] {
-        widget.handle_event(&UiEvent::Wheel(plico_renderer::WheelEvent {
-            position,
-            delta_x: 0.0,
-            delta_y,
-            delta_mode: plico_renderer::WheelDeltaMode::Pixel,
-            phase: plico_renderer::GesturePhase::Changed,
-            modifiers: Modifiers::default(),
-        }));
+        widget.handle_event(&pixel_scroll(position, delta_y));
     }
 
     assert_eq!(widget.take_input(), b"\x1b[<64;3;2M\x1b[<65;3;2M");
@@ -969,14 +855,7 @@ fn focus_and_alternate_scroll_modes_report_to_pty() {
     assert_eq!(widget.take_input(), b"\x1b[I\x1b[O");
 
     widget.feed(b"\x1b[?1049h\x1b[?1007h");
-    widget.handle_event(&UiEvent::Wheel(plico_renderer::WheelEvent {
-        position: plico_renderer::Point { x: 0.0, y: 0.0 },
-        delta_x: 0.0,
-        delta_y: -48.0,
-        delta_mode: plico_renderer::WheelDeltaMode::Pixel,
-        phase: plico_renderer::GesturePhase::Changed,
-        modifiers: Modifiers::default(),
-    }));
+    widget.handle_event(&pixel_scroll(Point { x: 0.0, y: 0.0 }, -48.0));
     assert_eq!(widget.take_input(), b"\x1b[A");
 }
 

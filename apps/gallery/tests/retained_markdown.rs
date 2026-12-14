@@ -1,3 +1,5 @@
+mod support;
+
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
@@ -5,20 +7,15 @@ use plico_renderer::{
     FrameSource, GesturePhase, Modifiers, Point, SemanticAction, SemanticRole, SemanticToggleState,
     UiEvent, WheelDeltaMode, WheelEvent,
 };
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
+use support::{mount, node};
 
 fn chat() -> TreeTester<RetainedGallery> {
-    let mut view = RetainedGallery::default();
-    view.shell.navigation.go(Page::Markdown);
-    TreeTester::with_viewport(view, Size::new(1120., 740.))
+    mount(Page::Markdown, 1120., 740.)
 }
 
 fn check(test: &mut TreeTester<RetainedGallery>, label: &str) {
-    let target = test
-        .semantics()
-        .node_by_role(SemanticRole::CheckBox, label, None)
-        .unwrap()
-        .id;
+    let target = node(test, SemanticRole::CheckBox, label).id;
     assert!(
         test.source
             .handle_semantic_action(SemanticAction::Click { target })

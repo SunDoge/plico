@@ -112,7 +112,6 @@ pub struct ButtonWidget {
     cached_arc: Arc<str>,
     cached_icon_rgb: u32,
     cached_icon: Option<SvgImage>,
-    children_layout: Option<Box<super::flex::TaffyLayout>>,
     face_motion: Option<Box<FaceMotion>>,
     glass_motion: Option<Box<GlassMotion>>,
     pub(super) popup_morphing: bool,
@@ -290,12 +289,7 @@ impl Widget for ButtonWidget {
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         if cx.has_children() {
-            let style = self.taffy_style();
-            return self.children_layout.get_or_insert_with(Box::default).run(
-                style,
-                cx,
-                constraints,
-            );
+            return cx.layout_children(self.taffy_style(), constraints);
         }
 
         if self.cached_arc.as_ref() != self.label.as_str() {
@@ -1154,7 +1148,6 @@ impl WidgetSpec for Button<'_> {
                 cached_arc,
                 cached_icon_rgb: 0,
                 cached_icon: None,
-                children_layout: None,
                 glass_motion: self
                     .style
                     .material
@@ -1321,16 +1314,17 @@ fn new_button(label: Cow<'_, str>, variant: ButtonVariant) -> Button<'_> {
 
 /// An unstyled switch with custom content. Update the controlled value when clicked.
 pub fn switch_base<'t>(accessible_label: impl Into<Cow<'t, str>>, checked: bool) -> Button<'t> {
-    let mut base = button_base(accessible_label).shrink(0.);
-    base.semantics.role = Some(SemanticRole::Switch);
-    base.semantics.checked = Some(checked);
-    base
+    toggle_base(accessible_label.into(), checked, SemanticRole::Switch)
 }
 
 /// An unstyled checkbox with custom content. Update the controlled value when clicked.
 pub fn checkbox_base<'t>(accessible_label: impl Into<Cow<'t, str>>, checked: bool) -> Button<'t> {
-    let mut base = button_base(accessible_label).shrink(0.);
-    base.semantics.role = Some(SemanticRole::CheckBox);
+    toggle_base(accessible_label.into(), checked, SemanticRole::CheckBox)
+}
+
+fn toggle_base(label: Cow<'_, str>, checked: bool, role: SemanticRole) -> Button<'_> {
+    let mut base = new_button(label, ButtonVariant::CustomBase).shrink(0.);
+    base.semantics.role = Some(role);
     base.semantics.checked = Some(checked);
     base
 }

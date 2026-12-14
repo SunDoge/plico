@@ -6,7 +6,7 @@
 //! renderer or an embedded port. See `docs/lvgl.md` in the repository.
 #![allow(unsafe_code)]
 
-#[cfg(any(feature = "tree", test))]
+#[cfg(feature = "tree")]
 mod projection;
 
 #[cfg(feature = "external")]

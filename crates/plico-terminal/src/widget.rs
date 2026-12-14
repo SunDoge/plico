@@ -5,8 +5,7 @@ mod row_cache;
 use crate::session::TerminalInputResult;
 use plico_renderer::text::{TextContext, layout_text_styled};
 use plico_renderer::{
-    Widget, WidgetChanges, WidgetEventResult, WidgetImePurpose, WidgetImeState, WidgetNodeEvent,
-    WidgetStyle,
+    Widget, WidgetChanges, WidgetEventResult, WidgetImePurpose, WidgetImeState, WidgetStyle,
 };
 pub(super) use row_cache::RowPaintCache;
 
@@ -33,29 +32,6 @@ impl TerminalInputResult {
             }
         }
     }
-}
-
-impl From<TerminalNodeEvent> for WidgetNodeEvent {
-    fn from(event: TerminalNodeEvent) -> Self {
-        Self {
-            event_code: match event.kind {
-                TerminalEventKind::Exit => crate::event::TERMINALEXIT,
-                TerminalEventKind::Progress => crate::event::TERMINALPROGRESS,
-                TerminalEventKind::Notification => crate::event::TERMINALNOTIFICATION,
-                TerminalEventKind::TitleChange => crate::event::TERMINALTITLECHANGE,
-                TerminalEventKind::CurrentDirectoryChange => crate::event::TERMINALCWDCHANGE,
-                TerminalEventKind::SelectionChange => crate::event::TERMINALSELECTIONCHANGE,
-                TerminalEventKind::Bell => crate::event::TERMINALBELL,
-            },
-            json: event.json,
-        }
-    }
-}
-
-/// Vello GPU factory suitable for
-/// `HostBuilder::widget("terminal", terminal_widget)`.
-pub fn terminal_widget() -> Box<dyn Widget> {
-    Box::new(TerminalWidget::lazy_default_shell())
 }
 
 struct RowPaintContext<'a> {
@@ -692,10 +668,6 @@ impl Widget for TerminalWidget {
 
     fn take_effect(&mut self) -> Option<EffectRequest> {
         self.effects.pop()
-    }
-
-    fn take_node_event(&mut self) -> Option<WidgetNodeEvent> {
-        self.pending_node_events.pop_front().map(Into::into)
     }
 
     fn complete_effect(&mut self, completion: EffectCompletion) {

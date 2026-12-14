@@ -1,8 +1,9 @@
 //! Mounted SVGs retain a raster until their source, size or resolved color changes.
 //! LVGL owns the pixels; the descriptor stays pinned while the native image uses it.
 use super::{Error, SvgRasterSnafu};
+use crate::projection::Style;
 use lightvgl_sys as sys;
-use plico::{Style, Theme};
+use plico::{Length, Theme};
 use snafu::ensure;
 
 pub(super) struct Raster {
@@ -87,8 +88,9 @@ impl Drop for Raster {
     }
 }
 fn dimensions(style: &Style) -> (u32, u32) {
-    (
-        style.width.unwrap_or(24.).max(0.) as u32,
-        style.height.unwrap_or(24.).max(0.) as u32,
-    )
+    let raster_side = |length| match length {
+        Length::Px(value) => value.max(0.) as u32,
+        _ => 24,
+    };
+    (raster_side(style.width), raster_side(style.height))
 }

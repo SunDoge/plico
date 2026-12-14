@@ -2,13 +2,10 @@
 
 use plico::BoxShadow;
 
-use super::spring;
+use super::{PRESS_SPRING, control_lens, spring};
 use crate::{
     Align, Color, Elevation, LiquidGlass, Ui,
-    widgets::{
-        DragEnd, box_, checkbox_base, column, drag_area, glass_surface::paint_glass, icon, row,
-        text,
-    },
+    widgets::{DragEnd, box_, checkbox_base, column, drag_area, icon, row, text},
 };
 
 const HEIGHT: f32 = 28.;
@@ -81,7 +78,7 @@ fn show(ui: &mut Ui<'_>, label: &str, description: Option<&str>, checked: &mut b
             let on = ui.animate_to(position, if following { spring(40., 1.) } else { spring(15., 0.7) });
             let held = response.pressed && grab.on_indicator
                 || !following && (on - position).abs() > 0.08;
-            let press = ui.animate_to(f32::from(held), spring(16., 0.6));
+            let press = ui.animate_to(f32::from(held), PRESS_SPRING);
             row().align(Align::Center).gap(12.).show(ui, |ui| {
                 indicator(ui, on, press);
                 column().show(ui, |ui| {
@@ -132,9 +129,7 @@ fn indicator(ui: &mut Ui<'_>, position: f32, phase: f32) {
             }),
             ambient: None,
         }).show(ui, |ui| {
-            paint_glass(ui, material, radius, 0., |ui, glass| {
-                glass.control_lens_shader_surface(ui.theme(), radius, bend)
-            }).expect("valid glass switch shader");
+            control_lens(ui, material, radius, bend);
         });
     });
 }
@@ -158,7 +153,7 @@ fn checkbox(ui: &mut Ui<'_>, label: &str, checked: &mut bool, radius: f32) {
                 && ui.tree.rect_of(ui.parent).zip(ui.pointer_position()).is_some_and(|(rect, pointer)| {
                     (0. ..=f64::from(SIZE)).contains(&(pointer.x - rect.x0))
                 });
-            let phase = ui.animate_to(f32::from(pressed), spring(16., 0.6));
+            let phase = ui.animate_to(f32::from(pressed), PRESS_SPRING);
             let on = ui.animate_to(f32::from(*checked), spring(18., 1.)).clamp(0., 1.);
             let dark = ui.theme().surface & 255 < 128;
             let track = ui.theme().with_alpha(if dark { Color::Literal(0xffffff) } else { Color::Literal(0) },
@@ -182,9 +177,7 @@ fn checkbox(ui: &mut Ui<'_>, label: &str, checked: &mut bool, radius: f32) {
                         };
                         box_().absolute(offset, offset).size(cap, cap).with(ui, |ui| {
                             let bend = 37. * 1.18 * (0.55 + 0.45 * press) * SIZE / 100.;
-                            paint_glass(ui, material, radius, 0., |ui, glass| {
-                                glass.control_lens_shader_surface(ui.theme(), radius, bend)
-                            }).expect("valid glass checkbox shader");
+                            control_lens(ui, material, radius, bend);
                         });
                     }
                 });

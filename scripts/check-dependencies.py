@@ -37,10 +37,6 @@ forbidden = {
         "plico-dev", "plico-renderer", "plico-app-host",
         "plico-wgpu", "plico-shell", "plico-desktop",
     },
-    "plico-motion": {
-        "plico-dev", "plico-renderer", "plico-app-host",
-        "plico-wgpu", "plico-shell", "plico-desktop",
-    },
     "plico-dev": {
         "plico-renderer", "plico-app-host", "plico-wgpu",
         "plico-shell", "plico-desktop",
@@ -69,7 +65,7 @@ if violations:
 print("Workspace dependency layering holds.")
 
 # Explicit manifest paths prevent machete's recursive directory walk from
-# entering nested, excluded packages such as plico-desktop/reference.
+# entering nested workspace exclusions.
 sys.exit(subprocess.run(
     ["cargo-machete", "--with-metadata", *manifests], cwd=ROOT,
 ).returncode)

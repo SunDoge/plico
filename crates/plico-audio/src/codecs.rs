@@ -330,6 +330,7 @@ mod tests {
         let mut reference = CompressedDecoder::new(Cursor::new(bytes)).unwrap();
         let mut decoder = CompressedDecoder::new(Cursor::new(bytes)).unwrap();
         assert!(decoder.native_flac);
+        reference.native_flac = false;
         for frame in [6_031, 4_367, 7_600, 5_011] {
             decoder.seek_flac_packet(frame).unwrap();
             assert!(decoder.position > 0);
@@ -343,41 +344,6 @@ mod tests {
             );
             assert_eq!(decoder.read_samples(&mut actual).unwrap(), actual.len());
             assert_eq!(actual, expected);
-        }
-    }
-
-    #[test]
-    #[ignore = "set PLICO_FLAC_BENCH_INPUT to a seekable native FLAC of at least 4 seconds"]
-    fn benchmark_flac_seek() {
-        use std::{hint::black_box, sync::Arc, time::Instant};
-
-        let path = std::env::var_os("PLICO_FLAC_BENCH_INPUT").expect("benchmark input path");
-        let bytes: Arc<[u8]> = std::fs::read(path).unwrap().into();
-        let input = CompressedDecoder::new(Cursor::new(bytes.clone())).unwrap();
-        let total = input.frame_count().expect("FLAC frame count");
-        assert!(total >= 4 * u64::from(input.sample_rate()));
-        let targets = [total * 9 / 10, total * 3 / 4, total / 3, total * 4 / 5];
-        let mut timings = [[0.; 11]; 2];
-        for run in 0..timings[0].len() {
-            for native in [run % 2 != 0, run % 2 == 0] {
-                let mut audio = CompressedDecoder::new(Cursor::new(bytes.clone())).unwrap();
-                audio.native_flac = native;
-                let mut samples = [0.; 64];
-                let start = Instant::now();
-                for frame in targets {
-                    audio.seek_frame(black_box(frame)).unwrap();
-                    assert!(audio.read_samples(&mut samples).unwrap() > 0);
-                    black_box(&samples);
-                }
-                timings[usize::from(native)][run] = start.elapsed().as_secs_f64() * 1_000.;
-            }
-        }
-        for (name, mut times) in ["replay", "packet seek"].into_iter().zip(timings) {
-            times.sort_by(f64::total_cmp);
-            eprintln!(
-                "{name}: {:.3} ms per four seeks (median)",
-                times[times.len() / 2]
-            );
         }
     }
 }

@@ -119,6 +119,8 @@ were alternated on one CPU core. At 1080p, handoff p95 fell from 680–730 µs t
 1.61–1.62 ms before and 1.62–1.64 ms after. Timing starts with a decoded
 GStreamer sample and ends with an immutable Plico bitmap.
 
+The timing probe is available at Git revision `7d578f9c`.
+
 ```sh
 cargo test --locked --release -p plico-video --features gstreamer --lib profile_rgba_frame_handoff -- --ignored --nocapture
 ```
@@ -141,6 +143,8 @@ A follow-up groups the reduction into 1 KiB blocks so the compiler can
 vectorize the scan, with early termination after the first nonopaque block.
 In four Release runs per version on the same CPU, 4K p50 went from
 1.53–1.57 ms to 0.86–0.88 ms and 1080p p50 from 161–162 µs to 153 µs.
+
+The timing probe is available at Git revision `7d578f9c`.
 
 ```sh
 cargo test --locked --release -p plico --lib profile_uncached_bitmap_opacity -- --ignored --nocapture
@@ -249,7 +253,7 @@ through the scene, and uses an actual QuickTime Animation video to verify
 alpha in the RGBA fallback.
 
 ```sh
-cargo test --locked --release -p plico-wgpu --test video_planes -- --ignored --nocapture
+cargo test --locked --release -p plico-wgpu --test renderer_gpu video_planes:: -- --ignored --nocapture
 cargo test --locked -p plico-video --features gstreamer-wgpu --test gstreamer_playback gstreamer_gpu -- --ignored
 ```
 
@@ -282,6 +286,8 @@ mapping, optional plane packing, and publication of the read-only picture.
 Decoder execution, GPU upload and display presentation are separate.
 The live 4K60 profile also submitted 90 consecutive frames on both RTX 5080
 and Intel ARL with this handoff.
+
+The timing probe is available at Git revision `7d578f9c`.
 
 ```sh
 cargo test --locked --release -p plico-video --features gstreamer-wgpu --lib profile_native_frame_handoff -- --ignored --nocapture --test-threads=1
@@ -331,25 +337,22 @@ fragments fell from 2,048 to 64, and CPU frame-construction plus encoding p50 we
 1.44–1.49 µs. The three Vulkan readback runs placed the changing picture
 between static siblings and matched full rendering pixel for pixel.
 
-With a single movable scrollport, the host emits the scrollport and its
+In the historical hosted-scene implementation, with a single movable scrollport, the host emitted the scrollport and its
 ancestor clips in the main command stream. Static siblings can still use
 retained fragments. The warm benchmark with 2,048 surrounding rows and a
 stationary scrollport measured 144.8–145.2 µs at p50 with placement reuse
 and 10.9–11.0 µs with scene-fragment reuse. Runtime tests cover a hosted
 slot inside and outside the scrollport, before and after a scroll.
-The wgpu scroll-copy regression also alternates grouped and ungrouped
-static fills across frames, asserts an actual pixel-copy plan, and compares
-the result with full replay. Changes to the fills themselves still invalidate
-the copy.
+See the [scroll pixel-copy experiment](experiments/wgpu-scroll-tiles.md)
+for the historical comparison. The current hosted-scene regression compares
+retained scroll and picture updates with a fresh full replay.
 
-With several movable scrollports, the host keeps each port and its ancestor
-clips inline while retaining static siblings. The last eligible hint follows
-the full encoder's paint order, and the hint still describes a single port.
+With several movable scrollports, the historical host kept each port and
+its ancestor clips inline while retaining static siblings.
 In the same Release comparison with two stationary scrollports and 2,048
 surrounding rows, frame construction through scene encoding p50 went from
 147.27–147.30 µs with placement reuse to 12.78–12.80 µs with scene-fragment
-reuse. Runtime tests scroll sibling and nested ports separately and compare
-the hint and command stream with full encoding. A Vulkan pixel test covers
+reuse. The Vulkan pixel test covers
 two side-by-side scrollports in a clipped, translucent host.
 
 The host can also carry these cached fragments across a verified local scroll

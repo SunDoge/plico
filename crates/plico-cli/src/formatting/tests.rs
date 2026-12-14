@@ -240,7 +240,7 @@ fn component_operators_comments_and_rustfmt_compose_at_multiple_widths() {
         assert!(text.contains("fn unrelated( ) { let n= 2; }"));
         assert!(!text.contains("__plico_double_semi_marker"));
         let tree = formatter.parse(&formatted).unwrap();
-        assert!(!legacy::uses_retired_children(&tree, &formatted));
+        assert!(!operator_children::uses_retired_children(&tree, &formatted));
         assert_eq!(formatter.rustfmt(&formatted).unwrap(), formatted);
     }
 }

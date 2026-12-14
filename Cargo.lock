@@ -271,7 +271,7 @@ dependencies = [
 
 [[package]]
 name = "android-counter"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "plico",
  "plico-android",
@@ -709,13 +709,12 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "backend-settings"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "libc",
  "plico",
  "plico-desktop",
  "plico-example-icons",
- "plico-motion",
  "plico-renderer",
  "plico-shell",
  "plico-tree",
@@ -2571,30 +2570,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cosmic-text"
-version = "0.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
-dependencies = [
- "bitflags 2.13.2",
- "fontdb 0.23.0",
- "harfrust 0.5.2",
- "linebender_resource_handle",
- "log",
- "rangemap",
- "rustc-hash 2.1.3",
- "self_cell",
- "skrifa 0.40.0",
- "smol_str 0.3.7",
- "swash",
- "sys-locale",
- "unicode-bidi",
- "unicode-linebreak",
- "unicode-script",
- "unicode-segmentation",
-]
-
-[[package]]
 name = "countme"
 version = "3.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3436,7 +3411,7 @@ dependencies = [
 
 [[package]]
 name = "examples"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "plico",
  "plico-desktop",
@@ -3638,15 +3613,6 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "font-types"
-version = "0.11.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b38ad915f6dadd993ced50848a8291a543bd41ca62bc10740d5e64e2ab4cfd7"
-dependencies = [
- "bytemuck",
-]
-
-[[package]]
-name = "font-types"
 version = "0.12.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d"
@@ -3698,7 +3664,7 @@ dependencies = [
  "linebender_resource_handle",
  "memmap2",
  "parlance",
- "read-fonts 0.41.0",
+ "read-fonts",
  "smallvec",
 ]
 
@@ -3716,7 +3682,7 @@ dependencies = [
  "objc2-core-text",
  "objc2-foundation 0.3.2",
  "parlance",
- "read-fonts 0.41.0",
+ "read-fonts",
  "roxmltree 0.21.2",
  "smallvec",
  "windows 0.62.2",
@@ -3762,7 +3728,7 @@ dependencies = [
 
 [[package]]
 name = "framebank"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "directories",
  "image",
@@ -3934,12 +3900,13 @@ dependencies = [
 
 [[package]]
 name = "gallery"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "chrono",
  "directories",
  "fastrand",
  "image",
+ "kurbo",
  "peniko",
  "plico",
  "plico-audio",
@@ -3950,7 +3917,6 @@ dependencies = [
  "plico-game",
  "plico-i18n",
  "plico-markdown",
- "plico-motion",
  "plico-netimage",
  "plico-node-editor",
  "plico-permissionflow",
@@ -3965,6 +3931,7 @@ dependencies = [
  "serde_json",
  "snafu",
  "tracing",
+ "tracing-subscriber",
  "ureq",
  "usage-rs",
  "wgpu 31.0.1",
@@ -3972,7 +3939,7 @@ dependencies = [
 
 [[package]]
 name = "gallery-bun-tests"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "gallery",
  "napi",
@@ -4456,6 +4423,8 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 [[package]]
 name = "global-hotkey"
 version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "adda8c76a5139df3bae0eb0413c2cd746f66594e0bb66231a4daa0be3172da70"
 dependencies = [
  "crossbeam-channel",
  "keyboard-types",
@@ -4903,19 +4872,6 @@ dependencies = [
 
 [[package]]
 name = "harfrust"
-version = "0.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9da2e5ae821f6e96664977bf974d6d6a2d6682f9ccee23e62ec1d134246845f9"
-dependencies = [
- "bitflags 2.13.2",
- "bytemuck",
- "core_maths",
- "read-fonts 0.37.0",
- "smallvec",
-]
-
-[[package]]
-name = "harfrust"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9"
@@ -4923,7 +4879,7 @@ dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
  "core_maths",
- "read-fonts 0.41.0",
+ "read-fonts",
  "smallvec",
 ]
 
@@ -5865,7 +5821,7 @@ dependencies = [
 
 [[package]]
 name = "launcher"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "plico",
  "plico-desktop",
@@ -6205,7 +6161,7 @@ dependencies = [
 
 [[package]]
 name = "lvgl-esp32p4"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "plico-lvgl",
  "plico-tree",
@@ -7856,7 +7812,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "22d2ff88bd3f7d68d1d9b09c7e6209f9a8e8c05088295140a2bcf2e9b17038c5"
 dependencies = [
  "fontique 0.11.1",
- "harfrust 0.12.0",
+ "harfrust",
  "hashbrown 0.17.1",
  "icu_normalizer",
  "icu_properties",
@@ -7864,7 +7820,7 @@ dependencies = [
  "linebender_resource_handle",
  "parlance",
  "parley_data 0.11.1",
- "skrifa 0.44.0",
+ "skrifa",
 ]
 
 [[package]]
@@ -7914,7 +7870,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b74c0d373e462e504ad4436710a39f099e18e848e1ee711f70cd2dcd5a69b290"
 dependencies = [
  "fontique 0.12.0",
- "harfrust 0.12.0",
+ "harfrust",
  "hashbrown 0.17.1",
  "icu_locale_core",
  "icu_normalizer",
@@ -7924,7 +7880,7 @@ dependencies = [
  "parlance",
  "parley_data 0.12.0",
  "parley_emoji",
- "skrifa 0.44.0",
+ "skrifa",
 ]
 
 [[package]]
@@ -8122,7 +8078,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "plico"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "bitflags 2.13.2",
  "chrono",
@@ -8136,10 +8092,8 @@ dependencies = [
  "portable-atomic",
  "regex-syntax",
  "rkyv",
- "rmp-serde",
  "serde",
  "serde_json",
- "slotmap",
  "snafu",
  "taffy 0.16.1",
  "unicode-bidi",
@@ -8152,7 +8106,7 @@ dependencies = [
 
 [[package]]
 name = "plico-android"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "jni",
  "plico-permissionflow",
@@ -8163,7 +8117,7 @@ dependencies = [
 
 [[package]]
 name = "plico-app-host"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "plico",
  "plico-dev",
@@ -8174,7 +8128,7 @@ dependencies = [
 
 [[package]]
 name = "plico-audio"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "cpal",
  "snafu",
@@ -8183,7 +8137,7 @@ dependencies = [
 
 [[package]]
 name = "plico-bevy"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "bevy",
  "kurbo",
@@ -8201,14 +8155,14 @@ dependencies = [
 
 [[package]]
 name = "plico-cache"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "lru 0.19.0",
 ]
 
 [[package]]
 name = "plico-cli"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "cargo_metadata",
  "ctrlc",
@@ -8228,9 +8182,8 @@ dependencies = [
 
 [[package]]
 name = "plico-desktop"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
- "gallery",
  "image",
  "kurbo",
  "peniko",
@@ -8255,7 +8208,7 @@ dependencies = [
 
 [[package]]
 name = "plico-dev"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "plico",
  "rkyv",
@@ -8268,7 +8221,7 @@ dependencies = [
 
 [[package]]
 name = "plico-editor"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "floem-editor-core",
  "html5ever",
@@ -8293,14 +8246,14 @@ dependencies = [
 
 [[package]]
 name = "plico-example-icons"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "plico",
 ]
 
 [[package]]
 name = "plico-game"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "plico",
  "plico-render",
@@ -8309,7 +8262,7 @@ dependencies = [
 
 [[package]]
 name = "plico-gamepad"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "evdev",
  "gilrs",
@@ -8320,7 +8273,7 @@ dependencies = [
 
 [[package]]
 name = "plico-i18n"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "fluent-bundle",
  "hashbrown 0.16.1",
@@ -8344,7 +8297,7 @@ dependencies = [
 
 [[package]]
 name = "plico-ios"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "objc2 0.6.5",
  "objc2-core-foundation",
@@ -8360,7 +8313,7 @@ dependencies = [
 
 [[package]]
 name = "plico-lvgl"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "cc",
  "lightvgl-sys",
@@ -8375,7 +8328,7 @@ dependencies = [
 
 [[package]]
 name = "plico-macros"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -8385,7 +8338,7 @@ dependencies = [
 
 [[package]]
 name = "plico-markdown"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "percent-encoding",
  "plico",
@@ -8400,41 +8353,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "plico-motion"
-version = "0.8.1"
-dependencies = [
- "plico",
- "serde",
- "serde_json",
- "slotmap",
-]
-
-[[package]]
 name = "plico-native"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "ashpd",
- "bytemuck",
- "cosmic-text",
  "futures-util",
  "global-hotkey",
- "image",
- "kurbo",
- "pango 0.22.9",
- "pangocairo",
- "peniko",
- "plico-renderer",
- "plico-shell",
- "plico-text",
  "serde_json",
  "snafu",
  "tokio",
- "wgpu 31.0.1",
+ "x11rb 0.13.2",
+ "xkeysym",
 ]
 
 [[package]]
 name = "plico-netimage"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "httpdate",
  "imagesize 0.15.0",
@@ -8448,7 +8382,7 @@ dependencies = [
 
 [[package]]
 name = "plico-node-editor"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "plico",
  "plico-tree",
@@ -8459,7 +8393,7 @@ dependencies = [
 
 [[package]]
 name = "plico-nsh"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "nsh-core",
  "nsh-platform-linux",
@@ -8472,7 +8406,7 @@ dependencies = [
 
 [[package]]
 name = "plico-permissionflow"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "android-activity",
  "block2 0.6.2",
@@ -8491,7 +8425,7 @@ dependencies = [
 
 [[package]]
 name = "plico-platform"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "bitflags 2.13.2",
  "directories",
@@ -8504,7 +8438,7 @@ dependencies = [
 
 [[package]]
 name = "plico-render"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "block2 0.6.2",
  "crossbeam-channel",
@@ -8534,7 +8468,7 @@ dependencies = [
 
 [[package]]
 name = "plico-renderer"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
@@ -8547,16 +8481,13 @@ dependencies = [
  "parley 0.12.0",
  "peniko",
  "plico",
- "plico-motion",
  "plico-platform",
  "plico-text",
  "png 0.18.1",
  "portable-atomic",
  "rustc-hash 2.1.3",
  "serde",
- "serde_json",
  "snafu",
- "taffy 0.16.1",
  "tracing",
  "unicode-bidi",
  "unicode-segmentation",
@@ -8566,7 +8497,7 @@ dependencies = [
 
 [[package]]
 name = "plico-sf-symbols"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "kurbo",
  "lru 0.19.0",
@@ -8584,7 +8515,7 @@ dependencies = [
 
 [[package]]
 name = "plico-shell"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "accesskit",
  "accesskit_consumer 0.35.0",
@@ -8621,10 +8552,9 @@ dependencies = [
  "rustix 1.1.5",
  "serde",
  "serde_json",
- "skrifa 0.44.0",
+ "skrifa",
  "slotmap",
  "snafu",
- "taffy 0.16.1",
  "tempfile",
  "tokio",
  "tracing",
@@ -8646,7 +8576,7 @@ dependencies = [
 
 [[package]]
 name = "plico-sqlite"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "parking_lot",
  "rusqlite",
@@ -8656,7 +8586,7 @@ dependencies = [
 
 [[package]]
 name = "plico-terminal"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "kurbo",
  "libc",
@@ -8669,7 +8599,6 @@ dependencies = [
  "rio-graphics",
  "rio-vt",
  "rustc-hash 2.1.3",
- "serde_json",
  "teletypewriter",
  "tracing",
  "usage-rs",
@@ -8678,7 +8607,7 @@ dependencies = [
 
 [[package]]
 name = "plico-text"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "cairo-rs 0.22.9",
  "freetype-rs",
@@ -8705,20 +8634,20 @@ dependencies = [
 
 [[package]]
 name = "plico-tree"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "bitflags 2.13.2",
  "kurbo",
  "parley 0.12.0",
  "peniko",
  "plico",
- "plico-desktop",
  "plico-macros",
- "plico-motion",
  "plico-renderer",
  "plico-text",
+ "rmp-serde",
  "rustc-hash 2.1.3",
  "serde",
+ "snafu",
  "taffy 0.16.1",
  "tracing",
  "web-time",
@@ -8726,7 +8655,7 @@ dependencies = [
 
 [[package]]
 name = "plico-tui"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "crossterm",
  "plico",
@@ -8740,7 +8669,7 @@ dependencies = [
 
 [[package]]
 name = "plico-video"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "crc32fast",
  "gif",
@@ -8769,7 +8698,7 @@ dependencies = [
 
 [[package]]
 name = "plico-wasm"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "notify",
  "rkyv",
@@ -8778,7 +8707,7 @@ dependencies = [
 
 [[package]]
 name = "plico-water"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "bytemuck",
@@ -8794,7 +8723,7 @@ dependencies = [
 
 [[package]]
 name = "plico-web-host"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "gallery",
  "js-sys",
@@ -8813,7 +8742,7 @@ dependencies = [
 
 [[package]]
 name = "plico-wgpu"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "block2 0.6.2",
  "bytemuck",
@@ -9290,12 +9219,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
 
 [[package]]
-name = "rangemap"
-version = "1.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a611d15b50743feb4c76b7d03edcb0e64f399c26961e4efe6975bc398be6aa3d"
-
-[[package]]
 name = "ratatui"
 version = "0.30.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9381,24 +9304,13 @@ dependencies = [
 
 [[package]]
 name = "read-fonts"
-version = "0.37.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b634fabf032fab15307ffd272149b622260f55974d9fad689292a5d33df02e5"
-dependencies = [
- "bytemuck",
- "core_maths",
- "font-types 0.11.3",
-]
-
-[[package]]
-name = "read-fonts"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709"
 dependencies = [
  "bytemuck",
  "core_maths",
- "font-types 0.12.7",
+ "font-types",
  "once_cell",
 ]
 
@@ -10205,7 +10117,7 @@ dependencies = [
 
 [[package]]
 name = "services-demo"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "plico",
  "plico-app-host",
@@ -10259,7 +10171,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "signal-desk"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "plico",
  "plico-desktop",
@@ -10368,23 +10280,13 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "skrifa"
-version = "0.40.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7fbdfe3d2475fbd7ddd1f3e5cf8288a30eb3e5f95832829570cd88115a7434ac"
-dependencies = [
- "bytemuck",
- "read-fonts 0.37.0",
-]
-
-[[package]]
-name = "skrifa"
 version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
 dependencies = [
  "bytemuck",
  "core_maths",
- "read-fonts 0.41.0",
+ "read-fonts",
 ]
 
 [[package]]
@@ -10600,7 +10502,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stillroom"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "framebank",
 ]
@@ -10700,7 +10602,7 @@ version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c2499c2d826531388872b2268718aed907a39bd785ab0dcfe57fab26283f92e"
 dependencies = [
- "skrifa 0.44.0",
+ "skrifa",
  "yazi",
  "zeno",
 ]
@@ -11074,12 +10976,11 @@ dependencies = [
 
 [[package]]
 name = "terminal"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "plico",
  "plico-desktop",
  "plico-example-icons",
- "plico-renderer",
  "plico-terminal",
  "plico-tree",
  "serde_json",
@@ -11916,7 +11817,7 @@ dependencies = [
  "base64 0.23.1",
  "data-url",
  "fontdb 0.24.0",
- "harfrust 0.12.0",
+ "harfrust",
  "imagesize 0.15.0",
  "kurbo",
  "log",
@@ -11924,7 +11825,7 @@ dependencies = [
  "roxmltree 0.21.2",
  "simplecss",
  "siphasher",
- "skrifa 0.44.0",
+ "skrifa",
  "strict-num",
  "svgtypes",
  "tiny-skia-path 0.12.0",
@@ -12440,7 +12341,7 @@ dependencies = [
 
 [[package]]
 name = "web-demo"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "plico",
  "plico-dev",

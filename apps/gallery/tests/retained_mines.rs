@@ -1,49 +1,33 @@
+mod support;
+use support::{center, dispatch_frame, mount, node, pointer_events};
+
 use std::time::Duration;
 
 use gallery::{Page, mines::Status, retained_gallery::RetainedGallery};
 use plico_renderer::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
-    SemanticAction, SemanticRole, UiEvent,
+    FrameSource, Modifiers, PointerButton, PointerPhase, SemanticAction, SemanticRole, UiEvent,
 };
 use plico_tree::{Size, TreeSource, TreeTester};
 
 fn page() -> TreeTester<RetainedGallery> {
-    let mut gallery = RetainedGallery::default();
-    gallery.shell.navigation.go(Page::Mines);
-    TreeTester::with_viewport(gallery, Size::new(1120., 820.))
-}
-
-fn key(ui: &mut TreeTester<RetainedGallery>, key: &str) {
-    let event = UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, Modifiers::empty()));
-    ui.source.dispatch(&mut ui.text, event);
-    ui.frame();
+    mount(Page::Mines, 1120., 820.)
 }
 
 fn tile(ui: &TreeTester<RetainedGallery>, label: &str) -> plico_renderer::SemanticNode {
-    ui.semantics()
-        .node_by_role(SemanticRole::Button, label, None)
-        .unwrap()
-        .clone()
+    node(ui, SemanticRole::Button, label)
 }
 
-fn right(
-    ui: &mut TreeTester<RetainedGallery>,
-    phase: PointerPhase,
-    [left, top, right, bottom]: [f32; 4],
-) {
-    let event = UiEvent::Pointer(PointerEvent {
-        phase,
-        button: Some(PointerButton::Secondary),
-        position: Point {
-            x: f64::from((left + right) / 2.),
-            y: f64::from((top + bottom) / 2.),
-        },
-        buttons: if phase == PointerPhase::Down { 2 } else { 0 },
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    });
-    ui.source.dispatch(&mut ui.text, event);
-    ui.frame();
+fn right(ui: &mut TreeTester<RetainedGallery>, phase: PointerPhase, bounds: [f32; 4]) {
+    dispatch_frame(
+        ui,
+        pointer_events::event(
+            phase,
+            center(bounds),
+            Some(PointerButton::Secondary),
+            if phase == PointerPhase::Down { 2 } else { 0 },
+            Modifiers::empty(),
+        ),
+    );
 }
 
 #[test]
@@ -70,14 +54,14 @@ fn preset_secondary_click_and_keyboard_play_reach_the_game_model() {
     let flagged = tile(&ui, "Row 5, column 5: flagged");
     assert_eq!(flagged.id, center.id);
 
-    key(&mut ui, "ArrowRight");
-    key(&mut ui, "Enter");
+    ui.press_key("ArrowRight");
+    ui.press_key("Enter");
     assert!(ui.view().mines.cells[1].open);
     assert_eq!(ui.view().mines.status, Status::Running);
-    key(&mut ui, "r");
+    ui.press_key("r");
     assert_eq!(ui.view().mines.flags(), 0);
     assert_eq!(ui.view().mines.status, Status::Ready);
-    key(&mut ui, "Escape");
+    ui.press_key("Escape");
     assert!(!ui.view().mines.playing);
 }
 
@@ -93,16 +77,16 @@ fn input_fields_follow_numeric_editing_navigation_and_submission() {
         ui.source
             .handle_semantic_action(SemanticAction::Focus { target: id })
     );
-    key(&mut ui, "Home");
-    key(&mut ui, "Delete");
-    key(&mut ui, "Delete");
+    ui.press_key("Home");
+    ui.press_key("Delete");
+    ui.press_key("Delete");
     ui.source
         .dispatch(&mut ui.text, UiEvent::TextInput("9".into()));
     ui.frame();
     assert_eq!(ui.view().mines.columns, 9);
-    key(&mut ui, "ArrowUp");
+    ui.press_key("ArrowUp");
     assert_eq!(ui.view().mines.columns, 10);
-    key(&mut ui, "Enter");
+    ui.press_key("Enter");
     assert!(ui.view().mines.playing);
 }
 

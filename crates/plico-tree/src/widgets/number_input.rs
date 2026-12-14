@@ -4,10 +4,8 @@ use std::{borrow::Cow, ops::RangeInclusive};
 
 use plico::NumberFormat;
 
-use crate::{
-    Align, Ui,
-    widgets::{InputNavigation, TextInput, TextInputResponse, button, row, text_input},
-};
+use super::{field_frame::stepped_input, text_input};
+use crate::Ui;
 
 struct Draft {
     text: String,
@@ -87,35 +85,6 @@ fn show_field(
     }
     draft.focused = response.focused;
     draft.value = *value;
-}
-
-#[rustfmt::skip]
-pub(super) fn stepped_input(
-    ui: &mut Ui<'_>,
-    label: &str,
-    input: TextInput<'_>,
-    [at_min, at_max]: [bool; 2],
-) -> (TextInputResponse, i32) {
-    let metrics = ui.theme().metrics;
-    let space = |units| f32::from(metrics.space(units));
-    row().gap(space(1)).shrink(0.).align(Align::Center).show(ui, |ui| {
-        let response = input.width(space(20)).min_width(0.).shrink(1.).show(ui);
-        let mut direction = match response.navigation() {
-            Some(InputNavigation::Previous) => 1,
-            Some(InputNavigation::Next) => -1,
-            _ => 0,
-        };
-        for (symbol, action, delta, disabled) in
-            [("−", "Decrease", -1, at_min), ("+", "Increase", 1, at_max)]
-        {
-            if button(symbol).aria_label(format!("{action} {label}")).padding_y(space(1)).padding_x(space(2))
-                .disabled(disabled).key(action).show(ui).clicked()
-            {
-                direction = delta;
-            }
-        }
-        (response, direction)
-    }).inner
 }
 
 /// Declare a floating-point editor. The display precision is inferred from

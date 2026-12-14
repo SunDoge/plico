@@ -126,7 +126,6 @@ pub(super) fn decode_with(
 mod tests {
     use super::{DecodeLimits, into_thumbnail, thumbnail_dimensions};
     use crate::image::{RasterImage, decode_bitmap_scaled_with_limits};
-    use std::{hint::black_box, time::Instant};
 
     #[test]
     fn rgb_thumbnails_match_averaging_after_rgba_expansion() {
@@ -161,8 +160,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "manual CPU benchmark for alpha WebP thumbnails"]
-    fn profile_transparent_webp_thumbnail() {
+    fn transparent_webp_thumbnail_matches_straight_alpha_reference() {
         let rgba = image::RgbaImage::from_fn(1024, 768, |x, y| {
             image::Rgba([120, (x + y) as u8, (x / 4 + y / 8) as u8, (x ^ y) as u8])
         });
@@ -175,68 +173,17 @@ mod tests {
                 image::ExtendedColorType::Rgba8,
             )
             .unwrap();
-        let mut elapsed = Vec::with_capacity(80);
-        for round in 0..88 {
-            let start = Instant::now();
-            let bitmap =
-                decode_bitmap_scaled_with_limits(&bytes, DecodeLimits::default(), 512).unwrap();
-            if round >= 8 {
-                elapsed.push(start.elapsed());
-            }
-            assert_eq!(bitmap.dimensions(), [512, 384]);
-            black_box(bitmap);
-        }
-        elapsed.sort_unstable();
-        eprintln!(
-            "alpha WebP thumbnail: p50={:?} p95={:?}",
-            elapsed[40], elapsed[76]
+        let bitmap =
+            decode_bitmap_scaled_with_limits(&bytes, DecodeLimits::default(), 512).unwrap();
+        let expected = image::imageops::thumbnail(&rgba, 512, 384);
+        assert_eq!(
+            bitmap,
+            plico::Bitmap::from_rgba(512, 384, expected.into_raw()).unwrap()
         );
     }
 
     #[test]
-    #[ignore = "manual Release benchmark for JPEG thumbnail decoding"]
-    fn profile_scaled_jpeg_thumbnail() {
-        let rgb = image::RgbImage::from_fn(1536, 2048, |x, y| {
-            image::Rgb([(x / 4) as u8, (y / 6) as u8, ((x + y) / 5) as u8])
-        });
-        let mut bytes = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new(&mut bytes)
-            .encode(
-                rgb.as_raw(),
-                rgb.width(),
-                rgb.height(),
-                image::ExtendedColorType::Rgb8,
-            )
-            .unwrap();
-        let limits = DecodeLimits::default();
-        let mut samples = [Vec::new(), Vec::new()];
-        for round in 0..88 {
-            for mode in if round % 2 == 0 { [0, 1] } else { [1, 0] } {
-                let start = Instant::now();
-                let thumbnail = if mode == 0 {
-                    let decoder =
-                        image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(&bytes))
-                            .unwrap();
-                    into_thumbnail(super::decode_with(decoder, limits).unwrap(), 512)
-                } else {
-                    super::pixels(&bytes, limits, 512).unwrap().0
-                };
-                let elapsed = start.elapsed();
-                assert_eq!(black_box(thumbnail).dimensions(), (384, 512));
-                if round >= 8 {
-                    samples[mode].push(elapsed);
-                }
-            }
-        }
-        for (name, values) in ["full decode", "scaled IDCT"].into_iter().zip(&mut samples) {
-            values.sort_unstable();
-            eprintln!("{name}: p50={:?} p95={:?}", values[40], values[76]);
-        }
-    }
-
-    #[test]
-    #[ignore = "manual thumbnail decode benchmark"]
-    fn profile_thumbnail_bitmap_handoff() {
+    fn direct_thumbnail_bitmap_matches_raster_handoff() {
         let (width, height) = (768, 1024);
         let pixels: Vec<_> = (0..width * height)
             .flat_map(|index| [(index % width) as u8, (index / width) as u8, 130])
@@ -251,22 +198,8 @@ mod tests {
             let image = &raster.brush().image;
             plico::Bitmap::from_rgba(image.width, image.height, raster.rgba().to_vec()).unwrap()
         };
-        let direct = || decode_bitmap_scaled_with_limits(&jpeg, limits, 512).unwrap();
-        assert_eq!(with_copy(), direct());
-
-        let mut samples = [Vec::new(), Vec::new()];
-        for round in 0..88 {
-            for mode in if round % 2 == 0 { [0, 1] } else { [1, 0] } {
-                let start = Instant::now();
-                drop(black_box(if mode == 0 { with_copy() } else { direct() }));
-                if round >= 8 {
-                    samples[mode].push(start.elapsed());
-                }
-            }
-        }
-        for (name, values) in ["copy", "direct"].into_iter().zip(&mut samples) {
-            values.sort_unstable();
-            eprintln!("{name}: p50={:?} p95={:?}", values[40], values[76]);
-        }
+        let direct = decode_bitmap_scaled_with_limits(&jpeg, limits, 512).unwrap();
+        assert_eq!(direct.dimensions(), [384, 512]);
+        assert_eq!(with_copy(), direct);
     }
 }

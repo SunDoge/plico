@@ -7,8 +7,7 @@ use pangocairo::prelude::PangoCairoFontExt;
 use std::{cell::RefCell, collections::HashMap, num::NonZeroUsize, rc::Rc};
 
 #[cfg(test)]
-#[path = "atlas/profile.rs"]
-mod profile;
+mod tests;
 
 /// Fixed atlas side in physical texels.
 pub const ATLAS_SIZE: u32 = 2048;

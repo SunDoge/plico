@@ -2,8 +2,7 @@
 
 use std::{cell::Cell, time::Duration};
 
-use plico::Easing;
-use plico_motion::Animated;
+use plico::{Animated, Easing};
 
 use crate::widgets::panel_glass::{PanelGlass, paint_material};
 use crate::{BoxStyle, LiquidGlass, PaintCx, Scene};

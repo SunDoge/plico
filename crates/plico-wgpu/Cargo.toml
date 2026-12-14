@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
+autotests = false
 description = "Experimental instanced-quad wgpu renderer for Plico"
 
 [lints.rust]
@@ -90,3 +91,7 @@ unicode-segmentation = { version = "1.13", optional = true }
 [[example]]
 name = "surface-lifecycle"
 required-features = ["window"]
+
+[[test]]
+name = "renderer_gpu"
+path = "tests/renderer_gpu.rs"

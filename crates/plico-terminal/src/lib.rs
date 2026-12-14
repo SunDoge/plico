@@ -23,7 +23,7 @@ use plico_renderer::{
 };
 #[cfg(test)]
 use plico_renderer::{
-    Widget, WidgetEventResult, WidgetNodeEvent, WidgetStyle,
+    Widget, WidgetEventResult, WidgetStyle,
     style::Paint,
     text::{TextContext, layout_text_styled},
 };
@@ -64,17 +64,17 @@ use graphics::TerminalGraphics;
 use input_encoding::*;
 #[cfg(unix)]
 use process::spawn_child_reaper;
-use process::{LaunchConfig, default_shell_command, validate_launch_command};
+use process::{LaunchConfig, validate_launch_command};
 #[cfg(test)]
 use process::{pty_spawn_parts, quote_windows_command_arg};
 pub use prompt::TerminalPrompt;
 use rendering::*;
 pub use session::{
-    TerminalEventKind, TerminalFrame, TerminalInputResult, TerminalInvalidation, TerminalNodeEvent,
+    TerminalEvent, TerminalFrame, TerminalInputResult, TerminalProgressState, TerminalSelection,
+    TerminalSelectionKind,
 };
 use vello_graphics::KittyLayer;
 mod clock_bridge;
-pub use widget::terminal_widget;
 
 const DEFAULT_COLUMNS: usize = 80;
 const DEFAULT_ROWS: usize = 24;
@@ -94,12 +94,6 @@ enum CursorVisual {
 type Terminal = Crosswords<TerminalListener>;
 type PtySend = Arc<dyn Fn(Msg) + Send + Sync>;
 type ClipboardFormatter = Arc<dyn Fn(&str) -> String + Send + Sync + 'static>;
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct TerminalSelectionSnapshot {
-    text: Option<String>,
-    kind: Option<&'static str>,
-}
 
 #[derive(Debug, Clone, PartialEq)]
 struct PendingHyperlink {
@@ -288,11 +282,10 @@ pub struct TerminalWidget {
     launch: Option<LaunchConfig>,
     launch_started: bool,
     exit_reported: bool,
-    launch_error: Option<String>,
     pending_input: Vec<u8>,
     effects: EffectQueue,
-    pending_node_events: VecDeque<TerminalNodeEvent>,
-    last_reported_selection: TerminalSelectionSnapshot,
+    pending_events: VecDeque<TerminalEvent>,
+    last_reported_selection: TerminalSelection,
     last_reported_directory: Option<PathBuf>,
     pending_clipboard_loads: HashMap<EffectId, ClipboardFormatter>,
     allow_clipboard_read: bool,
@@ -369,11 +362,10 @@ impl TerminalWidget {
             launch: None,
             launch_started: false,
             exit_reported: false,
-            launch_error: None,
             pending_input: Vec::new(),
             effects: EffectQueue::default(),
-            pending_node_events: VecDeque::new(),
-            last_reported_selection: TerminalSelectionSnapshot::default(),
+            pending_events: VecDeque::new(),
+            last_reported_selection: TerminalSelection::default(),
             last_reported_directory: None,
             pending_clipboard_loads: HashMap::new(),
             allow_clipboard_read: false,
@@ -412,8 +404,7 @@ impl TerminalWidget {
 
     /// Spawn the user's default shell in a Rio PTY reader thread.
     pub fn spawn_default_shell() -> Self {
-        let mut widget = Self::default();
-        widget.launch = Some(LaunchConfig::default_shell());
+        let mut widget = Self::lazy_default_shell();
         widget.ensure_launched();
         widget
     }
@@ -421,12 +412,7 @@ impl TerminalWidget {
     /// Spawn a command attached to the terminal's PTY.
     pub fn spawn(command: &str, args: Vec<String>, cwd: Option<String>) -> Self {
         let mut widget = Self::default();
-        widget.launch = Some(LaunchConfig {
-            command: command.to_owned(),
-            args,
-            cwd,
-            login_shell: false,
-        });
+        widget.launch = Some(LaunchConfig::new(Some(command.to_owned()), args, cwd));
         widget.ensure_launched();
         widget
     }
@@ -447,13 +433,13 @@ impl TerminalWidget {
         self.line_height
     }
 
-    /// Font family requested by the terminal's host attributes.
+    /// Requested terminal font family.
     pub fn font_family(&self) -> &str {
         &self.font_family
     }
 
     fn ensure_launched(&mut self) {
-        if self.launch_started || self.launch_error.is_some() {
+        if self.launch_started {
             return;
         }
         let Some(launch) = self.launch.clone() else {
@@ -515,10 +501,7 @@ impl TerminalWidget {
         self.pty_send = None;
         self.next_cursor_blink = None;
         self.pending_clipboard_loads.clear();
-        self.pending_node_events.push_back(TerminalNodeEvent::json(
-            TerminalEventKind::Exit,
-            r#"{"reason":"exit"}"#,
-        ));
+        self.pending_events.push_back(TerminalEvent::Exit);
     }
 
     /// Feed raw PTY output into the VT parser (useful for tests/replay).
@@ -786,30 +769,27 @@ impl TerminalWidget {
             RioEvent::Bell(_) => {
                 self.effects
                     .push(EffectPayload::window(WindowCommand::RequestAttention));
-                self.pending_node_events
-                    .push_back(TerminalNodeEvent::json(TerminalEventKind::Bell, "{}"));
+                self.pending_events.push_back(TerminalEvent::Bell);
             }
             RioEvent::CloseTerminal(_) | RioEvent::Exit | RioEvent::Quit => {
                 self.report_exit_once();
             }
             RioEvent::ProgressReport(report) => {
                 let state = match report.state {
-                    ProgressState::Remove => "remove",
-                    ProgressState::Set => "set",
-                    ProgressState::Error => "error",
-                    ProgressState::Indeterminate => "indeterminate",
-                    ProgressState::Pause => "pause",
+                    ProgressState::Remove => TerminalProgressState::Remove,
+                    ProgressState::Set => TerminalProgressState::Set,
+                    ProgressState::Error => TerminalProgressState::Error,
+                    ProgressState::Indeterminate => TerminalProgressState::Indeterminate,
+                    ProgressState::Pause => TerminalProgressState::Pause,
                 };
-                self.pending_node_events.push_back(TerminalNodeEvent::json(
-                    TerminalEventKind::Progress,
-                    serde_json::json!({ "state": state, "progress": report.progress }).to_string(),
-                ));
+                self.pending_events.push_back(TerminalEvent::Progress {
+                    state,
+                    progress: report.progress,
+                });
             }
             RioEvent::DesktopNotification { title, body } => {
-                self.pending_node_events.push_back(TerminalNodeEvent::json(
-                    TerminalEventKind::Notification,
-                    serde_json::json!({ "title": title, "body": body }).to_string(),
-                ))
+                self.pending_events
+                    .push_back(TerminalEvent::Notification { title, body });
             }
             _ => {}
         }
@@ -824,10 +804,8 @@ impl TerminalWidget {
                     .map_or(WindowCommand::RestoreTitle, WindowCommand::SetTitle),
             ));
         }
-        self.pending_node_events.push_back(TerminalNodeEvent::json(
-            TerminalEventKind::TitleChange,
-            serde_json::json!({ "title": title, "subtitle": subtitle }).to_string(),
-        ));
+        self.pending_events
+            .push_back(TerminalEvent::TitleChange { title, subtitle });
     }
 
     fn sync_current_directory(&mut self) {
@@ -843,24 +821,10 @@ impl TerminalWidget {
         let path = percent_encoding::percent_decode_str(&encoded_path)
             .decode_utf8_lossy()
             .into_owned();
-        self.pending_node_events.push_back(TerminalNodeEvent::json(
-            TerminalEventKind::CurrentDirectoryChange,
-            serde_json::json!({ "path": path }).to_string(),
-        ));
+        self.pending_events
+            .push_back(TerminalEvent::CurrentDirectoryChange { path });
     }
 }
 
 #[cfg(test)]
 mod tests;
-
-// Compatibility identifiers for the native WidgetNodeEvent envelope. New Rust
-// consumers should prefer TerminalNodeEvent/TerminalEventKind.
-pub mod event {
-    pub const TERMINALEXIT: u8 = 24;
-    pub const TERMINALPROGRESS: u8 = 25;
-    pub const TERMINALNOTIFICATION: u8 = 26;
-    pub const TERMINALTITLECHANGE: u8 = 27;
-    pub const TERMINALCWDCHANGE: u8 = 28;
-    pub const TERMINALSELECTIONCHANGE: u8 = 29;
-    pub const TERMINALBELL: u8 = 31;
-}

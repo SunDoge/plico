@@ -44,7 +44,7 @@ fn autofocus_is_mount_scoped_explicit_request_and_focus_restore_are_one_shot() {
     });
     s.set_semantics_enabled(true);
     let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 300);
+    s.prepare_layout(&mut tcx, 400, 300).unwrap();
     let input = s.focused().unwrap();
     let other = s
         .semantics()
@@ -52,10 +52,10 @@ fn autofocus_is_mount_scoped_explicit_request_and_focus_restore_are_one_shot() {
         .unwrap()
         .id;
     s.handle_semantic_action(SemanticAction::Focus { target: other });
-    s.build_frame(&mut tcx, 400, 300);
+    s.prepare_layout(&mut tcx, 400, 300).unwrap();
     assert_ne!(s.focused(), Some(input), "autofocus must not steal focus");
     s.update(|view| view.request = true);
-    s.build_frame(&mut tcx, 400, 300);
+    s.prepare_layout(&mut tcx, 400, 300).unwrap();
     assert_eq!(s.focused(), Some(input));
     s.handle_event(UiEvent::Focus(false));
     assert!(!s.has_focused_text_input());
@@ -64,17 +64,17 @@ fn autofocus_is_mount_scoped_explicit_request_and_focus_restore_are_one_shot() {
     assert_eq!(s.focused(), Some(input));
     assert_eq!(s.ime_state().unwrap().client_id, input.raw());
     s.update(|view| view.mount = false);
-    s.build_frame(&mut tcx, 400, 300);
+    s.prepare_layout(&mut tcx, 400, 300).unwrap();
     assert!(s.focused().is_none());
     s.update(|view| view.mount = true);
-    s.build_frame(&mut tcx, 400, 300);
+    s.prepare_layout(&mut tcx, 400, 300).unwrap();
     assert!(s.focused().is_some());
     assert_ne!(s.focused(), Some(input), "remount gets a fresh entity");
     s.update(|view| {
         view.disabled = true;
         view.request = true;
     });
-    s.build_frame(&mut tcx, 400, 300);
+    s.prepare_layout(&mut tcx, 400, 300).unwrap();
     assert!(s.focused().is_none());
 }
 
@@ -103,7 +103,7 @@ fn window_key_fallback_does_not_intercept_editing_composition_or_modal_input() {
     });
     s.set_semantics_enabled(true);
     let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 400, 300);
+    s.prepare_layout(&mut tcx, 400, 300).unwrap();
     let input = s.focused().unwrap();
     s.handle_event(UiEvent::TextInput("query".into()));
     assert_eq!(s.view().query, "query");
@@ -126,7 +126,7 @@ fn window_key_fallback_does_not_intercept_editing_composition_or_modal_input() {
     assert!(s.handle_event(key("F2", Modifiers::empty())).handled);
     assert_eq!(s.view().fallback, 1);
     s.update(|view| view.dialog = true);
-    s.build_frame(&mut tcx, 400, 300);
+    s.prepare_layout(&mut tcx, 400, 300).unwrap();
     s.handle_event(key("F2", Modifiers::empty()));
     assert_eq!(s.view().fallback, 1);
     let inside = s
@@ -137,7 +137,7 @@ fn window_key_fallback_does_not_intercept_editing_composition_or_modal_input() {
     assert!(s.handle_semantic_action(SemanticAction::Focus { target: inside }));
     // Repeated requests for an input behind a modal must not break the focus trap.
     s.update(|view| view.request = true);
-    s.build_frame(&mut tcx, 400, 300);
+    s.prepare_layout(&mut tcx, 400, 300).unwrap();
     assert_eq!(s.focused().unwrap().raw(), inside);
     assert!(!s.handle_semantic_action(SemanticAction::Focus {
         target: input.raw()
@@ -147,6 +147,6 @@ fn window_key_fallback_does_not_intercept_editing_composition_or_modal_input() {
     assert_eq!(s.view().query, "query");
 
     s.update(|view| view.dialog = false);
-    s.build_frame(&mut tcx, 400, 300);
+    s.prepare_layout(&mut tcx, 400, 300).unwrap();
     assert_eq!(s.focused(), Some(input));
 }

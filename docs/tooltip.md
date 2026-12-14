@@ -26,6 +26,7 @@ fn toolbar(ui: &mut Ui<'_>) {
 
 ```sh
 cargo test -p plico-tree --test tooltip --test tooltip_layers --test overlays
+cargo test -p plico-desktop --test tree_capture wgpu_replays_shader_and_removes_the_cached_tooltip_on_escape
 ```
 
 测试覆盖悬停延时、键盘焦点、嵌套描述、指针穿透、禁用控件、窗口失焦、锚点移动和 wgpu 合成。

@@ -1,8 +1,7 @@
 //! Right-click near the window edge to open a desktop context menu.
 use peniko::Color;
 use plico_renderer::{
-    FrameSource, TextContext, WindowOptions,
-    layout::PlacedNode,
+    FrameSource, WindowOptions,
     source::{EventResponse, PointerButton, PointerPhase, UiEvent},
 };
 use plico_shell::{
@@ -24,9 +23,6 @@ fn item(id: &str, label: &str, enabled: bool, checked: bool) -> ContextMenuItem 
     }
 }
 impl FrameSource for Demo {
-    fn build_frame(&mut self, _: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
-        Vec::new()
-    }
     fn base_color(&self) -> Color {
         Color::from_rgb8(220, 221, 224)
     }

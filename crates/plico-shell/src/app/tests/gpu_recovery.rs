@@ -23,11 +23,16 @@ fn redraw_republishes_gpu_context_before_building_the_recovered_frame() {
             }
         }
 
-        fn build_frame(&mut self, _: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
+        fn prepare_layout(
+            &mut self,
+            _: &mut TextContext,
+            _: u32,
+            _: u32,
+        ) -> Result<(), plico_renderer::FrameSourceError> {
             let mut seen = self.0.lock().unwrap();
             let gpu = seen.contexts.last().unwrap().clone();
             seen.frames.push(gpu);
-            Vec::new()
+            Ok(())
         }
 
         fn base_color(&self) -> Color {

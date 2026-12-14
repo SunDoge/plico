@@ -2,6 +2,7 @@
 //! form. The scene bridge shares the original command Arc when no fragments
 //! are present and only runs the flattening expansion for scenes that have
 //! them; both paths must produce the same pixels.
+use crate::render_fixture::render_full;
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
 use plico_renderer::Scene;
@@ -49,13 +50,9 @@ fn retained_fragment_scenes_match_their_expanded_command_stream() {
     );
     // The prepared cache must not leak the nested form into a later expanded
     // frame or vice versa: render both again in swapped order.
-    let again = renderer
-        .render_scene(&expanded, [64, 64], [0.; 4], false)
-        .unwrap();
+    let again = render_full(&mut renderer, &expanded, [64, 64]);
     assert_eq!(again, expanded_pixels);
-    let again = renderer
-        .render_scene(&nested, [64, 64], [0.; 4], false)
-        .unwrap();
+    let again = render_full(&mut renderer, &nested, [64, 64]);
     assert_eq!(again, nested_pixels);
 }
 
@@ -79,9 +76,7 @@ fn instance_staging_reuse_keeps_damage_replays_exact_across_frames() {
                 &Rect::new(0., 0., 6., 6.),
             );
         }
-        let pixels = renderer
-            .render_scene(&scene, [64, 64], [0.; 4], false)
-            .unwrap();
+        let pixels = render_full(&mut renderer, &scene, [64, 64]);
         if let Some(before) = previous {
             assert_ne!(before, pixels, "moving content must change the frame");
         }

@@ -534,28 +534,6 @@ impl From<&Paint> for WidgetStyle {
     }
 }
 
-/// An asynchronous event emitted by a Rust widget toward its Solid element.
-///
-/// Event codes come from the shared bridge protocol; `json` is merged into
-/// the small event object received by JSX listeners.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WidgetNodeEvent {
-    /// Event discriminator from the shared generated bridge protocol.
-    pub event_code: u8,
-    /// Serialized JSON object merged into the JS listener event.
-    pub json: String,
-}
-
-impl WidgetNodeEvent {
-    /// Construct an event with an already serialized JSON-object payload.
-    pub fn json(event_code: u8, json: impl Into<String>) -> Self {
-        Self {
-            event_code,
-            json: json.into(),
-        }
-    }
-}
-
 bitflags::bitflags! {
     /// Framework work invalidated by a widget callback.
     ///
@@ -983,12 +961,6 @@ pub trait Widget {
 
     /// Drain one effect. IDs belong to this widget's request stream.
     fn take_effect(&mut self) -> Option<EffectRequest> {
-        None
-    }
-
-    /// Drain one event produced asynchronously by this widget for its Solid
-    /// element. Node routing is preserved with multiple widget instances.
-    fn take_node_event(&mut self) -> Option<WidgetNodeEvent> {
         None
     }
 

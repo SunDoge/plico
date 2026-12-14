@@ -30,6 +30,7 @@ Escape 与完整的遮罩点击可关闭弹窗。可分别用 `dismiss_on_escape
 
 ```sh
 cargo test -p plico-tree --test modal --test modal_motion
+cargo test -p plico-desktop --test tree_capture wgpu_composites_glass_during_the_fade_and_reduced_motion_snaps
 ```
 
 测试包含嵌套焦点、IME、遮罩点击取消、小窗口滚动、虚拟时钟退场和 wgpu 玻璃合成。Gallery 的 Component browser 提供 Modal 预览。

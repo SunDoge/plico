@@ -589,23 +589,12 @@ impl Renderer {
                             [left.min(x), top.min(y), right.max(x + w), bottom.max(y + h)]
                         },
                     );
-                    let origin = wgpu::Origin3d { x, y, z: 0 };
                     let width = right - x;
                     let height = bottom - y;
                     encoder.copy_texture_to_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            origin,
-                            ..prior.texture.as_image_copy()
-                        },
-                        wgpu::TexelCopyTextureInfo {
-                            origin,
-                            ..next.texture.as_image_copy()
-                        },
-                        wgpu::Extent3d {
-                            width,
-                            height,
-                            depth_or_array_layers: 1,
-                        },
+                        crate::texture::copy_at(&prior.texture, [x, y, 0]),
+                        crate::texture::copy_at(&next.texture, [x, y, 0]),
+                        crate::texture::extent_2d([width, height]),
                     );
                     self.batch_stats.layer_atlas_copied_pixels =
                         u64::from(width) * u64::from(height);

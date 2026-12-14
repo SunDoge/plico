@@ -261,41 +261,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "release microbenchmark"]
-    fn profile_decoded_thumbnail_boxes() {
-        use std::{hint::black_box, time::Instant};
-
-        fn profile<const CHANNELS: usize>(source: [u32; 2], output: [u32; 2]) {
-            let len = source[0] as usize * source[1] as usize * CHANNELS;
-            let pixels: Vec<_> = (0..len).map(|i| ((i * 13) ^ (i / 227)) as u8).collect();
-            let mut samples = Vec::with_capacity(60);
-            let mut digest = 0_u64;
-            for trial in 0..68 {
-                let start = Instant::now();
-                let image = resize::<CHANNELS>(black_box(&pixels), source, output).unwrap();
-                if trial >= 8 {
-                    samples.push(start.elapsed());
-                }
-                if trial == 67 {
-                    for &byte in image.as_raw() {
-                        digest = digest.rotate_left(7) ^ u64::from(byte);
-                    }
-                }
-                black_box(image);
-            }
-            samples.sort_unstable();
-            eprintln!(
-                "{CHANNELS} channels {source:?} to {output:?}: p50 {:?}, digest {digest:x}",
-                samples[30]
-            );
-        }
-
-        profile::<3>([768, 1024], [384, 512]);
-        profile::<3>([1600, 2100], [390, 512]);
-        profile::<4>([2400, 1950], [512, 416]);
-    }
-
-    #[test]
     fn averaged_channels_match_integer_reference_including_large_boxes() {
         for count in [1, 2, 3, 16, 25, (u32::MAX as u64 / 255) + 2, 1 << 24] {
             let columns = 0..count as usize;

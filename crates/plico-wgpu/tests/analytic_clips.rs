@@ -1,10 +1,9 @@
-#[path = "support/scene_fixture.rs"]
-mod scene_fixture;
+use crate::render_fixture::{render_full, render_on_white};
+use crate::scene_fixture::{clip_rect, fill_rect};
 use kurbo::{Affine, Rect, RoundedRect};
 use peniko::{Color, Fill};
 use plico_renderer::{FrameSource, Scene};
 use plico_wgpu::{Quad, Renderer};
-use scene_fixture::{clip_rect, fill_rect};
 
 const CLIP_RECT: [f32; 4] = [31.25, 27.5, 961.25, 664.75];
 const CLIP_RADIUS: f32 = 42.;
@@ -103,9 +102,7 @@ fn nested_clip_keeps_the_existing_mask_path() {
     scene.pop_layer();
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    renderer
-        .render_scene(&scene, [128, 96], [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &scene, [128, 96]);
     assert_eq!(renderer.batch_stats().analytic_clip_draws, 0);
     assert!(renderer.raster_cache_stats()[0].0 > 0);
 }
@@ -168,10 +165,8 @@ fn translating_a_continuous_clip_reuses_its_raster() {
                 plico_renderer::style::CornerRadii::uniform(12.),
                 1.,
             );
-            let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-            let expected = reference
-                .render_scene(&original, size, [1.; 4], false)
-                .unwrap();
+            let actual = render_on_white(&mut renderer, &scene, size, true);
+            let expected = render_on_white(&mut reference, &original, size, false);
             assert!(actual == expected, "scale {scale}, left {left}");
             if left >= 0. {
                 assert_eq!(renderer.raster_cache_stats()[0].0, 1);
@@ -243,10 +238,8 @@ fn translating_a_continuous_border_reuses_its_raster() {
             };
             *transform = Affine::scale(scale);
             *shape = ring.into();
-            let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-            let expected = reference
-                .render_scene(&original, size, [1.; 4], false)
-                .unwrap();
+            let actual = render_on_white(&mut renderer, &scene, size, true);
+            let expected = render_on_white(&mut reference, &original, size, false);
             assert!(actual == expected, "scale {scale}, left {left}");
             if left >= 0. {
                 assert_eq!(renderer.raster_cache_stats()[0].0, 1);
@@ -276,88 +269,10 @@ fn rounded_clip_never_becomes_a_rectangular_occluder() {
     scene.pop_layer();
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_scene(&scene, [96, 72], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [96, 72]);
     assert_eq!(&pixels[..4], &[220, 30, 40, 255]);
     assert_eq!(renderer.batch_stats().occlusion_culled_draws, 0);
     assert_eq!(renderer.batch_stats().analytic_clip_draws, 1);
-}
-
-#[test]
-#[ignore = "manual GPU profile"]
-fn profile_leaf_rounded_clip() {
-    fn median(values: &mut [f64]) -> f64 {
-        values.sort_by(f64::total_cmp);
-        let middle = values.len() / 2;
-        if values.len().is_multiple_of(2) {
-            (values[middle - 1] + values[middle]) * 0.5
-        } else {
-            values[middle]
-        }
-    }
-
-    let scene = clipped_scene();
-    let mut analytic = pollster::block_on(Renderer::new()).unwrap();
-    let mut masked = pollster::block_on(Renderer::new()).unwrap();
-    masked.force_no_analytic_clip_reduction(true);
-    let mut analytic_gpu = Vec::new();
-    let mut masked_gpu = Vec::new();
-    let mut analytic_wall = Vec::new();
-    let mut masked_wall = Vec::new();
-    for sample in 0..80 {
-        let (renderer, gpu, wall) = if sample % 2 == 0 {
-            (&mut masked, &mut masked_gpu, &mut masked_wall)
-        } else {
-            (&mut analytic, &mut analytic_gpu, &mut analytic_wall)
-        };
-        let started = std::time::Instant::now();
-        renderer
-            .render_scene(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.], false)
-            .unwrap();
-        if sample >= 20 {
-            wall.push(started.elapsed().as_secs_f64() * 1e3);
-            gpu.extend(renderer.frame_budget().gpu_ms);
-        }
-    }
-    eprintln!(
-        "rounded clip masked_wall_ms={:.3} analytic_wall_ms={:.3} masked_gpu_ms={} analytic_gpu_ms={}",
-        median(&mut masked_wall),
-        median(&mut analytic_wall),
-        if masked_gpu.is_empty() {
-            "n/a".into()
-        } else {
-            format!("{:.3}", median(&mut masked_gpu))
-        },
-        if analytic_gpu.is_empty() {
-            "n/a".into()
-        } else {
-            format!("{:.3}", median(&mut analytic_gpu))
-        },
-    );
-
-    let mut analytic_prepare = Vec::new();
-    let mut masked_prepare = Vec::new();
-    for sample in 0..60 {
-        let scene = clipped_scene_at(sample as f64 * 0.137);
-        let measure = |renderer: &mut Renderer, samples: &mut Vec<f64>| {
-            let started = std::time::Instant::now();
-            renderer.prepare_scene(&scene, [1024, 720]).unwrap();
-            samples.push(started.elapsed().as_secs_f64() * 1e3);
-        };
-        if sample % 2 == 0 {
-            measure(&mut masked, &mut masked_prepare);
-            measure(&mut analytic, &mut analytic_prepare);
-        } else {
-            measure(&mut analytic, &mut analytic_prepare);
-            measure(&mut masked, &mut masked_prepare);
-        }
-    }
-    eprintln!(
-        "dynamic rounded clip masked_prepare_ms={:.3} analytic_prepare_ms={:.3}",
-        median(&mut masked_prepare),
-        median(&mut analytic_prepare),
-    );
 }
 
 #[test]

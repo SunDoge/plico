@@ -109,9 +109,7 @@ fn native_paragraph_renderer_honors_the_unhinted_raster_request() {
         let mut scene = Scene::new();
         let transform = Affine::translate((36., 36.)) * Affine::scale(1.5 * scale);
         scene.draw_paragraph(Arc::new(request.clone()), transform);
-        renderer
-            .render_scene(&scene, [210, 150], [0.; 4], false)
-            .unwrap()
+        crate::render_fixture::render_full(&mut renderer, &scene, [210, 150])
     };
     assert!(
         [1.02, 1.065]

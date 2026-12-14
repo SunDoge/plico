@@ -59,7 +59,7 @@ fn run() -> Result<(), Error> {
     ));
     let mut tcx = TextContext::new();
     let mut scene = Scene::new();
-    source.build_frame(&mut tcx, 620, 520);
+    source.prepare_layout(&mut tcx, 620, 520).unwrap();
     source.paint_scene(&mut scene, &mut tcx, (620, 520), 1.);
     plico_shell::renderer::render_to_png(
         &scene,

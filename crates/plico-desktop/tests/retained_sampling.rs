@@ -110,7 +110,7 @@ fn native_idle_and_layout_samples_share_the_retained_tree() {
     }
     assert_eq!(source.view().calls, calls);
     assert!(!source.has_anim());
-    assert!(source.build_frame(&mut text, 400, 300).is_empty());
+    source.prepare_layout(&mut text, 400, 300).unwrap();
     assert_eq!(source.view().calls, calls);
     assert_eq!(count_label(&mut source, 0)[0], 0.);
 }

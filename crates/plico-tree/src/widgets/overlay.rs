@@ -22,6 +22,8 @@ use crate::{
     },
 };
 
+pub use super::overlay_presence::OverlayStatus as ModalStatus;
+
 use super::{overlay_presence::Presence, panel_glass::PanelGlass, scroll};
 
 mod surface;
@@ -264,14 +266,7 @@ impl<'t> Modal<'t> {
             ui.tree.mark_dirty(parent, DirtyFlags::LAYOUT);
         }
         if !open {
-            if let Some(deadline) = status.exit_at {
-                ui.request_rebuild_at(deadline);
-            } else {
-                ui.tree.paint_deadlines.remove(&id);
-                if !ui.tree.pod(id).children.is_empty() {
-                    ui.with_parent(id, |_| {});
-                }
-            }
+            status.finish_closed(ui, id);
             return ModalResponse {
                 inner: None,
                 dismissed: false,
@@ -323,14 +318,6 @@ impl<'t> Modal<'t> {
     }
 }
 
-pub struct ModalStatus {
-    opened: bool,
-    closed: bool,
-    presence_changed: bool,
-    dismissed: bool,
-    exit_at: Option<Duration>,
-}
-
 impl WidgetSpec for Modal<'_> {
     type Widget = ModalWidget;
     type Response = ModalStatus;
@@ -357,13 +344,7 @@ impl WidgetSpec for Modal<'_> {
                 alert: self.alert,
                 description: None,
             },
-            ModalStatus {
-                opened: self.open,
-                closed: false,
-                presence_changed: self.open,
-                dismissed: false,
-                exit_at: None,
-            },
+            ModalStatus::mounted(self.open, self.open),
         )
     }
 

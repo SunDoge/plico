@@ -101,57 +101,27 @@ fn visible_backgrounds_match_full_geometry_with_bidi_wrap_and_inline_boxes() {
 }
 
 #[test]
-#[ignore = "manual CPU benchmark for rich-text span culling"]
-fn profile_richtext_background_culling() {
-    use std::{hint::black_box, time::Instant};
-
+fn dense_background_windows_match_full_geometry() {
     let mut tcx = TextContext::new();
     let text = sample(8_192, true);
     let paragraph = shape(&mut tcx, &text, 0, 400., Theme::default());
-    let mut times = [Vec::with_capacity(120), Vec::with_capacity(120)];
-    let mut counts = Vec::with_capacity(120);
-    let span_count = paragraph.backgrounds.len();
-    assert!(span_count >= 8_192);
-    for step in 0..140 {
-        let top = f64::from(paragraph.layout.height()) * (step + 1) as f64 / 142.;
+    assert!(paragraph.backgrounds.len() >= 8_192);
+    for step in [0, 19, 69, 139] {
+        let top = f64::from(paragraph.layout.height()) * f64::from(step + 1) / 142.;
         let y = top + 0.125..top + 240.125;
-        let mut visible = [0; 2];
-        for path in [step % 2, 1 - step % 2] {
-            let start = Instant::now();
-            let spans = if path == 0 {
-                &paragraph.backgrounds
-            } else {
-                paragraph.selection_lines.visible_spans(
-                    &paragraph.layout,
-                    &paragraph.backgrounds,
-                    &y,
-                    |(range, ..)| range,
-                )
-            };
-            geometry(
-                &paragraph,
-                black_box(spans),
-                y.clone(),
-                |rect, tint, code| {
-                    black_box((rect, tint, code));
-                    visible[path] += 1;
-                },
-            );
-            let elapsed = start.elapsed();
-            if step >= 20 {
-                times[path].push(elapsed);
-                if path == 1 {
-                    counts.push(spans.len());
-                }
-            }
-        }
-        assert_eq!(visible[0], visible[1]);
-        assert!(visible[1] > 0);
-    }
-    counts.sort_unstable();
-    eprintln!("{span_count} spans, median {} candidates", counts[60]);
-    for (label, samples) in ["full", "indexed"].into_iter().zip(&mut times) {
-        samples.sort_unstable();
-        eprintln!("{label}: p50 {:?} p95 {:?}", samples[60], samples[114]);
+        let candidates = paragraph.selection_lines.visible_spans(
+            &paragraph.layout,
+            &paragraph.backgrounds,
+            &y,
+            |(range, ..)| range,
+        );
+        let count = |spans| {
+            let mut visible = 0;
+            geometry(&paragraph, spans, y.clone(), |_, _, _| visible += 1);
+            visible
+        };
+        let actual = count(candidates);
+        assert!(actual > 0);
+        assert_eq!(actual, count(&paragraph.backgrounds));
     }
 }

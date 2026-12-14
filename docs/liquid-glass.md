@@ -115,7 +115,7 @@ material with `enabled: false` declares an opaque panel without a shader.
 完全离开可见裁剪的效果不执行背景复制。
 
 ```sh
-cargo test -p plico-wgpu --test effects -- --ignored
+cargo test -p plico-wgpu --test renderer_gpu effects:: -- --ignored
 cargo test -p plico-desktop --test scroll_clip -- --ignored
 ```
 
@@ -177,7 +177,7 @@ Preview 现在支持独立的 `pointer_down` / `pointer_up`，无需把按压伪
 ```sh
 cargo test -p plico-desktop --test shader_transition --test interactive_glass
 cargo test -p plico-desktop --test interactive_glass --test materials --test scroll_clip -- --ignored
-cargo test -p plico-wgpu --test effects -- --ignored
+cargo test -p plico-wgpu --test renderer_gpu effects:: -- --ignored
 ```
 
 测试覆盖：原生输入、时钟中间帧／反向与组合目标、无重复声明／布局、idle、减少动态效果、
@@ -209,7 +209,7 @@ Gallery Effects 提供 Soft inset 与 Recessed surface 示例。
 ```sh
 cargo test -p plico --test inset_shadow
 cargo test -p plico-renderer --lib scene::tests
-cargo test -p plico-wgpu --test inset_shadows -- --ignored
+cargo test -p plico-wgpu --test renderer_gpu inset_shadows:: -- --ignored
 cargo test -p plico-skia --features raster --test raster inset_shadow
 ```
 
@@ -234,7 +234,7 @@ Skia 有独立补集像素检查；这些是 Linux 渲染测试，不是 macOS �
 另有零 blur 与填充轮廓／内外互补检查、移动裁剪与局部重绘像素相等、layer allocations=0。
 
 ```sh
-cargo test -p plico-wgpu --test continuous_shadows --test shadows --test inset_shadows -- --ignored --nocapture
+cargo test -p plico-wgpu --test renderer_gpu -- --ignored --nocapture continuous_shadows:: shadow_pixels:: inset_shadows::
 cargo run -p plico-wgpu --example continuous_shadow_profile
 ```
 
@@ -306,12 +306,12 @@ ScrollEdge 使用其最大半径。层级通过 render pass 生成，不依赖 c
 它们是具体测试图案的证据，不外推为全图误差上界。
 
 ```sh
-cargo test -p plico-wgpu --test backdrop_prefilter -- --ignored --skip profile_many
-cargo test -p plico-wgpu --test backdrop_prefilter profile_many -- --ignored --nocapture
+cargo test -p plico-wgpu --test renderer_gpu backdrop_prefilter:: -- --ignored
 cargo plico capture apps/gallery --scenario apps/gallery/scenarios/effects-prefilter.json --output reports/prefilter.png
 ```
 
-固定 16 个 128×64 backdrop、sigma=8 的 Intel ARL/Vulkan 全重绘探针中，声明的
+固定 16 个 128×64 backdrop、sigma=8 的 Intel ARL/Vulkan 全重绘探针可在提交 `7d578f9c` 使用
+`cargo test -p plico-wgpu --test backdrop_prefilter profile_many -- --ignored --nocapture` 复测。声明的
 3σ 外围使总 payload 成为约 1.72 MiB。独立 snapshot 是 16 textures／48 mip passes；
 同阶段数组是 1 texture／3 mip passes。一次本机记录的墙钟中位约 6.8／3.3 ms，包含
 CPU 准备、GPU 同步和图像回读，只证明该次运行中 batching 抵消了外围采样成本。

@@ -3,8 +3,12 @@
 mod segment;
 
 use crate::{
-    Align, Color, NodeId, Ui,
-    widgets::{box_, button_base, row, text},
+    Color, NodeId, Ui,
+    widgets::{
+        box_, button_base,
+        field_frame::{field_row, input_border},
+        row, text,
+    },
 };
 use plico::{DayPeriods, Localizer, TimeOfDay};
 use segment::{Action, SegmentSpec};
@@ -119,21 +123,11 @@ impl<'a> TimeInput<'a> {
         let focused = state.ids.iter().flatten().any(|&id| ui.is_focused(id));
         let mut target = None;
         let mut ids = [None; 3];
-        row()
+        field_row(metrics)
             .group(self.label.as_ref())
-            .align(Align::Center)
             .padding_x(spacing * 2.)
             .padding_y(spacing * 1.5)
-            .radius(f32::from(metrics.radius))
-            .background(Color::Surface)
-            .border(
-                1.,
-                if focused {
-                    Color::Accent
-                } else {
-                    Color::Border
-                },
-            )
+            .border(1., input_border(focused))
             .shrink(0.)
             .show(ui, |ui| {
                 for (index, &part) in order.iter().enumerate() {

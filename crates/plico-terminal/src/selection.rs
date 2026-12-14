@@ -5,7 +5,7 @@ impl TerminalWidget {
         // Selection changes stay renderer-local while a pointer gesture is in
         // progress. PTY output, resize, and rio-vt side events can all call
         // this method mid-drag; only the gesture terminator publishes the
-        // committed snapshot to Solid.
+        // committed snapshot.
         if self.selecting {
             return;
         }
@@ -16,22 +16,20 @@ impl TerminalWidget {
                 .selection
                 .as_ref()
                 .map(|selection| match selection.ty {
-                    SelectionType::Simple => "simple",
-                    SelectionType::Block => "block",
-                    SelectionType::Semantic => "word",
-                    SelectionType::Lines => "line",
+                    SelectionType::Simple => TerminalSelectionKind::Simple,
+                    SelectionType::Block => TerminalSelectionKind::Block,
+                    SelectionType::Semantic => TerminalSelectionKind::Word,
+                    SelectionType::Lines => TerminalSelectionKind::Line,
                 })
         });
         drop(terminal);
-        let selection = TerminalSelectionSnapshot { text, kind };
+        let selection = TerminalSelection { text, kind };
         if selection == self.last_reported_selection {
             return;
         }
         self.last_reported_selection = selection.clone();
-        self.pending_node_events.push_back(TerminalNodeEvent::json(
-            TerminalEventKind::SelectionChange,
-            serde_json::json!({ "text": selection.text, "kind": selection.kind }).to_string(),
-        ));
+        self.pending_events
+            .push_back(TerminalEvent::SelectionChange(selection));
     }
 
     pub(super) fn local_point(&self, x: f64, y: f64) -> (f32, f32) {

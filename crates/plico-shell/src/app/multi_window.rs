@@ -47,9 +47,45 @@ impl MultiWindowApp {
         }
     }
 
+    fn reserve_window_resource(&mut self) -> WindowResourceKey {
+        WindowResourceKey::from_packed(self.window_resources.insert(()).data().as_ffi())
+            .expect("live window registry key must be valid")
+    }
+
     pub(super) fn release_window_resource(&mut self, window_key: WindowResourceKey) {
         let key = WindowSlotKey::from(KeyData::from_ffi(window_key.into_packed()));
         self.window_resources.remove(key);
+    }
+
+    fn mount_window(&mut self, mut app: App, event_loop: &dyn ActiveEventLoop) -> bool {
+        let Some(id) = app.ensure_surface(event_loop) else {
+            self.release_window_resource(app.window_key);
+            return false;
+        };
+        self.windows.insert(id, app);
+        true
+    }
+
+    fn unmount_window(&mut self, key: WindowResourceKey) {
+        let visible_id = self
+            .windows
+            .iter()
+            .find_map(|(id, app)| (app.window_key == key).then_some(*id));
+        let removed = match visible_id {
+            Some(id) => self.windows.remove(&id),
+            None => self.hidden_windows.remove(&key),
+        };
+        if removed.is_some() {
+            drop(removed);
+            self.release_window_resource(key);
+        }
+    }
+
+    fn exit_if_empty(&mut self, event_loop: &dyn ActiveEventLoop) {
+        if self.windows.is_empty() && self.hidden_windows.is_empty() {
+            self.shutdown_extensions(event_loop);
+            event_loop.exit();
+        }
     }
 
     fn open_performance_hud(&mut self, owner: WindowResourceKey, event_loop: &dyn ActiveEventLoop) {
@@ -62,20 +98,15 @@ impl MultiWindowApp {
             HudSource::window_options(),
         );
         hud.set_wake_callback(self.wake.clone());
-        if let Err(error) = hud.create_surface(event_loop) {
-            tracing::warn!(%error, "could not open performance HUD");
-            return;
-        }
-        let hud_id = hud
-            .state
-            .as_ref()
-            .expect("HUD surface created")
-            .window()
-            .id();
-        hud.window_key =
-            WindowResourceKey::from_packed(self.window_resources.insert(()).data().as_ffi())
-                .expect("live window registry key must be valid");
-        let key = hud.window_key;
+        let hud_id = match hud.create_surface(event_loop) {
+            Ok(id) => id,
+            Err(error) => {
+                tracing::warn!(%error, "could not open performance HUD");
+                return;
+            }
+        };
+        let key = self.reserve_window_resource();
+        hud.window_key = key;
         find_window_by_key(self.windows.values_mut(), owner)
             .expect("HUD owner window")
             .hud_metrics = Some(metrics);
@@ -94,8 +125,7 @@ impl MultiWindowApp {
         {
             app.hud_metrics = None;
         }
-        self.windows.retain(|_, app| app.window_key != key);
-        self.release_window_resource(key);
+        self.unmount_window(key);
     }
 
     fn poll_performance_hud(&mut self, now: Instant) -> Option<Instant> {
@@ -167,18 +197,7 @@ impl MultiWindowApp {
             self.close_performance_hud();
         }
 
-        if let Some(window_id) = self
-            .windows
-            .iter()
-            .find_map(|(id, app)| (app.window_key == window_key).then_some(*id))
-        {
-            self.windows.remove(&window_id);
-            self.release_window_resource(window_key);
-            return;
-        }
-        if self.hidden_windows.remove(&window_key).is_some() {
-            self.release_window_resource(window_key);
-        }
+        self.unmount_window(window_key);
     }
 
     pub(super) fn poll_extensions(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -287,14 +306,7 @@ impl MultiWindowApp {
             },
         };
         if let Some(app) = find_window_by_key(self.windows.values_mut(), requester) {
-            app.source.complete_effect(crate::EffectCompletion {
-                id,
-                op: crate::effect::builtin::CONTEXT_MENU_SHOW,
-                result,
-            });
-            if let Some(shell) = &app.state {
-                shell.window().request_redraw();
-            }
+            app.complete_menu(id, result);
         }
     }
 
@@ -323,23 +335,18 @@ impl MultiWindowApp {
                 }
                 continue;
             };
-            let key = self.window_resources.insert(());
-            let window_id = key.data().as_ffi();
-            let window_key = crate::WindowResourceKey::from_packed(window_id)
-                .expect("live window registry key must be valid");
+            let window_key = self.reserve_window_resource();
             let result = match factory(window_key, &request.options) {
                 Ok(source) => {
                     let mut app = App::with_options(source, request.options);
                     app.force_semantics = self.force_semantics;
                     app.set_wake_callback(self.wake.clone());
                     app.window_key = window_key;
-                    app.can_create_surfaces(event_loop);
-                    if let Some(id) = app.state.as_ref().map(|shell| shell.window().id()) {
-                        self.startup_errors.push(app.startup_error.clone());
-                        self.windows.insert(id, app);
+                    let startup_error = app.startup_error.clone();
+                    if self.mount_window(app, event_loop) {
+                        self.startup_errors.push(startup_error);
                         crate::EffectResult::Window(window_key)
                     } else {
-                        self.window_resources.remove(key);
                         crate::EffectResult::Error {
                             code: crate::EffectErrorCode::PlatformFailure,
                             message: "native window surface creation failed".into(),
@@ -347,8 +354,8 @@ impl MultiWindowApp {
                     }
                 }
                 Err(error) => {
-                    self.window_resources.remove(key);
-                    tracing::error!(window_id, %error, "failed to create window runtime");
+                    self.release_window_resource(window_key);
+                    tracing::error!(window_id = window_key.into_packed(), %error, "failed to create window runtime");
                     crate::EffectResult::Error {
                         code: crate::EffectErrorCode::PlatformFailure,
                         message: error.to_string(),
@@ -415,10 +422,7 @@ impl MultiWindowApp {
         for window_key in close_requests {
             self.request_window_close(window_key, event_loop);
         }
-        if self.windows.is_empty() && self.hidden_windows.is_empty() {
-            self.shutdown_extensions(event_loop);
-            event_loop.exit();
-        }
+        self.exit_if_empty(event_loop);
     }
 
     pub(super) fn shutdown_extensions(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -470,14 +474,11 @@ impl ApplicationHandler for MultiWindowApp {
 
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         let mut hud_owner = None;
-        for mut app in self.pending.drain(..) {
-            app.window_key =
-                WindowResourceKey::from_packed(self.window_resources.insert(()).data().as_ffi())
-                    .expect("live window registry key must be valid");
-            app.can_create_surfaces(event_loop);
-            if let Some(id) = app.state.as_ref().map(|shell| shell.window().id()) {
-                hud_owner.get_or_insert(app.window_key);
-                self.windows.insert(id, app);
+        for mut app in std::mem::take(&mut self.pending) {
+            app.window_key = self.reserve_window_resource();
+            let key = app.window_key;
+            if self.mount_window(app, event_loop) {
+                hud_owner.get_or_insert(key);
             }
         }
         if let Some(owner) = hud_owner {
@@ -506,10 +507,7 @@ impl ApplicationHandler for MultiWindowApp {
         // loop, so explicitly drain those boot-time requests here.
         self.apply_window_requests(event_loop);
         self.apply_extension_effects(event_loop);
-        if self.windows.is_empty() && self.hidden_windows.is_empty() {
-            self.shutdown_extensions(event_loop);
-            event_loop.exit();
-        }
+        self.exit_if_empty(event_loop);
     }
 
     fn destroy_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -531,10 +529,11 @@ impl ApplicationHandler for MultiWindowApp {
         for round in 0..MAX_WAKE_ROUNDS {
             self.poll_extensions(event_loop);
             let mut progressed = false;
-            for app in self.windows.values_mut() {
-                progressed |= app.drain_proxy_wake_up();
-            }
-            for app in self.hidden_windows.values_mut() {
+            for app in self
+                .windows
+                .values_mut()
+                .chain(self.hidden_windows.values_mut())
+            {
                 progressed |= app.drain_proxy_wake_up();
             }
             self.apply_extension_effects(event_loop);
@@ -566,10 +565,7 @@ impl ApplicationHandler for MultiWindowApp {
                 return;
             };
             self.request_window_close(window_key, event_loop);
-            if self.windows.is_empty() && self.hidden_windows.is_empty() {
-                self.shutdown_extensions(event_loop);
-                event_loop.exit();
-            }
+            self.exit_if_empty(event_loop);
             return;
         }
         let metrics_changed = matches!(
@@ -611,14 +607,11 @@ impl ApplicationHandler for MultiWindowApp {
             ..
         } = &event
         {
-            let Some(window_key) = self.windows.get(&window_id).map(|app| app.window_key) else {
+            let Some(app) = self.windows.get(&window_id) else {
                 return;
             };
-            let position = self
-                .windows
-                .get(&window_id)
-                .map(|app| app.logical_pointer_position(*position))
-                .unwrap_or_default();
+            let window_key = app.window_key;
+            let position = app.logical_pointer_position(*position);
             let button = pointer_button(button);
             let phase = match state {
                 ElementState::Pressed => PointerPhase::Down,
@@ -703,10 +696,6 @@ impl ApplicationHandler for MultiWindowApp {
         for app in self.windows.values_mut() {
             schedule.add(app.service_frame_wake(event_loop, now));
         }
-        event_loop.set_control_flow(
-            schedule
-                .deadline()
-                .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
-        );
+        event_loop.set_control_flow(schedule.control_flow());
     }
 }

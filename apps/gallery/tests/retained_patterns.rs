@@ -1,53 +1,21 @@
+mod support;
+use support::{activate, center, mount, pointer_events, primary_drag as drag};
+
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
-    SemanticAction, SemanticRole, UiEvent, WheelDeltaMode, WheelEvent,
+    GesturePhase, Modifiers, Point, PointerButton, PointerPhase, SemanticRole, UiEvent,
+    WheelDeltaMode, WheelEvent,
 };
 use plico_tree::{Size, TreeTester};
 
 fn patterns() -> TreeTester<RetainedGallery> {
-    let mut view = RetainedGallery::default();
-    view.shell.navigation.go(Page::Patterns);
-    TreeTester::with_viewport(view, Size::new(1420., 3600.))
-}
-
-fn activate(test: &mut TreeTester<RetainedGallery>, role: SemanticRole, label: &str) {
-    let id = test.semantics().node_by_role(role, label, None).unwrap().id;
-    assert!(
-        test.source
-            .handle_semantic_action(SemanticAction::Click { target: id })
-    );
-    test.frame();
+    mount(Page::Patterns, 1420., 3600.)
 }
 
 fn point(test: &TreeTester<RetainedGallery>, label: &str) -> Point {
-    let [left, top, right, bottom] = test.find(label).unwrap().bounds;
-    Point {
-        x: f64::from((left + right) * 0.5),
-        y: f64::from((top + bottom) * 0.5),
-    }
-}
-
-fn drag(test: &mut TreeTester<RetainedGallery>, from: Point, to: Point) {
-    for (phase, position) in [
-        (PointerPhase::Down, from),
-        (PointerPhase::Move, to),
-        (PointerPhase::Up, to),
-    ] {
-        let event = PointerEvent {
-            phase,
-            position,
-            button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            buttons: u32::from(phase != PointerPhase::Up),
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        };
-        test.source
-            .dispatch(&mut test.text, UiEvent::Pointer(event));
-        test.frame();
-    }
+    center(test.find(label).unwrap().bounds)
 }
 
 #[test]
@@ -195,14 +163,13 @@ fn patterns_native_transfer_uses_tree_source() {
     let send = |test: &mut TreeTester<RetainedGallery>, phase, position| {
         test.source.dispatch(
             &mut test.text,
-            UiEvent::Pointer(PointerEvent {
+            pointer_events::event(
                 phase,
                 position,
-                button: (phase == PointerPhase::Down).then_some(PointerButton::Primary),
-                buttons: 1,
-                modifiers: Modifiers::empty(),
-                properties: Default::default(),
-            }),
+                (phase == PointerPhase::Down).then_some(PointerButton::Primary),
+                1,
+                Modifiers::empty(),
+            ),
         )
     };
     send(&mut test, PointerPhase::Down, origin);

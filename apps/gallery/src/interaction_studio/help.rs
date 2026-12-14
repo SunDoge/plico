@@ -53,14 +53,8 @@ struct HelpPose {
 #[rustfmt::skip]
 pub(super) fn show(ui: &mut Ui<'_>, open: &mut [bool; 5], phase: Option<f32>) {
     let recorded = phase.map(|p| {
-        ui.timeline(
-            TimelineOptions {
-                duration: Some(Duration::from_millis(2100)),
-                seek: Some(Duration::from_secs_f32(p.max(0.))),
-                ..Default::default()
-            },
-            |_, timeline| sample(timeline),
-        )
+        ui.timeline(super::seek_timeline(Duration::from_millis(2100), super::phase_time(p)),
+            |_, timeline| sample(timeline))
     });
     let mut shown = recorded.as_ref().map_or(*open, |pose| pose.open);
     let padding = 2. * f32::from(ui.theme().metrics.spacing);

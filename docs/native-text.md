@@ -3,8 +3,6 @@
 [`plico-text`](../crates/plico-text) owns portable paragraph contracts and optional
 desktop text services. Its `system` feature selects Pango/Cairo on Linux, CoreText
 on macOS and DirectWrite on Windows. No GPU or window is needed for these services.
-The Linux comparison example remains in `plico-native` so the probe's graphics
-dependencies stay outside the text crate.
 
 ## Run
 
@@ -13,13 +11,13 @@ Linux needs `pkg-config`, Pango/Cairo development libraries and fonts. On Debian
 ```sh
 sudo apt-get install libpango1.0-dev fonts-noto-cjk fonts-noto-color-emoji
 cargo test -p plico-text --features linux-text
-cargo run -p plico-native --features linux-text --example system_text
+cargo test --locked -p plico-wgpu --test renderer_gpu glyph_atlas::native_bitmaps_survive -- --ignored --test-threads=1
 ```
 
-The example generates local comparison images at 1x, 1.5x and 2x under
-`reports/system-text/`. Native and Parley samples use the same family request,
-size, weight and baseline, and both pass through Plico's production GPU renderer.
-Those generated images are not committed.
+The GPU regression exercises Pango bitmaps at 1x, 1.5x and 2x. The side-by-side
+Pango and Parley screenshot example is reproducible at
+[the historical revision](https://github.com/SunDoge/plico/tree/7d578f9c) with
+`cargo run -p plico-native --features linux-text --example system_text`.
 
 ## Desktop paragraph contract
 

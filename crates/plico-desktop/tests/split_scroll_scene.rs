@@ -1,7 +1,5 @@
 #![cfg(feature = "wgpu")]
 
-#[path = "split-scroll-scene/profile.rs"]
-mod profile;
 #[path = "../../../tests/support/wheel.rs"]
 mod wheel;
 
@@ -131,7 +129,6 @@ fn cached_sidebar_matches_full_scene_through_scroll_and_invalidation() {
                     previous_sidebar
                         .shares_commands_with(sidebar_fragment(&actual, sidebar_x).unwrap())
                 );
-                assert!(actual.project_scroll_paint().is_some());
             }
             if step == 3 {
                 assert!(

@@ -11,7 +11,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             ..Default::default()
         },
         |state, ui| {
-            let columns = [TableColumnSpec::new("build", "Build history")];
+            let columns = [TableColumnSpec::new("Build history")];
             column().width(320.).show(ui, |ui| {
                 data_table().height(204.).aria_label("Build history").section_headers(|i| i.is_multiple_of(6)).rows(
                     ui,

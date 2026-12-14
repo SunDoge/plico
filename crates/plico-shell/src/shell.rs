@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use peniko::Color;
 use plico_renderer::Scene;
+use raw_window_handle::HasWindowHandle;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowAttributes};
 
@@ -56,7 +57,19 @@ pub struct Shell {
     pub accessibility: AccessibilityState,
 }
 
+fn native_level(level: WindowLevel) -> winit::window::WindowLevel {
+    match level {
+        WindowLevel::AlwaysOnBottom => winit::window::WindowLevel::AlwaysOnBottom,
+        WindowLevel::Normal => winit::window::WindowLevel::Normal,
+        WindowLevel::AlwaysOnTop => winit::window::WindowLevel::AlwaysOnTop,
+    }
+}
+
 impl Shell {
+    pub(crate) fn set_window_level(&self, level: WindowLevel) {
+        self.window().set_window_level(native_level(level));
+    }
+
     pub(crate) fn gpu_context(&self) -> Option<plico_renderer::source::GpuContext> {
         self.renderer.gpu_context()
     }
@@ -165,6 +178,7 @@ impl Shell {
                 "native compositor material is not implemented; using a transparent surface"
             );
         }
+        let level = native_level(options.window_level);
         let mut attrs = WindowAttributes::default()
             .with_title(options.title.clone())
             .with_visible(false)
@@ -172,11 +186,7 @@ impl Shell {
             .with_resizable(options.resizable)
             .with_decorations(options.decorations)
             .with_transparent(transparent)
-            .with_window_level(match options.window_level {
-                WindowLevel::AlwaysOnBottom => winit::window::WindowLevel::AlwaysOnBottom,
-                WindowLevel::Normal => winit::window::WindowLevel::Normal,
-                WindowLevel::AlwaysOnTop => winit::window::WindowLevel::AlwaysOnTop,
-            })
+            .with_window_level(level)
             .with_surface_size(winit::dpi::LogicalSize::new(
                 initial_surface_size.0,
                 initial_surface_size.1,
@@ -299,6 +309,12 @@ impl Shell {
         let deferred_show = renderer.defers_initial_show();
         if !deferred_show {
             window.set_visible(true);
+            // X11 window managers can ignore _NET_WM_STATE requests issued
+            // before a hidden window is mapped. Repeat explicit levels only.
+            #[cfg(target_os = "linux")]
+            if options.window_level != WindowLevel::Normal {
+                window.set_window_level(level);
+            }
         }
 
         Ok(Shell {
@@ -658,6 +674,11 @@ impl Shell {
     /// Borrow the platform window.
     pub fn window(&self) -> &Arc<dyn Window> {
         &self.window
+    }
+    pub(crate) fn raw_window_handle(
+        &self,
+    ) -> Result<raw_window_handle::RawWindowHandle, raw_window_handle::HandleError> {
+        self.window.window_handle().map(|handle| handle.as_raw())
     }
     /// Mutably borrow shared text shaping resources.
     pub fn tcx_mut(&mut self) -> &mut TextContext {

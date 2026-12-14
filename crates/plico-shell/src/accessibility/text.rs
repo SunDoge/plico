@@ -350,6 +350,29 @@ pub(super) fn append_runs(
     nodes.extend(inline_objects(text, runs, scale, offset, disabled));
 }
 
+/// Populate an input's projected text and send only the runs the consumer needs.
+pub(super) fn attach_input_runs(
+    parent: &mut Node,
+    nodes: &mut Vec<(NodeId, Node)>,
+    text: &SemanticText,
+    old: Option<&SemanticText>,
+    scale: f64,
+    offset: [f64; 2],
+) {
+    let runs = projected_runs(text);
+    attach(parent, text, &runs);
+    let disabled = parent.is_disabled();
+    if let Some(old) = old.filter(|old| {
+        old.revision == text.revision && std::sync::Arc::ptr_eq(&old.runs, &text.runs)
+    }) {
+        if old.visible != text.visible || old.origin != text.origin || old.scale != text.scale {
+            nodes.extend(changed_runs(old, text, &runs, scale, offset, [disabled; 2]));
+        }
+    } else {
+        append_runs(nodes, text, &runs, scale, offset, disabled);
+    }
+}
+
 pub(super) fn changed_runs(
     old: &SemanticText,
     text: &SemanticText,

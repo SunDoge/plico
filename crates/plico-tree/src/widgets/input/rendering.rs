@@ -13,7 +13,7 @@ use plico_renderer::{
 };
 
 use super::TextInputWidget;
-use crate::{Color, PaintCx, style::resolve_color};
+use crate::{Color, PaintCx, style::resolve_color, widgets::field_frame::input_border};
 
 pub(super) struct InputLayout {
     pub(super) revision: u64,
@@ -38,11 +38,7 @@ impl TextInputWidget {
             style.border_width = style.border_width.max(1.);
             style.border_color = Some(Color::Danger);
         } else if style.border_color.is_none() && style.border_width > 0. {
-            style.border_color = Some(if cx.focused() {
-                Color::Accent
-            } else {
-                Color::Border
-            });
+            style.border_color = Some(input_border(cx.focused()));
         }
         let visible = style.opacity > 0.;
         if visible {

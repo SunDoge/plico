@@ -142,6 +142,17 @@ impl EventResult {
         consume_key_text: false,
         clipboard: None,
     };
+
+    pub(crate) fn merge(&mut self, next: Self) {
+        self.handled |= next.handled;
+        self.request_rebuild |= next.request_rebuild;
+        self.request_paint |= next.request_paint;
+        self.request_layout |= next.request_layout;
+        self.consume_key_text |= next.consume_key_text;
+        if next.clipboard.is_some() {
+            self.clipboard = next.clipboard;
+        }
+    }
 }
 
 /// Immutable interaction snapshot returned by interactive widgets.
@@ -255,6 +266,23 @@ impl<'a> LayoutCx<'a> {
     #[inline]
     pub(crate) fn has_children(&self) -> bool {
         !self.tree.pod(self.node_id).children.is_empty()
+    }
+
+    /// Lay out the current widget's children in the shared layout graph.
+    pub(crate) fn layout_children(
+        &mut self,
+        style: taffy::Style,
+        constraints: BoxConstraints,
+    ) -> Size {
+        self.layout_children_with_baselines(style, constraints).0
+    }
+
+    pub(crate) fn layout_children_with_baselines(
+        &mut self,
+        style: taffy::Style,
+        constraints: BoxConstraints,
+    ) -> (Size, [Option<f32>; 2]) {
+        crate::shared_layout::run(style, self, constraints, &self.children())
     }
 
     /// Measure and lay out a child widget in a single pass.
@@ -1008,7 +1036,7 @@ macro_rules! impl_taffy_box_style {
                 .to_taffy_flex($crate::style::FlexDirection::$direction)
         }
     };
-    ($direction:ident, $layout:ident) => {
+    ($direction:ident, layout) => {
         $crate::widget::impl_taffy_box_style!($direction);
 
         fn layout(
@@ -1016,10 +1044,7 @@ macro_rules! impl_taffy_box_style {
             cx: &mut $crate::LayoutCx<'_>,
             constraints: $crate::BoxConstraints,
         ) -> $crate::Size {
-            let root_style = self
-                .style
-                .to_taffy_flex($crate::style::FlexDirection::$direction);
-            self.$layout.run(root_style, cx, constraints)
+            cx.layout_children(self.taffy_style(), constraints)
         }
     };
 }

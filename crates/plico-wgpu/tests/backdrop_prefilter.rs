@@ -1,10 +1,9 @@
-#[path = "support/scene_fixture.rs"]
-mod scene_fixture;
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
+use crate::scene_fixture::{BACKDROP_BLUR as BLUR, fill_rect, shader_scene};
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
-use scene_fixture::fill_rect;
 
 fn effect(
     text: &mut TextContext,
@@ -19,11 +18,16 @@ fn effect(
         .unwrap()
         .with_backdrop_prefilter(prefilter.then_some(values.first().copied().unwrap_or(128.)))
         .unwrap();
-    let mut paint = plico_renderer::widget::PaintContext::new(width, height, scale, text);
-    paint.draw_shader_effect(ShaderEffectId::new(), source, 0., values.to_vec().into());
-    paint.finish()
+    shader_scene(
+        text,
+        ShaderEffectId::new(),
+        source,
+        [width, height],
+        scale,
+        0.,
+        values,
+    )
 }
-const BLUR: &str = "fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_blur(uv,plico.values[0].x*plico.resolution_time_scale.w); }";
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
@@ -41,9 +45,7 @@ fn blur_reads_declared_sigma_reach_outside_its_output_surface() {
             effect(&mut text, 64., 64., 1., BLUR, true, &[8.]),
             Affine::translate((80., 8.)),
         );
-        let pixels = renderer
-            .render_scene(&scene, [160, 80], [0.; 4], false)
-            .unwrap();
+        let pixels = render_full(&mut renderer, &scene, [160, 80]);
         edge[index] = pixels[((40 * 160 + 81) * 4) as usize];
     }
     assert!(
@@ -89,7 +91,7 @@ fn pyramid_removes_sparse_kernel_aliasing_on_fine_stripes_across_scales() {
                     (f64::from(width) * scale).round() as u32,
                     (f64::from(height) * scale).round() as u32,
                 ];
-                let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+                let pixels = render_full(&mut renderer, &scene, size);
                 let y = size[1] / 2;
                 let mut samples = 0;
                 for x in size[0] / 4..size[0] * 3 / 4 {
@@ -174,15 +176,13 @@ fn explicit_lod_preserves_premultiplied_color_odd_axes_and_releases_removed_surf
             Affine::IDENTITY,
         );
         let size = [width as u32, height as u32];
-        let pixels = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let pixels = render_incremental(&mut renderer, &scene, size);
         for pixel in pixels.as_chunks::<4>().0 {
             for (actual, expected) in pixel.iter().zip([64_u8, 0, 64, 128]) {
                 assert!(actual.abs_diff(expected) <= 2, "{pixel:?}, size {size:?}");
             }
         }
-        renderer
-            .render_scene(&Scene::new(), size, [0.; 4], true)
-            .unwrap();
+        render_incremental(&mut renderer, &Scene::new(), size);
         assert_eq!(
             renderer.effect_cache_stats().0,
             0,
@@ -194,8 +194,7 @@ fn explicit_lod_preserves_premultiplied_color_odd_axes_and_releases_removed_surf
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn prefiltered_blur_keeps_crop_mapping_parent_mask_and_moving_partial_damage() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     for n in 0..12 {
         let mut scene = Scene::new();
@@ -224,10 +223,8 @@ fn prefiltered_blur_keeps_crop_mapping_parent_mask_and_moving_partial_damage() {
             scene.pop_layer();
             scene.pop_layer();
         }
-        let actual = partial
-            .render_scene(&scene, [96, 80], [0.; 4], true)
-            .unwrap();
-        let expected = full.render_scene(&scene, [96, 80], [0.; 4], false).unwrap();
+        let actual = render_incremental(&mut partial, &scene, [96, 80]);
+        let expected = render_full(&mut full, &scene, [96, 80]);
         assert_eq!(actual, expected, "frame {n}");
         assert_eq!(&actual[..4], &[40, 80, 160, 255], "ancestor clip");
     }
@@ -249,9 +246,7 @@ fn pyramid_blur_step_response_stays_close_to_a_gaussian() {
                 effect(&mut text, 256., 128., 1., BLUR, prefilter, &[sigma]),
                 Affine::IDENTITY,
             );
-            let pixels = renderer
-                .render_scene(&scene, [256, 128], [0.; 4], false)
-                .unwrap();
+            let pixels = render_full(&mut renderer, &scene, [256, 128]);
             let mut count = 0;
             for x in 32..224 {
                 let z = (f64::from(x) + 0.5 - 128.) / f64::from(sigma);
@@ -282,58 +277,6 @@ fn pyramid_blur_step_response_stays_close_to_a_gaussian() {
 }
 
 #[test]
-#[ignore = "manual full-redraw wall-time probe including GPU readback; not a CI threshold"]
-fn profile_many_backdrop_pyramids() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut text = TextContext::new();
-    eprintln!("adapter={:?}", renderer.adapter_info());
-    for prefilter in [false, true] {
-        let mut scene = Scene::new();
-        for x in 0..640 {
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                if x % 2 == 0 {
-                    Color::BLACK
-                } else {
-                    Color::WHITE
-                },
-                None,
-                &Rect::new(f64::from(x), 0., f64::from(x + 1), 400.),
-            );
-        }
-        for y in 0..4 {
-            for x in 0..4 {
-                scene.append_scene(
-                    effect(&mut text, 128., 64., 1., BLUR, prefilter, &[8.]),
-                    Affine::translate((12. + f64::from(x) * 156., 12. + f64::from(y) * 96.)),
-                );
-            }
-        }
-        for _ in 0..3 {
-            renderer
-                .render_scene(&scene, [640, 400], [1.; 4], false)
-                .unwrap();
-        }
-        let mut times = Vec::new();
-        for _ in 0..12 {
-            let start = std::time::Instant::now();
-            renderer
-                .render_scene(&scene, [640, 400], [1.; 4], false)
-                .unwrap();
-            times.push(start.elapsed().as_secs_f64() * 1000.);
-        }
-        times.sort_by(f64::total_cmp);
-        eprintln!(
-            "prefilter={prefilter} median_ms={:.3} max_ms={:.3} stats={:?}",
-            times[6],
-            times[11],
-            renderer.batch_stats()
-        );
-    }
-}
-
-#[test]
 #[ignore = "requires a working wgpu adapter"]
 fn progressive_sigma_crosses_mip_boundaries_without_a_pixel_jump() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -359,11 +302,7 @@ fn progressive_sigma_crosses_mip_boundaries_without_a_pixel_jump() {
                 effect(&mut text, 127., 95., 1., BLUR, true, &[sigma]),
                 Affine::IDENTITY,
             );
-            results.push(
-                renderer
-                    .render_scene(&scene, [127, 95], [0.; 4], false)
-                    .unwrap(),
-            );
+            results.push(render_full(&mut renderer, &scene, [127, 95]));
         }
         let max = results[0]
             .iter()

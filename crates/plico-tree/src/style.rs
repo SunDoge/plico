@@ -114,6 +114,18 @@ impl Default for BoxStyle {
 }
 
 impl BoxStyle {
+    /// Apply a controlled style and return its default layout and paint invalidation.
+    #[inline]
+    pub(crate) fn update(&mut self, next: Self) -> crate::DirtyFlags {
+        use crate::DirtyFlags;
+        if *self == next {
+            DirtyFlags::empty()
+        } else {
+            *self = next;
+            DirtyFlags::LAYOUT | DirtyFlags::PAINT
+        }
+    }
+
     /// Resolve one layout axis against available space and an intrinsic fallback.
     #[inline]
     pub fn resolve_axis(len: Length, available: f32, fallback: f32) -> f32 {

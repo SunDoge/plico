@@ -128,7 +128,7 @@ pub trait PreviewSource: FrameSource {
         text: &mut TextContext,
         viewport: PreviewViewport,
     ) -> Result<(), PreviewError> {
-        self.try_build_frame(text, viewport.width, viewport.height)
+        self.prepare_layout(text, viewport.width, viewport.height)
             .map(|_| ())
             .map_err(declaration_error)
     }

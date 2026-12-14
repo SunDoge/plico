@@ -3,23 +3,20 @@
 mod input;
 
 use self::input::Mouse;
-use super::{EmbeddedViewHost, ExtensionContext, WindowResourceKey, find_window_by_key};
+use super::{EmbeddedViewHost, ExtensionContext, WindowResourceKey, webview_host};
 use plico_renderer::{
     Modifiers,
     platform::{EmbeddedViewFocus, EmbeddedViewKey, EmbeddedViewPlacement},
 };
 use plico_wgpu::WindowsUnderlay;
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use raw_window_handle::RawWindowHandle;
 use std::{
     cell::RefCell,
     collections::HashMap,
     os::windows::ffi::OsStrExt,
     path::Path,
     rc::{Rc, Weak},
-    sync::{
-        Arc, Weak as WindowWeak,
-        atomic::{AtomicU32, Ordering},
-    },
+    sync::{Arc, Weak as WindowWeak},
 };
 use webview2_com::{
     CreateCoreWebView2CompositionControllerCompletedHandler,
@@ -169,9 +166,7 @@ impl NativePage {
             let mut focus_token = 0;
             controller.add_MoveFocusRequested(&focus_requested, &mut focus_token)?;
             let changed = CursorChangedEventHandler::create(Box::new(move |_, _| {
-                if let Some(window) = window.upgrade() {
-                    window.request_redraw();
-                }
+                webview_host::request_redraw(&window);
                 Ok(())
             }));
             let mut cursor_token = 0;
@@ -320,12 +315,6 @@ struct State {
 }
 
 impl State {
-    fn request_redraw(&self) {
-        if let Some(window) = self.window.upgrade() {
-            window.request_redraw();
-        }
-    }
-
     fn set_environment(&self, data_directory: &Path) -> windows::core::Result<()> {
         let data_directory: Vec<u16> = data_directory
             .as_os_str()
@@ -472,9 +461,9 @@ impl State {
                 previous = Some(page.clip_visual.clone());
             }
         }
-        self.cancel_touches(|key| !placements.iter().any(|placement| placement.key == key));
+        self.cancel_touches(|key| !webview_host::is_placed(placements, key));
         for (key, page) in &mut self.pages {
-            if !placements.iter().any(|placement| placement.key == *key)
+            if !webview_host::is_placed(placements, *key)
                 && let Some(native) = &mut page.native
             {
                 native.hide()?;
@@ -483,9 +472,8 @@ impl State {
         // SAFETY: Submit the updated composition tree on the window thread.
         unsafe { self.plane.device.Commit()? };
         self.update_mouse_placements(placements, scale);
-        self.pages.retain(|key, _| {
-            self.order.contains(key) || placements.iter().any(|placement| placement.key == *key)
-        });
+        self.pages
+            .retain(|key, _| self.order.contains(key) || webview_host::is_placed(placements, *key));
         Ok(())
     }
 }
@@ -493,9 +481,7 @@ impl State {
 fn enqueue(queue: &Weak<RefCell<Vec<Message>>>, window: &WindowWeak<dyn Window>, message: Message) {
     if let Some(queue) = queue.upgrade() {
         queue.borrow_mut().push(message);
-        if let Some(window) = window.upgrade() {
-            window.request_redraw();
-        }
+        webview_host::request_redraw(window);
     } else if let Message::Controller(_, result) = message {
         close_unused_controller(result);
     }
@@ -578,14 +564,13 @@ impl WebViews {
         key: WindowResourceKey,
         data_directory: &Path,
     ) -> Result<Self, WebViewError> {
-        let app = find_window_by_key(context.windows.values_mut(), key)
+        let shell = context
+            .visible_shell(key)
             .ok_or(WebViewError::WindowUnavailable)?;
-        let shell = app.state.as_ref().ok_or(WebViewError::WindowUnavailable)?;
         let window = shell.window();
-        let RawWindowHandle::Win32(handle) = window
-            .window_handle()
+        let RawWindowHandle::Win32(handle) = shell
+            .raw_window_handle()
             .map_err(|_| WebViewError::WindowUnavailable)?
-            .as_raw()
         else {
             return Err(WebViewError::WindowUnavailable);
         };
@@ -606,15 +591,15 @@ impl WebViews {
             _apartment: Apartment::new()?,
         }));
         state.borrow().set_environment(data_directory)?;
-        if !context.attach_embedded_view_host(key, Box::new(Host(state.clone()))) {
-            return Err(WebViewError::WindowUnavailable);
-        }
-        Ok(Self(Rc::downgrade(&state)))
+        let views = Self(Rc::downgrade(&state));
+        context
+            .attach_embedded_view_host(key, Box::new(Host(state)))
+            .then_some(views)
+            .ok_or(WebViewError::WindowUnavailable)
     }
 
     /// Create a persistent page. It becomes mountable after WebView2 initialization.
     pub fn create(&self) -> Result<WebView, WebViewError> {
-        static NEXT_KEY: AtomicU32 = AtomicU32::new(1);
         let state = self.0.upgrade().ok_or(WebViewError::Closed)?;
         let mut host = state.borrow_mut();
         if let Some(message) = &host.environment_error {
@@ -622,14 +607,11 @@ impl WebViews {
                 message: message.clone(),
             });
         }
-        let id = NEXT_KEY
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-            .map_err(|_| WebViewError::KeyExhausted)?;
-        let key = EmbeddedViewKey::from_parts(id, 1).ok_or(WebViewError::KeyExhausted)?;
+        let key = webview_host::next_key().ok_or(WebViewError::KeyExhausted)?;
         host.pages.insert(key, Page::default());
         host.order.push(key);
         host.start_page(key);
-        host.request_redraw();
+        webview_host::request_redraw(&host.window);
         Ok(WebView {
             state: self.0.clone(),
             key,
@@ -703,7 +685,7 @@ impl WebView {
             {
                 state.pages.remove(&self.key);
             }
-            state.request_redraw();
+            webview_host::request_redraw(&state.window);
         }
     }
 }

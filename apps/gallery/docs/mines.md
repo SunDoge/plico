@@ -58,7 +58,7 @@ cargo test -p gallery --test mines -p plico-runtime --test secondary_click
 cargo run -p gallery --example mines_probe
 cargo test -p plico-runtime --test deadline
 cargo test -p gallery --test mines
-cargo test -p plico-wgpu --test continuous_shadows -- --ignored
+cargo test -p plico-wgpu --test renderer_gpu continuous_shadows:: -- --ignored
 cargo test -p gallery --test wgpu mines_reveal_reuses -- --ignored
 ```
 

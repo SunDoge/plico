@@ -3,6 +3,8 @@
 
 use plico_tree::prelude::*;
 
+use super::support::file_tree::{ROOTS, children, label};
+
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(
@@ -17,7 +19,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 outline().height(168.).aria_label("Files").generation(1).rows(
                     ui,
                     state,
-                    &[1, 4],
+                    ROOTS,
                     children,
                     |&id| u64::from(id).into(),
                     label,
@@ -28,17 +30,4 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             });
         },
     );
-}
-
-fn children(id: &u8) -> Option<&'static [u8]> {
-    (*id == 1).then_some(&[2, 3])
-}
-
-fn label(id: &u8) -> &'static str {
-    match id {
-        1 => "src",
-        2 => "lib.rs",
-        3 => "widgets.rs",
-        _ => "README.md",
-    }
 }

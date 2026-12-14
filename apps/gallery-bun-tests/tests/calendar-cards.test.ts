@@ -62,10 +62,16 @@ test("the Gallery calendar keeps its months independent and closes the date pick
   expect(ui.visible(target("dialog", "Pick a date"))).toBe(true);
   ui.click({ ...button("October 2, 2026"), occurrence: 1 });
   expect(ui.controls("dialog")).toHaveLength(0);
-  expect(ui.control(button("Oct 2, 2026"))).toMatchObject({ id, focused: true });
+  const selected = button("Oct 2, 2026");
+  expect(ui.control(selected)).toMatchObject({ id, focused: true });
+  ui.semanticClick(selected);
+  expect(ui.visible(target("dialog", "Oct 2, 2026"))).toBe(true);
+  ui.semanticClick({ ...button("October 2, 2026"), occurrence: 1 });
+  expect(ui.controls("dialog")).toHaveLength(0);
+  expect(ui.control(selected)).toMatchObject({ id, focused: true });
 
   ui.click(target("treeitem", "Workspace"));
   ui.click(calendar);
   expect(months()).toEqual(["November 2026", "October 2026"]);
-  expect(ui.visible(button("Oct 2, 2026"))).toBe(true);
+  expect(ui.visible(selected)).toBe(true);
 });

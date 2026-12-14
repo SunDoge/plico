@@ -1,22 +1,17 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
-#[path = "../../../tests/support/key.rs"]
-mod key_events;
-#[path = "../../../tests/support/wheel.rs"]
-mod wheel_events;
 
-#[path = "support/image_fixture.rs"]
-mod image_fixture;
-#[path = "support/scene_fixture.rs"]
-mod scene_fixture;
-use image_fixture::rgba8_image;
+use crate::render_fixture::{render_full, render_incremental, render_on_white, renderer_pair};
 
+use crate::image_fixture::rgba8_image;
+
+use crate::scene_fixture::{backdrop_copy, clip_rect, fill_rect};
+use crate::target_fixture::texture_2d;
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{Color as PaintColor, Fill};
 use plico_renderer::{
     FrameSource, PaintCommand, Scene, TextContext, paragraph::request_from_paint, style::Paint,
 };
 use plico_wgpu::{Error, Renderer};
-use scene_fixture::{clip_rect, fill_rect};
 use std::sync::Arc;
 struct View {
     value: i32,
@@ -27,21 +22,13 @@ struct View {
 fn external_gpu_surface_participates_in_scene_composition() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let gpu = renderer.external_gpu_context();
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("external surface test"),
-        size: wgpu::Extent3d {
-            width: 8,
-            height: 8,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        texture_binding_view_dimension: None,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
+    let texture = texture_2d(
+        &gpu.device,
+        "external surface test",
+        [8, 8],
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+    );
     let resource = Arc::new(plico_wgpu::ExternalTexture::new(texture, [8, 8]));
     let upload = |color: [u8; 4]| {
         let texture = resource.texture();
@@ -73,11 +60,7 @@ fn external_gpu_surface_participates_in_scene_composition() {
     assert_eq!(&pixels[center..center + 4], &[255, 255, 255, 255]);
 
     let id = plico_renderer::ShaderEffectId::new();
-    let source = plico_renderer::ShaderEffectSource::with_backdrop(
-        "fn plico_effect(uv: vec2f) -> vec4f { return plico_backdrop_at(uv); }",
-        true,
-    )
-    .unwrap();
+    let source = backdrop_copy();
     let mut text = TextContext::new();
     let mut paint = plico_renderer::widget::PaintContext::new(8., 8., 1., &mut text);
     paint.draw_shader_effect(id, source, 0., [].into());
@@ -99,23 +82,14 @@ fn external_gpu_surface_participates_in_scene_composition() {
 fn copied_external_gpu_surface_participates_in_scene_composition() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let gpu = renderer.external_gpu_context();
-    let size = wgpu::Extent3d {
-        width: 640,
-        height: 360,
-        depth_or_array_layers: 1,
-    };
     let make = |label, usage| {
-        gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+        texture_2d(
+            &gpu.device,
+            label,
+            [640, 360],
+            wgpu::TextureFormat::Rgba8Unorm,
             usage,
-            view_formats: &[],
-        })
+        )
     };
     let source = make(
         "copied external source",
@@ -136,10 +110,14 @@ fn copied_external_gpu_surface_participates_in_scene_composition() {
             bytes_per_row: Some(640 * 4),
             rows_per_image: Some(360),
         },
-        size,
+        source.size(),
     );
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_texture(source.as_image_copy(), target.as_image_copy(), size);
+    encoder.copy_texture_to_texture(
+        source.as_image_copy(),
+        target.as_image_copy(),
+        source.size(),
+    );
     gpu.queue.submit([encoder.finish()]);
     let resource = Arc::new(plico_wgpu::ExternalTexture::new(target, [640, 360]));
     let surface = plico_renderer::ExternalSurface::new(8, 1, [640, 360], "wgpu", resource);
@@ -278,50 +256,6 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
     assert!(text.native_paragraph(request).is_none());
     assert!(text.take_native_paragraph_error().is_some());
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn static_paragraph_reuses_preparation_when_its_clip_changes() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut text = TextContext::new();
-    renderer.configure_text(&mut text, 1.).unwrap();
-    let request = Arc::new(
-        request_from_paint(
-            &Paint {
-                text: Some("Clipped label".into()),
-                font_size: 20.,
-                ..Default::default()
-            },
-            None,
-        )
-        .unwrap(),
-    );
-    let scene = |width| {
-        let mut scene = Scene::new();
-        clip_rect(&mut scene, [0., 0., width, 32.]);
-        scene.commands.push(PaintCommand::Paragraph {
-            request: request.clone(),
-            transform: Affine::translate((2., 2.)),
-        });
-        scene.pop_layer();
-        scene
-    };
-    let size = [160, 32];
-    let render = |renderer: &mut Renderer, scene: &Scene| {
-        renderer.render_scene(scene, size, [0.; 4], false).unwrap()
-    };
-    let full = render(&mut renderer, &scene(160.));
-    let stats = renderer.paragraph_cache_stats();
-    let narrow = scene(40.);
-    let clipped = render(&mut renderer, &narrow);
-    assert_ne!(full, clipped);
-    assert_eq!(renderer.paragraph_cache_stats().hits, stats.hits);
-    assert_eq!(renderer.paragraph_cache_stats().misses, stats.misses);
-
-    text.clear_caches();
-    assert_eq!(render(&mut renderer, &narrow), clipped);
-    assert_eq!(renderer.paragraph_cache_stats().misses, stats.misses + 1);
-}
-
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn shared_rect_clip_keeps_fractional_coverage_and_nested_scopes() {
@@ -532,8 +466,7 @@ fn disjoint_damage_shares_a_draw_without_repainting_the_gap() {
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
     partial.configure_text(&mut text, 1.).unwrap();
     full.configure_text(&mut text, 1.).unwrap();
@@ -679,12 +612,8 @@ fn images_preserve_alpha_channels_painter_order_cache_and_damage() {
                 PaintColor::from_rgba8(0, 255, 0, 255),
                 [x + 8., 8., x + 10., 10.],
             );
-            let actual = renderer
-                .render_scene(&scene, [64, 32], [0.; 4], true)
-                .unwrap();
-            let expected = oracle
-                .render_scene(&scene, [64, 32], [0.; 4], false)
-                .unwrap();
+            let actual = render_incremental(&mut renderer, &scene, [64, 32]);
+            let expected = render_full(&mut oracle, &scene, [64, 32]);
             assert_eq!(actual, expected);
             let pixel = |px: usize, py: usize| &actual[(py * 64 + px) * 4..(py * 64 + px) * 4 + 4];
             assert_eq!(pixel(x as usize + 2, 2), [100, 0, 0, 128]);
@@ -704,9 +633,7 @@ fn images_preserve_alpha_channels_painter_order_cache_and_damage() {
             Some(Affine::translate((-16., 0.)) * Affine::scale(16.)),
             &Rect::new(0., 0., 16., 16.),
         );
-        let pixels = renderer
-            .render_scene(&crop, [64, 32], [0.; 4], true)
-            .unwrap();
+        let pixels = render_incremental(&mut renderer, &crop, [64, 32]);
         assert_eq!(
             &pixels[(5 * 64 + 12) * 4..(5 * 64 + 12) * 4 + 4],
             [0, 255, 0, 255],
@@ -734,9 +661,7 @@ fn svg_fallback_matches_resvg_and_reuses_raster_across_position_changes() {
         let side = (32. * scale) as u32;
         let mut scene = Scene::new();
         scene.draw_svg(document.clone(), Affine::scale(scale));
-        let actual = renderer
-            .render_scene(&scene, [side, side], [0.; 4], false)
-            .unwrap();
+        let actual = render_full(&mut renderer, &scene, [side, side]);
         let mut reference = resvg::tiny_skia::Pixmap::new(side, side).unwrap();
         resvg::render(
             &document.0,
@@ -750,9 +675,7 @@ fn svg_fallback_matches_resvg_and_reuses_raster_across_position_changes() {
             document.clone(),
             Affine::translate((2., 0.)) * Affine::scale(scale),
         );
-        renderer
-            .render_scene(&moved, [side, side], [0.; 4], true)
-            .unwrap();
+        render_incremental(&mut renderer, &moved, [side, side]);
         assert_eq!(
             renderer.image_cache_stats().2,
             uploads,
@@ -768,9 +691,7 @@ fn svg_fallback_matches_resvg_and_reuses_raster_across_position_changes() {
         document.clone(),
         Affine::translate((5.25, 3.5)) * Affine::scale(22.5 / 32.),
     );
-    let actual = renderer
-        .render_scene(&fractional, [40, 40], [0.; 4], false)
-        .unwrap();
+    let actual = render_full(&mut renderer, &fractional, [40, 40]);
     let mut reference = resvg::tiny_skia::Pixmap::new(40, 40).unwrap();
     // Rounded destination edges are (5, 4)–(28, 26), hence 23×22.
     resvg::render(
@@ -800,9 +721,7 @@ fn image_cache_eviction_keeps_in_flight_painter_order_resources_alive() {
         .with_quality(ImageQuality::Low);
         scene.draw_image((&brush).into(), Affine::translate((x as f64, 0.)));
     }
-    let actual = renderer
-        .render_scene(&scene, [300, 1], [0.; 4], true)
-        .unwrap();
+    let actual = render_incremental(&mut renderer, &scene, [300, 1]);
     for x in 0..300_usize {
         assert_eq!(&actual[x * 4..x * 4 + 4], [(x % 251) as u8, 80, 200, 255]);
     }
@@ -823,9 +742,7 @@ fn image_filtering_is_premultiplied_and_invalid_resources_are_rejected() {
     .with_alpha(0.5);
     let mut scene = Scene::new();
     scene.draw_image((&brush).into(), Affine::scale(16.));
-    let pixels = renderer
-        .render_scene(&scene, [32, 16], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [32, 16]);
     let pixel = |x: usize| &pixels[(8 * 32 + x) * 4..(8 * 32 + x) * 4 + 4];
     assert_eq!(pixel(2), [50, 0, 0, 64]);
     assert_eq!(
@@ -838,9 +755,7 @@ fn image_filtering_is_premultiplied_and_invalid_resources_are_rejected() {
     brush.sampler.quality = ImageQuality::High;
     let mut invalid = Scene::new();
     invalid.draw_image((&brush).into(), Affine::IDENTITY);
-    let cubic = renderer
-        .render_scene(&invalid, [32, 16], [0.; 4], false)
-        .unwrap();
+    let cubic = render_full(&mut renderer, &invalid, [32, 16]);
     assert!(
         cubic.as_chunks::<4>().0.iter().all(|p| p[1] == 0),
         "transparent green contaminated bicubic interpolation"
@@ -854,12 +769,7 @@ fn image_filtering_is_premultiplied_and_invalid_resources_are_rejected() {
             .render_scene(&invalid, [32, 16], [0.; 4], true)
             .is_err()
     );
-    assert_eq!(
-        renderer
-            .render_scene(&scene, [32, 16], [0.; 4], true)
-            .unwrap(),
-        pixels
-    );
+    assert_eq!(render_incremental(&mut renderer, &scene, [32, 16]), pixels);
 }
 
 #[test]
@@ -903,9 +813,7 @@ fn general_path_coverage_matches_tiny_skia_and_reuses_integer_motion() {
                 None,
                 &shape,
             );
-            let pixels = renderer
-                .render_scene(&scene, [224, 176], [0.; 4], true)
-                .unwrap();
+            let pixels = render_incremental(&mut renderer, &scene, [224, 176]);
             let mut reference = sk::Pixmap::new(224, 176).unwrap();
             reference.fill_path(
                 &path,
@@ -951,7 +859,7 @@ fn small_fallback_paths_share_one_upload_with_identical_pixels() {
         scene.fill(Fill::NonZero, transform, color, None, &shape);
         let mut single = Scene::new();
         single.fill(Fill::NonZero, transform, color, None, &shape);
-        separate.render_scene(&single, size, [0.; 4], true).unwrap();
+        render_incremental(&mut separate, &single, size);
     }
     let add_alias = |scene: &mut Scene, color| {
         scene.fill(
@@ -963,27 +871,18 @@ fn small_fallback_paths_share_one_upload_with_identical_pixels() {
         );
     };
     add_alias(&mut scene, PaintColor::from_rgba8(40, 180, 40, 150));
-    let reference = separate.render_scene(&scene, size, [0.; 4], true).unwrap();
+    let reference = render_incremental(&mut separate, &scene, size);
     assert_eq!(separate.image_cache_stats().2, 12);
 
     let mut packed = pollster::block_on(Renderer::new()).unwrap();
-    assert_eq!(
-        packed.render_scene(&scene, size, [0.; 4], true).unwrap(),
-        reference
-    );
+    assert_eq!(render_incremental(&mut packed, &scene, size), reference);
     assert_eq!(packed.image_cache_stats().2, 1);
-    assert_eq!(
-        packed.render_scene(&scene, size, [0.; 4], true).unwrap(),
-        reference
-    );
+    assert_eq!(render_incremental(&mut packed, &scene, size), reference);
     assert_eq!(packed.image_cache_stats().2, 1);
 
     add_alias(&mut scene, PaintColor::from_rgba8(180, 40, 40, 150));
-    let reference = separate.render_scene(&scene, size, [0.; 4], true).unwrap();
-    assert_eq!(
-        packed.render_scene(&scene, size, [0.; 4], true).unwrap(),
-        reference
-    );
+    let reference = render_incremental(&mut separate, &scene, size);
+    assert_eq!(render_incremental(&mut packed, &scene, size), reference);
     assert_eq!(packed.image_cache_stats().2, 1);
     assert_eq!(packed.image_binding_stats(), (1, 1));
 
@@ -994,11 +893,8 @@ fn small_fallback_paths_share_one_upload_with_identical_pixels() {
         None,
         &shape,
     );
-    let reference = separate.render_scene(&scene, size, [0.; 4], false).unwrap();
-    assert_eq!(
-        packed.render_scene(&scene, size, [0.; 4], true).unwrap(),
-        reference
-    );
+    let reference = render_full(&mut separate, &scene, size);
+    assert_eq!(render_incremental(&mut packed, &scene, size), reference);
     assert_eq!(packed.image_cache_stats().2, 2);
     assert_eq!(packed.image_binding_stats(), (1, 1));
 }
@@ -1015,7 +911,7 @@ fn solid_path_reuses_coverage_when_color_and_opacity_change() {
     ] {
         let mut scene = Scene::new();
         scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &shape);
-        let pixels = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let pixels = render_incremental(&mut renderer, &scene, size);
         let center = (24 * 48 + 24) * 4;
         assert_eq!(pixels[center..center + 4], pixel);
         assert_eq!(renderer.raster_cache_stats()[0], (1, 32 * 32));
@@ -1065,12 +961,8 @@ fn clipping_and_painting_share_identical_path_coverage() {
         for mask_first in [true, false] {
             // The circle has the same pixels under both fill rules, but the
             // differing rule keeps the oracle's mask and paint rasters separate.
-            let expected = separate
-                .render_scene(&scene(mask_first, Fill::EvenOdd), size, [0.; 4], false)
-                .unwrap();
-            let actual = shared
-                .render_scene(&scene(mask_first, Fill::NonZero), size, [0.; 4], true)
-                .unwrap();
+            let expected = render_full(&mut separate, &scene(mask_first, Fill::EvenOdd), size);
+            let actual = render_incremental(&mut shared, &scene(mask_first, Fill::NonZero), size);
             assert_eq!(actual, expected, "radius={radius}, mask_first={mask_first}");
             let (shared_count, shared_bytes) = shared.raster_cache_stats()[0];
             assert_eq!(shared_count, 1);
@@ -1104,7 +996,7 @@ fn rigid_path_rotates_without_rasterizing_or_uploading_again() {
     let references = poses.map(|(transform, color)| {
         let mut scene = Scene::new();
         scene.fill(Fill::NonZero, transform, color, None, &path);
-        renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+        render_full(&mut renderer, &scene, size)
     });
     renderer.trim_raster_cache();
     renderer.trim_image_cache();
@@ -1112,7 +1004,7 @@ fn rigid_path_rotates_without_rasterizing_or_uploading_again() {
     for ((transform, color), reference) in poses.into_iter().zip(references) {
         let mut scene = Scene::new();
         scene.fill_reusable_path(transform, path.clone(), color, None);
-        let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let actual = render_incremental(&mut renderer, &scene, size);
         let area = reference
             .iter()
             .skip(3)
@@ -1174,7 +1066,7 @@ fn rotating_sweep_gradient_reuses_a_color_texture_and_preserves_damage() {
         group.map(|transform| {
             let mut scene = Scene::new();
             scene.fill(Fill::NonZero, transform, &gradient, brush_transform, &path);
-            cached.render_scene(&scene, size, [0.; 4], false).unwrap()
+            render_full(&mut cached, &scene, size)
         })
     });
     cached.trim_raster_cache();
@@ -1185,8 +1077,8 @@ fn rotating_sweep_gradient_reuses_a_color_texture_and_preserves_damage() {
         for (transform, expected) in group.into_iter().zip(references) {
             let mut scene = Scene::new();
             scene.fill_reusable_path(transform, path.clone(), &gradient, brush_transform);
-            let partial = cached.render_scene(&scene, size, [0.; 4], true).unwrap();
-            let full = cached.render_scene(&scene, size, [0.; 4], false).unwrap();
+            let partial = render_incremental(&mut cached, &scene, size);
+            let full = render_full(&mut cached, &scene, size);
             assert_eq!(partial, full);
 
             let ink: u32 = expected.iter().map(|&v| u32::from(v)).sum();
@@ -1226,7 +1118,7 @@ fn transformed_masks_share_one_atlas_across_rotations() {
         let layers = std::array::from_fn::<_, 2, _>(|index| {
             let mut scene = Scene::new();
             scene.fill_reusable_path(pair[index], paths[index].clone(), colors[index], None);
-            renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+            render_full(&mut renderer, &scene, size)
         });
         // The shapes are disjoint in the viewport. The two standalone
         // textures must produce the same coverage as adjacent atlas tiles.
@@ -1246,7 +1138,7 @@ fn transformed_masks_share_one_atlas_across_rotations() {
         for index in order {
             scene.fill_reusable_path(pair[index], paths[index].clone(), colors[index], None);
         }
-        let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let actual = render_incremental(&mut renderer, &scene, size);
         assert!(
             actual
                 .iter()
@@ -1269,7 +1161,7 @@ fn fractional_ring_stays_analytic_and_preserves_its_hole() {
         2.5,
     );
     let size = [48, 48];
-    let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+    let pixels = render_full(&mut renderer, &scene, size);
     let alpha = |x, y| pixels[(y * size[0] as usize + x) * 4 + 3];
     assert_eq!(alpha(23, 22), 0);
     assert_eq!(alpha(34, 22), 255);
@@ -1308,7 +1200,7 @@ fn circular_arc_strokes_preserve_caps_and_damage_without_a_mask() {
         );
         let mut scene = Scene::new();
         scene.fill(Fill::NonZero, transform, color, None, &outline);
-        renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+        render_full(&mut renderer, &scene, size)
     });
     renderer.trim_raster_cache();
     renderer.trim_image_cache();
@@ -1316,8 +1208,8 @@ fn circular_arc_strokes_preserve_caps_and_damage_without_a_mask() {
     for ((arc, transform, cap), reference) in cases.into_iter().zip(references) {
         let mut scene = Scene::new();
         scene.stroke_circular_arc(transform, arc, color, 3.5, cap);
-        let partial = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
-        let full = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let partial = render_incremental(&mut renderer, &scene, size);
+        let full = render_full(&mut renderer, &scene, size);
         assert_eq!(partial, full);
         let ink = reference
             .iter()
@@ -1365,7 +1257,7 @@ fn tilted_circular_strokes_keep_elliptical_coverage_without_uploads() {
         .map(|transform| {
             let mut scene = Scene::new();
             scene.fill(Fill::NonZero, *transform, color, None, &outline);
-            renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+            render_full(&mut renderer, &scene, size)
         })
         .collect::<Vec<_>>();
     renderer.trim_raster_cache();
@@ -1375,8 +1267,8 @@ fn tilted_circular_strokes_keep_elliptical_coverage_without_uploads() {
     for (index, transform) in poses.into_iter().enumerate() {
         let mut scene = Scene::new();
         scene.stroke_fractional_rounded_rect(transform, centerline, color, 2.);
-        let pixels = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
-        let full = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let pixels = render_incremental(&mut renderer, &scene, size);
+        let full = render_full(&mut renderer, &scene, size);
         assert_eq!(pixels, full);
         let alpha = |image: &[u8]| {
             image
@@ -1423,7 +1315,7 @@ fn rotated_capsule_keeps_analytic_coverage_and_updates_damage() {
         scene.push_clip_layer(Affine::IDENTITY, &clip);
         scene.fill(Fill::NonZero, transform, color, None, &path);
         scene.pop_layer();
-        renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+        render_full(&mut renderer, &scene, size)
     });
     renderer.trim_raster_cache();
     renderer.trim_image_cache();
@@ -1434,7 +1326,7 @@ fn rotated_capsule_keeps_analytic_coverage_and_updates_damage() {
         scene.push_clip_layer(Affine::IDENTITY, &clip);
         scene.fill_fractional_rounded_rect(transform, capsule, color);
         scene.pop_layer();
-        let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let actual = render_incremental(&mut renderer, &scene, size);
         let (mut area, mut error) = (0, 0);
         for (&a, &b) in actual.iter().zip(&reference).skip(3).step_by(4) {
             area += u32::from(b);
@@ -1463,7 +1355,7 @@ fn small_path_set_packs_into_a_narrower_atlas() {
         );
     }
     let size = [112, 32];
-    let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+    let pixels = render_full(&mut renderer, &scene, size);
     for i in 0..2 {
         let at = (10 * size[0] as usize + 16 + i * 24) * 4;
         assert_eq!(&pixels[at..at + 4], &[20, 100, 250, 255]);
@@ -1492,9 +1384,7 @@ fn curved_dashed_stroke_matches_cpu_reference_under_rotation() {
         &shape,
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let actual = renderer
-        .render_scene(&scene, [128, 96], [0.; 4], true)
-        .unwrap();
+    let actual = render_incremental(&mut renderer, &scene, [128, 96]);
     let mut path = sk::PathBuilder::new();
     path.move_to(4., 8.);
     path.cubic_to(20., 0., 30., 32., 48., 8.);
@@ -1562,8 +1452,7 @@ fn nested_path_clip_masks_match_cpu_intersection_and_damage() {
     ip.line_to(20., 75.);
     ip.close();
     let ip = ip.finish().unwrap();
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     for frame in 0..4 {
         let dx = frame as f64 + 4.25;
         let mut scene = Scene::new();
@@ -1591,13 +1480,8 @@ fn nested_path_clip_masks_match_cpu_intersection_and_damage() {
             PaintColor::from_rgba8(255, 0, 200, 255),
             [0., 0., 3., 3.],
         );
-        let actual = partial
-            .render_scene(&scene, [96, 96], [0.; 4], true)
-            .unwrap();
-        assert_eq!(
-            actual,
-            full.render_scene(&scene, [96, 96], [0.; 4], false).unwrap()
-        );
+        let actual = render_incremental(&mut partial, &scene, [96, 96]);
+        assert_eq!(actual, render_full(&mut full, &scene, [96, 96]));
         let mut mask = sk::Mask::new(96, 96).unwrap();
         mask.fill_path(
             &op,
@@ -1678,7 +1562,7 @@ fn large_nested_clip_and_isolated_group_use_the_visible_ancestor_extent() {
         scene.pop_layer();
         scene.pop_layer();
 
-        let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let pixels = render_full(&mut renderer, &scene, size);
         let alpha = |x: usize, y: usize| pixels[(y * size[0] as usize + x) * 4 + 3];
         assert_eq!(alpha(1200, 580), if isolated { 128 } else { 255 });
         assert_eq!(alpha(1020, 580), 0, "outside the inner ellipse");
@@ -1689,42 +1573,6 @@ fn large_nested_clip_and_isolated_group_use_the_visible_ancestor_extent() {
             "isolated={isolated}, path={path_bytes}, mask={mask_bytes}",
         );
     }
-}
-
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn native_text_respects_nonrectangular_clip_without_whole_layout_rasterization() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut text = TextContext::new();
-    renderer.configure_text(&mut text, 1.).unwrap();
-    let mut scene = Scene::new();
-    scene.push_clip_layer(Affine::IDENTITY, &Circle::new((32., 32.), 16.));
-    let request = request_from_paint(
-        &Paint {
-            text: Some("WWWWWWWW".into()),
-            font_size: 24.,
-            ..Default::default()
-        },
-        None,
-    )
-    .unwrap();
-    scene.commands.push(PaintCommand::Paragraph {
-        request: Arc::new(request),
-        transform: Affine::translate((0., 16.)),
-    });
-    scene.pop_layer();
-    let actual = renderer
-        .render_scene(&scene, [96, 64], [0.; 4], true)
-        .unwrap();
-    assert!(actual.iter().any(|v| *v > 0));
-    for y in 0..64 {
-        for x in 0..96 {
-            if !(15..49).contains(&x) || !(15..49).contains(&y) {
-                assert_eq!(actual[(y * 96 + x) * 4 + 3], 0);
-            }
-        }
-    }
-    assert_eq!(text.cache_entries(), (0, 0));
 }
 
 #[test]
@@ -1742,9 +1590,7 @@ fn disjoint_clip_masks_are_empty_and_pop_restores_the_parent() {
         [0., 0., 96., 32.],
     );
     scene.pop_layer();
-    let pixels = renderer
-        .render_scene(&scene, [96, 32], [0.; 4], true)
-        .unwrap();
+    let pixels = render_incremental(&mut renderer, &scene, [96, 32]);
     assert_eq!(
         &pixels[(16 * 96 + 16) * 4..(16 * 96 + 16) * 4 + 4],
         [255, 0, 0, 255]
@@ -1753,573 +1599,6 @@ fn disjoint_clip_masks_are_empty_and_pop_restores_the_parent() {
         &pixels[(16 * 96 + 70) * 4..(16 * 96 + 70) * 4 + 4],
         [0, 0, 0, 0]
     );
-}
-
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() {
-    use plico_renderer::{ImeEvent, Modifiers, SemanticAction, SemanticRole, UiEvent};
-    #[derive(Default)]
-    struct Form {
-        value: String,
-    }
-    impl plico_tree::TreeView for Form {
-        fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
-            plico_tree::widgets::text_input("Native input", &mut self.value).show(ui);
-        }
-    }
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    for scale in [1., 1.25, 2.] {
-        let mut text = TextContext::new();
-        renderer.configure_text(&mut text, scale).unwrap();
-        let mut source =
-            plico_tree::TreeSource::with_clock(Form::default(), plico::VirtualClock::default());
-        let mut scene = Scene::new();
-        source.prepare_for_event(&mut text).unwrap();
-        source
-            .render_frame(&mut scene, &mut text, (320, 100), scale)
-            .unwrap();
-        let size = [(320. * scale) as u32, (100. * scale) as u32];
-        renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-        let id = source
-            .semantics()
-            .node_by_role(SemanticRole::TextInput, "Native input", None)
-            .unwrap()
-            .id;
-        assert!(source.handle_semantic_action(SemanticAction::Focus { target: id }));
-        let value = "你好🙂 e\u{301} العربية";
-        assert!(source.handle_event(UiEvent::Paste(value.into())).handled);
-        source.prepare_for_event(&mut text).unwrap();
-        source
-            .render_frame(&mut scene, &mut text, (320, 100), scale)
-            .unwrap();
-        let mut oracle = pollster::block_on(Renderer::new()).unwrap();
-        oracle
-            .configure_text(&mut TextContext::new(), scale)
-            .unwrap();
-        let expected = oracle.render_scene(&scene, size, [1.; 4], false).unwrap();
-        let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-        assert_eq!(actual, expected, "input damage left stale pixels");
-        assert_eq!(source.view().value, value);
-        assert!(scene.flattened().commands.iter().any(|c|matches!(c,PaintCommand::Paragraph { request,.. } if request.text.as_ref()==value)),"committed input not painted");
-        assert!(text.take_native_paragraph_error().is_none());
-        assert_eq!(text.cache_entries(), (0, 0), "input fell back to Parley");
-        assert!(
-            !scene
-                .flattened()
-                .commands
-                .iter()
-                .any(|c| matches!(c, PaintCommand::GlyphRun { .. }))
-        );
-        let ime = source.ime_state().unwrap();
-        assert_eq!(ime.surrounding_cursor, value.len());
-        assert!((ime.cursor_area[2] - ime.cursor_area[0] - 1. / scale).abs() < 0.001);
-        let size = [(320. * scale) as u32, (100. * scale) as u32];
-        renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-        source.handle_event(UiEvent::Ime(ImeEvent::Preedit {
-            text: "にほん".into(),
-            cursor: None,
-        }));
-        source.prepare_for_event(&mut text).unwrap();
-        source
-            .render_frame(&mut scene, &mut text, (320, 100), scale)
-            .unwrap();
-        assert_eq!(source.view().value, value, "preedit became committed text");
-        assert!(scene.flattened().commands.iter().any(
-            |c| matches!(c,PaintCommand::Paragraph {request,..} if request.text.ends_with("にほん"))
-        ));
-        renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-        source.handle_event(UiEvent::Ime(ImeEvent::Commit("日本".into())));
-        source.prepare_for_event(&mut text).unwrap();
-        source
-            .render_frame(&mut scene, &mut text, (320, 100), scale)
-            .unwrap();
-        assert_eq!(source.view().value, format!("{value}日本"));
-        let key = |value: &str| key_events::press(value, Modifiers::CONTROL);
-        source.handle_event(key("a"));
-        source.prepare_for_event(&mut text).unwrap();
-        source
-            .render_frame(&mut scene, &mut text, (320, 100), scale)
-            .unwrap();
-        renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-        assert!(
-            matches!(source.handle_event(key("c")).clipboard,Some(plico_renderer::ClipboardRequest::Write(text)) if text==format!("{value}日本"))
-        );
-    }
-}
-
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn native_password_input_shapes_only_masked_presentation() {
-    use plico_renderer::{SemanticAction, SemanticRole, UiEvent};
-    struct Form {
-        buffer: plico::TextBuffer,
-        reveal: bool,
-    }
-    impl plico_tree::TreeView for Form {
-        fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
-            plico_tree::widgets::password_input("Password", &self.buffer)
-                .password_visible(self.reveal)
-                .show(ui);
-        }
-    }
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut text = TextContext::new();
-    renderer.configure_text(&mut text, 1.).unwrap();
-    let mut source = plico_tree::TreeSource::with_clock(
-        Form {
-            buffer: plico::TextBuffer::secret(),
-            reveal: false,
-        },
-        plico::VirtualClock::default(),
-    );
-    let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, &mut text, (320, 100), 1.)
-        .unwrap();
-    let id = source
-        .semantics()
-        .node_by_role(SemanticRole::TextInput, "Password", None)
-        .unwrap()
-        .id;
-    assert!(source.handle_semantic_action(SemanticAction::Focus { target: id }));
-    assert!(
-        source
-            .handle_event(UiEvent::Paste("private🙂value".into()))
-            .handled
-    );
-    source
-        .render_frame(&mut scene, &mut text, (320, 100), 1.)
-        .unwrap();
-    let flat = scene.flattened();
-    let paragraphs: Vec<_> = flat
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            PaintCommand::Paragraph { request, .. } => Some(request),
-            _ => None,
-        })
-        .collect();
-    assert!(!paragraphs.is_empty());
-    assert!(
-        paragraphs
-            .iter()
-            .all(|request| request.text.as_ref() == "•••••••••••••")
-    );
-    assert_eq!(source.ime_state().unwrap().surrounding_text, "");
-    assert_eq!(text.cache_entries(), (0, 0));
-    let masked = renderer
-        .render_scene(&scene, [320, 100], [1.; 4], true)
-        .unwrap();
-
-    source.update(|view| view.reveal = true);
-    source
-        .render_frame(&mut scene, &mut text, (320, 100), 1.)
-        .unwrap();
-    assert!(scene.flattened().commands.iter().all(|command| {
-        !matches!(
-            command,
-            PaintCommand::Paragraph { .. } | PaintCommand::MovingParagraph { .. }
-        )
-    }));
-    assert!(source.ime_state().unwrap().surrounding_text.is_empty());
-    let revealed = renderer
-        .render_scene(&scene, [320, 100], [1.; 4], true)
-        .unwrap();
-    assert_ne!(masked, revealed);
-}
-
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
-    use plico_renderer::{Point, WheelDeltaMode};
-    use std::time::Duration;
-
-    use plico_tree::{NodeId, TreeSource, prelude::*};
-
-    #[derive(Default)]
-    struct ScrollPage {
-        shows: usize,
-        first: Option<NodeId>,
-    }
-
-    impl TreeView for ScrollPage {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            self.shows += 1;
-            scroll().size(280., 108.).gap(3.).show(ui, |ui| {
-                for id in 0..60_u64 {
-                    let label = text("abc S 中文 日本語 0123456789")
-                        .key(id)
-                        .font_size(14.)
-                        .show_id(ui);
-                    if id == 0 {
-                        self.first = Some(label);
-                    }
-                }
-            });
-        }
-    }
-
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
-    for scale in [1., 1.25, 1.5, 2., 1.] {
-        let mut text = TextContext::new();
-        renderer.configure_text(&mut text, scale).unwrap();
-        oracle
-            .configure_text(&mut TextContext::new(), scale)
-            .unwrap();
-        let clock = plico::VirtualClock::default();
-        let mut source = TreeSource::with_clock(ScrollPage::default(), clock.clone());
-        let mut scene = Scene::new();
-        source
-            .render_frame(&mut scene, &mut text, (320, 160), scale)
-            .unwrap();
-        let size = [(320. * scale) as u32, (160. * scale) as u32];
-        renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-        let position = Point { x: 20., y: 20. };
-        let shows = source.view().shows;
-        let first = source.view().first.unwrap();
-        let initial_y = source.tree.rect_of(first).unwrap().y0;
-        let mut warmed = None;
-        let mut max_scroll = 0_f64;
-        for frame in 0..48 {
-            if frame % 12 == 0 {
-                source.prepare_for_event(&mut text).unwrap();
-                assert!(
-                    source
-                        .handle_event(wheel_events::scroll(
-                            position,
-                            [0., if frame % 24 == 0 { 96. } else { -96. }],
-                            WheelDeltaMode::Pixel,
-                        ))
-                        .handled
-                );
-            }
-            clock.advance(Duration::from_millis(16)).unwrap();
-            source
-                .render_frame(&mut scene, &mut text, (320, 160), scale)
-                .unwrap();
-            max_scroll = max_scroll.max(initial_y - source.tree.rect_of(first).unwrap().y0);
-            let expected = oracle.render_scene(&scene, size, [1.; 4], false).unwrap();
-            let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-            assert_eq!(
-                actual, expected,
-                "scroll damage mismatch: scale={scale} frame={frame}"
-            );
-            assert!(text.take_native_paragraph_error().is_none());
-            if frame == 23 {
-                warmed = Some(renderer.text_stats());
-            }
-        }
-        assert!(max_scroll > 20., "fixture did not scroll at scale={scale}");
-        let warm = warmed.unwrap();
-        let end = renderer.text_stats();
-        assert_eq!(
-            end.uploaded_bytes, warm.uploaded_bytes,
-            "warm scroll uploaded glyphs at scale={scale}"
-        );
-        assert_eq!(end.recycled_frames, warm.recycled_frames);
-        assert_eq!(source.view().shows, shows, "scroll redeclared the page");
-        assert_eq!(text.cache_entries(), (0, 0), "Parley fallback was used");
-    }
-}
-
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn rich_paragraph_colors_typography_and_damage_share_native_geometry() {
-    use plico_renderer::text::TextRun;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
-    let paint = Paint {
-        text: Some("ABC 日本語 XYZ".into()),
-        font_size: 20.,
-        ..Paint::default()
-    };
-    let mut request = request_from_paint(&paint, None).unwrap();
-    request.color = [0, 0, 0, 255];
-    request.runs = vec![
-        TextRun {
-            range: 0..3,
-            font_size: 20.,
-            font_weight: 400.,
-            font_italic: false,
-            line_height: None,
-            strikethrough: false,
-            color: [255, 0, 0, 255],
-        },
-        TextRun {
-            range: 4..13,
-            font_size: 28.,
-            font_weight: 700.,
-            font_italic: false,
-            line_height: Some((1.5, true)),
-            strikethrough: false,
-            color: [0, 255, 0, 255],
-        },
-        TextRun {
-            range: 14..17,
-            font_size: 20.,
-            font_weight: 400.,
-            font_italic: true,
-            line_height: None,
-            strikethrough: false,
-            color: [0, 0, 255, 128],
-        },
-    ]
-    .into();
-    for scale in [1., 1.25, 2.] {
-        let mut text = TextContext::new();
-        renderer.configure_text(&mut text, scale).unwrap();
-        let original = text.native_paragraph(Arc::new(request.clone())).unwrap();
-        assert!(original.metrics().height >= 42.);
-        let mut enlarged = request.clone();
-        Arc::make_mut(&mut enlarged.runs)[0].font_size = 40.;
-        let enlarged = text.native_paragraph(Arc::new(enlarged)).unwrap();
-        assert!(enlarged.metrics().width > original.metrics().width);
-        for byte in [0, 3, 4, 7, 10, 13, 14, 17] {
-            let rect = original.caret_rect(byte).unwrap();
-            assert!(rect.iter().all(|v| v.is_finite()));
-            assert!(
-                request
-                    .text
-                    .is_char_boundary(original.hit_test(rect[0], rect[1]))
-            );
-        }
-        let mut uploads = None;
-        for recolor in [false, true, false] {
-            let mut current = request.clone();
-            if recolor {
-                Arc::make_mut(&mut current.runs)[0].color = [255, 0, 255, 255];
-            }
-            let measured = text.native_paragraph(Arc::new(current.clone())).unwrap();
-            assert_eq!(measured.metrics().width, original.metrics().width);
-            assert_eq!(measured.metrics().height, original.metrics().height);
-            let mut scene = Scene::new();
-            scene.commands.push(PaintCommand::Paragraph {
-                request: Arc::new(current),
-                transform: Affine::scale(scale) * Affine::translate((8., 8.)),
-            });
-            let size = [(320. * scale) as u32, (100. * scale) as u32];
-            let expected = oracle.render_scene(&scene, size, [0.; 4], false).unwrap();
-            let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
-            assert_eq!(actual, expected, "rich text damage at scale={scale}");
-            let has = |channel: usize| {
-                actual
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .any(|p| p[channel] > 20 && p[(channel + 1) % 3] == 0)
-            };
-            assert!(has(0) && has(1) && has(2), "span colors were lost");
-            assert!(
-                actual
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .filter(|p| p[2] > 0 && p[0] == 0 && p[1] == 0)
-                    .all(|p| p[3] <= 128),
-                "span alpha was lost"
-            );
-            let bytes = renderer.text_stats().uploaded_bytes;
-            if let Some(warm) = uploads {
-                assert_eq!(bytes, warm, "recolor uploaded glyphs");
-            }
-            uploads = Some(bytes);
-        }
-        let mut invalid = request.clone();
-        Arc::make_mut(&mut invalid.runs)[1].range.start = 5;
-        assert!(text.native_paragraph(Arc::new(invalid)).is_none());
-        assert!(text.take_native_paragraph_error().is_some());
-    }
-}
-
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn application_font_registered_before_or_after_provider_survives_dpi_changes() {
-    use plico_renderer::text::FontAsset;
-    let asset = FontAsset::from_static(include_bytes!(
-        "../../../backend/examples/web-preview/public/DejaVuSans.ttf"
-    ))
-    .with_family("Plico Wgpu Private Fixture");
-    let paint = Paint {
-        text: Some("Private font Wi 中文".into()),
-        font_family: Some("Plico Wgpu Private Fixture".into()),
-        font_size: 20.,
-        ..Paint::default()
-    };
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut first_metrics = None;
-    for before in [true, false] {
-        let mut text = TextContext::new();
-        if before {
-            assert!(text.register_font(&asset));
-        }
-        renderer.configure_text(&mut text, 1.).unwrap();
-        if !before {
-            assert!(text.register_font(&asset));
-        }
-        for scale in [1., 1.25, 1.5, 2., 1.] {
-            renderer.configure_text(&mut text, scale).unwrap();
-            let request = Arc::new(text.paragraph_request(&paint, None).unwrap());
-            let paragraph = text.native_paragraph(request.clone()).unwrap();
-            if scale == 1. {
-                let width = paragraph.metrics().width;
-                if let Some(first) = first_metrics {
-                    assert_eq!(width, first);
-                }
-                first_metrics = Some(width);
-            }
-            let mut scene = Scene::new();
-            scene.commands.push(PaintCommand::Paragraph {
-                request,
-                transform: Affine::scale(scale) * Affine::translate((8., 8.)),
-            });
-            let size = [(300. * scale) as u32, (80. * scale) as u32];
-            let full = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
-            let partial = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
-            assert_eq!(partial, full);
-            let uploads = renderer.text_stats().uploaded_bytes;
-            assert!(renderer.paragraph_cache_stats().layouts > 0);
-            renderer.trim_text_cache();
-            assert_eq!(renderer.paragraph_cache_stats().layouts, 0);
-            assert_eq!(renderer.paragraph_cache_stats().rust_payload_bytes, 0);
-            assert_eq!(renderer.paragraph_cache_stats().fonts, 1);
-            assert_eq!(
-                renderer.paragraph_cache_stats().font_bytes,
-                asset.bytes().len()
-            );
-            assert_eq!(renderer.text_stats().cached_glyphs, 0);
-            assert_eq!(renderer.text_stats().atlas_cpu_bytes, 0);
-            assert_eq!(renderer.text_stats().atlas_gpu_bytes, 4);
-            assert!(paragraph.caret_rect(1).is_some());
-            let restored = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
-            assert_eq!(restored, full, "trim broke a retained scene/font");
-            assert!(renderer.text_stats().uploaded_bytes > uploads);
-            assert!(partial.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
-            assert!(text.take_native_paragraph_error().is_none());
-        }
-    }
-}
-
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn clipped_native_lines_keep_full_layout_pixels_and_damage_when_limit_changes() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
-    let paint = Paint {
-        text: Some("First paragraph with wrapping words 日本語.\n\nSecond paragraph with more content and 中文文字.\nThird paragraph.".into()),
-        font_size: 18., ..Paint::default()
-    };
-    let base = request_from_paint(&paint, Some(130.)).unwrap();
-    for scale in [1., 1.25, 2.] {
-        let mut text = TextContext::new();
-        renderer.configure_text(&mut text, scale).unwrap();
-        let size = [(240. * scale) as u32, (260. * scale) as u32];
-        let transform = Affine::scale(scale) * Affine::translate((8., 8.));
-        let mut complete = Scene::new();
-        complete.commands.push(PaintCommand::Paragraph {
-            request: Arc::new(base.clone()),
-            transform,
-        });
-        let complete_pixels = oracle
-            .render_scene(&complete, size, [0.; 4], false)
-            .unwrap();
-        for limit in [1, 2, 3, 1, 0, 2] {
-            let mut request = base.clone();
-            request.max_lines = limit;
-            request.ellipsis = false;
-            let paragraph = text.native_paragraph(Arc::new(request.clone())).unwrap();
-            let height = paragraph.metrics().height;
-            let mut scene = Scene::new();
-            scene.commands.push(PaintCommand::Paragraph {
-                request: Arc::new(request),
-                transform,
-            });
-            let expected = oracle.render_scene(&scene, size, [0.; 4], false).unwrap();
-            let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
-            assert_eq!(
-                actual, expected,
-                "line-limit damage: scale={scale}, limit={limit}"
-            );
-            let stride = size[0] as usize * 4;
-            let prefix_rows =
-                (((8. + f64::from(height)) * scale).floor() as usize).min(size[1] as usize);
-            assert_eq!(
-                &actual[..prefix_rows * stride],
-                &complete_pixels[..prefix_rows * stride],
-                "visible lines were reshaped"
-            );
-            if limit > 0 {
-                let hidden_rows =
-                    (((8. + f64::from(height)) * scale).ceil() as usize + 4).min(size[1] as usize);
-                assert!(
-                    actual[hidden_rows * stride..].iter().all(|v| *v == 0),
-                    "hidden lines painted"
-                );
-            }
-            assert!(text.take_native_paragraph_error().is_none());
-        }
-    }
-}
-
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn fractional_text_damage_matches_full_replay_at_phase_and_clip_boundaries() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
-    let request = Arc::new(
-        request_from_paint(
-            &Paint {
-                text: Some("Sss 中文 日本語".into()),
-                font_size: 15.,
-                ..Default::default()
-            },
-            None,
-        )
-        .unwrap(),
-    );
-    let size = [360, 150];
-    for scale in [1., 1.25, 1.5, 2.] {
-        let mut text = TextContext::new();
-        partial.configure_text(&mut text, scale).unwrap();
-        full.configure_text(&mut TextContext::new(), scale).unwrap();
-        let mut saw_partial = false;
-        for (frame, offset) in [0., 0.12, 0.13, 0.37, 0.38, 0.49, 0.5, -0.13, -30., 0.]
-            .into_iter()
-            .enumerate()
-        {
-            let mut scene = Scene::new();
-            clip_rect(&mut scene, [12.25, 20.5, 310.75, 94.25]);
-            // The penultimate frame removes the text; the last restores it.
-            if frame != 8 {
-                scene.commands.push(PaintCommand::Paragraph {
-                    request: request.clone(),
-                    transform: Affine::new([scale, 0., 0., scale, 18. + offset, 31. + offset]),
-                });
-            }
-            scene.pop_layer();
-            // Replay must preserve painter order where translucent content overlaps text.
-            fill_rect(
-                &mut scene,
-                PaintColor::from_rgba8(30, 90, 180, 90),
-                [64., 15., 98., 110.],
-            );
-            let expected = full.render_scene(&scene, size, [1.; 4], false).unwrap();
-            let actual = partial.render_scene(&scene, size, [1.; 4], true).unwrap();
-            assert_eq!(
-                actual, expected,
-                "scale={scale}, frame={frame}, offset={offset}"
-            );
-            if frame > 0 && partial.scene_damage_coverage(size) < 1. {
-                saw_partial = true;
-            }
-            assert!(text.take_native_paragraph_error().is_none());
-        }
-        assert!(
-            saw_partial,
-            "fixture only exercised full redraw at scale={scale}"
-        );
-    }
 }
 
 #[test]
@@ -2342,9 +1621,7 @@ fn raster_trim_releases_local_snapshots_and_rebuilds_identical_pixels() {
     scene.draw_svg(svg.document().clone(), Affine::translate((12., 12.)));
     scene.pop_layer();
     scene.pop_layer();
-    let original = renderer
-        .render_scene(&scene, [64, 64], [1.; 4], true)
-        .unwrap();
+    let original = render_on_white(&mut renderer, &scene, [64, 64], true);
     assert!(
         renderer
             .raster_cache_stats()
@@ -2355,9 +1632,7 @@ fn raster_trim_releases_local_snapshots_and_rebuilds_identical_pixels() {
     renderer.trim_raster_cache();
     renderer.trim_image_cache();
     assert_eq!(renderer.raster_cache_stats(), [(0, 0); 3]);
-    let actual = renderer
-        .render_scene(&scene, [64, 64], [1.; 4], true)
-        .unwrap();
+    let actual = render_on_white(&mut renderer, &scene, [64, 64], true);
     assert_eq!(actual, original);
     assert_eq!(renderer.scene_prepare_stats().0, prepared + 1);
     assert!(
@@ -2368,9 +1643,7 @@ fn raster_trim_releases_local_snapshots_and_rebuilds_identical_pixels() {
     );
     renderer.invalidate_scene_damage();
     assert_eq!(
-        renderer
-            .render_scene(&scene, [64, 64], [1.; 4], true)
-            .unwrap(),
+        render_on_white(&mut renderer, &scene, [64, 64], true),
         original
     );
 }
@@ -2411,9 +1684,7 @@ fn retired_page_image_sources_are_released_after_resize_and_removal() {
         });
         let mut scene = Scene::new();
         scene.draw_image((&image).into(), Affine::IDENTITY);
-        renderer
-            .render_scene(&scene, [64 + frame as u32, 48], [0.; 4], true)
-            .unwrap();
+        render_incremental(&mut renderer, &scene, [64 + frame as u32, 48]);
         assert_eq!(
             live.load(Ordering::SeqCst),
             1,
@@ -2421,134 +1692,9 @@ fn retired_page_image_sources_are_released_after_resize_and_removal() {
         );
         assert_eq!(renderer.image_cache_stats().0, 1);
     }
-    renderer
-        .render_scene(&Scene::new(), [80, 48], [0.; 4], true)
-        .unwrap();
+    render_incremental(&mut renderer, &Scene::new(), [80, 48]);
     assert_eq!(renderer.image_cache_stats().0, 0);
     assert_eq!(live.load(Ordering::SeqCst), 0);
-}
-
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
-    use plico_tree::{TreeSource, prelude::*};
-    use std::time::Duration;
-
-    struct MotionView {
-        moving: bool,
-        shows: usize,
-    }
-    impl TreeView for MotionView {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            self.shows += 1;
-            let motion = Animation::tween(Duration::from_millis(200), Easing::Linear);
-            column()
-                .absolute(18., 9.)
-                .translate(0.3, 0.6)
-                .show(ui, |ui| {
-                    column()
-                        .translate(if self.moving { 17.5 } else { 0. }, 0.)
-                        .show_animated(ui, motion, |ui| {
-                            column()
-                                .translate(0., if self.moving { 21.25 } else { 0. })
-                                .show_animated(ui, motion, |ui| {
-                                    text("Resting glyph phase").show(ui);
-                                });
-                        });
-                });
-        }
-    }
-
-    let scale = 1.25;
-    let logical = (240, 96);
-    let device = [300, 120];
-    let clock = plico::VirtualClock::default();
-    let mut source = TreeSource::with_clock(
-        MotionView {
-            moving: false,
-            shows: 0,
-        },
-        clock.clone(),
-    );
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut text = TextContext::new();
-    renderer.configure_text(&mut text, scale).unwrap();
-    let mut scene = Scene::new();
-    let sample = |source: &mut TreeSource<MotionView>,
-                  renderer: &mut Renderer,
-                  scene: &mut Scene,
-                  text: &mut TextContext| {
-        source.render_frame(scene, text, logical, scale).unwrap();
-        renderer
-            .render_scene(scene, device, [0., 0., 0., 1.], false)
-            .unwrap()
-    };
-
-    let original = sample(&mut source, &mut renderer, &mut scene, &mut text);
-    let layout_origin = scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|command| {
-            if let PaintCommand::Paragraph { request, transform } = command
-                && request.text.as_ref() == "Resting glyph phase"
-            {
-                let [_, _, _, _, x, y] = transform.as_coeffs();
-                Some([x, y])
-            } else {
-                None
-            }
-        })
-        .unwrap();
-    source.update(|view| view.moving = true);
-    let mut previous = sample(&mut source, &mut renderer, &mut scene, &mut text);
-    let glyphs = renderer.text_stats().cached_glyphs;
-    let shows = source.view().shows;
-
-    for ms in [29, 61, 107, 153, 199] {
-        clock.set(Duration::from_millis(ms)).unwrap();
-        let pixels = sample(&mut source, &mut renderer, &mut scene, &mut text);
-        let resting = scene
-            .flattened()
-            .commands
-            .iter()
-            .find_map(|command| {
-                if let PaintCommand::MovingParagraph {
-                    transform, offset, ..
-                } = command
-                {
-                    let [_, _, _, _, x, y] = transform.as_coeffs();
-                    Some([x - offset[0], y - offset[1]])
-                } else {
-                    None
-                }
-            })
-            .unwrap();
-        assert!(
-            resting
-                .iter()
-                .zip(layout_origin)
-                .all(|(x, y)| (x - y).abs() < 1e-8)
-        );
-        assert_eq!(renderer.text_stats().cached_glyphs, glyphs);
-        assert_eq!(source.view().shows, shows);
-        assert_eq!(source.tree.last_layout_runs(), 0);
-        assert_ne!(pixels, previous);
-        previous = pixels;
-    }
-
-    assert!(source.has_anim());
-    source.update(|view| view.moving = false);
-    sample(&mut source, &mut renderer, &mut scene, &mut text);
-    clock.set(Duration::from_millis(400)).unwrap();
-    let returned = sample(&mut source, &mut renderer, &mut scene, &mut text);
-    assert!(!source.has_anim());
-    assert!(scene.flattened().commands.iter().any(|command| {
-        matches!(command, PaintCommand::Paragraph { request, .. }
-            if request.text.as_ref() == "Resting glyph phase")
-    }));
-    assert_eq!(returned, original);
-    assert_eq!(renderer.text_stats().cached_glyphs, glyphs);
 }
 
 #[test]

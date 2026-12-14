@@ -29,27 +29,40 @@ impl AtlasUploads {
         for upload in plan {
             let [x, y, right, bottom] = upload.rect;
             let [width, height] = [right - x, bottom - y];
-            let start = (y * row_pitch + x * bytes_per_texel) as usize;
-            let end = start + ((height - 1) * row_pitch + width * bytes_per_texel) as usize;
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d { x, y, z: 0 },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &pixels[start..end],
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row_pitch),
-                    rows_per_image: None,
-                },
-                crate::texture::extent_2d([width, height]),
+            write_rect(
+                queue,
+                texture,
+                pixels,
+                row_pitch,
+                bytes_per_texel,
+                [x, y, width, height],
             );
         }
         self.dirty.clear();
         (uploads, bytes)
     }
+}
+
+pub(crate) fn write_rect(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    pixels: &[u8],
+    row_pitch: u32,
+    bytes_per_texel: u32,
+    [x, y, width, height]: [u32; 4],
+) {
+    let start = (y * row_pitch + x * bytes_per_texel) as usize;
+    let end = start + ((height - 1) * row_pitch + width * bytes_per_texel) as usize;
+    queue.write_texture(
+        crate::texture::copy_at(texture, [x, y, 0]),
+        &pixels[start..end],
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(row_pitch),
+            rows_per_image: None,
+        },
+        crate::texture::extent_2d([width, height]),
+    );
 }
 
 #[derive(Clone, Copy)]

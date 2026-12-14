@@ -2843,7 +2843,7 @@ TRACE 资源事件新增 `target_color_bytes`、`readback_buffer_bytes`，以及
 A specialized even 2×2 reduction now replaces general area-weight arithmetic for
 that case. Both use the same rounding; complete-chain byte comparisons cover
 square, rectangular, odd-start and one-axis-terminal dimensions. Odd reductions
-retain exact area weights.
+retain exact area weights. The historical timing loop is available at commit `7d578f9c`.
 
 ```sh
 cargo test --locked -p plico-wgpu --lib profile_mip_area_cost -- --ignored --nocapture
@@ -2873,6 +2873,8 @@ requires further work; this optimization is not the final upload pipeline.
 Fifteen image/affine GPU regressions, Clippy and the WASM check passed.
 
 ## Upload CPU work versus subsequent GPU wait
+
+Run this historical probe from [the archived revision](https://github.com/SunDoge/plico/blob/7d578f9cb71d767034ce4bce0a4d1d951567c3fa/crates/plico-wgpu/src/renderer/tests.rs).
 
 ```sh
 cargo test --locked -p plico-wgpu --lib profile_image_upload_cpu_and_gpu_wait -- --ignored --nocapture
@@ -2960,6 +2962,8 @@ shader. No production behavior changed in this diagnostic extension.
 
 ### Explicit staging buffer control
 
+Run this historical probe from [the archived revision](https://github.com/SunDoge/plico/blob/7d578f9cb71d767034ce4bce0a4d1d951567c3fa/crates/plico-wgpu/src/renderer/tests.rs).
+
 ```sh
 cargo test --locked -p plico-wgpu --lib profile_explicit_staging -- --ignored --nocapture
 ```
@@ -3016,17 +3020,18 @@ fallback byte-for-byte with `NoClasses`.
 
 Reproduction:
 
+The timing probe is available at commit `7d578f9c`.
+
 ```sh
-cargo test --locked -p plico-wgpu --test classes -- --ignored --test-threads=1
+cargo test --locked -p plico-wgpu --test renderer_gpu classes:: -- --ignored --test-threads=1
 cargo test --locked -p plico-wgpu --lib \
   unavailable_class_pipelines_fall_back_to_identical_general_pixels \
   -- --ignored --test-threads=1
 PLICO_GPU_TIMER=1 cargo test --locked -p plico-wgpu --test classes \
   profile_glyph_and_image_class_gpu_cost -- --ignored --test-threads=1 --nocapture
 cargo test --locked -p plico-wgpu \
-  --test gradients --test render --test scene --test shadows \
-  --test inset_shadows --test continuous_shadows --test batching --test join \
-  -- --ignored --test-threads=1
+  --test renderer_gpu -- --ignored --test-threads=1 \
+  gradients:: render:: scene:: shadow_pixels:: inset_shadows:: continuous_shadows:: batching:: join::
 PLICO_GPU_TIMER=1 target/release/gallery \
   --scenario apps/gallery/scenarios/controls.json \
   --capture /tmp/controls.png --frames 10 --frame-budget
@@ -3096,10 +3101,12 @@ Invalid public quad/image input is still validated even when hidden.
 one reusable vector per isolated-layer depth, and glyph/image-only scenes first
 take a candidate fast path without computing bounds. Reproduction:
 
+The timing probe is available at commit `7d578f9c`.
+
 ```sh
 cargo test --locked -p plico-wgpu --lib occlusion_tests
-cargo test --locked -p plico-wgpu --test occlusion \
-  opaque_cover_culls_hidden_work_before_resource_preparation_with_identical_pixels \
+cargo test --locked -p plico-wgpu --test renderer_gpu \
+  occlusion::opaque_cover_culls_hidden_work_before_resource_preparation_with_identical_pixels \
   -- --ignored --test-threads=1
 PLICO_GPU_TIMER=1 cargo test --locked -p plico-wgpu --test occlusion \
   profile_opaque_panel_stack -- --ignored --test-threads=1 --nocapture
@@ -3148,10 +3155,7 @@ provide a byte-exact A/B oracle. Reproduction:
 
 ```sh
 cargo test --locked -p plico-wgpu --lib renderer::ring::tests
-cargo test --locked -p plico-wgpu --test ring_split -- \
-  --ignored --skip profile_large_border_only_panel
-PLICO_GPU_TIMER=1 cargo test --release --locked -p plico-wgpu \
-  --test ring_split profile_large_border_only_panel -- --ignored --nocapture
+cargo test --locked -p plico-wgpu --test renderer_gpu ring_split:: -- --ignored
 ```
 
 On 2026-11-12, the same Linux Intel/Mesa Vulkan adapter measured a 1920×1080,
@@ -3209,11 +3213,11 @@ analytically. A static warm clip had no repeatable GPU change (representative
 quality result, not a GPU-throughput claim. Reproduction:
 
 ```sh
-cargo test --locked -p plico-wgpu --test analytic_clips -- \
-  --ignored --skip profile_leaf_rounded_clip
-PLICO_GPU_TIMER=1 cargo test --release --locked -p plico-wgpu \
-  --test analytic_clips profile_leaf_rounded_clip -- --ignored --nocapture
+cargo test --locked -p plico-wgpu --test renderer_gpu analytic_clips:: -- --ignored
 ```
+
+The one-off analytic clip and border ring timing probes are archived in
+`4b632f06`. The pixel comparisons above still run against the current renderer.
 
 ## Scene and image residency
 
@@ -3265,6 +3269,11 @@ Plico 参考 MyGO `Builder.markFill`（`ee3d4bd9`），对普通实色填充检�
 
 ```sh
 cargo test --locked -p plico-wgpu --lib interior_clip -- --include-ignored --test-threads=1
+```
+
+历史耗时探针可在 [原版本](https://github.com/SunDoge/plico/blob/7d578f9cb71d767034ce4bce0a4d1d951567c3fa/crates/plico-wgpu/src/renderer/tests.rs) 复跑。
+
+```sh
 cargo test --locked --release -p plico-wgpu --lib profile_interior_clip -- --ignored --nocapture --test-threads=1
 ```
 

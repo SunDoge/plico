@@ -287,7 +287,7 @@ impl ScrollWidget {
         let (_, space) = self
             .axis
             .orient(padding.left + padding.right, padding.top + padding.bottom);
-        (self.viewport_extent - space).max(0.)
+        (self.primary.viewport - space).max(0.)
     }
 
     pub(super) fn clear_snap_anchor(&mut self) {
@@ -307,7 +307,7 @@ impl ScrollWidget {
             return None;
         }
         let range = self.max_scroll();
-        let from = self.primary_wheel_target().unwrap_or(self.offset);
+        let from = self.primary_wheel_target().unwrap_or(self.primary.offset);
         let wanted = (from + delta).clamp(0., range);
         let viewport = (self.snap_viewport(), range);
         let heights = self.variable.as_mut().map(|rows| &mut rows.heights);
@@ -331,7 +331,7 @@ impl ScrollWidget {
         let target = self
             .snap
             .as_deref()
-            .and_then(|snap| snap.closest(self.offset, None, viewport, heights));
+            .and_then(|snap| snap.closest(self.primary.offset, None, viewport, heights));
         target.map_or(EventResult::IGNORED, |target| {
             self.start_snap(target, now, !reduced)
         })
@@ -340,7 +340,7 @@ impl ScrollWidget {
     fn start_snap(&mut self, target: Destination, now: Duration, smooth: bool) -> EventResult {
         self.snap.as_mut().unwrap().remember(target.anchor);
         self.snap_at = None;
-        if smooth && (target.offset - self.offset).abs() > Self::OFFSET_EPSILON {
+        if smooth && (target.offset - self.primary.offset).abs() > Self::OFFSET_EPSILON {
             self.queue_primary_wheel_target(target.offset, now);
             self.bars.reveal(now);
             EventResult {
@@ -371,9 +371,9 @@ impl ScrollWidget {
             }
             marker = tree.get_pod(id).and_then(|pod| pod.parent);
         };
-        let previous = self.offset;
+        let previous = self.primary.offset;
         if let Some(area) = matching {
-            let target = area.offset(self.offset, self.snap_viewport(), self.max_scroll());
+            let target = area.offset(self.primary.offset, self.snap_viewport(), self.max_scroll());
             self.start_snap(
                 Destination {
                     anchor: Anchor::Node(area.node),
@@ -383,7 +383,8 @@ impl ScrollWidget {
                 false,
             );
         }
-        self.axis
-            .shift(f64::from(self.logical_delta(self.offset - previous)))
+        self.axis.shift(f64::from(
+            self.logical_delta(self.primary.offset - previous),
+        ))
     }
 }

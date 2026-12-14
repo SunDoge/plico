@@ -1,13 +1,11 @@
 import { expect, test } from "bun:test";
-import { mountRetainedGallery } from "../generated";
-import { button, target } from "./fixtures";
+import { button, mountGalleryPage, target } from "./fixtures";
 
 const controls = target("treeitem", "Controls");
 const workspace = target("treeitem", "Workspace");
 
 test("the Gallery counter is shared with its nested menu and survives route changes", () => {
-  const ui = mountRetainedGallery();
-  ui.click(controls);
+  const ui = mountGalleryPage(controls);
   const count = () => ui.controls("label")
     .find(({ label }) => label?.startsWith("Clicked "))?.label?.replace(/[\u2066-\u2069]/g, "");
   ui.click(button("Increment"));
@@ -29,8 +27,7 @@ test("the Gallery counter is shared with its nested menu and survives route chan
 });
 
 test("the Gallery applies edited preferences only after explicit confirmation", () => {
-  const ui = mountRetainedGallery();
-  ui.click(controls);
+  const ui = mountGalleryPage(controls);
   const notifications = target("switch", "Notifications");
   const editing = button("Edit preferences");
   const editId = ui.control(editing).id;
@@ -56,8 +53,7 @@ test("the Gallery applies edited preferences only after explicit confirmation", 
 });
 
 test("the release selector and segmented controls share one channel", () => {
-  const ui = mountRetainedGallery();
-  ui.click(controls);
+  const ui = mountGalleryPage(controls);
   ui.scroll(850, 660, 0, 500);
   const channel = target("combobox", "Channel");
   const coverage = target("progressbar", "Validation coverage");
@@ -80,8 +76,7 @@ test("the release selector and segmented controls share one channel", () => {
 });
 
 test("counter ignores disabled, outside, cancelled and secondary pointer activation", () => {
-  const ui = mountRetainedGallery();
-  ui.click(controls);
+  const ui = mountGalleryPage(controls);
   const increment = button("Increment");
   const { left, top, right, bottom } = ui.control(increment).bounds;
   const x = (left + right) / 2;
@@ -108,8 +103,7 @@ test("counter ignores disabled, outside, cancelled and secondary pointer activat
 });
 
 test("keyboard traverses enabled controls and assistive activation updates preferences", () => {
-  const ui = mountRetainedGallery();
-  ui.click(controls);
+  const ui = mountGalleryPage(controls);
   ui.focus(button("Increment"));
   ui.key("Enter");
   ui.key("Tab");

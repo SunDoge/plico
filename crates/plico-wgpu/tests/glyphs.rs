@@ -1,4 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
+
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use kurbo::{Affine, Rect};
 use plico_renderer::{PaintCommand, PaintContext, Scene, TextContext};
 use plico_wgpu::Renderer;
@@ -29,12 +31,10 @@ fn clipped_positioned_glyphs_submit_only_intersecting_bitmap_draws() {
             .storage_stats()
             .draws;
         assert!((1..=12).contains(&draws), "unexpected draw count {draws}");
-        let actual = clipped.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let actual = render_incremental(&mut clipped, &scene, size);
         let mut unclipped = Scene::new();
         unclipped.append_cached_scene((*glyphs).clone(), transform);
-        let mut expected = reference
-            .render_scene(&unclipped, size, [0.; 4], false)
-            .unwrap();
+        let mut expected = render_full(&mut reference, &unclipped, size);
         let stride = size[0] as usize * 4;
         expected[..stride * 28].fill(0);
         expected[stride * 76..].fill(0);
@@ -50,45 +50,28 @@ fn clipped_positioned_glyphs_submit_only_intersecting_bitmap_draws() {
 }
 
 #[test]
-#[ignore = "manual CPU preparation benchmark requiring wgpu and system fonts"]
-fn profile_positioned_glyph_viewport() {
-    use std::time::Instant;
-
+#[ignore = "requires a working wgpu adapter and system fonts"]
+fn positioned_glyph_viewport_bounds_prepared_draws() {
     let mut text = TextContext::new();
     let lines: String = (0..110)
         .map(|index| format!("{index} Plico café A\u{301}\u{308} 中文\n"))
         .collect();
     let layout = plico_renderer::text::layout_text(&mut text, &lines, 20.);
     let glyphs = text.glyph_scene(&layout);
-    let renderers = &mut [
-        pollster::block_on(Renderer::new()).unwrap(),
-        pollster::block_on(Renderer::new()).unwrap(),
-    ];
-    let mut times = [Vec::new(), Vec::new()];
-    let mut draws = [0; 2];
-    for step in 0..60 {
-        let transform = Affine::translate((4. + f64::from(step) / 64., 4.));
-        for run in 0..2 {
-            let i = (step % 2) as usize ^ run;
-            let mut scene = Scene::new();
-            let height = [3600., 160.][i];
-            scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 320., height));
-            scene.append_cached_scene((*glyphs).clone(), transform);
-            scene.pop_layer();
-            let start = Instant::now();
-            let frame = renderers[i].prepare_scene(&scene, [320, 3600]).unwrap();
-            times[i].push(start.elapsed());
-            draws[i] = frame.storage_stats().draws;
-        }
-    }
-    for samples in &mut times {
-        samples.sort_unstable();
-    }
-    assert!(draws[0] > 10 * draws[1]);
-    eprintln!(
-        "full: {} draws, p50 {:.3?}; viewport: {} draws, p50 {:.3?}",
-        draws[0], times[0][30], draws[1], times[1][30]
-    );
+    let counts = [3600., 160.].map(|height| {
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        let mut scene = Scene::new();
+        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 320., height));
+        scene.append_cached_scene((*glyphs).clone(), Affine::translate((4.5, 4.)));
+        scene.pop_layer();
+        renderer
+            .prepare_scene(&scene, [320, 3600])
+            .unwrap()
+            .storage_stats()
+            .draws
+    });
+    assert!(counts[1] > 0);
+    assert!(counts[0] > 10 * counts[1]);
 }
 
 #[test]
@@ -121,9 +104,7 @@ fn identical_runs_at_different_baselines_reuse_the_same_raster() {
     let size = [200, 88];
     let mut reference = Scene::new();
     reference.append_cached_scene(glyphs, transform * Affine::translate((13., 29.)));
-    let expected = renderer
-        .render_scene(&reference, size, [0.; 4], false)
-        .unwrap();
+    let expected = render_full(&mut renderer, &reference, size);
     assert!(
         expected
             .as_chunks::<4>()
@@ -134,10 +115,7 @@ fn identical_runs_at_different_baselines_reuse_the_same_raster() {
     let entries = renderer.positioned_glyph_cache_stats().2;
     let mut scene = Scene::new();
     scene.append_cached_scene(shifted, transform);
-    assert_eq!(
-        renderer.render_scene(&scene, size, [0.; 4], false).unwrap(),
-        expected
-    );
+    assert_eq!(render_full(&mut renderer, &scene, size), expected);
     assert_eq!(renderer.positioned_glyph_cache_stats().2, entries);
 }
 
@@ -158,12 +136,8 @@ fn retained_widget_text_matches_flattened_pixels_when_scrolling() {
             paint.finish(),
             Affine::scale(scale) * Affine::translate((12.5, 5.)),
         );
-        let actual = retained
-            .render_scene(&scene, [250, 80], [0.; 4], true)
-            .unwrap();
-        let expected = reference
-            .render_scene(&scene.flattened(), [250, 80], [0.; 4], false)
-            .unwrap();
+        let actual = render_incremental(&mut retained, &scene, [250, 80]);
+        let expected = render_full(&mut reference, &scene.flattened(), [250, 80]);
         assert_eq!(actual, expected, "scroll offset {y}");
         assert!(actual.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 100));
         if let Some(previous) = previous {
@@ -189,9 +163,7 @@ fn external_shaped_runs_use_native_raster_and_reuse_integer_motion() {
     let mut render = |x: f64| {
         let mut scene = Scene::new();
         scene.append_scene((*glyphs).clone(), Affine::translate((x, 4.)));
-        renderer
-            .render_scene(&scene, [240, 48], [0.; 4], false)
-            .unwrap()
+        render_full(&mut renderer, &scene, [240, 48])
     };
     let first = render(4.);
     assert!(first.as_chunks::<4>().0.iter().any(|p| p[3] > 100));
@@ -207,12 +179,7 @@ fn external_shaped_runs_use_native_raster_and_reuse_integer_motion() {
     assert!(cache.0 > 0 && cache.2 > 0);
     let mut scene = Scene::new();
     scene.append_scene((*glyphs).clone(), Affine::translate((4., 4.)));
-    assert_eq!(
-        first,
-        renderer
-            .render_scene(&scene, [240, 48], [0.; 4], false)
-            .unwrap()
-    );
+    assert_eq!(first, render_full(&mut renderer, &scene, [240, 48]));
     assert_eq!(
         renderer.image_cache_stats().2,
         uploads,
@@ -221,12 +188,7 @@ fn external_shaped_runs_use_native_raster_and_reuse_integer_motion() {
     assert_eq!(cache, renderer.positioned_glyph_cache_stats());
     renderer.trim_positioned_glyph_cache();
     assert_eq!(renderer.positioned_glyph_cache_stats(), (0, 0, 0, 0));
-    assert_eq!(
-        first,
-        renderer
-            .render_scene(&scene, [240, 48], [0.; 4], false)
-            .unwrap()
-    );
+    assert_eq!(first, render_full(&mut renderer, &scene, [240, 48]));
 }
 
 #[test]
@@ -269,13 +231,9 @@ fn variable_weight_changes_pixels_without_poisoning_prior_instances() {
     let high = build(900.);
     assert!(high.commands.iter().any(|c|matches!(c,PaintCommand::GlyphRun {normalized_coords,..} if normalized_coords.iter().any(|v|*v!=0))));
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let a = renderer
-        .render_scene(&low, [128, 64], [0.; 4], false)
-        .unwrap();
+    let a = render_full(&mut renderer, &low, [128, 64]);
     let source_bytes = renderer.positioned_glyph_cache_stats().1;
-    let b = renderer
-        .render_scene(&high, [128, 64], [0.; 4], false)
-        .unwrap();
+    let b = render_full(&mut renderer, &high, [128, 64]);
     let mass = |pixels: &[u8]| {
         pixels
             .as_chunks::<4>()
@@ -285,12 +243,7 @@ fn variable_weight_changes_pixels_without_poisoning_prior_instances() {
             .sum::<u64>()
     };
     assert!(mass(&b) > mass(&a) * 12 / 10, "variable weight was ignored");
-    assert_eq!(
-        a,
-        renderer
-            .render_scene(&low, [128, 64], [0.; 4], false)
-            .unwrap()
-    );
+    assert_eq!(a, render_full(&mut renderer, &low, [128, 64]));
     let (faces, _, rasters, _) = renderer.positioned_glyph_cache_stats();
     assert_eq!(
         renderer.positioned_glyph_cache_stats().1,
@@ -307,8 +260,7 @@ fn per_glyph_skew_updates_cache_and_damage_without_moving_layout() {
     let mut text = TextContext::new();
     let layout = plico_renderer::text::layout_text(&mut text, "A A", 24.);
     let base = text.glyph_scene(&layout);
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let transforms = [
         None,
         Some(Affine::skew(0.3, 0.)),
@@ -326,14 +278,8 @@ fn per_glyph_skew_updates_cache_and_damage_without_moving_layout() {
                 *glyph_transform = transform;
             }
         }
-        let actual = partial
-            .render_scene(&scene, [160, 64], [0.; 4], true)
-            .unwrap();
-        assert_eq!(
-            actual,
-            full.render_scene(&scene, [160, 64], [0.; 4], false)
-                .unwrap()
-        );
+        let actual = render_incremental(&mut partial, &scene, [160, 64]);
+        assert_eq!(actual, render_full(&mut full, &scene, [160, 64]));
         if step == 0 {
             first = actual;
         } else if step == 3 {
@@ -344,9 +290,7 @@ fn per_glyph_skew_updates_cache_and_damage_without_moving_layout() {
     }
     assert_eq!(partial.positioned_glyph_cache_stats().2, 3);
     assert_eq!(
-        partial
-            .render_scene(&Scene::new(), [160, 64], [0.; 4], true)
-            .unwrap(),
+        render_incremental(&mut partial, &Scene::new(), [160, 64]),
         vec![0; 160 * 64 * 4]
     );
 }
@@ -357,8 +301,7 @@ fn affine_runs_match_transformed_positions_and_outline_matrices() {
     let mut text = TextContext::new();
     let layout = plico_renderer::text::layout_text(&mut text, "A B", 24.);
     let base = text.glyph_scene(&layout);
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut full) = renderer_pair();
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
     for run in [
         Affine::translate((12., 10.)) * Affine::skew(-0.18, 0.),
@@ -399,25 +342,15 @@ fn affine_runs_match_transformed_positions_and_outline_matrices() {
                 *transform = Affine::IDENTITY;
             }
         }
-        let actual = partial
-            .render_scene(&scene, [160, 96], [0.; 4], true)
-            .unwrap();
-        assert_eq!(
-            actual,
-            full.render_scene(&scene, [160, 96], [0.; 4], false)
-                .unwrap()
-        );
-        let expected = reference
-            .render_scene(&expanded, [160, 96], [0.; 4], false)
-            .unwrap();
+        let actual = render_incremental(&mut partial, &scene, [160, 96]);
+        assert_eq!(actual, render_full(&mut full, &scene, [160, 96]));
+        let expected = render_full(&mut reference, &expanded, [160, 96]);
         for (i, (a, b)) in actual.iter().zip(&expected).enumerate() {
             assert!(a.abs_diff(*b) <= 1, "run={run:?} byte={i}: {a}/{b}");
         }
     }
     assert_eq!(
-        partial
-            .render_scene(&Scene::new(), [160, 96], [0.; 4], true)
-            .unwrap(),
+        render_incremental(&mut partial, &Scene::new(), [160, 96]),
         vec![0; 160 * 96 * 4]
     );
 }
@@ -483,8 +416,6 @@ fn emboldened_positioned_runs_render_wider_and_darker_than_plain() {
         }
     }
     scene.commands = commands;
-    let again = renderer
-        .render_scene(&scene, [260, 64], [0.; 4], false)
-        .unwrap();
+    let again = render_full(&mut renderer, &scene, [260, 64]);
     assert_eq!(bold_pixels, again);
 }

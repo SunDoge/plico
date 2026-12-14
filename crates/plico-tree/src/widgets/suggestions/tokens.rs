@@ -1,6 +1,8 @@
 use std::{borrow::Cow, collections::HashMap};
 
-use crate::widgets::{InputNavigation, button_base, icon, row, text, text_input};
+use crate::widgets::{
+    InputNavigation, button_base, field_frame::field_row, icon, row, text, text_input,
+};
 use crate::{Align, Color, Justify, Length, Ui};
 
 use super::{Suggestions, ranked_matches};
@@ -62,15 +64,11 @@ impl<'a> TokenField<'a> {
         let metrics = ui.theme().metrics;
         let gap = f32::from(metrics.spacing);
         let suggested = !self.options.is_empty();
-        let (field, response) = row()
+        let (field, response) = field_row(metrics)
             .width(self.width)
             .max_width(Length::Percent(100.))
             .padding(gap)
             .gap(gap)
-            .radius(f32::from(metrics.radius))
-            .background(Color::Surface)
-            .border(1., Color::Border)
-            .align(Align::Center)
             .wrap(true)
             .show_id(ui, |ui| {
                 let remove = chips(ui, self.tokens, gap);

@@ -9,7 +9,7 @@ separate reference column, not the implementation of the experiment.
 
 Install Pango/Cairo development packages and Noto Sans, CJK and color-emoji fonts
 (the same prerequisites as [native text](native-text.md)), then run from the
-repository root:
+repository root of [the last revision containing the complete probe](https://github.com/SunDoge/plico/tree/8135850ee29e907e7523b601d0b02c20d1cccc81).
 
 ```sh
 cargo test --locked -p plico-text --features linux-text
@@ -108,7 +108,7 @@ Linux 系统文字的 GPU 测试
 并检查 glyph 数量和累计上传字节保持不变；本机 GPU 验证通过。
 
 ```sh
-cargo test --locked -p plico-wgpu --test render native_text_scroll -- --include-ignored
+cargo test --locked -p plico-wgpu --test renderer_gpu render::native_text_scroll -- --include-ignored
 ```
 
 该测试证明整数物理平移不改变覆盖率或重新上传字形，不证明连续亚像素滚动的

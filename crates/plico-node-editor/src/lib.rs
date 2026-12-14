@@ -308,6 +308,10 @@ fn screen(point: [f32; 2], state: &EditorState) -> [f32; 2] {
     ]
 }
 
+fn port_offset_y(index: usize) -> f32 {
+    58. + index as f32 * 28.
+}
+
 fn port_point(graph: &Graph, endpoint: Endpoint, output: bool) -> Option<[f32; 2]> {
     let node = graph.node(endpoint.node)?;
     let ports = if output { &node.outputs } else { &node.inputs };
@@ -317,7 +321,7 @@ fn port_point(graph: &Graph, endpoint: Endpoint, output: bool) -> Option<[f32; 2
     } else {
         node.position[0]
     };
-    Some([x, node.position[1] + 58. + index as f32 * 28.])
+    Some([x, node.position[1] + port_offset_y(index)])
 }
 
 fn compatible_input(graph: &Graph, from: Endpoint, to: Endpoint) -> bool {

@@ -29,7 +29,7 @@ pub fn component_view<R>(view: impl FnOnce(&mut Ui<'_>) -> R) -> impl Component<
 }
 
 #[doc(hidden)]
-pub use plico::macro_support::site_id as __component_site;
+pub use key::component_site as __component_site;
 mod accessibility;
 mod embedded_view;
 pub mod key;
@@ -56,6 +56,7 @@ pub mod widgets;
 
 pub use accessibility::AccessibleReference;
 pub use key::{Key, NodeId};
+pub use persisted_state::{LocalState, StorageError};
 pub use plico::{CheckState, Snap};
 pub use plico_macros::component;
 pub use plico_renderer::Scene;

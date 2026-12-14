@@ -125,7 +125,6 @@ fn paint(pixel: &mut [u8; 4], alpha: u8, color: [f32; 4]) {
 mod tests {
     use super::*;
     use peniko::{Color, Gradient};
-    use std::{hint::black_box, time::Instant};
 
     #[test]
     fn row_and_column_shading_matches_independent_pixel_samples() {
@@ -190,96 +189,6 @@ mod tests {
                 .unwrap();
                 assert_eq!(shade_mask(&gradient, inverse, &mask), expected.data());
             }
-        }
-    }
-
-    #[test]
-    #[ignore = "manual CPU gradient profile"]
-    fn profile_path_gradient_shading() {
-        let surface = sk::Pixmap::from_vec(
-            (0..160 * 97)
-                .flat_map(|i| [0, 0, 0, if i % 11 == 0 { 0 } else { (i % 255) as u8 }])
-                .collect(),
-            sk::IntSize::from_wh(160, 97).unwrap(),
-        )
-        .unwrap();
-        let mut sparse = surface.clone();
-        for (i, pixel) in sparse
-            .data_mut()
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .enumerate()
-        {
-            if i % 160 > 4 && i % 160 < 156 {
-                pixel[3] = 0;
-            }
-        }
-        for (name, brush, inverse, surface) in [
-            (
-                "horizontal",
-                Gradient::new_linear((0., 0.), (141., 0.)),
-                Affine::translate((2.75, -1.25)),
-                &surface,
-            ),
-            (
-                "vertical",
-                Gradient::new_linear((0., 0.), (0., 88.)),
-                Affine::scale_non_uniform(1., 0.75),
-                &surface,
-            ),
-            (
-                "diagonal",
-                Gradient::new_linear((0., 0.), (141., 88.)),
-                Affine::rotate(0.3),
-                &surface,
-            ),
-            (
-                "sparse",
-                Gradient::new_linear((0., 0.), (141., 0.)),
-                Affine::IDENTITY,
-                &sparse,
-            ),
-            (
-                "concentric",
-                Gradient::new_two_point_radial((78., 49.), 20., (78., 49.), 82.)
-                    .with_extend(peniko::Extend::Repeat),
-                Affine::scale_non_uniform(0.85, 1.2),
-                &surface,
-            ),
-            (
-                "two-center",
-                Gradient::new_two_point_radial((76., 45.), 20., (78., 49.), 82.)
-                    .with_extend(peniko::Extend::Repeat),
-                Affine::scale_non_uniform(0.85, 1.2),
-                &surface,
-            ),
-        ] {
-            let gradient = GradientPaint::new(&brush.with_stops([
-                Color::from_rgba8(43, 110, 195, 220),
-                Color::from_rgba8(114, 102, 207, 101),
-            ]))
-            .unwrap();
-            let mut output = surface.clone();
-            let mut samples = Vec::with_capacity(49);
-            for round in 0..57 {
-                let mut elapsed = std::time::Duration::ZERO;
-                for _ in 0..64 {
-                    output.data_mut().copy_from_slice(surface.data());
-                    let start = Instant::now();
-                    shade(black_box(&gradient), black_box(inverse), &mut output);
-                    elapsed += start.elapsed();
-                    black_box(output.data());
-                }
-                if round >= 8 {
-                    samples.push(elapsed.as_secs_f64() * 1e6 / 64.);
-                }
-            }
-            samples.sort_by(f64::total_cmp);
-            eprintln!(
-                "{name} gradient shading us p50={:.3} p95={:.3}",
-                samples[24], samples[46],
-            );
         }
     }
 }

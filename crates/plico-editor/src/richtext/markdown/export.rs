@@ -3,7 +3,7 @@ use super::super::{Attributes, ListKind, Paragraph, ParagraphStyle, Run, Text, h
 use std::fmt::Write as _;
 
 #[cfg(test)]
-mod profile;
+mod tests;
 
 pub(super) fn write(text: &Text) -> String {
     let mut output = String::new();

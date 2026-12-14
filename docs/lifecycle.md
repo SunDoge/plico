@@ -39,7 +39,7 @@ UI 可以每次声明目标值，运行时按声明点、组件 scope 和显式 
 
 ## 当前属性动画
 
-显式尺寸、间距与基础 paint 过渡由宿主的 `plico-motion` 管理；声明值动画由 `UiContext` 的 MyGO 风格 channel 管理。前者可跳过应用声明，后者适合会参与应用组合或布局的数值。实际属性范围见 [layout-style.md](layout-style.md)。异步任务仍由宿主服务执行，通过快照和消息回到 UI；框架不自动追踪任意 Rust 依赖或 Future。
+Tree 的呈现运行时管理尺寸、间距和基础绘制过渡。声明值动画通过 `Ui::animate_to` 等接口驱动。呈现过渡可复用应用声明。参与应用组合或布局的数值可直接使用声明值动画。实际属性范围见 [layout-style.md](layout-style.md)。异步任务仍由宿主服务执行，通过快照和消息回到 UI；框架不自动追踪任意 Rust 依赖或 Future。
 
 ## 正式运行时的 clock
 

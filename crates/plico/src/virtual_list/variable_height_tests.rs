@@ -1,11 +1,7 @@
-use super::VariableHeights;
+use super::{HEIGHT_BLOCK, VariableHeights};
 
 #[test]
-#[ignore = "manual CPU benchmark for sparse variable-height row lookup"]
-fn profile_variable_list_row_lookup() {
-    use super::HEIGHT_BLOCK;
-    use std::{hint::black_box, time::Instant};
-
+fn sparse_measurements_keep_lookup_consistent_across_a_million_rows() {
     let count = HEIGHT_BLOCK * 16_384 + 17;
     let mut heights = VariableHeights::new(count, 24.);
     for block in (0..16_384).step_by(4) {
@@ -16,79 +12,15 @@ fn profile_variable_list_row_lookup() {
             );
         }
     }
-    let queries: Vec<_> = (0..1_024)
-        .map(|i| {
-            let row = (i * 907 + 58) % count;
-            (heights.top(row) + 0.5, row)
-        })
-        .collect();
-    for &(offset, row) in &queries {
+    for i in 0..1_024 {
+        let row = (i * 907 + 58) % count;
+        let offset = heights.top(row) + 0.5;
         assert_eq!(heights.row_at(offset), row);
     }
-    let mut samples = Vec::new();
-    let mut digest = 0u64;
-    for frame in 0..440 {
-        let start = Instant::now();
-        for &(offset, _) in black_box(&queries) {
-            digest = digest.rotate_left(5) ^ black_box(heights.row_at(offset)) as u64;
-        }
-        if frame >= 40 {
-            samples.push(start.elapsed());
-        }
-    }
-    samples.sort_unstable();
-    eprintln!(
-        "queries={} p50 {:?} p95 {:?} digest {digest:016x}",
-        queries.len(),
-        samples[200],
-        samples[380]
-    );
 }
 
 #[test]
-#[ignore = "manual CPU benchmark for refreshing sparse variable row heights"]
-fn profile_variable_list_height_updates() {
-    use super::HEIGHT_BLOCK;
-    use std::{hint::black_box, time::Instant};
-
-    const BLOCKS: usize = 4096;
-    let count = BLOCKS * HEIGHT_BLOCK;
-    for block in [0, BLOCKS - 8] {
-        let mut heights = VariableHeights::new(count, 24.);
-        for index in (0..count).step_by(HEIGHT_BLOCK) {
-            heights.set(index, 18. + (index % 11) as f32);
-        }
-        let anchor = block * HEIGHT_BLOCK;
-        let mut samples = Vec::new();
-        let mut digest = 0u64;
-        for frame in 0..440 {
-            let start = Instant::now();
-            for index in 0..32 {
-                heights.set(anchor + index, 15.25 + ((frame + index) % 11) as f32);
-            }
-            let top = heights.top(anchor + 24);
-            let row = heights.row_at(top + 0.5);
-            let extent = heights.top(count);
-            black_box((top, row, extent));
-            if frame >= 40 {
-                samples.push(start.elapsed());
-            }
-            digest = digest.rotate_left(7) ^ top.to_bits() ^ extent.to_bits() ^ row as u64;
-        }
-        samples.sort_unstable();
-        eprintln!(
-            "block={block} p50 {:?} p95 {:?} digest {digest:016x}",
-            samples[200], samples[380]
-        );
-    }
-}
-
-#[test]
-#[ignore = "manual CPU benchmark for shifting sparse variable row heights"]
-fn profile_variable_list_height_shifts() {
-    use super::HEIGHT_BLOCK;
-    use std::{hint::black_box, time::Instant};
-
+fn shifts_keep_the_total_height_when_no_measurements_are_lost() {
     const BLOCKS: usize = 1024;
     let count = (BLOCKS + 4) * HEIGHT_BLOCK;
     for delta in [1, HEIGHT_BLOCK as isize] {
@@ -102,25 +34,10 @@ fn profile_variable_list_height_shifts() {
             }
         }
         let extent = heights.top(count);
-        let mut samples = Vec::new();
-        let mut digest = 0u64;
-        for frame in 0..220 {
-            let start = Instant::now();
-            heights.shift(black_box(if frame % 2 == 0 { delta } else { -delta }));
-            let top = heights.top(count / 2);
-            let actual_extent = heights.top(count);
-            black_box((top, actual_extent));
-            if frame >= 20 {
-                samples.push(start.elapsed());
-            }
-            assert_eq!(actual_extent, extent);
-            digest = digest.rotate_left(7) ^ top.to_bits();
+        for shift in [delta, -delta, delta, -delta] {
+            heights.shift(shift);
+            assert_eq!(heights.top(count), extent);
         }
-        samples.sort_unstable();
-        eprintln!(
-            "delta={delta} p50 {:?} p95 {:?} digest {digest:016x}",
-            samples[100], samples[190]
-        );
     }
 }
 
@@ -138,7 +55,6 @@ fn sparse_measurements_drive_offsets_and_lookup() {
 
 #[test]
 fn row_lookup_preserves_pixel_edges_in_measured_and_estimated_blocks() {
-    use super::HEIGHT_BLOCK;
     let count = 461;
     for measured in [
         &[][..],

@@ -1,6 +1,6 @@
 //! Backend-neutral window, input, host-action, and frame diagnostic contracts.
 
-use std::{ops::Range, path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc};
 
 pub use crate::platform::accessibility::{
     SemanticAction, SemanticCurrent, SemanticNode, SemanticPopup, SemanticRole, SemanticSnapshot,
@@ -363,49 +363,6 @@ pub enum ImeEvent {
     Disabled,
 }
 
-/// Focused text state exposed by a backend-owned editor to the native IME.
-///
-/// Selection offsets use UTF-16 because that is the common contract expected
-/// by macOS and native input handlers. Backends remain responsible for mapping
-/// those offsets to their authoritative UTF-8 document representation.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ProjectedTextInputState {
-    /// Whether the focused Wabou node currently accepts text input.
-    pub accepts_text: bool,
-    /// Controlled text value, when exposed by the focused widget.
-    pub text: Option<String>,
-    /// UTF-16 selection range in document order.
-    pub selection: Option<Range<usize>>,
-    /// Whether the selection's moving head precedes its anchor.
-    pub selection_reversed: bool,
-    /// Candidate-window anchor in window-logical coordinates.
-    pub cursor_bounds: Option<[f32; 4]>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Phase of a file drag entering, leaving, or being dropped on a window.
-pub enum FileDropPhase {
-    /// One or more native files entered the window.
-    Entered,
-    /// A native file drag moved within the window.
-    Moved,
-    /// The native file drag left the window without dropping.
-    Left,
-    /// A native file was dropped on the window.
-    Dropped,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-/// Window-level native file drag-and-drop event.
-pub struct FileDropEvent {
-    /// Drag lifecycle phase reported by the window system.
-    pub phase: FileDropPhase,
-    /// Native paths supplied when the drag enters or drops.
-    pub paths: Vec<std::path::PathBuf>,
-    /// Pointer position in logical window pixels, when supplied by the platform.
-    pub position: Option<Point>,
-}
-
 /// A directional focus transfer between a host and an embedded platform view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EmbeddedViewFocus {
@@ -442,9 +399,7 @@ pub enum UiEvent {
     Focus(bool),
     /// Sequential focus traversal left the first or last element of a native view.
     EmbeddedViewTabExit(EmbeddedViewFocus),
-    /// A native file was dragged over, away from, or dropped on the window.
-    FileDrop(FileDropEvent),
-    /// Advanced control-level native drag and drop.
+    /// Native drag and drop offer, negotiation, or result.
     NativeDrag(crate::NativeDragEvent),
     /// Native window size, scale, or focus state changed.
     WindowMetrics(WindowMetrics),

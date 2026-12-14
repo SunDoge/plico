@@ -4,18 +4,21 @@
 use std::{cell::RefCell, collections::HashSet, hash::Hash, rc::Rc};
 
 use plico::{
-    Key as PlicoKey, icons,
+    Key as PlicoKey, KeyEvent, icons,
     widgets::{
         OutlineState, OutlineTableState, PrefixSearch, RowSpan, TableColumnSpec, TableState,
         choose_key,
     },
 };
-use plico_renderer::{KeyPhase, PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
+use plico_renderer::{PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
+
+use super::branch_disclosure::{Disclosure, Target};
+use super::collection_surface::{CollectionNavigation, CollectionSurface};
 
 use crate::{
-    AccessCx, Align, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, Justify, Key,
-    LayoutCx, Length, NodeId, Size, Ui, Widget, WidgetSpec,
-    style::{BoxStyle, FlexDirection},
+    AccessCx, Align, Color, DirtyFlags, Edges, EventCx, EventResult, Key, Length, NodeId, Ui,
+    Widget, WidgetSpec,
+    style::BoxStyle,
     widgets::{Flex, column, icon, row, scroll, text},
 };
 
@@ -52,7 +55,7 @@ enum CollectionKey {
 }
 
 #[derive(Default)]
-struct CollectionController {
+pub(super) struct CollectionController {
     actions: Vec<CollectionAction>,
     row_heights: Vec<f32>,
     body_height: f32,
@@ -64,10 +67,22 @@ struct CollectionController {
 }
 
 impl CollectionController {
+    pub(super) fn toggle_disclosure(&mut self, index: usize) {
+        self.actions.push(CollectionAction::ToggleDisclosure(index));
+    }
+
     fn set_body(&mut self, height: f32, count: usize) {
         self.body_height = height;
         if self.row_heights.len() < count {
             self.row_heights.resize(count, 0.);
+        }
+    }
+
+    fn outline_items<K>(&self, count: usize, item: impl FnMut(usize) -> Option<K>) -> Vec<K> {
+        if self.actions.is_empty() {
+            Vec::new()
+        } else {
+            (0..count).filter_map(item).collect()
         }
     }
 
@@ -149,34 +164,8 @@ impl CollectionController {
     }
 }
 
-struct CollectionWidget {
-    role: SemanticRole,
-    label: String,
-    controller: Rc<RefCell<CollectionController>>,
-    style: BoxStyle,
-    taffy_layout: super::flex::TaffyLayout,
-}
-
-impl Widget for CollectionWidget {
-    crate::widget::impl_taffy_box_style!(Column, taffy_layout);
-
-    crate::widget::impl_paint_children!(style);
-
-    fn focusable(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
-
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        let UiEvent::Key(ev) = event else {
-            return EventResult::IGNORED;
-        };
-        if ev.phase != KeyPhase::Down {
-            return EventResult::IGNORED;
-        }
+impl CollectionNavigation for CollectionController {
+    fn key_down(&mut self, ev: &KeyEvent, now: std::time::Duration) -> bool {
         let kind = match ev.key.as_str() {
             "ArrowDown" => Some(CollectionKey::Down),
             "ArrowUp" => Some(CollectionKey::Up),
@@ -190,92 +179,21 @@ impl Widget for CollectionWidget {
             _ => None,
         };
         if let Some(kind) = kind {
-            self.controller
-                .borrow_mut()
-                .actions
-                .push(CollectionAction::Key {
-                    kind,
-                    shift: ev.modifiers.shift(),
-                    ctrl: ev.modifiers.control(),
-                });
-            return EventResult::REBUILD;
+            self.actions.push(CollectionAction::Key {
+                kind,
+                shift: ev.modifiers.shift(),
+                ctrl: ev.modifiers.control(),
+            });
+            return true;
         }
         let mut chars = ev.key.chars();
         if let (Some(ch), None) = (chars.next(), chars.next())
             && !ch.is_control()
         {
-            self.controller
-                .borrow_mut()
-                .actions
-                .push(CollectionAction::TypeChar { ch, now: cx.now() });
-            return EventResult::REBUILD;
+            self.actions.push(CollectionAction::TypeChar { ch, now });
+            return true;
         }
-        EventResult::IGNORED
-    }
-
-    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = self.role;
-        node.label = Some(self.label.clone());
-    }
-
-    crate::impl_widget_any!();
-}
-
-struct CollectionSpec {
-    role: SemanticRole,
-    label: String,
-    style: BoxStyle,
-}
-
-impl CollectionSpec {
-    fn new(role: SemanticRole, label: String, height: f32) -> Self {
-        Self {
-            role,
-            label,
-            style: BoxStyle {
-                width: Length::Percent(100.),
-                height: Length::Px(height),
-                radius: 8.,
-                border_width: 1.,
-                border_color: Some(Color::Border),
-                background: Some(Color::Panel),
-                clip: true,
-                ..BoxStyle::default()
-            },
-        }
-    }
-}
-
-impl WidgetSpec for CollectionSpec {
-    type Widget = CollectionWidget;
-    type Response = Rc<RefCell<CollectionController>>;
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        let controller = Rc::new(RefCell::new(CollectionController::default()));
-        (
-            CollectionWidget {
-                role: self.role,
-                label: self.label,
-                controller: Rc::clone(&controller),
-                style: self.style,
-                taffy_layout: super::flex::TaffyLayout::default(),
-            },
-            controller,
-        )
-    }
-
-    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        if widget.role != self.role || widget.label != self.label {
-            widget.role = self.role;
-            widget.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        (dirty, Rc::clone(&widget.controller))
+        false
     }
 }
 
@@ -289,11 +207,10 @@ struct CollectionRowWidget {
     expanded: Option<bool>,
     controller: Rc<RefCell<CollectionController>>,
     style: BoxStyle,
-    taffy_layout: super::flex::TaffyLayout,
 }
 
 impl Widget for CollectionRowWidget {
-    crate::widget::impl_taffy_box_style!(Row, taffy_layout);
+    crate::widget::impl_taffy_box_style!(Row, layout);
 
     crate::widget::impl_paint_children!(style);
 
@@ -373,7 +290,6 @@ impl WidgetSpec for CollectionRowSpec {
                 expanded: self.expanded,
                 controller: self.controller,
                 style: self.style,
-                taffy_layout: super::flex::TaffyLayout::default(),
             },
             (),
         )
@@ -396,121 +312,7 @@ impl WidgetSpec for CollectionRowSpec {
             widget.expanded = self.expanded;
             dirty |= DirtyFlags::ACCESS;
         }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        (dirty, ())
-    }
-}
-
-struct RowDisclosureWidget {
-    owner: NodeId,
-    index: usize,
-    label: String,
-    size: f32,
-    pressed: bool,
-    controller: Rc<RefCell<CollectionController>>,
-    taffy_layout: super::flex::TaffyLayout,
-}
-
-impl Widget for RowDisclosureWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        BoxStyle {
-            width: Length::Px(self.size),
-            height: Length::Px(self.size),
-            shrink: 0.,
-            align: Some(Align::Center),
-            justify: Some(Justify::Center),
-            ..BoxStyle::default()
-        }
-        .to_taffy_flex(FlexDirection::Row)
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let root_style = self.taffy_style();
-        self.taffy_layout.run(root_style, cx, constraints)
-    }
-
-    crate::widget::impl_paint_children!();
-
-    fn interactive(&self) -> bool {
-        true
-    }
-
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        let UiEvent::Pointer(ev) = event else {
-            return EventResult::IGNORED;
-        };
-        match ev.phase {
-            PointerPhase::Down if ev.button == Some(PointerButton::Primary) => {
-                self.pressed = true;
-                cx.focus_node(self.owner);
-                EventResult::HANDLED
-            }
-            PointerPhase::Up if self.pressed && ev.button == Some(PointerButton::Primary) => {
-                self.pressed = false;
-                if cx.rect().contains((ev.position.x, ev.position.y)) {
-                    self.controller
-                        .borrow_mut()
-                        .actions
-                        .push(CollectionAction::ToggleDisclosure(self.index));
-                    return EventResult::REBUILD;
-                }
-                EventResult::HANDLED
-            }
-            PointerPhase::Cancel => {
-                self.pressed = false;
-                EventResult::IGNORED
-            }
-            _ => EventResult::IGNORED,
-        }
-    }
-
-    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Button;
-        node.label = Some(self.label.clone());
-    }
-
-    crate::impl_widget_any!();
-}
-
-struct RowDisclosureSpec {
-    owner: NodeId,
-    index: usize,
-    label: &'static str,
-    size: f32,
-    controller: Rc<RefCell<CollectionController>>,
-}
-
-impl WidgetSpec for RowDisclosureSpec {
-    type Widget = RowDisclosureWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            RowDisclosureWidget {
-                owner: self.owner,
-                index: self.index,
-                label: self.label.to_owned(),
-                size: self.size,
-                pressed: false,
-                controller: self.controller,
-                taffy_layout: super::flex::TaffyLayout::default(),
-            },
-            (),
-        )
-    }
-
-    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        widget.owner = self.owner;
-        widget.index = self.index;
-        widget.controller = self.controller;
-        if widget.label != self.label {
-            self.label.clone_into(&mut widget.label);
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty |= widget.style.update(self.style);
         (dirty, ())
     }
 }
@@ -567,13 +369,8 @@ fn process_collection_actions<K: Clone + Eq + Hash>(
                             mac,
                         );
                         ctrl.cursor = Some(index);
-                    } else if primary {
-                        choose_key(chosen, &key, true);
-                        ctrl.cursor = Some(index);
-                        ctrl.pivot = Some(index);
-                        ctrl.span = RowSpan::between(index, index);
                     } else {
-                        choose_key(chosen, &key, false);
+                        choose_key(chosen, &key, primary);
                         ctrl.cursor = Some(index);
                         ctrl.pivot = Some(index);
                         ctrl.span = RowSpan::between(index, index);
@@ -708,10 +505,12 @@ fn process_collection_actions<K: Clone + Eq + Hash>(
     changed
 }
 
-fn table_header(ui: &mut Ui<'_>, columns: &[TableColumnSpec<'_>], height: f32) {
+const TABLE_HEADER_HEIGHT: f32 = 28.;
+
+fn table_header(ui: &mut Ui<'_>, columns: &[TableColumnSpec<'_>]) {
     row()
         .width_full()
-        .height(height)
+        .height(TABLE_HEADER_HEIGHT)
         .padding_x(8.)
         .gap(8.)
         .align(Align::Center)
@@ -747,12 +546,14 @@ fn row_disclosure(
 ) {
     if let Some(open) = expanded {
         ui.container(
-            RowDisclosureSpec {
+            Disclosure {
                 owner,
-                index,
                 label: if open { "Collapse" } else { "Expand" },
                 size: 16.,
-                controller: Rc::clone(controller),
+                target: Target::Collection {
+                    controller: Rc::clone(controller),
+                    index,
+                },
             },
             |ui| {
                 icon(if open {
@@ -774,7 +575,6 @@ fn row_disclosure(
 #[must_use = "call .rows(...) to render"]
 pub struct DataTable {
     height: f32,
-    cell_select: bool,
     aria_label: String,
     section_header: Option<Box<dyn Fn(usize) -> bool>>,
 }
@@ -782,7 +582,6 @@ pub struct DataTable {
 pub fn data_table() -> DataTable {
     DataTable {
         height: 240.,
-        cell_select: false,
         aria_label: "Table".into(),
         section_header: None,
     }
@@ -791,11 +590,6 @@ pub fn data_table() -> DataTable {
 impl DataTable {
     pub fn height(mut self, height: f32) -> Self {
         self.height = height.max(32.);
-        self
-    }
-
-    pub fn cell_select(mut self, enabled: bool) -> Self {
-        self.cell_select = enabled;
         self
     }
 
@@ -823,25 +617,24 @@ impl DataTable {
         label_fn: impl Fn(usize) -> String,
         mut cell_fn: impl FnMut(&mut Ui<'_>, usize, usize),
     ) {
-        let header_h = 28.;
-        let body_h = (self.height - header_h).max(32.);
-        let default_row_h = 30.;
-        let (owner, controller) = ui.widget(CollectionSpec::new(
+        let body = CollectionBody::mount(
+            ui,
             SemanticRole::Table,
             self.aria_label,
             self.height,
-        ));
+            Some(columns),
+        );
 
         let is_header = |i: usize| self.section_header.as_ref().is_some_and(|f| f(i));
         let is_selectable = |i: usize| !is_header(i);
 
         {
-            let mut ctrl = controller.borrow_mut();
-            ctrl.set_body(body_h, count);
+            let mut ctrl = body.controller.borrow_mut();
+            ctrl.set_body(body.height, count);
             if process_collection_actions(
                 &mut ctrl,
                 count,
-                default_row_h,
+                30.,
                 &mut state.selected,
                 &mut state.selection,
                 is_selectable,
@@ -853,76 +646,259 @@ impl DataTable {
             }
         }
 
-        let mut measured: Vec<(usize, NodeId)> = Vec::new();
-        ui.with_parent(owner, |ui| {
-            // Header row
-            table_header(ui, columns, header_h);
+        let reveal_row = body.controller.borrow().cursor;
+        body.show(ui, |ui, measured| {
+            // Render up to a reasonable window (all rows when count <= 40, or virtualized window)
+            let render_limit = count.min(40);
+            let mut start = 0usize;
+            let mut end = render_limit;
+            if count > 40 {
+                let c = reveal_row.unwrap_or(0);
+                start = c.saturating_sub(10);
+                end = (start + 30).min(count);
+            }
+            for i in start..end {
+                let key = key_fn(i);
+                let header = is_header(i);
+                let is_selected = !header && row_selected(&state.selected, &state.selection, &key);
+                let row_style = collection_row_style(
+                    Length::Auto,
+                    Edges::new(4., 8., 4., 8.),
+                    8.,
+                    is_selected,
+                    header,
+                );
+                let (row_id, (), ()) = ui.container(
+                    CollectionRowSpec {
+                        key: Key::of(key),
+                        owner: body.owner,
+                        index: i,
+                        selectable: !header,
+                        role: SemanticRole::Row,
+                        label: label_fn(i),
+                        selected: is_selected,
+                        expanded: None,
+                        controller: Rc::clone(&body.controller),
+                        style: row_style,
+                    },
+                    |ui| {
+                        for (ci, col) in columns.iter().enumerate() {
+                            table_cell(ci, col).show(ui, |ui| {
+                                cell_fn(ui, i, ci);
+                            });
+                        }
+                    },
+                );
+                measured.push((i, row_id));
+            }
+        });
+    }
+}
 
-            let reveal_row = controller.borrow().cursor;
-            scroll().width_full().height(body_h).show(ui, |ui| {
-                // Render up to a reasonable window (all rows when count <= 40, or virtualized window)
-                let render_limit = count.min(40);
-                let mut start = 0usize;
-                let mut end = render_limit;
-                if count > 40 {
-                    let c = reveal_row.unwrap_or(0);
-                    start = c.saturating_sub(10);
-                    end = (start + 30).min(count);
-                }
-                for i in start..end {
-                    let key = key_fn(i);
-                    let header = is_header(i);
-                    let is_selected = !header
-                        && state
-                            .selection
-                            .as_ref()
-                            .map_or(state.selected == Some(key), |set| set.contains(&key));
-                    let row_style = BoxStyle {
-                        width: Length::Percent(100.),
-                        padding: crate::Edges {
-                            top: 4.,
-                            right: 8.,
-                            bottom: 4.,
-                            left: 8.,
-                        },
-                        gap: 8.,
-                        align: Some(Align::Center),
-                        background: Some(if header {
-                            Color::Surface
-                        } else if is_selected {
-                            Color::Selection
-                        } else {
-                            Color::Panel
-                        }),
-                        ..BoxStyle::default()
-                    };
-                    let (row_id, (), ()) = ui.container(
-                        CollectionRowSpec {
-                            key: Key::of(key),
-                            owner,
-                            index: i,
-                            selectable: !header,
-                            role: SemanticRole::Row,
-                            label: label_fn(i),
-                            selected: is_selected,
-                            expanded: None,
-                            controller: Rc::clone(&controller),
-                            style: row_style,
-                        },
-                        |ui| {
-                            for (ci, col) in columns.iter().enumerate() {
-                                table_cell(ci, col).show(ui, |ui| {
-                                    cell_fn(ui, i, ci);
-                                });
-                            }
-                        },
-                    );
-                    measured.push((i, row_id));
-                }
+const OUTLINE_ROW_HEIGHT: f32 = 28.;
+
+fn outline_actions<K: Clone, S: Clone + Eq + Hash>(
+    ui: &mut Ui<'_>,
+    controller: &mut CollectionController,
+    items: &[K],
+    selected: &mut Option<S>,
+    selection: &mut Option<HashSet<S>>,
+    key: impl Fn(&K) -> S,
+    label: impl Fn(&K) -> String,
+) -> Option<(K, Option<bool>)> {
+    let mut request = None;
+    if process_collection_actions(
+        controller,
+        items.len(),
+        OUTLINE_ROW_HEIGHT,
+        selected,
+        selection,
+        |_| true,
+        |i| items.get(i).map(&key),
+        |i| items.get(i).map_or_else(String::new, &label),
+        |i, force| {
+            if let Some(item) = items.get(i) {
+                request = Some((item.clone(), force));
+            }
+        },
+    ) {
+        ui.request_rebuild();
+    }
+    request
+}
+
+fn apply_outline_disclosure<'a, K: Clone + Eq + Hash + 'a>(
+    ui: &mut Ui<'_>,
+    state: &mut OutlineState<K>,
+    request: Option<(K, Option<bool>)>,
+    roots: &'a [K],
+    children: &impl Fn(&K) -> Option<&'a [K]>,
+    generation: Option<u64>,
+) {
+    if let Some((item, force)) = request {
+        let open = force.unwrap_or_else(|| !state.is_expanded(&item));
+        if state.set_expanded(item, open) {
+            state.sync_hierarchy(roots, children, generation);
+            ui.request_rebuild();
+        }
+    }
+}
+
+fn collection_row_style(
+    height: Length,
+    padding: Edges<f32>,
+    gap: f32,
+    selected: bool,
+    header: bool,
+) -> BoxStyle {
+    BoxStyle {
+        width: Length::Percent(100.),
+        height,
+        padding,
+        gap,
+        align: Some(Align::Center),
+        background: Some(if header {
+            Color::Surface
+        } else if selected {
+            Color::Selection
+        } else {
+            Color::Panel
+        }),
+        ..BoxStyle::default()
+    }
+}
+
+fn row_selected<K: Eq + Hash>(
+    selected: &Option<K>,
+    selection: &Option<HashSet<K>>,
+    key: &K,
+) -> bool {
+    selection
+        .as_ref()
+        .map_or(selected.as_ref() == Some(key), |set| set.contains(key))
+}
+
+struct CollectionBody<'a> {
+    owner: NodeId,
+    controller: Rc<RefCell<CollectionController>>,
+    height: f32,
+    columns: Option<&'a [TableColumnSpec<'a>]>,
+}
+
+impl<'a> CollectionBody<'a> {
+    fn mount(
+        ui: &mut Ui<'_>,
+        role: SemanticRole,
+        label: String,
+        height: f32,
+        columns: Option<&'a [TableColumnSpec<'a>]>,
+    ) -> Self {
+        let (owner, controller) = ui.widget(CollectionSurface::<CollectionController>::new(
+            role,
+            label,
+            BoxStyle {
+                width: Length::Percent(100.),
+                height: Length::Px(height),
+                radius: 8.,
+                border_width: 1.,
+                border_color: Some(Color::Border),
+                background: Some(Color::Panel),
+                clip: true,
+                ..BoxStyle::default()
+            },
+        ));
+        let height = columns.map_or(height, |_| (height - TABLE_HEADER_HEIGHT).max(32.));
+        Self {
+            owner,
+            controller,
+            height,
+            columns,
+        }
+    }
+
+    fn show(&self, ui: &mut Ui<'_>, rows: impl FnOnce(&mut Ui<'_>, &mut Vec<(usize, NodeId)>)) {
+        let mut measured = Vec::new();
+        ui.with_parent(self.owner, |ui| {
+            if let Some(columns) = self.columns {
+                table_header(ui, columns);
+            }
+            scroll().width_full().height(self.height).show(ui, |ui| {
+                rows(ui, &mut measured);
             });
         });
+        self.controller
+            .borrow_mut()
+            .record_row_heights(ui, measured);
+    }
 
-        controller.borrow_mut().record_row_heights(ui, measured);
+    fn show_outline<K: Clone + Eq + Hash>(
+        self,
+        ui: &mut Ui<'_>,
+        state: &OutlineState<K>,
+        key: impl Fn(&K) -> PlicoKey,
+        label: impl Fn(&K) -> String,
+        selected: impl Fn(&K, PlicoKey) -> bool,
+        mut content: impl FnMut(&mut Ui<'_>, &K, usize),
+    ) {
+        let owner = self.owner;
+        let controller = &self.controller;
+        let columns = self.columns;
+        self.show(ui, |ui, measured| {
+            for i in 0..state.row_count() {
+                let Some(item) = state.item(i) else {
+                    continue;
+                };
+                let item_key = key(item);
+                let is_open = state.is_branch(i).then(|| state.is_expanded(item));
+                let selected = selected(item, item_key);
+                let indent = state.depth(i).unwrap_or(0) as f32 * 16.;
+                let (left, gap) = if columns.is_some() {
+                    (8., 8.)
+                } else {
+                    (6. + indent, 4.)
+                };
+                let (id, (), ()) = ui.container(
+                    CollectionRowSpec {
+                        key: Key::of(item_key),
+                        owner,
+                        index: i,
+                        selectable: true,
+                        role: SemanticRole::TreeItem,
+                        label: label(item),
+                        selected,
+                        expanded: is_open,
+                        controller: Rc::clone(controller),
+                        style: collection_row_style(
+                            Length::Px(OUTLINE_ROW_HEIGHT),
+                            Edges::new(0., 8., 0., left),
+                            gap,
+                            selected,
+                            false,
+                        ),
+                    },
+                    |ui| {
+                        if let Some(columns) = columns {
+                            for (ci, column) in columns.iter().enumerate() {
+                                let mut cell = table_cell(ci, column).gap(4.);
+                                if ci == 0 {
+                                    cell = cell.padding_left(indent);
+                                }
+                                cell.show(ui, |ui| {
+                                    if ci == 0 {
+                                        row_disclosure(ui, owner, i, is_open, controller);
+                                    }
+                                    content(ui, item, ci);
+                                });
+                            }
+                        } else {
+                            row_disclosure(ui, owner, i, is_open, controller);
+                            content(ui, item, 0);
+                        }
+                    },
+                );
+                measured.push((i, id));
+            }
+        });
     }
 }
 
@@ -973,109 +949,33 @@ impl Outline {
         mut row_fn: impl FnMut(&mut Ui<'_>, &K),
     ) {
         state.sync_hierarchy(roots, &children, self.generation);
-        let count = state.row_count();
-        let default_row_h = 28.;
-        let (owner, controller) = ui.widget(CollectionSpec::new(
-            SemanticRole::Tree,
-            self.aria_label,
-            self.height,
-        ));
+        let body =
+            CollectionBody::mount(ui, SemanticRole::Tree, self.aria_label, self.height, None);
 
-        let mut disclosure_change: Option<(K, Option<bool>)> = None;
-        {
-            let mut ctrl = controller.borrow_mut();
-            ctrl.set_body(self.height, count);
-            let items: Vec<K> = (0..count).filter_map(|i| state.item(i).cloned()).collect();
-            if process_collection_actions(
+        let request = {
+            let mut ctrl = body.controller.borrow_mut();
+            let count = state.row_count();
+            ctrl.set_body(body.height, count);
+            let items: Vec<_> = ctrl.outline_items(count, |i| state.item(i).cloned());
+            outline_actions(
+                ui,
                 &mut ctrl,
-                count,
-                default_row_h,
+                &items,
                 &mut state.selected,
                 &mut state.selection,
-                |_| true,
-                |i| items.get(i).cloned(),
-                |i| {
-                    items
-                        .get(i)
-                        .map_or_else(String::new, |k| label_fn(k).to_owned())
-                },
-                |idx, force| {
-                    if let Some(k) = items.get(idx).cloned() {
-                        disclosure_change = Some((k, force));
-                    }
-                },
-            ) {
-                ui.request_rebuild();
-            }
-        }
-        if let Some((k, force)) = disclosure_change {
-            let next = force.unwrap_or(!state.is_expanded(&k));
-            if state.set_expanded(k, next) {
-                state.sync_hierarchy(roots, &children, self.generation);
-                ui.request_rebuild();
-            }
-        }
-
-        let count = state.row_count();
-        let mut measured = Vec::new();
-        ui.with_parent(owner, |ui| {
-            scroll().width_full().height(self.height).show(ui, |ui| {
-                for i in 0..count {
-                    let Some(item) = state.item(i).cloned() else {
-                        continue;
-                    };
-                    let depth = state.depth(i).unwrap_or(0);
-                    let branch = state.is_branch(i);
-                    let is_open = branch.then(|| state.is_expanded(&item));
-                    let is_selected = state
-                        .selection
-                        .as_ref()
-                        .map_or(state.selected.as_ref() == Some(&item), |set| {
-                            set.contains(&item)
-                        });
-                    let indent = 6. + depth as f32 * 16.;
-                    let row_style = BoxStyle {
-                        width: Length::Percent(100.),
-                        height: Length::Px(default_row_h),
-                        padding: crate::Edges {
-                            top: 0.,
-                            right: 8.,
-                            bottom: 0.,
-                            left: indent,
-                        },
-                        gap: 4.,
-                        align: Some(Align::Center),
-                        background: Some(if is_selected {
-                            Color::Selection
-                        } else {
-                            Color::Panel
-                        }),
-                        ..BoxStyle::default()
-                    };
-                    let (row_id, (), ()) = ui.container(
-                        CollectionRowSpec {
-                            key: Key::of(key_fn(&item)),
-                            owner,
-                            index: i,
-                            selectable: true,
-                            role: SemanticRole::TreeItem,
-                            label: label_fn(&item).to_owned(),
-                            selected: is_selected,
-                            expanded: is_open,
-                            controller: Rc::clone(&controller),
-                            style: row_style,
-                        },
-                        |ui| {
-                            row_disclosure(ui, owner, i, is_open, &controller);
-                            row_fn(ui, &item);
-                        },
-                    );
-                    measured.push((i, row_id));
-                }
-            });
-        });
-
-        controller.borrow_mut().record_row_heights(ui, measured);
+                K::clone,
+                |item| label_fn(item).to_owned(),
+            )
+        };
+        apply_outline_disclosure(ui, state, request, roots, &children, self.generation);
+        body.show_outline(
+            ui,
+            state,
+            key_fn,
+            |item| label_fn(item).to_owned(),
+            |item, _| row_selected(&state.selected, &state.selection, item),
+            |ui, item, _| row_fn(ui, item),
+        );
     }
 }
 
@@ -1124,128 +1024,49 @@ impl OutlineTable {
         children: impl Fn(&K) -> Option<&'a [K]>,
         key_fn: impl Fn(&K) -> PlicoKey,
         label_fn: impl Fn(&K) -> &'a str,
-        mut cell_fn: impl FnMut(&mut Ui<'_>, &K, usize),
+        cell_fn: impl FnMut(&mut Ui<'_>, &K, usize),
     ) {
         state
             .tree_mut()
             .sync_hierarchy(roots, &children, self.generation);
-        let header_h = 28.;
-        let body_h = (self.height - header_h).max(32.);
-        let default_row_h = 28.;
-        let count = state.row_count();
-        let (owner, controller) = ui.widget(CollectionSpec::new(
+        let body = CollectionBody::mount(
+            ui,
             SemanticRole::Tree,
             self.aria_label,
             self.height,
-        ));
+            Some(columns),
+        );
 
-        let mut disclosure_change: Option<(K, Option<bool>)> = None;
-        {
-            let mut ctrl = controller.borrow_mut();
-            ctrl.set_body(body_h, count);
-            let items: Vec<K> = (0..count).filter_map(|i| state.item(i).cloned()).collect();
-            if process_collection_actions(
+        let request = {
+            let mut ctrl = body.controller.borrow_mut();
+            let count = state.row_count();
+            ctrl.set_body(body.height, count);
+            let items: Vec<_> = ctrl.outline_items(count, |i| state.item(i).cloned());
+            outline_actions(
+                ui,
                 &mut ctrl,
-                count,
-                default_row_h,
+                &items,
                 &mut state.table.selected,
                 &mut state.table.selection,
-                |_| true,
-                |i| items.get(i).map(&key_fn),
-                |i| {
-                    items
-                        .get(i)
-                        .map_or_else(String::new, |k| label_fn(k).to_owned())
-                },
-                |idx, force| {
-                    if let Some(k) = items.get(idx).cloned() {
-                        disclosure_change = Some((k, force));
-                    }
-                },
-            ) {
-                ui.request_rebuild();
-            }
-        }
-        if let Some((k, force)) = disclosure_change {
-            let next = force.unwrap_or(!state.is_expanded(&k));
-            if state.set_expanded(k, next) {
-                state
-                    .tree_mut()
-                    .sync_hierarchy(roots, &children, self.generation);
-                ui.request_rebuild();
-            }
-        }
-
-        let count = state.row_count();
-        let mut measured = Vec::new();
-        ui.with_parent(owner, |ui| {
-            table_header(ui, columns, header_h);
-            scroll().width_full().height(body_h).show(ui, |ui| {
-                for i in 0..count {
-                    let Some(item) = state.item(i).cloned() else {
-                        continue;
-                    };
-                    let key = key_fn(&item);
-                    let depth = state.depth(i).unwrap_or(0);
-                    let branch = state.tree_mut().is_branch(i);
-                    let is_open = branch.then(|| state.is_expanded(&item));
-                    let is_selected = state
-                        .table
-                        .selection
-                        .as_ref()
-                        .map_or(state.table.selected == Some(key), |set| set.contains(&key));
-                    let indent = depth as f32 * 16.;
-                    let row_style = BoxStyle {
-                        width: Length::Percent(100.),
-                        height: Length::Px(default_row_h),
-                        padding: crate::Edges {
-                            top: 0.,
-                            right: 8.,
-                            bottom: 0.,
-                            left: 8.,
-                        },
-                        gap: 8.,
-                        align: Some(Align::Center),
-                        background: Some(if is_selected {
-                            Color::Selection
-                        } else {
-                            Color::Panel
-                        }),
-                        ..BoxStyle::default()
-                    };
-                    let (row_id, (), ()) = ui.container(
-                        CollectionRowSpec {
-                            key: Key::of(key),
-                            owner,
-                            index: i,
-                            selectable: true,
-                            role: SemanticRole::TreeItem,
-                            label: label_fn(&item).to_owned(),
-                            selected: is_selected,
-                            expanded: is_open,
-                            controller: Rc::clone(&controller),
-                            style: row_style,
-                        },
-                        |ui| {
-                            for (ci, col) in columns.iter().enumerate() {
-                                let mut cell = table_cell(ci, col).gap(4.);
-                                if ci == 0 {
-                                    cell = cell.padding_left(indent);
-                                }
-                                cell.show(ui, |ui| {
-                                    if ci == 0 {
-                                        row_disclosure(ui, owner, i, is_open, &controller);
-                                    }
-                                    cell_fn(ui, &item, ci);
-                                });
-                            }
-                        },
-                    );
-                    measured.push((i, row_id));
-                }
-            });
-        });
-
-        controller.borrow_mut().record_row_heights(ui, measured);
+                &key_fn,
+                |item| label_fn(item).to_owned(),
+            )
+        };
+        apply_outline_disclosure(
+            ui,
+            state.tree_mut(),
+            request,
+            roots,
+            &children,
+            self.generation,
+        );
+        body.show_outline(
+            ui,
+            state.tree(),
+            key_fn,
+            |item| label_fn(item).to_owned(),
+            |_, key| row_selected(&state.table.selected, &state.table.selection, &key),
+            cell_fn,
+        );
     }
 }

@@ -1,7 +1,7 @@
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico::{Modifiers, Shortcut};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::{Size, prelude::*};
 
 use super::{Controls, TreeSession};
 
@@ -34,7 +34,7 @@ pub fn mount_scoped_shortcuts() -> TreeSession {
         nested: true,
         activations: Vec::new(),
     });
-    TreeSession::mount(TreeTester::with_viewport(view, Size::new(300., 200.)))
+    TreeSession::with_viewport(view, Size::new(300., 200.))
 }
 
 #[napi]
@@ -57,8 +57,7 @@ impl TreeSession {
             ));
         };
         view.nested = false;
-        self.tester.source.request_rebuild();
-        self.tester.frame();
+        self.refresh_fixture();
         Ok(())
     }
 }

@@ -445,27 +445,9 @@ pub(super) fn capture_backdrop(
             crate::backdrop_pool::SnapshotKey::from_read(effect.id(), read, levels),
         ));
         encoder.copy_texture_to_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: target,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: left,
-                    y: top,
-                    z: 0,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyTextureInfo {
-                texture: &backdrop.texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+            crate::texture::copy_at(target, [left, top, 0]),
+            backdrop.texture.as_image_copy(),
+            crate::texture::extent_2d([width, height]),
         );
         if mip_levels > 1 {
             prefilter

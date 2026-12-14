@@ -214,41 +214,40 @@ fn pointer_click(
     let tree = input_semantics(source)?;
     let target = find_target(&tree, role, label, occurrence)?;
     let position = target_point(source, target, button)?;
-    clipboard::route_event(
-        source,
-        clipboard,
-        UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Move,
-            position,
-            button: None,
-            buttons: 0,
-            modifiers,
-            properties: PointerProperties::default(),
-        }),
-    );
-    for phase in [PointerPhase::Down, PointerPhase::Up] {
+    let buttons = match button {
+        PointerButton::Primary => 1,
+        PointerButton::Secondary => 2,
+        _ => 0,
+    };
+    for (phase, button, buttons) in [
+        (PointerPhase::Move, None, 0),
+        (PointerPhase::Down, Some(button), buttons),
+        (PointerPhase::Up, Some(button), 0),
+    ] {
         clipboard::route_event(
             source,
             clipboard,
-            UiEvent::Pointer(PointerEvent {
-                phase,
-                position,
-                button: Some(button),
-                buttons: if phase == PointerPhase::Down {
-                    match button {
-                        PointerButton::Primary => 1,
-                        PointerButton::Secondary => 2,
-                        _ => 0,
-                    }
-                } else {
-                    0
-                },
-                modifiers,
-                properties: PointerProperties::default(),
-            }),
+            mouse_event(phase, position, button, buttons, modifiers),
         );
     }
     Ok(())
+}
+
+fn mouse_event(
+    phase: PointerPhase,
+    position: Point,
+    button: Option<PointerButton>,
+    buttons: u32,
+    modifiers: Modifiers,
+) -> UiEvent {
+    UiEvent::Pointer(PointerEvent {
+        phase,
+        position,
+        button,
+        buttons,
+        modifiers,
+        properties: PointerProperties::default(),
+    })
 }
 
 /// Apply a shared command to an existing source, including the development host.
@@ -285,87 +284,58 @@ fn dispatch_with_pointer_modifiers(
         })?;
     match command {
         Command::Snapshot => {}
-        Command::PointerMove { x, y } => {
+        Command::PointerMove { x, y }
+        | Command::PointerDown { x, y }
+        | Command::PointerUp { x, y } => {
             if !x.is_finite() || !y.is_finite() {
                 return Err(Error::PointerPosition);
             }
-            let buttons = u32::from(source.has_primary_pointer_capture());
-            clipboard::route_event(
-                source,
-                clipboard,
-                UiEvent::Pointer(PointerEvent {
-                    phase: PointerPhase::Move,
-                    position: Point { x: *x, y: *y },
-                    button: None,
-                    buttons,
-                    modifiers,
-                    properties: PointerProperties::default(),
-                }),
-            );
-        }
-        Command::PointerDown { x, y } | Command::PointerUp { x, y } => {
-            if !x.is_finite() || !y.is_finite() {
-                return Err(Error::PointerPosition);
-            }
-            let down = matches!(command, Command::PointerDown { .. });
-            clipboard::route_event(
-                source,
-                clipboard,
-                UiEvent::Pointer(PointerEvent {
-                    phase: if down {
-                        PointerPhase::Down
-                    } else {
-                        PointerPhase::Up
-                    },
-                    position: Point { x: *x, y: *y },
-                    button: Some(PointerButton::Primary),
-                    buttons: u32::from(down),
-                    modifiers,
-                    properties: PointerProperties::default(),
-                }),
-            );
+            let (phase, button, buttons) = match command {
+                Command::PointerMove { .. } => (
+                    PointerPhase::Move,
+                    None,
+                    u32::from(source.has_primary_pointer_capture()),
+                ),
+                Command::PointerDown { .. } => {
+                    (PointerPhase::Down, Some(PointerButton::Primary), 1)
+                }
+                _ => (PointerPhase::Up, Some(PointerButton::Primary), 0),
+            };
+            let event = mouse_event(phase, Point { x: *x, y: *y }, button, buttons, modifiers);
+            clipboard::route_event(source, clipboard, event);
         }
         Command::PointerLeave => {
-            clipboard::route_event(
-                source,
-                clipboard,
-                UiEvent::Pointer(PointerEvent {
-                    phase: PointerPhase::Leave,
-                    position: Point { x: 0., y: 0. },
-                    button: None,
-                    buttons: 0,
-                    modifiers,
-                    properties: PointerProperties::default(),
-                }),
+            let event = mouse_event(
+                PointerPhase::Leave,
+                Point { x: 0., y: 0. },
+                None,
+                0,
+                modifiers,
             );
+            clipboard::route_event(source, clipboard, event);
         }
         Command::SecondaryClick {
             role,
             label,
             occurrence,
-        } => {
-            pointer_click(
-                source,
-                clipboard,
-                role,
-                label,
-                *occurrence,
-                PointerButton::Secondary,
-                modifiers,
-            )?;
         }
-        Command::PointerClick {
+        | Command::PointerClick {
             role,
             label,
             occurrence,
         } => {
+            let button = if matches!(command, Command::SecondaryClick { .. }) {
+                PointerButton::Secondary
+            } else {
+                PointerButton::Primary
+            };
             pointer_click(
                 source,
                 clipboard,
                 role,
                 label,
                 *occurrence,
-                PointerButton::Primary,
+                button,
                 modifiers,
             )?;
         }

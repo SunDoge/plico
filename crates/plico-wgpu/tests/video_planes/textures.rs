@@ -1,4 +1,5 @@
-use wgpu::{Device, Extent3d, Queue, Texture, TextureFormat, TextureUsages};
+use crate::target_fixture::texture_2d;
+use wgpu::{Device, Queue, Texture, TextureFormat, TextureUsages};
 
 pub(super) struct Plane {
     pub(super) texture: Texture,
@@ -40,23 +41,9 @@ impl Plane {
 
 pub(super) fn texture(
     device: &Device,
-    [width, height]: [u32; 2],
+    size: [u32; 2],
     format: TextureFormat,
     usage: TextureUsages,
 ) -> Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("Video plane experiment"),
-        size: Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        texture_binding_view_dimension: None,
-        format,
-        usage,
-        view_formats: &[],
-    })
+    texture_2d(device, "Video plane test", size, format, usage)
 }

@@ -328,7 +328,6 @@ struct WheelWidget {
     count: usize,
     value: usize,
     physics: Rc<RefCell<WheelPhysics>>,
-    taffy_layout: super::super::flex::TaffyLayout,
 }
 
 impl WidgetSpec for WheelSpec {
@@ -342,7 +341,6 @@ impl WidgetSpec for WheelSpec {
                 count: self.count,
                 value: self.value,
                 physics: self.physics,
-                taffy_layout: super::super::flex::TaffyLayout::default(),
             },
             (),
         )
@@ -372,7 +370,7 @@ impl Widget for WheelWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let size = self.taffy_layout.run(self.taffy_style(), cx, constraints);
+        let size = cx.layout_children(self.taffy_style(), constraints);
         Size::new(size.width.max(72.), WHEEL_HEIGHT)
     }
 

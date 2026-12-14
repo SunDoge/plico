@@ -5,13 +5,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use plico::{Align, Color, Direction, Justify, Position};
-use plico_renderer::{
-    PointerButton, PointerPhase, PointerType, UiEvent, platform::event::PointerId,
-};
+use plico_renderer::{PointerButton, PointerPhase, PointerType, UiEvent};
 
 pub use plico::widgets::mobile::{SwipeAction, SwipeOptions, SwipeSelection};
 
-use super::spring::{DragSpring, elastic};
+use super::spring::{AxisDrag, DragSpring, elastic};
 use crate::style::FlexDirection;
 use crate::widgets::{button_base, column, row, text};
 use crate::{
@@ -20,8 +18,6 @@ use crate::{
 };
 
 const ACTION_WIDTH: f32 = 80.;
-const DRAG_THRESHOLD: f32 = 6.;
-const STALE_VELOCITY: Duration = Duration::from_millis(50);
 
 /// Controlled swipe state that can be retained across unmounts and closed programmatically.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -45,26 +41,19 @@ struct SwipePhysics {
     spring: DragSpring,
     target: f32,
     pending_target: Option<f32>,
-    dragging: bool,
-    pointer: Option<PointerId>,
-    start_x: f32,
-    start_y: f32,
-    start_pos: f32,
-    last_x: f32,
-    last_move_time: Option<Duration>,
-    locked_horizontal: bool,
+    drag: AxisDrag,
     width: f32,
 }
 
 impl SwipePhysics {
     fn at_rest(&self) -> bool {
-        !self.dragging && self.spring.at_rest(self.target)
+        !self.drag.dragging && self.spring.at_rest(self.target)
     }
 
     fn step(&mut self, now: Duration) -> bool {
         let target = self.target;
         self.spring
-            .step(DragSpring::STANDARD, now, target, self.dragging, false)
+            .step(DragSpring::STANDARD, now, target, self.drag.dragging, false)
     }
 }
 
@@ -102,7 +91,7 @@ pub fn swipe_row(
                     state.offset = next_target * sign;
                 } else {
                     let desired_target = sign * state.offset;
-                    if !phys.dragging && (phys.target - desired_target).abs() > 0.5 {
+                    if !phys.drag.dragging && (phys.target - desired_target).abs() > 0.5 {
                         phys.target = desired_target;
                         phys.spring.last_time = Some(now);
                     }
@@ -120,55 +109,42 @@ pub fn swipe_row(
 
             column().width_percent(100.).clip(true).position(Position::Relative).show(ui, |ui| {
                 // Action buttons behind the face, only mounted when revealed.
-                if !options.leading.is_empty() && exposed > 0.5 {
-                    let is_right = dir == Direction::Rtl;
-                    row().absolute(0., 0.).width_percent(100.).height_percent(100.).align(Align::Stretch)
-                        .justify(if is_right { Justify::End } else { Justify::Start }).show(ui, |ui| {
-                            for (i, action) in options.leading.iter().enumerate() {
-                                if exposed <= ACTION_WIDTH * i as f32 {
-                                    continue;
+                for (leading, revealed, actions) in [
+                    (true, exposed, options.leading),
+                    (false, -exposed, options.trailing),
+                ] {
+                    if revealed > 0.5 && !actions.is_empty() {
+                        let align_start = leading != (dir == Direction::Rtl);
+                        row().key(leading).absolute(0., 0.).width_percent(100.).height_percent(100.)
+                            .align(Align::Stretch).justify(if align_start { Justify::Start } else { Justify::End })
+                            .show(ui, |ui| {
+                                for (i, action) in actions.iter().enumerate() {
+                                    let from_edge =
+                                        if leading { i } else { actions.len() - 1 - i };
+                                    if revealed <= ACTION_WIDTH * from_edge as f32 {
+                                        continue;
+                                    }
+                                    let bg = action.color.unwrap_or(if action.destructive {
+                                        Color::Danger
+                                    } else {
+                                        Color::Accent
+                                    });
+                                    if button_base(action.label).key(i).width(ACTION_WIDTH).shrink(0.)
+                                        .align(Align::Center).justify(Justify::Center).background(bg)
+                                        .show_children(ui, |ui| {
+                                            text(action.label).font_size(14.).color(Color::Literal(0xffffff))
+                                                .show(ui);
+                                        }).response.clicked()
+                                    {
+                                        activated = Some(if leading {
+                                            SwipeSelection::Leading(i)
+                                        } else {
+                                            SwipeSelection::Trailing(i)
+                                        });
+                                    }
                                 }
-                                let bg = action.color.unwrap_or(if action.destructive {
-                                    Color::Danger
-                                } else {
-                                    Color::Accent
-                                });
-                                if button_base(action.label).key(("leading", i)).width(ACTION_WIDTH).shrink(0.)
-                                    .align(Align::Center).justify(Justify::Center).background(bg)
-                                    .show_children(ui, |ui| {
-                                        text(action.label).font_size(14.).color(Color::Literal(0xffffff)).show(ui);
-                                    }).response.clicked()
-                                {
-                                    activated = Some(SwipeSelection::Leading(i));
-                                }
-                            }
-                        });
-                }
-                if !options.trailing.is_empty() && exposed < -0.5 {
-                    let is_left = dir == Direction::Rtl;
-                    row().absolute(0., 0.).width_percent(100.).height_percent(100.).align(Align::Stretch)
-                        .justify(if is_left { Justify::Start } else { Justify::End }).show(ui, |ui| {
-                            let count = options.trailing.len();
-                            for (i, action) in options.trailing.iter().enumerate() {
-                                let from_edge = count - 1 - i;
-                                if (-exposed) <= ACTION_WIDTH * from_edge as f32 {
-                                    continue;
-                                }
-                                let bg = action.color.unwrap_or(if action.destructive {
-                                    Color::Danger
-                                } else {
-                                    Color::Accent
-                                });
-                                if button_base(action.label).key(("trailing", i)).width(ACTION_WIDTH).shrink(0.)
-                                    .align(Align::Center).justify(Justify::Center).background(bg)
-                                    .show_children(ui, |ui| {
-                                        text(action.label).font_size(14.).color(Color::Literal(0xffffff)).show(ui);
-                                    }).response.clicked()
-                                {
-                                    activated = Some(SwipeSelection::Trailing(i));
-                                }
-                            }
-                        });
+                            });
+                    }
                 }
 
                 // Sliding face.
@@ -213,7 +189,6 @@ struct SwipeFaceWidget {
     min_x: f32,
     max_x: f32,
     snaps: [f32; 3],
-    taffy_layout: super::super::flex::TaffyLayout,
 }
 
 impl SwipeFaceWidget {
@@ -238,7 +213,6 @@ impl WidgetSpec for SwipeFaceSpec {
                 min_x: self.min_x,
                 max_x: self.max_x,
                 snaps: self.snaps,
-                taffy_layout: super::super::flex::TaffyLayout::default(),
             },
             (),
         )
@@ -270,7 +244,7 @@ impl Widget for SwipeFaceWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let size = self.taffy_layout.run(self.taffy_style(), cx, constraints);
+        let size = cx.layout_children(self.taffy_style(), constraints);
         self.physics.borrow_mut().width = size.width;
         size
     }
@@ -289,19 +263,12 @@ impl Widget for SwipeFaceWidget {
         if ev.button != Some(PointerButton::Primary) && !is_touch {
             return;
         }
-        let mut phys = self.physics.borrow_mut();
-        if phys.pointer.is_some() {
+        let phys = &mut *self.physics.borrow_mut();
+        if phys.drag.pointer.is_some() {
             return;
         }
-        phys.pointer = Some(ev.properties.id);
-        phys.start_x = ev.position.x as f32;
-        phys.start_y = ev.position.y as f32;
-        phys.last_x = phys.start_x;
-        phys.start_pos = phys.spring.position;
-        phys.last_move_time = Some(cx.now());
-        phys.spring.velocity = 0.;
-        phys.locked_horizontal = false;
-        phys.dragging = false;
+        phys.drag
+            .begin_horizontal(ev, cx.now(), &mut phys.spring, false);
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -310,71 +277,30 @@ impl Widget for SwipeFaceWidget {
         };
         let is_touch = ev.properties.pointer_type == PointerType::Touch;
         let now = cx.now();
-        let mut phys = self.physics.borrow_mut();
+        let phys = &mut *self.physics.borrow_mut();
         match ev.phase {
             PointerPhase::Down if ev.button == Some(PointerButton::Primary) || is_touch => {
-                if phys.pointer.is_some() {
+                if phys.drag.pointer.is_some() {
                     return EventResult::IGNORED;
                 }
-                phys.pointer = Some(ev.properties.id);
-                phys.start_x = ev.position.x as f32;
-                phys.start_y = ev.position.y as f32;
-                phys.last_x = phys.start_x;
-                phys.start_pos = phys.spring.position;
-                phys.last_move_time = Some(now);
-                phys.spring.velocity = 0.;
-                phys.locked_horizontal = false;
-                phys.dragging = false;
+                phys.drag.begin_horizontal(ev, now, &mut phys.spring, false);
                 EventResult::HANDLED
             }
-            PointerPhase::Move if phys.pointer == Some(ev.properties.id) => {
-                let x = ev.position.x as f32;
-                let y = ev.position.y as f32;
-                let dx = x - phys.start_x;
-                let dy = y - phys.start_y;
-                if !phys.locked_horizontal {
-                    if dy.abs() > DRAG_THRESHOLD && dy.abs() > dx.abs() {
-                        // Yield to vertical scroll!
-                        phys.pointer = None;
-                        phys.dragging = false;
-                        return EventResult::IGNORED;
-                    }
-                    if dx.abs() < DRAG_THRESHOLD && !is_touch {
-                        return EventResult::HANDLED;
-                    }
-                    if dx.abs() >= DRAG_THRESHOLD
-                        || (is_touch && dx.abs() > dy.abs() && dx.abs() > 2.)
-                    {
-                        phys.locked_horizontal = true;
-                        phys.dragging = true;
-                    } else {
-                        return EventResult::HANDLED;
-                    }
-                }
-                if let Some(prev_t) = phys.last_move_time {
-                    let dt = now.saturating_sub(prev_t).as_secs_f32();
-                    if dt > 1e-4 {
-                        phys.spring.velocity = (x - phys.last_x) / dt;
-                    }
-                }
-                phys.last_x = x;
-                phys.last_move_time = Some(now);
-                phys.spring.position =
-                    elastic(phys.start_pos + dx, self.min_x, self.max_x, phys.width);
+            PointerPhase::Move if phys.drag.pointer == Some(ev.properties.id) => {
+                let offset = match phys.drag.track_horizontal(ev, now, &mut phys.spring, 1.) {
+                    Ok(offset) => offset,
+                    Err(result) => return result,
+                };
+                phys.spring.position = elastic(offset, self.min_x, self.max_x, phys.width);
                 EventResult::REBUILD
             }
-            PointerPhase::Up if phys.pointer == Some(ev.properties.id) => {
-                let was_dragging = phys.dragging;
-                phys.pointer = None;
-                phys.dragging = false;
-                phys.locked_horizontal = false;
+            PointerPhase::Up if phys.drag.pointer == Some(ev.properties.id) => {
+                let was_dragging = phys.drag.dragging;
+                phys.drag.end();
                 if !was_dragging {
                     return EventResult::IGNORED;
                 }
-                let stale = phys
-                    .last_move_time
-                    .is_none_or(|t| now.saturating_sub(t) > STALE_VELOCITY);
-                let v = if stale { 0. } else { phys.spring.velocity };
+                let v = phys.drag.release_velocity(now, phys.spring.velocity);
                 let projected = (phys.spring.position + v * 0.499).clamp(self.min_x, self.max_x);
                 let mut best = self.snaps[0];
                 let mut best_dist = (projected - best).abs();
@@ -387,18 +313,14 @@ impl Widget for SwipeFaceWidget {
                 }
                 phys.target = best;
                 phys.pending_target = Some(best);
-                phys.spring.velocity = v;
-                phys.spring.last_time = Some(now);
+                phys.spring.start_settle(now, v);
                 EventResult::REBUILD
             }
-            PointerPhase::Cancel if phys.pointer == Some(ev.properties.id) => {
-                phys.pointer = None;
-                phys.dragging = false;
-                phys.locked_horizontal = false;
-                phys.target = phys.start_pos;
-                phys.pending_target = Some(phys.start_pos);
-                phys.spring.velocity = 0.;
-                phys.spring.last_time = Some(now);
+            PointerPhase::Cancel if phys.drag.pointer == Some(ev.properties.id) => {
+                phys.drag.end();
+                phys.target = phys.drag.start_position;
+                phys.pending_target = Some(phys.drag.start_position);
+                phys.spring.start_settle(now, 0.);
                 EventResult::REBUILD
             }
             _ => EventResult::IGNORED,

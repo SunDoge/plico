@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0](https://github.com/SunDoge/plico/compare/v0.8.1...v0.9.0) - 2026-12-13
+
+### Added
+
+- *(gallery)* add interaction studio and interruptible motion
+- *(shell)* expose current monitor dimensions to window extensions
+- *(shell)* change native window stacking levels at runtime
+- *(cursor)* allow hovered widgets to hide the system pointer
+- *(video)* probe VA-API DMA-BUF output and Vulkan compatibility
+
+### Fixed
+
+- *(lvgl)* preserve retained widget updates on ESP32
+- *(ci)* scope shell test imports and share GPU key fixtures
+- *(shell)* dispatch occlusion changes even when window geometry is stable
+- *(shell)* restore explicit X11 window levels after mapping
+
+### Other
+
+- *(cli)* share operator child formatting rules
+- *(gallery)* consolidate preview and diff coverage
+- *(editor)* replace historical timing loops with deterministic regressions
+- *(renderer)* remove the legacy layout and paint pipeline
+- *(core)* remove the legacy style and node model
+- *(markdown)* share selection and navigation fixtures
+- *(native)* keep only the local X11 hotkey adapter
+- replace old text timing loops with cache regressions
+- retire superseded widget and native text experiments
+- *(wgpu)* [**breaking**] retire experimental scroll pixel copying
+- *(terminal)* [**breaking**] replace legacy widget events with typed reports
+- *(core)* [**breaking**] retire the legacy motion runtime
+- share headless input dispatch and fixture updates
+- *(renderer)* retire decode and text timing loops
+- *(shell)* remove legacy window file drop dispatch
+- *(shell)* share native webview host helpers
+- *(renderer)* consolidate GPU comparison fixtures
+- *(shell)* share native window lifecycle paths
+- *(shell)* share pointer translation and wake scheduling
+- replace media and watcher timing loops with regressions
+- *(shell)* share native effect and popup completion paths
+- retire historical timing loops for core controls
+- *(shell)* share AccessKit node projection
+- *(terminal)* share input and clipboard fixtures
+- *(terminal)* [**breaking**] replace legacy attributes with typed configuration
+
 ## [0.8.1](https://github.com/SunDoge/plico/compare/v0.8.0...v0.8.1) - 2026-12-09
 
 ### Other

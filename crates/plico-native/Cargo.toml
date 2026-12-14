@@ -8,43 +8,22 @@ publish = false
 [features]
 default = []
 screen-capture = ["dep:ashpd", "ashpd/screenshot", "dep:tokio"]
-global-hotkeys = ["dep:global-hotkey", "dep:ashpd", "dep:tokio", "dep:futures-util", "dep:serde_json"]
-# Comparison probes only. Native text itself lives in plico-text.
-linux-text = ["dep:plico-text", "dep:pango", "dep:pangocairo"]
+global-hotkeys = ["dep:global-hotkey", "dep:ashpd", "dep:tokio", "dep:futures-util", "dep:serde_json", "dep:x11rb", "dep:xkeysym"]
 
 [dependencies]
 snafu.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
-global-hotkey = { version = "0.9", path = "../../vendor/global-hotkey", optional = true }
+global-hotkey = { version = "=0.9.0", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13.2", optional = true, features = ["xkb"] }
+xkeysym = { version = "0.2.1", optional = true }
 ashpd = { version = "0.13.13", default-features = false, features = ["tokio", "global_shortcuts"], optional = true }
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"], optional = true }
 futures-util = { version = "0.3", optional = true }
 serde_json = { workspace = true, optional = true }
-plico-text = { workspace = true, features = ["linux-text"], optional = true }
-pango = { version = "0.22", optional = true, features = ["v1_50"] }
-pangocairo = { version = "0.22", optional = true }
-
-[[example]]
-name = "system_text"
-required-features = ["linux-text"]
-
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-cosmic-text = "0.19"
-wgpu.workspace = true
-bytemuck = { workspace = true, features = ["derive"] }
-kurbo.workspace = true
-peniko.workspace = true
-plico-renderer.workspace = true
-plico-shell.workspace = true
-image = { workspace = true, features = ["png"] }
 
 [[example]]
 name = "screenshot"
 required-features = ["screen-capture"]
-
-[[example]]
-name = "cosmic_pango_probe"
-required-features = ["linux-text"]

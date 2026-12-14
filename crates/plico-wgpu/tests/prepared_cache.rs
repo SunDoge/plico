@@ -1,6 +1,8 @@
 //! Prepared-scene caching across the root scene and isolated layers. A single
 //! cache entry ping-ponged between the root and its layers, so frames with
 //! isolated groups never hit; the keyed map must serve both.
+
+use crate::render_fixture::render_full;
 use kurbo::{Affine, Rect};
 use peniko::{BlendMode, Color, Fill};
 use plico_renderer::Scene;
@@ -49,9 +51,7 @@ fn isolated_layers_and_the_root_scene_both_hit_the_prepared_cache() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let scene = layered_scene(0.5);
     // First frame: the root scene and the layer child each prepare once.
-    renderer
-        .render_scene(&scene, [32, 32], [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &scene, [32, 32]);
     let (preparations, hits) = renderer.scene_prepare_stats();
     assert!(
         preparations >= 2,
@@ -63,9 +63,7 @@ fn isolated_layers_and_the_root_scene_both_hit_the_prepared_cache() {
     // assertion a single-entry cache could never pass: the layer's insertion
     // replaced the root's entry, so the root (and therefore the layer inside
     // it) re-prepared on every single frame.
-    let pixels = renderer
-        .render_scene(&scene, [32, 32], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [32, 32]);
     let (preparations_after, hits_after) = renderer.scene_prepare_stats();
     assert_eq!(
         preparations_after, preparations,
@@ -73,9 +71,7 @@ fn isolated_layers_and_the_root_scene_both_hit_the_prepared_cache() {
     );
     assert_eq!(hits_after, 1, "the root hit replays the whole tree");
     // Third frame: pixel output stays identical while still fully cached.
-    let again = renderer
-        .render_scene(&scene, [32, 32], [0.; 4], false)
-        .unwrap();
+    let again = render_full(&mut renderer, &scene, [32, 32]);
     assert_eq!(pixels, again);
     assert_eq!(
         renderer.scene_prepare_stats(),
@@ -87,15 +83,11 @@ fn isolated_layers_and_the_root_scene_both_hit_the_prepared_cache() {
 #[ignore = "requires a working wgpu adapter"]
 fn changed_layer_content_reprepares_only_the_layer() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    renderer
-        .render_scene(&layered_scene(0.5), [32, 32], [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &layered_scene(0.5), [32, 32]);
     let (preparations, _hits) = renderer.scene_prepare_stats();
     // A different root scene (different alpha flows into the layer command)
     // must re-prepare both entries without stale pixel reuse.
-    renderer
-        .render_scene(&layered_scene(0.25), [32, 32], [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &layered_scene(0.25), [32, 32]);
     let (changed_preparations, _) = renderer.scene_prepare_stats();
     assert!(changed_preparations > preparations);
 }

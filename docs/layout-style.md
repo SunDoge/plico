@@ -39,7 +39,7 @@ fn card(ui: &mut Ui<'_>, expanded: bool) {
 ```sh
 cargo plico dev
 # 点击 Animate layout；修改宿主后需要退出重启 dev。
-cargo run -p plico-desktop --example layout-style
+cargo run -p gallery --example layout-style
 cargo test -p plico-tree --test style_motion --test style_geometry
 ```
 

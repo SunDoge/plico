@@ -3,7 +3,9 @@
 
 use plico::Direction;
 use plico_tree::prelude::*;
-use plico_tree::widgets::mobile::{SwipeAction, SwipeOptions, SwipeSelection, swipe_row};
+use plico_tree::widgets::mobile::swipe_row;
+
+use super::support::inbox::{MAIL_ACTIONS, action_label};
 
 #[derive(Default)]
 struct State {
@@ -13,21 +15,6 @@ struct State {
 
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    let leading = [SwipeAction {
-        label: "Pin",
-        ..Default::default()
-    }];
-    let trailing = [
-        SwipeAction {
-            label: "Archive",
-            ..Default::default()
-        },
-        SwipeAction {
-            label: "Delete",
-            destructive: true,
-            ..Default::default()
-        },
-    ];
     ui.local(State::default, |state, ui| {
         column().width_percent(100.).gap(8.).show(ui, |ui| {
             checkbox("Right-to-left layout", &mut state.rtl).show(ui);
@@ -40,31 +27,15 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                                 column().width_percent(100.).height(48.).shrink(0.).show(
                                     ui,
                                     |ui| {
-                                        let selection = swipe_row(
-                                            ui,
-                                            None,
-                                            SwipeOptions {
-                                                leading: &leading,
-                                                trailing: &trailing,
-                                            },
-                                            |ui| {
-                                                if button(format!("Message {i}")).height(48.).width_percent(100.)
-                                                    .show(ui).clicked()
-                                                {
-                                                    state.result = Some((i, "Open"));
-                                                }
-                                            },
-                                        );
+                                        let selection = swipe_row(ui, None, MAIL_ACTIONS, |ui| {
+                                            if button(format!("Message {i}")).height(48.).width_percent(100.).show(ui)
+                                                .clicked()
+                                            {
+                                                state.result = Some((i, "Open"));
+                                            }
+                                        });
                                         if let Some(selection) = selection {
-                                            let label = match selection {
-                                                SwipeSelection::Leading(index) => {
-                                                    leading[index].label
-                                                }
-                                                SwipeSelection::Trailing(index) => {
-                                                    trailing[index].label
-                                                }
-                                            };
-                                            state.result = Some((i, label));
+                                            state.result = Some((i, action_label(selection)));
                                         }
                                     },
                                 );

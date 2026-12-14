@@ -99,7 +99,7 @@ mod desktop {
             .create_view(&Default::default());
         let mut text = TextContext::new();
         let mut scene = Scene::new();
-        source.build_frame(&mut text, size[0], size[1]);
+        source.prepare_layout(&mut text, size[0], size[1]).unwrap();
         let mut samples = Vec::with_capacity(options.frames);
         let mut media_times = Vec::with_capacity(options.frames);
         let mut gpu_samples = Vec::new();

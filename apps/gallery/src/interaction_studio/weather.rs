@@ -1,7 +1,5 @@
 //! A forecast scrubber. One selected hour drives the sky, temperature and chart.
 
-use std::time::Duration;
-
 use plico::drawing::{BezPath, Drawing, Rect};
 use plico_tree::prelude::*;
 
@@ -46,14 +44,8 @@ impl Weather {
     pub(super) fn show(&mut self, ui: &mut Ui<'_>, phase: Option<f32>, presentation: bool) {
         let mut hour = self.hour;
         let recorded = phase.map(|age| {
-            ui.timeline(
-                TimelineOptions {
-                    duration: Some(weather_timing::LENGTH),
-                    seek: Some(Duration::from_secs_f32(age.max(0.))),
-                    ..Default::default()
-                },
-                |_, timeline| weather_timing::sample(timeline),
-            )
+            ui.timeline(super::seek_timeline(weather_timing::LENGTH, super::phase_time(age)),
+                |_, timeline| weather_timing::sample(timeline))
         });
         let time = recorded.as_ref().map_or(hour as f32, |pose| pose.hour);
         let minutes = (time * 6.).round() as u32 * 10;

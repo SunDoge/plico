@@ -176,7 +176,7 @@ fn wide_spacer_cells_keep_background_and_decorations() {
 #[test]
 fn font_metrics_drive_cell_width_and_grid_resize() {
     let mut widget = TerminalWidget::headless(80, 24);
-    widget.apply_native_attribute("font-size", "20px");
+    widget.set_font_size(20.);
     assert!(widget.metrics_dirty);
     let mut tcx = TextContext::new();
     let family: Arc<str> = Arc::from("monospace");
@@ -201,19 +201,19 @@ fn font_metrics_drive_cell_width_and_grid_resize() {
     assert_eq!(widget.size.columns, (400.0 / expected).floor() as usize);
     assert!(!widget.metrics_dirty);
 
-    widget.apply_native_attribute("line-height", "32px");
-    widget.apply_native_attribute("font-size", "22px");
+    widget.set_line_height(Some(32.));
+    widget.set_font_size(22.);
     widget.paint(400.0, 200.0, &mut tcx);
     assert_eq!(widget.line_height, 32.0);
-    widget.reset_native_attribute("line-height");
+    widget.set_line_height(None);
     widget.paint(400.0, 200.0, &mut tcx);
     assert_ne!(widget.line_height, 32.0);
 
-    widget.apply_native_attribute("line-height", "12px");
-    widget.apply_native_attribute("font-size", "30px");
+    widget.set_line_height(Some(12.));
+    widget.set_font_size(30.);
     widget.paint(400.0, 200.0, &mut tcx);
     assert_eq!(widget.line_height, 30.0);
-    widget.apply_native_attribute("font-size", "10px");
+    widget.set_font_size(10.);
     widget.paint(400.0, 200.0, &mut tcx);
     assert_eq!(
         widget.line_height, 12.0,
@@ -224,8 +224,10 @@ fn font_metrics_drive_cell_width_and_grid_resize() {
 #[test]
 fn terminal_selection_colors_are_themeable_and_removable() {
     let mut widget = TerminalWidget::headless(20, 4);
-    widget.apply_native_attribute("selection-background", "#11223380");
-    widget.apply_native_attribute("selection-foreground", "rgb(240 241 242)");
+    widget.set_selection_colors(
+        Some(TerminalColor::rgba(0x11, 0x22, 0x33, 0x80)),
+        Some(TerminalColor::rgb(240, 241, 242)),
+    );
     assert_eq!(
         widget.selection_background,
         TerminalColor::rgba(0x11, 0x22, 0x33, 0x80)
@@ -235,19 +237,7 @@ fn terminal_selection_colors_are_themeable_and_removable() {
         Some(TerminalColor::rgb(240, 241, 242))
     );
 
-    widget.apply_native_attribute("selection-background", "not-a-color");
-    widget.apply_native_attribute("selection-foreground", "not-a-color");
-    assert_eq!(
-        widget.selection_background,
-        TerminalColor::rgba(0x11, 0x22, 0x33, 0x80)
-    );
-    assert_eq!(
-        widget.selection_foreground,
-        Some(TerminalColor::rgb(240, 241, 242))
-    );
-
-    widget.reset_native_attribute("selection-background");
-    widget.reset_native_attribute("selection-foreground");
+    widget.set_selection_colors(None, None);
     assert_eq!(widget.selection_background, DEFAULT_SELECTION_BACKGROUND);
     assert_eq!(widget.selection_foreground, None);
 }
@@ -295,18 +285,7 @@ fn sgr_underline_color_does_not_recolor_strikeout() {
 #[test]
 fn headless_input_uses_terminal_escape_sequences() {
     let mut widget = TerminalWidget::headless(20, 4);
-    widget.handle_event(&UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: "ArrowUp".into(),
-        key_without_modifiers: "ArrowUp".into(),
-        code: "ArrowUp".into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: Default::default(),
-        modifiers: Modifiers::default(),
-        repeat: false,
-        synthetic: false,
-    }));
+    widget.handle_event(&key("ArrowUp", Modifiers::default()));
     widget.handle_event(&UiEvent::TextInput("λ".into()));
     assert_eq!(widget.take_input(), b"\x1b[A\xce\xbb");
 }
@@ -315,21 +294,6 @@ fn headless_input_uses_terminal_escape_sequences() {
 fn key_encoding_honors_terminal_modes_and_modifiers() {
     let mut widget = TerminalWidget::headless(20, 4);
     widget.feed(b"\x1b[?1h");
-    let key = |name: &str, modifiers: Modifiers| {
-        UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: name.into(),
-            key_without_modifiers: name.into(),
-            code: name.into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: Default::default(),
-            modifiers,
-            repeat: false,
-            synthetic: false,
-        })
-    };
-
     widget.handle_event(&key("ArrowUp", Modifiers::default()));
     widget.handle_event(&key("ArrowRight", Modifiers::SHIFT));
     let alt = widget.handle_event(&key("x", Modifiers::ALT));
@@ -341,21 +305,6 @@ fn key_encoding_honors_terminal_modes_and_modifiers() {
 #[test]
 fn legacy_keyboard_encodes_extended_function_keys() {
     let mut widget = TerminalWidget::headless(20, 4);
-    let key = |name: &str, modifiers: Modifiers| {
-        UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: name.into(),
-            key_without_modifiers: name.into(),
-            code: name.into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: KeyLocation::Standard,
-            modifiers,
-            repeat: false,
-            synthetic: false,
-        })
-    };
-
     for (name, sequence) in [
         ("F13", "\x1b[1;2P"),
         ("F14", "\x1b[1;2Q"),
@@ -499,21 +448,6 @@ fn kitty_disambiguation_does_not_repeat_key_on_release() {
 #[test]
 fn legacy_control_keys_cover_ascii_control_range() {
     let mut widget = TerminalWidget::headless(20, 4);
-    let key = |name: &str, modifiers: Modifiers| {
-        UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: name.into(),
-            key_without_modifiers: name.into(),
-            code: name.into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: Default::default(),
-            modifiers,
-            repeat: false,
-            synthetic: false,
-        })
-    };
-
     for name in ["@", "a", "[", "\\", "]", "^", "_", "?", "3", "8"] {
         widget.handle_event(&key(name, Modifiers::CONTROL));
     }
@@ -548,21 +482,6 @@ fn legacy_control_keys_cover_ascii_control_range() {
 fn scrollback_shortcuts_are_local_and_typing_returns_to_bottom() {
     let mut widget = TerminalWidget::headless(20, 2);
     widget.feed(b"one\r\ntwo\r\nthree\r\nfour");
-    let key = |name: &str, modifiers: Modifiers| {
-        UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: name.into(),
-            key_without_modifiers: name.into(),
-            code: name.into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: Default::default(),
-            modifiers,
-            repeat: false,
-            synthetic: false,
-        })
-    };
-
     widget.handle_event(&key("PageUp", Modifiers::SHIFT));
     assert!(widget.terminal.lock().display_offset() > 0);
     assert!(widget.take_input().is_empty());

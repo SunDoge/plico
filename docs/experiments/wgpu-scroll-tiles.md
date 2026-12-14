@@ -59,8 +59,8 @@ Plico 的实验保留分数像素偏移。tile key 包含精确的物理像素�
 
 ## wgpu 窗口路径验证
 
-实验路径默认关闭。直接使用 wgpu 宿主时可以调用
-`WgpuWindow::set_experimental_scroll_reuse(true)`，下文的测试会自行开启。
+下文记录实验仍可开启时的验证结果。搬移路径从未默认开启，在 GalgameManager 的实测中
+也未能命中，因此已从当前版本移除。当前 GPU 像素测试比较常规 damage 回放和全量回放。
 帧计划接受同一矩形裁剪中的不可变
 Scene fragment，或由普通 `.scroll_x()`、`.scroll_y()` 生成、能够逐条验证为精确平移的绘制命令。
 裁剪底色必须均匀且不透明，裁剪外的静态实色几何不能覆盖复用区。
@@ -90,6 +90,8 @@ GalgameManager 的 512 项游戏库在 960×740 和 2160×1665 下各滚动 72 �
 Intel ARL 的 GPU p50 从 8.581–8.677 ms 降到 0.469–0.470 ms，CPU 提交 p50 从 0.461–0.476 ms
 降到 0.183–0.200 ms。RTX 5080 的 GPU p50 从 0.345–0.347 ms 降到 0.036 ms，
 CPU 提交 p50 从 0.196–0.201 ms 降到 0.104–0.129 ms。测试使用离屏纹理，开启后每轮 96 帧都复用了像素。
+
+下列搬移 A/B 命令应在历史版本 `7d578f9c` 运行。
 
 ```sh
 cargo test --locked --release -p plico-wgpu --lib profile_horizontal_scroll_copy -- --ignored --nocapture
@@ -130,6 +132,8 @@ X11 窗口在 Intel Vulkan 上验证了连续提交、换向和相位换档。�
 `queue.present` 各低于 1 ms 的典型值。该会话的窗口计时受图像获取等待主导，
 不能由此推断窗口刷新帧率或其他桌面会话的性能。
 
+原生窗口计时命令可以在提交 `7d578f9c` 复跑。
+
 ```sh
 RUST_LOG=plico::perf::surface=trace cargo test --locked --release -p plico-wgpu   --features window --lib profile_native_diagonal_scroll_copy -- --ignored --nocapture
 ```
@@ -145,7 +149,7 @@ RUST_LOG=plico::perf::surface=trace cargo test --locked --release -p plico-wgpu 
 | 2×，每行 2 张卡片 | 1.573–3.435 | 1.708–3.632 | 84 |
 | 2×，每行 16 张卡片 | 2.619–4.689 | 2.423–4.157 | 84 |
 
-普通布局的收益小于特意构造的密集阴影场景，部分区间重叠。保留显式开关。
+普通布局的收益小于特意构造的密集阴影场景，部分区间重叠。当时保留了显式开关。
 实窗用例验证正确性，真实页面的触控板命中率和掉帧率仍需测量。
 
 ## 复现
@@ -162,12 +166,12 @@ cargo test --locked --release -p plico-wgpu --lib profile_isolated_scroll_copy -
 
 ```sh
 WGPU_BACKEND=vulkan PLICO_POWER_PREFERENCE=low cargo test --locked --release \
-  -p plico-wgpu --lib scroll -- --ignored --nocapture --test-threads=1
+  -p plico-wgpu --lib scene::scroll_damage_tests -- --ignored --nocapture --test-threads=1
 ```
 
 X11 窗口验证可在有 DRI3 的桌面执行，或用 Xvfb 搭配 Mesa 软件 Vulkan：
 
 ```sh
 cargo test --locked --profile ci -p plico-wgpu --features window --lib \
-  native_window_scroll_reuse_matches_full_pixels -- --ignored --nocapture
+  native_window_scroll_damage_matches_full_pixels -- --ignored --nocapture
 ```

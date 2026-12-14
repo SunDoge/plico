@@ -47,7 +47,7 @@ fn preview(input: &str, interactive: bool, apply: bool) -> (TreeSource<Preview>,
     });
     let mut text = TextContext::new();
     source.set_semantics_enabled(true);
-    source.build_frame(&mut text, 500, 400);
+    source.prepare_layout(&mut text, 500, 400).unwrap();
     (source, text)
 }
 
@@ -102,7 +102,7 @@ fn pointer_semantics_and_keyboard_emit_source_changes_for_nested_tasks() {
     assert!(press(&mut source, "Tab"));
     assert_eq!(source.semantics().focus, Some(first.id));
     assert!(press(&mut source, " "));
-    source.build_frame(&mut text, 500, 400);
+    source.prepare_layout(&mut text, 500, 400).unwrap();
     assert_eq!(
         task(&source, "First").states.checked,
         Some(SemanticToggleState::On)
@@ -110,11 +110,11 @@ fn pointer_semantics_and_keyboard_emit_source_changes_for_nested_tasks() {
     assert_eq!(source.semantics().focus, Some(first.id));
 
     assert!(press(&mut source, "Enter"));
-    source.build_frame(&mut text, 500, 400);
+    source.prepare_layout(&mut text, 500, 400).unwrap();
     assert!(source.handle_semantic_action(SemanticAction::Click { target: nested.id }));
-    source.build_frame(&mut text, 500, 400);
+    source.prepare_layout(&mut text, 500, 400).unwrap();
     click(&mut source, &quoted);
-    source.build_frame(&mut text, 500, 400);
+    source.prepare_layout(&mut text, 500, 400).unwrap();
 
     let events = source
         .view()
@@ -138,7 +138,7 @@ fn task_control_does_not_override_the_source_or_make_read_only_tasks_focusable()
     let (mut source, mut text) = preview(input, true, false);
     let charlie = task(&source, "Charlie");
     click(&mut source, &charlie);
-    source.build_frame(&mut text, 500, 400);
+    source.prepare_layout(&mut text, 500, 400).unwrap();
     let change = source.view().events[0];
     assert_eq!(change.line, 3);
     assert!(change.checked);
@@ -156,7 +156,7 @@ fn task_control_does_not_override_the_source_or_make_read_only_tasks_focusable()
     assert!(!read_only.handle_semantic_action(SemanticAction::Click { target: bravo.id }));
     click(&mut read_only, &bravo);
     press(&mut read_only, "Tab");
-    read_only.build_frame(&mut text, 500, 400);
+    read_only.prepare_layout(&mut text, 500, 400).unwrap();
     assert!(read_only.semantic_snapshot().unwrap().focus.is_none());
     assert_eq!(
         task(&read_only, "Bravo").states.checked,
@@ -176,7 +176,7 @@ fn checked_marker_stays_in_markdown_clipboard_but_out_of_selected_text() {
     let (mut source, mut text) = preview(input, true, true);
     let alpha = task(&source, "Alpha");
     click(&mut source, &alpha);
-    source.build_frame(&mut text, 500, 400);
+    source.prepare_layout(&mut text, 500, 400).unwrap();
     let [left, top, right, bottom] = source
         .semantics()
         .node_by_role(SemanticRole::Label, "Alpha", None)

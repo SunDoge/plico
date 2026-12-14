@@ -1,8 +1,4 @@
 use super::*;
-use std::{
-    hint::black_box,
-    time::{Duration, Instant},
-};
 
 fn windows(bounds: impl IntoIterator<Item = Option<Rect>>) -> GlyphWindows {
     GlyphWindows::from_windows(
@@ -52,31 +48,4 @@ fn bands_preserve_linear_visibility_and_paint_order() {
             assert!(actual.next().is_none(), "{y}");
         }
     }
-}
-
-#[test]
-#[ignore = "release microbenchmark"]
-fn profile_glyph_window_query() {
-    const QUERIES: usize = 512;
-    let windows = windows((0..8192).map(|row| {
-        let y = f64::from(row) * 112.;
-        Some(Rect::new(-3., y, 850., y + 116.))
-    }));
-    let mut destination = Scene::new();
-    let mut samples = [Duration::ZERO; 23];
-    for sample in &mut samples {
-        let start = Instant::now();
-        for i in 0..QUERIES {
-            let y = (i * 13 % 7000) as f64 * 112. + 0.5;
-            windows.append(
-                &mut destination,
-                black_box(Affine::translate((0., -y))),
-                Rect::new(0., 0., 400., 240.),
-            );
-            black_box(&destination);
-        }
-        *sample = start.elapsed();
-    }
-    samples.sort_unstable();
-    println!("{QUERIES} queries, p50 {:?}", samples[11]);
 }

@@ -28,7 +28,7 @@ presentation transform 一起验证。
 cargo test -p plico-tree --test incremental
 cargo test -p plico-renderer
 cargo test -p plico-wgpu
-cargo run -p plico-desktop --example incremental
+cargo run --locked --release -p plico-desktop --example scene_work -- --rows 1000 --unculled
 ```
 
 性能结论必须区分 declaration、backend commit、layout/flatten、Scene 编码、GPU 编码

@@ -32,11 +32,18 @@ impl App {
             .as_ref()
             .and_then(|views| views.cursor())
         {
+            shell.window().set_cursor_visible(true);
             shell.window().set_cursor(Cursor::Icon(cursor));
             return;
         }
-        let cursor = self.custom_resize_direction().map_or_else(
-            || match self.source.pointer_cursor() {
+        let cursor = if let Some(direction) = self.custom_resize_direction() {
+            CursorIcon::from(direction)
+        } else {
+            match self.source.pointer_cursor() {
+                CursorStyle::Hidden => {
+                    shell.window().set_cursor_visible(false);
+                    return;
+                }
                 CursorStyle::Default => CursorIcon::Default,
                 CursorStyle::Pointer => CursorIcon::Pointer,
                 CursorStyle::Text => CursorIcon::Text,
@@ -48,10 +55,10 @@ impl App {
                 CursorStyle::NotAllowed => CursorIcon::NotAllowed,
                 CursorStyle::EwResize => CursorIcon::EwResize,
                 CursorStyle::NsResize => CursorIcon::NsResize,
-            },
-            CursorIcon::from,
-        );
+            }
+        };
         shell.window().set_cursor(Cursor::Icon(cursor));
+        shell.window().set_cursor_visible(true);
     }
     pub(super) fn dispatch_focus_change(&mut self, focused: bool) {
         if !focused {
@@ -151,7 +158,27 @@ impl App {
         }
     }
 
-    pub(super) fn create_surface(&mut self, event_loop: &dyn ActiveEventLoop) -> crate::Result<()> {
+    pub(super) fn ensure_surface(&mut self, event_loop: &dyn ActiveEventLoop) -> Option<WindowId> {
+        if let Some(shell) = &self.state {
+            return Some(shell.window().id());
+        }
+        match self.create_surface(event_loop) {
+            Ok(id) => Some(id),
+            Err(error) => {
+                *self
+                    .startup_error
+                    .lock()
+                    .expect("startup error mutex poisoned") = Some(error);
+                event_loop.exit();
+                None
+            }
+        }
+    }
+
+    pub(super) fn create_surface(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+    ) -> crate::Result<WindowId> {
         let mut shell = Shell::create(event_loop, &self.window_options)?;
         if let Some(wake) = self.wake_callback.clone() {
             shell.observe_native_events(wake);
@@ -163,7 +190,7 @@ impl App {
         self.sync_multi_click_settings();
         self.sync_window_metrics();
         window.request_redraw();
-        Ok(())
+        Ok(window.id())
     }
 
     pub(super) fn set_wake_callback(&mut self, wake: WakeCallback) {
@@ -182,6 +209,10 @@ impl App {
     }
 
     pub(super) fn sync_window_metrics(&mut self) {
+        self.sync_window_metrics_with_occlusion(self.window_metrics.occluded);
+    }
+
+    pub(super) fn sync_window_metrics_with_occlusion(&mut self, occluded: bool) {
         let Some(shell) = self.state.as_ref() else {
             return;
         };
@@ -207,7 +238,7 @@ impl App {
             focused: shell.window().has_focus(),
             outer_x: outer_position.map(|position| position.x),
             outer_y: outer_position.map(|position| position.y),
-            occluded: self.window_metrics.occluded,
+            occluded,
             color_scheme: shell.window().theme().map(|theme| match theme {
                 winit::window::Theme::Light => crate::ColorScheme::Light,
                 winit::window::Theme::Dark => crate::ColorScheme::Dark,

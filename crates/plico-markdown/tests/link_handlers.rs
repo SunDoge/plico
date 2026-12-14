@@ -69,7 +69,7 @@ fn preview(route: bool, intercept: bool) -> (TreeSource<Preview>, TextContext) {
     });
     let mut text = TextContext::new();
     source.set_semantics_enabled(true);
-    source.build_frame(&mut text, 480, 320);
+    source.prepare_layout(&mut text, 480, 320).unwrap();
     (source, text)
 }
 
@@ -93,7 +93,7 @@ fn default_policy_opens_mail_and_only_exposes_supported_links() {
     }
     assert!(link(&mut source, "Section").is_some());
     click(&mut source, "Mail");
-    source.build_frame(&mut text, 480, 320);
+    source.prepare_layout(&mut text, 480, 320).unwrap();
     let request = source
         .take_effect()
         .expect("mail link should reach the host");
@@ -116,15 +116,15 @@ fn routes_relative_destinations_including_table_links_without_host_effects() {
                 .handled
         );
     }
-    source.build_frame(&mut text, 480, 320);
+    source.prepare_layout(&mut text, 480, 320).unwrap();
     assert_eq!(source.view().router.history.current(), Page::Guide);
     click(&mut source, "Query");
-    source.build_frame(&mut text, 480, 320);
+    source.prepare_layout(&mut text, 480, 320).unwrap();
     assert_eq!(source.view().routed, [RELATIVE, "?filter=recent"]);
     assert!(source.take_effect().is_none());
 
     click(&mut source, "Web");
-    source.build_frame(&mut text, 480, 320);
+    source.prepare_layout(&mut text, 480, 320).unwrap();
     assert!(matches!(
         source.take_effect().unwrap().payload,
         EffectPayload::OpenUrl { url } if url == "https://example.org/"
@@ -137,7 +137,7 @@ fn interceptor_receives_every_destination_in_order_and_overrides_defaults() {
     for name in ["File", "Remote", "Mail", "Section", "Guide"] {
         click(&mut source, name);
     }
-    source.build_frame(&mut text, 480, 320);
+    source.prepare_layout(&mut text, 480, 320).unwrap();
     assert_eq!(
         source.view().intercepted,
         [
@@ -154,7 +154,7 @@ fn interceptor_receives_every_destination_in_order_and_overrides_defaults() {
 
     click(&mut source, "File");
     source.update(|view| view.intercept = false);
-    source.build_frame(&mut text, 480, 320);
+    source.prepare_layout(&mut text, 480, 320).unwrap();
     assert!(source.view().routed.is_empty());
     assert!(source.take_effect().is_none());
 }

@@ -29,7 +29,7 @@ pub struct GridWidget {
     flow: GridFlow,
     column_gap: Option<f32>,
     row_gap: Option<f32>,
-    layout: super::flex::TaffyLayout,
+    baselines: [Option<f32>; 2],
     named_areas: Option<GridTemplateAreas<String>>,
     glass: Option<Box<PanelGlass>>,
 }
@@ -49,7 +49,7 @@ impl GridWidget {
 
 impl Widget for GridWidget {
     fn layout_baselines(&self) -> [Option<f32>; 2] {
-        self.layout.baselines
+        self.baselines
     }
 
     fn taffy_style(&self) -> taffy::Style {
@@ -62,7 +62,9 @@ impl Widget for GridWidget {
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let root_style = self.grid_taffy_style();
-        self.layout.run(root_style, cx, constraints)
+        let (size, baselines) = cx.layout_children_with_baselines(root_style, constraints);
+        self.baselines = baselines;
+        size
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -165,7 +167,7 @@ impl WidgetSpec for Grid {
                 flow: self.flow,
                 column_gap: self.column_gap,
                 row_gap: self.row_gap,
-                layout: Default::default(),
+                baselines: [None; 2],
             },
             Response {
                 enabled,

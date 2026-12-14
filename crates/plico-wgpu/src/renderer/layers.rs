@@ -429,11 +429,7 @@ impl Renderer {
                 ..self.target.as_ref().unwrap().texture.as_image_copy()
             },
             output.texture.as_image_copy(),
-            wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
+            crate::texture::extent_2d([size[0], size[1]]),
         );
 
         Ok(output)

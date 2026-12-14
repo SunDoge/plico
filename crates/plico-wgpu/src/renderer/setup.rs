@@ -182,8 +182,6 @@ impl Renderer {
             class_pipelines_pending: false,
             force_general: false,
             #[cfg(test)]
-            profile_no_batch_cull: false,
-            #[cfg(test)]
             profile_no_clip_skip: false,
             source: DEFAULT_MATERIAL.into(),
             target: None,
@@ -219,7 +217,6 @@ impl Renderer {
                 tracker
             },
             scene_background: None,
-            scroll_reuse: Default::default(),
             path_masks: None,
             svgs: Default::default(),
             paths: Default::default(),

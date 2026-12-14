@@ -162,14 +162,14 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 | Switch / Checkbox / 三态 Checkbox | `switch` / `checkbox` / `checkbox_state`，以及各自的 `_base` | Base 只声明交互与语义，自定义内容读取同一帧处理完输入后的状态。 |
 | Moving text | `translate(x, y)` | 相对布局位置做渲染位移，保留文字的栅格相位。手动采样和框架转场使用同一接口。静止位置由布局声明。 |
 | Moving boxes | 布局像素对齐 / 渲染位移 | 参考 MyGO `74c3f26d` 的 `ui/paint.go`，盒子、边框和阴影在布局坐标中对齐，再应用小数位移。 |
-| Text input / Text area | `text_input`、`text_input_string`、`text_input_base`、`text_area`、`text_area_base` | 原生编辑、IME、选择。文本区按行测高并可绑定 `ScrollState`。 |
-| Text input client | `Layout::text_input_client` / `TextInputClient` | 应用持有文档、选区和绘制。桌面运行时桥接文本提交、预编辑、粘贴及周围文本删除，焦点切换清除旧预编辑。 |
+| Text input / Text area | `text_input`、`text_area` | 原生编辑、IME、选择。文本区支持多行编辑和内部滚动。 |
+| Hosted text input | `hosted` / `plico_renderer::Widget` | 编辑器持有文档、选区和绘制，Tree 通过宿主控件桥接文本提交、预编辑和范围查询。 |
 | Table / Grid view / List | `table_header` / `table_row` / `virtual_list` / `variable_virtual_list` | 固定表头；固定/可变行、稀疏测量、业务锚点、FollowEnd 和可打断的行位移动画 |
 | Image / Icon / SVG | `image` / `svg` / `icon` | 位图与 SVG 共用五种适配模式、对象位置和圆角裁切。未指定尺寸时按图片固有尺寸参与布局，换图后重新测量；图标按继承字号等比测量，以文字前景色绘制 SVG 透明度蒙版。可命名或作为装饰，可绕中心旋转，旋转不改变布局。位图可显示 GIF 首帧和 BMP。三者均支持逐实例切换灰度，保留透明度并复用原纹理。 |
 | Shader | `shader` | WGSL surface |
 | Inspector | `widgets::inspector` | 可选的右侧元素树，支持展开、选择、检查文本、标签和阅读方向。展开的分支显示可点击的闭合标签，折叠时显示省略号；行内预览截断长属性和多行文本。元素树采用 20 逻辑像素行高、每级 14 像素缩进及明暗两套语法配色，等宽字号取 12（MyGO 为 11.5）。选中元素的路径横向滚动，可点击同名的任一祖先，树会展开并定位到对应节点。在面板内按 Ctrl+F（macOS 为 Cmd+F）或点 Find elements，按标签、文本、名称和键搜索折叠节点。Enter 与 Shift+Enter 循环选择并展开结果。在树内按 Ctrl+C（macOS 为 Cmd+C）或右键选择 Copy element，可复制包含折叠后代和完整文本的子树。Computed 页用实际排版结果展示盒模型、尺寸和计算值，右键 Copy computed 可导出 CSS。属性面板按 Element、State、Accessibility 分组显示声明和交互状态，右键 Copy properties 可复制这些行。内容变更时树同步更新。Gallery 以 `cargo run -p gallery --bin gallery --features inspector` 启动后按 F12 开关。有至少两个可见常规流子项的 flex 容器带有可切换的 flex 标记，点击后在页面上以斜线标出空隙，虚线标出内容边界。grid 标记按实际排版结果叠加行列边界、编号和间隙，空轨道和跨列内容同样可检查。指向元素树行或面包屑时，内容区以四色区分外边距、边框、内边距和内容，并显示元素信息；树持有焦点时会回到选中项。在任一标签页点击工具栏的 Pick element 可切回 Elements 并启动拾取。点击该按钮或按 Ctrl+Shift+C（macOS 为 Cmd+Shift+C）可在页面上预览并选中指针下最深的元素，元素树自动展开；拾取点击不会激活业务控件，Escape 取消拾取。默认打开 Styles 页，可查看和复制当前元素的尺寸、间距、边框、底色和溢出等规则，保留百分比和 auto 单位。Styles 和 Copy styles 按最近的声明来源列出字体族、字号、字重和前景色；子元素显式设置相同值也会遮蔽祖先规则。旧快照缺少声明来源时按父子值差异推断。Performance 页按最近 120 个宿主帧显示 CPU 构建、布局与绘制耗时，柱图从左到右排列。桌面宿主提供显示器刷新率时标出每帧预算。Issues 页保留最近 50 个不同的声明错误，按最新顺序显示，重新打开面板仍可查看。重复键错误仍会拒绝当前帧。工具栏的 RTL 按钮可翻转被检查内容的阅读方向，桌面检查器保持靠右。可拖动分隔线调整宽度，面板至少保留 260 像素，内容区至少保留 160 像素。窗口窄于 520 像素时桌面两栏等宽，iOS 和 Android 则将面板停靠在底部，占高度的 55%。交互式样式编辑仍待对齐。 |
 | Spacer / Divider | `spacer` / `divider` | 弹性空白平分主轴余量。分隔线沿交叉轴拉伸，主轴占 1 DIP，支持反向排列。 |
-| Layout / Grid / Scroll | `row` / `column` / `grid` / `scroll` / `scroll_horizontal` / `scroll_both` | 容器和虚拟列表可绑定 `ScrollState`。`scroll_into_view_with` 支持在嵌套容器中按轴对齐和动画定位，RTL 内联轴从右起算。 |
+| Layout / Grid / Scroll | `row` / `column` / `grid` / `scroll` | 用 `axis` 或 `both_axes` 选择滚动轴。通过 `scroll().scroll_to(offset)` 请求偏移，或用 `reveal_item`、`reveal_range` 显示内容。通过 `show_with_offset` 读取实际滚动位置。 |
 
 Split、SplitButton、GridView、Table、Outline 和 OutlineTable 默认继承父容器的阅读方向。切换父容器方向后，分隔条移动、网格选项位置和树节点展开按键随之更新。各控件仍可用 `.direction(...)` 覆盖父容器设置。
 
@@ -287,15 +287,10 @@ revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
 
 同一文本框内点击会先在原选区确认预编辑，再移动光标。Linux X11 已用 Fcitx5 拼音验证：输入 `nihao` 后点击开头并键入 `X`，结果为 `X你好`。[桌面复验步骤](testing.md#linux-xim-pointer-placement)
 
-[运行时测试](../crates/plico-runtime/tests/text_input_bases.rs)覆盖折行、长文滚动、
-预编辑、只读语义和无外观编辑控件。[编辑规则测试](../crates/plico-runtime/tests/text_input_edit_policy.rs)
-覆盖共享缓冲区、UTF-16、两个粘贴入口、撤销和无障碍文本替换。普通输入框的整值及选区替换
-沿用编辑规则，自管编辑器可通过 `TextInputClient` 提供公开的文本值和替换动作。
-普通输入框会发布逻辑文本范围，并接收有方向的选区设置。自管编辑器可通过
-`TextInputClient` 提供文档版本并接收 UTF-16 选区。范围动作核对所属控件和文档版本，
-密码输入保持无范围投影。普通输入框使用绘制时的软折行与可见字符位置提供点位查询，
-长文档保留完整的逻辑文本，只为可见段落发布字符几何。自管编辑器可提供元素坐标下的可见字符框，
-以 UTF-16 标出字符起点，独立于文档内容更新滚动、软折行和双向文本几何。
+[Tree 输入测试](../crates/plico-tree/tests/text_editing.rs)覆盖编辑和无障碍文本替换，
+[富文本编辑器测试](../crates/plico-editor/tests/richtext_view.rs)覆盖宿主编辑器的文本输入。
+普通输入框会发布逻辑文本范围，并接收有方向的选区设置。密码输入保持无范围投影。
+宿主编辑器可通过 renderer widget 契约提供 UTF-16 文档范围、选区和可见字符位置。
 
 ## 树控件基础
 

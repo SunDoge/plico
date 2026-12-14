@@ -1,9 +1,6 @@
-#[path = "support/target_fixture.rs"]
-mod target_fixture;
-use target_fixture::color_target;
+use crate::target_fixture::color_target;
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
@@ -23,81 +20,18 @@ fn photo() -> ImageData {
 }
 
 #[test]
-#[ignore = "manual image upload and GPU completion benchmark"]
-fn profile_magnified_image_upload() {
-    profile_magnified_upload([0., 0., 1., 1.]);
+#[ignore = "requires a working wgpu adapter"]
+fn fresh_texture_bindings_after_cache_trim() {
+    assert_cold_bindings(false);
 }
 
 #[test]
-#[ignore = "manual cropped image upload and GPU completion benchmark"]
-fn profile_magnified_cropped_image_upload() {
-    profile_magnified_upload([0.25, 0.125, 0.5, 0.75]);
+#[ignore = "requires a working wgpu adapter"]
+fn binding_pressure_keeps_large_textures_resident() {
+    assert_cold_bindings(true);
 }
 
-fn profile_target(device: &wgpu::Device, size: [u32; 2]) -> wgpu::TextureView {
-    let target = color_target(
-        device,
-        "image mip demand benchmark",
-        size,
-        wgpu::TextureFormat::Rgba8Unorm,
-    );
-    target.create_view(&Default::default())
-}
-
-fn profile_magnified_upload(uv: [f32; 4]) {
-    let size = [1024, 1024];
-    let format = wgpu::TextureFormat::Rgba8Unorm;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let gpu = renderer.external_gpu_context();
-    let target = profile_target(&gpu.device, size);
-    let image = photo();
-    let mut submit = Vec::new();
-    let mut complete = Vec::new();
-    let mut buffers = 0;
-    for frame in 0..51 {
-        let mut source = image.clone();
-        source.data = Blob::new(Arc::new(image.data.data().to_vec()));
-        let mut draw = ImageQuad::new(Quad::new([0., 0., 1024., 1024.], [1.; 4]), source);
-        draw.uv = uv;
-        let start = Instant::now();
-        renderer
-            .render_to_view(&[Draw::Image(&draw)], size, [0.; 4], 0., &target, format)
-            .unwrap();
-        let submitted = start.elapsed();
-        gpu.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
-        let finished = start.elapsed();
-        if frame >= 10 {
-            submit.push(submitted);
-            complete.push(finished);
-            buffers = renderer.frame_budget().command_buffers;
-        }
-    }
-    submit.sort_unstable();
-    complete.sort_unstable();
-    eprintln!(
-        "adapter={}, buffers={buffers}, n={}, p50 submit={:.3?}, complete={:.3?}",
-        renderer.adapter_info().name,
-        submit.len(),
-        submit[submit.len() / 2],
-        complete[complete.len() / 2]
-    );
-}
-
-#[test]
-#[ignore = "manual cold texture binding benchmark on a wgpu adapter"]
-fn profile_cold_image_bindings() {
-    profile_cold_bindings(false);
-}
-
-#[test]
-#[ignore = "manual texture cache pressure benchmark on a wgpu adapter"]
-fn profile_cold_image_bindings_at_capacity() {
-    profile_cold_bindings(true);
-}
-
-fn profile_images(count: usize, width: u32, height: u32) -> Vec<ImageQuad> {
+fn binding_images(count: usize, width: u32, height: u32) -> Vec<ImageQuad> {
     (0..count)
         .map(|index| {
             let step_y = if width > 256 { 48 } else { 64 };
@@ -132,22 +66,24 @@ fn profile_images(count: usize, width: u32, height: u32) -> Vec<ImageQuad> {
         .collect()
 }
 
-fn profile_cold_bindings(at_capacity: bool) {
+fn assert_cold_bindings(at_capacity: bool) {
     let size = [1024, 768];
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let gpu = renderer.external_gpu_context();
-    let target = profile_target(&gpu.device, size);
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let target = color_target(&gpu.device, "image binding test target", size, format)
+        .create_view(&Default::default());
     let count = if at_capacity { 96 } else { 192 };
-    let first = profile_images(count, 48, 48);
+    let first = binding_images(count, 48, 48);
     let second = if at_capacity {
-        profile_images(count, 49, 48)
+        binding_images(count, 49, 48)
     } else {
         Vec::new()
     };
     let first: Vec<_> = first.iter().map(Draw::Image).collect();
     let second: Vec<_> = second.iter().map(Draw::Image).collect();
     let large = if at_capacity {
-        profile_images(200, 512, 257)
+        binding_images(200, 512, 257)
     } else {
         Vec::new()
     };
@@ -163,8 +99,7 @@ fn profile_cold_bindings(at_capacity: bool) {
             )
             .unwrap();
     }
-    let mut samples = Vec::new();
-    for index in 0..80 {
+    for index in 0..2 {
         if !at_capacity {
             renderer.trim_image_cache();
         }
@@ -194,18 +129,7 @@ fn profile_cold_bindings(at_capacity: bool) {
             let width = if index % 2 == 0 { 48 } else { 49 };
             assert_eq!(bytes, 200 * 512 * 257 * 4 + 56 * width * 48 * 4);
         }
-        if index >= 10 {
-            samples.push(renderer.frame_budget().prepare_ms);
-        }
     }
-    samples.sort_by(f64::total_cmp);
-    eprintln!(
-        "adapter={}, bindings={}, prepare_ms p50={:.3} p95={:.3}",
-        renderer.adapter_info().name,
-        count,
-        samples[samples.len() / 2],
-        samples[samples.len() * 95 / 100],
-    );
 }
 
 #[test]

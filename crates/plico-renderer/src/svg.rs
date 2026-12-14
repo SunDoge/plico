@@ -19,8 +19,6 @@ pub use usvg;
 /// every frame.
 #[derive(Clone)]
 pub struct SvgImage {
-    pub(crate) placement: plico::ImagePlacement,
-    pub(crate) blend: Option<std::sync::Arc<crate::style::PictureBlend>>,
     document: SvgDocument,
     size: [f32; 2],
 }
@@ -29,8 +27,6 @@ impl SvgImage {
     fn from_tree(tree: usvg::Tree) -> Self {
         let size = tree.size();
         Self {
-            placement: Default::default(),
-            blend: None,
             document: SvgDocument(Arc::new(tree)),
             size: [size.width(), size.height()],
         }

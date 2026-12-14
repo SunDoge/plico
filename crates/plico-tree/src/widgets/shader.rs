@@ -272,10 +272,7 @@ impl WidgetSpec for Shader<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         if !same_program(widget.asset, self.asset) {
             widget.program = validate(self.asset);
         }

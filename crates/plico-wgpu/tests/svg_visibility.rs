@@ -1,5 +1,4 @@
-#[path = "support/replay_profile.rs"]
-mod replay_profile;
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
@@ -8,7 +7,6 @@ use plico_wgpu::{
     Draw, Renderer,
     image::{ImageQuad, ImageTint},
 };
-use std::time::Instant;
 
 fn icon() -> SvgDocument {
     SvgImage::parse(
@@ -28,8 +26,7 @@ fn offscreen_svg_skips_raster_and_reappears_during_scroll() {
     let first = icon();
     let rotated = icon();
     let distant = icon();
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut partial, mut reference) = renderer_pair();
     for (scroll, expected_cache_entries) in [(0., 2), (40., 2), (112., 3), (0., 3)] {
         let mut content = Scene::new();
         content.draw_svg(first.clone(), Affine::translate((8. - scroll, 8.)));
@@ -44,12 +41,8 @@ fn offscreen_svg_skips_raster_and_reappears_during_scroll() {
         scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 32., 36.));
         scene.append_cached_scene(content.clone(), Affine::IDENTITY);
         scene.pop_layer();
-        let actual = partial
-            .render_scene(&scene, [160, 36], [0.; 4], true)
-            .unwrap();
-        let mut expected = reference
-            .render_scene(&content, [160, 36], [0.; 4], false)
-            .unwrap();
+        let actual = render_incremental(&mut partial, &scene, [160, 36]);
+        let mut expected = render_full(&mut reference, &content, [160, 36]);
         for row in expected.as_chunks_mut::<{ 160 * 4 }>().0 {
             row[32 * 4..].fill(0);
         }
@@ -95,7 +88,7 @@ fn tinted_svgs_share_coverage_atlas_without_changing_pixels() {
             rgba_scene.draw_filtered_picture(source.clone(), transform, None, false);
             scene.draw_filtered_picture(source, transform, Some(tint), i % 3 == 0);
         }
-        let actual = packed.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let actual = render_full(&mut packed, &scene, size);
         let prepared = reference.prepare_scene(&rgba_scene, size).unwrap();
         let standalone_images: Vec<_> = prepared
             .draw_iter()
@@ -172,11 +165,9 @@ fn rotating_svg_reuses_vacant_coverage_without_reuploading_static_icons() {
             false,
         );
         let before = renderer.image_upload_bytes();
-        let actual = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let actual = render_full(&mut renderer, &scene, size);
         reference.trim_image_cache();
-        let expected = reference
-            .render_scene(&scene, size, [0.; 4], false)
-            .unwrap();
+        let expected = render_full(&mut reference, &scene, size);
         assert_eq!(actual, expected, "frame {i}");
         assert_eq!(renderer.image_cache_stats().0, 1);
         if i > 0 {
@@ -217,85 +208,14 @@ fn coverage_atlas_reclaims_space_after_size_changes() {
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
-    renderer
-        .render_scene(&initial, size, [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &initial, size);
     assert_eq!(renderer.batch_stats().draw_calls, 1);
-    let expected = reference
-        .render_scene(&stabilized, size, [0.; 4], false)
-        .unwrap();
+    let expected = render_full(&mut reference, &stabilized, size);
     for draws in [2, 1, 1] {
-        let actual = renderer
-            .render_scene(&stabilized, size, [0.; 4], false)
-            .unwrap();
+        let actual = render_full(&mut renderer, &stabilized, size);
         assert_eq!(actual, expected);
         assert_eq!(renderer.batch_stats().draw_calls, draws);
     }
-}
-
-#[test]
-#[ignore = "manual cold SVG preparation benchmark; requires a working wgpu adapter"]
-fn profile_cold_svg_list_clip() {
-    let icons: Vec<_> = (0..96).map(|_| icon()).collect();
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut samples = [Vec::new(), Vec::new()];
-    for round in 0..40 {
-        for step in 0..2 {
-            let mode = (round % 2) ^ step;
-            renderer.trim_raster_cache();
-            let mut scene = Scene::new();
-            let bottom = [4096., 180.][mode];
-            scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 64., bottom));
-            for (i, icon) in icons.iter().enumerate() {
-                scene.draw_svg(
-                    icon.clone(),
-                    Affine::translate((4., i as f64 * 40.)) * Affine::scale(2.),
-                );
-            }
-            scene.pop_layer();
-            let start = Instant::now();
-            std::hint::black_box(renderer.prepare_scene(&scene, [64, 4096]).unwrap());
-            samples[mode].push(start.elapsed());
-            let entries = renderer.raster_cache_stats()[1].0;
-            assert_eq!(entries, [96, 5][mode]);
-        }
-    }
-    samples
-        .iter_mut()
-        .for_each(|samples| samples.sort_unstable());
-    eprintln!(
-        "96 SVGs, full clip p50 {:.3?}; five visible, scroll clip p50 {:.3?}",
-        samples[0][20], samples[1][20],
-    );
-}
-
-#[test]
-#[ignore = "manual cold SVG preparation benchmark; requires a working wgpu adapter"]
-fn profile_tinted_svg_rotation() {
-    let icons: Vec<_> = (0..64).map(|_| icon()).collect();
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut times = Vec::new();
-    for frame in 0..60 {
-        let mut scene = Scene::new();
-        for (i, doc) in icons.iter().enumerate() {
-            scene.draw_filtered_picture(
-                PictureSource::RotatedSvg(doc.clone(), frame * 83),
-                Affine::translate(((i % 8 * 32 + 8) as f64, (i / 8 * 32 + 8) as f64)),
-                Some(Color::from_rgb8(112, 197, 230)),
-                false,
-            );
-        }
-        let start = Instant::now();
-        std::hint::black_box(renderer.prepare_scene(&scene, [272; 2]).unwrap());
-        times.push(start.elapsed());
-    }
-    times.sort_unstable();
-    eprintln!(
-        "64 rotating SVGs: prepare p50={:.3?} p95={:.3?}, CPU raster cache {:?}",
-        times[30],
-        times[57],
-        renderer.raster_cache_stats()[1],
-    );
 }
 
 fn svg_grid(columns: u32, rows: u32, clipped: bool) -> Scene {
@@ -375,10 +295,8 @@ fn unchanged_svg_grid_replays_with_its_clip_and_preserves_damage_pixels() {
         {
             let scene = grid_frame(&grid, x, y);
             let before = kept.scene_prepare_stats().0;
-            let actual = kept.render_scene(&scene, size, [0.; 4], true).unwrap();
-            let expected = full
-                .render_scene(&scene.flattened(), size, [0.; 4], false)
-                .unwrap();
+            let actual = render_incremental(&mut kept, &scene, size);
+            let expected = render_full(&mut full, &scene.flattened(), size);
             assert_eq!(actual, expected, "clipped={clipped}, frame={i}");
             let rebuild = matches!(i, 0 | 3);
             assert_eq!(
@@ -391,21 +309,4 @@ fn unchanged_svg_grid_replays_with_its_clip_and_preserves_damage_pixels() {
             }
         }
     }
-}
-
-#[test]
-#[ignore = "manual GPU SVG snapshot submission benchmark; not a CI threshold"]
-fn profile_retained_svg_submission() {
-    let size = [1280, 800];
-    let grid = svg_grid(52, 30, true);
-    let retained: Vec<_> = (0..48)
-        .map(|i| {
-            grid_frame(
-                &grid,
-                12. + f64::from(i) * 23.,
-                15. + f64::from(i % 11) * 61.,
-            )
-        })
-        .collect();
-    replay_profile::profile_submission(&retained, size);
 }

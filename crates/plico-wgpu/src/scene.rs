@@ -1,6 +1,5 @@
 //! Supported shared paint replay. Unsupported operations are errors, never omissions.
 use crate::renderer::backdrop::BackdropSampling;
-use crate::renderer::scroll_reuse::{ScrollFrame, ScrollShift};
 use crate::{Draw, Error, Quad, QuadGeometry, Renderer, Result};
 use kurbo::{Affine, Rect, Shape};
 use peniko::Brush;
@@ -2936,8 +2935,6 @@ pub(crate) struct SceneFramePlan {
     size: [u32; 2],
     background: [f32; 4],
     regions: Option<Vec<[u32; 4]>>,
-    scroll_frame: Option<ScrollFrame>,
-    shift: Option<ScrollShift>,
 }
 impl SceneFramePlan {
     pub(crate) fn unchanged(&self) -> bool {
@@ -3146,57 +3143,12 @@ impl Renderer {
             size,
             background,
         } = frame;
-        let mut regions = self.scene_regions(&prepared, size, background, damage);
-        let scroll_frame = if damage && self.scroll_reuse.enabled {
-            // The damage bounds index the prepared stream. Raw command
-            // indices match it only when no fragments needed projection.
-            let direct_bounds = (prepared.source.commands.len() == prepared.flattened.len()
-                && !prepared
-                    .source
-                    .commands
-                    .iter()
-                    .any(|command| matches!(command, PaintCommand::Fragment { .. })))
-            .then_some(&self.scene_damage);
-            let submitted = self.scroll_reuse.submitted.as_ref();
-            let direct =
-                || ScrollFrame::new(&prepared.source, size, background, direct_bounds, submitted);
-            if prepared.source.scroll_paint().is_some() {
-                direct()
-            } else {
-                ScrollFrame::from_nested_scroll(
-                    &prepared.source,
-                    &prepared.flattened,
-                    size,
-                    background,
-                    &self.scene_damage,
-                    submitted,
-                )
-                .or_else(direct)
-            }
-        } else {
-            None
-        };
-        let shift = scroll_frame
-            .as_ref()
-            .and_then(|frame| {
-                self.scroll_reuse
-                    .submitted
-                    .as_ref()
-                    .and_then(|previous| frame.shift_from(previous))
-            })
-            .filter(|_| {
-                self.can_copy_scroll_target(size) && regions.as_ref().is_none_or(|r| !r.is_empty())
-            });
-        if let Some(shift) = shift {
-            regions = Some(shift.repaint_regions());
-        }
+        let regions = self.scene_regions(&prepared, size, background, damage);
         SceneFramePlan {
             prepared,
             size,
             background,
             regions,
-            scroll_frame,
-            shift,
         }
     }
     /// Encode before acquiring a scarce swapchain drawable. The encoder keeps
@@ -3205,17 +3157,14 @@ impl Renderer {
         &mut self,
         plan: SceneFramePlan,
     ) -> Result<wgpu::CommandEncoder> {
-        let result = self.encode_frame_with_shift(
+        let result = self.encode_prepared_regions(
             DrawSource::Prepared(&plan.prepared),
             plan.size,
             plan.background,
             0.,
             plan.regions.as_deref(),
-            plan.shift,
         );
-        if result.is_ok() {
-            self.scroll_reuse.pending = plan.scroll_frame;
-        } else {
+        if result.is_err() {
             self.invalidate_scene_damage();
         }
         result
@@ -3237,7 +3186,6 @@ impl Renderer {
     /// Forget retained presentation after target loss, external replacement or resource changes.
     pub fn invalidate_scene_damage(&mut self) {
         self.scene_damage.invalidate();
-        self.scroll_reuse.invalidate();
     }
     pub fn scene_damage_coverage(&self, size: [u32; 2]) -> f64 {
         self.scene_damage.damage_rects().coverage(size[0], size[1])
@@ -3260,32 +3208,6 @@ impl Renderer {
             self.invalidate_scene_damage();
         }
         result
-    }
-}
-
-// Exercise the production planner/encoder without submitting yet, so a manual
-// test can bracket the entire GPU command buffer with timestamp queries.
-#[cfg(all(test, target_os = "linux", feature = "system-text"))]
-impl Renderer {
-    pub(crate) fn encode_scene_for_profile(
-        &mut self,
-        scene: &Scene,
-        size: [u32; 2],
-        damage: bool,
-    ) -> Result<Option<wgpu::CommandEncoder>> {
-        let plan = self.plan_scene_frame(scene, size, [1.; 4], damage)?;
-        if plan.unchanged() {
-            return Ok(None);
-        }
-        self.encode_frame_with_shift(
-            DrawSource::Prepared(&plan.prepared),
-            plan.size,
-            plan.background,
-            0.,
-            plan.regions.as_deref(),
-            None,
-        )
-        .map(Some)
     }
 }
 
@@ -3357,16 +3279,15 @@ mod storage_profile {
     }
 
     #[test]
-    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
-    fn profile_retained_backdrop_planning() {
+    #[ignore = "requires a working wgpu adapter"]
+    fn retained_backdrop_plan_skips_unchanged_frames() {
         use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext};
-        use std::time::Instant;
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let size = [512, 384];
         let mut scene = Scene::new();
-        for i in 0..32_768 {
-            let x = f64::from(i % 256);
-            let y = f64::from(i / 256);
+        for i in 0..256 {
+            let x = f64::from(i % 32);
+            let y = f64::from(i / 32);
             scene.fill(
                 peniko::Fill::NonZero,
                 Affine::IDENTITY,
@@ -3385,142 +3306,27 @@ mod storage_profile {
         paint.draw_shader_effect(ShaderEffectId::new(), source, 0., [].into());
         scene.append_scene(paint.finish(), Affine::translate((384., 280.)));
         let prepared = renderer.prepare_scene(&scene, size).unwrap();
-        assert_eq!(prepared.flattened.len(), 32_769);
+        assert_eq!(prepared.flattened.len(), 257);
         assert!(
             renderer
                 .scene_regions(&prepared, size, [1.; 4], true)
                 .is_none()
         );
-        let mut times = Vec::new();
-        for frame in 0..144 {
-            let start = Instant::now();
-            let regions = renderer
+        assert!(
+            renderer
                 .scene_regions(&prepared, size, [1.; 4], true)
-                .unwrap();
-            let elapsed = start.elapsed();
-            assert!(regions.is_empty());
-            if frame >= 24 {
-                times.push(elapsed);
-            }
-        }
-        times.sort_unstable();
-        eprintln!(
-            "32768 fills + backdrop: plan p50={:?}, p95={:?}",
-            times[60], times[114]
+                .unwrap()
+                .is_empty()
         );
-        let mut old_path = Vec::new();
-        let mut fast_path = Vec::new();
-        for frame in 0..144 {
-            for fast in [frame % 2 == 0, frame % 2 != 0] {
-                let frame_state = PreparedFrame {
-                    prepared: prepared.clone(),
-                    size,
-                    background: [1.; 4],
-                };
-                let start = Instant::now();
-                if fast {
-                    assert!(renderer.skip_unchanged_prepared_frame(&frame_state, true));
-                } else {
-                    assert!(renderer.prepared_frame_unchanged(&frame_state, true));
-                    assert!(renderer.plan_prepared_frame(frame_state, true).unchanged());
-                }
-                let elapsed = start.elapsed();
-                if frame >= 24 {
-                    let series = if fast { &mut fast_path } else { &mut old_path };
-                    series.push(elapsed);
-                }
-                assert_eq!(renderer.scene_damage_coverage(size), 0.);
-            }
-        }
-        old_path.sort_unstable();
-        fast_path.sort_unstable();
-        eprintln!(
-            "window unchanged check + plan p50={:?}, fast p50={:?}",
-            old_path[60], fast_path[60],
-        );
-    }
-
-    #[test]
-    #[ignore = "manual CPU storage/materialization experiment"]
-    fn prepared_scene_storage_and_materialization() {
-        use std::{hint::black_box, mem::size_of, sync::Arc, time::Instant};
-        let image = peniko::ImageData {
-            data: peniko::Blob::new(Arc::new(vec![255; 4])),
-            format: peniko::ImageFormat::Rgba8,
-            alpha_type: peniko::ImageAlphaType::AlphaPremultiplied,
-            width: 1,
-            height: 1,
+        let frame = PreparedFrame {
+            prepared,
+            size,
+            background: [1.; 4],
         };
-        let mut draws = Vec::new();
-        let mut payloads = Payloads::default();
-        for i in 0..10_000 {
-            let quad = Quad::new([(i % 100) as f32, (i / 100) as f32, 1., 1.], [1.; 4]);
-            if i % 10 == 0 {
-                draws.push(image_draw(
-                    &mut payloads,
-                    crate::image::ImageQuad::new(quad, image.clone()),
-                ));
-            } else {
-                draws.push(PreparedDraw::Quad(payloads.quads.push(quad)));
-            }
-        }
-        let prepared = PreparedScene {
-            key: Default::default(),
-            isolated_snapshot: false,
-            draws,
-            damage_blocks: OnceCell::new(),
-            damage_visited: std::cell::Cell::new(false),
-            image_sources: OnceCell::new(),
-            image_sources_visited: std::cell::Cell::new(false),
-            image_source_snapshot: OnceCell::new(),
-            has_image_sources: false,
-            payloads,
-            layer_indices: Vec::new(),
-            has_effects: false,
-            reusable_raster: true,
-            content_bounds: OnceCell::new(),
-            replay_runs: Vec::new(),
-            gpu_path_gradients: Vec::new(),
-            source: Scene::new(),
-            flattened: PreparedCommands::default(),
-            reused_fills: None,
-            ink: Vec::new(),
-            backdrop_groups: Vec::new(),
-            backdrop_shaders: Vec::new(),
-            has_external_surface: OnceCell::new(),
-            backdrop_bounds: None,
-            backdrop_size: [0; 2],
-            #[cfg(all(target_os = "linux", feature = "system-text"))]
-            paragraph_generation: None,
-        };
-        eprintln!(
-            "prepared layout: order={} quad={} image={} layer={} effect={}",
-            size_of::<PreparedDraw>(),
-            size_of::<Quad>(),
-            size_of::<crate::image::ImageQuad>(),
-            size_of::<PreparedLayer>(),
-            size_of::<(plico_renderer::ShaderEffect, Quad)>()
-        );
-        eprintln!(
-            "prepared payload capacity bytes={}",
-            prepared.storage_stats().order_bytes + prepared.storage_stats().payload_bytes
-        );
-        for _ in 0..32 {
-            black_box(prepared.draws());
-        }
-        let mut samples = Vec::new();
-        for _ in 0..32 {
-            let start = Instant::now();
-            for _ in 0..32 {
-                black_box(prepared.draws());
-            }
-            samples.push(start.elapsed().as_secs_f64() * 1e6 / 32.);
-        }
-        samples.sort_by(f64::total_cmp);
-        eprintln!(
-            "10000-draw materialization us p50={:.3} p95={:.3}",
-            samples[16], samples[30]
-        );
+        assert!(renderer.prepared_frame_unchanged(&frame, true));
+        assert!(renderer.skip_unchanged_prepared_frame(&frame, true));
+        assert!(renderer.plan_prepared_frame(frame, true).unchanged());
+        assert_eq!(renderer.scene_damage_coverage(size), 0.);
     }
 
     #[test]
@@ -3679,5 +3485,5 @@ mod storage_profile {
 }
 
 #[cfg(test)]
-#[path = "scroll_reuse_tests.rs"]
-pub(crate) mod scroll_reuse_tests;
+#[path = "scroll_damage_tests.rs"]
+pub(crate) mod scroll_damage_tests;

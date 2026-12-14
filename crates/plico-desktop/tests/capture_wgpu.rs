@@ -1,6 +1,6 @@
 #![cfg(all(feature = "wgpu", target_os = "linux"))]
 use plico_desktop::{CaptureOptions, CaptureSession, PreviewScenario, capture};
-use plico_renderer::{FrameSource, TextContext, layout::PlacedNode};
+use plico_renderer::{FrameSource, TextContext};
 use plico_tree::prelude::{TreeSource, TreeView, Ui, button, column, hosted, text};
 use std::{
     cell::{Cell, RefCell},
@@ -57,15 +57,12 @@ fn wgpu_preview_replays_seeded_actions_and_virtual_clock_repeatably() {
 }
 struct Empty;
 impl FrameSource for Empty {
-    fn build_frame(&mut self, _: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
-        Vec::new()
-    }
     // This fixture tests the renderer clear itself; the default FrameSource
     // painter also emits a background rectangle, so intentionally emit no scene.
     fn paint_scene(
         &mut self,
         _: &mut plico_renderer::Scene,
-        _: &[PlacedNode],
+
         _: &mut TextContext,
         _: (u32, u32),
         _: f64,
@@ -288,15 +285,29 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
         }
     }
 
-    fn scroll_offsets(scene: &Scene, offsets: &mut Vec<f64>) {
-        if let Some(scroll) = scene.scroll_paint() {
-            offsets.push(scroll.offset[1]);
-        }
-        for command in &scene.commands {
-            if let PaintCommand::Fragment { scene, .. } = command {
-                scroll_offsets(scene, offsets);
-            }
-        }
+    fn stripe_y(scene: &Scene, red: u8) -> f64 {
+        let color = peniko::Color::from_rgb8(red, 0xac, 0x9c);
+        scene
+            .flattened()
+            .commands
+            .iter()
+            .find_map(|command| {
+                let PaintCommand::Fill {
+                    brush: peniko::Brush::Solid(brush),
+                    shape,
+                    transform,
+                    ..
+                } = command
+                else {
+                    return None;
+                };
+                (*brush == color).then(|| {
+                    transform
+                        .transform_rect_bbox(kurbo::Shape::bounding_box(shape))
+                        .y0
+                })
+            })
+            .unwrap()
     }
 
     let size = (216, 160);
@@ -325,6 +336,7 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
         assert!(retained_source.tree.last_paint_runs() < nodes);
 
         retained_source.update(|view| view.selected = selected);
+        let before = [stripe_y(&retained, 0x29), stripe_y(&retained, 0x41)];
         scroll_pair(&mut retained_source, delta);
         retained_source
             .render_frame(&mut retained, &mut text, size, scale)
@@ -332,15 +344,17 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
         assert_eq!(retained_source.tree.last_layout_runs(), 0);
         assert!(retained_source.tree.last_paint_runs() < nodes);
 
-        let mut retained_offsets = Vec::new();
-        scroll_offsets(&retained, &mut retained_offsets);
-        assert_eq!(retained_offsets, vec![if index == 0 { -4. } else { 0. }; 2]);
+        for (red, y) in [0x29, 0x41].into_iter().zip(before) {
+            assert_eq!(stripe_y(&retained, red) - y, -delta * scale);
+        }
 
         // Paint a separate retained tree from scratch with the same state and
         // scroll inputs so the reference cannot reuse the updated fragments.
         let mut reference = source(selected, color);
         let mut reference_text = TextContext::new();
-        reference.build_frame(&mut reference_text, size.0, size.1);
+        reference
+            .prepare_layout(&mut reference_text, size.0, size.1)
+            .unwrap();
         for &(_, _, delta) in &patches[..=index] {
             scroll_pair(&mut reference, delta);
         }

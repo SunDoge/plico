@@ -9,8 +9,8 @@ use crate::{
     Ui,
     style::{Align, Color, Length},
     widgets::{
-        CanvasFrame, InputNavigation, TextInputResponse, button, button_base, canvas, icon, row,
-        text, text_input,
+        CanvasFrame, InputNavigation, TextInputResponse, button, button_base, canvas,
+        field_frame::field_row, icon, row, text, text_input,
     },
 };
 
@@ -50,16 +50,11 @@ impl<'a> SearchField<'a> {
     }
 
     pub fn show(self, ui: &mut Ui<'_>) -> TextInputResponse {
-        let radius = f32::from(ui.theme().metrics.radius);
-        row()
+        field_row(ui.theme().metrics)
             .width(self.width)
             .max_width(Length::Percent(100.))
             .padding_x(8.)
             .gap(6.)
-            .align(Align::Center)
-            .radius(radius)
-            .background(Color::Surface)
-            .border(1., Color::Border)
             .show(ui, |ui| {
                 magnifier(ui);
                 let (input, mut response) = text_input(self.label, self.query)

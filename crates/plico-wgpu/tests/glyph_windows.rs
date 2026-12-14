@@ -1,5 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
+use crate::render_fixture::{render_full, render_incremental};
 use kurbo::Affine;
 use plico_renderer::{PaintCommand, PaintContext, Scene, TextContext};
 use plico_wgpu::Renderer;
@@ -66,12 +67,8 @@ fn glyph_windows_preserve_mixed_text_and_fractional_clip_edges() {
             scenes.push(window);
         }
         assert!(glyph_count(&scenes[0]) * 3 < glyph_count(&scenes[1]));
-        let actual = windowed
-            .render_scene(&scenes[0], size, [0.; 4], true)
-            .unwrap();
-        let expected = reference
-            .render_scene(&scenes[1], size, [0.; 4], false)
-            .unwrap();
+        let actual = render_incremental(&mut windowed, &scenes[0], size);
+        let expected = render_full(&mut reference, &scenes[1], size);
         assert!(
             expected
                 .as_chunks::<4>()
@@ -93,10 +90,9 @@ fn glyph_count(scene: &Scene) -> usize {
 }
 
 #[test]
-#[ignore = "manual CPU benchmark requiring wgpu and system fonts"]
-fn profile_glyph_window_scene_expansion() {
+#[ignore = "requires a working wgpu adapter and system fonts"]
+fn long_text_expands_only_visible_glyph_runs() {
     use plico_renderer::text::layout_text_styled_with_spacing;
-    use std::{hint::black_box, time::Instant};
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
@@ -124,33 +120,7 @@ fn profile_glyph_window_scene_expansion() {
         }
         paint.finish().flattened()
     };
-    let mut counts = [0; 2];
-    for (mode, label) in [(0, "full"), (1, "windowed")] {
-        let start = Instant::now();
-        let scene = draw(mode == 1, 0.);
-        let cold = start.elapsed();
-        counts[mode] = glyph_count(&scene);
-        eprintln!(
-            "{label}: {} glyph runs, first encoding and expansion {cold:.3?}",
-            counts[mode]
-        );
-    }
-    let mut samples = [Vec::new(), Vec::new()];
-    for step in 0..120 {
-        let offset = -11.5 * f64::from(step);
-        for trial in 0..2 {
-            let mode = (step % 2) as usize ^ trial;
-            let start = Instant::now();
-            black_box(draw(mode == 1, offset));
-            samples[mode].push(start.elapsed());
-        }
-    }
-    for timings in &mut samples {
-        timings.sort_unstable();
-    }
-    assert!(counts[0] > 100 * counts[1]);
-    eprintln!(
-        "full frame p50 {:.3?}; windowed frame p50 {:.3?}",
-        samples[0][60], samples[1][60]
-    );
+    let full = glyph_count(&draw(false, 0.));
+    let visible = glyph_count(&draw(true, 0.));
+    assert!(visible > 0 && full > 100 * visible);
 }

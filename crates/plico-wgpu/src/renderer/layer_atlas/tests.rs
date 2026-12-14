@@ -5,36 +5,6 @@ mod positioned_glyphs;
 mod preparation;
 
 #[test]
-#[ignore = "manual release benchmark"]
-fn profile_layer_atlas_placement() {
-    use std::hint::black_box;
-
-    for count in [8, 32, MAX_TILES] {
-        let mut placed = Vec::with_capacity(count);
-        let mut samples = Vec::new();
-        for _ in 0..32 {
-            let start = Instant::now();
-            for cycle in 0..256 {
-                placed.clear();
-                for index in 0..count {
-                    let size = [
-                        18 + ((index * 13 + cycle) % 48) as u32,
-                        18 + (index * 7 % 33) as u32,
-                    ];
-                    let [x, y] = vacant_origin(size, [512; 2], placed.iter().copied()).unwrap();
-                    let insertion = placed.partition_point(|rect| rect[0] < x);
-                    placed.insert(insertion, [x, y, size[0], size[1]]);
-                }
-                black_box(&placed);
-            }
-            samples.push(start.elapsed().as_secs_f64() * 1e6 / 256.);
-        }
-        samples.sort_by(f64::total_cmp);
-        eprintln!("{count} new tiles: p50={:.3} µs", samples[16]);
-    }
-}
-
-#[test]
 fn ordered_atlas_placement_finds_the_first_available_pixel() {
     for seed in 0..32_u32 {
         let [width, height] = [29, 23];
@@ -62,11 +32,10 @@ fn ordered_atlas_placement_finds_the_first_available_pixel() {
 }
 
 #[test]
-#[ignore = "manual release benchmark; requires a working wgpu adapter"]
-fn profile_prepared_layer_discovery() {
+#[ignore = "requires a working wgpu adapter"]
+fn prepared_layer_index_matches_linear_traversal() {
     use kurbo::{Affine, Rect};
     use plico_renderer::Scene;
-    use std::hint::black_box;
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
@@ -94,32 +63,19 @@ fn profile_prepared_layer_discovery() {
             None,
         );
         fill(&mut scene, &clip);
+        fill(&mut scene, &clip.inset(-2.));
         scene.pop_layer();
     }
     let prepared = renderer.prepare_scene(&scene, [128, 192]).unwrap();
     let source = DrawSource::Prepared(&prepared);
-    for indexed in [false, true, true, false, false, true] {
-        let start = Instant::now();
-        for _ in 0..10_000 {
-            let source = black_box(source);
-            let found = if indexed {
-                source.layers().fold(0, |sum, (index, _)| sum + index)
-            } else {
-                source.iter().enumerate().fold(0, |sum, (index, draw)| {
-                    sum + if matches!(draw, crate::Draw::Layer(_)) {
-                        index
-                    } else {
-                        0
-                    }
-                })
-            };
-            assert_eq!(black_box(found), 10_252);
-        }
-        eprintln!(
-            "indexed={indexed} {:.3} µs",
-            start.elapsed().as_secs_f64() * 100.
-        );
-    }
+    let indexed: Vec<_> = source.layers().map(|(index, _)| index).collect();
+    let linear: Vec<_> = source
+        .iter()
+        .enumerate()
+        .filter_map(|(index, draw)| matches!(draw, crate::Draw::Layer(_)).then_some(index))
+        .collect();
+    assert_eq!(indexed.len(), 4);
+    assert_eq!(indexed, linear);
 }
 
 fn card_cover(color: [u8; 4]) -> peniko::ImageBrush {
@@ -354,70 +310,6 @@ fn atlas_reuses_integer_scroll_without_reusing_a_different_sampling_phase() {
     }
 }
 
-#[test]
-#[ignore = "manual release benchmark; requires a working wgpu adapter"]
-fn profile_atlas_integer_scroll() {
-    use kurbo::Affine;
-    use plico_renderer::Scene;
-
-    let mut cards = Scene::new();
-    for index in 0..64 {
-        let cover = card_cover([20 + index * 3, 52, 130, 228]);
-        cards.append_cached_scene(
-            card_scene(1, &cover, None),
-            Affine::translate((f64::from(index % 8) * 24., f64::from(index / 8) * 24.)),
-        );
-    }
-    profile_integer_motion(&cards, [192, 216], 64);
-}
-
-#[test]
-#[ignore = "manual release benchmark; requires a working wgpu adapter"]
-#[cfg(all(target_os = "linux", feature = "system-text"))]
-fn profile_atlas_integer_scroll_with_titles() {
-    profile_integer_motion(&titled_cards(32, false), [352, 320], 32);
-}
-
-#[test]
-#[ignore = "manual release benchmark; requires a working wgpu adapter"]
-#[cfg(all(target_os = "linux", feature = "system-text"))]
-fn profile_standalone_integer_scroll_with_titles() {
-    use kurbo::Affine;
-    use plico_renderer::Scene;
-
-    let size = [352, 320];
-    let cards = titled_cards(32, false);
-    let poses = [0., 1.].map(|y| {
-        let mut scene = Scene::new();
-        scene.append_cached_scene(cards.clone(), Affine::translate((0., y)));
-        scene
-    });
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    renderer.force_separate_layers = true;
-    let mut samples = Vec::new();
-    for frame in 0..261 {
-        let plan = renderer
-            .plan_scene_frame(&poses[frame % 2], size, [0.; 4], false)
-            .unwrap();
-        let previous_reuses = renderer.layer_pool_stats().reuses;
-        let start = Instant::now();
-        let commands = renderer.encode_scene_plan(plan).unwrap();
-        let elapsed = start.elapsed();
-        renderer.read_frame(commands, size).unwrap();
-        if frame > 20 {
-            assert_eq!(renderer.batch_stats().layer_color_passes, 0);
-            assert_eq!(renderer.layer_pool_stats().reuses - previous_reuses, 32);
-            samples.push(elapsed);
-        }
-    }
-    samples.sort_unstable();
-    eprintln!(
-        "32 retained card titles encode p50={:?} p95={:?}",
-        samples[samples.len() / 2],
-        samples[samples.len() * 95 / 100]
-    );
-}
-
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 fn sparse_damage_title_frames(marker_x: f64) -> [plico_renderer::Scene; 2] {
     use kurbo::{Affine, Rect};
@@ -466,63 +358,10 @@ fn sparse_damage_only_reserves_layers_sampled_by_the_frame() {
 }
 
 #[test]
-#[ignore = "manual release benchmark; requires a working wgpu adapter"]
+#[ignore = "requires a working wgpu adapter"]
 #[cfg(all(target_os = "linux", feature = "system-text"))]
-fn profile_standalone_title_reservation_with_sparse_damage() {
-    let size = [400, 960];
-    for (marker_x, sampled_layers) in [(16., 1), (380., 0)] {
-        let scenes = sparse_damage_title_frames(marker_x);
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        renderer.force_separate_layers = true;
-        let mut samples = Vec::new();
-        for frame in 0..141 {
-            let plan = renderer
-                .plan_scene_frame(&scenes[frame % 2], size, [0.; 4], true)
-                .unwrap();
-            let old_reuses = renderer.layer_reuses;
-            let start = Instant::now();
-            let commands = renderer.encode_scene_plan(plan).unwrap();
-            let elapsed = start.elapsed();
-            renderer.read_frame(commands, size).unwrap();
-            if frame > 20 {
-                assert_eq!(renderer.batch_stats().layer_color_passes, 0);
-                assert_eq!(renderer.layer_reuses - old_reuses, sampled_layers);
-                samples.push(elapsed);
-            }
-        }
-        samples.sort_unstable();
-        eprintln!(
-            "96 layers, {sampled_layers} sampled: encode p50={:?} p95={:?}",
-            samples[samples.len() / 2],
-            samples[samples.len() * 95 / 100]
-        );
-
-        let prepared = renderer.prepare_scene(&scenes[0], size).unwrap();
-        let whole = super::DrawSource::Prepared(&prepared);
-        let draws = whole.select_damage(&[[marker_x as u32, 16, 3, 3]]);
-        let selected = super::DrawSource::Borrowed(&draws);
-        for (scope, source) in [("whole", whole), ("selected", selected)] {
-            let mut samples = [0.; 30];
-            for sample in &mut samples {
-                let start = Instant::now();
-                for _ in 0..2048 {
-                    renderer.reserve_layer_rasters(std::hint::black_box(source));
-                    std::hint::black_box(&renderer.layer_used);
-                }
-                *sample = start.elapsed().as_secs_f64() * 1e6 / 2048.;
-            }
-            samples.sort_unstable_by(f64::total_cmp);
-            eprintln!("{scope} layer reservation p50={:.3} µs", samples[15]);
-        }
-    }
-}
-
-#[test]
-#[ignore = "manual CPU resource traversal benchmark; requires a working wgpu adapter"]
-#[cfg(all(target_os = "linux", feature = "system-text"))]
-fn profile_image_sources_for_title_layers() {
+fn image_source_walk_skips_text_only_layers() {
     use kurbo::Affine;
-    use std::hint::black_box;
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut cards = titled_cards(96, false);
@@ -536,59 +375,9 @@ fn profile_image_sources_for_title_layers() {
             super::DrawSource::Prepared(&prepared).layers().count(),
             96 + count
         );
-        let mut samples = [0.; 30];
-        for sample in &mut samples {
-            let start = Instant::now();
-            let mut visited = 0;
-            for _ in 0..4096 {
-                black_box(&prepared).visit_image_sources(&mut |id| {
-                    assert_eq!(black_box(id), cover.image.data.id());
-                    visited += 1;
-                });
-            }
-            *sample = start.elapsed().as_secs_f64() * 1e9 / 4096.;
-            assert_eq!(visited, 4096 * count);
-        }
-        samples.sort_unstable_by(f64::total_cmp);
-        eprintln!("{count} image sources: traversal p50={:.1} ns", samples[15]);
-    }
-}
-
-fn profile_integer_motion(cards: &plico_renderer::Scene, size: [u32; 2], count: u64) {
-    use kurbo::Affine;
-    use plico_renderer::Scene;
-
-    let poses = [0., 1.].map(|y| {
-        let mut scene = Scene::new();
-        scene.append_cached_scene(cards.clone(), Affine::translate((0., y)));
-        scene
-    });
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    for repaint in [true, false, false, true] {
-        renderer.trim_layer_pool();
-        renderer.force_layer_repaint = repaint;
-        let mut samples = Vec::new();
-        for i in 0..141 {
-            let plan = renderer
-                .plan_scene_frame(&poses[i % 2], size, [0.; 4], false)
-                .unwrap();
-            let start = Instant::now();
-            let commands = renderer.encode_scene_plan(plan).unwrap();
-            let elapsed = start.elapsed().as_secs_f64() * 1000.;
-            renderer.read_frame(commands, size).unwrap();
-            if i > 20 {
-                assert_eq!(
-                    renderer.batch_stats().layer_atlas_content_draws,
-                    if repaint { count } else { 0 }
-                );
-                samples.push(elapsed);
-            }
-        }
-        samples.sort_by(f64::total_cmp);
-        eprintln!(
-            "{count} scroll cards repaint={repaint} encode p50={:.4} ms",
-            samples[samples.len() / 2]
-        );
+        let mut visited = Vec::new();
+        prepared.visit_image_sources(&mut |id| visited.push(id));
+        assert_eq!(visited, vec![cover.image.data.id(); count]);
     }
 }
 
@@ -679,13 +468,15 @@ fn layered_cards_keep_order_across_texture_runs_and_partial_repaint() {
 }
 
 #[test]
-#[ignore = "manual release benchmark; requires a working wgpu adapter"]
-fn profile_layer_atlas_uploads() {
+#[ignore = "requires a working wgpu adapter"]
+fn atlas_uploads_respect_pass_boundaries_and_retained_tiles() {
     use kurbo::{Affine, Rect};
     use plico_renderer::Scene;
 
     for count in [8, MAX_TILES] {
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        let mut reference = pollster::block_on(Renderer::new()).unwrap();
+        reference.force_separate_layers = true;
         renderer.force_layer_repaint = true;
         let build = |different, mixed_geometry, gradients| {
             let mut scene = Scene::new();
@@ -764,47 +555,49 @@ fn profile_layer_atlas_uploads() {
             ("cards", &cards, &cards),
         ] {
             renderer.force_layer_repaint = label != "partial";
-            let mut samples = Vec::new();
-            let mut clears = 0;
-            let mut draws = 0;
-            for i in 0..141 {
+            for i in 0..4 {
                 let frame = if i % 2 == 1 { second } else { first };
                 let plan = renderer
                     .plan_scene_frame(frame, size, [0.; 4], false)
                     .unwrap();
-                let start = Instant::now();
                 let encoder = renderer.encode_scene_plan(plan).unwrap();
-                let cpu = start.elapsed().as_secs_f64() * 1000.;
-                let upload = renderer.frame_budget().upload_ms;
-                renderer.read_frame(encoder, size).unwrap();
-                if i > 20 {
-                    let stats = renderer.batch_stats();
-                    if label != "cards" {
-                        assert_eq!(stats.layer_color_passes, 1);
-                    }
-                    if !matches!(label, "partial" | "cards") {
-                        assert_eq!(
-                            stats.layer_atlas_uniform_writes,
-                            u64::from(label == "moving" && stats.layer_atlas_content_draws > 1)
-                        );
-                    }
-                    clears = stats.clear_draw_calls;
-                    draws = stats.layer_atlas_content_draws;
-                    assert_eq!(clears, u64::from(label == "partial"));
-                    if label != "cards" {
-                        assert_eq!(draws, if label == "gradient" { 2 } else { 1 });
-                    }
-                    samples.push((cpu, upload));
+                let pixels = renderer.read_frame(encoder, size).unwrap();
+                if label == "partial" {
+                    let expected = reference.render_scene(frame, size, [0.; 4], false).unwrap();
+                    assert!(pixels == expected, "{count} tiles, {label}, frame {i}");
                 }
+                if i < 2 {
+                    continue;
+                }
+                let stats = renderer.batch_stats();
+                // Both recolor variants have been submitted. Alternating them
+                // again should sample the retained tiles without repainting.
+                if label != "cards" {
+                    assert_eq!(
+                        stats.layer_color_passes,
+                        u64::from(label != "partial"),
+                        "{count} tiles, {label}, frame {i}"
+                    );
+                    assert_eq!(
+                        stats.layer_atlas_content_draws,
+                        match label {
+                            "gradient" => 2,
+                            "partial" => 0,
+                            _ => 1,
+                        },
+                    );
+                }
+                if !matches!(label, "partial" | "cards") {
+                    assert_eq!(
+                        stats.layer_atlas_uniform_writes,
+                        u64::from(label == "moving" && stats.layer_atlas_content_draws > 1)
+                    );
+                }
+                assert_eq!(
+                    stats.clear_draw_calls, 0,
+                    "{count} tiles, {label}, frame {i}"
+                );
             }
-            samples.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let cpu = samples[samples.len() / 2].0;
-            samples.sort_by(|a, b| a.1.total_cmp(&b.1));
-            let upload = samples[samples.len() / 2].1;
-            eprintln!(
-                "{count} total tiles {label}: encode p50={cpu:.4} ms upload p50={upload:.4} ms clear_draws={clears} content_draws={draws} color_passes={}",
-                renderer.batch_stats().layer_color_passes,
-            );
         }
     }
 }

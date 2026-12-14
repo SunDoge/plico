@@ -4,10 +4,6 @@ use std::{
 };
 
 /// Bitmap and SVG fitting modes from MyGO ui/element.go.
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ImageFit {
     #[default]
@@ -20,10 +16,6 @@ pub enum ImageFit {
 
 /// Place an image in the space available around it. Positions outside 0..=1
 /// are allowed; the portion outside the content box is clipped.
-#[cfg_attr(
-    feature = "archive",
-    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
-)]
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ImagePlacement {
@@ -79,10 +71,6 @@ impl ImagePlacement {
         let top = bounds.y0 + (bounds.height() - height) * py;
         let placed = kurbo::Rect::new(left, top, left + width, top + height);
         placed.is_finite().then_some(placed)
-    }
-
-    pub(crate) fn is_default(&self) -> bool {
-        *self == Self::default()
     }
 }
 

@@ -3,6 +3,8 @@
 
 use plico_tree::prelude::*;
 
+use super::support::controls::button_appearances;
+
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(
@@ -10,17 +12,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
         |selected, ui| {
             let mut next = *selected;
             column().gap(14.).align(Align::Center).show(ui, |ui| {
-                row().gap(8.).wrap(true).justify(Justify::Center).show(ui, |ui| {
-                    if button("Standard").show(ui).clicked() {
-                        next = "Standard";
-                    }
-                    if button("Primary").primary().show(ui).clicked() {
-                        next = "Primary";
-                    }
-                    if button("Ghost").ghost().show(ui).clicked() {
-                        next = "Ghost";
-                    }
-                });
+                next = button_appearances(ui, false).unwrap_or(next);
                 text_fmt(format_args!("Last pressed: {next}")).color(Color::Muted).show(ui);
             });
             if next != *selected {

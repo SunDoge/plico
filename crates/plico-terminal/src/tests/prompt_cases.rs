@@ -85,15 +85,15 @@ fn fragmented_osc7_updates_directory_once_at_the_terminator() {
     for byte in b"\x1b]7;file://localhost/tmp/%E6%BC%AB%20a" {
         w.feed(&[*byte]);
         w.poll_async();
-        assert!(w.take_node_event().is_none());
+        assert!(w.take_event().is_none());
     }
     w.feed(b"\x1b");
     w.feed(b"\\");
     w.poll_async();
-    let event = w.take_node_event().expect("directory change");
-    assert_eq!(event.event_code, event::TERMINALCWDCHANGE);
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&event.json).unwrap()["path"],
-        "/tmp/漫 a"
+        w.take_event(),
+        Some(TerminalEvent::CurrentDirectoryChange {
+            path: "/tmp/漫 a".into()
+        })
     );
 }

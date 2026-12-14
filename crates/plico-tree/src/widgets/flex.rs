@@ -8,7 +8,7 @@ use taffy::prelude::*;
 
 use crate::{
     Presentation, impl_box_style_methods,
-    key::{Key, NodeId},
+    key::Key,
     style::{BoxStyle, Color, FlexDirection, Length},
     ui::Ui,
     widget::{
@@ -16,35 +16,6 @@ use crate::{
         WidgetSpec,
     },
 };
-
-/// Layout entry point for widgets that compose standard Flex/Grid children.
-#[derive(Default)]
-pub(crate) struct TaffyLayout {
-    pub(super) baselines: [Option<f32>; 2],
-}
-
-impl TaffyLayout {
-    pub(crate) fn run(
-        &mut self,
-        root_style: taffy::Style,
-        cx: &mut LayoutCx<'_>,
-        constraints: BoxConstraints,
-    ) -> Size {
-        self.run_children(root_style, cx, constraints, &cx.children())
-    }
-
-    pub(super) fn run_children(
-        &mut self,
-        root_style: taffy::Style,
-        cx: &mut LayoutCx<'_>,
-        constraints: BoxConstraints,
-        children: &[NodeId],
-    ) -> Size {
-        let (size, baselines) = crate::shared_layout::run(root_style, cx, constraints, children);
-        self.baselines = baselines;
-        size
-    }
-}
 
 use super::panel_glass::{PanelGlass, paint_panel};
 
@@ -59,7 +30,7 @@ pub struct FlexWidget {
     grid_column_span: Option<u16>,
     basis: Option<f32>,
     align_self: Option<taffy::AlignSelf>,
-    layout: TaffyLayout,
+    baselines: [Option<f32>; 2],
     glass: Option<Box<PanelGlass>>,
     semantics: Option<(SemanticRole, String)>,
     pub(crate) context_menu: Option<Box<super::context_menu::ContextTarget>>,
@@ -109,7 +80,7 @@ impl Widget for FlexWidget {
     }
 
     fn layout_baselines(&self) -> [Option<f32>; 2] {
-        self.layout.baselines
+        self.baselines
     }
 
     fn taffy_style(&self) -> taffy::Style {
@@ -171,7 +142,7 @@ impl Widget for FlexWidget {
             && self.style.box_sizing == plico::BoxSizing::BorderBox
             && self.style.aspect_ratio.is_none()
         {
-            self.layout.baselines = [None; 2];
+            self.baselines = [None; 2];
             // Empty boxes still participate in manual layout (e.g. scroll spacers).
             let style = &self.style;
             let size = |preferred: Length, min, max, available, padding: f32| {
@@ -201,7 +172,9 @@ impl Widget for FlexWidget {
             ));
         }
         let root_style = self.style.to_taffy_flex(self.direction);
-        self.layout.run(root_style, cx, constraints)
+        let (size, baselines) = cx.layout_children_with_baselines(root_style, constraints);
+        self.baselines = baselines;
+        size
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -595,7 +568,7 @@ impl WidgetSpec for Flex {
                 grid_column_span: self.grid_column_span,
                 basis: self.basis,
                 align_self: self.align_self,
-                layout: TaffyLayout::default(),
+                baselines: [None; 2],
                 glass: PanelGlass::for_material(style.material),
                 semantics: self.semantics,
                 underline: None,
@@ -799,28 +772,8 @@ pub fn column() -> Flex {
 #[inline]
 pub fn row() -> Flex {
     Flex {
-        key: None,
         direction: FlexDirection::Row,
-        style: BoxStyle::default(),
-        style_animation: None,
-        presentation: Presentation::default(),
-        animated_placement: false,
-        grid_cell: None,
-        grid_area: None,
-        grid_column_span: None,
-        basis: None,
-        align_self: None,
-        semantics: None,
-        selectable: false,
-        font_size: None,
-        text_color: None,
-        copy_provider: None,
-        tooltip: None,
-        context_focusable: None,
-        track_hover: false,
-        sticky_header: None,
-        snap_align: None,
-        toggle_group_equal: None,
+        ..column()
     }
 }
 

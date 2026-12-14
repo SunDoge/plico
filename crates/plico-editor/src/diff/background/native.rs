@@ -172,7 +172,7 @@ mod tests {
             let _ = notify.send(());
         }));
         let mut text = TextContext::new();
-        source.build_frame(&mut text, 660, 320);
+        source.prepare_layout(&mut text, 660, 320).unwrap();
 
         let diff = &source.view().0;
         assert!(diff.comparing());
@@ -184,7 +184,7 @@ mod tests {
         // This simulates an edit from another surface while the diff is still open.
         editor.insert("later\n");
         source.request_rebuild();
-        source.build_frame(&mut text, 660, 320);
+        source.prepare_layout(&mut text, 660, 320).unwrap();
         assert!(source.view().0.comparing());
         assert!(
             source
@@ -198,7 +198,7 @@ mod tests {
         worker.release.send(()).unwrap();
         wake.recv_timeout(TIMEOUT).unwrap();
         assert!(source.poll_async());
-        source.build_frame(&mut text, 660, 320);
+        source.prepare_layout(&mut text, 660, 320).unwrap();
         let diff = &source.view().0;
         assert!(!diff.comparing());
         assert_eq!(diff.document().new_text(), editor.text());

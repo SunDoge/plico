@@ -138,12 +138,12 @@ fn layout_local_input_ime_and_visibility_preserve_native_instance() {
         [x + 1., y + 2., x + 3., y + 4.]
     );
     s.update(|view| view.router.history.go(true));
-    s.build_frame(&mut text, 300, 220);
+    s.prepare_layout(&mut text, 300, 220).unwrap();
     assert!(!native.borrow().focused);
     s.update(|view| {
         view.router.history.back();
     });
-    s.build_frame(&mut text, 300, 220);
+    s.prepare_layout(&mut text, 300, 220).unwrap();
     assert_eq!(native.borrow().mounts, 1);
 }
 #[test]
@@ -151,7 +151,7 @@ fn higher_plico_controls_win_hits_and_clipboard_actions_use_effects() {
     let mut s = Demo::source(true);
     let native = Rc::clone(&s.view().native);
     let mut text = TextContext::new();
-    s.build_frame(&mut text, 300, 220);
+    s.prepare_layout(&mut text, 300, 220).unwrap();
     s.handle_event(pointer(30., 30.));
     assert!(native.borrow().point.is_none());
     native.borrow_mut().action = Some(EffectRequest {
@@ -208,7 +208,9 @@ fn surface_routes_concurrent_view_and_widget_completions_with_their_original_ids
         pending: Some(request),
         ..Client::default()
     });
-    source.build_frame(&mut TextContext::new(), 300, 200);
+    source
+        .prepare_layout(&mut TextContext::new(), 300, 200)
+        .unwrap();
 
     let widget = source.take_effect().unwrap();
     let view = source.take_effect().unwrap();
@@ -267,7 +269,7 @@ fn non_text_surface_declined_key_reaches_window_fallback() {
         invoked: false,
     });
     let mut text = TextContext::new();
-    source.build_frame(&mut text, 300, 200);
+    source.prepare_layout(&mut text, 300, 200).unwrap();
     source.handle_event(pointer(10., 10.));
     assert!(surface.borrow().0);
     let result = source.handle_event(UiEvent::Key(plico_renderer::KeyEvent {
@@ -320,7 +322,7 @@ fn hidden_history_slot_cannot_capture_the_visible_pages_widget() {
                 pages.router.history.back();
             }
         });
-        source.build_frame(&mut text, 320, 200);
+        source.prepare_layout(&mut text, 320, 200).unwrap();
         for surface in &surfaces {
             surface.borrow_mut().point = None;
         }
