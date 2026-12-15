@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1](https://github.com/SunDoge/plico/compare/v0.9.0...v0.9.1) - 2026-12-15
+
+### Added
+
+- *(editor)* add minimap, sticky scopes and incremental document indexes
+- *(text)* extract native paragraph services and fall back to Parley per paragraph
+- *(tree)* add live motion, ordered flow culling and interactive controls
+- *(text)* add grapheme wrapping, fixed metrics and frame diagnostics
+- *(tree)* virtualize borrowed slices with each and share enclosing scroll viewports
+- *(wgpu)* support on-demand surface acquisition on Vulkan and DX12
+- *(ios)* bridge UIKit text input, accessibility, gestures and feedback
+
+### Fixed
+
+- *(ci)* restore shared release baseline and lint fixed pixel chunks
+
+### Other
+
+- *(merge)* integrate main with native text and iOS support
+- reuse retained layout and scene data and reduce Vulkan redraw work
+- reuse layout and text measurements and cull offscreen scene replay
+- *(tree)* reuse variable row measurements storage across resizes
+- *(wgpu)* avoid rewriting frame uniforms when only the clear color changes
+
 ## [0.9.0](https://github.com/SunDoge/plico/compare/v0.8.1...v0.9.0) - 2026-12-13
 
 ### Added
