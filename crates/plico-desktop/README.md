@@ -7,7 +7,7 @@ Plico 的原生桌面宿主接收 `TreeSource`，通过 wgpu 绘制保留场景�
 ```sh
 cargo run -p gallery
 cargo plico dev apps/gallery
-cargo plico render --out /tmp/gallery.png
+cargo run -p gallery --example capture -- --out /tmp/gallery.png
 cargo test -p plico-desktop --all-features
 ```
 

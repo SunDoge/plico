@@ -1,46 +1,27 @@
-# Native application bundles
+# 使用 Anvix 打包桌面应用
 
-`plico bundle apps/gallery` builds the application's ordinary release binary,
-with default features. It does not ship the development host or reload module.
-Choose an application directory, as with `plico run`. Multiple binary targets
-require `default-run` or `--bin`. `--features` and `--no-default-features` have
-Cargo semantics. Builds use `--locked`; create/update Cargo.lock beforehand.
+Plico 在 [mise.toml](../mise.toml) 中锁定了 [Anvix 0.2.2](https://github.com/SunDoge/anvix/releases/tag/v0.2.2)。
+在仓库根目录安装发布版并检查 [BUILD.ts](../BUILD.ts)，然后打包 Gallery。
 
-Default output: `target/bundle/<package>-<os>-<arch>/`. Override with
-`--output <directory>` (relative to the application directory). Existing output
-is rejected rather than overwritten. A temporary sibling directory is published
-only after resource collection succeeds.
-
-Declare external resources in the application's Cargo.toml:
-
-```toml
-[package.metadata.plico.bundle]
-resources = ["assets"]
+```sh
+mise install github:SunDoge/anvix
+mise exec -- anvix check
+mise exec -- anvix package :gallery-archive
 ```
 
-Paths are relative to the package, copied under `resources/`, and may name files
-or directories. Symlinks, special files and parent traversal are rejected.
-`include_bytes!`/`include_str!` resources already live in the binary and need no
-entry. Resource files must not contain secrets intended only for development.
+默认使用 Cargo 的 release 配置，并将 Gallery 可执行文件和许可证放入
+`dist/gallery-archive-<平台>.zip`，同时生成同名的 `.sha256` 文件。
+可加 `--debug` 快速验证，或用 `--out-dir <目录>` 指定输出目录。
+归档依赖目标系统提供运行时动态库。构建和运行普通 Plico 应用无需安装 Anvix。
 
-On Unix, run `./launch`. It exports `PLICO_RESOURCE_DIR` (an absolute path), sets
-the working directory to `resources/`, and forwards arguments to `bin/<binary>`.
-Applications should resolve resources from that environment variable with a
-suitable development fallback. Windows currently supplies the binary and resource
-directory only; the Unix launcher is not generated.
+## 迁移已有应用
 
-Linux also gets a `.desktop` file whose Exec points at this bundle's absolute
-launcher path. Regenerate it after moving the bundle; it is not automatically
-installed in the desktop menu. `bundle.json` records package/version/platform.
+原来的 `plico bundle` 已移除。将打包规则放在应用自己的 `BUILD.ts` 中。
 
-This is a native directory bundle, not an AppImage, deb/rpm, signed macOS .app,
-Windows installer, or static Linux distribution. Build on the intended platform.
-System library dependencies remain those of the application (GPU/windowing,
-fontconfig, etc.). Build on an appropriately old distribution for Linux releases;
-this command does not solve glibc compatibility or copy shared libraries.
-Code signing, icons, installer integration and archive generation are not yet
-implemented.
-
-Validation: `cargo build -p plico-cli && scripts/check-bundle.sh` builds a separate
-small application, packages a resource, starts from `/` with a spaced output path,
-checks argument forwarding and verifies overwrite rejection.
+- 在 `cargoBinary` 指定 Cargo 包名、二进制目标、features 和锁文件策略。
+- 将原 `[package.metadata.plico.bundle]` 中的外部资源改为 `archive.files` 映射。
+  例如 `"resources/logo.png": "assets/logo.png"` 将源文件放在归档的指定位置。
+  编译进二进制的资源无需再复制。
+- 示例归档直接运行可执行文件，不生成 `launch`、`bundle.json` 或 Linux 桌面入口。
+  应用可从 `std::env::current_exe()` 的父目录定位资源。依赖原工作目录或
+  `PLICO_RESOURCE_DIR` 的应用需要自行提供启动脚本，并将脚本加入归档。

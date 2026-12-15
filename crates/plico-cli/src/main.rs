@@ -8,7 +8,6 @@ use std::{
 mod development;
 mod formatting;
 mod icons;
-mod packaging;
 #[derive(Debug, Snafu)]
 pub enum Error {
     #[snafu(display("icons: {message}"))]
@@ -55,13 +54,13 @@ enum Action {
         #[usage(subcommand)]
         command: icons::Action,
     },
-    /// Create an Immediate Plico application outside the framework workspace.
+    /// Create a standalone Plico application outside the framework workspace.
     New {
         path: PathBuf,
         #[usage(long)]
         name: Option<String>,
     },
-    /// Watch, rebuild, and restart a normal application executable.
+    /// Run an application and restart on source changes by default.
     Dev {
         /// Application directory; defaults to the current working directory.
         path: Option<PathBuf>,
@@ -74,20 +73,16 @@ enum Action {
         /// Keep the host running and rebuild the configured WASM guest.
         #[usage(long)]
         wasm: bool,
-        #[usage(double_dash = "required")]
-        arguments: Vec<OsString>,
-    },
-    /// Run the statically linked application with its normal default features.
-    Run {
-        path: Option<PathBuf>,
-        #[usage(short = 'p', long)]
-        package: Option<String>,
+        /// Use the release profile for native builds.
         #[usage(long)]
         release: bool,
+        /// Select a native executable instead of package.default-run.
         #[usage(long)]
         bin: Option<String>,
+        /// Enable comma-separated Cargo features for native builds.
         #[usage(long)]
         features: Option<String>,
+        /// Disable default Cargo features for native builds.
         #[usage(long)]
         no_default_features: bool,
         #[usage(double_dash = "required")]
@@ -117,36 +112,6 @@ enum Action {
         #[usage(long, default = "60")]
         fps: u32,
     },
-    /// Build a release application directory with resources and a Linux desktop entry.
-    Bundle {
-        path: Option<PathBuf>,
-        #[usage(short = 'p', long)]
-        package: Option<String>,
-        #[usage(long)]
-        bin: Option<String>,
-        #[usage(long)]
-        features: Option<String>,
-        #[usage(long)]
-        no_default_features: bool,
-        /// Destination directory; must not already exist.
-        #[usage(long)]
-        output: Option<PathBuf>,
-    },
-    /// Render the static gallery to a PNG without opening a window.
-    Render {
-        #[usage(trailing_var_arg = true, allow_hyphen_values = true)]
-        arguments: Vec<OsString>,
-    },
-    /// Print backend counters as JSON.
-    Probe,
-    Check {
-        #[usage(trailing_var_arg = true, allow_hyphen_values = true)]
-        arguments: Vec<OsString>,
-    },
-    Test {
-        #[usage(trailing_var_arg = true, allow_hyphen_values = true)]
-        arguments: Vec<OsString>,
-    },
     /// Format Rust, skipped Plico components and standalone WGSL together.
     Fmt {
         /// Report unformatted files without writing them.
@@ -163,10 +128,6 @@ enum Action {
         width: Option<usize>,
         /// Optional Rust/WGSL files or directories, relative to the working directory.
         paths: Vec<PathBuf>,
-    },
-    Clippy {
-        #[usage(trailing_var_arg = true, allow_hyphen_values = true)]
-        arguments: Vec<OsString>,
     },
 }
 fn cargo() -> OsString {
@@ -189,233 +150,117 @@ fn workspace(directory: &Path) -> Result<PathBuf> {
     let manifest = PathBuf::from(String::from_utf8(output.stdout).context(Utf8Snafu)?.trim());
     Ok(manifest)
 }
-fn cargo_arguments(name: &str, args: Vec<OsString>, manifest: &Path) -> Vec<OsString> {
-    let prefix: &[&str] = match name {
-        "render" => &["run", "--quiet", "-p", "gallery", "--example", "capture"],
-        "probe" => &["run", "--quiet", "-p", "gallery", "--example", "probe"],
-        "check" => &["check", "--workspace", "--all-targets"],
-        "test" => &["test", "--workspace"],
-        "clippy" => &["clippy", "--workspace", "--all-targets"],
-        _ => unreachable!(),
-    };
-    let mut a: Vec<OsString> = prefix.iter().map(OsString::from).collect();
-    a.extend(["--manifest-path".into(), manifest.as_os_str().into()]);
-    if name == "render" {
-        a.push("--".into());
-    }
-    if name == "probe" {
-        a.push("--".into());
-    }
-    a.extend(args);
-    a
-}
 fn run() -> Result<u8> {
-    let raw: Vec<OsString> = env::args_os().collect();
-    let tail = raw
-        .iter()
-        .position(|a| a == "--")
-        .map(|i| raw.len() - i - 1);
     let cli = Cli::parse();
-    let cwd = env::current_dir().context(IoSnafu)?;
-    let base_directory = cli.directory.map_or(cwd.clone(), |d| cwd.join(d));
-    let directory = match &cli.command {
-        Action::Dev {
-            path: Some(path), ..
-        }
-        | Action::Run {
-            path: Some(path), ..
-        }
-        | Action::Bundle {
-            path: Some(path), ..
-        }
-        | Action::Capture {
-            path: Some(path), ..
-        }
-        | Action::Record {
-            path: Some(path), ..
-        } => base_directory.join(path),
-        _ => base_directory.clone(),
+    let base = env::current_dir()
+        .context(IoSnafu)?
+        .join(cli.directory.unwrap_or_default());
+    let launch = |path: Option<PathBuf>, options| {
+        let dir = base.join(path.unwrap_or_default());
+        development::run(&dir, &workspace(&dir)?, options)
     };
-    let framework = cli.framework.map_or_else(
-        || {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .to_owned()
-        },
-        |p| base_directory.join(p),
-    );
-    if let Action::New { path, name } = &cli.command {
-        return development::create(&directory.join(path), name.as_deref(), &framework).map(|()| 0);
-    }
-    if let Action::Icons { command } = &cli.command {
-        return icons::run(&directory, command).map(|()| 0);
-    }
-    let manifest = workspace(&directory)?;
-    let (name, mut arguments) = match cli.command {
+    let preview =
+        |path, package, scenario: PathBuf, output: PathBuf, watch: bool, fps: Option<u32>| {
+            let scenario = base.join(scenario).canonicalize().context(IoSnafu)?;
+            let output = base.join(output);
+            if let Some(parent) = output.parent() {
+                std::fs::create_dir_all(parent).context(IoSnafu)?;
+            }
+            let mode = if fps.is_some() {
+                "--record"
+            } else {
+                "--capture"
+            };
+            let mut arguments = vec![
+                "--scenario".into(),
+                scenario.into_os_string(),
+                mode.into(),
+                output.into_os_string(),
+            ];
+            if let Some(fps) = fps {
+                arguments.extend(["--fps".into(), fps.to_string().into()]);
+            }
+            launch(
+                path,
+                development::Options {
+                    package,
+                    no_watch: !watch,
+                    arguments,
+                    ..Default::default()
+                },
+            )
+        };
+    match cli.command {
+        Action::New { path, name } => {
+            let framework = cli.framework.map_or_else(
+                || {
+                    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                        .parent()
+                        .unwrap()
+                        .parent()
+                        .unwrap()
+                        .to_owned()
+                },
+                |p| base.join(p),
+            );
+            development::create(&base.join(path), name.as_deref(), &framework).map(|()| 0)
+        }
+        Action::Icons { command } => icons::run(&base, &command).map(|()| 0),
         Action::Dev {
-            path: _,
+            path,
             package,
             no_watch,
             wasm,
-            arguments,
-        } => {
-            return development::run(
-                &directory,
-                &manifest,
-                package.as_deref(),
-                no_watch,
-                wasm,
-                arguments,
-            );
-        }
-        Action::Capture {
-            package,
-            scenario,
-            output,
-            watch,
-            ..
-        } => {
-            let scenario = base_directory
-                .join(scenario)
-                .canonicalize()
-                .context(IoSnafu)?;
-            let output = base_directory.join(output);
-            if let Some(parent) = output.parent() {
-                std::fs::create_dir_all(parent).context(IoSnafu)?;
-            }
-            return development::run(
-                &directory,
-                &manifest,
-                package.as_deref(),
-                !watch,
-                false,
-                vec![
-                    "--scenario".into(),
-                    scenario.into_os_string(),
-                    "--capture".into(),
-                    output.into_os_string(),
-                ],
-            );
-        }
-        Action::Record {
-            package,
-            scenario,
-            output,
-            fps,
-            ..
-        } => {
-            let scenario = base_directory
-                .join(scenario)
-                .canonicalize()
-                .context(IoSnafu)?;
-            let output = base_directory.join(output);
-            if let Some(parent) = output.parent() {
-                std::fs::create_dir_all(parent).context(IoSnafu)?;
-            }
-            return development::run(
-                &directory,
-                &manifest,
-                package.as_deref(),
-                true,
-                false,
-                vec![
-                    "--scenario".into(),
-                    scenario.into_os_string(),
-                    "--record".into(),
-                    output.into_os_string(),
-                    "--fps".into(),
-                    fps.to_string().into(),
-                ],
-            );
-        }
-        Action::Run {
-            path: _,
-            package,
             release,
             bin,
             features,
             no_default_features,
             arguments,
-        } => {
-            return development::run_static(
-                &directory,
-                &manifest,
-                development::RunOptions {
-                    package,
-                    release,
-                    bin,
-                    features,
-                    no_default_features,
-                    arguments,
-                },
-            );
-        }
-        Action::Bundle {
+        } => launch(
+            path,
+            development::Options {
+                package,
+                no_watch,
+                wasm,
+                release,
+                bin,
+                features,
+                no_default_features,
+                arguments,
+            },
+        ),
+        Action::Capture {
+            path,
             package,
-            bin,
-            features,
-            no_default_features,
+            scenario,
             output,
-            ..
-        } => {
-            return packaging::run(
-                &directory,
-                &manifest,
-                packaging::Options {
-                    package,
-                    bin,
-                    features,
-                    no_default_features,
-                    output,
-                },
-            )
-            .map(|()| 0);
-        }
-        Action::New { .. } => unreachable!(),
-        Action::Icons { .. } => unreachable!(),
-        Action::Render { arguments } => ("render", arguments),
-        Action::Probe => ("probe", Vec::new()),
-        Action::Check { arguments } => ("check", arguments),
-        Action::Test { arguments } => ("test", arguments),
+            watch,
+        } => preview(path, package, scenario, output, watch, None),
+        Action::Record {
+            path,
+            package,
+            scenario,
+            output,
+            fps,
+        } => preview(path, package, scenario, output, false, Some(fps)),
         Action::Fmt {
             check,
             package,
             all,
             width,
             paths,
-        } => {
-            return formatting::run(
-                &directory,
-                &manifest,
-                formatting::Options {
-                    check,
-                    package,
-                    all,
-                    width: width.unwrap_or(120),
-                    paths,
-                },
-            );
-        }
-        Action::Clippy { arguments } => ("clippy", arguments),
-    };
-    if !matches!(name, "render" | "probe")
-        && let Some(tail) = tail
-    {
-        let at = arguments.len().saturating_sub(tail);
-        arguments.insert(at, "--".into());
+        } => formatting::run(
+            &base,
+            &workspace(&base)?,
+            formatting::Options {
+                check,
+                package,
+                all,
+                width: width.unwrap_or(120),
+                paths,
+            },
+        ),
     }
-    let status = Command::new(cargo())
-        .args(cargo_arguments(name, arguments, &manifest))
-        .current_dir(directory)
-        .status()
-        .context(IoSnafu)?;
-    Ok(status
-        .code()
-        .and_then(|n| u8::try_from(n).ok())
-        .unwrap_or(1))
 }
 fn main() -> ExitCode {
     match run() {
@@ -437,6 +282,7 @@ mod tests {
     fn usage_checks_commands_and_required_values() {
         for a in [
             vec!["plico", "typo"],
+            vec!["plico", "bundle", "apps/gallery"],
             vec!["plico", "-C"],
             vec!["plico", "dev", "--package"],
         ] {
@@ -474,11 +320,11 @@ mod tests {
         assert!(parse(&["plico", "dev", "one", "two"]).is_err());
     }
     #[test]
-    fn preserves_paths_and_arguments() {
-        let c = parse(&["plico", "-C", "a b", "test", "--all-features"]).unwrap();
-        assert_eq!(c.directory, Some("a b".into()));
-        assert!(
-            matches!(c.command,Action::Test{arguments}if arguments==vec![OsString::from("--all-features")])
-        );
+    fn retired_commands_are_rejected() {
+        for command in [
+            "run", "render", "probe", "check", "test", "clippy", "bundle",
+        ] {
+            assert!(parse(&["plico", command]).is_err(), "{command}");
+        }
     }
 }

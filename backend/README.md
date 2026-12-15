@@ -37,7 +37,7 @@ Rust crate 统一位于根目录 `crates/plico-*`；本目录保留来源、许�
 ```sh
 cargo test --workspace
 cargo check --workspace --all-targets
-cargo plico render --out /tmp/gallery.png
+cargo run -p gallery --example capture -- --out /tmp/gallery.png
 ```
 
 源自上游的测试保持独立可运行。实际绘制变更应先定位布局、文字、paint 或平台层，再选择相应验证；编译成功不证明视觉正确。本机离屏 1× 截图不能代替真实平台 IME、macOS 或 HiDPI 验证。

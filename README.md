@@ -77,7 +77,7 @@ cargo run -p backend-settings
 # Generate and develop an ordinary Rust application.
 cargo plico new /tmp/my-plico-app
 cargo plico dev /tmp/my-plico-app
-cargo plico run /tmp/my-plico-app
+cargo plico dev /tmp/my-plico-app --no-watch
 
 # Develop the gallery or format UI declarations.
 cargo plico dev apps/gallery

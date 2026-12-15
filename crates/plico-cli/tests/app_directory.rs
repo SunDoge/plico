@@ -48,10 +48,10 @@ fn command(root: &Path) -> Command {
     command
 }
 #[test]
-fn run_infers_directory_preserves_arguments_and_uses_normal_features() {
+fn dev_once_infers_directory_preserves_arguments_and_uses_normal_features() {
     let root = fixture("apps/two");
     let output = command(root.path())
-        .args(["run", "apps/one", "--", "a b"])
+        .args(["dev", "apps/one", "--no-watch", "--", "a b"])
         .output()
         .unwrap();
     assert!(
@@ -67,7 +67,7 @@ fn run_infers_directory_preserves_arguments_and_uses_normal_features() {
     assert!(stdout.contains("args=[\"a b\"]"));
     let output = command(root.path())
         .current_dir(root.path().join("apps/one/src/nested"))
-        .arg("run")
+        .args(["dev", "--no-watch"])
         .output()
         .unwrap();
     assert!(
@@ -77,7 +77,13 @@ fn run_infers_directory_preserves_arguments_and_uses_normal_features() {
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("app=one desktop=true extra=false"));
     let output = command(root.path())
-        .args(["run", "--no-default-features", "--features", "extra"])
+        .args([
+            "dev",
+            "--no-watch",
+            "--no-default-features",
+            "--features",
+            "extra",
+        ])
         .output()
         .unwrap();
     assert!(
@@ -116,11 +122,8 @@ fn ambiguous_workspace_and_non_application_directory_are_actionable_errors() {
     assert!(!output.status.success());
     assert!(stderr.contains("multiple applications"), "{stderr}");
     assert!(stderr.contains("apps/one") && stderr.contains("apps/two"));
-    for mode in ["run", "dev"] {
-        let output = command(root.path())
-            .args([mode, "helper"])
-            .output()
-            .unwrap();
+    for flags in [&["dev", "helper"][..], &["dev", "helper", "--no-watch"][..]] {
+        let output = command(root.path()).args(flags).output().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success());
         assert!(stderr.contains("package helper"), "{stderr}");
@@ -296,4 +299,70 @@ fn watch_keeps_old_process_on_build_failure_and_restarts_after_fix() {
     });
     let after = fs::read_to_string(&record).unwrap();
     assert_ne!(before.split(':').next(), after.split(':').next());
+}
+
+#[test]
+fn dev_once_selects_release_binary_and_returns_its_exit_code() {
+    let root = fixture("apps/one");
+    let bin = root.path().join("apps/one/src/bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(
+        bin.join("other.rs"),
+        "fn main() { assert!(!cfg!(debug_assertions)); std::process::exit(7); }",
+    )
+    .unwrap();
+    let output = command(root.path())
+        .args(["dev", "--no-watch", "--release", "--bin", "other"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(7),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn previews_resolve_paths_relative_to_the_cli_directory() {
+    let root = fixture("apps/two");
+    let dir = root.path().join("preview files");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("test case.json"), "{}").unwrap();
+    for (mode, file) in [("capture", "a b.png"), ("record", "a b.mp4")] {
+        let mut cmd = command(root.path());
+        cmd.args([
+            "-C",
+            "preview files",
+            mode,
+            "../apps/one",
+            "--scenario",
+            "test case.json",
+            "--output",
+        ])
+        .arg(Path::new("output").join(file));
+        let mut args = vec![
+            "--scenario".to_string(),
+            dir.join("test case.json")
+                .canonicalize()
+                .unwrap()
+                .display()
+                .to_string(),
+            format!("--{mode}"),
+            dir.join("output").join(file).display().to_string(),
+        ];
+        if mode == "record" {
+            cmd.args(["--fps", "24"]);
+            args.extend(["--fps".into(), "24".into()]);
+        }
+        let result = cmd.output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(dir.join("output").is_dir());
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        assert!(stdout.contains(&format!("args={args:?}")), "{stdout}");
+    }
 }

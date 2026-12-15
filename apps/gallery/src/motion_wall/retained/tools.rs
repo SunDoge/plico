@@ -12,7 +12,7 @@ pub(super) fn command(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionS
         .align(Align::Center)
         .show(cx, |cx| {
             column().height(24.).width(139.).clip(true).show(cx, |cx| {
-                for (i, label) in ["plico run", "plico run --release"].into_iter().enumerate() {
+                for (i, label) in ["plico dev", "plico dev --release"].into_iter().enumerate() {
                     let offset = (i as f32 - lift) * 24.;
                     column()
                         .key(i)

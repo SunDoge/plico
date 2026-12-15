@@ -65,7 +65,7 @@ cargo run -p backend-settings
 # 创建和开发普通 Rust 应用。
 cargo plico new /tmp/my-plico-app
 cargo plico dev /tmp/my-plico-app
-cargo plico run /tmp/my-plico-app
+cargo plico dev /tmp/my-plico-app --no-watch
 
 # 开发 gallery，或检查 UI 声明的格式。
 cargo plico dev apps/gallery

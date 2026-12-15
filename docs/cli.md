@@ -6,20 +6,29 @@ CLI 使用 usage-rs 和 Snafu，不链接窗口与渲染器。默认调用 PATH 
 cargo plico new /tmp/my-app
 cargo plico dev /tmp/my-app
 cargo plico dev apps/gallery --no-watch
-cargo plico run apps/gallery --release
+cargo plico dev apps/gallery --no-watch --release
 cargo plico capture apps/gallery --scenario apps/gallery/scenarios/controls.json --output reports/controls.png
 cargo plico fmt --check
-cargo plico check
-cargo plico test
-cargo plico clippy -- -D warnings
 ```
 
-`dev` 编译并重启普通 Rust 可执行文件。应用目录推断 package；工作区根目录优先 default-members，歧义时明确指定目录或 `-p`。多 binary package 使用 package.default-run。编译失败保留旧程序；不恢复内存状态，不再加载 cdylib 或注入 ABI features。普通运行与开发使用相同默认 features。`run` 提供 release/bin/features/no-default-features 与 `--` 参数转发。
+默认情况下，`dev` 监听源码变化，编译成功后重启应用，失败时保留原进程。加 `--no-watch` 只启动一次，替代原来的 `run`。应用目录决定 package，工作区根目录使用 default-members，有歧义时指定目录或 `-p`。
+
+原生开发的两种模式均支持 `--bin`、`--release`、`--features` 和 `--no-default-features`。`--` 后的参数原样传给应用。多可执行文件的包可以设置 `package.default-run`。`--wasm` 模式从 `package.metadata.plico.wasm` 读取宿主和特性配置，不能与上述四个原生构建选项混用。
 
 `capture` 与 `--watch`、场景 JSON、虚拟时间、应用接入方式见 [场景预览](preview.md)。`plico new` 生成静态 App 和预览入口，既能 `cargo run`，也能直接接收 `--scenario` 与 `--capture`。
 
 `fmt` 对普通 Rust 使用 rustfmt，也支持独立的 `.wgsl` 文件。可用 `--check` 只读检查，或用
-`--width`、`-p` 和显式路径指定行宽和检查范围。`icons` 为应用按需生成图标。`bundle` 构建发布目录、资源与 Linux 桌面入口。历史 `render` / `probe` 是 gallery 专用验证工具；应用截图使用 `capture`，不会静默改用 gallery。
+`--width`、`-p` 和显式路径指定行宽和检查范围。`icons` 为应用按需生成图标。应用打包交给 [Anvix](packaging.md)，由应用在 `BUILD.ts` 中声明产物和资源。
+
+工作区检查和测试直接使用 Cargo。Gallery 的静态截图和计数器通过示例运行。
+
+```sh
+cargo check --workspace --all-targets
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo run -p gallery --example capture -- --out /tmp/gallery.png
+cargo run -p gallery --example probe
+```
 
 ### Rust UI 格式化
 

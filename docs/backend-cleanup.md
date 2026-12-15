@@ -59,7 +59,7 @@ gallery 是应用而不是后端依赖：main.rs 启动桌面入口，lib.rs 定
 
 ```sh
 cargo run -p gallery
-cargo plico render --out /tmp/gallery.png
+cargo run -p gallery --example capture -- --out /tmp/gallery.png
 cargo check -p gallery --lib --no-default-features
 cargo plico dev
 ```

@@ -84,27 +84,13 @@ fn argument_path(arguments: &[OsString], flag: &str, directory: &Path) -> Option
         },
     )
 }
-#[derive(Clone, Copy)]
-pub(super) enum Mode {
-    Dev,
-    Run,
+fn has_binary(package: &cargo_metadata::Package) -> bool {
+    package.targets.iter().any(|t| t.is_bin())
 }
-impl Mode {
-    fn accepts(self, package: &cargo_metadata::Package) -> bool {
-        package.targets.iter().any(|t| t.is_bin())
-    }
-    fn command(self) -> &'static str {
-        match self {
-            Self::Dev => "dev",
-            Self::Run => "run",
-        }
-    }
-}
-pub(super) fn select_package<'m>(
+fn select_package<'m>(
     metadata: &'m cargo_metadata::Metadata,
     directory: &Path,
     explicit: Option<&str>,
-    mode: Mode,
 ) -> Result<&'m cargo_metadata::Package> {
     let members: Vec<_> = metadata
         .packages
@@ -130,14 +116,10 @@ pub(super) fn select_package<'m>(
         let defaults: Vec<_> = members
             .iter()
             .copied()
-            .filter(|p| metadata.workspace_default_members.contains(&p.id) && mode.accepts(p))
+            .filter(|p| metadata.workspace_default_members.contains(&p.id) && has_binary(p))
             .collect();
         let candidates = if defaults.is_empty() {
-            members
-                .iter()
-                .copied()
-                .filter(|p| mode.accepts(p))
-                .collect()
+            members.iter().copied().filter(|p| has_binary(p)).collect()
         } else {
             defaults
         };
@@ -145,17 +127,14 @@ pub(super) fn select_package<'m>(
             [package] => *package,
             [] => {
                 return Err(Error::Workspace {
-                    message: format!(
-                        "no application found for plico {}; choose an application directory",
-                        mode.command()
-                    ),
+                    message: "no application found for plico dev; choose an application directory"
+                        .into(),
                 });
             }
             _ => {
                 return Err(Error::Workspace {
                     message: format!(
-                        "multiple applications found; run plico {} <directory> (or use -p): {}",
-                        mode.command(),
+                        "multiple applications found; run plico dev <directory> (or use -p): {}",
                         candidates
                             .iter()
                             .map(|p| {
@@ -176,24 +155,22 @@ pub(super) fn select_package<'m>(
         }
     };
     snafu::ensure!(
-        mode.accepts(selected),
+        has_binary(selected),
         WorkspaceSnafu {
             message: format!(
-                "package {} in {} cannot be used with plico {}: {}; choose an application directory",
+                "package {} in {} cannot be used with plico dev: no executable target; choose an application directory",
                 selected.name,
                 directory.display(),
-                mode.command(),
-                match mode {
-                    Mode::Dev => "no executable target",
-                    Mode::Run => "no executable target",
-                }
             )
         }
     );
     Ok(selected)
 }
 
-pub struct RunOptions {
+#[derive(Default)]
+pub struct Options {
+    pub no_watch: bool,
+    pub wasm: bool,
     pub package: Option<String>,
     pub release: bool,
     pub bin: Option<String>,
@@ -201,41 +178,6 @@ pub struct RunOptions {
     pub no_default_features: bool,
     pub arguments: Vec<OsString>,
 }
-pub fn run_static(directory: &Path, manifest: &Path, options: RunOptions) -> Result<u8> {
-    let metadata = cargo_metadata::MetadataCommand::new()
-        .manifest_path(manifest)
-        .cargo_path(cargo())
-        .no_deps()
-        .exec()
-        .context(MetadataSnafu)?;
-    let directory = directory.canonicalize().context(IoSnafu)?;
-    let selected = select_package(&metadata, &directory, options.package.as_deref(), Mode::Run)?;
-    let mut command = Command::new(cargo());
-    command
-        .current_dir(&directory)
-        .args(["run", "--manifest-path"])
-        .arg(manifest)
-        .args(["--package", selected.name.as_str()]);
-    if options.release {
-        command.arg("--release");
-    }
-    if let Some(bin) = options.bin {
-        command.args(["--bin", &bin]);
-    }
-    if options.no_default_features {
-        command.arg("--no-default-features");
-    }
-    if let Some(features) = options.features {
-        command.args(["--features", &features]);
-    }
-    command.arg("--").args(options.arguments);
-    let status = command.status().context(IoSnafu)?;
-    Ok(status
-        .code()
-        .and_then(|n| u8::try_from(n).ok())
-        .unwrap_or(1))
-}
-
 struct Host(Child);
 impl Drop for Host {
     fn drop(&mut self) {
@@ -400,14 +342,21 @@ impl WasmDev {
         Ok(())
     }
 }
-pub fn run(
-    directory: &Path,
-    manifest: &Path,
-    package: Option<&str>,
-    no_watch: bool,
-    wasm: bool,
-    arguments: Vec<OsString>,
-) -> Result<u8> {
+pub fn run(directory: &Path, manifest: &Path, options: Options) -> Result<u8> {
+    let Options {
+        package,
+        no_watch,
+        wasm,
+        release,
+        bin,
+        features,
+        no_default_features,
+        arguments,
+    } = options;
+    snafu::ensure!(
+        !wasm || !(release || bin.is_some() || features.is_some() || no_default_features),
+        WorkspaceSnafu { message: "--wasm uses the host and features from package metadata; native build flags are unsupported".to_owned() }
+    );
     let metadata = cargo_metadata::MetadataCommand::new()
         .manifest_path(manifest)
         .cargo_path(cargo())
@@ -415,7 +364,7 @@ pub fn run(
         .exec()
         .context(MetadataSnafu)?;
     let directory = directory.canonicalize().context(IoSnafu)?;
-    let selected = select_package(&metadata, &directory, package, Mode::Dev)?;
+    let selected = select_package(&metadata, &directory, package.as_deref())?;
     let wasm: Option<WasmDev> = if wasm {
         let config = selected
             .metadata
@@ -448,14 +397,44 @@ pub fn run(
     let binary = wasm
         .as_ref()
         .map(|w| w.host.as_str())
+        .or(bin.as_deref())
         .or(selected.default_run.as_deref())
         .or_else(|| (binaries.len() == 1).then(|| binaries[0].name.as_str()))
         .ok_or_else(|| Error::Workspace {
             message: format!(
-                "{} needs package.default-run when it has multiple binaries",
+                "{} needs --bin or package.default-run when it has multiple binaries",
                 selected.name
             ),
         })?;
+    let mut host_flags = wasm
+        .as_ref()
+        .map(|w| w.build_flags(false))
+        .unwrap_or_default();
+    if release {
+        host_flags.push("--release".into());
+    }
+    if no_default_features {
+        host_flags.push("--no-default-features".into());
+    }
+    if let Some(features) = features {
+        host_flags.extend(["--features".into(), features]);
+    }
+    if no_watch && wasm.is_none() {
+        let status = Command::new(cargo())
+            .current_dir(&directory)
+            .args(["run", "--manifest-path"])
+            .arg(manifest)
+            .args(["--package", selected.name.as_str(), "--bin", binary])
+            .args(host_flags)
+            .arg("--")
+            .args(arguments)
+            .status()
+            .context(IoSnafu)?;
+        return Ok(status
+            .code()
+            .and_then(|code| u8::try_from(code).ok())
+            .unwrap_or(1));
+    }
     let (tx, rx) = mpsc::channel();
     let scenario_path = argument_path(&arguments, "--scenario", &directory);
     let output_path = argument_path(&arguments, "--capture", &directory);
@@ -596,10 +575,6 @@ pub fn run(
         eprintln!("[plico] started PID {}", child.id());
         Ok(Host(child))
     };
-    let host_flags = wasm
-        .as_ref()
-        .map(|w| w.build_flags(false))
-        .unwrap_or_default();
     let mut built = build(
         &directory,
         manifest,
