@@ -64,8 +64,9 @@ changelog_include = [
     "plico-native",
     "plico-renderer",
     "plico-shell",
-    "plico-cache",
-    "plico-text",
+    "plico-tree",
+    "plico-wgpu",
+    "plico-ios",
     "plico-terminal",
     "plico-video",
     "plico-web-host",
@@ -74,9 +75,8 @@ changelog_include = [
 # Explicit release participants must already exist in the shared baseline tag.
 # New workspace members inherit the version but are not analyzed automatically.
 # Enable them here after a shared tag contains them; apps remain excluded.
-# The renamed `plico` and `plico-desktop` first appear after v0.1.8. The new
-# `plico-vello` replaces a different package at that tag. Add all three after
-# the next shared tag contains their current implementations.
+# plico-cache and plico-text were introduced after v0.9.0. Include them in
+# baseline analysis only once the shared tag contains their manifests.
 
 [[package]]
 name = "plico-dev"
@@ -104,12 +104,17 @@ release = true
 git_only = true
 
 [[package]]
-name = "plico-cache"
+name = "plico-tree"
 release = true
 git_only = true
 
 [[package]]
-name = "plico-text"
+name = "plico-wgpu"
+release = true
+git_only = true
+
+[[package]]
+name = "plico-ios"
 release = true
 git_only = true
 

@@ -124,7 +124,7 @@ fn stacked_backgrounds_clear_once_and_restore_exposed_pixels() {
         let pixels = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
         assert_eq!(renderer.batch_stats().instances, 1);
         assert_eq!(renderer.batch_stats().clears, u64::from(x == 24.));
-        for (index, pixel) in pixels.chunks_exact(4).enumerate() {
+        for (index, pixel) in pixels.as_chunks::<4>().0.iter().copied().enumerate() {
             let covered = (x as usize..x as usize + 8).contains(&(index % 96))
                 && (10..18).contains(&(index / 96));
             assert_eq!(
@@ -156,7 +156,7 @@ fn moving_dot_on_partial_panel_uses_one_foreground_instance() {
             assert!(renderer.batch_stats().clears > 0);
             assert_eq!(renderer.batch_stats().instances, 1);
         }
-        for (i, pixel) in pixels.chunks_exact(4).enumerate() {
+        for (i, pixel) in pixels.as_chunks::<4>().0.iter().copied().enumerate() {
             let (px, py) = (i % 128, i / 128);
             let expected = if (x..x + 8).contains(&px) && (24..32).contains(&py) {
                 [255; 4]

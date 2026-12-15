@@ -181,8 +181,10 @@ fn growing_native_atlas_preserves_warm_glyphs_in_the_same_batch() {
     assert_ne!(before, grown);
     assert!(before.iter().any(|&v| v < 128));
     for (old, new) in before
-        .chunks_exact(512 * 4)
-        .zip(grown.chunks_exact(512 * 4))
+        .as_chunks::<{ 512 * 4 }>()
+        .0
+        .iter()
+        .zip(grown.as_chunks::<{ 512 * 4 }>().0)
     {
         assert_eq!(&old[..112 * 4], &new[..112 * 4]);
     }

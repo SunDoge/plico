@@ -364,7 +364,7 @@ fn spinning_svg_reuses_one_texture_and_tracks_vector_rotation() {
                     },
                 "{angle} {tint:?} {error}"
             );
-            for row in actual.chunks_exact(96 * 4) {
+            for row in actual.as_chunks::<{ 96 * 4 }>().0 {
                 assert!(row[58 * 4..].iter().all(|&v| v == 0));
             }
         }

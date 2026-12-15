@@ -180,7 +180,14 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
             assert!(gpu.direct_frame.is_none());
             assert!(gpu.last_damage_coverage() < 0.1);
             let (_, pixels) = gpu.read_retained_rgba().unwrap().unwrap();
-            assert!(pixels.chunks_exact(4).all(|p| p == [255; 4]));
+            assert!(
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .copied()
+                    .all(|p| p == [255; 4])
+            );
             assert!(gpu.present(&marked, Color::BLACK).unwrap());
             let (_, pixels) = gpu.read_retained_rgba().unwrap().unwrap();
             assert_eq!(&pixels[..4], &[0, 0, 0, 255]);
@@ -202,7 +209,10 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
                 .unwrap()
                 .unwrap()
                 .1
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .copied()
                 .all(|pixel| pixel == [0, 0, 0, 255])
         );
         // A controlled in-flight real surface acquisition must not
