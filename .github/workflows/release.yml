@@ -11,19 +11,23 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-plz-${{ github.ref }}
+  # A global group can discard an older pending release, even with
+  # cancel-in-progress disabled. Deduplicate only runs for the same commit.
+  group: release-plz-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 
 jobs:
   release:
     name: Create Git tag and GitHub Release
-    # Release only the current main commit after its existing CI succeeds.
-    # An older successful run must not release a newer, unchecked main.
+    # workflow_run's github.sha may already point to a newer main.
+    # Only publish the exact commit tested by our own main CI.
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.head_sha == github.sha))
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        (github.event.workflow_run.event == 'push' ||
+         github.event.workflow_run.event == 'workflow_dispatch')))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -36,7 +40,9 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - name: Keep the validated commit on the main branch
-        run: git checkout -B main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          git checkout -B main
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
           toolchain: stable
@@ -50,7 +56,14 @@ jobs:
   release-pr:
     name: Prepare release PR
     needs: release
-    if: github.ref == 'refs/heads/main'
+    # Only the latest validated main can prepare the next version.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.workflow_run.head_sha == github.sha)
+    concurrency:
+      group: release-plz-prepare-main
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -62,12 +75,19 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
-      - name: Keep the validated commit on the main branch
-        run: git checkout -B main
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+      - name: Recheck main after waiting for the release job
+        id: head
+        run: |
+          if [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]]; then
+            git checkout -B main
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.head.outputs.current == 'true'
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
           toolchain: stable
-      - uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5
+      - if: steps.head.outputs.current == 'true'
+        uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5
         with:
           command: release-pr
           version: 0.4.0

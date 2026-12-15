@@ -99,8 +99,10 @@ release-plz 负责根版本、changelog 和 Cargo.lock 更新，不另写版本�
 
 ## Git-only release
 
-`.github/workflows/release.yml` 在当前 main 的 CI 成功后，先执行 `release`，
-再执行 `release-pr`；过期提交的 CI 结果不会用于发布更新的 main。
+`.github/workflows/release.yml` 在 main 上按提交等待 CI 成功。后续推送不会取消
+其他 main 提交的 CI。即使 main 已前移，`release` 仍检出通过 CI 的原提交，
+并确认它仍在 main 历史中。只有当前 main 的成功检查可触发下一轮 `release-pr`。
+如果发版提交的 CI 被手动取消，请重跑该提交的 CI。
 普通提交只创建或更新 release PR；合并 `release-plz-*` 分支的 PR 后，才创建统一的
 `vX.Y.Z` tag 和 GitHub Release，说明来自根 changelog。也可在 main 手动运行
 Release workflow。合并 release PR 前必须确认它已与最新 main 同步且 CI 通过；
