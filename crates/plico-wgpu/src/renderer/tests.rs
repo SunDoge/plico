@@ -1923,7 +1923,7 @@ fn frame_budget_reports_stages_and_collects_gpu_timestamps() {
     assert_eq!(budget.draw_calls, 0);
     assert_eq!(budget.submissions, 1);
     assert_eq!(budget.command_buffers, 1);
-    assert!(budget.upload_bytes >= 48, "frame uniform upload is counted");
+    assert_eq!(budget.upload_bytes, FrameUniform::SIZE);
     assert!((budget.prepare_ms + budget.encode_ms + budget.submit_ms).is_finite());
     if renderer.gpu_timer.is_some() {
         assert!(
@@ -1942,6 +1942,11 @@ fn frame_budget_reports_stages_and_collects_gpu_timestamps() {
         .render_items(&[], [32, 32], [1., 0., 0., 1.], 0.)
         .unwrap();
     assert_eq!(&red[..4], &[255, 0, 0, 255]);
+    // A different clear color changes the attachment, not the frame uniform.
+    assert_eq!(renderer.frame_budget().upload_bytes, 0);
+    renderer
+        .render_items(&[], [32, 32], [1., 0., 0., 1.], 1.)
+        .unwrap();
     assert_eq!(renderer.frame_budget().upload_bytes, FrameUniform::SIZE);
 }
 

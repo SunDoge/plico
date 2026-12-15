@@ -1,6 +1,5 @@
 struct Frame {
     size_time_scale: vec4f,
-    background: vec4f,
     origin: vec4f,
 }
 @group(0) @binding(0)

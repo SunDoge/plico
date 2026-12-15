@@ -120,10 +120,10 @@ struct LayerRaster {
 }
 struct FrameUniform {
     buffer: wgpu::Buffer,
-    last: Option<[u32; 12]>,
+    last: Option<[u32; 8]>,
 }
 impl FrameUniform {
-    const SIZE: u64 = 48;
+    const SIZE: u64 = std::mem::size_of::<[f32; 8]>() as u64;
 
     fn new(device: &wgpu::Device, label: &str) -> Self {
         Self {
@@ -137,7 +137,7 @@ impl FrameUniform {
         }
     }
 
-    fn write(&mut self, queue: &wgpu::Queue, values: [f32; 12]) -> u64 {
+    fn write(&mut self, queue: &wgpu::Queue, values: [f32; 8]) -> u64 {
         let bits = bytemuck::cast(values);
         if self.last == Some(bits) {
             return 0;

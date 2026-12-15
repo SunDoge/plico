@@ -228,24 +228,11 @@ struct Tile {
 }
 
 impl Tile {
-    fn frame_uniform(&self) -> [f32; 12] {
+    fn frame_uniform(&self) -> [f32; 8] {
         let [w, h] = self.size;
         let [x, y] = self.world_origin;
         let [left, top] = self.origin;
-        [
-            w as f32,
-            h as f32,
-            0.,
-            1.,
-            0.,
-            0.,
-            0.,
-            0.,
-            x,
-            y,
-            left as f32,
-            top as f32,
-        ]
+        [w as f32, h as f32, 0., 1., x, y, left as f32, top as f32]
     }
 }
 
@@ -750,7 +737,7 @@ impl Renderer {
                 .atlas_frame
                 .get_or_insert_with(|| self.new_layer_frame());
             let [w, h] = target.size;
-            let mut values = [0.; 12];
+            let mut values = [0.; 8];
             values[0] = w as f32;
             values[1] = h as f32;
             let bytes = frame.write(&self.queue, values);
