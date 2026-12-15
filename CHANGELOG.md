@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.2](https://github.com/SunDoge/plico/compare/v0.9.1...v0.9.2) - 2026-12-15
+
+### Other
+
+- *(tree)* route wheel events through retained parents and reserve child fragments
+- *(wgpu)* reuse bounded damage selection storage between passes
+
 ## [0.9.1](https://github.com/SunDoge/plico/compare/v0.9.0...v0.9.1) - 2026-12-15
 
 ### Added
