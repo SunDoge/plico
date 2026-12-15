@@ -53,7 +53,7 @@ fn search(cx: &mut UiContext, query: &TextBuffer) {
 - 自动聚焦产生的原生 text client 会直接启用宿主 IME，不依赖首次点击。
 - 窗口重新获得焦点时恢复此前仍有效的控件；不会越过 modal 焦点限制。
 
-`virtual_list(...).reveal(Some(index))` 让指定行可见而不改变输入焦点；应用在本次声明后清理 Option。
+`each(...).reveal(Some(index))` 让指定行可见而不改变输入焦点；应用在本次声明后清理 Option。
 只在键盘选择、筛选等操作发生时传 Some，普通帧传 None，避免对抗鼠标滚轮。
 框架同时改变虚拟行的声明区间与后端滚动位置；定位立即生效，滚轮仍可使用 smooth scroll。
 

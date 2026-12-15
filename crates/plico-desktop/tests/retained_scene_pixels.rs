@@ -109,14 +109,17 @@ struct Conversation;
 
 impl TreeView for Conversation {
     fn show(&mut self, ui: &mut Ui<'_>) {
-        virtual_list(ui, 2_000, 24., 100., None, |ui, index| {
-            let label = if index == 0 {
-                "visible"
-            } else {
-                "a long retained conversation line that is outside the viewport"
-            };
-            text(label).show(ui);
-        });
+        each(0..2_000)
+            .item_height(24.)
+            .height(100.)
+            .show(ui, |ui, index| {
+                let label = if index == 0 {
+                    "visible"
+                } else {
+                    "a long retained conversation line that is outside the viewport"
+                };
+                text(label).show(ui);
+            });
     }
 }
 

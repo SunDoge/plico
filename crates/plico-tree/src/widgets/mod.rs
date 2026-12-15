@@ -196,11 +196,7 @@ pub use toolbar::{Toolbar, toolbar};
 pub(crate) use tree::{TreeItemWidget, TreeWidget};
 pub use tree::{tree, tree_item, tree_with_label};
 pub use virtual_grid::{VirtualGridView, virtual_grid_view};
-pub use virtual_list::{
-    Each, VariableVirtualListOptions, each, variable_virtual_list,
-    variable_virtual_list_with_options, virtual_list, virtual_list_fill, virtual_list_keyed,
-    virtual_list_with_snap,
-};
+pub use virtual_list::{Each, EachSource, each};
 
 pub mod web_view;
 pub use web_view::web_view;

@@ -33,10 +33,13 @@ impl TreeView for Demo {
             column().width(300.).show(ui, |ui| {
                 if self.virtualized {
                     let mut first = None;
-                    virtual_list(ui, 10_000, 24., 240., None, |ui, index| {
-                        first.get_or_insert(index);
-                        text(format!("Row {index}")).show(ui);
-                    });
+                    each(0..10_000)
+                        .item_height(24.)
+                        .height(240.)
+                        .show(ui, |ui, index| {
+                            first.get_or_insert(index);
+                            text(format!("Row {index}")).show(ui);
+                        });
                     self.first = first.unwrap();
                 } else if self.observe {
                     scroll()

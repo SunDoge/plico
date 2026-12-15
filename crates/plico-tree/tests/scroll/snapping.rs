@@ -201,30 +201,14 @@ impl TreeView for VirtualRows {
                 .show(ui);
         };
         column().width(160.).show(ui, |ui| {
-            if variable {
-                variable_virtual_list_with_options(
-                    ui,
-                    400,
-                    28.,
-                    110.,
-                    |index| first + index as u64,
-                    VariableVirtualListOptions {
-                        snap,
-                        ..Default::default()
-                    },
-                    &mut build,
-                );
+            let list = if variable {
+                each(0..400).estimated_item_height(28.).height(110.)
             } else {
-                virtual_list_with_snap(
-                    ui,
-                    1_000_000,
-                    24.,
-                    120.,
-                    |index| first + index as u64,
-                    snap,
-                    &mut build,
-                );
-            }
+                each(0..1_000_000).item_height(24.).height(120.)
+            };
+            list.key(|index| first + index as u64)
+                .snap(snap)
+                .show(ui, &mut build);
         });
     }
 }

@@ -111,9 +111,9 @@ mod desktop {
                     Mode::Full | Mode::Clipped | Mode::Chunked => self.list(ui),
                     Mode::Memo => ui.memo(self.revision, |ui| self.list(ui)),
                     Mode::Virtual => {
-                        virtual_list_fill(ui, self.labels.len(), 40., None, |ui, i| {
-                            self.show_row(ui, i)
-                        })
+                        each(0..self.labels.len())
+                            .item_height(40.)
+                            .show(ui, |ui, i| self.show_row(ui, i));
                     }
                 }
             });

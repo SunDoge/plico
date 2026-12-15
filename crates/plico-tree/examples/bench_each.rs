@@ -47,9 +47,11 @@ impl TreeView for List {
                     }
                 });
             }
-            Mode::Virtual => virtual_list_fill(ui, self.rows.len(), 52., None, |ui, i| {
-                order(ui, &self.rows[i])
-            }),
+            Mode::Virtual => {
+                each(0..self.rows.len())
+                    .item_height(52.)
+                    .show(ui, |ui, i| order(ui, &self.rows[i]));
+            }
             Mode::Fixed | Mode::Measured => {
                 let list = each(&self.rows).key(|item| item.0);
                 let list = if matches!(self.mode, Mode::Fixed) {

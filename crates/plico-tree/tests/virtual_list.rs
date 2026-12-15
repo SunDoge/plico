@@ -31,13 +31,11 @@ impl TreeView for List {
 
 impl List {
     fn list(&mut self, ui: &mut Ui<'_>) {
-        virtual_list(
-            ui,
-            self.count,
-            ROW_HEIGHT,
-            VIEWPORT_HEIGHT,
-            self.reveal,
-            |ui, index| {
+        each(0..self.count)
+            .item_height(ROW_HEIGHT)
+            .height(VIEWPORT_HEIGHT)
+            .reveal(self.reveal)
+            .show(ui, |ui, index| {
                 if button(format!("Row {index}"))
                     .height(24.)
                     .width_full()
@@ -46,8 +44,7 @@ impl List {
                 {
                     self.clicked = Some(index);
                 }
-            },
-        );
+            });
     }
 }
 
@@ -235,46 +232,51 @@ fn virtual_cards_reuse_intrinsic_measurements_at_row_boundary() {
                     .padding(16.)
                     .show(ui, |ui| {
                         text("Library").font_size(24.).show(ui);
-                        virtual_list(ui, 2048, 224., 660., None, |ui, index| {
-                            row().width_full().height(220.).gap(12.).show(ui, |ui| {
-                                for card in 0..4 {
-                                    column().key(card).size(176., 220.).padding(1.).show(
-                                        ui,
-                                        |ui| {
-                                            button_base(format!("Card {index}/{card}"))
-                                                .width_full()
-                                                .height(156.)
-                                                .show_children(ui, |ui| {
-                                                    column().width_full().height(156.).show(
-                                                        ui,
-                                                        |ui| {
-                                                            box_()
-                                                                .size_full()
-                                                                .background(Color::Control)
-                                                                .show(ui);
-                                                        },
-                                                    );
-                                                });
-                                            column()
-                                                .width_full()
-                                                .grow(1.)
-                                                .padding(10.)
-                                                .gap(6.)
-                                                .show(ui, |ui| {
-                                                    text("Example game").ellipsis(true).show(ui);
-                                                    row().width_full().gap(6.).show(ui, |ui| {
-                                                        text("Last played yesterday")
-                                                            .grow(1.)
+                        each(0..2048)
+                            .item_height(224.)
+                            .height(660.)
+                            .show(ui, |ui, index| {
+                                row().width_full().height(220.).gap(12.).show(ui, |ui| {
+                                    for card in 0..4 {
+                                        column().key(card).size(176., 220.).padding(1.).show(
+                                            ui,
+                                            |ui| {
+                                                button_base(format!("Card {index}/{card}"))
+                                                    .width_full()
+                                                    .height(156.)
+                                                    .show_children(ui, |ui| {
+                                                        column().width_full().height(156.).show(
+                                                            ui,
+                                                            |ui| {
+                                                                box_()
+                                                                    .size_full()
+                                                                    .background(Color::Control)
+                                                                    .show(ui);
+                                                            },
+                                                        );
+                                                    });
+                                                column()
+                                                    .width_full()
+                                                    .grow(1.)
+                                                    .padding(10.)
+                                                    .gap(6.)
+                                                    .show(ui, |ui| {
+                                                        text("Example game")
                                                             .ellipsis(true)
                                                             .show(ui);
-                                                        text("1 hour").show(ui);
+                                                        row().width_full().gap(6.).show(ui, |ui| {
+                                                            text("Last played yesterday")
+                                                                .grow(1.)
+                                                                .ellipsis(true)
+                                                                .show(ui);
+                                                            text("1 hour").show(ui);
+                                                        });
                                                     });
-                                                });
-                                        },
-                                    );
-                                }
+                                            },
+                                        );
+                                    }
+                                });
                             });
-                        });
                     });
             });
         }
@@ -619,4 +621,101 @@ fn embedded_short_measured_rows_cover_first_frame() {
     }
     let t = TreeTester::with_viewport(Dense, Size::new(240., 640.));
     assert!(!t.frame_pending());
+}
+
+#[test]
+fn each_indexed_reveals_a_grouped_slice_without_a_viewport_observer() {
+    struct Groups {
+        names: Vec<String>,
+        reveal: Option<usize>,
+    }
+    impl TreeView for Groups {
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().size_full().show(ui, |ui| {
+                box_().height(40.).shrink(0.).show(ui);
+                each(&self.names)
+                    .key(|name| name.as_str())
+                    .estimated_item_height(30.)
+                    .reveal(self.reveal.take())
+                    .show_indexed(ui, |ui, i, name| {
+                        if i.is_multiple_of(10) {
+                            row().height(20.).show(ui, |ui| {
+                                text(format!("Group {}", i / 10)).show(ui);
+                            });
+                        }
+                        row().height(28.).show(ui, |ui| {
+                            text(name.as_str()).show(ui);
+                        });
+                    });
+            });
+        }
+    }
+    let mut t = TreeTester::with_viewport(
+        Groups {
+            names: (0..1000).map(|i| format!("Entry {i}")).collect(),
+            reveal: Some(950),
+        },
+        Size::new(240., 220.),
+    );
+    assert!(!t.has_text("Entry 0"));
+    assert!(t.has_text("Group 95"));
+    let bounds = t.find("Entry 950").unwrap().bounds;
+    assert!(bounds[1] >= 40. && bounds[3] <= 220., "{bounds:?}");
+    t.source.update(|view| view.reveal = Some(0));
+    t.frame();
+    assert_eq!(t.find("Group 0").unwrap().bounds[1], 40.);
+}
+
+#[test]
+fn each_range_keeps_a_dragged_row_outside_the_reported_window() {
+    #[derive(Default)]
+    struct Drag {
+        mounted: Vec<usize>,
+        range: std::ops::Range<usize>,
+    }
+    impl TreeView for Drag {
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.mounted.clear();
+            let (_, range) = each(100..1_000_100)
+                .item_height(30.)
+                .keep_row(Some(2))
+                .show_with_range(ui, |_, n| self.mounted.push(n));
+            self.range = range;
+        }
+    }
+    let mut t = TreeTester::with_viewport(Drag::default(), Size::new(240., 180.));
+    assert_eq!(t.view().mounted.len(), t.view().range.len());
+    wheel(&mut t, 3000.);
+    t.frame();
+    assert_eq!(t.view().mounted[0], 102);
+    assert!(t.view().range.contains(&100));
+    assert_eq!(t.view().mounted[1], 100 + t.view().range.start);
+    assert_eq!(t.view().mounted.len(), t.view().range.len() + 1);
+}
+
+#[test]
+fn each_reveals_in_the_enclosing_scroll_after_a_header() {
+    struct Nested;
+    impl TreeView for Nested {
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            scroll().size_full().show(ui, |ui| {
+                box_().height(70.).show(ui);
+                each(0..1000)
+                    .item_height(30.)
+                    .reveal(Some(500))
+                    .show(ui, |ui, i| {
+                        text(format!("Entry {i}")).show(ui);
+                    });
+            });
+        }
+    }
+    let t = TreeTester::with_viewport(Nested, Size::new(240., 180.));
+    assert_eq!(
+        t.scroll_offsets(ScrollAxis::Vertical),
+        [70. + 501. * 30. - 180.]
+    );
+    assert_eq!(t.find("Entry 500").unwrap().bounds[1], 150.);
 }

@@ -113,7 +113,7 @@ impl Session {
                                 picked = Some(item.id.clone());
                             }
                         },
-                    )
+                    ).0
                 };
                 update_editor(ui, editor, |widget| {
                     widget.set_suggestion_popup(true, active, Some(list))

@@ -73,7 +73,7 @@ impl TreeView for App {
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         if self.case == Case::VirtualScroll {
-            virtual_list(ui, self.rows, 24., 560., None, |ui, _| {
+            each(0..self.rows).item_height(24.).height(560.).show(ui, |ui, _| {
                 text("Retained row").show(ui);
             });
             return;

@@ -24,10 +24,13 @@ impl TreeView for Demo {
         self.built.clear();
         column().align(Align::Start).show(ui, |ui| {
             column().width(240.).show(ui, |ui| {
-                virtual_list(ui, self.count, 40., 180., None, |ui, index| {
-                    self.built.push(index);
-                    text(format!("Item {index}")).show(ui);
-                });
+                each(0..self.count)
+                    .item_height(40.)
+                    .height(180.)
+                    .show(ui, |ui, index| {
+                        self.built.push(index);
+                        text(format!("Item {index}")).show(ui);
+                    });
             });
         });
     }

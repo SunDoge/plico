@@ -62,11 +62,19 @@ pub struct ScrollWidget {
     refresh_requested: bool,
 }
 
-// Index-based lists expose their row window to callers. Slice-backed lists
+// Exact windows follow the first visible row. Overscanned lists
 // can reuse mounted rows until the viewport leaves their content bounds.
 enum DeclaredWindow {
-    Row { height: f32, first: usize },
-    Coverage { start: f32, end: f32, viewport: f32 },
+    Row {
+        height: f32,
+        first: usize,
+    },
+    Coverage {
+        start: f32,
+        end: f32,
+        viewport: f32,
+        stride: Option<f32>,
+    },
 }
 
 struct VariableRows {
@@ -150,22 +158,25 @@ impl ScrollWidget {
                 start,
                 end,
                 viewport,
+                stride,
             }) => {
                 let axis = self.primary;
                 axis.offset < start
                     || axis.offset + axis.viewport > end
                     || axis.viewport * 2. < viewport
+                    || stride.is_some_and(|h| (axis.viewport / h).ceil() != (viewport / h).ceil())
             }
             None => false,
         }
     }
 
-    pub(super) fn retain_window(&mut self, start: f32, end: f32) {
+    pub(super) fn retain_window(&mut self, start: f32, end: f32, fixed: Option<(f32, f32)>) {
         self.track_offset = false;
         self.declared_window = Some(DeclaredWindow::Coverage {
             start,
             end,
-            viewport: self.primary.viewport,
+            viewport: fixed.map_or(self.primary.viewport, |v| v.0),
+            stride: fixed.map(|v| v.1),
         });
     }
 
@@ -448,16 +459,17 @@ impl Widget for ScrollWidget {
             };
             BoxConstraints::loose(axis.size(Size::new(inner_cross, f32::INFINITY)))
         };
-        let intrinsic_snap = self.snap.is_some() && cx.tree.is_measuring();
+        let measure_only =
+            (self.snap.is_some() || self.declared_window.is_some()) && cx.tree.is_measuring();
         let mut measurement = self
             .variable
             .as_deref_mut()
-            .filter(|_| !intrinsic_snap)
+            .filter(|_| !measure_only)
             .map(|list| (&mut list.heights, list.nodes.iter().peekable()));
         let mut measured = false;
         let mut cursor = start + along_inset;
         let mut content_cross = 0_f32;
-        if !intrinsic_snap {
+        if !measure_only {
             self.headers.clear();
             if let Some(snap) = &mut self.snap {
                 snap.clear_areas();
@@ -477,7 +489,7 @@ impl Widget for ScrollWidget {
             if (measure_cross || both_axes) && size.width.is_finite() {
                 content_cross = content_cross.max(size.width);
             }
-            if !intrinsic_snap
+            if !measure_only
                 && let Some(inset) = cx
                     .tree
                     .pod(child)
@@ -488,10 +500,10 @@ impl Widget for ScrollWidget {
             {
                 self.headers.push(child, cursor, size.height, inset);
             }
-            if !intrinsic_snap && let Some(snap) = &mut self.snap {
+            if !measure_only && let Some(snap) = &mut self.snap {
                 snap.collect(cx.tree, child, axis, rtl, cursor - start);
             }
-            if !intrinsic_snap && !rtl && !both_axes {
+            if !measure_only && !rtl && !both_axes {
                 cx.place_child(child, axis.point(cross_start, cursor - self.primary.offset));
             }
             cursor += size.height;
@@ -514,7 +526,7 @@ impl Widget for ScrollWidget {
         }
         // Taffy can ask for a zero-height intrinsic size before allocating
         // the viewport. Only the final size can move a remembered destination.
-        if intrinsic_snap {
+        if measure_only {
             cx.tree.defer_intrinsic_placement();
             return axis.size(viewport);
         }

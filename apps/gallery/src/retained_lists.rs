@@ -35,19 +35,12 @@ impl ListsPage {
                     (true, 2) => 1,
                     _ => index,
                 };
-                virtual_list_keyed(
-                    ui,
-                    10_000,
-                    36.,
-                    216.,
-                    record,
-                    Animation::SMOOTH,
-                    |ui, index| {
-                        row().height(36.).padding(8.).align(Align::Center).show(ui, |ui| {
-                            text_fmt(format_args!("Record {:05}", record(index) + 1)).show(ui);
-                        });
-                    },
-                );
+                let records = each(0..10_000).key(record).item_height(36.).height(216.);
+                records.animate_moves(Animation::SMOOTH).show(ui, |ui, index| {
+                    row().height(36.).padding(8.).align(Align::Center).show(ui, |ui| {
+                        text_fmt(format_args!("Record {:05}", record(index) + 1)).show(ui);
+                    });
+                });
             },
         ).show(ui);
     }

@@ -115,19 +115,24 @@ pub(super) fn show<K: Hash>(
     count: usize,
     height: Option<f32>,
     overscan: usize,
-    generation: u64,
+    options: super::RowOptions<'_>,
     key: impl Fn(usize) -> K,
     mut render: impl FnMut(&mut Ui<'_>, usize),
-) -> NodeId {
+) -> (NodeId, Range<usize>) {
     let (id, result) = column().width_full().shrink(0.).show_id(ui, |ui| {
         let id = ui.parent;
-        let estimate = height.unwrap_or(32.);
+        let estimate = height.unwrap_or(options.estimate);
+        let generation = options.generation;
         let mut rows = ui
             .tree
             .visibility
             .lists
             .remove(&id)
-            .filter(|r| r.heights.is_some() == height.is_none() && r.generation == generation)
+            .filter(|r| {
+                r.heights.is_some() == height.is_none()
+                    && r.generation == generation
+                    && r.height == estimate
+            })
             .unwrap_or_else(|| EmbeddedRows {
                 count,
                 height: estimate,
@@ -175,6 +180,16 @@ pub(super) fn show<K: Hash>(
         rows.mounted = range;
         rows
     });
-    ui.tree.visibility.lists.insert(id, result.inner);
-    id
+    let mut rows = result.inner;
+    if let Some(i) = options.reveal.filter(|&i| i < count) {
+        let top = rows.top(i) as f32;
+        let region = options
+            .reveal_region
+            .map(|[a, b]| [top + a, top + b])
+            .unwrap_or([top, rows.top(i + 1) as f32]);
+        ui.reveal_in_scroll_region(id, region);
+    }
+    let range = rows.mounted.clone();
+    ui.tree.visibility.lists.insert(id, rows);
+    (id, range)
 }

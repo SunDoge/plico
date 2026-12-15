@@ -50,16 +50,16 @@ impl TreeView for Log {
                     });
             }
             List::Fixed => {
-                virtual_list(ui, self.count, ROW_HEIGHT, VIEWPORT_HEIGHT, None, row_label);
+                each(0..self.count)
+                    .item_height(ROW_HEIGHT)
+                    .height(VIEWPORT_HEIGHT)
+                    .show(ui, row_label);
             }
             List::Variable => {
-                variable_virtual_list(
-                    ui,
-                    self.count,
-                    28.,
-                    VIEWPORT_HEIGHT,
-                    |index| index,
-                    |ui, index| {
+                each(0..self.count)
+                    .estimated_item_height(28.)
+                    .height(VIEWPORT_HEIGHT)
+                    .show(ui, |ui, index| {
                         let height = if index.is_multiple_of(2) {
                             32.
                         } else {
@@ -69,8 +69,7 @@ impl TreeView for Log {
                             .height(height)
                             .shrink(0.)
                             .show(ui, |ui| row_label(ui, index));
-                    },
-                );
+                    });
             }
         });
         self.peak_virtual_rows = self.peak_virtual_rows.max(built);

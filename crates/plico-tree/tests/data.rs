@@ -32,7 +32,7 @@ impl TreeView for DataApp {
         let counter = Rc::clone(&self.rendered_rows);
         scroll().size_full().padding(16.).gap(12.).show(ui, |ui| {
             // 100,000-row virtual list: only visible rows + overscan should be declared!
-            virtual_list(ui, 100_000, 32., 200., None, move |ui, i| {
+            each(0..100_000).item_height(32.).height(200.).show(ui, move |ui, i| {
                 counter.set(counter.get() + 1);
                 fmt!("Row #{i}").show(ui);
             });

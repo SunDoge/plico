@@ -285,12 +285,10 @@ Tab 或点击其他控件时会提交，并让新的目标保有焦点。
 在手势及惯性停稳后吸附。窗口或内容重新布局时，已停靠的标记继续跟随同一个元素。
 Gallery 的 Patterns 页有横向卡片示例。
 
-固定高度 `virtual_list` 和变高 `variable_virtual_list` 也可通过
-`.scroll_snap(Snap::Mandatory)` 或 `Snap::Proximity` 把行设为纵向停靠点。
-`.snap_align()` 可指定每行的对齐方式，默认对齐行首。未挂载的目标行使用列表的高度索引定位，
-变高列表测量到真实高度后会更新目标。
-只在指定行停靠时，用 `.snap_targets([(0, Align::Start), (200, Align::Center)])`，
-每个目标可以独立设置对齐方式。更新目标集合时，强制吸附会在当前停靠点被移除后寻找最近目标。
+固定行高和混合行高的 `each` 均可用 `.snap(VirtualListSnap { mode: Snap::Mandatory, ..Default::default() })`
+设置纵向停靠点。`align` 默认为行首，`targets` 可引用预先构建的 `VirtualSnapTargets`，
+为指定行单独设置对齐方式。未挂载的目标行使用列表的高度索引定位，
+变高列表测量到真实高度后会更新目标。更新目标集合时，强制吸附会在当前停靠点被移除后寻找最近目标。
 
 #### 下拉刷新
 

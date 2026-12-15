@@ -7,10 +7,7 @@ use std::{
 };
 
 use plico::Color;
-use plico_tree::{
-    prelude::*,
-    widgets::{VariableVirtualListOptions, variable_virtual_list_with_options},
-};
+use plico_tree::prelude::*;
 
 mod inline;
 mod selection;
@@ -102,59 +99,49 @@ fn show_diff(
                 }
                 let active = state.active_hunk().and_then(|index| state.hunk_rows.get(index));
                 let reveal = std::mem::take(&mut state.reveal_hunk).then(|| active.map(|rows| rows.start)).flatten();
-                let options = VariableVirtualListOptions {
-                    reveal: reveal.or(caret.map(|(row, _)| row)),
-                    reveal_region: if reveal.is_none() { caret.and_then(|(_, region)| region) } else { None },
-                    generation: state.row_generation ^ u64::from(state.wrap),
-                    track_cross_scroll: has_bars,
-                    keep_row: state.line_drag.map(|drag| drag.row),
-                    scroll_by,
-                    snap: Default::default(),
-                };
                 let mut source_cells = SourceCells {
                     editable: editor.is_some(),
                     observed: Vec::new(),
                 };
                 let (node, rendered) = column().width_full().show(ui, |ui| {
-                    let (node, rendered) = variable_virtual_list_with_options(
-                        ui,
-                        response.row_count,
-                        ROW_HEIGHT,
-                        viewport,
-                        |index| state.row(index).key(),
-                        options,
-                        |ui, index| {
-                            let entry = state.row(index);
-                            if let Row::Gap { hunk, count } = entry {
-                                let last = hunk == state.document.hunks().len();
-                                if let Some(direction) = gap(ui, count, hunk == 0, last,
-                                    state.expansion_lines.max(1)) {
-                                    expansion = Some((hunk, direction));
-                                }
-                            } else {
-                                let highlighted = state.hunk_actions
-                                    && active.is_some_and(|rows| rows.contains(&index));
-                                gutter.row(index);
-                                source_row(ui, state, entry, highlighted, &mut gutter, &mut source_cells);
-                                let [old, new] = annotations.at(entry);
-                                if !old.is_empty() || !new.is_empty() {
-                                    row().width_full().gap(1.).show(ui, |ui| {
-                                        if state.layout == DiffLayout::Split {
-                                            annotation_column(ui, Some(DiffSide::Old), old.iter(), &mut annotation);
-                                            annotation_column(ui, Some(DiffSide::New), new.iter(), &mut annotation);
-                                        } else if old.is_empty() || new.is_empty() {
-                                            annotation_column(ui, None, old.iter().chain(new), &mut annotation);
-                                        } else {
-                                            let mut notes =
-                                                old.iter().chain(new).collect::<Vec<_>>();
-                                            notes.sort_unstable_by_key(|(order, _)| *order);
-                                            annotation_column(ui, None, notes, &mut annotation);
-                                        }
-                                    });
-                                }
+                    let rows = each(0..response.row_count).key(|index| state.row(index).key())
+                        .estimated_item_height(ROW_HEIGHT).height(viewport)
+                        .reveal(reveal.or(caret.map(|(row, _)| row)))
+                        .reveal_region(if reveal.is_none() { caret.and_then(|(_, region)| region) } else { None })
+                        .generation(state.row_generation ^ u64::from(state.wrap)).track_cross_scroll(has_bars)
+                        .keep_row(state.line_drag.map(|drag| drag.row)).scroll_by(scroll_by);
+                    let (node, rendered) = rows.show_with_range(ui, |ui, index| {
+                        let entry = state.row(index);
+                        if let Row::Gap { hunk, count } = entry {
+                            let last = hunk == state.document.hunks().len();
+                            if let Some(direction) =
+                                gap(ui, count, hunk == 0, last, state.expansion_lines.max(1))
+                            {
+                                expansion = Some((hunk, direction));
                             }
-                        },
-                    );
+                        } else {
+                            let highlighted = state.hunk_actions
+                                && active.is_some_and(|rows| rows.contains(&index));
+                            gutter.row(index);
+                            source_row(ui, state, entry, highlighted, &mut gutter, &mut source_cells);
+                            let [old, new] = annotations.at(entry);
+                            if !old.is_empty() || !new.is_empty() {
+                                row().width_full().gap(1.).show(ui, |ui| {
+                                    if state.layout == DiffLayout::Split {
+                                        annotation_column(ui, Some(DiffSide::Old), old.iter(), &mut annotation);
+                                        annotation_column(ui, Some(DiffSide::New), new.iter(), &mut annotation);
+                                    } else if old.is_empty() || new.is_empty() {
+                                        annotation_column(ui, None, old.iter().chain(new), &mut annotation);
+                                    } else {
+                                        let mut notes =
+                                            old.iter().chain(new).collect::<Vec<_>>();
+                                        notes.sort_unstable_by_key(|(order, _)| *order);
+                                        annotation_column(ui, None, notes, &mut annotation);
+                                    }
+                                });
+                            }
+                        }
+                    });
                     if let Some(editor) = editor {
                         editor.show(ui, node, source_cells.observed, viewport);
                     } else if !source_cells.observed.is_empty() {

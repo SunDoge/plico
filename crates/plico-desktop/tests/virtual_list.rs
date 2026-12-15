@@ -12,10 +12,13 @@ impl TreeView for Demo {
         self.built.clear();
         column().align(Align::Start).show(ui, |ui| {
             column().width(240.).show(ui, |ui| {
-                virtual_list(ui, self.count, 40., 180., None, |ui, index| {
-                    self.built.push(index);
-                    button(format!("Item {index}")).height(40.).show(ui);
-                });
+                each(0..self.count)
+                    .item_height(40.)
+                    .height(180.)
+                    .show(ui, |ui, index| {
+                        self.built.push(index);
+                        button(format!("Item {index}")).height(40.).show(ui);
+                    });
             });
         });
     }
@@ -84,7 +87,7 @@ impl TreeView for FillDemo {
             if self.header > 0. {
                 box_().height(self.header).shrink(0.).show(ui);
             }
-            virtual_list_fill(ui, 10_000, 40., None, |ui, index| {
+            each(0..10_000).item_height(40.).show(ui, |ui, index| {
                 self.built.push(index);
                 text(format!("Item {index}")).show(ui);
             });
@@ -137,10 +140,13 @@ fn fill_inside_unbounded_content_keeps_the_mounted_window_small() {
             self.0 = 0;
             column().align(Align::Start).show(ui, |ui| {
                 scroll().size(240., 128.).show(ui, |ui| {
-                    virtual_list_fill(ui, 10_000, 40., None, |ui, index| {
-                        self.0 += 1;
-                        text(format!("Item {index}")).show(ui);
-                    });
+                    each(0..10_000)
+                        .item_height(40.)
+                        .standalone()
+                        .show(ui, |ui, index| {
+                            self.0 += 1;
+                            text(format!("Item {index}")).show(ui);
+                        });
                 });
             });
         }
