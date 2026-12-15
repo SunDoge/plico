@@ -431,11 +431,13 @@ impl Renderer {
                     && self.target.as_ref().is_some_and(|t| t.size == size)
             }
         });
-        let selected;
+        let mut selected;
         let items = if let Some(regions) = regions.filter(|regions| !regions.is_empty()) {
-            selected = items.select_damage(regions);
+            selected = std::mem::take(&mut self.pass_scratch.selected);
+            items.select_damage(regions, &mut selected);
             DrawSource::Borrowed(selected.as_slice())
         } else {
+            selected = Vec::new();
             items
         };
         if self.layer_depth == 0 {
@@ -478,6 +480,9 @@ impl Renderer {
                 regions.is_some(),
             )?
         };
+        if selected.capacity() != 0 {
+            self.pass_scratch.recycle_selection(selected);
+        }
         if let Some(regions) = regions {
             let mut write = 0;
             let mut span = None;

@@ -1,4 +1,26 @@
 #[test]
+fn damage_selection_reuses_storage_without_retaining_draws() {
+    let mut scratch = PassScratch::default();
+    for x in [1., 2., 3.] {
+        let quad = Quad::new([x, 0., 4., 4.], [1.; 4]);
+        let draws = [crate::Draw::Quad(&quad); 128];
+        let mut selected = std::mem::take(&mut scratch.selected);
+        let prior = selected.capacity();
+        DrawSource::Borrowed(&draws).select_damage(&[[0, 0, 10, 10]], &mut selected);
+        assert_eq!(selected.len(), draws.len());
+        if prior > 0 {
+            assert_eq!(selected.capacity(), prior);
+        }
+        let allocation = selected.as_ptr();
+        scratch.recycle_selection(selected);
+        assert!(scratch.selected.is_empty());
+        assert_eq!(scratch.selected.as_ptr(), allocation);
+    }
+    scratch.recycle_selection(vec![crate::Draw::ResetMask; 262_144]);
+    assert!(scratch.selected.capacity() < 262_144);
+}
+
+#[test]
 #[ignore = "requires a working wgpu adapter"]
 fn group_backdrop_seed_overwrites_covered_pixels_and_clears_exposed_edges() {
     let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();

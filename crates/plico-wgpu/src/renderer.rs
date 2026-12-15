@@ -151,6 +151,8 @@ impl FrameUniform {
 /// allocation capacity between encodes and give up all resource ownership.
 #[derive(Default)]
 struct PassScratch {
+    // Empty between passes. Never keep references to a frame's draws.
+    selected: Vec<crate::Draw<'static>>,
     instances: Vec<Instance>,
     scissors: Vec<InstanceScissor>,
     images: Vec<std::rc::Rc<crate::image::GpuImage>>,
@@ -160,8 +162,19 @@ struct PassScratch {
 }
 impl PassScratch {
     fn instance_bytes(&self) -> usize {
-        self.instances.capacity() * std::mem::size_of::<Instance>()
+        self.selected.capacity() * std::mem::size_of::<crate::Draw>()
+            + self.instances.capacity() * std::mem::size_of::<Instance>()
             + self.scissors.capacity() * std::mem::size_of::<InstanceScissor>()
+    }
+    fn recycle_selection(&mut self, mut draws: Vec<crate::Draw<'_>>) {
+        // Bound idle storage after an unusually large partial redraw.
+        if draws.capacity() * std::mem::size_of::<crate::Draw>() > 256 * 1024 {
+            return;
+        }
+        draws.clear();
+        // In-place collect reuses the allocation for the same layout. Mapping
+        // the empty iterator severs the frame lifetime without a pointer cast.
+        self.selected = draws.into_iter().map(|_| unreachable!()).collect();
     }
     fn clear_images(&mut self) {
         self.image_slots.clear();

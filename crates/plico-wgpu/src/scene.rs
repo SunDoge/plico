@@ -119,18 +119,16 @@ impl<'a> DrawSource<'a> {
             )
     }
 
-    pub(crate) fn select_damage(self, regions: &[[u32; 4]]) -> Vec<Draw<'a>> {
+    pub(crate) fn select_damage(self, regions: &[[u32; 4]], selected: &mut Vec<Draw<'a>>) {
+        debug_assert!(selected.is_empty());
         match self {
-            Self::Borrowed(items) => items
-                .iter()
-                .copied()
-                .filter(|draw| crate::renderer::draw_intersects(draw, regions))
-                .collect(),
-            Self::Prepared(scene) => {
-                let mut selected = Vec::new();
-                scene.append_damage_draws(regions, &mut selected);
-                selected
-            }
+            Self::Borrowed(items) => selected.extend(
+                items
+                    .iter()
+                    .copied()
+                    .filter(|draw| crate::renderer::draw_intersects(draw, regions)),
+            ),
+            Self::Prepared(scene) => scene.append_damage_draws(regions, selected),
         }
     }
 }
@@ -3689,7 +3687,8 @@ mod storage_profile {
                 .filter(|draw| crate::renderer::draw_intersects(draw, &regions))
                 .collect();
             for _ in 0..3 {
-                let indexed = DrawSource::Prepared(&next).select_damage(&regions);
+                let mut indexed = Vec::new();
+                DrawSource::Prepared(&next).select_damage(&regions, &mut indexed);
                 assert_eq!(indexed.len(), scan.len());
                 assert!(indexed.into_iter().zip(&scan).all(|(actual, expected)| {
                     match (actual, *expected) {
