@@ -31,26 +31,27 @@ impl BarVisibility {
         self.activity = Some(now);
     }
 
-    pub(super) fn opacity(&self, cx: &mut PaintCx<'_>, dragging: bool) -> f32 {
+    /// Current opacity and whether the fade needs another display frame.
+    pub(super) fn opacity(&self, cx: &mut PaintCx<'_>, dragging: bool) -> (f32, bool) {
         if !self.timed || dragging || self.track.is_some() {
-            return 1.;
+            return (1., false);
         }
         let Some(activity) = self.activity else {
-            return 0.;
+            return (0., false);
         };
         let now = cx.now();
         let start = activity.saturating_add(HOLD);
         if now < start {
             cx.repaint_at(start);
-            return 1.;
+            return (1., false);
         }
         let age = now.saturating_sub(start);
         if cx.display_preferences().reduce_motion || age >= FADE {
-            return 0.;
+            return (0., false);
         }
         cx.repaint_next_frame();
         let progress = age.as_secs_f32() / FADE.as_secs_f32();
-        1. - progress * progress * (3. - 2. * progress)
+        (1. - progress * progress * (3. - 2. * progress), true)
     }
 }
 
@@ -71,6 +72,11 @@ impl ScrollWidget {
             return false;
         }
         self.bars.inside = inside;
+        // Leaving the viewport isn't scroll activity. Only a pinned track
+        // needs a new hold deadline when the pointer leaves it.
+        if !inside && track.is_none() && self.bars.track.is_none() {
+            return false;
+        }
         self.bars.track = track;
         self.bars.reveal(now);
         true

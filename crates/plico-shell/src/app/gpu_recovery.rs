@@ -98,8 +98,6 @@ impl App {
                 self.present_retry_pending = false;
                 self.scheduled_frame_deadline = None;
                 self.skipped_present_deadline = None;
-                #[cfg(target_os = "linux")]
-                self.wayland_clock.reset();
                 self.gpu_recovery.restored(Instant::now());
                 true
             }

@@ -197,6 +197,12 @@ fn continuous_box(
     width: f32,
 ) -> Option<crate::PaintShape> {
     let radius = radii.top_left;
+    let short = rect.width().min(rect.height());
+    let long = rect.width().max(rect.height());
+    // Preserve raster coverage on compact controls and narrow borders. Long
+    // faces with room for the full corner can move fractionally without
+    // rerasterizing a path. Use the same contour for fills, clips and casters.
+    let fits = short >= 2. * crate::corner_shape::EXTENT * f64::from(radius);
     (smoothing.is_finite()
         && smoothing > 0.
         && radius.is_finite()
@@ -205,11 +211,9 @@ fn continuous_box(
         && radius == radii.bottom_right
         && radius == radii.bottom_left
         && rect.is_finite()
-        // Small controls and scroll rows use pixel-sensitive raster coverage.
-        // Keep their existing edge samples when the path raster is already small.
-        && rect.width().min(rect.height()) >= 32.
+        && (short >= 32. || (width == 0. && long >= 32. && fits))
         // Circular capsules already have a pixel-snapped primitive fill.
-        && (width > 0. || f64::from(radius) < rect.width().min(rect.height()) * 0.5))
+        && (width > 0. || f64::from(radius) < short * 0.5))
         .then(|| {
             crate::PaintShape::continuous_box(crate::ContinuousBox {
                 rect,
@@ -222,6 +226,22 @@ fn continuous_box(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn narrow_faces_require_room_for_the_full_contour() {
+        use super::{CornerRadii, Rect, continuous_box};
+
+        for (w, h) in [(16., 96.), (96., 16.)] {
+            let rect = Rect::new(0., 0., w, h);
+            let face = |r| continuous_box(rect, CornerRadii::uniform(r), 1., 0.);
+            assert!(face(4.).is_some());
+            assert!(face(6.).is_none()); // adjacent continuous corners overlap
+            assert!(face(8.).is_none()); // exact capsule
+            assert!(continuous_box(rect, CornerRadii::uniform(4.), 1., 1.).is_none());
+        }
+        let small = Rect::new(0., 0., 16., 16.);
+        assert!(continuous_box(small, CornerRadii::uniform(4.), 1., 0.).is_none());
+    }
+
     #[test]
     fn box_clip_retains_continuous_geometry_and_the_original_fallback_path() {
         use super::{Affine, CornerRadii, Rect, Scene, corner_shape};

@@ -232,7 +232,7 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
             .expect("create Android window")
             .into();
         let renderer = WgpuWindow::new(window.clone(), false).expect("create Android renderer");
-        self.source.set_gpu_context(Some(renderer.gpu_context()));
+        self.source.set_gpu_context(renderer.gpu_context());
         window.request_redraw();
         self.surface = Some((renderer, window));
     }

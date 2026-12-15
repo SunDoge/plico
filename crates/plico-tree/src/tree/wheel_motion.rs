@@ -46,7 +46,7 @@ impl TreeInner {
                 return false;
             };
             let scroll = widget.as_any_mut().downcast_mut::<ScrollWidget>().unwrap();
-            let result = scroll.sample_wheel_motion(now, reduced_motion);
+            let result = scroll.sample_wheel_motion(now, self.presentation_lead, reduced_motion);
             if result.request_layout {
                 scroll.move_content(self, id);
                 self.placement_roots.insert(id);

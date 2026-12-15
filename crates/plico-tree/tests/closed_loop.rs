@@ -864,8 +864,21 @@ fn tree_tester_settles_motion_with_the_host_clock_and_resizes_at_the_same_time()
 
 #[test]
 fn frame_scales_scene_roots_and_keeps_layout_and_input_logical() {
-    use kurbo::Affine;
+    use kurbo::{Affine, Shape};
     use plico_renderer::{Scene, SemanticRole, paint::PaintCommand};
+
+    fn face_bounds(scene: &Scene, scale: f64) -> kurbo::Rect {
+        let flat = scene.flattened();
+        let mut fills = flat.commands.iter().filter_map(|command| match command {
+            PaintCommand::Fill {
+                transform, shape, ..
+            } => Some((*transform, shape)),
+            _ => None,
+        });
+        assert_eq!(fills.next().unwrap().0, Affine::scale(scale));
+        let (transform, shape) = fills.next().expect("checkbox face");
+        transform.transform_rect_bbox(shape.bounding_box())
+    }
 
     struct View(bool);
     impl TreeView for View {
@@ -883,6 +896,7 @@ fn frame_scales_scene_roots_and_keeps_layout_and_input_logical() {
     source
         .render_frame(&mut scene, &mut text, (200, 100), 1.)
         .unwrap();
+    let face = face_bounds(&scene, 1.);
     let bounds = source
         .semantics()
         .node_by_role(SemanticRole::CheckBox, "Include logs", None)
@@ -892,15 +906,11 @@ fn frame_scales_scene_roots_and_keeps_layout_and_input_logical() {
     source
         .render_frame(&mut scene, &mut text, (200, 100), 2.)
         .unwrap();
-    let scaled = scene.flattened();
-    let mut fills = scaled.commands.iter().filter_map(|command| match command {
-        PaintCommand::Fill { transform, .. } => Some(*transform),
-        _ => None,
-    });
-    assert_eq!(fills.next(), Some(Affine::scale(2.)));
+    // The checkbox can carry its internal offset in the path or its transform.
+    assert_eq!(face.x0, 12.);
     assert_eq!(
-        fills.next(),
-        Some(Affine::scale(2.) * Affine::translate((12., 12.)))
+        face_bounds(&scene, 2.),
+        Affine::scale(2.).transform_rect_bbox(face)
     );
     assert_eq!(
         source

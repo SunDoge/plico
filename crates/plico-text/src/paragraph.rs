@@ -80,14 +80,21 @@ impl ParagraphRequest {
     /// Unconstrained, regular-weight system text in logical pixels.
     /// Set a finite width to wrap the paragraph.
     pub fn new(text: impl Into<Arc<str>>, font_size: f32) -> Self {
+        static SYSTEM: std::sync::LazyLock<Arc<str>> =
+            std::sync::LazyLock::new(|| "system-ui".into());
+        Self::with_family(text.into(), font_size, SYSTEM.clone())
+    }
+
+    /// Build a request directly from a host's shared font stack.
+    pub fn with_family(text: Arc<str>, font_size: f32, family: Arc<str>) -> Self {
         Self {
-            text: text.into(),
+            text,
             font_size,
             font_weight: 400.,
-            family: "system-ui".into(),
+            family,
             align: TextAlign::Start,
             color: [0, 0, 0, 255],
-            runs: Arc::from([]),
+            runs: Arc::default(),
             wrap: true,
             break_all: false,
             width: None,

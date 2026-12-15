@@ -670,6 +670,35 @@ fn focus_loss_cancels_pressed_pointers_and_resets_physical_modifiers() {
 }
 
 #[test]
+fn animation_requests_follow_redraws_without_a_second_refresh_deadline() {
+    let mut now = Instant::now();
+    let mut scheduled = None;
+    for hz in [60., 144., 240., 120.] {
+        let interval = std::time::Duration::from_secs_f64(1. / hz);
+        // A skipped frame has no compositor callback. Once a frame is
+        // presented again even an early tick must be allowed through.
+        let retry = now + interval;
+        assert_eq!(
+            scheduled_frame_wake(true, true, Some(retry), None, &mut scheduled, now, false),
+            FrameWake::Deadline(retry)
+        );
+        now = retry;
+        for elapsed in [interval / 2, interval, interval * 2] {
+            now += elapsed;
+            assert_eq!(
+                scheduled_frame_wake(true, true, None, None, &mut scheduled, now, false),
+                FrameWake::Redraw
+            );
+            assert_eq!(scheduled, None);
+        }
+        assert_eq!(
+            scheduled_frame_wake(false, true, None, None, &mut scheduled, now, false),
+            FrameWake::Idle
+        );
+    }
+}
+
+#[test]
 fn skipped_present_keeps_animation_paced_without_polling() {
     let now = Instant::now();
     let deadline = now + std::time::Duration::from_millis(8);

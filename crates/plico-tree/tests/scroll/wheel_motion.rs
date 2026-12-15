@@ -72,6 +72,35 @@ fn clock_samples_visible_rows_pauses_and_finishes_exactly() {
 }
 
 #[test]
+fn projected_wheel_starts_on_the_first_frame_without_rewinding_on_reversal() {
+    let lead = Duration::from_millis(4);
+    let mut reference = setup();
+    assert!(send(&mut reference, notch(40.)));
+    reference.advance(lead);
+    let projected = offset(&reference);
+    assert!(projected > 1.);
+
+    let mut ui = setup();
+    let now = ui.source.tree.time().now;
+    ui.source.set_presentation_lead(lead);
+    assert!(send(&mut ui, notch(40.)));
+    ui.frame();
+    assert_eq!(offset(&ui), projected);
+    assert_eq!(ui.source.tree.time().now, now);
+    ui.source.set_presentation_lead(Duration::ZERO);
+    ui.advance(Duration::from_millis(1));
+    assert_eq!(offset(&ui), projected);
+    assert!(send(&mut ui, notch(-40.)));
+    ui.frame();
+    assert_eq!(offset(&ui), projected);
+    ui.advance(HALF);
+    assert!(offset(&ui) > 0. && offset(&ui) < projected);
+    ui.advance(FULL);
+    assert_eq!(offset(&ui), 0.);
+    assert!(!ui.frame_pending());
+}
+
+#[test]
 fn successive_wheels_accumulate_and_can_reverse_without_jumping() {
     let mut ui = setup();
     assert!(send(&mut ui, notch(400.)));
@@ -98,6 +127,61 @@ fn successive_wheels_accumulate_and_can_reverse_without_jumping() {
     assert_eq!(offset(&ui), 0.);
     assert!(!ui.frame_pending());
     assert!(!send(&mut ui, notch(-40.)));
+}
+
+#[test]
+fn successive_notches_keep_velocity_and_land_on_the_accumulated_target() {
+    let mut ui = setup();
+    assert!(send(&mut ui, notch(160.)));
+    ui.advance(Duration::from_millis(79));
+    let before = offset(&ui);
+    ui.advance(Duration::from_millis(1));
+    let at = offset(&ui);
+    assert!(send(&mut ui, notch(160.)));
+    ui.frame();
+    assert_eq!(offset(&ui), at);
+    ui.advance(Duration::from_millis(1));
+    let after = offset(&ui);
+    assert!(((after - at) - (at - before)).abs() < 0.06);
+
+    let mut previous = after;
+    for _ in 0..159 {
+        ui.advance(Duration::from_millis(1));
+        assert!((previous..=320.).contains(&offset(&ui)));
+        previous = offset(&ui);
+    }
+    assert_eq!(previous, 320.);
+    assert!(!ui.frame_pending());
+}
+
+#[test]
+fn steady_wheel_input_keeps_frame_displacements_even() {
+    // Sample every refresh, including the frame where the next notch arrives.
+    // Ignore only the initial acceleration and the tail after releasing the wheel.
+    for hz in [60, 120, 144] {
+        let mut ui = setup();
+        let mut position = offset(&ui);
+        let mut steps = Vec::new();
+        let mut elapsed = Duration::ZERO;
+        for frame in 0..hz {
+            if frame % (hz / 12) == 0 {
+                assert!(send(&mut ui, notch(40.)));
+            }
+            let next = Duration::from_secs_f64(f64::from(frame + 1) / f64::from(hz));
+            ui.advance(next - elapsed);
+            elapsed = next;
+            let current = offset(&ui);
+            if frame >= hz / 3 {
+                steps.push(current - position);
+            }
+            position = current;
+        }
+        let variation = steps.windows(2).map(|s| (s[1] - s[0]).abs()).sum::<f32>();
+        let distance = steps.iter().sum::<f32>();
+        assert!(variation < 0.1 * distance, "{hz} Hz: {steps:?}");
+        ui.advance(FULL);
+        assert_eq!(offset(&ui), 480.);
+    }
 }
 
 #[test]

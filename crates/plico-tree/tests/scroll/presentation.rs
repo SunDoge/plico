@@ -345,6 +345,29 @@ fn scrollbar_holds_without_frames_then_fades_without_layout_or_declaration() {
 }
 
 #[test]
+fn leaving_scroll_content_does_not_restart_a_fading_or_hidden_bar() {
+    let (mut test, clock) = mount(Demo {
+        passive: true,
+        ..Demo::default()
+    });
+    let inside = Point { x: 50., y: 50. };
+    let outside = Point { x: 550., y: 350. };
+    for age in [900, 1000] {
+        pointer(&mut test, PointerPhase::Move, inside);
+        test.frame();
+        assert_eq!(bar_alpha(&test), Some(0.5));
+        advance(&mut test, &clock, age);
+        let before = bar_alpha(&test);
+        pointer(&mut test, PointerPhase::Move, outside);
+        test.frame();
+        assert_eq!(bar_alpha(&test), before);
+        advance(&mut test, &clock, 100);
+        assert_eq!(bar_alpha(&test), None);
+        assert_eq!(test.source.animation_deadline(), None);
+    }
+}
+
+#[test]
 fn hidden_bar_passes_presses_through_and_visible_track_pins_before_fading() {
     let (mut test, clock) = setup(false, false);
     let edge = Point { x: 294., y: 12. };
@@ -633,4 +656,61 @@ fn nested_rows_replay_only_visible_ink_and_keep_hit_geometry() {
         assert_eq!(ui.view().hovered, Some(expected));
         assert_eq!(ui.view().declared, 200);
     }
+}
+
+#[test]
+fn fading_scrollbar_reuses_contents_until_a_child_timer_fires() {
+    use plico_renderer::{PaintCommand, Scene};
+    struct Loading;
+    impl TreeView for Loading {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().align(Align::Start).show(ui, |ui| {
+                scroll().size(240., 180.).show(ui, |ui| {
+                    spinner_with(ui, "Working", 24., Color::Accent);
+                    box_().height(400.).show(ui);
+                });
+            });
+        }
+    }
+
+    fn body(scene: &Scene) -> Option<&Scene> {
+        scene.commands.iter().find_map(|command| {
+            let PaintCommand::Fragment { scene, .. } = command else {
+                return None;
+            };
+            if scene
+                .commands
+                .iter()
+                .any(|c| matches!(c, PaintCommand::PushClip { .. }))
+            {
+                scene.commands.iter().find_map(|c| match c {
+                    PaintCommand::Fragment { scene, .. } => Some(scene),
+                    _ => None,
+                })
+            } else {
+                body(scene)
+            }
+        })
+    }
+
+    let mut ui = TreeTester::with_viewport(Loading, Size::new(300., 200.));
+    ui.source.handle_event(UiEvent::Pointer(PointerEvent {
+        phase: PointerPhase::Move,
+        position: Point { x: 50., y: 50. },
+        button: None,
+        buttons: 0,
+        modifiers: Modifiers::empty(),
+        properties: Default::default(),
+    }));
+    ui.frame();
+    ui.advance(Duration::from_millis(800));
+    let initial = body(&ui.scene).unwrap().clone();
+    assert!(!initial.commands.is_empty());
+    ui.advance(Duration::from_millis(8));
+    assert!(initial.shares_commands_with(body(&ui.scene).unwrap()));
+    // The spinner and scrollbar both expire at 825 ms, in either timer order.
+    ui.advance(Duration::from_millis(17));
+    let updated = body(&ui.scene).unwrap();
+    assert!(!initial.shares_commands_with(updated));
+    assert_ne!(initial.flattened(), updated.flattened());
 }

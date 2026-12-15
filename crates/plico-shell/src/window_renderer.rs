@@ -56,7 +56,7 @@ impl WindowRenderer {
     pub(crate) fn gpu_context(&self) -> Option<GpuContext> {
         #[cfg(feature = "wgpu")]
         {
-            Some(self.surface.gpu_context())
+            self.surface.gpu_context()
         }
         #[cfg(not(feature = "wgpu"))]
         None

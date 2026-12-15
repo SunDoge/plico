@@ -10,6 +10,40 @@ use std::sync::Weak;
 pub struct PreparedCommands {
     leading: Option<(CommandBuffer, usize)>,
     tail: CommandBuffer,
+    span: Option<Arc<ProjectedSpan>>,
+}
+
+// Retain one location in our own tail, never the previous frame. This
+// bounds metadata even for deep trees with many overlapping candidates.
+struct ProjectedSpan {
+    independent: bool,
+    source: Scene,
+    transform: Affine,
+    range: std::ops::Range<usize>,
+}
+
+// Only replay independent local operations. Layers, shaders, external
+// surfaces and nested runs need additional parent bookkeeping.
+fn independent(commands: &[PaintCommand]) -> bool {
+    commands.iter().all(|command| {
+        matches!(
+            command,
+            PaintCommand::PushClip { .. }
+                | PaintCommand::PopLayer
+                | PaintCommand::Paragraph { .. }
+                | PaintCommand::MovingParagraph { .. }
+                | PaintCommand::BoxShadow { .. }
+                | PaintCommand::InsetBoxShadow { .. }
+                | PaintCommand::Fill {
+                    brush: peniko::Brush::Solid(_),
+                    ..
+                }
+                | PaintCommand::Stroke {
+                    brush: peniko::Brush::Solid(_),
+                    ..
+                }
+        )
+    })
 }
 
 struct Identity {
@@ -39,6 +73,7 @@ impl From<&Scene> for PreparedCommands {
         Self {
             leading: None,
             tail: scene.commands.clone(),
+            span: None,
         }
     }
 }
@@ -74,16 +109,19 @@ impl PreparedCommands {
                 (len >= *range.start()).then(|| (buffer.clone(), len))
             });
         let skip = leading.as_ref().map_or(0, |(_, len)| *len);
-        let previous_source = previous.map(|(source, _, _)| source);
+
+        let (previous_source, last) = previous.map(|(source, old, _)| (source, old)).unzip();
         if retain_runs {
             let mut scan = ReplayProjection::new(skip, None);
             if scan.visit(scene, previous_source, Affine::IDENTITY, Vec2::ZERO) {
-                let mut tail = Vec::new();
+                let mut tail = Vec::with_capacity(last.map_or(0, |old| old.tail.len().min(512)));
                 let mut projection = ReplayProjection::new(skip, Some(&mut tail));
+                projection.last = last;
                 projection.visit(scene, previous_source, Affine::IDENTITY, Vec2::ZERO);
                 debug_assert_eq!(projection.skip, 0);
                 return Self {
                     leading,
+                    span: projection.span,
                     tail: tail.into(),
                 };
             }
@@ -95,10 +133,24 @@ impl PreparedCommands {
             debug_assert_eq!(skip, 0);
             return Self {
                 leading,
+                span: None,
                 tail: tail.into(),
             };
         }
         Self::from(&scene.flattened())
+    }
+
+    /// The balanced, placement-identical command range copied from the
+    /// previous projection. Indices refer to this stream, including its prefix.
+    #[doc(hidden)]
+    pub fn shared_projection(&self, previous: &Self) -> Option<std::ops::Range<usize>> {
+        let span = self.span.as_ref()?;
+        let prefix = self.leading_slice().len();
+        (span.independent
+            && Arc::ptr_eq(span, previous.span.as_ref()?)
+            && prefix == previous.leading_slice().len()
+            && !span.range.is_empty())
+        .then(|| prefix + span.range.start..prefix + span.range.end)
     }
 
     fn first_buffer(&self) -> (&CommandBuffer, usize) {
@@ -211,13 +263,33 @@ impl PreparedCommands {
 struct ReplayProjection<'a> {
     skip: usize,
     clips: Vec<Option<kurbo::Rect>>,
+    last: Option<&'a PreparedCommands>,
+    span: Option<Arc<ProjectedSpan>>,
     output: Option<&'a mut Vec<PaintCommand>>,
+}
+
+fn outside_clip(transform: Affine, ink: kurbo::Rect, clip: kurbo::Rect) -> bool {
+    let [xx, yx, xy, yy, dx, dy] = transform.as_coeffs();
+    let bounds = if yx == 0. && xy == 0. {
+        kurbo::Rect::new(
+            xx * ink.x0 + dx,
+            yy * ink.y0 + dy,
+            xx * ink.x1 + dx,
+            yy * ink.y1 + dy,
+        )
+        .abs()
+    } else {
+        transform.transform_rect_bbox(ink)
+    };
+    bounds.intersect(clip).is_zero_area()
 }
 
 impl<'a> ReplayProjection<'a> {
     fn new(skip: usize, output: Option<&'a mut Vec<PaintCommand>>) -> Self {
         Self {
             skip,
+            last: None,
+            span: None,
             clips: Vec::new(),
             output,
         }
@@ -240,10 +312,7 @@ impl<'a> ReplayProjection<'a> {
                 && motion == Vec2::ZERO
                 && let Some(Some(clip)) = self.clips.last()
                 && let Some(ink) = scene.commands.block_ink(index)
-                && transform
-                    .transform_rect_bbox(ink)
-                    .intersect(*clip)
-                    .is_zero_area()
+                && outside_clip(transform, ink, *clip)
             {
                 if self.output.is_none() {
                     return true;
@@ -271,10 +340,7 @@ impl<'a> ReplayProjection<'a> {
                     && child.text_motion == Vec2::ZERO
                     && let Some(Some(clip)) = self.clips.last()
                     && let Some(ink) = child.commands.ink()
-                    && effective
-                        .transform_rect_bbox(ink)
-                        .intersect(*clip)
-                        .is_zero_area()
+                    && outside_clip(effective, ink, *clip)
                 {
                     if self.output.is_none() {
                         return true;
@@ -304,6 +370,45 @@ impl<'a> ReplayProjection<'a> {
                                             || expanded.has_image_fill)
                                             && !expanded.has_fragments)));
                 if !retain {
+                    // A balanced subtree outside any clip or layer has no
+                    // inherited projection state beyond placement and motion.
+                    // Reuse its flattened commands, never its GPU resources.
+                    if self.skip == 0
+                        && motion == Vec2::ZERO
+                        && self.clips.is_empty()
+                        && self.span.is_none()
+                        && expanded.commands >= 128
+                        && !expanded.local_draws
+                        && expanded.scope_depth == 0
+                        && expanded.scope_floor == 0
+                        && previous_child.is_some_and(|old| child.shares_commands_with(old))
+                    {
+                        let Some(out) = self.output.as_mut() else {
+                            return true;
+                        };
+                        let start = out.len();
+                        if let Some(old) = self.last
+                            && let Some(span) = &old.span
+                            && span.transform == effective
+                            && child.shares_commands_with(&span.source)
+                        {
+                            out.extend_from_slice(&old.tail[span.range.clone()]);
+                            if start == span.range.start {
+                                self.span = Some(span.clone());
+                                continue;
+                            }
+                        } else {
+                            self.visit(child, previous_child, effective, motion);
+                        }
+                        let end = self.output.as_ref().unwrap().len();
+                        self.span = Some(Arc::new(ProjectedSpan {
+                            independent: independent(&self.output.as_ref().unwrap()[start..end]),
+                            source: child.clone(),
+                            transform: effective,
+                            range: start..end,
+                        }));
+                        continue;
+                    }
                     let visit_child = self.output.is_some()
                         || self.skip != 0
                         || self.clips.last().is_some_and(Option::is_some)
@@ -440,6 +545,106 @@ mod tests {
 
     use kurbo::Rect;
     use peniko::{Color, Fill};
+
+    #[test]
+    fn clip_rejection_matches_four_corners_even_with_reflection_or_rotation() {
+        let ink = Rect::new(1., 2., 4., 5.);
+        for transform in [
+            Affine::translate((0.5, -1.)),
+            Affine::scale_non_uniform(-1., 2.),
+            Affine::scale(0.),
+            Affine::rotate(0.7),
+        ] {
+            let bounds = transform.transform_rect_bbox(ink);
+            for clip in [
+                bounds,
+                Rect::new(bounds.x1, -20., 20., 20.),
+                Rect::new(-20., -20., 0., 20.),
+                Rect::ZERO,
+            ] {
+                assert_eq!(
+                    outside_clip(transform, ink, clip),
+                    bounds.intersect(clip).is_zero_area()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn projected_span_tracks_placement_prefix_clip_and_content() {
+        let rect = Rect::new(0., 0., 10., 10.);
+        let mut panel = Scene::new();
+        for _ in 0..128 {
+            panel.draw_box_shadow(Affine::IDENTITY, rect, Color::BLACK, 1., 2.);
+        }
+        let frame = |panel: &Scene, x, prefix, clipped| {
+            let mut scene = Scene::new();
+            if prefix {
+                scene.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &rect);
+            }
+            if clipped {
+                scene.push_clip_layer(Affine::IDENTITY, &rect);
+            }
+            scene.append_cached_scene(panel.clone(), Affine::translate((x, 0.)));
+            if clipped {
+                scene.pop_layer();
+            }
+            scene
+        };
+        let mut source = frame(&panel, 10., false, false);
+        let mut previous = PreparedCommands::expand_for_replay(&source, None, true);
+        // Moving a fragment or changing its sibling index starts a
+        // fresh projection. Only consecutive stable frames can reuse it.
+        for (x, prefix, clipped, cached, reused) in [
+            (10., false, false, true, false),
+            (10., false, false, true, true),
+            (20., false, false, true, false),
+            (20., true, false, false, false),
+            (20., true, false, true, false),
+            (20., true, false, true, true),
+            (20., false, true, false, false),
+            (20., false, false, false, false),
+            (20., false, false, true, false),
+        ] {
+            let next = frame(&panel, x, prefix, clipped);
+            let projected = PreparedCommands::expand_for_replay(
+                &next,
+                Some((&source, &previous, 128..=128)),
+                true,
+            );
+            assert_eq!(
+                previous
+                    .span
+                    .as_ref()
+                    .zip(projected.span.as_ref())
+                    .is_some_and(|(a, b)| Arc::ptr_eq(a, b)),
+                reused
+            );
+            let start = usize::from(prefix);
+            assert_eq!(
+                projected.shared_projection(&previous),
+                reused.then_some(start..start + 128)
+            );
+            assert_eq!(
+                projected.span.is_some(),
+                cached,
+                "{x} prefix={prefix} clipped={clipped}"
+            );
+            assert!(
+                projected.same_commands(&PreparedCommands::expand_for_replay(&next, None, true))
+            );
+            source = next;
+            previous = projected;
+        }
+        panel.commands[0] = panel.commands[0]
+            .clone()
+            .transformed_with_text_motion(Affine::translate((5., 0.)), Vec2::ZERO);
+        let next = frame(&panel, 20., false, false);
+        let changed =
+            PreparedCommands::expand_for_replay(&next, Some((&source, &previous, 128..=128)), true);
+        assert!(changed.same_commands(&PreparedCommands::expand_for_replay(&next, None, true)));
+        assert!(changed.span.is_none());
+    }
 
     #[test]
     fn replay_preserves_only_balanced_identity_layer_bodies() {

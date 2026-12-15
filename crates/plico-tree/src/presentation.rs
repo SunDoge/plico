@@ -7,7 +7,7 @@ pub use live::LivePose;
 
 use std::time::Duration;
 
-use kurbo::{Affine, Vec2};
+use kurbo::{TranslateScale, Vec2};
 use plico::{Animation, ValueChannel};
 
 use crate::{DirtyFlags, NodeId, Point, Size, tree::TreeInner};
@@ -67,19 +67,19 @@ impl Presentation {
         self.translation == other.translation && self.scale == other.scale
     }
 
-    pub(crate) fn placement(self, origin: Point, size: Size) -> Affine {
+    pub(crate) fn placement(self, origin: Point, size: Size) -> TranslateScale {
         let [x, y] = self.translation;
         let offset = Vec2::new(
             f64::from(origin.x) + f64::from(x),
             f64::from(origin.y) + f64::from(y),
         );
         if self.scale == 1. {
-            return Affine::translate(offset);
+            return TranslateScale::translate(offset);
         }
         let scale = f64::from(self.scale);
         let center =
             Vec2::new(f64::from(size.width), f64::from(size.height)) * (0.5 * (1. - scale));
-        Affine::translate(offset + center) * Affine::scale(scale)
+        TranslateScale::new(offset + center, scale)
     }
 }
 

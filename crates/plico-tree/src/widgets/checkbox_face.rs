@@ -20,7 +20,10 @@ pub(super) fn paint(
     let size = bounds.width();
     let (x, y) = (bounds.x0, bounds.y0);
     let radii = CornerRadii::uniform(unit as f32);
-    let shape = corner_shape(bounds, radii, 1.);
+    // Keep the contour and its inset ring at the origin so both can reuse
+    // the renderer's recorded paths while the label or the fill changes.
+    let placement = Affine::translate(bounds.origin().to_vec2());
+    let face = bounds.size().to_rect();
 
     let [check, mixed] = marks;
     let amount = (check + mixed).clamp(0., 1.);
@@ -28,7 +31,7 @@ pub(super) fn paint(
     let background = peniko::Color::new(std::array::from_fn(|i| {
         surface.components[i] + (accent.components[i] - surface.components[i]) * amount
     }));
-    scene.fill(Fill::NonZero, Affine::IDENTITY, background, None, &shape);
+    scene.draw_box_fill(placement, face, radii, 1., background);
     if amount < 1. {
         let border = if cx.hovered() && !disabled {
             accent
@@ -39,8 +42,8 @@ pub(super) fn paint(
         };
         let width = plico_renderer::scene::snap_border_width(1., cx.device_scale());
         scene.draw_inside_border(
-            Affine::IDENTITY,
-            bounds,
+            placement,
+            face,
             radii,
             1.,
             width,

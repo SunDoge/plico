@@ -35,13 +35,7 @@ impl App {
                 self.state = None;
                 event_loop.exit();
             }
-            WindowEvent::RedrawRequested => {
-                #[cfg(target_os = "linux")]
-                if self.wayland_redraw_is_early(Instant::now()) {
-                    return false;
-                }
-                self.redraw();
-            }
+            WindowEvent::RedrawRequested => self.redraw(),
             WindowEvent::SurfaceResized(PhysicalSize { width, height }) => {
                 let Some(shell) = self.state.as_mut() else {
                     return false;
@@ -285,23 +279,6 @@ impl App {
         geometry_changed
     }
 
-    #[cfg(target_os = "linux")]
-    fn wayland_redraw_is_early(&mut self, now: Instant) -> bool {
-        if self
-            .state
-            .as_ref()
-            .is_none_or(|shell| !shell.renderer.uses_wayland_clock())
-        {
-            return false;
-        }
-        self.wayland_clock.observe_redraw(now);
-        self.source.has_anim()
-            && self
-                .wayland_clock
-                .deadline()
-                .is_some_and(|deadline| deadline > now)
-    }
-
     pub(super) fn service_frame_wake(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
@@ -324,20 +301,11 @@ impl App {
         if wake.frame != FrameWake::Redraw {
             return wake;
         }
+        // On Wayland, pre_present_notify arms a compositor callback. Winit
+        // coalesces requests until it arrives. Drawing here as well would
+        // race that callback and start a second, unsynchronised frame loop.
         if let Some(shell) = &self.state {
             shell.window().request_redraw();
-        }
-        #[cfg(target_os = "linux")]
-        if self.source.has_anim() && self.wayland_clock.can_draw(now) {
-            // Keep requesting compositor events. They stop when the surface
-            // is no longer drawn, even on hosts without an Occluded event.
-            self.redraw();
-            let now = Instant::now();
-            let mut next = self.next_frame_wake(now);
-            if next.frame == FrameWake::Redraw {
-                next.frame = FrameWake::Deadline(now);
-            }
-            return next;
         }
         wake.frame = FrameWake::Idle;
         wake
@@ -348,10 +316,6 @@ impl App {
         let visible = self.state.is_some()
             && self.lifecycle.presence() == WindowPresence::Visible
             && !self.window_metrics.occluded;
-        #[cfg(target_os = "linux")]
-        if !visible {
-            self.wayland_clock.reset();
-        }
         if let Some(shell) = &self.state
             && shell.renderer.device_lost()
         {
@@ -372,13 +336,10 @@ impl App {
             .flatten();
         let (has_animation, deadline) =
             presentation_work(source_animation, source_deadline, fallback);
-        let animation_not_before = self.skipped_present_deadline;
-        #[cfg(target_os = "linux")]
-        let animation_not_before = animation_not_before.max(self.wayland_clock.deadline());
         let mut wake = scheduled_frame_wake(
             visible,
             has_animation,
-            animation_not_before,
+            self.skipped_present_deadline,
             deadline,
             &mut self.scheduled_frame_deadline,
             now,

@@ -81,6 +81,17 @@ impl DamageRegion {
 mod tests {
     use super::*;
     #[test]
+    fn repair_scissors_clip_merge_and_preserve_empty_frames() {
+        let stale = [[1, 2, 10, 10], [18, 0, u32::MAX, 4]];
+        let change = [[7, 3, 7, 5], [0, 20, 4, 4]];
+        let combined = DamageRects::merge_scissors([20, 20], &[&stale, &[], &change]);
+        let mut scissors = combined.scissors().unwrap();
+        scissors.sort_unstable();
+        assert_eq!(scissors, [[1, 2, 13, 10], [18, 0, 2, 4]]);
+        assert_eq!(DamageRects::default().scissors(), Some(vec![]));
+    }
+
+    #[test]
     fn sparse_rects_are_bounded_disjoint_and_cover_all_original_damage() {
         let mut regions = DamageRects {
             limit: 8,
@@ -111,6 +122,7 @@ mod tests {
         assert!(regions.coverage(100, 100) <= regions.bounding_region().coverage(100, 100));
         regions.add(DamageRegion::Full);
         assert!(regions.is_full());
+        assert!(regions.scissors().is_none());
         assert_eq!(regions.coverage(100, 100), 1.);
     }
     #[test]
@@ -152,6 +164,42 @@ impl Default for DamageRects {
     }
 }
 impl DamageRects {
+    const MAX_RECTS: usize = 8;
+
+    /// Combine physical `[x, y, width, height]` scissors from successive frames.
+    /// Overlaps must only be drawn once, even for translucent content.
+    pub fn merge_scissors(size: [u32; 2], frames: &[&[[u32; 4]]]) -> Self {
+        let mut damage = Self {
+            limit: Self::MAX_RECTS,
+            ..Self::default()
+        };
+        for frame in frames {
+            for &rect in *frame {
+                let [x, y, w, h] = rect.map(f64::from);
+                let region = DamageRegion::Rect(Rect::new(x, y, x + w, y + h));
+                damage.add_with_merge(region.for_surface(size[0], size[1]), false);
+            }
+        }
+        damage
+    }
+
+    /// Convert disjoint physical damage to GPU scissors. None requires a full draw.
+    pub fn scissors(&self) -> Option<Vec<[u32; 4]>> {
+        (!self.full).then(|| {
+            self.rects
+                .iter()
+                .map(|r| {
+                    [
+                        r.x0 as u32,
+                        r.y0 as u32,
+                        r.width() as u32,
+                        r.height() as u32,
+                    ]
+                })
+                .collect()
+        })
+    }
+
     fn clear(&mut self) {
         self.full = false;
         self.rects.clear();
@@ -357,7 +405,7 @@ impl SceneDamageTracker {
     }
     /// Opt into up to eight disjoint rectangles; otherwise accumulate one bounding rect.
     pub fn set_multi_rect_damage(&mut self, enabled: bool) {
-        self.regions.limit = if enabled { 8 } else { 1 };
+        self.regions.limit = if enabled { DamageRects::MAX_RECTS } else { 1 };
     }
     /// Allow a Gaussian-filtered group to invalidate its complete output clip.
     /// The backend must rerasterize the entire isolated source and its halo
@@ -586,12 +634,26 @@ impl SceneDamageTracker {
         let mut clips = Vec::new();
         let mut clip: Option<Rect> = None;
         let mut previous_prepared_layer = false;
+        // Projection identity includes placement and the command range. Only
+        // balanced, independent root spans can share bounds and clip contexts.
+        let shared = self
+            .previous
+            .as_ref()
+            .filter(|_| shifted.is_none() && !self.regions.is_full())
+            .and_then(|old| commands.shared_projection(old))
+            .unwrap_or_default();
         let mut changes = 0;
-        for (index, command) in commands
-            .iter_from(unchanged_fills)
-            .enumerate()
-            .map(|(index, command)| (index + unchanged_fills, command))
-        {
+        let mut pending = commands.iter_from(unchanged_fills).enumerate();
+        while let Some((offset, command)) = pending.next() {
+            let index = offset + unchanged_fills;
+            // The strip proof must still see every clip. Skip a whole range
+            // only at its root, never while a nested clip is on the stack.
+            if index == shared.start && !shared.is_empty() && clip_edit.is_none() {
+                if shared.len() > 1 {
+                    pending.nth(shared.len() - 2);
+                }
+                continue;
+            }
             if let Some(edit) = &shifted
                 && index == edit.prefix
                 && edit.old_end > edit.prefix
@@ -1230,6 +1292,52 @@ mod tracker_tests {
                 ordinary.update(&next, 100, 100, bounds),
             );
             assert_eq!(shared.command_bounds(0), ordinary.command_bounds(0));
+        }
+    }
+
+    #[test]
+    fn projected_panel_preserves_clip_bounds_and_damage_after_the_panel() {
+        let mut panel = Scene::new();
+        let rect = Rect::new(0., 0., 20., 20.);
+        panel.push_clip_layer(Affine::IDENTITY, &rect);
+        for _ in 0..128 {
+            panel.draw_box_shadow(Affine::IDENTITY, rect, Color::BLACK, 1., 2.);
+        }
+        panel.pop_layer();
+        let frame = |x| {
+            let mut root = Scene::new();
+            root.append_cached_scene(panel.clone(), Affine::translate((12., 6.)));
+            root.append_scene(scene(x), Affine::IDENTITY);
+            root
+        };
+        let mut tracker = SceneDamageTracker::default();
+        let mut oracle = SceneDamageTracker::default();
+        let mut old = frame(50.);
+        let mut previous = PreparedCommands::expand_for_replay(&old, None, true);
+        for (x, width) in [(50., 100), (60., 100), (60., 80), (55., 80)] {
+            let next = frame(x);
+            let current = PreparedCommands::expand_for_replay(
+                &next,
+                Some((&old, &previous, 128..=128)),
+                true,
+            );
+            if x != 50. {
+                assert_eq!(current.shared_projection(&previous), Some(0..130));
+            }
+            let damage = tracker.update_with_fill_prefix(
+                &current,
+                [width, 100],
+                None,
+                |_, command| bounds(command),
+                |_, _| None,
+                |_| None,
+                |_| Vec::new(),
+            );
+            assert_eq!(damage, oracle.update(&next.flattened(), width, 100, bounds));
+            assert_eq!(tracker.bounds, oracle.bounds);
+            assert_eq!(tracker.contexts, oracle.contexts);
+            previous = current;
+            old = next;
         }
     }
 

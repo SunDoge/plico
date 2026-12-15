@@ -148,8 +148,6 @@ impl App {
             force_semantics: false,
             scheduled_frame_deadline: None,
             skipped_present_deadline: None,
-            #[cfg(target_os = "linux")]
-            wayland_clock: crate::frame_pacing::WaylandFrameClock::default(),
             multi_click_settings: None,
             hud_metrics: None,
             inline_hud: PerformanceHud::inline_from_environment(),

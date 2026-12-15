@@ -519,6 +519,10 @@ impl<V: TreeView> TreeSource<V> {
 }
 
 impl<V: TreeView> FrameSource for TreeSource<V> {
+    fn set_presentation_lead(&mut self, lead: std::time::Duration) {
+        self.tree.inner.presentation_lead = lead;
+    }
+
     fn set_multi_click_settings(&mut self, settings: plico_renderer::MultiClickSettings) {
         let settings = settings.normalized();
         self.tree.inner.multi_click_settings = settings;

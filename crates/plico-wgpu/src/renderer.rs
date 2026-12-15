@@ -45,7 +45,7 @@ impl Instance {
 
 /// CPU-only draw metadata. Scissors are target-relative `[x, y, width,
 /// height]`; keeping them out of `Instance` avoids charging every GPU draw
-/// for the uncommon split-ring path.
+/// for the uncommon clipped draws.
 struct PreparedInstances {
     instances: Vec<Instance>,
     scissors: Vec<InstanceScissor>,
@@ -55,14 +55,14 @@ struct PreparedInstances {
 enum InstanceScissor {
     #[default]
     None,
-    Ring([u32; 4]),
+    Bounds([u32; 4]),
     InsideDamage(u8),
 }
 
 impl InstanceScissor {
-    fn ring(self) -> Option<[u32; 4]> {
+    fn bounds(self) -> Option<[u32; 4]> {
         match self {
-            Self::Ring(bounds) => Some(bounds),
+            Self::Bounds(bounds) => Some(bounds),
             _ => None,
         }
     }
@@ -99,6 +99,14 @@ fn shrink_radii(size: [f32; 2], radii: [f32; 4]) -> [f32; 4] {
         radii[3] * bottom.min(left),
     ]
 }
+/// Window drawables have different preservation contracts. Ordinary surface
+/// views are always fresh, even when the driver reuses the same image.
+#[derive(Clone, Copy)]
+pub(crate) struct Drawable<'a> {
+    pub view: &'a wgpu::TextureView,
+    pub preserved: bool,
+}
+
 struct Target {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
@@ -236,7 +244,7 @@ pub struct FrameBatchStats {
     pub fill_draw_calls: u64,
     /// Draw calls through the specialized box-shadow pipeline.
     pub shadow_draw_calls: u64,
-    /// Draw calls through the specialized monochrome-glyph pipeline.
+    /// Monochrome glyph draws, including runs joined with plain fills.
     pub glyph_draw_calls: u64,
     /// Draw calls through the specialized color-glyph pipeline.
     pub color_glyph_draw_calls: u64,
@@ -403,6 +411,8 @@ pub struct Renderer {
     material_module: wgpu::ShaderModule,
     source: String,
     target: Option<Target>,
+    // Retain the small startup buffer so trimming never queues a new GPU clear.
+    startup_instances: wgpu::Buffer,
     instances: wgpu::Buffer,
     capacity: usize,
     inherited_backdrop: Option<crate::backdrop_context::Context>,
@@ -672,6 +682,7 @@ struct FillVertex {
 /// entry point handles solid contours without any Gaussian code.
 const SHADOW_CLASS_SHADER: &str = r#"
 struct ShadowVertex {
+    @interpolate(flat) @location(1) origin: vec2f,
     @builtin(position) position: vec4f,
     @location(0) local: vec2f,
     @interpolate(flat) @location(2) color: vec4f,
@@ -696,6 +707,7 @@ struct ShadowVertex {
 ) -> ShadowVertex {
     let geometry=image_geometry(index,rect,core,config.z == OUTER_SHADOW && core.z > core.x);
     var out: ShadowVertex;
+    out.origin=rect.xy;
     out.position=geometry.position;
     out.local=geometry.local;
     out.color=color;
@@ -712,7 +724,7 @@ struct ShadowVertex {
     let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
     if clip_alpha<=0. { discard; }
     if input.config.z == OUTER_SHADOW {
-        let alpha = input.color.a * outer_shadow_coverage(input.local, input.config, input.gradient, input.caster) * clip_alpha;
+        let alpha = input.color.a * outer_shadow_coverage(world - input.origin, input.config, input.gradient, input.caster) * clip_alpha;
         return vec4f(input.color.rgb * alpha, alpha);
     }
     if input.config.z>=6. {
@@ -743,6 +755,22 @@ struct ShadowVertex {
         input.local-vec2f(input.gradient.x),size,radius,input.config.w,input.config.y,
     )*clip_alpha;
     return vec4f(input.color.rgb*alpha,alpha);
+}
+"#;
+
+// MyGO's joined Plain | Glyph class avoids running image and shadow code
+// for rows of text interleaved with small solid shapes.
+const PLAIN_GLYPH_SHADER: &str = r#"
+@fragment fn fs_plain_glyph(input: Vertex) -> @location(0) vec4f {
+    let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
+    let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
+    if clip_alpha<=0. { discard; }
+    if input.config.z == 2. {
+        let a=textureSampleLevel(glyph_atlas,glyph_sampler,input.uv,0.).a;
+        return vec4f(input.color.rgb*a*input.color.a,a*input.color.a)*clip_alpha;
+    }
+    let alpha=input.color.a*coverage(input.local,input.size,input.radii);
+    return vec4f(input.color.rgb*alpha,alpha)*clip_alpha;
 }
 "#;
 
@@ -1007,6 +1035,7 @@ enum PipelineClass {
     ColorGlyph,
     Image,
     PathGradient,
+    PlainGlyph,
 }
 type ClassPipelineSpec = (
     PipelineClass,
@@ -1016,7 +1045,7 @@ type ClassPipelineSpec = (
 );
 
 impl PipelineClass {
-    const COUNT: usize = 8;
+    const COUNT: usize = 9;
 
     const fn slot(self) -> Option<usize> {
         match self {
@@ -1029,7 +1058,21 @@ impl PipelineClass {
             Self::Image => Some(5),
             Self::Contour => Some(6),
             Self::PathGradient => Some(7),
+            Self::PlainGlyph => Some(8),
         }
+    }
+}
+
+impl FrameBatchStats {
+    fn record_classes(&mut self, classes: &[u64; PipelineClass::COUNT]) {
+        use PipelineClass::*;
+        let count = |class: PipelineClass| classes[class.slot().unwrap()];
+        self.plain_draw_calls += count(Plain);
+        self.fill_draw_calls += count(Fill) + count(Contour);
+        self.shadow_draw_calls += count(Shadow);
+        self.glyph_draw_calls += count(Glyph) + count(PlainGlyph);
+        self.color_glyph_draw_calls += count(ColorGlyph);
+        self.image_draw_calls += count(Image) + count(PathGradient);
     }
 }
 
@@ -1123,6 +1166,7 @@ mod batch;
 mod cache;
 mod effects;
 mod encode;
+
 mod gpu_timer;
 mod layer_atlas;
 #[cfg(test)]
@@ -1135,6 +1179,7 @@ mod render;
 mod ring;
 mod runs;
 mod setup;
+mod solid_span;
 pub(crate) use device_pipelines::DevicePipelines;
 mod surface;
 mod text;

@@ -162,11 +162,12 @@ impl GlassPopup {
             };
             current = next;
         }
-        let rows = cx.tree.children_of(list);
+        let count = cx.tree.pod(list).children.len();
         let clip = corner_shape(cx.rect(), CornerRadii::uniform(radius), 0.);
         scene.push_clip_layer(Affine::IDENTITY, &clip);
-        for (index, row) in rows.iter().copied().enumerate() {
-            let opacity = PopupList::row_opacity(reveal, index, rows.len());
+        for index in 0..count {
+            let row = cx.tree.pod(list).children[index].1;
+            let opacity = PopupList::row_opacity(reveal, index, count);
             let pod = cx.tree.pod(row);
             if opacity == 0.
                 || pod.layout_hidden

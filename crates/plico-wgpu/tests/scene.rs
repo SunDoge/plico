@@ -1735,7 +1735,11 @@ fn matched_flight_paints_outside_its_parent_clip_and_respects_overlay_order() {
                             .show(ui);
                     });
             });
-            tree::modal("Modal above the matched element", self.overlay).show(ui, |_| {});
+            // Sample both z-orders at the same flight position. The default
+            // modal fade starts fully transparent at this clock tick.
+            tree::modal("Modal above the matched element", self.overlay)
+                .motion(plico::Motion::None)
+                .show(ui, |_| {});
         }
     }
 

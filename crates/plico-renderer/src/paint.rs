@@ -124,6 +124,8 @@ pub enum PictureSource {
     Svg(SvgDocument),
     /// A vector document rotated around its center in sixteenths of a degree.
     RotatedSvg(SvgDocument, u16),
+    /// Continuous rotation in sixteenths of a degree. May sample a shared upright raster.
+    SpinningSvg(SvgDocument, u16),
 }
 
 /// One retained drawing operation.
@@ -361,7 +363,8 @@ impl CommandBuffer {
                         source:
                             PictureSource::Bitmap(_)
                             | PictureSource::Svg(_)
-                            | PictureSource::RotatedSvg(..),
+                            | PictureSource::RotatedSvg(..)
+                            | PictureSource::SpinningSvg(..),
                         ..
                     } => ExpandedSize {
                         commands: 1,

@@ -369,6 +369,9 @@ impl FrameSource for ZoomSource {
     fn close_requested(&mut self) -> bool {
         self.inner.close_requested()
     }
+    fn set_presentation_lead(&mut self, lead: std::time::Duration) {
+        self.inner.set_presentation_lead(lead);
+    }
     fn wants_display_refresh_rate(&self) -> bool {
         self.inner.wants_display_refresh_rate()
     }

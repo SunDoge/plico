@@ -310,3 +310,63 @@ fn unchanged_svg_grid_replays_with_its_clip_and_preserves_damage_pixels() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn spinning_svg_reuses_one_texture_and_tracks_vector_rotation() {
+    let icon = SvgImage::parse(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16">
+        <rect width="24" height="16" rx="3" fill="#ff0000"/>
+        <path d="M12 0h12v16H12z" fill="#0000ff"/>
+        <path d="M4 2h1v12H4z" fill="#ffffff"/>
+    </svg>"##,
+    )
+    .unwrap()
+    .document()
+    .clone();
+    let (mut animated, mut reference) = renderer_pair();
+    let mut uploaded = None;
+    for tint in [None, Some(Color::from_rgba8(39, 128, 219, 196))] {
+        for angle in [0, 15, 45, 90, 135, 180, 270, 359, 0] {
+            let scene = |source| {
+                let mut scene = Scene::new();
+                scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 58., 80.));
+                scene.draw_filtered_picture(source, Affine::translate((36., 32.)), tint, false);
+                scene.pop_layer();
+                scene
+            };
+            let actual = render_incremental(
+                &mut animated,
+                &scene(PictureSource::SpinningSvg(icon.clone(), angle * 16)),
+                [96, 80],
+            );
+            let expected = render_full(
+                &mut reference,
+                &scene(PictureSource::RotatedSvg(icon.clone(), angle * 16)),
+                [96, 80],
+            );
+            assert_eq!(animated.raster_cache_stats()[1].0, 1);
+            let bytes = animated.image_upload_bytes();
+            assert_eq!(bytes, *uploaded.get_or_insert(bytes));
+            let error: usize = actual
+                .iter()
+                .zip(&expected)
+                .map(|(a, b)| a.abs_diff(*b) as usize)
+                .sum();
+            // Exact texel centers at quarter turns. Else allow localized
+            // edge differences between vector AA and bilinear filtering.
+            assert!(
+                error
+                    <= if angle % 90 == 0 {
+                        24 * 16 * 4
+                    } else {
+                        24 * 16 * 4 * 10
+                    },
+                "{angle} {tint:?} {error}"
+            );
+            for row in actual.chunks_exact(96 * 4) {
+                assert!(row[58 * 4..].iter().all(|&v| v == 0));
+            }
+        }
+    }
+}

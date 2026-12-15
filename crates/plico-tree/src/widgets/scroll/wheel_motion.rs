@@ -18,7 +18,41 @@ pub(super) struct WheelMotion {
 
 struct Glide {
     position: ValueChannel,
+    sampled_until: Duration,
     target: f32,
+}
+
+impl Glide {
+    // A new input or a shorter display interval can precede the last projected
+    // position. Never rewind the curve behind the content already on screen.
+    fn sample(&mut self, now: Duration, reduced: bool) -> (f32, bool) {
+        self.sampled_until = self.sampled_until.max(now);
+        self.position
+            .sample(self.sampled_until, self.target, WHEEL, reduced)
+    }
+
+    fn retarget(&mut self, target: f32, now: Duration) {
+        let (here, moving) = self.sample(now, false);
+        let velocity = self.position.velocity();
+        let remaining = target - here;
+        // Like Chromium's wheel retargeting (also used by NSH), carry the
+        // instantaneous velocity into successive notches. A new gesture or
+        // reversal keeps the original immediate ease-out response.
+        let animation = if moving && velocity * remaining > 0. {
+            // A cubic with linear time has initial slope 3*y1. Limit the
+            // control point to the segment so a short final step can't overshoot.
+            let y1 = (velocity * WHEEL.duration.as_secs_f32() / (3. * remaining)).min(1.);
+            Animation::tween(
+                WHEEL.duration,
+                Easing::cubic_bezier(1. / 3., y1, 2. / 3., 1.),
+            )
+        } else {
+            WHEEL
+        };
+        self.target = target;
+        self.position
+            .sample(self.sampled_until, target, animation, false);
+    }
 }
 
 impl ScrollWidget {
@@ -49,10 +83,10 @@ impl ScrollWidget {
         let motion = self.wheel_motion.get_or_insert_with(Box::default);
         let glide = motion.axes[axis].get_or_insert_with(|| Glide {
             position: ValueChannel::new(position, now),
+            sampled_until: now,
             target: position,
         });
-        glide.target = target;
-        glide.position.sample(now, target, WHEEL, false);
+        glide.retarget(target, now);
     }
 
     pub(super) fn queue_wheel(&mut self, deltas: [f32; 2], now: Duration) -> [f32; 2] {
@@ -86,7 +120,12 @@ impl ScrollWidget {
         })
     }
 
-    pub(crate) fn sample_wheel_motion(&mut self, now: Duration, reduced: bool) -> EventResult {
+    pub(crate) fn sample_wheel_motion(
+        &mut self,
+        now: Duration,
+        lead: Duration,
+        reduced: bool,
+    ) -> EventResult {
         let Some(mut motion) = self.wheel_motion.take() else {
             return self.settle_snap(now, reduced);
         };
@@ -95,7 +134,7 @@ impl ScrollWidget {
             let Some(glide) = &mut motion.axes[axis] else {
                 return offset[axis];
             };
-            let (offset, moving) = glide.position.sample(now, glide.target, WHEEL, reduced);
+            let (offset, moving) = glide.sample(now.saturating_add(lead), reduced);
             if !moving {
                 motion.axes[axis] = None;
             }

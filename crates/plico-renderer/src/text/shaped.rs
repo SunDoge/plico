@@ -15,12 +15,14 @@ pub struct ShapedParagraph {
 impl TextContext {
     /// A request using this host's current default family and font revision.
     pub fn text_request(&self, text: Arc<str>, size: f32) -> ParagraphRequest {
-        let mut request = ParagraphRequest::new(text, size);
-        request.font_revision = self.paragraph_revision;
-        request.family = self
+        static DEFAULT: std::sync::LazyLock<Arc<str>> =
+            std::sync::LazyLock::new(|| super::DEFAULT_UI_FONT_FAMILY.into());
+        let family = self
             .default_font_family
-            .clone()
-            .unwrap_or_else(|| super::DEFAULT_UI_FONT_FAMILY.into());
+            .as_ref()
+            .unwrap_or_else(|| &DEFAULT);
+        let mut request = ParagraphRequest::with_family(text, size, family.clone());
+        request.font_revision = self.paragraph_revision;
         request
     }
 

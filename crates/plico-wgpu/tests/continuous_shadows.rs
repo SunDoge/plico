@@ -5,7 +5,7 @@ use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::Co
 use plico_wgpu::Renderer;
 
 // Independent reference: flatten the CPU contour, intersect each horizontal
-// slice, and integrate the Gaussian at 1024 vertical samples (GPU uses 32).
+// slice, and integrate the Gaussian at 1024 vertical samples (GPU uses 8, 16 or 32).
 fn segments(shape: &impl Shape) -> Vec<(Point, Point)> {
     let mut result = Vec::new();
     let mut start = Point::ZERO;
@@ -67,7 +67,21 @@ fn continuous_shadow_pixels_match_cpu_contour_gaussian_across_scales_and_blends(
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut global_worst = 0_f64;
     for scale in [1., 1.5, 2.] {
-        for (w, h, radius) in [(80., 64., 24.), (80., 30., 14.), (40., 40., 20.)] {
+        for (w, h, radius) in [
+            // At sigma 5 the four corners are isolated. Sample the mirrored edges too.
+            (100., 96., 10.),
+            (80., 64., 24.),
+            (80., 64., 10.),
+            // Straddle the 12-sigma straight-edge cutoff at sigma 5.
+            (80., 60., 10.),
+            (80., 59., 10.),
+            (80., 64., 10.01),
+            (80., 64., 12.),
+            (80., 64., 20.9),
+            (80., 64., 21.),
+            (80., 30., 14.),
+            (40., 40., 20.),
+        ] {
             for smoothing in [0., 0.5, 1.] {
                 for sigma in [0.75, 5., 12.] {
                     let rect = Rect::new(40., 40., 40. + w, 40. + h);
@@ -87,14 +101,17 @@ fn continuous_shadow_pixels_match_cpu_contour_gaussian_across_scales_and_blends(
                     let size = (160. * scale) as u32;
                     let pixels = render_on_white(&mut renderer, &scene, [size, size], true);
                     let shape = corner_shape(
-                        Affine::scale(scale).transform_rect_bbox(rect),
+                        // The cast edges snap before blur, including half-pixels at 1.5x.
+                        Affine::scale(scale).transform_rect_bbox(rect).round(),
                         CornerRadii::uniform((radius * scale) as f32),
                         smoothing,
                     );
                     let lines = segments(&shape);
                     let mut worst = 0_f64;
-                    for y in [32., 39., 41., 44., 48., 54., 62., 70.] {
-                        for x in [32., 39., 41., 44., 48., 54., 62., 80.] {
+                    for y in [
+                        32., 39., 41., 44., 48., 54., 62., 70., 99., 100., 132., 138.,
+                    ] {
+                        for x in [32., 39., 41., 44., 48., 54., 62., 80., 136., 142.] {
                             let px = (x * scale) as u32;
                             let py = (y * scale) as u32;
                             let p = Point::new(f64::from(px) + 0.5, f64::from(py) + 0.5);

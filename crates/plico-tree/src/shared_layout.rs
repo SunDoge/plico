@@ -1,6 +1,7 @@
 //! Taffy computes directly over retained widget identities. Custom layout widgets
 //! delimit constraint domains and are measured through the normal Widget API.
 
+use std::cell::OnceCell;
 use taffy::{
     AvailableSpace, Cache, CacheTree, Display, Layout, LayoutContainingBlock,
     LayoutFlexboxContainer, LayoutGridContainer, LayoutInput, LayoutOutput, LayoutPartialTree,
@@ -29,6 +30,65 @@ impl From<&Style> for Flow {
             Self::Positioned
         } else {
             Self::Normal
+        }
+    }
+}
+
+// Only widgets participating in a Taffy constraint domain need this storage.
+// Style lookup often precedes measurement and only has shared access to the pod.
+#[derive(Default)]
+pub(crate) struct LayoutSlot(OnceCell<Box<LayoutData>>);
+
+#[derive(Default)]
+struct LayoutData {
+    state: NodeLayout,
+    style: OnceCell<Style>,
+}
+
+// Keep a bounded amount of scratch storage for short-lived rows. A slot
+// returns with no style, layout results, child IDs or heap-backed grid data.
+#[derive(Default)]
+pub(crate) struct LayoutPool(Vec<LayoutSlot>);
+
+impl LayoutPool {
+    const LIMIT: usize = 128;
+
+    pub(crate) fn acquire(&mut self) -> LayoutSlot {
+        self.0.pop().unwrap_or_default()
+    }
+
+    pub(crate) fn release(&mut self, mut slot: LayoutSlot) {
+        if self.0.len() < Self::LIMIT
+            && let Some(data) = slot.0.get_mut()
+        {
+            **data = LayoutData::default();
+            self.0.push(slot);
+        }
+    }
+}
+
+impl LayoutSlot {
+    pub(crate) fn get(&self) -> Option<&NodeLayout> {
+        self.0.get().map(|data| &data.state)
+    }
+
+    pub(crate) fn get_mut(&mut self) -> Option<&mut NodeLayout> {
+        self.0.get_mut().map(|data| &mut data.state)
+    }
+
+    fn state_mut(&mut self) -> &mut NodeLayout {
+        self.0.get_or_init(Box::default);
+        &mut self.0.get_mut().unwrap().state
+    }
+
+    fn style(&self, init: impl FnOnce() -> Style) -> &Style {
+        self.0.get_or_init(Box::default).style.get_or_init(init)
+    }
+
+    pub(crate) fn invalidate(&mut self) {
+        if let Some(data) = self.0.get_mut() {
+            data.style.take();
+            data.state.invalidate();
         }
     }
 }
@@ -173,7 +233,7 @@ impl WidgetLayout<'_, '_> {
         if id == self.root {
             Some(&self.root_layout)
         } else {
-            self.cx.tree.pod(id).taffy.as_deref()
+            self.cx.tree.pod(id).taffy.get()
         }
     }
 
@@ -182,11 +242,7 @@ impl WidgetLayout<'_, '_> {
         if id == self.root {
             &mut self.root_layout
         } else {
-            self.cx
-                .tree
-                .pod_mut(id)
-                .taffy
-                .get_or_insert_with(Box::default)
+            self.cx.tree.pod_mut(id).taffy.state_mut()
         }
     }
 
@@ -198,8 +254,8 @@ impl WidgetLayout<'_, '_> {
             self.cx
                 .tree
                 .pod(id)
-                .layout_style
-                .get_or_init(|| Box::new(self.cx.child_taffy_style(id)))
+                .taffy
+                .style(|| self.cx.child_taffy_style(id))
         }
     }
 
@@ -457,7 +513,7 @@ impl CacheTree for WidgetLayout<'_, '_> {
         let id = widget_id(id);
         if id == self.root {
             self.root_layout.cache.clear();
-        } else if let Some(state) = self.cx.tree.pod_mut(id).taffy.as_deref_mut() {
+        } else if let Some(state) = self.cx.tree.pod_mut(id).taffy.get_mut() {
             state.cache.clear();
         }
     }
@@ -547,5 +603,51 @@ impl RoundTree for WidgetLayout<'_, '_> {
 
     fn get_hoisted_child_id(&self, id: taffy::NodeId, index: usize) -> taffy::NodeId {
         self.state(id).expect("hoisted child state").hoisted[index]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recycled_layout_keeps_storage_but_forgets_the_previous_node() {
+        let mut pool = LayoutPool::default();
+        let mut slot = pool.acquire();
+        slot.style(|| Style {
+            display: Display::None,
+            ..Style::DEFAULT
+        });
+        let state = slot.state_mut();
+        state.flow = Some(Flow::Hidden);
+        state.rounded.size.width = 123.;
+        state.unrounded.size.height = 45.;
+        state.applied_baselines = Some([Some(12.), None]);
+        state.hoisted.push(taffy::NodeId::from(7_u64));
+        let address = std::ptr::from_ref(state);
+        pool.release(slot);
+
+        let slot = pool.acquire();
+        let state = slot.get().unwrap();
+        assert_eq!(address, std::ptr::from_ref(state));
+        assert!(state.flow.is_none());
+        assert_eq!(state.rounded, Layout::new());
+        assert_eq!(state.unrounded, Layout::new());
+        assert!(state.applied_baselines.is_none());
+        assert!(state.hoisted.is_empty());
+        assert_eq!(slot.style(Style::default).display, Display::Flex);
+    }
+
+    #[test]
+    fn layout_pool_skips_unused_slots_and_bounds_retained_storage() {
+        let mut pool = LayoutPool::default();
+        pool.release(LayoutSlot::default());
+        assert!(pool.0.is_empty());
+        for _ in 0..=LayoutPool::LIMIT {
+            let mut slot = LayoutSlot::default();
+            slot.state_mut();
+            pool.release(slot);
+        }
+        assert_eq!(pool.0.len(), LayoutPool::LIMIT);
     }
 }

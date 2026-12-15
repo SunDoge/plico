@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use kurbo::{Point, Rect, Shape};
 use plico::SvgAsset;
 use plico_renderer::{
-    PaintCommand, TextContext,
+    FrameSource, PaintCommand, TextContext,
     style::TextAlign,
     text::{layout_text_styled, layout_text_styled_overflow},
 };
@@ -237,6 +237,72 @@ fn indicators_and_svg_labels_align_across_density_font_sizes_and_wrapping() {
             check_controls(&mut ui);
         }
     }
+}
+
+#[test]
+fn toggle_feedback_samples_the_display_clock_and_reverses_from_the_visible_state() {
+    #[derive(Default)]
+    struct Pair(bool);
+    impl TreeView for Pair {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().show(ui, |ui| {
+                switch("Switch", &mut self.0).indicator_only().show(ui);
+                checkbox("Check", &mut self.0).indicator_only().show(ui);
+            });
+        }
+    }
+
+    let lead = Duration::from_millis(4);
+    let mut reference = TreeTester::new(Pair::default());
+    let rest = reference.scene.flattened();
+    reference.source.update(|pair| pair.0 = true);
+    reference.frame();
+    reference.advance(lead);
+    let moving = reference.scene.flattened();
+    assert_ne!(moving.commands, rest.commands);
+    // The moving disc must stay analytic without snapping to integer pixels.
+    let knob = moving
+        .commands
+        .iter()
+        .find_map(|command| {
+            let PaintCommand::Fill { shape, .. } = command else {
+                return None;
+            };
+            let rounded = shape.as_rounded_rect()?;
+            (!shape.snaps_to_pixels() && rounded.width() == rounded.height()).then_some(rounded)
+        })
+        .expect("fractional switch knob");
+    assert_eq!(knob.radii().top_left, knob.width() / 2.);
+    assert_ne!(knob.rect().x0.fract(), 0.);
+
+    let mut ui = TreeTester::new(Pair::default());
+    ui.source.set_presentation_lead(lead);
+    ui.source.update(|pair| pair.0 = true);
+    ui.frame();
+    assert_eq!(ui.scene.flattened().commands, moving.commands);
+    ui.source.set_presentation_lead(Duration::ZERO);
+    ui.source.update(|pair| pair.0 = false);
+    ui.frame();
+    assert_eq!(ui.scene.flattened().commands, moving.commands);
+    ui.advance(Duration::from_millis(144));
+    assert_eq!(ui.scene.flattened().commands, rest.commands);
+    assert!(!ui.frame_pending());
+
+    reference.advance(Duration::from_millis(140));
+    ui.source.set_presentation_lead(lead);
+    ui.source
+        .tree
+        .set_display_preferences(plico::DisplayPreferences {
+            reduce_motion: true,
+            ..Default::default()
+        });
+    ui.source.update(|pair| pair.0 = true);
+    ui.frame();
+    assert_eq!(
+        ui.scene.flattened().commands,
+        reference.scene.flattened().commands
+    );
+    assert!(!ui.frame_pending());
 }
 
 #[test]

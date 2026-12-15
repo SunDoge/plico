@@ -160,8 +160,6 @@ pub struct App {
     force_semantics: bool,
     scheduled_frame_deadline: Option<Instant>,
     skipped_present_deadline: Option<Instant>,
-    #[cfg(target_os = "linux")]
-    wayland_clock: crate::frame_pacing::WaylandFrameClock,
     multi_click_settings: Option<plico_renderer::source::MultiClickSettings>,
     hud_metrics: Option<Rc<RefCell<HudMetrics>>>,
     inline_hud: Option<PerformanceHud>,
@@ -172,8 +170,6 @@ pub struct App {
 impl ApplicationHandler for App {
     fn resumed(&mut self, _event_loop: &dyn ActiveEventLoop) {
         self.skipped_present_deadline = None;
-        #[cfg(target_os = "linux")]
-        self.wayland_clock.reset();
         if let Some(shell) = self.state.as_mut() {
             shell.invalidate_presentation();
             if self.embedded_views.is_some() {

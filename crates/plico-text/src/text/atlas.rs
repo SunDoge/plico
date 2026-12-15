@@ -9,7 +9,7 @@ use std::{cell::RefCell, collections::HashMap, num::NonZeroUsize, rc::Rc};
 #[cfg(test)]
 mod tests;
 
-/// Fixed atlas side in physical texels.
+/// Atlas width and maximum height in physical texels.
 pub const ATLAS_SIZE: u32 = 2048;
 const UNIT: f64 = pango::SCALE as f64;
 /// Errors shared with the native text service.
@@ -74,7 +74,7 @@ pub struct Atlas {
     raster_glyph: pango::GlyphString,
     entries: HashMap<(pango::Font, u32, u8, bool), Entry>,
     unhinted_fonts: lru::LruCache<pango::Font, ScaledFont>,
-    /// Premultiplied RGBA8 atlas storage.
+    /// Premultiplied RGBA8 rows with a fixed ATLAS_SIZE stride in texels.
     pub pixels: Vec<u8>,
     cursor: [u32; 2],
     row_height: u32,
@@ -95,7 +95,7 @@ impl Atlas {
             raster_glyph,
             entries: HashMap::new(),
             unhinted_fonts: lru::LruCache::new(NonZeroUsize::new(64).unwrap()),
-            pixels: vec![0; (ATLAS_SIZE * ATLAS_SIZE * 4) as usize],
+            pixels: Vec::new(),
             cursor: [2, 2],
             row_height: 0,
             dirty: Vec::new(),
@@ -192,6 +192,13 @@ impl Atlas {
             .map_err(|source| super::Error::Pixels { source })?;
         let row_bytes = width as usize * 4;
         let atlas_stride = ATLAS_SIZE as usize * 4;
+        // Like MyGO internal/scene/atlas.go Grow (492277acc), keep
+        // existing glyph coordinates. Only grow vertically so rows never move.
+        let needed = self.cursor[1] + height + 2;
+        if needed as usize * atlas_stride > self.pixels.len() {
+            let rows = needed.next_power_of_two().max(128);
+            self.pixels.resize(rows as usize * atlas_stride, 0);
+        }
         let atlas_x = self.cursor[0] as usize * 4;
         let atlas_y = self.cursor[1] as usize;
         let mut colored = false;
@@ -276,6 +283,11 @@ impl Atlas {
     }
 }
 impl Atlas {
+    /// Allocated rows, zero until the first rasterization.
+    pub fn height(&self) -> u32 {
+        (self.pixels.len() / (ATLAS_SIZE as usize * 4)) as u32
+    }
+
     /// Recycle storage at a frame boundary. Previously generated atlas UVs are invalid;
     /// positioned layouts remain usable and will regenerate their glyph rectangles.
     pub fn clear(&mut self) {
@@ -284,7 +296,9 @@ impl Atlas {
         self.cursor = [2, 2];
         self.row_height = 0;
         self.dirty.clear();
-        self.dirty.push([0, 0, ATLAS_SIZE, ATLAS_SIZE]);
+        if !self.pixels.is_empty() {
+            self.dirty.push([0, 0, ATLAS_SIZE, self.height()]);
+        }
         self.revision += 1;
     }
     /// Current number of cached font/glyph/phase entries.

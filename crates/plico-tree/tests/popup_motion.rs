@@ -39,6 +39,33 @@ fn alpha(ui: &TreeTester<Menus>) -> Option<f32> {
 }
 
 #[test]
+fn projected_fade_matches_display_time_without_advancing_input_or_deadlines() {
+    let lead = Duration::from_millis(4);
+    let mut reference = TreeTester::new(Menus::default());
+    reference.click("Actions");
+    reference.advance(lead);
+    let expected = alpha(&reference).expect("menu has started fading in");
+
+    let mut ui = TreeTester::new(Menus::default());
+    ui.source.set_presentation_lead(lead);
+    let now = ui.source.tree.time().now;
+    ui.click("Actions");
+    assert_eq!(alpha(&ui), Some(expected));
+    assert_eq!(ui.source.tree.time().now, now);
+
+    // Change monitors and reverse before the predicted scanout.
+    ui.source.set_presentation_lead(Duration::ZERO);
+    ui.press_key("Escape");
+    assert_eq!(alpha(&ui), Some(expected));
+    ui.advance(Duration::from_millis(40));
+    assert!(alpha(&ui).is_some_and(|a| a < expected));
+    ui.advance(Duration::from_millis(100));
+    assert!(alpha(&ui).is_none());
+    assert!(ui.source.animation_deadline().is_none());
+    assert!(!ui.frame_pending());
+}
+
+#[test]
 fn reopening_reuses_the_panel_and_samples_opacity_without_layout() {
     let mut ui = TreeTester::new(Menus::default());
     ui.click("Actions");

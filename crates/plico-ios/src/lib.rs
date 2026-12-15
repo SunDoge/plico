@@ -152,7 +152,7 @@ impl<V: TreeView> ApplicationHandler for Host<V> {
         window.recognize_rotation_gesture(true);
         let native = Native::new(window.as_ref(), self.wake.clone());
         let gpu = WgpuWindow::new(window.clone(), false).expect("Metal surface");
-        self.source.set_gpu_context(Some(gpu.gpu_context()));
+        self.source.set_gpu_context(gpu.gpu_context());
         window.request_redraw();
         self.surface = Some(Surface {
             native,

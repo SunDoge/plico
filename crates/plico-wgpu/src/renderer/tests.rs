@@ -255,6 +255,43 @@ fn unavailable_class_pipelines_fall_back_to_identical_general_pixels() {
     }
 }
 
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn joined_plain_glyph_runs_preserve_pixels_and_order() {
+    use crate::text::{TextRequest, TextRun};
+    use crate::{Draw, Quad, Renderer};
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    for pipeline in renderer.pipelines.classes.iter() {
+        pipeline.wait();
+    }
+    let layout = renderer.layout_text(&TextRequest::new("abc")).unwrap();
+    let mut face = Quad::new([2., 2., 56., 28.], [0.3, 0.1, 0.6, 0.9]);
+    face.radii = [5.; 4];
+    face.clip = Some([4.25, 2., 51.5, 26.]);
+    face.clip_antialias = true;
+    let marker = Quad::new([17., 5., 6., 20.], [1., 0.2, 0.5, 0.4]);
+    let label = |x| Draw::Text(TextRun::new(&layout, [x, 5.], [0.2, 0.4, 0.8, 0.9]));
+    let items = [
+        Draw::Quad(&face),
+        label(5.),
+        Draw::Quad(&marker),
+        label(26.),
+    ];
+    let draw = |renderer: &mut Renderer| {
+        renderer
+            .render_items(&items, [64, 32], [0.; 4], 0.)
+            .unwrap()
+    };
+    let joined = draw(&mut renderer);
+    assert_eq!(renderer.batch_stats().draw_calls, 1);
+    assert_eq!(renderer.batch_stats().glyph_draw_calls, 1);
+    renderer.force_general_pipelines(true);
+    assert_eq!(draw(&mut renderer), joined);
+    assert_eq!(renderer.batch_stats().glyph_draw_calls, 0);
+}
+
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn interior_clip_matches_reference_pixels() {
@@ -1218,6 +1255,7 @@ fn cache_trim_dispatches_completed_work_and_preserves_retained_pixels() {
 fn geometry_trim_releases_peak_capacity_preserves_pixels_and_keeps_pipelines_hot() {
     use plico_renderer::Scene;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let startup = renderer.instances.clone();
     let mut scene = Scene::new();
     for _ in 0..1024 {
         scene.fill(
@@ -1240,6 +1278,10 @@ fn geometry_trim_releases_peak_capacity_preserves_pixels_and_keeps_pipelines_hot
     let encoder = renderer.encode_scene_plan(plan).unwrap();
     let target = renderer.target.as_ref().unwrap().view.clone();
     renderer.trim_geometry_buffers();
+    assert_eq!(
+        renderer.instances, startup,
+        "trim must not allocate on idle"
+    );
     assert_eq!(renderer.instance_storage_bytes(), (baseline_bytes, 0));
     assert_eq!(renderer.target.as_ref().unwrap().view, target);
     assert!(
@@ -1264,6 +1306,31 @@ fn geometry_trim_releases_peak_capacity_preserves_pixels_and_keeps_pipelines_hot
     );
     assert!(renderer.instance_storage_bytes().0 > baseline_bytes);
     assert_eq!(renderer.pipeline_compilations(), compilations);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn direct_vertex_upload_does_not_grow_the_copy_destination() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut scene = plico_renderer::Scene::new();
+    for x in 0..=INITIAL_INSTANCE_CAPACITY {
+        let x = x as f64;
+        scene.fill(
+            peniko::Fill::NonZero,
+            kurbo::Affine::IDENTITY,
+            peniko::Color::WHITE,
+            None,
+            &kurbo::Rect::new(x, 0., x + 1., 1.),
+        );
+    }
+    let size = [INITIAL_INSTANCE_CAPACITY as u32 + 1, 1];
+    let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+    assert!(pixels.iter().all(|&byte| byte == 255));
+    if renderer.instance_upload.is_some() {
+        assert_eq!(renderer.instances, renderer.startup_instances);
+    } else {
+        assert!(renderer.capacity > INITIAL_INSTANCE_CAPACITY);
+    }
 }
 
 #[test]
@@ -2129,6 +2196,35 @@ fn continuous_boxes_match_between_specialized_and_general_pipelines() {
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn continuous_boxes_match_fractional_motion_without_path_uploads() {
+    use kurbo::{Affine, Rect};
+    use peniko::Color;
+    use plico_renderer::{Scene, style::CornerRadii};
+
+    let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
+    let radii = CornerRadii::uniform(4.);
+    for (w, h) in [(16., 80.), (80., 16.)] {
+        for delta in [0., 0.25, 0.5, 0.75] {
+            let mut scene = Scene::new();
+            let transform = Affine::translate((8. + delta, 8. + delta));
+            scene.draw_box_fill(transform, Rect::new(0., 0., w, h), radii, 1., Color::WHITE);
+            let pixels = renderer
+                .render_scene(&scene, [96, 96], [0.; 4], false)
+                .unwrap();
+            assert_eq!(renderer.raster_cache_stats()[0], (0, 0));
+            assert_eq!(renderer.batch_stats().image_draw_calls, 0);
+            let alpha = |x: usize, y: usize| pixels[(y * 96 + x) * 4 + 3];
+            assert_eq!(alpha(8, 8), 0);
+            assert_eq!(alpha(16, 16), 255);
+            for edge in [alpha(8, 16), alpha(16, 8)] {
+                assert!(edge.abs_diff(((1. - delta) * 255.).round() as u8) <= 1);
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn continuous_outer_shadow_excludes_its_face_without_a_mask() {
     use kurbo::{Affine, Rect};
     use peniko::Color;
@@ -2247,5 +2343,44 @@ fn continuous_clip_keeps_its_corner_when_a_rectangle_crops_it() {
             total_error < 2_000,
             "crop {crop_left}: total alpha error {total_error}"
         );
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn direct_viewport_restores_static_strips_and_clears_old_content() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let size = [129, 97];
+    let bg = [0.3, 0.55, 0.7, 0.5];
+    let edge = Quad::new([0., 0., 129., 97.], [0.4, 0.1, 0.2, 0.4]);
+    let stale = Quad::new([18., 20., 85., 54.], [1.; 4]);
+    let fresh = Quad::new([32., 20., 45., 30.], [0.2, 0.8, 0.1, 0.7]);
+    let updated = [crate::Draw::Quad(&edge), crate::Draw::Quad(&fresh)];
+    let expected = renderer.render_items(&updated, size, bg, 0.).unwrap();
+    // Recycle the oracle's texture as a drawable with deliberately wrong
+    // initial pixels. Keep the retained target separate across presents.
+    renderer.render(&[], size, [1., 0., 1., 1.], 0.).unwrap();
+    let mut surface = renderer.target.take().unwrap();
+    let retained = renderer.render(&[edge, stale], size, bg, 0.).unwrap();
+    for dirty in [[12, 9, 100, 80], [0, 0, 129, 80], [0, 15, 129, 82]] {
+        let encoder = renderer
+            .encode_prepared_regions(
+                DrawSource::Borrowed(&updated),
+                size,
+                bg,
+                0.,
+                Some(&[dirty]),
+                Some(Drawable {
+                    view: &surface.view,
+                    preserved: false,
+                }),
+            )
+            .unwrap();
+        assert_eq!(renderer.batch_stats.passes, 1);
+        std::mem::swap(&mut surface, renderer.target.as_mut().unwrap());
+        let actual = renderer.read_frame(encoder, size).unwrap();
+        std::mem::swap(&mut surface, renderer.target.as_mut().unwrap());
+        assert!(actual == expected, "viewport {dirty:?}");
+        assert!(renderer.read_retained_rgba().unwrap().unwrap().1 == retained);
     }
 }

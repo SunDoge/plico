@@ -8,7 +8,7 @@ use crate::{PaintShape, style::CornerRadii};
 use kurbo::{Affine, BezPath, Point, Rect};
 use std::{cell::RefCell, num::NonZeroUsize};
 
-const EXTENT: f64 = 1.528665;
+pub(crate) const EXTENT: f64 = 1.528665;
 #[derive(Clone, Copy)]
 struct Corner {
     radius: f64,
@@ -169,8 +169,7 @@ fn cached_path(key: Key, build: impl FnOnce() -> BezPath) -> PaintShape {
 }
 /// Zero keeps exact circular primitives. One follows MyGO's implicit curve;
 /// intermediate values interpolate the circular and continuous fields.
-/// Wgpu currently consumes the cached contour through its path rasterizer,
-/// rather than running MyGO's implicit equation in a GPU fragment shader.
+/// Backends use this path when analytical box geometry is unavailable.
 pub fn corner_shape(rect: Rect, radii: CornerRadii, smoothing: f32) -> PaintShape {
     let rounded = rect.to_rounded_rect(radii.as_f64_tuple());
     let uniform = radii.top_left == radii.top_right

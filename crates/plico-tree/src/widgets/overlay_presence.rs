@@ -1,6 +1,6 @@
 //! Shared paint-clock presence for retained overlays.
 
-use std::time::Duration;
+use std::{cell::Cell, time::Duration};
 
 use plico::{Animation, Easing, Motion, ValueChannel};
 
@@ -8,6 +8,7 @@ use crate::{NodeId, PaintCx, Ui};
 
 pub(super) struct Presence {
     channel: ValueChannel,
+    sampled_until: Cell<Duration>,
     pub(super) motion: Motion,
     pub(super) exit_at: Option<Duration>,
 }
@@ -16,6 +17,7 @@ impl Presence {
     pub(super) fn new(now: Duration, open: bool, motion: Motion) -> Self {
         let mut presence = Self {
             channel: ValueChannel::new(0., now),
+            sampled_until: Cell::new(now),
             motion,
             exit_at: None,
         };
@@ -29,8 +31,10 @@ impl Presence {
         self.motion = motion;
         self.exit_at = (!open && motion != Motion::None)
             .then(|| now.saturating_add(Duration::from_millis(u64::from(motion.duration_ms()))));
+        // An input can arrive before the projected frame time. Reverse
+        // from the last displayed value without shifting the exit deadline.
         self.channel.sample(
-            now,
+            now.max(self.sampled_until.get()),
             f32::from(open),
             self.settings(),
             motion == Motion::None,
@@ -46,8 +50,10 @@ impl Presence {
 
     pub(super) fn sample(&self, cx: &mut PaintCx<'_>, open: bool) -> f32 {
         let mut channel = self.channel;
+        let at = cx.presentation_time().max(self.sampled_until.get());
+        self.sampled_until.set(at);
         let (opacity, moving) = channel.sample(
-            cx.now(),
+            at,
             f32::from(open),
             self.settings(),
             cx.display_preferences().reduce_motion,

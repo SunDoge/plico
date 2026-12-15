@@ -382,6 +382,12 @@ impl<'a> PaintCx<'a> {
         self.tree.event_time
     }
 
+    /// Estimated display time for sampling an existing visual transition.
+    /// Keep event handling, retargeting and deadlines on [Self::now].
+    pub fn presentation_time(&self) -> std::time::Duration {
+        self.now().saturating_add(self.tree.presentation_lead)
+    }
+
     /// Accessibility settings supplied by the window or browser.
     pub fn display_preferences(&self) -> plico::DisplayPreferences {
         self.tree.display_preferences
@@ -428,10 +434,43 @@ impl<'a> PaintCx<'a> {
         self.tree.image_flights.push((self.node_id, image));
     }
 
+    /// Reuse a stationary layer during the widget's own timed repaint.
+    /// Changes to content or placement clear the pod snapshot, so a timer
+    /// firing alongside such a change cannot reuse stale child commands.
+    pub(crate) fn paint_timed_content(
+        &mut self,
+        scene: &mut Scene,
+        layer: &std::cell::Cell<Option<Scene>>,
+        keep: bool,
+        paint: impl FnOnce(&mut Self, &mut Scene),
+    ) {
+        let previous = layer
+            .take()
+            .filter(|_| self.tree.pod(self.node_id).cached_scene.is_some());
+        if !keep && previous.is_none() {
+            return paint(self, scene);
+        }
+        let content = previous.unwrap_or_else(|| {
+            let mut body = Scene::new();
+            paint(self, &mut body);
+            body
+        });
+        if keep {
+            layer.set(Some(content.clone()));
+        }
+        scene.append_cached_scene(content, Affine::IDENTITY);
+    }
+
     /// Paint all children of the current widget in order.
     pub fn paint_children(&mut self, scene: &mut Scene) {
-        let children = self.tree.children_of(self.node_id);
-        for child in children {
+        self.paint_child_range(scene, 0..self.tree.pod(self.node_id).children.len());
+    }
+
+    // Painting cannot change the mounted child order. Copy only the current
+    // id so the mutable paint call doesn't require a snapshot of the list.
+    pub(crate) fn paint_child_range(&mut self, scene: &mut Scene, range: std::ops::Range<usize>) {
+        for index in range {
+            let child = self.tree.pod(self.node_id).children[index].1;
             self.paint_child(child, scene);
         }
     }
@@ -451,10 +490,7 @@ impl<'a> PaintCx<'a> {
                 pod.dirty.remove(DirtyFlags::PAINT);
             }
         }
-        for index in range {
-            let child = self.tree.pod(self.node_id).children[index].1;
-            self.paint_child(child, scene);
-        }
+        self.paint_child_range(scene, range);
         true
     }
 

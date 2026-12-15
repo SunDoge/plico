@@ -249,3 +249,27 @@ fn long_description_wraps_and_reanchors_above_the_button_on_resize() {
     }
     assert!(heights[0] > heights[1]);
 }
+
+#[test]
+fn anonymous_layout_preserves_the_order_and_parent_of_described_children() {
+    let ui = tester(Demo::default());
+    let snapshot = ui.semantics();
+    let tip = snapshot
+        .node_by_role(SemanticRole::Tooltip, "Outer description", None)
+        .unwrap();
+    let outer = snapshot
+        .nodes
+        .iter()
+        .find(|n| n.described_by.contains(&tip.id))
+        .unwrap();
+    assert_eq!(outer.role, SemanticRole::Generic);
+    assert_eq!(outer.children, [ui.find("Second").unwrap().id, tip.id]);
+    assert_eq!(
+        &snapshot.root_children[..3],
+        &[
+            ui.find("Behind").unwrap().id,
+            ui.find("First").unwrap().id,
+            outer.id
+        ]
+    );
+}

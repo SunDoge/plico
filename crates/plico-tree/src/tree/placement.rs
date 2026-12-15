@@ -1,6 +1,6 @@
 //! World geometry for full layout passes and moving presentation subtrees.
 
-use kurbo::{Affine, Rect};
+use kurbo::{Rect, TranslateScale};
 
 use super::{DirtyFlags, NodeId, TreeInner, hint_glyphs_at_scale};
 
@@ -122,45 +122,44 @@ impl TreeInner {
     pub(super) fn compute_world_rects(
         &mut self,
         id: NodeId,
-        parent: Affine,
+        parent: TranslateScale,
         collect_overlays: bool,
     ) {
+        let (transform, repaint) = self.pod_mut(id).place_world(parent);
         self.placement_visits += 1;
-        let (transform, children, repaint) = {
-            let pod = self.pod_mut(id);
-            let transform = parent * pod.placement();
-            let [scale, _, _, _, x, y] = transform.as_coeffs();
-            let bounds = Rect::new(
-                x,
-                y,
-                x + f64::from(pod.size.width) * scale,
-                y + f64::from(pod.size.height) * scale,
-            );
-            let repaint = pod.widget.as_deref().is_some_and(|widget| {
-                (bounds != pod.world_rect && widget.tracks_world_rect())
-                    || (hint_glyphs_at_scale(pod.world_scale) != hint_glyphs_at_scale(scale)
-                        && widget.tracks_glyph_hinting())
-            });
-            pod.hit_axis.set(HitAxis::Unknown);
-            pod.world_rect = bounds;
-            pod.world_scale = scale;
-            let children: Vec<_> = pod.children.iter().map(|&(_, child)| child).collect();
-            (transform, children, repaint)
-        };
         if repaint {
             self.mark_dirty(id, DirtyFlags::PAINT);
         }
-        for child in children {
-            let pod = self.pod(child);
-            if pod.layout_hidden || self.relocated_popups.contains_key(&child) {
+        self.place_descendants(id, transform, collect_overlays);
+    }
+
+    fn place_descendants(&mut self, id: NodeId, parent: TranslateScale, collect_overlays: bool) {
+        // Placement never changes child order. Resolve each child once and
+        // finish leaves here, without another arena lookup and stack frame.
+        let relocated = !self.relocated_popups.is_empty();
+        for index in 0..self.pod(id).children.len() {
+            let child = self.pod(id).children[index].1;
+            if relocated && self.relocated_popups.contains_key(&child) {
+                continue;
+            }
+            let pod = self.pod_mut(child);
+            if pod.layout_hidden {
                 continue;
             }
             if let Some(widget) = pod.widget.as_deref().filter(|widget| widget.is_overlay()) {
                 if collect_overlays && widget.overlay_present() && !self.is_inert(id) {
                     self.overlays.push(child);
                 }
-            } else {
-                self.compute_world_rects(child, transform, collect_overlays);
+                continue;
+            }
+            let (transform, repaint) = pod.place_world(parent);
+            let leaf = pod.children.is_empty();
+            self.placement_visits += 1;
+            if repaint {
+                self.mark_dirty(child, DirtyFlags::PAINT);
+            }
+            if !leaf {
+                self.place_descendants(child, transform, collect_overlays);
             }
         }
     }
@@ -182,15 +181,37 @@ impl TreeInner {
                 if let Some(parent) = parent {
                     self.pod(parent).hit_axis.set(HitAxis::Unknown);
                 }
-                let transform = parent.map_or(Affine::IDENTITY, |parent| {
+                let transform = parent.map_or(TranslateScale::scale(1.), |parent| {
                     let pod = self.pod(parent);
-                    Affine::translate(pod.world_rect.origin().to_vec2())
-                        * Affine::scale(pod.world_scale)
+                    TranslateScale::new(pod.world_rect.origin().to_vec2(), pod.world_scale)
                 });
                 self.compute_world_rects(id, transform, false);
             }
         }
         roots.clear();
         self.placement_roots = roots;
+    }
+}
+
+impl super::WidgetPod {
+    fn place_world(&mut self, parent: TranslateScale) -> (TranslateScale, bool) {
+        let transform = parent * self.presentation.placement(self.origin, self.size);
+        let scale = transform.scale;
+        let kurbo::Vec2 { x, y } = transform.translation;
+        let bounds = Rect::new(
+            x,
+            y,
+            x + f64::from(self.size.width) * scale,
+            y + f64::from(self.size.height) * scale,
+        );
+        let repaint = self.widget.as_deref().is_some_and(|widget| {
+            (bounds != self.world_rect && widget.tracks_world_rect())
+                || (hint_glyphs_at_scale(self.world_scale) != hint_glyphs_at_scale(scale)
+                    && widget.tracks_glyph_hinting())
+        });
+        self.hit_axis.set(HitAxis::Unknown);
+        self.world_rect = bounds;
+        self.world_scale = scale;
+        (transform, repaint)
     }
 }

@@ -61,7 +61,8 @@ impl Headers {
 
     pub(super) fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let mut headers = self.ids.iter().copied().peekable();
-        for child in cx.tree.children_of(cx.node_id) {
+        for index in 0..cx.tree.pod(cx.node_id).children.len() {
+            let child = cx.tree.pod(cx.node_id).children[index].1;
             if headers.peek() == Some(&child) {
                 headers.next();
             } else {

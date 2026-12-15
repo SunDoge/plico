@@ -6,7 +6,7 @@ use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use kurbo::{Affine, Point as KurboPoint, Rect};
+use kurbo::{Affine, Point as KurboPoint, Rect, TranslateScale};
 use peniko::Fill;
 use plico::{CursorStyle, DisplayPreferences, Edges, widgets::PrefixSearch};
 use plico_renderer::{
@@ -135,8 +135,7 @@ pub(crate) struct WidgetPod {
     pub(crate) presentation: crate::Presentation,
     pub(crate) dirty: DirtyFlags,
     pub(crate) last_constraints: Option<BoxConstraints>,
-    pub(crate) layout_style: std::cell::OnceCell<Box<taffy::Style>>,
-    pub(crate) taffy: Option<Box<crate::shared_layout::NodeLayout>>,
+    pub(crate) taffy: crate::shared_layout::LayoutSlot,
     pub(crate) cached_scene: Option<Scene>,
     pub(crate) last_paint_state: (bool, bool, bool, bool),
 }
@@ -170,8 +169,17 @@ fn append_presented(scene: &mut Scene, content: Scene, transform: Affine, opacit
 }
 
 impl WidgetPod {
+    fn anonymous_layout(&self) -> bool {
+        self.widget_type == TypeId::of::<PassThroughWidget>()
+            || self
+                .widget
+                .as_deref()
+                .and_then(|w| w.as_any().downcast_ref::<crate::widgets::FlexWidget>())
+                .is_some_and(crate::widgets::FlexWidget::anonymous_layout)
+    }
+
     pub(crate) fn placement(&self) -> Affine {
-        self.presentation.placement(self.origin, self.size)
+        self.presentation.placement(self.origin, self.size).into()
     }
 
     pub(crate) fn world_to_local(&self, point: KurboPoint) -> kurbo::Vec2 {
@@ -243,6 +251,7 @@ pub(crate) struct TreeInner {
     // Local keys are needed for checkpoints even before a parent's pending children are published.
     checkpoint_local_keys: Vec<Key>,
     free: Vec<usize>,
+    layout_pool: crate::shared_layout::LayoutPool,
     pub(crate) root: NodeId,
     pub(crate) storage: Option<Box<crate::persisted_state::StateStorage>>,
     pub(crate) memo_generation: u64,
@@ -269,6 +278,7 @@ pub(crate) struct TreeInner {
     pub(crate) window_focused: bool,
     pub(crate) focus_visible: bool,
     pub(crate) multi_click_settings: plico_renderer::MultiClickSettings,
+    pub(crate) presentation_lead: Duration,
     pub(crate) event_time: Duration,
     pub(crate) visited: usize,
     pub(crate) created: usize,
@@ -346,6 +356,7 @@ impl TreeInner {
             ))],
             checkpoint_local_keys: vec![Key::pos(0)],
             free: Vec::new(),
+            layout_pool: Default::default(),
             root,
             storage: None,
             memo_generation: 0,
@@ -372,6 +383,7 @@ impl TreeInner {
             window_focused: true,
             focus_visible: true,
             multi_click_settings: Default::default(),
+            presentation_lead: Duration::ZERO,
             event_time: Duration::ZERO,
             visited: 0,
             created: 0,
@@ -446,7 +458,8 @@ impl TreeInner {
         self.created += 1;
         let slot = self.free.pop().unwrap_or(self.pods.len());
         let id = NodeId::allocate(slot);
-        let pod = Self::new_pod(id, parent, identity.scope, widget_type, widget);
+        let mut pod = Self::new_pod(id, parent, identity.scope, widget_type, widget);
+        pod.taffy = self.layout_pool.acquire();
         if slot == self.pods.len() {
             self.pods.push(Some(pod));
             self.checkpoint_local_keys.push(identity.key);
@@ -490,8 +503,7 @@ impl TreeInner {
             world_scale: 1.,
             dirty: DirtyFlags::ALL,
             last_constraints: None,
-            layout_style: Default::default(),
-            taffy: None,
+            taffy: Default::default(),
             cached_scene: None,
             last_paint_state: (false, false, false, false),
         }
@@ -538,11 +550,8 @@ impl TreeInner {
                 break;
             };
             if flags.contains(DirtyFlags::LAYOUT) {
-                pod.layout_style.take();
                 self.measurements.remove(&nid);
-                if let Some(layout) = pod.taffy.as_deref_mut() {
-                    layout.invalidate();
-                }
+                pod.taffy.invalidate();
             }
             let prev = pod.dirty;
             pod.dirty.insert(flags);
@@ -582,6 +591,7 @@ impl TreeInner {
             if !self.paint_deadlines.is_empty() {
                 self.paint_deadlines.remove(&id);
             }
+            self.layout_pool.release(pod.taffy);
             self.free.push(id.slot());
             if self.hovered == Some(id) {
                 self.hovered = None;
@@ -803,7 +813,7 @@ impl TreeInner {
             baselines: self
                 .pod(id)
                 .taffy
-                .as_deref()
+                .get()
                 .and_then(crate::shared_layout::NodeLayout::baselines)
                 .unwrap_or_else(|| {
                     self.pod(id)
@@ -853,7 +863,7 @@ impl TreeInner {
         }
         self.layout_runs += 1;
         let pod = self.pod_mut(id);
-        if let Some(layout) = pod.taffy.as_deref_mut() {
+        if let Some(layout) = pod.taffy.get_mut() {
             layout.clear_applied_baselines();
         }
         let mut widget = pod.widget.take().expect("re-entrant widget layout");
@@ -2069,11 +2079,8 @@ impl Tree {
         self.needs_paint = true;
         self.inner.measurements.clear();
         for pod in self.inner.pods.iter_mut().flatten() {
-            pod.layout_style.take();
             pod.dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-            if let Some(layout) = pod.taffy.as_deref_mut() {
-                layout.invalidate();
-            }
+            pod.taffy.invalidate();
         }
     }
 
@@ -2109,7 +2116,8 @@ impl Tree {
         // The layout callbacks may skip cached subtrees. Collect portal roots
         // while refreshing world geometry so cached siblings stay in paint order.
         self.inner.overlays.clear();
-        self.inner.compute_world_rects(root, Affine::IDENTITY, true);
+        self.inner
+            .compute_world_rects(root, TranslateScale::scale(1.), true);
         let relocated = self
             .inner
             .relocated_popups
@@ -2151,7 +2159,7 @@ impl Tree {
             }
             // Discover nested portals after the already queued sibling portals.
             self.inner
-                .compute_world_rects(overlay_id, Affine::IDENTITY, true);
+                .compute_world_rects(overlay_id, TranslateScale::scale(1.), true);
             index += 1;
         }
     }
@@ -2205,7 +2213,17 @@ impl Tree {
         );
         for id in due.drain(..) {
             self.inner.paint_deadlines.remove(&id);
+            // A timer repaints the widget itself. Keep its previous snapshot
+            // available only if the subtree was clean. Any concurrent child
+            // invalidation (including a second timer) drops it via mark_dirty.
+            let pod = self.inner.pod_mut(id);
+            let previous = if pod.dirty.intersects(DirtyFlags::LAYOUT | DirtyFlags::PAINT) {
+                None
+            } else {
+                pod.cached_scene.take()
+            };
             self.inner.mark_dirty(id, DirtyFlags::PAINT);
+            self.inner.pod_mut(id).cached_scene = previous;
         }
         self.inner.due_paint = due;
     }
@@ -2330,6 +2348,12 @@ impl Tree {
         {
             return;
         }
+        // Unlabelled layout wrappers contribute only their descendants.
+        // An attached tooltip can still give a generic anchor meaning.
+        if pod.anonymous_layout() && !self.inner.tooltips.has_description(id) {
+            self.project_semantic_children(pod, inherited_disabled, nodes, parent_children);
+            return;
+        }
         let sem_id = id.raw();
         let mut node = SemanticNode {
             id: sem_id,
@@ -2379,24 +2403,28 @@ impl Tree {
             nodes.push(node);
             parent_children.push(sem_id);
             let mut child_ids = Vec::new();
-            for &(_, child) in &pod.children {
-                if !self.inner.relocated_popups.contains_key(&child) {
-                    self.project_semantics(child, disabled, nodes, &mut child_ids);
-                }
-            }
+            self.project_semantic_children(pod, disabled, nodes, &mut child_ids);
             if let Some(tip) = tip {
                 child_ids.push(tip.id);
                 nodes.push(tip);
             }
             nodes[slot_idx].children = child_ids;
         } else {
-            let mut child_ids = Vec::new();
-            for &(_, child) in &pod.children {
-                if !self.inner.relocated_popups.contains_key(&child) {
-                    self.project_semantics(child, disabled, nodes, &mut child_ids);
-                }
+            self.project_semantic_children(pod, disabled, nodes, parent_children);
+        }
+    }
+
+    fn project_semantic_children(
+        &self,
+        pod: &WidgetPod,
+        disabled: bool,
+        nodes: &mut Vec<SemanticNode>,
+        children: &mut Vec<u64>,
+    ) {
+        for &(_, child) in &pod.children {
+            if !self.inner.relocated_popups.contains_key(&child) {
+                self.project_semantics(child, disabled, nodes, children);
             }
-            parent_children.extend(child_ids);
         }
     }
 

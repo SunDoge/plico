@@ -2,12 +2,11 @@
 
 use std::{borrow::Cow, cell::Cell, hash::Hash, sync::Arc, time::Duration};
 
-use kurbo::{Affine, Circle, Rect, Vec2};
-use peniko::Fill;
+use kurbo::{Affine, Rect, Vec2};
 use plico::CheckState;
 use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, TextContext, UiEvent, corner_shape::corner_shape,
-    style::CornerRadii, text::brush_for_color,
+    KeyPhase, PointerButton, PointerPhase, Scene, TextContext, UiEvent, style::CornerRadii,
+    text::brush_for_color,
 };
 
 use crate::{
@@ -49,6 +48,7 @@ pub struct ToggleWidget {
 struct Transition {
     from: [f32; 2],
     start: Duration,
+    sampled_until: Duration,
 }
 
 #[derive(Default)]
@@ -78,19 +78,29 @@ impl Transition {
 
 impl Feedback {
     fn retarget(&mut self, old: CheckState, now: Duration) {
-        let from = self
-            .0
-            .get()
-            .map_or_else(|| marks(old), |motion| motion.sample(old, now).0);
-        self.0.set(Some(Transition { from, start: now }));
+        // An input can reverse the toggle before the projected frame time.
+        let (from, start) = match self.0.get() {
+            Some(motion) => {
+                let at = now.max(motion.sampled_until);
+                (motion.sample(old, at).0, at)
+            }
+            None => (marks(old), now),
+        };
+        self.0.set(Some(Transition {
+            from,
+            start,
+            sampled_until: start,
+        }));
     }
 
     fn sample(&self, state: CheckState, cx: &mut PaintCx<'_>) -> [f32; 2] {
         if !cx.display_preferences().reduce_motion
-            && let Some(motion) = self.0.get()
+            && let Some(mut motion) = self.0.get()
         {
-            let (values, active) = motion.sample(state, cx.now());
+            motion.sampled_until = motion.sampled_until.max(cx.presentation_time());
+            let (values, active) = motion.sample(state, motion.sampled_until);
             if active {
+                self.0.set(Some(motion));
                 cx.repaint_next_frame();
                 return values;
             }
@@ -226,25 +236,31 @@ impl Widget for ToggleWidget {
                 }));
                 let (width, height) = (f64::from(ind_w), f64::from(ind_h));
                 let radius = (height * 0.5) as f32;
-                let shape = corner_shape(indicator, CornerRadii::uniform(radius), 0.);
-                scene.fill(Fill::NonZero, Affine::IDENTITY, track_color, None, &shape);
+                scene.draw_box_fill(
+                    Affine::IDENTITY,
+                    indicator,
+                    CornerRadii::uniform(radius),
+                    0.,
+                    track_color,
+                );
                 let position = f64::from(if rtl { 1. - position } else { position });
                 let knob_x = indicator_x + height * 0.5 + position * (width - height);
                 let knob_radius = height * 0.4;
-                let knob = Circle::new((knob_x, y + height * 0.5), knob_radius);
+                let knob = Rect::from_center_size(
+                    (knob_x, y + height * 0.5),
+                    (2. * knob_radius, 2. * knob_radius),
+                );
                 scene.draw_box_shadow(
                     Affine::IDENTITY,
-                    kurbo::Shape::bounding_box(&knob) + Vec2::new(0., 1.),
+                    knob + Vec2::new(0., 1.),
                     peniko::Color::BLACK.multiply_alpha(0.25),
                     knob_radius,
                     1.5,
                 );
-                scene.fill(
-                    Fill::NonZero,
+                scene.fill_fractional_rounded_rect(
                     Affine::IDENTITY,
+                    knob.to_rounded_rect(knob_radius),
                     peniko::Color::WHITE,
-                    None,
-                    &knob,
                 );
             }
             ToggleKind::Checkbox => {

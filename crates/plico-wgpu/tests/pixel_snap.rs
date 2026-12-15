@@ -119,6 +119,78 @@ fn styled_boxes_keep_fractional_translation_after_layout_snapping() {
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn animated_switch_keeps_its_thumb_off_the_image_pipeline() {
+    use plico_tree::prelude::*;
+
+    struct Toggle(bool);
+    impl TreeView for Toggle {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            switch("Toggle", &mut self.0).indicator_only().show(ui);
+        }
+    }
+    let mut ui =
+        plico_tree::TreeTester::with_viewport(Toggle(false), plico_tree::Size::new(64., 40.));
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut sample = |scene: &Scene| {
+        let pixels = render_full(&mut renderer, scene, [64, 40]);
+        assert_eq!(renderer.batch_stats().image_draw_calls, 0);
+        pixels
+    };
+    let off = sample(&ui.scene);
+    ui.source.update(|toggle| toggle.0 = true);
+    ui.frame();
+    ui.advance(std::time::Duration::from_millis(35));
+    let moving = sample(&ui.scene);
+    ui.advance(std::time::Duration::from_millis(105));
+    let on = sample(&ui.scene);
+    assert!(off != moving && moving != on && off != on);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn checkbox_fade_reuses_face_and_rim_without_uploading_new_pixels() {
+    use plico_tree::prelude::*;
+    use std::time::Duration;
+
+    struct Choice(bool);
+    impl TreeView for Choice {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            checkbox("Choice", &mut self.0).indicator_only().show(ui);
+        }
+    }
+    fn contours(scene: &Scene) -> Vec<&[kurbo::PathEl]> {
+        scene
+            .commands
+            .iter()
+            .filter_map(|cmd| match cmd {
+                plico_renderer::PaintCommand::Fill { shape, .. } => shape.recorded_path_elements(),
+                _ => None,
+            })
+            .collect()
+    }
+
+    let mut ui =
+        plico_tree::TreeTester::with_viewport(Choice(false), plico_tree::Size::new(64., 40.));
+    ui.source.update(|v| v.0 = true);
+    ui.frame();
+    ui.advance(Duration::from_millis(30));
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let first = ui.scene.flattened();
+    let pixels = render_full(&mut renderer, &first, [64, 40]);
+    let uploaded = renderer.image_upload_bytes();
+    ui.advance(Duration::from_millis(30));
+    let second = ui.scene.flattened();
+    let a = contours(&first);
+    let b = contours(&second);
+    assert_eq!(a.len(), 2);
+    assert_eq!(b.len(), 2);
+    assert!(a.into_iter().zip(b).all(|(a, b)| std::ptr::eq(a, b)));
+    assert!(render_full(&mut renderer, &second, [64, 40]) != pixels);
+    assert_eq!(renderer.image_upload_bytes(), uploaded);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn fractional_rounded_fills_move_between_pixel_boundaries() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut render = |x, fractional| {

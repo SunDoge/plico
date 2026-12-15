@@ -247,3 +247,64 @@ fn a_shared_image_reverses_at_the_presented_position_without_redeclaring() {
     assert_eq!(clip_bounds(&t), kurbo::Rect::new(250., 100., 610., 340.));
     assert!(!t.frame_pending());
 }
+
+#[test]
+fn svg_spin_uses_the_paint_clock_across_redeclarations() {
+    struct Spinner {
+        period: Duration,
+        declarations: usize,
+    }
+    impl TreeView for Spinner {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.declarations += 1;
+            icon(&SQUARE)
+                .size(24., 24.)
+                .rotate(30.)
+                .spin(self.period)
+                .show(ui);
+        }
+    }
+    fn ticks(t: &TreeTester<Spinner>) -> u16 {
+        t.scene
+            .flattened()
+            .commands
+            .iter()
+            .find_map(|cmd| match cmd {
+                PaintCommand::FilteredPicture {
+                    source:
+                        plico_renderer::PictureSource::SpinningSvg(_, ticks)
+                        | plico_renderer::PictureSource::RotatedSvg(_, ticks),
+                    ..
+                } => Some(*ticks),
+                _ => None,
+            })
+            .unwrap()
+    }
+    let mut t = TreeTester::new(Spinner {
+        period: Duration::from_secs(1),
+        declarations: 0,
+    });
+    let initial = t.view().declarations;
+    assert_eq!(ticks(&t), 30 * 16);
+    assert!(t.frame_pending());
+    t.advance(Duration::from_millis(250));
+    assert_eq!(ticks(&t), 120 * 16);
+    assert_eq!(t.view().declarations, initial);
+    assert_eq!(t.source.tree.last_layout_runs(), 0);
+    t.source.update(|_| {});
+    t.frame();
+    assert_eq!(ticks(&t), 120 * 16);
+    t.advance(Duration::from_millis(750));
+    assert_eq!(ticks(&t), 30 * 16);
+    t.source.update(|view| view.period = Duration::ZERO);
+    t.frame();
+    assert!(!t.frame_pending());
+    t.source.handle_event(UiEvent::WindowMetrics(WindowMetrics {
+        reduced_motion: true,
+        ..WindowMetrics::default()
+    }));
+    t.source.update(|view| view.period = Duration::from_secs(1));
+    t.frame();
+    assert_eq!(ticks(&t), 30 * 16);
+    assert!(!t.frame_pending());
+}

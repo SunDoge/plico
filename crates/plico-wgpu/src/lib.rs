@@ -66,6 +66,8 @@ mod window;
 pub use window::WindowDeviceFactory;
 #[cfg(all(feature = "surface", target_os = "windows"))]
 pub use window::WindowsUnderlay;
+#[cfg(all(target_os = "linux", feature = "window"))]
+pub use window::with_private_gpu_queue;
 #[cfg(feature = "surface")]
 pub use window::{SurfaceHost, WgpuWindow};
 /// An observed host display-link callback, in the host's monotonic clock domain.

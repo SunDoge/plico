@@ -416,6 +416,11 @@ pub trait FrameSource {
         EventResponse::IGNORED
     }
 
+    /// Estimate how far ahead to sample visual motion on this surface.
+    /// Hosts without display timing leave this at zero. Never advance input
+    /// timestamps, logical clocks or timer deadlines by this amount.
+    fn set_presentation_lead(&mut self, _lead: std::time::Duration) {}
+
     /// Receive the latest per-frame stage timings (EMA) for host-side perf
     /// tooling (e.g. a Host diagnostics overlay). Default: ignore.
     fn push_frame_stats(&mut self, _stats: &FrameStats) {}

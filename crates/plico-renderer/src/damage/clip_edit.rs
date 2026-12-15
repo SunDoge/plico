@@ -46,7 +46,10 @@ impl ClipEdit {
             | PaintCommand::PopLayer
             | PaintCommand::Svg { .. }
             | PaintCommand::FilteredPicture {
-                source: PictureSource::Svg(_) | PictureSource::RotatedSvg(..),
+                source:
+                    PictureSource::Svg(_)
+                    | PictureSource::RotatedSvg(..)
+                    | PictureSource::SpinningSvg(..),
                 ..
             } => changed_from.is_none(),
             PaintCommand::Fill {

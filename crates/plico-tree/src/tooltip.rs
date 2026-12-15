@@ -179,6 +179,10 @@ impl Tooltips {
         self.inline_entry(anchor).map(|(inline, _)| inline.rect)
     }
 
+    pub(crate) fn has_description(&self, anchor: NodeId) -> bool {
+        self.tip(anchor).is_some_and(|tip| !tip.message.is_empty())
+    }
+
     fn tip(&self, anchor: NodeId) -> Option<&Tip> {
         self.tips
             .get(&anchor)

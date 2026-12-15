@@ -24,6 +24,7 @@ thread_local! {
 }
 
 pub(super) struct WindowGpuPool {
+    pub(super) private: bool,
     pub(super) instance: wgpu::Instance,
     devices: RefCell<Vec<Weak<WindowDevice>>>,
     factory: Option<Rc<WindowDeviceFactory>>,
@@ -34,10 +35,31 @@ impl WindowGpuPool {
         let _span =
             tracing::trace_span!(target: "plico::perf::startup", "startup.wgpu_instance").entered();
         Self {
+            private: false,
             instance: wgpu::Instance::new(crate::instance_descriptor()),
             devices: RefCell::new(Vec::new()),
             factory: DEVICE_FACTORY.with(|factory| factory.borrow().clone()),
         }
+    }
+
+    #[cfg(all(target_os = "linux", feature = "window"))]
+    pub(super) fn with_private_queue<T>(run: impl FnOnce() -> T) -> T {
+        struct Restore(Weak<WindowGpuPool>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                WINDOW_GPU.with(|slot| slot.replace(std::mem::take(&mut self.0)));
+            }
+        }
+        // A custom factory can keep queue handles outside this thread.
+        if DEVICE_FACTORY.with(|factory| factory.borrow().is_some()) || cfg!(feature = "recording")
+        {
+            return run();
+        }
+        let mut pool = Self::new();
+        pool.private = true;
+        let pool = Rc::new(pool);
+        let _restore = Restore(WINDOW_GPU.with(|slot| slot.replace(Rc::downgrade(&pool))));
+        run()
     }
 
     pub(super) fn current() -> Rc<Self> {
@@ -141,8 +163,8 @@ impl WindowGpuPool {
 pub(super) struct WindowDevice {
     pipelines: Rc<DevicePipelines>,
     adapter: wgpu::Adapter,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub(super) device: wgpu::Device,
+    pub(super) queue: wgpu::Queue,
     loss: Arc<DeviceLoss>,
 }
 

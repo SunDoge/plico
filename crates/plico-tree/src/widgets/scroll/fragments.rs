@@ -61,10 +61,7 @@ impl RowFragments {
                 continue;
             }
             let mut part = Scene::new();
-            for index in range {
-                let child = cx.tree.pod(id).children[index].1;
-                cx.paint_child(child, &mut part);
-            }
+            cx.paint_child_range(&mut part, range);
             *slot = stationary.then(|| part.clone());
             scene.append_cached_scene(part, Affine::IDENTITY);
         }

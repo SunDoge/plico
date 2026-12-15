@@ -1295,6 +1295,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn paragraph_requests_share_the_selected_family_across_labels() {
+        let mut text = TextContext::new();
+        let first = text.text_request("First".into(), 14.);
+        let second = text.text_request("Second".into(), 16.);
+        assert_eq!(first.family.as_ref(), DEFAULT_UI_FONT_FAMILY);
+        assert!(Arc::ptr_eq(&first.family, &second.family));
+        let custom: Arc<str> = "Example, sans-serif".into();
+        text.set_default_font_family(Some(&custom));
+        let third = text.text_request("Third".into(), 14.);
+        assert!(Arc::ptr_eq(&third.family, &custom));
+        text.set_default_font_family(None);
+        let fourth = text.text_request("Fourth".into(), 14.);
+        assert!(Arc::ptr_eq(&first.family, &fourth.family));
+        assert_eq!(third.family.as_ref(), "Example, sans-serif");
+    }
+
+    #[test]
     fn font_assets_register_per_context_without_flushing_warm_layouts() {
         let asset = FontAsset::from_static(include_bytes!(
             "../../../backend/examples/web-preview/public/DejaVuSans.ttf"

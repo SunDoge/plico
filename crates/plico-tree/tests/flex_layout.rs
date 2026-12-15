@@ -371,3 +371,41 @@ fn text_probes_reuse_width_geometry_without_changing_final_baselines() {
     let cleared = context.take_text_stats();
     assert_eq!(cleared.fallbacks() + cleared.native, 1);
 }
+
+#[test]
+fn fitting_labels_reuse_natural_width_but_keep_width_sensitive_probes() {
+    use plico_renderer::TextContext;
+    use plico_tree::{BoxConstraints, Widget, WidgetSpec};
+    let theme = Theme::light();
+    let mut context = TextContext::new();
+    let label = "A short label";
+    for (spec, reusable) in [
+        (text(label), true),
+        (text(label).ellipsis(true), false),
+        (text(label).text_align(Align::Center), false),
+        (text("مرحبا"), false),
+    ] {
+        let (mut widget, _) = spec.mount();
+        let mut measure = |width| {
+            let geometry = widget
+                .measure_intrinsic(
+                    BoxConstraints::loose(Size::new(width, 500.)),
+                    &mut context,
+                    &theme,
+                )
+                .unwrap();
+            let stats = context.take_text_stats();
+            (geometry, stats.fallbacks() + stats.native)
+        };
+        let (natural, _) = measure(f32::INFINITY);
+        for width in [400., 402., 398.] {
+            let (actual, calls) = measure(width);
+            if reusable {
+                assert_eq!(actual, natural);
+            }
+            assert_eq!(calls == 0, reusable);
+        }
+        let (_, calls) = measure(natural.0.width / 2.);
+        assert_eq!(calls, 1);
+    }
+}

@@ -212,7 +212,7 @@ impl TextWidget {
 
     fn resolve_spans(&self, theme: &crate::Theme, opacity: f32) -> Arc<[TextRun]> {
         if self.spans.is_empty() {
-            return Arc::from([]);
+            return Arc::default();
         }
         runs_for_spans(
             self.spans
@@ -250,8 +250,26 @@ impl TextWidget {
     }
 
     fn wrapping_width(&self, constraints: BoxConstraints) -> Option<f32> {
-        ((self.wrap || self.ellipsis) && constraints.max.width.is_finite())
-            .then_some(constraints.max.width)
+        let width = constraints.max.width;
+        if !width.is_finite() || (!self.wrap && !self.ellipsis) {
+            return None;
+        }
+        // Flex already shaped max-content. Reuse that width-independent
+        // request for fitting plain LTR labels, including paint and selection.
+        // Leave one DIP for native rounding near a line break.
+        if !self.ellipsis
+            && self.text_align == TextAlign::Start
+            && self
+                .probes
+                .max
+                .is_some_and(|g| g.size[0].ceil() + 1. <= width)
+            && self.content.is_ascii()
+            && self.spans.is_empty()
+            && self.links.is_none()
+        {
+            return None;
+        }
+        Some(width)
     }
 
     fn sync_geometry(&mut self, text: &plico_renderer::TextContext) {

@@ -42,6 +42,10 @@ pub struct FlexWidget {
 }
 
 impl FlexWidget {
+    pub(crate) fn anonymous_layout(&self) -> bool {
+        self.semantics.is_none()
+    }
+
     pub(crate) fn bounded_ink(&self) -> bool {
         self.style.clip
             && self.style.elevation.is_none()

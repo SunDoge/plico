@@ -31,8 +31,14 @@ pub struct SvgWidget {
     color: Color,
     cache: RefCell<Option<CachedSvg>>,
     motion: PictureMotion<SvgImage>,
+    spin: Option<Box<Spin>>,
     label: Option<String>,
     icon: bool,
+}
+
+struct Spin {
+    start: Duration,
+    period: Duration,
 }
 
 struct CachedSvg {
@@ -125,6 +131,19 @@ impl Widget for SvgWidget {
         let current = cache
             .as_ref()
             .and_then(|cached| cached.parsed.as_ref().ok());
+        let mut rotation = self.placement.rotation_ticks;
+        let mut spinning = false;
+        if let Some(spin) = &self.spin
+            && current.is_some()
+            && !cx.display_preferences().reduce_motion
+        {
+            spinning = true;
+            let elapsed = cx.now().saturating_sub(spin.start).as_nanos();
+            let period = spin.period.as_nanos();
+            let ticks = ((elapsed % period) * 5760 + period / 2) / period;
+            rotation = (rotation + ticks as u16) % 5760;
+            cx.repaint_next_frame();
+        }
         self.motion.paint(
             cx,
             scene,
@@ -160,12 +179,13 @@ impl Widget for SvgWidget {
                         content.height() / f64::from(size[1]),
                     );
                 let document = img.document().clone();
-                if tint.is_some() || self.placement.grayscale || self.placement.rotation_ticks != 0
-                {
-                    let source = if self.placement.rotation_ticks == 0 {
+                if tint.is_some() || self.placement.grayscale || rotation != 0 || spinning {
+                    let source = if spinning {
+                        PictureSource::SpinningSvg(document, rotation)
+                    } else if rotation == 0 {
                         PictureSource::Svg(document)
                     } else {
-                        PictureSource::RotatedSvg(document, self.placement.rotation_ticks)
+                        PictureSource::RotatedSvg(document, rotation)
                     };
                     scene.draw_filtered_picture(source, placed, tint, self.placement.grayscale);
                 } else {
@@ -205,6 +225,7 @@ pub struct Svg<'t> {
     label: Option<String>,
     animate: bool,
     now: Duration,
+    spin_period: Duration,
     icon: bool,
 }
 
@@ -243,6 +264,14 @@ impl<'t> Svg<'t> {
         self
     }
 
+    /// Turn clockwise once per period, starting at the angle set by `rotate`.
+    /// Samples the frame clock during paint without rebuilding the view.
+    /// A zero period or reduced motion leaves the artwork at its base angle.
+    pub fn spin(mut self, period: Duration) -> Self {
+        self.spin_period = period;
+        self
+    }
+
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
@@ -252,6 +281,15 @@ impl<'t> Svg<'t> {
     pub fn content_transition(mut self) -> Self {
         self.animate = true;
         self
+    }
+
+    fn spin_motion(&self) -> Option<Box<Spin>> {
+        (!self.spin_period.is_zero()).then(|| {
+            Box::new(Spin {
+                start: self.now,
+                period: self.spin_period,
+            })
+        })
     }
 
     pub fn show(mut self, ui: &mut Ui<'_>) {
@@ -287,6 +325,7 @@ impl WidgetSpec for Svg<'_> {
     fn mount(self) -> (Self::Widget, Self::Response) {
         (
             SvgWidget {
+                spin: self.spin_motion(),
                 uses_current_color: self.source.contains("currentColor"),
                 source: Arc::from(self.source),
                 size: self.size,
@@ -305,6 +344,15 @@ impl WidgetSpec for Svg<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
+        if widget
+            .spin
+            .as_ref()
+            .map_or(Duration::ZERO, |spin| spin.period)
+            != self.spin_period
+        {
+            widget.spin = self.spin_motion();
+            dirty |= DirtyFlags::PAINT;
+        }
         if widget.source.as_ref() != self.source.as_ref() {
             widget.uses_current_color = self.source.contains("currentColor");
             widget.source = Arc::from(self.source);
@@ -374,6 +422,7 @@ pub fn svg_source<'t>(source: impl Into<Cow<'t, str>>) -> Svg<'t> {
         label: None,
         animate: false,
         now: Duration::ZERO,
+        spin_period: Duration::ZERO,
         icon: false,
     }
 }

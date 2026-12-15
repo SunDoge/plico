@@ -39,6 +39,7 @@ pub struct ScrollWidget {
     secondary: Option<AxisPosition>,
     headers: sticky::Headers,
     fragments: fragments::RowFragments,
+    fading_content: std::cell::Cell<Option<Scene>>,
     pending_scroll: Option<ScrollRequest>,
     fit_content: bool,
     fit_cross: bool,
@@ -305,6 +306,7 @@ impl ScrollWidget {
             self.logical_delta(self.primary.placed_offset - self.primary.offset),
         ));
         self.fragments.reset();
+        self.fading_content.set(None);
         self.primary.placed_offset = self.primary.offset;
         let cross_axis = self.axis.other();
         if let Some(mut position) = self.secondary {
@@ -314,12 +316,11 @@ impl ScrollWidget {
             position.placed_offset = position.offset;
             self.secondary = Some(position);
         }
-        for child in tree.children_of(id) {
-            let origin = tree.pod(child).origin;
-            tree.set_child_origin(
-                child,
-                crate::Point::new(origin.x + shift.x as f32, origin.y + shift.y as f32),
-            );
+        for index in 0..tree.pod(id).children.len() {
+            let child = tree.pod(id).children[index].1;
+            let origin = &mut tree.pod_mut(child).origin;
+            origin.x += shift.x as f32;
+            origin.y += shift.y as f32;
         }
         self.place_headers(tree);
     }
@@ -380,6 +381,7 @@ impl Widget for ScrollWidget {
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         self.fragments.reset();
+        self.fading_content.set(None);
         self.bars.timed = cx.tree.animate_scroll;
         let old_offsets = [
             self.primary.placed_offset,
@@ -607,17 +609,18 @@ impl Widget for ScrollWidget {
             CornerRadii::uniform(self.style.radius),
             self.style.corner_smoothing,
         );
-        if self.headers.ids().is_empty() {
-            self.fragments.paint(cx, scene);
-        } else {
-            self.headers.paint(cx, scene);
-        }
-
-        let alpha = if self.scrollable() && !self.style.disabled {
+        let (alpha, fading) = if self.scrollable() && !self.style.disabled {
             self.bars.opacity(cx, self.drag.is_some())
         } else {
-            0.
+            (0., false)
         };
+        cx.paint_timed_content(scene, &self.fading_content, fading, |cx, content| {
+            if self.headers.ids().is_empty() {
+                self.fragments.paint(cx, content);
+            } else {
+                self.headers.paint(cx, content);
+            }
+        });
         self.bars.shown.set(alpha > 0.);
         self.paint_scrollbar(ScrollAxis::Vertical, cx.rect(), cx.theme(), alpha, scene);
         self.paint_scrollbar(ScrollAxis::Horizontal, cx.rect(), cx.theme(), alpha, scene);
@@ -958,6 +961,7 @@ impl WidgetSpec for Scroll {
                 secondary: self.both_axes.then(AxisPosition::default),
                 headers: Default::default(),
                 fragments: Default::default(),
+                fading_content: Default::default(),
                 pending_scroll: self.request,
                 fit_content: self.fit_content,
                 fit_cross: self.fit_cross,

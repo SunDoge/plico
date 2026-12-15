@@ -648,7 +648,7 @@ impl Renderer {
                 size,
                 origin,
                 encoder,
-                false,
+                0,
                 false,
             )
             .map(|prepared| {
@@ -875,15 +875,7 @@ impl Renderer {
             scratch.clear_references();
         }
         self.frame_budget.encode_ms += started.elapsed().as_secs_f64() * 1e3;
-        self.batch_stats.plain_draw_calls += classes[PipelineClass::Plain.slot().unwrap()];
-        self.batch_stats.fill_draw_calls += classes[PipelineClass::Fill.slot().unwrap()]
-            + classes[PipelineClass::Contour.slot().unwrap()];
-        self.batch_stats.shadow_draw_calls += classes[PipelineClass::Shadow.slot().unwrap()];
-        self.batch_stats.glyph_draw_calls += classes[PipelineClass::Glyph.slot().unwrap()];
-        self.batch_stats.color_glyph_draw_calls +=
-            classes[PipelineClass::ColorGlyph.slot().unwrap()];
-        self.batch_stats.image_draw_calls += classes[PipelineClass::Image.slot().unwrap()]
-            + classes[PipelineClass::PathGradient.slot().unwrap()];
+        self.batch_stats.record_classes(&classes);
         Ok(())
     }
 }
