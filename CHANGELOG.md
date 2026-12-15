@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0](https://github.com/SunDoge/plico/compare/v0.9.2...v0.10.0) - 2026-12-15
+
+### Added
+
+- *(tree)* [**breaking**] unify virtual lists under each
+
+### Other
+
+- *(cli)* [**breaking**] simplify development commands and move packaging to Anvix
+
 ## [0.9.2](https://github.com/SunDoge/plico/compare/v0.9.1...v0.9.2) - 2026-12-15
 
 ### Other
