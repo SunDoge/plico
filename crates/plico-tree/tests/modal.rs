@@ -252,4 +252,16 @@ fn viewport_constrains_modal_and_wheels_scroll_its_body_only() {
             .count(),
         1
     );
+
+    // Even a delta larger than the remaining body range stops at the portal.
+    let mut overshoot = wheel(160., 120.);
+    if let UiEvent::Wheel(event) = &mut overshoot {
+        event.delta_y = 10_000.;
+    }
+    dispatch(&mut ui, overshoot);
+    let ports = ui.scroll_viewports(ScrollAxis::Vertical);
+    assert_eq!(ports.len(), 2);
+    assert_eq!(ports[0].1, 0.);
+    assert!(ports[1].2 > 0.);
+    assert_eq!(ports[1].1, ports[1].2);
 }

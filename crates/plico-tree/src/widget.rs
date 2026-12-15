@@ -469,6 +469,11 @@ impl<'a> PaintCx<'a> {
     // Painting cannot change the mounted child order. Copy only the current
     // id so the mutable paint call doesn't require a snapshot of the list.
     pub(crate) fn paint_child_range(&mut self, scene: &mut Scene, range: std::ops::Range<usize>) {
+        // Each visible child usually appends one retained fragment. Bound the
+        // hint for sparse containers whose children may emit no commands.
+        if range.len() > 4 {
+            scene.commands.reserve_exact(range.len().min(64));
+        }
         for index in range {
             let child = self.tree.pod(self.node_id).children[index].1;
             self.paint_child(child, scene);

@@ -1008,16 +1008,14 @@ impl TreeInner {
         pod.dirty.remove(DirtyFlags::PAINT);
     }
 
-    pub(crate) fn wheel_path(&self, id: NodeId, point: KurboPoint, out: &mut Vec<NodeId>) {
+    fn wheel_target(&self, id: NodeId, point: KurboPoint) -> Option<NodeId> {
         let pod = self.pod(id);
         if pod.layout_hidden
             || !pod.world_rect.contains(point)
             || pod.widget.as_deref().is_some_and(Widget::is_inert)
         {
-            return;
+            return None;
         }
-        let depth = out.len();
-        out.push(id);
         let promoted = pod
             .widget
             .as_deref()
@@ -1037,18 +1035,15 @@ impl TreeInner {
                     .filter(|child| !promoted.contains(child)),
             )
         {
-            self.wheel_path(child, point, out);
-            if out.len() > depth + 1 {
-                return;
+            if let Some(target) = self.wheel_target(child, point) {
+                return Some(target);
             }
         }
-        if !pod.widget.as_deref().is_some_and(|widget| {
-            widget.accepts_wheel()
-                && widget.pointer_hit_test(KurboPoint::ORIGIN + pod.world_to_local(point))
-        }) {
-            // Paint-only siblings and transparent scopes must not intercept wheel input.
-            out.pop();
-        }
+        // Paint-only siblings and transparent scopes must not intercept wheel input.
+        let widget = pod.widget.as_deref()?;
+        (widget.accepts_wheel()
+            && widget.pointer_hit_test(KurboPoint::ORIGIN + pod.world_to_local(point)))
+        .then_some(id)
     }
 
     pub(crate) fn pointer_position(&self) -> Option<KurboPoint> {
@@ -3038,10 +3033,12 @@ impl Tree {
             }
             UiEvent::Wheel(ev) => {
                 let pt = KurboPoint::new(ev.position.x, ev.position.y);
-                let mut path = Vec::new();
+                let mut boundary = self.inner.root;
+                let mut next = None;
                 for &overlay in self.inner.overlays.iter().rev() {
-                    self.inner.wheel_path(overlay, pt, &mut path);
-                    if !path.is_empty() {
+                    if let Some(hit) = self.inner.wheel_target(overlay, pt) {
+                        boundary = overlay;
+                        next = Some(hit);
                         break;
                     }
                     if self
@@ -3054,13 +3051,20 @@ impl Tree {
                         return EventResult::HANDLED;
                     }
                 }
-                if path.is_empty() {
-                    self.inner.wheel_path(self.inner.root, pt, &mut path);
+                if next.is_none() {
+                    next = self.inner.wheel_target(boundary, pt);
                 }
                 let mut wheel = *ev;
                 let mut route = crate::widget::WheelRoute::default();
                 let mut result = EventResult::IGNORED;
-                for target in path.into_iter().rev() {
+                // Follow the retained parent chain only as far as the hit root.
+                // An overlay must not leak residual scroll to its logical parent.
+                while let Some(target) = next {
+                    next = if target == boundary {
+                        None
+                    } else {
+                        self.inner.pod(target).parent
+                    };
                     let reply = self.inner.dispatch_with_wheel_route(
                         target,
                         &UiEvent::Wheel(wheel),
