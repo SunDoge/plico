@@ -457,34 +457,7 @@ impl<V: TreeView> TreeSource<V> {
         Ok(())
     }
 
-    /// Dispatch a synthetic event and immediately re-settle (for headless tests).
-    pub fn dispatch(&mut self, tcx: &mut TextContext, event: UiEvent) -> EventResponse {
-        if self.prepare_for_input(tcx, &event).is_err() {
-            return EventResponse::IGNORED;
-        }
-        let resp = self.handle_event(event);
-        if !self.declaration_failed && self.tree.needs_rebuild && self.settle().is_ok() {
-            let _ = self.layout_view(tcx);
-        }
-        resp
-    }
-}
-
-impl<V: TreeView> FrameSource for TreeSource<V> {
-    fn set_multi_click_settings(&mut self, settings: plico_renderer::MultiClickSettings) {
-        let settings = settings.normalized();
-        self.tree.inner.multi_click_settings = settings;
-        self.tree.inner.hosted.clicks = settings;
-        self.tree.inner.install_host_services();
-    }
-
-    fn set_gpu_context(&mut self, context: Option<plico_renderer::source::GpuContext>) {
-        self.view.set_gpu_context(context.as_ref());
-        self.tree.inner.hosted.gpu = context;
-        self.tree.inner.install_host_services();
-    }
-
-    fn prepare_for_event(&mut self, tcx: &mut TextContext) -> Result<(), FrameSourceError> {
+    fn prepare_input_geometry(&mut self, tcx: &mut TextContext) -> Result<(), FrameSourceError> {
         let timed_layout = self.clock.as_ref().map(|clock| clock.now()).filter(|&now| {
             !self.tree.inner.style_motions.is_empty()
                 || self.tree.needs_rebuild
@@ -522,6 +495,38 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 self.tree.needs_paint = true;
             }
         }
+        Ok(())
+    }
+
+    /// Dispatch a synthetic event and immediately re-settle (for headless tests).
+    pub fn dispatch(&mut self, tcx: &mut TextContext, event: UiEvent) -> EventResponse {
+        if self.prepare_for_input(tcx, &event).is_err() {
+            return EventResponse::IGNORED;
+        }
+        let resp = self.handle_event(event);
+        if !self.declaration_failed && self.tree.needs_rebuild && self.settle().is_ok() {
+            let _ = self.layout_view(tcx);
+        }
+        resp
+    }
+}
+
+impl<V: TreeView> FrameSource for TreeSource<V> {
+    fn set_multi_click_settings(&mut self, settings: plico_renderer::MultiClickSettings) {
+        let settings = settings.normalized();
+        self.tree.inner.multi_click_settings = settings;
+        self.tree.inner.hosted.clicks = settings;
+        self.tree.inner.install_host_services();
+    }
+
+    fn set_gpu_context(&mut self, context: Option<plico_renderer::source::GpuContext>) {
+        self.view.set_gpu_context(context.as_ref());
+        self.tree.inner.hosted.gpu = context;
+        self.tree.inner.install_host_services();
+    }
+
+    fn prepare_for_event(&mut self, tcx: &mut TextContext) -> Result<(), FrameSourceError> {
+        self.prepare_input_geometry(tcx)?;
         if self.semantics_enabled && self.last_semantics.is_none() {
             self.last_semantics = Some(self.tree.build_semantic_snapshot());
         }
@@ -533,7 +538,10 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         tcx: &mut TextContext,
         event: &UiEvent,
     ) -> Result<(), FrameSourceError> {
-        self.prepare_for_event(tcx)?;
+        // Hit testing needs current geometry, but the host consumes semantics
+        // only for explicit actions and at frame publication. Several wheel
+        // events may arrive before one frame.
+        self.prepare_input_geometry(tcx)?;
         if let UiEvent::Key(key) = event
             && let Some(id) = self.tree.focused()
             && let Some(widget) = self.tree.inner.pod_mut(id).widget.as_deref_mut()
@@ -650,6 +658,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn set_semantics_enabled(&mut self, enabled: bool) {
+        if self.semantics_enabled && enabled {
+            return;
+        }
         self.semantics_enabled = enabled;
         if enabled {
             if !self.declaration_failed {

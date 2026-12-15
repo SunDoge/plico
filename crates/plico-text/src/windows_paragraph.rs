@@ -48,6 +48,10 @@ struct Paragraph {
     bytes: usize,
 }
 impl NativeParagraph for Paragraph {
+    fn ink_bounds(&self) -> Option<[f64; 4]> {
+        Some(self.layout.ink_bounds().map(f64::from))
+    }
+
     fn metrics(&self) -> ParagraphMetrics {
         let m = self.layout.metrics();
         ParagraphMetrics {

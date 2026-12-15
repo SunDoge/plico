@@ -660,6 +660,18 @@ pub trait Widget: Any {
         crate::Presentation::default()
     }
 
+    /// Answer a speculative parent measurement without changing final placement,
+    /// selection geometry or paint state. Return the constrained size and baselines.
+    /// By default measurement uses the ordinary layout callback.
+    fn measure_intrinsic(
+        &mut self,
+        _constraints: BoxConstraints,
+        _text: &mut TextContext,
+        _theme: &Theme,
+    ) -> Option<(Size, [Option<f32>; 2])> {
+        None
+    }
+
     /// First and last alphabetic baselines relative to the top of the last layout.
     fn layout_baselines(&self) -> [Option<f32>; 2] {
         [None; 2]

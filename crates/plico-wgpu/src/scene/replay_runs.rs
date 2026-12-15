@@ -158,4 +158,43 @@ mod tests {
             .unwrap();
         assert_eq!(actual, expected);
     }
+
+    #[test]
+    #[ignore = "requires a working wgpu adapter"]
+    fn clipped_grid_matches_full_replay_across_pan_zoom_and_reversal() {
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+        let mut grid = Scene::new();
+        for i in 0..512 {
+            let mut item = Scene::new();
+            let rect = Rect::new(0., 0., 18., 18.);
+            item.draw_box_shadow(Affine::IDENTITY, rect, Color::BLACK, 3., 4.);
+            let color = Color::from_rgba8(i as u8, (i / 4) as u8, 210, 255);
+            item.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+            grid.append_cached_scene(
+                item,
+                Affine::translate((f64::from(i % 32) * 24., f64::from(i / 32) * 24.)),
+            );
+        }
+        let bg = [0.2, 0.3, 0.4, 1.];
+        for (x, y, scale) in [
+            (0., 0., 1.),
+            (-200.5, -50., 1.25),
+            (-440., -100., 1.),
+            (0., 0., 1.),
+        ] {
+            let mut frame = Scene::new();
+            frame.push_clip_layer(Affine::IDENTITY, &Rect::new(26., 40., 206., 180.));
+            frame.append_cached_scene(
+                grid.clone(),
+                Affine::translate((x, y)) * Affine::scale(scale),
+            );
+            frame.pop_layer();
+            let actual = renderer.render_scene(&frame, SIZE, bg, true).unwrap();
+            let expected = oracle
+                .render_scene(&frame.flattened(), SIZE, bg, false)
+                .unwrap();
+            assert!(actual == expected, "grid at {x}, {y}, scale {scale}");
+        }
+    }
 }

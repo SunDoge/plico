@@ -36,28 +36,34 @@ fn static_paragraph_reuses_preparation_when_its_clip_changes() {
         )
         .unwrap(),
     );
-    let scene = |width| {
+    let scene = |width, y| {
         let mut scene = Scene::new();
         clip_rect(&mut scene, [0., 0., width, 32.]);
         scene.commands.push(PaintCommand::Paragraph {
             request: request.clone(),
-            transform: Affine::translate((2., 2.)),
+            transform: Affine::translate((2., y)),
         });
         scene.pop_layer();
         scene
     };
     let size = [160, 32];
     let render = |renderer: &mut Renderer, scene: &Scene| render_full(renderer, scene, size);
-    let full = render(&mut renderer, &scene(160.));
+    let full = render(&mut renderer, &scene(160., 2.));
     let stats = renderer.paragraph_cache_stats();
-    let narrow = scene(40.);
+    let narrow = scene(40., 2.);
     let clipped = render(&mut renderer, &narrow);
     assert_ne!(full, clipped);
     assert_eq!(renderer.paragraph_cache_stats().hits, stats.hits);
     assert_eq!(renderer.paragraph_cache_stats().misses, stats.misses);
 
+    let moved = scene(40., 7.75);
+    let translated = render(&mut renderer, &moved);
+    assert_ne!(translated, clipped);
+    assert_eq!(renderer.paragraph_cache_stats().hits, stats.hits);
+    assert_eq!(renderer.paragraph_cache_stats().misses, stats.misses);
+
     text.clear_caches();
-    assert_eq!(render(&mut renderer, &narrow), clipped);
+    assert_eq!(render(&mut renderer, &moved), translated);
     assert_eq!(renderer.paragraph_cache_stats().misses, stats.misses + 1);
 }
 

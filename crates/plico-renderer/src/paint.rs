@@ -310,6 +310,7 @@ pub struct CommandBuffer(Arc<CommandStorage>);
 
 #[derive(Clone, Debug, Default)]
 struct CommandStorage {
+    ink: std::sync::OnceLock<ink::Ink>,
     commands: Vec<PaintCommand>,
     expanded: std::sync::OnceLock<ExpandedSize>,
 }
@@ -320,6 +321,7 @@ impl PartialEq for CommandBuffer {
     }
 }
 
+mod ink;
 #[doc(hidden)]
 pub mod prepared;
 
@@ -329,6 +331,7 @@ impl CommandBuffer {
         if let Some(storage) = Arc::get_mut(&mut self.0) {
             storage.commands.clear();
             storage.expanded.take();
+            storage.ink.take();
         } else {
             self.0 = Arc::default();
         }
@@ -342,7 +345,10 @@ impl CommandBuffer {
             };
             for command in self.iter() {
                 let next = match command {
-                    PaintCommand::Fragment { scene, .. } => scene.commands.expanded_size(),
+                    PaintCommand::Fragment { scene, .. } => {
+                        size.has_fragments = true;
+                        scene.commands.expanded_size()
+                    }
                     PaintCommand::Fill { brush, .. } => ExpandedSize {
                         commands: 1,
                         leading_fills: 1,
@@ -431,6 +437,7 @@ struct ExpandedSize {
     local_draws: bool,
     has_clip: bool,
     has_image_fill: bool,
+    has_fragments: bool,
     scope_depth: i64,
     scope_floor: i64,
 }
@@ -440,6 +447,7 @@ impl From<Vec<PaintCommand>> for CommandBuffer {
         Self(Arc::new(CommandStorage {
             commands,
             expanded: Default::default(),
+            ink: Default::default(),
         }))
     }
 }
@@ -453,6 +461,7 @@ impl std::ops::DerefMut for CommandBuffer {
     fn deref_mut(&mut self) -> &mut Self::Target {
         let storage = Arc::make_mut(&mut self.0);
         storage.expanded.take();
+        storage.ink.take();
         &mut storage.commands
     }
 }

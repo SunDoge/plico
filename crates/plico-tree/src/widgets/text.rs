@@ -62,6 +62,18 @@ pub struct TextWidget {
     links: Option<Box<TextLinks>>,
     last_max_width: Option<f32>,
     selection_layout: Option<ParagraphLayout>,
+    geometry_generation: Option<usize>,
+    probes: TextProbes,
+}
+
+// Width determines line breaks. Height and minimum constraints only clamp
+// the result. Keep intrinsic widths separate from the last finite probe so
+// alternating flex min/max-content passes cannot evict one another.
+#[derive(Default)]
+struct TextProbes {
+    min: Option<plico_text::ParagraphGeometry>,
+    max: Option<plico_text::ParagraphGeometry>,
+    finite: Option<(f32, plico_text::ParagraphGeometry)>,
 }
 
 struct TextLinks {
@@ -217,6 +229,7 @@ impl TextWidget {
         content: Arc<str>,
         color: peniko::Color,
         runs: Arc<[TextRun]>,
+        width: Option<f32>,
     ) -> ParagraphRequest {
         let mut request = text.text_request(content, self.font_size);
         request.color = brush_for_color(color);
@@ -232,8 +245,35 @@ impl TextWidget {
         request.max_lines = usize::from(self.ellipsis);
         request.break_all = self.break_all;
         request.wrap = self.wrap && !self.ellipsis;
-        request.width = self.last_max_width;
+        request.width = width;
         request
+    }
+
+    fn wrapping_width(&self, constraints: BoxConstraints) -> Option<f32> {
+        ((self.wrap || self.ellipsis) && constraints.max.width.is_finite())
+            .then_some(constraints.max.width)
+    }
+
+    fn sync_geometry(&mut self, text: &plico_renderer::TextContext) {
+        let generation = text.cache_generation();
+        if self.geometry_generation != Some(generation) {
+            self.probes = TextProbes::default();
+            self.selection_layout = None;
+            self.geometry_generation = Some(generation);
+        }
+    }
+
+    fn shape(
+        &mut self,
+        text: &mut plico_renderer::TextContext,
+        theme: &crate::Theme,
+        width: Option<f32>,
+    ) -> ParagraphLayout {
+        let content = self.ensure_arc();
+        let color = resolve_color(theme, self.color);
+        let runs = self.resolve_spans(theme, 1.);
+        let request = self.request(text, content, color, runs, width);
+        text.shape_paragraph(request).into_layout()
     }
 
     fn ensure_arc(&mut self) -> Arc<str> {
@@ -278,16 +318,56 @@ impl Widget for TextWidget {
         }
     }
 
+    fn measure_intrinsic(
+        &mut self,
+        constraints: BoxConstraints,
+        text: &mut plico_renderer::TextContext,
+        theme: &crate::Theme,
+    ) -> Option<(Size, [Option<f32>; 2])> {
+        self.sync_geometry(text);
+        let width = self.wrapping_width(constraints);
+        let cached = match width {
+            None => self.probes.max,
+            Some(0.) => self.probes.min,
+            Some(w) => self
+                .probes
+                .finite
+                .filter(|(key, _)| *key == w)
+                .map(|(_, g)| g),
+        };
+        let geometry = if let Some(g) = cached {
+            g
+        } else if width == self.last_max_width
+            && let Some(layout) = &self.selection_layout
+        {
+            layout.geometry()
+        } else {
+            let g = self.shape(text, theme, width).geometry();
+            match width {
+                None => self.probes.max = Some(g),
+                Some(0.) => self.probes.min = Some(g),
+                Some(w) => self.probes.finite = Some((w, g)),
+            }
+            g
+        };
+        let [w, h] = geometry.size;
+        Some((
+            constraints.constrain(Size::new(w.ceil(), h.ceil())),
+            geometry.baselines,
+        ))
+    }
+
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let max_width = ((self.wrap || self.ellipsis) && constraints.max.width.is_finite())
-            .then_some(constraints.max.width);
+        self.sync_geometry(cx.text());
+        let max_width = self.wrapping_width(constraints);
+        let layout = if max_width == self.last_max_width
+            && let Some(layout) = self.selection_layout.take()
+        {
+            layout
+        } else {
+            self.shape(cx.text, cx.theme, max_width)
+        };
         self.last_max_width = max_width;
-        let content = self.ensure_arc();
-        let color = resolve_color(cx.theme(), self.color);
-        let runs = self.resolve_spans(cx.theme(), 1.);
-        let text = cx.text();
-        let request = self.request(text, content, color, runs);
-        let layout = text.shape_paragraph(request).into_layout();
         let [width, height] = layout.size();
         let size = Size::new(width.ceil(), height.ceil());
         if let Some(links) = &mut self.links {
@@ -362,11 +442,11 @@ impl Widget for TextWidget {
         let hint = crate::tree::hint_glyphs_at_scale(world_scale);
         let transform = Affine::translate((origin.x, origin.y));
         let text = cx.text();
-        let mut request = self.request(text, content, color, runs);
+        let mut request = self.request(text, content, color, runs, self.last_max_width);
         request.raster_unhinted = !hint;
         if let Some(ParagraphLayout::Native(layout)) = &self.selection_layout {
             scene.draw_strikethroughs(&request, layout.as_ref(), transform);
-            scene.draw_paragraph(Arc::new(request), transform);
+            scene.draw_measured_paragraph(Arc::new(request), layout.as_ref(), transform);
         } else {
             text.portable_paragraph(request)
                 .draw_with_hinting(text, scene, transform, hint);
@@ -659,6 +739,8 @@ impl WidgetSpec for Text<'_> {
                 cached_arc,
                 last_max_width: None,
                 selection_layout: None,
+                geometry_generation: None,
+                probes: TextProbes::default(),
             },
             (None, false),
         )
@@ -747,6 +829,9 @@ impl WidgetSpec for Text<'_> {
             widget.color = color;
             widget.opacity = self.opacity;
             dirty |= DirtyFlags::PAINT;
+        }
+        if dirty.contains(DirtyFlags::LAYOUT) {
+            widget.geometry_generation = None;
         }
         widget.selectable = self.selectable;
         (dirty, (activation, replaced))

@@ -1,7 +1,7 @@
 //! Contiguous command runs for backends that replay expanded paint streams.
 
-use super::{Affine, Arc, CommandBuffer, PaintCommand, Scene};
-use kurbo::Vec2;
+use super::{Affine, Arc, CommandBuffer, PaintCommand, Scene, ink::BLOCK};
+use kurbo::{Shape, Vec2};
 use std::sync::Weak;
 
 /// An expanded command stream with an optional immutable prefix borrowed from
@@ -210,7 +210,7 @@ impl PreparedCommands {
 // lower-cost contiguous replay path. The same walk is used to probe and emit.
 struct ReplayProjection<'a> {
     skip: usize,
-    depth: i64,
+    clips: Vec<Option<kurbo::Rect>>,
     output: Option<&'a mut Vec<PaintCommand>>,
 }
 
@@ -218,12 +218,12 @@ impl<'a> ReplayProjection<'a> {
     fn new(skip: usize, output: Option<&'a mut Vec<PaintCommand>>) -> Self {
         Self {
             skip,
-            depth: 0,
+            clips: Vec::new(),
             output,
         }
     }
 
-    /// Returns true only when probing and a retained run was found.
+    /// Stop probing once replay can retain or omit a run.
     fn visit(
         &mut self,
         scene: &Scene,
@@ -232,7 +232,25 @@ impl<'a> ReplayProjection<'a> {
         inherited_motion: Vec2,
     ) -> bool {
         let motion = scene.accumulated_text_motion(transform, inherited_motion);
-        for (index, command) in scene.commands.iter().enumerate() {
+        let mut commands = scene.commands.iter().enumerate();
+        while let Some((index, command)) = commands.next() {
+            if scene.commands.len() >= BLOCK * 2
+                && index.is_multiple_of(BLOCK)
+                && self.skip == 0
+                && motion == Vec2::ZERO
+                && let Some(Some(clip)) = self.clips.last()
+                && let Some(ink) = scene.commands.block_ink(index)
+                && transform
+                    .transform_rect_bbox(ink)
+                    .intersect(*clip)
+                    .is_zero_area()
+            {
+                if self.output.is_none() {
+                    return true;
+                }
+                commands.nth(BLOCK - 2);
+                continue;
+            }
             if let PaintCommand::Fragment {
                 scene: child,
                 transform: local,
@@ -248,6 +266,21 @@ impl<'a> ReplayProjection<'a> {
                     _ => None,
                 });
                 let effective = transform * *local;
+                if self.skip == 0
+                    && motion == Vec2::ZERO
+                    && child.text_motion == Vec2::ZERO
+                    && let Some(Some(clip)) = self.clips.last()
+                    && let Some(ink) = child.commands.ink()
+                    && effective
+                        .transform_rect_bbox(ink)
+                        .intersect(*clip)
+                        .is_zero_area()
+                {
+                    if self.output.is_none() {
+                        return true;
+                    }
+                    continue;
+                }
                 // Keep an entire isolated layer body as a snapshot. Balanced
                 // scopes cannot close the surrounding layer prematurely.
                 let isolated_body = index > 0
@@ -255,24 +288,25 @@ impl<'a> ReplayProjection<'a> {
                     && matches!(scene.commands.get(index + 1), Some(PaintCommand::PopLayer))
                     && expanded.scope_depth == 0
                     && expanded.scope_floor == 0;
+                // Keep flat clipped runs intact, but descend into nested
+                // fragments so their own clips can reject offscreen content.
                 let retain = self.skip == 0
                     && motion == Vec2::ZERO
                     && child.text_motion == Vec2::ZERO
                     && effective == Affine::IDENTITY
                     && (isolated_body
-                        || self.depth == 0
-                            && (child.is_clipped_replay_run()
+                        || self.clips.is_empty()
+                            && (child.is_clipped_replay_run() && !expanded.has_fragments
                                 || child.is_unclipped_replay_run()
                                     && (previous_child
                                         .is_some_and(|old| child.shares_commands_with(old))
                                         || (expanded.leading_fills < expanded.commands
                                             || expanded.has_image_fill)
-                                            && child.commands.iter().all(|command| {
-                                                !matches!(command, PaintCommand::Fragment { .. })
-                                            }))));
+                                            && !expanded.has_fragments)));
                 if !retain {
                     let visit_child = self.output.is_some()
                         || self.skip != 0
+                        || self.clips.last().is_some_and(Option::is_some)
                         || expanded.has_clip
                         || expanded.scope_depth != 0
                         || !expanded.local_draws
@@ -291,8 +325,23 @@ impl<'a> ReplayProjection<'a> {
             }
 
             match command {
-                PaintCommand::PushLayer { .. } | PaintCommand::PushClip { .. } => self.depth += 1,
-                PaintCommand::PopLayer => self.depth -= 1,
+                PaintCommand::PushClip {
+                    transform: local,
+                    clip,
+                } => {
+                    // Replay coordinates are physical pixels. Allow for
+                    // snapped edges, hinting and antialiasing.
+                    let bounds = (transform * *local)
+                        .transform_rect_bbox(clip.bounding_box())
+                        .inflate(3., 3.);
+                    let outer = self.clips.last().copied().flatten();
+                    self.clips
+                        .push(Some(outer.map_or(bounds, |r| r.intersect(bounds))));
+                }
+                PaintCommand::PushLayer { .. } => self.clips.push(None),
+                PaintCommand::PopLayer => {
+                    self.clips.pop();
+                }
                 _ => {}
             }
             if let Some(output) = self.output.as_mut() {

@@ -17,6 +17,7 @@ use crate::{BoxConstraints, DirtyFlags, LayoutCx, NodeId, Point, Size};
 enum Flow {
     Hidden,
     Normal,
+    Independent,
     Positioned,
 }
 
@@ -57,6 +58,15 @@ impl Default for NodeLayout {
 }
 
 impl NodeLayout {
+    // Normalize only the cache key. Taffy always gets the original input,
+    // including the known dimensions and available space on each axis.
+    fn cache_key(&self, mut input: LayoutInput) -> LayoutInput {
+        if self.flow == Some(Flow::Independent) {
+            input.parent_size = taffy::Size::NONE;
+        }
+        input
+    }
+
     pub(crate) fn invalidate(&mut self) {
         self.flow = None;
         self.cache.clear();
@@ -180,19 +190,46 @@ impl WidgetLayout<'_, '_> {
         }
     }
 
-    fn style(&self, id: taffy::NodeId) -> Style {
+    fn style(&self, id: taffy::NodeId) -> &Style {
         let id = widget_id(id);
         if id == self.root {
-            self.style.clone()
+            &self.style
         } else {
-            self.cx.child_taffy_style(id)
+            self.cx
+                .tree
+                .pod(id)
+                .layout_style
+                .get_or_init(|| Box::new(self.cx.child_taffy_style(id)))
         }
     }
 
     fn flow(&self, id: taffy::NodeId) -> Flow {
         self.state(id)
             .and_then(|s| s.flow)
-            .unwrap_or_else(|| Flow::from(&self.style(id)))
+            .unwrap_or_else(|| Flow::from(self.style(id)))
+    }
+
+    fn classify(&self, id: taffy::NodeId) -> Flow {
+        let flow = Flow::from(self.style(id));
+        let node = widget_id(id);
+        if flow != Flow::Normal || node == self.root {
+            return flow;
+        }
+        // Custom leaves receive only their own constraints. Flex containers
+        // additionally resolve percentages against the parent's size.
+        if !self.container(node)
+            || self
+                .cx
+                .tree
+                .pod(node)
+                .widget
+                .as_deref()
+                .and_then(|widget| widget.as_any().downcast_ref::<crate::widgets::FlexWidget>())
+                .is_some_and(|flex| !flex.box_style().uses_parent_size())
+        {
+            return Flow::Independent;
+        }
+        flow
     }
 
     fn container(&self, id: NodeId) -> bool {
@@ -328,11 +365,11 @@ impl TraverseTree for WidgetLayout<'_, '_> {}
 impl LayoutPartialTree for WidgetLayout<'_, '_> {
     type CustomIdent = String;
     type CoreContainerStyle<'a>
-        = Style
+        = &'a Style
     where
         Self: 'a;
 
-    fn get_core_container_style(&self, id: taffy::NodeId) -> Style {
+    fn get_core_container_style(&self, id: taffy::NodeId) -> &Style {
         self.style(id)
     }
 
@@ -345,15 +382,21 @@ impl LayoutPartialTree for WidgetLayout<'_, '_> {
             return self.hide(id);
         }
         compute_cached_layout(self, id, inputs, |graph, id, inputs| {
-            let style = graph.style(id);
-            graph.state_mut(id).flow = Some(Flow::from(&style));
-            let mut output = match (style.display, graph.child_count(id) > 0) {
+            let display = graph.style(id).display;
+            if graph.state(id).is_none_or(|state| state.flow.is_none()) {
+                let flow = graph.classify(id);
+                graph.state_mut(id).flow = Some(flow);
+            }
+            let mut output = match (display, graph.child_count(id) > 0) {
                 (Display::None, _) => return graph.hide(id),
                 (Display::Flex, true) => compute_flexbox_layout(graph, id, inputs),
                 (Display::Grid, true) => compute_grid_layout(graph, id, inputs),
-                (_, _) if widget_id(id) == graph.root => {
-                    taffy::compute_leaf_layout(inputs, &style, |_, _| 0., |_, _| taffy::Size::ZERO)
-                }
+                (_, _) if widget_id(id) == graph.root => taffy::compute_leaf_layout(
+                    inputs,
+                    graph.style(id),
+                    |_, _| 0.,
+                    |_, _| taffy::Size::ZERO,
+                ),
                 _ => {
                     let min = |known: Option<f32>| known.unwrap_or(0.);
                     let max = |known: Option<f32>, available| {
@@ -401,11 +444,13 @@ impl LayoutPartialTree for WidgetLayout<'_, '_> {
 
 impl CacheTree for WidgetLayout<'_, '_> {
     fn cache_get(&self, id: taffy::NodeId, inputs: &LayoutInput) -> Option<LayoutOutput> {
-        self.state(id)?.cache.get(inputs)
+        let state = self.state(id)?;
+        state.cache.get(&state.cache_key(*inputs))
     }
 
     fn cache_store(&mut self, id: taffy::NodeId, inputs: &LayoutInput, output: LayoutOutput) {
-        self.state_mut(id).cache.store(inputs, output);
+        let state = self.state_mut(id);
+        state.cache.store(&state.cache_key(*inputs), output);
     }
 
     fn cache_clear(&mut self, id: taffy::NodeId) {
@@ -420,36 +465,36 @@ impl CacheTree for WidgetLayout<'_, '_> {
 
 impl LayoutFlexboxContainer for WidgetLayout<'_, '_> {
     type FlexboxContainerStyle<'a>
-        = Style
+        = &'a Style
     where
         Self: 'a;
     type FlexboxItemStyle<'a>
-        = Style
+        = &'a Style
     where
         Self: 'a;
 
-    fn get_flexbox_container_style(&self, id: taffy::NodeId) -> Style {
+    fn get_flexbox_container_style(&self, id: taffy::NodeId) -> &Style {
         self.style(id)
     }
-    fn get_flexbox_child_style(&self, id: taffy::NodeId) -> Style {
+    fn get_flexbox_child_style(&self, id: taffy::NodeId) -> &Style {
         self.style(id)
     }
 }
 
 impl LayoutGridContainer for WidgetLayout<'_, '_> {
     type GridContainerStyle<'a>
-        = Style
+        = &'a Style
     where
         Self: 'a;
     type GridItemStyle<'a>
-        = Style
+        = &'a Style
     where
         Self: 'a;
 
-    fn get_grid_container_style(&self, id: taffy::NodeId) -> Style {
+    fn get_grid_container_style(&self, id: taffy::NodeId) -> &Style {
         self.style(id)
     }
-    fn get_grid_child_style(&self, id: taffy::NodeId) -> Style {
+    fn get_grid_child_style(&self, id: taffy::NodeId) -> &Style {
         self.style(id)
     }
 
@@ -460,11 +505,11 @@ impl LayoutGridContainer for WidgetLayout<'_, '_> {
 
 impl LayoutContainingBlock for WidgetLayout<'_, '_> {
     type OofItemStyle<'a>
-        = Style
+        = &'a Style
     where
         Self: 'a;
 
-    fn get_oof_item_style(&self, id: taffy::NodeId) -> Style {
+    fn get_oof_item_style(&self, id: taffy::NodeId) -> &Style {
         self.style(id)
     }
 

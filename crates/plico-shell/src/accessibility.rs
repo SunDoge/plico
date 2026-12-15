@@ -662,7 +662,7 @@ impl EventHandler for Handler {
 
 /// Owns the platform adapter for Plico's semantic tree.
 pub struct AccessibilityState {
-    adapter: Adapter,
+    adapter: Option<Adapter>,
     events: Arc<Mutex<Vec<AccessKitEvent>>>,
     title: String,
     snapshot: Option<Arc<SemanticSnapshot>>,
@@ -680,17 +680,23 @@ impl AccessibilityState {
     /// Attach an AccessKit adapter to `window` without publishing a tree yet.
     pub fn new(window: Arc<dyn Window>, title: String) -> Self {
         let events = Arc::new(Mutex::new(Vec::new()));
-        let handler = Arc::new(Handler {
-            window: window.clone(),
-            events: events.clone(),
+        // Respect the session's explicit AT-SPI opt-out before connecting to
+        // D-Bus. Otherwise AccessKit can activate a bus even without a reader.
+        let disabled = cfg!(target_os = "linux")
+            && std::env::var_os("NO_AT_BRIDGE").as_deref() == Some(std::ffi::OsStr::new("1"));
+        let adapter = (!disabled).then(|| {
+            let handler = Arc::new(Handler {
+                window: window.clone(),
+                events: events.clone(),
+            });
+            Adapter::with_combined_handler(
+                window
+                    .window_handle()
+                    .expect("winit window must expose a raw window handle")
+                    .as_raw(),
+                handler,
+            )
         });
-        let adapter = Adapter::with_combined_handler(
-            window
-                .window_handle()
-                .expect("winit window must expose a raw window handle")
-                .as_raw(),
-            handler,
-        );
         Self {
             adapter,
             events,
@@ -719,7 +725,9 @@ impl AccessibilityState {
     }
 
     pub(crate) fn set_focus(&mut self, focused: bool) {
-        self.adapter.set_focus(focused);
+        if let Some(adapter) = &mut self.adapter {
+            adapter.set_focus(focused);
+        }
     }
 
     /// Replace the immutable semantic projection used by the next publication.
@@ -831,9 +839,9 @@ impl AccessibilityState {
     /// Publish changes to the last active snapshot, including focus-only updates.
     pub fn publish_root(&mut self, window: &dyn Window) {
         self.update_window_bounds(window);
-        if !self.active {
+        let Some(adapter) = self.adapter.as_mut().filter(|_| self.active) else {
             return;
-        }
+        };
         let requested = std::mem::take(&mut self.initialize_pending);
         let title = &self.title;
         let snapshot = self.snapshot.clone();
@@ -859,7 +867,7 @@ impl AccessibilityState {
         {
             return;
         }
-        self.adapter.update_if_active(move || {
+        adapter.update_if_active(move || {
             let mut messages = LiveAnnouncements {
                 polite: std::mem::take(announcements),
                 ..Default::default()
@@ -903,6 +911,9 @@ impl AccessibilityState {
     }
 
     fn update_window_bounds(&mut self, window: &dyn Window) {
+        let Some(adapter) = &mut self.adapter else {
+            return;
+        };
         let outer_origin: (_, _) = window
             .outer_position()
             .unwrap_or_default()
@@ -911,7 +922,7 @@ impl AccessibilityState {
         let outer_size: (_, _) = window.outer_size().cast::<f64>().into();
         let inner_origin: (_, _) = window.surface_position().cast::<f64>().into();
         let inner_size: (_, _) = window.surface_size().cast::<f64>().into();
-        self.adapter.set_window_bounds(
+        adapter.set_window_bounds(
             Rect::from_origin_size(outer_origin, outer_size),
             Rect::from_origin_size(inner_origin, inner_size),
         );

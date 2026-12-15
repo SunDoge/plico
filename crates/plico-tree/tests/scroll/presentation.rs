@@ -544,3 +544,93 @@ fn clipped_flow_paints_newly_exposed_rows_and_falls_back_for_overflow() {
     ui.frame();
     assert!(ui.scene.flattened().commands.len() > 320);
 }
+
+#[test]
+fn nested_rows_replay_only_visible_ink_and_keep_hit_geometry() {
+    #[derive(Default)]
+    struct Rows {
+        hovered: Option<usize>,
+        declared: usize,
+    }
+    impl TreeView for Rows {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.hovered = None;
+            self.declared = 0;
+            scroll().size(240., 180.).show(ui, |ui| {
+                column().width(200.).show(ui, |ui| {
+                    column().width(200.).clip(true).show(ui, |ui| {
+                        for i in 0..200 {
+                            self.declared += 1;
+                            let row = row()
+                                .key(i)
+                                .track_hover()
+                                .size(200., 20.)
+                                .shrink(0.)
+                                .background(Color::Panel)
+                                .show(ui, |ui| {
+                                    box_()
+                                        .size(10. + i as f32, 5.)
+                                        .background(Color::Accent)
+                                        .show(ui);
+                                    if i == 150 {
+                                        // Offscreen row with ink reaching into row 50.
+                                        box_()
+                                            .absolute(0., -2000.)
+                                            .size(7., 7.)
+                                            .background(Color::Accent)
+                                            .show(ui);
+                                    }
+                                });
+                            if row.hovered() {
+                                self.hovered = Some(i);
+                            }
+                        }
+                    });
+                });
+            });
+        }
+    }
+    let mut ui = TreeTester::new(Rows::default());
+    ui.resize(240, 180);
+    ui.frame();
+    assert_eq!(ui.view().declared, 200);
+    for (delta, expected) in [(1000., 50), (400., 70), (-1400., 0)] {
+        crate::wheel(&mut ui, delta, WheelDeltaMode::Pixel);
+        assert_eq!(vertical_offset(&ui), expected as f32 * 20.);
+        let flat = plico_renderer::paint::prepared::PreparedCommands::expand_for_replay(
+            &ui.scene, None, true,
+        );
+        assert!(flat.len() < 60, "{}", flat.len());
+        let has_fill = |width: f64| {
+            flat.iter_from(0).any(|command| {
+                let plico_renderer::PaintCommand::Fill {
+                    shape, transform, ..
+                } = command
+                else {
+                    return false;
+                };
+                let rect = transform.transform_rect_bbox(kurbo::Shape::bounding_box(shape));
+                rect.width() == width && rect.y0 == 0.
+            })
+        };
+        assert!(has_fill(10. + expected as f64));
+        if expected == 50 {
+            assert!(has_fill(7.));
+        }
+        ui.source.dispatch(
+            &mut ui.text,
+            UiEvent::Pointer(PointerEvent {
+                phase: PointerPhase::Move,
+                position: Point { x: 20., y: 10. },
+                button: None,
+                buttons: 0,
+                modifiers: Modifiers::empty(),
+                properties: Default::default(),
+            }),
+        );
+        ui.source.update(|_| {});
+        ui.frame();
+        assert_eq!(ui.view().hovered, Some(expected));
+        assert_eq!(ui.view().declared, 200);
+    }
+}

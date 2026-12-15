@@ -135,6 +135,7 @@ pub(crate) struct WidgetPod {
     pub(crate) presentation: crate::Presentation,
     pub(crate) dirty: DirtyFlags,
     pub(crate) last_constraints: Option<BoxConstraints>,
+    pub(crate) layout_style: std::cell::OnceCell<Box<taffy::Style>>,
     pub(crate) taffy: Option<Box<crate::shared_layout::NodeLayout>>,
     pub(crate) cached_scene: Option<Scene>,
     pub(crate) last_paint_state: (bool, bool, bool, bool),
@@ -489,6 +490,7 @@ impl TreeInner {
             world_scale: 1.,
             dirty: DirtyFlags::ALL,
             last_constraints: None,
+            layout_style: Default::default(),
             taffy: None,
             cached_scene: None,
             last_paint_state: (false, false, false, false),
@@ -536,6 +538,7 @@ impl TreeInner {
                 break;
             };
             if flags.contains(DirtyFlags::LAYOUT) {
+                pod.layout_style.take();
                 self.measurements.remove(&nid);
                 if let Some(layout) = pod.taffy.as_deref_mut() {
                     layout.invalidate();
@@ -776,7 +779,14 @@ impl TreeInner {
         text: &mut TextContext,
         theme: &Theme,
     ) -> crate::layout_measurements::LayoutMeasurement {
-        if self.pod(id).dirty.contains(DirtyFlags::LAYOUT) {
+        let pod = self.pod_mut(id);
+        if let Some(widget) = pod.widget.as_deref_mut()
+            && !widget.is_overlay()
+            && let Some((size, baselines)) = widget.measure_intrinsic(constraints, text, theme)
+        {
+            return crate::layout_measurements::LayoutMeasurement { size, baselines };
+        }
+        if pod.dirty.contains(DirtyFlags::LAYOUT) {
             self.measurements.remove(&id);
         } else if let Some(size) = self
             .measurements
@@ -2059,6 +2069,7 @@ impl Tree {
         self.needs_paint = true;
         self.inner.measurements.clear();
         for pod in self.inner.pods.iter_mut().flatten() {
+            pod.layout_style.take();
             pod.dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
             if let Some(layout) = pod.taffy.as_deref_mut() {
                 layout.invalidate();

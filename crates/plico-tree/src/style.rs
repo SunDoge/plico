@@ -149,6 +149,28 @@ impl BoxStyle {
         constraints.constrain(crate::widget::Size::new(w, h))
     }
 
+    // Keep in sync with the percentage-bearing fields in to_taffy_flex.
+    pub(crate) fn uses_parent_size(&self) -> bool {
+        [
+            self.width,
+            self.height,
+            self.min_width,
+            self.min_height,
+            self.max_width,
+            self.max_height,
+            self.margin.left,
+            self.margin.right,
+            self.margin.top,
+            self.margin.bottom,
+            self.inset_left,
+            self.inset_top,
+            self.inset_right,
+            self.inset_bottom,
+        ]
+        .iter()
+        .any(|len| matches!(len, Length::Percent(_)))
+    }
+
     /// Convert to a `taffy::Style` for Flex/Block layout containers.
     pub fn to_taffy_flex(&self, direction: FlexDirection) -> taffy::Style {
         let to_dim = |l: Length| match l {

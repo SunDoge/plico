@@ -2554,19 +2554,38 @@ impl Renderer {
                             ];
                             while previous_text.next_if(|text| text.index < index).is_some() {}
                             let retained = previous_text.next_if(|text| text.index == index);
+                            let ([scale, sy], origin) = axis_scales(*transform, index)?;
+                            // Scrolling changes placement, not shaping. Reuse the previous
+                            // layout even when a long document exceeds the paragraph LRU.
                             let prepared = if let Some(text) = retained
                                 && let Some(previous) = previous_text_scene
-                                && previous.flattened.get(index) == Some(command)
+                                && let Some(
+                                    PaintCommand::Paragraph {
+                                        request: old,
+                                        transform: prior,
+                                    }
+                                    | PaintCommand::MovingParagraph {
+                                        request: old,
+                                        transform: prior,
+                                        ..
+                                    },
+                                ) = previous.flattened.get(index)
+                                && old == request
+                                && prior.as_coeffs()[..4] == transform.as_coeffs()[..4]
                             {
-                                *ink_slot = previous.ink_at(index);
+                                // The new subpixel phase can change snapped ink bounds.
+                                if text.origin == origin && text.text_offset == text_offset {
+                                    *ink_slot = previous.ink_at(index);
+                                }
                                 PreparedText {
+                                    origin,
+                                    text_offset,
                                     clip,
                                     clip_radii: [0.; 4],
                                     clip_contour: None,
                                     ..text.clone()
                                 }
                             } else {
-                                let ([scale, sy], origin) = axis_scales(*transform, index)?;
                                 let moving_density = request.raster_scale_hint.is_some();
                                 let unhinted = request.raster_unhinted;
                                 let (request, density) = paragraph_raster(request, scale, index)?;

@@ -57,6 +57,12 @@ struct Paragraph {
     intrinsic: OnceCell<[f32; 2]>,
 }
 impl NativeParagraph for Paragraph {
+    fn ink_bounds(&self) -> Option<[f64; 4]> {
+        self.layout
+            .ink_bounds()
+            .map(|bounds| bounds.map(|v| v / self.layout.scale))
+    }
+
     fn metrics(&self) -> ParagraphMetrics {
         let intrinsic = self
             .intrinsic

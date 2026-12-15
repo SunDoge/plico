@@ -275,3 +275,99 @@ fn hidpi_normal_layout_still_rounds_to_logical_pixels() {
         .unwrap();
     assert_eq!(bounds(&ui, "Centered"), at_one_x);
 }
+
+#[test]
+fn resizing_flexes_matches_fresh_layout_after_width_and_style_changes() {
+    const LABEL: &str = "A responsive label with several words that can wrap";
+    fn show(ui: &mut Ui<'_>, wide: bool) {
+        row().width_full().align(Align::Start).show(ui, |ui| {
+            column()
+                .width(if wide { percent(72.) } else { percent(42.) })
+                .group("Panel")
+                .show(ui, |ui| {
+                    text(LABEL).font_size(if wide { 18. } else { 14. }).show(ui);
+                    box_()
+                        .width_full()
+                        .height(3.)
+                        .background(Color::Accent)
+                        .show(ui);
+                });
+            row().grow(1.).height(24.).group("Rest").show(ui, |_| {});
+        });
+    }
+    let mut ui = fixture(show);
+    for (width, wide) in [
+        (220, false),
+        (720, false),
+        (720, true),
+        (240, true),
+        (400, false),
+    ] {
+        ui.source.update(|view| view.1 = wide);
+        ui.resize(width, 300);
+        ui.frame();
+        let fresh = TreeTester::with_viewport(FlexDemo(show, wide), Size::new(width as f32, 300.));
+        for label in ["Panel", LABEL, "Rest"] {
+            assert_eq!(
+                bounds(&ui, label),
+                bounds(&fresh, label),
+                "{width}, {wide}, {label}"
+            );
+        }
+        let actual = ui.scene.flattened();
+        let mut expected = fresh.scene.flattened();
+        // Separate text contexts allocate distinct blob IDs for the same font.
+        for (a, b) in actual.commands.iter().zip(expected.commands.iter_mut()) {
+            if let (
+                PaintCommand::GlyphRun { font: left, .. },
+                PaintCommand::GlyphRun { font: right, .. },
+            ) = (a, b)
+            {
+                assert!(left.data.as_ref() == right.data.as_ref());
+                right.data = left.data.clone();
+            }
+        }
+        assert_eq!(actual, expected, "{width}, {wide}");
+    }
+}
+
+#[test]
+fn text_probes_reuse_width_geometry_without_changing_final_baselines() {
+    use plico_renderer::TextContext;
+    use plico_tree::{BoxConstraints, Widget, WidgetSpec};
+    let mut context = TextContext::new();
+    let theme = Theme::light();
+    let (mut label, _) = text("A label for measurement").font_size(14.).mount();
+    let probe =
+        |label: &mut plico_tree::widgets::TextWidget, context: &mut TextContext, width, height| {
+            label
+                .measure_intrinsic(
+                    BoxConstraints::loose(Size::new(width, height)),
+                    context,
+                    &theme,
+                )
+                .unwrap()
+        };
+    let widths = [0., f32::INFINITY, 130.];
+    let natural = widths.map(|width| probe(&mut label, &mut context, width, 500.));
+    let first = context.take_text_stats();
+    assert_eq!(first.fallbacks() + first.native, 3);
+    for (width, (size, baselines)) in widths.into_iter().zip(natural) {
+        let (clamped, b) = probe(&mut label, &mut context, width, 4.);
+        assert_eq!(clamped, Size::new(size.width, 4.));
+        assert_eq!(b, baselines);
+    }
+    let reused = context.take_text_stats();
+    assert_eq!(reused.fallbacks() + reused.native, 0);
+    assert_eq!(label.layout_baselines(), [None; 2]);
+    text("A label for measurement")
+        .font_size(24.)
+        .update(&mut label);
+    let larger = probe(&mut label, &mut context, f32::INFINITY, 500.);
+    assert!(larger.0.width > natural[1].0.width);
+    context.take_text_stats();
+    context.clear_caches();
+    assert_eq!(probe(&mut label, &mut context, f32::INFINITY, 500.), larger);
+    let cleared = context.take_text_stats();
+    assert_eq!(cleared.fallbacks() + cleared.native, 1);
+}

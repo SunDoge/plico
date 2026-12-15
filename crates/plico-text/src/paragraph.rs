@@ -208,6 +208,12 @@ impl From<ParagraphMetrics> for ParagraphGeometry {
 }
 /// A native paragraph stays on the host UI thread.
 pub trait NativeParagraph {
+    /// Conservative glyph ink in logical coordinates (left, top, right, bottom).
+    /// Unknown bounds disable ancestor viewport culling.
+    fn ink_bounds(&self) -> Option<[f64; 4]> {
+        None
+    }
+
     /// Measurement in logical pixels.
     fn metrics(&self) -> ParagraphMetrics;
     /// Geometry of the current layout without measuring other line widths.

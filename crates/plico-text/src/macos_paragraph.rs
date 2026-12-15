@@ -34,6 +34,10 @@ struct Paragraph {
     visible_size: [f64; 2],
 }
 impl NativeParagraph for Paragraph {
+    fn ink_bounds(&self) -> Option<[f64; 4]> {
+        Some(self.ink)
+    }
+
     fn metrics(&self) -> ParagraphMetrics {
         let size = self.visible_size;
         let lines = &self.layout.lines()[..self.visible_lines];
