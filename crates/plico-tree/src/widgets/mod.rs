@@ -97,6 +97,7 @@ pub(crate) mod toolbar;
 mod tree;
 mod virtual_grid;
 mod virtual_list;
+pub(crate) use virtual_list::EmbeddedRows;
 
 pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
 pub use animated_image::{AnimatedImageView, animated_image};
@@ -196,8 +197,9 @@ pub(crate) use tree::{TreeItemWidget, TreeWidget};
 pub use tree::{tree, tree_item, tree_with_label};
 pub use virtual_grid::{VirtualGridView, virtual_grid_view};
 pub use virtual_list::{
-    VariableVirtualListOptions, variable_virtual_list, variable_virtual_list_with_options,
-    virtual_list, virtual_list_fill, virtual_list_keyed, virtual_list_with_snap,
+    Each, VariableVirtualListOptions, each, variable_virtual_list,
+    variable_virtual_list_with_options, virtual_list, virtual_list_fill, virtual_list_keyed,
+    virtual_list_with_snap,
 };
 
 pub mod web_view;

@@ -48,7 +48,7 @@ pub struct ScrollWidget {
     bars: visibility::BarVisibility,
     touch_drag: Option<TouchDrag>,
     wheel_motion: Option<Box<wheel_motion::WheelMotion>>,
-    declared_row: Option<(f32, usize)>,
+    declared_window: Option<DeclaredWindow>,
     virtual_fill_fallback: Option<f32>,
     variable: Option<Box<VariableRows>>,
     cross_scroll: Option<Vec<(f32, f32)>>,
@@ -59,6 +59,13 @@ pub struct ScrollWidget {
     pull_to_refresh: bool,
     pull_start: Option<(plico_renderer::PointerId, f64)>,
     refresh_requested: bool,
+}
+
+// Index-based lists expose their row window to callers. Slice-backed lists
+// can reuse mounted rows until the viewport leaves their content bounds.
+enum DeclaredWindow {
+    Row { height: f32, first: usize },
+    Coverage { start: f32, end: f32, viewport: f32 },
 }
 
 struct VariableRows {
@@ -135,6 +142,32 @@ impl ScrollWidget {
         (self.primary.offset / height).floor() as usize
     }
 
+    fn needs_new_window(&self) -> bool {
+        match self.declared_window {
+            Some(DeclaredWindow::Row { height, first }) => self.first_visible_row(height) != first,
+            Some(DeclaredWindow::Coverage {
+                start,
+                end,
+                viewport,
+            }) => {
+                let axis = self.primary;
+                axis.offset < start
+                    || axis.offset + axis.viewport > end
+                    || axis.viewport * 2. < viewport
+            }
+            None => false,
+        }
+    }
+
+    pub(super) fn retain_window(&mut self, start: f32, end: f32) {
+        self.track_offset = false;
+        self.declared_window = Some(DeclaredWindow::Coverage {
+            start,
+            end,
+            viewport: self.primary.viewport,
+        });
+    }
+
     pub(crate) fn take_cross_scroll(&mut self) -> Vec<(f32, f32)> {
         self.cross_scroll
             .as_mut()
@@ -182,11 +215,7 @@ impl ScrollWidget {
         }
         position.offset = next;
         self.scrolled_toward_start |= primary && self.track_offset && delta < 0.;
-        let request_rebuild = primary
-            && (self.track_offset
-                || self
-                    .declared_row
-                    .is_some_and(|(height, row)| self.first_visible_row(height) != row));
+        let request_rebuild = primary && (self.track_offset || self.needs_new_window());
         EventResult {
             request_rebuild,
             request_paint: true,
@@ -537,11 +566,7 @@ impl Widget for ScrollWidget {
         }
         self.constrain_wheel_motion();
         cx.tree.layout_needs_rebuild |= measured;
-        if let Some((row_height, row)) = self.declared_row
-            && self.first_visible_row(row_height) != row
-        {
-            cx.tree.layout_needs_rebuild = true;
-        }
+        cx.tree.layout_needs_rebuild |= self.needs_new_window();
         if rtl || both_axes || (self.primary.offset - previous).abs() > Self::OFFSET_EPSILON {
             let mut cursor = start + along_inset;
             let cross_offset = self.secondary_offset();
@@ -819,24 +844,31 @@ impl Scroll {
     }
 
     pub(super) fn show_variable(
-        self,
+        mut self,
         ui: &mut Ui<'_>,
         count: usize,
         estimate: f32,
         generation: u64,
+        fill_fallback: Option<f32>,
         children: impl FnOnce(
             &mut Ui<'_>,
             &mut plico::VariableHeights,
             f32,
+            f32,
         ) -> Vec<(usize, crate::NodeId)>,
     ) -> crate::NodeId {
+        self.virtual_fill_fallback = fill_fallback;
         let width = ui.viewport_width();
         ui.container(self.track_offset(), |ui| {
-            let (offset, previous) = {
+            let (offset, viewport, previous) = {
                 let scroll = ui
                     .current_widget_mut::<ScrollWidget>()
                     .expect("mounted scroll");
-                (scroll.offset(), scroll.variable.take())
+                (
+                    scroll.offset(),
+                    scroll.primary.viewport,
+                    scroll.variable.take(),
+                )
             };
             let mut variable = previous
                 .filter(|list| {
@@ -854,7 +886,7 @@ impl Scroll {
                     })
                 });
             variable.heights.resize(count);
-            variable.nodes = children(ui, &mut variable.heights, offset);
+            variable.nodes = children(ui, &mut variable.heights, offset, viewport);
             ui.current_widget_mut::<ScrollWidget>()
                 .expect("mounted scroll")
                 .variable = Some(variable);
@@ -875,8 +907,12 @@ impl Scroll {
             let scroll = ui
                 .current_widget_mut::<ScrollWidget>()
                 .expect("mounted scroll");
+            scroll.variable = None;
             let first_visible = scroll.first_visible_row(row_height);
-            scroll.declared_row = Some((row_height, first_visible));
+            scroll.declared_window = Some(DeclaredWindow::Row {
+                height: row_height,
+                first: first_visible,
+            });
             let viewport = scroll.primary.viewport;
             children(ui, first_visible, viewport);
         })
@@ -931,7 +967,7 @@ impl WidgetSpec for Scroll {
                 bars: visibility::BarVisibility::default(),
                 touch_drag: None,
                 wheel_motion: None,
-                declared_row: None,
+                declared_window: None,
                 virtual_fill_fallback: self.virtual_fill_fallback,
                 variable: None,
                 cross_scroll: self.track_cross_scroll.then(Vec::new),
@@ -986,7 +1022,7 @@ impl WidgetSpec for Scroll {
             widget.semantics = self.semantics;
             dirty |= DirtyFlags::ACCESS;
         }
-        widget.declared_row = None;
+        widget.declared_window = None;
         widget.track_offset = self.track_offset;
         match (self.track_cross_scroll, &mut widget.cross_scroll) {
             (true, slot @ None) => *slot = Some(Vec::new()),

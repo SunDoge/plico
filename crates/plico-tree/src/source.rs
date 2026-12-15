@@ -443,12 +443,19 @@ impl<V: TreeView> TreeSource<V> {
             .tree
             .inner
             .advance_selection_scroll(self.tree.time().now);
-        self.tree.layout(tcx, self.viewport);
-        if self.tree.inner.layout_needs_rebuild | self.tree.refresh_visibility() {
-            self.settle()?;
+        // Normally settle once after geometry changes. A mixed-height group
+        // first learns its clip, then measures its rows. Give it one extra
+        // pass only if the measured rows left visible space empty.
+        for pass in 0..=2 {
             self.tree.layout(tcx, self.viewport);
-            self.tree.needs_rebuild |=
-                self.tree.inner.layout_needs_rebuild | self.tree.refresh_visibility();
+            if !(self.tree.inner.layout_needs_rebuild | self.tree.refresh_visibility()) {
+                break;
+            }
+            if pass == 2 || (pass == 1 && !self.tree.inner.visibility.needs_refill()) {
+                self.tree.needs_rebuild = true;
+                break;
+            }
+            self.settle()?;
         }
         self.sync_hosted_geometry(tcx);
         if scrolled {

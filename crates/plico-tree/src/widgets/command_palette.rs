@@ -8,8 +8,10 @@ use plico_renderer::SemanticRole;
 use crate::{Align, Color, NodeId, Ui};
 
 use super::{
-    button_base, column, modal, scroll, suggestions::update_editor, text, text_input,
-    virtual_list::virtual_rows,
+    button_base, column, modal, scroll,
+    suggestions::update_editor,
+    text, text_input,
+    virtual_list::{RowWindow, virtual_rows},
 };
 
 pub use plico::widgets::command::{CommandItem, CommandPalette};
@@ -97,7 +99,7 @@ impl Session {
                         viewport,
                         results.len(),
                         row_height,
-                        Some(height),
+                        RowWindow::new(Some(height)),
                         |index| items[results[index]].id.as_str(),
                         |ui, index| {
                             let item = &items[results[index]];

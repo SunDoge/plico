@@ -8,6 +8,7 @@ use crate::{Edges, NodeId, tree::TreeInner, widgets::ScrollWidget};
 #[derive(Default)]
 pub(crate) struct Visibility {
     by_node: FxHashMap<NodeId, Vec<Observation>>,
+    pub(crate) lists: FxHashMap<NodeId, crate::widgets::EmbeddedRows>,
 }
 
 struct Observation {
@@ -27,6 +28,11 @@ impl Visibility {
     }
 
     pub(crate) fn finish(&mut self, node: NodeId) {
+        // A plain column can reuse a former row group's slot. Groups renew
+        // their registration after the column declaration finishes.
+        if !self.lists.is_empty() {
+            self.lists.remove(&node);
+        }
         if let Some(queries) = self.by_node.get_mut(&node) {
             queries.retain(|query| query.active);
             if queries.is_empty() {
@@ -37,6 +43,7 @@ impl Visibility {
 
     pub(crate) fn remove(&mut self, node: NodeId) {
         self.by_node.remove(&node);
+        self.lists.remove(&node);
     }
 
     pub(crate) fn observe(&mut self, node: NodeId, amount: f32, margin: Edges<f32>) -> bool {
@@ -64,8 +71,29 @@ impl Visibility {
         false
     }
 
-    pub(crate) fn refresh(&mut self, tree: &TreeInner) -> bool {
+    pub(crate) fn needs_refill(&self) -> bool {
+        self.lists.values().any(|list| list.needs_refill())
+    }
+
+    pub(crate) fn refresh(&mut self, tree: &mut TreeInner) -> bool {
         let mut changed = false;
+        for (&node, list) in &mut self.lists {
+            if list.refresh(tree, node) {
+                changed = true;
+                // A memo around a list depends on the scroll window too.
+                let mut parent = tree.pod(node).parent;
+                while let Some(id) = parent {
+                    let pod = tree.pod_mut(id);
+                    if let Some(scope) = pod.widget.as_deref_mut().and_then(|w| {
+                        w.as_any_mut()
+                            .downcast_mut::<crate::tree::PassThroughWidget>()
+                    }) {
+                        scope.dep = None;
+                    }
+                    parent = pod.parent;
+                }
+            }
+        }
         for (&node, queries) in &mut self.by_node {
             let mut last = None;
             for query in queries {

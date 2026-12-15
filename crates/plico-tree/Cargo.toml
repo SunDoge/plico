@@ -29,3 +29,7 @@ parley.workspace = true
 [[example]]
 name = "bench_framecost"
 required-features = ["plico-text/system"]
+
+[[example]]
+name = "bench_each"
+required-features = ["plico-text/system"]

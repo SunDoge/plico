@@ -2158,7 +2158,7 @@ impl Tree {
 
     pub(crate) fn refresh_visibility(&mut self) -> bool {
         let mut visibility = std::mem::take(&mut self.inner.visibility);
-        let changed = visibility.refresh(&self.inner);
+        let changed = visibility.refresh(&mut self.inner);
         self.inner.visibility = visibility;
         changed
     }
