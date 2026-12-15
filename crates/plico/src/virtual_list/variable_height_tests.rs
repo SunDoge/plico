@@ -168,3 +168,23 @@ fn block_shifts_match_individual_measurements_at_both_ends() {
         assert_eq!(batch.top(count), reference.top(count), "delta={delta}");
     }
 }
+
+#[test]
+fn width_change_discards_indexed_and_pending_rows_without_reallocating() {
+    let mut heights = VariableHeights::with_estimate(3000, 32.);
+    heights.set(0, 48.);
+    heights.set(100, 16.);
+    assert_eq!(heights.top(1), 48.);
+    heights.set(200, 90.);
+    let storage = heights.blocks.capacity();
+    heights.clear_measurements();
+    assert_eq!(heights.blocks.capacity(), storage);
+    assert_eq!(heights.top(3000), 96000.);
+    assert_eq!(heights.row_at(32.), 1);
+    assert!(heights.set(100, 16.));
+    heights.resize(4000);
+    assert_eq!(heights.top(4000), 127984.);
+    heights.resize(100);
+    heights.resize(4000);
+    assert_eq!(heights.top(4000), 128000.);
+}

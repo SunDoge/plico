@@ -858,7 +858,8 @@ impl Scroll {
             &mut plico::VariableHeights,
             f32,
             f32,
-        ) -> Vec<(usize, crate::NodeId)>,
+            &mut Vec<(usize, crate::NodeId)>,
+        ),
     ) -> crate::NodeId {
         self.virtual_fill_fallback = fill_fallback;
         let width = ui.viewport_width();
@@ -874,11 +875,7 @@ impl Scroll {
                 )
             };
             let mut variable = previous
-                .filter(|list| {
-                    list.generation == generation
-                        && list.estimate == estimate
-                        && list.width == width
-                })
+                .filter(|list| list.generation == generation && list.estimate == estimate)
                 .unwrap_or_else(|| {
                     Box::new(VariableRows {
                         heights: plico::VariableHeights::with_estimate(count, estimate),
@@ -889,7 +886,18 @@ impl Scroll {
                     })
                 });
             variable.heights.resize(count);
-            variable.nodes = children(ui, &mut variable.heights, offset, viewport);
+            if variable.width != width {
+                variable.width = width;
+                variable.heights.clear_measurements();
+            }
+            variable.nodes.clear();
+            children(
+                ui,
+                &mut variable.heights,
+                offset,
+                viewport,
+                &mut variable.nodes,
+            );
             ui.current_widget_mut::<ScrollWidget>()
                 .expect("mounted scroll")
                 .variable = Some(variable);

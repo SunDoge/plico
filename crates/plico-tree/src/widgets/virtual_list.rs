@@ -295,7 +295,7 @@ fn variable_rows<K: Hash>(
         est,
         options.generation,
         fill,
-        |ui, heights, offset, allocated| {
+        |ui, heights, offset, allocated, measured| {
             viewport = window.viewport(allocated, fill).max(est);
             reconcile_virtual_snap(ui, count, &|row| Key::of(row_key(row)));
             let requested = if let Some(row) = target {
@@ -315,7 +315,7 @@ fn variable_rows<K: Hash>(
             window.retain(ui, first..end, count, |index| heights.top(index) as f32);
             let keep = options.keep_row.or(target).filter(|&index| index < count);
             let mut previous = 0;
-            let mut measured = Vec::with_capacity(end.saturating_sub(first) + 1);
+            measured.reserve(end.saturating_sub(first) + 1);
             for index in keep.filter(|&index| index < first).into_iter().chain(first..end)
                 .chain(keep.filter(|&index| index >= end))
             {
@@ -339,7 +339,6 @@ fn variable_rows<K: Hash>(
                 box_().key(("unmounted range", previous)).width_full().height(height).show(ui);
             }
             rendered = first..end;
-            measured
         },
     );
     if fill.is_some() && !window.reuse {

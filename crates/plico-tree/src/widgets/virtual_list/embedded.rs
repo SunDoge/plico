@@ -77,7 +77,7 @@ impl EmbeddedRows {
             let width = pod.size.width;
             if self.width != width {
                 self.width = width;
-                *heights = plico::VariableHeights::with_estimate(self.count, self.height);
+                heights.clear_measurements();
             }
             for (index, &(_, node)) in self.mounted.clone().zip(children) {
                 heights.set(index, tree.pod(node).size.height);

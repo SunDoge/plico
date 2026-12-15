@@ -226,8 +226,21 @@ impl VariableHeights {
         true
     }
 
+    /// Discard stale measurements while retaining storage for the next viewport.
+    pub fn clear_measurements(&mut self) {
+        self.ids.clear();
+        self.blocks.clear();
+        self.prefix_sum.truncate(1);
+        self.prefix_count.truncate(1);
+        self.dirty_from = None;
+    }
+
     /// Change the row count, dropping truncated measurements.
     pub fn resize(&mut self, count: usize) {
+        if count >= self.count {
+            self.count = count;
+            return;
+        }
         let block_count = count.div_ceil(HEIGHT_BLOCK);
         let keep = self.ids.partition_point(|id| *id < block_count);
         if keep < self.blocks.len() {
