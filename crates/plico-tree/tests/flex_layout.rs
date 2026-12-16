@@ -52,6 +52,27 @@ fn flex_basis_auto_margin_self_alignment_and_four_edge_padding() {
 }
 
 #[test]
+fn positioned_children_land_flush_after_a_fractional_start() {
+    let mut ui = fixture(|ui, moved| {
+        column().size(200., 100.).show(ui, |ui| {
+            for (label, x, y) in [("Start", 0., 0.), ("End", 150.5, 74.5)] {
+                let (x, y) = if moved { (x, y) } else { (55.25, 20.75) };
+                column()
+                    .key(label)
+                    .absolute(x, y)
+                    .size(49.5, 25.5)
+                    .group(label)
+                    .show(ui, |_| {});
+            }
+        });
+    });
+    ui.source.update(|view| view.1 = true);
+    ui.frame();
+    assert_eq!(bounds(&ui, "Start")[..2], [0., 0.]);
+    assert_eq!(bounds(&ui, "End")[2..], [200., 100.]);
+}
+
+#[test]
 fn right_bottom_insets_and_aspect_ratio() {
     let ui = fixture(|ui, _| {
         column().width(400.).height(200.).show(ui, |ui| {

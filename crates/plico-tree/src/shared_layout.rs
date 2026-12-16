@@ -218,6 +218,7 @@ pub(crate) fn run(
             round,
             &mut baselines,
             graph.root_layout.unrounded.padding,
+            graph.root_layout.unrounded.size,
         );
     }
     (
@@ -326,6 +327,7 @@ impl WidgetLayout<'_, '_> {
         round: bool,
         baselines: &mut [Option<f32>; 2],
         padding: taffy::Rect<f32>,
+        parent_size: taffy::Size<f32>,
     ) {
         let layout_id = id.raw().into();
         let layout = self.result(layout_id, round);
@@ -335,6 +337,7 @@ impl WidgetLayout<'_, '_> {
         let state = self.state_mut(layout_id);
         let raw = state.unrounded.location;
         let child_padding = state.unrounded.padding;
+        let child_size = state.unrounded.size;
         // Preserve rounded sizes and normal alignment. Only explicit placement
         // changes should carry a fractional displacement into text painting.
         let placed = Point::new(layout.location.x, layout.location.y);
@@ -346,8 +349,12 @@ impl WidgetLayout<'_, '_> {
         });
         // Padding can move a centered child by half its change, or leave an
         // end-aligned child fixed. Use the displacement resolved by Taffy.
-        let axis = |pos: f32, rest: f32, delta: f32, inset_changed: bool| {
-            if (flow == Flow::Positioned || inset_changed) && delta != 0. {
+        // A positioned child flush with either edge must share Taffy's rounded
+        // edge. The initial snap error belongs to the glyph anchor, not the track.
+        let axis = |pos: f32, rest: f32, delta: f32, inset_changed: bool, flush: bool| {
+            if flow == Flow::Positioned && flush {
+                (pos, pos)
+            } else if (flow == Flow::Positioned || inset_changed) && delta != 0. {
                 (rest + delta, rest)
             } else {
                 (pos, pos)
@@ -358,12 +365,14 @@ impl WidgetLayout<'_, '_> {
             anchor.placed.x,
             raw.x - anchor.raw.x,
             padding.left != anchor.padding.left || padding.right != anchor.padding.right,
+            raw.x == 0. || raw.x + child_size.width == parent_size.width,
         );
         let (y, rest_y) = axis(
             placed.y,
             anchor.placed.y,
             raw.y - anchor.raw.y,
             padding.top != anchor.padding.top || padding.bottom != anchor.padding.bottom,
+            raw.y == 0. || raw.y + child_size.height == parent_size.height,
         );
         let origin = Point::new(x, y);
         if flow != Flow::Hidden && self.container(id) {
@@ -371,7 +380,13 @@ impl WidgetLayout<'_, '_> {
             let count = self.child_count(layout_id);
             for index in 0..count {
                 let child = widget_id(self.get_child_id(layout_id, index));
-                self.place(child, round, &mut child_baselines, child_padding);
+                self.place(
+                    child,
+                    round,
+                    &mut child_baselines,
+                    child_padding,
+                    child_size,
+                );
             }
             self.state_mut(layout_id).applied_baselines = Some(child_baselines);
             let pod = self.cx.tree.pod_mut(id);
