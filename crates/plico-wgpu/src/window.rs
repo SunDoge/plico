@@ -84,6 +84,14 @@ impl ResizePacing {
         restore
     }
 
+    fn present_mode(self, normal: wgpu::PresentMode, frame_lead: bool) -> wgpu::PresentMode {
+        if frame_lead || self.use_fifo() {
+            wgpu::PresentMode::Fifo
+        } else {
+            normal
+        }
+    }
+
     fn use_fifo(self) -> bool {
         matches!(self, Self::Burst | Self::Settling)
     }
@@ -219,6 +227,10 @@ pub struct WgpuWindow {
     wayland_clock: bool,
     #[cfg(all(target_os = "linux", feature = "window"))]
     resize_pacing: ResizePacing,
+    #[cfg(all(target_os = "linux", feature = "window"))]
+    wayland_default_mode: wgpu::PresentMode,
+    #[cfg(all(target_os = "linux", feature = "window"))]
+    frame_lead: bool,
     configured_size: [u32; 2],
     damage_enabled: bool,
     present_skipped: bool,
@@ -366,6 +378,10 @@ impl WgpuWindow {
             #[cfg(not(target_arch = "wasm32"))]
             surface_wake: None,
             window,
+            #[cfg(all(target_os = "linux", feature = "window"))]
+            wayland_default_mode: config.present_mode,
+            #[cfg(all(target_os = "linux", feature = "window"))]
+            frame_lead: false,
             configured_size: [config.width, config.height],
             config,
             #[cfg(all(target_os = "linux", feature = "window"))]
@@ -518,6 +534,7 @@ impl WgpuWindow {
         #[cfg(all(target_os = "linux", feature = "window"))]
         {
             self.resize_pacing = ResizePacing::default();
+            self.wayland_default_mode = config.present_mode;
         }
         self.renderer = renderer;
         self.device = device;
@@ -710,7 +727,9 @@ impl WgpuWindow {
         self.config.height = height;
     }
     fn surface_needs_fit(&self) -> bool {
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(all(target_os = "linux", feature = "window"))]
+        let restore = self.config.present_mode != self.desired_present_mode();
+        #[cfg(not(any(target_os = "macos", all(target_os = "linux", feature = "window"))))]
         let restore = false;
         #[cfg(target_os = "macos")]
         let restore = self.idle_resources.trimmed;
@@ -737,15 +756,23 @@ impl WgpuWindow {
         self.composition.as_ref().map(Composition::underlay)
     }
 
+    /// Keep the pending buffer when the host can render one frame ahead.
+    /// Apply on the next draw so that any outstanding acquire is drained first.
+    #[cfg(all(target_os = "linux", feature = "window"))]
+    pub fn set_wayland_frame_lead(&mut self, enabled: bool) {
+        self.frame_lead = self.wayland_clock && enabled;
+    }
+
+    #[cfg(all(target_os = "linux", feature = "window"))]
+    fn desired_present_mode(&self) -> wgpu::PresentMode {
+        self.resize_pacing
+            .present_mode(self.wayland_default_mode, self.frame_lead)
+    }
+
     fn configure_window_surface(&mut self) -> Result<()> {
         #[cfg(all(target_os = "linux", feature = "window"))]
-        if self.wayland_clock && self.renderer.adapter_info().backend == wgpu::Backend::Vulkan {
-            self.config.present_mode = if self.resize_pacing.use_fifo() {
-                wgpu::PresentMode::Fifo
-            } else {
-                let caps = self.renderer.surface_capabilities(&self.surface);
-                paced_surface_present_mode(true, wgpu::Backend::Vulkan, &caps.present_modes)
-            };
+        {
+            self.config.present_mode = self.desired_present_mode();
         }
         #[cfg(all(target_os = "linux", feature = "window"))]
         if let Some(old) = self.swap.take() {
@@ -765,7 +792,8 @@ impl WgpuWindow {
     fn fit_surface(&mut self) -> Result<bool> {
         let resized = self.surface_needs_fit();
         #[cfg(all(target_os = "linux", feature = "window"))]
-        let restore = self.wayland_clock
+        let restore = !self.frame_lead
+            && self.wayland_clock
             && self.surface_acquire.is_none()
             && (self.config.present_mode == wgpu::PresentMode::Mailbox
                 || self.resize_pacing.use_fifo())
@@ -1513,7 +1541,20 @@ mod native_tests;
 #[cfg(test)]
 mod tests {
     #[test]
-    fn fifo_is_limited_to_resize_bursts_and_restores_once() {
+    fn frame_lead_keeps_pending_buffers_and_restores_supported_mode() {
+        use wgpu::PresentMode::{Fifo, Mailbox};
+        let stable = super::ResizePacing::Stable;
+        assert_eq!(stable.present_mode(Mailbox, true), Fifo);
+        assert_eq!(stable.present_mode(Mailbox, false), Mailbox);
+        assert_eq!(stable.present_mode(Fifo, false), Fifo);
+        assert_eq!(
+            super::ResizePacing::Burst.present_mode(Mailbox, false),
+            Fifo
+        );
+    }
+
+    #[test]
+    fn resize_bursts_restore_once() {
         let mut pacing = super::ResizePacing::default();
         for (resize, fifo, restore) in [
             (true, false, false),

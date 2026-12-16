@@ -116,6 +116,52 @@ pub(super) enum FrameWake {
     Deadline(Instant),
 }
 
+/// One extra animation frame while waiting for a slow Wayland callback.
+/// Without it a frame just over one refresh takes two full refreshes:
+/// the CPU cannot start work until the previous GPU buffer is displayed.
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+pub(super) struct WaylandLead(Option<Instant>);
+
+#[cfg(target_os = "linux")]
+impl WaylandLead {
+    pub(super) fn enabled(hz: f64) -> bool {
+        hz > 90. && hz.is_finite()
+    }
+
+    pub(super) fn arm(&mut self, start: Instant, submitted: Instant, hz: f64) {
+        // Leave ordinary refresh rates and CPU-bound frames on the compositor
+        // clock. Give an on-time callback a small scheduling margin before
+        // starting another frame (1.25 ms at 120 Hz).
+        self.0 = None;
+        if !Self::enabled(hz) {
+            return;
+        }
+        let period = Duration::from_secs_f64(1. / hz);
+        if submitted < start + period {
+            self.0 = Some(start + period.mul_f64(1.15));
+        }
+    }
+
+    pub(super) fn cancel(&mut self) {
+        self.0 = None;
+    }
+
+    pub(super) fn poll(&mut self, now: Instant, continuous: bool) -> FrameWake {
+        if !continuous {
+            self.cancel();
+        }
+        match self.0 {
+            None => FrameWake::Idle,
+            Some(deadline) if now < deadline => FrameWake::Deadline(deadline),
+            Some(_) => {
+                self.cancel();
+                FrameWake::Redraw
+            }
+        }
+    }
+}
+
 pub(super) struct WindowWake {
     pub(super) frame: FrameWake,
     pub(super) maintenance: Option<Instant>,

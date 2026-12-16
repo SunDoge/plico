@@ -2,6 +2,11 @@ use super::*;
 
 impl App {
     pub(super) fn redraw(&mut self) {
+        #[cfg(target_os = "linux")]
+        let frame_start = {
+            self.wayland_lead.cancel();
+            Instant::now()
+        };
         let mut frame_measurement = crate::telemetry::span("frame", "redraw.cpu");
         #[cfg(feature = "profiling")]
         let frame_span = tracing::trace_span!(
@@ -213,6 +218,13 @@ impl App {
             present_skipped.then(|| Instant::now() + refresh_interval());
         #[cfg(target_os = "linux")]
         if shell.renderer.uses_wayland_clock() {
+            if presented
+                && !present_skipped
+                && !resized
+                && let Some(hz) = *refresh_rate
+            {
+                self.wayland_lead.arm(frame_start, Instant::now(), hz);
+            }
             // Input can arrive anywhere within a refresh. In the absence of a
             // presentation timestamp, estimate the mean wait to the next scan.
             // Do not extrapolate past half a 60 Hz frame on slow outputs.
@@ -221,6 +233,12 @@ impl App {
                     std::time::Duration::from_secs_f64(0.5 / hz.max(60.))
                 }),
             );
+            #[cfg(feature = "wgpu")]
+            if let Some(hz) = *refresh_rate {
+                shell
+                    .renderer
+                    .set_wayland_frame_lead(event_translate::WaylandLead::enabled(hz));
+            }
         }
         #[cfg(feature = "profiling")]
         frame_span.record("node_count", node_count as u64);

@@ -299,15 +299,26 @@ impl App {
     fn service_frame_deadline(&mut self, now: Instant) -> WindowWake {
         let mut wake = self.next_frame_wake(now);
         if wake.frame != FrameWake::Redraw {
+            #[cfg(target_os = "linux")]
+            self.wayland_lead.cancel();
             return wake;
         }
-        // On Wayland, pre_present_notify arms a compositor callback. Winit
-        // coalesces requests until it arrives. Drawing here as well would
-        // race that callback and start a second, unsynchronised frame loop.
+        // Keep the normal compositor callback armed. Winit coalesces
+        // requests while that callback is outstanding.
         if let Some(shell) = &self.state {
             shell.window().request_redraw();
         }
         wake.frame = FrameWake::Idle;
+        #[cfg(target_os = "linux")]
+        {
+            wake.frame = self.wayland_lead.poll(now, self.source.has_anim());
+            if wake.frame == FrameWake::Redraw {
+                self.redraw();
+                // A speculative presentation must never schedule another.
+                self.wayland_lead.cancel();
+                return self.next_frame_wake(Instant::now());
+            }
+        }
         wake
     }
 

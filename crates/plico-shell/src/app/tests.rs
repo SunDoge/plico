@@ -669,6 +669,46 @@ fn focus_loss_cancels_pressed_pointers_and_resets_physical_modifiers() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn wayland_lead_is_one_shot_and_replaced_by_the_next_callback() {
+    use std::time::Duration;
+    let mut lead = event_translate::WaylandLead::default();
+    let start = Instant::now();
+    let step = Duration::from_secs_f64(1. / 120.);
+    lead.arm(start, start + step / 3, 120.);
+    let FrameWake::Deadline(first) = lead.poll(start + step, true) else {
+        panic!("an on-time callback must get first chance to draw");
+    };
+    let next = start + step;
+    lead.cancel();
+    lead.arm(next, next + step / 3, 120.);
+    let FrameWake::Deadline(second) = lead.poll(first, true) else {
+        panic!("previous deadline must not fire after a newer presentation");
+    };
+    assert_eq!(second - first, step);
+    assert_eq!(lead.poll(second, true), FrameWake::Redraw);
+    assert_eq!(lead.poll(second + step, true), FrameWake::Idle);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wayland_lead_stops_on_idle_slow_frames_and_ordinary_refresh() {
+    let mut lead = event_translate::WaylandLead::default();
+    let start = Instant::now();
+    let later = start + std::time::Duration::from_millis(20);
+    lead.arm(start, start, 120.);
+    assert_eq!(lead.poll(later, false), FrameWake::Idle);
+    assert_eq!(lead.poll(later, true), FrameWake::Idle);
+    lead.arm(start, later, 120.);
+    assert_eq!(lead.poll(later, true), FrameWake::Idle);
+    lead.arm(start, start, 60.);
+    assert_eq!(lead.poll(later, true), FrameWake::Idle);
+    lead.arm(start, start, 240.);
+    lead.cancel();
+    assert_eq!(lead.poll(later, true), FrameWake::Idle);
+}
+
 #[test]
 fn animation_requests_follow_redraws_without_a_second_refresh_deadline() {
     let mut now = Instant::now();

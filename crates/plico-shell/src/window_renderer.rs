@@ -33,6 +33,11 @@ impl WindowRenderer {
         Err(wgpu_required())
     }
 
+    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    pub(crate) fn set_wayland_frame_lead(&mut self, enabled: bool) {
+        self.surface.set_wayland_frame_lead(enabled);
+    }
+
     #[cfg(target_os = "linux")]
     pub(crate) fn uses_wayland_clock(&self) -> bool {
         #[cfg(feature = "wgpu")]
