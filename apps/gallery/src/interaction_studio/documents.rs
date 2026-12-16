@@ -131,8 +131,8 @@ impl Documents {
                     citation_flights(ui, source_row, answer, &highlights, age, reduced);
                 }
             });
-            column().width_full().height(79.).padding(11.).gap(5.).radius(16.).border(1., Color::Border)
-                .show(ui, |ui| {
+            column().width_full().height(79.).padding(11.).gap(5.).radius(16.)
+                .border(1., Color::Border).show(ui, |ui| {
                     let send = text_input("Message", &mut self.input)
                         .placeholder(if writing { "" } else { "Ask about Kyoto…" }).width_full().height(24.)
                         .borderless().padding_zero().background(Color::rgba(0, 0, 0, 0)).font_size(11.).show(ui)

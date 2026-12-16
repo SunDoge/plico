@@ -28,8 +28,8 @@ impl TreeView for TextFixture {
                 .placeholder("Type / paste / select: Latin, 中文, 日本語, العربية").show(ui);
             text("System fonts: Latin / Chinese / Japanese / Arabic / Hebrew.").font_size(13.).color(Color::Muted)
                 .show(ui);
-            scroll().width_full().height(0.).grow(1.).gap(8.).padding(12.).background(Color::Panel).radius(8.)
-                .show(ui, |ui| {
+            scroll().width_full().height(0.).grow(1.).gap(8.).padding(12.).background(Color::Panel)
+                .radius(8.).show(ui, |ui| {
                     for index in 0..120 {
                         column().key(index).width_full().gap(3.).padding(8.).border(1., Color::Border).radius(4.)
                             .shrink(0.).show(ui, |ui| {

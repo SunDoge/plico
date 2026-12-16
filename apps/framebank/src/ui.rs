@@ -259,8 +259,8 @@ impl Library {
     #[rustfmt::skip]
     #[component]
     fn header(&mut self, ui: &mut Ui<'_>) {
-        row().height(66.).width_full().padding_x(22.).gap(14.).align(Align::Center).shrink(0.).background(RAIL)
-            .show(ui, |ui| {
+        row().height(66.).width_full().padding_x(22.).gap(14.).align(Align::Center).shrink(0.)
+            .background(RAIL).show(ui, |ui| {
                 row().width(173.).gap(9.).align(Align::Center).show(ui, |ui| {
                     column().width(34.).height(34.).align(Align::Center).justify(Justify::Center).background(GOLD)
                         .radius(RADIUS).show(ui, |ui| {
@@ -341,8 +341,8 @@ impl Library {
         let card_width = ((width - 56. - (columns as f32 - 1.) * 15.) / columns as f32).floor();
         let mut clicked = None;
         let mut starred = None;
-        scroll().width(0.).grow(1.).height_full().padding_x(26.).padding_top(28.).padding_bottom(24.).gap(20.)
-            .show(ui, |ui| {
+        scroll().width(0.).grow(1.).height_full().padding_x(26.).padding_top(28.).padding_bottom(24.)
+            .gap(20.).show(ui, |ui| {
                 let results = self.filtered();
                 column().gap(7.).show(ui, |ui| {
                     text(if self.query.is_empty() { self.filter.label() } else { "Search results" }).weight(750)
@@ -564,8 +564,8 @@ impl Library {
     #[rustfmt::skip]
     #[component]
     fn inspector(&mut self, ui: &mut Ui<'_>, asset: &Asset, width: f32) {
-        column().width(width).height_full().shrink(0.).radius(RADIUS).background(PANEL).border(1., EDGE).clip(true)
-            .show(ui, |ui| {
+        column().width(width).height_full().shrink(0.).radius(RADIUS).background(PANEL).border(1., EDGE)
+            .clip(true).show(ui, |ui| {
                 row().height(48.).shrink(0.).padding(7.).gap(5.).width_full().show(ui, |ui| {
                     for (related, label, icon_asset) in
                         [(false, "Details", &INFO), (true, "Related", &SPARKLES)]
@@ -673,8 +673,8 @@ impl Library {
                 });
             }
             if self.importing || !self.notice.is_empty() {
-                row().height(28.).shrink(0.).width_full().padding_x(16.).align(Align::Center).background(RAIL)
-                    .show(ui, |ui| {
+                row().height(28.).shrink(0.).width_full().padding_x(16.).align(Align::Center)
+                    .background(RAIL).show(ui, |ui| {
                         let message = if self.importing { "Reading media…" } else { self.notice.as_str() };
                         text(message).font_size(12.).color(SUB).ellipsis(true).show(ui);
                     });
@@ -729,8 +729,8 @@ fn line(ui: &mut Ui<'_>) {
 #[rustfmt::skip]
 fn asset_card(ui: &mut Ui<'_>, asset: &Asset, width: f32) -> (bool, bool) {
     let mut result = (false, false);
-    column().key(asset.id).width(width).shrink(0.).radius(RADIUS).clip(true).border(1., EDGE).background(PANEL)
-        .show(ui, |ui| {
+    column().key(asset.id).width(width).shrink(0.).radius(RADIUS).clip(true).border(1., EDGE)
+        .background(PANEL).show(ui, |ui| {
             let height = ((width - 2.) * 0.625).round();
             result.0 = button_base(asset.title.as_str()).width_full().height(height).justify(Justify::Center)
                 .align(Align::Center).background(VIEWPORT).show_children(ui, |ui| {

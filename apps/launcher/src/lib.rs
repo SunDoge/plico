@@ -326,8 +326,8 @@ fn application(ui: &mut Ui<'_>, model: &mut LauncherModel) {
             text(if model.feedback.is_empty() { "应用目录为演示数据" } else { &model.feedback }).font_size(11.)
                 .color(Color::Muted).show(ui);
         });
-        row().width_full().height(40.).padding_x(22.).gap(8.).align(Align::Center).background(Color::Panel)
-            .show(ui, |ui| {
+        row().width_full().height(40.).padding_x(22.).gap(8.).align(Align::Center)
+            .background(Color::Panel).show(ui, |ui| {
                 icon(&icons::COMMAND).size(14., 14.).color(Color::Muted).show(ui);
                 text("Plico").font_size(12.).weight(650).show(ui);
                 spacer().show(ui);
@@ -372,8 +372,8 @@ fn filters(ui: &mut Ui<'_>, model: &mut LauncherModel) {
         ] {
             let active = model.category == category;
             if button_base(label).key(label).selected(active).padding_x(12.).padding_y(5.).radius(6.)
-                .background(if active { Color::Control } else { Color::Surface }).hover_background(Color::Control)
-                .show_children(ui, |ui| {
+                .background(if active { Color::Control } else { Color::Surface })
+                .hover_background(Color::Control).show_children(ui, |ui| {
                     text(label).font_size(12.).weight(600).show(ui);
                 }).clicked()
             {

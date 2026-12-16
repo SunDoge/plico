@@ -151,8 +151,8 @@ impl Showcase {
             if wall {
                 let reduced = ui.display_preferences().reduce_motion;
                 let mut playing = state.playback.is_some() && !reduced;
-                row().width_full().gap(12.).wrap(true).align(Align::Center).justify(Justify::SpaceBetween)
-                    .show(ui, |ui| {
+                row().width_full().gap(12.).wrap(true).align(Align::Center)
+                    .justify(Justify::SpaceBetween).show(ui, |ui| {
                         text(heading).font_size(if columns == 1 { 28. } else { 36. }).weight(650).show(ui);
                         checkbox(autoplay_label, &mut playing).disabled(reduced).show(ui);
                     });
@@ -172,8 +172,8 @@ impl Showcase {
             };
             scroll().width_full().height(0.).min_height(0.).grow(1.).gap(GAP).show(ui, |ui| {
                 if !wall {
-                    column().width_full().height(190.).gap(12.).align(Align::Center).justify(Justify::Center)
-                        .show(ui, |ui| {
+                    column().width_full().height(190.).gap(12.).align(Align::Center)
+                        .justify(Justify::Center).show(ui, |ui| {
                             text("Glass that bends the page.").font_size(if columns == 2 { 48. } else { 30. })
                                 .weight(650).show(ui);
                             text("Liquid Glass components for Plico").color(Color::Muted).show(ui);

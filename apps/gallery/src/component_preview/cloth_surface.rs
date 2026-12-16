@@ -11,8 +11,8 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
     let reduce_motion = ui.display_preferences().reduce_motion;
     ui.local(ClothMotion::default, |motion, ui| {
         let mut pointer = None;
-        let resp = button_base("Drag cloth").width(STAGE[0]).height(STAGE[1]).position(Position::Relative)
-            .show_children(ui, |ui| {
+        let resp = button_base("Drag cloth").width(STAGE[0]).height(STAGE[1])
+            .position(Position::Relative).show_children(ui, |ui| {
                 let surface = ClothSurface::new(STAGE, CARD, Color::Surface).radius(14.);
                 let _ = cloth_surface(ui, surface, motion, |ui| {
                     column().width(CARD[0]).height(CARD[1]).background(Color::Accent).align(Align::Center)

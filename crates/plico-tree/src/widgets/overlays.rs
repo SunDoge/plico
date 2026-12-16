@@ -111,8 +111,8 @@ fn show_toast_viewport(ui: &mut Ui<'_>, host: &mut plico::widgets::ToastHost) ->
         },
     );
     if !frames.is_empty() {
-        column().position(crate::Position::Absolute).gap(8.).padding(16.).align(Align::End).justify(crate::Justify::End)
-            .show(ui, |ui| {
+        column().position(crate::Position::Absolute).gap(8.).padding(16.).align(Align::End)
+            .justify(crate::Justify::End).show(ui, |ui| {
                 for frame in &frames {
                     let card_resp = column().key(frame.key).gap(4.).padding_y(10.).padding_x(14.).radius(10.)
                         .background(Color::Panel).border(1., Color::Border).width_full().max_width(360.)

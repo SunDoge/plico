@@ -40,8 +40,8 @@ impl TreeView for ClothGallery {
             fallback: Color::Literal(0x29282e),
             ..LiquidGlass::reflection()
         };
-        column().size_full().background(Color::Literal(BLACK)).align(Align::Center).justify(Justify::Center).gap(12.)
-            .show(ui, |ui| {
+        column().size_full().background(Color::Literal(BLACK)).align(Align::Center).justify(Justify::Center)
+            .gap(12.).show(ui, |ui| {
                 self.deck.show(ui, width, band, card_width, BLACK);
                 row().size(action_width, button_size).gap(12.).align(Align::Center).show(ui, |ui| {
                     if button_base("Customise").grow(1.).height(button_size).radius(button_size * 0.5)
@@ -53,8 +53,8 @@ impl TreeView for ClothGallery {
                         self.customize = !self.customize;
                     }
                     if button_base("Add sample photo").size(button_size, button_size).align(Align::Center)
-                        .justify(Justify::Center).radius(button_size * 0.5).disabled(!self.deck.can_add())
-                        .show_children(ui, |ui| {
+                        .justify(Justify::Center).radius(button_size * 0.5)
+                        .disabled(!self.deck.can_add()).show_children(ui, |ui| {
                             let _ = glass_surface(ui, material, button_size * 0.5, 1.);
                             text("+").font_size(25.).weight(450).color(Color::Literal(0xffffff)).show(ui);
                         }).clicked()

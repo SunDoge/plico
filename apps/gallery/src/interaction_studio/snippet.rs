@@ -89,8 +89,8 @@ impl Snippet {
                             ui.request_rebuild();
                         }
                     });
-                    column().width_full().grow(1.).min_height(0.).position(Position::Relative).clip(true)
-                        .show(ui, |ui| {
+                    column().width_full().grow(1.).min_height(0.).position(Position::Relative)
+                        .clip(true).show(ui, |ui| {
                             for (index, _) in CODE.iter().enumerate() {
                                 let active = index == selected;
                                 let layer = if phase.is_none() && !reduced {

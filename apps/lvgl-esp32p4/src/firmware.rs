@@ -40,8 +40,8 @@ impl Counter {
         column().size_full().padding(24.).gap(16.).background(Color::Surface).show(ui, |ui| {
             text("Plico / Signal lab").font_size(24.).show(ui);
             text("ANIMATION DEMO / NOT LIVE MODEM DATA").font_size(16.).show(ui);
-            column().width(432).padding(16.).gap(12.).radius(20.).background(Color::Literal(0x10283f))
-                .show(ui, |ui| {
+            column().width(432).padding(16.).gap(12.).radius(20.)
+                .background(Color::Literal(0x10283f)).show(ui, |ui| {
                     text("AIR LINK").font_size(24.).color(Color::Literal(0x7ee8d1)).show(ui);
                     row().height(136).gap(8.).align(Align::End).show(ui, |ui| {
                         for index in 0..12u32 {

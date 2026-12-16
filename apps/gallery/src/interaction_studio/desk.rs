@@ -88,8 +88,8 @@ impl Desk {
 
         interaction_card(514.).height(464.).padding(0.).gap(0.).elevation(Elevation::NONE).background(DESK)
             .position(Position::Relative).show(ui, |ui| {
-                row().width_full().height(49.).padding_x(14.).gap(9.).align(Align::Center).translate(0., -9.)
-                    .show(ui, |ui| {
+                row().width_full().height(49.).padding_x(14.).gap(9.).align(Align::Center)
+                    .translate(0., -9.).show(ui, |ui| {
                         text("Desk").font_size(12.).weight(700).color(INK).show(ui);
                         if let Some((files, folder)) = last_drop {
                             fmt!(
@@ -287,8 +287,8 @@ fn drop_stack(ui: &mut Ui<'_>, pose: StackPose) {
             });
         if pose.badge > 0.005 {
             column().absolute(79., 8.).size(20., 20.).radius(10.).align(Align::Center).justify(Justify::Center)
-                .opacity(pose.badge).border(1., Color::Literal(0xf8f7f1)).background(Color::Literal(0x292924))
-                .show(ui, |ui| {
+                .opacity(pose.badge).border(1., Color::Literal(0xf8f7f1))
+                .background(Color::Literal(0x292924)).show(ui, |ui| {
                     text(pose.count.to_string()).font_size(10.).color(WHITE).semantic_hidden().show(ui);
                 });
         }
@@ -308,8 +308,8 @@ fn paper(ui: &mut Ui<'_>, document: Option<usize>, width: f32, height: f32) {
             }
             if let Some(i) = document.filter(|&i| matches!(i, 0 | 1 | 3)) {
                 if i == 1 {
-                    column().width_full().height(43.).radius(3.).clip(true).background(Color::Literal(0x65a5ad))
-                        .show(ui, |ui| {
+                    column().width_full().height(43.).radius(3.).clip(true)
+                        .background(Color::Literal(0x65a5ad)).show(ui, |ui| {
                             #[cfg(not(target_arch = "wasm32"))]
                             let _ = shader(&plico::shader_asset!(
                         "../../assets/shaders/interaction/swatches.wgsl"

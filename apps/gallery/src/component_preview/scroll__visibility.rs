@@ -6,8 +6,8 @@ use plico_tree::prelude::*;
 pub(super) fn preview(ui: &mut Ui<'_>) {
     column().width_full().max_width(320.).gap(8.).show(ui, |ui| {
         let visible = scroll().aria_label("Scroll viewport").height(120.).background(Color::Panel).show(ui, |ui| {
-            column().width_full().height(144.).shrink(0.).align(Align::Center).justify(Justify::Center)
-                .show(ui, |ui| {
+            column().width_full().height(144.).shrink(0.).align(Align::Center)
+                .justify(Justify::Center).show(ui, |ui| {
                     text("Scroll down to reveal the card").color(Color::Muted).show(ui);
                 });
             let states = column().width_full().height(80.).shrink(0.).background(Color::Accent).radius(8.)

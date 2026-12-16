@@ -63,19 +63,19 @@ pub(crate) fn preview(ui: &mut Ui<'_>) {
                         let height = width * 0.58;
                         let alpha =
                             (1. - ((land / 0.84 - 0.7) / 0.3).clamp(0., 1.).powi(2)) as f32;
-                        column().absolute(87. - width / 2., 57. - height / 2.).size(width, height).opacity(alpha)
-                            .show(ui, |ui| {
+                        column().absolute(87. - width / 2., 57. - height / 2.).size(width, height)
+                            .opacity(alpha).show(ui, |ui| {
                                 image(&ZUZA).size(width, height).show(ui);
                             });
                     }
                 }
                 row().absolute(23., 83.).translate(x as f32, 0.).size(218., 53.).radius(13.).background(PAPER)
-                    .border(2.8, INK).padding_left(11.).gap(6.).align(Align::Center).scale(shrink).opacity(shrink)
-                    .show(ui, |ui| {
+                    .border(2.8, INK).padding_left(11.).gap(6.).align(Align::Center).scale(shrink)
+                    .opacity(shrink).show(ui, |ui| {
                         text("✓").font_size(18.).weight(800).color(PINK).show(ui);
                         text("Saved successfully!").font_size(13.).weight(750).grow(1.).color(INK).show(ui);
-                        if button_base("Dismiss toast").size(43., 44.).align(Align::Center).justify(Justify::Center)
-                            .show_children(ui, |ui| {
+                        if button_base("Dismiss toast").size(43., 44.).align(Align::Center)
+                            .justify(Justify::Center).show_children(ui, |ui| {
                                 text("×").font_size(20.).color(VIOLET).semantic_hidden().show(ui);
                             }).clicked()
                         {

@@ -209,3 +209,61 @@ fn draw(ui: &mut plico_tree::Ui<'_>) {
     assert!(format(false).status.success());
     assert_eq!(fs::read_to_string(&path).unwrap(), formatted);
 }
+
+#[test]
+#[cfg(unix)]
+fn batch_resolves_the_proxy_once_and_preserves_overrides() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let dir = fixture();
+    let root = dir.path();
+    let tools = root.join("tools");
+    fs::create_dir(&tools).unwrap();
+    for name in ["rustup", "direct", "custom"] {
+        let path = tools.join(name);
+        fs::write(
+            &path,
+            r#"#!/bin/sh
+case "$1" in
+    which) echo probe >> "$LOG"; echo "$TOOLS/direct" ;;
+    --version) echo same ;;
+    *) echo "${0##*/}" >> "$LOG"; cat ;;
+esac
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    symlink("rustup", tools.join("rustfmt")).unwrap();
+    let nested = root.join("src/nested");
+    fs::create_dir(&nested).unwrap();
+    fs::write(nested.join("rust-toolchain.toml"), "").unwrap();
+    fs::write(nested.join("sub.rs"), "fn sub() {}\n").unwrap();
+    for name in ["lib", "a", "b", "c"] {
+        fs::write(root.join(format!("src/{name}.rs")), "fn f() {}\n").unwrap();
+    }
+    let log = root.join("calls");
+    let path = std::env::join_paths(
+        std::iter::once(tools.clone())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let mut cmd = command(&dir);
+    cmd.env_remove("RUSTFMT")
+        .env("PATH", path)
+        .env("TOOLS", &tools)
+        .env("LOG", &log)
+        .arg("--check");
+    assert!(cmd.status().unwrap().success());
+    let calls = fs::read_to_string(&log).unwrap();
+    assert_eq!(calls.lines().filter(|&s| s == "probe").count(), 1);
+    assert_eq!(calls.lines().filter(|&s| s == "direct").count(), 4);
+    assert_eq!(calls.lines().filter(|&s| s == "rustfmt").count(), 1);
+    fs::write(&log, "").unwrap();
+    assert!(
+        cmd.env("RUSTFMT", tools.join("custom"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(fs::read_to_string(log).unwrap(), "custom\n".repeat(5));
+}

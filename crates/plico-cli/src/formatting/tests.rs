@@ -871,3 +871,41 @@ fn draw(ui: &mut Ui<'_>, size: &mut f32) {
     assert_eq!(formatter.format(&output).unwrap(), output);
     assert_eq!(formatter.rustfmt(&output).unwrap(), output);
 }
+
+#[test]
+fn keep_last_setter_with_children_without_splitting_nested_arguments() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pair.rs");
+    let source = br#"#[rustfmt::skip]
+#[component]
+fn card(ui: &mut Ui<'_>) {
+    column().position(Position::Relative).width_full().height(260.).clip(true).radius(18.).background(Color::Panel).show(ui, |ui| {
+        button("Go").width_full().height(42.).padding(8.).align(Align::Center).justify(Justify::Center).disabled(!deck.can_add()).show_children(ui, |ui| {
+            text("Title").show(ui);
+        });
+    });
+    column().position(Position::Relative).width_full().height(260.).clip(true).radius(18.).background(Color::Panel)
+        // Keep the boundary.
+        .show(ui, |ui| {
+            text("Comment").show(ui);
+        });
+}
+"#;
+    let mut formatter = Formatter::new(&path, "2024", 120).unwrap();
+    let output = formatter.format(source).unwrap();
+    let text = String::from_utf8_lossy(&output);
+    assert!(
+        text.contains("\n        .background(Color::Panel).show(ui, |ui| {"),
+        "{text}"
+    );
+    assert!(
+        text.contains(".disabled(!deck.can_add()).show_children(ui, |ui| {"),
+        "{text}"
+    );
+    assert!(
+        text.contains(".background(Color::Panel)\n        // Keep the boundary.\n        .show("),
+        "{text}"
+    );
+    assert_eq!(formatter.format(&output).unwrap(), output);
+    assert_eq!(formatter.rustfmt(&output).unwrap(), output);
+}

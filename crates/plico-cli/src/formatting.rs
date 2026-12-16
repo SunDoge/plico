@@ -12,6 +12,7 @@ use tree_sitter::{Node, Parser, Tree};
 
 mod operator_children;
 mod owned_builders;
+mod toolchain;
 
 const SKIP: &[u8] = b"#[rustfmt::skip]";
 const MARKER: &[u8] = b"#[doc = \"__plico_component_format_skip__\"]";
@@ -30,6 +31,7 @@ pub struct Options {
     pub paths: Vec<PathBuf>,
 }
 struct Formatter<'p> {
+    program: std::ffi::OsString,
     parser: Parser,
     path: &'p Path,
     edition: &'p str,
@@ -127,6 +129,7 @@ impl<'p> Formatter<'p> {
             .set_language(&tree_sitter_rust::LANGUAGE.into())
             .map_err(|e| failure(path, e.to_string()))?;
         Ok(Self {
+            program: std::env::var_os("RUSTFMT").unwrap_or_else(|| "rustfmt".into()),
             parser,
             path,
             edition,
@@ -155,8 +158,7 @@ impl<'p> Formatter<'p> {
         Ok(tree)
     }
     fn rustfmt(&self, source: &[u8]) -> Result<Vec<u8>> {
-        let program = std::env::var_os("RUSTFMT").unwrap_or_else(|| "rustfmt".into());
-        let mut child = Command::new(program)
+        let mut child = Command::new(&self.program)
             .args([
                 "--edition",
                 self.edition,
@@ -628,11 +630,22 @@ impl<'p> Formatter<'p> {
             {
                 end += 1;
             }
-            gaps.push((value.end_byte(), field.start_byte(), end, indentation));
+            let next_header = if owned {
+                owned_builders::following_header(segment, &source)
+            } else {
+                None
+            };
+            gaps.push((
+                value.end_byte(),
+                field.start_byte(),
+                end,
+                indentation,
+                next_header,
+            ));
         }
-        gaps.sort_by_key(|(start, _, _, _)| *start);
+        gaps.sort_by_key(|gap| gap.0);
         let mut shift = 0isize;
-        for (start, end, segment_end, indentation) in gaps {
+        for (start, end, segment_end, indentation, next_header) in gaps {
             let (start, end, segment_end) = (
                 start.checked_add_signed(shift).unwrap(),
                 end.checked_add_signed(shift).unwrap(),
@@ -644,7 +657,14 @@ impl<'p> Formatter<'p> {
                 .next()
                 .unwrap();
             let length = columns(left) + 1 + columns(right.trim_ascii_end());
-            let replacement = if length <= self.width {
+            // Prefer a final setter + children header over an isolated .show().
+            // Only move the setter when the pair fits on one continuation line.
+            let pair = next_header.is_some_and(|header| {
+                length + header > self.width
+                    && columns(&indentation) + 1 + columns(right) + header <= self.width
+                    && !source[end..segment_end].contains(&b'\n')
+            });
+            let replacement = if length <= self.width && !pair {
                 b".".to_vec()
             } else {
                 [b"\n".as_slice(), &indentation, b"."].concat()
@@ -868,6 +888,7 @@ pub fn run(directory: &Path, manifest: &Path, options: Options) -> Result<u8> {
             )
         })
         .collect();
+    let toolchain = toolchain::Rustfmt::resolve(metadata.workspace_root.as_std_path(), files.len());
     let format_chunk = |paths: &[PathBuf]| -> Result<Vec<_>> {
         let mut changes = Vec::new();
         for path in paths {
@@ -880,7 +901,11 @@ pub fn run(directory: &Path, manifest: &Path, options: Options) -> Result<u8> {
             let formatted = if path.extension().is_some_and(|ext| ext == "wgsl") {
                 format_wgsl(path, &original, options.width)?
             } else {
-                Formatter::new(path, edition, options.width)?.format(&original)?
+                let mut formatter = Formatter::new(path, edition, options.width)?;
+                if let Some(direct) = toolchain.direct_for(path) {
+                    formatter.program = direct.into();
+                }
+                formatter.format(&original)?
             };
             if original != formatted {
                 changes.push((path.clone(), original, formatted));

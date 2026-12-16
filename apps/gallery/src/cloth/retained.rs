@@ -31,8 +31,8 @@ impl RetainedCloth {
             let width = height * aspect;
             let surface = ClothSurface::new(STAGE, CARD, stage).radius(21.);
             let _ = cloth_surface(ui, surface, &self.motion, |ui| {
-                column().absolute((CARD[0] - width) * 0.5, (CARD[1] - height) * 0.5).size(width, height)
-                    .show(ui, |ui| {
+                column().absolute((CARD[0] - width) * 0.5, (CARD[1] - height) * 0.5)
+                    .size(width, height).show(ui, |ui| {
                         image(photo).size(width, height).show(ui);
                     });
             });

@@ -80,16 +80,16 @@ impl Board {
         column().width_full().max_width(if presentation { ui.viewport_width() } else { 574. })
             .height(if presentation { ui.viewport_size()[1] * 0.73 + 1. } else { 382. })
             .radius(if presentation { 0. } else { 12. }).clip(true).background(DARK).show(ui, |ui| {
-                row().width_full().height(34.).padding_x(5.).align(Align::Center).background(Color::Literal(0x16171b))
-                    .show(ui, |ui| {
+                row().width_full().height(34.).padding_x(5.).align(Align::Center)
+                    .background(Color::Literal(0x16171b)).show(ui, |ui| {
                         tab_chip("Q4 mood", "◈  Q4 mood", 103., false, 0x282a30).show(ui);
                         spacer().width(5.).show(ui);
                         tab_chip("Japan trip", "▱  Japan trip   4", 113., true, 0x244da1).show(ui);
                         for (i, (name, icon, tint)) in SITES.into_iter().enumerate() {
                             let bit = 1 << i;
                             if morph > 0. && moving_group.trailing_zeros() as usize == i {
-                                column().width(93. * morph).height(23.).padding_left(5. * morph).clip(true)
-                                    .show(ui, |ui| {
+                                column().width(93. * morph).height(23.).padding_left(5. * morph)
+                                    .clip(true).show(ui, |ui| {
                                         let clicked = tab_chip(
                                             "Ungroup tabs",
                                             "⌄  Q4 launch",

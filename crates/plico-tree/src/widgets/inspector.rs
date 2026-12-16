@@ -141,8 +141,8 @@ fn dock<R>(
                 state.selected = Some(target);
             }
             highlight(ui, root, pick.hovered.or(state.selected));
-            column().shrink(0.).width(width).min_width(0.).padding(8.).gap(6.).background(Color::Panel)
-                .show(ui, |ui| {
+            column().shrink(0.).width(width).min_width(0.).padding(8.).gap(6.)
+                .background(Color::Panel).show(ui, |ui| {
                     row().gap(6.).align(Align::Center).show(ui, |ui| {
                         if toggle_button("Pick element", &mut pick.active).show(ui) {
                             state.tab = 0;

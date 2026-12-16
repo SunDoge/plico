@@ -167,8 +167,8 @@ impl TreeView for Monitor {
                     if sidebar_visible {
                         component_view(|ui| self.sidebar(ui, glass, sidebar_width)).show(ui);
                     }
-                    column().width(0.).grow(1.).height_full().padding_top(12.).padding_bottom(8.).gap(12.)
-                        .show(ui, |ui| {
+                    column().width(0.).grow(1.).height_full().padding_top(12.).padding_bottom(8.)
+                        .gap(12.).show(ui, |ui| {
                             component_view(|ui| {
                                 self.toolbar(ui, glass, sidebar_available, sidebar_visible)
                             }).show(ui);
@@ -294,8 +294,8 @@ impl Monitor {
             fallback: TOOLBAR_FACE,
             ..glass
         };
-        row().width_full().height(49.).shrink(0.).gap(8.).align(Align::Center).justify(Justify::SpaceBetween)
-            .show(ui, |ui| {
+        row().width_full().height(49.).shrink(0.).gap(8.).align(Align::Center)
+            .justify(Justify::SpaceBetween).show(ui, |ui| {
                 if !sidebar_available {
                     if button(telemetry::HOSTS[self.host].name).icon(&icons::SERVER).icon_size(14.).material(glass)
                         .height(TOOLBAR_HEIGHT).padding_x(12.).font_size(12.).weight(600).radius(TOOLBAR_HEIGHT / 2.)
@@ -304,8 +304,8 @@ impl Monitor {
                         self.host ^= 1;
                     }
                 } else {
-                    row().gap(7.).align(Align::Center).padding_left(if sidebar_visible { 0. } else { 34. })
-                        .show(ui, |ui| {
+                    row().gap(7.).align(Align::Center)
+                        .padding_left(if sidebar_visible { 0. } else { 34. }).show(ui, |ui| {
                             svg(&icons::MONITOR).size(15., 15.).color(Color::Muted).show(ui);
                             text("Sessions").font_size(12.).color(Color::Muted).show(ui);
                             text("/").font_size(12.).color(Color::Muted).show(ui);
@@ -480,8 +480,8 @@ fn machine(ui: &mut Ui<'_>, host: &Host, paused: bool, compact: bool) {
     column().width_full().padding_x(2.).gap(12.).shrink(0.).show(ui, |ui| {
         row().width_full().align(Align::Center).justify(Justify::SpaceBetween).show(ui, |ui| {
             text(host.name).font_size(28.).weight(740).show(ui);
-            row().gap(6.).align(Align::Center).padding_x(10.).height(26.).radius(13.).background(Color::Control)
-                .show(ui, |ui| {
+            row().gap(6.).align(Align::Center).padding_x(10.).height(26.).radius(13.)
+                .background(Color::Control).show(ui, |ui| {
                     box_().width(6.).height(6.).radius(3.)
                         .background(if paused { Color::Muted } else { ACCENT }).show(ui);
                     text(if paused { "Demo paused" } else { "Demo data" }).font_size(11.).weight(600).show(ui);

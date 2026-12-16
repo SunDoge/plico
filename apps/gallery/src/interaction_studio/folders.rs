@@ -66,8 +66,8 @@ impl Folders {
         let mut next_route = None;
         let animation = Animation::tween(Duration::from_millis(220), Easing::EaseInOut);
         interaction_card(496.).height(311.).padding(22.).show(ui, |ui| {
-            column().size_full().position(Position::Relative).gap(10.).justify(Justify::SpaceBetween)
-                .show(ui, |ui| {
+            column().size_full().position(Position::Relative).gap(10.)
+                .justify(Justify::SpaceBetween).show(ui, |ui| {
                     if playback.is_some() {
                         spacer().height(28.).show(ui);
                     } else {
@@ -160,8 +160,8 @@ impl Folders {
                                     0.
                                 }).align(Align::Center).gap(gap).show(ui, |ui| {
                                     column().size(tile, tile).radius(radius).align(Align::Center)
-                                        .justify(Justify::Center).background(Color::Literal(tint))
-                                        .show(ui, |ui| {
+                                        .justify(Justify::Center)
+                                        .background(Color::Literal(tint)).show(ui, |ui| {
                                             if matches!(
                                         page,
                                         Route::Holiday | Route::Parent(0)

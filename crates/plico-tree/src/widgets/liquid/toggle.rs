@@ -147,8 +147,8 @@ pub fn glass_checkbox_circle(ui: &mut Ui<'_>, label: &str, checked: &mut bool) {
 #[rustfmt::skip]
 fn checkbox(ui: &mut Ui<'_>, label: &str, checked: &mut bool, radius: f32) {
     const SIZE: f32 = 22.;
-    let response = checkbox_base(label, *checked).height(SIZE).gap(12.).align(Align::Center).track_press()
-        .show_children(ui, |ui| {
+    let response = checkbox_base(label, *checked).height(SIZE).gap(12.).align(Align::Center)
+        .track_press().show_children(ui, |ui| {
             let pressed = ui.current_pressed()
                 && ui.tree.rect_of(ui.parent).zip(ui.pointer_position()).is_some_and(|(rect, pointer)| {
                     (0. ..=f64::from(SIZE)).contains(&(pointer.x - rect.x0))

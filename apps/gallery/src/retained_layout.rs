@@ -66,8 +66,8 @@ fn grid_card(ui: &mut Ui<'_>, l: &dyn Localizer, expanded: bool) {
                     text(l.text("collections", "Collections")).font_size(12.).show(ui);
                     text_fmt(format_args!("{nav:.0} px")).font_size(11.).color(Color::Muted).show(ui);
                 });
-                column().grid_cell(2, 2).padding_x(16.).padding_y(12.).gap(10.).radius(8.).background(Color::Surface)
-                    .show(ui, |ui| {
+                column().grid_cell(2, 2).padding_x(16.).padding_y(12.).gap(10.).radius(8.)
+                    .background(Color::Surface).show(ui, |ui| {
                         text(l.text("the-remaining-space", "The remaining space")).font_size(17.).weight(650).show(ui);
                         text(l.text(
                             "one-fractional-track-absorbs-changes-in-the-sidebar-and-window-width",
@@ -77,8 +77,8 @@ fn grid_card(ui: &mut Ui<'_>, l: &dyn Localizer, expanded: bool) {
                         grid().grid_columns([fr(1.), fr(2.), fr(1.)]).column_gap(6.).height(32.).show(ui, |ui| {
                             for (index, label) in ["1fr", "2fr", "1fr"].into_iter().enumerate()
                             {
-                                column().key(index).radius(5.).padding(6.).background(Color::Selection)
-                                    .show(ui, |ui| {
+                                column().key(index).radius(5.).padding(6.)
+                                    .background(Color::Selection).show(ui, |ui| {
                                         text(label).font_size(11.).color(Color::Accent).show(ui);
                                     });
                             }
@@ -101,8 +101,8 @@ fn flex_card(ui: &mut Ui<'_>, l: &dyn Localizer, expanded: bool) {
         let basis = ui.animate_to(if expanded { 180. } else { 100. }, Animation::SMOOTH);
         row().width_full().height(84.).padding_x(16.).padding_y(10.).gap(10.).align(Align::Start).radius(9.)
             .background(Color::Control).show(ui, |ui| {
-                column().flex_basis(basis).height(40.).padding(10.).radius(7.).background(Color::Selection)
-                    .show(ui, |ui| {
+                column().flex_basis(basis).height(40.).padding(10.).radius(7.)
+                    .background(Color::Selection).show(ui, |ui| {
                         text("flex-basis").font_size(12.).color(Color::Accent).show(ui);
                     });
                 spacer().show(ui);

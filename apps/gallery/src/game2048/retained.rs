@@ -127,8 +127,8 @@ fn score(ui: &mut Ui<'_>, label: &str, value: u64, scale: f32, gained: u64, elap
         text(label).font_size(10.).weight(700).color(LIGHT).show(ui);
         text_fmt(format_args!("{value}")).font_size(22.).weight(750).color(LIGHT).show(ui);
         if gained > 0 && elapsed < 0.6 {
-            column().absolute(0., 18.).translate(0., -elapsed / 0.6 * 50.).width(82. * scale).align(Align::Center)
-                .show(ui, |ui| {
+            column().absolute(0., 18.).translate(0., -elapsed / 0.6 * 50.).width(82. * scale)
+                .align(Align::Center).show(ui, |ui| {
                     text_fmt(format_args!("+{gained}")).font_size(22.).weight(750).color(INK)
                         .opacity((1. - elapsed / 0.6).max(0.)).show(ui);
                 });

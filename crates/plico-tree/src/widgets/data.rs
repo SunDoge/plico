@@ -125,8 +125,8 @@ pub fn settings_section<R>(
     body: impl FnOnce(&mut Ui<'_>) -> R,
 ) -> R {
     ui.scope(|ui| {
-        column().width_full().padding(16.).gap(12.).radius(10.).background(Color::Panel).border(1., Color::Border)
-            .show(ui, |ui| {
+        column().width_full().padding(16.).gap(12.).radius(10.).background(Color::Panel)
+            .border(1., Color::Border).show(ui, |ui| {
                 column().gap(3.).show(ui, |ui| {
                     text(title).font_size(15.).weight(650).show(ui);
                     if let Some(desc) = description {
@@ -201,8 +201,8 @@ pub fn outline_row(
         let label = cells.first().copied().unwrap_or("");
         let tracks = columns.iter().map(|c| Track::Fr(c.weight));
         let clicked = button_base(label).selected(selected).width_full().padding(0.)
-            .background(if selected { Color::Selection } else { Color::Panel }).hover_background(Color::ControlHover)
-            .show_children(ui, |ui| {
+            .background(if selected { Color::Selection } else { Color::Panel })
+            .hover_background(Color::ControlHover).show_children(ui, |ui| {
                 grid().width_full().grid_columns(tracks).gap(12.).padding_x(12.).padding_y(7.).show(ui, |ui| {
                     for (i, &cell) in cells.iter().enumerate() {
                         if i == 0 {

@@ -45,8 +45,8 @@ impl Plan {
         };
         let mut month = pose.month;
         let mut paused = pose.paused;
-        interaction_card(424.).height(470. - 65. * pose.collapse).padding(0.).clip(true).position(Position::Relative)
-            .show(ui, |ui| {
+        interaction_card(424.).height(470. - 65. * pose.collapse).padding(0.).clip(true)
+            .position(Position::Relative).show(ui, |ui| {
                 row().absolute(0., 24.).width_full().padding_x(24.).align(Align::Start).show(ui, |ui| {
                     column().grow(1.).gap(4.).show(ui, |ui| {
                         heading("Pro plan").show(ui);
@@ -193,8 +193,8 @@ fn calendar(ui: &mut Ui<'_>, position: f32) {
                 let active = (highlight - i as f32).abs() < 0.5;
                 let past = i as f32 + 0.55 < highlight;
                 column().key(i).width(0.).grow(1.).height_full().radius(8.).gap(4.).background(Color::Surface)
-                    .opacity(if past { 0.45 } else { 1. }).justify(Justify::Center).align(Align::Center)
-                    .show(ui, |ui| {
+                    .opacity(if past { 0.45 } else { 1. }).justify(Justify::Center)
+                    .align(Align::Center).show(ui, |ui| {
                         text(month).font_size(13.).color(if active { GREEN } else { Color::Foreground }).show(ui);
                         text("$12").font_size(11.).color(if active { GREEN } else { Color::Muted }).show(ui);
                     });
@@ -225,14 +225,14 @@ fn status(ui: &mut Ui<'_>, pose: Pose) {
     column().width(92. + 86. * alpha).height(29.).radius(14.).position(Position::Relative)
         .background(mix(0xe1f2e9, 0xf0f0ed, alpha)).show(ui, |ui| {
             if alpha < 1. {
-                row().absolute(0., 0.).size_full().justify(Justify::Center).align(Align::Center).opacity(1. - alpha)
-                    .show(ui, |ui| {
+                row().absolute(0., 0.).size_full().justify(Justify::Center).align(Align::Center)
+                    .opacity(1. - alpha).show(ui, |ui| {
                         badge_text(ui, "● Active", GREEN, pose.paused);
                     });
             }
             if pose.paused || alpha > 0.005 {
-                row().absolute(0., 0.).size_full().gap(4.).justify(Justify::Center).align(Align::Center).opacity(alpha)
-                    .show(ui, |ui| {
+                row().absolute(0., 0.).size_full().gap(4.).justify(Justify::Center).align(Align::Center)
+                    .opacity(alpha).show(ui, |ui| {
                         svg(&crate::icons::PAUSE).size(11., 11.).color(Color::Muted).show(ui);
                         badge_text(ui, "Paused", Color::Muted, !pose.paused);
                         badge_text(ui, until, Color::Muted, !pose.paused);
@@ -265,15 +265,15 @@ fn footer(ui: &mut Ui<'_>, pose: Pose) -> bool {
     button_base(semantic_label).grow(1.).width(0.).min_width(0.).height(54.).radius(9.).clip(true)
         .background(mix(0x1c1d1b, 0xf8f8f6, collapse)).position(Position::Relative).show_children(ui, |ui| {
             if collapse < 0.995 {
-                row().absolute(0., 0.).size_full().justify(Justify::Center).align(Align::Center).opacity(1. - collapse)
-                    .show(ui, |ui| {
+                row().absolute(0., 0.).size_full().justify(Justify::Center).align(Align::Center)
+                    .opacity(1. - collapse).show(ui, |ui| {
                         numeric_text(&label, pose.month < pose.previous).at_progress(&old, pose.change)
                             .color(Color::Literal(0xffffff)).font_size(14.).travel(0.25).show(ui);
                     });
             }
             if collapse > 0.005 {
-                row().absolute(0., 0.).size_full().justify(Justify::Center).align(Align::Center).opacity(collapse)
-                    .show(ui, |ui| {
+                row().absolute(0., 0.).size_full().justify(Justify::Center).align(Align::Center)
+                    .opacity(collapse).show(ui, |ui| {
                         text("Resume now").font_size(14.).color(Color::Foreground).semantic_hidden().show(ui);
                     });
             }

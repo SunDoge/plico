@@ -32,7 +32,9 @@ cargo run -p gallery --example probe
 
 ### Rust UI 格式化
 
-接收 `&mut Ui<'_>` 的 retained 声明函数可以添加 `#[rustfmt::skip]`，让 Plico 打包链式调用。短链
+需要紧凑排版时，在接收 `&mut Ui<'_>` 的函数上保留 `#[rustfmt::skip]`，这样普通 rustfmt
+不会重新拆开链式调用。`#[component]` 负责组件身份，单独使用时沿用普通 Rust 排版。
+长链换行时，如果宽度允许，最后一个设置方法会与子视图的 `.show(...)` 排在同一行。短链
 并排放在同一行。换行时，`.show(ui, |ui| { … })` 和 `.show_children(ui, |ui| { … })` 的子块
 跟随打开闭包的行缩进。移动会让原本符合行宽的内容超限时，保留原缩进。字符串、块注释和宏内部的
 多行内容保留原样。普通 rustfmt 会跳过标记函数，可通过 `cargo plico fmt --check` 统一检查。

@@ -72,8 +72,8 @@ impl MotionPage {
                 // declaration identity while it moves between their centers.
                 column().absolute(Length::Percent(25. + 50. * progress), 50.)
                     .translate(8. * progress - 4. - w * 0.5, -h * 0.5).size(w, h).radius(8.).background(Color::Accent)
-                    .align(Align::Center).justify(Justify::Center).group(l.text("shared-element", "Shared element"))
-                    .show(ui, |ui| {
+                    .align(Align::Center).justify(Justify::Center)
+                    .group(l.text("shared-element", "Shared element")).show(ui, |ui| {
                         svg(&icons::LAYERS).size(20., 20.).color(Color::OnAccent).show(ui);
                     });
             });
@@ -137,8 +137,8 @@ impl MotionPage {
                 },
             );
             column().height(150.).justify(Justify::Center).show(ui, |ui| {
-                column().size(width, 78.).radius(12.).background(Color::Accent).group("Spring width")
-                    .show(ui, |ui| {
+                column().size(width, 78.).radius(12.).background(Color::Accent)
+                    .group("Spring width").show(ui, |ui| {
                         text(l.text("overshoot-then-settle", "Overshoot, then settle.")).font_size(15.).weight(600)
                             .color(Color::OnAccent).show(ui);
                     });

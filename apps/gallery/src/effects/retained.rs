@@ -83,8 +83,8 @@ impl Effects {
             animated: !self.paused,
             ..material
         };
-        column().width_full().height(300.).shrink(0.).clip(true).radius(24.).background(Color::Literal(0x3c4045))
-            .show(ui, |ui| {
+        column().width_full().height(300.).shrink(0.).clip(true).radius(24.)
+            .background(Color::Literal(0x3c4045)).show(ui, |ui| {
                 box_().absolute(-50., -70.).size(280., 280.).radius(140.).background(Color::Literal(0xcbbfb3)).show(ui);
                 box_().absolute(150., 30.).size(240., 240.).radius(120.).background(Color::Literal(0x96aaa9)).show(ui);
                 box_().absolute(300., 160.).size(280., 280.).radius(140.).background(Color::Literal(0xa4a2af)).show(ui);
@@ -145,8 +145,8 @@ impl Effects {
 fn shadow_examples(ui: &mut Ui<'_>) {
     row().width_full().shrink(0.).gap(12.).show(ui, |ui| {
         for (label, spread) in [("Soft inset", 0.), ("Recessed surface", 1.)] {
-            column().key(label).width(0.).grow(1.).height(76.).padding(16.).radius(16.).background(Color::Panel)
-                .show(ui, |ui| {
+            column().key(label).width(0.).grow(1.).height(76.).padding(16.).radius(16.)
+                .background(Color::Panel).show(ui, |ui| {
                     inset_shadow(BoxShadow {
                         offset_x: 0.,
                         offset_y: 2.,

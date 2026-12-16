@@ -58,8 +58,8 @@ impl Weather {
         let height = if presentation { ui.viewport_size()[1] } else { 520. };
         let daylight = ((time - 6.) / 3.).clamp(0., 1.) * ((18.5 - time) / 3.).clamp(0., 1.);
         column().width_full().max_width(393.).height(height).radius(if presentation { 0. } else { 8. }).clip(true)
-            .position(Position::Relative).background(Color::Literal(0x23314c)).elevation(Elevation::FLOATING)
-            .show(ui, |ui| {
+            .position(Position::Relative).background(Color::Literal(0x23314c))
+            .elevation(Elevation::FLOATING).show(ui, |ui| {
                 #[cfg(not(target_arch = "wasm32"))]
                 let _ = shader(&plico::shader_asset!(
                 "../../assets/shaders/interaction/weather.wgsl"

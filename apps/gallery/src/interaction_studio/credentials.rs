@@ -105,10 +105,10 @@ impl Credentials {
                             let suffix = &key[key.len() - 4..];
                             let masked = format!("{prefix}••••{suffix}");
                             column().key(name).width_full().position(Position::Relative).padding_y(8.).gap(0.)
-                                .radius(13.).background(ui.theme().with_alpha(Color::Surface, pose.plate))
-                                .show(ui, |ui| {
-                                    row().width_full().height(31.).padding_x(18.).align(Align::Center).gap(7.)
-                                        .show(ui, |ui| {
+                                .radius(13.)
+                                .background(ui.theme().with_alpha(Color::Surface, pose.plate)).show(ui, |ui| {
+                                    row().width_full().height(31.).padding_x(18.).align(Align::Center)
+                                        .gap(7.).show(ui, |ui| {
                                             text(name).font_size(15.).weight(575).grow(1.).show(ui);
                                             if exposed {
                                                 if primary(if copied { "✓ Copied" } else { "Copy" }).width(110.)
@@ -153,8 +153,8 @@ impl Credentials {
                                             }).show(ui);
                                         },
                                     );
-                                    row().width_full().height(27.).padding_x(18.).align(Align::Center).gap(5.)
-                                        .show(ui, |ui| {
+                                    row().width_full().height(27.).padding_x(18.).align(Align::Center)
+                                        .gap(5.).show(ui, |ui| {
                                             let note = copied && expanded && pose.actions > 0.12;
                                             text(if note { "Copied. Keep it somewhere safe." } else { detail })
                                                 .font_size(13.).color(Color::Muted).opacity(if note {
@@ -252,8 +252,8 @@ fn key_strip(ui: &mut Ui<'_>, value: &str, exposed: bool, pose: KeyPose) {
             .background(Color::Panel).align(Align::End).justify(Justify::Center).show(ui, |ui| {
                 if let Some(progress) = pose.mask.filter(|progress| *progress < 1.) {
                     let (prefix, suffix) = value.split_once("••••").unwrap_or_default();
-                    row().max_width(Length::Percent(100.)).clip(true).height(24.).align(Align::Center)
-                        .show(ui, |ui| {
+                    row().max_width(Length::Percent(100.)).clip(true).height(24.)
+                        .align(Align::Center).show(ui, |ui| {
                             key_text(prefix).semantic_hidden().show(ui);
                             // Only synthetic glyphs are present while the masked parts move.
                             mask_segment(ui, "r2Xp7mQ3s", progress, false);

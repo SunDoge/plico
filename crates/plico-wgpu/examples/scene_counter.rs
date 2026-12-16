@@ -27,8 +27,8 @@ mod demo {
                     .size(32., 32.).show(ui);
             });
             text("Owned builders · retained Tree · system text").font_size(14.).color(Color::Muted).show(ui);
-            column().padding(24.).gap(16.).radius(12.).background(Color::Panel).border(1., Color::Border).opacity(0.94)
-                .show(ui, |ui| {
+            column().padding(24.).gap(16.).radius(12.).background(Color::Panel).border(1., Color::Border)
+                .opacity(0.94).show(ui, |ui| {
                     text("A normal Plico component").font_size(18.).weight(600).show(ui);
                     text_fmt(format_args!("Count: {count}")).font_size(32.).show(ui);
                     text("中文与日本語の文字 · café · 👩‍💻").font_family("Noto Sans, Noto Sans CJK SC, sans-serif").font_size(14.)

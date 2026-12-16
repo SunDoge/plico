@@ -21,8 +21,8 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 });
                 column().height(180.).width_percent(100.).show(ui, |ui| {
                     page_view(ui, "Pages", page, names.len(), |ui, i| {
-                        column().size_full().align(Align::Center).justify(Justify::Center).background(Color::Panel)
-                            .show(ui, |ui| {
+                        column().size_full().align(Align::Center).justify(Justify::Center)
+                            .background(Color::Panel).show(ui, |ui| {
                                 text(names[i]).aria_heading(2).show(ui);
                             });
                     });

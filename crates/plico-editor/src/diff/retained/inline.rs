@@ -181,8 +181,8 @@ fn horizontal_bar(
 ) -> Option<f32> {
     // The scrollbar viewport can snap to an adjacent logical pixel during flex layout.
     const SCROLL_ROUNDING: f32 = 1.01;
-    column().width(0.).grow(1.).height(height).padding_left(gutter).padding_right(7.).background(Color::Surface)
-        .show(ui, |ui| {
+    column().width(0.).grow(1.).height(height).padding_left(gutter).padding_right(7.)
+        .background(Color::Surface).show(ui, |ui| {
             let limit = pane.limit();
             if limit <= 0. {
                 return None;

@@ -43,8 +43,8 @@ pub fn node_editor(
             }
             edits.toolbar = toolbar(ui, state);
             if state.connecting.is_some() {
-                row().absolute(14., 14.).padding_x(10.).padding_y(6.).radius(10.).background(Color::Panel)
-                    .show(ui, |ui| {
+                row().absolute(14., 14.).padding_x(10.).padding_y(6.).radius(10.)
+                    .background(Color::Panel).show(ui, |ui| {
                         text("Choose a compatible input").color(Color::Muted).font_size(12.).show(ui);
                     });
             }

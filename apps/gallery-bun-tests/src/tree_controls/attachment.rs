@@ -41,8 +41,8 @@ impl AttachmentView {
         };
         ui.provide(direction, |ui| {
             column().size_full().show(ui, |ui| {
-                column().absolute(c.x as f32, c.y as f32).size(60., 24.).translate(self.offset[0], self.offset[1])
-                    .show(ui, |ui| {
+                column().absolute(c.x as f32, c.y as f32).size(60., 24.)
+                    .translate(self.offset[0], self.offset[1]).show(ui, |ui| {
                         let mut popup = anchored_popover("Attached panel", &mut self.popup)
                             .trigger(button("Open").size_full()).attachment(target, panel).edge_margin(c.edge as f32)
                             .gap(6.).width(120.).scale(c.scale as f32).motion(Motion::None);

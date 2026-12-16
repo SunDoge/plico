@@ -89,8 +89,8 @@ impl ComponentKit {
 
 #[rustfmt::skip]
 fn scroll_example(ui: &mut Ui<'_>) {
-    column().position(Position::Relative).width_full().height(260.).clip(true).radius(18.).background(Color::Panel)
-        .show(ui, |ui| {
+    column().position(Position::Relative).width_full().height(260.).clip(true).radius(18.)
+        .background(Color::Panel).show(ui, |ui| {
             scroll().size_full().show(ui, |ui| {
                 column().width_full().padding(12.).padding_top(64.).gap(8.).show(ui, |ui| {
                     for item in 0..12 {

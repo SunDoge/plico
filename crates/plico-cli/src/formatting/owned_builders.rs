@@ -276,6 +276,26 @@ fn children_call<'t>(args: Node<'t>, source: &[u8]) -> Option<(Node<'t>, Node<'t
         .then_some((method, block))
 }
 
+/// Only pair a setter with its direct children call. A nested expression in
+/// a setter argument can also end just before the same closing parenthesis.
+pub(super) fn following_header(setter: Node<'_>, source: &[u8]) -> Option<usize> {
+    let next = setter.parent()?;
+    if setter.kind() != "call_expression"
+        || next.kind() != "field_expression"
+        || next.child_by_field_name("value")? != setter
+    {
+        return None;
+    }
+    let args = next.parent()?.child_by_field_name("arguments")?;
+    let (method, block) = children_call(args, source)?;
+    if block.start_position().row == block.end_position().row
+        || source[setter.end_byte()..method.start_byte()].trim_ascii() != b"."
+    {
+        return None;
+    }
+    Some(1 + columns(&source[method.start_byte()..=block.start_byte()]))
+}
+
 struct Line<'s> {
     start: usize,
     original_indent: &'s [u8],

@@ -9,8 +9,8 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
         || (0.0f64, 0.0f64),
         |(x, y), ui| {
             let (old_x, old_y) = (*x, *y);
-            column().width(216.).height(126.).position(Position::Relative).radius(10.).background(Color::Panel)
-                .show(ui, |ui| {
+            column().width(216.).height(126.).position(Position::Relative).radius(10.)
+                .background(Color::Panel).show(ui, |ui| {
                     let response = drag_area("Move marker").size_full().show(ui, |ui| {
                         box_().absolute((97. + old_x) as f32, (52. + old_y) as f32).size(22., 22.).radius(11.)
                             .background(Color::Accent).show(ui);

@@ -136,8 +136,8 @@ impl plico_tree::TreeView for Settings {
         use plico_tree::prelude::*;
         column().align(Align::Start).show(ui, |ui| {
             column().padding(28.).gap(20.).width(390.).show(ui, |ui| {
-                column().padding(24.).gap(16.).radius(16.).background(Color::Panel).border(1., Color::Border)
-                    .show(ui, |ui| {
+                column().padding(24.).gap(16.).radius(16.).background(Color::Panel)
+                    .border(1., Color::Border).show(ui, |ui| {
                         text("Plico × Bevy").font_size(28.).weight(700).show(ui);
                         text("One window. One GPU. Ordinary Rust UI.").color(Color::Muted).show(ui);
                         text_input("Name", &mut self.name).width_full().show(ui);
@@ -158,8 +158,8 @@ impl plico_tree::TreeView for Settings {
                             "UI state stays on the main thread. The 3D scene is rendered by Bevy.",
                         ).color(Color::Muted).show(ui);
                     });
-                scroll().height(210.).width_full().padding(16.).gap(12.).radius(12.).background(Color::Panel)
-                    .show(ui, |ui| {
+                scroll().height(210.).width_full().padding(16.).gap(12.).radius(12.)
+                    .background(Color::Panel).show(ui, |ui| {
                         text("Scrollable controls").weight(650).show(ui);
                         for i in 0_usize..12 {
                             row().key(i).gap(8.).show(ui, |ui| {

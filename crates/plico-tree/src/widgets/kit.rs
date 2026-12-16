@@ -185,8 +185,8 @@ impl<'a> TableColumn<'a> {
 pub fn table_header(ui: &mut Ui<'_>, columns: &[TableColumn<'_>]) {
     ui.scope(|ui| {
         let tracks = columns.iter().map(|c| Track::Fr(c.weight));
-        grid().width_full().grid_columns(tracks).gap(12.).padding_x(12.).padding_y(8.).background(Color::Control)
-            .show(ui, |ui| {
+        grid().width_full().grid_columns(tracks).gap(12.).padding_x(12.).padding_y(8.)
+            .background(Color::Control).show(ui, |ui| {
                 for (i, col) in columns.iter().enumerate() {
                     text(col.label).key(i).font_size(12.).weight(650).color(Color::Muted).show(ui);
                 }
@@ -207,8 +207,8 @@ pub fn table_row(
         let tracks = columns.iter().map(|c| Track::Fr(c.weight));
         let label = cells.first().copied().unwrap_or("");
         button_base(label).selected(selected).width_full().padding(0.)
-            .background(if selected { Color::Selection } else { Color::Panel }).hover_background(Color::ControlHover)
-            .show_children(ui, |ui| {
+            .background(if selected { Color::Selection } else { Color::Panel })
+            .hover_background(Color::ControlHover).show_children(ui, |ui| {
                 grid().width_full().grid_columns(tracks).gap(12.).padding_x(12.).padding_y(8.).show(ui, |ui| {
                     for (i, &cell) in cells.iter().enumerate() {
                         text(cell).key(i).font_size(13.).show(ui);

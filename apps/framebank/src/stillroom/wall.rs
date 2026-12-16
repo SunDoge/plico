@@ -80,8 +80,8 @@ fn wall_tile(
                     .height(0.).grow(1.).cover(true);
                 let art = if let Some(shared) = shared { art.shared_element(shared).radius(RADIUS) } else { art };
                 let node = art.show_id(ui);
-                row().width_full().height(34.).shrink(0.).padding_x(10.).align(Align::Center).gap(6.)
-                    .show(ui, |ui| {
+                row().width_full().height(34.).shrink(0.).padding_x(10.).align(Align::Center)
+                    .gap(6.).show(ui, |ui| {
                         text(asset.title.as_str()).font_size(13.).weight(600).color(TEXT).grow(1.).ellipsis(true)
                             .show(ui);
                         if asset.kind == Kind::Video {

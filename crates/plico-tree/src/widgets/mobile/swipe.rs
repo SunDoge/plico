@@ -116,8 +116,8 @@ pub fn swipe_row(
                     if revealed > 0.5 && !actions.is_empty() {
                         let align_start = leading != (dir == Direction::Rtl);
                         row().key(leading).absolute(0., 0.).width_percent(100.).height_percent(100.)
-                            .align(Align::Stretch).justify(if align_start { Justify::Start } else { Justify::End })
-                            .show(ui, |ui| {
+                            .align(Align::Stretch)
+                            .justify(if align_start { Justify::Start } else { Justify::End }).show(ui, |ui| {
                                 for (i, action) in actions.iter().enumerate() {
                                     let from_edge =
                                         if leading { i } else { actions.len() - 1 - i };
@@ -130,8 +130,8 @@ pub fn swipe_row(
                                         Color::Accent
                                     });
                                     if button_base(action.label).key(i).width(ACTION_WIDTH).shrink(0.)
-                                        .align(Align::Center).justify(Justify::Center).background(bg)
-                                        .show_children(ui, |ui| {
+                                        .align(Align::Center).justify(Justify::Center)
+                                        .background(bg).show_children(ui, |ui| {
                                             text(action.label).font_size(14.).color(Color::Literal(0xffffff))
                                                 .show(ui);
                                         }).response.clicked()

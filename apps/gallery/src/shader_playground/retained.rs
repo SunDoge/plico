@@ -118,8 +118,8 @@ impl PlaygroundPage {
             .paused(self.settings.paused).show(ui).expect("valid liquid lens shader");
         if searching && drop >= 0.99 && !active {
             column().absolute(0., 244.).width_full().align(Align::Center).show(ui, |ui| {
-                row().width_percent(65.).height(52.).radius(26.).padding_x(18.).gap(10.).align(Align::Center)
-                    .show(ui, |ui| {
+                row().width_percent(65.).height(52.).radius(26.).padding_x(18.).gap(10.)
+                    .align(Align::Center).show(ui, |ui| {
                         svg(&SEARCH_ICON).size(18., 18.).color(Color::Literal(0xc8d2e3)).show(ui);
                         text_input("Search", &mut self.settings.query).borderless()
                             .background(Color::rgba(0, 0, 0, 0)).padding_zero().color(Color::Literal(0xf5f8ff))

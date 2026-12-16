@@ -66,8 +66,8 @@ impl MediaPicker {
             });
             divider().show(ui);
             row().width_full().grow(1.).show(ui, |ui| {
-                column().width(117.).shrink(1.).min_width(80.).padding(8.).gap(4.).background(Color::Surface)
-                    .show(ui, |ui| {
+                column().width(117.).shrink(1.).min_width(80.).padding(8.).gap(4.)
+                    .background(Color::Surface).show(ui, |ui| {
                         text("▱  Japan trip").font_size(10.).weight(650).show(ui);
                         text("Drive · 4 photos").font_size(9.).color(Color::Muted).show(ui);
                         for line in 0..2 {
@@ -101,13 +101,13 @@ impl MediaPicker {
                         text("Shown at the top of the project page").font_size(9.).color(Color::Muted).show(ui);
                     });
                     column().width_full().height(159.).position(Position::Relative).radius(6.).clip(true)
-                        .align(Align::Center).justify(Justify::Center).background(Color::Surface)
-                        .show(ui, |ui| {
+                        .align(Align::Center).justify(Justify::Center)
+                        .background(Color::Surface).show(ui, |ui| {
                             photo_reveal(ui, photos[selected].1, pose.extent, pose.saturation, Color::Surface);
                             if importing && pose.badge > 0.005 {
                                 column().absolute(7., 129.).padding_x(8.).height(20.).radius(12.)
-                                    .opacity(pose.badge).justify(Justify::Center).background(Color::Panel)
-                                    .show(ui, |ui| {
+                                    .opacity(pose.badge).justify(Justify::Center)
+                                    .background(Color::Panel).show(ui, |ui| {
                                         text("Importing").font_size(9.).show(ui);
                                     });
                             }
@@ -122,8 +122,8 @@ impl MediaPicker {
                                 "2.8 MB · Drive"
                             }).font_size(9.).color(Color::Muted).show(ui);
                             if importing {
-                                row().width_full().height(2.).radius(1.).background(Color::Border)
-                                    .show(ui, |ui| {
+                                row().width_full().height(2.).radius(1.)
+                                    .background(Color::Border).show(ui, |ui| {
                                         box_().width(Length::Percent(
                                             100. * pose.progress,
                                         )).height_full().radius(1.).background(Color::Muted).show(ui);

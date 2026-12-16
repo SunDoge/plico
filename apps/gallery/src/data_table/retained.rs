@@ -17,8 +17,8 @@ impl TableState {
         });
         scroll().width_full().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
             column().width_full().gap(16.).padding_right(24.).show(ui, |ui| {
-                column().width_full().radius(12.).clip(true).background(Color::Panel).border(1., Color::Border)
-                    .show(ui, |ui| {
+                column().width_full().radius(12.).clip(true).background(Color::Panel)
+                    .border(1., Color::Border).show(ui, |ui| {
                         self.show_filter(ui, l);
                         divider().show(ui);
                         self.show_header(ui, l);
@@ -58,8 +58,8 @@ impl TableState {
 
     #[rustfmt::skip]
     fn show_header(&mut self, ui: &mut Ui<'_>, l: &dyn Localizer) {
-        grid().width_full().grid_columns(COLUMNS).gap(12.).padding_x(16.).padding_y(8.).background(Color::Control)
-            .show(ui, |ui| {
+        grid().width_full().grid_columns(COLUMNS).gap(12.).padding_x(16.).padding_y(8.)
+            .background(Color::Control).show(ui, |ui| {
                 for (sort, id, title) in [
                     (Sort::Project, "table-project", "Project"),
                     (Sort::Owner, "table-owner", "Owner"),
@@ -120,8 +120,8 @@ impl TableState {
                 });
                 text(project.owner).font_size(14.).ellipsis(true).show(ui);
                 row().min_width(0.).align(Align::Center).show(ui, |ui| {
-                    row().gap(6.).padding_x(8.).padding_y(4.).radius(6.).background(Color::Control).align(Align::Center)
-                        .show(ui, |ui| {
+                    row().gap(6.).padding_x(8.).padding_y(4.).radius(6.).background(Color::Control)
+                        .align(Align::Center).show(ui, |ui| {
                             let color = match project.status {
                                 Status::Active => 0x16a34a,
                                 Status::Review => 0xd97706,

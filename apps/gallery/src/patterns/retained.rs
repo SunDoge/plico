@@ -48,8 +48,8 @@ impl Patterns {
                     scrolling(ui, self);
                     fields::show(ui, self, view, history, &mut navigation);
                     drag_surface(ui, self);
-                    column().width_full().selectable(true).padding(12.).gap(8.).radius(10.).background(Color::Panel)
-                        .show(ui, |ui| {
+                    column().width_full().selectable(true).padding(12.).gap(8.).radius(10.)
+                        .background(Color::Panel).show(ui, |ui| {
                         text("Text selection").font_size(16.).weight(650).show(ui);
                         text("Drag to select text across these paragraphs. Double-click a word, triple-click a paragraph, then Ctrl/Cmd+C to copy.")
                             .show(ui);

@@ -68,8 +68,8 @@ mod native {
         #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().size_full().gap(8.).padding(12.).background(Color::Literal(0x10141c)).show(ui, |ui| {
-                row().width_full().height(if self.compact { 26. } else { 36. }).gap(12.).align(Align::Center)
-                    .show(ui, |ui| {
+                row().width_full().height(if self.compact { 26. } else { 36. }).gap(12.)
+                    .align(Align::Center).show(ui, |ui| {
                         svg(&crate::icons::TERMINAL).size(20., 20.).color(Color::Literal(0x8aaaff)).show(ui);
                         text("Plico Terminal").font_size(16.).weight(650).color(Color::Literal(0xe6eaf2)).show(ui);
                         text(&self.title).grow(1.).color(Color::Literal(0x98a2b3)).show(ui);

@@ -67,8 +67,8 @@ fn nav_entry(ui: &mut Ui<'_>, router: &mut Router<Page>, page: Page, expand: f32
     if button_base(page.label()).key(page.id()).width_full().padding_x(f32::from(m.space(2)))
         .padding_y(f32::from(m.space(1))).height(f32::from(m.control_height) + 4.).radius(f32::from(m.radius))
         .background(if selected { Color::Selection } else { Color::Panel }).hover_background(Color::ControlHover)
-        .pressed_background(Color::ControlPressed).selected(selected).gap(f32::from(m.spacing)).align(Align::Center)
-        .show_children(ui, |ui| {
+        .pressed_background(Color::ControlPressed).selected(selected).gap(f32::from(m.spacing))
+        .align(Align::Center).show_children(ui, |ui| {
             if let Some(asset) = page.icon() {
                 svg(asset).size(16., 16.).show(ui);
             }
@@ -185,8 +185,8 @@ impl ImmediateSettings {
         let width = self.animations.sidebar();
         let expand = ((f64::from(width) - SIDEBAR_COMPACT) / (SIDEBAR_EXPANDED - SIDEBAR_COMPACT)).clamp(0., 1.) as f32;
         let collapsed = self.compact || ui.viewport_width() < 760.;
-        column().width(width).height_full().shrink(0.).padding(12.).gap(18.).clip(true).background(Color::Panel)
-            .show(ui, |ui| {
+        column().width(width).height_full().shrink(0.).padding(12.).gap(18.).clip(true)
+            .background(Color::Panel).show(ui, |ui| {
                 row().gap(8.).height(38.).align(Align::Center).show(ui, |ui| {
                     svg(&color_icons::APPS).size(26., 26.).show(ui);
                     text("plico").font_size(23.).weight(700).opacity(expand).ellipsis(true).show(ui);

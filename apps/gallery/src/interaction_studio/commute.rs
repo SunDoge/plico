@@ -134,8 +134,8 @@ impl Commute {
                         None => ui.animate_to_keyed(("route caption", index), f32::from(active), number),
                     };
                     if active || opacity > 0.005 {
-                        row().key(index).absolute(0., 0.).width_full().height_full().gap(5.).opacity(opacity)
-                            .show(ui, |ui| {
+                        row().key(index).absolute(0., 0.).width_full().height_full().gap(5.)
+                            .opacity(opacity).show(ui, |ui| {
                                 let route = text(ROUTES[index]).font_size(12.).grow(1.);
                                 let detail = caption(DETAILS[index]);
                                 if active {

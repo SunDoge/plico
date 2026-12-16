@@ -164,8 +164,8 @@ impl Checkout {
                     }
                     if declined > 0.005 {
                         column().width_full().height(25. * declined).padding_x(7.).radius(5.).clip(true)
-                            .justify(Justify::Center).opacity(declined).background(Color::Literal(0xfbecee))
-                            .show(ui, |ui| {
+                            .justify(Justify::Center).opacity(declined)
+                            .background(Color::Literal(0xfbecee)).show(ui, |ui| {
                                 text("Visa • 4242 was declined").font_size(10.).color(Color::Literal(0x902338))
                                     .show(ui);
                             });
@@ -191,10 +191,10 @@ fn recorded_picker_progress(phase: f32) -> f32 {
 #[rustfmt::skip]
 fn summary(ui: &mut Ui<'_>, year: &mut usize) {
     let annual = *year == 1;
-    column().width(Length::Percent(43.)).height_full().min_width(0.).padding(16.).gap(7.).background(Color::Surface)
-        .show(ui, |ui| {
-            column().size(21., 21.).align(Align::Center).justify(Justify::Center).radius(7.).background(Color::Panel)
-                .show(ui, |ui| {
+    column().width(Length::Percent(43.)).height_full().min_width(0.).padding(16.).gap(7.)
+        .background(Color::Surface).show(ui, |ui| {
+            column().size(21., 21.).align(Align::Center).justify(Justify::Center).radius(7.)
+                .background(Color::Panel).show(ui, |ui| {
                     text("✦").font_size(12.).color(Color::Literal(0x587cae)).show(ui);
                 });
             caption("Subscribe to Studio Ultra").font_size(10.).show(ui);
@@ -357,8 +357,8 @@ fn submit_button(
                     });
             }
             if loading > 0.005 {
-                row().absolute(0., 0.).size_full().align(Align::Center).justify(Justify::Center).opacity(loading)
-                    .show(ui, |ui| {
+                row().absolute(0., 0.).size_full().align(Align::Center).justify(Justify::Center)
+                    .opacity(loading).show(ui, |ui| {
                         text("Processing…").font_size(13.).color(ink).semantic_hidden().show(ui);
                     });
             }

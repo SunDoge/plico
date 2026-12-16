@@ -222,8 +222,8 @@ pub(super) fn playback(ui: &mut Ui<'_>, phase: f32) {
                 }
             }
             if frame.dashboard > 0.005 {
-                column().width_full().height(56. * frame.dashboard).clip(true).opacity(frame.dashboard)
-                    .show(ui, |ui| {
+                column().width_full().height(56. * frame.dashboard).clip(true)
+                    .opacity(frame.dashboard).show(ui, |ui| {
                         primary("Go to dashboard  →").width_full().height(56.).font_size(16.).show(ui);
                     });
             }

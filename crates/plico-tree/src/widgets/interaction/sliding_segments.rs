@@ -27,8 +27,8 @@ pub fn sliding_segments(
     let position = if position.is_finite() { position.clamp(0., last) } else { (*selected as f32).min(last) };
     let display = if ui.env::<Direction>() == Some(&Direction::Rtl) { last - position } else { position };
     let segment = 100. / labels.len() as f32;
-    column().width_full().height(height).radius(9.).background(Color::Surface).position(Position::Relative)
-        .show(ui, |ui| {
+    column().width_full().height(height).radius(9.).background(Color::Surface)
+        .position(Position::Relative).show(ui, |ui| {
             column().absolute(Length::Percent(segment * display), 2.).width(Length::Percent(segment))
                 .height((height - 4.).max(0.)).padding_x(3.).show(ui, |ui| {
                     box_().size_full().radius(7.).background(Color::Panel).show(ui);

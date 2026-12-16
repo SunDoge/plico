@@ -265,8 +265,8 @@ fn file_row(
             changed = checkbox(name, &mut checked).indicator_only().show(ui).changed();
         } else {
             column().size(20., 20.).radius(5.).border(1., Color::Border).align(Align::Center)
-                .justify(Justify::Center).background(if checked { Color::Foreground } else { Color::Panel })
-                .show(ui, |ui| {
+                .justify(Justify::Center)
+                .background(if checked { Color::Foreground } else { Color::Panel }).show(ui, |ui| {
                     if checked {
                         text("✓").font_size(11.).color(Color::Panel).semantic_hidden().show(ui);
                     }

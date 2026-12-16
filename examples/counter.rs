@@ -11,8 +11,8 @@ impl TreeView for Application {
     #[component]
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        grid().size_full().padding(24.).gap(16.).grid_columns([fr(1.), fr(1.)]).grid_rows([fr(1.), fr(1.)])
-            .show(ui, |ui| {
+        grid().size_full().padding(24.).gap(16.).grid_columns([fr(1.), fr(1.)])
+            .grid_rows([fr(1.), fr(1.)]).show(ui, |ui| {
                 counter("Local A · application state", &mut self.local_a).show(ui);
                 counter("Local B · application state", &mut self.local_b).show(ui);
                 counter("Global A · shared state", &mut self.global).show(ui);
