@@ -306,6 +306,7 @@ impl<V: TreeView> TreeSource<V> {
             self.advance_clock(self.tree.inner.event_time);
         }
         let urls_before = self.tree.inner.pending_urls.len();
+        let dialogs_before = self.tree.inner.pending_dialogs.len();
         let announcements_before = self.tree.inner.announcements.len();
 
         for _ in 0..MAX_PASSES {
@@ -331,6 +332,7 @@ impl<V: TreeView> TreeSource<V> {
         }
         self.view.discard_declaration();
         self.tree.inner.pending_urls.truncate(urls_before);
+        self.tree.inner.pending_dialogs.truncate(dialogs_before);
         self.tree.inner.announcements.truncate(announcements_before);
         self.declaration_failed = true;
         self.tree.needs_rebuild = true;

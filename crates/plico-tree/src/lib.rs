@@ -2,6 +2,7 @@
 //! component identities, and an open retained [`Widget`] tree.
 
 pub mod chart;
+pub mod dialogs;
 
 extern crate self as plico_tree;
 
@@ -55,6 +56,7 @@ pub mod widget;
 pub mod widgets;
 
 pub use accessibility::AccessibleReference;
+pub use dialogs::{DialogChoice, DialogError, NativeDialog};
 pub use key::{Key, NodeId};
 pub use persisted_state::{LocalState, StorageError};
 pub use plico::{CheckState, Snap};
@@ -80,9 +82,10 @@ pub use widget::{
 pub mod prelude {
     pub use crate::widgets::liquid;
     pub use crate::{
-        AUTO, Align, CheckState, Color, Component, CursorStyle, Edges, Elevation, FrameTime,
-        Justify, Length, LiquidGlass, LivePose, Metrics, Position, Response, Router, Snap, Theme,
-        TreeSource, TreeView, Ui, component, component_view, fmt, fr, px,
+        AUTO, Align, CheckState, Color, Component, CursorStyle, DialogChoice, DialogError, Edges,
+        Elevation, FrameTime, Justify, Length, LiquidGlass, LivePose, Metrics, NativeDialog,
+        Position, Response, Router, Snap, Theme, TreeSource, TreeView, Ui, component,
+        component_view, fmt, fr, px,
         widgets::{
             AlertButton, AlertChoice, CanvasFrame, CheckboxGroupItem, CodeResponse, CommandItem,
             CommandPalette, DateRange, DateRangeInput, DragAreaResponse, DragEnd,

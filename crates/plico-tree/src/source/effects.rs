@@ -24,6 +24,7 @@ struct Target {
 
 enum Route {
     View(EffectId),
+    Dialog(std::sync::mpsc::Sender<EffectResult>),
     Hosted {
         node: NodeId,
         instance: u64,
@@ -173,6 +174,9 @@ impl<V: TreeView> TreeSource<V> {
                 },
             );
         }
+        while let Some((payload, reply)) = self.tree.inner.pending_dialogs.pop_front() {
+            self.effects.enqueue(payload, Route::Dialog(reply));
+        }
         while let Some(url) = self.tree.inner.pending_urls.pop_front() {
             self.effects
                 .enqueue(EffectPayload::OpenUrl { url }, Route::Internal);
@@ -224,6 +228,11 @@ impl<V: TreeView> TreeSource<V> {
         }
         let (_, route) = self.effects.pending.remove(&completion.id).unwrap();
         match (route, completion.result) {
+            (Route::Dialog(reply), result) => {
+                if reply.send(result).is_ok() {
+                    self.request_rebuild();
+                }
+            }
             (Route::View(original), result) => {
                 completion.id = original;
                 completion.result = result;
