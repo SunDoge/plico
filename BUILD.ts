@@ -1,4 +1,6 @@
-import { archive, platform } from "anvix/package";
+import { binary as cargoBinary } from "anvix/cargo";
+import { archive } from "anvix/package";
+import { target as platform } from "anvix/platform";
 
 const gallery = cargoBinary({
   name: "gallery",

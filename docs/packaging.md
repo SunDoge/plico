@@ -1,6 +1,6 @@
 # 使用 Anvix 打包桌面应用
 
-Plico 在 [mise.toml](../mise.toml) 中锁定了 [Anvix 0.2.2](https://github.com/SunDoge/anvix/releases/tag/v0.2.2)。
+Plico 通过 [mise.toml](../mise.toml) 安装 [Anvix](https://github.com/SunDoge/anvix)，当前构建规则已用 0.3.1 验证。
 在仓库根目录安装发布版并检查 [BUILD.ts](../BUILD.ts)，然后打包 Gallery。
 
 ```sh
