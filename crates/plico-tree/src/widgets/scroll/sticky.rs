@@ -54,7 +54,8 @@ impl Headers {
             let origin = tree.pod(id).origin;
             let (cross, _) = axis.orient(origin.x, origin.y);
             let along = right_edge.map_or(along, |edge| edge - along - header.extent);
-            tree.set_child_origin(id, axis.point(cross, along));
+            // Only the actual header displacement counts, including when pinned.
+            tree.pod_mut(id).origin = axis.point(cross, along);
             end = natural;
         }
     }

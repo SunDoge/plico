@@ -93,10 +93,18 @@ impl LayoutSlot {
     }
 }
 
+struct PlacementAnchor {
+    raw: Point,
+    placed: Point,
+    padding: taffy::Rect<f32>,
+}
+
 pub(crate) struct NodeLayout {
     flow: Option<Flow>,
     cache: Cache,
     unrounded: Layout,
+    // The first resolved placement is the glyph sampling origin across layout ticks.
+    placement_anchor: Option<PlacementAnchor>,
     rounded: Layout,
     hoisted: Vec<taffy::NodeId>,
     applied_baselines: Option<[Option<f32>; 2]>,
@@ -109,6 +117,7 @@ impl Default for NodeLayout {
             flow: None,
             cache: Cache::new(),
             unrounded: Layout::new(),
+            placement_anchor: None,
             rounded: Layout::new(),
             hoisted: Vec::new(),
             applied_baselines: None,
@@ -204,7 +213,12 @@ pub(crate) fn run(
     let size = graph.result(root, round).size;
     let mut baselines = [None; 2];
     for &child in children {
-        graph.place(child, round, &mut baselines);
+        graph.place(
+            child,
+            round,
+            &mut baselines,
+            graph.root_layout.unrounded.padding,
+        );
     }
     (
         constraints.constrain(Size::new(size.width, size.height)),
@@ -306,19 +320,58 @@ impl WidgetLayout<'_, '_> {
         })
     }
 
-    fn place(&mut self, id: NodeId, round: bool, baselines: &mut [Option<f32>; 2]) {
+    fn place(
+        &mut self,
+        id: NodeId,
+        round: bool,
+        baselines: &mut [Option<f32>; 2],
+        padding: taffy::Rect<f32>,
+    ) {
         let layout_id = id.raw().into();
         let layout = self.result(layout_id, round);
         let size = Size::new(layout.size.width, layout.size.height);
         let constraints = BoxConstraints::tight(size);
-        let origin = Point::new(layout.location.x, layout.location.y);
         let flow = self.flow(layout_id);
+        let state = self.state_mut(layout_id);
+        let raw = state.unrounded.location;
+        let child_padding = state.unrounded.padding;
+        // Preserve rounded sizes and normal alignment. Only explicit placement
+        // changes should carry a fractional displacement into text painting.
+        let placed = Point::new(layout.location.x, layout.location.y);
+        let raw = Point::new(raw.x, raw.y);
+        let anchor = state.placement_anchor.get_or_insert(PlacementAnchor {
+            raw,
+            placed,
+            padding,
+        });
+        // Padding can move a centered child by half its change, or leave an
+        // end-aligned child fixed. Use the displacement resolved by Taffy.
+        let axis = |pos: f32, rest: f32, delta: f32, inset_changed: bool| {
+            if (flow == Flow::Positioned || inset_changed) && delta != 0. {
+                (rest + delta, rest)
+            } else {
+                (pos, pos)
+            }
+        };
+        let (x, rest_x) = axis(
+            placed.x,
+            anchor.placed.x,
+            raw.x - anchor.raw.x,
+            padding.left != anchor.padding.left || padding.right != anchor.padding.right,
+        );
+        let (y, rest_y) = axis(
+            placed.y,
+            anchor.placed.y,
+            raw.y - anchor.raw.y,
+            padding.top != anchor.padding.top || padding.bottom != anchor.padding.bottom,
+        );
+        let origin = Point::new(x, y);
         if flow != Flow::Hidden && self.container(id) {
             let mut child_baselines = [None; 2];
             let count = self.child_count(layout_id);
             for index in 0..count {
                 let child = widget_id(self.get_child_id(layout_id, index));
-                self.place(child, round, &mut child_baselines);
+                self.place(child, round, &mut child_baselines, child_padding);
             }
             self.state_mut(layout_id).applied_baselines = Some(child_baselines);
             let pod = self.cx.tree.pod_mut(id);
@@ -332,7 +385,9 @@ impl WidgetLayout<'_, '_> {
         } else {
             self.cx.layout_child(id, constraints);
         }
-        self.cx.place_child(id, origin);
+        self.cx
+            .tree
+            .set_child_placement(id, origin, Point::new(rest_x, rest_y));
 
         if flow != Flow::Positioned
             && let Some(widget) = self.cx.tree.pod(id).widget.as_deref()

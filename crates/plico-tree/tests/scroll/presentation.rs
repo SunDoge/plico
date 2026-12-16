@@ -620,6 +620,11 @@ fn nested_rows_replay_only_visible_ink_and_keep_hit_geometry() {
     ui.resize(240, 180);
     ui.frame();
     assert_eq!(ui.view().declared, 200);
+    crate::wheel(&mut ui, 0.25, WheelDeltaMode::Pixel);
+    let fractional =
+        plico_renderer::paint::prepared::PreparedCommands::expand_for_replay(&ui.scene, None, true);
+    assert!(fractional.len() < 60, "{}", fractional.len());
+    crate::wheel(&mut ui, -0.25, WheelDeltaMode::Pixel);
     for (delta, expected) in [(1000., 50), (400., 70), (-1400., 0)] {
         crate::wheel(&mut ui, delta, WheelDeltaMode::Pixel);
         assert_eq!(vertical_offset(&ui), expected as f32 * 20.);

@@ -310,18 +310,19 @@ fn reminder(ui: &mut Ui<'_>, demo: &mut Showcase, popup: &mut Popup, preview: Op
 
 const DISTANCE_SLOTS: [[u8; 7]; 4] = [*b"    8.4", *b"   52.1", *b"  214  ", *b"2,480  "];
 
+fn distance_progress(progress: f64) -> f32 {
+    let response = |t: f64| 1. - (-t).exp() * (1. + t + t * t / 2. + t * t * t / 6.);
+    (response(progress * 12.) / response(12.)).clamp(0., 1.) as f32
+}
+
 #[rustfmt::skip]
 fn distance(ui: &mut Ui<'_>, transition: &mut ContentTransition<usize>, tab: usize) {
     let frame = transition.advance(ui.now(), ui.display_preferences().reduce_motion, tab, Duration::from_millis(900));
     if frame.progress < 1. {
         ui.request_animation_frame();
     }
-    let t = frame.progress as f32 * 12.;
-    let progress = if frame.progress == 1. {
-        1.
-    } else {
-        (1. - (-t).exp() * (1. + t + t * t / 2. + t * t * t / 6.)).min(1.)
-    };
+    // Normalize the finite spring tail so the last frame doesn't jump to the next digit.
+    let progress = distance_progress(frame.progress);
     let old = DISTANCE_SLOTS[frame.from];
     let new = DISTANCE_SLOTS[frame.to];
     row().align(Align::Baseline).show(ui, |ui| {

@@ -67,6 +67,20 @@ impl Presentation {
         self.translation == other.translation && self.scale == other.scale
     }
 
+    pub(crate) fn translation(self) -> [f32; 2] {
+        self.translation
+    }
+
+    pub(crate) fn text_motion(self, rest: [f32; 2]) -> Vec2 {
+        if self.scale != 1. || self.translation == rest {
+            return Vec2::ZERO;
+        }
+        Vec2::new(
+            f64::from(self.translation[0]) - f64::from(rest[0]),
+            f64::from(self.translation[1]) - f64::from(rest[1]),
+        )
+    }
+
     pub(crate) fn placement(self, origin: Point, size: Size) -> TranslateScale {
         let [x, y] = self.translation;
         let offset = Vec2::new(
@@ -86,7 +100,6 @@ impl Presentation {
 /// Active channels live beside the arena only while a declared pose is moving.
 pub(crate) struct PlacementMotion {
     channels: [ValueChannel; 5],
-    resting_translation: [f32; 2],
     target: Presentation,
     animation: Animation,
 }
@@ -97,22 +110,9 @@ impl PlacementMotion {
         Self {
             channels: [x, y, from.scale, from.opacity, from.blur]
                 .map(|value| ValueChannel::new(value, now)),
-            resting_translation: from.translation,
             target,
             animation,
         }
-    }
-
-    pub(crate) fn text_motion(&self, presentation: Presentation) -> Vec2 {
-        if presentation.scale != 1. {
-            return Vec2::ZERO;
-        }
-        let [x, y] = presentation.translation;
-        let [rest_x, rest_y] = self.resting_translation;
-        Vec2::new(
-            f64::from(x) - f64::from(rest_x),
-            f64::from(y) - f64::from(rest_y),
-        )
     }
 
     fn sample(&mut self, now: Duration, reduced: bool) -> (Presentation, bool) {
@@ -151,7 +151,8 @@ impl TreeInner {
     ) {
         let reduced = self.display_preferences.reduce_motion;
         if reduced && !animation.non_motion {
-            self.cancel_presentation_motion(id);
+            self.presentation_motions.remove(&id);
+            self.settle_text_phase(id, target);
             self.apply_presentation(id, target);
             return;
         }
@@ -167,20 +168,22 @@ impl TreeInner {
         motion.animation = animation;
         let (value, moving) = motion.sample(now, reduced);
         if !moving {
-            self.cancel_presentation_motion(id);
+            self.presentation_motions.remove(&id);
+            self.settle_text_phase(id, value);
         }
         self.apply_presentation(id, value);
     }
 
     pub(crate) fn cancel_presentation_motion(&mut self, id: NodeId) {
-        if let Some(motion) = self.presentation_motions.remove(&id) {
-            self.invalidate_text_phase(id, &motion);
+        if self.presentation_motions.remove(&id).is_some() {
+            self.settle_text_phase(id, self.pod(id).presentation);
         }
     }
 
-    fn invalidate_text_phase(&mut self, id: NodeId, motion: &PlacementMotion) {
-        let pod = self.pod(id);
-        if motion.text_motion(pod.presentation) != Vec2::ZERO
+    fn settle_text_phase(&mut self, id: NodeId, value: Presentation) {
+        let pod = self.pod_mut(id);
+        let rest = std::mem::replace(&mut pod.text_rest, value.translation());
+        if pod.presentation.text_motion(rest) != pod.presentation.text_motion(pod.text_rest)
             && let Some(parent) = pod.parent
         {
             self.mark_dirty(parent, DirtyFlags::PAINT);
@@ -195,8 +198,8 @@ impl TreeInner {
         let mut motions = std::mem::take(&mut self.presentation_motions);
         motions.retain(|&id, motion| {
             let (value, moving) = motion.sample(now, reduced);
-            if !moving && self.base_presentation(id) == value {
-                self.invalidate_text_phase(id, motion);
+            if !moving {
+                self.settle_text_phase(id, value);
             }
             self.apply_presentation(id, value);
             moving

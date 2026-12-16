@@ -775,3 +775,6 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
     assert_eq!(returned, original);
     assert_eq!(renderer.text_stats().cached_glyphs, glyphs);
 }
+
+#[path = "native_text/fractional.rs"]
+mod fractional;

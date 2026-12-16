@@ -304,15 +304,23 @@ impl<'a> ReplayProjection<'a> {
         inherited_motion: Vec2,
     ) -> bool {
         let motion = scene.accumulated_text_motion(transform, inherited_motion);
+        // Placement is already in the transform. Motion only changes glyph
+        // sampling, so allow a physical pixel of fringe when culling ink.
+        let ink_clip = |clip: kurbo::Rect| {
+            if motion == Vec2::ZERO {
+                clip
+            } else {
+                clip.inflate(1., 1.)
+            }
+        };
         let mut commands = scene.commands.iter().enumerate();
         while let Some((index, command)) = commands.next() {
             if scene.commands.len() >= BLOCK * 2
                 && index.is_multiple_of(BLOCK)
                 && self.skip == 0
-                && motion == Vec2::ZERO
                 && let Some(Some(clip)) = self.clips.last()
                 && let Some(ink) = scene.commands.block_ink(index)
-                && outside_clip(transform, ink, *clip)
+                && outside_clip(transform, ink, ink_clip(*clip))
             {
                 if self.output.is_none() {
                     return true;
@@ -336,11 +344,10 @@ impl<'a> ReplayProjection<'a> {
                 });
                 let effective = transform * *local;
                 if self.skip == 0
-                    && motion == Vec2::ZERO
                     && child.text_motion == Vec2::ZERO
                     && let Some(Some(clip)) = self.clips.last()
                     && let Some(ink) = child.commands.ink()
-                    && outside_clip(effective, ink, *clip)
+                    && outside_clip(effective, ink, ink_clip(*clip))
                 {
                     if self.output.is_none() {
                         return true;

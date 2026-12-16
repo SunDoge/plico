@@ -504,7 +504,11 @@ impl Widget for ScrollWidget {
                 snap.collect(cx.tree, child, axis, rtl, cursor - start);
             }
             if !measure_only && !rtl && !both_axes {
-                cx.place_child(child, axis.point(cross_start, cursor - self.primary.offset));
+                cx.tree.set_child_placement(
+                    child,
+                    axis.point(cross_start, cursor - self.primary.offset),
+                    axis.point(cross_start, cursor),
+                );
             }
             cursor += size.height;
         }
@@ -587,19 +591,25 @@ impl Widget for ScrollWidget {
             for child in children {
                 let size = axis.size(cx.tree.pod(child).size);
                 let extent = size.height;
-                let leading = cursor - self.primary.offset;
-                let position = if rtl {
-                    viewport.height - leading - extent
-                } else {
-                    leading
+                let position = |cross, along| {
+                    axis.point(
+                        if rtl_cross {
+                            viewport.width - cross - size.width
+                        } else {
+                            cross
+                        },
+                        if rtl {
+                            viewport.height - along - extent
+                        } else {
+                            along
+                        },
+                    )
                 };
-                let cross_leading = cross_start - cross_offset;
-                let cross = if rtl_cross {
-                    viewport.width - cross_leading - size.width
-                } else {
-                    cross_leading
-                };
-                cx.place_child(child, axis.point(cross, position));
+                cx.tree.set_child_placement(
+                    child,
+                    position(cross_start - cross_offset, cursor - self.primary.offset),
+                    position(cross_start, cursor),
+                );
                 cursor += extent + self.style.gap;
             }
         }

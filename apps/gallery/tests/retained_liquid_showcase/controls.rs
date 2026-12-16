@@ -194,3 +194,30 @@ fn exhibition_toggles_accept_indicator_label_and_keyboard_input() {
         }
     }
 }
+
+#[test]
+fn tabs_distance_rolls_into_the_final_digit_without_a_last_frame_jump() {
+    use plico_tree::widgets::TextWidget;
+
+    let mut ui = exhibition();
+    let year = bounds(&ui, SemanticRole::Tab, "Year");
+    tap(&mut ui, year);
+    let eight_y = |ui: &TreeTester<RetainedGallery>| {
+        let tree = &ui.source.tree;
+        let id = tree
+            .find_widget::<TextWidget>(|w| w.font_size == 60. && w.content == "8")
+            .expect("week to year rolls the units digit from 2 to 8");
+        tree.rect_of(id).unwrap().y0
+    };
+    ui.advance(Duration::from_millis(884));
+    let before = eight_y(&ui);
+    ui.advance(Duration::from_millis(8));
+    let middle = eight_y(&ui);
+    ui.advance(Duration::from_millis(8));
+    let end = eight_y(&ui);
+    assert!(before > middle && middle > end);
+    assert!(
+        middle - end < 0.15,
+        "tail positions: {before}, {middle}, {end}"
+    );
+}

@@ -127,12 +127,16 @@ pub(crate) struct WidgetPod {
     pub(crate) duplicate_children: bool,
     pub(crate) hit_axis: std::cell::Cell<placement::HitAxis>,
     pub(crate) origin: Point,
+    // Position at which native glyphs are snapped. Placement deltas stay fractional.
+    pub(crate) layout_rest: Point,
     pub(crate) size: Size,
     pub(crate) layout_hidden: bool,
     pub(crate) style_motion_active: bool,
     pub(crate) world_rect: Rect,
     pub(crate) world_scale: f64,
     pub(crate) presentation: crate::Presentation,
+    // Keep the glyph phase stable for directly sampled poses as well as runtime tweens.
+    pub(crate) text_rest: [f32; 2],
     pub(crate) dirty: DirtyFlags,
     pub(crate) last_constraints: Option<BoxConstraints>,
     pub(crate) taffy: crate::shared_layout::LayoutSlot,
@@ -502,17 +506,20 @@ impl TreeInner {
         widget_type: TypeId,
         widget: Box<dyn Widget>,
     ) -> WidgetPod {
+        let presentation = widget.presentation();
         WidgetPod {
             id,
             scope,
             parent,
             widget_type,
-            presentation: widget.presentation(),
+            presentation,
+            text_rest: presentation.translation(),
             widget: Some(widget),
             children: Vec::new(),
             duplicate_children: false,
             hit_axis: Default::default(),
             origin: Point::ZERO,
+            layout_rest: Point::ZERO,
             size: Size::ZERO,
             layout_hidden: false,
             style_motion_active: false,
@@ -751,7 +758,13 @@ impl TreeInner {
     }
 
     pub(crate) fn set_child_origin(&mut self, child: NodeId, origin: Point) {
-        self.pod_mut(child).origin = origin;
+        self.set_child_placement(child, origin, origin);
+    }
+
+    pub(crate) fn set_child_placement(&mut self, child: NodeId, origin: Point, rest: Point) {
+        let pod = self.pod_mut(child);
+        pod.origin = origin;
+        pod.layout_rest = rest;
     }
 
     fn scope_child_style(&self, pod: &WidgetPod) -> Option<taffy::Style> {
@@ -948,12 +961,18 @@ impl TreeInner {
             if pod.world_scale == 0. {
                 return;
             }
-            let text_motion = self
-                .presentation_motions
-                .get(&id)
-                .map_or(kurbo::Vec2::ZERO, |motion| {
-                    motion.text_motion(pod.presentation)
-                });
+            let mut text_motion = pod.presentation.text_motion(pod.text_rest);
+            if pod.origin != pod.layout_rest && pod.world_scale == 1. {
+                // Whole physical pixels already preserve the resting glyph phase.
+                let residual = |origin: f32, rest: f32| {
+                    ((f64::from(origin) - f64::from(rest)) * self.device_scale).fract()
+                        / self.device_scale
+                };
+                text_motion += kurbo::Vec2::new(
+                    residual(pod.origin.x, pod.layout_rest.x),
+                    residual(pod.origin.y, pod.layout_rest.y),
+                );
+            }
             let transform = parent_transform * pod.placement();
             let blur = if pod.presentation.blur > 0. {
                 // The backend caps the kernel in physical pixels. Stay below
