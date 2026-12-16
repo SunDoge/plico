@@ -133,6 +133,12 @@ impl<V: TreeView> TreeSource<V> {
         source
     }
 
+    /// Leave the window clear behind the widget tree. Pair with a transparent
+    /// or blurred window background, and keep the root free of opaque fills.
+    pub fn with_transparent_background(self) -> Self {
+        self.with_background(peniko::Color::TRANSPARENT)
+    }
+
     /// Set the host backdrop independently from widget colors.
     pub fn with_background(mut self, background: peniko::Color) -> Self {
         self.background = Some(background);

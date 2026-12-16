@@ -76,3 +76,9 @@ view. Plico draws Windows and Linux popup contents with its own renderer.
 
 The custom popup translates the item spacing, mark columns and opaque light
 and dark palettes from `internal/windows/menudraw.go` at the same revision.
+
+The native window backdrop modules follow MyGO `internal/darwin/window.go`
+(`SetVibrancy`) and `internal/windows/window.go` (`glassMargins`), revision
+`492277accf7678376b04cc5a37d97cc55769c10f` (MIT, see `mygo-LICENSE`).
+Plico places AppKit vibrancy below the winit Metal surface and extends the
+DWM frame behind DirectComposition on Windows.

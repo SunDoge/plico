@@ -16,8 +16,8 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowAttributes};
 
 use crate::accessibility::AccessibilityState;
+use crate::window_backdrop::WindowBackdrop;
 use crate::window_renderer::WindowRenderer;
-use plico_renderer::platform::WindowBackground;
 use plico_renderer::source::{WindowInputMode, WindowLevel, WindowOptions};
 use plico_renderer::text::TextContext;
 
@@ -26,6 +26,7 @@ pub struct Shell {
     // Invalidate before the window/view is dropped (fields drop in order).
     #[cfg(target_os = "macos")]
     frame_clock: Option<crate::macos_frame_clock::NativeFrameClock>,
+    backdrop: WindowBackdrop,
     /// Platform window handle.
     pub window: Arc<dyn Window>,
     /// Selected graphics consumer for this window.
@@ -88,6 +89,8 @@ impl Shell {
             self.has_shadow,
             requested_corner_radius,
         );
+        self.backdrop
+            .sync(self.window.as_ref(), decorations, self.surface_size[1]);
         let inset = self.client_frame_inset();
         self.sync_surface_size_constraints(inset);
         let _ = self.window.request_surface_size(
@@ -159,7 +162,7 @@ impl Shell {
         } else {
             0.
         };
-        let transparent = options.background != WindowBackground::Opaque
+        let transparent = options.background.requires_alpha()
             || corner_radius > 0
             || cfg!(target_os = "linux") && options.linux_csd;
         let framed_size = |(width, height): (u32, u32)| {
@@ -169,15 +172,6 @@ impl Shell {
             )
         };
         let initial_surface_size = framed_size(options.initial_inner_size);
-        if matches!(
-            options.background,
-            WindowBackground::Blurred | WindowBackground::Mica | WindowBackground::MicaAlt
-        ) {
-            tracing::warn!(
-                background = ?options.background,
-                "native compositor material is not implemented; using a transparent surface"
-            );
-        }
         let level = native_level(options.window_level);
         let mut attrs = WindowAttributes::default()
             .with_title(options.title.clone())
@@ -303,6 +297,7 @@ impl Shell {
                 [surface_width, surface_height],
             );
         }
+        let backdrop = WindowBackdrop::install(&window, &options, surface_height);
         // MyGO makes a window ready only after its first content frame. Metal
         // cannot acquire a hidden drawable, so wgpu first fills its retained
         // target and exposes the window only for the final surface copy.
@@ -320,6 +315,7 @@ impl Shell {
         Ok(Shell {
             #[cfg(target_os = "macos")]
             frame_clock: None,
+            backdrop,
             window,
             corner_radius,
             requested_corner_radius: options.corner_radius,
@@ -452,6 +448,8 @@ impl Shell {
             return false;
         }
         self.surface_size = [width, height];
+        self.backdrop
+            .sync(self.window.as_ref(), self.decorations, height);
         self.renderer.resize(width, height);
         true
     }

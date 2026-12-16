@@ -609,11 +609,18 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
             sigma *= frost / 0.42;
         }
     }
-    var blurred = vec3f(0.);
+    var sample_color = vec4f(0.);
     if plico.values[5].y > 0.5 {
-        blurred = plico_backdrop_at(lens).rgb;
+        sample_color = plico_backdrop_at(lens);
     } else {
-        blurred = plico_backdrop_blur(lens, sigma * scale).rgb;
+        sample_color = plico_backdrop_blur(lens, sigma * scale);
+    }
+    let window_glass = material == 1. && plico.values[5].w > 0.5;
+    var blurred = sample_color.rgb;
+    if window_glass {
+        // The compositor supplies the desktop after presentation. Fill missing
+        // in-app samples with the theme tint instead of transparent black.
+        blurred += (1. - sample_color.a) * plico.values[2].xyz;
     }
     let luminance = dot(blurred, vec3<f32>(0.2126, 0.7152, 0.0722));
     // A clearer MyGO-style light material: the scene remains legible through
@@ -662,5 +669,12 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
     color += vec3<f32>(specular * 0.018);
     let grain = fract(sin(dot(floor(uv * resolution), vec2<f32>(12.9898, 78.233))) * 43758.5453) - 0.5;
     color += vec3<f32>(grain / 900.0);
-    return mix(glass_backdrop(uv), vec4<f32>(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0), coverage);
+    var alpha = 1.;
+    if window_glass {
+        // Preserve opaque artwork and let the rim stand out over clear pixels.
+        let veil = mix(frost, 1., max(tint_alpha, rim));
+        alpha = mix(veil, 1., sample_color.a);
+    }
+    let pane_color = vec4f(clamp(color, vec3f(0.), vec3f(1.)) * alpha, alpha);
+    return mix(glass_backdrop(uv), pane_color, coverage);
 }

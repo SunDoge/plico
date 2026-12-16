@@ -35,12 +35,22 @@ pub enum WindowBackground {
     Opaque,
     /// Preserve alpha without applying a system backdrop effect.
     Transparent,
-    /// Ask the platform compositor to blur content behind the window.
+    /// Request Wayland background blur, macOS behind-window vibrancy, or
+    /// Windows 11 22H2+ Acrylic. Unsupported hosts retain a transparent surface.
+    /// The frame source must leave alpha in the regions that reveal the material.
     Blurred,
     /// Windows 11 Mica material; unsupported platforms may fall back.
     Mica,
     /// Windows 11 Mica Alt material; unsupported platforms may fall back.
     MicaAlt,
+}
+
+impl WindowBackground {
+    /// The scene clear and the presentation surface must both preserve alpha
+    /// to reveal this background. Window corners can also require surface alpha.
+    pub fn requires_alpha(self) -> bool {
+        self != Self::Opaque
+    }
 }
 
 bitflags::bitflags! {

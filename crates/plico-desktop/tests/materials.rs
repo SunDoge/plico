@@ -323,3 +323,46 @@ fn plico_effect(uv:vec2<f32>)->vec4<f32> {
         );
     }
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn window_glass_preserves_compositor_alpha_and_opaque_scene_content() {
+    struct WindowPane(LiquidGlass);
+    impl TreeView for WindowPane {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().size_full().show(ui, |ui| {
+                box_()
+                    .absolute(120., 0.)
+                    .size(120., 112.)
+                    .background(Color::Literal(0x396aad))
+                    .show(ui);
+                column()
+                    .absolute(8., 8.)
+                    .size(224., 96.)
+                    .radius(16.)
+                    .material(self.0)
+                    .show(ui, |_| {});
+            });
+        }
+    }
+    let render = |material| {
+        let mut source = TreeSource::new(WindowPane(material)).with_transparent_background();
+        capture(&mut source, plico_desktop::CaptureOptions::new(240, 112)).unwrap()
+    };
+    let glass = LiquidGlass::window();
+    let frame = render(glass);
+    let alpha = |x: usize, y: usize| frame.rgba()[(y * 240 + x) * 4 + 3];
+    assert_eq!(alpha(0, 0), 0);
+    assert!(alpha(56, 56).abs_diff((glass.frost * 255.).round() as u8) <= 2);
+    assert!(alpha(56, 8) > alpha(56, 56));
+    assert_eq!(alpha(180, 56), 255);
+    for material in [
+        LiquidGlass::regular(),
+        glass.follow_preferences(plico::DisplayPreferences {
+            reduce_transparency: true,
+            ..Default::default()
+        }),
+    ] {
+        assert_eq!(render(material).rgba()[(56 * 240 + 56) * 4 + 3], 255);
+    }
+}

@@ -8574,6 +8574,8 @@ dependencies = [
  "tray-icon",
  "url",
  "usage-rs",
+ "wayland-client",
+ "wayland-protocols-plasma",
  "webkit2gtk",
  "webview2-com",
  "wgpu 31.0.1",

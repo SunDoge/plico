@@ -64,6 +64,8 @@ mod titlebar_action;
 mod wake_queue;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod watch;
+#[cfg(not(target_arch = "wasm32"))]
+mod window_backdrop;
 #[cfg(all(not(target_arch = "wasm32"), feature = "recording"))]
 mod window_recording;
 #[cfg(not(target_arch = "wasm32"))]

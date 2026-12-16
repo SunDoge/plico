@@ -48,6 +48,42 @@ AppKit shadow；Windows 保留 Win32 sizing/system-menu style，使用 DWM shado
 Linux 有实际 wgpu 像素回归，Windows GNU/MSVC 已交叉编译，macOS/Windows 真机外观与
 Windows Snap UI 尚待物理平台验收。详见 [窗口轮廓](window-corners.md)。
 
+### 原生背景模糊与窗口玻璃
+
+运行 `cargo run --locked --profile ci --example window_glass`，将示例拖到有文字的窗口上方。
+切换 **Opaque background** 对比实色与玻璃，拖动音量滑块观察应用内折射。
+
+- `WindowOptions::new().background(WindowBackground::Blurred)` 在 KDE Wayland 上通过 KWin 协议请求整窗模糊，
+  其他 Wayland 合成器交给 winit 请求标准背景模糊协议。Windows 11 22H2 及以上请求 DWM Desktop Acrylic，
+  `Mica` 和 `MicaAlt` 分别选择主窗口和标签窗口材质。合成器及系统设置决定实际效果。
+- macOS 使用同一个 `Blurred` 选项。AppKit 的 `NSVisualEffectView` 使用 `BehindWindow` 和
+  `Sidebar` 材质，位于 Metal 画布和 WebView 下方，随窗口大小和激活状态变化。
+  系统开启“降低透明度”时示例使用实色。macOS 目前仅做 Rust 交叉检查，尚未实机验收。
+- `run_tree(view, options)` 自动接入系统时钟，非实色窗口保留清屏透明度。使用自定义源时可用
+  `TreeSource::with_clock(view, clock).with_transparent_background()`。根容器使用透明或
+  半透明背景；不透明的全窗填充会遮住系统材质。
+- 面板使用 `.material(LiquidGlass::window())`。应用内的内容参与 WGSL 折射，
+  透明区域保留系统背景，`frost` 和染色控制遮盖程度。桌面像素只由系统合成器处理。
+  普通 `LiquidGlass::regular()` 保持原有的不透明面板输出。关闭透明效果时应同时给根容器绘制实色背景。
+
+在 Wayland 桌面运行 `scripts/test-window-glass.sh`，用嵌套 KWin、mpv 棋盘格和 Spectacle
+对比模糊开关前后的窗口像素。脚本还依赖 qdbus6、ImageMagick 7、dbus-run-session。
+KWin 6.3.6 下已验证带系统标题栏的窗口。透明度和应用内折射另有离屏像素测试。
+
+原生调用集中在 `plico-shell::window_backdrop` 内，KDE 使用 `wayland-protocols-plasma`，macOS 使用 `objc2-app-kit`，Windows 使用 `windows-sys`。
+绑定版本由 Cargo.lock 管理，Anvix 打包应用时无需额外生成绑定或复制系统动态库。
+
+Windows 通过 MSVC 交叉编译。Windows 11 22H2 以上的交互式桌面可用下列命令检查
+DWM 是否接受 Acrylic 及客户区扩展请求。开启系统透明效果，保持示例窗口在前台且无遮挡。
+最后一个测试会在示例背后放置黑白条纹，检查粗略明暗对比仍在、细条纹对比衰减。
+测试仅读取窗口上方一条带状区域内的采样点，不保存桌面截图。该检测尚未在 Windows 实机验证。
+
+```sh
+bun run test:rust -p plico-shell --no-default-features --lib -- native_acrylic_accepts --ignored --test-threads=1
+cargo build --locked --profile ci --example window_glass
+cargo test --locked --profile ci -p plico-shell --no-default-features --test window_glass -- --include-ignored --nocapture --test-threads=1
+```
+
 剪贴板在原有文本 effect 之外增加 `ClipboardReadContent` / `ClipboardWriteContent`：
 读取时返回可用的文本、HTML、RGBA 图像与文件列表；写入按文件列表、图像、HTML（带纯文本
 回退）、文本的顺序选择平台能承载的最丰富表示。

@@ -39,6 +39,8 @@ pub enum GlassStyle {
     Custom,
     /// MyGO-inspired frosted controls and theme-adaptive panels.
     Regular,
+    /// Regular glass that preserves visibility of the native window backdrop.
+    Window,
     /// Lightly toned glass for imagery; foreground contrast is the caller's responsibility.
     Clear,
     /// Magnifying lens with a dispersive bevel and directional rim light.
@@ -153,6 +155,15 @@ impl LiquidGlass {
             ..Self::default()
         }
     }
+    /// Translucent panel for a native blurred window. Only in-app artwork is
+    /// available to refract. Frost and tint control the veil over the desktop.
+    pub fn window() -> Self {
+        Self {
+            style: GlassStyle::Window,
+            ..Self::regular()
+        }
+    }
+
     /// Near-clear glass for photos/video. Text must supply its own contrast.
     pub fn clear() -> Self {
         Self {
@@ -370,7 +381,7 @@ impl LiquidGlass {
             Some(GlassFace::ControlLens(_)) => 7.,
             None => match options.style {
                 GlassStyle::Custom => 0.,
-                GlassStyle::Regular => 1.,
+                GlassStyle::Regular | GlassStyle::Window => 1.,
                 GlassStyle::Clear => 2.,
                 GlassStyle::Lens => 3.,
                 GlassStyle::Reflection => 8.,
@@ -407,7 +418,7 @@ impl LiquidGlass {
         } else {
             match options.style {
                 GlassStyle::Custom => 0.6 + options.frost * 5.,
-                GlassStyle::Regular => 10. * options.frost / 0.42,
+                GlassStyle::Regular | GlassStyle::Window => 10. * options.frost / 0.42,
                 GlassStyle::Clear | GlassStyle::Lens => options.frost / 0.42,
                 GlassStyle::Reflection => 6.,
             }
@@ -451,6 +462,9 @@ impl LiquidGlass {
                     _ => 0.,
                 },
                 match face {
+                    // Face-specific parameter. Regular panes reserve it for
+                    // composition over a native window backdrop.
+                    None if options.style == GlassStyle::Window && droplet.is_none() => 1.,
                     Some(GlassFace::ControlLens(press)) => press,
                     Some(GlassFace::Group(vertical)) => {
                         if vertical {

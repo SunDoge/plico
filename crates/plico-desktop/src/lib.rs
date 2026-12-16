@@ -42,13 +42,17 @@ pub use plico_renderer::{
     WindowResizeEdges,
 };
 
-/// Launch a `plico-tree` view with owned builders and the open retained widget tree.
+/// Launch a live tree with a system clock. Non-opaque window backgrounds
+/// leave the frame clear wherever the view does not paint its own content.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run_tree<V: plico_tree::TreeView + 'static>(
     view: V,
     options: WindowOptions,
 ) -> Result<(), DesktopError> {
-    let source = plico_tree::TreeSource::with_clock(view, plico::SystemClock::default());
+    let mut source = plico_tree::TreeSource::with_clock(view, plico::SystemClock::default());
+    if options.background.requires_alpha() {
+        source = source.with_transparent_background();
+    }
     run_source(source, options)
 }
 
