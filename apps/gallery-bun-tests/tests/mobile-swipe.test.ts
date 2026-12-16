@@ -144,3 +144,27 @@ test.each([{ rtl: false }, { rtl: true }])("scrollable swipe rows preserve row c
   expect(ui.hasText("Pin message 2")).toBe(true);
   expect(actions()).toEqual([]);
 });
+
+test("gesture ownership survives an axis change and cancellation releases the row", () => {
+  const ui = mountRetainedPreview("mobile-swipe--list");
+  ui.resize(480, 380);
+  ui.settle();
+  const face = button("Message 2");
+  const bounds = () => ui.control(face).bounds;
+  const initial = bounds();
+  const [x, y] = centerOf(ui.control(face));
+  ui.touchAt("down", x, y);
+  ui.touchAt("move", x - 2, y - 1);
+  expect(bounds()).toEqual(initial);
+  ui.touchAt("move", x - 40, y);
+  expect(bounds().left).toBeLessThan(initial.left - 30);
+  ui.touchAt("move", x - 42, y - 96);
+  expect(bounds().top).toBeCloseTo(initial.top);
+  ui.touchAt("cancel", x - 42, y - 96);
+  ui.settle();
+  expect(bounds().left).toBeCloseTo(initial.left);
+  expect(ui.hasText("Open message 2")).toBe(false);
+  ui.touchAt("down", x, y);
+  ui.touchAt("up", x, y);
+  expect(ui.hasText("Open message 2")).toBe(true);
+});

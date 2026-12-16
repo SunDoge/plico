@@ -22,7 +22,7 @@ use crate::{
     WidgetSpec,
 };
 
-const DRAG_THRESHOLD: f32 = 8.;
+pub(super) const DRAG_THRESHOLD: f32 = 8.;
 
 struct SheetPhysics {
     slide: SlideState,

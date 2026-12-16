@@ -171,17 +171,43 @@ impl TreeInner {
     }
 
     // Called after final placement, never during an intrinsic measurement.
-    pub(super) fn resolve_layout_motion(&mut self, id: NodeId) {
+    pub(super) fn resolve_layout_motion(
+        &mut self,
+        id: NodeId,
+        parent_transform: kurbo::TranslateScale,
+    ) {
         let instant = self.layout_instant || self.display_preferences.reduce_motion;
         let now = self.event_time;
         let space = self.layout_space(id);
+        let handoff = if !instant && !self.matches.previous.is_empty() {
+            self.match_source(id)
+        } else {
+            None
+        };
         let pod = self.pod_mut(id);
         let Some(motion) = &mut pod.layout_motion else {
             return;
         };
         let previous = std::mem::replace(&mut motion.space, space);
         let target = motion.destination(pod.origin, pod.layout_rest, pod.size);
-        if previous.root != space.root {
+        if let Some(rect) = handoff.filter(|_| {
+            motion.target.is_none() && parent_transform.scale > 0. && pod.presentation.scale > 0.
+        }) {
+            // Undo ancestor placement, then the destination's own centered pose.
+            let local = parent_transform.inverse() * rect;
+            let size = Size::new(
+                local.width() as f32 / pod.presentation.scale,
+                local.height() as f32 / pod.presentation.scale,
+            );
+            let offset = pod.presentation.placement(Point::ZERO, size).translation;
+            motion.target = Some(Bounds {
+                origin: Point::new(
+                    (local.x0 - offset.x) as f32 + target.origin.x - pod.origin.x,
+                    (local.y0 - offset.y) as f32 + target.origin.y - pod.origin.y,
+                ),
+                size,
+            });
+        } else if previous.root != space.root {
             motion.reset();
             motion.target = Some(target);
             self.layout_active.remove(&id);
@@ -211,6 +237,9 @@ impl TreeInner {
         let parent = pod.parent;
         if active {
             self.layout_active.insert(id);
+            if handoff.is_some() && !self.matches.flying.contains(&id) {
+                self.matches.flying.push(id);
+            }
         } else {
             self.layout_active.remove(&id);
         }

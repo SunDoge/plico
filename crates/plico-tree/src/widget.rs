@@ -933,8 +933,18 @@ pub trait Widget: Any {
         false
     }
 
-    /// Passive notification when a descendant receives `PointerPhase::Down`, allowing
-    /// scroll/swipe containers to record drag start coordinates before claiming a gesture.
+    /// Opt in to ancestor arbitration. Candidates are tried deepest first.
+    fn gesture_axis(&self, _down: &plico_renderer::PointerEvent) -> Option<crate::GestureAxis> {
+        None
+    }
+
+    /// Minimum displacement in local DIPs before competing for a descendant's drag.
+    fn gesture_slop(&self, _down: &plico_renderer::PointerEvent) -> f64 {
+        6.
+    }
+
+    /// Replay the original press just before the first qualifying move.
+    /// Handle that move to capture, or decline and receive Cancel.
     fn observe_pointer_down(&mut self, _cx: &mut EventCx<'_>, _ev: &plico_renderer::PointerEvent) {}
 
     /// Synchronize any text or layout caches needed by the next event.

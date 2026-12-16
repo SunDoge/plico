@@ -18,7 +18,7 @@ pub(super) fn controls(
             let tab = demo.tab.min(3);
             column().gap(32.).align(Align::Center).show(ui, |ui| {
                 column().gap(8.).align(Align::Center).show(ui, |ui| {
-                    distance(ui, &mut panels.distance, tab);
+                    distance(ui, tab);
                     text_fmt(format_args!(
                         "Distance this {}",
                         ["day", "week", "month", "year"][tab]
@@ -305,69 +305,14 @@ fn reminder(ui: &mut Ui<'_>, demo: &mut Showcase, popup: &mut Popup, preview: Op
     }
 }
 
-const DISTANCE_SLOTS: [[u8; 7]; 4] = [*b"    8.4", *b"   52.1", *b"  214  ", *b"2,480  "];
-
 #[rustfmt::skip]
-fn distance(ui: &mut Ui<'_>, transition: &mut ContentTransition<usize>, tab: usize) {
+fn distance(ui: &mut Ui<'_>, tab: usize) {
     let timing = Animation::tween(Duration::from_millis(900), Easing::CriticallyDamped);
-    let frame = transition.advance(ui.now(), ui.display_preferences().reduce_motion, tab, timing.duration);
-    if frame.progress < 1. {
-        ui.request_animation_frame();
-    }
-    let progress = timing.ease.sample(frame.progress) as f32;
-    let fade = 1. - (1. - (frame.progress as f32 * 2.).min(1.)).powi(2);
-    let old = DISTANCE_SLOTS[frame.from];
-    let new = DISTANCE_SLOTS[frame.to];
-    const DIGIT: f32 = 37.;
-    const MARK: f32 = 15.;
-    const MAX_WHOLE: f32 = 4. * DIGIT + MARK;
-    let whole = new[..5].iter().filter(|c| c.is_ascii_digit()).count() as f32 * DIGIT
-        + if new[1] == b',' { MARK } else { 0. };
-    let fraction = if new[5] == b'.' { MARK + DIGIT } else { 0. };
     row().gap(6.).align(Align::Baseline).animate_layout(timing).show(ui, |ui| {
-        row().size(whole + fraction, 72.).clip(true).animate_layout(timing).show(ui, |ui| {
-            row().absolute(whole - MAX_WHOLE, 0.).size(MAX_WHOLE + MARK + DIGIT, 72.)
-                .animate_layout(timing).show(ui, |ui| {
-                    for (place, (a, b)) in old.into_iter().zip(new).enumerate() {
-                        let width = if place == 1 || place == 5 { MARK } else { DIGIT };
-                        let opacity = match (a, b) {
-                            (b' ', b' ') => 0.,
-                            (b' ', _) => fade,
-                            (_, b' ') => 1. - fade,
-                            _ => 1.,
-                        };
-                        column().key(place).size(width, 72.).clip(true).show(ui, |ui| {
-                            if opacity > 0. {
-                                distance_slot(ui, a, b, frame.to > frame.from, progress, opacity);
-                            }
-                        });
-                    }
-                });
-        });
+        animated_number([8.4, 52.1, 214., 2480.][tab]).precision(usize::from(tab < 2)).grouping(true).font_size(60.)
+            .weight(600).cell_size(37., 15., 72.).animation(timing).show(ui);
         ui.animate_positions(timing, |ui| {
             text("km").wrap(false).font_size(24.).weight(500).color(Color::Muted).show(ui);
         });
     });
-}
-
-#[rustfmt::skip]
-fn distance_slot(ui: &mut Ui<'_>, a: u8, b: u8, forward: bool, progress: f32, opacity: f32) {
-    if !a.is_ascii_digit() && !b.is_ascii_digit() {
-        let glyph = [if b == b' ' { a } else { b }];
-        text(std::str::from_utf8(&glyph).unwrap()).wrap(false).font_size(60.).weight(600).opacity(opacity).show(ui);
-    } else {
-        let first = if a.is_ascii_digit() { i32::from(a - b'0') } else { 0 };
-        let last = if b.is_ascii_digit() { i32::from(b - b'0') } else { 0 };
-        let delta = if forward { (last - first).rem_euclid(10) } else { -(first - last).rem_euclid(10) };
-        let position = first as f32 + delta as f32 * progress;
-        let index = position.floor() as i32;
-        for step in 0..2 {
-            let glyph = [b'0' + (index + step).rem_euclid(10) as u8];
-            let y = (index as f32 + step as f32 - position) * 72.;
-            column().key(step).absolute(0., 0.).width_full().translate(0., y).show(ui, |ui| {
-                text(std::str::from_utf8(&glyph).unwrap()).wrap(false).font_size(60.).weight(600).opacity(opacity)
-                    .show(ui);
-            });
-        }
-    }
 }

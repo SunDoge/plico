@@ -200,3 +200,8 @@ pub use virtual_list::{Each, EachSource, each};
 
 pub mod web_view;
 pub use web_view::web_view;
+
+mod replacement;
+pub use replacement::{AnimatedContent, Presence, animated_content, presence};
+mod animated_number;
+pub use animated_number::{AnimatedNumber, animated_number};

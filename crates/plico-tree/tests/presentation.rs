@@ -302,3 +302,6 @@ fn liquid_action_success_keeps_a_single_line_during_the_spring() {
 
 #[path = "presentation/layout.rs"]
 mod layout;
+
+#[path = "presentation/replacement.rs"]
+mod replacement;

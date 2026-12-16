@@ -71,7 +71,7 @@ pub use style::{
     Length, LiquidGlass, Metrics, Position, Theme, fr, px,
 };
 pub use testing::TreeTester;
-pub use tree::{Tree, TreeFrameStats};
+pub use tree::{GestureAxis, Tree, TreeFrameStats};
 pub use ui::Ui;
 pub use widget::{
     AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, InnerResponse, LayoutCx, PaintCx,
@@ -81,6 +81,7 @@ pub use widget::{
 /// Convenient imports for Plico v2 views.
 pub mod prelude {
     pub use crate::widgets::liquid;
+    pub use crate::widgets::{animated_content, animated_number, presence};
     pub use crate::{
         AUTO, Align, CheckState, Color, Component, CursorStyle, DialogChoice, DialogError, Edges,
         Elevation, FrameTime, Justify, Length, LiquidGlass, LivePose, Metrics, NativeDialog,

@@ -656,6 +656,23 @@ impl Widget for ScrollWidget {
         }
     }
 
+    fn gesture_axis(&self, down: &plico_renderer::PointerEvent) -> Option<crate::GestureAxis> {
+        if down.properties.pointer_type != plico_renderer::PointerType::Touch
+            || self.style.disabled
+            || !self.scrollable()
+        {
+            return None;
+        }
+        Some(if self.secondary.is_some() {
+            crate::GestureAxis::Both
+        } else {
+            match self.axis {
+                ScrollAxis::Horizontal => crate::GestureAxis::Horizontal,
+                ScrollAxis::Vertical => crate::GestureAxis::Vertical,
+            }
+        })
+    }
+
     fn observe_pointer_down(
         &mut self,
         _cx: &mut EventCx<'_>,

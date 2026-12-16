@@ -126,7 +126,7 @@ impl TreeInner {
         collect_overlays: bool,
     ) {
         if collect_overlays && self.pod(id).layout_motion.is_some() {
-            self.resolve_layout_motion(id);
+            self.resolve_layout_motion(id, parent);
         }
         let (transform, repaint) = self.pod_mut(id).place_world(parent);
         self.placement_visits += 1;
@@ -156,7 +156,7 @@ impl TreeInner {
                 continue;
             }
             let pod = if collect_overlays && pod.layout_motion.is_some() {
-                self.resolve_layout_motion(child);
+                self.resolve_layout_motion(child, parent);
                 self.pod_mut(child)
             } else {
                 pod

@@ -17,7 +17,7 @@ use crate::{DirtyFlags, NodeId, Point, Size, tree::TreeInner};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Presentation {
     translation: [f32; 2],
-    scale: f32,
+    pub(crate) scale: f32,
     pub(crate) opacity: f32,
     pub(crate) blur: f32,
 }

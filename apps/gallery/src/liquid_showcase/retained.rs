@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use plico::{ContentTransition, LoopPhase};
+use plico::LoopPhase;
 use plico_tree::prelude::*;
 
 use super::{PANEL_HEIGHT, PANELS, Showcase, TILES};
@@ -78,7 +78,6 @@ impl Playback {
 
 #[derive(Default)]
 struct Panels {
-    distance: ContentTransition<usize>,
     more: Popup,
     options: Popup,
     actions: Popup,

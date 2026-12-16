@@ -249,6 +249,49 @@ column().width(if expanded { 320. } else { 200. })
 
 See Gallery → Motion → Layout + style for a running example.
 
+## Appearance, replacement and shared geometry
+
+Keep the presence site mounted while changing its argument. Initially visible
+content starts at rest. During exit the closure still runs and retains its
+local state, but its subtree leaves hit testing, keyboard focus and accessibility.
+Reopening before settlement reverses the same channels.
+
+```rust,ignore
+presence(show_help).slide(0., 12.).show(ui, |ui| {
+    text("Press Escape to dismiss").show(ui);
+});
+animated_content(page).slide(0., 8.).show(ui, |ui, key| {
+    text(page_title(key)).show(ui);
+});
+animated_number(distance).precision(1).grouping(true).font_size(32.).show(ui);
+```
+
+Use a copyable business key for content. Build each layer from the closure's
+key, including outgoing keys. Only the incoming layer determines the target
+size. Keep side effects outside this closure. Number reels align on the
+decimal point and expose a single formatted label to assistive technology.
+Precision is capped at 16 decimal places. Gallery's Liquid Glass Tabs
+demonstrates variable precision and a moving unit suffix.
+
+For a shared element, put `.matched_geometry(item_id)` on a row or column
+on each page. Give each element a unique ID within its window. Replace the
+source with the destination in one frame. The destination starts from the
+last presented screen bounds and paints above ordinary containers during
+the flight. It owns its content, styling and local state throughout. Use
+`.animate_layout(timing)` to override the default spring. For simultaneous
+old and new content use `animated_content`.
+
+## Nested drag gestures
+
+A widget can register for descendant drags with `Widget::gesture_axis` and
+set its minimum travel in local DIPs with `gesture_slop`. The primary target
+gets the first move. The arena evaluates eligible ancestors from the inside
+out, replays the original press through `observe_pointer_down`, and grants
+capture to the first handler that accepts the move. A displaced target
+receives Cancel. Subsequent direction changes keep the same owner through
+release or cancellation. Additional touch contacts stay with the active
+widget for local multi-touch recognition.
+
 ## Keyframes and presentation
 
 `ui.keyframes(frames, options)` uses the host clock and keeps playback at the

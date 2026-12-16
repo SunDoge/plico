@@ -25,6 +25,7 @@ pub struct FlexWidget {
     style: BoxStyle,
     presentation: Presentation,
     animated_placement: bool,
+    inert: bool,
     grid_cell: Option<([i16; 2], [u16; 2])>,
     grid_area: Option<Line<GridPlacement>>,
     grid_column_span: Option<u16>,
@@ -79,6 +80,9 @@ impl FlexWidget {
 }
 
 impl Widget for FlexWidget {
+    fn is_inert(&self) -> bool {
+        self.inert
+    }
     fn animated_box_style(&mut self) -> Option<&mut BoxStyle> {
         Some(&mut self.style)
     }
@@ -228,6 +232,7 @@ impl Widget for FlexWidget {
 /// Owned builder for vertical/horizontal flex containers (`column()`, `row()`).
 #[must_use = "call .show(ui, |ui| { ... }) to render"]
 pub struct Flex {
+    matched: Option<Key>,
     key: Option<Key>,
     direction: FlexDirection,
     style: BoxStyle,
@@ -235,6 +240,7 @@ pub struct Flex {
     layout_animation: Option<plico::Animation>,
     presentation: Presentation,
     animated_placement: bool,
+    inert: bool,
     grid_cell: Option<([i16; 2], [u16; 2])>,
     grid_area: Option<Line<GridPlacement>>,
     grid_column_span: Option<u16>,
@@ -255,12 +261,25 @@ pub struct Flex {
 }
 
 impl Flex {
+    pub(super) fn inert(mut self, inert: bool) -> Self {
+        self.inert = inert;
+        self
+    }
     /// Animate the resolved position and bounds after layout (FLIP). Child
     /// content uses its final layout immediately, without stretching text.
     /// Use clip(true) to reveal content and Ui::animate_positions for moving
     /// children. With animate_style, only paint properties interpolate there.
     pub fn animate_layout(mut self, animation: plico::Animation) -> Self {
         self.layout_animation = Some(animation);
+        self
+    }
+
+    /// Match a unique window-local identity across containers or pages.
+    /// The destination owns content and input. Use animate_layout to customize timing.
+    pub fn matched_geometry(mut self, key: impl Hash) -> Self {
+        self.matched = Some(Key::of(key));
+        self.layout_animation
+            .get_or_insert(plico::Animation::SMOOTH);
         self
     }
 
@@ -535,6 +554,8 @@ impl Flex {
         animation: Option<plico::Animation>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> (crate::NodeId, InnerResponse<R>) {
+        let matched = self.matched;
+        let inert = self.inert;
         let selectable = self.selectable;
         let copy_provider = self.copy_provider.take();
         let tooltip = self.tooltip.take();
@@ -545,6 +566,14 @@ impl Flex {
         style.font_size = self.font_size.unwrap_or(style.font_size);
         style.color = self.text_color.unwrap_or(style.color);
         let (id, mut response) = ui.widget(self);
+        if let Some(key) = matched {
+            ui.tree.matches.bindings.insert(id, key);
+        } else if !ui.tree.matches.bindings.is_empty() {
+            ui.tree.matches.bindings.remove(&id);
+        }
+        if inert {
+            ui.tree.release_input(id);
+        }
         let now = ui.now();
         if live.is_some() || ui.tree.live.is_bound(id) {
             ui.tree.bind_live(id, live, now);
@@ -607,6 +636,7 @@ impl WidgetSpec for Flex {
                 style,
                 presentation: self.presentation.with_opacity(self.style.opacity),
                 animated_placement: self.animated_placement,
+                inert: self.inert,
                 grid_cell: self.grid_cell,
                 grid_area: self.grid_area,
                 grid_column_span: self.grid_column_span,
@@ -693,6 +723,10 @@ impl WidgetSpec for Flex {
             && (widget.animated_placement || widget.presentation != presentation)
         {
             dirty |= DirtyFlags::PLACEMENT;
+        }
+        if widget.inert != self.inert {
+            widget.inert = self.inert;
+            dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
         }
         widget.animated_placement = self.animated_placement;
         widget.presentation = presentation;
@@ -795,6 +829,7 @@ impl BoxBuilder {
 #[inline]
 pub fn column() -> Flex {
     Flex {
+        matched: None,
         key: None,
         direction: FlexDirection::Column,
         style: BoxStyle::default(),
@@ -802,6 +837,7 @@ pub fn column() -> Flex {
         layout_animation: None,
         presentation: Presentation::default(),
         animated_placement: false,
+        inert: false,
         grid_cell: None,
         grid_area: None,
         grid_column_span: None,

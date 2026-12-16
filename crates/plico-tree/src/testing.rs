@@ -432,3 +432,6 @@ fn text_world_rect(
     let bottom_right = pod.local_to_world(kurbo::Vec2::new(right.into(), bottom.into()));
     kurbo::Rect::from_points(top_left, bottom_right)
 }
+
+mod motion;
+pub use motion::{MotionBudget, MotionCost};

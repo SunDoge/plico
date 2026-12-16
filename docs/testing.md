@@ -21,6 +21,25 @@ let velocity = after[0].velocity_to(&after[1]).unwrap();
 assert!(velocity[0] > 0.0);
 ```
 
+For automatic regression checks, start the animation and render the target
+declaration, then use `TreeTester::assert_motion`. The default budget permits
+120 samples at 16 ms intervals, with zero layout runs and text requests or
+cache misses. Set explicit limits when a transition intentionally changes
+content. The returned samples describe deterministic work per frame, not
+wall-clock latency or GPU time.
+
+```rust,ignore
+use plico_tree::testing::MotionBudget;
+
+ui.assert_motion(MotionBudget { step: 20., ..Default::default() }, |ui| {
+    ui.find("Hero").unwrap().bounds.map(f64::from)
+});
+```
+
+The check fails on a missing animation, non-finite coordinates, a per-frame
+budget violation or failure to settle. Return `[]` to check work alone.
+Use an isolated view so unrelated looping animations cannot prevent settlement.
+
 Spring-backed style updates retain each interpolated property's velocity across
 interruptions. Explicit tweens retain their declared timing and easing. Test
 position, velocity, stage order, and rest using the virtual clock. For first and

@@ -138,6 +138,20 @@ impl Widget for SlidePanelWidget {
         true
     }
 
+    fn gesture_slop(&self, _down: &PointerEvent) -> f64 {
+        match self.panel.kind {
+            SlidePanelKind::Drawer(_) => 6.,
+            SlidePanelKind::Sheet(_) => f64::from(super::sheet::DRAG_THRESHOLD.next_up()),
+        }
+    }
+
+    fn gesture_axis(&self, _down: &plico_renderer::PointerEvent) -> Option<crate::GestureAxis> {
+        Some(match self.panel.kind {
+            SlidePanelKind::Drawer(_) => crate::GestureAxis::Horizontal,
+            SlidePanelKind::Sheet(_) => crate::GestureAxis::Vertical,
+        })
+    }
+
     fn observe_pointer_down(&mut self, cx: &mut EventCx<'_>, event: &PointerEvent) {
         if event.button != Some(PointerButton::Primary)
             && event.properties.pointer_type != PointerType::Touch

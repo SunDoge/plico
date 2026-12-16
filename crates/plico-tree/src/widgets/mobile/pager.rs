@@ -220,6 +220,10 @@ impl Widget for PagerWidget {
         true
     }
 
+    fn gesture_axis(&self, _down: &plico_renderer::PointerEvent) -> Option<crate::GestureAxis> {
+        Some(crate::GestureAxis::Horizontal)
+    }
+
     fn observe_pointer_down(&mut self, cx: &mut EventCx<'_>, ev: &plico_renderer::PointerEvent) {
         let is_touch = ev.properties.pointer_type == PointerType::Touch;
         if ev.button != Some(PointerButton::Primary) && !is_touch {

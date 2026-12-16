@@ -25,7 +25,10 @@ use crate::{
 };
 
 mod context_menu;
+mod gesture;
+pub use gesture::GestureAxis;
 mod layout_motion;
+mod matched;
 mod menu_keyboard;
 mod placement;
 mod scrollbar_hover;
@@ -280,6 +283,7 @@ pub(crate) struct TreeInner {
     pub(crate) memo_generation: u64,
     pub(crate) inspector_picker: Option<crate::widgets::inspector::picker::PickerTarget>,
     pub(crate) hovered: Option<NodeId>,
+    gestures: gesture::GestureArena,
     pub(crate) pressed: Option<NodeId>,
     pressed_pointer: PointerProperties,
     secondary_pressed: Option<SecondaryPress>,
@@ -316,6 +320,7 @@ pub(crate) struct TreeInner {
     deferred_placements: usize,
     placement_roots: HashSet<NodeId>,
     placement_visits: usize,
+    pub(crate) matches: matched::Matches,
     pub(crate) layout_active: rustc_hash::FxHashSet<NodeId>,
     pub(crate) position_scope: Option<(NodeId, plico::Animation)>,
     layout_window: Option<(Size, f64)>,
@@ -390,6 +395,7 @@ impl TreeInner {
             memo_generation: 0,
             inspector_picker: None,
             hovered: None,
+            gestures: Default::default(),
             pressed: None,
             pressed_pointer: PointerProperties::default(),
             secondary_pressed: None,
@@ -426,6 +432,7 @@ impl TreeInner {
             deferred_placements: 0,
             placement_roots: HashSet::new(),
             placement_visits: 0,
+            matches: Default::default(),
             layout_active: Default::default(),
             position_scope: None,
             layout_window: None,
@@ -619,6 +626,7 @@ impl TreeInner {
             self.measurements.remove(&id);
             self.removed += 1;
             self.live.remove(id);
+            self.matches.remove(id);
             self.layout_active.remove(&id);
             self.presentation_motions.remove(&id);
             if pod.style_motion_active {
@@ -635,6 +643,7 @@ impl TreeInner {
                 self.hovered = None;
             }
             if self.pressed == Some(id) {
+                self.gestures.clear();
                 self.pressed = None;
             }
             if self
@@ -757,21 +766,26 @@ impl TreeInner {
         }
         self.mark_dirty(child, DirtyFlags::PAINT | DirtyFlags::ACCESS);
         if hidden {
-            if self.hovered.is_some_and(|id| self.contains_node(child, id)) {
-                self.layout_needs_rebuild |= self.set_hovered(None).request_rebuild;
-            }
-            if self.pressed.is_some_and(|id| self.contains_node(child, id)) {
-                self.pressed = None;
-            }
-            if self
-                .secondary_pressed
-                .is_some_and(|press| self.contains_node(child, press.owner))
-            {
-                self.secondary_pressed = None;
-            }
-            if self.focused.is_some_and(|id| self.contains_node(child, id)) {
-                self.set_focus(None);
-            }
+            self.release_input(child);
+        }
+    }
+
+    pub(crate) fn release_input(&mut self, child: NodeId) {
+        if self.hovered.is_some_and(|id| self.contains_node(child, id)) {
+            self.layout_needs_rebuild |= self.set_hovered(None).request_rebuild;
+        }
+        if self.pressed.is_some_and(|id| self.contains_node(child, id)) {
+            self.gestures.clear();
+            self.pressed = None;
+        }
+        if self
+            .secondary_pressed
+            .is_some_and(|press| self.contains_node(child, press.owner))
+        {
+            self.secondary_pressed = None;
+        }
+        if self.focused.is_some_and(|id| self.contains_node(child, id)) {
+            self.set_focus(None);
         }
     }
 
@@ -947,7 +961,10 @@ impl TreeInner {
         theme: &Theme,
     ) {
         let pod = self.pod(id);
-        if pod.layout_hidden || pod.widget.as_deref().is_some_and(Widget::is_overlay) {
+        if self.matches.flying.contains(&id)
+            || pod.layout_hidden
+            || pod.widget.as_deref().is_some_and(Widget::is_overlay)
+        {
             return;
         }
         self.paint_node_direct(
@@ -1151,6 +1168,13 @@ impl TreeInner {
                 .is_some_and(Widget::is_modal)
             {
                 return None;
+            }
+        }
+        for &id in self.matches.flying.iter().rev() {
+            if !self.is_inert(id)
+                && let Some(hit) = self.hit_node(id, point, query)
+            {
+                return Some(hit);
             }
         }
         self.hit_node(self.root, point, query)
@@ -1437,9 +1461,22 @@ impl TreeInner {
         }
     }
 
-    pub(crate) fn observe_pointer_down(&mut self, id: NodeId, ev: &plico_renderer::PointerEvent) {
-        let rect = self.pod(id).world_rect;
-        let now = self.event_time;
+    pub(crate) fn observe_pointer_down(
+        &mut self,
+        id: NodeId,
+        ev: &plico_renderer::PointerEvent,
+        now: Duration,
+    ) {
+        let pod = self.pod(id);
+        let rect = pod.event_rect();
+        let local = pod.event_point(KurboPoint::new(ev.position.x, ev.position.y));
+        let ev = PointerEvent {
+            position: plico_renderer::Point {
+                x: local.x,
+                y: local.y,
+            },
+            ..*ev
+        };
         let multi_click_settings = self.multi_click_settings;
         let Some(mut widget) = self.pod_mut(id).widget.take() else {
             return;
@@ -1455,7 +1492,7 @@ impl TreeInner {
             wheel_route: None,
             smooth_wheel: false,
         };
-        widget.observe_pointer_down(&mut cx, ev);
+        widget.observe_pointer_down(&mut cx, &ev);
         self.pod_mut(id).widget = Some(widget);
     }
 
@@ -2286,6 +2323,7 @@ impl Tree {
         viewport: Size,
         paint_surface: bool,
     ) {
+        self.inner.prepare_matches();
         self.inner.paint_runs = 0;
         self.invalidate_due_paint();
         self.inner.sync_embedded_views(viewport);
@@ -2306,6 +2344,8 @@ impl Tree {
         let root = self.inner.root;
         self.inner
             .paint_node_direct(root, transform, scene, text, &self.theme);
+        self.inner
+            .paint_matches(transform, scene, text, &self.theme);
         for (id, image) in &self.inner.image_flights {
             if crate::visibility::is_paint_visible(&self.inner, *id) {
                 scene.append_cached_scene(image.clone(), transform);
@@ -2843,25 +2883,7 @@ impl Tree {
                     PointerPhase::Move => {
                         let mut result = self.inner.set_hovered(hit);
                         if let Some(target) = self.inner.pressed.or(hit) {
-                            let mut r = self.inner.dispatch_to(target, event);
-                            if !r.handled && self.inner.pressed == Some(target) {
-                                let mut anc = self.inner.pod(target).parent;
-                                while let Some(parent_id) = anc {
-                                    let ar = self.inner.dispatch_to(parent_id, event);
-                                    if ar.handled {
-                                        let mut cancel_ev = *ev;
-                                        cancel_ev.phase = PointerPhase::Cancel;
-                                        let _ = self
-                                            .inner
-                                            .dispatch_to(target, &UiEvent::Pointer(cancel_ev));
-                                        self.inner.pressed = Some(parent_id);
-                                        self.inner.mark_press_observers(target);
-                                        r = ar;
-                                        break;
-                                    }
-                                    anc = self.inner.pod(parent_id).parent;
-                                }
-                            }
+                            let r = self.inner.gesture_move(target, ev);
                             result.merge(r);
                         }
                         result
@@ -2890,11 +2912,7 @@ impl Tree {
                         let mut result = hover;
                         if let Some(target) = hit {
                             let r = self.inner.dispatch_to(target, event);
-                            let mut anc = self.inner.pod(target).parent;
-                            while let Some(parent_id) = anc {
-                                self.inner.observe_pointer_down(parent_id, ev);
-                                anc = self.inner.pod(parent_id).parent;
-                            }
+                            self.inner.begin_gesture(target, ev);
                             result = EventResult {
                                 handled: true,
                                 request_paint: true,
@@ -2913,6 +2931,7 @@ impl Tree {
                         let pressed = if is_secondary_touch {
                             self.inner.pressed
                         } else {
+                            self.inner.gestures.clear();
                             let p = self.inner.pressed.take();
                             if let Some(id) = p {
                                 self.inner.mark_press_observers(id);
@@ -3147,6 +3166,7 @@ impl Tree {
                 let mut result = EventResult::IGNORED;
                 if !focused {
                     self.needs_paint |= self.inner.update_scrollbar_hover(None);
+                    self.inner.gestures.clear();
                     self.inner.text_selection.cancel_drag();
                     if let Some(pressed) = self.inner.pressed.take() {
                         self.inner.mark_press_observers(pressed);
