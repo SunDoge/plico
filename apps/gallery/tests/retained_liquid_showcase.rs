@@ -238,3 +238,96 @@ fn showcase_renders_centered_morph_and_staggered_rows_through_wgpu() {
     ui.advance(Duration::from_millis(395));
     assert_ne!(render(&ui), resting);
 }
+
+#[test]
+#[ignore = "requires a timestamp-capable hardware GPU"]
+fn liquid_gpu_frame_budget() {
+    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new_profiled()).unwrap();
+    assert!(
+        renderer.supports_gpu_timing(),
+        "adapter lacks timestamp queries"
+    );
+    let mut ui = mount(Page::LiquidGlassShowcase, 1280., 720.);
+    let budget = plico_wgpu::GpuFrameBudget {
+        warmup: 6,
+        samples: 40,
+        max_p95_ms: 1000. / 120.,
+    };
+    let report = budget.check(|i| {
+        if i == 0 || i == 24 {
+            activate(&mut ui, SemanticRole::Button, "Options");
+        }
+        if i == 6 {
+            assert!(morph_face(&ui).is_some(), "menu transition missing");
+        }
+        if i == 16 {
+            ui.press_key("Escape");
+        }
+        ui.advance(Duration::from_millis(16));
+        renderer
+            .render_scene(&ui.scene, [1280, 720], [1.; 4], false)
+            .unwrap();
+        let ms = renderer.take_gpu_frame_ms();
+        assert!(renderer.take_gpu_frame_ms().is_none());
+        ms
+    });
+    eprintln!("{} {report:?}", renderer.adapter_info().name);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn matched_surface_handoff_keeps_pixels_on_reversal() {
+    use plico_tree::prelude::*;
+    struct Surface(bool);
+    impl TreeView for Surface {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            row()
+                .size_full()
+                .key(self.0)
+                .background(Color::Literal(0x204060))
+                .show(ui, |ui| {
+                    let panel = column()
+                        .absolute(10., 10.)
+                        .size(100., 60.)
+                        .matched_geometry(42)
+                        .animate_layout(Animation::tween(
+                            Duration::from_millis(200),
+                            Easing::Linear,
+                        ));
+                    let panel = if self.0 {
+                        panel.radius(24.).material(LiquidGlass::default())
+                    } else {
+                        panel.radius(4.).background(Color::Literal(0xff8844))
+                    };
+                    panel.show(ui, |_| {});
+                });
+        }
+    }
+    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+    let mut draw = |ui: &TreeTester<Surface>| {
+        renderer
+            .render_scene(&ui.scene, [120, 80], [1.; 4], false)
+            .unwrap()
+    };
+    let mut ui = TreeTester::with_viewport(Surface(false), Size::new(120., 80.));
+    let solid = draw(&ui);
+    ui.source.update(|v| v.0 = true);
+    ui.frame();
+    assert!(draw(&ui) == solid, "first frame differs from solid panel");
+    ui.advance(Duration::from_millis(100));
+    let midpoint = draw(&ui);
+    assert!(solid != midpoint);
+    ui.source.update(|v| v.0 = false);
+    ui.frame();
+    assert!(draw(&ui) == midpoint, "material jumped on reversal");
+    ui.advance(Duration::from_millis(200));
+    assert!(draw(&ui) == solid, "last frame differs from solid panel");
+    ui.source.update(|v| v.0 = true);
+    ui.frame();
+    ui.advance(Duration::from_millis(200));
+    let glass = draw(&ui);
+    assert!(glass != solid && glass != midpoint);
+    ui.source.update(|v| v.0 = false);
+    ui.frame();
+    assert!(draw(&ui) == glass, "first frame differs from glass panel");
+}

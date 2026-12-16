@@ -1704,6 +1704,15 @@ impl TreeInner {
                     ev.position = point(ev.position);
                     Some(UiEvent::Pointer(ev))
                 }
+                UiEvent::Gesture(plico_renderer::GestureEvent::Pinch {
+                    position,
+                    delta,
+                    phase,
+                }) => Some(UiEvent::Gesture(plico_renderer::GestureEvent::Pinch {
+                    position: position.map(point),
+                    delta,
+                    phase,
+                })),
                 UiEvent::Wheel(mut ev) => {
                     ev.position = point(ev.position);
                     ev.delta_x /= scale;
@@ -1992,6 +2001,7 @@ impl Tree {
                 .presentation_motions
                 .keys()
                 .chain(self.inner.layout_active.iter())
+                .chain(self.inner.matches.faces.keys())
                 .chain(self.inner.live.active.iter())
                 .chain(self.inner.style_motions.keys())
                 .copied()
@@ -2323,7 +2333,7 @@ impl Tree {
         viewport: Size,
         paint_surface: bool,
     ) {
-        self.inner.prepare_matches();
+        self.inner.prepare_matches(&self.theme);
         self.inner.paint_runs = 0;
         self.invalidate_due_paint();
         self.inner.sync_embedded_views(viewport);
@@ -2853,6 +2863,12 @@ impl Tree {
                 if ev.button == Some(PointerButton::Secondary) {
                     return self.handle_secondary_pointer(event, ev.phase, pt);
                 }
+                if ev.properties.pointer_type == plico_renderer::PointerType::Touch
+                    && let Some(result) = self.inner.route_contacts(ev)
+                {
+                    self.record_event_requests(&result);
+                    return result;
+                }
                 if let Some(result) = self.caption_pointer(ev, pt) {
                     return result;
                 }
@@ -2894,12 +2910,6 @@ impl Tree {
                         if ev.button != Some(PointerButton::Primary) && !is_touch {
                             return EventResult::IGNORED;
                         }
-                        if is_touch && !ev.properties.primary {
-                            if let Some(target) = self.inner.pressed.or(hit) {
-                                return self.dispatch_to_widget(target, event);
-                            }
-                            return EventResult::IGNORED;
-                        }
                         self.needs_paint |= self.inner.set_focus_visible(false);
                         let hover = self.inner.set_hovered(hit);
                         self.inner.pressed = hit;
@@ -2925,19 +2935,11 @@ impl Tree {
                         result
                     }
                     PointerPhase::Up | PointerPhase::Cancel => {
-                        let is_secondary_touch = ev.properties.pointer_type
-                            == plico_renderer::PointerType::Touch
-                            && !ev.properties.primary;
-                        let pressed = if is_secondary_touch {
-                            self.inner.pressed
-                        } else {
-                            self.inner.gestures.clear();
-                            let p = self.inner.pressed.take();
-                            if let Some(id) = p {
-                                self.inner.mark_press_observers(id);
-                            }
-                            p
-                        };
+                        self.inner.gestures.clear();
+                        let pressed = self.inner.pressed.take();
+                        if let Some(id) = pressed {
+                            self.inner.mark_press_observers(id);
+                        }
                         let target = pressed.or(hit);
                         let mut result =
                             target.map_or(EventResult::IGNORED, |target| EventResult {
@@ -3166,6 +3168,9 @@ impl Tree {
                 let mut result = EventResult::IGNORED;
                 if !focused {
                     self.needs_paint |= self.inner.update_scrollbar_hover(None);
+                    if self.inner.gestures.captured {
+                        result.merge(self.inner.cancel_contacts());
+                    }
                     self.inner.gestures.clear();
                     self.inner.text_selection.cancel_drag();
                     if let Some(pressed) = self.inner.pressed.take() {
@@ -3208,7 +3213,20 @@ impl Tree {
                 self.needs_paint |= result.request_paint;
                 result
             }
-            UiEvent::Gesture(_) => {
+            UiEvent::Gesture(gesture) => {
+                if let plico_renderer::GestureEvent::Pinch { position, .. } = gesture {
+                    if self.inner.gestures.captured {
+                        return EventResult::HANDLED;
+                    }
+                    let point = position
+                        .map(|p| KurboPoint::new(p.x, p.y))
+                        .or(self.inner.pointer_position);
+                    if let Some(hit) = point.and_then(|pt| self.inner.pointer_target(pt))
+                        && let Some(owner) = self.inner.pair_owner(hit, hit)
+                    {
+                        return self.dispatch_to_widget(owner, event);
+                    }
+                }
                 let target = self.inner.hovered.or(self.inner.pressed).or_else(|| {
                     self.inner.pointer_position.and_then(|pt| {
                         self.inner

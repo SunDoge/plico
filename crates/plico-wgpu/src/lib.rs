@@ -41,12 +41,14 @@ mod positioned_glyph_atlas;
 // A viewport can use hundreds of individual glyphs at multiple device-pixel
 // phases. Keep the working set while still bounding each cache by bytes.
 const POSITIONED_GLYPH_RASTERS: usize = 4096;
+mod gpu_budget;
 #[cfg(test)]
 #[path = "glyphs/tests.rs"]
 mod positioned_glyph_tests;
 mod raster_atlas;
 mod readback;
 mod renderer;
+pub use gpu_budget::{GpuFrameBudget, GpuFrameReport};
 #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]
 mod retained_readback;
 #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]

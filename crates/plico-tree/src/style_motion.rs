@@ -266,3 +266,4 @@ impl TreeInner {
         changed
     }
 }
+pub(crate) use values::mix_color;

@@ -33,7 +33,7 @@ struct Space {
 
 pub(crate) struct LayoutMotion {
     space: Space,
-    animation: Animation,
+    pub(super) animation: Animation,
     pub(crate) resize: bool,
     in_scroll: bool,
     target: Option<Bounds>,

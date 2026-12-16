@@ -933,6 +933,12 @@ pub trait Widget: Any {
         false
     }
 
+    /// Capture a touch pair on this widget or its descendants. The innermost
+    /// common recognizer receives both contacts until all fingers lift.
+    fn accepts_multi_touch(&self) -> bool {
+        false
+    }
+
     /// Opt in to ancestor arbitration. Candidates are tried deepest first.
     fn gesture_axis(&self, _down: &plico_renderer::PointerEvent) -> Option<crate::GestureAxis> {
         None

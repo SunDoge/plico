@@ -12,12 +12,20 @@ pub enum GestureAxis {
 
 #[derive(Default)]
 pub(super) struct GestureArena {
+    contacts: Vec<PointerEvent>,
+    pub(super) captured: bool,
     start: Option<(PointerEvent, std::time::Duration)>,
     candidates: Vec<Option<(NodeId, GestureAxis, f64)>>,
 }
 
 impl GestureArena {
     pub(super) fn clear(&mut self) {
+        self.contacts.clear();
+        self.captured = false;
+        self.stop_pans();
+    }
+
+    fn stop_pans(&mut self) {
         self.start = None;
         self.candidates.clear();
     }
@@ -26,6 +34,9 @@ impl GestureArena {
 impl TreeInner {
     pub(super) fn begin_gesture(&mut self, target: NodeId, down: &PointerEvent) {
         self.gestures.clear();
+        if down.properties.pointer_type == plico_renderer::PointerType::Touch {
+            self.gestures.contacts.push(*down);
+        }
         let mut ancestor = self.pod(target).parent;
         while let Some(id) = ancestor {
             let pod = self.pod(id);
@@ -60,7 +71,7 @@ impl TreeInner {
         // Once accepted no ancestor may steal the sequence on a direction change.
         if result.handled {
             if dx.max(dy) >= 6. {
-                self.gestures.clear();
+                self.gestures.stop_pans();
             }
             return result;
         }
@@ -95,7 +106,7 @@ impl TreeInner {
             result.merge(reply);
             if accepted {
                 result.merge(self.dispatch_to(target, &cancel));
-                self.gestures.clear();
+                self.gestures.stop_pans();
                 self.pressed = Some(id);
                 self.mark_press_observers(target);
                 self.mark_press_observers(id);
@@ -108,5 +119,135 @@ impl TreeInner {
             result.request_paint |= rejected.request_paint;
         }
         result
+    }
+}
+
+impl TreeInner {
+    // Like MyGO ui/pinch.go, choose the innermost enabled handler. Capturing
+    // the pair prevents the second finger from activating a child button.
+    pub(super) fn pair_owner(&self, mut first: NodeId, second: NodeId) -> Option<NodeId> {
+        loop {
+            let pod = self.get_pod(first)?;
+            if pod
+                .widget
+                .as_deref()
+                .is_some_and(|w| w.accepts_multi_touch())
+                && self.contains_node(first, second)
+                && !self.is_inert(first)
+            {
+                return Some(first);
+            }
+            first = pod.parent?;
+        }
+    }
+
+    pub(super) fn cancel_contacts(&mut self) -> EventResult {
+        let mut result = EventResult::IGNORED;
+        if let Some(owner) = self.pressed.take() {
+            for i in 0..self.gestures.contacts.len() {
+                let contact = self.gestures.contacts[i];
+                result.merge(self.dispatch_to(
+                    owner,
+                    &UiEvent::Pointer(PointerEvent {
+                        phase: PointerPhase::Cancel,
+                        ..contact
+                    }),
+                ));
+            }
+            self.mark_press_observers(owner);
+            result.request_paint = true;
+        }
+        self.gestures.clear();
+        result
+    }
+
+    pub(super) fn route_contacts(&mut self, ev: &PointerEvent) -> Option<EventResult> {
+        let index = self
+            .gestures
+            .contacts
+            .iter()
+            .position(|contact| contact.properties.id == ev.properties.id);
+        if self.gestures.captured {
+            let owner = self.pressed?;
+            let Some(i) = index else {
+                if ev.phase == PointerPhase::Down
+                    && self.gestures.contacts.len() == 1
+                    && self
+                        .pod(owner)
+                        .world_rect
+                        .contains((ev.position.x, ev.position.y))
+                {
+                    self.gestures.contacts.push(*ev);
+                    return Some(self.dispatch_to(owner, &UiEvent::Pointer(*ev)));
+                }
+                return Some(EventResult::IGNORED);
+            };
+            if ev.phase == PointerPhase::Cancel {
+                return Some(self.cancel_contacts());
+            }
+            let mut result = self.dispatch_to(owner, &UiEvent::Pointer(*ev));
+            if ev.phase == PointerPhase::Up {
+                self.gestures.contacts.remove(i);
+                if self.gestures.contacts.is_empty() {
+                    self.gestures.clear();
+                    self.pressed = None;
+                    self.mark_press_observers(owner);
+                    result.request_paint = true;
+                }
+            } else {
+                self.gestures.contacts[i] = *ev;
+            }
+            return Some(result);
+        }
+        if ev.properties.primary {
+            if let Some(i) = index
+                && ev.phase == PointerPhase::Move
+            {
+                self.gestures.contacts[i] = *ev;
+            }
+            return None;
+        }
+        if ev.phase != PointerPhase::Down || index.is_some() {
+            return Some(EventResult::IGNORED);
+        }
+        let Some(&first) = self.gestures.contacts.first() else {
+            return Some(EventResult::IGNORED);
+        };
+        let Some(target) = self.pressed else {
+            return Some(EventResult::IGNORED);
+        };
+        let pt = kurbo::Point::new(ev.position.x, ev.position.y);
+        let Some(owner) = self
+            .pointer_target(pt)
+            .and_then(|id| self.pair_owner(target, id))
+        else {
+            return Some(EventResult::IGNORED);
+        };
+        self.gestures.stop_pans();
+        self.gestures.captured = true;
+        self.gestures.contacts.push(*ev);
+        let mut result = EventResult::HANDLED;
+        if owner != target {
+            result.merge(self.dispatch_to(
+                target,
+                &UiEvent::Pointer(PointerEvent {
+                    phase: PointerPhase::Cancel,
+                    ..first
+                }),
+            ));
+            self.pressed = Some(owner);
+            self.mark_press_observers(target);
+            self.mark_press_observers(owner);
+            result.merge(self.dispatch_to(
+                owner,
+                &UiEvent::Pointer(PointerEvent {
+                    phase: PointerPhase::Down,
+                    ..first
+                }),
+            ));
+            result.request_paint = true;
+        }
+        result.merge(self.dispatch_to(owner, &UiEvent::Pointer(*ev)));
+        Some(result)
     }
 }

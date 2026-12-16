@@ -198,7 +198,12 @@ impl Widget for FlexWidget {
             opacity: 1.,
             ..self.style
         };
-        paint_panel(self.glass.as_deref(), style, cx, scene);
+        let style = if cx.tree.matches.faces.is_empty() {
+            paint_panel(self.glass.as_deref(), style, cx, scene);
+            style
+        } else {
+            super::match_face::paint(self.glass.as_deref(), style, cx, scene)
+        };
         cx.paint_box_children(scene, &style);
         if let Some(underline) = &self.underline {
             underline.paint(cx, scene);
@@ -206,8 +211,8 @@ impl Widget for FlexWidget {
         if cx.focus_visible() && self.focusable() {
             let outline = corner_shape(
                 cx.rect().inflate(1., 1.),
-                CornerRadii::uniform(self.style.radius + 1.),
-                self.style.corner_smoothing,
+                CornerRadii::uniform(style.radius + 1.),
+                style.corner_smoothing,
             );
             let color = crate::style::resolve_color(cx.theme(), Color::Focus);
             scene.stroke(&Stroke::new(2.), Affine::IDENTITY, color, None, &outline);

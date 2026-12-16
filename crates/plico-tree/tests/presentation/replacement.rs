@@ -183,3 +183,53 @@ fn detects_a_discontinuous_sample() {
         |ui| ui.find("Hero").unwrap().bounds.map(f64::from),
     );
 }
+
+#[test]
+fn matched_glass_uses_displayed_radius_and_frost_even_without_movement() {
+    struct Glass(bool);
+    impl TreeView for Glass {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let (radius, frost) = if self.0 { (24., 0.8) } else { (4., 0.2) };
+            row().key(self.0).size_full().show(ui, |ui| {
+                column()
+                    .size(160., 80.)
+                    .radius(radius)
+                    .material(LiquidGlass {
+                        frost,
+                        ..Default::default()
+                    })
+                    .matched_geometry("preview")
+                    .animate_layout(LINEAR)
+                    .show(ui, |_| {});
+            });
+        }
+    }
+    let mut ui = TreeTester::new(Glass(false));
+    let sample = |ui: &TreeTester<Glass>| {
+        ui.scene
+            .flattened()
+            .commands
+            .iter()
+            .find_map(|command| {
+                if let plico_renderer::PaintCommand::Shader { effect, .. } = command {
+                    Some([effect.values()[0], effect.values()[1]])
+                } else {
+                    None
+                }
+            })
+            .unwrap()
+    };
+    assert_eq!(sample(&ui), [4., 0.2]);
+    ui.source.update(|v| v.0 = true);
+    ui.frame();
+    assert_eq!(sample(&ui), [4., 0.2]);
+    assert!(ui.frame_pending());
+    ui.advance(HALF);
+    assert_eq!(sample(&ui), [14., 0.5]);
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+    ui.source.update(|v| v.0 = false);
+    ui.frame();
+    assert_eq!(sample(&ui), [14., 0.5]);
+    assert!(ui.settle_for(4, HALF));
+    assert_eq!(sample(&ui), [4., 0.2]);
+}

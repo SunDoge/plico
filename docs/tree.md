@@ -277,7 +277,13 @@ For a shared element, put `.matched_geometry(item_id)` on a row or column
 on each page. Give each element a unique ID within its window. Replace the
 source with the destination in one frame. The destination starts from the
 last presented screen bounds and paints above ordinary containers during
-the flight. It owns its content, styling and local state throughout. Use
+the flight. It owns its content and local state throughout. Radius, corner
+smoothing, fill and border interpolate from the last painted surface. Glass
+surfaces of the same preset interpolate tint, frost and optical parameters.
+Different presets and solid-to-glass changes blend two surfaces in stable
+paint order, with a single copy of the children. Reversing between the two
+endpoints preserves the blend. Switching to a third unrelated material
+during a blend can change the appearance on the handoff frame. Use
 `.animate_layout(timing)` to override the default spring. For simultaneous
 old and new content use `animated_content`.
 
@@ -289,8 +295,13 @@ gets the first move. The arena evaluates eligible ancestors from the inside
 out, replays the original press through `observe_pointer_down`, and grants
 capture to the first handler that accepts the move. A displaced target
 receives Cancel. Subsequent direction changes keep the same owner through
-release or cancellation. Additional touch contacts stay with the active
-widget for local multi-touch recognition.
+release or cancellation. A second contact can promote a child press to a pinch. Implement
+`Widget::accepts_multi_touch` to participate. The innermost common eligible
+ancestor receives the pair and the original child receives Cancel. The owner
+keeps the remaining finger when either lifts and may accept a replacement.
+A third simultaneous finger is ignored. Cancellation and focus loss release
+both contacts. Native pinch events with an explicit position resolve the
+innermost handler there and are suppressed during raw pair capture.
 
 ## Keyframes and presentation
 

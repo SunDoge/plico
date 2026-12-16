@@ -913,6 +913,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                     || !self.tree.inner.live.active.is_empty()
                     || !self.tree.inner.layout_active.is_empty()
                     || !self.tree.inner.presentation_motions.is_empty()
+                    || !self.tree.inner.matches.faces.is_empty()
                     || !self.tree.inner.style_motions.is_empty()
                     || self.tree.inner.wheel_motion_pending()
                     || self.tree.paint_frame_requested()

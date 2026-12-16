@@ -574,3 +574,6 @@ fn scroll_repositions_only_its_subtree_with_static_siblings() {
         Some(ui.find("Target").unwrap().id)
     );
 }
+
+#[path = "scroll/multi_touch.rs"]
+mod multi_touch;

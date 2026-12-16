@@ -270,3 +270,23 @@ fn visit(
         value
     })
 }
+
+pub(crate) fn mix_color(
+    from: Option<Color>,
+    to: Option<Color>,
+    amount: f32,
+    theme: &Theme,
+) -> Option<Color> {
+    if from == to || amount == 0. {
+        return from;
+    }
+    if amount == 1. {
+        return to;
+    }
+    let clear = Color::rgba(0, 0, 0, 0);
+    Mixer {
+        sample: |p: Property| p.interpolate(amount),
+        reversed: false,
+    }
+    .color(from.or(Some(clear)), to.or(Some(clear)), theme)
+}

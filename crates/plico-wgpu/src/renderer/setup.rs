@@ -51,6 +51,13 @@ impl Renderer {
         let instance = &wgpu::Instance::new(crate::instance_descriptor());
         Self::new_compatible(instance, None, false).await
     }
+    /// Headless renderer requesting timestamp queries for GPU regression tests.
+    /// Check supports_gpu_timing before collecting samples.
+    pub async fn new_profiled() -> Result<Self> {
+        let instance = wgpu::Instance::new(crate::instance_descriptor());
+        Self::new_compatible(&instance, None, true).await
+    }
+
     /// Select an adapter compatible with the window surface before allocating resources.
     pub async fn new_for_surface(
         instance: &wgpu::Instance,

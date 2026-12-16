@@ -52,6 +52,28 @@ cargo test --locked --profile ci -p gallery --lib trajectory_tests
 cargo test --locked --profile ci -p plico-desktop --features wgpu --test style_trajectory -- --ignored
 ```
 
+## Hardware GPU budgets
+
+Use a timestamp-capable GPU and a consistent driver and power profile. Run
+the ignored hardware tests serially to avoid competing submissions.
+
+```sh
+bun run test:rust -p gallery --test retained_liquid_showcase -- --ignored --nocapture --test-threads=1
+```
+
+The Liquid Glass test exercises the Options menu at 1280 × 720, verifies
+the morph is active, discards six warm-up frames and checks the nearest-rank
+P95 of 40 frames against 8.33 ms. The test prints the adapter, median, P95
+and peak. A separate pixel comparison checks the handoff from a solid panel
+to glass and the first frame of a mid-flight reversal.
+
+For another workload use `Renderer::new_profiled` and `GpuFrameBudget::check`.
+Submit one synchronous offscreen frame in the callback and return
+`renderer.take_gpu_frame_ms()`. Reading twice without another completion
+returns `None`. Missing timestamps fail the check. GPU times cover the root
+encoder, excluding CPU layout, pixel readback and display presentation.
+A passing GPU budget alone cannot establish a window's refresh rate.
+
 ## Run the test suites
 
 Run these commands from the repository root with mise activated. Local development

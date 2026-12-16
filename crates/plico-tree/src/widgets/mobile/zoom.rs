@@ -250,6 +250,10 @@ impl Widget for ZoomWidget {
         scene.pop_layer();
     }
 
+    fn accepts_multi_touch(&self) -> bool {
+        true
+    }
+
     fn interactive(&self) -> bool {
         true
     }
@@ -359,12 +363,17 @@ impl Widget for ZoomWidget {
                 EventResult::REBUILD
             }
             UiEvent::Gesture(ev) => match ev {
-                GestureEvent::Pinch { delta, phase, .. } => {
+                GestureEvent::Pinch {
+                    delta,
+                    phase,
+                    position,
+                } => {
                     if *phase == GesturePhase::Cancelled || internal.touches.len() >= 2 {
                         return EventResult::HANDLED;
                     }
-                    let focal = internal
-                        .last_pointer
+                    let focal = position
+                        .map(|p| [(p.x - rect.x0) as f32, (p.y - rect.y0) as f32])
+                        .or(internal.last_pointer)
                         .unwrap_or([internal.size[0] * 0.5, internal.size[1] * 0.5]);
                     let next_scale = internal.state.scale * (1. + *delta as f32);
                     internal.zoom_around(next_scale, focal, min_s, max_s);

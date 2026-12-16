@@ -103,6 +103,7 @@ pub(super) struct GpuTimer {
     slots: Vec<Slot>,
     next: usize,
     last_ms: Option<f64>,
+    unread: bool,
     stages: bool,
     encoder_timestamps: bool,
     pass_timestamps: bool,
@@ -155,6 +156,7 @@ impl GpuTimer {
             slots,
             next: 0,
             last_ms: None,
+            unread: false,
             stages,
             encoder_timestamps: device
                 .features()
@@ -355,6 +357,7 @@ impl GpuTimer {
                     slot.mapped.store(MAP_PENDING, Ordering::Release);
                     slot.state = SlotState::Free;
                     self.last_ms = Some(elapsed);
+                    self.unread = true;
                 }
                 _ => continue,
             }
@@ -374,6 +377,22 @@ fn stamp(encoder: &mut wgpu::CommandEncoder, queries: &wgpu::QuerySet, index: u3
 }
 
 impl Renderer {
+    pub fn supports_gpu_timing(&self) -> bool {
+        self.gpu_timer.is_some()
+    }
+
+    /// Drain the latest completed encoder time once, without blocking.
+    /// For one sample per submission, use synchronous offscreen rendering.
+    pub fn take_gpu_frame_ms(&mut self) -> Option<f64> {
+        let timer = self.gpu_timer.as_mut()?;
+        timer.poll(&self.device, self.queue.get_timestamp_period());
+        if std::mem::take(&mut timer.unread) {
+            timer.last_ms()
+        } else {
+            None
+        }
+    }
+
     /// CPU and GPU work spent on the most recently encoded frame.
     pub fn frame_budget(&self) -> plico_renderer::FrameBudgetSample {
         self.frame_budget
