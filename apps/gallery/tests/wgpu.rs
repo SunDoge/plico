@@ -612,3 +612,85 @@ fn liquid_controls_present_while_the_lenses_are_deforming() {
     assert!(ui.settle_for(220, Duration::from_millis(16)));
     render(&mut renderer, &ui.scene);
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn liquid_controls_present_slide_lens_through_drag_and_cancel() {
+    use plico_renderer::{Modifiers, PaintCommand, Point, PointerButton, PointerPhase};
+    use plico_tree::{Size, TreeTester, prelude::*};
+
+    struct Slide(bool);
+    impl TreeView for Slide {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let control = if self.0 {
+                liquid::slide_to_confirm_xl
+            } else {
+                liquid::slide_to_confirm
+            };
+            column().size_full().padding(16.).show(ui, |ui| {
+                assert!(!control(ui, "Slide", liquid::ActionState::Idle, 288.));
+            });
+        }
+    }
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    for xl in [false, true] {
+        let mut ui = TreeTester::with_viewport(Slide(xl), Size::new(320., 128.));
+        renderer.configure_text(&mut ui.text, 1.).unwrap();
+        ui.frame();
+        let bounds = ui.find("Slide").unwrap().bounds;
+        let [left, top, _, bottom] = bounds;
+        let y = f64::from((top + bottom) * 0.5);
+        let x = f64::from(left + (bottom - top) * 0.5);
+        let pointer = |ui: &mut TreeTester<Slide>, phase, x| {
+            ui.source.dispatch(
+                &mut ui.text,
+                support::pointer_events::event(
+                    phase,
+                    Point { x, y },
+                    Some(PointerButton::Primary),
+                    u32::from(phase != PointerPhase::Cancel),
+                    Modifiers::empty(),
+                ),
+            );
+            ui.frame();
+        };
+        let lens = |scene: &Scene| {
+            scene.flattened().commands.into_iter().find_map(|command| {
+                if let PaintCommand::Shader { effect, transform } = command
+                    && effect.values().get(13) == Some(&7.)
+                {
+                    Some((
+                        transform.as_coeffs()[4],
+                        effect.logical_size(),
+                        effect.values()[23],
+                    ))
+                } else {
+                    None
+                }
+            })
+        };
+        let mut render = |scene: &Scene| {
+            renderer
+                .render_scene(scene, [320, 128], [0.2, 0.4, 0.8, 1.], true)
+                .unwrap()
+        };
+        let initial = render(&ui.scene);
+        pointer(&mut ui, PointerPhase::Down, x);
+        ui.advance(Duration::from_millis(120));
+        let (start, [width, _], bend) = lens(&ui.scene).expect("held glass thumb");
+        assert!(width > if xl { 88. } else { 40. });
+        assert!(bend > 0.);
+        assert!(render(&ui.scene) != initial);
+        pointer(&mut ui, PointerPhase::Move, x + 110.);
+        ui.advance(Duration::from_millis(32));
+        let (moved, [w, h], _) = lens(&ui.scene).expect("moving glass thumb");
+        assert!(moved > start && w > h);
+        assert_eq!(bounds, ui.find("Slide").unwrap().bounds);
+        render(&ui.scene);
+        pointer(&mut ui, PointerPhase::Cancel, x + 110.);
+        assert!(ui.settle_for(180, Duration::from_millis(16)));
+        assert!(lens(&ui.scene).is_none());
+        assert!(render(&ui.scene) == initial);
+    }
+}

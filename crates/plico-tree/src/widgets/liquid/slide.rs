@@ -5,7 +5,8 @@ use std::cell::RefCell;
 use kurbo::{Affine, BezPath, Rect, Stroke};
 use plico_renderer::{PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent};
 
-use super::ActionState;
+use super::{ActionState, PRESS_SPRING, spring};
+use crate::widgets::panel_glass::{PanelGlass, paint_panel};
 use crate::{
     AccessCx, Align, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, Justify, LayoutCx,
     Length, LiquidGlass, PaintCx, Size, Ui, Widget, WidgetSpec,
@@ -28,6 +29,9 @@ struct SlideToConfirmWidget {
     confirmed: bool,
     success: bool,
     motion: RefCell<plico::ValueChannel>,
+    press: RefCell<plico::ValueChannel>,
+    track: PanelGlass,
+    lens: PanelGlass,
 }
 
 impl SlideToConfirmWidget {
@@ -61,39 +65,113 @@ impl Widget for SlideToConfirmWidget {
             border_color: Some(Color::Border),
             ..self.box_style()
         };
-        cx.paint_box(scene, &style);
-        cx.paint_children(scene);
+        let xl = self.height == LARGE_HEIGHT;
+        let rect = cx.rect();
+        let diameter = (rect.height() - if xl { 8. } else { 4. }).max(0.);
+        let travel = (rect.width() - rect.height()).max(0.);
         let now = cx.now();
+        let reduced = cx.display_preferences().reduce_motion;
+        let target = if self.disabled { 1. } else { self.progress };
+        let animation = if self.dragging {
+            spring(40., 0.999)
+        } else if self.disabled {
+            spring(14., 0.75)
+        } else {
+            spring(22., 0.75)
+        };
         let mut motion = self.motion.borrow_mut();
-        let target = if self.success { 1. } else { self.progress };
-        let (shown, moving) = motion.sample(
-            now,
-            target,
-            plico::Animation::SNAPPY,
-            self.dragging || cx.display_preferences().reduce_motion,
-        );
-        if moving {
+        let (shown, moving) = motion.sample(now, target, animation, reduced);
+        let engaged = self.dragging || f64::from((shown - target).abs()) * travel > diameter * 0.06;
+        let (press, swelling) =
+            self.press
+                .borrow_mut()
+                .sample(now, f32::from(engaged), PRESS_SPRING, reduced);
+        if moving || swelling {
             cx.repaint_next_frame();
         }
-        let rect = cx.rect();
-        let inset = if self.height == LARGE_HEIGHT { 4. } else { 2. };
-        let diameter = (rect.height() - 2. * inset).max(0.);
-        let travel = (rect.width() - rect.height()).max(0.);
-        let left = rect.x0 + inset + f64::from(shown.clamp(0., 1.)) * travel;
-        let thumb = Rect::new(left, rect.y0 + inset, left + diameter, rect.y1 - inset);
+        let progress = f64::from(shown.clamp(0., 1.));
+        paint_panel(Some(&self.track), style, cx, scene);
+        if xl {
+            let mut caption = Scene::new();
+            cx.paint_children(&mut caption);
+            scene.append_scene(
+                caption,
+                Affine::translate(((0.5 - progress) * travel.min(rect.height()), 0.)),
+            );
+        } else {
+            if progress > 0. {
+                let fill = rect.with_size(kurbo::Size::new(
+                    rect.height() + progress * travel,
+                    rect.height(),
+                ));
+                scene.fill(
+                    peniko::Fill::NonZero,
+                    Affine::IDENTITY,
+                    resolve_color(cx.theme(), Color::Selection),
+                    None,
+                    &fill.to_rounded_rect(rect.height() * 0.5),
+                );
+            }
+            cx.paint_children(scene);
+        }
+
+        let clear = press.clamp(0., 1.);
+        let speed =
+            (f64::from(motion.velocity().abs()) * travel / (22. * diameter.max(1.))).min(1.);
+        let grow = if reduced {
+            diameter
+        } else {
+            diameter * (1. + 0.12 * f64::from(clear))
+        };
+        let thumb = Rect::from_center_size(
+            (
+                rect.x0 + rect.height() * 0.5 + progress * travel,
+                rect.center().y,
+            ),
+            (grow * (1. + 0.20 * speed), grow * (1. - 0.12 * speed)),
+        );
         let (fill, ink) = if self.success {
             (Color::Success, Color::OnAccent)
         } else {
             (Color::Surface, Color::Foreground)
         };
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
-            resolve_color(cx.theme(), fill),
-            None,
-            &thumb.to_rounded_rect(diameter * 0.5),
-        );
+        let radius = thumb.height() * 0.5;
+        let glass = LiquidGlass {
+            tint: fill,
+            tint_opacity: 1. - clear,
+            bevel: (if xl { 18. } else { 8. }) / 0.35,
+            rim: 0.55 * clear,
+            ..LiquidGlass::lens()
+        }
+        .follow_preferences(cx.display_preferences());
+        if clear > 0. && glass.enabled {
+            let surface = glass.control_lens_shader_surface(
+                cx.theme(),
+                radius as f32,
+                (if xl { 30. } else { 14. }) * clear,
+            );
+            self.lens.paint_surface(surface, thumb, cx, scene);
+        } else {
+            scene.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                resolve_color(cx.theme(), fill),
+                None,
+                &thumb.to_rounded_rect(radius),
+            );
+        }
         let center = thumb.center();
+        if xl && !self.success {
+            let stop = Rect::from_center_size(center, (28., 28.));
+            scene.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                resolve_color(cx.theme(), ink),
+                None,
+                &stop.to_rounded_rect(6.),
+            );
+            return;
+        }
         let mut arrow = BezPath::new();
         if self.success {
             arrow.move_to((center.x - 5., center.y));
@@ -142,7 +220,10 @@ impl Widget for SlideToConfirmWidget {
                     cx.focus_self();
                     self.dragging = true;
                     self.drag_start_x = ev.position.x;
-                    EventResult::HANDLED
+                    EventResult {
+                        request_paint: true,
+                        ..EventResult::HANDLED
+                    }
                 }
                 PointerPhase::Move if self.dragging => {
                     let travel = (cx.rect().width() - cx.rect().height()).max(1.);
@@ -216,7 +297,10 @@ impl WidgetSpec for SlideToConfirmSpec<'_> {
                 progress: 0.,
                 confirmed: false,
                 success: self.success,
-                motion: RefCell::new(plico::ValueChannel::new(f32::from(self.success), self.now)),
+                motion: RefCell::new(plico::ValueChannel::new(f32::from(self.disabled), self.now)),
+                press: RefCell::new(plico::ValueChannel::new(0., self.now)),
+                track: PanelGlass::new(),
+                lens: PanelGlass::new(),
             },
             false,
         )
@@ -226,6 +310,11 @@ impl WidgetSpec for SlideToConfirmSpec<'_> {
         let mut dirty = DirtyFlags::empty();
         if widget.label != self.label || widget.disabled != self.disabled {
             self.label.clone_into(&mut widget.label);
+            if widget.disabled != self.disabled {
+                widget.dragging = false;
+                widget.progress = 0.;
+                dirty |= DirtyFlags::PAINT;
+            }
             widget.disabled = self.disabled;
             dirty |= DirtyFlags::ACCESS;
         }
@@ -267,6 +356,7 @@ fn slide(ui: &mut Ui<'_>, label: &str, state: ActionState, width: f32, height: f
         |ui| {
             text(label)
                 .font_size(if height == LARGE_HEIGHT { 20. } else { 14. })
+                .wrap(false)
                 .weight(600)
                 .color(Color::Muted)
                 .semantic_hidden()

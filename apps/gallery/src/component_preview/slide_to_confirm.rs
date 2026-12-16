@@ -1,22 +1,26 @@
 //! Drag the glass thumb to the far end to confirm the action.
 //! @family Materials
 
+use std::time::Duration;
+
 use plico_tree::prelude::*;
 
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(
-        || false,
-        |confirmed, ui| {
-            column().gap(12.).align(Align::Center).show(ui, |ui| {
-                if liquid::slide_to_confirm(ui, "Slide to confirm", liquid::ActionState::Idle, 246.) {
-                    *confirmed = true;
-                    ui.request_rebuild();
-                }
-                if *confirmed {
-                    text("Confirmed").show(ui);
-                }
-            });
+        || None::<Duration>,
+        |reset, ui| {
+            let now = ui.now();
+            let (label, state) = if let Some(deadline) = reset.filter(|deadline| *deadline > now) {
+                ui.request_rebuild_at(deadline);
+                ("Confirmed", liquid::ActionState::Success)
+            } else {
+                ("Slide to confirm", liquid::ActionState::Idle)
+            };
+            if liquid::slide_to_confirm(ui, label, state, 246.) {
+                *reset = Some(now + Duration::from_millis(2600));
+                ui.request_rebuild();
+            }
         },
     );
 }

@@ -95,9 +95,18 @@ impl PanelGlass {
         } else {
             glass.shader_surface(cx.theme(), style.radius, style.corner_smoothing)
         };
-        let bounds = cx
-            .rect()
-            .inflate(f64::from(surface.outset), f64::from(surface.outset));
+        self.paint_surface(surface, cx.rect(), cx, scene);
+    }
+
+    pub(super) fn paint_surface(
+        &self,
+        surface: plico::materials::GlassShaderSurface,
+        rect: kurbo::Rect,
+        cx: &mut PaintCx<'_>,
+        scene: &mut Scene,
+    ) {
+        let margin = f64::from(surface.outset);
+        let bounds = rect.inflate(margin, margin);
         let source = self
             .source
             .clone()
