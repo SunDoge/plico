@@ -25,6 +25,7 @@ use crate::{
 };
 
 mod context_menu;
+mod layout_motion;
 mod menu_keyboard;
 mod placement;
 mod scrollbar_hover;
@@ -129,6 +130,7 @@ pub(crate) struct WidgetPod {
     pub(crate) origin: Point,
     // Position at which native glyphs are snapped. Placement deltas stay fractional.
     pub(crate) layout_rest: Point,
+    pub(crate) layout_motion: Option<Box<layout_motion::LayoutMotion>>,
     pub(crate) size: Size,
     pub(crate) layout_hidden: bool,
     pub(crate) style_motion_active: bool,
@@ -198,7 +200,8 @@ impl WidgetPod {
     }
 
     pub(crate) fn placement(&self) -> Affine {
-        self.presentation.placement(self.origin, self.size).into()
+        let (origin, size) = self.displayed_box();
+        self.presentation.placement(origin, size).into()
     }
 
     pub(crate) fn world_to_local(&self, point: KurboPoint) -> kurbo::Vec2 {
@@ -211,9 +214,10 @@ impl WidgetPod {
 
     // Event handlers use unscaled widget units with the window-relative origin.
     fn event_rect(&self) -> Rect {
+        let (_, size) = self.displayed_box();
         Rect::from_origin_size(
             self.world_rect.origin(),
-            (f64::from(self.size.width), f64::from(self.size.height)),
+            (f64::from(size.width), f64::from(size.height)),
         )
     }
 
@@ -312,6 +316,10 @@ pub(crate) struct TreeInner {
     deferred_placements: usize,
     placement_roots: HashSet<NodeId>,
     placement_visits: usize,
+    pub(crate) layout_active: rustc_hash::FxHashSet<NodeId>,
+    pub(crate) position_scope: Option<(NodeId, plico::Animation)>,
+    layout_window: Option<(Size, f64)>,
+    layout_instant: bool,
     pub(crate) style_motions: FxHashMap<NodeId, crate::style_motion::StyleMotion>,
     pub(crate) live: crate::presentation::LiveBindings,
     pub(crate) presentation_motions: FxHashMap<NodeId, crate::presentation::PlacementMotion>,
@@ -418,6 +426,10 @@ impl TreeInner {
             deferred_placements: 0,
             placement_roots: HashSet::new(),
             placement_visits: 0,
+            layout_active: Default::default(),
+            position_scope: None,
+            layout_window: None,
+            layout_instant: false,
             live: Default::default(),
             presentation_motions: FxHashMap::default(),
             style_motions: FxHashMap::default(),
@@ -520,6 +532,7 @@ impl TreeInner {
             hit_axis: Default::default(),
             origin: Point::ZERO,
             layout_rest: Point::ZERO,
+            layout_motion: None,
             size: Size::ZERO,
             layout_hidden: false,
             style_motion_active: false,
@@ -606,6 +619,7 @@ impl TreeInner {
             self.measurements.remove(&id);
             self.removed += 1;
             self.live.remove(id);
+            self.layout_active.remove(&id);
             self.presentation_motions.remove(&id);
             if pod.style_motion_active {
                 self.style_motions.remove(&id);
@@ -737,6 +751,10 @@ impl TreeInner {
             return;
         }
         self.pod_mut(child).layout_hidden = hidden;
+        if hidden && let Some(motion) = &mut self.pod_mut(child).layout_motion {
+            motion.hide();
+            self.layout_active.remove(&child);
+        }
         self.mark_dirty(child, DirtyFlags::PAINT | DirtyFlags::ACCESS);
         if hidden {
             if self.hovered.is_some_and(|id| self.contains_node(child, id)) {
@@ -962,15 +980,16 @@ impl TreeInner {
                 return;
             }
             let mut text_motion = pod.presentation.text_motion(pod.text_rest);
-            if pod.origin != pod.layout_rest && pod.world_scale == 1. {
+            let (origin, size) = pod.displayed_box();
+            if origin != pod.layout_rest && pod.world_scale == 1. {
                 // Whole physical pixels already preserve the resting glyph phase.
                 let residual = |origin: f32, rest: f32| {
                     ((f64::from(origin) - f64::from(rest)) * self.device_scale).fract()
                         / self.device_scale
                 };
                 text_motion += kurbo::Vec2::new(
-                    residual(pod.origin.x, pod.layout_rest.x),
-                    residual(pod.origin.y, pod.layout_rest.y),
+                    residual(origin.x, pod.layout_rest.x),
+                    residual(origin.y, pod.layout_rest.y),
                 );
             }
             let transform = parent_transform * pod.placement();
@@ -995,13 +1014,7 @@ impl TreeInner {
                 );
                 return;
             }
-            (
-                transform,
-                pod.size,
-                pod.presentation.opacity,
-                blur,
-                text_motion,
-            )
+            (transform, size, pod.presentation.opacity, blur, text_motion)
         };
 
         self.paint_runs += 1;
@@ -1941,6 +1954,7 @@ impl Tree {
                 .inner
                 .presentation_motions
                 .keys()
+                .chain(self.inner.layout_active.iter())
                 .chain(self.inner.live.active.iter())
                 .chain(self.inner.style_motions.keys())
                 .copied()
@@ -2040,6 +2054,7 @@ impl Tree {
         #[cfg(feature = "profiling")]
         let _guard = span.enter();
 
+        self.inner.sample_layout_motions(viewport);
         self.inner.sample_live(self.time.now);
         self.inner.sample_presentations(self.time.now);
         self.needs_paint |= self.inner.sample_styles(self.time.now, &self.theme);

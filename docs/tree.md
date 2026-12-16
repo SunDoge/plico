@@ -212,6 +212,43 @@ Use `tabs(...).show_custom(ui, track, style_item, content)` when a tab list need
 custom visuals. The selection builder handles keyboard navigation, focus, and
 the tab-list semantics.
 
+## Layout transitions (FLIP)
+
+Declare the destination once. On a layout change, Plico compares each retained
+node's old and new boxes relative to its nearest animated ancestor. It shows the old placement
+first, then samples the transition on the host clock. Intermediate frames
+reuse the final child layout. Painting, hit testing and accessibility read
+the same displayed box.
+
+```rust
+let motion = Animation::SNAPPY;
+column().width(if expanded { 320. } else { 200. })
+    .animate_layout(motion).clip(true).show(ui, |ui| {
+        ui.animate_positions(motion, |ui| {
+            for (id, label) in rows {
+                button(label).key(id).show(ui);
+            }
+        });
+    });
+```
+
+- `row`, `column` and `box_` support `.animate_layout(motion)`. The surface
+  and clip follow the sampled width and height. Text wraps at the final width
+  and retains its glyph proportions. Set `.clip(true)` for a reveal.
+- `ui.animate_positions` moves the direct widgets in its closure without
+  adding a layout node. The transition includes movement of intermediate layout wrappers.
+  A child's explicit `.animate_layout` also animates its bounds.
+- Pair `.animate_style` with `.animate_layout` for paint changes such as
+  radius, fill and opacity. Use `.animate_style` alone if surrounding content
+  must reflow on every frame.
+- Stable keys preserve identity within a parent. Inserted widgets appear at
+  their destination and removed widgets unmount immediately. Use
+  `ui.animated_list` for explicit entry and exit lifetimes.
+- Retargeting preserves the current sample and spring velocity. Scrolling
+  stays independent. Resize, DPI changes and reduced motion settle immediately.
+
+See Gallery → Motion → Layout + style for a running example.
+
 ## Keyframes and presentation
 
 `ui.keyframes(frames, options)` uses the host clock and keeps playback at the

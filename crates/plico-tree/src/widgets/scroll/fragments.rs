@@ -45,7 +45,8 @@ impl RowFragments {
                 dirty |= pod.dirty.contains(DirtyFlags::PAINT);
                 // Placement changes can leave a child's local scene clean.
                 // Never retain a transformed run, even for its return to rest.
-                if pod.presentation != Presentation::default()
+                if cx.tree.layout_active.contains(&child)
+                    || pod.presentation != Presentation::default()
                     || (!cx.tree.presentation_motions.is_empty()
                         && cx.tree.presentation_motions.contains_key(&child))
                 {

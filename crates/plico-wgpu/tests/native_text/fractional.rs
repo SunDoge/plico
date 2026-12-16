@@ -48,7 +48,9 @@ fn ink_center(pixels: &[u8], side: usize) -> f64 {
     let mut weighted = 0.;
     for (y, row) in pixels.chunks_exact(side * 4).enumerate() {
         let ink = row
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .take(side / 2)
             .map(|pixel| f64::from(pixel[0]))
             .sum::<f64>();
@@ -107,4 +109,66 @@ fn fractional_digit_motion_matches_geometry_and_returns_to_rest() {
             }
         }
     }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn flip_replays_cached_ink_at_subpixel_positions_without_layout() {
+    use std::time::Duration;
+    struct View(f32);
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column()
+                .size(96., 96.)
+                .background(Color::Literal(0))
+                .show(ui, |ui| {
+                    box_().height(self.0).show(ui);
+                    column()
+                        .animate_layout(Animation::tween(
+                            Duration::from_millis(280),
+                            Easing::Linear,
+                        ))
+                        .show(ui, |ui| {
+                            text("8")
+                                .wrap(false)
+                                .font_size(36.)
+                                .weight(600)
+                                .color(Color::Literal(0xffffff))
+                                .show(ui);
+                        });
+                });
+        }
+    }
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let clock = plico::VirtualClock::default();
+    let mut source = TreeSource::with_clock(View(12.), clock.clone());
+    let mut text = configured_text(&mut renderer, 1.75);
+    let mut scene = Scene::new();
+    let mut center = None;
+    for step in -1..=28 {
+        if step == 0 {
+            source.update(|v| v.0 = 16.);
+        } else if step > 0 {
+            clock.advance(Duration::from_millis(10)).unwrap();
+        }
+        source
+            .render_logical_frame(&mut scene, &mut text, (96., 96.), 1.75)
+            .unwrap();
+        if step > 0 {
+            assert_eq!(source.tree.last_layout_runs(), 0);
+        }
+        let image = renderer
+            .render_scene(&scene, [168; 2], [0., 0., 0., 1.], true)
+            .unwrap();
+        let y = ink_center(&image, 168);
+        let start = *center.get_or_insert(y);
+        let expected = f64::from(step.max(0)) * 0.25;
+        assert!(
+            (y - start - expected).abs() < 0.06,
+            "frame {step}: {} vs {expected}",
+            y - start
+        );
+    }
+    assert!(!source.has_anim());
 }

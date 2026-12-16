@@ -125,6 +125,9 @@ impl TreeInner {
         parent: TranslateScale,
         collect_overlays: bool,
     ) {
+        if collect_overlays && self.pod(id).layout_motion.is_some() {
+            self.resolve_layout_motion(id);
+        }
         let (transform, repaint) = self.pod_mut(id).place_world(parent);
         self.placement_visits += 1;
         if repaint {
@@ -152,6 +155,12 @@ impl TreeInner {
                 }
                 continue;
             }
+            let pod = if collect_overlays && pod.layout_motion.is_some() {
+                self.resolve_layout_motion(child);
+                self.pod_mut(child)
+            } else {
+                pod
+            };
             let (transform, repaint) = pod.place_world(parent);
             let leaf = pod.children.is_empty();
             self.placement_visits += 1;
@@ -195,14 +204,15 @@ impl TreeInner {
 
 impl super::WidgetPod {
     fn place_world(&mut self, parent: TranslateScale) -> (TranslateScale, bool) {
-        let transform = parent * self.presentation.placement(self.origin, self.size);
+        let (origin, size) = self.displayed_box();
+        let transform = parent * self.presentation.placement(origin, size);
         let scale = transform.scale;
         let kurbo::Vec2 { x, y } = transform.translation;
         let bounds = Rect::new(
             x,
             y,
-            x + f64::from(self.size.width) * scale,
-            y + f64::from(self.size.height) * scale,
+            x + f64::from(size.width) * scale,
+            y + f64::from(size.height) * scale,
         );
         let repaint = self.widget.as_deref().is_some_and(|widget| {
             (bounds != self.world_rect && widget.tracks_world_rect())

@@ -97,9 +97,12 @@ impl MotionPage {
             let animation = Animation::tween(Duration::from_millis(240), Easing::EaseInOut);
             column().height(150.).justify(Justify::Center).show(ui, |ui| {
                 column().size(width, height).padding(padding).radius(radius).background(background).opacity(opacity)
-                    .animate_style(animation).group("Animated layout").show(ui, |ui| {
-                        text(l.text("a-little-more-room", "A little more room.")).font_size(17.).weight(600)
-                            .color(Color::Literal(0xffffff)).show(ui);
+                    .animate_layout(animation).animate_style(animation).clip(true)
+                    .group("Animated layout").show(ui, |ui| {
+                        ui.animate_positions(animation, |ui| {
+                            text(l.text("a-little-more-room", "A little more room.")).font_size(17.).weight(600)
+                                .color(Color::Literal(0xffffff)).show(ui);
+                        });
                     });
             });
             text(if self.expanded {

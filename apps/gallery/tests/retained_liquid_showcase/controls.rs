@@ -221,3 +221,42 @@ fn tabs_distance_rolls_into_the_final_digit_without_a_last_frame_jump() {
         "tail positions: {before}, {middle}, {end}"
     );
 }
+
+#[test]
+fn year_distance_moves_continuously_without_resizing_glyphs_or_tabs() {
+    use plico_tree::widgets::TextWidget;
+
+    let mut ui = exhibition();
+    let year = bounds(&ui, SemanticRole::Tab, "Year");
+    let glyph = |ui: &TreeTester<RetainedGallery>, label: &str| {
+        let tree = &ui.source.tree;
+        let id = tree
+            .find_widget::<TextWidget>(|w| w.content == label && w.font_size >= 24.)
+            .unwrap();
+        tree.rect_of(id).unwrap()
+    };
+    let initial = glyph(&ui, "km");
+    tap(&mut ui, year);
+    let mut previous = initial.x0;
+    for step in 1..=57 {
+        ui.advance(Duration::from_millis(16));
+        let unit = glyph(&ui, "km");
+        assert_eq!(unit.y0, initial.y0);
+        assert_eq!(bounds(&ui, SemanticRole::Tab, "Year"), year);
+        assert_eq!(glyph(&ui, ",").width(), 15.);
+        assert!(unit.x0 > previous, "horizontal stall at step {step}");
+        if step == 6 {
+            assert!((5.0..6.0).contains(&(unit.x0 - initial.x0)));
+        }
+        if step == 57 {
+            assert!(unit.x0 - previous < 0.01);
+        }
+        previous = unit.x0;
+    }
+    ui.advance(Duration::from_millis(100));
+    assert_eq!(glyph(&ui, "km").x0, previous);
+    let week = bounds(&ui, SemanticRole::Tab, "Week");
+    tap(&mut ui, week);
+    ui.advance(Duration::from_millis(920));
+    assert_eq!(glyph(&ui, "km"), initial);
+}

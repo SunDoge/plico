@@ -677,6 +677,22 @@ impl<'t> Ui<'t> {
         })
     }
 
+    /// Animate changes to the local positions of direct widgets in this closure.
+    /// No wrapper is mounted. Use stable keys for reordered items. New children
+    /// appear at their destination and removed children unmount immediately.
+    /// A child's own animate_layout takes precedence and also animates its size.
+    pub fn animate_positions<R>(
+        &mut self,
+        animation: plico::Animation,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> R {
+        animation.validate();
+        let previous = self.tree.position_scope.replace((self.parent, animation));
+        let result = children(self);
+        self.tree.position_scope = previous;
+        result
+    }
+
     /// Run a coordinated multi-track timeline playhead on the injected frame clock.
     pub fn timeline<R>(
         &mut self,
@@ -723,7 +739,17 @@ impl<'t> Ui<'t> {
     fn reconcile_spec<S: WidgetSpec>(&mut self, key: Key, spec: S) -> (NodeId, S::Response) {
         let identity = ChildIdentity::new(key, self.component);
         let target_type = TypeId::of::<S::Widget>();
+        let layout = spec.layout_animation().map(|a| (a, true)).or_else(|| {
+            self.tree
+                .position_scope
+                .as_ref()
+                .filter(|(parent, _)| *parent == self.parent)
+                .map(|(_, a)| (*a, false))
+        });
         if let Some(id) = self.prepare_slot(identity, target_type) {
+            if layout.is_some() || self.tree.pod(id).layout_motion.is_some() {
+                self.tree.bind_layout_motion(id, layout);
+            }
             let animation = spec.style_animation();
             let previous = if animation.is_some() {
                 self.tree.begin_style_update(id)
@@ -759,6 +785,9 @@ impl<'t> Ui<'t> {
         }
         let (widget, response) = spec.mount();
         let id = self.commit_new_slot(identity, target_type, Box::new(widget));
+        if layout.is_some() {
+            self.tree.bind_layout_motion(id, layout);
+        }
         (id, response)
     }
 

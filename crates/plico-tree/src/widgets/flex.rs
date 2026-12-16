@@ -232,6 +232,7 @@ pub struct Flex {
     direction: FlexDirection,
     style: BoxStyle,
     style_animation: Option<plico::Animation>,
+    layout_animation: Option<plico::Animation>,
     presentation: Presentation,
     animated_placement: bool,
     grid_cell: Option<([i16; 2], [u16; 2])>,
@@ -254,6 +255,15 @@ pub struct Flex {
 }
 
 impl Flex {
+    /// Animate the resolved position and bounds after layout (FLIP). Child
+    /// content uses its final layout immediately, without stretching text.
+    /// Use clip(true) to reveal content and Ui::animate_positions for moving
+    /// children. With animate_style, only paint properties interpolate there.
+    pub fn animate_layout(mut self, animation: plico::Animation) -> Self {
+        self.layout_animation = Some(animation);
+        self
+    }
+
     /// Animate compatible layout lengths, padding, gap, and surface paint.
     /// Frames are sampled by the host and run layout only when geometry changes.
     pub fn animate_style(mut self, animation: plico::Animation) -> Self {
@@ -569,6 +579,10 @@ impl WidgetSpec for Flex {
     type Widget = FlexWidget;
     type Response = Response;
 
+    fn layout_animation(&self) -> Option<plico::Animation> {
+        self.layout_animation
+    }
+
     fn style_animation(&self) -> Option<plico::Animation> {
         self.style_animation
     }
@@ -723,11 +737,18 @@ impl WidgetSpec for Flex {
 /// Owned builder for empty decorative/spacer boxes (`box_()`, `spacer()`, `divider()`).
 #[must_use = "call .show(ui) to render"]
 pub struct BoxBuilder {
+    layout_animation: Option<plico::Animation>,
     key: Option<Key>,
     style: BoxStyle,
 }
 
 impl BoxBuilder {
+    /// Animate the resolved box after layout, as in [Flex::animate_layout].
+    pub fn animate_layout(mut self, animation: plico::Animation) -> Self {
+        self.layout_animation = Some(animation);
+        self
+    }
+
     impl_box_style_methods!(style);
 
     /// Set the cursor without making this container intercept clicks.
@@ -764,6 +785,7 @@ impl BoxBuilder {
         Flex {
             key: self.key,
             style: self.style,
+            layout_animation: self.layout_animation,
             ..column()
         }
     }
@@ -777,6 +799,7 @@ pub fn column() -> Flex {
         direction: FlexDirection::Column,
         style: BoxStyle::default(),
         style_animation: None,
+        layout_animation: None,
         presentation: Presentation::default(),
         animated_placement: false,
         grid_cell: None,
@@ -812,6 +835,7 @@ pub fn row() -> Flex {
 #[inline]
 pub fn box_() -> BoxBuilder {
     BoxBuilder {
+        layout_animation: None,
         key: None,
         style: BoxStyle::default(),
     }

@@ -134,6 +134,25 @@ impl TreeInner {
     ) -> DirtyFlags {
         let reduced = self.display_preferences.reduce_motion;
         let target = *self.sampled_box_style(id);
+        // FLIP needs the final layout in this pass. Do not also tween its
+        // lengths through Taffy when the caller animates the surface paint.
+        let from = if self
+            .pod(id)
+            .layout_motion
+            .as_deref()
+            .is_some_and(|motion| motion.resize)
+        {
+            BoxStyle {
+                radius: from.radius,
+                corner_smoothing: from.corner_smoothing,
+                opacity: from.opacity,
+                background: from.background,
+                border_color: from.border_color,
+                ..target
+            }
+        } else {
+            from
+        };
         let mut start = from;
         if !reduced && let Some(motion) = self.style_motions.get_mut(&id) {
             if motion.target() == target && motion.animation == animation {

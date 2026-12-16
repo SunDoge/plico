@@ -468,7 +468,8 @@ impl<V: TreeView> TreeSource<V> {
 
     fn prepare_input_geometry(&mut self, tcx: &mut TextContext) -> Result<(), FrameSourceError> {
         let timed_layout = self.clock.as_ref().map(|clock| clock.now()).filter(|&now| {
-            !self.tree.inner.style_motions.is_empty()
+            !self.tree.inner.layout_active.is_empty()
+                || !self.tree.inner.style_motions.is_empty()
                 || self.tree.needs_rebuild
                 || self.tree.inner.wheel_motion_pending()
                 || self
@@ -910,6 +911,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             || (self.clock.is_some()
                 && (self.tree.animation_requested()
                     || !self.tree.inner.live.active.is_empty()
+                    || !self.tree.inner.layout_active.is_empty()
                     || !self.tree.inner.presentation_motions.is_empty()
                     || !self.tree.inner.style_motions.is_empty()
                     || self.tree.inner.wheel_motion_pending()

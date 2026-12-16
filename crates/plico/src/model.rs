@@ -146,11 +146,23 @@ pub enum Easing {
     EaseOut,
     /// Symmetric cubic acceleration and deceleration.
     EaseInOut,
+    /// A critically damped step normalized to reach its target at the deadline.
+    CriticallyDamped,
     CubicBezier(CubicBezier),
     /// Traverse the given curve forwards and backwards in one duration.
     Bounce(&'static Easing),
 }
 impl Easing {
+    // Fit a critically damped step to NumberFlow's transform curve. Normalize
+    // the finite tail so both the sample and the slope use the same duration.
+    fn damped(progress: f64) -> (f64, f64) {
+        const RATE: f64 = 10.35;
+        let t = RATE * progress;
+        let decay = (-t).exp();
+        let norm = 1. - (-RATE).exp() * (1. + RATE);
+        ((1. - decay * (1. + t)) / norm, RATE * t * decay / norm)
+    }
+
     /// Construct a CSS cubic Bézier curve with validated control points.
     pub fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32) -> Self {
         Self::CubicBezier(CubicBezier::try_from([x1, y1, x2, y2]).expect("invalid timing curve"))
@@ -161,6 +173,7 @@ impl Easing {
         match self {
             Self::Bounce(curve) => curve.sample(1. - (2. * progress - 1.).abs()),
             Self::CubicBezier(curve) => curve.sample(progress),
+            Self::CriticallyDamped => Self::damped(progress).0,
             Self::Linear => progress,
             Self::EaseIn => progress.powi(3),
             Self::EaseOut => 1. - (1. - progress).powi(3),
@@ -176,6 +189,7 @@ impl Easing {
             Self::Bounce(curve) if progress < 0.5 => 2. * curve.slope(2. * progress),
             Self::Bounce(curve) => -2. * curve.slope(2. - 2. * progress),
             Self::CubicBezier(curve) => curve.slope(progress),
+            Self::CriticallyDamped => Self::damped(progress).1,
             Self::Linear => 1.,
             Self::EaseIn => 3. * progress.powi(2),
             Self::EaseOut => 3. * (1. - progress).powi(2),

@@ -189,7 +189,7 @@ fn ui_callback_parameter(method: &str, argument: usize) -> Option<usize> {
         ("scope", 0)
         | (
             "memo" | "container" | "timeline" | "provide" | "keyed" | "tooltip_layer"
-            | "with_parent" | "with_label_style",
+            | "with_parent" | "with_label_style" | "animate_positions",
             1,
         )
         | ("animated_list" | "tooltip_content", 2) => Some(0),

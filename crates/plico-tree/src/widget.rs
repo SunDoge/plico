@@ -1156,6 +1156,12 @@ pub trait WidgetSpec: Sized {
         None
     }
 
+    /// Opt in to post-layout position and bounds interpolation. The widget
+    /// must paint relative to PaintCx::rect without remeasuring its children.
+    fn layout_animation(&self) -> Option<plico::Animation> {
+        None
+    }
+
     /// Opt in to retained interpolation of this declaration's box style.
     #[doc(hidden)]
     fn style_animation(&self) -> Option<plico::Animation> {

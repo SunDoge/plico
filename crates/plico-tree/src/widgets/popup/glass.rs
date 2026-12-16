@@ -177,7 +177,8 @@ impl GlassPopup {
             }
             let transform = Affine::translate((0., f64::from(6. * (1. - opacity)))) * parent;
             if opacity < 1. {
-                let size = (f64::from(pod.size.width), f64::from(pod.size.height));
+                let (_, size) = pod.displayed_box();
+                let size = (f64::from(size.width), f64::from(size.height));
                 let rect = (transform * pod.placement())
                     .transform_rect_bbox(Rect::from_origin_size((0., 0.), size));
                 if rect.intersect(cx.rect()).is_zero_area() {

@@ -299,3 +299,6 @@ fn liquid_action_success_keeps_a_single_line_during_the_spring() {
     let stats = app.text.take_text_stats();
     assert_eq!(stats.native + stats.fallbacks(), 0);
 }
+
+#[path = "presentation/layout.rs"]
+mod layout;
