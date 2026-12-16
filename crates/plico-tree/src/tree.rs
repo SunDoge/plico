@@ -140,8 +140,23 @@ pub(crate) struct WidgetPod {
     pub(crate) last_paint_state: (bool, bool, bool, bool),
 }
 
-pub(crate) fn hint_glyphs_at_scale(scale: f64) -> bool {
-    (scale - 1.).abs() < 1e-9
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GlyphRaster {
+    Hinted,
+    Device,
+    Transformed,
+}
+
+pub(crate) fn glyph_raster(scale: f64) -> GlyphRaster {
+    if (scale - 1.).abs() < 1e-9 {
+        GlyphRaster::Hinted
+    } else if (0.875..=1.125).contains(&scale) {
+        // Control springs should transform the glyphs shaped at layout density.
+        // Keep larger zooms at their actual density to preserve detail.
+        GlyphRaster::Device
+    } else {
+        GlyphRaster::Transformed
+    }
 }
 
 fn append_presented(scene: &mut Scene, content: Scene, transform: Affine, opacity: f32, blur: f32) {

@@ -65,7 +65,7 @@ pub fn clear_button_with_pulse(
                     }).expect("valid clear button shader");
                     row().gap(10.).align(Align::Center).scale(scale).show(ui, |ui| {
                         icon(glyph).size(20., 20.).show(ui);
-                        text(label).font_size(18.).weight(600).semantic_hidden().show(ui);
+                        text(label).wrap(false).font_size(18.).weight(600).semantic_hidden().show(ui);
                     });
                 }).response;
             ClearButtonResponse {

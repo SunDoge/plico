@@ -457,11 +457,14 @@ impl Widget for TextWidget {
             }
         }
         let world_scale = cx.tree.pod(cx.node_id).world_scale;
-        let hint = crate::tree::hint_glyphs_at_scale(world_scale);
+        let raster = crate::tree::glyph_raster(world_scale);
+        let hint = raster == crate::tree::GlyphRaster::Hinted;
+        let density = (raster == crate::tree::GlyphRaster::Device).then(|| cx.device_scale());
         let transform = Affine::translate((origin.x, origin.y));
         let text = cx.text();
         let mut request = self.request(text, content, color, runs, self.last_max_width);
         request.raster_unhinted = !hint;
+        request.raster_scale_hint = density;
         if let Some(ParagraphLayout::Native(layout)) = &self.selection_layout {
             scene.draw_strikethroughs(&request, layout.as_ref(), transform);
             scene.draw_measured_paragraph(Arc::new(request), layout.as_ref(), transform);
@@ -530,6 +533,12 @@ impl Widget for TextWidget {
 
 macro_rules! impl_text_style_methods {
     () => {
+        /// Allow soft wrapping at the available width. Explicit newlines still start new lines.
+        pub fn wrap(mut self, wrap: bool) -> Self {
+            self.wrap = wrap;
+            self
+        }
+
         /// Wrap at grapheme boundaries, including inside words. Does not enable wrapping.
         pub fn break_all(mut self, enabled: bool) -> Self {
             self.break_all = enabled;
@@ -626,12 +635,6 @@ impl<'t> Text<'t> {
         if height.is_finite() && height > 0. {
             self.line_height = Some(height);
         }
-        self
-    }
-
-    /// Allow soft wrapping at the available width. Explicit newlines still start new lines.
-    pub fn wrap(mut self, wrap: bool) -> Self {
-        self.wrap = wrap;
         self
     }
 
@@ -866,6 +869,7 @@ pub struct FormattedText<'a> {
     weight: u16,
     tabular_nums: bool,
     break_all: bool,
+    wrap: bool,
     color: Option<Color>,
     grow: f32,
     opacity: f32,
@@ -899,7 +903,7 @@ impl<'a> FormattedText<'a> {
             current_page: false,
             heading: self.heading,
             ellipsis: self.ellipsis,
-            wrap: true,
+            wrap: self.wrap,
             text_align: TextAlign::Start,
             spans: &[],
             highlights: &[],
@@ -948,6 +952,7 @@ pub fn text_fmt(args: std::fmt::Arguments<'_>) -> FormattedText<'_> {
     FormattedText {
         key: None,
         args,
+        wrap: true,
         font_size: None,
         font_family: None,
         weight: 400,

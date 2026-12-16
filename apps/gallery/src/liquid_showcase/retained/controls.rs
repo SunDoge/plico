@@ -25,7 +25,7 @@ pub(super) fn controls(
                     text_fmt(format_args!(
                         "Distance this {}",
                         ["day", "week", "month", "year"][tab]
-                    )).font_size(14.).color(Color::Muted).show(ui);
+                    )).wrap(false).font_size(14.).color(Color::Muted).show(ui);
                 });
                 liquid::tabs(ui, &mut demo.tab, &["Day", "Week", "Month", "Year"],
                     ((width - 52.) / 4.).clamp(32., 68.));
@@ -334,8 +334,8 @@ fn distance(ui: &mut Ui<'_>, transition: &mut ContentTransition<usize>, tab: usi
                 column().key(place).width(shown).height(72.).clip(true).show(ui, |ui| {
                     if !a.is_ascii_digit() && !b.is_ascii_digit() {
                         let glyph = [if b == b' ' { a } else { b }];
-                        text(std::str::from_utf8(&glyph).unwrap()).font_size(60.).weight(600).opacity(shown / width)
-                            .show(ui);
+                        text(std::str::from_utf8(&glyph).unwrap()).wrap(false).font_size(60.).weight(600)
+                            .opacity(shown / width).show(ui);
                     } else {
                         let first = if a.is_ascii_digit() { i32::from(a - b'0') } else { 0 };
                         let last = if b.is_ascii_digit() { i32::from(b - b'0') } else { 0 };
@@ -350,8 +350,8 @@ fn distance(ui: &mut Ui<'_>, transition: &mut ContentTransition<usize>, tab: usi
                             let glyph = [b'0' + (index + step).rem_euclid(10) as u8];
                             let y = (index as f32 + step as f32 - position) * 72.;
                             column().key(step).absolute(0., 0.).width(width).translate(0., y).show(ui, |ui| {
-                                text(std::str::from_utf8(&glyph).unwrap()).font_size(60.).weight(600)
-                                    .opacity(shown / width).show(ui);
+                                text(std::str::from_utf8(&glyph).unwrap()).wrap(false).font_size(60.)
+                                    .weight(600).opacity(shown / width).show(ui);
                             });
                         }
                     }

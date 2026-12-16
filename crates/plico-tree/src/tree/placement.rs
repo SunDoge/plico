@@ -2,7 +2,7 @@
 
 use kurbo::{Rect, TranslateScale};
 
-use super::{DirtyFlags, NodeId, TreeInner, hint_glyphs_at_scale};
+use super::{DirtyFlags, NodeId, TreeInner, glyph_raster};
 
 // Like MyGO's flowindex.go (492277acc), narrow long ordered flows by axis.
 // Reuse the mounted children and their world bounds instead of copying spans.
@@ -206,7 +206,7 @@ impl super::WidgetPod {
         );
         let repaint = self.widget.as_deref().is_some_and(|widget| {
             (bounds != self.world_rect && widget.tracks_world_rect())
-                || (hint_glyphs_at_scale(self.world_scale) != hint_glyphs_at_scale(scale)
+                || (glyph_raster(self.world_scale) != glyph_raster(scale)
                     && widget.tracks_glyph_hinting())
         });
         self.hit_axis.set(HitAxis::Unknown);

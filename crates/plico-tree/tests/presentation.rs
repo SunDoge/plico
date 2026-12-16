@@ -260,3 +260,42 @@ fn long_flows_preserve_edges_gaps_and_topmost_hits_after_motion() {
 
 #[path = "presentation/live.rs"]
 mod live;
+
+#[test]
+fn liquid_action_success_keeps_a_single_line_during_the_spring() {
+    use plico_tree::widgets::TextWidget;
+    use std::time::Duration;
+
+    struct Action(bool);
+    impl TreeView for Action {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let (label, state) = if self.0 {
+                ("Deployed", liquid::ActionState::Success)
+            } else {
+                ("Deploying", liquid::ActionState::Pending)
+            };
+            column().width(120.).align(Align::Center).show(ui, |ui| {
+                liquid::action_button_with_label(ui, label, state);
+            });
+        }
+    }
+
+    let mut app = TreeTester::new(Action(false));
+    app.source.update(|view| view.0 = true);
+    app.frame();
+    let tree = &app.source.tree;
+    let id = tree
+        .find_widget::<TextWidget>(|w| w.content == "Deployed")
+        .unwrap();
+    app.text.take_text_stats();
+    let mut peak = 0_f64;
+    for _ in 0..100 {
+        app.advance(Duration::from_millis(16));
+        let rect = app.source.tree.rect_of(id).unwrap();
+        assert!(rect.height() < 32., "wrapped label: {rect:?}");
+        peak = peak.max(rect.width());
+    }
+    assert!(peak > app.source.tree.rect_of(id).unwrap().width() * 1.03);
+    let stats = app.text.take_text_stats();
+    assert_eq!(stats.native + stats.fallbacks(), 0);
+}

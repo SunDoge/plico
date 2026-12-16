@@ -188,7 +188,7 @@ fn show(ui: &mut Ui<'_>, label: &str, display: &str, state: ActionState, disable
                             glass.droplet_shader_surface(ui.theme(), separation, optics.grow,
                                 [optics.k, optics.closing, optics.pressure])
                         }).expect("valid glass action shader");
-                        text(display).font_size(15.).weight(600).color(Color::Surface).opacity(swap)
+                        text(display).wrap(false).font_size(15.).weight(600).color(Color::Surface).opacity(swap)
                             .semantic_hidden().show(ui);
                         action_icon(ui, state, optics.elapsed, swap, spacer, reduced);
                     });
