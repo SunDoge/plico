@@ -16,12 +16,15 @@ system-text = ["plico-text/system"]
 linux-bundled-freetype = ["system-text", "plico-text/linux-bundled-freetype"]
 vulkan-dmabuf = ["dep:wgpu-dmabuf"]
 web = ["wgpu/webgl", "dep:web-sys", "dep:wasm-bindgen", "dep:js-sys", "dep:unicode-segmentation"]
-window = ["surface", "dep:winit", "dep:ash"]
+window = ["surface", "dep:winit", "dep:ash", "dep:wayland-client", "dep:wayland-protocols"]
 recording = ["surface"]
 surface = ["dep:dpi", "dep:raw-window-handle", "dep:objc2", "dep:objc2-core-foundation", "dep:block2", "dep:objc2-app-kit", "dep:objc2-quartz-core", "dep:windows"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ash = { version = "0.38", optional = true, default-features = false }
+wayland-client = { version = "0.31", optional = true, features = ["system", "dlopen"] }
+wayland-protocols = { version = "0.32", optional = true, features = ["client"] }
+libc = "0.2"
 plico-text = { workspace = true, features = ["linux-glyphs"] }
 wgpu-dmabuf = { version = "0.1", features = ["gbm"], optional = true }
 

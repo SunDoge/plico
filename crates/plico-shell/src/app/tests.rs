@@ -671,40 +671,73 @@ fn focus_loss_cancels_pressed_pointers_and_resets_physical_modifiers() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn wayland_lead_is_one_shot_and_replaced_by_the_next_callback() {
+fn wayland_lead_requires_repeated_misses_and_stays_one_shot() {
     use std::time::Duration;
-    let mut lead = event_translate::WaylandLead::default();
-    let start = Instant::now();
-    let step = Duration::from_secs_f64(1. / 120.);
-    lead.arm(start, start + step / 3, 120.);
-    let FrameWake::Deadline(first) = lead.poll(start + step, true) else {
-        panic!("an on-time callback must get first chance to draw");
-    };
-    let next = start + step;
-    lead.cancel();
-    lead.arm(next, next + step / 3, 120.);
-    let FrameWake::Deadline(second) = lead.poll(first, true) else {
-        panic!("previous deadline must not fire after a newer presentation");
-    };
-    assert_eq!(second - first, step);
-    assert_eq!(lead.poll(second, true), FrameWake::Redraw);
-    assert_eq!(lead.poll(second + step, true), FrameWake::Idle);
+    for hz in [60., 75., 120., 240.] {
+        let mut lead = event_translate::WaylandLead::default();
+        let step = Duration::from_secs_f64(1. / hz);
+        let start = Instant::now();
+        let cost = step / 4;
+        lead.arm(start, start + cost, Some(hz), None);
+        assert_eq!(
+            lead.poll(start + step, true),
+            FrameWake::Deadline(start + step + cost / 2)
+        );
+        assert_eq!(lead.poll(start + step * 2, true), FrameWake::Idle);
+        assert!(!lead.pipelined);
+        let next = start + step * 2;
+        lead.arm(next, next + cost, Some(hz), None);
+        assert_eq!(lead.poll(next + step * 2, true), FrameWake::Idle);
+        assert!(lead.pipelined);
+        let third = next + step * 2;
+        lead.arm(third, third + cost, Some(hz), None);
+        assert_eq!(lead.poll(third + step * 2, true), FrameWake::Redraw);
+        assert_eq!(lead.poll(third + step * 3, true), FrameWake::Idle);
+        for _ in 0..16 {
+            lead.arm(start, start + cost, Some(hz), None);
+            lead.callback();
+            assert_eq!(lead.poll(next, true), FrameWake::Idle);
+        }
+        assert!(lead.pipelined);
+    }
 }
 
 #[cfg(target_os = "linux")]
 #[test]
-fn wayland_lead_stops_on_idle_slow_frames_and_ordinary_refresh() {
+fn wayland_lead_uses_scanout_phase_and_rejects_stale_or_missing_samples() {
+    use std::time::Duration;
+    let mut lead = event_translate::WaylandLead::default();
+    let ms = Duration::from_millis;
+    let at = Instant::now();
+    let start = at + ms(1);
+    let submitted = start + ms(4);
+    lead.arm(start, submitted, Some(60.), Some((at, ms(10))));
+    assert_eq!(lead.poll(start, true), FrameWake::Deadline(at + ms(12)));
+    lead.arm(start, submitted, Some(60.), Some((at, Duration::ZERO)));
+    assert_eq!(
+        lead.poll(start, true),
+        FrameWake::Deadline(at + Duration::from_secs_f64(1. / 60.) + ms(2))
+    );
+    lead.arm(at + ms(100), at + ms(101), None, Some((at, ms(10))));
+    assert_eq!(lead.poll(at + ms(130), true), FrameWake::Idle);
+    lead.arm(start, submitted, None, None);
+    assert_eq!(lead.poll(start, true), FrameWake::Idle);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wayland_lead_stops_on_idle_slow_frames_and_output_change() {
     let mut lead = event_translate::WaylandLead::default();
     let start = Instant::now();
     let later = start + std::time::Duration::from_millis(20);
-    lead.arm(start, start, 120.);
+    lead.arm(start, start, Some(120.), None);
     assert_eq!(lead.poll(later, false), FrameWake::Idle);
     assert_eq!(lead.poll(later, true), FrameWake::Idle);
-    lead.arm(start, later, 120.);
+    lead.arm(start, later, Some(120.), None);
     assert_eq!(lead.poll(later, true), FrameWake::Idle);
-    lead.arm(start, start, 60.);
-    assert_eq!(lead.poll(later, true), FrameWake::Idle);
-    lead.arm(start, start, 240.);
+    lead.pipelined = true;
+    lead.arm(start, start, Some(60.), None);
+    assert!(!lead.pipelined);
     lead.cancel();
     assert_eq!(lead.poll(later, true), FrameWake::Idle);
 }

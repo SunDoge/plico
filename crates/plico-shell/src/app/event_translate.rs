@@ -121,42 +121,87 @@ pub(super) enum FrameWake {
 /// the CPU cannot start work until the previous GPU buffer is displayed.
 #[cfg(target_os = "linux")]
 #[derive(Default)]
-pub(super) struct WaylandLead(Option<Instant>);
+pub(super) struct WaylandLead {
+    deadline: Option<Instant>,
+    period: Option<Duration>,
+    late: bool,
+    pub(super) pipelined: bool,
+}
 
 #[cfg(target_os = "linux")]
 impl WaylandLead {
-    pub(super) fn enabled(hz: f64) -> bool {
-        hz > 90. && hz.is_finite()
-    }
-
-    pub(super) fn arm(&mut self, start: Instant, submitted: Instant, hz: f64) {
-        // Leave ordinary refresh rates and CPU-bound frames on the compositor
-        // clock. Give an on-time callback a small scheduling margin before
-        // starting another frame (1.25 ms at 120 Hz).
-        self.0 = None;
-        if !Self::enabled(hz) {
+    pub(super) fn arm(
+        &mut self,
+        start: Instant,
+        submitted: Instant,
+        hz: Option<f64>,
+        sample: Option<(Instant, Duration)>,
+    ) {
+        self.deadline = None;
+        let fallback = hz
+            .filter(|hz| hz.is_finite() && *hz > 0.)
+            .map(|hz| Duration::from_secs_f64(1. / hz));
+        let Some(period) = sample
+            .map(|(_, period)| period)
+            .filter(|p| !p.is_zero())
+            .or(fallback)
+        else {
+            return;
+        };
+        if self.period != Some(period) {
+            self.late = false;
+            self.pipelined = false;
+            self.period = Some(period);
+        }
+        let cost = submitted.saturating_duration_since(start);
+        if cost >= period {
             return;
         }
-        let period = Duration::from_secs_f64(1. / hz);
-        if submitted < start + period {
-            self.0 = Some(start + period.mul_f64(1.15));
+        // A solitary late callback may simply be the first input after idle.
+        // Count misses only in a running sequence if we have presentation data.
+        let phase = sample
+            .map(|(at, _)| at)
+            .filter(|at| *at <= start && start - *at < period);
+        if sample.is_some() && phase.is_none() && !self.pipelined {
+            return;
+        }
+        // Leave half the measured CPU work for callback jitter. Starting
+        // before the next refresh risks submitting twice for a single scan.
+        let next = phase.unwrap_or(start) + period;
+        let slack = cost.min(period - cost) / 2;
+        self.deadline = Some((next + slack).max(start + period));
+    }
+
+    pub(super) fn callback(&mut self) {
+        if self.deadline.take().is_some() {
+            self.late = false;
         }
     }
 
     pub(super) fn cancel(&mut self) {
-        self.0 = None;
+        self.late = false;
+        self.deadline = None;
     }
 
     pub(super) fn poll(&mut self, now: Instant, continuous: bool) -> FrameWake {
         if !continuous {
             self.cancel();
         }
-        match self.0 {
+        match self.deadline {
             None => FrameWake::Idle,
             Some(deadline) if now < deadline => FrameWake::Deadline(deadline),
             Some(_) => {
-                self.cancel();
-                FrameWake::Redraw
+                self.deadline = None;
+                // A mode change rebuilds the swapchain. Require two consecutive
+                // misses, then keep FIFO until the output cadence changes.
+                if self.pipelined {
+                    return FrameWake::Redraw;
+                }
+                self.pipelined = self.late;
+                self.late = true;
+                // Let the pending Mailbox image reach the display before
+                // changing modes on the next regular callback.
+                FrameWake::Idle
             }
         }
     }

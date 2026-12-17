@@ -8803,6 +8803,8 @@ dependencies = [
  "tracing-subscriber",
  "unicode-segmentation",
  "wasm-bindgen",
+ "wayland-client",
+ "wayland-protocols",
  "web-sys",
  "web-time",
  "wgpu 31.0.1",

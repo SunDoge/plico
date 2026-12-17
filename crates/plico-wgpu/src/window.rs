@@ -193,6 +193,12 @@ impl HasDisplayHandle for SharedWindow {
     }
 }
 #[cfg(all(target_os = "linux", feature = "window"))]
+#[path = "window_feedback.rs"]
+mod feedback;
+#[cfg(all(target_os = "linux", feature = "window"))]
+#[path = "window_flights.rs"]
+mod flights;
+#[cfg(all(target_os = "linux", feature = "window"))]
 #[path = "window_vulkan.rs"]
 mod vulkan;
 
@@ -223,6 +229,10 @@ pub struct WgpuWindow {
     surface_wake: Option<plico_renderer::WakeCallback>,
     window: Arc<dyn SurfaceHost>,
     config: wgpu::SurfaceConfiguration,
+    #[cfg(all(target_os = "linux", feature = "window"))]
+    feedback: Option<feedback::Feedback>,
+    #[cfg(all(target_os = "linux", feature = "window"))]
+    flights: flights::Flights,
     #[cfg(all(target_os = "linux", feature = "window"))]
     wayland_clock: bool,
     #[cfg(all(target_os = "linux", feature = "window"))]
@@ -377,6 +387,14 @@ impl WgpuWindow {
             surface_acquire: None,
             #[cfg(not(target_arch = "wasm32"))]
             surface_wake: None,
+            #[cfg(all(target_os = "linux", feature = "window"))]
+            feedback: if wayland_clock {
+                feedback::Feedback::new(window.clone())
+            } else {
+                None
+            },
+            #[cfg(all(target_os = "linux", feature = "window"))]
+            flights: Default::default(),
             window,
             #[cfg(all(target_os = "linux", feature = "window"))]
             wayland_default_mode: config.present_mode,
@@ -535,6 +553,7 @@ impl WgpuWindow {
         {
             self.resize_pacing = ResizePacing::default();
             self.wayland_default_mode = config.present_mode;
+            self.flights.reset();
         }
         self.renderer = renderer;
         self.device = device;
@@ -573,6 +592,10 @@ impl WgpuWindow {
         let watch = Arc::new(LossWatch::new(wake.clone()));
         self.device.watch_loss(&watch);
         self.loss_watch = Some(watch);
+        #[cfg(all(target_os = "linux", feature = "window"))]
+        if self.wayland_clock {
+            self.flights.set_wake(wake.clone());
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.abandon_pending_frame();
@@ -588,7 +611,17 @@ impl WgpuWindow {
                                 wgpu::Backend::Vulkan | wgpu::Backend::Dx12
                             ))
                 }
-                _ => cfg!(target_os = "macos"),
+                _ => {
+                    #[cfg(all(target_os = "linux", feature = "window"))]
+                    if self.wayland_clock
+                        && !self.gpu_pool.private
+                        && self.adapter_info().backend == wgpu::Backend::Vulkan
+                    {
+                        self.surface_wake = Some(wake);
+                        return;
+                    }
+                    cfg!(target_os = "macos")
+                }
             };
             if !enabled || self.gpu_pool.private {
                 self.surface_acquire = None;
@@ -676,6 +709,8 @@ impl WgpuWindow {
             .is_some_and(|worker| worker.take_signal());
         #[cfg(target_arch = "wasm32")]
         let surface_ready = false;
+        #[cfg(all(target_os = "linux", feature = "window"))]
+        let device_ready = device_ready | self.flights.take_signal();
         device_ready | surface_ready
     }
     fn cancel_surface_waiter(&self) {
@@ -756,11 +791,55 @@ impl WgpuWindow {
         self.composition.as_ref().map(Composition::underlay)
     }
 
+    /// Begin one acquire only after the host requests a continuous frame.
+    #[cfg(all(target_os = "linux", feature = "window"))]
+    pub fn prepare_wayland_frame(&self) {
+        if self.frame_lead
+            && !self.surface_needs_fit()
+            && self
+                .feedback
+                .as_ref()
+                .is_some_and(feedback::Feedback::backlogged)
+            && let Some(worker) = &self.surface_acquire
+        {
+            worker.start();
+        }
+    }
+
+    /// A speculative frame may only start with space on the GPU and a
+    /// ready drawable if an asynchronous fetch is in progress.
+    #[cfg(all(target_os = "linux", feature = "window"))]
+    pub fn wayland_frame_ready(&mut self) -> bool {
+        if !self.flights.ready(&self.device.device) {
+            return false;
+        }
+        if let Some(worker) = &self.surface_acquire
+            && worker.engaged()
+        {
+            return worker.ready().unwrap_or(false);
+        }
+        true
+    }
+
+    /// Latest compositor presentation and nominal refresh interval (zero for unknown).
+    #[cfg(all(target_os = "linux", feature = "window"))]
+    pub fn wayland_presentation(&mut self) -> Option<(std::time::Instant, std::time::Duration)> {
+        self.feedback.as_mut()?.sample()
+    }
+
     /// Keep the pending buffer when the host can render one frame ahead.
     /// Apply on the next draw so that any outstanding acquire is drained first.
     #[cfg(all(target_os = "linux", feature = "window"))]
     pub fn set_wayland_frame_lead(&mut self, enabled: bool) {
-        self.frame_lead = self.wayland_clock && enabled;
+        let lead = self.wayland_clock && enabled;
+        if lead != self.frame_lead && !self.gpu_pool.private && self.surface_wake.is_some() {
+            if lead {
+                self.reset_surface_acquire();
+            } else {
+                self.surface_acquire = None;
+            }
+        }
+        self.frame_lead = lead;
     }
 
     #[cfg(all(target_os = "linux", feature = "window"))]
@@ -823,6 +902,15 @@ impl WgpuWindow {
         self.present_frame(scene, background, !self.initial_frame_ready)
     }
     fn present_frame(&mut self, scene: &Scene, background: Color, initial: bool) -> Result<bool> {
+        #[cfg(all(target_os = "linux", feature = "window"))]
+        if self.wayland_clock
+            && self.device.is_available()
+            && !self.flights.ready(&self.device.device)
+        {
+            self.acquire_pending = self.loss_watch.is_some();
+            self.present_skipped = false;
+            return Ok(false);
+        }
         let result = self
             .device
             .ensure_available()
@@ -927,11 +1015,17 @@ impl WgpuWindow {
                 tx.apply(&self.surface, sync_frame)?;
             }
         }
+        // The first interaction after idle has no prefetched drawable. Acquire
+        // normally instead of rebuilding the whole scene after a worker wake.
+        #[cfg(not(target_arch = "wasm32"))]
+        let worker = self.surface_acquire.as_ref();
+        #[cfg(all(target_os = "linux", feature = "window"))]
+        let worker = worker.filter(|w| !self.frame_lead || w.engaged());
         #[cfg(not(target_arch = "wasm32"))]
         if !sync_frame
             && !initial
             && !self.surface_needs_fit()
-            && let Some(worker) = &self.surface_acquire
+            && let Some(worker) = worker
         {
             match worker.ready() {
                 Ok(true) => {}
@@ -981,10 +1075,7 @@ impl WgpuWindow {
             return Ok(true);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        let prefetched = match (
-            sync_frame || initial || self.surface_needs_fit(),
-            self.surface_acquire.as_ref(),
-        ) {
+        let prefetched = match (sync_frame || initial || self.surface_needs_fit(), worker) {
             (false, Some(worker)) => match worker.take() {
                 Ok(Some(frame)) => Some(frame),
                 Ok(None) => {
@@ -1164,6 +1255,13 @@ impl WgpuWindow {
         self.retained_size = Some([size.width, size.height]);
         self.direct_frame = direct_frame;
         let present_started = profile_surface.then(std::time::Instant::now);
+        #[cfg(all(target_os = "linux", feature = "window"))]
+        if self.wayland_clock {
+            self.flights.submitted(&self.device.queue);
+            if let Some(feedback) = &mut self.feedback {
+                feedback.request();
+            }
+        }
         self.window.pre_present_notify();
         let queue_present_started = profile_surface.then(std::time::Instant::now);
         if initial || reconfigured {

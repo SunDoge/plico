@@ -33,6 +33,24 @@ impl WindowRenderer {
         Err(wgpu_required())
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn wayland_presentation(&mut self) -> Option<(Instant, std::time::Duration)> {
+        #[cfg(feature = "wgpu")]
+        return self.surface.wayland_presentation();
+        #[cfg(not(feature = "wgpu"))]
+        None
+    }
+
+    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    pub(crate) fn wayland_frame_ready(&mut self) -> bool {
+        self.surface.wayland_frame_ready()
+    }
+
+    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    pub(crate) fn prepare_wayland_frame(&self) {
+        self.surface.prepare_wayland_frame();
+    }
+
     #[cfg(all(target_os = "linux", feature = "wgpu"))]
     pub(crate) fn set_wayland_frame_lead(&mut self, enabled: bool) {
         self.surface.set_wayland_frame_lead(enabled);

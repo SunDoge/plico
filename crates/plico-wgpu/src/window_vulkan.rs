@@ -431,6 +431,10 @@ impl WgpuWindow {
         drop(pending);
         swap.consumed[swap.frame] = submitted;
         swap.frame = (swap.frame + 1) % swap.consumed.len();
+        self.flights.submitted(&self.device.queue);
+        if let Some(feedback) = &mut self.feedback {
+            feedback.request();
+        }
         self.window.pre_present_notify();
         let result = swap.present(index, &self.renderer);
         if let Err(error) = result {
