@@ -383,7 +383,7 @@ impl Cache {
                 + source.text.len()
                 + source.family.len()
                 + 64;
-            self.intrinsic.push(
+            self.intrinsic.put(
                 source_key,
                 Intrinsic {
                     request: Arc::new(source),
@@ -456,7 +456,7 @@ impl Cache {
             visible_end,
             visible_size,
         });
-        self.layouts.push(key, p.clone(), bytes, LIMIT);
+        self.layouts.put(key, p.clone(), bytes, LIMIT);
         Ok(p)
     }
     #[tracing::instrument(name = "plico_text.coretext_images", skip_all)]
@@ -577,7 +577,7 @@ impl Cache {
                     raster.origin[1] + base[1] as i32,
                 ],
             ));
-            self.rasters.push(
+            self.rasters.put(
                 key,
                 Raster {
                     paragraph: paragraph.clone(),

@@ -983,3 +983,53 @@ fn an_async_local_wakes_once_per_batch_and_stops_after_unmount() {
     handle.request();
     assert_eq!(wakes.load(Ordering::Relaxed), 2);
 }
+
+#[test]
+fn control_labels_reuse_layout_during_paint() {
+    let mut tree = Tree::new();
+    let mut text = TextContext::new();
+    let viewport = Size::new(400., 200.);
+    tree.set_theme(Theme::light());
+    tree.declare(|ui| {
+        field("Notifications").show(ui, |ui| {
+            checkbox("Enabled", &mut false).show(ui);
+            button("Save").size(120., 36.).show(ui);
+        });
+    });
+    tree.layout(&mut text, viewport);
+    let measured = text.take_text_stats();
+    assert!(measured.native + measured.fallbacks() >= 3);
+    let mut paint_requests = |tree: &mut Tree| {
+        tree.paint(&mut plico_renderer::Scene::new(), &mut text, viewport);
+        assert!(tree.last_paint_runs() > 0);
+        let stats = text.take_text_stats();
+        stats.native + stats.fallbacks()
+    };
+    assert_eq!(paint_requests(&mut tree), 0);
+    tree.set_theme(Theme::dark());
+    assert_eq!(paint_requests(&mut tree), 3);
+    tree.set_theme(Theme::light());
+    tree.set_theme(Theme::dark());
+    assert_eq!(paint_requests(&mut tree), 0);
+}
+
+#[test]
+fn plain_text_keeps_measured_glyphs_until_color_changes() {
+    let mut tree = Tree::new();
+    let mut context = TextContext::new();
+    let viewport = Size::new(400., 80.);
+    tree.set_theme(Theme::light());
+    tree.declare(|ui| {
+        row().show(ui, |ui| {
+            text("Stable").wrap(false).show(ui);
+        });
+    });
+    tree.layout(&mut context, viewport);
+    let measured = context.take_text_stats();
+    assert_eq!(measured.native + measured.fallbacks(), 1);
+    tree.paint(&mut plico_renderer::Scene::new(), &mut context, viewport);
+    assert_eq!(context.take_text_stats().explicit, 0);
+    tree.set_theme(Theme::dark());
+    tree.paint(&mut plico_renderer::Scene::new(), &mut context, viewport);
+    assert_eq!(context.take_text_stats().explicit, 1);
+}

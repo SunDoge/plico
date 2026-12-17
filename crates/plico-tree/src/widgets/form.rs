@@ -1,7 +1,6 @@
 //! Forms with an intrinsically sized label column and labeled control groups.
 
 use std::borrow::Cow;
-use std::sync::Arc;
 
 use kurbo::Affine;
 use plico_renderer::{
@@ -9,6 +8,7 @@ use plico_renderer::{
     text::brush_for_color,
 };
 
+use super::control_label::{ControlLabel, Fit};
 use crate::{
     style::{Color, Theme, resolve_color},
     ui::Ui,
@@ -92,7 +92,7 @@ pub struct FieldWidget {
     pub intrinsic_label_width: f32,
     pub aligned_label_width: f32,
     pub col_gap: f32,
-    cached_arc: Arc<str>,
+    paragraph: ControlLabel,
     first_line_height: f32,
     control: Option<crate::NodeId>,
 }
@@ -104,14 +104,8 @@ impl FieldWidget {
         theme: &Theme,
     ) -> plico_renderer::text::ShapedParagraph {
         let rgba = brush_for_color(resolve_color(theme, Color::Muted));
-        text.layout_label(
-            self.cached_arc.clone(),
-            self.font_size,
-            500.,
-            rgba,
-            None,
-            false,
-        )
+        self.paragraph
+            .resolve(text, &self.label, self.font_size, 500, rgba, Fit::Natural)
     }
 }
 
@@ -301,7 +295,6 @@ impl WidgetSpec for Field<'_> {
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let s = self.label.into_owned();
-        let cached_arc = Arc::from(s.as_str());
         (
             FieldWidget {
                 label: s,
@@ -312,7 +305,7 @@ impl WidgetSpec for Field<'_> {
                 intrinsic_label_width: 0.,
                 aligned_label_width: 0.,
                 col_gap: 12.,
-                cached_arc,
+                paragraph: ControlLabel::default(),
             },
             (),
         )
@@ -323,7 +316,7 @@ impl WidgetSpec for Field<'_> {
         if widget.label.as_str() != self.label.as_ref() {
             widget.label.clear();
             widget.label.push_str(&self.label);
-            widget.cached_arc = Arc::from(widget.label.as_str());
+            widget.paragraph = ControlLabel::default();
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS;
         }
         if widget.description != self.description {

@@ -1,8 +1,8 @@
 //! Rasterize a single ordinary outline without reloading it for Cairo compositing.
 
 use cairo::{Context, Format, Glyph, ImageSurface, ScaledFont, freetype::ffi as ft};
-use lru::LruCache;
-use std::{num::NonZeroUsize, sync::OnceLock};
+use plico_cache::ByteLru;
+use std::sync::OnceLock;
 
 const MAX_CACHED_BYTES: usize = 256 * 1024;
 const MAX_CACHED_MASKS: usize = 256;
@@ -43,15 +43,13 @@ struct MaskKey {
 }
 
 pub(super) struct Masks {
-    entries: LruCache<MaskKey, ImageSurface>,
-    bytes: usize,
+    entries: ByteLru<MaskKey, ImageSurface>,
 }
 
 impl Default for Masks {
     fn default() -> Self {
         Self {
-            entries: LruCache::new(NonZeroUsize::new(MAX_CACHED_MASKS).unwrap()),
-            bytes: 0,
+            entries: ByteLru::new(MAX_CACHED_MASKS),
         }
     }
 }
@@ -78,14 +76,7 @@ impl Masks {
         }
         let mask = mask(font, key.glyph, key.placement, dimensions)?;
         let bytes = mask_bytes(&mask);
-        if bytes <= MAX_CACHED_BYTES {
-            while self.bytes + bytes > MAX_CACHED_BYTES || self.entries.len() == MAX_CACHED_MASKS {
-                let (_, old) = self.entries.pop_lru().expect("nonempty coverage cache");
-                self.bytes -= mask_bytes(&old);
-            }
-            self.entries.put(key, mask.clone());
-            self.bytes += bytes;
-        }
+        self.entries.put(key, mask.clone(), bytes, MAX_CACHED_BYTES);
         Some(mask)
     }
 }

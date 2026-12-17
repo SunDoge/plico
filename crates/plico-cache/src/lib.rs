@@ -36,42 +36,23 @@ impl<K: Hash + Eq, V> ByteLru<K, V> {
         self.bytes = 0;
     }
 
-    /// Make room before inserting. An oversized entry drains the cache but is
-    /// not retained. Returns the number of displaced or replaced entries.
+    /// Admit only entries that fit. Count replacements and evictions, preserving
+    /// unrelated hot entries when a single oversized result bypasses storage.
     #[inline]
     pub fn put(&mut self, key: K, value: V, bytes: usize, limit: usize) -> u64 {
-        let mut evicted = 0;
-        while bytes > limit
-            || self.bytes > limit - bytes
-            || self.entries.len() == self.entries.cap().get()
-        {
-            let Some((_, (_, old_bytes))) = self.entries.pop_lru() else {
-                break;
-            };
-            self.bytes -= old_bytes;
-            evicted += 1;
-        }
-        if bytes <= limit {
-            if let Some((_, old_bytes)) = self.entries.put(key, (value, bytes)) {
-                self.bytes -= old_bytes;
-                evicted += 1;
-            }
-            self.bytes += bytes;
-        }
-        evicted
-    }
-
-    /// Replace matching keys before checking bytes to preserve other entries.
-    #[inline]
-    pub fn push(&mut self, key: K, value: V, bytes: usize, limit: usize) {
+        let before = self.entries.len();
         if bytes > limit {
-            return;
+            self.trim_to_bytes(limit);
+            return (before - self.entries.len()) as u64;
         }
         if let Some((_, (_, old_bytes))) = self.entries.push(key, (value, bytes)) {
             self.bytes -= old_bytes;
         }
+        // The new MRU entry fits on its own. Trim the older payload first
+        // so even near usize::MAX the sum never overflows.
+        self.trim_to_bytes(limit - bytes);
         self.bytes += bytes;
-        self.trim_to_bytes(limit);
+        (before + 1 - self.entries.len()) as u64
     }
 
     /// Evict least recently used entries without changing the insertion budget.
@@ -104,23 +85,33 @@ mod tests {
     }
 
     #[test]
-    fn caches_preserve_their_replacement_and_oversize_policies() {
+    fn replacement_at_capacity_and_oversized_bypass_preserve_hot_entries() {
         let mut cache = ByteLru::new(2);
         cache.put(1, 'a', 2, 4);
         cache.put(2, 'b', 2, 4);
         assert_eq!(cache.get(&1), Some(&'a'));
-        assert_eq!(cache.put(1, 'c', 2, 4), 2);
-        assert_eq!(cache.stats(), (1, 2));
-        cache.push(2, 'b', 2, 4);
-        cache.push(1, 'd', 2, 4);
-        assert_eq!(cache.get(&2), Some(&'b'));
-        assert_eq!(cache.get(&1), Some(&'d'));
-        cache.push(3, 'z', 5, 4);
+        assert_eq!(cache.put(1, 'c', 2, 4), 1);
+        assert_eq!(cache.put(3, 'z', 5, 4), 0);
         assert_eq!(cache.stats(), (2, 4));
-        assert_eq!(cache.put(3, 'z', 5, 4), 2);
-        assert_eq!(cache.stats(), (0, 0));
-        cache.put(1, 'a', 2, 4);
+        assert_eq!(cache.get(&3), None);
+        assert_eq!(cache.get(&2), Some(&'b'));
+        assert_eq!(cache.get(&1), Some(&'c'));
+        assert_eq!(cache.put(3, 'z', 5, 2), 1);
+        assert_eq!(cache.stats(), (1, 2));
+        assert_eq!(cache.get(&1), Some(&'c'));
         cache.clear();
         assert_eq!(cache.stats(), (0, 0));
+    }
+
+    #[test]
+    fn byte_and_count_pressure_are_accounted_together_without_overflow() {
+        let mut cache = ByteLru::sparse(2);
+        cache.put(1, (), 1, usize::MAX);
+        cache.put(2, (), 1, usize::MAX);
+        assert_eq!(cache.put(3, (), usize::MAX, usize::MAX), 2);
+        assert_eq!(cache.stats(), (1, usize::MAX));
+        assert_eq!(cache.put(3, (), 0, 0), 1);
+        assert_eq!(cache.stats(), (1, 0));
+        assert!(cache.get(&3).is_some());
     }
 }

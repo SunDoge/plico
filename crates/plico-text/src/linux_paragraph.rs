@@ -255,11 +255,9 @@ impl Cache {
             intrinsic: OnceCell::new(),
             layout,
         });
-        if payload_bytes <= self.byte_limit {
-            self.stats.evictions +=
-                self.entries
-                    .put(key, p.clone(), payload_bytes, self.byte_limit);
-        }
+        self.stats.evictions += self
+            .entries
+            .put(key, p.clone(), payload_bytes, self.byte_limit);
         Ok(p)
     }
 }

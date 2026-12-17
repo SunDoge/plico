@@ -29,7 +29,7 @@ pub struct SvgWidget {
     placement: ImagePlacement,
     radius: f32,
     color: Color,
-    cache: RefCell<Option<CachedSvg>>,
+    cache: RetainedSvg,
     motion: PictureMotion<SvgImage>,
     spin: Option<Box<Spin>>,
     label: Option<String>,
@@ -39,6 +39,29 @@ pub struct SvgWidget {
 struct Spin {
     start: Duration,
     period: Duration,
+}
+
+/// Each owner resets its document on source replacement. Resolve even failed
+/// parses only once per color, sharing the parsed tree across mounted controls.
+#[derive(Default)]
+pub(super) struct RetainedSvg(RefCell<Option<CachedSvg>>);
+
+impl RetainedSvg {
+    pub(super) fn resolve(
+        &self,
+        shared: &mut plico_renderer::svg::SvgCache,
+        source: &str,
+        color: Option<u32>,
+    ) -> Option<SvgImage> {
+        let mut slot = self.0.borrow_mut();
+        if slot.as_ref().is_none_or(|old| old.color != color) {
+            *slot = Some(CachedSvg {
+                color,
+                parsed: shared.parse(source, color),
+            });
+        }
+        slot.as_ref()?.parsed.as_ref().ok().cloned()
+    }
 }
 
 struct CachedSvg {
@@ -53,7 +76,7 @@ impl SvgWidget {
 
     pub(crate) fn parse_error(&self, theme: &Theme) -> Option<(Option<u32>, Arc<str>)> {
         let color = self.color_key(theme);
-        let cache = self.cache.borrow();
+        let cache = self.cache.0.borrow();
         let cached = cache.as_ref().filter(|cached| cached.color == color)?;
         Some((color, Arc::clone(cached.parsed.as_ref().err()?)))
     }
@@ -67,7 +90,7 @@ impl SvgWidget {
             return None;
         }
         self.size.or_else(|| {
-            let cache = self.cache.borrow();
+            let cache = self.cache.0.borrow();
             Some(cache.as_ref()?.parsed.as_ref().ok()?.size())
         })
     }
@@ -100,17 +123,9 @@ impl Widget for SvgWidget {
             size
         } else {
             let color = self.color_key(cx.theme());
-            let cache = self.cache.get_mut();
-            if cache.as_ref().is_none_or(|cached| cached.color != color) {
-                *cache = Some(CachedSvg {
-                    color,
-                    parsed: cx.tree.svg_cache.parse(&self.source, color),
-                });
-            }
-            cache
-                .as_ref()
-                .and_then(|cached| cached.parsed.as_ref().ok())
-                .map_or([0.; 2], SvgImage::size)
+            self.cache
+                .resolve(&mut cx.tree.svg_cache, &self.source, color)
+                .map_or([0.; 2], |img| img.size())
         };
         if self.width_full && constraints.max.width.is_finite() {
             width = constraints.max.width;
@@ -121,16 +136,9 @@ impl Widget for SvgWidget {
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let color = self.color_key(cx.theme());
         let tint = self.icon.then(|| resolve_color(cx.theme(), self.color));
-        let mut cache = self.cache.borrow_mut();
-        if cache.as_ref().is_none_or(|cached| cached.color != color) {
-            *cache = Some(CachedSvg {
-                color,
-                parsed: cx.tree.svg_cache.parse(&self.source, color),
-            });
-        }
-        let current = cache
-            .as_ref()
-            .and_then(|cached| cached.parsed.as_ref().ok());
+        let current = self
+            .cache
+            .resolve(&mut cx.tree.svg_cache, &self.source, color);
         let mut rotation = self.placement.rotation_ticks;
         let mut spinning = false;
         if let Some(spin) = &self.spin
@@ -147,7 +155,7 @@ impl Widget for SvgWidget {
         self.motion.paint(
             cx,
             scene,
-            current,
+            current.as_ref(),
             self.icon,
             |scene, img, rect, alpha, transform| {
                 let size = img.size();
@@ -333,7 +341,7 @@ impl WidgetSpec for Svg<'_> {
                 placement: self.placement,
                 radius: self.radius,
                 color: self.color.unwrap_or(Color::Foreground),
-                cache: RefCell::default(),
+                cache: RetainedSvg::default(),
                 motion: PictureMotion::default(),
                 label: self.label,
                 icon: self.icon,
@@ -358,6 +366,7 @@ impl WidgetSpec for Svg<'_> {
             widget.source = Arc::from(self.source);
             let old = widget
                 .cache
+                .0
                 .get_mut()
                 .take()
                 .and_then(|cached| cached.parsed.ok());

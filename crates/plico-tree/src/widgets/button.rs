@@ -3,15 +3,15 @@
 
 use std::borrow::Cow;
 use std::hash::Hash;
-use std::sync::Arc;
 
 use kurbo::{Affine, Rect, Stroke};
 use plico::SvgAsset;
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticRole, SemanticToggleState, UiEvent,
-    corner_shape::corner_shape, style::CornerRadii, svg::SvgImage, text::brush_for_color,
+    corner_shape::corner_shape, style::CornerRadii, text::brush_for_color,
 };
 
+use super::control_label::{ControlLabel, Fit};
 use crate::{
     impl_box_style_methods,
     key::Key,
@@ -109,9 +109,8 @@ pub struct ButtonWidget {
     armed_toggle_key: Option<ToggleKey>,
     pending_secondary: bool,
     semantics: ButtonSemantics,
-    cached_arc: Arc<str>,
-    cached_icon_rgb: u32,
-    cached_icon: Option<SvgImage>,
+    paragraph: ControlLabel,
+    icon: super::svg::RetainedSvg,
     face_motion: Option<Box<FaceMotion>>,
     glass_motion: Option<Box<GlassMotion>>,
     pub(super) popup_morphing: bool,
@@ -141,7 +140,12 @@ impl ButtonWidget {
     pub(super) fn paint_label(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let fg = self.foreground();
         let rect = cx.rect();
-        let icon_w = if self.cached_icon.is_some() {
+        let icon = self.icon_source.and_then(|source| {
+            let color = cx.theme().resolve(fg);
+            self.icon
+                .resolve(&mut cx.tree.svg_cache, source, Some(color))
+        });
+        let icon_w = if icon.is_some() {
             f64::from(self.icon_size)
         } else {
             0.
@@ -149,11 +153,6 @@ impl ButtonWidget {
         let text_layout = if self.label.is_empty() {
             None
         } else {
-            let arc = if self.cached_arc.as_ref() == self.label.as_str() {
-                self.cached_arc.clone()
-            } else {
-                Arc::from(self.label.as_str())
-            };
             let rgba = brush_for_color(resolve_color(cx.theme(), fg));
             let gap = if icon_w > 0. {
                 f64::from(self.style.gap.max(6.))
@@ -165,13 +164,13 @@ impl ButtonWidget {
                 - gap
                 - f64::from(self.style.padding.left + self.style.padding.right))
             .max(0.);
-            Some(cx.text().layout_label(
-                arc,
+            Some(self.paragraph.resolve(
+                cx.text(),
+                &self.label,
                 self.font_size,
-                f32::from(self.weight),
+                self.weight,
                 rgba,
-                Some(available as f32),
-                true,
+                Fit::Ellipsis(available as f32),
             ))
         };
         let text_w = text_layout.as_ref().map_or(0., |l| f64::from(l.width()));
@@ -182,7 +181,7 @@ impl ButtonWidget {
         };
         let total = icon_w + gap + text_w;
         let mut cursor_x = rect.x0 + ((rect.width() - total).max(0.) * 0.5);
-        if let Some(img) = &self.cached_icon {
+        if let Some(img) = icon {
             let [iw, ih] = img.size();
             if iw > 0. && ih > 0. {
                 let s = f64::from(self.icon_size);
@@ -224,17 +223,6 @@ impl ButtonWidget {
 
     pub(crate) fn submenu_direction(&self) -> Option<plico::Direction> {
         self.semantics.submenu.then_some(self.style.direction)
-    }
-
-    fn ensure_icon(&mut self, rgb: u32) {
-        if let Some(src) = self.icon_source {
-            if self.cached_icon.is_none() || self.cached_icon_rgb != rgb {
-                self.cached_icon_rgb = rgb;
-                self.cached_icon = SvgImage::parse_with_current_color(src, rgb).ok();
-            }
-        } else {
-            self.cached_icon = None;
-        }
     }
 }
 
@@ -292,14 +280,7 @@ impl Widget for ButtonWidget {
             return cx.layout_children(self.taffy_style(), constraints);
         }
 
-        if self.cached_arc.as_ref() != self.label.as_str() {
-            self.cached_arc = Arc::from(self.label.as_str());
-        }
-        let fg = self.text_color.unwrap_or(match self.variant {
-            ButtonVariant::Primary => Color::OnAccent,
-            _ => Color::Foreground,
-        });
-        self.ensure_icon(cx.theme().resolve(fg));
+        let fg = self.foreground();
         let icon_w = if self.icon_source.is_some() {
             self.icon_size
         } else {
@@ -309,13 +290,13 @@ impl Widget for ButtonWidget {
             (0., 0.)
         } else {
             let rgba = brush_for_color(resolve_color(cx.theme(), fg));
-            let layout = cx.text().layout_label(
-                self.cached_arc.clone(),
+            let layout = self.paragraph.resolve(
+                cx.text(),
+                &self.label,
                 self.font_size,
-                f32::from(self.weight),
+                self.weight,
                 rgba,
-                None,
-                false,
+                Fit::Natural,
             );
             (layout.width().ceil(), layout.height().ceil())
         };
@@ -1123,7 +1104,6 @@ impl WidgetSpec for Button<'_> {
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let s = self.label.into_owned();
-        let cached_arc = Arc::from(s.as_str());
         let enabled = !self.style.disabled;
         (
             ButtonWidget {
@@ -1145,9 +1125,8 @@ impl WidgetSpec for Button<'_> {
                 armed_toggle_key: None,
                 pending_secondary: false,
                 semantics: self.semantics,
-                cached_arc,
-                cached_icon_rgb: 0,
-                cached_icon: None,
+                paragraph: ControlLabel::default(),
+                icon: Default::default(),
                 glass_motion: self
                     .style
                     .material
@@ -1196,6 +1175,7 @@ impl WidgetSpec for Button<'_> {
         if widget.label.as_str() != self.label.as_ref() {
             widget.label.clear();
             widget.label.push_str(&self.label);
+            widget.paragraph = ControlLabel::default();
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if widget.aria_shortcut.as_deref() != self.aria_shortcut.as_deref() {
@@ -1210,9 +1190,11 @@ impl WidgetSpec for Button<'_> {
             widget.aria_label = self.aria_label.map(Cow::into_owned);
         }
         if widget.icon_source != self.icon_source || widget.icon_size != self.icon_size {
-            widget.icon_source = self.icon_source;
+            if widget.icon_source != self.icon_source {
+                widget.icon = Default::default();
+                widget.icon_source = self.icon_source;
+            }
             widget.icon_size = self.icon_size;
-            widget.cached_icon = None;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if widget.style != self.style {

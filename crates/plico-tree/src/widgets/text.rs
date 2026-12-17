@@ -60,10 +60,18 @@ pub struct TextWidget {
     spans: Box<[plico::TextSpan]>,
     highlights: Box<[TextHighlight]>,
     links: Option<Box<TextLinks>>,
-    last_max_width: Option<f32>,
-    selection_layout: Option<ParagraphLayout>,
+    paragraph: Option<MeasuredParagraph>,
     geometry_generation: Option<usize>,
     probes: TextProbes,
+}
+
+// A probe may supply the first layout, but only placement publishes selection
+// geometry and baselines. The portable layout also owns the original brushes.
+struct MeasuredParagraph {
+    width: Option<f32>,
+    layout: ParagraphLayout,
+    plain_brush: Option<[u8; 4]>,
+    placed: bool,
 }
 
 // Width determines line breaks. Height and minimum constraints only clamp
@@ -207,7 +215,14 @@ impl TextWidget {
     }
 
     pub(crate) fn selection_layout(&self) -> Option<ParagraphLayout> {
-        self.selection_layout.clone()
+        self.placed().cloned()
+    }
+
+    fn placed(&self) -> Option<&ParagraphLayout> {
+        self.paragraph
+            .as_ref()
+            .filter(|p| p.placed)
+            .map(|p| &p.layout)
     }
 
     fn resolve_spans(&self, theme: &crate::Theme, opacity: f32) -> Arc<[TextRun]> {
@@ -276,7 +291,7 @@ impl TextWidget {
         let generation = text.cache_generation();
         if self.geometry_generation != Some(generation) {
             self.probes = TextProbes::default();
-            self.selection_layout = None;
+            self.paragraph = None;
             self.geometry_generation = Some(generation);
         }
     }
@@ -286,12 +301,17 @@ impl TextWidget {
         text: &mut plico_renderer::TextContext,
         theme: &crate::Theme,
         width: Option<f32>,
-    ) -> ParagraphLayout {
+    ) -> MeasuredParagraph {
         let content = self.ensure_arc();
         let color = resolve_color(theme, self.color);
         let runs = self.resolve_spans(theme, 1.);
         let request = self.request(text, content, color, runs, width);
-        text.shape_paragraph(request).into_layout()
+        MeasuredParagraph {
+            width,
+            plain_brush: self.spans.is_empty().then_some(request.color),
+            layout: text.shape_paragraph(request).into_layout(),
+            placed: false,
+        }
     }
 
     fn ensure_arc(&mut self) -> Arc<str> {
@@ -355,12 +375,19 @@ impl Widget for TextWidget {
         };
         let geometry = if let Some(g) = cached {
             g
-        } else if width == self.last_max_width
-            && let Some(layout) = &self.selection_layout
-        {
-            layout.geometry()
+        } else if let Some(p) = self.paragraph.as_ref().filter(|p| p.width == width) {
+            p.layout.geometry()
         } else {
-            let g = self.shape(text, theme, width).geometry();
+            let probe = self.shape(text, theme, width);
+            let g = probe.layout.geometry();
+            // Preserve the placed layout and prefer max-content to a zero-width probe.
+            if self
+                .paragraph
+                .as_ref()
+                .is_none_or(|p| !p.placed && width != Some(0.))
+            {
+                self.paragraph = Some(probe);
+            }
             match width {
                 None => self.probes.max = Some(g),
                 Some(0.) => self.probes.min = Some(g),
@@ -378,27 +405,24 @@ impl Widget for TextWidget {
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         self.sync_geometry(cx.text());
         let max_width = self.wrapping_width(constraints);
-        let layout = if max_width == self.last_max_width
-            && let Some(layout) = self.selection_layout.take()
-        {
-            layout
-        } else {
-            self.shape(cx.text, cx.theme, max_width)
-        };
-        self.last_max_width = max_width;
-        let [width, height] = layout.size();
+        let mut paragraph = self
+            .paragraph
+            .take()
+            .filter(|p| p.width == max_width)
+            .unwrap_or_else(|| self.shape(cx.text, cx.theme, max_width));
+        let [width, height] = paragraph.layout.size();
         let size = Size::new(width.ceil(), height.ceil());
         if let Some(links) = &mut self.links {
-            links.layout(&layout, &self.content);
+            links.layout(&paragraph.layout, &self.content);
             inline_target::layout(cx, &self.content, links);
         }
-        self.selection_layout = Some(layout);
+        paragraph.placed = true;
+        self.paragraph = Some(paragraph);
         constraints.constrain(size)
     }
 
     fn layout_baselines(&self) -> [Option<f32>; 2] {
-        self.selection_layout
-            .as_ref()
+        self.placed()
             .map_or([None; 2], |layout| layout.geometry().baselines)
     }
 
@@ -411,14 +435,8 @@ impl Widget for TextWidget {
             return;
         }
         let color = resolve_color(cx.theme(), self.color).multiply_alpha(self.opacity);
-        let runs = self.resolve_spans(cx.theme(), self.opacity);
-        let content = if self.cached_arc.as_ref() == self.content.as_str() {
-            self.cached_arc.clone()
-        } else {
-            Arc::from(self.content.as_str())
-        };
         let origin = cx.rect().origin();
-        if let Some(layout) = &self.selection_layout {
+        if let Some(layout) = self.placed() {
             for highlight in &self.highlights {
                 if highlight.range.is_empty() || self.content.get(highlight.range.clone()).is_none()
                 {
@@ -447,7 +465,7 @@ impl Widget for TextWidget {
             }
         }
         if let Some(range) = cx.tree.text_selection.range(cx.node_id)
-            && let Some(layout) = &self.selection_layout
+            && let Some(layout) = self.placed()
         {
             let highlight =
                 resolve_color(cx.theme(), Color::Selection).multiply_alpha(self.opacity);
@@ -461,11 +479,37 @@ impl Widget for TextWidget {
         let hint = raster == crate::tree::GlyphRaster::Hinted;
         let density = (raster == crate::tree::GlyphRaster::Device).then(|| cx.device_scale());
         let transform = Affine::translate((origin.x, origin.y));
+        if let Some(MeasuredParagraph {
+            layout: ParagraphLayout::Parley(layout),
+            plain_brush: Some(brush),
+            placed: true,
+            ..
+        }) = &self.paragraph
+            && *brush == brush_for_color(color)
+            && self.spans.is_empty()
+            && self.links.is_none()
+        {
+            let glyphs = cx.text().glyph_scene_with_hinting(layout, hint);
+            scene.append_cached_scene((*glyphs).clone(), transform);
+            return;
+        }
+        let runs = self.resolve_spans(cx.theme(), self.opacity);
+        let content = if self.cached_arc.as_ref() == self.content.as_str() {
+            self.cached_arc.clone()
+        } else {
+            Arc::from(self.content.as_str())
+        };
         let text = cx.text();
-        let mut request = self.request(text, content, color, runs, self.last_max_width);
+        let mut request = self.request(
+            text,
+            content,
+            color,
+            runs,
+            self.paragraph.as_ref().and_then(|p| p.width),
+        );
         request.raster_unhinted = !hint;
         request.raster_scale_hint = density;
-        if let Some(ParagraphLayout::Native(layout)) = &self.selection_layout {
+        if let Some(ParagraphLayout::Native(layout)) = self.placed() {
             scene.draw_strikethroughs(&request, layout.as_ref(), transform);
             scene.draw_measured_paragraph(Arc::new(request), layout.as_ref(), transform);
         } else {
@@ -758,8 +802,7 @@ impl WidgetSpec for Text<'_> {
                 grow: self.grow,
                 opacity: self.opacity,
                 cached_arc,
-                last_max_width: None,
-                selection_layout: None,
+                paragraph: None,
                 geometry_generation: None,
                 probes: TextProbes::default(),
             },

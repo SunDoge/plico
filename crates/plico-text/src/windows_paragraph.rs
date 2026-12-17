@@ -178,7 +178,7 @@ impl Cache {
             })
             .collect();
         let images = Rc::new(images);
-        self.rasters.push(
+        self.rasters.put(
             key,
             Raster {
                 paragraph,
@@ -321,7 +321,7 @@ impl Cache {
             scale,
             bytes,
         });
-        self.entries.push(key, p.clone(), bytes, BYTE_LIMIT);
+        self.entries.put(key, p.clone(), bytes, BYTE_LIMIT);
         Ok(p)
     }
 }

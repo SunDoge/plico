@@ -25,6 +25,7 @@
 | [后端清理](backend-cleanup.md) | 当前 crate 划分、删除的旧协议与保留边界 |
 | [Crate 命名与迁移](crate-names.md) | Vello 后端、Web host 与 Web demo 的新名称及外部应用迁移 |
 | [架构与后端边界](architecture.md) | 节点身份、保留存储、声明协调、Wabou 与 Bevy |
+| [运行时缓存审查](cache-audit.md) | 节点持有的结果、跨节点复用、字节预算与 GPU 资源生命周期 |
 | [egui 原生控件后端](egui.md) | Plico 声明、Taffy 外部布局与 egui 文字/控件，替代 Scene 回放实验 |
 | [Bevy plugin](bevy.md) | 共享 GPU 的 3D 场景覆盖层、输入桥接和透明 UI 纹理 |
 | [LVGL 最小后端实验](lvgl.md) | LVGL 原生控件、相同声明 API、对象复用与点击回传 |

@@ -27,6 +27,7 @@ mod checkbox_group;
 mod choice;
 mod color_picker;
 mod command_palette;
+mod control_label;
 pub use command_palette::{CommandItem, CommandPalette, command_palette};
 mod branch_disclosure;
 mod collection_surface;

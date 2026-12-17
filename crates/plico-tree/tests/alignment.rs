@@ -465,3 +465,40 @@ fn constrained_button_keeps_icon_size_one_line_and_accessible_name() {
         })
     }));
 }
+
+#[test]
+fn buttons_share_parsed_icons_and_refresh_paint_only_tints() {
+    const SYMBOL: SvgAsset = SvgAsset::new(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3" fill="currentColor"/></svg>"#,
+    );
+    let mut tree = plico_tree::Tree::new();
+    let mut context = TextContext::new();
+    let size = Size::new(400., 120.);
+    tree.set_theme(Theme::light());
+    tree.declare(|ui| {
+        row().show(ui, |ui| {
+            for id in 0..2 {
+                button("Icon").key(id).icon(&SYMBOL).show(ui);
+            }
+        });
+    });
+    tree.layout(&mut context, size);
+    let mut icons = |tree: &mut plico_tree::Tree| {
+        let mut scene = plico_renderer::Scene::new();
+        tree.paint(&mut scene, &mut context, size);
+        let scene = scene.flattened();
+        let mut docs = scene.commands.iter().filter_map(|cmd| match cmd {
+            PaintCommand::Svg { document, .. } => Some(document.0.clone()),
+            _ => None,
+        });
+        let first = docs.next().unwrap();
+        assert!(Arc::ptr_eq(&first, &docs.next().unwrap()));
+        first
+    };
+    let light = icons(&mut tree);
+    tree.set_theme(Theme::dark());
+    let dark = icons(&mut tree);
+    assert!(!Arc::ptr_eq(&light, &dark));
+    tree.set_theme(Theme::light());
+    assert!(Arc::ptr_eq(&light, &icons(&mut tree)));
+}

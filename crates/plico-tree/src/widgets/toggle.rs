@@ -1,6 +1,6 @@
 //! Owned `switch(...)` and `checkbox(...)` controlled toggle builders.
 
-use std::{borrow::Cow, cell::Cell, hash::Hash, sync::Arc, time::Duration};
+use std::{borrow::Cow, cell::Cell, hash::Hash, time::Duration};
 
 use kurbo::{Affine, Rect, Vec2};
 use plico::CheckState;
@@ -9,6 +9,7 @@ use plico_renderer::{
     text::brush_for_color,
 };
 
+use super::control_label::{ControlLabel, Fit};
 use crate::{
     Length,
     key::Key,
@@ -39,7 +40,7 @@ pub struct ToggleWidget {
     checkbox_press: bool,
     feedback: Feedback,
     indicator_only: bool,
-    cached_arc: Arc<str>,
+    paragraph: ControlLabel,
     size: [Length; 2],
     label_width: Option<f32>,
 }
@@ -127,13 +128,13 @@ impl ToggleWidget {
         text: &mut TextContext,
         color: [u8; 4],
     ) -> plico_renderer::text::ShapedParagraph {
-        text.layout_label(
-            self.cached_arc.clone(),
+        self.paragraph.resolve(
+            text,
+            &self.label,
             self.font_size,
-            400.,
+            400,
             color,
-            self.label_width,
-            false,
+            self.label_width.map_or(Fit::Natural, Fit::Wrap),
         )
     }
 }
@@ -503,7 +504,6 @@ impl WidgetSpec for Toggle<'_> {
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let s = self.label.into_owned();
-        let cached_arc = Arc::from(s.as_str());
         (
             ToggleWidget {
                 kind: self.kind,
@@ -518,7 +518,7 @@ impl WidgetSpec for Toggle<'_> {
                 checkbox_press: false,
                 feedback: Feedback::default(),
                 indicator_only: self.indicator_only,
-                cached_arc,
+                paragraph: ControlLabel::default(),
                 size: self.size,
                 label_width: None,
             },
@@ -572,12 +572,13 @@ impl WidgetSpec for Toggle<'_> {
         }
         if widget.indicator_only != self.indicator_only {
             widget.indicator_only = self.indicator_only;
+            widget.paragraph = ControlLabel::default();
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if widget.label.as_str() != self.label.as_ref() {
             widget.label.clear();
             widget.label.push_str(&self.label);
-            widget.cached_arc = Arc::from(widget.label.as_str());
+            widget.paragraph = ControlLabel::default();
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         (

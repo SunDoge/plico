@@ -19,8 +19,8 @@ vertical-text = ["linux-text", "macos-text", "windows-text"]
 macos-text = ["dep:plico-cache", "dep:tracing", "dep:lru", "dep:peniko", "dep:objc2", "dep:objc2-app-kit", "dep:unicode-bidi", "dep:objc2-core-foundation", "dep:objc2-core-text", "dep:objc2-core-graphics"]
 windows-text = ["dep:plico-cache", "dep:tracing", "dep:peniko", "dep:windows", "dep:windows-core", "dep:unicode-bidi"]
 # Parley can still rasterize positioned runs through Cairo with Pango disabled.
-linux-glyphs = ["dep:cairo-rs", "dep:lru"]
-linux-text = ["linux-glyphs", "dep:plico-cache", "dep:tracing", "dep:pango", "dep:pangocairo", "dep:fontconfig-sys", "dep:tempfile"]
+linux-glyphs = ["dep:cairo-rs", "dep:lru", "dep:plico-cache"]
+linux-text = ["linux-glyphs", "dep:tracing", "dep:pango", "dep:pangocairo", "dep:fontconfig-sys", "dep:tempfile"]
 linux-bundled-freetype = ["linux-text", "dep:freetype-rs"]
 
 [dependencies]
