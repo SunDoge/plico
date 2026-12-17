@@ -111,7 +111,11 @@ fn paint_contents(cx: &mut PaintCx<'_>, scene: &mut Scene, pose: &PopupMorphPose
     );
     let mut content = Scene::new();
     cx.paint_children(&mut content);
-    scene.append_scene(content, transform);
+    if scale == 1. {
+        scene.append_scene(content, transform);
+    } else {
+        scene.append_scale_animation(content, transform, cx.device_scale());
+    }
     scene.pop_layer();
     scene.pop_layer();
 }

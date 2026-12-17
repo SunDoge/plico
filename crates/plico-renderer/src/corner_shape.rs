@@ -50,6 +50,10 @@ impl Corner {
         let polynomial =
             (((-0.926054 * rho + 3.15601) * rho - 3.64122) * rho + 1.26803) * rho + 0.268531;
         let continuous = length + 1. - 1. / (1. - rho * rho * length.min(1.) * polynomial);
+        let inset = ((self.effective - u).max(self.effective - v)).min(0.);
+        if self.clamp_x == 0. && self.clamp_y == 0. {
+            return inset + self.extent * (continuous - 1.);
+        }
         let qx = (ax * EXTENT - (EXTENT - 1.)).max(0.);
         let qy = (ay * EXTENT - (EXTENT - 1.)).max(0.);
         let circular = qx.hypot(qy) * 0.654166 + 0.345834;
@@ -57,8 +61,7 @@ impl Corner {
         let weight = (0.5 - sign + sign * rho).clamp(0., 1.);
         let fx = continuous + (circular - continuous) * self.clamp_x;
         let fy = continuous + (circular - continuous) * self.clamp_y;
-        ((self.effective - u).max(self.effective - v)).min(0.)
-            + self.extent * (fx + (fy - fx) * weight - 1.)
+        inset + self.extent * (fx + (fy - fx) * weight - 1.)
     }
 }
 struct Contour {
@@ -83,13 +86,17 @@ impl Contour {
                 if u < c.extent && v < c.extent {
                     continuous = continuous.max(c.value(u, v));
                 }
-                if u < c.radius && v < c.radius {
+                if self.amount != 1. && u < c.radius && v < c.radius {
                     circular = circular
                         .max((c.radius - u).max(0.).hypot((c.radius - v).max(0.)) - c.radius);
                 }
             }
         }
-        circular + (continuous - circular) * self.amount
+        if self.amount == 1. {
+            continuous
+        } else {
+            circular + (continuous - circular) * self.amount
+        }
     }
     fn at(&self, angle: f64) -> Point {
         let (dy, dx) = angle.sin_cos();
@@ -127,17 +134,34 @@ impl Contour {
             path.line_to(pb);
         }
     }
-    fn path(&self) -> BezPath {
+    fn path(&self, uniform: bool) -> BezPath {
         let mut path = BezPath::new();
         let start = -std::f64::consts::FRAC_PI_2;
         let mut pa = self.at(start);
         path.move_to(pa);
-        for i in 0..4 {
+        for i in 0..if uniform { 1 } else { 4 } {
             let a = start + f64::from(i) * std::f64::consts::FRAC_PI_2;
             let b = a + std::f64::consts::FRAC_PI_2;
             let pb = self.at(b);
             self.segment(&mut path, a, pa, b, pb, 0);
             pa = pb;
+        }
+        // The adaptive subdivision is symmetric for equal radii. Reflect
+        // the top-right quarter twice, skipping the shared axis endpoints.
+        if uniform {
+            for vertical in [true, false] {
+                for i in (0..path.elements().len() - 1).rev() {
+                    let (kurbo::PathEl::MoveTo(p) | kurbo::PathEl::LineTo(p)) = path.elements()[i]
+                    else {
+                        unreachable!("contours are polylines")
+                    };
+                    path.line_to(if vertical {
+                        Point::new(p.x, self.height - p.y)
+                    } else {
+                        Point::new(self.width - p.x, p.y)
+                    });
+                }
+            }
         }
         path.close_path();
         path
@@ -222,7 +246,7 @@ pub fn corner_shape(rect: Rect, radii: CornerRadii, smoothing: f32) -> PaintShap
                 Corner::new(r.3, r.2, r.0, rect.width(), rect.height()),
             ],
         };
-        contour.path()
+        contour.path(uniform)
     });
     if rect.origin() == Point::ZERO {
         shape
@@ -302,6 +326,37 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn reflected_quarters_match_full_contours() {
+        for (w, h, r) in [
+            (300., 160., 28.),
+            (35., 600., 17.),
+            (171.5, 33.25, 14.),
+            (20., 20., 9.),
+            (222., 87., 2.),
+        ] {
+            for amount in [0.25, 1.] {
+                let contour = Contour {
+                    width: w,
+                    height: h,
+                    corners: [Corner::new(r, r, r, w, h); 4],
+                    amount,
+                };
+                let full = contour.path(false);
+                let reflected = contour.path(true);
+                assert_eq!(full.elements().len(), reflected.elements().len());
+                for (a, b) in full.elements().iter().zip(reflected.elements()) {
+                    match (*a, *b) {
+                        (kurbo::PathEl::LineTo(p), kurbo::PathEl::LineTo(q)) => {
+                            assert!(p.distance(q) < 1e-6)
+                        }
+                        _ => assert_eq!(a, b),
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn contour_follows_the_reference_field_and_reuses_local_geometry() {
         let rect = Rect::new(0., 0., 300., 160.);

@@ -1161,6 +1161,33 @@ impl Scene {
         }
     }
 
+    /// Append a transient scale animation while keeping native text shaped at
+    /// its resting density. Use ordinary append_scene for persistent zoom.
+    pub fn append_scale_animation(&mut self, scene: Scene, transform: Affine, device_scale: f64) {
+        let start = self.commands.len();
+        // Resolve child transforms before applying the animation. Dividing
+        // the composed scale back out would introduce noisy cache keys.
+        self.append_scene(scene, Affine::IDENTITY);
+        for command in &mut self.commands[start..] {
+            match command {
+                PaintCommand::Paragraph { request, transform }
+                | PaintCommand::MovingParagraph {
+                    request, transform, ..
+                } => {
+                    let density = transform.as_coeffs()[0] * device_scale;
+                    if density.is_finite() && density > 0. {
+                        let request = Arc::make_mut(request);
+                        request.raster_scale_hint.get_or_insert(density);
+                        request.raster_unhinted = true;
+                    }
+                }
+                PaintCommand::GlyphRun { hint, .. } => *hint = false,
+                _ => {}
+            }
+            command.apply_transform(transform);
+        }
+    }
+
     /// Retain a reusable subtree as one command.
     pub fn append_cached_scene(&mut self, scene: Scene, transform: Affine) {
         if !scene.commands.is_empty() {
@@ -1179,6 +1206,42 @@ impl Scene {
 #[cfg(test)]
 mod snapshot_tests {
     use super::*;
+    #[test]
+    fn scale_animation_preserves_nested_text_density_and_resting_scene() {
+        let request = Arc::new(
+            crate::paragraph::request_from_paint(
+                &crate::style::Paint {
+                    text: Some("Remind me".into()),
+                    ..Default::default()
+                },
+                Some(264.),
+            )
+            .unwrap(),
+        );
+        let mut label = Scene::new();
+        label.draw_paragraph(request.clone(), Affine::IDENTITY);
+        let mut panel = Scene::new();
+        panel.append_cached_scene(label, Affine::scale(1.25));
+        for scale in [0.33, 0.789, 1.04] {
+            let mut frame = Scene::new();
+            let animation = Affine::translate((18., 27.)) * Affine::scale(scale);
+            frame.append_scale_animation(panel.clone(), animation, 1.75);
+            let PaintCommand::Paragraph {
+                request: moving,
+                transform,
+            } = &frame.commands[0]
+            else {
+                panic!("missing animated paragraph");
+            };
+            assert_eq!(*transform, animation * Affine::scale(1.25));
+            assert_eq!(moving.raster_scale_hint, Some(1.75 * 1.25));
+            assert!(moving.raster_unhinted);
+            assert_eq!(moving.width, request.width);
+        }
+        assert_eq!(request.raster_scale_hint, None);
+        assert!(!request.raster_unhinted);
+    }
+
     #[test]
     fn shadow_convenience_methods_follow_the_continuous_default() {
         let mut scene = Scene::new();
