@@ -125,6 +125,20 @@ impl WindowRenderer {
         None
     }
 
+    #[cfg(all(feature = "profiling", feature = "wgpu"))]
+    pub(crate) fn begin_frame_probe(&mut self, id: u64) {
+        self.surface.begin_frame_probe(plico_wgpu::FrameProbe {
+            id,
+            gpu: crate::frame_recorder::gpu,
+            display: crate::frame_recorder::display,
+        });
+    }
+
+    #[cfg(all(feature = "profiling", feature = "wgpu"))]
+    pub(crate) fn end_frame_probe(&mut self) -> plico_wgpu::SurfaceTimings {
+        self.surface.end_frame_probe()
+    }
+
     pub(crate) fn frame_budget(&self) -> Option<FrameBudgetSample> {
         #[cfg(feature = "wgpu")]
         {

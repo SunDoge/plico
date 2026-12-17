@@ -478,7 +478,13 @@ impl Renderer {
         self.trim_raster_cache();
         self.trim_image_cache();
         self.trim_layer_pool();
-        self.trim_effect_cache();
+        if visible_idle {
+            if let Some(effects) = &mut self.effects {
+                effects.trim_frame_resources();
+            }
+        } else {
+            self.trim_effect_cache();
+        }
         // trim_image_cache already released the GPU glyph atlas.
         if visible_idle && cfg!(target_os = "linux") {
             #[cfg(target_os = "linux")]

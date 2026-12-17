@@ -1640,10 +1640,10 @@ backdrop scissor 实际放行的物理像素数。后续缩小 effect 边界或�
 
 | 字段 | 含义 |
 |---|---|
-| `prepare_ms` | 生成有序 instance 流（scene flatten、文字/glyph 准备、damage 过滤） |
+| `prepare_ms` | 生成有序 instance 流，包含字形准备和 damage 过滤。窗口场景展开另计 |
 | `upload_ms` / `upload_bytes` | instance 与 frame uniform 的 `write_buffer` 时间和字节数 |
 | `encode_ms` | 录制 render pass、批处理与 blit 的 CPU 时间 |
-| `submit_ms` | 提交本帧全部有序 command buffers 的单次 `queue.submit` |
+| `submit_ms` | 结束命令编码并提交有序 command buffers 的 CPU 时间 |
 | `submissions` | 本帧实际调用 `queue.submit` 的次数；正常路径为 1 |
 | `wait_ms` | 仅在离屏读回时阻塞等待 GPU 的时间；窗口路径为 0 |
 | `instances` / `draw_calls` | 根场景与子层准备的 instance 数、含 damage scissor 重放的 draw call 数 |
@@ -2401,3 +2401,113 @@ env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET PLICO_WGPU_ASYNC_SURFACE=1 xvfb-run -a 
 原桌面 Wayland 同步和异步两组都在预热阶段超时。改用独立 KWin 虚拟会话，
 Intel ARL Vulkan 同步、异步均通过 65 帧，异步组复用 62 帧，无放弃帧。
 这些结果只验证了生命周期。Windows 后端尚未实机验证。
+
+## 桌面帧记录与离线分析
+
+在启用 `plico-desktop/profiling` 的桌面应用中设置 `PLICO_FRAME_FILE`。
+输出文件必须尚不存在，目录需提前创建。以 Nex 为例：
+
+```sh
+mkdir -p reports
+RUST_LOG=warn PLICO_FRAME_FILE=reports/nex.jsonl PLICO_GPU_TIMER=1 \
+  cargo run --locked --release -p nex --features plico-desktop/profiling -- --demo --light
+duckdb -bail -cmd "SET VARIABLE recording = 'reports/nex.jsonl';" < scripts/frame_report.sql
+```
+
+分析只需 DuckDB CLI（已验证 2.0.1）。加 `-csv` 可以输出机器可读的结果。
+也可以在仓库根目录启动 `duckdb`，加载报告后继续查询临时表 `frames`。
+例如查看 GPU 耗时最长的十帧及对应的绘制开销：
+
+```sql
+SET VARIABLE recording = 'reports/nex.jsonl';
+.read scripts/frame_report.sql
+SELECT frame_id, start_us, redraw_ms, gpu_ms, draw_calls, upload_bytes
+FROM frames WHERE presented AND gpu_ms IS NOT NULL
+ORDER BY gpu_ms DESC LIMIT 10;
+```
+
+每次运行生成一个版本化 JSONL 文件。窗口共享单调递增的 frame_id。
+CPU 行记录重绘开始时间（相对录制起点的微秒数）、窗口、阶段耗时和绘制计数。
+`redraw_ms` 覆盖重绘入口至 present 返回，包含 `present_ms`，其中又包含准备、
+编码和提交等阶段。它不代表显示器实际帧间隔。报告只对已提交的帧
+（`presented=true`）计算 P50、P95 和 P99，保留启动帧。`frames` 也包含跳过提交的重绘。
+
+窗口里的 `scene_ms` 是 Tree 生成场景的时间。`scene_prepare_ms` 单独记录 wgpu
+展开场景、解析绘制命令和准备原生段落的时间，发生在生成实例的 `prepare_ms` 之前。
+`queue_present_ms` 记录提交后调用呈现接口的耗时。旧录制缺少的字段读作 NULL。
+
+GPU 时间戳可选，查询完成时另写一行。离线按 frame_id 关联，缺失时保留 NULL。
+设备不支持、查询槽占满、窗口关闭时结果尚未返回均可能导致缺样。
+不要把 GPU 时间直接加到 CPU 重绘时间上，两者可能重叠。
+
+后台线程写文件，每批最多等待约 250 ms。4096 条队列满时跳过写入，
+正常退出时在末行报告丢弃条数。强制退出可能丢失缓冲中的记录，
+分析工具忽略未写完的最后一行，以 `complete=false` 标记缺少结束记录的文件。
+`missing_gpu` 统计缺少 GPU 样本的已提交帧，`orphan_gpu` 统计找不到 CPU 行的 GPU 样本。
+每次只读一个文件，避免合并不同运行中重复的帧 ID。运行 `bash scripts/test-frame-report.sh` 验证分析逻辑。
+
+### 关联实际呈现与慢帧
+
+Wayland 合成器支持单调时钟的 presentation-time 协议时，记录器会按提交 ID 写入
+`display` 事件。报告中的 `displayed` 只统计收到时间戳的帧，`discarded` 只统计
+合成器明确丢弃的提交。退出前来不及回传的结果、缺失的协议支持或反馈队列饱和
+都可能导致缺样。其他后端仍可分析 CPU 和 GPU 阶段。
+
+`frame_display` 按窗口计算相邻反馈的间隔。先用输入或动画时间段筛选，
+避免把空闲时间和反馈缺口计为掉帧。下面查询超过约一个刷新周期的候选帧，
+`$from_us` 和 `$to_us` 用相对录制起点的微秒数表示：
+
+```sql
+SET VARIABLE from_us = 4000000;
+SET VARIABLE to_us = 4250000;
+SELECT frame_id, interval_ms, refresh_ms, redraw_ms, build_ms, encode_ms,
+       submit_ms, gpu_ms, pipeline_create_ms, surface_configure_ms,
+       acquire_ms, present_mode
+FROM frame_display JOIN frames USING (frame_id)
+WHERE start_us BETWEEN getvariable('from_us') AND getvariable('to_us')
+  AND interval_ms > 1.5 * refresh_ms
+ORDER BY interval_ms DESC;
+```
+
+`acquire_ms` 是调用线程获取可绘制缓冲区的耗时，预取已完成时可能接近零。
+`surface_configure_ms` 记录调整表面时清空预取和重新配置的耗时。
+`pipeline_create_ms` 只计当前呈现线程同步创建渲染和计算管线的调用，
+可能与编码时间重叠，不含后台预热和驱动在提交时延迟完成的工作。
+Wayland 使用 FIFO 和按需提前调度，切换提前调度状态时保持交换链不变。
+窗口可见且空闲时清理特效目标与绑定，保留有容量上限的管线缓存。
+显式清理 GPU 缓存仍会释放特效管线。
+
+### 扫描 Gallery 的 CPU 热点
+
+先在仓库根目录运行离线扫描，再针对慢页面采集窗口帧。每页使用独立的 Tree
+和虚拟时钟，跳过依赖网络的 Images。每页取首次声明一帧、时钟推进 30 帧、
+中心位置双向滚轮输入 24 帧、宽度往返变化 24 帧。页面之间仍可能共享进程级缓存。
+
+```sh
+mkdir -p reports
+cargo run --locked --release -p gallery --example probe -- --sweep > reports/gallery.jsonl
+duckdb -bail -cmd "SET VARIABLE recording = 'reports/gallery.jsonl';" < scripts/gallery_sweep.sql
+```
+
+报告按阶段列出 P95 最高的五页。完整结果在临时视图 `gallery_summary` 中，
+逐帧数据在 `gallery_samples` 中。CPU 统计按帧相加后再求分位数，只包括
+`render_frame` 的构建和绘制时间，不含事件派发、GPU 或显示等待。
+滚轮输入不保证内容滚动，静态页面也会收到时钟推进。结合 `painted_frames`
+区分无变化帧。虚拟 120 Hz 只决定采样时间，不能当作实际 FPS。
+
+窗口测试可通过前面的 `scripts/frame_report.sql` 载入另一份录制，按是否改变
+物理尺寸分组。旧版录制可能漏标提前处理的尺寸变化，可以单独查看
+`surface_configure_ms`，注意同尺寸恢复也可能触发重配。
+
+```sql
+SELECT resized, count(*) AS samples, median(build_ms) AS build,
+       median(scene_ms) AS scene, median(scene_prepare_ms) AS scene_prepare,
+       median(surface_configure_ms) AS configure, median(queue_present_ms) AS present_call,
+       median(submit_ms) AS submit, median(redraw_ms) AS redraw, median(gpu_ms) AS gpu
+FROM frames WHERE presented GROUP BY resized;
+```
+
+帧记录器用来定位慢帧出现的阶段，`tracing` 提供已埋点的调用上下文。
+例如 `submit_ms` 包含命令结束和队列提交，不能直接当作 GPU 执行时间。
+若提交耗时高而 GPU 时间低，可另跑一次系统调用跟踪或采样分析，
+不要把跟踪期间的耗时当作性能基线。

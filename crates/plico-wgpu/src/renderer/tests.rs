@@ -676,10 +676,21 @@ fn frame_timing_reports_color_backdrop_and_foreground_in_one_sample() {
         Vec::<f32>::new().into(),
     );
     scene.append_scene(paint.finish(), Affine::IDENTITY);
+    #[cfg(all(feature = "profiling", feature = "window"))]
+    static COMPLETED: std::sync::Mutex<Option<(u64, f64)>> = std::sync::Mutex::new(None);
+    #[cfg(all(feature = "profiling", feature = "window"))]
+    renderer.set_frame_probe(Some((42, |id, ms| {
+        *COMPLETED.lock().unwrap() = Some((id, ms));
+    })));
     let timed = renderer
         .render_scene(&scene, [48, 40], [0.; 4], false)
         .unwrap();
     let sample = renderer.take_gpu_stage_sample().unwrap();
+    #[cfg(all(feature = "profiling", feature = "window"))]
+    assert_eq!(
+        COMPLETED.lock().unwrap().take(),
+        Some((42, sample.frame_ms))
+    );
     assert_eq!(sample.foreground.len(), 2);
     assert_eq!(sample.omitted_foreground, 0);
     assert_eq!(sample.omitted_other, 0);

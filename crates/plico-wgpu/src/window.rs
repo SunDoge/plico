@@ -38,65 +38,6 @@ fn surface_alpha_mode(
         .find(|mode| supported.contains(mode))
 }
 
-#[cfg(any(all(target_os = "linux", feature = "window"), test))]
-fn paced_surface_present_mode(
-    wayland_clock: bool,
-    backend: wgpu::Backend,
-    supported: &[wgpu::PresentMode],
-) -> wgpu::PresentMode {
-    // The Wayland frame clock already paces submissions to the output. When
-    // the compositor is late, keep the latest frame without waiting on the
-    // UI thread for a FIFO swapchain slot during Vulkan presentation.
-    if wayland_clock
-        && backend == wgpu::Backend::Vulkan
-        && supported.contains(&wgpu::PresentMode::Mailbox)
-    {
-        wgpu::PresentMode::Mailbox
-    } else {
-        wgpu::PresentMode::Fifo
-    }
-}
-
-// Vulkan Mailbox can allocate extra swapchain images. During a resize
-// burst each chain usually presents only once, so use FIFO until the
-// extent settles. Count real drawing attempts, never idle redraw requests.
-#[cfg(any(all(target_os = "linux", feature = "window"), test))]
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum ResizePacing {
-    #[default]
-    Stable,
-    First,
-    Burst,
-    Settling,
-}
-
-#[cfg(any(all(target_os = "linux", feature = "window"), test))]
-impl ResizePacing {
-    fn advance(&mut self, resized: bool) -> bool {
-        use ResizePacing::*;
-        let restore = *self == Settling && !resized;
-        *self = match (*self, resized) {
-            (Stable, true) => First,
-            (_, true) => Burst,
-            (Burst, false) => Settling,
-            (_, false) => Stable,
-        };
-        restore
-    }
-
-    fn present_mode(self, normal: wgpu::PresentMode, frame_lead: bool) -> wgpu::PresentMode {
-        if frame_lead || self.use_fifo() {
-            wgpu::PresentMode::Fifo
-        } else {
-            normal
-        }
-    }
-
-    fn use_fifo(self) -> bool {
-        matches!(self, Self::Burst | Self::Settling)
-    }
-}
-
 // Host maintenance uses a one-shot wake, never an idle polling loop.
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
 #[derive(Default)]
@@ -213,6 +154,10 @@ pub fn with_private_gpu_queue<T>(run: impl FnOnce() -> T) -> T {
 
 /// Window renderer without its own event loop or application state.
 pub struct WgpuWindow {
+    #[cfg(all(feature = "profiling", feature = "window"))]
+    probe: Option<crate::FrameProbe>,
+    #[cfg(all(feature = "profiling", feature = "window"))]
+    timings: crate::SurfaceTimings,
     #[cfg(all(target_os = "linux", feature = "window"))]
     swap: Option<vulkan::Swap>,
     renderer: Renderer,
@@ -235,10 +180,6 @@ pub struct WgpuWindow {
     flights: flights::Flights,
     #[cfg(all(target_os = "linux", feature = "window"))]
     wayland_clock: bool,
-    #[cfg(all(target_os = "linux", feature = "window"))]
-    resize_pacing: ResizePacing,
-    #[cfg(all(target_os = "linux", feature = "window"))]
-    wayland_default_mode: wgpu::PresentMode,
     #[cfg(all(target_os = "linux", feature = "window"))]
     frame_lead: bool,
     configured_size: [u32; 2],
@@ -335,18 +276,11 @@ impl WgpuWindow {
             && window
                 .display_handle()
                 .is_ok_and(|handle| matches!(handle.as_raw(), RawDisplayHandle::Wayland(_)));
-        #[cfg(not(all(target_os = "linux", feature = "window")))]
-        let wayland_clock = false;
         let configure =
             tracing::trace_span!(target: "plico::perf::startup", "startup.wgpu_surface_configure")
                 .entered();
-        let config = Self::surface_configuration(
-            &renderer,
-            &surface,
-            window.surface_size(),
-            transparent,
-            wayland_clock,
-        )?;
+        let config =
+            Self::surface_configuration(&renderer, &surface, window.surface_size(), transparent)?;
         #[cfg(all(target_os = "linux", feature = "window"))]
         let swap = (gpu_pool.private && wayland_clock && !transparent)
             .then(|| vulkan::Swap::new(&device, &surface, &config, None))
@@ -375,6 +309,10 @@ impl WgpuWindow {
         Ok(Self {
             #[cfg(all(target_os = "linux", feature = "window"))]
             swap,
+            #[cfg(all(feature = "profiling", feature = "window"))]
+            probe: None,
+            #[cfg(all(feature = "profiling", feature = "window"))]
+            timings: Default::default(),
             renderer,
             surface,
             gpu_pool,
@@ -397,15 +335,11 @@ impl WgpuWindow {
             flights: Default::default(),
             window,
             #[cfg(all(target_os = "linux", feature = "window"))]
-            wayland_default_mode: config.present_mode,
-            #[cfg(all(target_os = "linux", feature = "window"))]
             frame_lead: false,
             configured_size: [config.width, config.height],
             config,
             #[cfg(all(target_os = "linux", feature = "window"))]
             wayland_clock,
-            #[cfg(all(target_os = "linux", feature = "window"))]
-            resize_pacing: ResizePacing::default(),
             damage_enabled: damage_enabled(std::env::var("PLICO_WGPU_DAMAGE").ok().as_deref()),
             present_skipped: false,
             acquire_pending: false,
@@ -432,7 +366,6 @@ impl WgpuWindow {
         surface: &wgpu::Surface<'_>,
         size: dpi::PhysicalSize<u32>,
         transparent: bool,
-        _wayland_clock: bool,
     ) -> Result<wgpu::SurfaceConfiguration> {
         let caps = renderer.surface_capabilities(surface);
         // A matching Vulkan drawable can receive the retained pixels as a
@@ -466,14 +399,6 @@ impl WgpuWindow {
                     caps.alpha_modes,
                 ),
             })?;
-        #[cfg(all(target_os = "linux", feature = "window"))]
-        let present_mode = paced_surface_present_mode(
-            _wayland_clock,
-            renderer.adapter_info().backend,
-            &caps.present_modes,
-        );
-        #[cfg(not(all(target_os = "linux", feature = "window")))]
-        let present_mode = wgpu::PresentMode::Fifo;
         Ok(wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | if copy_present {
@@ -485,7 +410,10 @@ impl WgpuWindow {
             color_space: wgpu::SurfaceColorSpace::Srgb,
             width: size.width.max(1),
             height: size.height.max(1),
-            present_mode,
+            // Wayland can start a frame ahead once callbacks fall behind. Keep
+            // FIFO from startup: changing mode would drain the queue and rebuild
+            // the swapchain mid-animation. Flights and feedback bound the lead.
+            present_mode: wgpu::PresentMode::Fifo,
             desired_maximum_frame_latency: 2,
             alpha_mode,
             view_formats: vec![],
@@ -504,17 +432,12 @@ impl WgpuWindow {
         if !self.device_lost() {
             return Ok(false);
         }
-        #[cfg(all(target_os = "linux", feature = "window"))]
-        let wayland_clock = self.wayland_clock;
-        #[cfg(not(all(target_os = "linux", feature = "window")))]
-        let wayland_clock = false;
         let (device, renderer) = self.gpu_pool.renderer_for(&self.surface)?;
         let config = Self::surface_configuration(
             &renderer,
             &self.surface,
             self.window.surface_size(),
             self.transparent,
-            wayland_clock,
         )?;
 
         self.abandon_pending_frame();
@@ -551,8 +474,6 @@ impl WgpuWindow {
         }
         #[cfg(all(target_os = "linux", feature = "window"))]
         {
-            self.resize_pacing = ResizePacing::default();
-            self.wayland_default_mode = config.present_mode;
             self.flights.reset();
         }
         self.renderer = renderer;
@@ -762,9 +683,7 @@ impl WgpuWindow {
         self.config.height = height;
     }
     fn surface_needs_fit(&self) -> bool {
-        #[cfg(all(target_os = "linux", feature = "window"))]
-        let restore = self.config.present_mode != self.desired_present_mode();
-        #[cfg(not(any(target_os = "macos", all(target_os = "linux", feature = "window"))))]
+        #[cfg(not(target_os = "macos"))]
         let restore = false;
         #[cfg(target_os = "macos")]
         let restore = self.idle_resources.trimmed;
@@ -842,17 +761,7 @@ impl WgpuWindow {
         self.frame_lead = lead;
     }
 
-    #[cfg(all(target_os = "linux", feature = "window"))]
-    fn desired_present_mode(&self) -> wgpu::PresentMode {
-        self.resize_pacing
-            .present_mode(self.wayland_default_mode, self.frame_lead)
-    }
-
     fn configure_window_surface(&mut self) -> Result<()> {
-        #[cfg(all(target_os = "linux", feature = "window"))]
-        {
-            self.config.present_mode = self.desired_present_mode();
-        }
         #[cfg(all(target_os = "linux", feature = "window"))]
         if let Some(old) = self.swap.take() {
             self.swap = vulkan::Swap::new(&self.device, &self.surface, &self.config, Some(&old));
@@ -870,25 +779,24 @@ impl WgpuWindow {
 
     fn fit_surface(&mut self) -> Result<bool> {
         let resized = self.surface_needs_fit();
-        #[cfg(all(target_os = "linux", feature = "window"))]
-        let restore = !self.frame_lead
-            && self.wayland_clock
-            && self.surface_acquire.is_none()
-            && (self.config.present_mode == wgpu::PresentMode::Mailbox
-                || self.resize_pacing.use_fifo())
-            && self.resize_pacing.advance(resized);
-        #[cfg(not(all(target_os = "linux", feature = "window")))]
-        let restore = false;
-        if resized || restore {
+        if resized {
+            #[cfg(all(feature = "profiling", feature = "window"))]
+            let started = self.probe.map(|_| std::time::Instant::now());
             self.drain_surface_acquire();
             self.configure_window_surface()?;
+            #[cfg(all(feature = "profiling", feature = "window"))]
+            if let Some(started) = started {
+                self.timings.resized =
+                    self.configured_size != [self.config.width, self.config.height];
+                self.timings.surface_configure_ms = Some(started.elapsed().as_secs_f64() * 1e3);
+            }
             self.configured_size = [self.config.width, self.config.height];
             #[cfg(target_os = "macos")]
             {
                 self.idle_resources.trimmed = false;
             }
         }
-        Ok(resized || restore)
+        Ok(resized)
     }
     /// Compile supported paint, submit on the GPU, then present. An unsupported
     /// command returns before acquiring/submitting a partial application frame.
@@ -948,6 +856,8 @@ impl WgpuWindow {
         }
         let profile_surface =
             tracing::enabled!(target: "plico::perf::surface", tracing::Level::TRACE);
+        #[cfg(all(feature = "profiling", feature = "window"))]
+        let profile_surface = profile_surface || self.probe.is_some();
         let prepare_started = profile_surface.then(std::time::Instant::now);
         let prepared = self.renderer.prepare_scene_frame(
             scene,
@@ -955,6 +865,10 @@ impl WgpuWindow {
             background.components,
         )?;
         let prepare_scene_ms = prepare_started.map(|start| start.elapsed().as_secs_f64() * 1e3);
+        #[cfg(all(feature = "profiling", feature = "window"))]
+        if self.probe.is_some() {
+            self.timings.scene_prepare_ms = prepare_scene_ms;
+        }
         // Planning the pending encoder advanced history, but its target pixels
         // have not been submitted. Only an identical scene may reuse it.
         if self.pending_frame.is_some()
@@ -1194,6 +1108,10 @@ impl WgpuWindow {
         };
         let encode_scene_ms = started.map(|s| s.elapsed().as_secs_f64() * 1e3);
         let (acquired, acquire_ms) = early.unwrap_or_else(acquire);
+        #[cfg(all(feature = "profiling", feature = "window"))]
+        if self.probe.is_some() {
+            self.timings.acquire_ms = acquire_ms;
+        }
         let frame = match acquired {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
@@ -1259,7 +1177,10 @@ impl WgpuWindow {
         if self.wayland_clock {
             self.flights.submitted(&self.device.queue);
             if let Some(feedback) = &mut self.feedback {
-                feedback.request();
+                feedback.request(
+                    #[cfg(feature = "profiling")]
+                    self.probe,
+                );
             }
         }
         self.window.pre_present_notify();
@@ -1271,6 +1192,10 @@ impl WgpuWindow {
         }
         if let (Some(start), Some(queue_start)) = (present_started, queue_present_started) {
             let end = std::time::Instant::now();
+            #[cfg(all(feature = "profiling", feature = "window"))]
+            if self.probe.is_some() {
+                self.timings.queue_present_ms = Some((end - queue_start).as_secs_f64() * 1e3);
+            }
             tracing::trace!(
                 target: "plico::perf::surface",
                 prepare_scene_ms,
@@ -1414,6 +1339,29 @@ impl WgpuWindow {
         self.renderer
             .scene_damage_coverage([self.config.width, self.config.height])
     }
+    /// Begin profiling a single present call.
+    #[cfg(all(feature = "profiling", feature = "window"))]
+    pub fn begin_frame_probe(&mut self, probe: crate::FrameProbe) {
+        self.probe = Some(probe);
+        self.renderer.set_frame_probe(Some((probe.id, probe.gpu)));
+        crate::window_profile::take_pipeline_ms();
+    }
+
+    /// Finish even after a skipped or failed present.
+    #[cfg(all(feature = "profiling", feature = "window"))]
+    pub fn end_frame_probe(&mut self) -> crate::SurfaceTimings {
+        self.probe = None;
+        self.renderer.set_frame_probe(None);
+        let mut sample = std::mem::take(&mut self.timings);
+        sample.pipeline_create_ms = crate::window_profile::take_pipeline_ms();
+        sample.present_mode = match self.config.present_mode {
+            wgpu::PresentMode::Fifo => "fifo",
+            wgpu::PresentMode::Mailbox => "mailbox",
+            _ => "other",
+        };
+        sample
+    }
+
     /// CPU and GPU work for the most recently submitted frame.
     pub fn frame_budget(&self) -> plico_renderer::FrameBudgetSample {
         self.renderer.frame_budget()
@@ -1642,62 +1590,6 @@ mod native_tests;
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn frame_lead_keeps_pending_buffers_and_restores_supported_mode() {
-        use wgpu::PresentMode::{Fifo, Mailbox};
-        let stable = super::ResizePacing::Stable;
-        assert_eq!(stable.present_mode(Mailbox, true), Fifo);
-        assert_eq!(stable.present_mode(Mailbox, false), Mailbox);
-        assert_eq!(stable.present_mode(Fifo, false), Fifo);
-        assert_eq!(
-            super::ResizePacing::Burst.present_mode(Mailbox, false),
-            Fifo
-        );
-    }
-
-    #[test]
-    fn resize_bursts_restore_once() {
-        let mut pacing = super::ResizePacing::default();
-        for (resize, fifo, restore) in [
-            (true, false, false),
-            (false, false, false),
-            (true, false, false),
-            (true, true, false),
-            (true, true, false),
-            (false, true, false),
-            (true, true, false),
-            (false, true, false),
-            (false, false, true),
-            (false, false, false),
-        ] {
-            assert_eq!(pacing.advance(resize), restore);
-            assert_eq!(pacing.use_fifo(), fifo);
-        }
-    }
-
-    #[test]
-    fn mailbox_requires_paced_wayland_vulkan_and_surface_support() {
-        use wgpu::{Backend, PresentMode};
-
-        let modes = [PresentMode::Fifo, PresentMode::Mailbox];
-        assert_eq!(
-            super::paced_surface_present_mode(true, Backend::Vulkan, &modes),
-            PresentMode::Mailbox
-        );
-        assert_eq!(
-            super::paced_surface_present_mode(false, Backend::Vulkan, &modes),
-            PresentMode::Fifo
-        );
-        assert_eq!(
-            super::paced_surface_present_mode(true, Backend::Gl, &modes),
-            PresentMode::Fifo
-        );
-        assert_eq!(
-            super::paced_surface_present_mode(true, Backend::Vulkan, &modes[..1]),
-            PresentMode::Fifo
-        );
-    }
-
     #[test]
     fn transparent_surface_requires_premultiplied_or_inherited_alpha() {
         use wgpu::CompositeAlphaMode as Alpha;

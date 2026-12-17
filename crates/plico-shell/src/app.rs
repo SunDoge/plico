@@ -390,6 +390,8 @@ pub fn run_windows(
         return Ok(RunOutcome::Exit);
     }
     let _tracing = crate::telemetry::init_tracing();
+    #[cfg(feature = "profiling")]
+    let _frame_recorder = crate::frame_recorder::start();
     let _telemetry_export = crate::telemetry::ExportOnDrop;
     let event_loop: EventLoop = {
         let _span =

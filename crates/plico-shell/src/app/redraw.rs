@@ -7,6 +7,8 @@ impl App {
             self.wayland_lead.callback();
             Instant::now()
         };
+        #[cfg(feature = "profiling")]
+        let recording = crate::frame_recorder::begin();
         let mut frame_measurement = crate::telemetry::span("frame", "redraw.cpu");
         #[cfg(feature = "profiling")]
         let frame_span = tracing::trace_span!(
@@ -162,6 +164,10 @@ impl App {
         shell
             .renderer
             .set_wayland_frame_lead(self.wayland_lead.pipelined);
+        #[cfg(all(feature = "profiling", feature = "wgpu"))]
+        if let Some(frame) = &recording {
+            shell.renderer.begin_frame_probe(frame.id);
+        }
         let t2 = Instant::now();
         let presented = {
             #[cfg(feature = "profiling")]
@@ -172,6 +178,8 @@ impl App {
             phase.attribute("parent", frame_measurement.id());
             shell.present(base_color)
         };
+        #[cfg(all(feature = "profiling", feature = "wgpu"))]
+        let surface = recording.as_ref().map(|_| shell.renderer.end_frame_probe());
         if let Some(views) = &mut self.embedded_views
             && let Some(((offset, scale, _), placements)) = embedded_frame
         {
@@ -195,7 +203,8 @@ impl App {
             self.fail_initial_frame(crate::Error::Renderer { message });
             return;
         }
-        let present_ms = ms(Instant::now() - t2);
+        let present_end = Instant::now();
+        let present_ms = ms(present_end - t2);
         let present_skipped = shell.present_skipped();
         if presented
             && !present_skipped
@@ -259,6 +268,48 @@ impl App {
         let budget = (presented && !present_skipped)
             .then(|| shell.frame_budget())
             .flatten();
+        #[cfg(feature = "profiling")]
+        if let Some(frame) = recording {
+            #[cfg(feature = "wgpu")]
+            let surface = surface.expect("probed recorded frame");
+            // SurfaceResized normally updates shell geometry before redraw.
+            #[cfg(feature = "wgpu")]
+            let resized = resized || surface.resized;
+            crate::frame_recorder::cpu(crate::frame_recorder::Cpu {
+                frame_id: frame.id,
+                window: self.window_key.into_packed(),
+                start_us: frame.start_us,
+                redraw_ms: ms(present_end - frame.start),
+                resized,
+                presented: presented && !present_skipped,
+                node_count,
+                build_ms: build_frame_ms,
+                scene_ms,
+                present_ms,
+                #[cfg(feature = "wgpu")]
+                scene_prepare_ms: surface.scene_prepare_ms,
+                #[cfg(feature = "wgpu")]
+                queue_present_ms: surface.queue_present_ms,
+                #[cfg(feature = "wgpu")]
+                acquire_ms: surface.acquire_ms,
+                #[cfg(feature = "wgpu")]
+                surface_configure_ms: surface.surface_configure_ms,
+                #[cfg(feature = "wgpu")]
+                pipeline_create_ms: surface.pipeline_create_ms,
+                #[cfg(feature = "wgpu")]
+                present_mode: surface.present_mode,
+                budget: budget.map(|b| crate::frame_recorder::Budget {
+                    prepare_ms: b.prepare_ms,
+                    upload_ms: b.upload_ms,
+                    encode_ms: b.encode_ms,
+                    submit_ms: b.submit_ms,
+                    upload_bytes: b.upload_bytes,
+                    draw_calls: b.draw_calls,
+                    passes: b.passes,
+                    layer_bytes: b.layer_bytes,
+                }),
+            });
+        }
         #[cfg(feature = "profiling")]
         tracing::trace!(
             target: "plico::perf::frame",

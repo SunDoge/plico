@@ -19,6 +19,8 @@ use plico_renderer::{
 #[cfg(test)]
 use plico_renderer::{PaintContext, SemanticStates};
 
+#[cfg(all(feature = "profiling", not(target_arch = "wasm32")))]
+mod frame_recorder;
 pub mod telemetry;
 
 #[cfg(not(target_arch = "wasm32"))]

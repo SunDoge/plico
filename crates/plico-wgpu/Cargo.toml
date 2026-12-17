@@ -11,6 +11,7 @@ description = "Experimental instanced-quad wgpu renderer for Plico"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(plico_wgpu_30)'] }
 
 [features]
+profiling = []
 default = ["system-text"]
 system-text = ["plico-text/system"]
 linux-bundled-freetype = ["system-text", "plico-text/linux-bundled-freetype"]

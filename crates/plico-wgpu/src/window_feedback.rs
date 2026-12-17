@@ -73,13 +73,15 @@ impl Feedback {
         self.state.pending >= super::flights::LIMIT
     }
 
-    pub(super) fn request(&mut self) {
+    pub(super) fn request(&mut self, #[cfg(feature = "profiling")] probe: Tag) {
+        #[cfg(not(feature = "profiling"))]
+        let probe = ();
         self.sample();
         // Bound outstanding requests even if the compositor stops presenting.
         if !self.backlogged()
             && let Some((_, manager)) = &self.state.manager
         {
-            manager.feedback(&self.surface, &self.queue.handle(), ());
+            manager.feedback(&self.surface, &self.queue.handle(), probe);
             self.state.pending += 1;
         }
     }
@@ -137,12 +139,17 @@ impl Dispatch<WpPresentation, ()> for State {
     }
 }
 
-impl Dispatch<WpPresentationFeedback, ()> for State {
+#[cfg(feature = "profiling")]
+type Tag = Option<crate::FrameProbe>;
+#[cfg(not(feature = "profiling"))]
+type Tag = ();
+
+impl Dispatch<WpPresentationFeedback, Tag> for State {
     fn event(
         state: &mut Self,
         _: &WpPresentationFeedback,
         event: wp_presentation_feedback::Event,
-        _: &(),
+        _probe: &Tag,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
@@ -162,6 +169,10 @@ impl Dispatch<WpPresentationFeedback, ()> for State {
                 }
                 let sec = (u64::from(tv_sec_hi) << 32) | u64::from(tv_sec_lo);
                 let stamp = Duration::new(sec, tv_nsec);
+                #[cfg(feature = "profiling")]
+                if let Some(probe) = _probe {
+                    (probe.display)(probe.id, Some((stamp.as_nanos() as u64, refresh)));
+                }
                 let mut ts = libc::timespec {
                     tv_sec: 0,
                     tv_nsec: 0,
@@ -177,7 +188,13 @@ impl Dispatch<WpPresentationFeedback, ()> for State {
                     }
                 }
             }
-            Event::Discarded => state.pending -= 1,
+            Event::Discarded => {
+                state.pending -= 1;
+                #[cfg(feature = "profiling")]
+                if let Some(probe) = _probe {
+                    (probe.display)(probe.id, None);
+                }
+            }
             _ => {}
         }
     }

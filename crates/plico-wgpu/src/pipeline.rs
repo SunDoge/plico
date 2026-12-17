@@ -31,6 +31,8 @@ pub(crate) fn compute(
     module: &wgpu::ShaderModule,
     constants: &[(&str, f64)],
 ) -> wgpu::ComputePipeline {
+    #[cfg(all(feature = "profiling", feature = "window"))]
+    let _timer = crate::window_profile::PipelineTimer::start();
     device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some(label),
         layout: None,
@@ -54,6 +56,8 @@ pub fn fullscreen_color(
     (vertex, fragment): (&str, &str),
     constants: &[(&str, f64)],
 ) -> wgpu::RenderPipeline {
+    #[cfg(all(feature = "profiling", feature = "window"))]
+    let _timer = crate::window_profile::PipelineTimer::start();
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),

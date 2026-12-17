@@ -160,6 +160,46 @@ mod tests {
 
     #[test]
     #[ignore = "requires a working wgpu adapter"]
+    fn visible_idle_keeps_glass_pipeline_without_holding_surface_resources() {
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        let mut text = TextContext::new();
+        let mut paint = plico_renderer::widget::PaintContext::new(48., 32., 1., &mut text);
+        let source =
+            ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
+                .unwrap()
+                .with_backdrop_prefilter(Some(10.))
+                .unwrap()
+                .with_builtin(Some(plico::ShaderBuiltin::LiquidGlass))
+                .unwrap();
+        let mut values = [0.; 20];
+        values[0] = 8.;
+        values[13] = 1.;
+        paint.draw_shader_effect(ShaderEffectId::new(), source, 0., values.into());
+        let scene = paint.finish();
+        let draw = |renderer: &mut Renderer| {
+            renderer
+                .render_scene(&scene, [48, 32], [0.25, 0., 0.5, 1.], false)
+                .unwrap()
+        };
+        let pixels = draw(&mut renderer);
+        assert_eq!(renderer.effect_cache_stats().2, 1);
+        renderer.trim_derived_caches(true).unwrap();
+        assert_eq!(renderer.effect_cache_stats(), (0, 0, 1));
+        assert_eq!(
+            renderer.effects.as_ref().unwrap().direct_uniform_stats().0,
+            0
+        );
+        #[cfg(all(feature = "profiling", feature = "window"))]
+        crate::window_profile::take_pipeline_ms();
+        assert_eq!(draw(&mut renderer), pixels);
+        #[cfg(all(feature = "profiling", feature = "window"))]
+        assert_eq!(crate::window_profile::take_pipeline_ms(), 0.);
+        renderer.trim_caches().unwrap();
+        assert_eq!(renderer.effect_cache_stats(), (0, 0, 0));
+    }
+
+    #[test]
+    #[ignore = "requires a working wgpu adapter"]
     fn backdrop_views_keep_their_array_layer_and_mip_range() {
         use crate::backdrop_pool::{Kind, Pool};
 

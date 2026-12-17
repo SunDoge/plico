@@ -35,7 +35,7 @@ wgpu = ["dep:plico-wgpu", "dep:pollster", "dep:webview2-com", "dep:windows", "de
 recording = ["wgpu", "plico-wgpu/recording"]
 desktop-integration = ["dep:tray-icon", "dep:windows"]
 global-hotkeys = ["dep:plico-native", "plico-native/global-hotkeys"]
-profiling = ["plico-renderer/profiling", "dep:tracing-chrome", "dep:tracing-subscriber"]
+profiling = ["plico-wgpu?/profiling", "plico-renderer/profiling", "dep:tracing-chrome", "dep:tracing-subscriber"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 plico-wgpu = { path = "../plico-wgpu", optional = true, features = ["window"] }

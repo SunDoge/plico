@@ -85,7 +85,12 @@ enum SlotState {
     Pending,
 }
 
+#[cfg(feature = "profiling")]
+type FrameProbe = (u64, fn(u64, f64));
+
 struct Slot {
+    #[cfg(feature = "profiling")]
+    probe: Option<FrameProbe>,
     queries: wgpu::QuerySet,
     resolve: wgpu::Buffer,
     readback: wgpu::Buffer,
@@ -100,6 +105,8 @@ struct Slot {
 
 /// Bracket one command encoder at a time, without stalling the CPU.
 pub(super) struct GpuTimer {
+    #[cfg(feature = "profiling")]
+    next_probe: Option<FrameProbe>,
     slots: Vec<Slot>,
     next: usize,
     last_ms: Option<f64>,
@@ -145,6 +152,8 @@ impl GpuTimer {
                     mapped_at_creation: false,
                 }),
                 mapped: Arc::new(AtomicU8::new(MAP_PENDING)),
+                #[cfg(feature = "profiling")]
+                probe: None,
                 state: SlotState::Free,
                 stages: Vec::new(),
                 foreground_count: 0,
@@ -154,6 +163,8 @@ impl GpuTimer {
             .collect();
         Some(Self {
             slots,
+            #[cfg(feature = "profiling")]
+            next_probe: None,
             next: 0,
             last_ms: None,
             unread: false,
@@ -260,6 +271,11 @@ impl GpuTimer {
         if slot.state != SlotState::Pending {
             return;
         }
+        // A prefetched encoder may be submitted by a later redraw.
+        #[cfg(feature = "profiling")]
+        {
+            slot.probe = self.next_probe.take();
+        }
         slot.mapped.store(MAP_PENDING, Ordering::Release);
         let mapped = Arc::clone(&slot.mapped);
         slot.readback
@@ -356,6 +372,10 @@ impl GpuTimer {
                     slot.readback.unmap();
                     slot.mapped.store(MAP_PENDING, Ordering::Release);
                     slot.state = SlotState::Free;
+                    #[cfg(feature = "profiling")]
+                    if let Some((id, report)) = slot.probe.take() {
+                        report(id, elapsed);
+                    }
                     self.last_ms = Some(elapsed);
                     self.unread = true;
                 }
@@ -377,6 +397,13 @@ fn stamp(encoder: &mut wgpu::CommandEncoder, queries: &wgpu::QuerySet, index: u3
 }
 
 impl Renderer {
+    #[cfg(all(feature = "profiling", feature = "window"))]
+    pub(crate) fn set_frame_probe(&mut self, probe: Option<FrameProbe>) {
+        if let Some(timer) = &mut self.gpu_timer {
+            timer.next_probe = probe;
+        }
+    }
+
     pub fn supports_gpu_timing(&self) -> bool {
         self.gpu_timer.is_some()
     }

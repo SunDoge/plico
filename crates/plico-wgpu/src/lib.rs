@@ -34,6 +34,10 @@ mod mipmap;
 pub mod pass;
 #[doc(hidden)]
 pub mod pipeline;
+#[cfg(all(feature = "profiling", feature = "window"))]
+mod window_profile;
+#[cfg(all(feature = "profiling", feature = "window"))]
+pub use window_profile::{FrameProbe, SurfaceTimings};
 #[cfg(all(test, target_os = "linux"))]
 mod portable_glyphs;
 mod positioned_glyph_atlas;

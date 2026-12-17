@@ -192,15 +192,14 @@ impl WaylandLead {
             Some(deadline) if now < deadline => FrameWake::Deadline(deadline),
             Some(_) => {
                 self.deadline = None;
-                // A mode change rebuilds the swapchain. Require two consecutive
-                // misses, then keep FIFO until the output cadence changes.
+                // Require two consecutive misses before enabling the extra
+                // frame of lead until the output cadence changes.
                 if self.pipelined {
                     return FrameWake::Redraw;
                 }
                 self.pipelined = self.late;
                 self.late = true;
-                // Let the pending Mailbox image reach the display before
-                // changing modes on the next regular callback.
+                // Start prefetching on the next regular callback.
                 FrameWake::Idle
             }
         }

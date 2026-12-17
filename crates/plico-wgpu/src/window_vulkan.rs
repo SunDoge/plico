@@ -122,9 +122,6 @@ impl Swap {
                 return None;
             }
             let mut count = (cfg.desired_maximum_frame_latency + 1).max(caps.min_image_count);
-            if cfg.present_mode == wgpu::PresentMode::Mailbox {
-                count = count.max(4);
-            }
             if caps.max_image_count != 0 {
                 count = count.min(caps.max_image_count);
             }
@@ -139,11 +136,7 @@ impl Swap {
                 .image_usage(usage)
                 .pre_transform(caps.current_transform)
                 .composite_alpha(vk::CompositeAlphaFlagsKHR::OPAQUE)
-                .present_mode(if cfg.present_mode == wgpu::PresentMode::Mailbox {
-                    vk::PresentModeKHR::MAILBOX
-                } else {
-                    vk::PresentModeKHR::FIFO
-                })
+                .present_mode(vk::PresentModeKHR::FIFO)
                 .clipped(false);
             let swap = loader.create_swapchain(&create, None).ok()?;
             let mut owner = Owner {
@@ -358,6 +351,8 @@ impl WgpuWindow {
             None
         };
         let swap = self.swap.as_mut().unwrap();
+        #[cfg(feature = "profiling")]
+        let started = self.probe.map(|_| std::time::Instant::now());
         let index = match swap.acquire() {
             Ok(index) => index,
             Err(vk::Result::TIMEOUT | vk::Result::NOT_READY) => {
@@ -366,6 +361,10 @@ impl WgpuWindow {
             }
             Err(error) => return self.retire_preserved(Some(error)),
         };
+        #[cfg(feature = "profiling")]
+        if let Some(started) = started {
+            self.timings.acquire_ms = Some(started.elapsed().as_secs_f64() * 1e3);
+        }
         let slot = index as usize;
         let image = &mut swap.images[slot];
         let texture = &image.texture;
@@ -433,10 +432,19 @@ impl WgpuWindow {
         swap.frame = (swap.frame + 1) % swap.consumed.len();
         self.flights.submitted(&self.device.queue);
         if let Some(feedback) = &mut self.feedback {
-            feedback.request();
+            feedback.request(
+                #[cfg(feature = "profiling")]
+                self.probe,
+            );
         }
         self.window.pre_present_notify();
+        #[cfg(feature = "profiling")]
+        let present_started = self.probe.map(|_| std::time::Instant::now());
         let result = swap.present(index, &self.renderer);
+        #[cfg(feature = "profiling")]
+        if let Some(started) = present_started {
+            self.timings.queue_present_ms = Some(started.elapsed().as_secs_f64() * 1e3);
+        }
         if let Err(error) = result {
             return self.retire_preserved(Some(error));
         }

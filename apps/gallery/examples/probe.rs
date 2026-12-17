@@ -1,5 +1,6 @@
 //! Retained Gallery work counters with GPU submission and vsync excluded.
 use gallery::{Page, retained_gallery::RetainedGallery};
+use plico::{Route, VirtualClock};
 use plico_desktop::testing::{Command, dispatch};
 use plico_renderer::{
     FrameSource, GesturePhase, Modifiers, Point, Scene, TextContext, UiEvent, WheelDeltaMode,
@@ -9,12 +10,16 @@ use plico_tree::TreeSource;
 
 #[derive(usage_rs::Cli)]
 struct Options {
+    /// Emit CPU samples as JSONL for every offline page at a virtual 120 Hz.
+    #[usage(long)]
+    sweep: bool,
     /// Measure the Controls page during the counter, preferences and theme actions.
     #[usage(long)]
     controls_script: bool,
 }
 
 struct Probe {
+    clock: VirtualClock,
     source: TreeSource<RetainedGallery>,
     text: TextContext,
     scene: Scene,
@@ -25,8 +30,10 @@ impl Probe {
     fn new(page: Page, viewport: (u32, u32)) -> Self {
         let mut view = RetainedGallery::default();
         view.shell.navigation.go(page);
+        let clock = VirtualClock::default();
         Self {
-            source: TreeSource::new(view),
+            clock: clock.clone(),
+            source: TreeSource::with_clock(view, clock),
             text: TextContext::new(),
             scene: Scene::new(),
             viewport,
@@ -45,6 +52,20 @@ impl Probe {
         })
     }
 
+    fn scroll(&mut self, delta_y: f64) {
+        self.source.dispatch(
+            &mut self.text,
+            UiEvent::Wheel(WheelEvent {
+                position: Point { x: 560., y: 410. },
+                delta_x: 0.,
+                delta_y,
+                delta_mode: WheelDeltaMode::Pixel,
+                phase: GesturePhase::Changed,
+                modifiers: Modifiers::empty(),
+            }),
+        );
+    }
+
     fn action(&mut self, command: Command) {
         dispatch(&mut self.source, &mut self.text, &command).unwrap();
     }
@@ -53,17 +74,7 @@ impl Probe {
 fn probe_page(page: Page) -> Vec<serde_json::Value> {
     let mut probe = Probe::new(page, (1120, 820));
     let mut report = vec![probe.frame("cold"), probe.frame("idle")];
-    probe.source.dispatch(
-        &mut probe.text,
-        UiEvent::Wheel(WheelEvent {
-            position: Point { x: 560., y: 410. },
-            delta_x: 0.,
-            delta_y: 480.,
-            delta_mode: WheelDeltaMode::Pixel,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::empty(),
-        }),
-    );
+    probe.scroll(480.);
     report.extend([probe.frame("scroll"), probe.frame("idle-after-scroll")]);
     report
 }
@@ -89,8 +100,38 @@ fn controls_script() -> Vec<serde_json::Value> {
     results
 }
 
+fn sweep() {
+    for &page in Page::ALL {
+        // The images page depends on live network requests.
+        if page == Page::Images {
+            continue;
+        }
+        let mut probe = Probe::new(page, (1120, 820));
+        for (phase, count) in [("cold", 1), ("tick", 30), ("scroll", 24), ("resize", 24)] {
+            for frame in 0..count {
+                if phase == "scroll" {
+                    probe.scroll(if frame < 12 { 24. } else { -24. });
+                } else if phase == "resize" {
+                    probe.viewport.0 = 1120 - 8 * (frame + 1).min(23 - frame);
+                }
+                let mut sample = probe.frame(phase);
+                sample["page"] = format!("{page:?}").into();
+                sample["frame"] = frame.into();
+                println!("{sample}");
+                probe
+                    .clock
+                    .advance(std::time::Duration::from_secs_f64(1. / 120.))
+                    .unwrap();
+            }
+        }
+    }
+}
+
 fn main() {
     let options = Options::parse();
+    if options.sweep {
+        return sweep();
+    }
     let mut report = serde_json::Map::new();
     if options.controls_script {
         report.insert("frames".into(), controls_script().into());
