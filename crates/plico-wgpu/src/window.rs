@@ -1360,7 +1360,7 @@ impl WgpuWindow {
                 && self.retained_size.is_some()
                 && self.pending_frame.is_none())
             .then(|| std::mem::take(&mut self.renderer.scene_damage));
-            self.trim_gpu_cache();
+            self.trim_window_resources(true);
             #[cfg(all(target_os = "linux", feature = "window"))]
             if let Some(presented) = presented {
                 self.renderer.scene_damage = presented;
@@ -1409,6 +1409,10 @@ impl WgpuWindow {
     /// macOS also shrinks spare drawables; Linux keeps its real surface extent.
     /// The compositor owns the presented last frame. Next present redraws fully.
     pub fn trim_gpu_cache(&mut self) {
+        self.trim_window_resources(false);
+    }
+
+    fn trim_window_resources(&mut self, visible_idle: bool) {
         if !self.device.is_available() {
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             self.idle_resources.trimmed();
@@ -1438,7 +1442,7 @@ impl WgpuWindow {
         self.idle_resources.trimmed();
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         self.renderer.trim_frame_target();
-        if let Err(error) = self.renderer.trim_caches() {
+        if let Err(error) = self.renderer.trim_derived_caches(visible_idle) {
             tracing::debug!(%error, "GPU completion cleanup failed during cache trim");
         }
     }

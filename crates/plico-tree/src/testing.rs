@@ -229,6 +229,25 @@ impl<V: TreeView> TreeTester<V> {
             .expect("TreeTester enables semantics")
     }
 
+    /// Move an unpressed pointer without clicking or changing keyboard focus.
+    pub fn move_pointer(&mut self, x: f32, y: f32) {
+        self.source.dispatch(
+            &mut self.text,
+            UiEvent::Pointer(PointerEvent {
+                phase: PointerPhase::Move,
+                position: RendererPoint {
+                    x: f64::from(x),
+                    y: f64::from(y),
+                },
+                button: None,
+                buttons: 0,
+                modifiers: Modifiers::empty(),
+                properties: PointerProperties::default(),
+            }),
+        );
+        self.frame();
+    }
+
     pub fn click_point(&mut self, x: f32, y: f32) {
         let make = |phase| {
             UiEvent::Pointer(PointerEvent {

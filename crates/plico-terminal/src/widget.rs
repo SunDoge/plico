@@ -118,6 +118,7 @@ impl TerminalWidget {
         display_offset: usize,
         row_index: usize,
     ) {
+        let start = context.scene.commands.len();
         let row = &self.visible_rows[row_index].inner;
         let cells = &row[..row.len().min(self.size.columns)];
         let line = Line(row_index as i32 - display_offset as i32);
@@ -180,6 +181,7 @@ impl TerminalWidget {
                 context.device_scale,
             );
         }
+        row_cache::batch_row(context.scene, start);
     }
 
     fn draw_background_cell(
@@ -484,7 +486,11 @@ impl Widget for TerminalWidget {
             self.theme_foreground,
             self.theme_background,
         );
-        let mut scene = terminal_scene(width, height, default_background);
+        let mut scene = if self.transparent_background {
+            Scene::new()
+        } else {
+            terminal_scene(width, height, default_background)
+        };
 
         let scale = device_scale;
         let viewport = rio_vt::ansi::graphics::OverlayViewport {
@@ -681,7 +687,9 @@ impl Widget for TerminalWidget {
     }
 
     fn unmount(&mut self) {
-        self.shutdown_pty();
+        if !self.keep_alive {
+            self.shutdown_pty();
+        }
         if self.sync_window_title {
             self.sync_window_title = false;
             self.effects

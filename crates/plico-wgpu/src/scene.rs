@@ -1306,6 +1306,10 @@ impl Renderer {
             .peekable();
         let mut clips = vec![root_clip];
         let mut analytic_clips: Vec<Option<analytic_clip::AnalyticClip>> = vec![None];
+        // A sibling can force a rounded ancestor onto the mask path. Keep
+        // the source contour for uncombined masks so a fully interior child
+        // can still use the analytic pipeline (MyGO clipOpaqueWithin).
+        let mut mask_contours = vec![None::<analytic_clip::AnalyticClip>];
         let mut masks: Vec<
             Option<std::rc::Rc<crate::mask::CoverageMask<crate::mask::CoveragePixels>>>,
         > = vec![None];
@@ -2177,6 +2181,21 @@ impl Renderer {
                         } else {
                             bounds
                         };
+                        // A cropped opacity layer also seeds its children's background.
+                        // Preserve the exact, viewport-bounded Gaussian sample regions:
+                        // clipping to ink loses the halo and an odd target size forces
+                        // the more expensive generic mip chain. Keep output_clip tight.
+                        let padded = if blur.is_none() {
+                            child
+                                .backdrop_shaders
+                                .iter()
+                                .filter(|read| read.sampling.gaussian.is_some())
+                                .fold(padded, |bounds, read| {
+                                    bounds.union(device_rect(read.region.map(|value| value as f32)))
+                                })
+                        } else {
+                            padded
+                        };
                         let q = quad(padded, [0.; 4], Affine::IDENTITY, output_clip, index)?;
                         let source_ink = source_ink.and_then(|ink| {
                             let [x, y, width, height] = q.rect.map(f64::from);
@@ -2261,6 +2280,8 @@ impl Renderer {
                             return Err(unsupported(index, "clip depth exceeds 128"));
                         }
                         let previous = masks.last().unwrap().clone();
+                        let parent_contour = *mask_contours.last().unwrap();
+                        mask_contours.push(parent_contour);
                         let hard = analytic_clip::hard_clip(shape, *transform, index);
                         if let Some(parent_analytic) = *analytic_clips.last().unwrap()
                             && !analytic_clip::clip_bounds(shape, *transform, index)
@@ -2279,7 +2300,13 @@ impl Renderer {
                             analytic_clips.push(None);
                             masks.push(previous);
                         } else if !self.force_no_analytic_clip_reduction
-                            && previous.is_none()
+                            && (previous.is_none()
+                                || parent_contour.is_some_and(|outer| {
+                                    analytic_clip::clip_bounds(shape, *transform, index)
+                                        .is_some_and(|bounds| {
+                                            outer.opaque_over(bounds.inflate(1., 1.))
+                                        })
+                                }))
                             && let Some(analytic) = analytic_clip::reduce_clip(
                                 scene.contiguous_tail_from(index),
                                 index,
@@ -2290,7 +2317,11 @@ impl Renderer {
                         {
                             clips.push(analytic.bounds);
                             analytic_clips.push((analytic.radii != [0.; 4]).then_some(analytic));
-                            masks.push(previous);
+                            if previous.is_some() {
+                                draws.push(PreparedDraw::ResetMask);
+                                *mask_contours.last_mut().unwrap() = None;
+                            }
+                            masks.push(None);
                         } else {
                             let command = PaintCommand::Fill {
                                 fill: peniko::Fill::NonZero,
@@ -2313,6 +2344,11 @@ impl Renderer {
                                 let bounds = mask_clip_bounds(shape, *transform, mask.bounds());
                                 clips.push(clip.intersect(bounds));
                                 analytic_clips.push(None);
+                                *mask_contours.last_mut().unwrap() = if previous.is_none() {
+                                    analytic_clip::contour(shape, *transform, index)
+                                } else {
+                                    None
+                                };
                                 masks.push(Some(mask.clone()));
                                 draws.push(mask_draw(&mut payloads, mask));
                             } else {
@@ -2328,6 +2364,7 @@ impl Renderer {
                         }
                         clips.pop();
                         analytic_clips.pop();
+                        mask_contours.pop();
                         let old = masks.pop().unwrap();
                         let restored = masks.last().unwrap();
                         let same = match (&old, restored) {

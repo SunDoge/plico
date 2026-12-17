@@ -17,6 +17,7 @@ use divider::{Divider, DividerSpec};
 struct Options {
     axis: SplitAxis,
     direction: Option<Direction>,
+    moving: bool,
     percent: bool,
     second: bool,
     gap: Option<f32>,
@@ -71,6 +72,7 @@ pub fn split_pane(value: &mut f32) -> SplitPane<'_> {
         options: Options {
             axis: SplitAxis::Horizontal,
             direction: None,
+            moving: false,
             percent: false,
             second: false,
             gap: None,
@@ -82,6 +84,13 @@ pub fn split_pane(value: &mut f32) -> SplitPane<'_> {
 }
 
 impl<'a> SplitPane<'a> {
+    /// During divider animation, move pane text with the pane instead of
+    /// rasterizing it at a different subpixel phase on every frame.
+    pub fn moving(mut self, moving: bool) -> Self {
+        self.options.moving = moving;
+        self
+    }
+
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.style.width = width.into();
         self
@@ -231,7 +240,9 @@ impl Widget for SplitWidget {
             self.spec.value,
             opts.percent,
             opts.second,
-            space * 10.,
+            // A collapsing pane must be able to travel all the way to zero.
+            // Keep explicit pane limits, but omit the drag affordance minimum.
+            if opts.moving { 0. } else { space * 10. },
         );
         // Keep the handle reachable even when both minimums exceed the window.
         let leading = geometry.lengths[0].min(room);
@@ -269,8 +280,11 @@ impl Widget for SplitWidget {
         } else {
             leading + gap
         };
-        cx.place_child(first, opts.point(first_origin));
-        cx.place_child(second, opts.point(second_origin));
+        for (child, origin) in [(first, first_origin), (second, second_origin)] {
+            let origin = opts.point(origin);
+            let rest = if opts.moving { Point::ZERO } else { origin };
+            cx.tree.set_child_placement(child, origin, rest);
+        }
         cx.place_child(handle, opts.point(divider_origin));
         if let Some(divider) = cx
             .tree

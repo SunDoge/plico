@@ -127,6 +127,30 @@ impl TerminalWidget {
         true
     }
 
+    /// Let these bindings bubble to the host before encoding terminal input.
+    /// Other key combinations, including Ctrl+D, still reach the process.
+    pub fn set_app_shortcuts(&mut self, shortcuts: &'static [plico::Shortcut]) {
+        self.app_shortcuts = shortcuts;
+    }
+
+    /// Keep the PTY alive when its view is detached (for example, in a hidden
+    /// tab). The owner must continue polling it. Dropping the widget still closes it.
+    pub fn set_keep_alive_on_unmount(&mut self, keep: bool) {
+        self.keep_alive = keep;
+    }
+
+    /// Set default cell colors without overriding explicit ANSI colors.
+    pub fn set_default_colors(&mut self, foreground: TerminalColor, background: TerminalColor) {
+        self.theme_foreground = foreground;
+        self.theme_background = background;
+    }
+
+    /// Let the host paint the terminal ground. Text, selection and cells
+    /// with contrasting ANSI backgrounds still render normally.
+    pub fn set_transparent_background(&mut self, transparent: bool) {
+        self.transparent_background = transparent;
+    }
+
     pub fn set_font_size(&mut self, pixels: f32) {
         if pixels.is_finite() {
             self.font_size = pixels.max(6.);
@@ -517,6 +541,13 @@ impl TerminalWidget {
     }
 
     fn handle_key_event(&mut self, key: &plico_renderer::KeyEvent) -> TerminalInputResult {
+        if self
+            .app_shortcuts
+            .iter()
+            .any(|shortcut| shortcut.repeating().matches(key))
+        {
+            return TerminalInputResult::Ignored;
+        }
         if key.phase == KeyPhase::Down {
             self.last_click = None;
         }

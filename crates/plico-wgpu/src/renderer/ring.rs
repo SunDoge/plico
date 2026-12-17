@@ -43,33 +43,46 @@ impl ScissorStrips {
 }
 
 /// Plan strips where the fill/border shader may produce visible pixels.
-/// Circular corner coverage is conservative: the omitted rectangle lies
-/// inside the inner rounded shape.
+/// The omitted rectangle must lie fully inside the transparent inner contour.
 pub(super) fn ring_scissors(
     quad: &Quad,
     size: [u32; 2],
     origin: [f32; 2],
 ) -> Option<ScissorStrips> {
-    if quad.material
-        || quad.shadow_hole.is_some()
-        || quad.shadow_sigma != 0.
-        || quad.shadow_smoothing != 0.
-        || quad.border_width <= 0.
-        || quad.border_color[3] <= 0.
-        || quad.colors[0][3] != 0.
-        || quad.colors[1][3] != 0.
-    {
-        return None;
-    }
     let [x, y, width, height] = quad.rect;
-    let radii = shrink_radii([width, height], quad.radii);
-    let inner_radius = radii
-        .into_iter()
-        .map(|radius| (radius - quad.border_width).max(0.))
-        .fold(0_f32, f32::max);
-    // The pixel-area coverage fringe reaches half a pixel. Two pixels match
-    // MyGO's conservative bandMargin and leave slack for fractional edges.
-    let inset = quad.border_width + inner_radius + 2.;
+    let (x, y, width, height, inset) = if let Some([dx, dy, w, h]) = quad.shadow_hole {
+        if !matches!(quad.geometry, crate::QuadGeometry::AxisAligned) {
+            return None;
+        }
+        // The inset shader emits 1 - coverage(hole). Inside the hole,
+        // beyond both the continuous corner and six sigma, that is zero.
+        let inset = panel_inset(quad.radii[0]) + 6. * quad.shadow_sigma;
+        (x + dx, y + dy, w, h, inset)
+    } else {
+        if quad.material || quad.shadow_sigma != 0. || quad.border_width <= 0. {
+            return None;
+        }
+        let inset = if quad.shadow_smoothing > 0. {
+            // contour_border_coverage uses colors as ink and subtracts the
+            // inner contour, so even opaque ink leaves an empty center.
+            if !matches!(quad.geometry, crate::QuadGeometry::AxisAligned) {
+                return None;
+            }
+            quad.border_width + panel_inset((quad.radii[0] - quad.border_width).max(0.))
+        } else {
+            if quad.border_color[3] <= 0. || quad.colors[0][3] != 0. || quad.colors[1][3] != 0. {
+                return None;
+            }
+            let radii = shrink_radii([width, height], quad.radii);
+            let inner_radius = radii
+                .into_iter()
+                .map(|radius| (radius - quad.border_width).max(0.))
+                .fold(0_f32, f32::max);
+            // Leave slack for the coverage fringe and fractional edges.
+            quad.border_width + inner_radius + 2.
+        };
+        (x, y, width, height, inset)
+    };
     if width <= 2. * inset || height <= 2. * inset {
         return None;
     }
@@ -270,6 +283,37 @@ mod tests {
             assert_eq!(renderer.batch_stats().fill_draw_calls, calls);
             assert_eq!(actual.iter().zip(&expected).position(|(a, b)| a != b), None);
         }
+    }
+
+    #[test]
+    fn continuous_border_skips_the_core_but_keeps_fills_and_blurs_intact() {
+        let mut panel = Quad::new([10.25, 20.5, 1000., 700.], [1.; 4]);
+        panel.shadow_smoothing = 1.;
+        panel.radii = [21.; 4];
+        panel.clip = Some([12., 22., 998., 698.]);
+        let split = |panel: &Quad| ring_scissors(panel, [1000, 700], [10., 20.]);
+        assert!(split(&panel).is_none());
+        panel.border_width = 1.75;
+        let strips = split(&panel).unwrap();
+        assert_eq!(strips.len, 4);
+        assert!(strips.core[2] * strips.core[3] > 560_000);
+        panel.shadow_sigma = 1.;
+        assert!(split(&panel).is_none());
+    }
+
+    #[test]
+    fn inset_shadow_preserves_offset_edges_and_skips_only_the_transparent_center() {
+        let mut panel = Quad::new([10., 20., 1000., 700.], [0., 0., 0., 0.4]);
+        panel.shadow_hole = Some([20., 10., 960., 680.]);
+        panel.shadow_sigma = 3.;
+        panel.radii = [12.; 4];
+        panel.shadow_smoothing = 1.;
+        panel.clip = Some([20., 30., 980., 680.]);
+        let strips = ring_scissors(&panel, [1000, 700], [10., 20.]).unwrap();
+        assert_eq!(strips.len, 4);
+        assert_eq!(strips.core, [58, 48, 884, 604]);
+        panel.shadow_sigma = 64.;
+        assert!(ring_scissors(&panel, [1000, 700], [10., 20.]).is_none());
     }
 
     #[test]

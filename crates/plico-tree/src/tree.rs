@@ -343,6 +343,7 @@ pub(crate) struct TreeInner {
     pub(crate) image_flights: Vec<(NodeId, Scene)>,
     pub(crate) modal_openers: HashMap<NodeId, NodeId>,
     pub(crate) shortcut_capture: Option<Box<crate::widgets::shortcut_recorder::Capture>>,
+    pub(crate) hover_groups: rustc_hash::FxHashSet<NodeId>,
     pub(crate) preview_anchors: rustc_hash::FxHashSet<NodeId>,
     pub(crate) popup_controls: HashMap<NodeId, NodeId>,
     menu_search: Option<(NodeId, PrefixSearch)>,
@@ -455,6 +456,7 @@ impl TreeInner {
             image_flights: Vec::new(),
             modal_openers: HashMap::new(),
             shortcut_capture: None,
+            hover_groups: Default::default(),
             preview_anchors: Default::default(),
             popup_controls: HashMap::new(),
             menu_search: None,
@@ -675,6 +677,7 @@ impl TreeInner {
             {
                 self.shortcut_capture = None;
             }
+            self.hover_groups.remove(&id);
             self.preview_anchors.remove(&id);
             self.tooltips.remove(id);
             self.scoped_shortcuts.remove(&id);
@@ -1628,13 +1631,28 @@ impl TreeInner {
         changed
     }
 
+    // The deepest subscribed ancestor identifies the entire chain. Moving
+    // between two children in the same group does not invalidate that group.
+    fn hover_group(&self, mut hit: Option<NodeId>) -> Option<NodeId> {
+        if !self.hover_groups.is_empty() {
+            while let Some(id) = hit {
+                if self.hover_groups.contains(&id) {
+                    return Some(id);
+                }
+                hit = self.pod(id).parent;
+            }
+        }
+        None
+    }
+
     /// Update hover state and notify only the two affected widgets.
     fn set_hovered(&mut self, hit: Option<NodeId>) -> EventResult {
         if self.hovered == hit {
             return EventResult::IGNORED;
         }
         let old = std::mem::replace(&mut self.hovered, hit);
-        let mut rebuild = self.preview_owner(old) != self.preview_owner(hit);
+        let mut rebuild = self.preview_owner(old) != self.preview_owner(hit)
+            || self.hover_group(old) != self.hover_group(hit);
         for (id, hovered) in [(old, false), (hit, true)] {
             if let Some(id) = id {
                 if let Some(widget) = self.pod_mut(id).widget.as_deref_mut() {

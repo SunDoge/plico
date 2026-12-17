@@ -1,0 +1,20 @@
+[package]
+name = "nex"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Nex-style split terminal for Plico"
+
+[features]
+default = ["wgpu"]
+wgpu = ["plico-desktop/wgpu"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+plico.workspace = true
+plico-tree.workspace = true
+plico-desktop = { path = "../../crates/plico-desktop", default-features = false }
+plico-terminal = { path = "../../crates/plico-terminal" }
+usage-rs.workspace = true
+snafu.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true

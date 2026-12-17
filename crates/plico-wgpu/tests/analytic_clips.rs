@@ -326,3 +326,51 @@ fn incremental_repaint_preserves_a_fractionally_cropped_continuous_clip() {
     }
     assert!(partial_frames >= 3);
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn interior_contour_bypasses_and_then_restores_a_rasterized_ancestor() {
+    use plico_renderer::style::CornerRadii;
+    let size = [480, 320];
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let outer = |scene: &mut Scene| {
+        scene.push_box_clip(
+            Affine::IDENTITY,
+            Rect::new(8., 8., 472., 312.),
+            CornerRadii::uniform(24.),
+            1.,
+        );
+        // This sibling overlaps the outer corner, forcing a raster mask.
+        scene.push_clip_layer(Affine::IDENTITY, &kurbo::Circle::new((24., 24.), 20.));
+        fill_rect(scene, Color::WHITE, [0., 0., 60., 60.]);
+        scene.pop_layer();
+    };
+    let inner = |scene: &mut Scene, x: f64| {
+        clip_rect(scene, [4., 4., 475., 315.]);
+        scene.push_box_clip(
+            Affine::IDENTITY,
+            Rect::new(x, 64., x + 240., 256.),
+            CornerRadii::uniform(16.),
+            1.,
+        );
+        fill_rect(scene, Color::WHITE, [0., 0., 480., 320.]);
+        scene.pop_layer();
+        scene.pop_layer();
+    };
+    for x in [64., 97.25, 132.5] {
+        let mut nested = Scene::new();
+        outer(&mut nested);
+        inner(&mut nested, x);
+        fill_rect(&mut nested, Color::WHITE, [400., 260., 480., 320.]);
+        nested.pop_layer();
+        let actual = render_full(&mut renderer, &nested, size);
+        assert_eq!(renderer.batch_stats().analytic_clip_draws, 1);
+        let mut reference = Scene::new();
+        outer(&mut reference);
+        fill_rect(&mut reference, Color::WHITE, [400., 260., 480., 320.]);
+        reference.pop_layer();
+        inner(&mut reference, x);
+        let expected = render_full(&mut renderer, &reference, size);
+        assert_eq!(actual.iter().zip(expected).position(|(a, b)| *a != b), None);
+    }
+}

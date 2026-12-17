@@ -192,6 +192,7 @@ pub struct Modal<'t> {
     dismiss_on_backdrop: bool,
     dismiss_on_escape: bool,
     motion: Motion,
+    tween: Option<(Duration, plico::Easing)>,
     now: Duration,
     backdrop_alpha: Option<u8>,
     alert: bool,
@@ -216,11 +217,23 @@ impl<'t> Modal<'t> {
     }
 
     pub fn motion(mut self, motion: Motion) -> Self {
+        self.tween = None;
         self.motion = motion;
         self
     }
 
-    pub(super) fn backdrop_alpha(mut self, alpha: u8) -> Self {
+    /// Override the entrance and exit curve. Reduced motion still wins.
+    pub fn tween(mut self, duration: Duration, easing: plico::Easing) -> Self {
+        self.motion = if duration.is_zero() {
+            Motion::None
+        } else {
+            Motion::Quick
+        };
+        self.tween = Some((duration, easing));
+        self
+    }
+
+    pub fn backdrop_alpha(mut self, alpha: u8) -> Self {
         self.backdrop_alpha = Some(alpha);
         self
     }
@@ -335,7 +348,7 @@ impl WidgetSpec for Modal<'_> {
                 dismiss_on_escape: self.dismiss_on_escape,
                 backdrop_pressed: false,
                 open: self.open,
-                presence: Presence::new(self.now, self.open, self.motion),
+                presence: Presence::with_tween(self.now, self.open, self.motion, self.tween),
                 glass: (self.open && self.style.material.is_some_and(|glass| glass.enabled))
                     .then(|| Box::new(PanelGlass::new())),
                 backdrop_alpha: self.backdrop_alpha,
@@ -354,7 +367,12 @@ impl WidgetSpec for Modal<'_> {
         let opened = self.open && !widget.open;
         let closed = !self.open && widget.open;
         let was_present = widget.overlay_present();
-        if opened || closed || widget.presence.motion != self.motion {
+        if opened
+            || closed
+            || widget.presence.motion != self.motion
+            || widget.presence.tween != self.tween
+        {
+            widget.presence.tween = self.tween;
             widget.open = self.open;
             widget.backdrop_pressed = false;
             widget.presence.set_open(self.now, self.open, self.motion);
@@ -421,6 +439,7 @@ pub fn modal<'t>(title: impl Into<Cow<'t, str>>, open: bool) -> Modal<'t> {
         dismiss_on_backdrop: true,
         dismiss_on_escape: true,
         motion: Motion::Quick,
+        tween: None,
         now: Duration::ZERO,
         backdrop_alpha: None,
         alert: false,

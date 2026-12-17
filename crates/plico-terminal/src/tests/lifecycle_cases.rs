@@ -160,6 +160,11 @@ fn unmount_shuts_down_and_reaps_the_terminal_process() {
     assert!(!widget.configure_launch(None, Vec::new(), None));
     assert_eq!(widget.child_pid, Some(pid));
 
+    widget.set_keep_alive_on_unmount(true);
+    widget.unmount();
+    assert_eq!(widget.child_pid, Some(pid));
+    assert!(widget.pty_send.is_some());
+    widget.set_keep_alive_on_unmount(false);
     widget.unmount();
 
     assert!(widget.pty_send.is_none());
@@ -839,4 +844,19 @@ fn cursor_blink_catches_up_without_replaying_ticks_or_shifting_phase() {
     clock.advance(std::time::Duration::from_secs(60)).unwrap();
     widget.update_cursor_blink();
     assert!(widget.next_cursor_blink.is_none());
+}
+
+#[test]
+fn reserved_split_chord_never_sends_eof_but_control_d_still_does() {
+    let mut term = TerminalWidget::default();
+    const SPLIT: &[plico::Shortcut] = &[plico::Shortcut::new("d", Modifiers::CONTROL).shift()];
+    term.set_app_shortcuts(SPLIT);
+    let split = letter_key("D", "d", Modifiers::CONTROL | Modifiers::SHIFT);
+    assert!(matches!(
+        term.dispatch_native_event(&split),
+        TerminalInputResult::Ignored
+    ));
+    assert!(term.take_input().is_empty());
+    term.dispatch_native_event(&letter_key("d", "d", Modifiers::CONTROL));
+    assert_eq!(term.take_input(), [4]);
 }

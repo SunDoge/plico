@@ -186,6 +186,9 @@ pub enum PaintCommand {
     },
     /// Draw positioned glyphs.
     GlyphRun {
+        /// Presentation displacement in output coordinates. Rasterize at the
+        /// resting glyph phase, then translate the resulting image.
+        offset: [f64; 2],
         font: FontData,
         font_size: f32,
         hint: bool,
@@ -263,7 +266,8 @@ impl PaintCommand {
                         offset: [motion.x, motion.y],
                     };
                 }
-                Self::MovingParagraph { ref mut offset, .. } => {
+                Self::MovingParagraph { ref mut offset, .. }
+                | Self::GlyphRun { ref mut offset, .. } => {
                     offset[0] += motion.x;
                     offset[1] += motion.y;
                 }
@@ -274,7 +278,7 @@ impl PaintCommand {
     }
 
     fn apply_transform(&mut self, parent: Affine) {
-        if let Self::MovingParagraph { offset, .. } = self {
+        if let Self::MovingParagraph { offset, .. } | Self::GlyphRun { offset, .. } = self {
             let [a, b, c, d, _, _] = parent.as_coeffs();
             let [x, y] = *offset;
             *offset = [a * x + c * y, b * x + d * y];
@@ -1071,6 +1075,7 @@ impl Scene {
         glyphs: Vec<Glyph>,
     ) {
         self.commands.push(PaintCommand::GlyphRun {
+            offset: [0.; 2],
             font: font.clone(),
             font_size,
             hint,

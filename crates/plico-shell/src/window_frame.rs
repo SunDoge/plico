@@ -79,11 +79,7 @@ pub(crate) fn decorate_linux_client_scene(
     let radius = (radius * scale)
         .max(0.)
         .min(content.width().min(content.height()) * 0.5);
-    let contour = plico_renderer::corner_shape::corner_shape(
-        content,
-        CornerRadii::uniform(radius as f32),
-        1.,
-    );
+    let radii = CornerRadii::uniform(radius as f32);
     let application = std::mem::replace(scene, Scene::new());
     if has_shadow {
         scene.commands.push(PaintCommand::BoxShadow {
@@ -94,34 +90,30 @@ pub(crate) fn decorate_linux_client_scene(
             std_dev: 6.5 * scale,
             corner_smoothing: 1.,
             snap_to_pixels: true,
-            cast: None,
+            // The caster stays at the frame origin when the shadow moves.
+            cast: Some((content - kurbo::Vec2::new(0., scale), radius)),
         });
     }
-    scene.commands.push(PaintCommand::PushClip {
-        transform: Affine::IDENTITY,
-        clip: contour.clone(),
-    });
+    scene.push_box_clip(Affine::IDENTITY, content, radii, 1.);
     if base != Color::TRANSPARENT {
-        scene.commands.push(PaintCommand::Fill {
-            fill: peniko::Fill::NonZero,
-            transform: Affine::IDENTITY,
-            brush: base.into(),
-            brush_transform: None,
-            shape: contour.clone(),
-        });
+        scene.draw_box_fill(Affine::IDENTITY, content, radii, 1., base);
     }
     scene.commands.push(PaintCommand::Fragment {
         scene: application,
         transform: Affine::translate((inset, inset)),
     });
     scene.commands.push(PaintCommand::PopLayer);
-    scene.commands.push(PaintCommand::Stroke {
-        style: kurbo::Stroke::new(scale.max(1.)),
-        transform: Affine::IDENTITY,
-        brush: Color::from_rgba8(90, 82, 104, 42).into(),
-        brush_transform: None,
-        shape: contour,
-    });
+    // Expand by half the stroke so the inside ring stays centered on the clip.
+    let width = scale.max(1.);
+    let outset = width * 0.5;
+    scene.draw_inside_border(
+        Affine::IDENTITY,
+        content.inflate(outset, outset),
+        CornerRadii::uniform((radius + outset) as f32),
+        1.,
+        width as f32,
+        Color::from_rgba8(90, 82, 104, 42),
+    );
     Color::TRANSPARENT
 }
 #[cfg(test)]
@@ -209,8 +201,9 @@ mod tests {
             scene.commands.first(),
             Some(PaintCommand::BoxShadow {
                 corner_smoothing: 1.,
+                cast: Some((face, 16.)),
                 ..
-            })
+            }) if *face == Rect::new(14.,13.,86.,65.)
         ));
         assert!(scene.commands.iter().any(|command| matches!(
             command,
@@ -219,7 +212,10 @@ mod tests {
         )));
         assert!(matches!(
             scene.commands.last(),
-            Some(PaintCommand::Stroke { .. })
+            Some(PaintCommand::Fill {
+                fill: peniko::Fill::EvenOdd,
+                ..
+            })
         ));
     }
 

@@ -8,6 +8,7 @@ use crate::{NodeId, PaintCx, Ui};
 
 pub(super) struct Presence {
     channel: ValueChannel,
+    pub(super) tween: Option<(Duration, Easing)>,
     sampled_until: Cell<Duration>,
     pub(super) motion: Motion,
     pub(super) exit_at: Option<Duration>,
@@ -15,7 +16,17 @@ pub(super) struct Presence {
 
 impl Presence {
     pub(super) fn new(now: Duration, open: bool, motion: Motion) -> Self {
+        Self::with_tween(now, open, motion, None)
+    }
+
+    pub(super) fn with_tween(
+        now: Duration,
+        open: bool,
+        motion: Motion,
+        tween: Option<(Duration, Easing)>,
+    ) -> Self {
         let mut presence = Self {
+            tween,
             channel: ValueChannel::new(0., now),
             sampled_until: Cell::new(now),
             motion,
@@ -29,8 +40,8 @@ impl Presence {
 
     pub(super) fn set_open(&mut self, now: Duration, open: bool, motion: Motion) {
         self.motion = motion;
-        self.exit_at = (!open && motion != Motion::None)
-            .then(|| now.saturating_add(Duration::from_millis(u64::from(motion.duration_ms()))));
+        self.exit_at =
+            (!open && motion != Motion::None).then(|| now.saturating_add(self.timing().0));
         // An input can arrive before the projected frame time. Reverse
         // from the last displayed value without shifting the exit deadline.
         self.channel.sample(
@@ -41,11 +52,16 @@ impl Presence {
         );
     }
 
-    fn settings(&self) -> Animation {
-        Animation::tween(
+    fn timing(&self) -> (Duration, Easing) {
+        self.tween.unwrap_or((
             Duration::from_millis(u64::from(self.motion.duration_ms())),
             Easing::EaseOut,
-        )
+        ))
+    }
+
+    fn settings(&self) -> Animation {
+        let (duration, easing) = self.timing();
+        Animation::tween(duration, easing)
     }
 
     pub(super) fn sample(&self, cx: &mut PaintCx<'_>, open: bool) -> f32 {

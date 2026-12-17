@@ -13,6 +13,35 @@ fn ring(rect: [f32; 4], radius: f32) -> Quad {
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn continuous_inside_borders_match_unsplit_pixels() {
+    let mut split = pollster::block_on(Renderer::new()).unwrap();
+    let mut whole = pollster::block_on(Renderer::new()).unwrap();
+    whole.force_no_ring_splitting(true);
+    for (radius, smoothing, width) in [(21., 1., 1.75), (72., 0.5, 8.), (4., 1., 12.)] {
+        let mut scene = Scene::new();
+        scene.draw_inside_border(
+            Affine::IDENTITY,
+            Rect::new(31.25, 27.5, 932.75, 638.75),
+            plico_renderer::style::CornerRadii::uniform(radius),
+            smoothing,
+            width,
+            Color::from_rgba8(64, 160, 255, 220),
+        );
+        let render = |renderer: &mut Renderer| {
+            renderer
+                .render_scene(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.], false)
+                .unwrap()
+        };
+        let expected = render(&mut whole);
+        let actual = render(&mut split);
+        assert_eq!(split.batch_stats().ring_split_quads, 1);
+        assert_eq!(whole.batch_stats().ring_split_quads, 0);
+        assert_eq!(actual.iter().zip(&expected).position(|(a, b)| a != b), None);
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn large_border_only_quads_skip_their_transparent_interior_exactly() {
     let cases = [
         ring([31.25, 27.5, 901.5, 611.25], 0.),

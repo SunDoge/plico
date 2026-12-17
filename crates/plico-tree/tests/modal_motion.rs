@@ -41,7 +41,7 @@ fn tester() -> TreeTester<Demo> {
     )
 }
 
-fn visual(ui: &TreeTester<Demo>) -> Option<(f32, f64)> {
+fn visual(ui: &TreeTester<impl TreeView>) -> Option<(f32, f64)> {
     let scene = ui.scene.flattened();
     let backdrop = scene.commands.iter().find_map(|command| match command {
         PaintCommand::Fill {
@@ -143,5 +143,31 @@ fn reduced_motion_finishes_mount_and_exit_immediately() {
     ui.frame();
     assert!(visual(&ui).is_none());
     assert!(ui.find("Local 1").is_none());
+    assert!(!ui.frame_pending());
+}
+
+#[test]
+fn custom_tween_uses_the_same_deadline_for_paint_and_unmount() {
+    struct Panel(bool);
+    impl TreeView for Panel {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            modal("Custom", self.0)
+                .tween(Duration::from_millis(220), plico::Easing::Linear)
+                .show(ui, |ui| {
+                    text("Body").color(Color::Literal(0xff0000)).show(ui);
+                });
+        }
+    }
+    let mut ui = TreeTester::with_viewport(Panel(true), Size::new(600., 500.));
+    ui.advance(Duration::from_millis(110));
+    assert!((visual(&ui).unwrap().0 - 0.5).abs() < 0.001);
+    ui.advance(Duration::from_millis(110));
+    assert_eq!(visual(&ui).unwrap().0, 1.);
+    ui.source.update(|view| view.0 = false);
+    ui.frame();
+    ui.advance(Duration::from_millis(165));
+    assert!((visual(&ui).unwrap().0 - 0.25).abs() < 0.001);
+    ui.advance(Duration::from_millis(55));
+    assert!(visual(&ui).is_none());
     assert!(!ui.frame_pending());
 }

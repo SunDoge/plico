@@ -1438,3 +1438,42 @@ fn fixed_gaussians_batch_only_independent_painter_prefixes() {
         assert_eq!(stats.backdrop_color_resumes, u64::from(trim), "time {time}");
     }
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn cropped_opacity_keeps_the_glass_sampling_halo() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let pane = shader_scene(
+        &mut TextContext::new(),
+        ShaderEffectId::new(),
+        fixed_liquid_glass(),
+        [301., 201.],
+        1.,
+        0.,
+        &fixed_glass_values(),
+    );
+    let mut draw = |opacity: f32| {
+        let mut scene = Scene::new();
+        fill_rect(&mut scene, peniko::Color::BLACK, [0., 0., 800., 600.]);
+        fill_rect(&mut scene, peniko::Color::WHITE, [0., 0., 200., 600.]);
+        if opacity < 1. {
+            scene.push_opacity_layer(opacity);
+        }
+        scene.append_scene(pane.clone(), Affine::translate((200., 120.)));
+        if opacity < 1. {
+            scene.pop_layer();
+        }
+        let pixels = render_full(&mut renderer, &scene, [800, 600]);
+        (pixels, renderer.batch_stats().backdrop_filter_pixels)
+    };
+    let (full, work) = draw(1.);
+    let (faded, faded_work) = draw(0.5);
+    assert!(work > 0);
+    assert_eq!(faded_work, work);
+    for x in 200..240 {
+        let index = (220 * 800 + x) * 4;
+        for channel in index..index + 3 {
+            assert!(faded[channel].abs_diff(full[channel] / 2) <= 2);
+        }
+    }
+}

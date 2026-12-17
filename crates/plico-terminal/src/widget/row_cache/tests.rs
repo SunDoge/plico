@@ -203,3 +203,38 @@ fn paints_styled_and_selected_trailing_blanks() {
         3,
     );
 }
+
+#[test]
+fn batching_keeps_fractional_cell_positions_and_ansi_boundaries() {
+    let mut widget = TerminalWidget::headless(20, 1);
+    widget.set_font_metrics(8.25, 17.5);
+    widget.feed(b"AA A\x1b[31mAA");
+    snapshot(&mut widget);
+    let scene = paint_rows(
+        &mut widget,
+        &mut TextContext::new(),
+        None,
+        None,
+        &TermColors::default(),
+        1.25,
+    );
+    let runs: Vec<_> = scene
+        .commands
+        .iter()
+        .filter_map(|cmd| match cmd {
+            PaintCommand::GlyphRun {
+                transform,
+                glyphs,
+                brush,
+                ..
+            } => Some((transform, glyphs, brush)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(runs.len(), 2);
+    assert_ne!(runs[0].2, runs[1].2);
+    assert_eq!(runs[0].1.len(), 3);
+    assert_eq!(runs[1].1.len(), 2);
+    let dx = runs[0].1[2].x - runs[0].1[0].x;
+    assert!((f64::from(dx) * runs[0].0.as_coeffs()[0] - 3. * 8.25).abs() < 0.001);
+}

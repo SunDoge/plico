@@ -248,5 +248,88 @@ impl RowContent {
     }
 }
 
+// Shape each cell independently to preserve the terminal grid, then submit
+// contiguous runs together. Never cross decorations, backgrounds or selections.
+// Only translation along the baseline may differ between matching runs.
+pub(super) fn batch_row(scene: &mut Scene, start: usize) {
+    use plico_renderer::PaintCommand::GlyphRun;
+    if scene.commands.len() - start < 2 {
+        return;
+    }
+    let mut runs = scene.commands.split_off(start).into_iter().peekable();
+    let mut glyphs = Vec::new();
+    while let Some(mut cmd) = runs.next() {
+        if let GlyphRun {
+            font,
+            font_size,
+            hint,
+            normalized_coords,
+            embolden,
+            style,
+            brush,
+            brush_alpha,
+            transform,
+            glyph_transform,
+            offset: motion,
+            glyphs: original,
+        } = &mut cmd
+        {
+            let [a, b, c, d, x, y] = transform.as_coeffs();
+            while let Some(GlyphRun {
+                font: next_font,
+                font_size: size,
+                hint: next_hint,
+                normalized_coords: coords,
+                embolden: bold,
+                style: next_style,
+                brush: next_brush,
+                brush_alpha: alpha,
+                transform: next,
+                glyph_transform: local,
+                offset: next_motion,
+                glyphs: more,
+            }) = runs.peek()
+            {
+                let [aa, bb, cc, dd, xx, yy] = next.as_coeffs();
+                if b != 0.
+                    || c != 0.
+                    || a <= 0.
+                    || [a, b, c, d, y] != [aa, bb, cc, dd, yy]
+                    || motion != next_motion
+                    || next_font != font
+                    || size != font_size
+                    || next_hint != hint
+                    || coords != normalized_coords
+                    || bold != embolden
+                    || next_style != style
+                    || next_brush != brush
+                    || alpha != brush_alpha
+                    || local != glyph_transform
+                {
+                    break;
+                }
+                let offset = (xx - x) / a;
+                // Bound the raster width even on very wide or sparse rows.
+                if offset.abs() > 1024. {
+                    break;
+                }
+                if glyphs.is_empty() {
+                    glyphs.extend_from_slice(original);
+                }
+                glyphs.extend(more.iter().map(|glyph| plico_renderer::Glyph {
+                    x: (f64::from(glyph.x) + offset) as f32,
+                    ..*glyph
+                }));
+                runs.next();
+            }
+            if !glyphs.is_empty() {
+                *original = Arc::from(glyphs.as_slice());
+                glyphs.clear();
+            }
+        }
+        scene.commands.push(cmd);
+    }
+}
+
 #[cfg(test)]
 mod tests;

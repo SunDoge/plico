@@ -71,6 +71,11 @@ impl<K: Hash + Eq, V> ByteLru<K, V> {
             self.bytes -= old_bytes;
         }
         self.bytes += bytes;
+        self.trim_to_bytes(limit);
+    }
+
+    /// Evict least recently used entries without changing the insertion budget.
+    pub fn trim_to_bytes(&mut self, limit: usize) {
         while self.bytes > limit {
             let Some((_, (_, old_bytes))) = self.entries.pop_lru() else {
                 break;
@@ -83,6 +88,20 @@ impl<K: Hash + Eq, V> ByteLru<K, V> {
 #[cfg(test)]
 mod tests {
     use super::ByteLru;
+
+    #[test]
+    fn trim_retains_recent_entries_within_budget() {
+        let mut cache = ByteLru::new(4);
+        cache.put(1, 'a', 3, 10);
+        cache.put(2, 'b', 4, 10);
+        assert_eq!(cache.get(&1), Some(&'a'));
+        cache.trim_to_bytes(3);
+        assert_eq!(cache.stats(), (1, 3));
+        assert_eq!(cache.get(&2), None);
+        assert_eq!(cache.get(&1), Some(&'a'));
+        cache.trim_to_bytes(0);
+        assert_eq!(cache.stats(), (0, 0));
+    }
 
     #[test]
     fn caches_preserve_their_replacement_and_oversize_policies() {

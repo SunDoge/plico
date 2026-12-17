@@ -280,6 +280,8 @@ pub struct TerminalWidget {
     #[cfg(unix)]
     child_pid: Option<libc::pid_t>,
     launch: Option<LaunchConfig>,
+    app_shortcuts: &'static [plico::Shortcut],
+    keep_alive: bool,
     launch_started: bool,
     exit_reported: bool,
     pending_input: Vec<u8>,
@@ -309,6 +311,7 @@ pub struct TerminalWidget {
     selection_foreground: Option<TerminalColor>,
     theme_foreground: TerminalColor,
     theme_background: TerminalColor,
+    transparent_background: bool,
     inherit_theme: bool,
     selection_drag_point: Option<(f64, f64)>,
     next_selection_scroll: Option<Instant>,
@@ -360,6 +363,8 @@ impl TerminalWidget {
             #[cfg(unix)]
             child_pid: None,
             launch: None,
+            app_shortcuts: &[],
+            keep_alive: false,
             launch_started: false,
             exit_reported: false,
             pending_input: Vec::new(),
@@ -388,6 +393,7 @@ impl TerminalWidget {
             selection_background: DEFAULT_SELECTION_BACKGROUND,
             selection_foreground: None,
             theme_foreground: color::terminal_named_color(NamedColor::Foreground, true),
+            transparent_background: false,
             theme_background: color::terminal_named_color(NamedColor::Background, false),
             inherit_theme: false,
             selection_drag_point: None,

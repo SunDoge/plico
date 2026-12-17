@@ -469,13 +469,23 @@ impl Renderer {
     /// or schedule more polling; pending work keeps its own resource references.
     /// Like device polling/readback, this may run queued completion callbacks.
     pub fn trim_caches(&mut self) -> Result<()> {
+        self.trim_derived_caches(false)
+    }
+
+    pub(crate) fn trim_derived_caches(&mut self, visible_idle: bool) -> Result<()> {
         self.trim_readback_buffer();
         self.trim_geometry_buffers();
         self.trim_raster_cache();
         self.trim_image_cache();
         self.trim_layer_pool();
         self.trim_effect_cache();
-        self.trim_positioned_glyph_cache();
+        // trim_image_cache already released the GPU glyph atlas.
+        if visible_idle && cfg!(target_os = "linux") {
+            #[cfg(target_os = "linux")]
+            self.glyphs.borrow_mut().trim_visible();
+        } else {
+            self.trim_positioned_glyph_cache();
+        }
         #[cfg(all(
             any(target_os = "linux", target_os = "windows", target_os = "macos"),
             feature = "system-text"

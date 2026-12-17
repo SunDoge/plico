@@ -41,6 +41,7 @@ pub struct HostedWidget<W: RendererWidget + 'static> {
     services_installed: bool,
     // Capture the timer after paint so repeated host polls cannot move it forward.
     animation_deadline: Cell<Option<web_time::Instant>>,
+    rebuild_on_focus: bool,
     observe_layout: Option<LayoutObserver>,
     focused: bool,
 }
@@ -123,6 +124,10 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
 
     fn ime_character_index_for_point(&self, point: plico_renderer::Point) -> Option<usize> {
         self.inner.borrow().ime_character_index_for_point(point)
+    }
+
+    fn rebuild_on_focus(&self) -> bool {
+        self.rebuild_on_focus
     }
 
     fn focus_changed(&mut self, focused: bool) -> DirtyFlags {
@@ -410,6 +415,7 @@ pub struct Hosted<W: RendererWidget + 'static> {
     style: BoxStyle,
     revision: u64,
     request_focus: bool,
+    rebuild_on_focus: bool,
     observe_layout: Option<LayoutObserver>,
 }
 
@@ -431,6 +437,12 @@ impl<W: RendererWidget + 'static> Hosted<W> {
     /// so `plico-tree` invalidates its cached scene fragment.
     pub fn revision(mut self, revision: u64) -> Self {
         self.revision = revision;
+        self
+    }
+
+    /// Re-declare surrounding UI when the hosted control gains or loses focus.
+    pub fn rebuild_on_focus(mut self, enabled: bool) -> Self {
+        self.rebuild_on_focus = enabled;
         self
     }
 
@@ -507,6 +519,7 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
                 semantic_revision: Cell::new(None),
                 services_installed: false,
                 animation_deadline: Cell::new(None),
+                rebuild_on_focus: self.rebuild_on_focus,
                 observe_layout: self.observe_layout,
                 focused: false,
             },
@@ -519,6 +532,7 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
+        widget.rebuild_on_focus = self.rebuild_on_focus;
         widget.observe_layout = self.observe_layout;
         if !Rc::ptr_eq(&widget.inner, &self.inner) {
             {
@@ -572,6 +586,7 @@ pub fn hosted<W: RendererWidget + 'static>(widget: &Rc<RefCell<W>>) -> Hosted<W>
         style: BoxStyle::default(),
         revision: 0,
         request_focus: false,
+        rebuild_on_focus: false,
         observe_layout: None,
     }
 }

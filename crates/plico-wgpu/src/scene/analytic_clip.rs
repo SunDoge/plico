@@ -157,7 +157,7 @@ pub(super) fn clip_bounds(shape: &PaintShape, transform: Affine, index: usize) -
     bounds.is_finite().then_some(bounds)
 }
 
-fn contour(shape: &PaintShape, transform: Affine, index: usize) -> Option<AnalyticClip> {
+pub(super) fn contour(shape: &PaintShape, transform: Affine, index: usize) -> Option<AnalyticClip> {
     let (scale, _) = uniform(transform, index).ok()?;
     let (rect, radii) = if let Some(contour) = shape.continuous_geometry() {
         let radius = f64::from(contour.radius);

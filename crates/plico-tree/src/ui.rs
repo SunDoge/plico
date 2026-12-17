@@ -426,6 +426,9 @@ impl<'t> Ui<'t> {
             .explicit_key()
             .unwrap_or_else(|| self.next_implicit_key());
         let mounted = self.reconcile_spec(key, spec);
+        if !self.tree.hover_groups.is_empty() {
+            self.tree.hover_groups.remove(&mounted.0);
+        }
         if !self.tree.preview_anchors.is_empty() {
             self.tree.preview_anchors.remove(&mounted.0);
         }
@@ -547,6 +550,20 @@ impl<'t> Ui<'t> {
             .as_deref_mut()?
             .as_any_mut()
             .downcast_mut()
+    }
+
+    #[inline]
+    pub fn current_hovered(&self) -> bool {
+        self.is_hovered(self.parent)
+    }
+
+    /// Subscribe the enclosing widget to pointer entry and exit, including
+    /// hits on its children. Use track_hover to include empty container space.
+    pub fn hover_within(&mut self) -> bool {
+        self.tree.hover_groups.insert(self.parent);
+        self.tree
+            .hovered
+            .is_some_and(|hit| self.tree.contains_node(self.parent, hit))
     }
 
     #[inline]

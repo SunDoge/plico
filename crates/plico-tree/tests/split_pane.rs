@@ -15,6 +15,7 @@ struct Demo {
     vertical: bool,
     direction: Direction,
     percent: bool,
+    moving: bool,
 }
 
 impl Default for Demo {
@@ -25,6 +26,7 @@ impl Default for Demo {
             vertical: false,
             direction: Direction::Ltr,
             percent: false,
+            moving: false,
         }
     }
 }
@@ -33,10 +35,17 @@ impl TreeView for Demo {
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().padding(16.).align(Align::Start).show(ui, |ui| {
             let mut split = split_pane(&mut self.value)
+                .moving(self.moving)
                 .width(self.width)
                 .height(180.)
                 .direction(self.direction)
                 .reset(if self.percent { 60. } else { 115. });
+            if self.moving {
+                split = split.gap(0.).limits(SplitLimits {
+                    second_min: 120.,
+                    ..Default::default()
+                });
+            }
             if self.percent {
                 split = split.percent().second().gap(12.).limits(SplitLimits {
                     first_min: 70.,
@@ -264,4 +273,18 @@ fn nested_split_clamps_to_its_parent_pane_and_recovers_the_saved_request() {
     let restored = inner(&ui);
     assert_eq!(restored.id, first.id);
     assert_eq!(restored.numeric_value, Some(238.));
+}
+
+#[test]
+fn collapsing_split_respects_explicit_limits_but_can_pass_the_drag_minimum() {
+    let mut ui = fixture(Demo {
+        moving: true,
+        ..Demo::default()
+    });
+    for width in [210., 30., 3.5, 0., 17.] {
+        ui.source.update(|view| view.value = width);
+        ui.frame();
+        let pane = node(&ui, SemanticRole::Button, "Second");
+        assert_eq!(pane.bounds[0], 16. + width.min(120.));
+    }
 }
