@@ -63,7 +63,7 @@ pub(super) fn ring_scissors(
             return None;
         }
         let inset = if quad.shadow_smoothing > 0. {
-            // contour_border_coverage uses colors as ink and subtracts the
+            // Standalone contours use colors as ink and subtract the
             // inner contour, so even opaque ink leaves an empty center.
             if !matches!(quad.geometry, crate::QuadGeometry::AxisAligned) {
                 return None;

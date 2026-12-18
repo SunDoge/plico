@@ -1,6 +1,35 @@
 use super::ring::{coverage_ring_scissors, ring_scissors};
 use super::*;
 
+// Fuse only adjacent source-over draws. Keep both scene commands intact for
+// damage tracking, cached fragments and partial redraws.
+fn merge_border(instance: &mut Instance, fill: &Quad, rim: &Quad) -> bool {
+    if rim.border_width <= 0.
+        || fill.rect != rim.rect
+        || fill.radii != rim.radii
+        || fill.shadow_smoothing != rim.shadow_smoothing
+        || fill.clip != rim.clip
+        || fill.clip_radii != rim.clip_radii
+        || fill.clip_contour != rim.clip_contour
+        || fill.clip_antialias != rim.clip_antialias
+        || fill.colors[0] != fill.colors[1]
+        || rim.colors[0] != rim.colors[1]
+    {
+        return false;
+    }
+    instance.border = if rim.shadow_smoothing > 0. {
+        rim.colors[0]
+    } else if rim.colors[0][3] == 0. {
+        rim.border_color
+    } else {
+        return false;
+    };
+    instance.config[1] = rim.border_width;
+    // Negative gradient mode denotes a solid border painted over a full fill.
+    instance.clip_params[1] = -1.;
+    true
+}
+
 fn rect(rect: [f32; 4], inset: f32) -> Option<[f32; 4]> {
     let [x, y, width, height] = rect;
     let out = [x + inset, y + inset, x + width - inset, y + height - inset];
@@ -636,7 +665,9 @@ impl Renderer {
         let glyph_atlas_supported = crate::positioned_glyph_atlas::PositionedGlyphAtlas::supported(
             self.layer_texture_limit(),
         );
+        let mut pending_fill = None;
         for (index, item) in items.iter().enumerate().skip(background_count) {
+            let previous_fill = pending_fill.take();
             let (analytic_clip, contour_rect) = draw_clip_contour(item);
             if analytic_clip != [0.; 4] && active_mask.is_some() {
                 return Err(Error::InvalidInput {
@@ -694,6 +725,20 @@ impl Renderer {
                     let erase = matches!(item, crate::Draw::Erase(_));
                     if erase {
                         self.ensure_erase_pipeline();
+                    }
+                    if !erase
+                        && !q.material
+                        && q.shadow_sigma == 0.
+                        && q.shadow_hole.is_none()
+                        && q.geometry == crate::QuadGeometry::AxisAligned
+                    {
+                        if q.border_width == 0. {
+                            pending_fill = Some(*q);
+                        } else if let Some(fill) = previous_fill
+                            && merge_border(&mut instances[first - 1], fill, q)
+                        {
+                            continue;
+                        }
                     }
                     let mut border = q.border_color;
                     let mut cast_radius = None;

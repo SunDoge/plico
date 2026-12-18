@@ -224,37 +224,46 @@ fn circular_arc_coverage(p: vec2f, radius: f32, half_width: f32, directions: vec
     let angular = clamp(edges.x + edges.y - select(1., 0., long), 0., 1.);
     return min(angular, clamp(0.5 + half_width - radial_distance, 0., 1.));
 }
-fn contour_border_coverage(p: vec2f, size: vec2f, radius: f32, smoothing: f32, width: f32) -> f32 {
+// A merged box must preserve the two source-over operations even where
+// both edges are antialiased or the clip has fractional coverage.
+fn border_over_fill(fill: vec4f, rim: vec4f, outer: f32, edge: f32, clip: f32) -> vec4f {
+    let stroke = rim.a * edge * clip;
+    let base = fill.a * outer * clip * (1. - stroke);
+    return vec4f(fill.rgb * base + rim.rgb * stroke, base + stroke);
+}
+
+fn contour_pixel(
+    p: vec2f,
+    size: vec2f,
+    radius: f32,
+    smoothing: f32,
+    width: f32,
+    fill: vec4f,
+    rim: vec4f,
+    merged: bool,
+    clip: f32,
+) -> vec4f {
     let outer = shadow_contour_coverage(p, size, radius, smoothing);
     let inner_size = size - vec2f(2. * width);
-    if width <= 0. || any(inner_size <= vec2f(0.)) {
-        return outer;
+    var edge = outer;
+    if width > 0. && all(inner_size > vec2f(0.)) {
+        let inner = shadow_contour_coverage(p - vec2f(width), inner_size, max(radius - width, 0.), smoothing);
+        edge = max(outer - inner, 0.);
     }
-    let inner = shadow_contour_coverage(p - vec2f(width), inner_size, max(radius - width, 0.), smoothing);
-    return max(outer - inner, 0.);
+    if merged {
+        return border_over_fill(fill, rim, outer, edge, clip);
+    }
+    let alpha = fill.a * edge * clip;
+    return vec4f(fill.rgb * alpha, alpha);
 }
+
 fn shadow_inset_field(p: vec2f, size: vec2f, radius: f32, smoothing: f32) -> f32 {
+    let half_size = size * 0.5;
     let extent = 1.528665 * radius;
-    let half = size * 0.5;
-    if smoothing != 1. || extent > min(half.x, half.y) {
-        return shadow_contour_field(p - half, size, radius, smoothing);
+    if smoothing == 1. && extent <= min(half_size.x, half_size.y) {
+        return continuous_field(p - half_size, half_size, extent);
     }
-    // Fully continuous corners with enough space need neither the arc
-    // field nor the blend that shrinks a continuous corner into a capsule.
-    let u = half - abs(p - half);
-    let edge = -min(u.x, u.y);
-    if u.x >= extent || u.y >= extent {
-        return edge;
-    }
-    let a = max(vec2f(1.) - u / extent, vec2f(0.));
-    let len = length(a);
-    let high = max(a.x, a.y);
-    var rho = 0.;
-    if high > 0. {
-        rho = min(min(a.x, a.y) / high, 1.);
-    }
-    let curve = shadow_corner_curve(len, rho);
-    return max(edge, extent * (curve - 1.));
+    return shadow_contour_field(p - half_size, size, radius, smoothing);
 }
 
 // For an unclamped fully continuous corner the contour is scale invariant.
@@ -690,14 +699,19 @@ fn fs_main(input: Vertex) -> @location(0) vec4f {
     }
     if input.config.z >= 5. {
         if input.config.y > 0. && input.gradient.y == 0. {
-            let alpha = input.color.a * contour_border_coverage(
+            let size = input.gradient.zw;
+            let radius = clamp(input.config.x, 0., min(size.x, size.y) * 0.5);
+            return contour_pixel(
                     input.local,
-                    input.gradient.zw,
-                    input.config.x,
+                    size,
+                    radius,
                     input.config.w,
                     input.config.y,
-                ) * clip_alpha;
-            return vec4f(input.color.rgb * alpha, alpha);
+                    input.color,
+                    input.border,
+                    input.clip_params.y < 0.,
+                    clip_alpha,
+                );
         }
         let alpha = input.color.a * shadow_coverage(
                 input.local - vec2f(input.gradient.x),
@@ -771,6 +785,9 @@ fn fs_main(input: Vertex) -> @location(0) vec4f {
     var inner = 0.;
     if all(inner_size > vec2f(0)) {
         inner = coverage(input.local - vec2f(width), inner_size, max(input.radii - vec4f(width), vec4f(0.)));
+    }
+    if input.clip_params.y < 0. {
+        return border_over_fill(fill, input.border, outer, max(outer - inner, 0.), clip_alpha);
     }
     let alpha = fill.a * inner;
     let border_alpha = input.border.a * max(outer - inner, 0.);

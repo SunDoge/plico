@@ -185,3 +185,71 @@ fn raster_rings_skip_only_proven_transparent_pixels() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn adjacent_box_fill_and_border_preserve_source_over() {
+    use plico_renderer::style::CornerRadii;
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let size = [240, 132];
+    let background = [0.12, 0.25, 0.34, 0.7];
+    for general in [true, false] {
+        renderer.force_general_pipelines(general);
+        for smoothing in [0., 0.5, 1.] {
+            let mut scene = Scene::new();
+            let bounds = Rect::new(8., 6., 232., 126.);
+            let radii = CornerRadii::uniform(22.);
+            scene.draw_box_fill(
+                Affine::IDENTITY,
+                bounds,
+                radii,
+                smoothing,
+                Color::from_rgba8(215, 70, 30, 152),
+            );
+            scene.draw_inside_border(
+                Affine::IDENTITY,
+                bounds,
+                radii,
+                smoothing,
+                2.,
+                Color::from_rgba8(25, 95, 210, 187),
+            );
+            let prepared = renderer.prepare_scene(&scene, size).unwrap();
+            let draws = prepared.draws();
+            let [Draw::Quad(fill), Draw::Quad(rim)] = draws.as_slice() else {
+                panic!("expected two analytical commands");
+            };
+            let actual = renderer.render_items(&draws, size, background, 0.).unwrap();
+            assert_eq!(renderer.batch_stats().instances, 1);
+            // Break adjacency without changing any pixels.
+            let spacer = Quad::new([1., 1., 1., 1.], [0.; 4]);
+            let separate = [Draw::Quad(fill), Draw::Quad(&spacer), Draw::Quad(rim)];
+            let expected = renderer
+                .render_items(&separate, size, background, 0.)
+                .unwrap();
+            assert!(renderer.batch_stats().instances >= 3);
+            let error = actual
+                .iter()
+                .zip(expected)
+                .map(|(a, b)| a.abs_diff(b))
+                .max()
+                .unwrap();
+            assert!(
+                error <= 2,
+                "general={general} smoothing={smoothing} error={error}"
+            );
+            let mut clipped = **rim;
+            clipped.clip = Some([0., 0., 100., 100.]);
+            renderer
+                .render_items(
+                    &[Draw::Quad(fill), Draw::Quad(&clipped)],
+                    size,
+                    background,
+                    0.,
+                )
+                .unwrap();
+            assert!(renderer.batch_stats().instances >= 2);
+        }
+    }
+}

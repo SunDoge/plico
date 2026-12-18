@@ -684,6 +684,9 @@ struct FillVertex {
     if all(inner_size>vec2f(0)) {
         inner=coverage(input.local-vec2f(width),inner_size,max(input.radii-vec4f(width),vec4f(0.)));
     }
+    if input.clip_params.y<0. {
+        return border_over_fill(fill,input.border,outer,max(outer-inner,0.),clip_alpha);
+    }
     let alpha=fill.a*inner;
     let border_alpha=input.border.a*max(outer-inner,0.);
     return vec4f(fill.rgb*alpha+input.border.rgb*border_alpha,alpha+border_alpha)*clip_alpha;
@@ -764,10 +767,8 @@ struct ShadowVertex {
     if clip_alpha<=0. { discard; }
     let size=input.gradient.zw;
     let radius=clamp(input.config.x,0.,min(size.x,size.y)*0.5);
-    let alpha=input.color.a*contour_border_coverage(
-        input.local-vec2f(input.gradient.x),size,radius,input.config.w,input.config.y,
-    )*clip_alpha;
-    return vec4f(input.color.rgb*alpha,alpha);
+    return contour_pixel(input.local-vec2f(input.gradient.x),size,radius,input.config.w,input.config.y,
+        input.color,input.caster,input.clip_params.y<0.,clip_alpha);
 }
 "#;
 
