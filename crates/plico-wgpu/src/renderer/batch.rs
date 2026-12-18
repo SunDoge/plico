@@ -91,7 +91,11 @@ fn quad_visible(quad: &Quad, mask: Option<[f32; 4]>) -> Option<[f32; 4]> {
 /// The rectangle whose covered pixel samples are certainly opaque. One pixel
 /// of slack excludes the quad's antialiased edge and any fractional clip edge.
 fn opaque_core(quad: &Quad, masked: bool) -> Option<[f32; 4]> {
-    if masked
+    // As in Rune, reserve occlusion planning for substantial covers. Test
+    // the cheap upper bound before computing the inset and clipped core.
+    const MIN_COVER_AREA: f32 = 64. * 64.;
+    if quad.rect[2] * quad.rect[3] < MIN_COVER_AREA
+        || masked
         || !matches!(quad.geometry, crate::QuadGeometry::AxisAligned)
         || quad.material
         || quad.shadow_hole.is_some()
@@ -1326,6 +1330,18 @@ fn shadow_core_preserves_corner_reach_on_the_long_axis() {
 #[cfg(test)]
 mod occlusion_tests {
     use super::*;
+
+    #[test]
+    fn small_tiles_skip_planning_but_can_still_be_hidden_by_a_panel() {
+        let tile = Quad::new([8., 8., 24., 24.], [1.; 4]);
+        let panel = Quad::new([0., 0., 96., 96.], [1.; 4]);
+        let mut draws = vec![crate::Draw::Quad(&tile); 128];
+        let mut plan = Vec::new();
+        assert_eq!(plan_occlusion(DrawSource::Borrowed(&draws), &mut plan), 0);
+        assert_eq!(plan.capacity(), 0);
+        draws.push(crate::Draw::Quad(&panel));
+        assert_eq!(plan_occlusion(DrawSource::Borrowed(&draws), &mut plan), 128);
+    }
 
     #[test]
     fn later_opaque_rectangles_cull_only_fully_hidden_draws() {

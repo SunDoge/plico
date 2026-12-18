@@ -243,13 +243,24 @@ fn contour_pixel(
     merged: bool,
     clip: f32,
 ) -> vec4f {
-    let outer = shadow_contour_coverage(p, size, radius, smoothing);
+    // Outside both corner footprints a uniform inset just shifts the
+    // straight edge. Subpixel holes still need exact area coverage.
+    let inset = min(p, size - p);
+    let reach = max(1.528665 * radius + 0.25, width + 0.5);
     let inner_size = size - vec2f(2. * width);
-    var edge = outer;
-    if width > 0. && all(inner_size > vec2f(0.)) {
-        let inner = shadow_contour_coverage(p - vec2f(width), inner_size, max(radius - width, 0.), smoothing);
-        edge = max(outer - inner, 0.);
+    var outer: f32;
+    var inner = 0.;
+    if max(inset.x, inset.y) >= reach && min(inner_size.x, inner_size.y) >= 1. {
+        let d = min(inset.x, inset.y) + 0.5;
+        outer = clamp(d, 0., 1.);
+        inner = select(0., clamp(d - width, 0., 1.), width > 0.);
+    } else {
+        outer = shadow_contour_coverage(p, size, radius, smoothing);
+        if width > 0. && all(inner_size > vec2f(0.)) {
+            inner = shadow_contour_coverage(p - vec2f(width), inner_size, max(radius - width, 0.), smoothing);
+        }
     }
+    let edge = max(outer - inner, 0.);
     if merged {
         return border_over_fill(fill, rim, outer, edge, clip);
     }
