@@ -68,9 +68,11 @@ impl PreparedScene {
     /// Keep one visit per occurrence. Effect targets and resource budgets
     /// count repeated use of the same effect separately.
     pub(crate) fn visit_effect_sources(&self, visit: &mut impl FnMut(&ShaderEffect)) {
-        // A directly replayed fill run cannot contain an effect.
         if !self.has_effects {
             return;
+        }
+        for run in &self.replay_runs {
+            run.scene.visit_effect_sources(visit);
         }
         for (effect, _) in &self.payloads.effects {
             visit(effect);

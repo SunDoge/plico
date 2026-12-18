@@ -4,38 +4,47 @@ use super::{Affine, Arc, CommandBuffer, PaintCommand, Scene, ink::BLOCK};
 use kurbo::{Shape, Vec2};
 use std::sync::Weak;
 
+// Amortize the per-run preparation and lookup over more than a few draws.
+const MIN_PROJECTED_COMMANDS: usize = 16;
+
 /// An expanded command stream with an optional immutable prefix borrowed from
 /// an earlier frame. The suffix remains contiguous for clip and layer replay.
 #[derive(Clone, Default)]
 pub struct PreparedCommands {
     leading: Option<(CommandBuffer, usize)>,
     tail: CommandBuffer,
-    span: Option<Arc<ProjectedSpan>>,
+    spans: Arc<[Arc<ProjectedSpan>]>,
 }
 
-// Retain one location in our own tail, never the previous frame. This
-// bounds metadata even for deep trees with many overlapping candidates.
+// Disjoint ranges in our own tail. Never retain an older frame.
 struct ProjectedSpan {
-    independent: bool,
+    replayable: bool,
+    needs_damage_scan: bool,
     source: Scene,
     transform: Affine,
     range: std::ops::Range<usize>,
 }
 
-// Only replay independent local operations. Layers, shaders, external
-// surfaces and nested runs need additional parent bookkeeping.
-fn independent(commands: &[PaintCommand]) -> bool {
+// A backdrop can share prepared geometry, but must still participate in damage.
+fn replayable(commands: &[PaintCommand]) -> bool {
     commands.iter().all(|command| {
+        if let PaintCommand::PushLayer { blend, filter, .. } = command {
+            return filter.is_none() && *blend == peniko::BlendMode::default();
+        }
         matches!(
             command,
             PaintCommand::PushClip { .. }
+                | PaintCommand::Shader { .. }
                 | PaintCommand::PopLayer
+                | PaintCommand::Svg { .. }
+                | PaintCommand::FilteredPicture { .. }
+                | PaintCommand::GlyphRun { .. }
                 | PaintCommand::Paragraph { .. }
                 | PaintCommand::MovingParagraph { .. }
                 | PaintCommand::BoxShadow { .. }
                 | PaintCommand::InsetBoxShadow { .. }
                 | PaintCommand::Fill {
-                    brush: peniko::Brush::Solid(_),
+                    brush: peniko::Brush::Solid(_) | peniko::Brush::Image(_),
                     ..
                 }
                 | PaintCommand::Stroke {
@@ -73,7 +82,7 @@ impl From<&Scene> for PreparedCommands {
         Self {
             leading: None,
             tail: scene.commands.clone(),
-            span: None,
+            spans: Default::default(),
         }
     }
 }
@@ -121,7 +130,7 @@ impl PreparedCommands {
                 debug_assert_eq!(projection.skip, 0);
                 return Self {
                     leading,
-                    span: projection.span,
+                    spans: projection.spans.into(),
                     tail: tail.into(),
                 };
             }
@@ -133,24 +142,54 @@ impl PreparedCommands {
             debug_assert_eq!(skip, 0);
             return Self {
                 leading,
-                span: None,
+                spans: Default::default(),
                 tail: tail.into(),
             };
         }
         Self::from(&scene.flattened())
     }
 
-    /// The balanced, placement-identical command range copied from the
-    /// previous projection. Indices refer to this stream, including its prefix.
+    /// Disjoint balanced ranges with identical source, placement and command offsets.
     #[doc(hidden)]
-    pub fn shared_projection(&self, previous: &Self) -> Option<std::ops::Range<usize>> {
-        let span = self.span.as_ref()?;
+    pub fn shared_projections<'a>(
+        &'a self,
+        previous: &'a Self,
+    ) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
+        self.matching_spans(previous, false)
+    }
+
+    pub(crate) fn shared_damage_projections<'a>(
+        &'a self,
+        previous: &'a Self,
+    ) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
+        self.matching_spans(previous, true)
+    }
+
+    fn matching_spans<'a>(
+        &'a self,
+        previous: &'a Self,
+        for_damage: bool,
+    ) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
         let prefix = self.leading_slice().len();
-        (span.independent
-            && Arc::ptr_eq(span, previous.span.as_ref()?)
-            && prefix == previous.leading_slice().len()
-            && !span.range.is_empty())
-        .then(|| prefix + span.range.start..prefix + span.range.end)
+        let mut prior = previous.spans.iter().peekable();
+        self.spans.iter().filter_map(move |span| {
+            if !span.replayable
+                || (for_damage && span.needs_damage_scan)
+                || prefix != previous.leading_slice().len()
+            {
+                return None;
+            }
+            while prior
+                .peek()
+                .is_some_and(|old| old.range.start < span.range.start)
+            {
+                prior.next();
+            }
+            prior
+                .peek()
+                .filter(|old| Arc::ptr_eq(old, span))
+                .map(|_| prefix + span.range.start..prefix + span.range.end)
+        })
     }
 
     fn first_buffer(&self) -> (&CommandBuffer, usize) {
@@ -264,7 +303,8 @@ struct ReplayProjection<'a> {
     skip: usize,
     clips: Vec<Option<kurbo::Rect>>,
     last: Option<&'a PreparedCommands>,
-    span: Option<Arc<ProjectedSpan>>,
+    spans: Vec<Arc<ProjectedSpan>>,
+    projecting: bool,
     output: Option<&'a mut Vec<PaintCommand>>,
 }
 
@@ -289,7 +329,8 @@ impl<'a> ReplayProjection<'a> {
         Self {
             skip,
             last: None,
-            span: None,
+            projecting: false,
+            spans: Default::default(),
             clips: Vec::new(),
             output,
         }
@@ -379,13 +420,16 @@ impl<'a> ReplayProjection<'a> {
                 if !retain {
                     // A balanced subtree outside any clip or layer has no
                     // inherited projection state beyond placement and motion.
-                    // Reuse its flattened commands, never its GPU resources.
+                    // Keep sibling spans disjoint. A replayable range can also
+                    // share prepared draws, but never frame-local GPU bindings.
                     if self.skip == 0
                         && motion == Vec2::ZERO
                         && self.clips.is_empty()
-                        && self.span.is_none()
-                        && expanded.commands >= 128
-                        && !expanded.local_draws
+                        && !self.projecting
+                        && expanded.commands >= MIN_PROJECTED_COMMANDS
+                        && (!expanded.local_draws
+                            || expanded.has_image_fill
+                            || expanded.has_fragments)
                         && expanded.scope_depth == 0
                         && expanded.scope_floor == 0
                         && previous_child.is_some_and(|old| child.shares_commands_with(old))
@@ -395,25 +439,32 @@ impl<'a> ReplayProjection<'a> {
                         };
                         let start = out.len();
                         if let Some(old) = self.last
-                            && let Some(span) = &old.span
+                            && let Ok(slot) = old
+                                .spans
+                                .binary_search_by_key(&start, |span| span.range.start)
+                            && let span = &old.spans[slot]
                             && span.transform == effective
                             && child.shares_commands_with(&span.source)
                         {
                             out.extend_from_slice(&old.tail[span.range.clone()]);
-                            if start == span.range.start {
-                                self.span = Some(span.clone());
-                                continue;
-                            }
-                        } else {
-                            self.visit(child, previous_child, effective, motion);
+                            self.spans.push(span.clone());
+                            continue;
                         }
-                        let end = self.output.as_ref().unwrap().len();
-                        self.span = Some(Arc::new(ProjectedSpan {
-                            independent: independent(&self.output.as_ref().unwrap()[start..end]),
-                            source: child.clone(),
-                            transform: effective,
-                            range: start..end,
-                        }));
+                        self.projecting = true;
+                        self.visit(child, previous_child, effective, motion);
+                        self.projecting = false;
+                        let out = self.output.as_ref().unwrap();
+                        if start < out.len() {
+                            self.spans.push(Arc::new(ProjectedSpan {
+                                replayable: replayable(&out[start..]),
+                                needs_damage_scan: out[start..]
+                                    .iter()
+                                    .any(|c| matches!(c, PaintCommand::Shader { .. })),
+                                source: child.clone(),
+                                transform: effective,
+                                range: start..out.len(),
+                            }));
+                        }
                         continue;
                     }
                     let visit_child = self.output.is_some()
@@ -422,7 +473,7 @@ impl<'a> ReplayProjection<'a> {
                         || expanded.has_clip
                         || expanded.scope_depth != 0
                         || !expanded.local_draws
-                        || previous_child.is_some() && expanded.commands >= 128;
+                        || previous_child.is_some() && expanded.commands >= MIN_PROJECTED_COMMANDS;
                     if visit_child && self.visit(child, previous_child, effective, motion) {
                         return true;
                     }
@@ -554,6 +605,54 @@ mod tests {
     use peniko::{Color, Fill};
 
     #[test]
+    fn nested_ranges_survive_a_sibling_edit_but_not_a_parent_move() {
+        let panel = |color| {
+            let mut scene = Scene::new();
+            for _ in 0..MIN_PROJECTED_COMMANDS {
+                scene.draw_box_shadow(Affine::IDENTITY, Rect::new(2., 2., 8., 8.), color, 1., 2.);
+            }
+            scene
+        };
+        let first = panel(Color::BLACK);
+        let last = panel(Color::WHITE);
+        let frame = |x| {
+            let mut group = Scene::new();
+            for child in [
+                first.clone(),
+                panel(Color::from_rgb8(x, 0, 0)),
+                last.clone(),
+            ] {
+                group.append_cached_scene(child, Affine::IDENTITY);
+            }
+            let mut root = Scene::new();
+            root.append_cached_scene(group, Affine::scale(if x == 3 { 2. } else { 1.5 }));
+            root
+        };
+        let mut root = frame(0);
+        let mut previous = PreparedCommands::expand_for_replay(&root, None, true);
+        for i in 1..=3 {
+            let next = frame(i);
+            let current = PreparedCommands::expand_for_replay(
+                &next,
+                Some((&root, &previous, 128..=128)),
+                true,
+            );
+            let n = MIN_PROJECTED_COMMANDS;
+            let ranges = current
+                .shared_damage_projections(&previous)
+                .collect::<Vec<_>>();
+            if i == 2 {
+                assert_eq!(ranges, [0..n, 2 * n..3 * n]);
+            } else {
+                assert!(ranges.is_empty());
+            }
+            assert!(current.same_commands(&PreparedCommands::from(&next.flattened())));
+            root = next;
+            previous = current;
+        }
+    }
+
+    #[test]
     fn clip_rejection_matches_four_corners_even_with_reflection_or_rotation() {
         let ink = Rect::new(1., 2., 4., 5.);
         for transform in [
@@ -621,19 +720,19 @@ mod tests {
             );
             assert_eq!(
                 previous
-                    .span
-                    .as_ref()
-                    .zip(projected.span.as_ref())
+                    .spans
+                    .first()
+                    .zip(projected.spans.first())
                     .is_some_and(|(a, b)| Arc::ptr_eq(a, b)),
                 reused
             );
             let start = usize::from(prefix);
             assert_eq!(
-                projected.shared_projection(&previous),
+                projected.shared_damage_projections(&previous).next(),
                 reused.then_some(start..start + 128)
             );
             assert_eq!(
-                projected.span.is_some(),
+                !projected.spans.is_empty(),
                 cached,
                 "{x} prefix={prefix} clipped={clipped}"
             );
@@ -650,7 +749,7 @@ mod tests {
         let changed =
             PreparedCommands::expand_for_replay(&next, Some((&source, &previous, 128..=128)), true);
         assert!(changed.same_commands(&PreparedCommands::expand_for_replay(&next, None, true)));
-        assert!(changed.span.is_none());
+        assert!(changed.spans.is_empty());
     }
 
     #[test]

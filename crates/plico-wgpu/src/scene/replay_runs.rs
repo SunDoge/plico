@@ -58,24 +58,25 @@ pub(super) struct Projection<'a> {
 
 // The projection identity proves that both the commands and their physical
 // placement match. A regular fragment run cannot stand in for a flat range.
-pub(super) fn projection<'a>(
+pub(super) fn projections<'a>(
     previous: &'a PreparedScene,
     current: &'a super::PreparedCommands,
-) -> Option<Projection<'a>> {
-    let range = current.shared_projection(&previous.flattened)?;
-    let commands = &current.contiguous_tail_from(range.start)[..range.len()];
-    if commands.len() < 128 || matches!(commands.first(), Some(PaintCommand::Fragment { .. })) {
-        return None;
-    }
-    let cached = previous
-        .replay_runs
-        .iter()
-        .find(|run| run.source_command == range.start);
-    Some(Projection {
-        start: range.start,
-        commands,
-        cached,
-    })
+) -> impl Iterator<Item = Projection<'a>> + 'a {
+    current
+        .shared_projections(&previous.flattened)
+        .map(move |range| {
+            let commands = &current.contiguous_tail_from(range.start)[..range.len()];
+            let cached = previous
+                .replay_runs
+                .binary_search_by_key(&range.start, |r| r.source_command)
+                .ok()
+                .map(|i| &previous.replay_runs[i]);
+            Projection {
+                start: range.start,
+                commands,
+                cached,
+            }
+        })
 }
 
 impl Projection<'_> {

@@ -636,19 +636,20 @@ impl SceneDamageTracker {
         let mut previous_prepared_layer = false;
         // Projection identity includes placement and the command range. Only
         // balanced, independent root spans can share bounds and clip contexts.
-        let shared = self
+        let mut shared = self
             .previous
             .as_ref()
-            .filter(|_| shifted.is_none() && !self.regions.is_full())
-            .and_then(|old| commands.shared_projection(old))
-            .unwrap_or_default();
+            .filter(|_| shifted.is_none() && clip_edit.is_none() && !self.regions.is_full())
+            .into_iter()
+            .flat_map(|old| commands.shared_damage_projections(old))
+            .peekable();
         let mut changes = 0;
         let mut pending = commands.iter_from(unchanged_fills).enumerate();
         while let Some((offset, command)) = pending.next() {
             let index = offset + unchanged_fills;
             // The strip proof must still see every clip. Skip a whole range
             // only at its root, never while a nested clip is on the stack.
-            if index == shared.start && !shared.is_empty() && clip_edit.is_none() {
+            if let Some(shared) = shared.next_if(|range| range.start == index) {
                 if shared.len() > 1 {
                     pending.nth(shared.len() - 2);
                 }
@@ -865,6 +866,7 @@ impl SceneDamageTracker {
                 self.contexts.push(context);
             }
         }
+        drop(shared);
         if shifted.is_none() {
             for removed in &self.bounds[commands.len()..] {
                 self.regions.add(*removed);
@@ -1322,7 +1324,10 @@ mod tracker_tests {
                 true,
             );
             if x != 50. {
-                assert_eq!(current.shared_projection(&previous), Some(0..130));
+                assert_eq!(
+                    current.shared_damage_projections(&previous).next(),
+                    Some(0..130)
+                );
             }
             let damage = tracker.update_with_fill_prefix(
                 &current,

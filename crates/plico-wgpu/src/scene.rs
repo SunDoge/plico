@@ -13,6 +13,8 @@ pub(crate) mod image_history;
 pub use image_history::RetainedImages;
 mod flat_opacity;
 pub(crate) mod fragments;
+#[cfg(all(test, feature = "system-text"))]
+mod nested_replay_tests;
 pub(crate) mod path_gradient;
 mod prepared_cache;
 mod replay_runs;
@@ -103,11 +105,12 @@ impl<'a> DrawSource<'a> {
         prepared
             .into_iter()
             .flat_map(|scene| {
-                scene
-                    .layer_indices
-                    .iter()
-                    .copied()
-                    .zip(&scene.payloads.layers)
+                scene.layer_indices.iter().copied().map(move |i| {
+                    let Draw::Layer(layer) = scene.draw_at(i) else {
+                        unreachable!("layer index must name a layer")
+                    };
+                    (i, layer)
+                })
             })
             .chain(
                 borrowed
@@ -164,6 +167,7 @@ pub struct PreparedScene {
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     paragraph_generation: Option<u64>,
 }
+#[derive(Clone, Copy)]
 struct BackdropRead {
     command: usize,
     id: plico_renderer::ShaderEffectId,
@@ -458,9 +462,8 @@ impl PreparedScene {
         self.reusable_raster
     }
     pub(crate) fn is_atlas_leaf(&self) -> bool {
-        // Directly replayed fragments contain only fills and balanced clips.
-        self.payloads.layers.is_empty()
-            && self.payloads.effects.is_empty()
+        self.layer_indices.is_empty()
+            && !self.has_effects
             && self.payloads.external_images.is_empty()
     }
     /// Cache the clipped submitted ink when a parent first needs bounds.
@@ -1340,19 +1343,22 @@ impl Renderer {
             }
         }
         let reused_root_fills = root_fills;
-        let mut previous_runs = replay_runs::ReplayRunLookup::new(previous.as_deref());
+        let mut previous_runs =
+            replay_runs::ReplayRunLookup::new(compatible_previous.map(|scene| scene.as_ref()));
         let mut replay_runs = Vec::new();
         let mut gpu_path_gradients = Vec::new();
         let mut inserted = 0;
         let mut ink = vec![None; scene.len() - reused_root_fills];
         let mut shared = compatible_previous
             .filter(|_| self.scene_prepare_depth == 1)
-            .and_then(|old| replay_runs::projection(old, scene));
+            .into_iter()
+            .flat_map(|old| replay_runs::projections(old, scene))
+            .peekable();
         let mut commands = scene.iter_from(reused_root_fills).enumerate();
         while let Some((offset, command)) = commands.nth(std::mem::take(&mut skip_children)) {
             let index = offset + reused_root_fills;
             if clips.len() == 1
-                && let Some(span) = shared.take_if(|span| span.start == index)
+                && let Some(span) = shared.next_if(|span| span.start == index)
             {
                 let count = span.commands.len();
                 let prepared = span.prepare(self, size, root_clip)?;
@@ -1362,6 +1368,21 @@ impl Renderer {
                     *slot = prepared.ink_at(i);
                 }
                 let start = reused_root_fills + draws.len() + inserted;
+                // Lift the fragment's local command and draw indices back into
+                // root painter order. Read dependencies still track earlier changes.
+                backdrop_shaders.extend(prepared.backdrop_shaders.iter().map(|read| {
+                    BackdropRead {
+                        command: index + read.command,
+                        ..*read
+                    }
+                }));
+                backdrop_groups.extend(
+                    prepared
+                        .backdrop_groups
+                        .iter()
+                        .map(|&(i, input, output)| (index + i, input, output)),
+                );
+                layer_indices.extend(prepared.layer_indices.iter().map(|i| start + *i));
                 inserted += prepared.draw_count();
                 has_child_image_sources |= prepared.has_image_sources;
                 replay_runs.push(ReplayRun {
@@ -2157,8 +2178,8 @@ impl Renderer {
                             // by the kernel radius. Preserve off-clip source
                             // pixels within that reach and dispatch no work for
                             // the second, empty halo around an expanded clip.
-                            if child.payloads.layers.is_empty()
-                                && child.payloads.effects.is_empty()
+                            if child.layer_indices.is_empty()
+                                && !child.has_effects
                                 && child.payloads.external_images.is_empty()
                             {
                                 // Include pixel rounding and device coverage at
@@ -2918,6 +2939,7 @@ impl Renderer {
                 root_fills += 1;
             }
         }
+        drop(shared);
         drop(commands);
         if clips.len() != 1 || analytic_clips.len() != 1 {
             return Err(unsupported(scene.len(), "unclosed clip scopes"));
@@ -2953,8 +2975,14 @@ impl Renderer {
                     .iter()
                     .filter_map(|layer| layer.scene.backdrop_bounds()),
             )
+            .chain(
+                replay_runs
+                    .iter()
+                    .filter_map(|run| run.scene.backdrop_bounds()),
+            )
             .reduce(|a, b| a.union(b));
-        let has_effects = !payloads.effects.is_empty()
+        let has_effects = replay_runs.iter().any(|r| r.scene.has_effects)
+            || !payloads.effects.is_empty()
             || payloads.layers.iter().any(|layer| layer.scene.has_effects);
         // Standalone shaders only see their retained uniforms, including
         // time. Only backdrop reads and external surfaces can change without
@@ -3233,6 +3261,8 @@ impl Renderer {
             && format == wgpu::TextureFormat::Rgba8Unorm
             && texture.mip_level_count() == 1
             && [texture.width(), texture.height()] == size;
+        // Large, fully partitioned view targets can also retain per-fragment
+        // damage trackers. Mixed/window scenes share runs during preparation.
         let previous = self.baseline.take();
         if damage
             && !cfg!(feature = "recording")
