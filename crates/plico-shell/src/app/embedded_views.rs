@@ -8,6 +8,7 @@ use plico_renderer::{
 #[cfg(any(
     test,
     target_os = "macos",
+    all(target_os = "linux", feature = "linux-webview"),
     all(feature = "wgpu", target_os = "windows")
 ))]
 use kurbo::Shape;
@@ -29,6 +30,7 @@ use plico_renderer::{PaintShape, corner_shape::corner_shape, style::CornerRadii}
 #[cfg(any(
     test,
     target_os = "macos",
+    all(target_os = "linux", feature = "linux-webview"),
     all(feature = "wgpu", target_os = "windows")
 ))]
 pub(super) fn accepts_pointer(
@@ -89,6 +91,56 @@ pub trait EmbeddedViewHost {
     /// still visible must stay alive until the next accepted placement update.
     /// Wake the event loop after changing this list.
     fn mounted_views(&self) -> Vec<EmbeddedViewKey>;
+
+    /// Composited views paint into the scene and need no alpha-capable surface.
+    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    fn composited(&self) -> bool {
+        false
+    }
+
+    /// Update the external dialog parent when a composited host keeps its
+    /// browser state across native surface recreation.
+    #[cfg(all(target_os = "linux", feature = "linux-webview"))]
+    fn set_dialog_parent(&mut self, _parent: Option<plico_window::DialogParent>) {}
+
+    /// Give a composited child the pinch from begin through end or cancellation.
+    #[cfg(all(target_os = "linux", feature = "linux-webview"))]
+    fn trackpad_pinch(
+        &mut self,
+        _seat: u32,
+        _position: Option<plico_renderer::Point>,
+        _delta: f64,
+        _phase: plico_renderer::GesturePhase,
+        _placements: &[EmbeddedViewPlacement],
+    ) -> bool {
+        false
+    }
+
+    /// Focused composited child overrides the underlying application editor.
+    #[cfg(all(target_os = "linux", feature = "linux-webview"))]
+    fn ime_state(
+        &self,
+        _placements: &[EmbeddedViewPlacement],
+    ) -> Option<Option<plico_renderer::ImeState>> {
+        None
+    }
+
+    /// Import the newest frames from a composited child host.
+    #[cfg(all(target_os = "linux", feature = "linux-webview"))]
+    fn poll_frames(&mut self, _source: &mut dyn FrameSource) -> bool {
+        false
+    }
+
+    /// Consume input addressed to a composited child in the last accepted frame.
+    #[cfg(all(target_os = "linux", feature = "linux-webview"))]
+    fn input(
+        &mut self,
+        _event: &plico_renderer::UiEvent,
+        _ime_client: Option<u64>,
+        _placements: &[EmbeddedViewPlacement],
+    ) -> bool {
+        false
+    }
 
     /// Apply the complete visible list in paint order. Bounds are logical
     /// coordinates relative to the native surface, including any client inset.
@@ -160,6 +212,34 @@ impl EmbeddedViews {
         source.set_embedded_view_underlays(&mounted);
         self.registered = mounted;
         true
+    }
+
+    #[cfg(all(target_os = "linux", feature = "linux-webview"))]
+    pub(super) fn input(
+        &mut self,
+        event: &plico_renderer::UiEvent,
+        ime_client: Option<u64>,
+    ) -> bool {
+        self.host.input(event, ime_client, &self.submitted)
+    }
+    #[cfg(all(target_os = "linux", feature = "linux-webview"))]
+    pub(super) fn trackpad_pinch(
+        &mut self,
+        seat: u32,
+        position: Option<plico_renderer::Point>,
+        delta: f64,
+        phase: plico_renderer::GesturePhase,
+    ) -> bool {
+        self.host
+            .trackpad_pinch(seat, position, delta, phase, &self.submitted)
+    }
+    #[cfg(all(target_os = "linux", feature = "linux-webview"))]
+    pub(super) fn ime_state(&self) -> Option<Option<plico_renderer::ImeState>> {
+        self.host.ime_state(&self.submitted)
+    }
+    #[cfg(all(target_os = "linux", feature = "linux-webview"))]
+    pub(super) fn poll_frames(&mut self, source: &mut dyn FrameSource) -> bool {
+        self.host.poll_frames(source)
     }
 
     fn apply(
@@ -250,6 +330,16 @@ impl EmbeddedViews {
     #[cfg(all(target_os = "windows", feature = "wgpu"))]
     pub(super) fn cursor(&self) -> Option<winit::cursor::CursorIcon> {
         self.host.cursor()
+    }
+
+    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    pub(super) fn surface_bound(&self) -> bool {
+        !self.host.composited()
+    }
+
+    #[cfg(all(target_os = "linux", feature = "linux-webview"))]
+    pub(super) fn set_dialog_parent(&mut self, parent: Option<plico_window::DialogParent>) {
+        self.host.set_dialog_parent(parent);
     }
 
     pub(super) fn hide(&mut self) {

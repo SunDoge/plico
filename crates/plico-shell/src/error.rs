@@ -22,6 +22,13 @@ pub enum Error {
         /// Explanation of the unsupported renderer request.
         message: String,
     },
+    /// Failure while running the native Linux host.
+    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    #[snafu(display("Linux window host failed: {message}"))]
+    LinuxWindow {
+        /// Protocol or presentation failure including the source chain.
+        message: String,
+    },
     /// Native window creation failed.
     #[snafu(display("failed to create window: {source}"))]
     CreateWindow {

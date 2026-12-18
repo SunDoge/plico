@@ -1,7 +1,7 @@
 # Linux 平台：MyGO 对照
 
 本轮参考本地 MyGO `ee3d4bd9bd741f197de231b9fd9b002e9db55577`，优先共享
-成熟的行为和资源生命周期。MyGO Linux 宿主是 GTK/GtkGLArea，Plico 是 winit/wgpu；
+成熟的行为和资源生命周期。MyGO Linux 宿主是 GTK/GtkGLArea，Plico 使用原生 Wayland 或 X11 窗口配合 wgpu；
 不复制 GTK 私有结构偏移或引入第二套窗口事件循环。
 
 ## 本轮落地
@@ -20,10 +20,9 @@
 ## 调度与输入核对
 
 MyGO `internal/e2e/frame_clock_linux_test.go` 专门检查高刷屏不被 GTK 的 60 Hz
-默认值限速。Plico 不使用 GTK frame clock：Wayland 由 winit 的 frame callback
-配合 `pre_present_notify` 调度，wgpu 使用 FIFO 呈现。跳过未变化帧时的退避从当前
-monitor 的 refresh rate 计算，未知时才回退 60 Hz。这里只确认实现路径，
-没有声称已完成 165 Hz 或多显示器运行验证。
+默认值限速。Plico 的原生 Wayland 驱动通过 `wl_surface.frame` 等待合成器允许下一帧，
+动画样本相同且跳过呈现时仍请求回调。实际呈现间隔在可用时由 wgpu 的
+`wp_presentation` 反馈提供。窗口挂起时暂停动画，显式更新和截图仍可用。
 
 MyGO 精确滚动区分触控板与离散滚轮。Plico 已将 Pixel 输入交给直接滚动并接管
 旧插值，Line 输入仍可平滑；这轮没有再次添加惯性或额外平台插值。
@@ -141,7 +140,7 @@ xvfb-run -a scripts/check-linux-native.sh
 
 需要工作显示服务、wgpu adapter、dbus-run-session；X11 专用回归需要 DISPLAY，
 缺省时仅为这两个回归启动 Xvfb（需安装 xvfb-run）。生命周期示例使用与应用相同的
-winit 后端选择，不再强制 X11；Wayland 桌面可直接执行，完成标记记录实际原生句柄
+Linux 后端选择，不再强制 X11；Wayland 桌面可直接执行，完成标记记录实际原生句柄
 对应的 `backend=wayland` 或 `backend=x11`，不能根据会话环境变量推断已覆盖 Wayland。
 无任何显示服务时，独立 Xvfb 回归仍可执行，但生命周期示例会失败；完整无桌面运行
 应使用上面的外层 xvfb-run。

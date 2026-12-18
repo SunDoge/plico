@@ -208,6 +208,7 @@ fn native_menu_preserves_an_existing_selection_and_rejects_stale_copy() {
         send(&mut test, PointerPhase::Up, word);
     }
     assert_eq!(test.source.selected_text().as_deref(), Some("Omega"));
+    assert_eq!(test.source.primary_selection().unwrap().1, "Omega");
     complete(&mut test, stale, "copy");
     assert!(test.source.take_effect().is_none());
 

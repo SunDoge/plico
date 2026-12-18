@@ -557,13 +557,16 @@ impl Widget for ButtonWidget {
             {
                 match ev.phase {
                     KeyPhase::Down => {
-                        if !ev.repeat {
+                        if !ev.repeat && !ev.synthetic {
                             self.armed_toggle_key = Some(key);
                         }
                         EventResult::HANDLED
                     }
                     KeyPhase::Up if self.armed_toggle_key == Some(key) => {
                         self.armed_toggle_key = None;
+                        if ev.synthetic {
+                            return EventResult::HANDLED;
+                        }
                         self.pending_click =
                             Some(Activation::Keyboard(plico::MenuKeyboardFocus::First));
                         EventResult::REBUILD

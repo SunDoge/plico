@@ -462,3 +462,29 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 `plico-gamepad` 对照 MyGO `2b2ff53d` 的 `plugins/game/gamepad`，提供 17 个标准按钮和 4 个摇杆轴。每帧调用 `Gamepads::poll()` 更新连接与快照，保留上一帧的 `State` 可用 `just_pressed` 和 `just_released` 获取边沿。原始轴保留摇杆中心附近的细微运动，`left_stick()` 和 `right_stick()` 应用 0.15 径向死区。断连的 `Pad` 句柄会回到中性状态，再次连接会产生新句柄。
 
 桌面后端使用 gilrs 的 evdev、XInput 和 macOS IOKit。Linux 构建需要 libudev 开发文件，读取控制器需要当前会话的输入设备访问权限。浏览器使用 W3C Gamepad API，按浏览器暴露的槽位与硬件名称管理身份。安全上下文、用户交互和浏览器权限会影响可见设备。运行 `bun run test:browser-gamepad` 可在 Chromium 验证可控设备快照和断连；Linux 主机具备可写的 `/dev/uinput` 时，用 `bun run test:rust -- -p plico-gamepad --test uinput -- --ignored` 验证真实内核热插拔。
+
+## Nex 终端输出与 Linux 字形准备
+
+参考 MyGO `492277acc` 的 `plugins/terminal/paint.go`，每个终端按字符、字重和颜色复用至多 512 个单字符 Scene。字体、缩放、文字缓存代次等配置变化会清空工作集。组合字符保留完整整形路径。背景按同色且相邻的单元格合并，先画完整行背景，再画字形与装饰。
+
+对照 MyGO 的灰度字形合成，在 Plico 的 Linux 定位字形路径上扩展了 FreeType 遮罩。符合原有轮廓条件的短字形段，只有至少一半字形未在近期命中时才尝试合成共享 A8 遮罩。重叠、相位不确定或不支持的字形回退到 Cairo。热字形继续利用 Cairo 内部缓存。
+
+Linux、Intel ARL Vulkan、Cairo 1.18.4、1600×1680 离屏、2× 缩放。改前和改后采用相同的探针，按 ABBA 运行两组，每次预热 25 帧后采集 120 帧。下表为各版本四轮 p50 和 p95 的中位数，单位为 ms。不同字体和 Cairo 版本的绝对耗时可能有较大差异。
+
+| 每帧输入 | 阶段 | 改前 p50 / p95 | 改后 p50 / p95 |
+| --- | --- | --- | --- |
+| 1 行日志 | paint | 0.081 / 0.136 | 0.074 / 0.127 |
+| 48 行日志 | paint | 0.909 / 1.053 | 0.657 / 0.724 |
+| 48 行带背景色日志 | paint | 1.024 / 1.218 | 0.613 / 0.752 |
+| 48 行带背景色日志 | prepare | 0.499 / 0.674 | 0.319 / 0.421 |
+| 每行新增 12 个汉字 | prepare | 8.246 / 15.324 | 4.938 / 9.374 |
+
+四组末帧像素哈希分别与各自基线一致。带色日志末帧绘制项从 1271 降到 190，GPU draw call 同为 142。纯英文整屏 prepare 中位数由 0.296 增至 0.318 ms。单行日志从提交阶段开始至离屏完成的中位数由 2.135 增至 2.371 ms，整屏英文的同项 p95 由 3.665 增至 5.097 ms。没有测量窗口呈现帧率。
+
+```sh
+cargo build --locked --release -p plico-terminal --example profile_gpu
+target/release/examples/profile_gpu
+target/release/examples/profile_gpu --lines-per-frame 48
+target/release/examples/profile_gpu --lines-per-frame 48 --colored-background
+target/release/examples/profile_gpu --changing-glyphs --glyphs-per-line 12
+```

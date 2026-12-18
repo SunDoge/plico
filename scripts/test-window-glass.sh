@@ -3,18 +3,24 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LC_ALL=C.UTF-8
-for tool in dbus-run-session kwin_wayland qdbus6 magick mpv spectacle; do
+capture=spectacle
+if [[ ${1:-} == --fakeland ]]; then
+    capture=fakeland
+    source scripts/wayland-test-session.sh 1 800x560
+fi
+for tool in dbus-run-session kwin_wayland qdbus6 magick mpv "$capture"; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
 cargo build --locked --profile ci --example window_glass
 outer=${WAYLAND_DISPLAY:?Run inside a Wayland session}
 [[ $outer == /* ]] || outer="$XDG_RUNTIME_DIR/$outer"
-out="$PWD/reports/window-glass"
-mkdir -p "$out"
+mkdir -p reports/window-glass
+out=$(mktemp -d "$PWD/reports/window-glass/run.XXXXXXXX")
+echo "Captures: $out"
 magick -size 12x12 xc:'#ffe2c9' -fill '#275ca4' -draw 'rectangle 0,0 5,5 rectangle 6,6 11,11' "$out/tile.png"
 magick -size 800x560 "tile:$out/tile.png" "$out/checker.png"
 
-dbus-run-session -- bash -s -- "$outer" "$out" <<'SESSION'
+dbus-run-session -- bash -s -- "$outer" "$out" "$capture" <<'SESSION'
 set -euo pipefail
 out=$2
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SESSION_MANAGER
@@ -23,7 +29,8 @@ export XDG_RUNTIME_DIR="$runtime" XDG_CURRENT_DESKTOP=KDE
 export XDG_CONFIG_HOME="$runtime/config" XDG_CACHE_HOME="$runtime/cache" XDG_DATA_HOME="$runtime/data"
 mkdir -p "$XDG_CONFIG_HOME"
 printf '[Plugins]\nblurEnabled=true\n[Windows]\nPlacement=Centered\n' > "$XDG_CONFIG_HOME/kwinrc"
-kwin_wayland --wayland-display "$1" --width 800 --height 560 --socket plico-test >"$out/kwin.log" 2>&1 &
+# Only the disposable compositor on our private display runs without a locker.
+kwin_wayland --no-lockscreen --wayland-display "$1" --width 800 --height 560 --socket plico-test >"$out/kwin.log" 2>&1 &
 kwin=$!
 cleanup() {
     kill ${demo:-} ${pattern:-} "$kwin" 2>/dev/null || true
@@ -47,10 +54,19 @@ sleep 1
 demo=$!
 sleep 4
 kill -0 "$pattern" "$demo"
-spectacle -b -n -f -o "$out/blur.png"
+shot(){
+    if [[ $1 == fakeland ]]; then
+        fakeland ctl shot --window any "$2"
+    else
+        spectacle -b -n -f -o "$2"
+    fi
+    # Spectacle may exit successfully even if the capture failed.
+    [[ -s "$2" ]]
+}
+shot "$3" "$out/blur.png"
 qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect blur
 sleep 1
-spectacle -b -n -f -o "$out/clear.png"
+shot "$3" "$out/clear.png"
 SESSION
 
 # Sample the translucent strip above the WGSL pane, away from the titlebar.

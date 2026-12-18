@@ -1,7 +1,7 @@
 //! Statically linked Tree applications with typed host services.
 
 use plico_dev::services::{HostService, Services};
-use plico_renderer::{KeyEvent, WakeCallback};
+use plico_renderer::{KeyEvent, TabletPadEvent, WakeCallback};
 
 /// UI with a typed host projection/message protocol for `plico-tree`.
 pub trait TreeServiceApp {
@@ -21,6 +21,34 @@ pub trait TreeServiceApp {
     }
 
     fn on_app_lifecycle(&mut self, _event: plico::AppLifecycleEvent) -> bool {
+        false
+    }
+
+    /// Constrain the pointer while the window has focus on supported hosts.
+    fn pointer_constraint(&self) -> plico::PointerConstraint {
+        plico::PointerConstraint::Free
+    }
+
+    /// Request display idle inhibition for the visible application window.
+    fn inhibit_display_idle(&self) -> bool {
+        false
+    }
+
+    /// Handle relative movement while locked. Return true to send queued commands and rebuild.
+    fn on_relative_motion(
+        &mut self,
+        _motion: plico::RelativeMotion,
+        _services: &mut Services<Self::Snapshot, Self::Command>,
+    ) -> bool {
+        false
+    }
+
+    /// Handle tablet pad input. Return true to send queued commands and rebuild.
+    fn on_tablet_pad(
+        &mut self,
+        _event: TabletPadEvent,
+        _services: &mut Services<Self::Snapshot, Self::Command>,
+    ) -> bool {
         false
     }
 
@@ -57,6 +85,16 @@ impl<A: TreeServiceApp, S: HostService<Snapshot = A::Snapshot, Command = A::Comm
             context,
             snapshot_revision,
         }
+    }
+
+    fn finish_input(&mut self, handled: bool) -> bool {
+        let commands = self.context.take_commands();
+        if handled {
+            for command in commands {
+                self.services.send(command);
+            }
+        }
+        handled
     }
 
     fn refresh_snapshot(&mut self) {
@@ -96,13 +134,27 @@ impl<A: TreeServiceApp, S: HostService<Snapshot = A::Snapshot, Command = A::Comm
     fn on_unhandled_key(&mut self, key: &KeyEvent, _now: std::time::Duration) -> bool {
         self.refresh_snapshot();
         let handled = self.app.on_key_event(key, &mut self.context);
-        let commands = self.context.take_commands();
-        if handled {
-            for command in commands {
-                self.services.send(command);
-            }
-        }
-        handled
+        self.finish_input(handled)
+    }
+
+    fn pointer_constraint(&self) -> plico::PointerConstraint {
+        self.app.pointer_constraint()
+    }
+
+    fn inhibit_display_idle(&self) -> bool {
+        self.app.inhibit_display_idle()
+    }
+
+    fn on_relative_motion(&mut self, motion: plico::RelativeMotion) -> bool {
+        self.refresh_snapshot();
+        let handled = self.app.on_relative_motion(motion, &mut self.context);
+        self.finish_input(handled)
+    }
+
+    fn on_tablet_pad(&mut self, event: TabletPadEvent) -> bool {
+        self.refresh_snapshot();
+        let handled = self.app.on_tablet_pad(event, &mut self.context);
+        self.finish_input(handled)
     }
 
     fn discard_declaration(&mut self) {

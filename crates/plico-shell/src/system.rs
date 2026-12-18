@@ -1,3 +1,6 @@
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
+pub(crate) mod wayland_dialog;
+
 use std::future::Future;
 use std::path::Path;
 

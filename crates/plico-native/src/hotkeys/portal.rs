@@ -1,10 +1,13 @@
 use super::*;
-use ashpd::desktop::global_shortcuts::{GlobalShortcuts as Proxy, NewShortcut};
+use ashpd::WindowIdentifier;
+use ashpd::desktop::global_shortcuts::{
+    Activated, Deactivated, GlobalShortcuts as Proxy, NewShortcut, ShortcutsChanged,
+};
 use futures_util::StreamExt;
 use std::time::Duration;
 use tokio::sync::{mpsc as channel, oneshot};
 enum Command {
-    Register(Binding, u64),
+    Register(Binding, u64, Option<PortalParent>),
     Unregister(String),
 }
 pub(super) struct Portal {
@@ -26,12 +29,12 @@ impl Portal {
                     let mut stops = BTreeMap::<String, oneshot::Sender<()>>::new();
                     while let Some(command) = receiver.recv().await {
                         match command {
-                            Command::Register(binding, generation) => {
+                            Command::Register(binding, generation, parent) => {
                                 let (stop, cancel) = oneshot::channel();
                                 stops.insert(binding.id.clone(), stop);
                                 let sender = sender.clone();
                                 tasks.spawn(async move {
-                                    run(binding, generation, sender, cancel).await;
+                                    run(binding, generation, sender, cancel, parent).await;
                                 });
                             }
                             Command::Unregister(id) => {
@@ -47,9 +50,14 @@ impl Portal {
             .map_err(|e| Error::new(e.to_string()))?;
         Ok(Self { commands })
     }
-    pub fn register(&mut self, binding: Binding, generation: u64) -> Result<(), Error> {
+    pub fn register(
+        &mut self,
+        binding: Binding,
+        generation: u64,
+        parent: Option<PortalParent>,
+    ) -> Result<(), Error> {
         self.commands
-            .send(Command::Register(binding, generation))
+            .send(Command::Register(binding, generation, parent))
             .map_err(|_| Error::new("portal worker stopped"))
     }
     pub fn unregister(&mut self, id: &str) -> Result<(), Error> {
@@ -95,7 +103,13 @@ fn preferred(hotkey: HotKey) -> Result<String, Error> {
     trigger.push_str(key);
     Ok(trigger)
 }
-async fn run(binding: Binding, generation: u64, sender: Sender, mut cancel: oneshot::Receiver<()>) {
+async fn run(
+    binding: Binding,
+    generation: u64,
+    sender: Sender,
+    mut cancel: oneshot::Receiver<()>,
+    parent: Option<PortalParent>,
+) {
     let fail = |message: String| {
         sender.send(
             generation,
@@ -132,20 +146,26 @@ async fn run(binding: Binding, generation: u64, sender: Sender, mut cancel: ones
         }
     };
     let operation = async {
-        let mut activated = proxy.receive_activated().await.map_err(|e| e.to_string())?;
-        let mut released = proxy
-            .receive_deactivated()
-            .await
-            .map_err(|e| e.to_string())?;
-        let mut changed = proxy
-            .receive_shortcuts_changed()
+        // A press and release can both be queued before we poll. Keep them
+        // on one stream so a release cannot overtake the preceding press.
+        let mut signals = proxy
+            .receive_all_signals()
             .await
             .map_err(|e| e.to_string())?;
         let mut closed = session.receive_closed().await.map_err(|e| e.to_string())?;
         let shortcuts = [NewShortcut::new(&binding.id, &binding.description)
             .preferred_trigger(Some(trigger.as_str()))];
+        let parent = if let Some(parent) = parent {
+            tokio::time::timeout(Duration::from_secs(2), parent)
+                .await
+                .ok()
+                .flatten()
+                .map(WindowIdentifier::from_xdg_foreign_exported)
+        } else {
+            None
+        };
         let response = proxy
-            .bind_shortcuts(&session, &shortcuts, None, Default::default())
+            .bind_shortcuts(&session, &shortcuts, parent.as_ref(), Default::default())
             .await
             .map_err(|e| e.to_string())?;
         let response = response.response().map_err(|e| e.to_string())?;
@@ -164,30 +184,70 @@ async fn run(binding: Binding, generation: u64, sender: Sender, mut cancel: ones
         let session_path = serde_json::to_value(&session).map_err(|e| e.to_string())?;
         let mut pressed = false;
         loop {
-            tokio::select! {
-                event=activated.next()=>{
-                    let event=event.ok_or("portal activation stream ended")?;
-                    if !pressed && event.shortcut_id()==binding.id && session_path.as_str()==Some(event.session_handle().as_str()) {
-                        pressed=true;
-                        let token=event.options().get("activation_token").and_then(|v|v.downcast_ref::<&str>().ok()).map(str::to_owned);
-                        sender.send(generation,HotkeyEvent::Pressed{id:binding.id.clone(),activation_token:token});
+            let signal = tokio::select! {
+                signal = signals.next() => signal.ok_or("portal shortcut stream ended")?,
+                _ = closed.next() => return Err::<(), String>("desktop closed the shortcut session".into()),
+            };
+            let body = signal.body();
+            match signal.header().member().map(|member| member.as_str()) {
+                Some("Activated") => {
+                    let event = body.deserialize::<Activated>().map_err(|e| e.to_string())?;
+                    if !pressed
+                        && event.shortcut_id() == binding.id
+                        && session_path.as_str() == Some(event.session_handle().as_str())
+                    {
+                        pressed = true;
+                        let activation_token = event
+                            .options()
+                            .get("activation_token")
+                            .and_then(|v| v.downcast_ref::<&str>().ok())
+                            .map(str::to_owned);
+                        sender.send(
+                            generation,
+                            HotkeyEvent::Pressed {
+                                id: binding.id.clone(),
+                                activation_token,
+                            },
+                        );
                     }
                 }
-                event=released.next()=>{
-                    let event=event.ok_or("portal release stream ended")?;
-                    if pressed && event.shortcut_id()==binding.id && session_path.as_str()==Some(event.session_handle().as_str()) {
-                        pressed=false;
-                        sender.send(generation,HotkeyEvent::Released{id:binding.id.clone()});
+                Some("Deactivated") => {
+                    let event = body
+                        .deserialize::<Deactivated>()
+                        .map_err(|e| e.to_string())?;
+                    if pressed
+                        && event.shortcut_id() == binding.id
+                        && session_path.as_str() == Some(event.session_handle().as_str())
+                    {
+                        pressed = false;
+                        sender.send(
+                            generation,
+                            HotkeyEvent::Released {
+                                id: binding.id.clone(),
+                            },
+                        );
                     }
                 }
-                event=changed.next()=>{
-                    let event=event.ok_or("portal shortcut-change stream ended")?;
-                    if session_path.as_str()==Some(event.session_handle().as_str()) {
-                        let shortcut=event.shortcuts().iter().find(|s|s.id()==binding.id).ok_or("desktop removed the shortcut")?;
-                        sender.send(generation,HotkeyEvent::Registered{id:binding.id.clone(),trigger:shortcut.trigger_description().into()});
+                Some("ShortcutsChanged") => {
+                    let event = body
+                        .deserialize::<ShortcutsChanged>()
+                        .map_err(|e| e.to_string())?;
+                    if session_path.as_str() == Some(event.session_handle().as_str()) {
+                        let shortcut = event
+                            .shortcuts()
+                            .iter()
+                            .find(|s| s.id() == binding.id)
+                            .ok_or("desktop removed the shortcut")?;
+                        sender.send(
+                            generation,
+                            HotkeyEvent::Registered {
+                                id: binding.id.clone(),
+                                trigger: shortcut.trigger_description().into(),
+                            },
+                        );
                     }
                 }
-                _=closed.next()=>return Err::<(),String>("desktop closed the shortcut session".into()),
+                _ => {}
             }
         }
     };

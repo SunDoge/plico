@@ -159,6 +159,7 @@ jobs:
       - name: Run desktop integration and software Vulkan tests with Bun
         env:
           WGPU_BACKEND: vulkan
+          PLICO_TEST_WESTON: "1"
         run: |
           driver=$(dpkg-query -L "mesa-vulkan-drivers:$(dpkg --print-architecture)" | grep -E '/lvp_icd[^/]*\.json$')
           test -r "$driver"

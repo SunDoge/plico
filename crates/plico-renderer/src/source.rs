@@ -91,7 +91,7 @@ pub struct ImeState {
 
 pub use crate::platform::event::*;
 pub use crate::platform::{
-    WindowCommand, WindowInputMode, WindowLevel, WindowOptions, WindowResizeEdges,
+    WindowCommand, WindowIcon, WindowInputMode, WindowLevel, WindowOptions, WindowResizeEdges,
 };
 
 /// Failure produced while a [`FrameSource`] constructs or encodes a frame.
@@ -169,6 +169,15 @@ pub trait FrameSource {
     /// The window can present these resources below its alpha-capable UI surface.
     /// Report the complete set for this window, including an empty set at teardown.
     fn set_embedded_view_underlays(&mut self, _views: &[crate::platform::EmbeddedViewKey]) {}
+
+    /// Publish a frame for a composited embedded view. Hosts without a native
+    /// child surface supply pixels here, in the same slot as an underlay.
+    fn set_embedded_view_image(
+        &mut self,
+        _key: crate::platform::EmbeddedViewKey,
+        _image: peniko::ImageData,
+    ) {
+    }
 
     /// Native underlays that can take sequential keyboard focus in the accepted frame.
     fn set_embedded_view_tab_stops(&mut self, _views: &[crate::platform::EmbeddedViewKey]) {}
@@ -291,6 +300,21 @@ pub trait FrameSource {
         false
     }
 
+    /// Owner and exportable PRIMARY selection. Empty text releases this owner's offer.
+    fn primary_selection(&self) -> Option<(u64, String)> {
+        None
+    }
+
+    /// Stable identity of an editable target for asynchronous middle-button paste.
+    fn primary_paste_target(&self, _at: Point) -> Option<u64> {
+        None
+    }
+
+    /// Revalidate the target before moving the caret and inserting PRIMARY text.
+    fn paste_primary(&mut self, _target: u64, _at: Point, _text: String) -> bool {
+        false
+    }
+
     /// Focused editor exclusion area for the platform IME candidate window,
     /// expressed in window-logical coordinates.
     fn ime_state(&self) -> Option<ImeState> {
@@ -334,6 +358,16 @@ pub trait FrameSource {
     /// Resolve a window-logical point to a focused-editor UTF-16 offset.
     fn ime_character_index_for_point(&self, _point: Point) -> Option<usize> {
         None
+    }
+
+    /// Pointer confinement for a focused window, where supported.
+    fn pointer_constraint(&self) -> plico::PointerConstraint {
+        plico::PointerConstraint::Free
+    }
+
+    /// Ask a supporting host to inhibit display idling while this window is visible.
+    fn inhibit_display_idle(&self) -> bool {
+        false
     }
 
     /// Cursor requested by the node currently under the pointer.

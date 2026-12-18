@@ -86,6 +86,7 @@ pub fn split_pane(value: &mut f32) -> SplitPane<'_> {
 impl<'a> SplitPane<'a> {
     /// During divider animation, move pane text with the pane instead of
     /// rasterizing it at a different subpixel phase on every frame.
+    /// The divider is inert until the animation releases its position.
     pub fn moving(mut self, moving: bool) -> Self {
         self.options.moving = moving;
         self

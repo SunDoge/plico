@@ -134,10 +134,33 @@ fn mounted_native_underlay_opens_at_the_layout_slot_before_its_badge() {
     assert_eq!(pixel(&active, 96, 40, 9), [0, 0, 255, 255]);
     assert_eq!(pixel(&active, 96, 90, 54), [255, 0, 0, 255]);
 
+    // Wayland offscreen pages replace the opening without disturbing its
+    // clipping, child order or the cached frame on either side of it.
+    for color in [[255, 255, 0, 255], [0, 255, 255, 255]] {
+        source.set_embedded_view_image(
+            key,
+            peniko::ImageData {
+                data: peniko::Blob::new(std::sync::Arc::new(color.to_vec())),
+                format: peniko::ImageFormat::Rgba8,
+                alpha_type: peniko::ImageAlphaType::Alpha,
+                width: 1,
+                height: 1,
+            },
+        );
+        let page = pixels(&mut source, &mut text, &mut scene, &mut renderer);
+        assert_eq!(pixel(&page, 96, 40, 39), color);
+        assert_eq!(pixel(&page, 96, 14, 12), pixel(&fallback, 96, 14, 12));
+        assert_eq!(pixel(&page, 96, 40, 27), [0, 255, 0, 255]);
+    }
     source.set_embedded_view_underlays(&[]);
     assert_eq!(
         pixels(&mut source, &mut text, &mut scene, &mut renderer),
         fallback
     );
     assert!(source.composited_embedded_views().is_empty());
+    source.set_embedded_view_underlays(&[key]);
+    assert_eq!(
+        pixels(&mut source, &mut text, &mut scene, &mut renderer),
+        active
+    );
 }

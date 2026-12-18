@@ -44,9 +44,10 @@ pub use source::{
     ImeState, KeyEvent, KeyLocation, KeyPhase, Modifiers, MultiClickSettings, Point, PointerButton,
     PointerEvent, PointerId, PointerPhase, PointerProperties, PointerType, ScreenshotRequest,
     SemanticAction, SemanticCurrent, SemanticNode, SemanticPopup, SemanticRole, SemanticSnapshot,
-    SemanticSortDirection, SemanticStates, SemanticToggleState, UiEvent, WHEEL_LINE_DELTA,
-    WakeCallback, WheelDeltaMode, WheelEvent, WindowCommand, WindowInputMode, WindowLevel,
-    WindowMetrics, WindowOptions, WindowResizeEdges,
+    SemanticSortDirection, SemanticStates, SemanticToggleState, TabletPadControl, TabletPadEvent,
+    TabletToolKind, TouchGeometry, UiEvent, WHEEL_LINE_DELTA, WakeCallback, WheelDeltaMode,
+    WheelEvent, WindowCommand, WindowIcon, WindowInputMode, WindowLevel, WindowMetrics,
+    WindowOptions, WindowResizeEdges,
 };
 pub use text::TextContext;
 pub use widget::{
@@ -57,3 +58,4 @@ pub use widget::{
 
 pub mod image_canvas;
 pub mod image_surface;
+pub mod preedit;

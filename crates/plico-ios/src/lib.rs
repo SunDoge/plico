@@ -346,6 +346,7 @@ impl<V: TreeView> ApplicationHandler for Host<V> {
                 self.source.dispatch(
                     &mut self.text,
                     UiEvent::Gesture(GestureEvent::Rotation {
+                        position: None,
                         delta: delta.into(),
                         phase: gesture_phase(phase),
                     }),

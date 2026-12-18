@@ -275,40 +275,17 @@ impl App {
             // SurfaceResized normally updates shell geometry before redraw.
             #[cfg(feature = "wgpu")]
             let resized = resized || surface.resized;
-            crate::frame_recorder::cpu(crate::frame_recorder::Cpu {
-                frame_id: frame.id,
-                window: self.window_key.into_packed(),
-                start_us: frame.start_us,
-                redraw_ms: ms(present_end - frame.start),
+            frame.finish(
+                self.window_key.into_packed(),
+                present_end,
                 resized,
-                presented: presented && !present_skipped,
+                presented && !present_skipped,
                 node_count,
-                build_ms: build_frame_ms,
-                scene_ms,
-                present_ms,
+                [build_frame_ms, scene_ms, present_ms],
+                budget,
                 #[cfg(feature = "wgpu")]
-                scene_prepare_ms: surface.scene_prepare_ms,
-                #[cfg(feature = "wgpu")]
-                queue_present_ms: surface.queue_present_ms,
-                #[cfg(feature = "wgpu")]
-                acquire_ms: surface.acquire_ms,
-                #[cfg(feature = "wgpu")]
-                surface_configure_ms: surface.surface_configure_ms,
-                #[cfg(feature = "wgpu")]
-                pipeline_create_ms: surface.pipeline_create_ms,
-                #[cfg(feature = "wgpu")]
-                present_mode: surface.present_mode,
-                budget: budget.map(|b| crate::frame_recorder::Budget {
-                    prepare_ms: b.prepare_ms,
-                    upload_ms: b.upload_ms,
-                    encode_ms: b.encode_ms,
-                    submit_ms: b.submit_ms,
-                    upload_bytes: b.upload_bytes,
-                    draw_calls: b.draw_calls,
-                    passes: b.passes,
-                    layer_bytes: b.layer_bytes,
-                }),
-            });
+                surface,
+            );
         }
         #[cfg(feature = "profiling")]
         tracing::trace!(
@@ -376,7 +353,7 @@ impl App {
         if presented {
             let (width, height) = shell.size();
             self.recording.sample(
-                &shell.renderer,
+                shell.renderer.recording_surface(),
                 [width, height],
                 present_skipped,
                 frame_measurement.id(),

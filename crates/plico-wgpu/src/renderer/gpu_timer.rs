@@ -397,7 +397,7 @@ fn stamp(encoder: &mut wgpu::CommandEncoder, queries: &wgpu::QuerySet, index: u3
 }
 
 impl Renderer {
-    #[cfg(all(feature = "profiling", feature = "window"))]
+    #[cfg(all(feature = "profiling", feature = "surface"))]
     pub(crate) fn set_frame_probe(&mut self, probe: Option<FrameProbe>) {
         if let Some(timer) = &mut self.gpu_timer {
             timer.next_probe = probe;

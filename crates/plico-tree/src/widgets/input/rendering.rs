@@ -161,6 +161,23 @@ impl TextInputWidget {
                 }
             }
             let transform = Affine::translate((x, y));
+            if focused && !secret && self.is_composing() && !self.preedit_spans.is_empty() {
+                let (head, anchor) = self.buffer.selection_bytes();
+                let start = head.min(anchor);
+                let accent = resolve_color(cx.theme(), Color::Accent);
+                for span in &self.preedit_spans {
+                    for [left, top, right, bottom] in
+                        layout.selection_rects(start + span.range.start..start + span.range.end)
+                    {
+                        span.style.paint(
+                            scene,
+                            Rect::new(left.into(), top.into(), right.into(), bottom.into()),
+                            transform,
+                            accent,
+                        );
+                    }
+                }
+            }
             shaped.draw(cx.text(), scene, transform);
             if focused {
                 let caret_x = caret.x0 + caret_width * 0.5;

@@ -2,7 +2,7 @@
 
 use kurbo::{Affine, Vec2};
 use plico::BoxShadow;
-use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
+use plico_renderer::{Scene, ShadowProfile, style::CornerRadii};
 
 use crate::{
     BoxConstraints, BoxStyle, DirtyFlags, LayoutCx, PaintCx, Size, Ui, Widget, WidgetSpec,
@@ -43,8 +43,12 @@ impl Widget for InsetShadow {
         let snap = |offset: f32| (f64::from(offset) * scale).round() / scale;
         let hole = rect.inset(-f64::from(shadow.spread))
             + Vec2::new(snap(shadow.offset_x), snap(shadow.offset_y));
-        let clip = corner_shape(rect, CornerRadii::uniform(radius), smoothing);
-        scene.push_clip_layer(Affine::IDENTITY, &clip);
+        scene.push_box_clip(
+            Affine::IDENTITY,
+            rect,
+            CornerRadii::uniform(radius),
+            smoothing,
+        );
         scene.draw_inset_box_shadow_profile(
             Affine::IDENTITY,
             rect,

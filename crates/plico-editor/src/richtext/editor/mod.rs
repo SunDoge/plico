@@ -43,6 +43,7 @@ struct Composition {
     anchor: usize,
     text: String,
     cursor: usize,
+    decorations: Vec<(Range<usize>, plico_renderer::preedit::PreeditStyle)>,
 }
 
 struct View {

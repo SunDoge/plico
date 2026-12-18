@@ -105,6 +105,11 @@ impl Swap {
             let usage = usage | vk::ImageUsageFlags::TRANSFER_SRC;
             let format = vk::Format::R8G8B8A8_UNORM;
             let space = vk::ColorSpaceKHR::SRGB_NONLINEAR;
+            let present_mode = match cfg.present_mode {
+                wgpu::PresentMode::Mailbox => vk::PresentModeKHR::MAILBOX,
+                wgpu::PresentMode::Fifo => vk::PresentModeKHR::FIFO,
+                _ => return None,
+            };
             if !caps.supported_usage_flags.contains(usage)
                 || !caps
                     .supported_composite_alpha
@@ -136,7 +141,7 @@ impl Swap {
                 .image_usage(usage)
                 .pre_transform(caps.current_transform)
                 .composite_alpha(vk::CompositeAlphaFlagsKHR::OPAQUE)
-                .present_mode(vk::PresentModeKHR::FIFO)
+                .present_mode(present_mode)
                 .clipped(false);
             let swap = loader.create_swapchain(&create, None).ok()?;
             let mut owner = Owner {

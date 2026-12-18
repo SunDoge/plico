@@ -93,6 +93,7 @@ pub struct TextInputWidget {
     validation_error: String,
     multiline: bool,
     buffer: TextBuffer,
+    preedit_spans: Vec<plico_renderer::preedit::PreeditSpan>,
     password_visible: bool,
     password_caret: std::cell::Cell<Option<[f32; 4]>>,
     password_revision: Option<u64>,
@@ -111,6 +112,10 @@ pub struct TextInputWidget {
 }
 
 impl TextInputWidget {
+    pub(crate) fn allows_primary_selection(&self) -> bool {
+        !self.buffer.is_secret() && self.code.is_none() && !self.is_composing()
+    }
+
     fn caret_box(&self) -> Option<[f32; 4]> {
         if let Some(code) = self.code {
             let x = code.center(
@@ -630,6 +635,7 @@ impl WidgetSpec for TextInput<'_> {
         let cached_arc = Arc::from(value.as_str());
         (
             TextInputWidget {
+                preedit_spans: Vec::new(),
                 code: self.code,
                 code_completed: false,
                 code_width: 0.,

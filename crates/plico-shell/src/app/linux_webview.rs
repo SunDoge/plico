@@ -1,4 +1,6 @@
-//! WebKitGTK children of a Plico X11 window.
+//! WebKitGTK host. X11 uses reparented children and Wayland uses
+//! offscreen GTK widgets composited in the retained scene.
+mod wayland;
 
 mod keyboard;
 
@@ -6,16 +8,16 @@ use self::keyboard::{Keyboard, TabExit};
 use super::{EmbeddedViewHost, ExtensionContext, WindowResourceKey, webview_host};
 use gtk::{cairo, gdk, glib, prelude::*};
 use kurbo::{Point, Shape};
+use plico_renderer::WakeCallback;
 use plico_renderer::platform::{EmbeddedViewFocus, EmbeddedViewKey, EmbeddedViewPlacement};
 use raw_window_handle::RawWindowHandle;
 use std::{
     cell::RefCell,
     collections::HashMap,
     rc::{Rc, Weak},
-    sync::{Arc, OnceLock, Weak as SyncWeak, mpsc},
+    sync::{Arc, OnceLock, mpsc},
 };
 use webkit2gtk::WebViewExt;
-use winit::window::Window;
 use x11rb::{
     protocol::{
         shape,
@@ -28,12 +30,12 @@ use x11rb::{
 #[derive(Debug, snafu::Snafu)]
 pub enum WebViewError {
     /// The underlying window or page is gone.
-    #[snafu(display("the X11 window or browser page has closed"))]
+    #[snafu(display("the window or browser page has closed"))]
     Closed,
-    /// The window does not expose the X11 surface required by this backend.
-    #[snafu(display("WebKitGTK embedding requires a transparent X11 window"))]
+    /// The window does not expose the surface required by this backend.
+    #[snafu(display("WebKitGTK embedding requires a compatible Linux window"))]
     WindowUnavailable,
-    /// WebKitGTK or its X11 connection failed.
+    /// WebKitGTK or its display connection failed.
     #[snafu(display("WebKitGTK: {message}"))]
     Native {
         /// Diagnostic from the native host.
@@ -51,13 +53,14 @@ enum Navigation {
 enum Command {
     Create(u32, TabExit, mpsc::SyncSender<NativeResult<()>>),
     Focus(EmbeddedViewFocus),
+    Input(EmbeddedViewKey, wayland::Input),
     Navigate(EmbeddedViewKey, Navigation),
     Place {
         parent: u32,
         placements: Vec<EmbeddedViewPlacement>,
         scale: f64,
         live: Vec<EmbeddedViewKey>,
-        window: SyncWeak<dyn Window>,
+        wake: WakeCallback,
     },
     Close(EmbeddedViewKey),
     Destroy(u32, mpsc::SyncSender<()>),
@@ -74,9 +77,15 @@ impl BrowserThread {
                 super::gtk_thread::call(|| -> NativeResult<Self> {
                     #[allow(deprecated)]
                     let (sender, receiver) = glib::MainContext::channel(glib::Priority::DEFAULT);
-                    let mut host = NativeHost::new()?;
+                    let mut handle: Box<dyn FnMut(Command)> = if super::linux::wayland_session() {
+                        let mut host = wayland::Host::default();
+                        Box::new(move |c| host.handle(c))
+                    } else {
+                        let mut host = NativeHost::new()?;
+                        Box::new(move |c| host.handle(c))
+                    };
                     receiver.attach(None, move |command| {
-                        host.handle(command);
+                        handle(command);
                         glib::ControlFlow::Continue
                     });
                     Ok(Self(sender))
@@ -134,6 +143,7 @@ impl NativeHost {
                 });
                 let _ = reply.send(result);
             }
+            Command::Input(..) => {}
             Command::Focus(focus) => {
                 if let Some(page) = self.pages.get(&focus.key) {
                     page.keyboard.enter(&page.browser, focus.backwards);
@@ -154,7 +164,7 @@ impl NativeHost {
                 placements,
                 scale,
                 live,
-                window,
+                wake,
             } => {
                 for (key, page) in self.pages.iter().filter(|(_, page)| page.parent == parent) {
                     if !webview_host::is_placed(&placements, *key) {
@@ -181,7 +191,7 @@ impl NativeHost {
                     let _ = barrier.reply();
                 }
                 self.display.sync();
-                webview_host::request_redraw(&window);
+                wake();
             }
             Command::Close(key) => {
                 if self
@@ -438,7 +448,8 @@ fn region(
 struct State {
     thread: BrowserThread,
     parent: u32,
-    window: Arc<dyn Window>,
+    wake: WakeCallback,
+    frames: Option<wayland::Frames>,
     live: RefCell<Vec<EmbeddedViewKey>>,
     tab_out: mpsc::Sender<EmbeddedViewFocus>,
     tab_exits: mpsc::Receiver<EmbeddedViewFocus>,
@@ -446,7 +457,7 @@ struct State {
 
 impl State {
     fn request_frame(&self) {
-        self.window.request_redraw();
+        (self.wake)();
     }
 }
 
@@ -463,7 +474,7 @@ impl Drop for State {
     }
 }
 
-struct Host(Rc<State>);
+struct Host(Rc<State>, wayland::Routing);
 
 impl EmbeddedViewHost for Host {
     fn mounted_views(&self) -> Vec<EmbeddedViewKey> {
@@ -474,63 +485,141 @@ impl EmbeddedViewHost for Host {
         true
     }
 
+    fn composited(&self) -> bool {
+        self.0.frames.is_some()
+    }
+
+    fn set_dialog_parent(&mut self, parent: Option<plico_window::DialogParent>) {
+        if let Some(frames) = &self.0.frames {
+            frames.set_dialog_parent(parent);
+        }
+    }
+
+    fn trackpad_pinch(
+        &mut self,
+        seat: u32,
+        position: Option<plico_renderer::Point>,
+        delta: f64,
+        phase: plico_renderer::GesturePhase,
+        placements: &[EmbeddedViewPlacement],
+    ) -> bool {
+        self.0.frames.is_some()
+            && self
+                .1
+                .pinch(&self.0.thread, seat, position, delta, phase, placements)
+    }
+
+    fn ime_state(
+        &self,
+        placements: &[EmbeddedViewPlacement],
+    ) -> Option<Option<plico_renderer::ImeState>> {
+        let frames = self.0.frames.as_ref()?;
+        let key = self.1.focused?;
+        Some(frames.ime_snapshot(key).and_then(|mut state| {
+            let p = placements.iter().find(|p| p.key == key && p.interactive)?;
+            let [x, y, right, bottom] = p.frame;
+            let [l, t, r, b] = state.cursor_area;
+            state.cursor_area = [
+                x + l * (right - x),
+                y + t * (bottom - y),
+                x + r * (right - x),
+                y + b * (bottom - y),
+            ];
+            Some(state)
+        }))
+    }
+
+    fn poll_frames(&mut self, source: &mut dyn plico_renderer::FrameSource) -> bool {
+        self.0.frames.as_ref().is_some_and(|f| f.publish(source))
+    }
+    fn input(
+        &mut self,
+        event: &plico_renderer::UiEvent,
+        ime_client: Option<u64>,
+        placements: &[EmbeddedViewPlacement],
+    ) -> bool {
+        self.0.frames.is_some() && self.1.input(&self.0.thread, event, ime_client, placements)
+    }
     fn enter_view(&mut self, focus: EmbeddedViewFocus) {
+        self.1.focused = Some(focus.key);
         let _ = self.0.thread.send(Command::Focus(focus));
     }
 
     fn take_tab_exits(&mut self) -> Vec<EmbeddedViewFocus> {
-        self.0.tab_exits.try_iter().collect()
+        let exits: Vec<_> = self.0.tab_exits.try_iter().collect();
+        if exits.iter().any(|e| Some(e.key) == self.1.focused) {
+            self.1.focused = None;
+        }
+        exits
     }
 
     fn occludes_parent_drawable(&self) -> bool {
-        true
+        self.0.frames.is_none()
     }
 
     fn place_views(&mut self, placements: &[EmbeddedViewPlacement], scale: f64) {
+        self.1.retain(placements);
         let _ = self.0.thread.send(Command::Place {
             parent: self.0.parent,
             placements: placements.to_vec(),
             scale,
             live: self.0.live.borrow().clone(),
-            window: Arc::downgrade(&self.0.window),
+            wake: self.0.wake.clone(),
         });
     }
 }
 
-/// Browser resources owned by one Plico X11 window.
+/// Browser resources owned by one Plico Linux window.
 pub struct WebViews(Weak<State>);
 
 impl WebViews {
-    /// Attach WebKitGTK to a transparent window running under X11 or XWayland.
+    /// Attach WebKitGTK to a Wayland window or an alpha-capable X11 window.
     pub fn attach(
         context: &mut ExtensionContext<'_>,
         key: WindowResourceKey,
     ) -> Result<Self, WebViewError> {
-        let shell = context.visible_shell(key).ok_or(WebViewError::Closed)?;
-        let window = shell.window();
-        if !shell.renderer.supports_transparency() {
-            return Err(WebViewError::WindowUnavailable);
-        }
-        let parent = match shell
-            .raw_window_handle()
-            .map_err(|_| WebViewError::Closed)?
-        {
-            RawWindowHandle::Xlib(handle) => handle.window as u32,
-            RawWindowHandle::Xcb(handle) => handle.window.get(),
+        let handle = context.window_handle(key).ok_or(WebViewError::Closed)?;
+        let (parent, frames) = match handle {
+            RawWindowHandle::Wayland(_) => {
+                use std::sync::atomic::{AtomicU32, Ordering};
+                static NEXT: AtomicU32 = AtomicU32::new(1);
+                let dialog_parent = match &context.host {
+                    super::ContextHost::Linux(d) => d.driver.dialog_parent(key),
+                    super::ContextHost::Winit { .. } => None,
+                };
+                (
+                    NEXT.fetch_add(1, Ordering::Relaxed),
+                    Some(wayland::Frames::new(dialog_parent)),
+                )
+            }
+            RawWindowHandle::Xlib(h) => (h.window as u32, None),
+            RawWindowHandle::Xcb(h) => (h.window.get(), None),
             _ => return Err(WebViewError::WindowUnavailable),
+        };
+        let wake: WakeCallback = match &context.host {
+            super::ContextHost::Linux(d) => d.driver.wake(),
+            super::ContextHost::Winit { .. } => {
+                let window = context
+                    .visible_shell(key)
+                    .ok_or(WebViewError::Closed)?
+                    .window();
+                let weak = Arc::downgrade(window);
+                Arc::new(move || webview_host::request_redraw(&weak))
+            }
         };
         let (tab_out, tab_exits) = mpsc::channel();
         let state = Rc::new(State {
             thread: BrowserThread::start()?,
             parent,
-            window: window.clone(),
+            wake,
+            frames,
             live: RefCell::default(),
             tab_out,
             tab_exits,
         });
         let views = Self(Rc::downgrade(&state));
         context
-            .attach_embedded_view_host(key, Box::new(Host(state)))
+            .attach_embedded_view_host(key, Box::new(Host(state, Default::default())))
             .then_some(views)
             .ok_or(WebViewError::WindowUnavailable)
     }
@@ -545,7 +634,8 @@ impl WebViews {
         let exit = TabExit {
             key,
             sender: state.tab_out.clone(),
-            window: Arc::downgrade(&state.window),
+            wake: state.wake.clone(),
+            frames: state.frames.clone(),
         };
         state
             .thread
@@ -563,7 +653,7 @@ impl WebViews {
     }
 }
 
-/// A persistent page. The host controls when the visible X11 child is mapped.
+/// A persistent page. The host preserves page state across layout changes.
 pub struct WebView {
     state: Weak<State>,
     key: EmbeddedViewKey,

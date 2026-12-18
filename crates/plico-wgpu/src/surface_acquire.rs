@@ -107,7 +107,7 @@ impl<T: Send + 'static> Acquire<T> {
     pub fn is_fetching(&self) -> bool {
         self.shared.state.lock().unwrap().fetching
     }
-    #[cfg(all(target_os = "linux", feature = "window"))]
+    #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
     pub fn engaged(&self) -> bool {
         let state = self.shared.state.lock().unwrap();
         state.fetching || state.ready.is_some() || state.failed
@@ -239,11 +239,11 @@ mod tests {
             }),
         )
         .unwrap();
-        #[cfg(all(target_os = "linux", feature = "window"))]
+        #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
         assert!(!worker.engaged());
         worker.start();
         starts.recv_timeout(Duration::from_secs(2)).unwrap();
-        #[cfg(all(target_os = "linux", feature = "window"))]
+        #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
         assert!(worker.engaged());
         worker.start();
         assert!(!worker.ready().unwrap());
@@ -259,7 +259,7 @@ mod tests {
             "readiness must not consume a drawable"
         );
         assert_eq!(worker.take().unwrap(), Some(7));
-        #[cfg(all(target_os = "linux", feature = "window"))]
+        #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
         assert!(!worker.engaged());
         worker.start();
         starts.recv_timeout(Duration::from_secs(2)).unwrap();

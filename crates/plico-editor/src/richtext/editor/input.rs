@@ -174,7 +174,9 @@ impl RichTextEditor {
                 )
             }),
             UiEvent::Paste(text) => self.edit(|editor| editor.document.insert_text(text)),
-            UiEvent::Ime(ImeEvent::Preedit { text, cursor }) => {
+            UiEvent::Ime(
+                ImeEvent::Preedit { text, cursor } | ImeEvent::StyledPreedit { text, cursor, .. },
+            ) => {
                 let (anchor, head) = cursor.unwrap_or((text.len(), text.len()));
                 let scalar = |byte: usize| {
                     text[..text.floor_char_boundary(byte.min(text.len()))]
@@ -185,12 +187,49 @@ impl RichTextEditor {
                     text: text.clone(),
                     anchor: scalar(anchor),
                     cursor: scalar(head),
+                    decorations: if let UiEvent::Ime(ImeEvent::StyledPreedit { spans, .. }) = event
+                    {
+                        spans
+                            .iter()
+                            .filter(|span| span.valid_for(text))
+                            .map(|span| {
+                                (scalar(span.range.start)..scalar(span.range.end), span.style)
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    },
                 };
                 self.reveal = true;
                 WidgetEventResult::HANDLED
             }
             UiEvent::Ime(ImeEvent::Commit(text)) => {
                 self.edit(|editor| editor.document.insert_text(text))
+            }
+            UiEvent::Ime(ImeEvent::CommitWithSelection { text, selection }) => {
+                let [anchor, caret] = self.document.selection();
+                let start = if text.is_empty() {
+                    caret
+                } else {
+                    anchor.min(caret)
+                };
+                self.edit(|editor| {
+                    let changed = !text.is_empty() && editor.document.insert_text(text);
+                    let (text, [_, caret]) = editor.document.view_snapshot();
+                    let context = surrounding(&text, [start, caret], 4000);
+                    if let Some([anchor, caret]) =
+                        selection.resolve(context.endpoints[0]..context.endpoints[1])
+                        && let (Some(left), Some(right)) =
+                            (context.text.get(..anchor), context.text.get(..caret))
+                    {
+                        editor.document.set_selection(
+                            context.start + left.chars().count(),
+                            context.start + right.chars().count(),
+                        );
+                    }
+                    changed
+                })
+                .with_selection_changed()
             }
             UiEvent::Ime(ImeEvent::Disabled) => {
                 self.composition = Composition::default();
@@ -220,6 +259,23 @@ impl RichTextEditor {
                 let range = context.start + context.text[..start].chars().count()
                     ..context.start + context.text[..end].chars().count();
                 self.edit(|editor| editor.document.replace_range(range, ""))
+            }
+            UiEvent::Ime(ImeEvent::DeleteRange { offset, length }) => {
+                let (text, [_, caret]) = self.document.view_snapshot();
+                let context = surrounding(&text, [caret; 2], 4000);
+                let range = context.endpoints[1]
+                    .checked_add_signed(*offset)
+                    .and_then(|start| {
+                        let end = start.checked_add(*length)?;
+                        let before = context.text.get(..start)?.chars().count();
+                        let count = context.text.get(start..end)?.chars().count();
+                        let start = context.start + before;
+                        Some(start..start + count)
+                    });
+                let Some(range) = range.filter(|r| !r.is_empty()) else {
+                    return WidgetEventResult::IGNORED;
+                };
+                self.edit(|editor| editor.document.delete_preserving_selection(range))
             }
             UiEvent::Pointer(pointer) => self.select_pointer(pointer),
             UiEvent::Wheel(wheel) if wheel.delta_y.is_finite() => {

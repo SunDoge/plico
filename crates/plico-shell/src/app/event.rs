@@ -6,6 +6,13 @@ impl App {
         self.source.handle_event(event)
     }
     pub(super) fn dispatch_event(&mut self, event: UiEvent) -> EventResponse {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let Some(c) = &mut self.selection
+            && (matches!(&event, UiEvent::Focus(false))
+                || matches!(&event,UiEvent::Pointer(p) if p.phase==PointerPhase::Down))
+        {
+            c.cancel_paste();
+        }
         self.observe_ime_event(&event);
         if let Some(shell) = self.state.as_mut()
             && let Err(source) = self.source.prepare_for_input(&mut shell.tcx, &event)
@@ -17,6 +24,10 @@ impl App {
             return EventResponse::default();
         }
         let mut response = self.route_event(event);
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let Some(selection) = &mut self.selection {
+            selection.retain_pastes_for(|| self.source.ime_state().map(|state| state.client_id));
+        }
         if let Some(request) = response.clipboard.take() {
             match request {
                 ClipboardRequest::Write(text) => {
@@ -30,6 +41,15 @@ impl App {
                         self.write_clipboard_content(*content)
                     {
                         tracing::warn!(%error, "cannot write selection to clipboard");
+                    }
+                }
+                #[cfg(all(target_os = "linux", feature = "wgpu"))]
+                ClipboardRequest::Read | ClipboardRequest::ReadIncludingEmpty
+                    if self.selection.is_some() =>
+                {
+                    let client = self.source.ime_state().map(|s| s.client_id);
+                    if let Some(c) = &mut self.selection {
+                        c.paste(client, request == ClipboardRequest::ReadIncludingEmpty);
                     }
                 }
                 ClipboardRequest::Read | ClipboardRequest::ReadIncludingEmpty => {

@@ -38,6 +38,12 @@ impl History {
         self.last_typing = None;
     }
 
+    pub(super) fn update_selection_after(&mut self, selection: [usize; 2]) {
+        if let Some(step) = self.undo.back_mut() {
+            step.after = selection;
+        }
+    }
+
     fn push_step(&mut self, step: Step) {
         self.undo.push_back(step);
         if self.undo.len() > MAX_STEPS {
@@ -165,6 +171,24 @@ impl State {
             });
             self.history.redo.clear();
         }
+    }
+
+    pub(super) fn delete_ime_range(&mut self, range: Range<usize>) {
+        let before = [self.head, self.anchor];
+        let after = before.map(|byte| byte - byte.saturating_sub(range.start).min(range.len()));
+        self.history.record(
+            Change {
+                start: range.start,
+                removed: Zeroizing::new(self.value[range.clone()].to_owned()),
+                inserted: Default::default(),
+            },
+            before,
+            after,
+            None,
+        );
+        self.visual = None;
+        self.replace_range(range, "");
+        [self.head, self.anchor] = after;
     }
 
     pub(super) fn set_from_app(&mut self, value: &str) {

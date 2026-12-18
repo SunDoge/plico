@@ -8546,6 +8546,7 @@ dependencies = [
  "accesskit_consumer 0.35.0",
  "accesskit_xplat",
  "arboard",
+ "ashpd",
  "block2 0.6.2",
  "cap-primitives",
  "clipboard-rs",
@@ -8557,6 +8558,7 @@ dependencies = [
  "image",
  "interprocess",
  "kurbo",
+ "libloading 0.8.9",
  "notify",
  "notify-rust",
  "objc2 0.6.5",
@@ -8570,7 +8572,11 @@ dependencies = [
  "peniko",
  "plico-native",
  "plico-renderer",
+ "plico-tree",
  "plico-wgpu",
+ "plico-window",
+ "plico-window-wayland",
+ "plico-window-x11",
  "pollster 1.0.1",
  "raw-window-handle",
  "rfd",
@@ -8835,6 +8841,60 @@ dependencies = [
  "tracing",
  "web-time",
  "wgpu 30.0.2",
+]
+
+[[package]]
+name = "plico-window"
+version = "0.10.0"
+dependencies = [
+ "peniko",
+ "plico",
+ "plico-renderer",
+ "plico-wgpu",
+ "raw-window-handle",
+ "snafu",
+ "xkeysym",
+]
+
+[[package]]
+name = "plico-window-wayland"
+version = "0.10.0"
+dependencies = [
+ "dpi",
+ "peniko",
+ "plico",
+ "plico-platform",
+ "plico-renderer",
+ "plico-tree",
+ "plico-wgpu",
+ "plico-window",
+ "raw-window-handle",
+ "rustix 1.1.5",
+ "sctk-adwaita 0.12.0",
+ "smithay-client-toolkit 0.21.1",
+ "snafu",
+ "tempfile",
+ "wayland-client",
+ "wayland-cursor",
+ "wayland-protocols",
+ "wayland-protocols-plasma",
+ "wayland-server",
+ "xkbcommon",
+]
+
+[[package]]
+name = "plico-window-x11"
+version = "0.10.0"
+dependencies = [
+ "dpi",
+ "plico-renderer",
+ "plico-wgpu",
+ "plico-window",
+ "raw-window-handle",
+ "rustix 1.1.5",
+ "snafu",
+ "x11rb 0.13.2",
+ "xkbcommon",
 ]
 
 [[package]]
@@ -10376,11 +10436,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "74dc9ee14b0fdcb535f9556141bacac070c994a977d2240ee455d7438a617f00"
 dependencies = [
  "bitflags 2.13.2",
+ "bytemuck",
  "calloop 0.14.5",
  "calloop-wayland-source 0.4.1",
  "cursor-icon",
  "log",
  "memmap2",
+ "pkg-config",
  "rustix 1.1.5",
  "thiserror 2.0.21",
  "wayland-client",
@@ -10391,6 +10453,7 @@ dependencies = [
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "wayland-scanner",
+ "xkbcommon",
  "xkeysym",
 ]
 
@@ -12283,6 +12346,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-scanner",
+ "wayland-server",
 ]
 
 [[package]]
@@ -12346,6 +12410,19 @@ dependencies = [
  "proc-macro2",
  "quick-xml 0.41.0",
  "quote",
+]
+
+[[package]]
+name = "wayland-server"
+version = "0.31.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0dde9c29be0f723a573977de51ee455bf3dfa03652730a74f9dd3b337e374d75"
+dependencies = [
+ "bitflags 2.13.2",
+ "downcast-rs 1.2.1",
+ "rustix 1.1.5",
+ "wayland-backend",
+ "wayland-scanner",
 ]
 
 [[package]]
@@ -13507,7 +13584,6 @@ dependencies = [
  "winit-core",
  "winit-orbital",
  "winit-uikit",
- "winit-wayland",
  "winit-web",
  "winit-win32",
  "winit-x11",
@@ -13560,7 +13636,6 @@ checksum = "93ef82b1146fc93e6f60755e851152d708ede1f845eb73e8fdefc3192458ccf5"
 dependencies = [
  "block2 0.6.2",
  "dpi",
- "memmap2",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
@@ -13620,34 +13695,6 @@ dependencies = [
  "raw-window-handle",
  "smol_str 0.3.7",
  "tracing",
- "winit-common",
- "winit-core",
-]
-
-[[package]]
-name = "winit-wayland"
-version = "0.31.0-beta.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8352b11bc0d223a37bbbdb55d2250949917c313f3ee07a34da7d614d74fce69e"
-dependencies = [
- "bitflags 2.13.2",
- "calloop 0.14.5",
- "cursor-icon",
- "dpi",
- "foldhash 0.2.0",
- "libc",
- "memmap2",
- "percent-encoding",
- "raw-window-handle",
- "rustix 1.1.5",
- "sctk-adwaita 0.12.0",
- "smithay-client-toolkit 0.21.1",
- "smol_str 0.3.7",
- "tracing",
- "wayland-backend",
- "wayland-client",
- "wayland-protocols",
- "wayland-protocols-plasma",
  "winit-common",
  "winit-core",
 ]
@@ -13879,6 +13926,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "163b33ed8786455e2fa5d72f554057ce3f3182425434f756cd39c99839d88e23"
 
 [[package]]
+name = "xkbcommon"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d66ca9352cbd4eecbbc40871d8a11b4ac8107cfc528a6e14d7c19c69d0e1ac9"
+dependencies = [
+ "as-raw-xcb-connection",
+ "libc",
+ "memmap2",
+ "xkeysym",
+]
+
+[[package]]
 name = "xkbcommon-dl"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13896,6 +13955,9 @@ name = "xkeysym"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
+dependencies = [
+ "bytemuck",
+]
 
 [[package]]
 name = "xml-rs"

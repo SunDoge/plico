@@ -140,6 +140,10 @@ impl Widget for Divider {
         }
     }
 
+    fn is_inert(&self) -> bool {
+        self.options.moving
+    }
+
     fn focusable(&self) -> bool {
         true
     }

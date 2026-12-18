@@ -70,6 +70,8 @@ pub struct WindowMetrics {
     pub maximized: bool,
     /// Whether the native window is fullscreen.
     pub fullscreen: bool,
+    /// Edges adjacent to another part of the compositor's tiling layout.
+    pub tiled_edges: crate::platform::WindowResizeEdges,
     /// Whether the native window owns keyboard focus.
     pub focused: bool,
     /// Outer-window horizontal desktop coordinate, when the platform exposes it.
@@ -126,6 +128,7 @@ impl Default for WindowMetrics {
             safe_area: Default::default(),
             maximized: false,
             fullscreen: false,
+            tiled_edges: crate::platform::WindowResizeEdges::empty(),
             focused: false,
             outer_x: None,
             outer_y: None,
@@ -161,6 +164,20 @@ pub enum PointerButton {
     Secondary,
     /// Platform button not covered by the standard variants.
     Other(u16),
+}
+
+impl PointerButton {
+    /// Corresponding button-state bit in desktop hosts.
+    /// Extra buttons without a representable ordinal return zero.
+    pub fn mask(self) -> u32 {
+        match self {
+            Self::Primary => 1,
+            Self::Auxiliary => 2,
+            Self::Secondary => 4,
+            Self::Other(index) if (3..32).contains(&index) => 1 << index,
+            Self::Other(_) => 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,6 +220,37 @@ pub enum PointerType {
     Unknown,
 }
 
+/// Physical tool reported by a tablet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TabletToolKind {
+    /// Standard pen tip.
+    Pen,
+    /// Eraser tip or a dedicated eraser.
+    Eraser,
+    /// Brush tool.
+    Brush,
+    /// Pencil tool.
+    Pencil,
+    /// Airbrush tool, often with an adjustable slider.
+    Airbrush,
+    /// Finger reported by the tablet tool protocol.
+    Finger,
+    /// Mouse-shaped tablet tool that reports absolute coordinates.
+    Mouse,
+    /// Absolute tablet tool with a precision lens.
+    Lens,
+}
+
+/// Native touchscreen contact ellipse, with logical diameters in source coordinates.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct TouchGeometry {
+    /// Major and minor diameters in that order, when the device reports them.
+    pub diameters: Option<[f32; 2]>,
+    /// Clockwise major-axis angle from the positive Y-axis, in degrees.
+    pub orientation: Option<f32>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 /// Device properties accompanying a pointer transition.
 pub struct PointerProperties {
@@ -210,6 +258,8 @@ pub struct PointerProperties {
     pub id: PointerId,
     /// Native pointer category.
     pub pointer_type: PointerType,
+    /// Specific tablet tool, when the platform reports one.
+    pub tablet_tool: Option<TabletToolKind>,
     /// Whether this is the primary pointer for its category.
     pub primary: bool,
     /// Normalized contact pressure, when reported by the platform.
@@ -222,6 +272,8 @@ pub struct PointerProperties {
     pub tilt_y: Option<f64>,
     /// Clockwise tablet-tool rotation in degrees.
     pub twist: Option<f64>,
+    /// Touch contact geometry when provided by the platform.
+    pub touch_geometry: TouchGeometry,
 }
 
 impl Default for PointerProperties {
@@ -229,12 +281,14 @@ impl Default for PointerProperties {
         Self {
             id: PointerId { lo: 1, hi: 0 },
             pointer_type: PointerType::Mouse,
+            tablet_tool: None,
             primary: true,
             pressure: None,
             tangential_pressure: None,
             tilt_x: None,
             tilt_y: None,
             twist: None,
+            touch_geometry: TouchGeometry::default(),
         }
     }
 }
@@ -310,6 +364,8 @@ pub enum GestureEvent {
     },
     /// Relative translation in logical window pixels.
     Pan {
+        /// Canvas-local position at the start of the gesture, when known.
+        position: Option<Point>,
         /// Horizontal logical-pixel change.
         delta_x: f64,
         /// Vertical logical-pixel change.
@@ -319,9 +375,20 @@ pub enum GestureEvent {
     },
     /// Relative counter-clockwise rotation in degrees.
     Rotation {
+        /// Canvas-local position at the start of the gesture, when known.
+        position: Option<Point>,
         /// Relative counter-clockwise rotation in degrees.
         delta: f64,
         /// Current gesture lifecycle phase.
+        phase: GesturePhase,
+    },
+    /// Fingers resting on a touchpad, independently of clicks and scrolling.
+    Hold {
+        /// The logical position at which the hold started, when supplied.
+        position: Option<Point>,
+        /// Number of fingers reported by the platform at the start.
+        fingers: Option<u32>,
+        /// Start, end or cancellation of the hold.
         phase: GesturePhase,
     },
     /// Platform smart-zoom/double-tap gesture.
@@ -333,6 +400,30 @@ pub enum GestureEvent {
         /// Platform click stage.
         stage: i64,
     },
+}
+
+impl GestureEvent {
+    /// The gesture's original position in the current coordinate space.
+    pub fn position(self) -> Option<Point> {
+        match self {
+            Self::Pinch { position, .. }
+            | Self::Pan { position, .. }
+            | Self::Rotation { position, .. }
+            | Self::Hold { position, .. } => position,
+            _ => None,
+        }
+    }
+
+    /// Transform the known gesture origin while retaining relative motion.
+    pub fn map_position(&mut self, map: impl FnOnce(Point) -> Point) {
+        match self {
+            Self::Pinch { position, .. }
+            | Self::Pan { position, .. }
+            | Self::Rotation { position, .. }
+            | Self::Hold { position, .. } => *position = position.map(map),
+            _ => {}
+        }
+    }
 }
 
 pub use plico::AppLifecycleEvent;
@@ -350,8 +441,24 @@ pub enum ImeEvent {
         /// Selected byte range within `text`, if supplied by the IME.
         cursor: Option<(usize, usize)>,
     },
+    /// Replace the composition with input-method decorations on individual spans.
+    StyledPreedit {
+        /// Current composing text.
+        text: String,
+        /// Selected byte endpoints within the composition.
+        cursor: Option<(usize, usize)>,
+        /// Decorations in composing-text byte coordinates.
+        spans: Vec<crate::preedit::PreeditSpan>,
+    },
     /// Commit text and finish the active composition.
     Commit(String),
+    /// Commit a result and apply the selection relative to the inserted text.
+    CommitWithSelection {
+        /// Committed text, which can be empty for a selection-only update.
+        text: String,
+        /// Post-insertion selection offsets supplied by the input method.
+        selection: plico::ImeCommitSelection,
+    },
     /// Delete UTF-8 bytes around the insertion point before the next update.
     DeleteSurrounding {
         /// Bytes immediately before the insertion point.
@@ -359,8 +466,110 @@ pub enum ImeEvent {
         /// Bytes immediately after the insertion point.
         after_bytes: usize,
     },
+    /// Delete an exact UTF-8 range relative to the active end of the selection.
+    DeleteRange {
+        /// Signed byte offset from the caret to the start of the deletion.
+        offset: isize,
+        /// Number of bytes to delete.
+        length: usize,
+    },
     /// Platform text input was disabled for the control.
     Disabled,
+}
+
+/// Input from a tablet's separate pad, identified for its connected lifetime.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TabletPadEvent {
+    /// Host-local device identifier.
+    pub device: u64,
+    /// Control or focus change on this pad.
+    pub control: TabletPadControl,
+}
+
+impl TabletPadEvent {
+    /// Keep device state and cancellation when a modal surface owns input.
+    pub fn through_modal(self) -> Option<Self> {
+        use TabletPadControl::*;
+        let control = match self.control {
+            Focus(_) | Mode { .. } | ButtonCancelled { .. } => self.control,
+            Button {
+                index,
+                pressed: false,
+            } => ButtonCancelled { index },
+            Ring {
+                index,
+                phase: GesturePhase::Ended | GesturePhase::Cancelled,
+                ..
+            } => Ring {
+                index,
+                phase: GesturePhase::Cancelled,
+                degrees: None,
+            },
+            Strip {
+                index,
+                phase: GesturePhase::Ended | GesturePhase::Cancelled,
+                ..
+            } => Strip {
+                index,
+                phase: GesturePhase::Cancelled,
+                position: None,
+            },
+            _ => return None,
+        };
+        Some(Self { control, ..self })
+    }
+}
+
+/// Tablet pad controls, separate from pen and keyboard input.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub enum TabletPadControl {
+    /// Pad focus entered or left the window. Clear any held buttons on loss.
+    Focus(bool),
+    /// Physical pad button state.
+    Button {
+        /// Zero-based, pad-wide button number.
+        index: u32,
+        /// Whether the button was pressed.
+        pressed: bool,
+    },
+    /// Clear a held button after input was intercepted.
+    ButtonCancelled {
+        /// Zero-based, pad-wide button number.
+        index: u32,
+    },
+    /// Absolute touch ring, in clockwise degrees.
+    Ring {
+        /// Zero-based, pad-wide ring number.
+        index: usize,
+        /// Contact lifecycle.
+        phase: GesturePhase,
+        /// Angle for a start or update.
+        degrees: Option<f64>,
+    },
+    /// Absolute touch strip, normalized from 0 to 1.
+    Strip {
+        /// Zero-based, pad-wide strip number.
+        index: usize,
+        /// Contact lifecycle.
+        phase: GesturePhase,
+        /// Position for a start or update.
+        position: Option<f64>,
+    },
+    /// Relative dial, in logical detents.
+    Dial {
+        /// Zero-based, pad-wide dial number.
+        index: usize,
+        /// Signed movement, including fractional detents.
+        detents: f64,
+    },
+    /// Mode change for a group of controls on the pad.
+    Mode {
+        /// Zero-based group number.
+        group: usize,
+        /// Zero-based active mode.
+        mode: u32,
+    },
 }
 
 /// A directional focus transfer between a host and an embedded platform view.
@@ -383,6 +592,10 @@ pub enum UiEvent {
     ModifiersChanged(Modifiers),
     /// Pointer movement or button transition.
     Pointer(PointerEvent),
+    /// Mouse displacement while a pointer lock is active.
+    RelativeMotion(plico::RelativeMotion),
+    /// Native tablet pad control or focus change.
+    TabletPad(TabletPadEvent),
     /// Wheel or trackpad scrolling.
     Wheel(WheelEvent),
     /// Native trackpad or touchscreen gesture.

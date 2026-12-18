@@ -116,7 +116,7 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 | Gallery / Card actions | `submenu` / `menu_panel_style` | 卡片右键、Shift+F10 和 More 按钮共享置顶、缩放子菜单和删除条件；缩放支持指针悬停与方向键展开。同级命令自动对齐勾选列和图标列，子菜单单独计算。Menu → Command icons 展示四种组合。图标可单独指定颜色，高亮和禁用时跟随行文字；危险操作按主题对比度决定高亮文字颜色。Bun 右键操作按运行时的次键命中规则定位容器。 |
 | 菜单键入定位 | 普通菜单、拆分按钮、上下文菜单和子菜单 | 依据命令的辅助名称累积前缀，支持 Shift 大写、重复首字母循环和词间空格。停顿一秒后，空格恢复为执行当前命令。 |
 | Toolbar | `toolbar` / `toolbar_spacer` | 左右键导航、空间不足时收起到 More 菜单，可选多行布局。Gallery 的 Document 变体复现 MyGO 的新建菜单、样式、视图和检查器；收窄后可在 More 中切换原控件，放宽后保留选择。 |
-| Drag and drop | `UiContext::drag` / `drop_target` / `drag_area` | 同窗支持类型化拖放、目标悬停、取消及未命中坐标。触屏可长按 500 ms 后拖动元素或一组已选表格行。原生数据源也可通过长按和移动请求系统拖放，默认预览热点取首次按下位置。应用也可提供自定义预览图和图内热点，宿主按窗口 DPI 缩放两者。当前 winit Wayland 后端只提供鼠标按键序列号，触屏启动系统拖放会返回失败结果。轻点保留子按钮行为，提前滑动交给滚动容器。`drag_area` 提供按下期间的位移回调。 |
+| Drag and drop | `UiContext::drag` / `drop_target` / `drag_area` | 同窗支持类型化拖放、目标悬停、取消及未命中坐标。触屏可长按 500 ms 后拖动元素或一组已选表格行。原生数据源也可通过长按和移动请求系统拖放，默认预览热点取首次按下位置。应用也可提供自定义预览图和图内热点，宿主按窗口 DPI 缩放两者。原生 Wayland 后端保留主触点按下时的序列号，用于触屏启动系统拖放。轻点保留子按钮行为，提前滑动交给滚动容器。`drag_area` 提供按下期间的位移回调。 |
 | BackButton / ForwardButton | `back_button` / `forward_button` | 在历史两端禁用对应按钮。主点击移动一项，右键按距离列出最多 15 个历史页面。菜单使用稳定的历史项 ID，每次访问可用 `Router::set_title` 命名；标题随历史保存和恢复，供页面无障碍名称、导航播报和前进后退菜单共用。箭头按阅读方向镜像。 |
 | Breadcrumbs | `breadcrumbs`、`breadcrumbs_named` | 可命名的导航区域、当前页面语义、RTL 分隔符、窄幅省略。仅激活上级链接时写入索引并报告变化。路径缩短或清空时保留上次选择，空路径保留导航区域 |
 | Meter | `meter` / `meter_with` | 逻辑方向、阈值着色、自定义配色与原生数值语义 |
@@ -370,8 +370,8 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
   延迟或失败的提交保留旧位置，隐藏或销毁窗口表面时隐藏子视图。
   macOS 通过 `macos_webview::WebViews` 接入 WKWebView。Windows 通过
   `windows_webview::WebViews` 把 WebView2 放在 DX12 表面下方的 DirectComposition 树中。
-  Linux 可通过 `linux-webview` feature 启用 X11（包括 XWayland）下的 WebKitGTK 4.1。
-  Linux 示例使用 `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET cargo run -p examples --example web_view --features linux-webview`。
+  Linux 可通过 `linux-webview` feature 启用 WebKitGTK 4.1。原生 Wayland 下由 GTK 离屏绘制网页，Tree 按布局和裁剪顺序合成，再绘制上层子控件。每页只保留最新待提交帧。
+  Linux 示例使用 `cargo run -p examples --example web_view --features linux-webview`。
   三端均提供 URL 和 HTML 加载，布局入口为 `web_view(key).show(ui, children)`。macOS 和 Windows
   的示例为 `cargo run --example web_view`。Windows 需要 WebView2 Runtime，并已接入鼠标按键、
   拖拽期间的事件捕获、滚轮、常见系统光标和点击聚焦。触摸按指分别路由，
@@ -382,7 +382,15 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
   并从 GTK 的焦点边界继续 Plico 的 Tab 顺序。只有已提交且可交互的网页参与。
   X11 使用整像素窗口形状裁剪网页和避让原生控件，半透明重叠仍有合成限制。
   无障碍树现在发布已提交的网页槽位、名称和焦点动作。Linux 已通过 AT-SPI 将
-  焦点交给网页首项。浏览器自身的原生无障碍子树接入和原生 Wayland 后端仍待完成。
+  焦点交给网页首项。浏览器自身的原生无障碍子树接入仍待完成。原生 Wayland 下，JavaScript
+  对话框和文件选择器由独立的 GTK 窗口显示。回归测试覆盖提示框的键盘取消和确认，
+  以及取消选文件、重新打开和网页读取文件内容。Wayland 触屏接入 WebKit 的原生触点事件，
+  回归覆盖双指、移出网页后继续接收事件、触屏点击和隐藏时取消触点。Wayland 网页通过
+  主窗口的 text-input-v3 会话接收预编辑和提交，`bash scripts/wayland-ime-smoke.sh web`
+  在 KWin 和 Fcitx5 下验证拼音输入、提交后的周边文本和离开输入框时禁用会话。
+  触控板捏合改变 WebKit 的页面缩放，网页会按缩放后的宽度重新排版。手势取消时恢复原比例，
+  正常结束时保留比例。`bash scripts/wayland-webview-smoke.sh 1.5 pinch` 验证手势开始位置、
+  实时缩放、取消和隐藏恢复后的比例。
   Windows 触控以及 Windows 与 macOS 的焦点交接仍需真机验收。
 
 ## 证据

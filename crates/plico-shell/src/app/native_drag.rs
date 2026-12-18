@@ -1,6 +1,6 @@
 //! Bridge desktop data-transfer offers, negotiation and deferred reads.
 mod formats;
-mod preview;
+pub(super) mod preview;
 #[cfg(feature = "wgpu")]
 use preview::drag_icon;
 mod read;

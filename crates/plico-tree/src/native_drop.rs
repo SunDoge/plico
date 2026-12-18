@@ -102,6 +102,7 @@ impl TreeInner {
                 });
             }
             NativeDragEvent::Drop { id, drop } => {
+                response.request_redraw = self.clear_native_drop_hover(id);
                 if let Some(target) = self.native_drops.pending.remove(&id)
                     && !self.is_inert(target)
                     && let Some(drop) = self
@@ -116,7 +117,9 @@ impl TreeInner {
                         .or_default()
                         .push(drop);
                     response.request_redraw = true;
+                    response.handled = true;
                 }
+                return response;
             }
             NativeDragEvent::Finished { .. } => {}
         }

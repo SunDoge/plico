@@ -10,8 +10,8 @@ use kurbo::{Affine, Point as KurboPoint, Rect, TranslateScale};
 use peniko::Fill;
 use plico::{CursorStyle, DisplayPreferences, Edges, widgets::PrefixSearch};
 use plico_renderer::{
-    KeyPhase, PointerButton, PointerEvent, PointerPhase, PointerProperties, Scene, SemanticNode,
-    SemanticRole, SemanticSnapshot, SemanticStates, TextContext, UiEvent,
+    KeyPhase, PointerButton, PointerEvent, PointerId, PointerPhase, PointerProperties, PointerType,
+    Scene, SemanticNode, SemanticRole, SemanticSnapshot, SemanticStates, TextContext, UiEvent,
 };
 use std::sync::Arc;
 
@@ -266,6 +266,7 @@ pub(crate) struct PaintSchedule {
 #[derive(Clone, Copy)]
 struct SecondaryPress {
     owner: NodeId,
+    pointer: PointerId,
     click: bool,
 }
 
@@ -1722,15 +1723,17 @@ impl TreeInner {
                     ev.position = point(ev.position);
                     Some(UiEvent::Pointer(ev))
                 }
-                UiEvent::Gesture(plico_renderer::GestureEvent::Pinch {
-                    position,
-                    delta,
-                    phase,
-                }) => Some(UiEvent::Gesture(plico_renderer::GestureEvent::Pinch {
-                    position: position.map(point),
-                    delta,
-                    phase,
-                })),
+                UiEvent::Gesture(mut gesture) => {
+                    gesture.map_position(point);
+                    if let plico_renderer::GestureEvent::Pan {
+                        delta_x, delta_y, ..
+                    } = &mut gesture
+                    {
+                        *delta_x /= scale;
+                        *delta_y /= scale;
+                    }
+                    Some(UiEvent::Gesture(gesture))
+                }
                 UiEvent::Wheel(mut ev) => {
                     ev.position = point(ev.position);
                     ev.delta_x /= scale;
@@ -2574,8 +2577,29 @@ impl Tree {
 
     fn dispatch_event(&mut self, event: &UiEvent) -> EventResult {
         self.inner.release_native_drag_press(event);
+        if let UiEvent::Pointer(pointer) = event {
+            let owner = self.inner.pressed_pointer;
+            let pressed = self.inner.pressed.is_some();
+            let different_pointer = if pressed {
+                pointer.properties.id != owner.id
+            } else {
+                self.inner
+                    .secondary_pressed
+                    .is_some_and(|press| press.pointer != pointer.properties.id)
+            };
+            // The primary press belongs to its original pointer. Touch contacts
+            // from the same interaction still flow through gesture capture.
+            let companion_touch = pressed
+                && owner.pointer_type == PointerType::Touch
+                && pointer.properties.pointer_type == PointerType::Touch
+                && (self.inner.gestures.captured || !pointer.properties.primary);
+            if different_pointer && !companion_touch {
+                return EventResult::IGNORED;
+            }
+        }
         if matches!(event, UiEvent::Focus(false))
-            || matches!(event, UiEvent::Pointer(ev) if ev.phase == PointerPhase::Cancel)
+            || matches!(event, UiEvent::Pointer(ev) if ev.phase == PointerPhase::Cancel
+                && self.inner.secondary_pressed.is_some_and(|press| press.pointer == ev.properties.id))
         {
             self.inner.secondary_pressed = None;
         }
@@ -2757,11 +2781,12 @@ impl Tree {
     fn handle_secondary_pointer(
         &mut self,
         event: &UiEvent,
-        phase: PointerPhase,
+        pointer: &PointerEvent,
         point: KurboPoint,
     ) -> EventResult {
+        let id = pointer.properties.id;
         let hit = self.inner.pointer_target(point);
-        match phase {
+        match pointer.phase {
             PointerPhase::Down => {
                 self.inner.secondary_pressed = None;
                 let Some(owner) = hit else {
@@ -2774,13 +2799,18 @@ impl Tree {
                     .as_deref()
                     .is_some_and(Widget::accepts_secondary_click)
                 {
-                    self.inner.secondary_pressed = Some(SecondaryPress { owner, click: true });
+                    self.inner.secondary_pressed = Some(SecondaryPress {
+                        owner,
+                        pointer: id,
+                        click: true,
+                    });
                     return EventResult::HANDLED;
                 }
                 let result = self.dispatch_to_widget(owner, event);
                 if result.handled {
                     self.inner.secondary_pressed = Some(SecondaryPress {
                         owner,
+                        pointer: id,
                         click: false,
                     });
                 }
@@ -2879,7 +2909,7 @@ impl Tree {
             UiEvent::Pointer(ev) => {
                 let pt = KurboPoint::new(ev.position.x, ev.position.y);
                 if ev.button == Some(PointerButton::Secondary) {
-                    return self.handle_secondary_pointer(event, ev.phase, pt);
+                    return self.handle_secondary_pointer(event, ev, pt);
                 }
                 if ev.properties.pointer_type == plico_renderer::PointerType::Touch
                     && let Some(result) = self.inner.route_contacts(ev)
@@ -3232,18 +3262,35 @@ impl Tree {
                 result
             }
             UiEvent::Gesture(gesture) => {
-                if let plico_renderer::GestureEvent::Pinch { position, .. } = gesture {
-                    if self.inner.gestures.captured {
-                        return EventResult::HANDLED;
-                    }
-                    let point = position
-                        .map(|p| KurboPoint::new(p.x, p.y))
-                        .or(self.inner.pointer_position);
-                    if let Some(hit) = point.and_then(|pt| self.inner.pointer_target(pt))
-                        && let Some(owner) = self.inner.pair_owner(hit, hit)
-                    {
-                        return self.dispatch_to_widget(owner, event);
-                    }
+                use plico_renderer::GestureEvent::{Hold, Pinch};
+                let pinch = matches!(gesture, Pinch { .. });
+                if pinch && self.inner.gestures.captured {
+                    return EventResult::HANDLED;
+                }
+                let position = gesture
+                    .position()
+                    .map(|point| KurboPoint::new(point.x, point.y));
+                if let Some(position) = position {
+                    return self.inner.pointer_target(position).map_or(
+                        EventResult::IGNORED,
+                        |target| {
+                            let target = if matches!(gesture, Hold { .. }) {
+                                target
+                            } else {
+                                self.inner.pair_owner(target, target).unwrap_or(target)
+                            };
+                            self.dispatch_to_widget(target, event)
+                        },
+                    );
+                }
+                if pinch
+                    && let Some(target) = self
+                        .inner
+                        .pointer_position
+                        .and_then(|pt| self.inner.pointer_target(pt))
+                    && let Some(owner) = self.inner.pair_owner(target, target)
+                {
+                    return self.dispatch_to_widget(owner, event);
                 }
                 let target = self.inner.hovered.or(self.inner.pressed).or_else(|| {
                     self.inner.pointer_position.and_then(|pt| {

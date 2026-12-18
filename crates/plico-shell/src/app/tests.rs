@@ -479,6 +479,29 @@ fn mouse_history_buttons_are_delivered_as_navigation_keys() {
 }
 
 #[test]
+fn extra_mouse_button_uses_its_own_pointer_bit() {
+    use winit::event::MouseButton;
+
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let mut app = App::new(Box::new(EventRecordingSource(events.clone())));
+    for state in [ElementState::Pressed, ElementState::Released] {
+        app.handle_pointer_button(
+            PhysicalPosition::new(12., 8.),
+            ButtonSource::Mouse(MouseButton::Button8),
+            state,
+            PointerProperties::default(),
+        );
+    }
+    let events = events.lock().unwrap();
+    let [UiEvent::Pointer(down), UiEvent::Pointer(up)] = events.as_slice() else {
+        panic!("expected exactly two pointer transitions");
+    };
+    assert_eq!(down.button, Some(PointerButton::Other(7)));
+    assert_eq!(up.button, down.button);
+    assert_eq!((down.buttons, up.buttons), (1 << 7, 0));
+}
+
+#[test]
 fn failed_present_gets_one_recovery_frame_without_a_busy_loop() {
     let mut pending = false;
     assert!(update_present_retry(false, &mut pending));
@@ -664,6 +687,54 @@ fn focus_loss_cancels_pressed_pointers_and_resets_physical_modifiers() {
                 properties: PointerProperties::default(),
             }),
             UiEvent::ModifiersChanged(Modifiers::default()),
+            UiEvent::Focus(false),
+        ]
+    );
+}
+
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
+#[test]
+fn native_surface_teardown_clears_composition_and_delivers_cancellation_once() {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let mut app = App::new(Box::new(EventRecordingSource(events.clone())));
+    let point = Point { x: 12., y: 34. };
+    let primary = PointerProperties::default();
+    let other = PointerProperties {
+        id: plico_renderer::PointerId { lo: 2, hi: 0 },
+        ..primary
+    };
+    app.modifiers = Modifiers::SHIFT;
+    app.ime_composing = true;
+    app.update_pointer_state(point, 1, primary);
+    app.update_pointer_state(point, 1, other);
+
+    let pointer_cancel = |properties| {
+        UiEvent::Pointer(PointerEvent {
+            phase: PointerPhase::Cancel,
+            position: point,
+            button: None,
+            buttons: 0,
+            modifiers: Modifiers::SHIFT,
+            properties,
+        })
+    };
+    let mut teardown = plico_window::WindowEvents::default();
+    teardown.push(UiEvent::Ime(ImeEvent::Disabled));
+    teardown.push(UiEvent::ModifiersChanged(Modifiers::empty()));
+    teardown.push(UiEvent::Focus(false));
+    teardown.push(pointer_cancel(primary));
+    app.dispatch_native_teardown(teardown);
+
+    assert!(!app.ime_composing);
+    assert_eq!(app.pointer_buttons, 0);
+    assert!(app.modifiers.is_empty());
+    assert_eq!(
+        *events.lock().unwrap(),
+        [
+            UiEvent::Ime(ImeEvent::Disabled),
+            pointer_cancel(primary),
+            pointer_cancel(other),
+            UiEvent::ModifiersChanged(Modifiers::empty()),
             UiEvent::Focus(false),
         ]
     );
@@ -1322,9 +1393,11 @@ fn native_underlays_follow_acceptance_skips_and_surface_teardown() {
             let mut windows = HashMap::from([(window_id, app)]);
             let mut hidden = HashMap::new();
             let mut context = ExtensionContext {
-                windows: &mut windows,
-                hidden_windows: &mut hidden,
-                event_loop,
+                host: ContextHost::Winit {
+                    windows: &mut windows,
+                    hidden_windows: &mut hidden,
+                    event_loop,
+                },
             };
             assert!(context.attach_embedded_view_host(
                 window_key,
@@ -1401,4 +1474,118 @@ fn native_underlays_follow_acceptance_skips_and_surface_teardown() {
         })
         .unwrap();
     assert!(checked.load(Ordering::SeqCst));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn window_drag_uses_one_live_press_and_keeps_its_origin() {
+    use winit::event::MouseButton;
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let mut app = App::new(Box::new(EventRecordingSource(events.clone())));
+    let props = PointerProperties::default();
+    let button = |app: &mut App, state| {
+        app.handle_pointer_button(
+            PhysicalPosition::new(0., 0.),
+            ButtonSource::Mouse(MouseButton::Left),
+            state,
+            props,
+        )
+    };
+    assert!(!app.arm_window_drag());
+    button(&mut app, ElementState::Pressed);
+    assert!(app.arm_window_drag());
+    let near = Point { x: 6., y: 0. };
+    let far = Point { x: 9., y: 0. };
+    app.update_pointer_state(near, 1, props);
+    assert!(app.arm_window_drag());
+    assert!(!app.take_window_drag(props.id, near));
+    assert!(app.take_window_drag(props.id, far));
+    app.hand_off_window_drag(far, props);
+    assert!(!app.arm_window_drag());
+    assert!(!app.take_window_drag(props.id, far));
+    assert_eq!(app.pointer_buttons, 0);
+    assert!(matches!(
+        events.lock().unwrap().last(),
+        Some(UiEvent::Pointer(PointerEvent {
+            phase: PointerPhase::Cancel,
+            ..
+        }))
+    ));
+    button(&mut app, ElementState::Pressed);
+    assert!(app.arm_window_drag());
+    button(&mut app, ElementState::Released);
+    assert!(!app.arm_window_drag());
+    assert!(!app.take_window_drag(props.id, far));
+}
+
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
+#[test]
+fn native_window_drag_ignores_secondary_release() {
+    use plico_window::Host;
+    let mut app = App::new(Box::new(EventRecordingSource(Default::default())));
+    let pointer = |phase, button, buttons, x| {
+        UiEvent::Pointer(PointerEvent {
+            phase,
+            button,
+            buttons,
+            position: Point { x, y: 0. },
+            modifiers: Default::default(),
+            properties: PointerProperties::default(),
+        })
+    };
+    let primary = button_mask(PointerButton::Primary);
+    app.dispatch(pointer(
+        PointerPhase::Down,
+        Some(PointerButton::Primary),
+        primary,
+        0.,
+    ));
+    assert!(app.arm_window_drag());
+    app.dispatch(pointer(
+        PointerPhase::Up,
+        Some(PointerButton::Secondary),
+        primary,
+        2.,
+    ));
+    let mut used = None;
+    let result = app.dispatch_with_window_move(
+        pointer(PointerPhase::Move, None, primary, 9.),
+        &mut |pointer| {
+            used = Some(pointer.id);
+            true
+        },
+    );
+    assert!(result.handled);
+    assert_eq!(used, Some(PointerProperties::default().id));
+    assert!(app.pending_window_commands.is_empty());
+}
+
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
+#[test]
+fn native_window_drag_keeps_pointer_input_if_the_driver_refuses() {
+    use plico_window::Host;
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let mut app = App::new(Box::new(EventRecordingSource(events.clone())));
+    let props = PointerProperties::default();
+    let buttons = button_mask(PointerButton::Primary);
+    app.update_pointer_state(Point { x: 0., y: 0. }, buttons, props);
+    assert!(app.arm_window_drag());
+    let event = PointerEvent {
+        phase: PointerPhase::Move,
+        position: Point { x: 10., y: 0. },
+        button: None,
+        buttons,
+        modifiers: Default::default(),
+        properties: props,
+    };
+    app.dispatch_with_window_move(UiEvent::Pointer(event), &mut |_| false);
+    assert!(matches!(
+        events.lock().unwrap().as_slice(),
+        [UiEvent::Pointer(PointerEvent {
+            phase: PointerPhase::Move,
+            ..
+        })]
+    ));
+    assert_eq!(app.pointer_buttons, buttons);
+    assert!(app.pending_window_commands.is_empty());
 }

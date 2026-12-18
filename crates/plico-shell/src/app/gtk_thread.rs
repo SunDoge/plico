@@ -1,4 +1,4 @@
-//! Shared GTK owner and main context for X11 integrations.
+//! Shared GTK owner and main context for Linux desktop integrations.
 use gtk::{gdk, glib};
 use std::sync::{OnceLock, mpsc};
 
@@ -13,9 +13,16 @@ fn queue() -> Result<Queue, String> {
             #[allow(deprecated)]
             let (sender, receiver) = glib::MainContext::channel::<Job>(glib::Priority::DEFAULT);
             std::thread::Builder::new()
-                .name("plico-gtk-x11".into())
+                .name("plico-gtk".into())
                 .spawn(move || {
-                    gdk::set_allowed_backends("x11");
+                    let backend = "x11";
+                    #[cfg(feature = "wgpu")]
+                    let backend = if super::linux::wayland_session() {
+                        "wayland"
+                    } else {
+                        backend
+                    };
+                    gdk::set_allowed_backends(backend);
                     if let Err(error) = gtk::init() {
                         let _ = ready.send(Err(error.to_string()));
                         return;
@@ -34,6 +41,13 @@ fn queue() -> Result<Queue, String> {
         .clone()
 }
 
+pub(super) fn submit(job: impl FnOnce() + Send + 'static) -> Result<(), String> {
+    queue()?
+        .send(Box::new(job))
+        .map_err(|_| "GTK host stopped".to_owned())
+}
+
+#[cfg(any(feature = "linux-webview", feature = "x11-clipboard"))]
 pub(super) fn call<T: Send + 'static>(
     job: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
@@ -41,10 +55,8 @@ pub(super) fn call<T: Send + 'static>(
         return Ok(job());
     }
     let (reply, result) = mpsc::sync_channel(1);
-    queue()?
-        .send(Box::new(move || {
-            let _ = reply.send(job());
-        }))
-        .map_err(|_| "GTK host stopped".to_owned())?;
+    submit(move || {
+        let _ = reply.send(job());
+    })?;
     result.recv().map_err(|error| error.to_string())
 }

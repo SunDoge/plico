@@ -67,6 +67,12 @@ fn native_level(level: WindowLevel) -> winit::window::WindowLevel {
 }
 
 impl Shell {
+    pub(crate) fn set_title(&mut self, title: &str) {
+        self.window.set_title(title);
+        self.accessibility.set_title(title);
+        self.accessibility.publish_root(self.window.as_ref());
+    }
+
     pub(crate) fn set_window_level(&self, level: WindowLevel) {
         self.window().set_window_level(native_level(level));
     }
@@ -185,6 +191,11 @@ impl Shell {
                 initial_surface_size.0,
                 initial_surface_size.1,
             ));
+        if let Some((size, pixels)) = options.icon.as_ref().and_then(|icon| icon.rgba())
+            && let Ok(icon) = winit::icon::RgbaIcon::new(pixels.to_vec(), size, size)
+        {
+            attrs = attrs.with_window_icon(Some(icon.into()));
+        }
         #[cfg(target_os = "macos")]
         {
             // Set platform attributes after the common decoration choice:
@@ -543,6 +554,13 @@ impl Shell {
     /// Apply client-area rounding after scene/HUD assembly, before screenshots.
     pub fn prepare_window_frame(&mut self, base_color: Color) -> Color {
         let client_inset = self.client_frame_inset();
+        #[cfg(target_os = "linux")]
+        self.backdrop.sync_frame(
+            self.surface_size,
+            self.scale_factor(),
+            client_inset,
+            self.requested_corner_radius,
+        );
         if client_inset > 0. {
             let scale = self.scale_factor();
             return crate::window_frame::decorate_linux_client_scene(

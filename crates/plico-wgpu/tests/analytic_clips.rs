@@ -345,11 +345,11 @@ fn interior_contour_bypasses_and_then_restores_a_rasterized_ancestor() {
         fill_rect(scene, Color::WHITE, [0., 0., 60., 60.]);
         scene.pop_layer();
     };
-    let inner = |scene: &mut Scene, x: f64| {
+    let inner = |scene: &mut Scene, x: f64, y: f64| {
         clip_rect(scene, [4., 4., 475., 315.]);
         scene.push_box_clip(
             Affine::IDENTITY,
-            Rect::new(x, 64., x + 240., 256.),
+            Rect::new(x, y, x + 240., y + 192.),
             CornerRadii::uniform(16.),
             1.,
         );
@@ -357,10 +357,12 @@ fn interior_contour_bypasses_and_then_restores_a_rasterized_ancestor() {
         scene.pop_layer();
         scene.pop_layer();
     };
-    for x in [64., 97.25, 132.5] {
+    // The last child overlaps the outer corner's bounding box but its
+    // curved edge remains inside the opaque region.
+    for (x, y) in [(64., 64.), (97.25, 64.), (132.5, 64.), (20., 20.)] {
         let mut nested = Scene::new();
         outer(&mut nested);
-        inner(&mut nested, x);
+        inner(&mut nested, x, y);
         fill_rect(&mut nested, Color::WHITE, [400., 260., 480., 320.]);
         nested.pop_layer();
         let actual = render_full(&mut renderer, &nested, size);
@@ -369,8 +371,101 @@ fn interior_contour_bypasses_and_then_restores_a_rasterized_ancestor() {
         outer(&mut reference);
         fill_rect(&mut reference, Color::WHITE, [400., 260., 480., 320.]);
         reference.pop_layer();
-        inner(&mut reference, x);
+        inner(&mut reference, x, y);
         let expected = render_full(&mut renderer, &reference, size);
         assert_eq!(actual.iter().zip(expected).position(|(a, b)| *a != b), None);
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn inset_contours_skip_only_fully_covered_ancestors() {
+    use plico_renderer::style::CornerRadii;
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let size = [320, 240];
+    let outer = Rect::new(5.25, 7.5, 310.25, 230.5);
+    for (radius, inset) in [(28., 1.75), (14., 12.)] {
+        let draw = |scene: &mut Scene| {
+            scene.push_box_clip(
+                Affine::IDENTITY,
+                outer.inflate(-inset, -inset),
+                CornerRadii::uniform(radius),
+                1.,
+            );
+            fill_rect(scene, Color::WHITE, [0., 0., 320., 240.]);
+            scene.pop_layer();
+        };
+        let mut scene = Scene::new();
+        scene.push_box_clip(Affine::IDENTITY, outer, CornerRadii::uniform(28.), 1.);
+        draw(&mut scene);
+        scene.pop_layer();
+        let actual = render_full(&mut renderer, &scene, size);
+        assert_eq!(renderer.raster_cache_stats()[0].0, 0);
+        assert!(renderer.batch_stats().analytic_clip_draws > 0);
+        let mut reference = Scene::new();
+        draw(&mut reference);
+        let expected = render_full(&mut renderer, &reference, size);
+        assert_eq!(actual.iter().zip(expected).position(|(a, b)| *a != b), None);
+    }
+
+    // A small-radius child can protrude through the parent's curved corners.
+    let mut scene = Scene::new();
+    scene.push_box_clip(Affine::IDENTITY, outer, CornerRadii::uniform(48.), 1.);
+    scene.push_box_clip(
+        Affine::IDENTITY,
+        outer.inflate(-2., -2.),
+        CornerRadii::uniform(4.),
+        1.,
+    );
+    fill_rect(&mut scene, Color::WHITE, [0., 0., 320., 240.]);
+    scene.pop_layer();
+    scene.pop_layer();
+    let pixels = render_full(&mut renderer, &scene, size);
+    assert_eq!(pixels[(11 * 320 + 10) * 4 + 3], 0);
+    assert!(renderer.raster_cache_stats()[0].0 > 0);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn changing_panel_sizes_keep_inset_shadows_off_the_raster_cache() {
+    use plico_renderer::TextContext;
+    use plico_tree::{prelude::*, widgets::inset_shadow};
+
+    struct Pane;
+    impl TreeView for Pane {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column()
+                .size_full()
+                .radius(8.)
+                .border(1., Color::Border)
+                .clip(true)
+                .show(ui, |ui| {
+                    inset_shadow(plico::BoxShadow {
+                        offset_x: 0.,
+                        offset_y: 3.,
+                        blur: 4.,
+                        spread: 0.,
+                        color: Color::Foreground,
+                        opacity: 0.8,
+                    })
+                    .absolute(0., 0.)
+                    .size_full()
+                    .radius(8.)
+                    .show(ui);
+                });
+        }
+    }
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut source = TreeSource::new(Pane);
+    let mut text = TextContext::new();
+    for width in [256, 288, 320] {
+        let mut scene = Scene::new();
+        source
+            .render_frame(&mut scene, &mut text, (width, 160), 1.75)
+            .unwrap();
+        let pixels = render_full(&mut renderer, &scene, [width * 7 / 4, 280]);
+        assert!(pixels[(4 * width as usize * 7 / 4 + 60) * 4 + 3] > 0);
+        assert_eq!(renderer.raster_cache_stats()[0].0, 0);
     }
 }

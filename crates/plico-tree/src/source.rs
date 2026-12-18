@@ -4,7 +4,8 @@
 use plico_renderer::{
     EffectCompletion, EffectRequest, EventResponse, FrameSource, FrameSourceError, ImeState,
     KeyEvent, Modifiers, Point as RendererPoint, PointerButton, PointerEvent, PointerPhase,
-    PointerProperties, Scene, SemanticAction, SemanticSnapshot, TextContext, UiEvent, WakeCallback,
+    PointerProperties, Scene, SemanticAction, SemanticSnapshot, TabletPadEvent, TextContext,
+    UiEvent, WakeCallback,
     platform::{EmbeddedViewFocus, EmbeddedViewPlacement},
 };
 use std::{ops::Range, sync::Arc, time::Duration};
@@ -45,6 +46,26 @@ pub trait TreeView {
     }
 
     fn on_app_lifecycle(&mut self, _event: plico::AppLifecycleEvent) -> bool {
+        false
+    }
+
+    /// Applications requesting a lock should provide an explicit escape key.
+    fn pointer_constraint(&self) -> plico::PointerConstraint {
+        plico::PointerConstraint::Free
+    }
+
+    /// Request that a visible window keep its display awake on supporting hosts.
+    fn inhibit_display_idle(&self) -> bool {
+        false
+    }
+
+    /// Return true to rebuild after locked pointer input.
+    fn on_relative_motion(&mut self, _motion: plico::RelativeMotion) -> bool {
+        false
+    }
+
+    /// Return true to rebuild after a tablet pad control or focus change.
+    fn on_tablet_pad(&mut self, _event: TabletPadEvent) -> bool {
         false
     }
 
@@ -233,22 +254,14 @@ impl<V: TreeView> TreeSource<V> {
     }
 
     fn allows_app_shortcut(&self, key: &KeyEvent) -> bool {
-        if key.phase != plico_renderer::KeyPhase::Down || key.synthetic {
-            return false;
-        }
-        let tree = &self.tree.inner;
-        if !tree.native_menus.open.is_empty()
-            || tree.overlays.iter().rev().any(|&id| {
-                !tree.is_inert(id)
-                    && tree
-                        .pod(id)
-                        .widget
-                        .as_deref()
-                        .is_some_and(|overlay| overlay.is_modal() || overlay.is_menu_overlay())
-            })
+        if key.phase != plico_renderer::KeyPhase::Down
+            || key.synthetic
+            || !self.tree.inner.native_menus.open.is_empty()
+            || self.application_overlay_blocks_input()
         {
             return false;
         }
+        let tree = &self.tree.inner;
         let editor = tree
             .focused_widget()
             .and_then(|pod| pod.widget.as_deref())
@@ -259,6 +272,18 @@ impl<V: TreeView> TreeSource<V> {
                     && !key
                         .modifiers
                         .intersects(Modifiers::CONTROL | Modifiers::META | Modifiers::ALT))
+        })
+    }
+
+    fn application_overlay_blocks_input(&self) -> bool {
+        let tree = &self.tree.inner;
+        tree.overlays.iter().rev().any(|&id| {
+            !tree.is_inert(id)
+                && tree
+                    .pod(id)
+                    .widget
+                    .as_deref()
+                    .is_some_and(|overlay| overlay.is_modal() || overlay.is_menu_overlay())
         })
     }
 
@@ -646,8 +671,30 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             {
                 transition.reset_endpoints();
             }
+            self.tree
+                .inner
+                .embedded_views
+                .images
+                .retain(|k, _| views.contains(k));
             self.tree.inner.embedded_views.registered = views.to_vec();
             self.request_rebuild();
+        }
+    }
+
+    fn set_embedded_view_image(&mut self, key: plico::EmbeddedViewKey, image: peniko::ImageData) {
+        let tree = &mut self.tree.inner;
+        if image.width == 0 || image.height == 0 || !tree.embedded_views.registered.contains(&key) {
+            return;
+        }
+        tree.embedded_views.images.insert(key, image);
+        let node = tree
+            .embedded_views
+            .openings
+            .keys()
+            .copied()
+            .find(|&id| tree.web_view_widget(id).is_some_and(|v| v.view == key));
+        if let Some(id) = node {
+            tree.mark_dirty(id, crate::DirtyFlags::PAINT);
         }
     }
 
@@ -721,8 +768,19 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         hit.map(|id| (id.raw(), None))
     }
 
+    fn pointer_constraint(&self) -> plico::PointerConstraint {
+        if self.tree.inner.active_modal().is_some() {
+            return plico::PointerConstraint::Free;
+        }
+        self.view.pointer_constraint()
+    }
+
     fn pointer_cursor(&self) -> plico::CursorStyle {
         self.tree.inner.pointer_cursor()
+    }
+
+    fn inhibit_display_idle(&self) -> bool {
+        self.view.inhibit_display_idle()
     }
 
     fn has_primary_pointer_capture(&self) -> bool {
@@ -829,6 +887,68 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 text,
             } => self.edit_accessible_widget(target, |widget| widget.replace_text(range, &text)),
         }
+    }
+
+    fn primary_selection(&self) -> Option<(u64, String)> {
+        let id = self.tree.focused()?;
+        let widget = self.tree.inner.focused_widget()?.widget.as_deref()?;
+        if widget.accepts_text_input() {
+            let input = widget
+                .as_any()
+                .downcast_ref::<crate::widgets::TextInputWidget>()?;
+            let text = input
+                .allows_primary_selection()
+                .then(|| widget.selected_text())
+                .flatten();
+            return Some((id.raw(), text.unwrap_or_default()));
+        }
+        let scope = self.tree.inner.selection_scope(id)?;
+        Some((
+            scope.raw(),
+            self.tree.inner.selected_static_text().unwrap_or_default(),
+        ))
+    }
+
+    fn primary_paste_target(&self, at: RendererPoint) -> Option<u64> {
+        let id = self.hit_test(at)?;
+        let inner = &self.tree.inner;
+        let widget = inner.get_pod(id)?.widget.as_deref()?;
+        (inner.window_focused
+            && inner.in_active_modal(id)
+            && !inner.is_inert(id)
+            && widget.as_any().is::<crate::widgets::TextInputWidget>()
+            && widget.accepts_text_input()
+            && !widget.ime_composing())
+        .then_some(id.raw())
+    }
+
+    fn paste_primary(&mut self, target: u64, position: RendererPoint, text: String) -> bool {
+        if text.is_empty() || self.primary_paste_target(position) != Some(target) {
+            return false;
+        }
+        let Some(id) = NodeId::from_raw(target) else {
+            return false;
+        };
+        // Only place the caret after PRIMARY has been read. The source can be
+        // this very field. Use the ordinary local-coordinate event transform.
+        self.tree.inner.set_focus_visible(false);
+        let result = self.tree.inner.dispatch_to(
+            id,
+            &UiEvent::Pointer(PointerEvent {
+                phase: PointerPhase::Down,
+                button: Some(PointerButton::Auxiliary),
+                buttons: 2,
+                properties: PointerProperties::default(),
+                position,
+                modifiers: Modifiers::empty(),
+            }),
+        );
+        if !result.handled || self.tree.focused() != Some(id) {
+            return false;
+        }
+        self.last_semantics = None;
+        self.request_rebuild();
+        self.handle_event(UiEvent::Paste(text)).handled
     }
 
     fn ime_state(&self) -> Option<ImeState> {
@@ -1091,6 +1211,28 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                     .and_then(|pod| pod.widget.as_deref())
                     .is_none_or(|widget| !widget.as_any().is::<crate::widgets::TextWidget>())
             });
+        }
+        if let UiEvent::RelativeMotion(motion) = &event
+            && self.pointer_constraint() == plico::PointerConstraint::Locked
+            && self.view.on_relative_motion(*motion)
+        {
+            r.handled = true;
+            r.request_rebuild = true;
+            r.request_paint = true;
+        }
+        if let UiEvent::TabletPad(event) = event {
+            let blocked = self.application_overlay_blocks_input();
+            let event = if blocked {
+                event.through_modal()
+            } else {
+                Some(event)
+            };
+            if event.is_some_and(|event| self.view.on_tablet_pad(event)) {
+                r.handled = true;
+                r.request_rebuild = true;
+                r.request_paint = true;
+            }
+            r.handled |= blocked;
         }
         if let UiEvent::AppLifecycle(event) = &event
             && self.view.on_app_lifecycle(*event)

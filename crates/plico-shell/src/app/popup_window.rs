@@ -4,6 +4,7 @@ use crate::ContextMenuItem;
 use crate::effect::MenuMark;
 use kurbo::{Affine, BezPath, Rect, Stroke};
 use peniko::{Color, Fill};
+use plico_renderer::GesturePhase;
 
 use std::time::Duration;
 use winit::{
@@ -15,6 +16,8 @@ use winit::{
     },
 };
 
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
+pub(super) mod linux;
 mod semantics;
 
 const PANEL_RADIUS: u32 = 8;
@@ -34,6 +37,13 @@ pub(super) struct Popup {
     owner: Arc<dyn Window>,
     requester: WindowResourceKey,
     id: crate::EffectId,
+    first_frame: bool,
+    focused: bool,
+    focus_loss_deadline: Option<Instant>,
+    model: Menu,
+}
+
+pub(super) struct Menu {
     levels: Vec<Vec<ContextMenuItem>>,
     parent_cursors: Vec<(usize, usize)>,
     semantic_level: u32,
@@ -41,11 +51,9 @@ pub(super) struct Popup {
     selected: Option<usize>,
     pointer_selection: bool,
     first: usize,
-    first_frame: bool,
-    focused: bool,
-    focus_loss_deadline: Option<Instant>,
-    visible: usize,
+    scroll_remainder: f64,
     width: u32,
+    height: u32,
     right_to_left: bool,
 }
 fn height_of(item: Option<&ContextMenuItem>) -> u32 {
@@ -257,13 +265,38 @@ impl Popup {
         }
         shell.accessibility.set_focus(has_keyboard);
         shell.window().request_redraw();
-        let mut popup = Self {
+        Ok(Self {
             shell,
             #[cfg(target_os = "linux")]
             x11_shape,
             owner,
             requester,
             id,
+            first_frame: true,
+            focused: false,
+            focus_loss_deadline: None,
+            model: Menu::new(menu, width, height),
+        })
+    }
+    fn point(&mut self, position: PhysicalPosition<f64>) {
+        self.model
+            .point(position.to_logical(self.shell.scale_factor()));
+    }
+}
+impl std::ops::Deref for Popup {
+    type Target = Menu;
+    fn deref(&self) -> &Menu {
+        &self.model
+    }
+}
+impl std::ops::DerefMut for Popup {
+    fn deref_mut(&mut self) -> &mut Menu {
+        &mut self.model
+    }
+}
+impl Menu {
+    fn new(menu: &crate::ContextMenuRequest, width: u32, height: u32) -> Self {
+        let mut popup = Self {
             levels: vec![menu.items.clone()],
             parent_cursors: Vec::new(),
             semantic_level: 1,
@@ -271,17 +304,15 @@ impl Popup {
             selected: None,
             pointer_selection: false,
             first: 0,
-            focused: false,
-            focus_loss_deadline: None,
-            first_frame: true,
-            visible: LIMIT,
+            scroll_remainder: 0.,
             width,
+            height,
             right_to_left: menu.right_to_left,
         };
         if let Some(focus) = menu.keyboard_focus {
             popup.step(focus == crate::effect::MenuKeyboardFocus::First);
         }
-        Ok(popup)
+        popup
     }
     fn back(&self) -> usize {
         usize::from(self.levels.len() > 1)
@@ -307,20 +338,94 @@ impl Popup {
                     .and_then(ContextMenuItem::as_command)
                     .is_some())
     }
-    fn point(&mut self, position: PhysicalPosition<f64>) {
+    fn point(&mut self, p: LogicalPosition<f64>) {
         self.pointer_selection = true;
-        let p = position.to_logical::<f64>(self.shell.scale_factor());
         let mut top = f64::from(PAD);
-        self.selected = (self.first..self.len().min(self.first + self.visible)).find(|&row| {
+        self.selected = self.visible_rows().find(|&row| {
             let bottom = top + f64::from(height_of(self.item(row)));
             let hit = p.x >= 4.
                 && p.x < self.width as f64 - 4.
                 && p.y >= top
                 && p.y < bottom
+                && p.y < f64::from(self.height)
                 && self.reachable(row);
             top = bottom;
             hit
         });
+    }
+    /// Positive values move toward entries farther down the menu.
+    fn scroll(&mut self, rows: f64, phase: GesturePhase) -> bool {
+        if matches!(phase, GesturePhase::Started | GesturePhase::Cancelled) {
+            self.scroll_remainder = 0.;
+        }
+        if !rows.is_finite() || rows == 0. || phase == GesturePhase::Cancelled {
+            if phase == GesturePhase::Ended {
+                self.scroll_remainder = 0.;
+            }
+            return false;
+        }
+        let pending = self.scroll_remainder + rows;
+        let last = self.last_page_start();
+        let first = self.first.saturating_add_signed(pending as isize).min(last);
+        self.scroll_remainder = if phase == GesturePhase::Ended
+            || (first == 0 && pending < 0.)
+            || (first == last && pending > 0.)
+        {
+            0.
+        } else {
+            pending.fract()
+        };
+        if first == self.first {
+            return false;
+        }
+        self.first = first;
+        self.selected = None;
+        true
+    }
+
+    fn fitting_rows(&self, rows: impl Iterator<Item = usize>) -> usize {
+        let budget = self.height.saturating_sub(2 * PAD);
+        let mut used = 0;
+        let mut count = 0;
+        for row in rows.take(LIMIT) {
+            used += height_of(self.item(row));
+            if used > budget && count > 0 {
+                break;
+            }
+            count += 1;
+        }
+        count
+    }
+
+    fn visible_rows(&self) -> std::ops::Range<usize> {
+        let count = self.fitting_rows(self.first..self.len());
+        self.first..self.first + count
+    }
+
+    fn page_start_through(&self, row: usize) -> usize {
+        row + 1 - self.fitting_rows((0..=row).rev())
+    }
+
+    fn last_page_start(&self) -> usize {
+        self.len()
+            .checked_sub(1)
+            .map_or(0, |last| self.page_start_through(last))
+    }
+
+    fn set_viewport(&mut self, width: u32, height: u32) {
+        self.width = width;
+        if self.height == height {
+            return;
+        }
+        self.height = height;
+        self.first = self.first.min(self.last_page_start());
+        if let Some(row) = self.selected {
+            if !self.pointer_selection {
+                self.reveal(row);
+            } else if !self.visible_rows().contains(&row) {
+                self.selected = None;
+            }
+        }
     }
     fn step(&mut self, forward: bool) {
         self.pointer_selection = false;
@@ -342,17 +447,20 @@ impl Popup {
         }
     }
     fn reveal(&mut self, row: usize) {
-        self.first = self
-            .first
-            .min(row)
-            .max((row + 1).saturating_sub(self.visible));
+        if row < self.first {
+            self.first = row;
+        } else if !self.visible_rows().contains(&row) {
+            self.first = self.page_start_through(row);
+        }
     }
     fn ascend(&mut self) {
         if let Some((first, selected)) = self.parent_cursors.pop() {
+            self.scroll_remainder = 0.;
             self.levels.pop();
             self.semantic_level = self.semantic_level.wrapping_add(1);
-            self.first = first;
+            self.first = first.min(self.last_page_start());
             self.selected = Some(selected);
+            self.reveal(selected);
             self.pointer_selection = false;
         }
     }
@@ -364,6 +472,7 @@ impl Popup {
         match self.item(i) {
             Some(ContextMenuItem::Submenu { items, .. }) => {
                 let children = items.clone();
+                self.scroll_remainder = 0.;
                 self.parent_cursors.push((self.first, i));
                 self.levels.push(children);
                 self.semantic_level = self.semantic_level.wrapping_add(1);
@@ -380,6 +489,7 @@ impl Popup {
     }
 
     fn key(&mut self, key: &Key, repeat: bool) -> PopupKeyResult {
+        self.scroll_remainder = 0.;
         match key {
             Key::Named(NamedKey::Escape) if !repeat => {
                 if self.back() == 0 {
@@ -417,17 +527,17 @@ impl Popup {
         }
         PopupKeyResult::KeepOpen
     }
-    fn paint(&mut self) {
-        self.shell.sync_surface_size();
-        self.shell.scene_mut().reset();
-        let scale = self.shell.scale_factor();
+    fn draw(
+        &self,
+        scene: &mut plico_renderer::Scene,
+        text: &mut plico_renderer::TextContext,
+        scale: f64,
+        height: f64,
+        dark: bool,
+    ) -> Color {
         let transform = Affine::scale(scale);
-        #[cfg(target_os = "linux")]
-        if let Some(shape) = &mut self.x11_shape {
-            shape.update(self.shell.window().surface_size(), scale);
-        }
         // MyGO internal/windows/menudraw.go, fluentPalette and MenuFlyoutItem metrics.
-        let dark = self.owner.theme() == Some(winit::window::Theme::Dark);
+
         let (back, plate, ink, muted, line, border) = if dark {
             (44, 56, 255, 120, 61, 65)
         } else {
@@ -435,7 +545,7 @@ impl Popup {
         };
         let gray = |v| Color::from_rgb8(v, v, v);
         let width = f64::from(self.width);
-        let height = self.shell.window().surface_size().height as f64 / scale;
+
         let panel = Rect::new(
             0.5 / scale,
             0.5 / scale,
@@ -443,7 +553,7 @@ impl Popup {
             height - 0.5 / scale,
         )
         .to_rounded_rect(f64::from(PANEL_RADIUS));
-        self.shell.scene_mut().stroke(
+        scene.stroke(
             &Stroke::new(1. / scale),
             transform,
             gray(border),
@@ -452,14 +562,14 @@ impl Popup {
         );
         let marks = has_mark_column(self.levels.last().unwrap());
         let mut bottom = f64::from(PAD);
-        for row in self.first..self.len().min(self.first + self.visible) {
+        for row in self.visible_rows() {
             let top = bottom;
             bottom += f64::from(height_of(self.item(row)));
             let center = (top + bottom) * 0.5;
             let enabled = self.enabled(row);
             let (label, mark_state, submenu, back_row, subtitle, shortcut) = match self.item(row) {
                 Some(ContextMenuItem::Separator) => {
-                    self.shell.scene_mut().fill(
+                    scene.fill(
                         Fill::NonZero,
                         transform,
                         gray(line),
@@ -490,7 +600,7 @@ impl Popup {
                 None => ("Back".into(), MenuMark::None, false, true, None, None),
             };
             if self.selected == Some(row) {
-                self.shell.scene_mut().fill(
+                scene.fill(
                     Fill::NonZero,
                     transform,
                     gray(plate),
@@ -501,7 +611,7 @@ impl Popup {
             let mut mark = BezPath::new();
             let inline = |x| if self.right_to_left { width - x } else { x };
             if mark_state == MenuMark::Radio(true) {
-                self.shell.scene_mut().fill(
+                scene.fill(
                     Fill::NonZero,
                     transform,
                     gray(if enabled { ink } else { muted }),
@@ -528,12 +638,10 @@ impl Popup {
                 mark.line_to((inline(x + dx), center));
                 mark.line_to((inline(x), center + 4.));
             }
-            self.shell
-                .scene_mut()
-                .stroke(&Stroke::new(1.5), transform, gray(ink), None, &mark);
+            scene.stroke(&Stroke::new(1.5), transform, gray(ink), None, &mark);
             let start = TEXT_INSET + if marks || back_row { MARK_COLUMN } else { 0. };
             let room = width - start - TEXT_INSET - if submenu { 20. } else { 0. };
-            let text = self.shell.tcx_mut();
+
             let shortcut = shortcut
                 .as_deref()
                 .map(|label| label_layout(text, label, 13., muted, Some(room * 0.5)));
@@ -572,28 +680,48 @@ impl Popup {
                 } else {
                     x
                 };
-                let glyphs = layout.scene(self.shell.tcx_mut());
-                self.shell
-                    .scene_mut()
-                    .append_scene((*glyphs).clone(), transform * Affine::translate((x, y)));
+                let glyphs = layout.scene(text);
+                scene.append_scene((*glyphs).clone(), transform * Affine::translate((x, y)));
             }
         }
+        gray(back)
+    }
+}
+impl Popup {
+    fn paint(&mut self) {
+        self.shell.sync_surface_size();
+        self.shell.scene_mut().reset();
+        let scale = self.shell.scale_factor();
+
+        #[cfg(target_os = "linux")]
+        if let Some(shape) = &mut self.x11_shape {
+            shape.update(self.shell.window().surface_size(), scale);
+        }
+        let dark = self.owner.theme() == Some(winit::window::Theme::Dark);
+        let size = self.shell.window().surface_size();
+        let logical = size.to_logical::<u32>(scale);
+        self.model.set_viewport(logical.width, logical.height);
+        let height = f64::from(size.height) / scale;
+        let back = self.model.draw(
+            &mut self.shell.scene,
+            &mut self.shell.tcx,
+            scale,
+            height,
+            dark,
+        );
         #[cfg(target_os = "linux")]
         let clear = if self.x11_shape.is_none() {
             crate::window_frame::clip_window_frame(
                 self.shell.scene_mut(),
-                [
-                    (width * scale).round() as u32,
-                    (height * scale).round() as u32,
-                ],
+                [size.width, size.height],
                 f64::from(PANEL_RADIUS) * scale,
-                gray(back),
+                back,
             )
         } else {
-            gray(back)
+            back
         };
         #[cfg(target_os = "windows")]
-        let clear = self.shell.prepare_window_frame(gray(back));
+        let clear = self.shell.prepare_window_frame(back);
         self.shell.present(clear);
         if std::mem::take(&mut self.first_frame) {
             self.shell.window().focus_window();
@@ -743,17 +871,17 @@ impl MultiWindowApp {
                 p.point(*position);
                 selection = p.activate(false);
             }
-            WindowEvent::MouseWheel { delta, .. } => {
-                let y = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => f64::from(*y),
-                    MouseScrollDelta::PixelDelta(p) => p.y,
+            WindowEvent::MouseWheel { delta, phase, .. } => {
+                let rows = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => -f64::from(*y),
+                    MouseScrollDelta::PixelDelta(d) => {
+                        -d.y / p.shell.scale_factor() / f64::from(ROW)
+                    }
                     _ => return true,
                 };
-                p.first = p
-                    .first
-                    .saturating_add_signed(-y.signum() as isize)
-                    .min(p.len().saturating_sub(p.visible));
-                p.selected = None;
+                if !p.scroll(rows, gesture_phase(*phase)) {
+                    return true;
+                }
             }
             WindowEvent::Moved(_)
             | WindowEvent::SurfaceResized(_)
@@ -826,6 +954,61 @@ mod tests {
             items: level,
         };
         assert_eq!(dimensions(&mut text, &[submenu], false), (160, 109));
+    }
+
+    #[test]
+    fn constrained_menu_scrolls_and_reveals_rows_using_the_available_height() {
+        let item = |id: &str| ContextMenuItem::Item {
+            label: id.into(),
+            id: id.into(),
+            checked: false,
+            enabled: true,
+        };
+        let request = crate::ContextMenuRequest {
+            window_id: crate::initial_window_resource_key(0),
+            position: None,
+            right_to_left: false,
+            keyboard_focus: None,
+            items: vec![
+                item("First"),
+                ContextMenuItem::Separator,
+                item("Second"),
+                item("Last"),
+            ],
+        };
+        let mut menu = Menu::new(&request, 180, 120);
+        menu.set_viewport(160, 48);
+        assert_eq!(menu.visible_rows(), 0..2);
+        assert!(!menu.scroll(0.5, GesturePhase::Changed));
+        assert_eq!(menu.visible_rows(), 0..2);
+        assert!(menu.scroll(0.5, GesturePhase::Changed));
+        assert_eq!(menu.visible_rows(), 1..3);
+        assert!(menu.scroll(1., GesturePhase::Changed));
+        assert_eq!(menu.visible_rows(), 2..3);
+        assert!(!menu.scroll(0.75, GesturePhase::Started));
+        assert!(!menu.scroll(0., GesturePhase::Cancelled));
+        assert!(!menu.scroll(0.5, GesturePhase::Started));
+        assert_eq!(menu.visible_rows(), 2..3);
+        menu.point(LogicalPosition::new(30., 40.));
+        assert_eq!(menu.selected, None, "incomplete rows have no hit target");
+        menu.key(&Key::Named(NamedKey::End), false);
+        assert_eq!(menu.selected, Some(3));
+        assert_eq!(menu.visible_rows(), 3..4);
+        let snapshot = menu.snapshot([160., 48.]);
+        let bounds = |label| {
+            snapshot
+                .nodes
+                .iter()
+                .find(|node| node.label.as_deref() == Some(label))
+                .unwrap()
+                .bounds
+        };
+        assert_eq!(bounds("Second"), [0.; 4]);
+        assert_ne!(bounds("Last"), [0.; 4]);
+        assert!(matches!(
+            menu.key(&Key::Named(NamedKey::Enter), false),
+            PopupKeyResult::Select(id) if id == "Last"
+        ));
     }
 }
 

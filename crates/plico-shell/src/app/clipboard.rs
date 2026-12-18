@@ -5,6 +5,8 @@ use clipboard_rs::{Clipboard, ClipboardContext};
 use std::collections::BTreeMap;
 
 mod discovery;
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
+pub(super) mod native;
 #[cfg(target_os = "linux")]
 mod ownership;
 #[cfg(target_os = "windows")]
@@ -16,6 +18,10 @@ impl App {
     pub(super) fn clear_owned_clipboard(&self) -> crate::EffectResult {
         #[cfg(target_os = "linux")]
         {
+            #[cfg(feature = "wgpu")]
+            if let Some(c) = &self.selection {
+                return c.clear();
+            }
             ownership::clear()
         }
         #[cfg(target_os = "windows")]
@@ -71,6 +77,10 @@ impl App {
     }
 
     pub(super) fn available_clipboard_formats(&mut self) -> Result<Vec<String>, String> {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let Some(c) = &self.selection {
+            return Ok(c.formats());
+        }
         let clipboard = self
             .clipboard_formats()
             .ok_or_else(|| "native clipboard is unavailable".to_owned())?;
@@ -127,6 +137,10 @@ impl App {
     ) -> crate::EffectResult {
         if content.is_empty() {
             return self.clear_owned_clipboard();
+        }
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let Some(c) = &self.selection {
+            return c.write(content);
         }
         match self.write_representations(content) {
             Ok(()) => crate::EffectResult::Unit,

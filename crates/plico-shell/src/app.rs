@@ -1,4 +1,4 @@
-//! Window mode: a winit event loop driving a [`Shell`] from a [`FrameSource`].
+//! Desktop event-loop selection and shared frame source services.
 
 #![warn(missing_docs)]
 
@@ -53,6 +53,8 @@ mod gpu_recovery;
     any(feature = "x11-clipboard", feature = "linux-webview")
 ))]
 mod gtk_thread;
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
+pub(crate) mod wayland_message;
 #[cfg(all(target_os = "linux", feature = "x11-clipboard"))]
 pub mod x11_clipboard;
 pub use embedded_views::EmbeddedViewHost;
@@ -61,6 +63,8 @@ mod extensions;
 mod ime;
 mod input;
 mod lifecycle;
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
+mod linux;
 #[cfg(all(target_os = "linux", feature = "linux-webview"))]
 pub mod linux_webview;
 #[cfg(target_os = "macos")]
@@ -125,8 +129,11 @@ pub struct App {
     embedded_views: Option<embedded_views::EmbeddedViews>,
     state: Option<Shell>,
     window_options: WindowOptions,
+    window_title: Option<String>,
     window_metrics: WindowMetrics,
     modifiers: Modifiers,
+    #[cfg(target_os = "linux")]
+    pending_window_drag: Option<(PointerId, Point)>,
     pointer_buttons: u32,
     pointer_position: Point,
     pointer_states: HashMap<PointerId, (Point, u32, PointerProperties)>,
@@ -146,7 +153,11 @@ pub struct App {
     gpu_recovery: gpu_recovery::GpuRecovery,
     clipboard: Option<arboard::Clipboard>,
     clipboard_formats: Option<clipboard_rs::ClipboardContext>,
+    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    selection: Option<clipboard::native::Client>,
     pending_windows: Vec<PendingWindowEffect>,
+    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    native_linux: Option<Box<linux::Services>>,
     pending_window_commands: Vec<(crate::WindowResourceKey, WindowCommand)>,
     pending_extension_effects: Vec<crate::EffectRequest>,
     pending_modal_effects: FuturesUnordered<ModalEffectFuture>,
@@ -284,9 +295,16 @@ struct MultiWindowApp {
 /// window handles or unbranded integers, keeping platform integration crates
 /// independent of Wabou's window backend.
 pub struct ExtensionContext<'a> {
-    windows: &'a mut HashMap<WindowId, App>,
-    hidden_windows: &'a mut HashMap<WindowResourceKey, App>,
-    event_loop: &'a dyn ActiveEventLoop,
+    host: ContextHost<'a>,
+}
+enum ContextHost<'a> {
+    Winit {
+        windows: &'a mut HashMap<WindowId, App>,
+        hidden_windows: &'a mut HashMap<WindowResourceKey, App>,
+        event_loop: &'a dyn ActiveEventLoop,
+    },
+    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    Linux(&'a mut linux::Desktop),
 }
 /// Factory used to create a frame source for dynamically requested windows.
 pub type FrameSourceFactory =
@@ -301,13 +319,35 @@ fn find_window_by_key<'a>(
 
 fn apply_window_command(app: &mut App, command: WindowCommand) {
     // These commands also apply to logical windows with no native surface.
-    match command {
+    match &command {
         WindowCommand::Close => app.close_requested = true,
-        WindowCommand::SetWindowLevel(level) => app.window_options.window_level = level,
-        WindowCommand::SetDecorations(decorations) => app.window_options.decorations = decorations,
+        WindowCommand::SetWindowLevel(level) => app.window_options.window_level = *level,
+        WindowCommand::SetDecorations(decorations) => app.window_options.decorations = *decorations,
+        WindowCommand::SetTitle(title) => app.window_title = Some(title.clone()),
+        WindowCommand::RestoreTitle => app.window_title = None,
         _ => {}
     }
+    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    if matches!(
+        command,
+        WindowCommand::SetTitle(_) | WindowCommand::RestoreTitle
+    ) {
+        app.sync_native_accessibility_title();
+    }
     let Some(shell) = app.state.as_mut() else {
+        if app.lifecycle.presence() == WindowPresence::SurfaceReleased {
+            match command {
+                WindowCommand::SetMaximized(value) => app.window_options.maximized = value,
+                WindowCommand::ToggleMaximized => {
+                    app.window_options.maximized = !app.window_options.maximized;
+                }
+                WindowCommand::SetFullscreen(value) => app.window_options.fullscreen = value,
+                WindowCommand::ToggleFullscreen => {
+                    app.window_options.fullscreen = !app.window_options.fullscreen;
+                }
+                _ => {}
+            }
+        }
         return;
     };
     match command {
@@ -322,8 +362,13 @@ fn apply_window_command(app: &mut App, command: WindowCommand) {
         WindowCommand::ToggleFullscreen => {
             shell.set_fullscreen(shell.window().fullscreen().is_none())
         }
-        WindowCommand::SetTitle(title) => shell.window().set_title(&title),
-        WindowCommand::RestoreTitle => shell.window().set_title(&app.window_options.title),
+        WindowCommand::SetTitle(_) | WindowCommand::RestoreTitle => {
+            let title = app
+                .window_title
+                .as_deref()
+                .unwrap_or(&app.window_options.title);
+            shell.set_title(title);
+        }
         WindowCommand::RequestAttention => shell
             .window()
             .request_user_attention(Some(UserAttentionType::Informational)),
@@ -331,6 +376,9 @@ fn apply_window_command(app: &mut App, command: WindowCommand) {
             shell.set_decorations(decorations, app.window_options.corner_radius);
         }
         WindowCommand::StartDragging => {
+            #[cfg(target_os = "linux")]
+            app.arm_window_drag();
+            #[cfg(not(target_os = "linux"))]
             shell.start_window_drag();
         }
         // MultiWindowApp owns transitions that change native surface presence.
@@ -393,6 +441,10 @@ pub fn run_windows(
     #[cfg(feature = "profiling")]
     let _frame_recorder = crate::frame_recorder::start();
     let _telemetry_export = crate::telemetry::ExportOnDrop;
+    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    if linux::eligible() {
+        return linux::run(windows, options);
+    }
     let event_loop: EventLoop = {
         let _span =
             tracing::trace_span!(target: "plico::perf::startup", "startup.event_loop").entered();

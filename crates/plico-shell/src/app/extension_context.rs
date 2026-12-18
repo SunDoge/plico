@@ -2,26 +2,71 @@ use super::*;
 use peniko::Color;
 
 impl ExtensionContext<'_> {
-    fn visible_app(&self, window_key: WindowResourceKey) -> Option<&App> {
-        self.windows
+    #[cfg(all(target_os = "linux", feature = "wgpu", feature = "global-hotkeys"))]
+    pub(crate) fn wayland_dialog_parent(&self) -> Option<plico_window::DialogParent> {
+        let ContextHost::Linux(d) = &self.host else {
+            return None;
+        };
+        d.apps
             .values()
-            .find(|app| app.window_key == window_key)
+            .filter_map(|app| {
+                let parent = d.driver.dialog_parent(app.window_key)?;
+                Some((
+                    (!app.window_metrics.focused, app.window_key.into_packed()),
+                    parent,
+                ))
+            })
+            .min_by_key(|(order, _)| *order)
+            .map(|(_, parent)| parent)
     }
 
+    fn visible_app(&self, window_key: WindowResourceKey) -> Option<&App> {
+        match &self.host {
+            ContextHost::Winit { windows, .. } => {
+                windows.values().find(|app| app.window_key == window_key)
+            }
+            #[cfg(all(target_os = "linux", feature = "wgpu"))]
+            ContextHost::Linux(d) => d.apps.get(&window_key),
+        }
+    }
+    fn visible_mut(&mut self, key: WindowResourceKey) -> Option<&mut App> {
+        match &mut self.host {
+            ContextHost::Winit { windows, .. } => find_window_by_key(windows.values_mut(), key),
+            #[cfg(all(target_os = "linux", feature = "wgpu"))]
+            ContextHost::Linux(d) => d.apps.get_mut(&key),
+        }
+    }
+    fn primary(&mut self) -> Option<&mut App> {
+        match &mut self.host {
+            ContextHost::Winit { windows, .. } => windows.values_mut().next(),
+            #[cfg(all(target_os = "linux", feature = "wgpu"))]
+            ContextHost::Linux(d) => d.primary(),
+        }
+    }
+    fn active_loop(&self) -> Option<&dyn ActiveEventLoop> {
+        match &self.host {
+            ContextHost::Winit { event_loop, .. } => Some(*event_loop),
+            #[cfg(all(target_os = "linux", feature = "wgpu"))]
+            ContextHost::Linux(_) => None,
+        }
+    }
     pub(super) fn visible_shell(&self, window_key: WindowResourceKey) -> Option<&Shell> {
         self.visible_app(window_key)?.state.as_ref()
     }
 
     /// Serialize the primary window's persisted state, when its source has any.
     pub fn persisted_snapshot(&mut self) -> Option<Vec<u8>> {
-        self.windows
-            .values_mut()
-            .next()
+        self.primary()
             .and_then(|app| app.source.persisted_snapshot())
     }
     /// Replace the primary window's persisted state before the first frame.
     pub fn restore_persisted(&mut self, bytes: &[u8]) -> bool {
-        self.windows.values_mut().next().is_some_and(|app| {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let ContextHost::Linux(d) = &mut self.host {
+            d.driver
+                .request_redraw(crate::initial_window_resource_key(0));
+        }
+        self.primary().is_some_and(|app| {
             app.source.restore_persisted(bytes);
             true
         })
@@ -32,7 +77,12 @@ impl ExtensionContext<'_> {
         window_key: WindowResourceKey,
         path: &std::path::Path,
     ) -> Result<(), String> {
-        let app = find_window_by_key(self.windows.values_mut(), window_key)
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let ContextHost::Linux(d) = &mut self.host {
+            return d.screenshot(window_key, path);
+        }
+        let app = self
+            .visible_mut(window_key)
             .ok_or_else(|| "native window is not visible".to_owned())?;
         let shell = app
             .state
@@ -51,14 +101,28 @@ impl ExtensionContext<'_> {
             .map_err(|error| error.to_string())
     }
 
-    /// Attach the window's native underlay owner. The window must already have a
-    /// live alpha-capable surface. The owner is released with that surface.
+    /// Attach a native underlay or composited view host. Underlays require an
+    /// alpha-capable surface. A composited host can outlive a hidden window.
     pub fn attach_embedded_view_host(
         &mut self,
         window_key: WindowResourceKey,
         host: Box<dyn EmbeddedViewHost>,
     ) -> bool {
-        let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) else {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let ContextHost::Linux(d) = &mut self.host {
+            let Some(app) = d.apps.get_mut(&window_key) else {
+                return false;
+            };
+            if app.embedded_views.is_some()
+                || (!host.composited() && !d.driver.supports_transparency(window_key))
+            {
+                return false;
+            }
+            app.embedded_views = Some(embedded_views::EmbeddedViews::new(host));
+            d.driver.request_redraw(window_key);
+            return true;
+        }
+        let Some(app) = self.visible_mut(window_key) else {
             return false;
         };
         let Some(shell) = app.state.as_ref() else {
@@ -82,26 +146,47 @@ impl ExtensionContext<'_> {
     /// Includes taskbars and other reserved space. A backend that cannot
     /// identify the current display or its active mode returns `None`.
     pub fn window_monitor_size(&self, window_key: WindowResourceKey) -> Option<[u32; 2]> {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let ContextHost::Linux(d) = &self.host {
+            return d.driver.monitor_size(window_key);
+        }
         let monitor = self.visible_shell(window_key)?.window().current_monitor()?;
         let size = monitor.current_video_mode()?.size();
         (size.width > 0 && size.height > 0).then_some([size.width, size.height])
     }
 
+    /// Nominal refresh rate in Hz of the display hosting the window.
+    pub fn window_monitor_refresh_rate(&self, window_key: WindowResourceKey) -> Option<f64> {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let ContextHost::Linux(d) = &self.host {
+            return d
+                .driver
+                .monitor_refresh_millihertz(window_key)
+                .map(|rate| f64::from(rate) / 1000.);
+        }
+        let monitor = self.visible_shell(window_key)?.window().current_monitor()?;
+        let refresh = monitor.current_video_mode()?.refresh_rate_millihertz()?;
+        Some(f64::from(refresh.get()) / 1000.)
+    }
+
     /// Request a new logical inner size for a visible native window.
     ///
-    /// The platform remains authoritative: minimum/maximum constraints are
-    /// applied by winit and the resulting surface resize travels through the
-    /// normal `WindowEvent::SurfaceResized` path.
+    /// The platform applies the window's size constraints. A successful request
+    /// may take effect on a later frame.
     pub fn resize_window(
         &mut self,
         window_key: WindowResourceKey,
         width: u32,
         height: u32,
     ) -> bool {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let ContextHost::Linux(d) = &mut self.host {
+            return d.driver.resize(window_key, width, height);
+        }
         if width == 0 || height == 0 {
             return false;
         }
-        let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) else {
+        let Some(app) = self.visible_mut(window_key) else {
             return false;
         };
         let Some(shell) = app.state.as_mut() else {
@@ -125,8 +210,13 @@ impl ExtensionContext<'_> {
 
     /// Begin an OS-managed move from the current pointer-down gesture.
     /// A macOS titlebar double click can consume it as the system's action.
+    /// On Linux, a successful request may wait for the drag threshold.
     pub fn start_window_drag(&mut self, window_key: WindowResourceKey) -> bool {
-        find_window_by_key(self.windows.values_mut(), window_key)
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let ContextHost::Linux(d) = &mut self.host {
+            return d.arm_window_drag(window_key);
+        }
+        self.visible_mut(window_key)
             .and_then(|app| app.state.as_mut())
             .is_some_and(|shell| shell.start_window_drag())
     }
@@ -134,14 +224,20 @@ impl ExtensionContext<'_> {
     /// Request a physical desktop position, clamped to an available monitor.
     /// Compositors that do not expose absolute positions return false.
     pub fn position_window(&mut self, window_key: WindowResourceKey, x: i32, y: i32) -> bool {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let ContextHost::Linux(d) = &mut self.host {
+            return d.driver.position(window_key, [x, y]);
+        }
         let Some(shell) = self.visible_shell(window_key) else {
             return false;
         };
         if shell.window().outer_position().is_err() {
             return false;
         }
-        let monitors: Vec<_> = self
-            .event_loop
+        let Some(active) = self.active_loop() else {
+            return false;
+        };
+        let monitors: Vec<_> = active
             .available_monitors()
             .filter_map(|monitor| Some((monitor.position()?, monitor.current_video_mode()?.size())))
             .collect();
@@ -173,13 +269,17 @@ impl ExtensionContext<'_> {
 
     /// Place a utility window near the upper-right of its current monitor.
     pub fn place_window_top_right(&mut self, window_key: WindowResourceKey, margin: u32) -> bool {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let ContextHost::Linux(d) = &mut self.host {
+            return d.driver.place_top_right(window_key, margin);
+        }
         let Some(shell) = self.visible_shell(window_key) else {
             return false;
         };
         let Some(monitor) = shell
             .window()
             .current_monitor()
-            .or_else(|| self.event_loop.primary_monitor())
+            .or_else(|| self.active_loop()?.primary_monitor())
         else {
             return false;
         };
@@ -204,9 +304,7 @@ impl ExtensionContext<'_> {
         &mut self,
         window_key: WindowResourceKey,
     ) -> Option<Arc<crate::SemanticSnapshot>> {
-        find_window_by_key(self.windows.values_mut(), window_key)?
-            .source
-            .semantic_snapshot()
+        self.visible_mut(window_key)?.source.semantic_snapshot()
     }
 
     /// Return the unique matching semantic node from the latest retained snapshot.
@@ -241,14 +339,29 @@ impl ExtensionContext<'_> {
 
     /// Return whether the latest semantic snapshot focuses `node_id`.
     pub fn semantic_node_focused(&mut self, window_key: WindowResourceKey, node_id: u64) -> bool {
-        find_window_by_key(self.windows.values_mut(), window_key)
+        self.visible_mut(window_key)
             .and_then(|app| app.source.semantic_snapshot())
             .is_some_and(|snapshot| snapshot.focus == Some(node_id))
     }
 
     /// Deliver synthetic input through the same frame-source path as winit.
     pub fn dispatch_event(&mut self, window_key: WindowResourceKey, event: UiEvent) -> bool {
-        let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) else {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let ContextHost::Linux(d) = &mut self.host {
+            let Some(app) = d.apps.get_mut(&window_key) else {
+                return false;
+            };
+            if let Some(text) = d.driver.text(window_key)
+                && app.source.prepare_for_input(text, &event).is_err()
+            {
+                return false;
+            }
+            if plico_window::Host::dispatch(app, event).request_redraw {
+                d.driver.request_redraw(window_key);
+            }
+            return true;
+        }
+        let Some(app) = self.visible_mut(window_key) else {
             return false;
         };
         app.dispatch_event(event);
@@ -269,7 +382,19 @@ impl ExtensionContext<'_> {
         window_key: WindowResourceKey,
         action: SemanticAction,
     ) -> bool {
-        let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) else {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let ContextHost::Linux(d) = &mut self.host {
+            let Some(app) = d.apps.get_mut(&window_key) else {
+                return false;
+            };
+            if let Some(text) = d.driver.text(window_key)
+                && app.source.prepare_for_event(text).is_err()
+            {
+                return false;
+            }
+            d.driver.request_redraw(window_key);
+        }
+        let Some(app) = self.visible_mut(window_key) else {
             return false;
         };
         if let Some(shell) = app.state.as_mut()
@@ -317,7 +442,7 @@ impl ExtensionContext<'_> {
         label: &str,
         index: Option<usize>,
     ) -> bool {
-        let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) else {
+        let Some(app) = self.visible_mut(window_key) else {
             return false;
         };
         let Some(snapshot) = app.source.semantic_snapshot() else {
@@ -345,9 +470,8 @@ impl ExtensionContext<'_> {
                 properties: pointer_kind_properties(None, true, winit::event::PointerKind::Mouse),
             })
         };
-        app.dispatch_event(click(PointerPhase::Down, 1));
-        app.dispatch_event(click(PointerPhase::Up, 0));
-        true
+        self.dispatch_event(window_key, click(PointerPhase::Down, 1))
+            && self.dispatch_event(window_key, click(PointerPhase::Up, 0))
     }
 
     /// Route an asynchronous effect completion to a visible window's source.
@@ -356,33 +480,71 @@ impl ExtensionContext<'_> {
         window_key: WindowResourceKey,
         completion: crate::EffectCompletion,
     ) -> bool {
-        let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) else {
+        let Some(app) = self.visible_mut(window_key) else {
             return false;
         };
         app.source.complete_effect(completion);
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let ContextHost::Linux(d) = &mut self.host {
+            d.driver.request_redraw(window_key);
+        }
         true
     }
 
     /// Return a visible window's raw handle for a platform extension.
     pub fn window_handle(&self, window_key: WindowResourceKey) -> Option<RawWindowHandle> {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let ContextHost::Linux(d) = &self.host {
+            return d.driver.raw_handle(window_key);
+        }
         self.visible_shell(window_key)?.raw_window_handle().ok()
     }
 
     /// Return a visible window's physical-pixels-per-logical-pixel scale.
     pub fn window_scale_factor(&self, window_key: WindowResourceKey) -> Option<f64> {
-        self.visible_shell(window_key).map(Shell::scale_factor)
+        self.visible_app(window_key).map(|a| {
+            a.state
+                .as_ref()
+                .map_or(a.window_metrics.scale_factor, Shell::scale_factor)
+        })
     }
 
     /// Return lifecycle state for a visible or surface-released window.
     pub fn window_lifecycle(&self, window_key: WindowResourceKey) -> Option<WindowLifecycle> {
         self.visible_app(window_key)
-            .or_else(|| self.hidden_windows.get(&window_key))
+            .or_else(|| match &self.host {
+                ContextHost::Winit { hidden_windows, .. } => hidden_windows.get(&window_key),
+                #[cfg(all(target_os = "linux", feature = "wgpu"))]
+                ContextHost::Linux(d) => d.hidden.get(&window_key),
+            })
             .map(|app| app.lifecycle)
     }
 
     /// Show a hidden window or recreate a previously released surface.
     pub fn show_window(&mut self, window_key: WindowResourceKey) -> bool {
-        if let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) {
+        self.show_window_with_token(window_key, None)
+    }
+
+    /// Show a window using the activation token from a desktop event such as
+    /// a portal shortcut. The Wayland compositor makes the final focus decision.
+    pub fn show_window_with_token(
+        &mut self,
+        window_key: WindowResourceKey,
+        token: Option<&str>,
+    ) -> bool {
+        #[cfg(not(all(target_os = "linux", feature = "wgpu")))]
+        let _ = token;
+        let (windows, hidden_windows, event_loop) = match &mut self.host {
+            ContextHost::Winit {
+                windows,
+                hidden_windows,
+                event_loop,
+            } => (windows, hidden_windows, *event_loop),
+            #[cfg(all(target_os = "linux", feature = "wgpu"))]
+            ContextHost::Linux(d) => return d.show(window_key, token),
+        };
+
+        if let Some(app) = find_window_by_key(windows.values_mut(), window_key) {
             let Some(shell) = app.state.as_mut() else {
                 return false;
             };
@@ -402,22 +564,22 @@ impl ExtensionContext<'_> {
             return true;
         }
 
-        let Some(mut app) = self.hidden_windows.remove(&window_key) else {
+        let Some(mut app) = hidden_windows.remove(&window_key) else {
             return false;
         };
         let mut lifecycle = app.lifecycle;
         if lifecycle.transition(WindowIntent::Show, WindowCapabilities::default())
             != Some(WindowEffect::RecreateSurface)
         {
-            self.hidden_windows.insert(window_key, app);
+            hidden_windows.insert(window_key, app);
             return false;
         }
-        let Some(window_id) = app.ensure_surface(self.event_loop) else {
-            self.hidden_windows.insert(window_key, app);
+        let Some(window_id) = app.ensure_surface(event_loop) else {
+            hidden_windows.insert(window_key, app);
             return false;
         };
         app.lifecycle = lifecycle;
-        self.windows.insert(window_id, app);
+        windows.insert(window_id, app);
         true
     }
 
@@ -434,7 +596,17 @@ impl ExtensionContext<'_> {
         window_key: WindowResourceKey,
         override_capabilities: Option<WindowCapabilities>,
     ) -> bool {
-        let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) else {
+        let (windows, hidden_windows, event_loop) = match &mut self.host {
+            ContextHost::Winit {
+                windows,
+                hidden_windows,
+                event_loop,
+            } => (windows, hidden_windows, *event_loop),
+            #[cfg(all(target_os = "linux", feature = "wgpu"))]
+            ContextHost::Linux(d) => return d.hide(window_key),
+        };
+
+        let Some(app) = find_window_by_key(windows.values_mut(), window_key) else {
             return false;
         };
         let Some(shell) = app.state.as_mut() else {
@@ -448,11 +620,11 @@ impl ExtensionContext<'_> {
         match app.lifecycle.transition(WindowIntent::Hide, capabilities) {
             Some(WindowEffect::ReleaseSurface) => {
                 let window_id = shell.window().id();
-                let Some(mut app) = self.windows.remove(&window_id) else {
+                let Some(mut app) = windows.remove(&window_id) else {
                     return false;
                 };
-                app.destroy_surfaces(self.event_loop);
-                self.hidden_windows.insert(window_key, app);
+                app.destroy_surfaces(event_loop);
+                hidden_windows.insert(window_key, app);
                 true
             }
             Some(WindowEffect::SetVisible(false)) => {
@@ -473,6 +645,10 @@ impl ExtensionContext<'_> {
 
     /// Request orderly termination of the shared native event loop.
     pub fn exit(&self) {
-        self.event_loop.exit();
+        match &self.host {
+            ContextHost::Winit { event_loop, .. } => event_loop.exit(),
+            #[cfg(all(target_os = "linux", feature = "wgpu"))]
+            ContextHost::Linux(d) => d.exit.set(true),
+        }
     }
 }

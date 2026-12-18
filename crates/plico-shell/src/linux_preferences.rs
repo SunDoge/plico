@@ -18,11 +18,13 @@ type Settings = HashMap<String, HashMap<String, OwnedValue>>;
 
 #[derive(Default)]
 struct Values {
+    scheme: Option<plico_renderer::ColorScheme>,
     motion: bool,
     gnome_motion: bool,
     contrast: bool,
     theme_contrast: bool,
     gnome_contrast: bool,
+    disable_primary_paste: bool,
 }
 impl Values {
     fn snapshot(&self) -> DisplayPreferences {
@@ -38,12 +40,17 @@ impl Values {
         }
     }
     fn set(&mut self, change: Change) {
+        if change.key == 6 {
+            self.scheme = change.scheme;
+            return;
+        }
         match change.key {
             0 => self.motion = change.value,
             1 => self.gnome_motion = change.value,
             2 => self.contrast = change.value,
             3 => self.theme_contrast = change.value,
             4 => self.gnome_contrast = change.value,
+            5 => self.disable_primary_paste = change.value,
             _ => unreachable!(),
         }
     }
@@ -54,16 +61,30 @@ impl Values {
             2 => self.contrast,
             3 => self.theme_contrast,
             4 => self.gnome_contrast,
+            5 => self.disable_primary_paste,
             _ => unreachable!(),
         }
     }
 }
 struct Change {
+    scheme: Option<plico_renderer::ColorScheme>,
     key: usize,
     value: bool,
 }
 impl Change {
     fn parse(namespace: &str, key: &str, value: &OwnedValue) -> Option<Self> {
+        if (namespace, key) == (APPEARANCE, "color-scheme") {
+            let scheme = match u32::try_from(value).ok()? {
+                1 => Some(plico_renderer::ColorScheme::Dark),
+                2 => Some(plico_renderer::ColorScheme::Light),
+                _ => None,
+            };
+            return Some(Self {
+                key: 6,
+                value: false,
+                scheme,
+            });
+        }
         let (key, value) = match (namespace, key) {
             (APPEARANCE, "reduced-motion") => (0, u32::try_from(value).ok()? == 1),
             (GNOME, "enable-animations") => (1, !bool::try_from(value).ok()?),
@@ -76,9 +97,14 @@ impl Change {
                     .contains("highcontrast"),
             ),
             (ACCESSIBILITY, "high-contrast") => (4, bool::try_from(value).ok()?),
+            (GNOME, "gtk-enable-primary-paste") => (5, !bool::try_from(value).ok()?),
             _ => return None,
         };
-        Some(Self { key, value })
+        Some(Self {
+            key,
+            value,
+            scheme: None,
+        })
     }
 }
 
@@ -138,9 +164,17 @@ impl Service {
     fn update(&self, apply: impl FnOnce(&mut Values)) {
         let changed = {
             let mut values = self.values.lock().unwrap();
-            let old = values.snapshot();
+            let old = (
+                values.snapshot(),
+                values.scheme,
+                values.disable_primary_paste,
+            );
             apply(&mut values);
-            old != values.snapshot()
+            old != (
+                values.snapshot(),
+                values.scheme,
+                values.disable_primary_paste,
+            )
         };
         if changed {
             let listeners = {
@@ -163,6 +197,7 @@ impl Service {
         }
         listener.notify();
     }
+    #[cfg(test)]
     fn snapshot(&self) -> DisplayPreferences {
         self.values.lock().unwrap().snapshot()
     }
@@ -270,7 +305,7 @@ async fn watch_async(
         .await
         .ok()
         .map(|name| name.to_string());
-    let mut versions = [0u64; 5];
+    let mut versions = [0u64; 7];
     let mut read_versions = versions;
     let mut reload = read_settings(connection.clone(), destination.clone()).fuse();
     #[cfg(test)]
@@ -302,7 +337,7 @@ async fn watch_async(
                 if let Ok((name, _, new_owner)) = message.body().deserialize::<(String, String, String)>() {
                     if name != destination { continue; }
                     current_owner = (!new_owner.is_empty()).then_some(new_owner);
-                    versions = [0; 5];
+                    versions = [0; 7];
                     read_versions = versions;
                     reload = if current_owner.is_some() {
                         read_settings(connection.clone(), destination.clone()).fuse()
@@ -323,11 +358,12 @@ async fn watch_async(
                     }
                     let Some(owner) = service.upgrade() else { break; };
                     owner.update(|values| {
-                        for key in 0..5 {
+                        if versions[6]==read_versions[6]{values.scheme=snapshot.scheme;}
+                        for key in 0..6 {
                             // Never overwrite a newer signal with an earlier
                             // ReadAll response. Unchanged/missing keys refresh.
                             if versions[key] == read_versions[key] {
-                                values.set(Change { key, value: snapshot.get(key) });
+                                values.set(Change { key, value: snapshot.get(key),scheme:None });
                             }
                         }
                     });
@@ -339,6 +375,8 @@ async fn watch_async(
 }
 #[derive(Default)]
 pub(crate) struct NativePreferences {
+    pub disable_primary_paste: bool,
+    pub scheme: Option<plico_renderer::ColorScheme>,
     value: DisplayPreferences,
     subscription: Option<Arc<Subscription>>,
     service: Option<Arc<Service>>,
@@ -364,8 +402,13 @@ impl NativePreferences {
         if !subscription.dirty.swap(false, Ordering::AcqRel) {
             return false;
         }
-        let next = self.service.as_ref().unwrap().snapshot();
-        let changed = self.value != next;
+        let values = self.service.as_ref().unwrap().values.lock().unwrap();
+        let next = values.snapshot();
+        let changed = self.value != next
+            || self.scheme != values.scheme
+            || self.disable_primary_paste != values.disable_primary_paste;
+        self.disable_primary_paste = values.disable_primary_paste;
+        self.scheme = values.scheme;
         self.value = next;
         changed
     }
@@ -438,6 +481,8 @@ mod tests {
         });
         service.subscribe(&subscription);
         let mut preferences = NativePreferences {
+            disable_primary_paste: false,
+            scheme: None,
             value: Default::default(),
             subscription: Some(subscription),
             service: Some(service.clone()),
@@ -455,6 +500,13 @@ mod tests {
         assert!(!preferences.refresh(), "idle UI does not poll the bus");
         service.update(|values| values.apply(APPEARANCE, "contrast", &1u32.into()));
         assert_eq!(wakes.load(Ordering::SeqCst), 2);
+        service.update(|values| values.apply(APPEARANCE, "color-scheme", &1u32.into()));
+        assert!(preferences.refresh());
+        assert_eq!(preferences.scheme, Some(plico_renderer::ColorScheme::Dark));
+        assert!(!preferences.disable_primary_paste);
+        service.update(|v| v.apply(GNOME, "gtk-enable-primary-paste", &false.into()));
+        assert!(preferences.refresh());
+        assert!(preferences.disable_primary_paste);
         drop(preferences);
         service.update(|values| values.apply(APPEARANCE, "contrast", &0u32.into()));
         assert!(service.listeners.lock().unwrap().is_empty());

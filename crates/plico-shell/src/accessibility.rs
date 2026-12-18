@@ -647,7 +647,7 @@ fn incremental_tree_update(
 }
 
 struct Handler {
-    window: Arc<dyn Window>,
+    wake: plico_renderer::WakeCallback,
     events: Arc<Mutex<Vec<AccessKitEvent>>>,
 }
 
@@ -656,7 +656,7 @@ impl EventHandler for Handler {
         if let Ok(mut events) = self.events.lock() {
             events.push(event);
         }
-        self.window.request_redraw();
+        (self.wake)();
     }
 }
 
@@ -665,6 +665,7 @@ pub struct AccessibilityState {
     adapter: Option<Adapter>,
     events: Arc<Mutex<Vec<AccessKitEvent>>>,
     title: String,
+    title_changed: bool,
     snapshot: Option<Arc<SemanticSnapshot>>,
     content_offset: [f64; 2],
     active: bool,
@@ -679,6 +680,19 @@ pub struct AccessibilityState {
 impl AccessibilityState {
     /// Attach an AccessKit adapter to `window` without publishing a tree yet.
     pub fn new(window: Arc<dyn Window>, title: String) -> Self {
+        let raw = window
+            .window_handle()
+            .expect("winit window must expose a raw window handle")
+            .as_raw();
+        Self::attach(raw, title, Arc::new(move || window.request_redraw()))
+    }
+
+    pub(crate) fn attach(
+        raw: raw_window_handle::RawWindowHandle,
+        mut title: String,
+        wake: plico_renderer::WakeCallback,
+    ) -> Self {
+        title.retain(|ch| ch != '\0');
         let events = Arc::new(Mutex::new(Vec::new()));
         // Respect the session's explicit AT-SPI opt-out before connecting to
         // D-Bus. Otherwise AccessKit can activate a bus even without a reader.
@@ -686,21 +700,16 @@ impl AccessibilityState {
             && std::env::var_os("NO_AT_BRIDGE").as_deref() == Some(std::ffi::OsStr::new("1"));
         let adapter = (!disabled).then(|| {
             let handler = Arc::new(Handler {
-                window: window.clone(),
+                wake,
                 events: events.clone(),
             });
-            Adapter::with_combined_handler(
-                window
-                    .window_handle()
-                    .expect("winit window must expose a raw window handle")
-                    .as_raw(),
-                handler,
-            )
+            Adapter::with_combined_handler(raw, handler)
         });
         Self {
             adapter,
             events,
             title,
+            title_changed: false,
             snapshot: None,
             content_offset: [0., 0.],
             active: false,
@@ -727,6 +736,18 @@ impl AccessibilityState {
     pub(crate) fn set_focus(&mut self, focused: bool) {
         if let Some(adapter) = &mut self.adapter {
             adapter.set_focus(focused);
+        }
+    }
+
+    pub(crate) fn set_title(&mut self, title: &str) {
+        let title = if title.contains('\0') {
+            std::borrow::Cow::Owned(title.replace('\0', ""))
+        } else {
+            std::borrow::Cow::Borrowed(title)
+        };
+        if self.title != title {
+            self.title = title.into_owned();
+            self.title_changed = true;
         }
     }
 
@@ -839,14 +860,30 @@ impl AccessibilityState {
     /// Publish changes to the last active snapshot, including focus-only updates.
     pub fn publish_root(&mut self, window: &dyn Window) {
         self.update_window_bounds(window);
+        self.publish_geometry(window.surface_size().cast::<f64>(), window.scale_factor());
+    }
+
+    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    pub(crate) fn publish_linux(&mut self, metrics: plico_renderer::WindowMetrics) {
+        let size = winit::dpi::PhysicalSize::new(
+            f64::from(metrics.physical_width),
+            f64::from(metrics.physical_height),
+        );
+        if let Some(adapter) = &mut self.adapter {
+            let bounds = Rect::from_origin_size((0., 0.), (size.width, size.height));
+            adapter.set_window_bounds(bounds, bounds);
+        }
+        self.publish_geometry(size, metrics.scale_factor);
+    }
+
+    fn publish_geometry(&mut self, size: winit::dpi::PhysicalSize<f64>, scale: f64) {
         let Some(adapter) = self.adapter.as_mut().filter(|_| self.active) else {
             return;
         };
         let requested = std::mem::take(&mut self.initialize_pending);
         let title = &self.title;
+        let title_changed = &mut self.title_changed;
         let snapshot = self.snapshot.clone();
-        let size = window.surface_size().cast::<f64>();
-        let scale = window.scale_factor();
         let offset = self.content_offset;
         let key = publication_geometry(size.width as u32, size.height as u32, scale, offset);
         let published = &mut self.last_published;
@@ -857,6 +894,7 @@ impl AccessibilityState {
         let announce_update = *published_announcements || !announcements.is_empty();
         if !requested
             && !announce_update
+            && !*title_changed
             && let Some((last_key, previous)) = published.as_ref()
             && *last_key == key
             && match (previous, &snapshot) {
@@ -883,7 +921,12 @@ impl AccessibilityState {
             #[cfg(target_os = "linux")]
             let relative = snapshot.as_deref().is_some_and(bounds::supports_relative);
             let incremental = published.as_ref().and_then(|(last_key, previous)| {
-                if requested || announce_update || has_messages || *last_key != key {
+                if requested
+                    || announce_update
+                    || has_messages
+                    || *title_changed
+                    || *last_key != key
+                {
                     return None;
                 }
                 incremental_tree_update(previous.as_deref()?, snapshot.as_deref()?, scale, offset)
@@ -904,6 +947,7 @@ impl AccessibilityState {
                 bounds::make_relative(&mut update);
             }
             *published_announcements = has_messages;
+            *title_changed = false;
             append_announcements(&mut update, messages, next_announcement_id);
             *published = Some((key, snapshot));
             update

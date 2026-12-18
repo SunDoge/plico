@@ -110,6 +110,8 @@ pub struct FindBar<'a> {
     query: &'a mut String,
     current: usize,
     total: usize,
+    request_focus: bool,
+    placeholder: &'a str,
 }
 
 pub fn find_bar(query: &mut String, current: usize, total: usize) -> FindBar<'_> {
@@ -117,10 +119,22 @@ pub fn find_bar(query: &mut String, current: usize, total: usize) -> FindBar<'_>
         query,
         current,
         total,
+        request_focus: false,
+        placeholder: "Find in page…",
     }
 }
 
-impl FindBar<'_> {
+impl<'a> FindBar<'a> {
+    pub fn request_focus(mut self, request: bool) -> Self {
+        self.request_focus = request;
+        self
+    }
+
+    pub fn placeholder(mut self, placeholder: &'a str) -> Self {
+        self.placeholder = placeholder;
+        self
+    }
+
     pub fn show(self, ui: &mut Ui<'_>) -> Option<FindAction> {
         use plico_renderer::SemanticRole;
         let spacing = f32::from(ui.theme().metrics.spacing);
@@ -142,7 +156,8 @@ impl FindBar<'_> {
                     .navigation(true)
                     .initial_selection(0, end)
                     .autofocus(true)
-                    .placeholder("Find in page…")
+                    .request_focus(self.request_focus)
+                    .placeholder(self.placeholder)
                     .width(0.)
                     .min_width(0.)
                     .grow(1.)

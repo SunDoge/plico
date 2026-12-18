@@ -145,6 +145,7 @@ impl App {
                     .as_ref()
                     .map_or(1.0, |shell| shell.scale_factor());
                 self.dispatch_event(UiEvent::Gesture(GestureEvent::Pan {
+                    position: None,
                     delta_x: f64::from(delta.x) / scale,
                     delta_y: f64::from(delta.y) / scale,
                     phase: gesture_phase(phase),
@@ -152,12 +153,20 @@ impl App {
             }
             WindowEvent::RotationGesture { delta, phase, .. } => {
                 self.dispatch_event(UiEvent::Gesture(GestureEvent::Rotation {
+                    position: None,
                     delta: f64::from(delta),
                     phase: gesture_phase(phase),
                 }));
             }
             WindowEvent::DoubleTapGesture { .. } => {
                 self.dispatch_event(UiEvent::Gesture(GestureEvent::DoubleTap));
+            }
+            WindowEvent::HoldGesture { phase, .. } => {
+                self.dispatch_event(UiEvent::Gesture(GestureEvent::Hold {
+                    position: None,
+                    fingers: None,
+                    phase: gesture_phase(phase),
+                }));
             }
             WindowEvent::TouchpadPressure {
                 pressure, stage, ..

@@ -34,7 +34,9 @@ let extension = GlobalHotkeyExtension::new(
     }],
     |event: &HotkeyEvent, window: &WindowResourceKey, cx: &mut ExtensionContext<'_>| {
         match event {
-            HotkeyEvent::Pressed { .. } => { cx.show_window(*window); }
+            HotkeyEvent::Pressed { activation_token, .. } => {
+                cx.show_window_with_token(*window, activation_token.as_deref());
+            }
             HotkeyEvent::Failed { message, .. } => eprintln!("Hotkey: {message}"),
             _ => {} // Registration/release is not an activation.
         }
@@ -89,11 +91,19 @@ unregister/drop cancels and closes sessions asynchronously. No UI thread waits
 for desktop permission. Portal creation is bounded, and close attempts are bounded
 so an unavailable desktop cannot hold shutdown indefinitely.
 
+The desktop host supplies an exported parent to the authorization dialog,
+preferring a focused window and otherwise the first available toplevel.
+Registration can proceed without a parent if the compositor cannot provide
+its handle.
+
 An installed desktop entry/application identity may be necessary for the portal.
-Unsupported desktops return an asynchronous error. Activation events retain the
-portal's optional `activation_token`, but Plico does **not yet** apply it to
-Winit window activation. Receiving a global action works independently of focus;
-`show_window` cannot promise compositor-authorized foreground focus on Wayland.
+Unsupported desktops return an asynchronous error. Pass the portal's optional
+`activation_token` to `show_window_with_token`. The native Wayland driver
+uses it once for the target surface, deferring activation until presentation
+when the window needs to be mapped. The compositor decides whether to grant focus.
+The isolated window test verifies token forwarding. The nested KWin test
+exercises portal registration and checks that each restored window receives
+keyboard focus. Approval and focus behavior still depend on the target desktop.
 
 ## Validation and X11 provenance
 

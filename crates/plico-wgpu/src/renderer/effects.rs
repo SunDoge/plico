@@ -189,10 +189,10 @@ mod tests {
             renderer.effects.as_ref().unwrap().direct_uniform_stats().0,
             0
         );
-        #[cfg(all(feature = "profiling", feature = "window"))]
+        #[cfg(all(feature = "profiling", feature = "surface"))]
         crate::window_profile::take_pipeline_ms();
         assert_eq!(draw(&mut renderer), pixels);
-        #[cfg(all(feature = "profiling", feature = "window"))]
+        #[cfg(all(feature = "profiling", feature = "surface"))]
         assert_eq!(crate::window_profile::take_pipeline_ms(), 0.);
         renderer.trim_caches().unwrap();
         assert_eq!(renderer.effect_cache_stats(), (0, 0, 0));

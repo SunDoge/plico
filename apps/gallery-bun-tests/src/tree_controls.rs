@@ -683,6 +683,7 @@ impl TreeSession {
         stage: Option<crate::gestures::GestureStage>,
     ) -> Result<()> {
         let ev = UiEvent::Gesture(plico_renderer::GestureEvent::Pan {
+            position: None,
             delta_x: dx,
             delta_y: dy,
             phase: stage

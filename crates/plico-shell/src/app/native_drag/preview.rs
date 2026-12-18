@@ -2,7 +2,11 @@
 use super::*;
 use winit::icon::{Icon, RgbaIcon};
 
-pub(super) fn image_icon(bytes: &[u8], hotspot: [i32; 2], scale: f64) -> Option<DragIcon> {
+pub(in crate::app) fn image_icon(bytes: &[u8], hotspot: [i32; 2], scale: f64) -> Option<DragIcon> {
+    image_pixels(bytes, hotspot, scale).and_then(rgba_icon)
+}
+
+pub(in crate::app) fn image_pixels(bytes: &[u8], hotspot: [i32; 2], scale: f64) -> Option<Pixels> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -29,10 +33,23 @@ pub(super) fn image_icon(bytes: &[u8], hotspot: [i32; 2], scale: f64) -> Option<
         image::imageops::resize(&pixels, width, height, image::imageops::FilterType::Nearest)
     };
     let [offset_x, offset_y] = hotspot.map(|p| (-f64::from(p) * scale).round() as i32);
-    rgba_icon(pixels, offset_x, offset_y)
+    Some(Pixels {
+        image: pixels,
+        offset: [offset_x, offset_y],
+    })
 }
 
-fn rgba_icon(pixels: image::RgbaImage, offset_x: i32, offset_y: i32) -> Option<DragIcon> {
+pub(in crate::app) struct Pixels {
+    pub image: image::RgbaImage,
+    pub offset: [i32; 2],
+}
+
+fn rgba_icon(
+    Pixels {
+        image: pixels,
+        offset: [offset_x, offset_y],
+    }: Pixels,
+) -> Option<DragIcon> {
     let (width, height) = pixels.dimensions();
     let icon = Icon(Arc::new(
         RgbaIcon::new(pixels.into_raw(), width, height).ok()?,
@@ -45,12 +62,22 @@ fn rgba_icon(pixels: image::RgbaImage, offset_x: i32, offset_y: i32) -> Option<D
 }
 
 #[cfg(feature = "wgpu")]
-pub(super) fn drag_icon(
+pub(in crate::app) fn drag_icon(
     image: &image::RgbaImage,
     preview: plico_renderer::NativeDragPreview,
     scale: f64,
     offset: [f64; 2],
 ) -> Option<DragIcon> {
+    drag_pixels(image, preview, scale, offset).and_then(rgba_icon)
+}
+
+#[cfg(feature = "wgpu")]
+pub(in crate::app) fn drag_pixels(
+    image: &image::RgbaImage,
+    preview: plico_renderer::NativeDragPreview,
+    scale: f64,
+    offset: [f64; 2],
+) -> Option<Pixels> {
     let [x0, y0, x1, y1] = preview.bounds;
     let [px, py] = preview.grab;
     let axis = |min: i32, max: i32, grab: i32, offset: f64, limit: u32| {
@@ -71,7 +98,10 @@ pub(super) fn drag_icon(
     for pixel in pixels.pixels_mut() {
         pixel.0[3] = ((u16::from(pixel.0[3]) * 3) / 4) as u8;
     }
-    rgba_icon(pixels, offset_x, offset_y)
+    Some(Pixels {
+        image: pixels,
+        offset: [offset_x, offset_y],
+    })
 }
 
 #[cfg(test)]

@@ -101,7 +101,16 @@ point as TypeScript component tests.
 | `bun run test:gpu` | Renderer pixel tests and Gallery screenshots on a working wgpu adapter |
 | `bun run build:gpu-tests` | Build the native GPU executables and the shared Gallery addon |
 | `bun run test:quick` | Rerun recipes, Gallery behavior, and native and Gallery GPU checks without Cargo |
-| `bun run test:native-ci` | Desktop and GPU checks together, sharing one native test build per feature set |
+| `bun run test:native-ci` | Desktop and GPU checks together, sharing one native test build per feature set. Linux also runs the in-process Wayland compositor and window lifetime tests. Set `PLICO_TEST_WESTON=1` to exercise headless Weston with the same test executable |
+
+To verify the current Wayland compositor and GPU, run this test in an unlocked session.
+It briefly opens a small window, renders, resizes, and recreates it. Each step
+requires new presentation feedback and checks the rendered pixels. Set
+`PLICO_TEST_OUTPUT_SCALE` to also assert an expected scale.
+
+```sh
+bun run test:rust -p plico-window-wayland --lib current_session_presents_after_resize_and_recreation -- --ignored --nocapture
+```
 | `bun run test:wasm` | Build a `wasm32-unknown-unknown` guest and exercise it through the native host |
 | `bun run test:android` | Host tests, both Android Rust targets, dependency boundaries, and JVM permission-mapping tests (Android SDK 35 and JDK required) |
 | `bun run test:linux` | Native surfaces, isolated X11 clipboard ownership (requires Xvfb, xclip and GTK3 development headers), GPU regressions, and a live window; use `xvfb-run -a bun run test:linux` on a headless runner |

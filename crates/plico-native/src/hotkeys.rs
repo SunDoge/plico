@@ -97,6 +97,9 @@ struct Binding {
     hotkey: HotKey,
     description: String,
 }
+/// A host's pending xdg-foreign window handle.
+#[doc(hidden)]
+pub type PortalParent = std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>> + Send>>;
 struct Entry<A> {
     binding: Binding,
     action: A,
@@ -184,6 +187,19 @@ impl<A> GlobalShortcuts<A> {
         description: &str,
         action: A,
     ) -> Result<(), Error> {
+        self.register_with_wayland_parent(id, accelerator, description, action, None)
+    }
+
+    /// Register with an optional Wayland xdg-foreign handle supplied by the host.
+    #[doc(hidden)]
+    pub fn register_with_wayland_parent(
+        &mut self,
+        id: &str,
+        accelerator: &str,
+        description: &str,
+        action: A,
+        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] parent: Option<PortalParent>,
+    ) -> Result<(), Error> {
         let hotkey = accelerator
             .parse::<HotKey>()
             .map_err(|e| Error::new(e.to_string()))?;
@@ -208,7 +224,7 @@ impl<A> GlobalShortcuts<A> {
                 native.register(binding.clone(), generation, self.sender.clone())?
             }
             #[cfg(target_os = "linux")]
-            Backend::Portal(portal) => portal.register(binding.clone(), generation)?,
+            Backend::Portal(portal) => portal.register(binding.clone(), generation, parent)?,
         }
         self.entries.insert(
             id.into(),

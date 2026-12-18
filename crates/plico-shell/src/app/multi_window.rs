@@ -41,9 +41,11 @@ impl MultiWindowApp {
         event_loop: &'a dyn ActiveEventLoop,
     ) -> ExtensionContext<'a> {
         ExtensionContext {
-            windows,
-            hidden_windows,
-            event_loop,
+            host: ContextHost::Winit {
+                windows,
+                hidden_windows,
+                event_loop,
+            },
         }
     }
 
@@ -412,6 +414,7 @@ impl MultiWindowApp {
         let close_requests = self
             .windows
             .values_mut()
+            .chain(self.hidden_windows.values_mut())
             .filter_map(|app| {
                 app.close_requested.then(|| {
                     app.close_requested = false;
@@ -486,8 +489,12 @@ impl ApplicationHandler for MultiWindowApp {
         }
         if !self.extensions_initialized {
             self.extensions_initialized = true;
+            let mut context =
+                Self::extension_context(&mut self.windows, &mut self.hidden_windows, event_loop);
             for extension in &mut self.extensions {
-                if let Err(message) = extension.initialize(self.wake.clone()) {
+                if let Err(message) =
+                    extension.initialize_with_context(self.wake.clone(), &mut context)
+                {
                     *self
                         .extension_error
                         .lock()

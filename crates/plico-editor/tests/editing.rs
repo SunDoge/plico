@@ -77,6 +77,35 @@ fn ime_updates_do_not_edit_document_and_commit_is_one_undo() {
     assert_eq!(s.text(), "abc");
     assert!(!s.undo());
 }
+
+#[test]
+fn ime_range_deletion_preserves_the_selection_and_undo() {
+    let state = CodeEditorState::new("😀xy文");
+    assert!(state.select(6, 5));
+    let mut editor = CodeEditor::new(state.clone());
+    editor.handle_event(&UiEvent::Ime(ImeEvent::DeleteRange {
+        offset: -5,
+        length: 4,
+    }));
+    assert_eq!(state.text(), "xy文");
+    assert_eq!(state.selection(), [2, 1]);
+    assert!(state.undo());
+    assert_eq!(state.text(), "😀xy文");
+    assert_eq!(state.selection(), [6, 5]);
+
+    editor.handle_event(&UiEvent::Ime(ImeEvent::CommitWithSelection {
+        text: "漢".into(),
+        selection: plico::ImeCommitSelection {
+            anchor: 3,
+            caret: -1,
+        },
+    }));
+    assert_eq!(state.text(), "😀x漢文");
+    assert_eq!(state.selection(), [11, 4]);
+    assert!(state.undo());
+    assert!(state.redo());
+    assert_eq!(state.selection(), [11, 4]);
+}
 #[test]
 fn lost_focus_discards_composition_and_clipboard_uses_selection() {
     let s = CodeEditorState::new("alpha\nbeta");

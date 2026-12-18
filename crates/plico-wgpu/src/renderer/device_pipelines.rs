@@ -48,7 +48,7 @@ impl DevicePipelines {
             include_str!("../clear.wgsl").into(),
         );
         let clear_layout = crate::pipeline::layout(device, None, &[Some(&frame_layout)]);
-        #[cfg(all(feature = "profiling", feature = "window"))]
+        #[cfg(all(feature = "profiling", feature = "surface"))]
         let _timer = crate::window_profile::PipelineTimer::start();
         let clear_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Plico replace background"),
@@ -276,7 +276,7 @@ impl DevicePipelines {
         label: &str,
     ) -> wgpu::RenderPipeline {
         let attributes = wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Float32x4,7=>Float32x4,8=>Float32x4,9=>Float32x4,10=>Float32x4];
-        #[cfg(all(feature = "profiling", feature = "window"))]
+        #[cfg(all(feature = "profiling", feature = "surface"))]
         let _timer = crate::window_profile::PipelineTimer::start();
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),

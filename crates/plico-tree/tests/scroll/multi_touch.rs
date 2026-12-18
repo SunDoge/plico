@@ -99,3 +99,58 @@ fn native_pinch_reaches_parent_with_explicit_focal_point() {
     ui.frame();
     assert_eq!(ui.view().zoom.scale, 2.);
 }
+
+#[test]
+fn trackpad_pan_uses_the_original_pane_after_mouse_moves() {
+    struct Panes([ZoomState; 2]);
+    impl TreeView for Panes {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            row().size(400., 160.).show(ui, |ui| {
+                for (label, pane) in ["Left", "Right"].into_iter().zip(&mut self.0) {
+                    zoomable(ui, label, pane, Default::default(), |ui| {
+                        button("Photo").size(200., 160.).show(ui);
+                    });
+                }
+            });
+        }
+    }
+    let mut ui = TreeTester::with_viewport(
+        Panes(
+            [ZoomState {
+                scale: 2.,
+                ..Default::default()
+            }; 2],
+        ),
+        plico_tree::Size::new(400., 160.),
+    );
+    let mut dispatch = |event| {
+        ui.source.dispatch(&mut ui.text, event);
+        ui.frame();
+    };
+    let point = Point { x: 100., y: 70. };
+    let mouse = |position| {
+        UiEvent::Pointer(PointerEvent {
+            phase: Move,
+            position,
+            button: None,
+            buttons: 0,
+            modifiers: Default::default(),
+            properties: PointerProperties::default(),
+        })
+    };
+    let pan = |phase, delta_x| {
+        UiEvent::Gesture(plico_renderer::GestureEvent::Pan {
+            position: Some(point),
+            delta_x,
+            delta_y: 0.,
+            phase,
+        })
+    };
+    use plico_renderer::GesturePhase::{Changed, Ended, Started};
+    dispatch(mouse(point));
+    dispatch(pan(Started, 0.));
+    dispatch(mouse(Point { x: 300., y: 70. }));
+    dispatch(pan(Changed, 20.));
+    dispatch(pan(Ended, 0.));
+    assert_eq!(ui.view().0.map(|pane| pane.x), [20., 0.]);
+}

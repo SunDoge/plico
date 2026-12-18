@@ -75,7 +75,25 @@ impl Widget for WebViewWidget {
                 self.content_radii(opening),
                 self.style.corner_smoothing,
             );
-            scene.erase(Affine::IDENTITY, &hole, self.style.opacity);
+            if let Some(image) = cx.tree.embedded_views.images.get(&self.view) {
+                let transform = Affine::translate(opening.origin().to_vec2())
+                    * Affine::scale_non_uniform(
+                        opening.width() / f64::from(image.width),
+                        opening.height() / f64::from(image.height),
+                    );
+                let brush = peniko::ImageBrush {
+                    image,
+                    sampler: peniko::ImageSampler {
+                        alpha: self.style.opacity,
+                        ..Default::default()
+                    },
+                };
+                scene.push_clip_layer(Affine::IDENTITY, &hole);
+                scene.draw_image(brush, transform);
+                scene.pop_layer();
+            } else {
+                scene.erase(Affine::IDENTITY, &hole, self.style.opacity);
+            }
         }
         scene.push_clip_layer(Affine::IDENTITY, &shape);
         cx.paint_children(scene);

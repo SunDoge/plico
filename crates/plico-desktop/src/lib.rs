@@ -38,8 +38,8 @@ pub use plico_renderer::platform::{
 };
 
 pub use plico_renderer::{
-    FrameBudgetSample, KeyEvent, WakeCallback, WindowCommand, WindowLevel, WindowOptions,
-    WindowResizeEdges,
+    FrameBudgetSample, KeyEvent, WakeCallback, WindowCommand, WindowIcon, WindowLevel,
+    WindowOptions, WindowResizeEdges,
 };
 
 /// Launch a live tree with a system clock. Non-opaque window backgrounds

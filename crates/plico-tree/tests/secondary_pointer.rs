@@ -1,7 +1,10 @@
 use std::{cell::RefCell, rc::Rc};
 
 use plico::ViewInput;
-use plico_renderer::{Modifiers, Point, PointerButton, PointerEvent, PointerPhase, UiEvent};
+use plico_renderer::{
+    Modifiers, Point, PointerButton, PointerEvent, PointerId, PointerPhase, PointerProperties,
+    UiEvent,
+};
 use plico_tree::{TreeTester, prelude::*};
 
 #[derive(Default)]
@@ -90,4 +93,46 @@ fn raw_secondary_events_reach_widgets_and_secondary_clicks_keep_primary_capture(
     ui.frame();
     send(&mut ui, "Target", up, secondary);
     assert_eq!(ui.view().secondary_clicks, 1);
+}
+
+#[test]
+fn another_pointer_cannot_release_or_cancel_a_button_press() {
+    let mut ui = TreeTester::new(Demo {
+        button_visible: true,
+        ..Default::default()
+    });
+    let [left, top, right, bottom] = ui.find("Target").unwrap().bounds;
+    let position = Point {
+        x: f64::from((left + right) * 0.5),
+        y: f64::from((top + bottom) * 0.5),
+    };
+    let send = |ui: &mut TreeTester<Demo>, phase, button, device| {
+        ui.source.dispatch(
+            &mut ui.text,
+            UiEvent::Pointer(PointerEvent {
+                phase,
+                button,
+                position,
+                buttons: 0,
+                modifiers: Modifiers::empty(),
+                properties: PointerProperties {
+                    id: PointerId { lo: 0, hi: device },
+                    ..Default::default()
+                },
+            }),
+        );
+        ui.frame();
+    };
+    for button in [PointerButton::Primary, PointerButton::Secondary] {
+        send(&mut ui, PointerPhase::Down, Some(button), 1);
+        send(&mut ui, PointerPhase::Up, Some(button), 2);
+        send(&mut ui, PointerPhase::Cancel, None, 2);
+        let count = |ui: &TreeTester<Demo>| match button {
+            PointerButton::Primary => ui.view().clicks,
+            _ => ui.view().secondary_clicks,
+        };
+        assert_eq!(count(&ui), 0);
+        send(&mut ui, PointerPhase::Up, Some(button), 1);
+        assert_eq!(count(&ui), 1);
+    }
 }

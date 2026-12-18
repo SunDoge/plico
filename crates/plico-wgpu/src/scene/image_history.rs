@@ -26,7 +26,7 @@ impl ImageHistory {
         self.recent.clear();
     }
 
-    #[cfg(all(target_os = "linux", feature = "window"))]
+    #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
     pub(crate) fn has_baseline(&self) -> bool {
         !self.recent.is_empty()
     }

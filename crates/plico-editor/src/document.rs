@@ -239,6 +239,56 @@ impl Document {
         self.buffer.set_cursor_after(self.cursor());
         self.record_change(invalidated);
     }
+    pub(crate) fn commit_ime(
+        &mut self,
+        text: &str,
+        selection: Option<plico::ImeCommitSelection>,
+    ) -> bool {
+        self.buffer.reset_edit_type();
+        let before = self.revision;
+        let start = if text.is_empty() && selection.is_some() {
+            self.head
+        } else {
+            let start = self.range().start;
+            self.insert(text, EditType::InsertChars);
+            start
+        };
+        let changed = self.revision != before;
+        if let Some([anchor, head]) =
+            selection.and_then(|selection| selection.resolve(start..self.head))
+            && self.boundary(anchor)
+            && self.boundary(head)
+        {
+            self.select(anchor, head);
+            if changed {
+                self.buffer.set_cursor_after(self.cursor());
+            }
+        }
+        self.buffer.reset_edit_type();
+        changed
+    }
+    pub(crate) fn delete_ime_range(&mut self, offset: isize, length: usize) -> bool {
+        let Some(start) = self.head.checked_add_signed(offset) else {
+            return false;
+        };
+        let Some(end) = start.checked_add(length) else {
+            return false;
+        };
+        if length == 0 || !self.boundary(start) || !self.boundary(end) {
+            return false;
+        }
+        let before = self.cursor();
+        let selection = Selection::region(start, end, CursorAffinity::Forward);
+        self.buffer.reset_edit_type();
+        let (_, _, invalidated) = self.buffer.edit([(&selection, "")], EditType::Other);
+        let updated = |byte: usize| byte - byte.saturating_sub(start).min(length);
+        self.anchor = updated(self.anchor);
+        self.head = updated(self.head);
+        self.buffer.set_cursor_before(before);
+        self.buffer.set_cursor_after(self.cursor());
+        self.record_change(invalidated);
+        true
+    }
     pub fn history(&mut self, redo: bool) -> bool {
         self.buffer.reset_edit_type();
         let change = if redo {

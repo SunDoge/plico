@@ -187,6 +187,10 @@ impl FrameSource for ZoomSource {
         self.inner.set_embedded_view_underlays(views);
     }
 
+    fn set_embedded_view_image(&mut self, key: plico::EmbeddedViewKey, image: peniko::ImageData) {
+        self.inner.set_embedded_view_image(key, image);
+    }
+
     fn set_embedded_view_tab_stops(&mut self, views: &[plico::EmbeddedViewKey]) {
         self.inner.set_embedded_view_tab_stops(views);
     }
@@ -200,6 +204,9 @@ impl FrameSource for ZoomSource {
     }
     fn base_color(&self) -> peniko::Color {
         self.inner.base_color()
+    }
+    fn inhibit_display_idle(&self) -> bool {
+        self.inner.inhibit_display_idle()
     }
     fn has_anim(&self) -> bool {
         self.inner.has_anim() || self.zoom != self.controller.factor()
@@ -284,17 +291,18 @@ impl FrameSource for ZoomSource {
                 p.position.x /= self.zoom;
                 p.position.y /= self.zoom;
             }
-            UiEvent::Gesture(GestureEvent::Pinch {
-                position: Some(p), ..
-            }) => {
-                p.x /= self.zoom;
-                p.y /= self.zoom;
-            }
-            UiEvent::Gesture(GestureEvent::Pan {
-                delta_x, delta_y, ..
-            }) => {
-                *delta_x /= self.zoom;
-                *delta_y /= self.zoom;
+            UiEvent::Gesture(gesture) => {
+                gesture.map_position(|point| crate::Point {
+                    x: point.x / self.zoom,
+                    y: point.y / self.zoom,
+                });
+                if let GestureEvent::Pan {
+                    delta_x, delta_y, ..
+                } = gesture
+                {
+                    *delta_x /= self.zoom;
+                    *delta_y /= self.zoom;
+                }
             }
             UiEvent::Wheel(w) => {
                 w.position.x /= self.zoom;
@@ -424,10 +432,16 @@ mod tests {
             delta: 0.75,
             phase: GesturePhase::Changed,
         };
-        let pan = |delta_x, delta_y| GestureEvent::Pan {
+        let pan = |position, delta_x, delta_y| GestureEvent::Pan {
+            position,
             delta_x,
             delta_y,
             phase: GesturePhase::Changed,
+        };
+        let hold = |position| GestureEvent::Hold {
+            position,
+            fingers: Some(3),
+            phase: GesturePhase::Started,
         };
         for (input, expected) in [
             (
@@ -435,7 +449,14 @@ mod tests {
                 pinch(Some(Point { x: 160., y: 60. })),
             ),
             (pinch(None), pinch(None)),
-            (pan(-15., 6.), pan(-10., 4.)),
+            (
+                pan(Some(Point { x: 240., y: 90. }), -15., 6.),
+                pan(Some(Point { x: 160., y: 60. }), -10., 4.),
+            ),
+            (
+                hold(Some(Point { x: 240., y: 90. })),
+                hold(Some(Point { x: 160., y: 60. })),
+            ),
         ] {
             zoom.handle_event(UiEvent::Gesture(input));
             assert_eq!(seen.take(), Some(expected));

@@ -13,6 +13,15 @@ pub trait ShellExtension {
 
     /// Create native resources and retain `wake` for callback-to-loop delivery.
     fn initialize(&mut self, wake: WakeCallback) -> Result<(), String>;
+
+    /// Initialize an extension that needs access to mounted windows.
+    fn initialize_with_context(
+        &mut self,
+        wake: WakeCallback,
+        _context: &mut ExtensionContext<'_>,
+    ) -> Result<(), String> {
+        self.initialize(wake)
+    }
     /// Drain native callbacks and interact with windows on the event-loop thread.
     fn poll(&mut self, context: &mut ExtensionContext<'_>);
 

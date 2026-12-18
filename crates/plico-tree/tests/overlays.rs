@@ -100,6 +100,28 @@ impl TreeView for OverlaysApp {
 }
 
 #[test]
+fn synthesized_key_release_disarms_a_toggle_without_activating_it() {
+    use plico_renderer::{KeyEvent, KeyPhase, UiEvent};
+
+    let mut t = TreeTester::with_viewport(OverlaysApp::default(), Size::new(800., 900.));
+    t.press_key("Tab");
+    let space = |t: &mut TreeTester<OverlaysApp>, phase, synthetic| {
+        let mut key = KeyEvent::logical(phase, "Space", Default::default());
+        key.synthetic = synthetic;
+        t.source.dispatch(&mut t.text, UiEvent::Key(key));
+        t.frame();
+    };
+    space(&mut t, KeyPhase::Down, false);
+    space(&mut t, KeyPhase::Up, true);
+    assert!(!t.view().bold);
+    space(&mut t, KeyPhase::Up, false);
+    assert!(!t.view().bold);
+    space(&mut t, KeyPhase::Down, false);
+    space(&mut t, KeyPhase::Up, false);
+    assert!(t.view().bold);
+}
+
+#[test]
 fn selection_and_overlay_family_works() {
     let mut t = TreeTester::with_viewport(OverlaysApp::default(), Size::new(800., 900.));
 

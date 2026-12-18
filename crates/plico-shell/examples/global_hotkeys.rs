@@ -28,9 +28,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
               window: &WindowResourceKey,
               context: &mut ExtensionContext<'_>| {
             match event {
-                HotkeyEvent::Pressed { .. } => {
+                HotkeyEvent::Pressed {
+                    activation_token, ..
+                } => {
                     let changed = if hidden {
-                        context.show_window(*window)
+                        context.show_window_with_token(*window, activation_token.as_deref())
                     } else {
                         context.hide_window(*window)
                     };

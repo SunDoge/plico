@@ -46,7 +46,18 @@ impl WindowBackdrop {
         }
     }
 
-    // KWin and AppKit follow the surface automatically. DWM margins are physical pixels.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn sync_frame(&mut self, size: [u32; 2], scale: f64, inset: f64, radius: u32) {
+        if let Some(blur) = &mut self._blur {
+            blur.sync_frame(
+                size.map(|v| (f64::from(v) / scale).round() as i32),
+                inset as i32,
+                radius,
+            );
+        }
+    }
+
+    // DWM margins are physical pixels.
     pub(crate) fn sync(&mut self, window: &dyn Window, decorations: bool, height: u32) {
         #[cfg(target_os = "windows")]
         if let Some(material) = &mut self.material {

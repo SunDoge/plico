@@ -66,21 +66,31 @@ impl TextInputWidget {
 
     pub(super) fn ime_edit(&mut self, event: &ImeEvent) -> EventResult {
         match event {
-            ImeEvent::Preedit { text, cursor } => {
+            ImeEvent::Preedit { text, cursor } | ImeEvent::StyledPreedit { text, cursor, .. } => {
+                self.preedit_spans.clear();
+                if let ImeEvent::StyledPreedit { spans, .. } = event {
+                    self.preedit_spans
+                        .extend(spans.iter().filter(|span| span.valid_for(text)).cloned());
+                }
                 self.buffer.set_preedit(text.clone().into(), *cursor);
                 EventResult {
                     request_paint: true,
                     ..EventResult::REBUILD
                 }
             }
-            ImeEvent::Commit(text) => {
+            ImeEvent::Commit(text) | ImeEvent::CommitWithSelection { text, .. } => {
                 if let Some(code) = self.code {
                     return self.code_insert(code, text, false);
                 }
                 let revision = self.buffer.value_revision();
                 let was_composing = self.is_composing();
-                self.buffer
-                    .commit_ime_text(text.clone().into(), 0, self.now);
+                if let ImeEvent::CommitWithSelection { selection, .. } = event {
+                    self.buffer
+                        .commit_ime_text_with_selection(text, *selection, 0);
+                } else {
+                    self.buffer
+                        .commit_ime_text(text.clone().into(), 0, self.now);
+                }
                 self.edit_result(revision, was_composing)
             }
             ImeEvent::Disabled => self.apply_edit(InputEdit::ClearPreedit),
@@ -88,6 +98,13 @@ impl TextInputWidget {
                 before_bytes,
                 after_bytes,
             } => self.apply_edit(InputEdit::DeleteSurrounding(*before_bytes, *after_bytes)),
+            ImeEvent::DeleteRange { offset, length } => {
+                let revision = self.buffer.value_revision();
+                let was_composing = self.is_composing();
+                self.buffer.delete_ime_range(*offset, *length);
+                self.preferred_x = None;
+                self.edit_result(revision, was_composing)
+            }
             ImeEvent::Enabled => EventResult::HANDLED,
         }
     }
@@ -97,10 +114,14 @@ impl TextInputWidget {
         cx: &mut EventCx<'_>,
         event: &PointerEvent,
     ) -> EventResult {
-        let down =
-            event.phase == PointerPhase::Down && event.button == Some(PointerButton::Primary);
+        let middle =
+            event.phase == PointerPhase::Down && event.button == Some(PointerButton::Auxiliary);
+        let down = middle
+            || event.phase == PointerPhase::Down && event.button == Some(PointerButton::Primary);
         if down {
-            cx.focus_self();
+            if !middle {
+                cx.focus_self();
+            }
         } else {
             match event.phase {
                 PointerPhase::Move if self.drag_selection.is_some() && event.buttons & 1 != 0 => {}
@@ -113,7 +134,10 @@ impl TextInputWidget {
         let rect = cx.rect();
         if let Some(code) = self.code {
             let index = code.index((event.position.x - rect.x0) as f32, rect.width() as f32);
-            self.drag_selection = Some(DragSelection::Caret);
+            if middle {
+                cx.focus_self();
+            }
+            self.drag_selection = (!middle).then_some(DragSelection::Caret);
             return self.apply_edit(InputEdit::Select(
                 index.min(self.buffer.with_value(str::len)),
                 !down || event.modifiers.shift(),
@@ -124,17 +148,28 @@ impl TextInputWidget {
             .borrow()
             .as_ref()
             .filter(|layout| layout.revision == self.buffer.value_revision())
-            .map_or_else(
-                || VisualCaret {
-                    byte: if self.buffer.is_secret() {
-                        usize::MAX
-                    } else {
-                        self.buffer.with_value(str::len)
-                    },
-                    upstream: false,
-                },
-                |layout| layout.hit(event.position.x - rect.x0, event.position.y - rect.y0),
-            );
+            .map(|layout| layout.hit(event.position.x - rect.x0, event.position.y - rect.y0));
+        if middle {
+            let Some(hit) = hit else {
+                return EventResult::IGNORED;
+            };
+            cx.focus_self();
+            self.drag_selection = None;
+            let select = if self.buffer.is_secret() && self.password_visible {
+                InputEdit::SelectValue
+            } else {
+                InputEdit::Select
+            };
+            return self.apply_edit(select(hit.byte, false));
+        }
+        let hit = hit.unwrap_or_else(|| VisualCaret {
+            byte: if self.buffer.is_secret() {
+                usize::MAX
+            } else {
+                self.buffer.with_value(str::len)
+            },
+            upstream: false,
+        });
         let revision = self.buffer.value_revision();
         let was_composing = self.is_composing();
         if self.buffer.is_secret() {

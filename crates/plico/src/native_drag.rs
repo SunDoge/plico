@@ -61,8 +61,16 @@ pub enum NativeDragEvent {
     Hover(NativeDragOffer),
     Leave(i64),
     RequestDrop(NativeDragOffer),
-    Drop { id: i64, drop: Option<NativeDrop> },
-    Finished { id: u64, outcome: NativeDragOutcome },
+    /// Return a handled event response only if the destination accepted the payload.
+    /// A missing payload releases the reservation after a failed or canceled read.
+    Drop {
+        id: i64,
+        drop: Option<NativeDrop>,
+    },
+    Finished {
+        id: u64,
+        outcome: NativeDragOutcome,
+    },
 }
 
 /// Result of one drag started by this control.

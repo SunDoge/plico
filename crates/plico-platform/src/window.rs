@@ -75,12 +75,46 @@ impl Default for WindowResizeEdges {
     }
 }
 
+/// Preferred toplevel icon. Desktop environments may override this from the application ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WindowIcon {
+    /// XDG icon theme name, resolved by the compositor on Wayland.
+    Named(String),
+    /// Square, straight-alpha RGBA8 pixels in row-major order.
+    Rgba {
+        /// Edge length in pixels.
+        size: u32,
+        /// Exactly four bytes per pixel.
+        pixels: Vec<u8>,
+    },
+}
+impl WindowIcon {
+    /// Validate pixel dimensions before passing data to a native backend.
+    pub fn rgba(&self) -> Option<(u32, &[u8])> {
+        match self {
+            Self::Rgba { size, pixels }
+                if (1..=1024).contains(size) && pixels.len() == (size * size * 4) as usize =>
+            {
+                Some((*size, pixels))
+            }
+            _ => None,
+        }
+    }
+}
+
 /// Requested properties used when creating a native window.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowOptions {
     /// Initial native window title.
     pub title: String,
+    /// Wayland application ID, usually the desktop file stem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    /// Optional native window icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<WindowIcon>,
     /// Requested logical client-area size.
     pub initial_inner_size: (u32, u32),
     /// Requested initial outer-window position in logical desktop coordinates.
@@ -150,6 +184,8 @@ impl Default for WindowOptions {
     fn default() -> Self {
         Self {
             title: "plico".into(),
+            app_id: None,
+            icon: None,
             initial_inner_size: (800, 600),
             initial_position: None,
             maximized: false,
@@ -180,10 +216,10 @@ impl WindowOptions {
 
     /// Request a transparent, undecorated, pointer-transparent floating window.
     ///
-    /// Stacking and pointer passthrough depend on the window manager. In
-    /// particular, a normal Wayland window is not a layer-shell surface and
-    /// cannot guarantee overlay stacking or a screen-relative position.
-    /// A frame source must also use a transparent base color to expose alpha.
+    /// The native Wayland host uses the compositor's overlay layer when
+    /// layer-shell is available. An initial position selects a display when
+    /// the compositor exposes its logical geometry. Other window managers
+    /// decide stacking and placement. Use a transparent scene base to expose alpha.
     pub fn floating_overlay() -> Self {
         Self::new()
             .decorations(false)
@@ -192,6 +228,18 @@ impl WindowOptions {
             .window_level(WindowLevel::AlwaysOnTop)
             .input_mode(WindowInputMode::Passthrough)
             .activate_on_show(false)
+    }
+
+    /// Set the Wayland application ID independently of the executable name.
+    pub fn app_id(mut self, id: impl Into<String>) -> Self {
+        self.app_id = Some(id.into());
+        self
+    }
+
+    /// Set a theme name or a square RGBA8 window icon (up to 1024 pixels per side).
+    pub fn icon(mut self, icon: WindowIcon) -> Self {
+        self.icon = Some(icon);
+        self
     }
 
     /// Set the initial native window title.
@@ -391,6 +439,30 @@ pub enum WindowCommand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_identity_roundtrips_and_rejects_invalid_pixels() {
+        let options = WindowOptions::new()
+            .app_id("dev.plico.Test")
+            .icon(WindowIcon::Rgba {
+                size: 1,
+                pixels: vec![1, 2, 3, 4],
+            });
+        let restored: WindowOptions =
+            serde_json::from_value(serde_json::to_value(&options).unwrap()).unwrap();
+        assert_eq!(restored, options);
+        assert_eq!(restored.icon.unwrap().rgba(), Some((1, &[1, 2, 3, 4][..])));
+        for size in [0, 2, u32::MAX] {
+            assert!(
+                WindowIcon::Rgba {
+                    size,
+                    pixels: vec![0; 4]
+                }
+                .rgba()
+                .is_none()
+            );
+        }
+    }
 
     #[test]
     fn options_clamp_invalid_initial_dimensions_at_the_contract_boundary() {

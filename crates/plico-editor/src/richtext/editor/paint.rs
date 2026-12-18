@@ -120,6 +120,34 @@ impl RichTextEditor {
                 }
             }
 
+            if let Some(marked) = &view.marked
+                && marked.start < end
+                && marked.end > start
+            {
+                use plico_renderer::preedit::PreeditStyle;
+                let mut decorate = |range: Range<usize>, style: PreeditStyle| {
+                    paragraph.selection_lines.geometry_in(
+                        &paragraph.layout,
+                        local_byte(range.start)..local_byte(range.end),
+                        selection_viewport.clone(),
+                        |rect| {
+                            style.paint(
+                                cx.scene_mut(),
+                                rect,
+                                Affine::translate((x, y)),
+                                color(self.theme.accent),
+                            )
+                        },
+                    );
+                };
+                if self.composition.decorations.is_empty() {
+                    decorate(marked.clone(), PreeditStyle::Default);
+                } else {
+                    for (range, style) in &self.composition.decorations {
+                        decorate(marked.start + range.start..marked.start + range.end, *style);
+                    }
+                }
+            }
             cx.draw_text_layout_in_viewport(&paragraph.layout, [x, y]);
             for object in paragraph.attachment_windows.candidates(
                 &paragraph.positioned_attachments,
@@ -166,23 +194,6 @@ impl RichTextEditor {
                         cx.scene_mut().pop_layer();
                     }
                 }
-            }
-            if let Some(marked) = &view.marked
-                && marked.start < end
-                && marked.end > start
-            {
-                paragraph.selection_lines.geometry_in(
-                    &paragraph.layout,
-                    local_byte(marked.start)..local_byte(marked.end),
-                    selection_viewport,
-                    |rect| {
-                        fill(
-                            cx,
-                            Rect::new(x + rect.x0, y + rect.y1 - 1., x + rect.x1, y + rect.y1),
-                            color(self.theme.accent),
-                        );
-                    },
-                );
             }
         }
         if let Some([x0, y0, x1, y1]) = self.caret

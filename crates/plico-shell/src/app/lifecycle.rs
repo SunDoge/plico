@@ -62,6 +62,10 @@ impl App {
     }
     pub(super) fn dispatch_focus_change(&mut self, focused: bool) {
         if !focused {
+            #[cfg(target_os = "linux")]
+            {
+                self.pending_window_drag = None;
+            }
             let active = self
                 .pointer_states
                 .drain()
@@ -117,8 +121,11 @@ impl App {
             embedded_views: None,
             state: None,
             window_options,
+            window_title: None,
             window_metrics: WindowMetrics::default(),
             modifiers: Modifiers::default(),
+            #[cfg(target_os = "linux")]
+            pending_window_drag: None,
             pointer_buttons: 0,
             pointer_position: Point { x: 0.0, y: 0.0 },
             pointer_states: HashMap::new(),
@@ -134,7 +141,11 @@ impl App {
             gpu_recovery: Default::default(),
             clipboard: None,
             clipboard_formats: None,
+            #[cfg(all(target_os = "linux", feature = "wgpu"))]
+            selection: None,
             pending_windows: Vec::new(),
+            #[cfg(all(target_os = "linux", feature = "wgpu"))]
+            native_linux: None,
             pending_window_commands: Vec::new(),
             pending_extension_effects: Vec::new(),
             pending_modal_effects: FuturesUnordered::new(),
@@ -180,6 +191,9 @@ impl App {
         event_loop: &dyn ActiveEventLoop,
     ) -> crate::Result<WindowId> {
         let mut shell = Shell::create(event_loop, &self.window_options)?;
+        if let Some(title) = &self.window_title {
+            shell.set_title(title);
+        }
         if let Some(wake) = self.wake_callback.clone() {
             shell.observe_native_events(wake);
             shell.refresh_display_preferences();
@@ -235,6 +249,7 @@ impl App {
             safe_area: Default::default(),
             maximized: shell.is_maximized(),
             fullscreen: shell.window().fullscreen().is_some(),
+            tiled_edges: plico_renderer::WindowResizeEdges::empty(),
             focused: shell.window().has_focus(),
             outer_x: outer_position.map(|position| position.x),
             outer_y: outer_position.map(|position| position.y),

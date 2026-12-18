@@ -41,6 +41,19 @@ const stages: [string, string[]][] = [
       ...nativeTests("plico-shell", "wgpu", "linux_preferences", true),
     ],
   ],
+  [
+    "portal display idle inhibition",
+    [
+      "dbus-run-session",
+      "--",
+      ...nativeTests(
+        "plico-shell",
+        "wgpu",
+        "portal_idle_request_closes_without_response_and_cancels_pending_calls",
+        true,
+      ),
+    ],
+  ],
   ...[
     ["x11-clipboard", "x11_clear_only_relinquishes"],
     ["x11-lazy-clipboard", "x11_lazy_clipboard"],

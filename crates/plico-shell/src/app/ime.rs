@@ -3,10 +3,12 @@ use super::*;
 impl App {
     pub(super) fn observe_ime_event(&mut self, event: &UiEvent) {
         match event {
-            UiEvent::Ime(ImeEvent::Preedit { text, .. }) => {
+            UiEvent::Ime(ImeEvent::Preedit { text, .. } | ImeEvent::StyledPreedit { text, .. }) => {
                 self.ime_composing = !text.is_empty();
             }
-            UiEvent::Ime(ImeEvent::Commit(_)) | UiEvent::Ime(ImeEvent::Disabled) => {
+            UiEvent::Ime(
+                ImeEvent::Commit(_) | ImeEvent::CommitWithSelection { .. } | ImeEvent::Disabled,
+            ) => {
                 self.ime_composing = false;
             }
             _ => {}

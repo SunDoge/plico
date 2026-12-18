@@ -24,7 +24,8 @@ pub use effect::{
 };
 pub use event::*;
 pub use window::{
-    WindowBackground, WindowCommand, WindowInputMode, WindowLevel, WindowOptions, WindowResizeEdges,
+    WindowBackground, WindowCommand, WindowIcon, WindowInputMode, WindowLevel, WindowOptions,
+    WindowResizeEdges,
 };
 pub use window_lifecycle::{
     WindowCapabilities, WindowEffect, WindowIntent, WindowLifecycle, WindowPresence,

@@ -168,7 +168,9 @@ impl Renderer {
     ) {
         let source = &self.target.as_ref().unwrap().texture;
         debug_assert_eq!(source.format(), destination.format());
-        debug_assert_eq!(source.size(), destination.size());
+        debug_assert!(
+            source.width() <= destination.width() && source.height() <= destination.height()
+        );
         encoder.copy_texture_to_texture(
             source.as_image_copy(),
             destination.as_image_copy(),

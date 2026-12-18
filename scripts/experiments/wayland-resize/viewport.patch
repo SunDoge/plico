@@ -1,0 +1,277 @@
+--- a/crates/plico-wgpu/src/window.rs
++++ b/crates/plico-wgpu/src/window.rs
+@@ -104,6 +104,12 @@
+     fn scale_factor(&self) -> f64;
+     fn show(&self);
+     fn pre_present_notify(&self);
++    fn supports_crop(&self) -> bool {
++        false
++    }
++    fn crop(&self, _size: Option<[u32; 2]>) -> bool {
++        false
++    }
+ }
+
+ #[cfg(feature = "window")]
+@@ -117,6 +123,14 @@
+     fn show(&self) {
+         self.set_visible(true);
+     }
++    fn supports_crop(&self) -> bool {
++        use winit::platform::wayland::WindowExtWayland;
++        self.as_ref().supports_buffer_crop()
++    }
++    fn crop(&self, size: Option<[u32; 2]>) -> bool {
++        use winit::platform::wayland::WindowExtWayland;
++        self.as_ref().set_buffer_crop(size)
++    }
+     fn pre_present_notify(&self) {
+         self.as_ref().pre_present_notify();
+     }
+@@ -182,6 +196,8 @@
+     wayland_clock: bool,
+     #[cfg(all(target_os = "linux", feature = "window"))]
+     frame_lead: bool,
++    capacity: [u32; 2],
++    settle: Option<std::time::Instant>,
+     configured_size: [u32; 2],
+     damage_enabled: bool,
+     present_skipped: bool,
+@@ -336,6 +352,8 @@
+             window,
+             #[cfg(all(target_os = "linux", feature = "window"))]
+             frame_lead: false,
++            capacity: [config.width, config.height],
++            settle: None,
+             configured_size: [config.width, config.height],
+             config,
+             #[cfg(all(target_os = "linux", feature = "window"))]
+@@ -479,6 +497,8 @@
+         self.renderer = renderer;
+         self.device = device;
+         self.configured_size = [config.width, config.height];
++        self.capacity = self.configured_size;
++        self.settle = None;
+         self.config = config;
+         self.present_skipped = false;
+         self.acquire_pending = false;
+@@ -770,6 +790,7 @@
+             }
+         }
+         self.renderer.configure_surface(&self.surface, &self.config);
++        self.capacity = [self.config.width, self.config.height];
+         #[cfg(target_os = "windows")]
+         if let Some(composition) = &self.composition {
+             composition.commit()?;
+@@ -783,12 +804,44 @@
+             #[cfg(all(feature = "profiling", feature = "window"))]
+             let started = self.probe.map(|_| std::time::Instant::now());
+             self.drain_surface_acquire();
+-            self.configure_window_surface()?;
++            let size = [self.config.width, self.config.height];
++            let now = std::time::Instant::now();
++            let mut next = size;
++            if self.configured_size != size
++                && self.wayland_clock
++                && self.swap.is_none()
++                && self.renderer.adapter_info().backend == wgpu::Backend::Vulkan
++                && self.window.supports_crop()
++            {
++                // Give a growing dimension some headroom. Release excess on
++                // large contractions, or after the resize stream goes quiet.
++                let limit = self.device.device.limits().max_texture_dimension_2d;
++                for j in 0..2 {
++                    let old = self.capacity[j];
++                    if size[j] <= old && old - size[j] <= (size[j] / 4).min(576) {
++                        next[j] = old;
++                    } else if size[j] > old {
++                        next[j] = size[j].saturating_add((size[j] / 5).min(448)).min(limit);
++                    }
++                }
++            }
++            self.settle = (next != size).then(|| now + std::time::Duration::from_millis(180));
++            let realloc = next != self.capacity;
++            if realloc {
++                self.config.width = next[0];
++                self.config.height = next[1];
++                let result = self.configure_window_surface();
++                self.config.width = size[0];
++                self.config.height = size[1];
++                result?;
++                eprintln!("ALLOC {:?} active {:?}", next, size);
++            }
+             #[cfg(all(feature = "profiling", feature = "window"))]
+             if let Some(started) = started {
+                 self.timings.resized =
+                     self.configured_size != [self.config.width, self.config.height];
+-                self.timings.surface_configure_ms = Some(started.elapsed().as_secs_f64() * 1e3);
++                self.timings.surface_configure_ms =
++                    realloc.then(|| started.elapsed().as_secs_f64() * 1e3);
+             }
+             self.configured_size = [self.config.width, self.config.height];
+             #[cfg(target_os = "macos")]
+@@ -1183,6 +1236,11 @@
+                 );
+             }
+         }
++        if self.wayland_clock {
++            self.window.crop(
++                (self.capacity != [size.width, size.height]).then_some([size.width, size.height]),
++            );
++        }
+         self.window.pre_present_notify();
+         let queue_present_started = profile_surface.then(std::time::Instant::now);
+         if initial || reconfigured {
+@@ -1373,7 +1431,11 @@
+         }
+         #[cfg(any(target_os = "macos", target_os = "linux"))]
+         {
+-            self.idle_resources.deadline
++            self.idle_resources
++                .deadline
++                .into_iter()
++                .chain(self.settle)
++                .min()
+         }
+         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+         {
+@@ -1382,6 +1444,25 @@
+     }
+     /// Release idle resources when due without rendering or requesting a frame.
+     pub fn maintain(&mut self, now: std::time::Instant) {
++        // The compositor still owns the last cropped buffer. Reset its
++        // source rectangle only when we attach the next full-size buffer.
++        if self.settle.is_some_and(|d| d <= now) {
++            self.settle = None;
++            if self.configured_size == [self.config.width, self.config.height]
++                && self.pending_frame.is_none()
++                && self.device.is_available()
++            {
++                self.drain_surface_acquire();
++                let start = std::time::Instant::now();
++                self.renderer.configure_surface(&self.surface, &self.config);
++                self.capacity = self.configured_size;
++                // Measure whether the first-submit cost would otherwise be
++                // paid on the next input. Includes no draw and no GPU wait.
++                let encoder = self.device.device.create_command_encoder(&Default::default());
++                self.device.queue.submit([encoder.finish()]);
++                eprintln!("RESTORE {:?} {:?}", self.capacity, start.elapsed());
++            }
++        }
+         #[cfg(any(target_os = "macos", target_os = "linux"))]
+         if !self.acquire_pending && self.idle_resources.due(now) {
+             if self.device.is_available()
+--- a/crates/plico-wgpu/src/blit.rs
++++ b/crates/plico-wgpu/src/blit.rs
+@@ -89,6 +89,18 @@
+             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+         );
+         self.bind_source(device, &mut pass, source);
++        if source.texture().width() < destination.texture().width()
++            || source.texture().height() < destination.texture().height()
++        {
++            pass.set_viewport(
++                0.,
++                0.,
++                source.texture().width() as f32,
++                source.texture().height() as f32,
++                0.,
++                1.,
++            );
++        }
+         pass.draw(0..3, 0..1);
+     }
+     pub(crate) fn bind_source(
+--- a/crates/plico-wgpu/src/renderer/encode.rs
++++ b/crates/plico-wgpu/src/renderer/encode.rs
+@@ -730,6 +730,11 @@
+                     ))],
+                     ..Default::default()
+                 });
++                if drawable.is_some()
++                    && (width != view.texture().width() || height != view.texture().height())
++                {
++                    pass.set_viewport(0., 0., width as f32, height as f32, 0., 1.);
++                }
+                 if let Some(strips) = &restore
+                     && segment_start == 0
+                 {
+--- a/crates/plico-wgpu/src/renderer/surface.rs
++++ b/crates/plico-wgpu/src/renderer/surface.rs
+@@ -168,7 +168,9 @@
+     ) {
+         let source = &self.target.as_ref().unwrap().texture;
+         debug_assert_eq!(source.format(), destination.format());
+-        debug_assert_eq!(source.size(), destination.size());
++        debug_assert!(
++            source.width() <= destination.width() && source.height() <= destination.height()
++        );
+         encoder.copy_texture_to_texture(
+             source.as_image_copy(),
+             destination.as_image_copy(),
+--- a/winit-wayland/src/lib.rs
++++ b/winit-wayland/src/lib.rs
+@@ -87,11 +87,22 @@
+ ///
+ /// [`Window`]: crate::window::Window
+ pub trait WindowExtWayland {
++    /// Whether this surface has a viewport and uses buffer scale one.
++    fn supports_buffer_crop(&self) -> bool;
++    /// Set the visible physical portion of the next buffer for a fractional-scale window.
++    fn set_buffer_crop(&self, size: Option<[u32; 2]>) -> bool;
++
+     /// Returns `xdg_toplevel` of the window or [`None`] if the window is X11 window.
+     fn xdg_toplevel(&self) -> Option<NonNull<c_void>>;
+ }
+
+ impl WindowExtWayland for dyn CoreWindow + '_ {
++    fn supports_buffer_crop(&self) -> bool {
++        self.cast_ref::<Window>().is_some_and(|w| w.supports_buffer_crop())
++    }
++    fn set_buffer_crop(&self, size: Option<[u32; 2]>) -> bool {
++        self.cast_ref::<Window>().is_some_and(|w| w.set_buffer_crop(size))
++    }
+     #[inline]
+     fn xdg_toplevel(&self) -> Option<NonNull<c_void>> {
+         self.cast_ref::<Window>()?.xdg_toplevel()
+--- a/winit-wayland/src/window/mod.rs
++++ b/winit-wayland/src/window/mod.rs
+@@ -226,6 +226,14 @@
+         })
+     }
+
++    pub(crate) fn supports_buffer_crop(&self) -> bool {
++        self.common.state.upgrade().is_some_and(|s| s.lock().unwrap().supports_buffer_crop())
++    }
++
++    pub(crate) fn set_buffer_crop(&self, size: Option<[u32; 2]>) -> bool {
++        self.common.state.upgrade().is_some_and(|s| s.lock().unwrap().set_buffer_crop(size))
++    }
++
+     pub(crate) fn xdg_toplevel(&self) -> Option<NonNull<c_void>> {
+         NonNull::new(self.window.xdg_toplevel().id().as_ptr().cast())
+     }
+--- a/winit-wayland/src/window/state.rs
++++ b/winit-wayland/src/window/state.rs
+@@ -818,6 +818,21 @@
+         self.resize_increments().map(|size| logical_to_physical_rounded(size, self.scale_factor()))
+     }
+
++    pub fn supports_buffer_crop(&self) -> bool {
++        self.viewport.is_some() && self.fractional_scale.is_some()
++    }
++
++    pub fn set_buffer_crop(&self, size: Option<[u32; 2]>) -> bool {
++        let Some(viewport) = &self.viewport else { return false };
++        if self.fractional_scale.is_none() { return false; }
++        if let Some([w, h]) = size {
++            viewport.set_source(0., 0., w as f64, h as f64);
++        } else {
++            viewport.set_source(-1., -1., -1., -1.);
++        }
++        true
++    }
++
+     pub fn surface_size_physical(&self) -> PhysicalSize<u32> {
+         logical_to_physical_rounded(self.surface_size(), self.scale_factor)
+     }

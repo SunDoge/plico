@@ -676,9 +676,9 @@ fn frame_timing_reports_color_backdrop_and_foreground_in_one_sample() {
         Vec::<f32>::new().into(),
     );
     scene.append_scene(paint.finish(), Affine::IDENTITY);
-    #[cfg(all(feature = "profiling", feature = "window"))]
+    #[cfg(all(feature = "profiling", feature = "surface"))]
     static COMPLETED: std::sync::Mutex<Option<(u64, f64)>> = std::sync::Mutex::new(None);
-    #[cfg(all(feature = "profiling", feature = "window"))]
+    #[cfg(all(feature = "profiling", feature = "surface"))]
     renderer.set_frame_probe(Some((42, |id, ms| {
         *COMPLETED.lock().unwrap() = Some((id, ms));
     })));
@@ -686,7 +686,7 @@ fn frame_timing_reports_color_backdrop_and_foreground_in_one_sample() {
         .render_scene(&scene, [48, 40], [0.; 4], false)
         .unwrap();
     let sample = renderer.take_gpu_stage_sample().unwrap();
-    #[cfg(all(feature = "profiling", feature = "window"))]
+    #[cfg(all(feature = "profiling", feature = "surface"))]
     assert_eq!(
         COMPLETED.lock().unwrap().take(),
         Some((42, sample.frame_ms))

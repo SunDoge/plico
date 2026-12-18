@@ -7,7 +7,7 @@ pub use bitmap::{Bitmap, BitmapError};
 pub mod chart;
 mod clock;
 mod cursor;
-pub use cursor::CursorStyle;
+pub use cursor::{CursorStyle, PointerConstraint, RelativeMotion};
 pub mod drawing;
 #[doc(hidden)]
 pub use plico_platform::effect::MenuKeyboardFocus;
@@ -58,7 +58,7 @@ pub use materials::{BackdropBlur, Elevation, GlassStyle, LiquidGlass, ScrollEdge
 mod router;
 #[doc(hidden)]
 pub use input::visual_word_boundary;
-pub use input::{InputEdit, InputNavigation, InputPresentation, TextBuffer};
+pub use input::{ImeCommitSelection, InputEdit, InputNavigation, InputPresentation, TextBuffer};
 pub use layout::*;
 #[doc(hidden)]
 pub use motion::OpticalSpring;

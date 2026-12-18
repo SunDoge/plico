@@ -1,0 +1,17 @@
+[package]
+name = "plico-window-x11"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[target.'cfg(target_os = "linux")'.dependencies]
+plico-window = {path="../plico-window"}
+plico-renderer.workspace = true
+plico-wgpu = { path = "../plico-wgpu", features = ["surface"] }
+dpi = "0.1"
+raw-window-handle = "0.6"
+rustix = {version="1", features=["event","pipe"]}
+snafu.workspace = true
+x11rb = { version = "0.13", features = ["shape","allow-unsafe-code"] }
+xkbcommon = { version="0.8",features=["x11"] }

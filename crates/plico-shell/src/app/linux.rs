@@ -1,0 +1,502 @@
+//! Native Linux desktop adapter and application services.
+mod desktop;
+pub(super) mod dialog;
+mod idle;
+mod menu;
+use super::*;
+pub(super) use desktop::{Desktop, run};
+use plico_window::Host;
+
+pub(super) fn eligible() -> bool {
+    wayland_session() || (cfg!(feature = "native-x11") && std::env::var_os("DISPLAY").is_some())
+}
+pub(super) fn wayland_session() -> bool {
+    let set = |key: &str| std::env::var_os(key).is_some_and(|v| !v.is_empty());
+    set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET")
+}
+pub(super) struct Services {
+    pub(super) dialog_parent: Option<plico_window::DialogParent>,
+    pub(super) dialogs: dialog::Queue,
+    pub(super) modal_child: bool,
+    idle: Option<idle::PortalInhibit>,
+    preferences: crate::linux_preferences::NativePreferences,
+    access: crate::accessibility::AccessibilityState,
+    nominal_refresh: Option<u32>,
+    refresh_changed_at: Instant,
+    #[cfg(feature = "profiling")]
+    probe: Option<crate::frame_recorder::Frame>,
+    #[cfg(feature = "recording")]
+    sequence: u64,
+}
+impl Services {
+    fn attach(driver: &dyn plico_window::Driver, app: &App) -> Box<Self> {
+        let handle = driver
+            .raw_handle(app.window_key)
+            .expect("mounted Linux surface");
+        let mut preferences = crate::linux_preferences::NativePreferences::default();
+        preferences.observe(driver.wake());
+        let dialog_parent = driver.dialog_parent(app.window_key);
+        let idle = dialog_parent
+            .clone()
+            .filter(|_| !driver.supports_display_idle_inhibition())
+            .map(idle::PortalInhibit::new);
+        Box::new(Self {
+            dialog_parent,
+            dialogs: Default::default(),
+            modal_child: false,
+            idle,
+            preferences,
+            access: crate::accessibility::AccessibilityState::attach(
+                handle,
+                app.window_title
+                    .as_deref()
+                    .unwrap_or(&app.window_options.title)
+                    .to_owned(),
+                driver.wake(),
+            ),
+            nominal_refresh: driver.monitor_refresh_millihertz(app.window_key),
+            refresh_changed_at: Instant::now(),
+            #[cfg(feature = "profiling")]
+            probe: None,
+            #[cfg(feature = "recording")]
+            sequence: 0,
+        })
+    }
+}
+impl App {
+    pub(super) fn dispatch_native_teardown(&mut self, events: plico_window::WindowEvents) {
+        self.pointer_buttons = 0;
+        for packet in events.0 {
+            match &packet.event {
+                // The shell emits one final focus loss and clears its modifiers
+                // even if a driver has no teardown events.
+                UiEvent::Focus(false) | UiEvent::ModifiersChanged(_) => continue,
+                UiEvent::Pointer(pointer) if pointer.phase == PointerPhase::Cancel => {
+                    self.pointer_states.remove(&pointer.properties.id);
+                }
+                _ => {}
+            }
+            self.dispatch_event(packet.event);
+        }
+        self.dispatch_focus_change(false);
+    }
+
+    fn update_nominal_refresh(&mut self, refresh: Option<u32>) {
+        if let Some(native) = &mut self.native_linux
+            && native.nominal_refresh != refresh
+        {
+            native.nominal_refresh = refresh;
+            native.refresh_changed_at = Instant::now();
+            self.frame_stats.display_refresh_hz = refresh.map(|rate| f64::from(rate) / 1000.);
+            self.source.set_presentation_lead(std::time::Duration::ZERO);
+        }
+    }
+
+    pub(super) fn sync_native_accessibility_title(&mut self) {
+        if let Some(native) = &mut self.native_linux {
+            native.access.set_title(
+                self.window_title
+                    .as_deref()
+                    .unwrap_or(&self.window_options.title),
+            );
+            native.access.publish_linux(self.window_metrics);
+        }
+    }
+
+    fn dispatch_native_input(
+        &mut self,
+        event: UiEvent,
+        start_move: &mut dyn FnMut(PointerProperties) -> bool,
+        ime_client: Option<u64>,
+    ) -> EventResponse {
+        let event = if self.native_linux.as_ref().is_some_and(|s| s.modal_child) {
+            let Some(event) = dialog::filter_parent_event(event) else {
+                return EventResponse {
+                    handled: true,
+                    consume_key_text: true,
+                    ..Default::default()
+                };
+            };
+            event
+        } else {
+            event
+        };
+        #[cfg(feature = "recording")]
+        if let UiEvent::Key(key) = &event
+            && key.key == "F9"
+            && key.modifiers == (Modifiers::CONTROL | Modifiers::SHIFT)
+            && self.recording.enabled()
+        {
+            if key.phase == plico_renderer::KeyPhase::Down && !key.repeat {
+                self.recording.toggle([
+                    self.window_metrics.physical_width,
+                    self.window_metrics.physical_height,
+                ]);
+            }
+            return EventResponse {
+                handled: true,
+                request_redraw: true,
+                ..Default::default()
+            };
+        }
+        #[cfg(feature = "linux-webview")]
+        if self
+            .embedded_views
+            .as_mut()
+            .is_some_and(|v| v.input(&event, ime_client))
+        {
+            return EventResponse {
+                handled: true,
+                ..Default::default()
+            };
+        }
+        if matches!(event, UiEvent::Ime(plico_renderer::ImeEvent::Disabled))
+            && ime_client.is_some_and(|client| {
+                !self
+                    .source
+                    .ime_state()
+                    .is_some_and(|state| state.client_id == client)
+            })
+        {
+            return EventResponse::IGNORED;
+        }
+        if let UiEvent::Focus(focused) = &event
+            && let Some(s) = &mut self.native_linux
+        {
+            s.access.set_focus(*focused);
+            self.dispatch_focus_change(*focused);
+            return EventResponse {
+                request_redraw: true,
+                ..Default::default()
+            };
+        }
+        if let UiEvent::WindowMetrics(metrics) = &event {
+            self.window_metrics = *metrics;
+        }
+        if let UiEvent::Pointer(p) = &event {
+            self.update_pointer_state(p.position, p.buttons, p.properties);
+            match p.phase {
+                PointerPhase::Move
+                    if self.take_window_drag(p.properties.id, p.position)
+                        && start_move(p.properties) =>
+                {
+                    self.hand_off_window_drag(p.position, p.properties);
+                    return EventResponse {
+                        handled: true,
+                        request_redraw: true,
+                        ..Default::default()
+                    };
+                }
+                PointerPhase::Cancel | PointerPhase::Leave | PointerPhase::Up => {
+                    if self
+                        .pending_window_drag
+                        .is_some_and(|(id, _)| id == p.properties.id)
+                        && (p.phase != PointerPhase::Up
+                            || p.buttons & button_mask(PointerButton::Primary) == 0)
+                    {
+                        self.pending_window_drag = None;
+                    }
+                    if p.buttons == 0 {
+                        self.pointer_states.remove(&p.properties.id);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let UiEvent::ModifiersChanged(mods) = &event {
+            self.modifiers = *mods;
+        }
+        self.dispatch_event(event)
+    }
+}
+impl Host for App {
+    fn primary_paste_enabled(&self) -> bool {
+        self.native_linux
+            .as_ref()
+            .is_none_or(|s| !s.preferences.disable_primary_paste)
+    }
+
+    #[cfg(feature = "linux-webview")]
+    fn trackpad_pinch(
+        &mut self,
+        seat: u32,
+        position: Option<plico_renderer::Point>,
+        delta: f64,
+        phase: plico_renderer::GesturePhase,
+    ) -> bool {
+        self.embedded_views
+            .as_mut()
+            .is_some_and(|views| views.trackpad_pinch(seat, position, delta, phase))
+    }
+
+    fn native_ime_state(&mut self) -> Option<plico_renderer::ImeState> {
+        #[cfg(feature = "linux-webview")]
+        if let Some(snapshot) = self
+            .embedded_views
+            .as_ref()
+            .and_then(|views| views.ime_state())
+        {
+            return snapshot;
+        }
+        self.source.ime_state()
+    }
+
+    fn source(&mut self) -> &mut dyn FrameSource {
+        self.source.as_mut()
+    }
+    fn set_wake(&mut self, wake: WakeCallback) {
+        self.set_wake_callback(wake);
+    }
+    fn dispatch(&mut self, event: UiEvent) -> EventResponse {
+        let mut move_requested = false;
+        let response = self.dispatch_native_input(
+            event,
+            &mut |_| {
+                move_requested = true;
+                true
+            },
+            None,
+        );
+        if move_requested {
+            self.pending_window_commands
+                .push((self.window_key, WindowCommand::StartDragging));
+        }
+        response
+    }
+
+    fn dispatch_with_window_move(
+        &mut self,
+        event: UiEvent,
+        start: &mut dyn FnMut(PointerProperties) -> bool,
+    ) -> EventResponse {
+        self.dispatch_native_input(event, start, None)
+    }
+
+    fn dispatch_ime(&mut self, event: plico_renderer::ImeEvent, client: u64) -> EventResponse {
+        self.dispatch_native_input(UiEvent::Ime(event), &mut |_| false, Some(client))
+    }
+
+    fn update_metrics(&mut self, m: &mut WindowMetrics) {
+        let prefs = &mut self.native_linux.as_mut().unwrap().preferences;
+        prefs.refresh();
+        let p = prefs.snapshot();
+        m.color_scheme = prefs.scheme;
+        m.reduced_motion = p.reduce_motion;
+        m.high_contrast = p.high_contrast;
+        m.reduced_transparency = p.reduce_transparency;
+    }
+    fn drag_pixels(
+        &mut self,
+        gpu: &mut plico_wgpu::WgpuWindow,
+        req: &NativeDragRequest,
+    ) -> Option<plico_window::DragPixels> {
+        use native_drag::preview;
+        let icon = req
+            .image
+            .as_ref()
+            .and_then(|i| preview::image_pixels(i.image.data(), i.hotspot, 1.))
+            .or_else(|| {
+                let crop = req.preview?;
+                let (size, pixels) = gpu.read_retained_rgba().ok()??;
+                let image = desktop::rgba(size, pixels).ok()?;
+                preview::drag_pixels(&image, crop, self.window_metrics.scale_factor, [0., 0.])
+            })?;
+        Some(plico_window::DragPixels {
+            size: [icon.image.width(), icon.image.height()],
+            offset: icon.offset,
+            bytes: icon.image.into_raw(),
+        })
+    }
+    fn before_frame(
+        &mut self,
+        text: &mut plico_renderer::TextContext,
+        _gpu: &mut plico_wgpu::WgpuWindow,
+    ) {
+        let s = self.native_linux.as_mut().unwrap();
+        #[cfg(feature = "profiling")]
+        {
+            s.probe = (!self.window_metrics.occluded)
+                .then(crate::frame_recorder::begin)
+                .flatten();
+            if let Some(frame) = &s.probe {
+                _gpu.begin_frame_probe(plico_wgpu::FrameProbe {
+                    id: frame.id,
+                    gpu: crate::frame_recorder::gpu,
+                    display: crate::frame_recorder::display,
+                });
+            }
+        }
+        let active = s.access.prepare_frame();
+        self.source
+            .set_semantics_enabled(self.force_semantics || active);
+        for action in s.access.take_actions() {
+            if s.modal_child {
+                continue;
+            }
+            if let Err(e) = self.source.prepare_for_event(text) {
+                tracing::warn!(%e,"accessibility preparation failed");
+                break;
+            }
+            embedded_views::dispatch_semantic_action(
+                self.source.as_mut(),
+                self.embedded_views.as_mut(),
+                action,
+            );
+        }
+    }
+    fn finish_scene(
+        &mut self,
+        scene: &mut plico_renderer::Scene,
+        metrics: WindowMetrics,
+        text: &mut plico_renderer::TextContext,
+        gpu: &mut plico_wgpu::WgpuWindow,
+    ) -> peniko::Color {
+        self.frame_stats.text = text.take_text_stats();
+        let access = &mut self.native_linux.as_mut().unwrap().access;
+        access.set_snapshot(self.source.semantic_snapshot());
+        access.queue_announcements(self.source.take_accessibility_announcements());
+        access.publish_linux(metrics);
+        if let Some(hud) = &self.inline_hud {
+            hud.paint(
+                scene,
+                text,
+                self.frame_stats,
+                [metrics.logical_width, metrics.logical_height],
+                metrics.scale_factor,
+            );
+        }
+        let base = self.source.base_color();
+        let base = if self.window_options.linux_csd
+            && !self.window_options.decorations
+            && !metrics.maximized
+            && !metrics.fullscreen
+            && metrics.tiled_edges.is_empty()
+        {
+            crate::window_frame::clip_window_frame(
+                scene,
+                [metrics.physical_width, metrics.physical_height],
+                f64::from(self.window_options.corner_radius) * metrics.scale_factor,
+                base,
+            )
+        } else {
+            base
+        };
+        if let Some(mut request) = self.source.take_screenshot_request() {
+            let size = [metrics.physical_width, metrics.physical_height];
+            let result = gpu
+                .capture_rgba(scene, size, base)
+                .map_err(|e| e.to_string())
+                .and_then(|pixels| {
+                    let image = desktop::rgba(size, pixels)?;
+                    crate::renderer::write_png_file(&image, &mut request.file, &request.path)
+                        .map_err(|e| e.to_string())?;
+                    Ok(request.path.clone())
+                });
+            drop(request.file);
+            self.source.complete_screenshot(&request.path, result);
+            if metrics.occluded {
+                gpu.trim_gpu_cache();
+            }
+        }
+        base
+    }
+    fn frame_presented(&mut self, gpu: &mut plico_wgpu::WgpuWindow, f: plico_window::FrameSample) {
+        let now = Instant::now();
+        let native = self.native_linux.as_ref().unwrap();
+        let feedback = gpu
+            .uses_wayland_clock()
+            .then(|| gpu.wayland_presentation())
+            .flatten()
+            .filter(|(time, interval)| *time >= native.refresh_changed_at && !interval.is_zero());
+        self.frame_stats.display_refresh_hz = feedback
+            .map(|(_, interval)| 1. / interval.as_secs_f64())
+            .or_else(|| native.nominal_refresh.map(|rate| f64::from(rate) / 1000.));
+        if let Some((_, interval)) = feedback {
+            self.source.set_presentation_lead(interval / 2);
+        }
+        if let Some(views) = &mut self.embedded_views
+            && views.finish_frame(
+                f.accepted,
+                self.source.composited_embedded_views(),
+                [0.; 2],
+                self.window_metrics.scale_factor,
+            )
+        {
+            if views.occludes_parent_drawable() {
+                gpu.invalidate_presentation();
+            }
+            if views.sync_tab_stops(self.source.as_mut()) {
+                let access = &mut self.native_linux.as_mut().unwrap().access;
+                access.set_snapshot(self.source.semantic_snapshot());
+                access.publish_linux(self.window_metrics);
+            }
+        }
+        let presented = f.accepted && !gpu.last_present_skipped();
+        if presented && let Some(idle) = self.native_linux.as_mut().and_then(|s| s.idle.as_mut()) {
+            idle.presented();
+        }
+        let budget = presented.then(|| gpu.frame_budget());
+        #[cfg(feature = "profiling")]
+        if let Some(probe) = self.native_linux.as_mut().unwrap().probe.take() {
+            let surface = gpu.end_frame_probe();
+            probe.finish(
+                self.window_key.into_packed(),
+                now,
+                surface.resized,
+                presented,
+                f.nodes,
+                [f.build_ms, f.scene_ms, f.present_ms],
+                budget,
+                surface,
+            );
+        }
+        self.frame_stats
+            .update(f.build_ms, f.scene_ms, f.present_ms, f.nodes);
+        self.frame_stats.viewport_w = self.window_metrics.logical_width;
+        self.frame_stats.viewport_h = self.window_metrics.logical_height;
+        self.frame_stats.damage_coverage = f.accepted.then(|| gpu.last_damage_coverage());
+        if let Some(b) = budget {
+            self.frame_stats.apply_budget(b);
+        }
+        self.source.augment_frame_stats(&mut self.frame_stats);
+        self.source.push_frame_stats(&self.frame_stats);
+        if let Some(hud) = &mut self.inline_hud
+            && presented
+        {
+            hud.begin_frame(now);
+        }
+        if let Some(m) = &self.hud_metrics {
+            m.borrow_mut().observe(now, self.frame_stats, presented);
+        }
+        #[cfg(feature = "recording")]
+        if f.accepted {
+            let s = self.native_linux.as_mut().unwrap();
+            s.sequence += 1;
+            self.recording.sample(
+                gpu,
+                [
+                    self.window_metrics.physical_width,
+                    self.window_metrics.physical_height,
+                ],
+                !presented,
+                s.sequence,
+                [f.build_ms, f.scene_ms, f.present_ms],
+            );
+        }
+    }
+    fn exiting(&self) -> bool {
+        self.application_exit_requested || self.application_relaunch_requested
+    }
+    fn poll(&mut self, _: &mut Vec<WindowCommand>) -> bool {
+        self.drain_embedded_view_tab_exits();
+        let changed = self.deliver_pastes() | self.poll_background_work();
+        if let Some(idle) = self.native_linux.as_mut().and_then(|s| s.idle.as_mut()) {
+            idle.sync(!self.window_metrics.occluded && self.source.inhibit_display_idle());
+        }
+        #[cfg(feature = "linux-webview")]
+        if let Some(v) = self.embedded_views.as_mut() {
+            return changed | v.poll_frames(self.source.as_mut());
+        }
+        changed
+    }
+}

@@ -1,7 +1,7 @@
 //! Opt-in diagnostic recording of retained native window frames.
 
-use crate::window_renderer::WindowRenderer;
 use plico_wgpu::RetainedFrameReadback;
+use plico_wgpu::WgpuWindow;
 use serde::Serialize;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
@@ -130,7 +130,7 @@ impl WindowRecording {
 
     pub(crate) fn sample(
         &mut self,
-        renderer: &WindowRenderer,
+        renderer: &WgpuWindow,
         size: [u32; 2],
         unchanged: bool,
         frame_id: u64,

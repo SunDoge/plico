@@ -9,6 +9,7 @@ use crate::{DirtyFlags, NodeId, Size, Widget, tree::TreeInner, widgets::web_view
 
 #[derive(Default)]
 pub(crate) struct EmbeddedViews {
+    pub(crate) images: HashMap<EmbeddedViewKey, peniko::ImageData>,
     pub(crate) registered: Vec<EmbeddedViewKey>,
     pub(crate) tab_stops: Vec<EmbeddedViewKey>,
     pub(crate) placements: Vec<EmbeddedViewPlacement>,

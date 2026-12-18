@@ -199,6 +199,21 @@ impl Document {
         state.apply_replacement(text, start, caret)
     }
 
+    pub(super) fn delete_preserving_selection(&self, range: Range<usize>) -> bool {
+        let mut state = self.0.lock().unwrap();
+        let start = range.start;
+        let len = range.len();
+        let selection = state
+            .current
+            .selection
+            .map(|position| position - position.saturating_sub(start).min(len));
+        let attributes = state.current.typing_attributes();
+        let text = state.current.text.replace_string(range, "", attributes);
+        let mut next = state.replacement(text, start, start);
+        next.selection = selection;
+        state.apply(next)
+    }
+
     pub(super) fn insert_paragraph_break(&self, markdown: bool) -> bool {
         let mut state = self.0.lock().unwrap();
         let snapshot = &state.current;

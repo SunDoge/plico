@@ -5,10 +5,10 @@ use plico_renderer::platform::{EmbeddedViewFocus, EmbeddedViewKey};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
-    sync::{Weak, mpsc},
+    sync::mpsc,
 };
 use webkit2gtk::WebViewExt;
-use winit::window::Window;
+
 use x11rb::{
     protocol::xproto::{ConnectionExt, InputFocus},
     rust_connection::RustConnection,
@@ -17,7 +17,8 @@ use x11rb::{
 pub(super) struct TabExit {
     pub(super) key: EmbeddedViewKey,
     pub(super) sender: mpsc::Sender<EmbeddedViewFocus>,
-    pub(super) window: Weak<dyn Window>,
+    pub(super) wake: plico_renderer::WakeCallback,
+    pub(super) frames: Option<super::wayland::Frames>,
 }
 
 pub(super) struct Keyboard {
@@ -65,11 +66,8 @@ impl Keyboard {
                 key: exit.key,
                 backwards,
             };
-            if set_focus(&signal_connection, parent)
-                && exit.sender.send(focus).is_ok()
-                && let Some(window) = exit.window.upgrade()
-            {
-                window.request_redraw();
+            if set_focus(&signal_connection, parent) && exit.sender.send(focus).is_ok() {
+                (exit.wake)();
             }
             Some(true.to_value())
         });
@@ -165,7 +163,7 @@ fn set_focus(connection: &RustConnection, xid: u32) -> bool {
         .is_some_and(|request| request.check().is_ok())
 }
 
-fn send_tab(browser: &webkit2gtk::WebView, backwards: bool) {
+pub(super) fn send_tab(browser: &webkit2gtk::WebView, backwards: bool) {
     let Some(window) = browser.window() else {
         return;
     };

@@ -730,6 +730,11 @@ impl Renderer {
                     ))],
                     ..Default::default()
                 });
+                if drawable.is_some()
+                    && (width != view.texture().width() || height != view.texture().height())
+                {
+                    pass.set_viewport(0., 0., width as f32, height as f32, 0., 1.);
+                }
                 if let Some(strips) = &restore
                     && segment_start == 0
                 {

@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
 use winit::event::{
-    ButtonSource, DeviceId, FingerId, Force, MouseButton, TabletToolData, TouchPhase,
+    ButtonSource, DeviceId, FingerId, Force, MouseButton, TabletToolData,
+    TabletToolKind as WinitTabletToolKind, TouchPhase,
 };
 use winit::event::{PointerKind as WinitPointerKind, PointerSource};
 use winit::event_loop::ControlFlow;
@@ -21,7 +22,7 @@ use winit::window::{ImeHint, ImePurpose as WinitImePurpose, ResizeDirection};
 use plico_renderer::platform::window_lifecycle::WindowCapabilities;
 use plico_renderer::source::{
     EventResponse, GesturePhase, KeyLocation, Modifiers, Point, PointerButton, PointerId,
-    PointerProperties, PointerType,
+    PointerProperties, PointerType, TabletToolKind,
 };
 
 pub(super) fn ms(duration: Duration) -> f64 {
@@ -357,8 +358,7 @@ pub(super) fn pointer_button(button: &ButtonSource) -> PointerButton {
         ButtonSource::Mouse(MouseButton::Left) => PointerButton::Primary,
         ButtonSource::Mouse(MouseButton::Middle) => PointerButton::Auxiliary,
         ButtonSource::Mouse(MouseButton::Right) => PointerButton::Secondary,
-        ButtonSource::Mouse(MouseButton::Back) => PointerButton::Other(3),
-        ButtonSource::Mouse(MouseButton::Forward) => PointerButton::Other(4),
+        ButtonSource::Mouse(button) => PointerButton::Other(*button as u16),
         _ => PointerButton::Primary,
     }
 }
@@ -375,13 +375,7 @@ pub(super) fn pointer_navigation_key(button: &ButtonSource) -> Option<&'static s
 }
 
 pub(super) fn button_mask(button: PointerButton) -> u32 {
-    match button {
-        PointerButton::Primary => 1,
-        PointerButton::Auxiliary => 2,
-        PointerButton::Secondary => 4,
-        PointerButton::Other(index) if index < u32::BITS as u16 => 1 << index,
-        PointerButton::Other(_) => 0,
-    }
+    button.mask()
 }
 
 pub(super) fn namespaced_pointer_id(namespace: u32, raw: u64) -> PointerId {
@@ -398,6 +392,7 @@ pub(super) fn device_pointer_id(namespace: u32, device_id: Option<DeviceId>) -> 
 fn tablet_properties(
     device_id: Option<DeviceId>,
     primary: bool,
+    kind: WinitTabletToolKind,
     data: &TabletToolData,
 ) -> PointerProperties {
     let angle = data.clone().angle();
@@ -405,13 +400,30 @@ fn tablet_properties(
     PointerProperties {
         id: device_pointer_id(2, device_id),
         pointer_type: PointerType::Pen,
+        tablet_tool: tablet_tool_kind(kind),
         primary,
         pressure: data.force.as_ref().map(|force| force.normalized(angle)),
         tangential_pressure: data.tangential_force.map(f64::from),
         tilt_x: tilt.map(|tilt| f64::from(tilt.x)),
         tilt_y: tilt.map(|tilt| f64::from(tilt.y)),
         twist: data.twist.map(f64::from),
+        touch_geometry: Default::default(),
     }
+}
+
+fn tablet_tool_kind(kind: WinitTabletToolKind) -> Option<TabletToolKind> {
+    use WinitTabletToolKind::*;
+    Some(match kind {
+        Pen => TabletToolKind::Pen,
+        Eraser => TabletToolKind::Eraser,
+        Brush => TabletToolKind::Brush,
+        Pencil => TabletToolKind::Pencil,
+        Airbrush => TabletToolKind::Airbrush,
+        Finger => TabletToolKind::Finger,
+        Mouse => TabletToolKind::Mouse,
+        Lens => TabletToolKind::Lens,
+        _ => return None,
+    })
 }
 
 fn touch_properties(
@@ -435,8 +447,8 @@ pub(super) fn pointer_source_properties(
         PointerSource::Touch { finger_id, force } => {
             return touch_properties(*finger_id, primary, force.as_ref());
         }
-        PointerSource::TabletTool { data, .. } => {
-            return tablet_properties(device_id, primary, data);
+        PointerSource::TabletTool { data, kind } => {
+            return tablet_properties(device_id, primary, *kind, data);
         }
         _ => WinitPointerKind::Unknown,
     };
@@ -461,6 +473,10 @@ pub(super) fn pointer_kind_properties(
         id,
         pointer_type,
         primary,
+        tablet_tool: match kind {
+            WinitPointerKind::TabletTool(kind) => tablet_tool_kind(kind),
+            _ => None,
+        },
         ..PointerProperties::default()
     }
 }
@@ -475,8 +491,8 @@ pub(super) fn button_source_properties(
         ButtonSource::Touch { finger_id, force } => {
             return touch_properties(*finger_id, primary, force.as_ref());
         }
-        ButtonSource::TabletTool { data, .. } => {
-            return tablet_properties(device_id, primary, data);
+        ButtonSource::TabletTool { data, kind, .. } => {
+            return tablet_properties(device_id, primary, *kind, data);
         }
         _ => WinitPointerKind::Unknown,
     };

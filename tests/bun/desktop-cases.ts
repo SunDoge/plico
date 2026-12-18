@@ -29,11 +29,34 @@ export const desktopCases: Selection[] = [
     targets: ["lib"],
   },
   {
-    title: "named filesystem subscriptions and AccessKit tree updates",
+    title: "named filesystem subscriptions, clipboard, native menus, and AccessKit tree updates",
     package: "plico-shell",
     targets: ["lib"],
-    args: ["watch::", "accessibility::tests"],
+    args: ["watch::", "app::clipboard", "app::linux::menu", "accessibility::tests"],
   },
+  ...(process.platform === "linux" ? [
+    {
+      title: "native Wayland window lifecycle, presentation settings, and input protocols",
+      package: "plico-window-wayland",
+      targets: ["lib"],
+    },
+    ...(process.env.PLICO_TEST_WESTON === "1" ? [{
+      title: "render, resize, and recreate a native Wayland window on Weston",
+      package: "plico-window-wayland",
+      targets: ["lib"],
+      args: ["--ignored", "--exact", "test_weston::window_presents_at_output_scale_after_resize_and_recreation"],
+    }] satisfies Selection[] : []),
+    {
+      title: "native window dialog parent lifetimes",
+      package: "plico-window",
+      targets: ["lib"],
+    },
+    {
+      title: "native Wayland dialogs start without GTK linked",
+      package: "plico-shell",
+      targets: [{ test: "wayland_dialog" }],
+    },
+  ] satisfies Selection[] : []),
 ];
 
 export const desktopMediaCases: Selection[] = [

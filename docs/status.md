@@ -2,6 +2,119 @@
 
 # 实现状态与边界
 
+## Linux 原生窗口
+
+Linux 的 wgpu 宿主在设置了非空 `WAYLAND_DISPLAY` 或 `WAYLAND_SOCKET` 时选择
+`plico-window-wayland`。单窗口、多窗口、窗口工厂和扩展共用事件循环。宿主接入
+HUD、录屏、帧记录、AccessKit、剪贴板和嵌入视图生命周期。原生菜单使用
+xdg_popup。合成器可翻转、平移或缩小菜单，滚动和键盘导航仍可到达全部条目。原生菜单按滚动方向逐行移动，半格滚轮和小幅触控板滚动会累积。即使菜单没有输入抓取，键盘焦点离开菜单及其宿主时也会关闭。
+Wayland 菜单使用显式输入抓取时，只转发该席位的输入，并以该席位的焦点决定何时关闭。其他席位对父窗口的操作可照常投递。
+Wayland 剪贴板可读取带 charset 参数的纯文本和 HTML，支持 UTF-8 和 ISO-8859-1，优先选择显式声明 UTF-8 的格式。
+Wayland 剪贴板可将 PNG、JPEG 或 WebP 解码为 RGBA。显式请求 JPEG 或 WebP 时也可读取原始字节。
+输入法优先使用 text-input-v3，也支持 Weston 14 提供的 text-input-v1。两个协议都缺失时，仍可使用普通键盘输入和 Compose。
+两种协议的预编辑、删除和提交仅投递给原输入会话。切换输入框或重启会话后，已排队的旧编辑会被丢弃。 WebView 的输入法编辑切换到 GTK 线程后会再次校验原输入客户端。
+键盘 dead key 和 Compose 由每个席位的 XKB 组合状态处理，键盘焦点离开窗口后清除未完成的序列。
+Wayland 修饰键事件可以先于键盘焦点到达。宿主在新窗口接收焦点后转发该席位的修饰键，确保首个按键能识别已按住的 Shift 等组合键。
+键盘连发按席位处理。改变连发设置、移走键盘焦点或移除设备时，旧的连发及时停止。支持 wl_keyboard v10 的合成器可直接提供连发事件。客户端生成的连发按当前修饰键计算，事件循环暂时繁忙时跳过错过的节拍。
+启动与热接入的席位都按合成器能力绑定到 wl_seat v10。协议测试覆盖无席位启动、两次热接入、合成器键盘连发、半格滚轮和拔除后的焦点清理。
+文件打开、保存和目录选择通过 xdg-foreign 绑定到发起请求的窗口。优先使用 v2，只公布 v1 的合成器走 v1。两条路径都会在窗口隐藏时撤销旧标识，并在表面重建时重新导出。
+如果文件选择门户不可用，宿主按需加载 GTK 文件选择器，沿用发起窗口的标识。父窗口隐藏或关闭时，请求会取消。用 `bash scripts/wayland-dialog-smoke.sh --without-file-portal` 验证回退。
+门户和 GTK 同时不可用时，宿主使用 Plico 文件选择器，支持打开、多选、保存和选择目录。目录读取在后台执行。保存到已有文件需要明确确认。用 `bash scripts/wayland-dialog-smoke.sh --builtin-file-chooser` 验证。
+合成器没有导出协议时，文件门户和消息框仍可使用，窗口堆叠由合成器决定。发起窗口释放时，宿主取消待处理的请求。对话框集成测试会悬置一个文件选择请求，释放窗口并确认门户请求的 D-Bus 连接在应用退出前已断开。用 `WAYLAND_DIALOG_COMPOSITOR=weston bash scripts/wayland-dialog-smoke.sh` 验证无父句柄的流程。
+系统消息框在首次调用时优先动态加载 GTK 4，找不到库或缺少所需符号时回退到 GTK 3，并导入同一个 Wayland 父窗口标识。应用已链接 GTK 时沿用同一主版本。默认 Linux 构建无需链接 GTK。启用 Linux WebView 或 X11 剪贴板时，对话框复用现有 GTK 3 线程。父窗口关闭时，尚在队列中的消息框会直接取消。
+GTK 不可用时，Plico 用自己的 Wayland 窗口展示消息框。子窗口在首次提交前绑定发起窗口，并在合成器支持 xdg-dialog-v1 时同时发送模态提示。消息框打开时，宿主拦截父窗口的交互。父窗口隐藏或关闭时，当前和排队中的请求都会取消。用 `bash scripts/wayland-dialog-smoke.sh --without-gtk` 实测回退、父窗口绑定、键盘确认与取消。
+用 `bash scripts/wayland-dialog-smoke.sh` 验证 KWin 导出的窗口标识、门户参数、选择结果和 GTK 消息框的确认。
+合成器提供 PRIMARY 协议时，选中文本可用中键粘贴，独立于普通剪贴板。密码、分格验证码和预编辑文本不会发布。
+宿主遵循桌面门户提供的 `gtk-enable-primary-paste` 设置。
+窗口可通过 `TreeView::pointer_constraint` 请求限制或锁定指针，锁定后通过 `on_relative_motion` 接收相对位移。
+仅在窗口同时具有键盘和指针焦点时申请，合成器不支持时保留普通光标。
+每个 Wayland 席位独立管理键盘、指针、触屏、数位笔、输入法、拖放和剪贴板。最后一个键盘离开时窗口才失焦。每个窗口的 Tree 仍共用一个控件焦点。
+窗口的 `WindowMetrics::focused` 使用真实的键盘焦点。xdg-toplevel 的 activated 状态仅用于合成器要求的装饰外观，不能让无键盘焦点的窗口误报为聚焦。
+当最后发布修饰键的键盘离开时，窗口恢复仍聚焦的键盘的修饰键状态。各按键事件始终携带各自席位的修饰键。
+控件的主键和次键按压归属于发起它的指针，另一设备的松手或取消不会触发或结束这次点击。多点触控仍由控件的手势捕获处理。
+同一席位上的鼠标、触屏和数位笔各自保留有效按压。输入事件记录收到时的按压序列号，快速重新按下时，之前排队的移动事件不会启动新的窗口拖动或拖放。
+支持 wl_touch v6 时，触屏可通过 `PointerProperties::touch_geometry` 报告接触椭圆的逻辑直径和方向。触点的位置与几何数据按协议帧合并，复用触点 ID 时不会沿用旧数据。
+数位板事件通过 `PointerProperties::tablet_tool` 提供笔尖、橡皮擦等工具类型。协议测试验证工具移到另一块数位板后仍保留该类型。
+数位笔滚轮在当前笔尖位置发送行滚动事件，使用合成器提供的整格计数。协议测试覆盖正反方向和未满一格的输入。
+数位板本体的快捷键、触控环、触控条和模式切换通过 `TreeView::on_tablet_pad` 或 `TreeServiceApp::on_tablet_pad` 交给合成器指定的窗口。支持 tablet-v2 版本 2 时也会转发旋钮。触控环和触控条失去焦点或设备拔除时取消接触，测试覆盖切换窗口时丢弃旧窗口的未完成采样。
+模态对话框和原生菜单打开期间会拦截发往其父窗口的数位板操作。期间松开的按键和触控会转成取消事件，以便应用清除按住状态。带输入抓取的菜单按席位拦截。
+窗口绝对位置与堆叠由合成器管理。启用 `linux-webview` 后，WebKitGTK 4.1 在独立 GTK 线程离屏绘制，Tree 在网页槽位内合成最近一帧。此路径使用 CPU 像素传输，WebKit 的硬件合成已关闭。
+不透明的呈现表面向合成器声明完整不透明区域。使用透明合成的窗口保留实际像素的 Alpha，包括自绘圆角和背景模糊。
+`WindowOptions::floating_overlay()` 在支持 layer-shell 的合成器上使用 overlay 层，鼠标穿透且不会获取键盘焦点。合成器提供显示器逻辑坐标时，可以按初始位置选择显示器并放置窗口。其余合成器沿用普通 Wayland 窗口路径，堆叠由合成器管理。
+支持 layer-shell v2 时，这类浮窗可以在运行时切换置顶和置底。窗口隐藏后重新显示时会恢复请求的层级。普通 xdg-shell 窗口的堆叠仍由合成器管理。
+独立性能 HUD 在支持 layer-shell 的合成器上使用不透明、鼠标穿透的右上角窗口。扩展也可用 `place_window_top_right` 给这种窗口设置逻辑边距。
+
+`plico-window` 共享宿主、帧调度和 GPU 绘制契约。X11 默认保留 Winit，
+在没有 Wayland 环境变量的 X11 会话下可用 `--features plico-desktop/native-x11`
+试用 x11rb 后端。该后端尚未对齐 XIM、XDND 和自定义光标。Windows 和 macOS 保持原路径。
+Linux 工作区不再构建 `winit-wayland`。wgpu 的 Wayland 交换链回归测试通过直接连接合成器创建测试窗口。
+独立构建的 `plico-window-wayland` 也启用 wgpu 的 Wayland 呈现反馈与 Vulkan 交换链支持，无需引入 Winit。
+
+`bash scripts/wayland-webview-smoke.sh 1.5` 在不设置 DISPLAY 的独立会话验证网页输入、Tab、点击、滚动、隐藏恢复和缩放，需要 Fakeland、WebKitGTK 4.1 和 Tesseract 英文模型。
+网页脚本对话框和文件选择器使用宿主的 Wayland 父窗口标识。隐藏和恢复窗口后，网页保留状态，后续弹窗绑定重新创建的窗口。`bash scripts/wayland-webview-dialog-smoke.sh` 在 KWin 上验证两个弹窗导入宿主标识。
+`bash scripts/wayland-resize-smoke.sh` 在独立 KWin 会话中验证无边框窗口最右一列可点击，内容区外的缩放热区遵守轴向限制。
+最大化、全屏和贴边布局保留进入前的普通窗口尺寸。合成器退出这些布局时若未指定某一轴的尺寸，该轴恢复为原来的值。
+Wayland 平铺时在 `WindowMetrics::tiled_edges` 中报告贴边方向。无标题栏的自绘窗口使用直角轮廓，并撤销贴边一侧的外置缩放热区。恢复浮动布局时恢复原先的轮廓与阴影。
+连续切换最大化或全屏时，宿主先基于尚待处理的请求计算下一步，窗口尺寸和状态仍以合成器的配置为准。自绘标题栏和窗口命令共用这条路径。
+普通可调窗口按应用的最小和最大尺寸处理合成器建议的浮动尺寸。未指定尺寸的轴会参考建议的工作区范围，同时保留原来偏好的普通窗口尺寸。
+固定尺寸的普通窗口可由应用主动调整，Wayland 尺寸约束会同步计入自绘标题栏。
+运行时标题在窗口隐藏后重建或切换系统装饰时仍然有效，`RestoreTitle` 恢复窗口初始标题。
+窗口隐藏且释放表面后，最大化和全屏命令会更新下次显示的状态；关闭命令可直接释放逻辑窗口。
+隐藏窗口时，宿主从 Wayland 驱动保存最新配置及尚在处理的最大化或全屏请求，避免在调整窗口后立即隐藏时恢复到旧模式。
+隐藏窗口并释放表面时，鼠标按压、屏幕触点、数位笔接触、数位板操作、触控板手势和连续滚动会收到取消事件。已排队的指针松开事件也会转成取消，避免隐藏窗口时触发点击。恢复窗口后由新表面重新接收输入。
+释放表面也会清除键盘焦点和修饰键，停止按键连发并结束输入法预编辑。text-input-v3 协议测试覆盖释放后丢弃旧提交，以及重建窗口后拒绝过期的输入法响应。
+键盘离开窗口或被移除时，原窗口会收到该席位仍按住的键的合成释放。双席位测试覆盖一个键盘移走、另一个键盘仍保持窗口焦点的情况。合成释放会清除切换按钮的按住状态。
+桌面宿主合并来自驱动的取消和宿主的焦点清理。应用在预编辑和按压结束后收到一次窗口失焦。
+`bash scripts/wayland-input-smoke.sh` 验证分数缩放下的多点触控、捏合中心、旋转方向和滑动取消，以及触摸板按住手势的起点、手指数、结束与取消。合成器支持 pointer-gestures v3 时，Plico 会提供 `GestureEvent::Hold`；指针设备移除时也会取消进行中的按住手势。
+触摸板滑动及捏合中的平移、旋转和缩放使用同一个起始坐标，并随应用缩放换算。光标在手势中途移到另一栏时，手势仍按起点投递。
+高分辨率鼠标的半格滚动和整格滚动都保留滚轮的行模式，可继续使用控件的滚轮平滑滚动。触控板双指滚动使用像素模式。Fakeland 输入测试覆盖这两条路径。
+Wayland 的连续轴滚动也使用像素模式，例如按住鼠标键滚动。双指和连续轴滚动沿用手势开始时的坐标，移动指针后仍按原坐标投递。两个轴全部停止才结束一次手势。合成器省略停止事件时，切换到滚轮、移除设备或隐藏窗口会取消旧手势。
+鼠标的前进、后退侧键投递 `BrowserForward`、`BrowserBack` 导航键事件，沿用桌面应用的历史导航。其他标准鼠标按键有独立的状态位，移动时保留，松开或设备移除时清空。
+鼠标松键后短暂保留打开菜单所需的点击序列号；离开内容表面或移除设备时立即清除。鼠标设备移除时，取消事件使用指针离开前的最后位置。
+`bun run test:rust -p plico-window-wayland --lib` 用进程内合成器验证数位笔压力、倾角、侧键、光标、设备移除、双席位触点隔离和双键盘跨窗口焦点。
+合成器缺少 cursor-shape 协议时，鼠标和数位笔使用系统 Xcursor 主题的共享内存缓冲区。 主题光标带有多帧时，即使指针静止也按主题延时播放，无需重绘窗口内容。主题也不可用时，回退到内置箭头。常规库测试覆盖这些路径的缩放、隐藏和恢复。
+合成器改变鼠标光标的缓冲区缩放比例时，内容区和自绘装饰区都会立即重载当前光标。测试覆盖鼠标静止时从 1 倍切到 2 倍。
+`bash scripts/wayland-hotkeys-smoke.sh` 在独立的 KWin、用户目录和会话总线上验证 KDE 全局快捷键注册和连续四轮隐藏、恢复。桌面门户发出的按下和松开信号按到达顺序处理。
+用 `bash scripts/wayland-counter-smoke.sh 1.75` 检查分数缩放、输入、窗口调整和跨屏热插拔。
+收到首个有效的分数缩放值前，窗口按合成器给出的整数缩放绘制。无 viewporter 时使用精确尺寸的整倍缓冲区，旧版合成器从输出事件读取整数缩放。
+窗口只在逻辑尺寸、像素裁剪或缓冲区缩放变化时更新对应的 Wayland 属性。进程内测试核对重复呈现仍请求帧回调，并分别验证仅缩放和调整尺寸时发送的协议请求。
+Wayland 窗口报告当前输出的物理分辨率和标称刷新率。跨多个输出时以最先进入且仍承载窗口的输出为准，竖屏尺寸按方向交换，输出改模式或拔除后会更新。帧统计优先使用呈现反馈，缺少有效反馈时显示标称刷新率。
+呈现时钟支持 Linux 的单调时钟、原始单调时钟和启动时间。窗口停止重绘后仍会处理已提交帧的呈现反馈。`bash scripts/wayland-weston-smoke.sh` 在嵌套 Weston 14 中验证鼠标输入、自绘标题栏关闭和实际呈现记录，需要 Fakeland、Weston、Tesseract 和 jq。
+原生 Wayland 复用窗口驱动已枚举的全局对象，在第一次缓冲区提交前绑定呈现反馈协议，无需同步往返。无头 Weston 测试覆盖 1× 静态窗口的一次提交及 2× 输出缩放。
+`bash scripts/wayland-sway-smoke.sh` 在嵌套 Sway 中验证键盘导航、文字输入与退格、浮动窗口缩放、1.5 倍分数缩放和全屏恢复。加 `ime` 参数会在私有 D-Bus 会话中启动 Fcitx5，并验证 text-input-v3 拼音预编辑和提交。本次实测使用 Sway 1.10.1 与 wlroots 0.18。
+`bash scripts/wayland-sway-smoke.sh outputs` 用 Sway 的两个嵌套输出验证停用和重新启用 1.5 倍输出。脚本断言 Sway 将工作区和窗口迁到剩余输出，切回迁移后的工作区后验证缩放回到 1 倍，再移动回重新启用的输出并验证 1.5 倍。
+Wayland Vulkan 优先使用交换链支持的 Mailbox，缺少支持时使用 FIFO。Mutter 48.7 在 Xvfb 内搭配 Mesa 25.0.7 Lavapipe，使用框架默认配置运行 `bash scripts/wayland-mutter-smoke.sh` 时，键盘输入、退格、最大化、还原和关闭均通过。
+加 `vulkan` 参数可用 Vulkan Tools 自带的 `vkcube` 独立复查 FIFO 和 Mailbox，无需构建 Plico。相同版本的 Mutter/Lavapipe 使用 Xvfb 和无头虚拟显示器均复现 FIFO 超时，Mailbox 均在时限内完成 120 次提交。
+加 `presentation` 参数会在同一 Mutter 会话对比 `vkcube` 和 Plico。两种模式下 Plico 的小窗口均完成过缩放、重建和 120 帧连续反馈。强制 FIFO 的 Counter 复现过帧回调停滞，独立 `vkcube` 的 FIFO 也在 25 次缓冲区提交后超时。物理 GNOME 会话仍待验证。
+同一 Xvfb 环境未公布 Linux DMA-BUF 协议。使用 Intel ARL Vulkan 驱动运行 `vkcube` 时，两种模式均在创建交换链时失败，硬件呈现需在提供该协议的会话另行验证。
+用 `bash scripts/wayland-mutter-smoke.sh presentation-headless` 可在独立的 Mutter 无头会话验证硬件路径。它启动 120 Hz 虚拟显示器、记录 Wayland 协议，并对比 Plico 默认模式、强制 FIFO 和强制 Mailbox。本次用 Mutter 48.7、Mesa 25.0.7 和 Intel ARL，合成器提供 DMA-BUF 和显式同步。默认模式和强制 Mailbox 均通过缩放、表面重建和 120 次连续呈现反馈。强制 FIFO 通过缩放和重建，但连续呈现超时。独立 `vkcube` 的 FIFO 也超时，Mailbox 完成 120 次缓冲区提交。脚本会保留各模式的结果，任一模式失败时返回非零。
+给 Weston 脚本加上 `ime` 参数可用 Weston 自带的虚拟键盘验证预编辑、分段样式、提交、退格、方向键移动光标和 Tab 切换焦点。分段样式通过 ImageMagick 校验实际像素。v1 支持删除与光标不相邻的 UTF‑8 范围，并在删除时调整选区两端。Plico 原生编辑器也支持在提交时直接设置选区。嵌入式 WebView 将分段转为 WebKit 下划线，用 `ime-web` 验证文字未变化时的错误标记。网页里的高亮背景和提交后的显式选区仍待补齐。
+`bash scripts/wayland-suspend-smoke.sh` 验证挂起时停止动画呈现、显式更新和截图仍可用、恢复后继续绘制。
+应用可用 `TreeView::inhibit_display_idle` 或 `TreeServiceApp::inhibit_display_idle` 让可见窗口请求防止屏幕因空闲变暗或关闭。Wayland 优先用合成器的 idle-inhibit 协议，缺少该协议时由桌面宿主调用 XDG Inhibit 门户。暂停播放、窗口挂起或表面释放时撤销请求，恢复后按应用状态重新请求。相同脚本检查协议对象的生命周期，Linux Bun 套件另在私有 D-Bus 上检查门户请求的关闭和取消。
+`bash scripts/wayland-weston-smoke.sh idle` 在不提供 idle-inhibit 协议的 Weston 14 上运行原生窗口，并用私有 D-Bus 门户检查播放、暂停、隐藏期间释放和表面重建后重新申请。
+`bash scripts/wayland-windows-smoke.sh` 与 `bash scripts/x11-windows-smoke.sh` 通过
+Fakeland 和 Xvfb 执行同一套窗口、菜单、装饰切换和截图测试。Wayland 另检查启动和重开时激活令牌只发送一次。
+托盘恢复等没有外部令牌的显示请求会向支持 xdg-activation 的合成器申请令牌，并携带目标应用标识。带有近期输入序列号的显示请求可替换尚未使用的后台令牌。收到的令牌等首个缓冲区提交后才使用，最终焦点由合成器决定。
+`bash scripts/wayland-clipboard-smoke.sh` 验证两进程之间的文本、HTML、文件和自定义 MIME 传输及剪贴板所有权。
+普通剪贴板支持旧应用使用的 Latin-1 文本格式。异步键盘粘贴在焦点离开原编辑器后失效，即使焦点随后返回。
+剪贴板内容被替换时立即取消旧的读取，即使发送方还在等待或传输。普通剪贴板内容由席位持有，关闭复制来源窗口后，只要应用仍运行就可继续读取。
+`bash scripts/wayland-accessibility-smoke.sh` 在独立总线上通过 AT-SPI 点击按钮，并验证窗口改名、表面重建和标题恢复时的无障碍窗口名称。
+`bash scripts/wayland-orca-smoke.sh` 用 Orca 检查窗口标题和 Tab 导航时生成的按钮播报，关闭实际音频输出。
+`bash scripts/wayland-pointer-smoke.sh` 验证指针限制、锁定、相对运动和释放。
+`bash scripts/wayland-primary-smoke.sh` 验证选区中键粘贴与普通剪贴板隔离。
+PRIMARY 选区变更或原编辑操作失效时，取消正在进行的中键粘贴并关闭传输管道。
+中键粘贴和拖入文本与普通剪贴板共用 MIME 编码识别，支持 UTF-8 和旧应用提供的 Latin-1。
+`bash scripts/wayland-touch-drag-smoke.sh` 在嵌套 KWin 中验证触屏跨进程拖放、触点序列号和多格式投递。
+`bash scripts/wayland-drag-smoke.sh` 用两个独立进程验证拖放预览和多格式数据传输。
+加参数 `move` 或 `reject-move` 可验证移动动作。只有目标接收完整数据并确认处理后，Plico 才向合成器确认成功，避免来源把被拒绝的移动当成完成。
+新的拖入操作可以与上一笔放下后仍在读取的数据并存。每笔放下单独接收和确认。
+合成器切换复制和移动动作时，即使指针静止也会更新当前目标。设备或窗口移除时，已经放下但尚未完成的操作会清除其接收预留，并且不会确认成功。
+释放窗口表面会取消该窗口的拖放，并关闭正在读写或仍在等待生成数据的管道。延迟运行的数据提供器完成后，旧结果会被丢弃。协议测试同时覆盖拖入读取、拖出写入和延迟生成。
+加参数 `sender` 或 `receiver` 可用 GTK 4 作为发送或接收端，在 `LC_ALL=C` 下验证中文传输。
+`bash scripts/wayland-dolphin-smoke.sh` 从 Dolphin 拖入临时文件，验证中文、空格和井号的路径还原及复制语义。
+`bash scripts/wayland-ime-smoke.sh` 在隔离的 KWin 和 Fcitx5 拼音环境验证预编辑、
+候选窗截图、提交和 UTF-8 光标位置。数位笔的压力、倾角、旋转和侧键按协议帧合并。实体数位笔、触控板和各桌面的交互式授权仍需实机验证。
+
 ## 节点编辑器
 
 `plico-node-editor` 提供独立可复用的图模型与普通 immediate 组合界面：稳定 ID、类型化端口校验、
@@ -54,7 +167,7 @@ Windows Snap UI 尚待物理平台验收。详见 [窗口轮廓](window-corners.
 切换 **Opaque background** 对比实色与玻璃，拖动音量滑块观察应用内折射。
 
 - `WindowOptions::new().background(WindowBackground::Blurred)` 在 KDE Wayland 上通过 KWin 协议请求整窗模糊，
-  其他 Wayland 合成器交给 winit 请求标准背景模糊协议。Windows 11 22H2 及以上请求 DWM Desktop Acrylic，
+  使用标准背景效果协议时，宿主等合成器声明模糊能力再创建效果，并允许已打开的窗口随能力启停更新。Windows 11 22H2 及以上请求 DWM Desktop Acrylic，
   `Mica` 和 `MicaAlt` 分别选择主窗口和标签窗口材质。合成器及系统设置决定实际效果。
 - macOS 使用同一个 `Blurred` 选项。AppKit 的 `NSVisualEffectView` 使用 `BehindWindow` 和
   `Sidebar` 材质，位于 Metal 画布和 WebView 下方，随窗口大小和激活状态变化。
@@ -67,10 +180,12 @@ Windows Snap UI 尚待物理平台验收。详见 [窗口轮廓](window-corners.
   普通 `LiquidGlass::regular()` 保持原有的不透明面板输出。关闭透明效果时应同时给根容器绘制实色背景。
 
 在 Wayland 桌面运行 `scripts/test-window-glass.sh`，用嵌套 KWin、mpv 棋盘格和 Spectacle
-对比模糊开关前后的窗口像素。脚本还依赖 qdbus6、ImageMagick 7、dbus-run-session。
+对比模糊开关前后的窗口像素。也可用 `bash scripts/test-window-glass.sh --fakeland`
+在独立合成器中运行并直接截图，不依赖 Spectacle。每次测试使用新目录，缺失截图会失败。
+脚本还依赖 qdbus6、ImageMagick 7、dbus-run-session。
 KWin 6.3.6 下已验证带系统标题栏的窗口。透明度和应用内折射另有离屏像素测试。
 
-原生调用集中在 `plico-shell::window_backdrop` 内，KDE 使用 `wayland-protocols-plasma`，macOS 使用 `objc2-app-kit`，Windows 使用 `windows-sys`。
+原生调用位于 `plico-window-wayland` 和 `plico-shell::window_backdrop`，KDE 使用 `wayland-protocols-plasma`，macOS 使用 `objc2-app-kit`，Windows 使用 `windows-sys`。
 绑定版本由 Cargo.lock 管理，Anvix 打包应用时无需额外生成绑定或复制系统动态库。
 
 Windows 通过 MSVC 交叉编译。Windows 11 22H2 以上的交互式桌面可用下列命令检查

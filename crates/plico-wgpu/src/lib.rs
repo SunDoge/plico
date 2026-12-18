@@ -34,9 +34,9 @@ mod mipmap;
 pub mod pass;
 #[doc(hidden)]
 pub mod pipeline;
-#[cfg(all(feature = "profiling", feature = "window"))]
+#[cfg(all(feature = "profiling", feature = "surface"))]
 mod window_profile;
-#[cfg(all(feature = "profiling", feature = "window"))]
+#[cfg(all(feature = "profiling", feature = "surface"))]
 pub use window_profile::{FrameProbe, SurfaceTimings};
 #[cfg(all(test, target_os = "linux"))]
 mod portable_glyphs;
@@ -72,7 +72,7 @@ mod window;
 pub use window::WindowDeviceFactory;
 #[cfg(all(feature = "surface", target_os = "windows"))]
 pub use window::WindowsUnderlay;
-#[cfg(all(target_os = "linux", feature = "window"))]
+#[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
 pub use window::with_private_gpu_queue;
 #[cfg(feature = "surface")]
 pub use window::{SurfaceHost, WgpuWindow};

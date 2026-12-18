@@ -2,7 +2,7 @@ use super::{State, TextBuffer, filter_input, next_revision};
 use crate::TextInputSnapshot;
 use std::{ops::Range, time::Duration};
 use unicode_segmentation::UnicodeSegmentation;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 // Winit's ImeSurroundingText accepts fewer than 4000 UTF-8 bytes.
 const SURROUNDING_BYTES: usize = 3999;
@@ -158,6 +158,45 @@ impl TextBuffer {
         s.layout_revision = s.revision;
     }
 
+    /// Commit a native result with explicit UTF-8 selection offsets.
+    pub fn commit_ime_text_with_selection(
+        &self,
+        text: &str,
+        selection: ImeCommitSelection,
+        max_length: usize,
+    ) {
+        let mut state = self.0.lock().unwrap();
+        state.pointer_commit = None;
+        state.history.end_typing();
+        let revision = state.value_revision;
+        let start = if text.is_empty() {
+            state.preedit.zeroize();
+            state.head
+        } else {
+            let start = state
+                .visual
+                .as_ref()
+                .and_then(|visual| visual.ranges.first())
+                .map_or_else(|| state.range().start, |range| range.start);
+            state.insert(text, None, max_length);
+            start
+        };
+        if !state.secret
+            && let Some([anchor, head]) = selection.resolve(start..state.head)
+            && state.value.is_char_boundary(anchor)
+            && state.value.is_char_boundary(head)
+        {
+            state.visual = None;
+            state.anchor = anchor;
+            state.head = head;
+            if revision != state.value_revision {
+                state.history.update_selection_after([head, anchor]);
+            }
+        }
+        state.revision = next_revision();
+        state.layout_revision = state.revision;
+    }
+
     /// Bounded native surrounding text and absolute UTF-16 document ranges.
     /// Secret buffers decline even when the field reveals its painted value.
     pub fn ime_snapshot(&self) -> Option<TextInputSnapshot> {
@@ -264,6 +303,37 @@ mod tests {
     use crate::InputEdit;
 
     #[test]
+    fn committed_selection_tracks_utf8_and_survives_redo() {
+        let buffer = TextBuffer::new();
+        buffer.set("a😀bc".to_owned().into());
+        buffer.edit(InputEdit::SelectRange(1, 5));
+        buffer.commit_ime_text_with_selection(
+            "漢",
+            ImeCommitSelection {
+                anchor: 1,
+                caret: -1,
+            },
+            0,
+        );
+        assert_eq!(buffer.text().as_deref(), Some("a漢bc"));
+        assert_eq!(buffer.selection_bytes(), (0, 5));
+        buffer.edit(InputEdit::Undo);
+        assert_eq!(buffer.selection_bytes(), (5, 1));
+        buffer.edit(InputEdit::Redo);
+        assert_eq!(buffer.selection_bytes(), (0, 5));
+        // Byte 2 lies inside 漢, so the update leaves both endpoints alone.
+        buffer.commit_ime_text_with_selection(
+            "",
+            ImeCommitSelection {
+                anchor: 2,
+                caret: 1,
+            },
+            0,
+        );
+        assert_eq!(buffer.selection_bytes(), (0, 5));
+    }
+
+    #[test]
     fn clipped_pointer_commit_maps_suffix_and_limits_the_late_candidate() {
         let buffer = TextBuffer::new();
         buffer.set("abcd".to_owned().into());
@@ -313,5 +383,28 @@ mod tests {
         assert_eq!(buffer.selection_display_bytes(), (6, 6));
         assert!(buffer.ime_snapshot().is_none());
         assert!(!buffer.can_undo());
+    }
+}
+/// UTF-8 selection offsets supplied with a committed input-method update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImeCommitSelection {
+    /// Signed UTF-8 byte offset for the fixed end of the selection.
+    pub anchor: i32,
+    /// Signed UTF-8 byte offset for the moving end of the selection.
+    pub caret: i32,
+}
+
+impl ImeCommitSelection {
+    /// Negative offsets start at the beginning of the insertion. Other offsets
+    /// start at its end. The caller verifies character boundaries in its text.
+    pub fn resolve(self, inserted: Range<usize>) -> Option<[usize; 2]> {
+        let endpoint = |offset: i32| {
+            if offset < 0 {
+                inserted.start.checked_sub(offset.unsigned_abs() as usize)
+            } else {
+                inserted.end.checked_add(offset as usize)
+            }
+        };
+        Some([endpoint(self.anchor)?, endpoint(self.caret)?])
     }
 }

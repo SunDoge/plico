@@ -1,0 +1,458 @@
+//! Shared native window contract. Protocol ownership stays with each driver.
+#![cfg(target_os = "linux")]
+mod dialog_parent;
+pub mod keycode;
+pub use dialog_parent::DialogParent;
+
+/// Seat identity follows input across extension filtering and popup forwarding.
+/// A driver with just one input source can use the default seat (zero).
+#[derive(Default)]
+pub struct WindowEvents(pub Vec<WindowEvent>);
+pub struct WindowEvent {
+    pub seat: u32,
+    pub event: UiEvent,
+    pub stamp: InputStamp,
+}
+#[derive(Clone, Copy, Default)]
+pub enum InputStamp {
+    #[default]
+    None,
+    /// Native press serial captured when the pointer event was received.
+    PointerPress(u32),
+    /// Local text-input session in which the compositor queued this edit.
+    Ime(u32),
+    /// A disabled input session can only clear the editor it belonged to.
+    ImeDisabled(u64),
+}
+impl InputStamp {
+    pub fn press_serial(self) -> Option<u32> {
+        match self {
+            Self::PointerPress(serial) => Some(serial),
+            _ => None,
+        }
+    }
+}
+impl WindowEvents {
+    pub fn push(&mut self, event: UiEvent) {
+        self.0.push(WindowEvent {
+            seat: 0,
+            event,
+            stamp: InputStamp::None,
+        });
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+pub use plico_renderer::platform::WindowResourceKey as Key;
+use plico_renderer::{
+    EventResponse, FrameSource, Scene, TextContext, UiEvent, WakeCallback, WindowCommand,
+    WindowMetrics, WindowOptions,
+};
+use plico_wgpu::{SurfaceHost, WgpuWindow};
+use snafu::{ResultExt, Whatever};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+/// Straight-alpha RGBA8 drag image with a surface-relative origin.
+pub struct DragPixels {
+    pub size: [u32; 2],
+    pub offset: [i32; 2],
+    pub bytes: Vec<u8>,
+}
+
+/// Optional desktop services around the renderer's platform-independent source.
+pub trait Host {
+    fn source(&mut self) -> &mut dyn FrameSource;
+    /// Follow the desktop's middle-button paste preference when available.
+    fn primary_paste_enabled(&self) -> bool {
+        true
+    }
+    fn dispatch(&mut self, event: UiEvent) -> EventResponse {
+        self.source().handle_event(event)
+    }
+    /// Deliver an IME edit to the client validated by the native input session.
+    /// Asynchronous child views must revalidate the same ID on delivery.
+    fn dispatch_ime(&mut self, event: plico_renderer::ImeEvent, client: u64) -> EventResponse {
+        if matches!(event, plico_renderer::ImeEvent::Disabled)
+            && !self
+                .native_ime_state()
+                .is_some_and(|state| state.client_id == client)
+        {
+            return EventResponse::IGNORED;
+        }
+        self.dispatch(UiEvent::Ime(event))
+    }
+    /// Dispatch input with a move callback valid for this event's native seat.
+    fn dispatch_with_window_move(
+        &mut self,
+        event: UiEvent,
+        _start: &mut dyn FnMut(plico_renderer::PointerProperties) -> bool,
+    ) -> EventResponse {
+        self.dispatch(event)
+    }
+    /// Let a native child claim the combined pinch before the host receives its components.
+    fn trackpad_pinch(
+        &mut self,
+        _seat: u32,
+        _position: Option<plico_renderer::Point>,
+        _delta: f64,
+        _phase: plico_renderer::GesturePhase,
+    ) -> bool {
+        false
+    }
+    fn native_ime_state(&mut self) -> Option<plico_renderer::ImeState> {
+        FrameSource::ime_state(self.source())
+    }
+    fn set_wake(&mut self, wake: WakeCallback) {
+        self.source().set_wake_callback(wake);
+    }
+    fn poll(&mut self, _commands: &mut Vec<WindowCommand>) -> bool {
+        self.source().poll_async()
+    }
+    fn update_metrics(&mut self, _metrics: &mut WindowMetrics) {}
+    fn drag_pixels(
+        &mut self,
+        _gpu: &mut WgpuWindow,
+        _req: &plico_renderer::NativeDragRequest,
+    ) -> Option<DragPixels> {
+        None
+    }
+    fn before_frame(&mut self, _text: &mut TextContext, _gpu: &mut WgpuWindow) {}
+    fn frame_presented(&mut self, _gpu: &mut WgpuWindow, _sample: FrameSample) {}
+    fn finish_scene(
+        &mut self,
+        _scene: &mut Scene,
+        _metrics: WindowMetrics,
+        _text: &mut TextContext,
+        _gpu: &mut WgpuWindow,
+    ) -> peniko::Color {
+        self.source().base_color()
+    }
+    fn exiting(&self) -> bool {
+        false
+    }
+}
+
+impl Host for &mut dyn FrameSource {
+    fn source(&mut self) -> &mut dyn FrameSource {
+        *self
+    }
+}
+
+/// Timings for one application frame, including a skipped or deferred present.
+pub struct FrameSample {
+    pub nodes: usize,
+    pub build_ms: f64,
+    pub scene_ms: f64,
+    pub present_ms: f64,
+    pub accepted: bool,
+}
+
+/// MIME representations for one selection. Completion runs on the event thread.
+pub type SelectionData = std::collections::BTreeMap<String, Vec<u8>>;
+pub type SelectionRead = Box<dyn FnOnce(SelectionData)>;
+
+/// A display-owned clipboard for drivers that require the active seat's serial.
+pub trait Clipboard {
+    fn formats(&self) -> Vec<String>;
+    fn read(&self, formats: Vec<String>, complete: SelectionRead);
+    fn write(&self, data: SelectionData) -> Result<(), String>;
+    fn clear_owned(&self) -> Result<(), String>;
+}
+
+/// One dispatch queue per desktop connection. Keys are allocated by the shell.
+/// Relative popups are portable. Desktop coordinates are optional.
+pub trait Driver {
+    fn clipboard(&self, _key: Key) -> Option<std::rc::Rc<dyn Clipboard>> {
+        None
+    }
+    /// Consume the desktop-provided activation token for this window, when supported.
+    fn activate_with_token(&mut self, _key: Key, _token: &str) -> bool {
+        false
+    }
+    fn wake(&self) -> WakeCallback;
+    fn open(&mut self, key: Key, options: WindowOptions) -> Result<(), Whatever>;
+    fn open_modal(
+        &mut self,
+        _key: Key,
+        _owner: Key,
+        _options: WindowOptions,
+    ) -> Result<(), Whatever> {
+        snafu::whatever!("Modal toplevels are unavailable on this backend")
+    }
+    /// Return the seat ID used to request a native popup grab, if any.
+    fn popup(
+        &mut self,
+        key: Key,
+        owner: Key,
+        options: WindowOptions,
+        anchor: [i32; 2],
+        rtl: bool,
+    ) -> Result<Option<u32>, Whatever>;
+    /// Remove a surface and return terminal input events for a retained view.
+    fn remove(&mut self, key: Key) -> WindowEvents;
+    fn dispatch(&mut self, timeout: Option<Duration>) -> Result<(), Whatever>;
+    fn request_redraw(&mut self, key: Key);
+    fn command(&mut self, key: Key, cmd: WindowCommand);
+    fn timeout(&self, key: Key, source: &dyn FrameSource) -> Option<Duration>;
+    fn tick(&mut self, key: Key, host: &mut dyn Host) -> Result<bool, Whatever>;
+    fn dialog_parent(&self, _key: Key) -> Option<DialogParent> {
+        None
+    }
+    fn supports_display_idle_inhibition(&self) -> bool {
+        false
+    }
+    fn raw_handle(&self, key: Key) -> Option<raw_window_handle::RawWindowHandle>;
+    fn keyboard_focused(&self, _key: Key, _seat: Option<u32>) -> bool {
+        false
+    }
+    fn resize(&mut self, key: Key, width: u32, height: u32) -> bool;
+    /// Logical client extent to restore after leaving compositor-managed sizing.
+    fn windowed_size(&self, _key: Key) -> Option<(u32, u32)> {
+        None
+    }
+    /// Presentation mode to restore when recreating this surface.
+    fn window_mode(&self, _key: Key) -> Option<WindowMode> {
+        None
+    }
+    fn position(&mut self, _key: Key, _at: [i32; 2]) -> bool {
+        false
+    }
+    fn place_top_right(&mut self, _key: Key, _margin: u32) -> bool {
+        false
+    }
+    fn capture(&mut self, key: Key) -> Result<([u32; 2], Vec<u8>), String>;
+    fn events(&mut self, key: Key) -> Option<&mut WindowEvents>;
+    fn supports_transparency(&self, key: Key) -> bool;
+    fn monitor_size(&self, key: Key) -> Option<[u32; 2]>;
+    /// Nominal refresh rate of the current output, when known.
+    fn monitor_refresh_millihertz(&self, _key: Key) -> Option<u32> {
+        None
+    }
+    fn text(&mut self, key: Key) -> Option<&mut TextContext>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowMode {
+    pub maximized: bool,
+    pub fullscreen: bool,
+}
+
+pub struct WindowFrame {
+    gpu: Option<WgpuWindow>,
+    pub text: TextContext,
+    scene: Scene,
+    base: peniko::Color,
+    retry: FrameRetry,
+}
+
+#[derive(Default)]
+enum FrameRetry {
+    #[default]
+    Ready,
+    SurfaceWake,
+    At(Instant),
+}
+
+impl FrameRetry {
+    fn after_present(accepted: bool, surface_pending: bool, now: Instant) -> Self {
+        if accepted {
+            Self::Ready
+        } else if surface_pending {
+            Self::SurfaceWake
+        } else {
+            Self::At(now + Duration::from_millis(16))
+        }
+    }
+
+    fn delay(&self, now: Instant) -> Option<Duration> {
+        match self {
+            Self::Ready => Some(Duration::ZERO),
+            Self::SurfaceWake => None,
+            Self::At(at) => Some(at.saturating_duration_since(now)),
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn deferred_frame_waits_for_surface_wake_or_bounded_retry() {
+    let now = Instant::now();
+    let later = now + Duration::from_secs(1);
+    assert_eq!(
+        FrameRetry::after_present(false, true, now).delay(later),
+        None
+    );
+    let retry = FrameRetry::after_present(false, false, now);
+    assert_eq!(retry.delay(now), Some(Duration::from_millis(16)));
+    assert_eq!(retry.delay(later), Some(Duration::ZERO));
+    assert_eq!(
+        FrameRetry::after_present(true, false, now).delay(now),
+        Some(Duration::ZERO),
+    );
+}
+
+impl Default for WindowFrame {
+    fn default() -> Self {
+        Self {
+            gpu: None,
+            text: TextContext::new(),
+            scene: Scene::new(),
+            base: peniko::Color::TRANSPARENT,
+            retry: FrameRetry::Ready,
+        }
+    }
+}
+pub enum Present {
+    Submitted,
+    Unchanged,
+    Deferred,
+}
+impl WindowFrame {
+    /// Earliest redraw for pending frame work. None means the renderer will
+    /// wake the event loop when its GPU submission or drawable is ready.
+    pub fn redraw_delay(&self, now: Instant) -> Option<Duration> {
+        self.retry.delay(now)
+    }
+    pub fn drag_pixels(
+        &mut self,
+        host: &mut dyn Host,
+        req: &plico_renderer::NativeDragRequest,
+    ) -> Option<DragPixels> {
+        host.drag_pixels(self.gpu.as_mut()?, req)
+    }
+    pub fn supports_transparency(&self) -> bool {
+        self.gpu
+            .as_ref()
+            .is_some_and(WgpuWindow::supports_transparency)
+    }
+    pub fn capture(&mut self, m: WindowMetrics) -> Result<([u32; 2], Vec<u8>), String> {
+        let gpu = self.gpu.as_mut().ok_or("Surface not ready")?;
+        let size = [m.physical_width, m.physical_height];
+        gpu.capture_rgba(&self.scene, size, self.base)
+            .map(|pixels| (size, pixels))
+            .map_err(|e| e.to_string())
+    }
+    pub fn maintenance(&self) -> Option<Duration> {
+        self.gpu
+            .as_ref()
+            .and_then(WgpuWindow::maintenance_deadline)
+            .map(|t| t.saturating_duration_since(Instant::now()))
+    }
+    pub fn maintain(&mut self, host: &mut dyn Host) -> Result<bool, Whatever> {
+        let Some(gpu) = &mut self.gpu else {
+            return Ok(false);
+        };
+        gpu.maintain(Instant::now());
+        let mut dirty = gpu.take_surface_ready();
+        if gpu.device_lost() {
+            host.source().set_gpu_context(None);
+            if gpu
+                .recover_device()
+                .whatever_context("Recover GPU device")?
+            {
+                gpu.configure_text(&mut self.text)
+                    .whatever_context("Restore text resources")?;
+                host.source().set_gpu_context(gpu.gpu_context());
+                dirty = true;
+            }
+        }
+        if dirty {
+            self.retry = FrameRetry::Ready;
+        }
+        Ok(dirty)
+    }
+    fn build(
+        &mut self,
+        host: &mut dyn Host,
+        m: WindowMetrics,
+    ) -> Result<(usize, f64, f64), Whatever> {
+        let Some(gpu) = self.gpu.as_mut() else {
+            snafu::whatever!("Cannot build a frame before initializing the renderer");
+        };
+        self.scene.reset();
+        host.before_frame(&mut self.text, gpu);
+        let (nodes, build_ms, scene_ms) = host
+            .source()
+            .render_frame(
+                &mut self.scene,
+                &mut self.text,
+                (m.logical_width, m.logical_height),
+                m.scale_factor,
+            )
+            .whatever_context("Build native frame")?;
+        self.base = host.finish_scene(&mut self.scene, m, &mut self.text, gpu);
+        Ok((nodes, build_ms, scene_ms))
+    }
+
+    /// Process explicit host work, including captures and semantics, without
+    /// acquiring a drawable. Only valid after the window's first presentation.
+    pub fn settle_occluded(
+        &mut self,
+        host: &mut dyn Host,
+        m: WindowMetrics,
+    ) -> Result<(), Whatever> {
+        self.retry = FrameRetry::Ready;
+        self.build(host, m)?;
+        Ok(())
+    }
+
+    pub fn set_occluded(&mut self, hidden: bool) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.set_occluded(hidden, Instant::now());
+            if !hidden {
+                gpu.invalidate_presentation();
+            }
+        }
+    }
+
+    pub fn draw(
+        &mut self,
+        host: &mut dyn Host,
+        surface: Arc<dyn SurfaceHost>,
+        transparent: bool,
+        m: WindowMetrics,
+        wake: &WakeCallback,
+    ) -> Result<Present, Whatever> {
+        if self.gpu.is_none() {
+            let mut gpu = WgpuWindow::from_host_with_clock(
+                surface,
+                transparent || host.source().base_color().components[3] < 1.,
+                true,
+            )
+            .whatever_context("Create native GPU surface")?;
+            gpu.configure_text(&mut self.text)
+                .whatever_context("Configure text")?;
+            gpu.set_surface_wake(wake.clone());
+            host.source().set_gpu_context(gpu.gpu_context());
+            self.gpu = Some(gpu);
+        }
+        let (nodes, build_ms, scene_ms) = self.build(host, m)?;
+        let gpu = self.gpu.as_mut().unwrap();
+        let start = Instant::now();
+        let accepted = gpu
+            .present(&self.scene, self.base)
+            .whatever_context("Present native frame")?;
+        host.frame_presented(
+            gpu,
+            FrameSample {
+                nodes,
+                build_ms,
+                scene_ms,
+                present_ms: start.elapsed().as_secs_f64() * 1000.,
+                accepted,
+            },
+        );
+        self.retry =
+            FrameRetry::after_present(accepted, gpu.surface_acquire_pending(), Instant::now());
+        Ok(if !accepted {
+            Present::Deferred
+        } else if gpu.last_present_skipped() {
+            Present::Unchanged
+        } else {
+            Present::Submitted
+        })
+    }
+}

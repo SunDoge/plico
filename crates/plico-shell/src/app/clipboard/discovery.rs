@@ -1,6 +1,6 @@
 //! MyGO clipboard Formats (internal/{darwin,linux,windows}/clipboard.go, MIT, 2b2ff53d).
 use clipboard_rs::{Clipboard, ClipboardContext};
-use plico_renderer::transfer::{FILE_LIST, HTML, MARKDOWN, PNG, TEXT, URI_LIST};
+use plico_renderer::transfer::{FILE_LIST, HTML, MARKDOWN, PNG, TEXT, URI_LIST, mime::text_offer};
 
 pub(super) fn available(clipboard: &ClipboardContext) -> Result<Vec<String>, String> {
     let names = clipboard
@@ -9,7 +9,7 @@ pub(super) fn available(clipboard: &ClipboardContext) -> Result<Vec<String>, Str
     Ok(portable(names, std::env::consts::OS))
 }
 
-fn portable(names: Vec<String>, os: &str) -> Vec<String> {
+pub(super) fn portable(names: Vec<String>, os: &str) -> Vec<String> {
     let mut result = Vec::new();
     let mut add = |name: &str| {
         if !result.iter().any(|existing| existing == name) {
@@ -23,6 +23,12 @@ fn portable(names: Vec<String>, os: &str) -> Vec<String> {
             || name.contains(['\0', '\r', '\n'])
             || name == "application/x-mygo-drag-session"
         {
+            continue;
+        }
+        if os == "linux"
+            && let Some((kind, _)) = text_offer(name)
+        {
+            add(kind);
             continue;
         }
         let mapped = match (os, name) {
@@ -48,7 +54,6 @@ fn portable(names: Vec<String>, os: &str) -> Vec<String> {
             ("macos", "public.url" | "dev.mygo.uri-list") => URI_LIST,
             ("macos", "public.rtf") => "text/rtf",
             ("macos", "net.daringfireball.markdown") => MARKDOWN,
-            ("linux", "UTF8_STRING" | "TEXT" | "STRING" | "text/plain;charset=utf-8") => TEXT,
             (_, mime) if mime.contains('/') => mime,
             _ => continue,
         };
@@ -75,10 +80,12 @@ mod tests {
                     "TARGETS",
                     "UTF8_STRING",
                     "text/plain",
+                    "text/HTML; charset=\"UTF-8\"",
+                    "text/plain;charset=iso-8859-1",
                     "text/uri-list",
                     "application/x-note",
                 ],
-                vec![TEXT, URI_LIST, FILE_LIST, "application/x-note"],
+                vec![TEXT, HTML, URI_LIST, FILE_LIST, "application/x-note"],
             ),
             (
                 "windows",

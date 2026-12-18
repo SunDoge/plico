@@ -90,6 +90,56 @@ pub(crate) struct Frame {
     pub start_us: u64,
 }
 
+impl Frame {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn finish(
+        self,
+        window: u64,
+        present_end: Instant,
+        resized: bool,
+        presented: bool,
+        node_count: usize,
+        [build_frame_ms, scene_ms, present_ms]: [f64; 3],
+        budget: Option<plico_renderer::FrameBudgetSample>,
+        #[cfg(feature = "wgpu")] surface: plico_wgpu::SurfaceTimings,
+    ) {
+        let frame = self;
+        crate::frame_recorder::cpu(crate::frame_recorder::Cpu {
+            frame_id: frame.id,
+            window,
+            start_us: frame.start_us,
+            redraw_ms: (present_end - frame.start).as_secs_f64() * 1000.,
+            resized,
+            presented,
+            node_count,
+            build_ms: build_frame_ms,
+            scene_ms,
+            present_ms,
+            #[cfg(feature = "wgpu")]
+            scene_prepare_ms: surface.scene_prepare_ms,
+            #[cfg(feature = "wgpu")]
+            queue_present_ms: surface.queue_present_ms,
+            #[cfg(feature = "wgpu")]
+            acquire_ms: surface.acquire_ms,
+            #[cfg(feature = "wgpu")]
+            surface_configure_ms: surface.surface_configure_ms,
+            #[cfg(feature = "wgpu")]
+            pipeline_create_ms: surface.pipeline_create_ms,
+            #[cfg(feature = "wgpu")]
+            present_mode: surface.present_mode,
+            budget: budget.map(|b| crate::frame_recorder::Budget {
+                prepare_ms: b.prepare_ms,
+                upload_ms: b.upload_ms,
+                encode_ms: b.encode_ms,
+                submit_ms: b.submit_ms,
+                upload_bytes: b.upload_bytes,
+                draw_calls: b.draw_calls,
+                passes: b.passes,
+                layer_bytes: b.layer_bytes,
+            }),
+        });
+    }
+}
 pub(crate) fn begin() -> Option<Frame> {
     ACTIVE.with_borrow_mut(|active| {
         let producer = active.as_mut()?;

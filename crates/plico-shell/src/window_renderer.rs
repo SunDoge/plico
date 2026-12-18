@@ -269,11 +269,8 @@ impl WindowRenderer {
     }
 
     #[cfg(feature = "recording")]
-    pub(crate) fn copy_retained_frame(
-        &self,
-        reuse: Option<plico_wgpu::RetainedFrameReadback>,
-    ) -> Option<plico_wgpu::RetainedFrameReadback> {
-        self.surface.copy_retained_frame(reuse)
+    pub(crate) fn recording_surface(&self) -> &plico_wgpu::WgpuWindow {
+        &self.surface
     }
 
     #[cfg(feature = "wgpu")]

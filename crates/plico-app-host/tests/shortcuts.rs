@@ -86,6 +86,19 @@ impl TreeServiceApp for ServiceDemo {
 
     fn show(&mut self, _: &mut Ui<'_>, _: &mut plico_dev::services::Services<u32, u32>) {}
 
+    fn pointer_constraint(&self) -> plico::PointerConstraint {
+        plico::PointerConstraint::Locked
+    }
+
+    fn on_relative_motion(
+        &mut self,
+        motion: plico::RelativeMotion,
+        services: &mut plico_dev::services::Services<u32, u32>,
+    ) -> bool {
+        services.send(motion.unaccelerated.0 as u32);
+        motion.unaccelerated.0 > 0.
+    }
+
     fn on_key_event(
         &mut self,
         event: &KeyEvent,
@@ -134,6 +147,28 @@ fn static_services_and_full_testing_commands_use_the_same_hook() {
     )
     .unwrap();
     assert_eq!(driver.view().services.commands, [42]);
+}
+
+#[test]
+fn locked_motion_forwards_only_handled_service_commands() {
+    use plico_renderer::FrameSource;
+    let mut driver = TreeTester::new(TreeServiceView::new(ServiceDemo, Host::default()));
+    assert_eq!(
+        driver.source.pointer_constraint(),
+        plico::PointerConstraint::Locked
+    );
+    for dx in [0., 4.] {
+        let event = UiEvent::RelativeMotion(plico::RelativeMotion {
+            delta: (dx * 2., 0.),
+            unaccelerated: (dx, 0.),
+            timestamp_us: 123,
+        });
+        assert_eq!(
+            driver.source.dispatch(&mut driver.text, event).handled,
+            dx > 0.
+        );
+    }
+    assert_eq!(driver.view().services.commands, [4]);
 }
 
 struct ConstructedApp {

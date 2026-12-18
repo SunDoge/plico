@@ -12,6 +12,7 @@ use floem_editor_core::{buffer::rope_text::RopeText, editor::EditType};
 use kurbo::{Affine, Rect};
 use parley::{Affinity, Cursor, Layout, Selection};
 use peniko::{Color, Fill};
+use plico_renderer::preedit::{PreeditSpan, PreeditStyle};
 use plico_renderer::{
     ImeEvent, KeyPhase, PaintContext, Point, PointerButton, PointerPhase, TextContext, UiEvent,
     WakeCallback, Widget, WidgetChanges, WidgetEventResult, WidgetGeometry,
@@ -48,6 +49,7 @@ pub struct CodeEditor {
     highlighted_revision: Option<u64>,
     cache: Option<(u64, usize, String, usize, usize)>,
     preedit: String,
+    preedit_spans: Vec<PreeditSpan>,
     preedit_cursor: usize,
     preedit_anchor: usize,
     focused: bool,
@@ -93,6 +95,7 @@ impl CodeEditor {
             highlighted_revision: None,
             cache: None,
             preedit: String::new(),
+            preedit_spans: Vec::new(),
             preedit_cursor: 0,
             preedit_anchor: 0,
             focused: false,
@@ -704,20 +707,27 @@ impl CodeEditor {
                     None,
                     &bounds,
                 );
-                cx.draw_text_layout(&line.layout, [x, y]);
-                let start =
-                    Cursor::from_byte_index(&line.layout, preedit.start, Affinity::Downstream);
-                let end = Cursor::from_byte_index(&line.layout, preedit.end, Affinity::Downstream);
-                for (rect, _) in Selection::new(start, end).geometry(&line.layout) {
-                    let underline = Rect::new(rect.x0, rect.y1 - 2., rect.x1, rect.y1 - 1.);
-                    cx.scene_mut().fill(
-                        Fill::NonZero,
-                        Affine::translate((x, y)),
-                        accent,
-                        None,
-                        &underline,
-                    );
+                let mut decorate = |range: std::ops::Range<usize>, style: PreeditStyle| {
+                    let start =
+                        Cursor::from_byte_index(&line.layout, range.start, Affinity::Downstream);
+                    let end =
+                        Cursor::from_byte_index(&line.layout, range.end, Affinity::Downstream);
+                    for (bounds, _) in Selection::new(start, end).geometry(&line.layout) {
+                        let rect = Rect::new(bounds.x0, bounds.y0, bounds.x1, bounds.y1 - 1.);
+                        style.paint(cx.scene_mut(), rect, Affine::translate((x, y)), accent);
+                    }
+                };
+                if self.preedit_spans.is_empty() {
+                    decorate(preedit.clone(), PreeditStyle::Default);
+                } else {
+                    for span in &self.preedit_spans {
+                        decorate(
+                            preedit.start + span.range.start..preedit.start + span.range.end,
+                            span.style,
+                        );
+                    }
                 }
+                cx.draw_text_layout(&line.layout, [x, y]);
             } else if selected {
                 let a = Cursor::from_byte_index(
                     &line.layout,
@@ -1145,27 +1155,40 @@ impl Widget for CodeEditor {
                 self.changed();
                 WidgetEventResult::VALUE_CHANGED
             }
-            UiEvent::Ime(ImeEvent::Preedit { text, cursor }) => {
+            UiEvent::Ime(
+                ImeEvent::Preedit { text, cursor } | ImeEvent::StyledPreedit { text, cursor, .. },
+            ) => {
                 if text.contains(['\r', '\n']) {
                     return WidgetEventResult::IGNORED;
                 }
                 self.preedit = text.clone();
+                self.preedit_spans.clear();
+                if let UiEvent::Ime(ImeEvent::StyledPreedit { spans, .. }) = event {
+                    self.preedit_spans
+                        .extend(spans.iter().filter(|span| span.valid_for(text)).cloned());
+                }
                 let (anchor, head) = cursor.unwrap_or((text.len(), text.len()));
                 self.preedit_anchor = text.floor_char_boundary(anchor.min(text.len()));
                 self.preedit_cursor = text.floor_char_boundary(head.min(text.len()));
                 self.reveal = true;
                 WidgetEventResult::HANDLED
             }
-            UiEvent::Ime(ImeEvent::Commit(text)) => {
+            UiEvent::Ime(ImeEvent::Commit(text) | ImeEvent::CommitWithSelection { text, .. }) => {
                 self.preedit.clear();
                 self.preedit_cursor = 0;
-                let mut d = self.state.0.lock().unwrap();
-                d.buffer.reset_edit_type();
-                d.insert(text, EditType::InsertChars);
-                d.buffer.reset_edit_type();
-                drop(d);
+                let selection = match event {
+                    UiEvent::Ime(ImeEvent::CommitWithSelection { selection, .. }) => {
+                        Some(*selection)
+                    }
+                    _ => None,
+                };
+                let changed = self.state.0.lock().unwrap().commit_ime(text, selection);
                 self.changed();
-                WidgetEventResult::VALUE_CHANGED
+                if changed {
+                    WidgetEventResult::VALUE_CHANGED.with_selection_changed()
+                } else {
+                    WidgetEventResult::HANDLED.with_selection_changed()
+                }
             }
             UiEvent::Ime(ImeEvent::DeleteSurrounding {
                 before_bytes,
@@ -1185,6 +1208,21 @@ impl Widget for CodeEditor {
                 d.select(start, end);
                 d.insert("", EditType::Other);
                 drop(d);
+                self.changed();
+                WidgetEventResult::VALUE_CHANGED
+            }
+            UiEvent::Ime(ImeEvent::DeleteRange { offset, length }) => {
+                if !self
+                    .state
+                    .0
+                    .lock()
+                    .unwrap()
+                    .delete_ime_range(*offset, *length)
+                {
+                    return WidgetEventResult::IGNORED;
+                }
+                self.preedit.clear();
+                self.preedit_cursor = 0;
                 self.changed();
                 WidgetEventResult::VALUE_CHANGED
             }

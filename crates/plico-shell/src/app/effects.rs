@@ -21,6 +21,9 @@ impl App {
                 result: future.await,
             }
         }));
+        if let Some(wake) = &self.wake_callback {
+            wake();
+        }
     }
 
     pub(super) fn drain_effects(&mut self) -> bool {
@@ -29,6 +32,10 @@ impl App {
             handled = true;
             let id = request.id;
             let op = request.payload.op();
+            #[cfg(all(target_os = "linux", feature = "wgpu"))]
+            if self.defer_clipboard_read(&request) {
+                continue;
+            }
             let result = match request.payload {
                 EffectPayload::Haptic { .. } => EffectResult::Unit,
                 EffectPayload::ClipboardClearIfOwned => self.clear_owned_clipboard(),
@@ -67,7 +74,21 @@ impl App {
                 }
                 EffectPayload::WindowControl { window_id, command } => {
                     match window_id {
+                        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+                        id if self.native_linux.is_some()
+                            && id.unwrap_or(self.window_key) == self.window_key
+                            && command == WindowCommand::StartDragging =>
+                        {
+                            self.arm_window_drag();
+                        }
                         Some(window_id) => self.pending_window_commands.push((window_id, command)),
+                        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+                        None if self.native_linux.is_some()
+                            || self.lifecycle.presence() == WindowPresence::SurfaceReleased =>
+                        {
+                            self.pending_window_commands
+                                .push((self.window_key, command))
+                        }
                         None if command == WindowCommand::Show => {
                             self.pending_window_commands
                                 .push((self.window_key, command));
@@ -92,6 +113,29 @@ impl App {
                 EffectPayload::AppDirsResolve(directories) => {
                     EffectResult::AppDirectories(directories)
                 }
+                #[cfg(all(target_os = "linux", feature = "wgpu"))]
+                payload @ (EffectPayload::DialogOpen(_)
+                | EffectPayload::DialogSave(_)
+                | EffectPayload::DialogPickDirectory(_))
+                    if let Some((parent, dialogs)) = self
+                        .native_linux
+                        .as_ref()
+                        .and_then(|s| Some((s.dialog_parent.clone()?, s.dialogs.clone()))) =>
+                {
+                    use crate::system::wayland_dialog::FileDialog;
+                    let dialog = match payload {
+                        EffectPayload::DialogOpen(request) => FileDialog::Open(request),
+                        EffectPayload::DialogSave(request) => FileDialog::Save(request),
+                        EffectPayload::DialogPickDirectory(request) => {
+                            FileDialog::Directory(request)
+                        }
+                        _ => unreachable!(),
+                    };
+                    self.push_modal_effect(id, op, move |_| {
+                        dialog.run(parent, move |request| dialogs.show_file(request))
+                    });
+                    continue;
+                }
                 EffectPayload::DialogOpen(request) => {
                     self.push_modal_effect(id, op, move |parent| {
                         let future = crate::system::open_dialog(parent, request);
@@ -110,6 +154,18 @@ impl App {
                     self.push_modal_effect(id, op, move |parent| {
                         let future = crate::system::pick_directory(parent, request);
                         async move { EffectResult::DialogPaths(future.await) }
+                    });
+                    continue;
+                }
+                #[cfg(all(target_os = "linux", feature = "wgpu"))]
+                EffectPayload::DialogMessage(request)
+                    if let Some((parent, dialogs)) = self
+                        .native_linux
+                        .as_ref()
+                        .and_then(|s| Some((s.dialog_parent.clone()?, s.dialogs.clone()))) =>
+                {
+                    self.push_modal_effect(id, op, move |_| {
+                        super::wayland_message::show(parent, request, dialogs)
                     });
                     continue;
                 }

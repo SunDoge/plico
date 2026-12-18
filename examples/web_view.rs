@@ -54,10 +54,36 @@ mod app {
                     <style>
                         body {font: 17px system-ui; padding: 24px; color-scheme: light dark;}
                         input, button {font: inherit;}
+                        .zoom-indicator::before {content: "Normal width";}
+                        @media (max-width: 500px) {.zoom-indicator::before {content: "Page zoomed";}}
+                        .zoom-indicator {position: fixed; bottom: 8px; right: 24px; background: Canvas; pointer-events: none;}
                         .scroll {overflow: auto; height: 86px; border: 1px solid gray; padding: 8px;}
                         .scroll p {width: max-content;}
                     </style>
                     <h1>Browser inside Plico</h1>
+                    <output class="zoom-indicator"></output>
+                    <output id="touch-status" style="position: absolute; top: 98px; right: 32px; width: 155px; height: 50px; touch-action: none">Touch test</output>
+                    <script>
+                      {
+                        const status = document.getElementById('touch-status');
+                        const contacts = new Set();
+                        let movedOutside = false;
+                        for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+                          status.addEventListener(type, event => {
+                            event.preventDefault();
+                            for (const touch of event.changedTouches) {
+                              if (type === 'touchstart') contacts.add(touch.identifier);
+                              if (type === 'touchmove' && touch.clientX > innerWidth) movedOutside = true;
+                              if (type === 'touchend' || type === 'touchcancel') contacts.delete(touch.identifier);
+                            }
+                            status.textContent = contacts.size === 2 ? 'Two contacts'
+                                : contacts.size === 1 ? (movedOutside ? 'Outside move' : 'One contact')
+                                : type === 'touchcancel' ? 'Contact cancelled' : 'No contacts';
+                            if (contacts.size === 0) movedOutside = false;
+                          }, {passive: false});
+                        }
+                      }
+                    </script>
                     <label>Page state <input placeholder="Edit this text"></label>
                     <p><button type="button" onclick="this.textContent = Number(this.textContent) + 1">0</button>
                     clicks in the page</p>
@@ -65,7 +91,10 @@ mod app {
                         <p>Scroll down for more content. The long line here also lets you try horizontal scrolling.</p>
                         <p>This is the second row.</p><p>This is the last row.</p>
                     </div>
-                    <p><label>Notes <input placeholder="Optional notes"></label></p>"#;
+                    <p><label>Notes <input placeholder="Optional notes"></label></p>
+                    <p><button type="button" onclick="this.textContent = prompt('Name this page', 'Draft') ?? 'Name unchanged'">Rename page</button>
+                    <label>Attach text <input type="file" accept="text/plain" onchange="this.files[0]?.text().then(text => document.getElementById('file-contents').textContent = text)"></label>
+                    <output id="file-contents" style="display: block"></output></p>"#;
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 page.load_html(html, None)?;
                 #[cfg(target_os = "windows")]
@@ -165,5 +194,5 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
     all(target_os = "linux", feature = "linux-webview")
 )))]
 fn main() {
-    eprintln!("On Linux, build with --features linux-webview and run under X11.");
+    eprintln!("On Linux, build with --features linux-webview and run under Wayland or X11.");
 }

@@ -3,7 +3,8 @@ use std::time::Duration;
 use plico::Motion;
 use plico_renderer::{
     FrameSource, GesturePhase, ImeEvent, Modifiers, Point, PointerButton, PointerEvent,
-    PointerPhase, PointerProperties, SemanticRole, UiEvent, WheelDeltaMode, WheelEvent,
+    PointerPhase, PointerProperties, SemanticRole, TabletPadControl, TabletPadEvent, UiEvent,
+    WheelDeltaMode, WheelEvent,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -16,9 +17,15 @@ struct Demo {
     background: usize,
     name: String,
     shows: usize,
+    pad_events: Vec<TabletPadControl>,
 }
 
 impl TreeView for Demo {
+    fn on_tablet_pad(&mut self, event: TabletPadEvent) -> bool {
+        self.pad_events.push(event.control);
+        true
+    }
+
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.shows += 1;
         scroll().width(150.).height(88.).padding(8.).show(ui, |ui| {
@@ -58,6 +65,57 @@ impl TreeView for Demo {
             }
         });
     }
+}
+
+#[test]
+fn modal_blocks_tablet_pad_actions_but_cancels_held_controls() {
+    use TabletPadControl::*;
+    let mut tester = TreeTester::new(Demo::default());
+    let send = |tester: &mut TreeTester<Demo>, control| {
+        tester.source.dispatch(
+            &mut tester.text,
+            UiEvent::TabletPad(TabletPadEvent { device: 0, control }),
+        );
+    };
+    let button = |pressed| Button { index: 0, pressed };
+    let ring = |phase, degrees| Ring {
+        index: 0,
+        phase,
+        degrees,
+    };
+    send(&mut tester, button(true));
+    send(&mut tester, ring(GesturePhase::Started, Some(15.)));
+    tester.frame();
+    tester.click("Open");
+    tester.frame();
+    send(
+        &mut tester,
+        Button {
+            index: 1,
+            pressed: true,
+        },
+    );
+    send(&mut tester, ring(GesturePhase::Changed, Some(20.)));
+    send(
+        &mut tester,
+        Dial {
+            index: 0,
+            detents: 1.,
+        },
+    );
+    send(&mut tester, button(false));
+    send(&mut tester, ring(GesturePhase::Ended, None));
+    send(&mut tester, Focus(false));
+    assert_eq!(
+        tester.view().pad_events,
+        [
+            button(true),
+            ring(GesturePhase::Started, Some(15.)),
+            ButtonCancelled { index: 0 },
+            ring(GesturePhase::Cancelled, None),
+            Focus(false),
+        ],
+    );
 }
 
 fn fixture() -> TreeTester<Demo> {

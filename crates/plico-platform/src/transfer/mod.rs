@@ -1,5 +1,7 @@
 //! Ordered items and their alternative encodings, shared across clipboard and drag sessions.
 //! Adapted from MyGO transfer/data.go at 2b2ff53df70eea8fe5edf74e05b941e6e44cb4dc (MIT).
+#[doc(hidden)]
+pub mod mime;
 mod paths;
 mod representation;
 #[cfg(test)]

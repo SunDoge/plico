@@ -1680,6 +1680,32 @@ fn accessible_inline_objects_preserve_text_positions_and_share_link_activation()
 }
 
 #[test]
+fn rich_ime_range_deletion_keeps_the_selection_across_paragraphs() {
+    let document = Document::new(Text::new("左\nab😀右"));
+    document.set_selection(4, 3);
+    let mut editor = harness(document.clone(), [320., 100.]);
+    editor.event(&UiEvent::Ime(ImeEvent::DeleteRange {
+        offset: 1,
+        length: 4,
+    }));
+    assert_eq!(document.text().to_string(), "左\nab右");
+    assert_eq!(document.selection(), [4, 3]);
+    assert!(document.undo());
+    assert_eq!(document.text().to_string(), "左\nab😀右");
+    assert_eq!(document.selection(), [4, 3]);
+
+    editor.event(&UiEvent::Ime(ImeEvent::CommitWithSelection {
+        text: "漢".into(),
+        selection: plico::ImeCommitSelection {
+            anchor: 4,
+            caret: -1,
+        },
+    }));
+    assert_eq!(document.text().to_string(), "左\na漢😀右");
+    assert_eq!(document.selection(), [5, 2]);
+}
+
+#[test]
 fn rich_ime_queries_use_absolute_offsets_across_paragraphs_and_bounded_context() {
     let prefix = "左😀\n".repeat(1800);
     let text = Text::new(format!("{prefix}选中右"));

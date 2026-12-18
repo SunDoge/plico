@@ -129,7 +129,35 @@ fn snapshot(
 impl Popup {
     pub(super) fn accessibility_actions(&mut self) -> Option<String> {
         self.shell.accessibility.prepare_frame();
-        for action in self.shell.accessibility.take_actions() {
+        self.model
+            .apply_actions(self.shell.accessibility.take_actions())
+    }
+    pub(super) fn publish_accessibility(&mut self) {
+        if !self.shell.accessibility.prepare_frame() {
+            self.semantic_snapshot = None;
+            return;
+        }
+        let window = self.shell.window().clone();
+        let size = window
+            .surface_size()
+            .to_logical::<f32>(window.scale_factor());
+        let snapshot = self.model.snapshot([size.width, size.height]);
+        if self.semantic_snapshot.as_deref() != Some(&snapshot) {
+            self.semantic_snapshot = Some(Arc::new(snapshot));
+            self.shell
+                .accessibility
+                .set_snapshot(self.semantic_snapshot.clone());
+        }
+        self.shell.accessibility.publish_root(window.as_ref());
+    }
+}
+
+impl Menu {
+    pub(super) fn apply_actions(
+        &mut self,
+        actions: impl IntoIterator<Item = SemanticAction>,
+    ) -> Option<String> {
+        for action in actions {
             let (target, click) = match action {
                 SemanticAction::Click { target } => (target, true),
                 SemanticAction::Focus { target } | SemanticAction::ScrollIntoView { target } => {
@@ -155,11 +183,7 @@ impl Popup {
         None
     }
 
-    pub(super) fn publish_accessibility(&mut self) {
-        if !self.shell.accessibility.prepare_frame() {
-            self.semantic_snapshot = None;
-            return;
-        }
+    pub(super) fn snapshot(&self, size: [f32; 2]) -> SemanticSnapshot {
         let label = self.parent_cursors.last().and_then(|(_, row)| {
             let index = row.checked_sub(usize::from(self.levels.len() > 2))?;
             match self.levels.iter().rev().nth(1)?.get(index)? {
@@ -167,11 +191,7 @@ impl Popup {
                 _ => None,
             }
         });
-        let window = self.shell.window().clone();
-        let size = window
-            .surface_size()
-            .to_logical::<f32>(window.scale_factor());
-        let snapshot = snapshot(
+        snapshot(
             self.levels.last().unwrap(),
             self.back() != 0,
             label.unwrap_or_else(|| "Menu".into()),
@@ -179,17 +199,10 @@ impl Popup {
             self.selected,
             Viewport {
                 first: self.first,
-                visible: self.visible,
-                size: [size.width, size.height],
+                visible: self.visible_rows().len(),
+                size,
             },
-        );
-        if self.semantic_snapshot.as_deref() != Some(&snapshot) {
-            self.semantic_snapshot = Some(Arc::new(snapshot));
-            self.shell
-                .accessibility
-                .set_snapshot(self.semantic_snapshot.clone());
-        }
-        self.shell.accessibility.publish_root(window.as_ref());
+        )
     }
 }
 

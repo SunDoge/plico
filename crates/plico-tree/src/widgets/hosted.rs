@@ -415,6 +415,7 @@ pub struct Hosted<W: RendererWidget + 'static> {
     style: BoxStyle,
     revision: u64,
     request_focus: bool,
+    freeze_size: bool,
     rebuild_on_focus: bool,
     observe_layout: Option<LayoutObserver>,
 }
@@ -443,6 +444,14 @@ impl<W: RendererWidget + 'static> Hosted<W> {
     /// Re-declare surrounding UI when the hosted control gains or loses focus.
     pub fn rebuild_on_focus(mut self, enabled: bool) -> Self {
         self.rebuild_on_focus = enabled;
+        self
+    }
+
+    /// Keep the last laid-out dimensions during a parent transition. Use
+    /// a clipping parent to reveal the surface without reflowing its content.
+    /// Explicit min/max constraints still apply.
+    pub fn freeze_size(mut self, freeze: bool) -> Self {
+        self.freeze_size = freeze;
         self
     }
 
@@ -556,7 +565,18 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
             widget.services_installed = false;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        dirty |= widget.style.update(self.style);
+        let mut style = self.style;
+        if self.freeze_size
+            && let Some([width, height]) = widget.geometry.map(|g| g.content_size)
+            && width > 0.
+            && height > 0.
+        {
+            style.width = width.into();
+            style.height = height.into();
+            style.grow = 0.;
+            style.shrink = 0.;
+        }
+        dirty |= widget.style.update(style);
         if widget.aria_label != self.aria_label {
             widget.aria_label = self.aria_label;
             dirty |= DirtyFlags::ACCESS;
@@ -586,6 +606,7 @@ pub fn hosted<W: RendererWidget + 'static>(widget: &Rc<RefCell<W>>) -> Hosted<W>
         style: BoxStyle::default(),
         revision: 0,
         request_focus: false,
+        freeze_size: false,
         rebuild_on_focus: false,
         observe_layout: None,
     }

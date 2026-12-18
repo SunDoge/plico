@@ -4,6 +4,7 @@ mod ime;
 mod visual;
 mod word;
 use history::History;
+pub use ime::ImeCommitSelection;
 #[cfg(not(target_has_atomic = "64"))]
 use portable_atomic::AtomicU64;
 #[cfg(target_has_atomic = "64")]
@@ -403,6 +404,29 @@ impl TextBuffer {
     /// Apply native input at the host clock's timestamp for typing history.
     pub fn edit_at(&self, edit: InputEdit, now: Duration) {
         self.edit_with_time(edit, Some(now), 0);
+    }
+
+    /// Delete an exact byte range supplied by the input method, preserving
+    /// both ends of the selection after accounting for the removed text.
+    pub fn delete_ime_range(&self, offset: isize, length: usize) {
+        let mut state = self.0.lock().unwrap();
+        if state.secret || length == 0 {
+            return;
+        }
+        let Some(start) = state.head.checked_add_signed(offset) else {
+            return;
+        };
+        let Some(end) = start.checked_add(length) else {
+            return;
+        };
+        if state.value.get(start..end).is_none() {
+            return;
+        }
+        state.delete_ime_range(start..end);
+        state.preedit.zeroize();
+        state.pointer_commit = None;
+        state.revision = next_revision();
+        state.layout_revision = state.revision;
     }
 
     /// Apply an insertion as authored by the active control. The limit is

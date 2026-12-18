@@ -2287,11 +2287,10 @@ impl Renderer {
                             && !analytic_clip::clip_bounds(shape, *transform, index)
                                 .is_some_and(|bounds| parent_analytic.opaque_over(bounds))
                         {
-                            let analytic = hard
-                                .and_then(|hard| parent_analytic.crop(hard))
-                                .ok_or_else(|| {
-                                    unsupported(index, "unreduced analytical clip scope")
-                                })?;
+                            let analytic =
+                                parent_analytic.child(shape, *transform, index).ok_or_else(
+                                    || unsupported(index, "unreduced analytical clip scope"),
+                                )?;
                             clips.push(analytic.bounds);
                             analytic_clips.push((analytic.radii != [0.; 4]).then_some(analytic));
                             masks.push(previous);
@@ -2305,6 +2304,9 @@ impl Renderer {
                                     analytic_clip::clip_bounds(shape, *transform, index)
                                         .is_some_and(|bounds| {
                                             outer.opaque_over(bounds.inflate(1., 1.))
+                                                || outer
+                                                    .nested_contour(shape, *transform, index, 2.)
+                                                    .is_some()
                                         })
                                 }))
                             && let Some(analytic) = analytic_clip::reduce_clip(
@@ -3044,7 +3046,7 @@ pub(crate) struct SceneFramePlan {
 impl SceneFramePlan {
     const VIEWPORT_REDRAW_CUTOFF: f64 = 0.8;
 
-    #[cfg(all(target_os = "linux", feature = "window"))]
+    #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
     pub(crate) fn supports_preserved_target(&self) -> bool {
         self.prepared.reusable_raster()
     }

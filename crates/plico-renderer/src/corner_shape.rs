@@ -298,6 +298,53 @@ pub(crate) fn corner_border(
     cached_path(key, build)
 }
 
+/// Emit surface-local, non-overlapping rectangles inside the continuous window contour.
+/// Once the edge reaches the left margin the rest is a single rectangle.
+pub fn frame_region(
+    [w, h]: [i32; 2],
+    inset: i32,
+    radius: u32,
+    mut add: impl FnMut(i32, i32, i32, i32),
+) {
+    use kurbo::{Rect, Shape};
+
+    let inset = inset.max(0);
+    if inset >= w.min(h).saturating_add(1) / 2 {
+        return;
+    }
+    let width = w - inset * 2;
+    let height = h - inset * 2;
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    if radius == 0 {
+        add(inset, inset, width, height);
+        return;
+    }
+    let radius = (radius as f32).min(width.min(height) as f32 * 0.5);
+    let shape = corner_shape(
+        Rect::new(0., 0., width.into(), height.into()),
+        CornerRadii::uniform(radius),
+        1.,
+    );
+    let mut cut = (2. * radius).ceil().min((width / 2) as f32) as i32;
+    for y in 0..=(height / 2) {
+        while cut > 0 && shape.contains((f64::from(cut) - 0.5, f64::from(y) + 0.5).into()) {
+            cut -= 1;
+        }
+        if cut == 0 {
+            if height > 2 * y {
+                add(inset, inset + y, width, height - 2 * y);
+            }
+            break;
+        }
+        if width > 2 * cut {
+            add(inset + cut, inset + y, width - 2 * cut, 1);
+            add(inset + cut, h - inset - y - 1, width - 2 * cut, 1);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
