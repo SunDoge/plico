@@ -270,6 +270,7 @@ impl Renderer {
             pending_gpu_slot: None,
             frame_prefix_commands: Vec::new(),
             baseline: None,
+            fragments: None,
             instance_upload: None,
             atlas_texture,
             #[cfg(all(target_os = "linux", feature = "system-text"))]

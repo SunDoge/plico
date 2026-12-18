@@ -503,6 +503,7 @@ pub struct Renderer {
     /// isolated layers encode directly into the frame encoder.
     frame_prefix_commands: Vec<wgpu::CommandBuffer>,
     pub(crate) baseline: Option<retained::Baseline>,
+    pub(crate) fragments: Option<crate::scene::fragments::Frame>,
     instance_upload: Option<wgpu::util::StagingBelt>,
     atlas_texture: crate::texture::AtlasTexture,
     #[cfg(all(target_os = "linux", feature = "system-text"))]

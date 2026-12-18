@@ -12,6 +12,7 @@ mod damage_selection;
 pub(crate) mod image_history;
 pub use image_history::RetainedImages;
 mod flat_opacity;
+pub(crate) mod fragments;
 pub(crate) mod path_gradient;
 mod prepared_cache;
 mod replay_runs;
@@ -3233,6 +3234,13 @@ impl Renderer {
             && texture.mip_level_count() == 1
             && [texture.width(), texture.height()] == size;
         let previous = self.baseline.take();
+        if damage
+            && !cfg!(feature = "recording")
+            && let Some(rendered) =
+                self.render_fragments(scene, size, background, destination, format)?
+        {
+            return Ok(rendered);
+        }
         let mut patch = None;
         if direct
             && let Some(old) = previous
@@ -3404,9 +3412,13 @@ impl Renderer {
     }
     /// Forget retained presentation after target loss, external replacement or resource changes.
     pub fn invalidate_scene_damage(&mut self) {
+        self.fragments = None;
         self.scene_damage.invalidate();
     }
     pub fn scene_damage_coverage(&self, size: [u32; 2]) -> f64 {
+        if let Some(frame) = &self.fragments {
+            return frame.coverage;
+        }
         self.scene_damage.damage_rects().coverage(size[0], size[1])
     }
 

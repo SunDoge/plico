@@ -575,6 +575,7 @@ impl Renderer {
     /// their old GPU buffers independently until that work is released.
     pub fn trim_geometry_buffers(&mut self) {
         self.baseline = None;
+        self.fragments = None;
         self.instance_upload = None;
         self.pass_scratch = PassScratch::default();
         self.layer_pass_scratch = Vec::new();

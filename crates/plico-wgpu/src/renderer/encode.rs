@@ -462,6 +462,7 @@ impl Renderer {
         };
         let prepare_started = Instant::now();
         self.baseline = None;
+        self.fragments = None;
         let patch = drawable.and_then(|target| target.updates);
         let saved = patch.map(|ranges| {
             (
