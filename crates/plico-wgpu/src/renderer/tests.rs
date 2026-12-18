@@ -2422,3 +2422,34 @@ fn direct_viewport_restores_static_strips_and_clears_old_content() {
         assert!(renderer.read_retained_rgba().unwrap().unwrap().1 == retained);
     }
 }
+
+#[cfg(not(feature = "recording"))]
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn direct_scene_view_discards_stale_retained_pixels() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let size = [64, 48];
+    let scene = plico_renderer::Scene::new();
+    let old = [1., 0., 0., 1.];
+    let new = [0., 1., 0., 1.];
+    let expected = renderer.render_scene(&scene, size, new, false).unwrap();
+    let surface = renderer.target.take().unwrap();
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    for (damage, color) in [(true, old), (false, new)] {
+        assert!(
+            renderer
+                .render_scene_to_view(&scene, size, color, damage, &surface.view, format)
+                .unwrap()
+        );
+    }
+    assert!(renderer.read_retained_rgba().unwrap().is_none());
+    renderer.target = Some(surface);
+    assert!(renderer.read_retained_rgba().unwrap().unwrap().1 == expected);
+    let surface = renderer.target.take().unwrap();
+    assert!(
+        renderer
+            .render_scene_to_view(&scene, size, new, true, &surface.view, format)
+            .unwrap()
+    );
+    assert!(renderer.read_retained_rgba().unwrap().unwrap().1 == expected);
+}

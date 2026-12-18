@@ -3213,6 +3213,8 @@ impl Renderer {
 
     /// GPU-only scene replay into a window view. Returns false when identical
     /// retained pixels allow skipping both rendering and presentation.
+    /// With damage disabled, a matching RGBA8 view can receive the full frame
+    /// directly. In that case there is no retained target for readback.
     pub fn render_scene_to_view(
         &mut self,
         scene: &Scene,
@@ -3225,6 +3227,27 @@ impl Renderer {
         let plan = self.plan_scene_frame(scene, size, background, damage)?;
         if plan.unchanged() {
             return Ok(false);
+        }
+        // As in window presentation, never sample a fresh drawable for
+        // backdrop reads. Keep the offscreen route for scaling, conversion,
+        // recording and incremental frames that need a retained baseline.
+        if !damage
+            && !cfg!(feature = "recording")
+            && format == wgpu::TextureFormat::Rgba8Unorm
+            && plan.regions.is_none()
+            && plan.prepared.reusable_raster()
+        {
+            let texture = destination.texture();
+            if texture.mip_level_count() == 1 && [texture.width(), texture.height()] == size {
+                let drawable = crate::renderer::Drawable {
+                    view: destination,
+                    preserved: false,
+                };
+                let encoder = self.encode_scene_target(&plan, Some(drawable))?;
+                self.trim_frame_target();
+                self.submit_present_commands(encoder, web_time::Instant::now())?;
+                return Ok(true);
+            }
         }
         self.submit_scene_plan(plan, destination, format)
             .map(|()| true)
