@@ -461,6 +461,15 @@ impl Renderer {
             (0, background)
         };
         let prepare_started = Instant::now();
+        self.baseline = None;
+        let patch = drawable.and_then(|target| target.updates);
+        let saved = patch.map(|ranges| {
+            (
+                ranges,
+                std::mem::take(&mut self.pass_scratch.instances),
+                std::mem::take(&mut self.pass_scratch.scissors),
+            )
+        });
         let mut prepared = if regions.is_some_and(|r| r.is_empty()) {
             let mut instances = std::mem::take(&mut self.pass_scratch.instances);
             instances.clear();
@@ -480,6 +489,17 @@ impl Renderer {
                 regions.is_some(),
             )?
         };
+        if let Some((ranges, mut data, mut scissors)) = saved {
+            let mut start = 0;
+            for range in ranges {
+                let end = start + range.len();
+                data[range.clone()].copy_from_slice(&prepared.instances[start..end]);
+                scissors[range.clone()].copy_from_slice(&prepared.scissors[start..end]);
+                start = end;
+            }
+            prepared.instances = data;
+            prepared.scissors = scissors;
+        }
         if selected.capacity() != 0 {
             self.pass_scratch.recycle_selection(selected);
         }
@@ -608,6 +628,7 @@ impl Renderer {
         // Small root streams on unified memory can be sampled as vertices
         // directly. Isolated layers keep their separate upload lifetimes.
         const CHUNK_BYTES: u64 = 64 * 1024;
+        let mut uploaded = bytes.len();
         let streamed = match wgpu::BufferSize::new(bytes.len() as u64) {
             Some(size)
                 if self.layer_depth == 0
@@ -643,7 +664,20 @@ impl Renderer {
                     self.capacity = upload_count.next_power_of_two();
                     self.instances = Self::instance_buffer(&self.device, self.capacity);
                 }
-                self.queue.write_buffer(&self.instances, 0, bytes);
+                if let Some(ranges) = patch {
+                    uploaded = 0;
+                    for range in ranges {
+                        uploaded += range.len() * std::mem::size_of::<Instance>();
+                        let offset = range.start * std::mem::size_of::<Instance>();
+                        self.queue.write_buffer(
+                            &self.instances,
+                            offset as u64,
+                            bytemuck::cast_slice(&instance_data[range.clone()]),
+                        );
+                    }
+                } else {
+                    self.queue.write_buffer(&self.instances, 0, bytes);
+                }
                 None
             }
             None => None,
@@ -662,8 +696,7 @@ impl Renderer {
             ],
         );
         self.frame_budget.upload_ms += upload_started.elapsed().as_secs_f64() * 1e3;
-        self.frame_budget.upload_bytes +=
-            (upload_count * std::mem::size_of::<Instance>()) as u64 + frame_upload_bytes;
+        self.frame_budget.upload_bytes += uploaded as u64 + frame_upload_bytes;
         let view = if let Some(Drawable { view, .. }) = drawable {
             debug_assert!(self.layer_depth == 0);
             if restore.is_some() {

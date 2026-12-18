@@ -174,6 +174,7 @@ impl RetainedImages {
             &repaired,
             Some(Drawable {
                 view,
+                updates: None,
                 preserved: true,
             }),
         )?;

@@ -3224,30 +3224,46 @@ impl Renderer {
         destination: &wgpu::TextureView,
         format: wgpu::TextureFormat,
     ) -> Result<bool> {
-        let plan = self.plan_scene_frame(scene, size, background, damage)?;
+        // Keep the offscreen route for scaling, format conversion, recording
+        // and damage tracking. A direct frame never reads the drawable.
+        let texture = destination.texture();
+        let direct = !damage
+            && !cfg!(feature = "recording")
+            && format == wgpu::TextureFormat::Rgba8Unorm
+            && texture.mip_level_count() == 1
+            && [texture.width(), texture.height()] == size;
+        let previous = self.baseline.take();
+        let mut patch = None;
+        if direct
+            && let Some(old) = previous
+            && let Some(delta) = old.changed(scene, size)
+        {
+            let partial = self.plan_scene_frame(&delta.scene, size, background, false)?;
+            if delta.compatible(&partial.prepared) {
+                patch = Some((partial, delta.ranges));
+            }
+        }
+        let (plan, updates) = match patch {
+            Some((partial, ranges)) => (partial, Some(ranges)),
+            None => (
+                self.plan_scene_frame(scene, size, background, damage)?,
+                None,
+            ),
+        };
         if plan.unchanged() {
             return Ok(false);
         }
-        // As in window presentation, never sample a fresh drawable for
-        // backdrop reads. Keep the offscreen route for scaling, conversion,
-        // recording and incremental frames that need a retained baseline.
-        if !damage
-            && !cfg!(feature = "recording")
-            && format == wgpu::TextureFormat::Rgba8Unorm
-            && plan.regions.is_none()
-            && plan.prepared.reusable_raster()
-        {
-            let texture = destination.texture();
-            if texture.mip_level_count() == 1 && [texture.width(), texture.height()] == size {
-                let drawable = crate::renderer::Drawable {
-                    view: destination,
-                    preserved: false,
-                };
-                let encoder = self.encode_scene_target(&plan, Some(drawable))?;
-                self.trim_frame_target();
-                self.submit_present_commands(encoder, web_time::Instant::now())?;
-                return Ok(true);
-            }
+        if direct && plan.regions.is_none() && plan.prepared.reusable_raster() {
+            let drawable = crate::renderer::Drawable {
+                view: destination,
+                preserved: false,
+                updates: updates.as_deref(),
+            };
+            let encoder = self.encode_scene_target(&plan, Some(drawable))?;
+            self.trim_frame_target();
+            self.submit_present_commands(encoder, web_time::Instant::now())?;
+            self.retain_instances(scene, size, &plan.prepared, updates.is_some());
+            return Ok(true);
         }
         self.submit_scene_plan(plan, destination, format)
             .map(|()| true)

@@ -3,7 +3,7 @@ use super::*;
 
 // Fuse only adjacent source-over draws. Keep both scene commands intact for
 // damage tracking, cached fragments and partial redraws.
-fn merge_border(instance: &mut Instance, fill: &Quad, rim: &Quad) -> bool {
+pub(super) fn merged_border_color(fill: &Quad, rim: &Quad) -> Option<[f32; 4]> {
     if rim.border_width <= 0.
         || fill.rect != rim.rect
         || fill.radii != rim.radii
@@ -15,15 +15,20 @@ fn merge_border(instance: &mut Instance, fill: &Quad, rim: &Quad) -> bool {
         || fill.colors[0] != fill.colors[1]
         || rim.colors[0] != rim.colors[1]
     {
-        return false;
+        return None;
     }
-    instance.border = if rim.shadow_smoothing > 0. {
-        rim.colors[0]
-    } else if rim.colors[0][3] == 0. {
-        rim.border_color
+    if rim.shadow_smoothing > 0. {
+        Some(rim.colors[0])
     } else {
+        (rim.colors[0][3] == 0.).then_some(rim.border_color)
+    }
+}
+
+fn merge_border(instance: &mut Instance, fill: &Quad, rim: &Quad) -> bool {
+    let Some(color) = merged_border_color(fill, rim) else {
         return false;
     };
+    instance.border = color;
     instance.config[1] = rim.border_width;
     // Negative gradient mode denotes a solid border painted over a full fill.
     instance.clip_params[1] = -1.;
@@ -88,12 +93,13 @@ fn quad_visible(quad: &Quad, mask: Option<[f32; 4]>) -> Option<[f32; 4]> {
     clipped(rect(quad.rect, -fringe)?, quad.clip, mask)
 }
 
+pub(super) const MIN_COVER_AREA: f32 = 64. * 64.;
+
 /// The rectangle whose covered pixel samples are certainly opaque. One pixel
 /// of slack excludes the quad's antialiased edge and any fractional clip edge.
 fn opaque_core(quad: &Quad, masked: bool) -> Option<[f32; 4]> {
     // As in Rune, reserve occlusion planning for substantial covers. Test
     // the cheap upper bound before computing the inset and clipped core.
-    const MIN_COVER_AREA: f32 = 64. * 64.;
     if quad.rect[2] * quad.rect[3] < MIN_COVER_AREA
         || masked
         || !matches!(quad.geometry, crate::QuadGeometry::AxisAligned)
@@ -568,6 +574,7 @@ impl Renderer {
     /// Retained pixels and pipelines stay valid. Encoded/submitted commands own
     /// their old GPU buffers independently until that work is released.
     pub fn trim_geometry_buffers(&mut self) {
+        self.baseline = None;
         self.instance_upload = None;
         self.pass_scratch = PassScratch::default();
         self.layer_pass_scratch = Vec::new();

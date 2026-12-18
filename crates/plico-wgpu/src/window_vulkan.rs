@@ -383,6 +383,7 @@ impl WgpuWindow {
                 &repaired,
                 Some(crate::renderer::Drawable {
                     view,
+                    updates: None,
                     preserved: true,
                 }),
             )?

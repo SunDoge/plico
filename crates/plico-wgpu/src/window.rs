@@ -1164,6 +1164,7 @@ impl WgpuWindow {
                     &plan,
                     Some(crate::renderer::Drawable {
                         view: &view,
+                        updates: None,
                         preserved: false,
                     }),
                 )?;

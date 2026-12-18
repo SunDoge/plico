@@ -2410,6 +2410,7 @@ fn direct_viewport_restores_static_strips_and_clears_old_content() {
                 Some(&[dirty]),
                 Some(Drawable {
                     view: &surface.view,
+                    updates: None,
                     preserved: false,
                 }),
             )
