@@ -56,8 +56,7 @@ fn text_input_disables_on_surface_removal_and_rejects_old_edits_after_reopen() {
     let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         advertise_ime(&dh);
-        dh.create_global::<SeatServer, WlSeat, _>(5, ());
-        dh.insert_client(server, Arc::new(())).unwrap();
+        connect_seat_v5(&mut dh, server);
         let mut state = SeatServer {
             keyboard_only: true,
             ..Default::default()

@@ -15,8 +15,7 @@ fn exercise(mouse: bool) {
     let (sent, receive) = mpsc::channel();
     let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
         advertise(&handle);
-        handle.create_global::<SeatServer, WlSeat, _>(5, ());
-        handle.insert_client(server, Arc::new(())).unwrap();
+        connect_seat_v5(&mut handle, server);
         let mut state = SeatServer {
             pointer_only: mouse,
             ..Default::default()

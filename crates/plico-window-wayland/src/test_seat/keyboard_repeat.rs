@@ -17,8 +17,7 @@ fn removing_a_focused_surface_clears_focus_and_stops_key_repeat() {
     let (stop, shutdown) = mpsc::channel::<()>();
     let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
-        dh.create_global::<SeatServer, WlSeat, _>(5, ());
-        dh.insert_client(server, Arc::new(())).unwrap();
+        connect_seat_v5(&mut dh, server);
         let mut state = SeatServer {
             keyboard_only: true,
             ..Default::default()
@@ -39,8 +38,7 @@ fn removing_a_focused_surface_clears_focus_and_stops_key_repeat() {
             }
         });
     });
-    let key = plico_renderer::platform::initial_window_resource_key(0);
-    driver.open(key, WindowOptions::new()).unwrap();
+    let key = open_test_window(&mut driver);
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         driver.dispatch(Some(Duration::from_millis(10))).unwrap();
@@ -284,8 +282,7 @@ fn hot_added_seat_supports_compositor_repeat_and_fractional_wheel_notches() {
         }
     });
 
-    let key = plico_renderer::platform::initial_window_resource_key(0);
-    driver.open(key, WindowOptions::new()).unwrap();
+    let key = open_test_window(&mut driver);
     driver.sync_outputs().unwrap();
     assert!(driver.state.devices.is_empty());
 

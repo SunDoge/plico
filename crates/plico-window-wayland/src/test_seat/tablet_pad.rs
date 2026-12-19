@@ -42,8 +42,7 @@ fn run_pad_focus_test(remove_surface: bool) {
         advertise_compositor(&dh);
         advertise_shell(&dh);
         dh.create_global::<SeatServer, Manager, _>(2, ());
-        dh.create_global::<SeatServer, WlSeat, _>(5, ());
-        let client = dh.insert_client(server, Arc::new(())).unwrap();
+        let client = connect_seat_v5(&mut dh, server);
         let mut state = SeatServer::default();
         let mut sent = false;
         dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {

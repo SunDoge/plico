@@ -141,6 +141,17 @@ fn spawn_compositor<T: Send + 'static>(
     (driver, worker)
 }
 
+fn connect_seat_v5(handle: &mut DisplayHandle, socket: UnixStream) -> Client {
+    handle.create_global::<SeatServer, WlSeat, _>(5, ());
+    handle.insert_client(socket, Arc::new(())).unwrap()
+}
+
+fn open_test_window(driver: &mut WaylandLoop) -> Key {
+    let key = plico_renderer::platform::initial_window_resource_key(0);
+    driver.open(key, WindowOptions::new()).unwrap();
+    key
+}
+
 fn dispatch_until_stopped(
     display: &mut Display<SeatServer>,
     state: &mut SeatServer,
@@ -479,8 +490,7 @@ fn activation_waits_for_mapping_and_releases_each_request() {
     let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         advertise_activation(&dh);
-        dh.create_global::<SeatServer, WlSeat, _>(5, ());
-        dh.insert_client(server, Arc::new(())).unwrap();
+        connect_seat_v5(&mut dh, server);
         let mut state = SeatServer {
             activation_events: Some(events),
             ..Default::default()
@@ -720,8 +730,7 @@ fn mouse_release_can_open_a_popup_until_pointer_focus_leaves() {
     let (leave, commands) = mpsc::channel::<()>();
     let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
-        dh.create_global::<SeatServer, WlSeat, _>(5, ());
-        dh.insert_client(server, Arc::new(())).unwrap();
+        connect_seat_v5(&mut dh, server);
         let mut state = SeatServer {
             pointer_only: true,
             ..Default::default()
@@ -750,8 +759,7 @@ fn mouse_release_can_open_a_popup_until_pointer_focus_leaves() {
             thread::sleep(Duration::from_millis(1));
         }
     });
-    let key = plico_renderer::platform::initial_window_resource_key(0);
-    driver.open(key, WindowOptions::new()).unwrap();
+    let key = open_test_window(&mut driver);
     let mut wait_for = |phase| {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
@@ -778,8 +786,7 @@ fn check_hold_cancellation(remove_surface: bool) {
     let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         advertise_gestures(&dh);
-        dh.create_global::<SeatServer, WlSeat, _>(5, ());
-        dh.insert_client(server, Arc::new(())).unwrap();
+        connect_seat_v5(&mut dh, server);
         let mut state = SeatServer {
             pointer_only: true,
             ..Default::default()
@@ -828,8 +835,7 @@ fn check_hold_cancellation(remove_surface: bool) {
             }
         });
     });
-    let key = plico_renderer::platform::initial_window_resource_key(0);
-    driver.open(key, WindowOptions::new()).unwrap();
+    let key = open_test_window(&mut driver);
     let until = Instant::now() + Duration::from_secs(2);
     let mut holds = Vec::new();
     let mut mouse = Vec::new();
@@ -993,8 +999,7 @@ fn monitor_mode_tracks_surface_membership_mode_changes_and_hot_unplug() {
             display.flush_clients().unwrap();
         }
     });
-    let key = plico_renderer::platform::initial_window_resource_key(0);
-    driver.open(key, WindowOptions::new()).unwrap();
+    let key = open_test_window(&mut driver);
     for expected in [
         (Some([1920, 1080]), Some(120_000), 2.),
         (Some([1440, 2560]), Some(60_000), 2.),
@@ -1131,8 +1136,7 @@ fn mouse_cursor_follows_scale(legacy: bool) {
             advertise(&dh);
             None
         };
-        dh.create_global::<SeatServer, WlSeat, _>(5, ());
-        dh.insert_client(server, Arc::new(())).unwrap();
+        connect_seat_v5(&mut dh, server);
         let mut state = SeatServer {
             pointer_only: true,
             check_mouse_cursor: true,
@@ -1161,8 +1165,7 @@ fn mouse_cursor_follows_scale(legacy: bool) {
             display.flush_clients().unwrap();
         }
     });
-    let key = plico_renderer::platform::initial_window_resource_key(0);
-    driver.open(key, WindowOptions::new()).unwrap();
+    let key = open_test_window(&mut driver);
     let until = Instant::now() + Duration::from_secs(2);
     while Instant::now() < until {
         let dispatch = driver.dispatch(Some(Duration::from_millis(50)));
@@ -1271,8 +1274,7 @@ fn pen_removal_and_touch_cancel(cursor_shape: bool, builtin_cursor: bool) {
         if cursor_shape {
             advertise_cursor_shape(&dh);
         }
-        dh.create_global::<SeatServer, WlSeat, _>(5, ());
-        let client = dh.insert_client(server, Arc::new(())).unwrap();
+        let client = connect_seat_v5(&mut dh, server);
         let mut server = SeatServer {
             builtin_cursor,
             ..Default::default()
@@ -1291,8 +1293,7 @@ fn pen_removal_and_touch_cancel(cursor_shape: bool, builtin_cursor: bool) {
             }
         });
     });
-    let key = plico_renderer::platform::initial_window_resource_key(0);
-    driver.open(key, WindowOptions::new()).unwrap();
+    let key = open_test_window(&mut driver);
     let until = Instant::now() + Duration::from_secs(2);
     let mut events = vec![];
     let mut presses = vec![];
@@ -1485,8 +1486,7 @@ fn touch_and_pen_resize_without_dispatching_content_clicks() {
     let (stop, shutdown) = mpsc::channel::<()>();
     let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
-        dh.create_global::<SeatServer, WlSeat, _>(5, ());
-        let client = dh.insert_client(server, Arc::new(())).unwrap();
+        let client = connect_seat_v5(&mut dh, server);
         let mut state = SeatServer::default();
         while let Err(mpsc::RecvTimeoutError::Timeout) =
             shutdown.recv_timeout(Duration::from_millis(1))
@@ -1562,8 +1562,7 @@ fn concurrent_touch(remove: bool) {
     let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         let mut first = Some(dh.create_global::<SeatServer, WlSeat, _>(5, ()));
-        dh.create_global::<SeatServer, WlSeat, _>(5, ());
-        let _client = dh.insert_client(server, Arc::new(())).unwrap();
+        let _client = connect_seat_v5(&mut dh, server);
         let mut state = SeatServer::default();
         dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
             if let Some(surface) = &state.surface
@@ -1587,8 +1586,7 @@ fn concurrent_touch(remove: bool) {
             }
         });
     });
-    let key = plico_renderer::platform::initial_window_resource_key(0);
-    driver.open(key, WindowOptions::new()).unwrap();
+    let key = open_test_window(&mut driver);
     let until = Instant::now() + Duration::from_secs(2);
     let mut contacts = vec![];
     while contacts.len() < 4 && Instant::now() < until {

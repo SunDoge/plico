@@ -4,8 +4,7 @@ pub(super) fn exercise_mouse() {
     let (stop, shutdown) = mpsc::channel::<()>();
     let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
         advertise(&handle);
-        handle.create_global::<SeatServer, WlSeat, _>(5, ());
-        handle.insert_client(server, Arc::new(())).unwrap();
+        connect_seat_v5(&mut handle, server);
         let mut state = SeatServer {
             pointer_only: true,
             ..Default::default()
@@ -28,8 +27,7 @@ pub(super) fn exercise_mouse() {
         });
         state.cursor_buffers
     });
-    let key = plico_renderer::platform::initial_window_resource_key(0);
-    driver.open(key, WindowOptions::new()).unwrap();
+    let key = open_test_window(&mut driver);
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         driver.dispatch(Some(Duration::from_millis(50))).unwrap();

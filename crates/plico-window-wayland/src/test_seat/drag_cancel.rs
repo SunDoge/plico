@@ -100,6 +100,26 @@ impl Host for Empty {
     }
 }
 
+fn wait_for_drag<T>(
+    driver: &mut WaylandLoop,
+    key: Key,
+    deadline: Instant,
+    message: &str,
+    mut select: impl FnMut(NativeDragEvent) -> Option<T>,
+) -> T {
+    loop {
+        driver.dispatch(Some(Duration::from_millis(20))).unwrap();
+        let packets = &mut driver.events(key).unwrap().0;
+        if let Some(found) = packets.drain(..).find_map(|packet| match packet.event {
+            UiEvent::NativeDrag(event) => select(event),
+            _ => None,
+        }) {
+            return found;
+        }
+        assert!(Instant::now() < deadline, "{message}");
+    }
+}
+
 #[test]
 fn removing_a_window_cancels_drag_sources_and_closes_both_pipe_directions() {
     let (stop, shutdown) = mpsc::channel::<()>();
@@ -107,8 +127,7 @@ fn removing_a_window_cancels_drag_sources_and_closes_both_pipe_directions() {
     let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         advertise_drag_manager(&dh);
-        dh.create_global::<SeatServer, WlSeat, _>(5, ());
-        let client = dh.insert_client(server, Arc::new(())).unwrap();
+        let client = connect_seat_v5(&mut dh, server);
         let mut state = SeatServer::default();
         let mut sent = false;
         let mut report_writes = Some(streaming);
@@ -142,25 +161,18 @@ fn removing_a_window_cancels_drag_sources_and_closes_both_pipe_directions() {
         state.drag_probe
     });
 
-    let key = plico_renderer::platform::initial_window_resource_key(0);
-    driver.open(key, WindowOptions::new()).unwrap();
+    let key = open_test_window(&mut driver);
     let until = Instant::now() + Duration::from_secs(2);
-    let offer = loop {
-        driver.dispatch(Some(Duration::from_millis(20))).unwrap();
-        if let Some(offer) = driver
-            .events(key)
-            .unwrap()
-            .0
-            .drain(..)
-            .find_map(|packet| match packet.event {
-                UiEvent::NativeDrag(NativeDragEvent::RequestDrop(offer)) => Some(offer),
-                _ => None,
-            })
-        {
-            break offer;
-        }
-        assert!(Instant::now() < until, "expected incoming drop");
-    };
+    let offer = wait_for_drag(
+        &mut driver,
+        key,
+        until,
+        "expected incoming drop",
+        |event| match event {
+            NativeDragEvent::RequestDrop(offer) => Some(offer),
+            _ => None,
+        },
+    );
     let state = &mut driver.state;
     let device = &mut state.devices[0];
     device.drag.respond(
@@ -289,8 +301,7 @@ fn outgoing_move_requires_successful_payload_transfer() {
         let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
             advertise(&handle);
             advertise_drag_manager(&handle);
-            handle.create_global::<SeatServer, WlSeat, _>(5, ());
-            handle.insert_client(server, Arc::new(())).unwrap();
+            connect_seat_v5(&mut handle, server);
             let mut state = SeatServer::default();
             state.drag_probe.finish_move_on_eof = true;
             dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
@@ -306,8 +317,7 @@ fn outgoing_move_requires_successful_payload_transfer() {
                 }
             });
         });
-        let key = plico_renderer::platform::initial_window_resource_key(0);
-        driver.open(key, WindowOptions::new()).unwrap();
+        let key = open_test_window(&mut driver);
         driver.sync_outputs().unwrap();
         let state = &mut driver.state;
         let device = &mut state.devices[0];
@@ -342,25 +352,17 @@ fn outgoing_move_requires_successful_payload_transfer() {
             },
         );
         let deadline = Instant::now() + Duration::from_secs(2);
-        let outcome = loop {
-            driver.dispatch(Some(Duration::from_millis(20))).unwrap();
-            if let Some(outcome) =
-                driver
-                    .events(key)
-                    .unwrap()
-                    .0
-                    .drain(..)
-                    .find_map(|packet| match packet.event {
-                        UiEvent::NativeDrag(NativeDragEvent::Finished { id: 42, outcome }) => {
-                            Some(outcome)
-                        }
-                        _ => None,
-                    })
-            {
-                break outcome;
-            }
-            assert!(Instant::now() < deadline, "no finished event");
-        };
+        let outcome =
+            wait_for_drag(
+                &mut driver,
+                key,
+                deadline,
+                "no finished event",
+                |event| match event {
+                    NativeDragEvent::Finished { id: 42, outcome } => Some(outcome),
+                    _ => None,
+                },
+            );
         if fail {
             assert!(
                 matches!(outcome, NativeDragOutcome::Failed(_)),
@@ -383,8 +385,7 @@ fn new_drag_does_not_destroy_a_drop_waiting_to_be_read() {
     let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
         advertise(&handle);
         advertise_drag_manager(&handle);
-        handle.create_global::<SeatServer, WlSeat, _>(5, ());
-        let client = handle.insert_client(server, Arc::new(())).unwrap();
+        let client = connect_seat_v5(&mut handle, server);
         let mut state = SeatServer::default();
         let mut first = None;
         dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
@@ -421,8 +422,7 @@ fn new_drag_does_not_destroy_a_drop_waiting_to_be_read() {
         (first, state.drag_probe.finished_offer)
     });
 
-    let key = plico_renderer::platform::initial_window_resource_key(0);
-    driver.open(key, WindowOptions::new()).unwrap();
+    let key = open_test_window(&mut driver);
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut first_drop = None;
     let mut second_hover = Vec::new();
@@ -460,22 +460,17 @@ fn new_drag_does_not_destroy_a_drop_waiting_to_be_read() {
         },
     );
 
-    let received = loop {
-        driver.dispatch(Some(Duration::from_millis(20))).unwrap();
-        if let Some(drop) = driver
-            .events(key)
-            .unwrap()
-            .0
-            .drain(..)
-            .find_map(|packet| match packet.event {
-                UiEvent::NativeDrag(NativeDragEvent::Drop { id: 7, drop }) => Some(drop),
-                _ => None,
-            })
-        {
-            break drop.expect("the first offer must survive until transfer completes");
-        }
-        assert!(Instant::now() < deadline, "the first drop never arrived");
-    };
+    let received = wait_for_drag(
+        &mut driver,
+        key,
+        deadline,
+        "the first drop never arrived",
+        |event| match event {
+            NativeDragEvent::Drop { id: 7, drop } => Some(drop),
+            _ => None,
+        },
+    )
+    .expect("the first offer must survive until transfer completes");
     assert_eq!(received.action, Some(DropAction::Move));
     assert_eq!(
         received.data,

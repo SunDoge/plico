@@ -40,8 +40,7 @@ fn touch_geometry_tracks_the_contact_across_frames_and_id_reuse() {
             }
         });
     });
-    let key = plico_renderer::platform::initial_window_resource_key(0);
-    driver.open(key, WindowOptions::new()).unwrap();
+    let key = open_test_window(&mut driver);
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut seen = Vec::new();
     while seen.len() < 8 {
