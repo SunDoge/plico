@@ -494,7 +494,34 @@ pub(super) struct Portal<'a> {
     pub(super) keyboard: Option<plico::MenuKeyboardFocus>,
 }
 
-impl Portal<'_> {
+impl<'a> Portal<'a> {
+    /// Standard control attachment. Menus keep a wider inset from the viewport edge.
+    pub(super) fn below(
+        label: &'a str,
+        role: SemanticRole,
+        anchor: NodeId,
+        direction: Direction,
+        width: Option<f32>,
+        gap: f32,
+    ) -> Self {
+        Self {
+            label,
+            role,
+            place: Placement {
+                anchor,
+                target: None,
+                points: [AttachmentPoint::BottomStart, AttachmentPoint::TopStart],
+                direction,
+                width,
+                height_limit: f32::INFINITY,
+                gap,
+                margin: if role == SemanticRole::Menu { 12. } else { 8. },
+            },
+            motion: Motion::Quick,
+            keyboard: None,
+        }
+    }
+
     pub(super) fn show<R>(
         self,
         ui: &mut Ui<'_>,

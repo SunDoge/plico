@@ -5,7 +5,7 @@ use std::{borrow::Cow, hash::Hash, time::Duration};
 
 mod search;
 
-use plico::{AttachmentPoint, LiquidGlass, Motion};
+use plico::{LiquidGlass, Motion};
 use plico_renderer::SemanticRole;
 
 use crate::{
@@ -16,7 +16,7 @@ use crate::{
         field_frame::choice_trigger,
         icon,
         option_rows::{OptionRows, option_button, option_label},
-        popup::{PanelGeometry, Placement, PopupAccess, Portal},
+        popup::{PanelGeometry, PopupAccess, Portal},
         row,
         select_input::{Direction, SelectInput, Trigger, TriggerSpec},
         text,
@@ -301,29 +301,26 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         let mut open = state.open;
         let focus_search = open && !state.previewing && !was_open;
         let mut search_editor = None;
-        let details = Portal {
-            label: &self.label,
-            place: Placement {
-                anchor,
-                target: None,
-                points: [AttachmentPoint::BottomStart, AttachmentPoint::TopStart],
-                direction,
-                width,
-                height_limit: if searchable { 280. } else { f32::INFINITY },
-                gap: if self.stretch_glass {
-                    12.
-                } else if self.checkmarks {
-                    4.
-                } else {
-                    space
-                },
-                margin: 8.,
-            },
-            role: SemanticRole::ListBox,
-            motion: self.motion,
-            keyboard: None,
+        let gap = if self.stretch_glass {
+            12.
+        } else if self.checkmarks {
+            4.
+        } else {
+            space
+        };
+        let mut popup = Portal::below(
+            &self.label,
+            SemanticRole::ListBox,
+            anchor,
+            direction,
+            width,
+            gap,
+        );
+        popup.motion = self.motion;
+        if searchable {
+            popup.place.height_limit = 280.;
         }
-        .show_configured(
+        let details = popup.show_configured(
             ui,
             &mut open,
             if state.previewing {

@@ -2,12 +2,12 @@
 
 use std::borrow::Cow;
 
-use plico::{AttachmentPoint, Direction, MenuKeyboardFocus, Motion, icons};
+use plico::{Direction, MenuKeyboardFocus, icons};
 use plico_renderer::{SemanticPopup, SemanticRole};
 
 use super::{
     button::{Button, ChoiceNavigation},
-    popup::{Placement, Portal, menu_items},
+    popup::{Portal, menu_items},
 };
 use crate::{
     Align, Color, Justify, Ui,
@@ -151,22 +151,9 @@ impl<'a> SplitButton<'a> {
         if *self.open != previous {
             ui.request_rebuild();
         }
-        let chosen = Portal {
-            label: &self.menu_label,
-            place: Placement {
-                anchor,
-                target: None,
-                points: [AttachmentPoint::BottomStart, AttachmentPoint::TopStart],
-                direction,
-                width: Some(180.),
-                height_limit: f32::INFINITY,
-                gap: 8.,
-                margin: 12.,
-            },
-            role: SemanticRole::Menu,
-            motion: Motion::Quick,
-            keyboard: arrow.keyboard_activation.or(open_from_main.then_some(MenuKeyboardFocus::First)),
-        }.show(ui, self.open, |ui| {
+        let mut popup = Portal::below(&self.menu_label, SemanticRole::Menu, anchor, direction, Some(180.), 8.);
+        popup.keyboard = arrow.keyboard_activation.or(open_from_main.then_some(MenuKeyboardFocus::First));
+        let chosen = popup.show(ui, self.open, |ui| {
             let selected = menu_items(ui, items);
             (selected, selected.is_some())
         }).flatten();

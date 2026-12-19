@@ -7,7 +7,7 @@ mod tokens;
 pub use field::{SuggestionField, SuggestionResponse, autocomplete, combobox};
 pub use tokens::{TokenField, token_field};
 
-use plico::{AttachmentPoint, Direction, Motion};
+use plico::Direction;
 use plico_renderer::SemanticRole;
 
 use crate::{NodeId, Ui, style::Color};
@@ -15,7 +15,7 @@ use crate::{NodeId, Ui, style::Color};
 use super::{
     InputNavigation, TextInputWidget,
     option_rows::{OptionRows, option_button, option_label, rank_matches},
-    popup::{Placement, Portal},
+    popup::Portal,
 };
 
 #[derive(Default)]
@@ -80,22 +80,17 @@ impl Suggestions {
         let was_visible = open;
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
-        let popup = Portal {
+        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+        let mut popup = Portal::below(
             label,
-            place: Placement {
-                anchor,
-                target: target.map(super::popup::PlacementTarget::Node),
-                points: [AttachmentPoint::BottomStart, AttachmentPoint::TopStart],
-                direction: ui.env::<Direction>().copied().unwrap_or(Direction::Ltr),
-                width: None,
-                height_limit: spacing * 70.,
-                gap: spacing,
-                margin: 8.,
-            },
-            role: SemanticRole::ListBox,
-            motion: Motion::Quick,
-            keyboard: None,
-        };
+            SemanticRole::ListBox,
+            anchor,
+            direction,
+            None,
+            spacing,
+        );
+        popup.place.target = target.map(super::popup::PlacementTarget::Node);
+        popup.place.height_limit = spacing * 70.;
         let active_node = popup
             .show(ui, &mut open, |ui| {
                 let mut rows = OptionRows::new();

@@ -6,16 +6,12 @@ mod paint;
 use std::{borrow::Cow, rc::Rc};
 
 use plico::{
-    AttachmentPoint, Direction, Localizer, Motion,
+    Direction, Localizer,
     color_edit::{Hsva, SWATCHES, hex_of, parse_hex},
 };
 use plico_renderer::{SemanticPopup, SemanticRole};
 
-use super::{
-    button_base, column, grid,
-    popup::{Placement, Portal},
-    row, text_input,
-};
+use super::{button_base, column, grid, popup::Portal, row, text_input};
 use crate::{Align, Color, Length, Ui, fr};
 
 use controls::{Square, Swatch, channel_slider};
@@ -281,22 +277,14 @@ impl ColorWell<'_> {
             ui.request_rebuild();
         }
         let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
-        let panel = Portal {
-            label: self.label.as_ref(),
-            place: Placement {
-                anchor,
-                target: None,
-                direction,
-                points: [AttachmentPoint::BottomStart, AttachmentPoint::TopStart],
-                width: Some(f32::from(metrics.space(66)) + 2.),
-                height_limit: f32::INFINITY,
-                gap: spacing,
-                margin: 8.,
-            },
-            role: SemanticRole::Dialog,
-            motion: Motion::Quick,
-            keyboard: None,
-        };
+        let panel = Portal::below(
+            &self.label,
+            SemanticRole::Dialog,
+            anchor,
+            direction,
+            Some(f32::from(metrics.space(66)) + 2.),
+            spacing,
+        );
         panel
             .show(ui, open, |ui| {
                 let picker = ColorPicker {

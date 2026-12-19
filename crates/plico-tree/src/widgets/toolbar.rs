@@ -9,10 +9,7 @@ use crate::{
     widget::{AccessCx, DirtyFlags},
 };
 
-use super::{
-    ButtonWidget, ToggleWidget, button, column, divider,
-    popup::{Placement, Portal},
-};
+use super::{ButtonWidget, ToggleWidget, button, column, divider, popup::Portal};
 
 pub(super) struct ToolbarButtons;
 
@@ -108,29 +105,21 @@ impl Toolbar {
             && ui.tree.popup_controls.get(&anchor).is_some_and(|&popup| {
                 ui.tree.focused.is_some_and(|focused| ui.tree.contains_node(popup, focused))
             });
-        let chosen = Portal {
-            label: "More",
-            place: Placement {
-                anchor,
-                target: None,
-                points: [AttachmentPoint::BottomEnd, AttachmentPoint::TopEnd],
-                direction,
-                width: Some(200.),
-                height_limit: f32::INFINITY,
-                gap: 8.,
-                margin: 12.,
-            },
-            role: SemanticRole::Menu,
-            motion: if overflow { Motion::Quick } else { Motion::None },
-            keyboard: response.keyboard_activation,
-        }.show(ui, open, |ui| {
+        let mut popup = Portal::below("More", SemanticRole::Menu, anchor, direction, Some(200.), 8.);
+        popup.place.points = [AttachmentPoint::BottomEnd, AttachmentPoint::TopEnd];
+        if !overflow {
+            popup.motion = Motion::None;
+        }
+        popup.keyboard = response.keyboard_activation;
+        let chosen = popup.show(ui, open, |ui| {
             let chosen = column().gap(2.).show(ui, |ui| {
                 let mut selected = None;
                 for item in &commands {
                     if item.separator {
                         divider().key(("separator", item.id)).background(Color::Border).show(ui);
                     }
-                    let row = button(item.label.as_str()).key(item.id).ghost().width_full().disabled(item.disabled);
+                    let row = button(item.label.as_str()).key(item.id).ghost().width_full()
+                        .disabled(item.disabled);
                     let row = match item.checked {
                         Some(checked) => row.menu_check(checked).selected(checked),
                         None => row.menu_item(),

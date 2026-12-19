@@ -3,7 +3,7 @@
 use super::{
     calendar::{calendar, month_width},
     date_input::date_trigger,
-    popup::{Placement, Portal},
+    popup::Portal,
     row,
 };
 use crate::{Length, Ui};
@@ -187,25 +187,15 @@ impl DateRangeInput<'_> {
                 } else {
                     month_width(ui) + padding
                 };
-                Portal {
-                    label: self.label,
-                    place: Placement {
-                        anchor,
-                        target: None,
-                        direction: ui.env::<Direction>().copied().unwrap_or_default(),
-                        points: [
-                            plico::AttachmentPoint::BottomStart,
-                            plico::AttachmentPoint::TopStart,
-                        ],
-                        width: Some(width),
-                        height_limit: f32::INFINITY,
-                        gap: spacing,
-                        margin: 8.,
-                    },
-                    role: SemanticRole::Dialog,
-                    motion: plico::Motion::Quick,
-                    keyboard: None,
-                }
+                let direction = ui.env::<Direction>().copied().unwrap_or_default();
+                Portal::below(
+                    self.label,
+                    SemanticRole::Dialog,
+                    anchor,
+                    direction,
+                    Some(width),
+                    spacing,
+                )
                 .show(ui, open, |ui| {
                     let chosen = range_calendar(self.value, self.initial)
                         .months(months)

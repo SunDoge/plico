@@ -3,15 +3,13 @@
 use std::{borrow::Cow, hash::Hash, time::Duration};
 
 use kurbo::{Point, Rect};
-use plico::{AttachmentPoint, Direction, Motion, Shortcut, SvgAsset, icons};
+use plico::{AttachmentPoint, Direction, Shortcut, SvgAsset, icons};
 use plico_renderer::{SemanticPopup, SemanticRole};
 
 use crate::{Align, Color, LiquidGlass, NodeId, Ui};
 
 use super::{
-    AnchoredPopover, anchored_popover, box_, button_base, column, icon,
-    popup::{Placement, Portal},
-    text,
+    AnchoredPopover, anchored_popover, box_, button_base, column, icon, popup::Portal, text,
 };
 
 #[derive(Clone, Copy)]
@@ -392,22 +390,10 @@ fn show_item<A: Copy + Hash>(
     };
     let mut open = level.submenu == Some(anchor) && !item.disabled && !children.is_empty();
     let triggered = open;
-    let chosen = Portal {
-        label: item.label,
-        place: Placement {
-            anchor,
-            target: None,
-            points: [AttachmentPoint::TopEnd, AttachmentPoint::TopStart],
-            direction,
-            width: Some(layout.width),
-            height_limit: f32::INFINITY,
-            gap: 0.,
-            margin: 12.,
-        },
-        role: SemanticRole::Menu,
-        motion: Motion::Quick,
-        keyboard: response.response.keyboard_activation,
-    }.show_with_focus(ui, &mut open, response.clicked(), |ui| {
+    let mut popup = Portal::below(item.label, SemanticRole::Menu, anchor, direction, Some(layout.width), 0.);
+    popup.place.points = [AttachmentPoint::TopEnd, AttachmentPoint::TopStart];
+    popup.keyboard = response.response.keyboard_activation;
+    let chosen = popup.show_with_focus(ui, &mut open, response.clicked(), |ui| {
         let chosen = show_level(ui, layout, children);
         (chosen, chosen.is_some())
     }).flatten();

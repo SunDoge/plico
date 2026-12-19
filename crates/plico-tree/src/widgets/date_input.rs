@@ -2,9 +2,7 @@
 
 use std::{borrow::Cow, rc::Rc};
 
-use plico::{
-    AttachmentPoint, CalendarDate, CalendarState, Direction, Localizer, Motion, WeekStart,
-};
+use plico::{CalendarDate, CalendarState, Direction, Localizer, WeekStart};
 use plico_renderer::{SemanticPopup, SemanticRole};
 
 use super::{
@@ -12,7 +10,7 @@ use super::{
     calendar::{calendar, month_width},
     canvas,
     field_frame::choice_trigger,
-    popup::{Placement, Portal},
+    popup::Portal,
     text,
 };
 use crate::{Color, Length, Ui};
@@ -108,22 +106,14 @@ impl<'a> DateInput<'a> {
             }
             ui.request_rebuild();
         }
-        let popup = Portal {
-            label: self.label.as_ref(),
-            place: Placement {
-                anchor,
-                target: None,
-                direction,
-                points: [AttachmentPoint::BottomStart, AttachmentPoint::TopStart],
-                width: Some(month_width(ui) + spacing * 6. + 2.),
-                height_limit: f32::INFINITY,
-                gap: spacing,
-                margin: 8.,
-            },
-            role: SemanticRole::Dialog,
-            motion: Motion::Quick,
-            keyboard: None,
-        };
+        let popup = Portal::below(
+            &self.label,
+            SemanticRole::Dialog,
+            anchor,
+            direction,
+            Some(month_width(ui) + spacing * 6. + 2.),
+            spacing,
+        );
         let picked = popup
             .show(ui, &mut state.open, |ui| {
                 let response = calendar(&mut state.calendar)

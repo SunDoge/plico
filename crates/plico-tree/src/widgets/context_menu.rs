@@ -2,7 +2,7 @@
 
 use std::hash::Hash;
 
-use plico::{AttachmentPoint, Direction, Motion, Shortcut};
+use plico::{AttachmentPoint, Direction, Shortcut};
 use plico_renderer::SemanticRole;
 
 use crate::{NodeId, Ui};
@@ -10,7 +10,7 @@ use crate::{NodeId, Ui};
 use super::{
     Flex, FlexWidget, MenuItem,
     menu::{MenuLayout, command_shortcuts, show_level},
-    popup::{Placement, PlacementTarget, Portal},
+    popup::{PlacementTarget, Portal},
 };
 
 #[derive(Clone, Copy)]
@@ -109,45 +109,35 @@ impl ContextMenu<'_> {
                     *open = false;
                 }
                 let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
-                let (points, gap) = if placement.is_some() {
-                    ([AttachmentPoint::TopStart; 2], 0.)
+                let mut popup = Portal::below(
+                    self.label,
+                    SemanticRole::Menu,
+                    anchor,
+                    direction,
+                    Some(self.width),
+                    4.,
+                );
+                if let Some(point) = *placement {
+                    popup.place.target = Some(PlacementTarget::Pointer(point));
+                    popup.place.points = [AttachmentPoint::TopStart; 2];
+                    popup.place.gap = 0.;
                 } else {
-                    (
-                        [AttachmentPoint::BottomStart, AttachmentPoint::TopStart],
-                        4.,
-                    )
-                };
-                let command = Portal {
-                    label: self.label,
-                    place: Placement {
-                        anchor,
-                        target: placement.map(PlacementTarget::Pointer),
-                        points,
-                        direction,
-                        width: Some(self.width),
-                        height_limit: f32::INFINITY,
-                        gap,
-                        margin: 12.,
-                    },
-                    role: SemanticRole::Menu,
-                    motion: Motion::Quick,
-                    keyboard: placement
-                        .is_none()
-                        .then_some(plico::MenuKeyboardFocus::First),
+                    popup.keyboard = Some(plico::MenuKeyboardFocus::First);
                 }
-                .show(ui, open, |ui| {
-                    let action = show_level(
-                        ui,
-                        MenuLayout {
-                            direction,
-                            width: self.width,
-                            glass: false,
-                        },
-                        items,
-                    );
-                    (action, action.is_some())
-                })
-                .flatten();
+                let command = popup
+                    .show(ui, open, |ui| {
+                        let action = show_level(
+                            ui,
+                            MenuLayout {
+                                direction,
+                                width: self.width,
+                                glass: false,
+                            },
+                            items,
+                        );
+                        (action, action.is_some())
+                    })
+                    .flatten();
                 if let Some(opening) = opening
                     && let Some(&popup) = ui.tree.popup_controls.get(&anchor)
                 {
