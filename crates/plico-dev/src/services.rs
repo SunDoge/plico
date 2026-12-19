@@ -8,6 +8,14 @@ pub trait HostService {
     fn on_app_lifecycle(&mut self, _event: plico::AppLifecycleEvent) -> bool {
         false
     }
+    /// Dock activation. Return true if the view needs rebuilding.
+    fn on_reopen(&mut self, _visible: bool) -> bool {
+        false
+    }
+    /// Open requests include file URLs. Validate schemes and paths before use.
+    fn on_open_urls(&mut self, _urls: &[String]) -> bool {
+        false
+    }
     /// In-process projection type. It need not implement `Default` or Serde;
     /// split hosts add their transport bounds at the rendering entry point.
     type Snapshot;

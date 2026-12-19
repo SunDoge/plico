@@ -1,7 +1,8 @@
 //! Win32 message pump and wgpu host. Like MyGO internal/windows/app.go,
 //! the owning thread dispatches native messages for every window. A callback
-//! never borrows the driver or the view, including during synchronous SendMessage.
+//! can tick during system tracking only while the outer pump lends its hosts.
 
+mod clock;
 mod drag;
 mod ime;
 mod input;
@@ -17,6 +18,7 @@ use plico_renderer::{
     FrameSource, TextContext, UiEvent, WakeCallback, WindowCommand, WindowMetrics, WindowOptions,
 };
 use plico_window::{Driver, Host, Key, Present, WindowEvents, WindowFrame, WindowMode};
+use plico_window::{FrameDemand, FrameGate};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use snafu::{OptionExt, ResultExt, Whatever};
 use std::{
@@ -24,7 +26,7 @@ use std::{
     ptr::{null, null_mut},
     rc::Rc,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use window::{Inbox, Window};
 use windows_sys::Win32::{
@@ -45,6 +47,7 @@ impl Signal {
 /// Construct and pump on the UI thread. The wake callback can cross threads.
 pub struct Win32Loop {
     windows: HashMap<Key, Window>,
+    clock: clock::Clock,
     idle: settings::DisplayIdle,
     signal: Arc<Signal>,
     wake: WakeCallback,
@@ -71,6 +74,7 @@ impl Win32Loop {
             }
         });
         Ok(Self {
+            clock: Default::default(),
             idle: Default::default(),
             windows: HashMap::new(),
             signal,
@@ -103,6 +107,9 @@ impl Win32Loop {
 }
 
 impl Driver for Win32Loop {
+    fn frame(&self, key: Key) -> Option<&plico_window::WindowFrame> {
+        Some(&self.windows.get(&key)?.frame)
+    }
     fn wake(&self) -> WakeCallback {
         self.wake.clone()
     }
@@ -141,36 +148,21 @@ impl Driver for Win32Loop {
         std::mem::take(&mut w.events)
     }
     fn dispatch(&mut self, timeout: Option<Duration>) -> Result<(), Whatever> {
-        let ms = timeout.map_or(INFINITE, |d| {
-            d.as_nanos().div_ceil(1_000_000).min((INFINITE - 1) as u128) as u32
-        });
-        // SAFETY: the single wait handle remains live; messages are dispatched
-        // on their creating thread without holding any window-state borrow.
-        unsafe {
-            let result = MsgWaitForMultipleObjectsEx(
-                1,
-                &self.signal.handle(),
-                ms,
-                QS_ALLINPUT,
-                MWMO_INPUTAVAILABLE,
-            );
-            if result == WAIT_FAILED {
-                snafu::whatever!("Wait for Win32 input: {}", std::io::Error::last_os_error());
-            }
-            let mut msg = MSG::default();
-            for _ in 0..256 {
-                if PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) == 0 {
-                    break;
-                }
-                if msg.message == WM_QUIT {
-                    for w in self.windows.values() {
-                        w.inbox.close.set(true);
-                    }
-                    break;
-                }
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
+        if pump(&self.signal, timeout)? {
+            self.quit();
+        }
+        Ok(())
+    }
+    fn dispatch_with_hosts(
+        &mut self,
+        timeout: Option<Duration>,
+        hosts: &mut dyn plico_window::nested::Hosts,
+    ) -> Result<(), Whatever> {
+        let handle = self.signal.clone();
+        let quit = plico_window::nested::pump(self, hosts, || pump(&handle, timeout))?;
+
+        if quit {
+            self.quit();
         }
         Ok(())
     }
@@ -189,19 +181,8 @@ impl Driver for Win32Loop {
         if w.inbox.pending() || !w.events.is_empty() {
             return Some(Duration::ZERO);
         }
-        let now = Instant::now();
-        let next = if w.metrics.occluded {
-            None
-        } else if w.dirty {
-            w.frame.redraw_delay(now)
-        } else if source.has_anim() {
-            Some(w.next.unwrap_or(now).saturating_duration_since(now))
-        } else {
-            source
-                .animation_deadline()
-                .map(|at| at.saturating_duration_since(now))
-        };
-        next.into_iter().chain(w.frame.maintenance()).min()
+        let gate = w.clock.gate(w.metrics.occluded);
+        w.frame.timeout(FrameDemand::new(source, w.dirty, gate))
     }
     fn tick(&mut self, k: Key, host: &mut dyn Host) -> Result<bool, Whatever> {
         let Some(w) = self.windows.get_mut(&k) else {
@@ -269,14 +250,11 @@ impl Driver for Win32Loop {
         }
         let mut commands = Vec::new();
         w.dirty |= host.poll(&mut commands);
-        let now = Instant::now();
-        let src = host.source();
-        let animated = (src.has_anim() && w.next.is_none_or(|t| t <= now))
-            || src.animation_deadline().is_some_and(|t| t <= now);
-        if !metrics.occluded
-            && (w.dirty || animated)
-            && w.frame.redraw_delay(now) == Some(Duration::ZERO)
+        let gate = w.clock.gate(metrics.occluded);
+        if w.frame
+            .ready(FrameDemand::new(host.source(), w.dirty, gate))
         {
+            w.clock.consume();
             let result = w.frame.draw(
                 host,
                 w.surface.clone(),
@@ -285,9 +263,15 @@ impl Driver for Win32Loop {
                 &self.wake,
             )?;
             w.dirty = matches!(result, Present::Deferred);
-            w.next = matches!(result, Present::Unchanged).then(|| now + Duration::from_millis(16));
             w.dirty |= host.poll(&mut commands);
         }
+        w.clock.update(
+            &mut self.clock,
+            !metrics.occluded && host.source().has_anim(),
+            host.refresh_millihertz(),
+            &w.frame,
+            &self.wake,
+        );
         self.idle.update(
             &mut w.inhibit_idle,
             !metrics.occluded && host.source().inhibit_display_idle(),
@@ -331,7 +315,7 @@ impl Driver for Win32Loop {
         w.collect();
         Some(&mut w.events)
     }
-    fn windows_parent(&self, k: Key) -> Option<Arc<dyn plico_wgpu::SurfaceHost>> {
+    fn surface_parent(&self, k: Key) -> Option<Arc<dyn plico_wgpu::SurfaceHost>> {
         Some(self.windows.get(&k)?.surface.clone())
     }
     fn windows_underlay(
@@ -414,3 +398,53 @@ impl Drop for Win32Loop {
 
 #[cfg(test)]
 mod tests;
+
+fn pump(signal: &Signal, timeout: Option<Duration>) -> Result<bool, Whatever> {
+    let mut quit = false;
+    let ms = timeout.map_or(INFINITE, |d| {
+        d.as_nanos().div_ceil(1_000_000).min((INFINITE - 1) as u128) as u32
+    });
+    // SAFETY: the single wait handle remains live; messages are dispatched
+    // on their creating thread without holding any window-state borrow.
+    unsafe {
+        let result =
+            MsgWaitForMultipleObjectsEx(1, &signal.handle(), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if result == WAIT_FAILED {
+            snafu::whatever!("Wait for Win32 input: {}", std::io::Error::last_os_error());
+        }
+        let mut msg = MSG::default();
+        for _ in 0..256 {
+            if PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) == 0 {
+                break;
+            }
+            if msg.message == WM_QUIT {
+                quit = true;
+                break;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    Ok(quit)
+}
+
+impl Win32Loop {
+    fn quit(&self) {
+        for w in self.windows.values() {
+            w.inbox.close.set(true);
+        }
+    }
+}
+
+impl plico_window::nested::Tracking for Win32Loop {
+    fn tracking_key(&self, id: usize) -> Option<Key> {
+        self.windows
+            .iter()
+            .find_map(|(&key, w)| (w.hwnd() as usize == id && !w.inbox.close.get()).then_some(key))
+    }
+    fn defer_close(&self, key: Key) {
+        if let Some(w) = self.windows.get(&key) {
+            w.inbox.close.set(true);
+        }
+    }
+}

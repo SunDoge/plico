@@ -203,6 +203,16 @@ impl RichTextEditor {
                 self.reveal = true;
                 WidgetEventResult::HANDLED
             }
+            UiEvent::Ime(ImeEvent::SelectRange(range)) => {
+                let (text, _) = self.document.view_snapshot();
+                self.document.set_selection(
+                    text.utf16_boundary(range.start).0,
+                    text.utf16_boundary(range.end).0,
+                );
+                self.composition = Composition::default();
+                self.reveal = true;
+                WidgetEventResult::selection_changed_result()
+            }
             UiEvent::Ime(ImeEvent::Commit(text)) => {
                 self.edit(|editor| editor.document.insert_text(text))
             }

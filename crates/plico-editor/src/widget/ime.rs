@@ -3,7 +3,7 @@ use floem_editor_core::xi_rope::{Rope, rope::Utf16CodeUnitsMetric};
 use std::ops::Range;
 
 // xi-rope rounds up inside a surrogate pair. MyGO's text client rounds down.
-fn boundary(rope: &Rope, offset: usize) -> (usize, usize) {
+pub(super) fn boundary(rope: &Rope, offset: usize) -> (usize, usize) {
     let offset = offset.min(rope.measure::<Utf16CodeUnitsMetric>());
     let byte = rope.count_base_units::<Utf16CodeUnitsMetric>(offset);
     let units = rope.count::<Utf16CodeUnitsMetric>(byte);

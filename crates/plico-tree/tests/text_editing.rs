@@ -297,3 +297,44 @@ fn password_reveal_keeps_platform_text_and_clipboard_protected() {
         assert!(!tester.semantics().input_text.contains_key(&password.id));
     }
 }
+
+#[test]
+fn ime_replacement_and_queries_use_document_utf16_offsets() {
+    let mut tester = TreeTester::new(Demo("a😀b".into()));
+    tester.focus_input("Message");
+    tester.frame();
+    let bounds = tester.source.ime_query_bounds(1..3).unwrap();
+    assert_eq!(bounds.actual_range, Some(1..3));
+    let [x, y, right, bottom] = bounds.value;
+    assert!(right > x && bottom > y);
+    assert_eq!(
+        tester
+            .source
+            .ime_character_index_for_point(plico_renderer::Point {
+                x,
+                y: (y + bottom) / 2.
+            }),
+        Some(1)
+    );
+    for edit in [
+        ImeEvent::SelectRange(1..3),
+        ImeEvent::Preedit {
+            text: "ni".into(),
+            cursor: Some((2, 2)),
+        },
+    ] {
+        tester.source.dispatch(&mut tester.text, UiEvent::Ime(edit));
+    }
+    tester.frame();
+    assert_eq!(tester.source.ime_query_text(0..4).unwrap().value, "anib");
+    assert_eq!(
+        tester.source.ime_state().unwrap().marked_range_utf16,
+        Some(1..3)
+    );
+    tester.source.dispatch(
+        &mut tester.text,
+        UiEvent::Ime(ImeEvent::Commit("你".into())),
+    );
+    tester.frame();
+    assert_eq!(tester.source.ime_query_text(0..4).unwrap().value, "a你b");
+}

@@ -4,6 +4,7 @@ mod desktop;
 pub(super) mod dialog;
 #[cfg(target_os = "linux")]
 mod idle;
+#[cfg(not(target_os = "macos"))]
 mod menu;
 use super::*;
 pub(super) use desktop::{Desktop, run};
@@ -24,10 +25,18 @@ pub(super) struct Services {
     idle: Option<idle::PortalInhibit>,
     #[cfg(target_os = "linux")]
     preferences: crate::linux_preferences::NativePreferences,
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub(super) dialog_parent: Option<Arc<dyn plico_wgpu::SurfaceHost>>,
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub(super) redraw: Rc<std::cell::Cell<bool>>,
+    #[cfg(target_os = "macos")]
+    preferences: crate::macos_preferences::NativePreferences,
+    #[cfg(target_os = "macos")]
+    frame: crate::macos_window_frame::NativeWindowFrame,
+    #[cfg(target_os = "macos")]
+    _backdrop: crate::window_backdrop::WindowBackdrop,
+    #[cfg(target_os = "macos")]
+    pub(super) input: crate::macos_input::NativeInput,
     access: crate::accessibility::AccessibilityState,
     nominal_refresh: Option<u32>,
     refresh_changed_at: Instant,
@@ -43,8 +52,10 @@ impl Services {
             .expect("mounted native surface");
         #[cfg(target_os = "linux")]
         let mut preferences = crate::linux_preferences::NativePreferences::default();
-        #[cfg(target_os = "linux")]
-        preferences.observe(driver.wake());
+        #[cfg(target_os = "macos")]
+        let mut preferences = crate::macos_preferences::NativePreferences::default();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        preferences.observe(driver.window_wake(app.window_key));
         #[cfg(target_os = "linux")]
         let dialog_parent = driver.dialog_parent(app.window_key);
         #[cfg(target_os = "linux")]
@@ -52,6 +63,8 @@ impl Services {
             .clone()
             .filter(|_| !driver.supports_display_idle_inhibition())
             .map(idle::PortalInhibit::new);
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        let dialog_parent = driver.surface_parent(app.window_key);
         Box::new(Self {
             #[cfg(target_os = "linux")]
             dialog_parent,
@@ -60,11 +73,20 @@ impl Services {
             modal_child: false,
             #[cfg(target_os = "linux")]
             idle,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             preferences,
-            #[cfg(target_os = "windows")]
-            dialog_parent: driver.windows_parent(app.window_key),
-            #[cfg(target_os = "windows")]
+            #[cfg(target_os = "macos")]
+            frame: Default::default(),
+            #[cfg(target_os = "macos")]
+            input: Default::default(),
+            #[cfg(target_os = "macos")]
+            _backdrop: crate::window_backdrop::WindowBackdrop::install(
+                dialog_parent.as_ref().expect("mounted AppKit surface"),
+                &app.window_options,
+            ),
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            dialog_parent,
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             redraw: Rc::default(),
             access: crate::accessibility::AccessibilityState::attach(
                 handle,
@@ -72,7 +94,7 @@ impl Services {
                     .as_deref()
                     .unwrap_or(&app.window_options.title)
                     .to_owned(),
-                driver.wake(),
+                driver.window_wake(app.window_key),
             ),
             nominal_refresh: driver.monitor_refresh_millihertz(app.window_key),
             refresh_changed_at: Instant::now(),
@@ -242,6 +264,9 @@ impl App {
     }
 }
 impl Host for App {
+    fn refresh_millihertz(&self) -> Option<u32> {
+        self.native_host.as_ref()?.nominal_refresh
+    }
     #[cfg(target_os = "linux")]
     fn primary_paste_enabled(&self) -> bool {
         self.native_host
@@ -316,12 +341,15 @@ impl Host for App {
         self.dispatch_native_input(UiEvent::Ime(event), &mut |_| false, Some(client))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn update_metrics(&mut self, m: &mut WindowMetrics) {
         let prefs = &mut self.native_host.as_mut().unwrap().preferences;
         prefs.refresh();
         let p = prefs.snapshot();
-        m.color_scheme = prefs.scheme;
+        #[cfg(target_os = "linux")]
+        {
+            m.color_scheme = prefs.scheme;
+        }
         m.reduced_motion = p.reduce_motion;
         m.high_contrast = p.high_contrast;
         m.reduced_transparency = p.reduce_transparency;
@@ -366,6 +394,25 @@ impl Host for App {
                     display: crate::frame_recorder::display,
                 });
             }
+        }
+        #[cfg(target_os = "macos")]
+        if self.window_options.corner_radius > 0
+            && let Some(surface) = s.dialog_parent.as_ref()
+        {
+            let radius = if self.window_metrics.maximized || self.window_metrics.fullscreen {
+                0
+            } else {
+                self.window_options.corner_radius
+            };
+            s.frame.apply(
+                surface,
+                radius,
+                self.window_options.has_shadow,
+                [
+                    self.window_metrics.physical_width,
+                    self.window_metrics.physical_height,
+                ],
+            );
         }
         let active = s.access.prepare_frame();
         self.source
@@ -451,7 +498,7 @@ impl Host for App {
             .then(|| gpu.wayland_presentation())
             .flatten()
             .filter(|(time, interval)| *time >= native.refresh_changed_at && !interval.is_zero());
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let feedback: Option<(Instant, std::time::Duration)> = None;
         self.frame_stats.display_refresh_hz = feedback
             .map(|(_, interval)| 1. / interval.as_secs_f64())
@@ -534,7 +581,7 @@ impl Host for App {
         self.application_exit_requested || self.application_relaunch_requested
     }
     fn poll(&mut self, _: &mut Vec<WindowCommand>) -> bool {
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let changed =
             self.poll_background_work() | self.native_host.as_ref().unwrap().redraw.replace(false);
         self.drain_embedded_view_tab_exits();

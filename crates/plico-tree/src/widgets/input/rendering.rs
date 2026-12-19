@@ -343,3 +343,66 @@ impl InputLayout {
         self.hit_local((x - self.offset[0]) as f32, (y - self.offset[1]) as f32)
     }
 }
+
+pub(super) fn utf16_bytes(text: &str, range: &std::ops::Range<usize>) -> (usize, usize) {
+    let at = |mut units: usize| {
+        text.char_indices()
+            .find_map(|(i, ch)| {
+                if units < ch.len_utf16() {
+                    return Some(i);
+                }
+                units -= ch.len_utf16();
+                None
+            })
+            .unwrap_or(text.len())
+    };
+    (at(range.start), at(range.end))
+}
+
+impl InputLayout {
+    pub(super) fn units_at(&self, p: plico_renderer::Point) -> Option<usize> {
+        Some(
+            self.text
+                .get(..self.hit(p.x, p.y).byte)?
+                .encode_utf16()
+                .count(),
+        )
+    }
+    pub(super) fn bounds_for_range(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<[f32; 4]>> {
+        let (start, end) = utf16_bytes(&self.text, &range);
+        let mut rect = self.carets().caret_rect(VisualCaret {
+            byte: start,
+            upstream: false,
+        })?;
+        let mut last = start;
+        if start < end {
+            // NSTextInputClient returns only the first visual line.
+            for (delta, ch) in self.text.get(start..end)?.char_indices() {
+                let next = start + delta + ch.len_utf8();
+                let Some(r) = self.carets().caret_rect(VisualCaret {
+                    byte: next,
+                    upstream: true,
+                }) else {
+                    continue;
+                };
+                if r[1] >= rect[3] || r[3] <= rect[1] {
+                    break;
+                }
+                rect[0] = rect[0].min(r[0]);
+                rect[2] = rect[2].max(r[2]);
+                last = next;
+            }
+        }
+        for (i, v) in rect.iter_mut().enumerate() {
+            *v += self.offset[i % 2] as f32;
+        }
+        let a = self.text[..start].encode_utf16().count();
+        Some(plico::ImeRangeResult {
+            value: rect,
+            actual_range: Some(a..a + self.text[start..last].encode_utf16().count()),
+        })
+    }
+}

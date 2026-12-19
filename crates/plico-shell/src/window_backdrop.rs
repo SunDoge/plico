@@ -1,9 +1,8 @@
 //! Compositor material behind the renderer. Keep native resources per window
 //! and release them before the shell drops the corresponding window.
-use std::sync::Arc;
 
 use plico_renderer::source::WindowOptions;
-use winit::window::Window;
+use raw_window_handle::HasWindowHandle;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -17,7 +16,7 @@ pub(crate) struct WindowBackdrop {
 }
 
 impl WindowBackdrop {
-    pub(crate) fn install(window: &Arc<dyn Window>, options: &WindowOptions) -> Self {
+    pub(crate) fn install(window: &dyn HasWindowHandle, options: &WindowOptions) -> Self {
         #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         let _ = (window, options);
         Self {

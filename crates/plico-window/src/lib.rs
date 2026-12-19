@@ -2,11 +2,14 @@
 #![cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 #[cfg(target_os = "linux")]
 mod dialog_parent;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod drag;
 pub mod keycode;
+pub mod nested;
+mod scheduler;
 #[cfg(target_os = "linux")]
 pub use dialog_parent::DialogParent;
+pub use scheduler::{FrameDemand, FrameGate, WindowScheduler};
 
 /// Seat identity follows input across extension filtering and popup forwarding.
 /// A driver with just one input source can use the default seat (zero).
@@ -71,6 +74,9 @@ pub struct DragPixels {
 
 /// Optional desktop services around the renderer's platform-independent source.
 pub trait Host {
+    fn refresh_millihertz(&self) -> Option<u32> {
+        None
+    }
     fn source(&mut self) -> &mut dyn FrameSource;
     /// Follow the desktop's middle-button paste preference when available.
     fn primary_paste_enabled(&self) -> bool {
@@ -175,6 +181,10 @@ pub trait Clipboard {
 /// One dispatch queue per desktop connection. Keys are allocated by the shell.
 /// Relative popups are portable. Desktop coordinates are optional.
 pub trait Driver {
+    /// Process-level events survive launch before the first native window exists.
+    fn application_events(&mut self) -> Vec<UiEvent> {
+        Vec::new()
+    }
     fn clipboard(&self, _key: Key) -> Option<std::rc::Rc<dyn Clipboard>> {
         None
     }
@@ -183,6 +193,18 @@ pub trait Driver {
         false
     }
     fn wake(&self) -> WakeCallback;
+    fn frame(&self, key: Key) -> Option<&WindowFrame>;
+    fn window_wake(&self, key: Key) -> WakeCallback {
+        let wake = self.wake();
+        match self.frame(key) {
+            Some(frame) => frame.signal(wake),
+            None => wake,
+        }
+    }
+    fn needs_tick(&self, key: Key, source: &dyn FrameSource) -> bool {
+        self.frame(key).is_some_and(WindowFrame::woken)
+            || self.timeout(key, source) == Some(Duration::ZERO)
+    }
     fn open(&mut self, key: Key, options: WindowOptions) -> Result<(), Whatever>;
     fn open_modal(
         &mut self,
@@ -204,6 +226,13 @@ pub trait Driver {
     /// Remove a surface and return terminal input events for a retained view.
     fn remove(&mut self, key: Key) -> WindowEvents;
     fn dispatch(&mut self, timeout: Option<Duration>) -> Result<(), Whatever>;
+    fn dispatch_with_hosts(
+        &mut self,
+        timeout: Option<Duration>,
+        _hosts: &mut dyn nested::Hosts,
+    ) -> Result<(), Whatever> {
+        self.dispatch(timeout)
+    }
     fn request_redraw(&mut self, key: Key);
     fn command(&mut self, key: Key, cmd: WindowCommand);
     fn timeout(&self, key: Key, source: &dyn FrameSource) -> Option<Duration>;
@@ -236,8 +265,8 @@ pub trait Driver {
     }
     fn capture(&mut self, key: Key) -> Result<([u32; 2], Vec<u8>), String>;
     fn events(&mut self, key: Key) -> Option<&mut WindowEvents>;
-    #[cfg(target_os = "windows")]
-    fn windows_parent(&self, key: Key) -> Option<std::sync::Arc<dyn plico_wgpu::SurfaceHost>>;
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    fn surface_parent(&self, key: Key) -> Option<std::sync::Arc<dyn plico_wgpu::SurfaceHost>>;
     #[cfg(target_os = "windows")]
     fn windows_underlay(
         &mut self,
@@ -264,7 +293,8 @@ pub struct WindowFrame {
     pub text: TextContext,
     scene: Scene,
     base: peniko::Color,
-    retry: FrameRetry,
+    scheduler: WindowScheduler,
+    notified: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Default)]
@@ -276,13 +306,18 @@ enum FrameRetry {
 }
 
 impl FrameRetry {
-    fn after_present(accepted: bool, surface_pending: bool, now: Instant) -> Self {
+    fn after_present(
+        accepted: bool,
+        surface_pending: bool,
+        now: Instant,
+        interval: Duration,
+    ) -> Self {
         if accepted {
             Self::Ready
         } else if surface_pending {
             Self::SurfaceWake
         } else {
-            Self::At(now + Duration::from_millis(16))
+            Self::At(now + interval)
         }
     }
 
@@ -300,14 +335,14 @@ fn deferred_frame_waits_for_surface_wake_or_bounded_retry() {
     let now = Instant::now();
     let later = now + Duration::from_secs(1);
     assert_eq!(
-        FrameRetry::after_present(false, true, now).delay(later),
+        FrameRetry::after_present(false, true, now, Duration::from_millis(16)).delay(later),
         None
     );
-    let retry = FrameRetry::after_present(false, false, now);
+    let retry = FrameRetry::after_present(false, false, now, Duration::from_millis(16));
     assert_eq!(retry.delay(now), Some(Duration::from_millis(16)));
     assert_eq!(retry.delay(later), Some(Duration::ZERO));
     assert_eq!(
-        FrameRetry::after_present(true, false, now).delay(now),
+        FrameRetry::after_present(true, false, now, Duration::from_millis(16)).delay(now),
         Some(Duration::ZERO),
     );
 }
@@ -319,7 +354,8 @@ impl Default for WindowFrame {
             text: TextContext::new(),
             scene: Scene::new(),
             base: peniko::Color::TRANSPARENT,
-            retry: FrameRetry::Ready,
+            scheduler: WindowScheduler::default(),
+            notified: Default::default(),
         }
     }
 }
@@ -329,11 +365,6 @@ pub enum Present {
     Deferred,
 }
 impl WindowFrame {
-    /// Earliest redraw for pending frame work. None means the renderer will
-    /// wake the event loop when its GPU submission or drawable is ready.
-    pub fn redraw_delay(&self, now: Instant) -> Option<Duration> {
-        self.retry.delay(now)
-    }
     pub fn drag_pixels(
         &mut self,
         host: &mut dyn Host,
@@ -353,13 +384,35 @@ impl WindowFrame {
             .map(|pixels| (size, pixels))
             .map_err(|e| e.to_string())
     }
-    pub fn maintenance(&self) -> Option<Duration> {
+    #[cfg(target_os = "macos")]
+    pub fn presentation_deferred(&self) -> bool {
         self.gpu
             .as_ref()
-            .and_then(WgpuWindow::maintenance_deadline)
+            .is_some_and(WgpuWindow::presentation_deferred)
+    }
+    pub fn maintenance(&self) -> Option<Duration> {
+        let gpu = self.gpu.as_ref()?;
+        gpu.maintenance_deadline()
+            .into_iter()
+            .chain(gpu.presentation_deadline())
+            .min()
             .map(|t| t.saturating_duration_since(Instant::now()))
     }
+    /// Target the window that owns an async operation without forcing a
+    /// redraw of other surfaces. This flag is independent of GPU readiness.
+    pub fn signal(&self, wake: WakeCallback) -> WakeCallback {
+        let pending = self.notified.clone();
+        std::sync::Arc::new(move || {
+            pending.store(true, std::sync::atomic::Ordering::Release);
+            wake();
+        })
+    }
+    pub fn woken(&self) -> bool {
+        self.notified.load(std::sync::atomic::Ordering::Acquire)
+    }
     pub fn maintain(&mut self, host: &mut dyn Host) -> Result<bool, Whatever> {
+        self.notified
+            .swap(false, std::sync::atomic::Ordering::AcqRel);
         let Some(gpu) = &mut self.gpu else {
             return Ok(false);
         };
@@ -378,7 +431,7 @@ impl WindowFrame {
             }
         }
         if dirty {
-            self.retry = FrameRetry::Ready;
+            self.scheduler.retry = FrameRetry::Ready;
         }
         Ok(dirty)
     }
@@ -412,7 +465,7 @@ impl WindowFrame {
         host: &mut dyn Host,
         m: WindowMetrics,
     ) -> Result<(), Whatever> {
-        self.retry = FrameRetry::Ready;
+        self.scheduler.retry = FrameRetry::Ready;
         self.build(host, m)?;
         Ok(())
     }
@@ -442,7 +495,7 @@ impl WindowFrame {
             .whatever_context("Create native GPU surface")?;
             gpu.configure_text(&mut self.text)
                 .whatever_context("Configure text")?;
-            gpu.set_surface_wake(wake.clone());
+            gpu.set_surface_wake(self.signal(wake.clone()));
             host.source().set_gpu_context(gpu.gpu_context());
             self.gpu = Some(gpu);
         }
@@ -460,11 +513,11 @@ impl WindowFrame {
         let (nodes, build_ms, scene_ms) = self.build(host, m)?;
         let gpu = self.gpu.as_mut().unwrap();
         let start = Instant::now();
-        // Win32 creates a hidden HWND and reveals it only after the first
+        // Win32 and AppKit create a hidden window and reveals it only after the first
         // retained frame is ready. Linux drivers map their own surfaces.
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let result = gpu.present_initial(&self.scene, self.base);
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         let result = gpu.present(&self.scene, self.base);
         let accepted = result.whatever_context("Present native frame")?;
         host.frame_presented(
@@ -477,8 +530,18 @@ impl WindowFrame {
                 accepted,
             },
         );
-        self.retry =
-            FrameRetry::after_present(accepted, gpu.surface_acquire_pending(), Instant::now());
+        self.scheduler.presented(
+            Instant::now(),
+            accepted,
+            gpu.surface_acquire_pending(),
+            gpu.last_present_skipped(),
+            host.refresh_millihertz(),
+        );
+        #[cfg(target_os = "macos")]
+        if gpu.presentation_deferred() {
+            // The transaction has its own deadline or display-link wake.
+            self.scheduler.retry = FrameRetry::Ready;
+        }
         Ok(if !accepted {
             Present::Deferred
         } else if gpu.last_present_skipped() {
@@ -487,4 +550,24 @@ impl WindowFrame {
             Present::Submitted
         })
     }
+}
+
+#[test]
+fn async_wake_marks_only_the_owning_frame() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let a = WindowFrame::default();
+    let b = WindowFrame::default();
+    let count = Arc::new(AtomicUsize::new(0));
+    let sent = count.clone();
+    let signal = a.signal(Arc::new(move || {
+        sent.fetch_add(1, Ordering::Relaxed);
+    }));
+    signal();
+    assert!(a.woken());
+    assert!(!b.woken());
+    // A parked or removed frame may never enter maintain(). Do not suppress
+    // later notifications for background work on its source.
+    drop(a);
+    signal();
+    assert_eq!(count.load(Ordering::Relaxed), 2);
 }

@@ -1,5 +1,4 @@
 //! AppKit menu tracking at a point in the owning view, as in MyGO's Darwin host.
-use super::*;
 use crate::ContextMenuItem;
 use crate::effect::MenuShortcut;
 use objc2::{
@@ -9,8 +8,8 @@ use objc2_app_kit::{
     NSEventModifierFlags, NSMenu, NSMenuItem, NSUserInterfaceLayoutDirection, NSView,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSString};
+use raw_window_handle::RawWindowHandle;
 use std::cell::Cell;
-use winit::window::Window;
 
 define_class!(
     #[unsafe(super = NSObject)]
@@ -133,16 +132,14 @@ fn build(
 }
 
 pub(super) fn show(
-    window: &Arc<dyn Window>,
+    window: RawWindowHandle,
     items: &[ContextMenuItem],
     x: f64,
     y: f64,
     right_to_left: bool,
 ) -> Result<Option<String>, String> {
     let mtm = MainThreadMarker::new().ok_or("menu requires AppKit main thread")?;
-    let RawWindowHandle::AppKit(handle) =
-        window.window_handle().map_err(|e| e.to_string())?.as_raw()
-    else {
+    let RawWindowHandle::AppKit(handle) = window else {
         return Err("expected an AppKit view".into());
     };
     // The live window owns its view throughout synchronous menu tracking.
@@ -171,4 +168,44 @@ pub(super) fn show(
         view.setUserInterfaceLayoutDirection(direction);
     }
     Ok(target.ivars().get().map(|i| ids.swap_remove(i)))
+}
+
+impl super::native::Desktop {
+    #[cfg(target_os = "macos")]
+    pub(super) fn open_popup(
+        &mut self,
+        requester: crate::WindowResourceKey,
+        id: crate::EffectId,
+        menu: &crate::ContextMenuRequest,
+    ) {
+        let selection = (|| {
+            let app = self.apps.get(&menu.window_id).ok_or("missing menu owner")?;
+            let handle = self
+                .driver
+                .raw_handle(menu.window_id)
+                .ok_or("missing AppKit surface")?;
+            if menu.items.is_empty() {
+                return Ok(None);
+            }
+            let (x, y) = menu
+                .position
+                .as_ref()
+                .map_or((app.pointer_position.x, app.pointer_position.y), |p| {
+                    (f64::from(p.x), f64::from(p.y))
+                });
+            show(handle, &menu.items, x, y, menu.right_to_left)
+        })();
+        if let Some(app) = self.apps.get_mut(&requester) {
+            app.complete_menu(
+                id,
+                selection
+                    .map(crate::EffectResult::ContextMenuSelection)
+                    .unwrap_or_else(|message| crate::EffectResult::Error {
+                        code: crate::EffectErrorCode::PlatformFailure,
+                        message,
+                    }),
+            );
+            self.driver.request_redraw(requester);
+        }
+    }
 }

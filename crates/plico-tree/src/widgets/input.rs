@@ -288,6 +288,21 @@ impl Widget for TextInputWidget {
         self.buffer.ime_query_text(range)
     }
 
+    fn ime_query_bounds(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<[f32; 4]>> {
+        if self.buffer.is_secret() {
+            return None;
+        }
+        self.hit_layout.borrow().as_ref()?.bounds_for_range(range)
+    }
+    fn ime_character_index_for_point(&self, p: plico_renderer::Point) -> Option<usize> {
+        if self.buffer.is_secret() {
+            return None;
+        }
+        self.hit_layout.borrow().as_ref()?.units_at(p)
+    }
     fn set_text_selection(&mut self, revision: u64, selection: [usize; 2]) -> EventResult {
         if revision & SemanticText::INPUT_REVISION == 0
             || !self

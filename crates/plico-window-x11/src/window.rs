@@ -72,6 +72,7 @@ impl X11Loop {
             .override_redirect(u32::from(popup.is_some()))
             .event_mask(
                 EventMask::EXPOSURE
+                    | EventMask::VISIBILITY_CHANGE
                     | EventMask::STRUCTURE_NOTIFY
                     | EventMask::FOCUS_CHANGE
                     | EventMask::KEY_PRESS
@@ -238,7 +239,7 @@ impl X11Loop {
             buttons: 0,
             incoming: None,
             pointer: [0; 2],
-            next: None,
+            unmapped: false,
             metrics: WindowMetrics {
                 window_key: key,
                 logical_width: width,

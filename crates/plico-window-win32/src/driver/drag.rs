@@ -71,7 +71,7 @@ fn put(object: &IDataObject, format: CLIPBOARD_FORMAT, bytes: &[u8]) -> windows:
     let ty = TYMED_HGLOBAL.0 as u32;
     let descriptor = FORMATETC {
         cfFormat: format.0,
-        dwAspect: DVASPECT_CONTENT.0 as u32,
+        dwAspect: DVASPECT_CONTENT.0,
         lindex: -1,
         tymed: ty,
         ..Default::default()
@@ -180,7 +180,7 @@ fn native_shell_data_object_round_trips_unicode_files() {
         let obj = payload(&data).unwrap();
         let format = FORMATETC {
             cfFormat: CF_HDROP.0,
-            dwAspect: DVASPECT_CONTENT.0 as u32,
+            dwAspect: DVASPECT_CONTENT.0,
             lindex: -1,
             tymed: TYMED_HGLOBAL.0 as u32,
             ..Default::default()

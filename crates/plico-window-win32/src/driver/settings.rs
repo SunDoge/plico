@@ -102,7 +102,7 @@ impl Icon {
     pub fn install(h: HWND, options: &WindowOptions) -> Option<Self> {
         let (size, pixels) = options.icon.as_ref()?.rgba()?;
         let mut bgra = pixels.to_vec();
-        for p in bgra.chunks_exact_mut(4) {
+        for p in bgra.as_chunks_mut::<4>().0 {
             p.swap(0, 2);
             let alpha = u16::from(p[3]);
             for c in &mut p[..3] {

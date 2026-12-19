@@ -9,6 +9,12 @@ description = "Plico retained UI as a Bevy plugin, sharing Bevy's GPU and window
 [features]
 default = ["clipboard"]
 clipboard = ["bevy/system_clipboard"]
+# Only the standalone demo asks Bevy to own a native window.
+windowed-example = ["bevy/bevy_winit", "bevy/x11", "bevy/wayland"]
+
+[[example]]
+name = "overlay"
+required-features = ["windowed-example"]
 
 [dependencies]
 bevy = { version = "0.20.1", default-features = false, features = ["std", "bevy_render", "bevy_window"] }
@@ -24,5 +30,5 @@ tracing.workspace = true
 smallvec = "1"
 
 [dev-dependencies]
-bevy = { version = "0.20.1", default-features = false, features = ["std", "async_executor", "bevy_log", "bevy_winit", "bevy_core_pipeline", "bevy_pbr", "bevy_light", "multi_threaded", "x11", "wayland", "png"] }
+bevy = { version = "0.20.1", default-features = false, features = ["std", "async_executor", "bevy_log", "bevy_core_pipeline", "bevy_pbr", "bevy_light", "multi_threaded", "png"] }
 kurbo.workspace = true

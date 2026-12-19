@@ -48,6 +48,14 @@ pub trait TreeView {
     fn on_app_lifecycle(&mut self, _event: plico::AppLifecycleEvent) -> bool {
         false
     }
+    /// Dock activation. Return true if the view needs rebuilding.
+    fn on_reopen(&mut self, _visible: bool) -> bool {
+        false
+    }
+    /// Open requests include file URLs. Validate schemes and paths before use.
+    fn on_open_urls(&mut self, _urls: &[String]) -> bool {
+        false
+    }
 
     /// Applications requesting a lock should provide an explicit escape key.
     fn pointer_constraint(&self) -> plico::PointerConstraint {
@@ -1234,9 +1242,13 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             }
             r.handled |= blocked;
         }
-        if let UiEvent::AppLifecycle(event) = &event
-            && self.view.on_app_lifecycle(*event)
-        {
+        let application_changed = match &event {
+            UiEvent::AppLifecycle(event) => self.view.on_app_lifecycle(*event),
+            UiEvent::Reopen { visible } => self.view.on_reopen(*visible),
+            UiEvent::OpenUrls(urls) => self.view.on_open_urls(urls),
+            _ => false,
+        };
+        if application_changed {
             r.handled = true;
             r.request_rebuild = true;
             r.request_paint = true;

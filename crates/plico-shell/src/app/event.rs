@@ -13,9 +13,9 @@ impl App {
         {
             c.cancel_paste();
         }
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
         self.observe_ime_event(&event);
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
         if let Some(shell) = self.state.as_mut()
             && let Err(source) = self.source.prepare_for_input(&mut shell.tcx, &event)
         {
@@ -69,7 +69,7 @@ impl App {
             self.drain_effects() | self.poll_modal_effects() | self.poll_effect_completions();
         response.handled |= effect;
         response.request_redraw |= effect;
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
         if let Some(allowed) = response.text_input {
             self.ime_requested = allowed;
             if allowed {
@@ -89,7 +89,7 @@ impl App {
         {
             views.enter_view(focus);
         }
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
         if response.request_redraw
             && let Some(shell) = self.state.as_ref()
         {

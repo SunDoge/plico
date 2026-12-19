@@ -3,8 +3,10 @@
 #![warn(missing_docs)]
 
 use futures_util::stream::{FuturesUnordered, Stream};
+#[cfg(not(target_os = "macos"))]
+use plico_renderer::source::WheelDeltaMode;
 use slotmap::{Key as SlotMapKey, KeyData, SlotMap};
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use snafu::ResultExt;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -12,71 +14,76 @@ use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
-#[cfg(any(test, not(any(target_os = "linux", target_os = "windows"))))]
+#[cfg(any(
+    test,
+    not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
+))]
 use std::sync::Mutex;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::Instant;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use winit::application::ApplicationHandler;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use winit::cursor::{Cursor, CursorIcon};
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use winit::event::{ButtonSource, ElementState, MouseScrollDelta, TouchPhase, WindowEvent};
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use winit::window::{
     ImeCapabilities, ImeEnableRequest, ImeRequest, ImeRequestData, ImeSurroundingText,
     ResizeDirection, UserAttentionType, WindowId,
 };
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use plico_renderer::platform::allowed_external_url;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use raw_window_handle::RawWindowHandle;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod native_drag {
     pub(super) mod preview;
 }
 use crate::WindowResourceKey;
 use crate::performance_hud::{HudMetrics, HudSource, PerformanceHud};
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use crate::shell::Shell;
 use plico_renderer::NativeDragRequest;
 use plico_renderer::platform::window_lifecycle::{
     WindowCapabilities, WindowIntent, WindowLifecycle, WindowPresence,
 };
-#[cfg(any(not(any(target_os = "linux", target_os = "windows")), test))]
+#[cfg(any(
+    not(any(target_os = "linux", target_os = "windows", target_os = "macos")),
+    test
+))]
 use plico_renderer::source::ImeEvent;
 use plico_renderer::source::{
     AppLifecycleEvent, ClipboardRequest, EventResponse, FrameSource, FrameStats, Modifiers, Point,
     PointerButton, PointerEvent, PointerId, PointerPhase, PointerProperties, SemanticAction,
-    SemanticRole, UiEvent, WakeCallback, WheelDeltaMode, WindowCommand, WindowMetrics,
-    WindowOptions,
+    SemanticRole, UiEvent, WakeCallback, WindowCommand, WindowMetrics, WindowOptions,
 };
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use plico_renderer::{
     platform::window_lifecycle::WindowEffect,
     source::{GestureEvent, KeyEvent, KeyPhase, WheelEvent},
     style::CursorStyle,
 };
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "wgpu"))]
 mod appkit_menu;
 mod clipboard;
 mod effects;
 mod embedded_views;
 mod event;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod event_translate;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod gpu_recovery;
 #[cfg(all(
     target_os = "linux",
@@ -90,7 +97,7 @@ pub mod x11_clipboard;
 pub use embedded_views::EmbeddedViewHost;
 mod extension_context;
 mod extensions;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod ime;
 mod input;
 mod lifecycle;
@@ -98,15 +105,18 @@ mod lifecycle;
 pub mod linux_webview;
 #[cfg(target_os = "macos")]
 pub mod macos_webview;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod multi_window;
-#[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows", target_os = "macos"),
+    feature = "wgpu"
+))]
 mod native;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod native_drag;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod popup_window;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod redraw;
 #[cfg(any(
     target_os = "macos",
@@ -114,14 +124,14 @@ mod redraw;
     all(target_os = "windows", feature = "wgpu")
 ))]
 mod webview_host;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod window_event;
 #[cfg(all(target_os = "windows", feature = "wgpu"))]
 pub mod windows_webview;
 
 pub use extensions::ShellExtension;
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use event_translate::{
     CUSTOM_DECORATION_RESIZE_BORDER, FrameWake, WakeSchedule, WindowWake, allowed_external_url,
     button_mask, button_source_properties, committed_key_text, display_wait_wake, gesture_phase,
@@ -161,46 +171,49 @@ pub struct App {
     window_key: WindowResourceKey,
     source: Box<dyn FrameSource>,
     embedded_views: Option<embedded_views::EmbeddedViews>,
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     state: Option<Shell>,
     window_options: WindowOptions,
     window_title: Option<String>,
     window_metrics: WindowMetrics,
     modifiers: Modifiers,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     pending_window_drag: Option<(PointerId, Point)>,
     pointer_buttons: u32,
     pointer_position: Point,
     pointer_states: HashMap<PointerId, (Point, u32, PointerProperties)>,
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     ime_requested: bool,
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     ime_enabled: bool,
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     outgoing_drag: Option<native_drag::OutgoingDrag>,
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     incoming_drags: HashMap<winit::data_transfer::DataTransferId, native_drag::IncomingDrag>,
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     ime_composing: bool,
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     ime_state: Option<crate::ImeState>,
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     startup_error: Arc<Mutex<Option<crate::Error>>>,
     /// EMA per-frame stage timings, reported to the source for a perf overlay.
     frame_stats: FrameStats,
     /// A configure can make the first acquire transiently fail. Static apps do
     /// not otherwise produce another frame, so allow exactly one recovery
     /// redraw without spinning forever while a window is occluded.
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     present_retry_pending: bool,
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     gpu_recovery: gpu_recovery::GpuRecovery,
     clipboard: Option<arboard::Clipboard>,
     clipboard_formats: Option<clipboard_rs::ClipboardContext>,
     #[cfg(all(target_os = "linux", feature = "wgpu"))]
     selection: Option<clipboard::native::Client>,
     pending_windows: Vec<PendingWindowEffect>,
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows", target_os = "macos"),
+        feature = "wgpu"
+    ))]
     native_host: Option<Box<native::Services>>,
     pending_window_commands: Vec<(crate::WindowResourceKey, WindowCommand)>,
     pending_extension_effects: Vec<crate::EffectRequest>,
@@ -213,11 +226,11 @@ pub struct App {
     application_relaunch_requested: bool,
     lifecycle: WindowLifecycle,
     force_semantics: bool,
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     scheduled_frame_deadline: Option<Instant>,
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     skipped_present_deadline: Option<Instant>,
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     multi_click_settings: Option<plico_renderer::source::MultiClickSettings>,
     hud_metrics: Option<Rc<RefCell<HudMetrics>>>,
     inline_hud: Option<PerformanceHud>,
@@ -225,7 +238,7 @@ pub struct App {
     recording: crate::window_recording::WindowRecording,
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 impl ApplicationHandler for App {
     fn resumed(&mut self, _event_loop: &dyn ActiveEventLoop) {
         self.skipped_present_deadline = None;
@@ -313,9 +326,9 @@ impl ApplicationHandler for App {
 
 /// One winit event loop routing events to independent native windows.
 /// Each window owns its own frame source, input state, surface and renderer.
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 struct MultiWindowApp {
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     popup: Option<popup_window::Popup>,
     pending: Vec<App>,
     windows: HashMap<WindowId, App>,
@@ -340,14 +353,20 @@ struct MultiWindowApp {
 ///
 /// Typed window keys keep platform extensions independent of the backend.
 pub struct ExtensionContext<'a> {
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     host: ContextHost<'a>,
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows", target_os = "macos"),
+        feature = "wgpu"
+    ))]
     host: &'a mut native::Desktop,
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows", target_os = "macos"),
+        not(feature = "wgpu")
+    ))]
     host: &'a mut std::convert::Infallible,
 }
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 struct ContextHost<'a> {
     windows: &'a mut HashMap<WindowId, App>,
     hidden_windows: &'a mut HashMap<WindowResourceKey, App>,
@@ -357,7 +376,10 @@ struct ContextHost<'a> {
 pub type FrameSourceFactory =
     Rc<dyn Fn(WindowResourceKey, &WindowOptions) -> Result<Box<dyn FrameSource>, String>>;
 
-#[cfg(any(test, not(any(target_os = "linux", target_os = "windows"))))]
+#[cfg(any(
+    test,
+    not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
+))]
 fn find_window_by_key<'a>(
     windows: impl Iterator<Item = &'a mut App>,
     window_key: WindowResourceKey,
@@ -375,14 +397,17 @@ fn apply_window_command(app: &mut App, command: WindowCommand) {
         WindowCommand::RestoreTitle => app.window_title = None,
         _ => {}
     }
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows", target_os = "macos"),
+        feature = "wgpu"
+    ))]
     if matches!(
         command,
         WindowCommand::SetTitle(_) | WindowCommand::RestoreTitle
     ) {
         app.sync_native_accessibility_title();
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     if let Some(shell) = app.state.as_mut() {
         apply_surface_command(shell, &app.window_title, &app.window_options, command);
         return;
@@ -401,7 +426,7 @@ fn apply_window_command(app: &mut App, command: WindowCommand) {
         }
     }
 }
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 fn apply_surface_command(
     shell: &mut Shell,
     title: &Option<String>,
@@ -493,23 +518,29 @@ pub fn run_windows(
     #[cfg(feature = "profiling")]
     let _frame_recorder = crate::frame_recorder::start();
     let _telemetry_export = crate::telemetry::ExportOnDrop;
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows", target_os = "macos"),
+        feature = "wgpu"
+    ))]
     {
         native::run(windows, options)
     }
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows", target_os = "macos"),
+        not(feature = "wgpu")
+    ))]
     {
         let _ = options;
         Err(crate::Error::Renderer {
             message: "Native windows require the wgpu feature".into(),
         })
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     {
         run_winit(windows, options)
     }
 }
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 fn run_winit(
     windows: Vec<(Box<dyn FrameSource>, WindowOptions)>,
     options: EventLoopOptions,

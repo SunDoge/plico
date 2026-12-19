@@ -1,20 +1,30 @@
 //! Native client-area clipping, independent of platform window decorations.
 use kurbo::{Affine, Rect};
 use peniko::Color;
-#[cfg(any(test, not(any(target_os = "linux", target_os = "windows"))))]
+#[cfg(any(
+    test,
+    not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
+))]
 use plico_renderer::style::CornerRadii;
 use plico_renderer::{PaintCommand, Scene};
 
 /// Logical room reserved around Linux application content for the client-side
 /// resize target and compositor-style shadow.
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 pub(crate) const LINUX_CSD_INSET: f64 = 14.;
 
-/// Linux CSD and Windows DWM own their outer contours. MyGO likewise avoids a
+/// Linux CSD, Windows DWM and AppKit own their outer contours. MyGO likewise avoids a
 /// second client clip there: it would disagree with the native border/shadow.
-#[cfg(any(test, not(any(target_os = "linux", target_os = "windows"))))]
+#[cfg(any(
+    test,
+    not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
+))]
 pub(crate) fn client_corner_radius(requested: u32, decorations: bool) -> u32 {
-    if cfg!(any(target_os = "linux", target_os = "windows")) {
+    if cfg!(any(
+        target_os = "linux",
+        target_os = "windows",
+        target_os = "macos"
+    )) {
         0
     } else {
         let _ = decorations;
@@ -61,7 +71,10 @@ pub fn clip_window_frame(scene: &mut Scene, size: [u32; 2], radius: f64, base: C
 /// Wrap a completed physical-pixel application scene in Plico's pure-Rust
 /// Linux client-side frame. The outer surface stays transparent; content,
 /// semantics and input use coordinates relative to the inset rectangle.
-#[cfg(any(test, not(any(target_os = "linux", target_os = "windows"))))]
+#[cfg(any(
+    test,
+    not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
+))]
 pub(crate) fn decorate_linux_client_scene(
     scene: &mut Scene,
     surface_size: [u32; 2],
@@ -160,7 +173,11 @@ mod tests {
     fn native_desktop_windows_delegate_the_outer_contour() {
         assert_eq!(
             client_corner_radius(16, false),
-            if cfg!(any(target_os = "linux", target_os = "windows")) {
+            if cfg!(any(
+                target_os = "linux",
+                target_os = "windows",
+                target_os = "macos"
+            )) {
                 0
             } else {
                 16
@@ -169,7 +186,11 @@ mod tests {
         assert_eq!(client_corner_radius(0, true), 0);
         assert_eq!(
             client_corner_radius(16, true),
-            if cfg!(any(target_os = "linux", target_os = "windows")) {
+            if cfg!(any(
+                target_os = "linux",
+                target_os = "windows",
+                target_os = "macos"
+            )) {
                 0
             } else {
                 16

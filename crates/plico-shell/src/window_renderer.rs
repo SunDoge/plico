@@ -99,7 +99,7 @@ impl WindowRenderer {
     }
 
     pub(crate) fn defers_initial_show(&self) -> bool {
-        cfg!(all(target_os = "macos", feature = "wgpu"))
+        false
     }
 
     pub(crate) fn configure_text(&mut self, text: &mut TextContext) -> crate::Result<()> {
@@ -146,22 +146,6 @@ impl WindowRenderer {
     pub(crate) fn resize(&mut self, width: u32, height: u32) {
         #[cfg(feature = "wgpu")]
         self.surface.resize(width, height);
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn set_presentation_clock(
-        &mut self,
-        tick: Option<(u64, Option<Instant>)>,
-        interval: std::time::Duration,
-    ) {
-        #[cfg(feature = "wgpu")]
-        self.surface.set_presentation_clock(
-            tick.map(|(serial, observed_at)| plico_wgpu::PresentationTick {
-                serial,
-                observed_at,
-            }),
-            interval,
-        );
     }
 
     pub(crate) fn presentation_deferred(&self) -> bool {

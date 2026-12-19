@@ -91,7 +91,7 @@ fn lifecycle_input_and_wake() {
         std::thread::sleep(Duration::from_millis(20));
         wake();
     });
-    let start = Instant::now();
+    let start = std::time::Instant::now();
     d.dispatch(Some(Duration::from_secs(3))).unwrap();
     assert!(start.elapsed() < Duration::from_secs(2));
     done.join().unwrap();
@@ -183,4 +183,44 @@ fn native_acrylic_accepts_a_direct_composition_window() {
         backdrop.sync(handle, false, height);
         assert_eq!(backdrop.extension(), height as i32);
     }
+}
+
+#[test]
+#[ignore = "requires a Windows desktop"]
+fn system_tracking_ticks_only_inside_modal_loop() {
+    let mut driver = Win32Loop::connect().unwrap();
+    driver.open(key(0), WindowOptions::new()).unwrap();
+    let hwnd = driver.windows[&key(0)].hwnd();
+    let mut count = 0;
+    plico_window::nested::during(
+        &mut |id, _| {
+            assert_eq!(id, hwnd as usize);
+            count += 1;
+        },
+        || {
+            // SAFETY: synchronous messages to the window owned by this thread.
+            unsafe {
+                SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
+                SendMessageW(hwnd, WM_TIMER, window::TRACK_TIMER, 0);
+                SendMessageW(hwnd, WM_SIZE, 0, 0);
+                SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
+                SendMessageW(hwnd, WM_TIMER, window::TRACK_TIMER, 0);
+            }
+        },
+    );
+    assert_eq!(count, 2);
+    let mut clock = clock::Clock::default();
+    let mut slot = clock::Subscription::default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let wake: WakeCallback = Arc::new(move || {
+        let _ = tx.send(());
+    });
+    let frame = &driver.windows[&key(0)].frame;
+    slot.update(&mut clock, true, Some(120_000), frame, &wake);
+    rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(slot.gate(false), FrameGate::DisplayTick);
+    slot.consume();
+    assert_eq!(slot.gate(false), FrameGate::Open);
+    assert_eq!(slot.gate(true), FrameGate::Hidden);
+    driver.remove(key(0));
 }

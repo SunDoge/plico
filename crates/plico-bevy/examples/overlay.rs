@@ -1,4 +1,4 @@
-//! cargo run -p plico-bevy --example overlay
+//! cargo run -p plico-bevy --features windowed-example --example overlay
 use bevy::{
     prelude::*,
     render::{

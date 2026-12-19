@@ -44,7 +44,14 @@ pub fn run_source(source: impl FrameSource, options: WindowOptions) -> Result<()
     let mut host = Single(source);
     host.set_wake(driver.wake());
     while !driver.tick(key, &mut host)? {
-        driver.dispatch(driver.timeout(key, &host.0))?;
+        for event in driver.application_events() {
+            if matches!(event, UiEvent::Reopen { visible: false }) {
+                driver.command(key, WindowCommand::Show);
+            }
+            host.dispatch(event);
+            driver.request_redraw(key);
+        }
+        driver.dispatch_with_hosts(driver.timeout(key, &host.0), &mut (key, &mut host))?;
     }
     driver.remove(key);
     Ok(())

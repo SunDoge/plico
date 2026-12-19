@@ -23,9 +23,6 @@ use plico_renderer::text::TextContext;
 
 /// Native rendering resources owned by one live window.
 pub struct Shell {
-    // Invalidate before the window/view is dropped (fields drop in order).
-    #[cfg(target_os = "macos")]
-    frame_clock: Option<crate::macos_frame_clock::NativeFrameClock>,
     _backdrop: WindowBackdrop,
     /// Platform window handle.
     pub window: Arc<dyn Window>,
@@ -41,12 +38,6 @@ pub struct Shell {
     min_content_size: Option<(u32, u32)>,
     max_content_size: Option<(u32, u32)>,
     deferred_show: bool,
-    #[cfg(target_os = "macos")]
-    native_frame: crate::macos_window_frame::NativeWindowFrame,
-    #[cfg(target_os = "macos")]
-    native_input: crate::macos_input::NativeInput,
-    #[cfg(target_os = "macos")]
-    preferences: crate::macos_preferences::NativePreferences,
     #[cfg(target_os = "linux")]
     preferences: crate::linux_preferences::NativePreferences,
     presentation_error: Option<String>,
@@ -187,22 +178,6 @@ impl Shell {
         {
             attrs = attrs.with_window_icon(Some(icon.into()));
         }
-        #[cfg(target_os = "macos")]
-        {
-            // Set platform attributes after the common decoration choice:
-            // decorations override titlebar properties otherwise, while the
-            // explicit shadow contract applies to borderless utility windows too.
-            use winit::platform::macos::WindowAttributesMacOS;
-            let mut platform = WindowAttributesMacOS::default().with_has_shadow(options.has_shadow);
-            if options.titlebar_overlay && options.decorations {
-                platform = platform
-                    .with_titlebar_transparent(true)
-                    .with_title_hidden(true)
-                    .with_fullsize_content_view(true)
-                    .with_movable_by_window_background(false);
-            }
-            attrs = attrs.with_platform_attributes(Box::new(platform));
-        }
         if let Some((x, y)) = options.initial_position {
             attrs = attrs.with_position(winit::dpi::LogicalPosition::new(x, y));
         }
@@ -275,23 +250,7 @@ impl Shell {
             text_backend = tcx.raster_backend_name(),
             "Window text layout initialized"
         );
-        // Apply native clipping after Metal creates its surface layer, before
-        // exposing the window. Core Animation owns the continuous window contour.
-        #[cfg(target_os = "macos")]
-        let mut native_frame = crate::macos_window_frame::NativeWindowFrame::default();
-        #[cfg(target_os = "macos")]
-        if options.corner_radius > 0 {
-            native_frame.apply(
-                window.as_ref(),
-                options.corner_radius,
-                options.has_shadow,
-                [surface_width, surface_height],
-            );
-        }
         let backdrop = WindowBackdrop::install(&window, &options);
-        // MyGO makes a window ready only after its first content frame. Metal
-        // cannot acquire a hidden drawable, so wgpu first fills its retained
-        // target and exposes the window only for the final surface copy.
         let deferred_show = renderer.defers_initial_show();
         if !deferred_show {
             window.set_visible(true);
@@ -304,8 +263,6 @@ impl Shell {
         }
 
         Ok(Shell {
-            #[cfg(target_os = "macos")]
-            frame_clock: None,
             _backdrop: backdrop,
             window,
             corner_radius,
@@ -316,11 +273,7 @@ impl Shell {
             min_content_size: options.min_inner_size,
             max_content_size: options.max_inner_size,
             deferred_show,
-            #[cfg(target_os = "macos")]
-            native_frame,
-            #[cfg(target_os = "macos")]
-            native_input: Default::default(),
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            #[cfg(target_os = "linux")]
             preferences: Default::default(),
             presentation_error: None,
             renderer,
@@ -332,17 +285,6 @@ impl Shell {
     }
 
     pub(crate) fn start_window_drag(&mut self) -> bool {
-        #[cfg(target_os = "macos")]
-        if let Some(action) = self
-            .native_input
-            .prepare_titlebar_double_click(self.window.as_ref())
-        {
-            if action.minimizes() {
-                self.prepare_hide();
-            }
-            action.perform();
-            return true;
-        }
         match self.window.drag_window() {
             Ok(()) => true,
             Err(error) => {
@@ -353,58 +295,25 @@ impl Shell {
     }
 
     pub(crate) fn multi_click_settings(&self) -> plico_renderer::MultiClickSettings {
-        #[cfg(target_os = "macos")]
-        {
-            crate::macos_input::multi_click_settings()
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            Default::default()
-        }
+        Default::default()
     }
 
     pub(crate) fn display_preferences(&self) -> plico_renderer::DisplayPreferences {
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        {
-            self.preferences.snapshot()
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        {
-            Default::default()
-        }
+        Default::default()
     }
     pub(crate) fn observe_native_events(&mut self, _wake: plico_renderer::WakeCallback) {
         self.renderer.set_surface_wake(_wake.clone());
-        #[cfg(target_os = "macos")]
-        {
-            self.frame_clock = crate::macos_frame_clock::NativeFrameClock::new(
-                self.window.as_ref(),
-                _wake.clone(),
-            );
-            self.preferences.observe(_wake);
-        }
         #[cfg(target_os = "linux")]
         self.preferences.observe(_wake);
     }
     pub(crate) fn animation_frame_ready(&self, _continuous: bool) -> bool {
-        #[cfg(target_os = "macos")]
-        if let Some(clock) = &self.frame_clock {
-            return clock.frame_ready(_continuous);
-        }
         true
     }
     pub(crate) fn presentation_deferred(&self) -> bool {
         self.renderer.presentation_deferred()
     }
     pub(crate) fn presentation_waits_for_display(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            self.frame_clock.is_some() && self.renderer.presentation_deferred()
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            false
-        }
+        false
     }
     pub(crate) fn presentation_deadline(&self) -> Option<std::time::Instant> {
         self.renderer.presentation_deadline()
@@ -413,14 +322,7 @@ impl Shell {
         self.renderer.take_surface_ready()
     }
     pub(crate) fn refresh_display_preferences(&mut self) -> bool {
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        {
-            self.preferences.refresh()
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        {
-            false
-        }
+        false
     }
 
     /// Current surface size (w,h).
@@ -458,43 +360,6 @@ impl Shell {
 
     /// Query maximize state without changing native window styles.
     pub fn is_maximized(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            use objc2_app_kit::{NSView, NSWindowStyleMask};
-            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-
-            // winit 0.31 beta's is_maximized temporarily adds a title bar to
-            // borderless/non-resizable windows. That emits resize events; when
-            // queried while publishing metrics it creates an endless event loop.
-            let Ok(handle) = self.window.window_handle() else {
-                return false;
-            };
-            let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-                return false;
-            };
-            // SAFETY: Shell owns the live window, and metrics are queried on
-            // the AppKit event-loop thread. The borrowed NSView cannot outlive it.
-            let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-            let Some(window) = view.window() else {
-                return false;
-            };
-            let required = NSWindowStyleMask::Titled | NSWindowStyleMask::Resizable;
-            if window.styleMask().contains(required) {
-                return window.isZoomed();
-            }
-            // AppKit's isZoomed is unreliable for borderless windows. Compare
-            // their frame with the screen's work area, in logical coordinates.
-            let Some(screen) = window.screen() else {
-                return false;
-            };
-            let frame = window.frame();
-            let work = screen.visibleFrame();
-            return (frame.origin.x - work.origin.x).abs() <= 1.0
-                && (frame.origin.y - work.origin.y).abs() <= 1.0
-                && (frame.size.width - work.size.width).abs() <= 1.0
-                && (frame.size.height - work.size.height).abs() <= 1.0;
-        }
-        #[cfg(not(target_os = "macos"))]
         self.window.is_maximized()
     }
 
@@ -549,20 +414,6 @@ impl Shell {
         } else {
             self.corner_radius
         };
-        #[cfg(target_os = "macos")]
-        if self.corner_radius > 0
-            && self.native_frame.apply(
-                self.window.as_ref(),
-                radius,
-                self.has_shadow,
-                self.surface_size,
-            )
-        {
-            // Native continuous corners clip content and compositor shadow.
-            // Preserve the scene clear; a second GPU clip would square off the
-            // continuous contour and introduce another antialiasing fringe.
-            return base_color;
-        }
         let radius = f64::from(radius) * self.scale_factor();
         crate::window_frame::clip_window_frame(
             &mut self.scene,
@@ -584,17 +435,6 @@ impl Shell {
 
     /// Accept [`Self::scene`], returning true for presentation or an unchanged-frame skip.
     pub fn present(&mut self, base_color: Color) -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            if let Some(clock) = &self.frame_clock {
-                self.renderer
-                    .set_presentation_clock(Some(clock.tick_sample()), clock.refresh_interval());
-                clock.consume();
-            } else {
-                self.renderer
-                    .set_presentation_clock(None, std::time::Duration::from_secs_f64(1. / 60.));
-            }
-        }
         self.accessibility.publish_root(self.window.as_ref());
         let result = self
             .renderer

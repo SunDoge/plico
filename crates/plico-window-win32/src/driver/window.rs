@@ -13,6 +13,7 @@ use windows_sys::{
 };
 
 const CLASS: *const u16 = w!("Plico.Win32.Window");
+pub(super) const TRACK_TIMER: usize = 0x504c;
 pub(super) const DESTROY: u32 = WM_APP + 1;
 thread_local! {
     static INBOXES: RefCell<HashMap<HWND, Rc<Inbox>>> = RefCell::default();
@@ -24,6 +25,7 @@ pub(super) struct Inbox {
     pub last_drop: Cell<i64>,
     pub close: Cell<bool>,
     preferences: Cell<bool>,
+    tracking: Cell<u32>,
     pub changed: Cell<bool>,
     pub input: input::Input,
     min: Cell<Option<(u32, u32)>>,
@@ -87,7 +89,27 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     i.preferences.set(true);
                     i.changed.set(true);
                 }
-                WM_SIZE | WM_MOVE | WM_DISPLAYCHANGE | WM_SHOWWINDOW => i.changed.set(true),
+                WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => {
+                    i.tracking.set(i.tracking.get() + 1);
+                    SetTimer(hwnd, TRACK_TIMER, USER_TIMER_MINIMUM, None);
+                }
+                WM_EXITSIZEMOVE | WM_EXITMENULOOP => {
+                    i.tracking.set(i.tracking.get().saturating_sub(1));
+                    if i.tracking.get() == 0 {
+                        KillTimer(hwnd, TRACK_TIMER);
+                    }
+                    i.changed.set(true);
+                }
+                WM_TIMER if wp == TRACK_TIMER && i.tracking.get() > 0 => {
+                    plico_window::nested::tick(hwnd as usize);
+                    return 0;
+                }
+                WM_SIZE | WM_MOVE | WM_DISPLAYCHANGE | WM_SHOWWINDOW => {
+                    i.changed.set(true);
+                    if msg == WM_SIZE && i.tracking.get() > 0 {
+                        plico_window::nested::tick(hwnd as usize);
+                    }
+                }
                 WM_SETFOCUS | WM_KILLFOCUS => {
                     i.changed.set(true);
                     i.push(UiEvent::Focus(msg == WM_SETFOCUS));
@@ -197,6 +219,7 @@ fn wide(s: &str) -> Vec<u16> {
 
 pub(super) struct Window {
     backdrop: Option<crate::Backdrop>,
+    pub clock: clock::Subscription,
     pub frame: WindowFrame,
     pub surface: Arc<Surface>,
     pub inbox: Rc<Inbox>,
@@ -209,7 +232,6 @@ pub(super) struct Window {
     pub windowed: (u32, u32),
     pub events: WindowEvents,
     pub dirty: bool,
-    pub next: Option<Instant>,
     pub consume: bool,
     popup: bool,
     modal: bool,
@@ -345,6 +367,7 @@ impl Window {
                 backdrop,
                 _icon: settings::Icon::install(hwnd, &options),
                 inhibit_idle: false,
+                clock: Default::default(),
                 frame: WindowFrame::default(),
                 surface,
                 inbox,
@@ -358,7 +381,6 @@ impl Window {
                 windowed: size,
                 events: WindowEvents::default(),
                 dirty: true,
-                next: None,
                 consume: false,
                 popup,
                 modal,

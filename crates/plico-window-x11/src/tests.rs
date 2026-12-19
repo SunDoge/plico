@@ -179,3 +179,28 @@ fn xim_pinyin_commits_to_active_editor() {
             .any(|e| matches!(e,UiEvent::Ime(ImeEvent::Preedit{text,..}) if !text.is_empty()))
     );
 }
+
+#[test]
+#[ignore = "requires an isolated X11 display without a window manager"]
+fn visibility_tracks_unmap_and_full_occlusion() {
+    let mut driver = X11Loop::connect().unwrap();
+    let options = WindowOptions::new().initial_inner_size(160, 120);
+    driver.open(key(1), options.clone()).unwrap();
+    driver.open(key(2), options).unwrap();
+    let top = driver.windows[&key(2)].surface.id.get();
+    let mut check = |covered: bool| {
+        // Round trip before draining so the test never sleeps for visibility.
+        driver.conn.get_input_focus().unwrap().reply().unwrap();
+        driver.dispatch(Some(Duration::ZERO)).unwrap();
+        assert_eq!(driver.windows[&key(1)].metrics.occluded, covered);
+        assert_eq!(driver.windows[&key(2)].metrics.occluded, !covered);
+        if covered {
+            driver.conn.unmap_window(top).unwrap().check().unwrap();
+        } else {
+            driver.conn.map_window(top).unwrap().check().unwrap();
+        }
+    };
+    check(true);
+    check(false);
+    check(true);
+}

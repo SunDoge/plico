@@ -93,7 +93,10 @@ pub trait EmbeddedViewHost {
     fn mounted_views(&self) -> Vec<EmbeddedViewKey>;
 
     /// Composited views paint into the scene and need no alpha-capable surface.
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows", target_os = "macos"),
+        feature = "wgpu"
+    ))]
     fn composited(&self) -> bool {
         false
     }
@@ -332,7 +335,10 @@ impl EmbeddedViews {
         self.host.cursor()
     }
 
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows", target_os = "macos"),
+        feature = "wgpu"
+    ))]
     pub(super) fn surface_bound(&self) -> bool {
         !self.host.composited()
     }

@@ -23,6 +23,14 @@ pub trait TreeServiceApp {
     fn on_app_lifecycle(&mut self, _event: plico::AppLifecycleEvent) -> bool {
         false
     }
+    /// Dock activation. Return true if the view needs rebuilding.
+    fn on_reopen(&mut self, _visible: bool) -> bool {
+        false
+    }
+    /// Open requests include file URLs. Validate schemes and paths before use.
+    fn on_open_urls(&mut self, _urls: &[String]) -> bool {
+        false
+    }
 
     /// Constrain the pointer while the window has focus on supported hosts.
     fn pointer_constraint(&self) -> plico::PointerConstraint {
@@ -122,6 +130,12 @@ impl<A: TreeServiceApp, S: HostService<Snapshot = A::Snapshot, Command = A::Comm
         self.services.on_app_lifecycle(event) | self.app.on_app_lifecycle(event)
     }
 
+    fn on_reopen(&mut self, visible: bool) -> bool {
+        self.services.on_reopen(visible) | self.app.on_reopen(visible)
+    }
+    fn on_open_urls(&mut self, urls: &[String]) -> bool {
+        self.services.on_open_urls(urls) | self.app.on_open_urls(urls)
+    }
     fn set_wake_callback(&mut self, wake: WakeCallback) {
         self.services.set_wake_callback(wake.clone());
         wake();

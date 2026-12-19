@@ -15,11 +15,11 @@ use accesskit::{
 };
 use accesskit_xplat::{Adapter, EventHandler, WindowEvent as AccessKitEvent};
 use plico_renderer::platform::accessibility::{LiveAnnouncements, LiveRegions, TextReplacement};
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use raw_window_handle::HasWindowHandle;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use winit::event::WindowEvent;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use winit::window::Window;
 
 use crate::{
@@ -29,6 +29,7 @@ use crate::{
 
 const ROOT_ID: NodeId = NodeId(0);
 
+#[cfg(any(test, not(target_os = "macos")))]
 pub(crate) fn semantic_node(
     id: u64,
     role: SemanticRole,
@@ -682,7 +683,7 @@ pub struct AccessibilityState {
 
 impl AccessibilityState {
     /// Attach an AccessKit adapter to `window` without publishing a tree yet.
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     pub fn new(window: Arc<dyn Window>, title: String) -> Self {
         let raw = window
             .window_handle()
@@ -727,7 +728,7 @@ impl AccessibilityState {
     }
 
     /// Forward window focus, movement, and resize changes to AccessKit.
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     pub fn process_window_event(&mut self, window: &dyn Window, event: &WindowEvent) {
         match event {
             WindowEvent::Focused(focused) => self.set_focus(*focused),
@@ -863,13 +864,16 @@ impl AccessibilityState {
     }
 
     /// Publish changes to the last active snapshot, including focus-only updates.
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     pub fn publish_root(&mut self, window: &dyn Window) {
         self.update_window_bounds(window);
         self.publish_geometry(window.surface_size().cast::<f64>(), window.scale_factor());
     }
 
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows", target_os = "macos"),
+        feature = "wgpu"
+    ))]
     pub(crate) fn publish_native(&mut self, metrics: plico_renderer::WindowMetrics) {
         let size = dpi::PhysicalSize::new(
             f64::from(metrics.physical_width),
@@ -960,7 +964,7 @@ impl AccessibilityState {
         });
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     fn update_window_bounds(&mut self, window: &dyn Window) {
         let Some(adapter) = &mut self.adapter else {
             return;

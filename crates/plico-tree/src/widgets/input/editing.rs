@@ -66,6 +66,13 @@ impl TextInputWidget {
 
     pub(super) fn ime_edit(&mut self, event: &ImeEvent) -> EventResult {
         match event {
+            ImeEvent::SelectRange(range) => {
+                if self.buffer.is_secret() {
+                    return EventResult::IGNORED;
+                }
+                let (a, b) = super::rendering::utf16_bytes(&self.value, range);
+                self.apply_edit(InputEdit::SelectRange(a, b))
+            }
             ImeEvent::Preedit { text, cursor } | ImeEvent::StyledPreedit { text, cursor, .. } => {
                 self.preedit_spans.clear();
                 if let ImeEvent::StyledPreedit { spans, .. } = event {

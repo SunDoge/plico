@@ -5,9 +5,9 @@ use std::future::Future;
 use std::path::Path;
 
 use rfd::{AsyncFileDialog, AsyncMessageDialog, MessageButtons, MessageDialogResult, MessageLevel};
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 pub(crate) use winit::window::Window;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub(crate) trait Window:
     raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
 {
@@ -18,7 +18,7 @@ use crate::{
     NotificationRequest, OpenDialogRequest, PickDirectoryRequest, SaveDialogRequest,
 };
 
-#[cfg(all(target_os = "windows", feature = "wgpu"))]
+#[cfg(all(any(target_os = "windows", target_os = "macos"), feature = "wgpu"))]
 impl Window for std::sync::Arc<dyn plico_wgpu::SurfaceHost> {}
 
 fn configure_file_dialog(

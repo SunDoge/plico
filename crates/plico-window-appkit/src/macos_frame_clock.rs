@@ -1,5 +1,5 @@
 //! NSView-associated animation cadence, following MyGO darwin/surface.go.
-//! See ../third_party/README.md for MIT source attribution.
+//! See ../../plico-shell/third_party/README.md for MIT source attribution.
 use crate::frame_pacing::{FramePacer, Tick, display_interval};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel,
@@ -8,13 +8,13 @@ use objc2_app_kit::NSView;
 use objc2_foundation::{NSObject, NSObjectProtocol, NSRunLoop, NSRunLoopCommonModes};
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange};
 use plico_renderer::WakeCallback;
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use raw_window_handle::HasWindowHandle;
+use raw_window_handle::RawWindowHandle;
 use std::{
     cell::Cell,
     rc::Rc,
     time::{Duration, Instant},
 };
-use winit::window::Window;
 
 struct State {
     pacer: FramePacer,
@@ -56,23 +56,26 @@ impl DisplayLinkTarget {
     }
 }
 
+pub(crate) mod legacy;
+enum Link {
+    View(Retained<CADisplayLink>),
+    Shared(Rc<legacy::Display>),
+}
 pub(crate) struct NativeFrameClock {
-    link: Retained<CADisplayLink>,
+    link: Link,
     state: Rc<State>,
 }
 impl NativeFrameClock {
-    pub fn new(window: &dyn Window, wake: WakeCallback) -> Option<Self> {
+    pub fn new(window: &dyn HasWindowHandle, wake: WakeCallback) -> Option<Self> {
         let mtm = MainThreadMarker::new()?;
         let handle = window.window_handle().ok()?;
         let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
             return None;
         };
-        // SAFETY: The caller owns a live winit view on the AppKit thread.
+        // SAFETY: The caller owns a live NSView on the AppKit thread.
         let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
         let selector = sel!(displayLinkWithTarget:selector:);
-        if !view.respondsToSelector(selector) {
-            return None;
-        }
+
         let state = Rc::new(State {
             pacer: FramePacer::default(),
             // CADisplayLink.duration is undefined before its first callback.
@@ -81,6 +84,16 @@ impl NativeFrameClock {
             tick_time: Cell::new(None),
             wake,
         });
+        if !view.respondsToSelector(selector) {
+            let display = legacy::Display::subscribe(view, &state)?;
+            if !display.start() {
+                return None;
+            }
+            return Some(Self {
+                state,
+                link: Link::Shared(display),
+            });
+        }
         let target = DisplayLinkTarget::new(mtm, state.clone());
         // SAFETY: Selector has the exact CADisplayLink callback signature above;
         // the link retains the target. NSView associates it with its display.
@@ -97,14 +110,19 @@ impl NativeFrameClock {
         unsafe {
             link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes);
         }
-        Some(Self { link, state })
+        Some(Self {
+            link: Link::View(link),
+            state,
+        })
     }
     /// Continuous animation follows ticks, with an immediate first frame after
     /// a long pause. Other work remains immediately ready.
     pub fn frame_ready(&self, continuous: bool) -> bool {
         if !continuous {
-            if self.state.pacer.stop() {
-                self.link.setPaused(true);
+            if self.state.pacer.stop()
+                && let Link::View(link) = &self.link
+            {
+                link.setPaused(true);
             }
             return true;
         }
@@ -113,7 +131,16 @@ impl NativeFrameClock {
             .pacer
             .request(Instant::now(), self.state.refresh.get());
         if start {
-            self.link.setPaused(false);
+            match &self.link {
+                Link::View(link) => link.setPaused(false),
+                Link::Shared(display) => {
+                    if !display.start() {
+                        self.state.pacer.stop();
+                        (self.state.wake)();
+                        return true;
+                    }
+                }
+            }
         }
         ready
     }
@@ -134,6 +161,8 @@ impl Drop for NativeFrameClock {
     fn drop(&mut self) {
         self.state.pacer.stop();
         // Break the run-loop/link/target ownership before destroying the window.
-        self.link.invalidate();
+        if let Link::View(link) = &self.link {
+            link.invalidate();
+        }
     }
 }

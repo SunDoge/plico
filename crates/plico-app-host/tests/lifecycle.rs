@@ -8,6 +8,7 @@ use plico_tree::{Size, TreeTester, prelude::*};
 struct LifecycleProbe {
     events: Vec<AppLifecycleEvent>,
     active: bool,
+    urls: Vec<String>,
 }
 
 impl TreeServiceApp for LifecycleProbe {
@@ -23,6 +24,14 @@ impl TreeServiceApp for LifecycleProbe {
         }
     }
 
+    fn on_reopen(&mut self, visible: bool) -> bool {
+        self.active = !visible;
+        self.active
+    }
+    fn on_open_urls(&mut self, urls: &[String]) -> bool {
+        self.urls.extend_from_slice(urls);
+        true
+    }
     fn show(&mut self, ui: &mut Ui<'_>, _: &mut Services<(), ()>) {
         text(if self.active { "Active" } else { "Inactive" }).show(ui);
     }
@@ -64,4 +73,23 @@ fn deliver_lifecycle_without_redrawing_for_cache_only_changes() {
     }
     assert_eq!(ui.view().app.events, [Resumed, MemoryWarning, Suspended]);
     assert_eq!(ui.view().services.0, [Resumed, MemoryWarning, Suspended]);
+}
+
+#[test]
+fn deliver_dock_reopen_and_file_urls_to_the_primary_view() {
+    let view = TreeServiceView::new(LifecycleProbe::default(), Actor::default());
+    let mut ui = TreeTester::new(view);
+    let urls = vec![
+        String::from("file:///tmp/a%20b"),
+        String::from("demo://item/2"),
+    ];
+    for event in [
+        UiEvent::Reopen { visible: false },
+        UiEvent::OpenUrls(urls.clone()),
+    ] {
+        assert!(ui.source.dispatch(&mut ui.text, event).request_redraw);
+    }
+    ui.frame();
+    assert!(ui.has_text("Active"));
+    assert_eq!(ui.view().app.urls, urls);
 }

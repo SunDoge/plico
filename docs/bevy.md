@@ -5,7 +5,7 @@
 ## 运行
 
 ```sh
-cargo run -p plico-bevy --example overlay
+cargo run -p plico-bevy --features windowed-example --example overlay
 ```
 
 示例是带灯光和阴影的 3D 场景。Plico 的开关控制立方体旋转，滑块调节速度；输入框支持文字编辑和 IME，列表可以滚动。UI 透明部分保留 Bevy 场景。

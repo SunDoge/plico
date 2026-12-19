@@ -3,8 +3,8 @@
 //! See ../third_party/README.md and mygo-LICENSE.
 use objc2_app_kit::{NSColor, NSView};
 use objc2_quartz_core::{CATransaction, kCACornerCurveContinuous};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use winit::window::Window;
+use raw_window_handle::HasWindowHandle;
+use raw_window_handle::RawWindowHandle;
 
 #[derive(Default)]
 pub(crate) struct NativeWindowFrame {
@@ -24,7 +24,7 @@ impl NativeWindowFrame {
     /// layer masks the Metal sublayer too; do not clip the GPU scene a second time.
     pub fn apply(
         &mut self,
-        window: &dyn Window,
+        window: &dyn HasWindowHandle,
         radius: u32,
         has_shadow: bool,
         size: [u32; 2],
@@ -35,7 +35,7 @@ impl NativeWindowFrame {
         let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
             return false;
         };
-        // SAFETY: Shell owns the live winit view. This method is called only on
+        // SAFETY: Shell owns the live NSView. This method is called only on
         // the AppKit event-loop thread; the borrowed view cannot escape it.
         let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
         let Some(native) = view.window() else {
@@ -80,7 +80,7 @@ impl NativeWindowFrame {
             CATransaction::setDisableActions(true);
             layer.setCornerRadius(f64::from(radius));
             // SAFETY: Public constant supported since macOS 10.15, below
-            // winit's deployment minimum.
+            // AppKit's deployment minimum.
             layer.setCornerCurve(unsafe { kCACornerCurveContinuous });
             layer.setMasksToBounds(true);
             CATransaction::commit();

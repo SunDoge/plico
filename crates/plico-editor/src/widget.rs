@@ -1173,6 +1173,18 @@ impl Widget for CodeEditor {
                 self.reveal = true;
                 WidgetEventResult::HANDLED
             }
+            UiEvent::Ime(ImeEvent::SelectRange(range)) => {
+                let mut d = self.state.0.lock().unwrap();
+                let rope = d.buffer.text();
+                let (a, b) = (
+                    ime::boundary(rope, range.start).0,
+                    ime::boundary(rope, range.end).0,
+                );
+                d.select(a, b);
+                self.preedit.clear();
+                self.reveal = true;
+                WidgetEventResult::selection_changed_result()
+            }
             UiEvent::Ime(ImeEvent::Commit(text) | ImeEvent::CommitWithSelection { text, .. }) => {
                 self.preedit.clear();
                 self.preedit_cursor = 0;

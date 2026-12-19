@@ -21,10 +21,14 @@ define_class!(
     }
 );
 
-pub(super) struct Surface(MainThreadBound<Retained<View>>);
+pub(super) struct Surface {
+    view: MainThreadBound<Retained<View>>,
+    activate: bool,
+    shown: AtomicBool,
+}
 impl Surface {
     fn view(&self) -> &View {
-        self.0
+        self.view
             .get(MainThreadMarker::new().expect("AppKit main thread"))
     }
 }
@@ -36,7 +40,7 @@ impl HasDisplayHandle for Surface {
 impl HasWindowHandle for Surface {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
         let mtm = MainThreadMarker::new().ok_or(HandleError::Unavailable)?;
-        let ptr = std::ptr::NonNull::from(&**self.0.get(mtm)).cast();
+        let ptr = std::ptr::NonNull::from(&**self.view.get(mtm)).cast();
         // SAFETY: the view is retained by the surface and only exposed on the main thread.
         unsafe {
             Ok(WindowHandle::borrow_raw(
@@ -54,7 +58,22 @@ impl SurfaceHost for Surface {
     fn scale_factor(&self) -> f64 {
         self.view().window().map_or(1., |w| w.backingScaleFactor())
     }
-    fn show(&self) {}
+    fn show(&self) {
+        let Some(window) = self.view().window() else {
+            return;
+        };
+        self.shown.store(true, Ordering::Relaxed);
+        if window.isSheet() {
+            return;
+        }
+        if self.activate {
+            window.makeKeyAndOrderFront(None);
+            #[allow(deprecated)]
+            NSApplication::sharedApplication(window.mtm()).activateIgnoringOtherApps(true);
+        } else {
+            window.orderFront(None);
+        }
+    }
     fn pre_present_notify(&self) {}
 }
 
@@ -62,11 +81,11 @@ pub(super) struct Window {
     pub frame: WindowFrame,
     pub surface: Arc<Surface>,
     pub native: Retained<NativeWindow>,
-    options: WindowOptions,
+    pub options: WindowOptions,
+    pub clock: Option<crate::macos_frame_clock::NativeFrameClock>,
     pub dirty: bool,
     pub events: WindowEvents,
     pub previous: Option<WindowMetrics>,
-    pub next: Option<Instant>,
 }
 
 fn mask(o: &WindowOptions) -> NSWindowStyleMask {
@@ -102,7 +121,7 @@ fn desktop_top(mtm: MainThreadMarker) -> f64 {
 }
 
 impl Window {
-    pub fn open(mtm: MainThreadMarker, options: WindowOptions) -> Self {
+    pub fn open(mtm: MainThreadMarker, options: WindowOptions, wake: &WakeCallback) -> Self {
         let rect = NSRect::new(NSPoint::default(), size(options.initial_inner_size));
         // SAFETY: The NSWindow subclass inherits the designated initializer. Close
         // must not consume a reference owned by Rust.
@@ -122,6 +141,9 @@ impl Window {
         native.setHasShadow(options.has_shadow);
         native.setIgnoresMouseEvents(options.input_mode == WindowInputMode::Passthrough);
         native.setTitlebarAppearsTransparent(options.titlebar_overlay);
+        if options.titlebar_overlay {
+            native.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+        }
         native.setAcceptsMouseMovedEvents(true);
         if let Some(min) = options.min_inner_size {
             native.setContentMinSize(size(min));
@@ -134,40 +156,51 @@ impl Window {
             native.setBackgroundColor(Some(&NSColor::clearColor()));
         }
         let view = View::create(mtm, rect);
-        native.setContentView(Some(&view));
+        // WebKit and vibrancy need siblings beneath the Metal surface.
+        let content = NSView::initWithFrame(NSView::alloc(mtm), rect);
+        content.setWantsLayer(true);
+        native.setContentView(Some(&content));
+        view.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        content.addSubview(&view);
+        view.ivars().notify.replace(Some(wake.clone()));
         native.setDelegate(Some(ProtocolObject::from_ref(&*view)));
         native.makeFirstResponder(Some(&view));
+        let surface = Arc::new(Surface {
+            view: MainThreadBound::new(view, mtm),
+            activate: options.activate_on_show,
+            shown: AtomicBool::new(false),
+        });
+        let frame = WindowFrame::default();
         let window = Self {
-            surface: Arc::new(Surface(MainThreadBound::new(view, mtm))),
+            clock: crate::macos_frame_clock::NativeFrameClock::new(
+                surface.as_ref(),
+                frame.signal(wake.clone()),
+            ),
+            surface,
             native,
             options,
-            frame: WindowFrame::default(),
+            frame,
             dirty: true,
             events: WindowEvents::default(),
             previous: None,
-            next: None,
         };
         if let Some((x, y)) = window.options.initial_position {
             window.position([x, y]);
         } else if window.options.centered {
             window.native.center();
         }
-        window.show();
         if window.options.fullscreen {
             window.native.toggleFullScreen(None);
-        } else if window.options.maximized && !window.native.isZoomed() {
+        } else if window.options.maximized && !window.maximized() {
             window.native.zoom(None);
         }
         window
     }
-    fn show(&self) {
-        if self.options.activate_on_show {
-            self.native.makeKeyAndOrderFront(None);
-            #[allow(deprecated)]
-            NSApplication::sharedApplication(self.native.mtm()).activateIgnoringOtherApps(true);
-        } else {
-            self.native.orderFront(None);
-        }
+    pub fn show(&self) {
+        self.surface.show();
     }
     pub fn position(&self, [x, y]: [i32; 2]) {
         self.native.setFrameTopLeftPoint(NSPoint::new(
@@ -183,17 +216,46 @@ impl Window {
             .ok()
             .filter(|n| *n > 0)
     }
+    pub fn maximized(&self) -> bool {
+        let window = &self.native;
+        let required = NSWindowStyleMask::Titled | NSWindowStyleMask::Resizable;
+        if window.styleMask().contains(required) {
+            return window.isZoomed();
+        }
+        // AppKit's isZoomed is unreliable for borderless windows. Compare
+        // their frame with the screen's work area, in logical coordinates.
+        let Some(screen) = window.screen() else {
+            return false;
+        };
+        let frame = window.frame();
+        let work = screen.visibleFrame();
+        (frame.origin.x - work.origin.x).abs() <= 1.0
+            && (frame.origin.y - work.origin.y).abs() <= 1.0
+            && (frame.size.width - work.size.width).abs() <= 1.0
+            && (frame.size.height - work.size.height).abs() <= 1.0
+    }
     pub fn fullscreen(&self) -> bool {
         self.native
             .styleMask()
             .contains(NSWindowStyleMask::FullScreen)
     }
+    pub fn occluded(&self) -> bool {
+        // Never park a hidden window waiting for its first presentation.
+        self.native.isMiniaturized()
+            || (self.surface.shown.load(Ordering::Relaxed)
+                && !self
+                    .native
+                    .occlusionState()
+                    .contains(NSWindowOcclusionState::Visible))
+    }
     pub fn pending(&self) -> bool {
-        self.view().ivars().close.get()
+        self.view().ivars().changed.get()
+            || self.view().ivars().close.get()
             || !self.view().ivars().events.borrow().is_empty()
             || !self.events.is_empty()
     }
     pub fn collect(&mut self) {
+        self.view().ivars().changed.set(false);
         self.events
             .0
             .append(&mut self.surface.view().ivars().events.borrow_mut().0);
@@ -205,7 +267,7 @@ impl Window {
         match cmd {
             Close => self.view().ivars().close.set(true),
             Minimize => w.miniaturize(None),
-            SetMaximized(value) if w.isZoomed() != value => w.zoom(None),
+            SetMaximized(value) if self.maximized() != value => w.zoom(None),
             ToggleMaximized => w.zoom(None),
             SetFullscreen(value) if value != self.fullscreen() => w.toggleFullScreen(None),
             ToggleFullscreen => w.toggleFullScreen(None),
@@ -220,33 +282,29 @@ impl Window {
             }
             SetWindowLevel(value) => w.setLevel(level(value)),
             StartDragging => {
-                if let Some(event) = app.currentEvent()
-                    && event.r#type() == NSEventType::LeftMouseDown
+                // The shell requests a drag only after crossing the movement threshold.
+                let start = self.view().ivars().drag_start.take();
+                if let Some(event) = start
                     && event.windowNumber() == w.windowNumber()
                 {
                     w.performWindowDragWithEvent(&event);
                 }
             }
-            Show => self.show(),
+            Show => {
+                if w.isMiniaturized() {
+                    w.deminiaturize(None);
+                }
+                self.show();
+            }
             SetMaximized(_) | SetFullscreen(_) => {}
         }
         self.dirty = true;
     }
-    pub fn tick(
-        &mut self,
-        key: Key,
-        host: &mut dyn Host,
-        wake: &WakeCallback,
-    ) -> Result<bool, Whatever> {
-        self.collect();
-        if self.view().ivars().close.get() {
-            return Ok(true);
-        }
-        self.dirty |= self.frame.maintain(host)?;
+    pub fn metrics(&self, key: Key) -> WindowMetrics {
         let physical = self.surface.surface_size();
         let rect = self.native.frame();
         let size = self.view().bounds().size;
-        let mut m = WindowMetrics {
+        WindowMetrics {
             window_key: key,
             physical_width: physical.width,
             physical_height: physical.height,
@@ -254,26 +312,71 @@ impl Window {
             logical_height: size.height.round() as u32,
             scale_factor: self.surface.scale_factor(),
             focused: self.native.isKeyWindow(),
-            maximized: self.native.isZoomed(),
+            color_scheme: Some(
+                if self
+                    .native
+                    .effectiveAppearance()
+                    .name()
+                    .to_string()
+                    .contains("Dark")
+                {
+                    plico_renderer::ColorScheme::Dark
+                } else {
+                    plico_renderer::ColorScheme::Light
+                },
+            ),
+            maximized: self.maximized(),
             fullscreen: self.fullscreen(),
-            occluded: self.native.isMiniaturized(),
+            occluded: self.occluded(),
             outer_x: Some(rect.origin.x.round() as i32),
             outer_y: Some(
                 (desktop_top(self.native.mtm()) - rect.origin.y - rect.size.height).round() as i32,
             ),
             ..Default::default()
-        };
+        }
+    }
+
+    pub fn tick(
+        &mut self,
+        key: Key,
+        host: &mut dyn Host,
+        wake: &WakeCallback,
+    ) -> Result<bool, Whatever> {
+        self.collect();
+        if self.view().ivars().close.replace(false) {
+            return Ok(true);
+        }
+        self.dirty |= self.frame.maintain(host)?;
+        let mut m = self.metrics(key);
         host.update_metrics(&mut m);
-        if self.previous != Some(m) {
-            if self.previous.is_none_or(|p| p.occluded != m.occluded) {
-                self.frame.set_occluded(m.occluded);
+        let changed = self.previous.is_none_or(|p| p.occluded != m.occluded);
+        let rebind = self.view().ivars().rebind.replace(false);
+        if changed {
+            self.frame.set_occluded(m.occluded);
+        }
+        if rebind || changed && self.previous.is_some() {
+            self.clock.take();
+            if !m.occluded {
+                self.clock = crate::macos_frame_clock::NativeFrameClock::new(
+                    self.surface.as_ref(),
+                    self.frame.signal(wake.clone()),
+                );
             }
+            self.dirty = true;
+        }
+        if self.previous != Some(m) {
             self.previous = Some(m);
             host.dispatch(UiEvent::WindowMetrics(m));
             self.dirty = true;
         }
         let mut consume = false;
+        let view = self.surface.view();
         for e in self.events.0.drain(..) {
+            use plico_renderer::{DropAction, NativeDragEvent as Drag, NativeDragOutcome};
+            let hover = match &e.event {
+                UiEvent::NativeDrag(Drag::Hover(o)) => Some(o.id),
+                _ => None,
+            };
             if std::mem::take(&mut consume)
                 && matches!(
                     e.event,
@@ -295,6 +398,26 @@ impl Window {
                 }
                 (_, event) => host.dispatch(event),
             };
+            if let Some(id) = hover {
+                let accepted = r.native_drop.is_some_and(|answer| {
+                    answer.actions.contains(&DropAction::Copy) && !answer.formats.is_empty()
+                });
+                view.ivars().drag.accepted.set(accepted.then_some(id));
+            }
+            if let Some(req) = r.start_native_drag
+                && view
+                    .start_drag(&req, self.frame.drag_pixels(host, &req))
+                    .is_none()
+            {
+                self.dirty |= host
+                    .dispatch(UiEvent::NativeDrag(Drag::Finished {
+                        id: req.id,
+                        outcome: NativeDragOutcome::Failed(
+                            "AppKit requires a mouse press and supported pasteboard data".into(),
+                        ),
+                    }))
+                    .request_redraw;
+            }
             consume = down && r.consume_key_text;
             if let Some(request) = r.clipboard {
                 input::clipboard(host, request);
@@ -304,14 +427,34 @@ impl Window {
         }
         let mut commands = Vec::new();
         self.dirty |= host.poll(&mut commands);
-        let now = Instant::now();
         let src = host.source();
-        let animated = (src.has_anim() && self.next.is_none_or(|at| at <= now))
-            || src.animation_deadline().is_some_and(|at| at <= now);
-        if !m.occluded
-            && (self.dirty || animated)
-            && self.frame.redraw_delay(now) == Some(Duration::ZERO)
-        {
+        let mut demand = FrameDemand::new(src, self.dirty, FrameGate::Open);
+        demand.continuous |= self.frame.presentation_deferred();
+        if let Some(clock) = &self.clock {
+            demand.gate = if clock.frame_ready(!m.occluded && demand.continuous) {
+                FrameGate::DisplayTick
+            } else {
+                FrameGate::AwaitDisplay
+            };
+        }
+        if !m.occluded && self.frame.ready(demand) {
+            if let Some(clock) = &self.clock {
+                let (serial, observed_at) = clock.tick_sample();
+                let gpu = self.frame.prepare_surface(
+                    host,
+                    self.surface.clone(),
+                    self.options.background.requires_alpha(),
+                    wake,
+                )?;
+                gpu.set_presentation_clock(
+                    Some(plico_wgpu::PresentationTick {
+                        serial,
+                        observed_at,
+                    }),
+                    clock.refresh_interval(),
+                );
+                clock.consume();
+            }
             let result = self.frame.draw(
                 host,
                 self.surface.clone(),
@@ -319,21 +462,29 @@ impl Window {
                 m,
                 wake,
             )?;
-            self.dirty = matches!(result, Present::Deferred);
-            self.next = matches!(result, Present::Unchanged)
-                .then(|| now + Duration::from_secs_f64(1. / self.refresh().unwrap_or(60) as f64));
+            // A transaction deferred to the next display tick must keep the
+            // link running even when the source has no continuous animation.
+            let waiting = self.frame.presentation_deferred();
+            self.dirty = matches!(result, Present::Deferred) && !waiting;
             self.dirty |= host.poll(&mut commands);
+            if let Some(clock) = &self.clock {
+                clock.frame_ready(waiting || host.source().has_anim());
+            }
         }
         self.view().sync(host);
         for command in commands {
             self.command(command);
         }
-        Ok(self.view().ivars().close.get() || host.exiting())
+        Ok(self.view().ivars().close.replace(false) || host.exiting())
     }
 }
 impl Drop for Window {
     fn drop(&mut self) {
+        self.clock.take();
         self.native.setDelegate(None);
+        if let Some(owner) = self.native.sheetParent() {
+            owner.endSheet(&self.native);
+        }
         if let Some(parent) = self.native.parentWindow() {
             parent.removeChildWindow(&self.native);
         }

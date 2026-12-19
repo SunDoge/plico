@@ -21,7 +21,7 @@ pub use windows_composition::WindowsUnderlay;
 
 #[cfg(all(
     feature = "window",
-    not(any(target_os = "linux", target_os = "windows"))
+    not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
 ))]
 use winit::window::Window;
 // Partial redraw is the normal policy; retain an explicit full-redraw escape hatch.
@@ -153,7 +153,7 @@ pub trait SurfaceHost: HasDisplayHandle + HasWindowHandle + Send + Sync {
 
 #[cfg(all(
     feature = "window",
-    not(any(target_os = "linux", target_os = "windows"))
+    not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
 ))]
 impl SurfaceHost for Arc<dyn Window> {
     fn surface_size(&self) -> dpi::PhysicalSize<u32> {
@@ -269,7 +269,7 @@ impl WgpuWindow {
 
     #[cfg(all(
         feature = "window",
-        not(any(target_os = "linux", target_os = "windows"))
+        not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
     ))]
     pub fn new(window: Arc<dyn Window>, transparent: bool) -> Result<Self> {
         Self::from_host(Arc::new(window), transparent)

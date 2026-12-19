@@ -44,7 +44,7 @@ pub fn run_source(source: impl FrameSource, options: WindowOptions) -> Result<()
     let mut host = Single(source);
     host.set_wake(driver.wake());
     while !driver.tick(key, &mut host)? {
-        driver.dispatch(driver.timeout(key, &host.0))?;
+        driver.dispatch_with_hosts(driver.timeout(key, &host.0), &mut (key, &mut host))?;
     }
     driver.remove(key);
     Ok(())

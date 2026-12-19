@@ -74,6 +74,24 @@ impl X11Loop {
                     self.keyboard = keyboard;
                 }
             }
+            Event::UnmapNotify(e) => {
+                if let Some(w) = self.client(e.window) {
+                    w.unmapped = true;
+                    w.metrics.occluded = true;
+                }
+            }
+            Event::MapNotify(e) => {
+                if let Some(w) = self.client(e.window) {
+                    w.unmapped = false;
+                    w.metrics.occluded = false;
+                    w.dirty = true;
+                }
+            }
+            Event::VisibilityNotify(e) => {
+                if let Some(w) = self.client(e.window) {
+                    w.metrics.occluded = w.unmapped || e.state == Visibility::FULLY_OBSCURED;
+                }
+            }
             Event::Expose(e) => {
                 if let Some(w) = self.client(e.window) {
                     w.dirty = true;

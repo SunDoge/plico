@@ -1,7 +1,7 @@
 mod clipboard;
 #[cfg(all(target_os = "linux", feature = "wgpu"))]
 mod gpu_recovery;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use super::event_translate::{
     FrameWake, allowed_external_url, content_pointer_position, frame_wake, namespaced_pointer_id,
     physical_key_name, pointer_source_properties, printable_key_text, resize_direction_at,
@@ -9,23 +9,23 @@ use super::event_translate::{
 };
 use super::*;
 use peniko::Color;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use plico_renderer::PointerType;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use plico_renderer::source::KeyLocation;
 #[cfg(all(target_os = "linux", feature = "wgpu"))]
 use plico_renderer::text::TextContext;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::Waker;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use winit::event::PointerSource;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use winit::keyboard::{Key, NamedKey};
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use winit::raw_window_handle::WaylandWindowHandle;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use winit::window::{ImeHint, ImePurpose as WinitImePurpose};
 struct EventActionSource {
     effects: crate::EffectQueue,
@@ -65,7 +65,7 @@ impl FrameSource for BackgroundExitSource {
 fn background_wake_drains_exit_effect_without_a_native_surface() {
     let mut app = App::new(Box::new(BackgroundExitSource { pending: true }));
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     assert!(app.state.is_none());
     assert!(app.poll_background_work());
     assert!(app.application_exit_requested);
@@ -319,7 +319,10 @@ fn focus_loss_cancels_pressed_pointers_and_resets_physical_modifiers() {
     );
 }
 
-#[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows", target_os = "macos"),
+    feature = "wgpu"
+))]
 #[test]
 fn native_surface_teardown_clears_composition_and_delivers_cancellation_once() {
     let events = Arc::new(Mutex::new(Vec::new()));
@@ -366,7 +369,10 @@ fn native_surface_teardown_clears_composition_and_delivers_cancellation_once() {
     );
 }
 
-#[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows", target_os = "macos"),
+    feature = "wgpu"
+))]
 #[test]
 fn window_drag_uses_one_live_press_and_keeps_its_origin() {
     use plico_window::Host;
@@ -414,7 +420,10 @@ fn window_drag_uses_one_live_press_and_keeps_its_origin() {
     assert!(!app.take_window_drag(props.id, far));
 }
 
-#[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows", target_os = "macos"),
+    feature = "wgpu"
+))]
 #[test]
 fn native_window_drag_ignores_secondary_release() {
     use plico_window::Host;
@@ -456,7 +465,10 @@ fn native_window_drag_ignores_secondary_release() {
     assert!(app.pending_window_commands.is_empty());
 }
 
-#[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows", target_os = "macos"),
+    feature = "wgpu"
+))]
 #[test]
 fn native_window_drag_keeps_pointer_input_if_the_driver_refuses() {
     use plico_window::Host;
@@ -486,7 +498,7 @@ fn native_window_drag_keeps_pointer_input_if_the_driver_refuses() {
     assert!(app.pending_window_commands.is_empty());
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod winit_tests;
 #[cfg(target_os = "linux")]
 #[cfg(feature = "wgpu")]

@@ -359,7 +359,7 @@ AppKit 和 Wayland 接收逻辑尺寸。图片解码失败时回退到控件截�
 只有收到 `Dropped(Some(DropAction::Move))` 才可按移动处理原数据。同窗口拖放可用 `drag_source(value)`。
 Wayland 原生后端使用发起按下事件的席位和序列号，可以从鼠标或触屏发起拖放。
 释放后按接收方顺序异步读取已协商的格式，全部读取成功才确认投递。
-macOS 通过 Winit 发起拖放。Windows 通过 Shell 拖出文件和纯文本，通过 `WM_DROPFILES` 接收文件复制，暂不提供外部悬停协商和自定义拖动预览。
+macOS 通过 AppKit 拖出文件 URL、文本、HTML 和 PNG。拖入仅协商复制，悬停反馈使用同一次拖放中宿主最近一次的答复。Windows 通过 Shell 拖出文件和纯文本，通过 `WM_DROPFILES` 接收文件复制，暂不提供外部悬停协商和自定义拖动预览。
 
 ### 大纲表格
 

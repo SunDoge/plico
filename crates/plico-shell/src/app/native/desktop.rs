@@ -1,7 +1,10 @@
 use super::*;
 #[cfg(target_os = "linux")]
 use plico_window_wayland::WaylandLoop;
-use std::cell::Cell;
+use std::{
+    cell::Cell,
+    sync::atomic::{AtomicBool, Ordering},
+};
 type Key = WindowResourceKey;
 
 pub(in crate::app) struct Desktop {
@@ -13,6 +16,7 @@ pub(in crate::app) struct Desktop {
     factory: Option<FrameSourceFactory>,
     semantics: bool,
     relaunch: bool,
+    #[cfg(not(target_os = "macos"))]
     pub(super) popup: Option<super::menu::Popup>,
     #[cfg(target_os = "linux")]
     pub(super) dialogs: HashMap<Key, super::dialog::Active>,
@@ -34,6 +38,10 @@ fn connect() -> Result<Box<dyn plico_window::Driver>, snafu::Whatever> {
 fn connect() -> Result<Box<dyn plico_window::Driver>, snafu::Whatever> {
     Ok(Box::new(plico_window_win32::Win32Loop::connect()?))
 }
+#[cfg(target_os = "macos")]
+fn connect() -> Result<Box<dyn plico_window::Driver>, snafu::Whatever> {
+    Ok(Box::new(plico_window_appkit::AppKitLoop::connect()?))
+}
 pub(in crate::app) fn run(
     windows: Vec<(Box<dyn FrameSource>, WindowOptions)>,
     mut options: EventLoopOptions,
@@ -47,6 +55,7 @@ pub(in crate::app) fn run(
         factory: options.factory,
         semantics: options.extensions.iter().any(|e| e.requires_semantics()),
         relaunch: false,
+        #[cfg(not(target_os = "macos"))]
         popup: None,
         #[cfg(target_os = "linux")]
         dialogs: HashMap::new(),
@@ -74,15 +83,25 @@ pub(in crate::app) fn run(
         d.apps.get_mut(&owner).unwrap().hud_metrics = Some(metrics);
         d.hud = Some((owner, key));
     }
+    // Extension effects can target any window, including one whose own
+    // source has not been woken. Keep this separate from display ticks.
+    let global = Arc::new(AtomicBool::new(!options.extensions.is_empty()));
+    let signal = global.clone();
+    let wake = d.driver.wake();
+    let extension_wake: WakeCallback = Arc::new(move || {
+        signal.store(true, Ordering::Release);
+        wake();
+    });
     let mut initialized = 0;
     let result = (|| {
         for ext in &mut options.extensions {
             initialized += 1;
-            ext.initialize_with_context(d.driver.wake(), &mut d.context())
+            ext.initialize_with_context(extension_wake.clone(), &mut d.context())
                 .map_err(|message| crate::Error::Extension { message })?;
         }
-        d.drive(&mut options.extensions)
+        d.drive(&mut options.extensions, &global)
     })();
+    #[cfg(not(target_os = "macos"))]
     d.dismiss_popup();
     for ext in options.extensions[..initialized].iter_mut().rev() {
         ext.shutdown(&mut d.context());
@@ -134,7 +153,10 @@ impl Desktop {
         app.native_host = Some(Services::attach(self.driver.as_ref(), &app));
         app.force_semantics = self.semantics;
         app.source.set_semantics_enabled(self.semantics);
-        app.set_wake_callback(self.driver.wake());
+        #[cfg(target_os = "macos")]
+        app.source
+            .set_multi_click_settings(crate::macos_input::multi_click_settings());
+        app.set_wake_callback(self.driver.window_wake(key));
         app.dispatch_event(UiEvent::AppLifecycle(AppLifecycleEvent::Resumed));
         self.apps.insert(key, app);
     }
@@ -148,8 +170,11 @@ impl Desktop {
             .or_else(|| self.hidden.get_mut(&key))
     }
     pub(in crate::app) fn arm_window_drag(&mut self, key: Key) -> bool {
-        !self.popup.as_ref().is_some_and(|popup| popup.key == key)
-            && self.apps.get_mut(&key).is_some_and(App::arm_window_drag)
+        #[cfg(not(target_os = "macos"))]
+        if self.popup.as_ref().is_some_and(|popup| popup.key == key) {
+            return false;
+        }
+        self.apps.get_mut(&key).is_some_and(App::arm_window_drag)
     }
 
     pub(in crate::app) fn screenshot(
@@ -168,6 +193,7 @@ impl Desktop {
         }
         #[cfg(target_os = "linux")]
         self.finish_dialog(key, None);
+        #[cfg(not(target_os = "macos"))]
         self.dismiss_related(key);
         let Some(mut app) = self.apps.remove(&key) else {
             return self.hidden.contains_key(&key);
@@ -250,6 +276,7 @@ impl Desktop {
         {
             self.driver.command(key, WindowCommand::Show);
         }
+        app.set_wake_callback(self.driver.window_wake(key));
         app.window_metrics.physical_width = 0;
         app.window_metrics.physical_height = 0;
         app.lifecycle
@@ -263,6 +290,7 @@ impl Desktop {
         if self.close_dialog_window(key) {
             return;
         }
+        #[cfg(not(target_os = "macos"))]
         if self.popup.as_ref().is_some_and(|p| p.key == key) {
             self.dismiss_popup();
             return;
@@ -279,6 +307,7 @@ impl Desktop {
             self.driver.request_redraw(key);
             return;
         }
+        #[cfg(not(target_os = "macos"))]
         self.dismiss_related(key);
         #[cfg(target_os = "linux")]
         self.finish_dialog(key, None);
@@ -311,7 +340,11 @@ impl Desktop {
         }
     }
 
-    fn drive(&mut self, extensions: &mut [Box<dyn ShellExtension>]) -> crate::Result<()> {
+    fn drive(
+        &mut self,
+        extensions: &mut [Box<dyn ShellExtension>],
+        global: &AtomicBool,
+    ) -> crate::Result<()> {
         let mut keys = Vec::new();
         let mut commands = Vec::new();
         let mut effects = Vec::new();
@@ -322,6 +355,7 @@ impl Desktop {
                 .iter()
                 .filter_map(|(&k, a)| self.driver.timeout(k, a.source.as_ref()))
                 .min();
+            #[cfg(not(target_os = "macos"))]
             if let Some(delay) = self.poll_menu_focus(Instant::now()) {
                 wait = Some(wait.map_or(delay, |w| w.min(delay)));
             }
@@ -341,12 +375,45 @@ impl Desktop {
                     }
                 }
             }
-            self.driver.dispatch(wait).map_err(failure)?;
+            self.driver
+                .dispatch_with_hosts(wait, &mut self.apps)
+                .map_err(failure)?;
+            for event in self.driver.application_events() {
+                let primary = crate::initial_window_resource_key(0);
+                let key = if self.apps.contains_key(&primary) || self.hidden.contains_key(&primary)
+                {
+                    primary
+                } else if let Some(&key) = self.apps.keys().chain(self.hidden.keys()).next() {
+                    key
+                } else {
+                    continue;
+                };
+                if !matches!(event, UiEvent::Reopen { visible: true }) {
+                    if self.hidden.contains_key(&key) {
+                        self.show(key, None);
+                    } else {
+                        self.driver.command(key, WindowCommand::Show);
+                    }
+                }
+                if let Some(app) = self.apps.get_mut(&key) {
+                    app.dispatch_event(event);
+                    self.driver.request_redraw(key);
+                }
+            }
             for ext in &mut *extensions {
                 ext.poll(&mut self.context());
             }
+            #[cfg(not(target_os = "macos"))]
             self.route_menu_input();
-            keys.extend(self.apps.keys().copied());
+            // Ignore idle siblings, including high-frequency display wakes
+            // belonging to another window. Global integrations can still
+            // request explicit redraws through the extension context.
+            let all = global.swap(false, Ordering::AcqRel);
+            keys.extend(self.apps.iter().filter_map(|(&key, app)| {
+                (all || self.driver.needs_tick(key, app.source.as_ref())
+                    || app.embedded_views.is_some())
+                .then_some(key)
+            }));
             for key in keys.drain(..) {
                 if !extensions.is_empty()
                     && !self

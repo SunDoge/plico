@@ -18,6 +18,31 @@ pub fn document(text: &str, anchor: usize, cursor: usize, marked: &str) -> Strin
     format!("{}{marked}{}", &text[..start], &text[end..])
 }
 
+/// Translate from the displayed string to the committed document. A replacement
+/// overlapping the mark includes the entire underlying selection.
+pub fn replacement(
+    range: std::ops::Range<usize>,
+    base: std::ops::Range<usize>,
+    marked: usize,
+) -> std::ops::Range<usize> {
+    if marked == 0 {
+        return range;
+    }
+    let end = base.start.saturating_add(marked);
+    let map = |i: usize, upper: bool| {
+        if i <= base.start {
+            i
+        } else if i >= end {
+            base.end.saturating_add(i - end)
+        } else if upper {
+            base.end
+        } else {
+            base.start
+        }
+    };
+    map(range.start, false)..map(range.end, true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -36,5 +61,12 @@ mod tests {
         assert_eq!(document("a😀z", 1, 1, "汉字"), "a汉字😀z");
         assert_eq!(document("a😀z", 1, 5, ""), "a😀z");
         assert_eq!(document("a😀z", 2, 5, "汉字"), "a😀z");
+    }
+    #[test]
+    fn replacement_accounts_for_hidden_selection() {
+        assert_eq!(replacement(2..6, 2..3, 4), 2..3);
+        assert_eq!(replacement(6..8, 2..3, 4), 3..5);
+        assert_eq!(replacement(1..7, 2..3, 4), 1..4);
+        assert_eq!(replacement(3..4, 2..3, 4), 2..3);
     }
 }

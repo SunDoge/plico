@@ -152,6 +152,8 @@ impl Ime {
                         delete(ctx, state, -before, length);
                     }
                 }
+                // Wayland text-input never produces absolute AppKit selections.
+                ImeEvent::SelectRange(_) => {}
                 ImeEvent::DeleteRange { offset, length } => delete(ctx, state, offset, length),
             }
         });

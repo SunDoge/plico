@@ -10,16 +10,14 @@ use objc2_web_kit::WKWebView;
 use plico_renderer::platform::{EmbeddedViewFocus, EmbeddedViewKey};
 use std::{
     cell::{Cell, RefCell},
-    rc::Weak,
-    sync::Weak as WindowWeak,
+    rc::{Rc, Weak},
 };
-use winit::window::Window;
 
 struct BoundaryState {
     focus: EmbeddedViewFocus,
     active: Cell<bool>,
     exits: Weak<RefCell<Vec<EmbeddedViewFocus>>>,
-    window: WindowWeak<dyn Window>,
+    redraw: Rc<dyn Fn()>,
 }
 
 define_class!(
@@ -55,13 +53,13 @@ define_class!(
             if !state.active.get() || appkit_window.keyViewSelectionDirection() != direction {
                 return Bool::NO;
             }
-            let (Some(exits), Some(window)) = (state.exits.upgrade(), state.window.upgrade()) else {
+            let Some(exits) = state.exits.upgrade() else {
                 return Bool::NO;
             };
             // AppKit is still changing first responder. Finish the handoff
             // outside its responder callback on the next event-loop turn.
             exits.borrow_mut().push(state.focus);
-            window.request_redraw();
+            (state.redraw)();
             Bool::YES
         }
     }
@@ -71,14 +69,14 @@ impl Boundary {
     fn new(
         focus: EmbeddedViewFocus,
         exits: Weak<RefCell<Vec<EmbeddedViewFocus>>>,
-        window: WindowWeak<dyn Window>,
+        redraw: Rc<dyn Fn()>,
         mtm: MainThreadMarker,
     ) -> Retained<Self> {
         let this = mtm.alloc().set_ivars(BoundaryState {
             focus,
             active: Cell::new(false),
             exits,
-            window,
+            redraw,
         });
         let frame = NSRect::new(NSPoint::ZERO, NSSize::new(1., 1.));
         // SAFETY: The allocated NSView subclass is initialized on the main thread.
@@ -96,7 +94,7 @@ impl KeyLoop {
         clip: &NSView,
         key: EmbeddedViewKey,
         exits: Weak<RefCell<Vec<EmbeddedViewFocus>>>,
-        window: WindowWeak<dyn Window>,
+        redraw: Rc<dyn Fn()>,
         mtm: MainThreadMarker,
     ) -> Self {
         let before = Boundary::new(
@@ -105,7 +103,7 @@ impl KeyLoop {
                 backwards: true,
             },
             exits.clone(),
-            window.clone(),
+            redraw.clone(),
             mtm,
         );
         let after = Boundary::new(
@@ -114,7 +112,7 @@ impl KeyLoop {
                 backwards: false,
             },
             exits,
-            window,
+            redraw,
             mtm,
         );
         clip.addSubview(&before);

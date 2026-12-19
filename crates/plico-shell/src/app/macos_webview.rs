@@ -20,9 +20,7 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     rc::{Rc, Weak},
-    sync::{Arc, Weak as WindowWeak},
 };
-use winit::window::Window;
 
 /// Errors creating, attaching or navigating an AppKit WebKit page.
 #[derive(Debug, snafu::Snafu)]
@@ -103,7 +101,7 @@ impl Page {
     fn new(
         key: EmbeddedViewKey,
         exits: Weak<RefCell<Vec<EmbeddedViewFocus>>>,
-        window: WindowWeak<dyn Window>,
+        redraw: Rc<dyn Fn()>,
         mtm: MainThreadMarker,
     ) -> Self {
         let empty = NSRect::ZERO;
@@ -125,7 +123,7 @@ impl Page {
         pane.addSubview(&browser);
         clip.addSubview(&pane);
         clip.setHidden(true);
-        let keyboard = KeyLoop::new(&clip, key, exits, window, mtm);
+        let keyboard = KeyLoop::new(&clip, key, exits, redraw, mtm);
         Self {
             browser,
             clip,
@@ -225,7 +223,7 @@ fn ns_rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
 struct State {
     surface: Retained<NSView>,
     router: Option<Retained<PointerRouter>>,
-    window: WindowWeak<dyn Window>,
+    redraw: Rc<dyn Fn()>,
     pages: HashMap<EmbeddedViewKey, Page>,
     mounted: Vec<EmbeddedViewKey>,
     tab_exits: Rc<RefCell<Vec<EmbeddedViewFocus>>>,
@@ -369,14 +367,10 @@ impl WebViews {
         context: &mut ExtensionContext<'_>,
         key: WindowResourceKey,
     ) -> Result<Self, WebViewError> {
-        let shell = context
-            .visible_shell(key)
+        let redraw = context
+            .webview_redraw(key)
             .ok_or(WebViewError::WindowUnavailable)?;
-        let window = shell.window();
-        let RawWindowHandle::AppKit(handle) = shell
-            .raw_window_handle()
-            .map_err(|_| WebViewError::WindowUnavailable)?
-        else {
+        let Some(RawWindowHandle::AppKit(handle)) = context.window_handle(key) else {
             return Err(WebViewError::WindowUnavailable);
         };
         // SAFETY: The handle names the live NSView owned by the window on the
@@ -386,7 +380,7 @@ impl WebViews {
         let state = Rc::new(RefCell::new(State {
             surface,
             router: None,
-            window: Arc::downgrade(window),
+            redraw,
             pages: HashMap::new(),
             mounted: Vec::new(),
             tab_exits: Rc::default(),
@@ -408,12 +402,12 @@ impl WebViews {
         let page = Page::new(
             key,
             Rc::downgrade(&host.tab_exits),
-            host.window.clone(),
+            host.redraw.clone(),
             mtm,
         );
         host.pages.insert(key, page);
         host.mounted.push(key);
-        webview_host::request_redraw(&host.window);
+        (host.redraw)();
         Ok(WebView {
             state: self.0.clone(),
             key,
@@ -467,7 +461,7 @@ impl WebView {
             {
                 page.clip.removeFromSuperview();
             }
-            webview_host::request_redraw(&state.window);
+            (state.redraw)();
         }
     }
 

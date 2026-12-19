@@ -122,7 +122,7 @@ MyGO 缩小 layer 后会在后台取一张 1×1 drawable，促使 Metal 释放�
 ## NSView display link 动画调度
 
 对照 MyGO `internal/darwin/surface.go` 的 `RequestFrame` / `mygoTick:`：
-macOS 14+ 创建与 winit NSView 关联的 CADisplayLink，加入主 run loop 的 common modes，
+macOS 14+ 创建与 AppKit 驱动的 NSView 关联的 CADisplayLink，加入主 run loop 的 common modes，
 采用默认帧率范围以跟随所在屏幕。连续动画请求通过 tick 唤醒宿主，由原有 wgpu
 路径提交，组件插值仍由 Plico 的 Clock / FrameTime 驱动。连续请求不反复暂停/启动
 原生 link；空闲、隐藏、遮挡或等待 UI deadline 时暂停，关闭窗口前 invalidate。
@@ -465,7 +465,7 @@ cargo test --locked -p plico-wgpu --features window --lib abandoned_prepared_fra
 
 ## 主线程真窗口生命周期验证
 
-`surface-lifecycle` 在进程主线程创建一个真实、不透明的 winit/wgpu 窗口：初帧 hidden
+`surface-lifecycle` 在进程主线程通过 AppKit 驱动创建一个真实、不透明的 wgpu 窗口：初帧 hidden
 ready-to-show，60 次连续变化绘制，连续请求三个尺寸后采用 native 最新 extent，
 两秒空闲回收后恢复绘制，隐藏/清理/再次显示，最后校验恢复图像并自动退出。
 事件循环使用截止时间和 worker proxy，不用轮询等待。检查未完成而关闭窗口、丢失

@@ -31,7 +31,7 @@ url = { workspace = true }
 x11-clipboard = ["dep:gtk", "dep:gdkx11"]
 linux-webview = ["wgpu", "dep:gtk", "dep:gdkx11", "dep:webkit2gtk"]
 default = ["wgpu"]
-wgpu = ["dep:plico-window-win32", "dep:ashpd", "dep:libloading", "dep:tokio", "dep:plico-window","dep:plico-window-x11","dep:plico-window-wayland", "dep:plico-tree", "dep:plico-wgpu", "dep:pollster", "dep:webview2-com", "dep:windows", "dep:windows-numerics"]
+wgpu = ["dep:plico-window-appkit", "dep:plico-window-win32", "dep:ashpd", "dep:libloading", "dep:tokio", "dep:plico-window","dep:plico-window-x11","dep:plico-window-wayland", "dep:plico-tree", "dep:plico-wgpu", "dep:pollster", "dep:webview2-com", "dep:windows", "dep:windows-numerics"]
 recording = ["wgpu", "plico-wgpu/recording"]
 desktop-integration = ["dep:tray-icon", "dep:windows"]
 global-hotkeys = ["dep:plico-native", "plico-native/global-hotkeys"]
@@ -54,7 +54,7 @@ dpi = "0.1"
 
 plico-native = { path = "../plico-native", optional = true }
 
-[target.'cfg(not(any(target_os = "linux", target_os = "windows", target_arch = "wasm32")))'.dependencies]
+[target.'cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos", target_arch = "wasm32")))'.dependencies]
 winit.workspace = true
 
 [dev-dependencies]
@@ -70,7 +70,11 @@ wgpu.workspace = true
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["event", "fs"] }
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+plico-tree.workspace = true
+
 [target.'cfg(target_os = "macos")'.dependencies]
+plico-window-appkit = { path = "../plico-window-appkit", optional = true }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSCell", "NSEvent", "NSResponder", "NSView", "NSVisualEffectView", "NSUserInterfaceLayout", "NSWindow", "NSScreen", "NSColor", "NSWorkspace", "NSAccessibility", "objc2-quartz-core"] }
 
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CADisplayLink", "CAFrameRateRange", "CALayer", "CATransaction", "CAShapeLayer", "objc2-core-foundation", "objc2-core-graphics"] }
@@ -85,7 +89,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 name = "global_hotkeys"
 required-features = ["global-hotkeys"]
 
-[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
 plico-window = {path="../plico-window",optional=true}
 
 [target.'cfg(target_os = "linux")'.dependencies]

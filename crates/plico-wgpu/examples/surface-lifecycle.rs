@@ -6,9 +6,15 @@ mod memory;
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
 use plico_renderer::{Scene, WakeCallback};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use plico_wgpu::SurfaceHost;
 use plico_wgpu::WgpuWindow;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use plico_window::{Driver, Key};
+#[cfg(target_os = "macos")]
+use plico_window_appkit::AppKitLoop as NativeLoop;
+#[cfg(target_os = "windows")]
+use plico_window_win32::Win32Loop as NativeLoop;
 use raw_window_handle::HasWindowHandle;
 use snafu::Snafu;
 use std::{
@@ -18,7 +24,7 @@ use std::{
 #[cfg(target_os = "linux")]
 #[path = "surface-lifecycle/x11.rs"]
 mod x11;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
@@ -63,20 +69,28 @@ impl Phase {
     }
 }
 struct Native {
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     window: Arc<dyn Window>,
     #[cfg(target_os = "linux")]
     window: Arc<x11::Drawable>,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    window: Arc<dyn SurfaceHost>,
     gpu: WgpuWindow,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    driver: NativeLoop,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    key: Key,
 }
 impl Native {
     fn request_redraw(&self) {
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         self.window.request_redraw();
     }
-    fn request_resize(&self, width: f64, height: f64) {
+    fn request_resize(&mut self, width: f64, height: f64) {
         let before = self.window.surface_size();
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        let result = self.driver.resize(self.key, width as u32, height as u32);
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         let result = self
             .window
             .request_surface_size(LogicalSize::new(width, height).into());
@@ -166,7 +180,7 @@ impl Probe {
                 memory::report("initial")?;
                 self.phase = Phase::Warmup;
                 self.warmup_start = Some(Instant::now());
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
                 native.window.focus_window();
                 native.request_redraw();
             }
@@ -229,10 +243,39 @@ impl Probe {
                 }
                 self.phase = Phase::Hidden;
                 native.gpu.prepare_hide();
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
                 native.window.set_visible(false);
+                #[cfg(target_os = "windows")]
+                {
+                    use windows::Win32::{
+                        Foundation::HWND,
+                        UI::WindowsAndMessaging::{SW_HIDE, ShowWindow},
+                    };
+                    let raw_window_handle::RawWindowHandle::Win32(handle) =
+                        native.window.window_handle().map_err(error)?.as_raw()
+                    else {
+                        return Err(error("expected Win32 window"));
+                    };
+                    // SAFETY: the driver owns this live HWND on the calling thread.
+                    unsafe {
+                        let _ = ShowWindow(HWND(handle.hwnd.get() as _), SW_HIDE);
+                    }
+                }
                 #[cfg(target_os = "linux")]
                 native.window.hide();
+                #[cfg(target_os = "macos")]
+                {
+                    let raw_window_handle::RawWindowHandle::AppKit(handle) =
+                        native.window.window_handle().map_err(error)?.as_raw()
+                    else {
+                        return Err(error("expected AppKit view"));
+                    };
+                    // SAFETY: the driver owns the view on this main thread for the full probe.
+                    let view = unsafe { handle.ns_view.cast::<objc2_app_kit::NSView>().as_ref() };
+                    view.window()
+                        .ok_or_else(|| error("detached AppKit view"))?
+                        .orderOut(None);
+                }
                 native.gpu.trim_gpu_cache();
                 self.deadline = Some(Instant::now() + Duration::from_millis(250));
             }
@@ -269,6 +312,7 @@ impl Probe {
                     raw_window_handle::RawWindowHandle::Xlib(_)
                     | raw_window_handle::RawWindowHandle::Xcb(_) => "x11",
                     raw_window_handle::RawWindowHandle::AppKit(_) => "appkit",
+                    raw_window_handle::RawWindowHandle::Win32(_) => "win32",
                     _ => "other",
                 };
                 let [pending_encoded, pending_reused, pending_abandoned] =
@@ -309,7 +353,7 @@ impl Probe {
         Ok(())
     }
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 impl ApplicationHandler for Probe {
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         if self.native.is_some() || self.phase == Phase::Done {
@@ -327,28 +371,7 @@ impl ApplicationHandler for Probe {
                     .map_err(error)?,
             );
             let mut gpu = WgpuWindow::new(window.clone(), false).map_err(error)?;
-            let adapter = gpu.adapter_info();
-            #[cfg(target_os = "macos")]
-            if adapter.backend != wgpu::Backend::Metal {
-                return Err(error(
-                    "native macOS surface check requires the Metal backend",
-                ));
-            }
-            println!(
-                "surface-adapter: backend={:?} device_type={:?} name={:?}",
-                adapter.backend, adapter.device_type, adapter.name
-            );
-            gpu.set_surface_wake(self.wake.clone());
-            #[cfg(target_os = "macos")]
-            if !matches!(
-                std::env::var("PLICO_WGPU_ASYNC_SURFACE").ok().as_deref(),
-                Some("0" | "false")
-            ) && !gpu.surface_prefetch_enabled()
-            {
-                return Err(error(
-                    "background acquisition requested but worker unavailable",
-                ));
-            }
+            configure(&mut gpu, &self.wake)?;
             Ok::<_, CheckError>(Native { window, gpu })
         })();
         match created {
@@ -464,11 +487,23 @@ impl Probe {
                         }
                         self.phase = Phase::AfterHide;
                         native.gpu.invalidate_presentation();
-                        #[cfg(not(target_os = "linux"))]
+                        #[cfg(not(any(
+                            target_os = "linux",
+                            target_os = "macos",
+                            target_os = "windows"
+                        )))]
                         native.window.set_visible(true);
-                        #[cfg(target_os = "linux")]
+                        #[cfg(any(
+                            target_os = "linux",
+                            target_os = "macos",
+                            target_os = "windows"
+                        ))]
                         native.window.show();
-                        #[cfg(not(target_os = "linux"))]
+                        #[cfg(not(any(
+                            target_os = "linux",
+                            target_os = "macos",
+                            target_os = "windows"
+                        )))]
                         native.window.focus_window();
                         native.request_redraw();
                     }
@@ -490,18 +525,48 @@ fn check_trimmed_target(gpu: &mut WgpuWindow, phase: &str) -> Result<(), CheckEr
     memory::report(phase)
 }
 
+#[cfg(not(target_os = "linux"))]
+fn configure(gpu: &mut WgpuWindow, wake: &WakeCallback) -> Result<(), CheckError> {
+    let adapter = gpu.adapter_info();
+    #[cfg(target_os = "macos")]
+    if adapter.backend != wgpu::Backend::Metal {
+        return Err(error(
+            "native macOS surface check requires the Metal backend",
+        ));
+    }
+    println!(
+        "surface-adapter: backend={:?} device_type={:?} name={:?}",
+        adapter.backend, adapter.device_type, adapter.name
+    );
+    gpu.set_surface_wake(wake.clone());
+    #[cfg(target_os = "macos")]
+    if !matches!(
+        std::env::var("PLICO_WGPU_ASYNC_SURFACE").ok().as_deref(),
+        Some("0" | "false")
+    ) && !gpu.surface_prefetch_enabled()
+    {
+        return Err(error(
+            "background acquisition requested but worker unavailable",
+        ));
+    }
+    Ok(())
+}
 fn main() -> Result<(), CheckError> {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let driver = NativeLoop::connect().map_err(error)?;
     memory::report("startup")?;
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     let event_loop = EventLoop::builder().build().map_err(error)?;
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     let proxy = event_loop.create_proxy();
     #[cfg(target_os = "linux")]
     let thread = std::thread::current();
     let outcome = Arc::new(Mutex::new(None));
     let probe = Probe {
         native: None,
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        wake: driver.wake(),
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         wake: Arc::new(move || proxy.wake_up()),
         #[cfg(target_os = "linux")]
         wake: Arc::new(move || thread.unpark()),
@@ -518,10 +583,12 @@ fn main() -> Result<(), CheckError> {
         idle_pass_stats: None,
         old_extent: [0; 2],
     };
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     event_loop.run_app(probe).map_err(error)?;
     #[cfg(target_os = "linux")]
-    run_x11(probe)?;
+    run_native(probe)?;
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    run_native(probe, driver)?;
     let result = outcome
         .lock()
         .unwrap()
@@ -531,19 +598,54 @@ fn main() -> Result<(), CheckError> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
-fn run_x11(mut probe: Probe) -> Result<(), CheckError> {
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn run_native(
+    mut probe: Probe,
+    #[cfg(any(target_os = "macos", target_os = "windows"))] mut driver: NativeLoop,
+) -> Result<(), CheckError> {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let key = plico_renderer::platform::initial_window_resource_key(0);
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let window = {
+        driver
+            .open(
+                key,
+                plico_renderer::WindowOptions::new()
+                    .title("Plico native surface lifecycle check")
+                    .initial_inner_size(640, 420),
+            )
+            .map_err(error)?;
+        driver
+            .surface_parent(key)
+            .ok_or_else(|| error("missing native surface"))?
+    };
+    #[cfg(target_os = "linux")]
     let window = x11::Drawable::open(640, 420);
     let mut gpu = WgpuWindow::from_host(window.clone(), false).map_err(error)?;
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    configure(&mut gpu, &probe.wake)?;
+    #[cfg(target_os = "linux")]
     gpu.set_surface_wake(probe.wake.clone());
     let mut size = window.surface_size();
     probe.native = Some(Native {
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        driver,
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        key,
         window: window.clone(),
         gpu,
     });
     while probe.phase != Phase::Done {
         probe.service_deadline();
         let native = probe.native.as_mut().unwrap();
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            native
+                .driver
+                .dispatch(Some(Duration::ZERO))
+                .map_err(error)?;
+            native.driver.events(key).unwrap().0.clear();
+        }
         let extent = window.surface_size();
         if size != extent {
             native.gpu.resize(extent.width, extent.height);
@@ -559,7 +661,17 @@ fn run_x11(mut probe: Probe) -> Result<(), CheckError> {
             if ready {
                 probe.idle_ready += 1;
             }
-            std::thread::park_timeout(probe.next_wake().saturating_duration_since(Instant::now()));
+            let delay = probe.next_wake().saturating_duration_since(Instant::now());
+            #[cfg(target_os = "linux")]
+            std::thread::park_timeout(delay);
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            probe
+                .native
+                .as_mut()
+                .unwrap()
+                .driver
+                .dispatch(Some(delay))
+                .map_err(error)?;
         }
     }
     Ok(())

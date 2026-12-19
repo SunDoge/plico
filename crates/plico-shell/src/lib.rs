@@ -6,7 +6,7 @@ extern crate self as plico_shell;
 
 // Shell implementation vocabulary. Keep this private: applications consume
 // these contracts from plico-renderer instead of a second facade.
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use plico_renderer::{ColorScheme, ImeState, WHEEL_LINE_DELTA};
 #[cfg(test)]
 use plico_renderer::{PaintContext, SemanticStates};
@@ -34,42 +34,38 @@ mod persisted_state;
 pub use persisted_state::PersistedStatePersistence;
 #[cfg(not(target_arch = "wasm32"))]
 mod file_watch;
-#[cfg(any(target_os = "macos", test))]
-mod frame_pacing;
 #[cfg(target_os = "linux")]
 mod linux_preferences;
-#[cfg(target_os = "macos")]
-mod macos_frame_clock;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "wgpu"))]
 mod macos_input;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "wgpu"))]
 mod macos_preferences;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "wgpu"))]
 mod macos_window_frame;
 #[cfg(not(target_arch = "wasm32"))]
 mod performance_hud;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod renderer;
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 pub mod shell;
 #[cfg(not(target_arch = "wasm32"))]
 mod single_instance;
 #[cfg(not(target_arch = "wasm32"))]
 mod system;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(test, all(target_os = "macos", feature = "wgpu")))]
 mod titlebar_action;
 #[cfg(not(target_arch = "wasm32"))]
 mod wake_queue;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod watch;
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(all(target_os = "macos", feature = "wgpu"))]
 mod window_backdrop;
 #[cfg(all(not(target_arch = "wasm32"), feature = "recording"))]
 mod window_recording;
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod window_renderer;
 #[cfg(not(target_arch = "wasm32"))]
 mod window_state;
@@ -101,7 +97,7 @@ pub use error::{Error, Result};
 #[cfg(not(target_arch = "wasm32"))]
 pub use raw_window_handle;
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 pub use shell::Shell;
 #[cfg(not(target_arch = "wasm32"))]
 pub use window_state::WindowStatePersistence;

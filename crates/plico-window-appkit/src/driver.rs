@@ -1,3 +1,6 @@
+use objc2::DefinedClass;
+mod application;
+mod drag;
 mod input;
 mod run;
 mod window;
@@ -13,6 +16,7 @@ use plico_renderer::{
     FrameSource, TextContext, UiEvent, WakeCallback, WindowCommand, WindowMetrics, WindowOptions,
 };
 use plico_window::{Driver, Host, Key, Present, WindowEvents, WindowFrame, WindowMode};
+use plico_window::{FrameDemand, FrameGate};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use snafu::{OptionExt, ResultExt, Whatever};
 use std::{
@@ -21,7 +25,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 use window::Window;
 
@@ -29,18 +33,42 @@ use window::Window;
 /// write to per-view inboxes so they never reenter a borrowed host.
 pub struct AppKitLoop {
     app: Retained<NSApplication>,
+    delegate: Option<Retained<application::Application>>,
     windows: HashMap<Key, Window>,
     wake: WakeCallback,
     mtm: MainThreadMarker,
 }
 
 impl AppKitLoop {
+    /// Drain native events for a window managed without a renderer. A close
+    /// request returns None. Use this instead of Driver::tick, never both.
+    pub fn poll_window(
+        &mut self,
+        key: Key,
+        ime: Option<plico_renderer::ImeState>,
+    ) -> Option<(WindowMetrics, WindowEvents)> {
+        use objc2::DefinedClass;
+        let window = self.windows.get_mut(&key)?;
+        autoreleasepool(|_| {
+            if window.view().ivars().close.replace(false) {
+                return None;
+            }
+            // Event-only hosts have no initial GPU presentation.
+            if !window.native.isVisible() && !window.native.isMiniaturized() {
+                window.show();
+            }
+            window.view().sync_ime(ime);
+            window.collect();
+            Some((window.metrics(key), std::mem::take(&mut window.events)))
+        })
+    }
+
     /// Own the AppKit pump on the process main thread, never alongside Winit.
     pub fn connect() -> Result<Self, Whatever> {
         let mtm = MainThreadMarker::new().whatever_context("AppKit requires the main thread")?;
         let app = NSApplication::sharedApplication(mtm);
         app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
-        app.finishLaunching();
+
         let pending = Arc::new(AtomicBool::new(false));
         let wake = Arc::new(move || {
             if pending.swap(true, Ordering::AcqRel) {
@@ -63,8 +91,11 @@ impl AppKitLoop {
                 }
             });
         });
+        let delegate = application::Application::install(&app, mtm, wake.clone());
+        app.finishLaunching();
         Ok(Self {
             app,
+            delegate,
             windows: HashMap::new(),
             wake,
             mtm,
@@ -73,6 +104,12 @@ impl AppKitLoop {
 }
 
 impl Driver for AppKitLoop {
+    fn application_events(&mut self) -> Vec<UiEvent> {
+        self.delegate.as_ref().map_or_else(Vec::new, |d| d.drain())
+    }
+    fn frame(&self, key: Key) -> Option<&plico_window::WindowFrame> {
+        Some(&self.windows.get(&key)?.frame)
+    }
     fn wake(&self) -> WakeCallback {
         self.wake.clone()
     }
@@ -80,7 +117,26 @@ impl Driver for AppKitLoop {
         if self.windows.contains_key(&key) {
             snafu::whatever!("Duplicate AppKit window key");
         }
-        self.windows.insert(key, Window::open(self.mtm, options));
+        self.windows
+            .insert(key, Window::open(self.mtm, options, &self.wake));
+        Ok(())
+    }
+    fn open_modal(
+        &mut self,
+        key: Key,
+        owner: Key,
+        mut options: WindowOptions,
+    ) -> Result<(), Whatever> {
+        let parent = self
+            .windows
+            .get(&owner)
+            .whatever_context("Missing sheet owner")?
+            .native
+            .clone();
+        options.fullscreen = false;
+        options.maximized = false;
+        self.open(key, options)?;
+        parent.beginSheet_completionHandler(&self.windows[&key].native, None);
         Ok(())
     }
     fn popup(
@@ -122,22 +178,24 @@ impl Driver for AppKitLoop {
         std::mem::take(&mut w.events)
     }
     fn dispatch(&mut self, timeout: Option<Duration>) -> Result<(), Whatever> {
-        autoreleasepool(|_| {
-            let until = timeout.map_or_else(NSDate::distantFuture, |d| {
-                NSDate::dateWithTimeIntervalSinceNow(d.as_secs_f64())
-            });
-            // SAFETY: Foundation's default mode is a process-lifetime constant.
-            let mode = unsafe { NSDefaultRunLoopMode };
-            if let Some(event) = self.app.nextEventMatchingMask_untilDate_inMode_dequeue(
-                NSEventMask::Any,
-                Some(&until),
-                mode,
-                true,
-            ) {
-                self.app.sendEvent(&event);
-            }
-            self.app.updateWindows();
-        });
+        let quit = pump(&self.app, timeout)?;
+        self.check_displays();
+        if quit {
+            self.quit();
+        }
+        Ok(())
+    }
+    fn dispatch_with_hosts(
+        &mut self,
+        timeout: Option<Duration>,
+        hosts: &mut dyn plico_window::nested::Hosts,
+    ) -> Result<(), Whatever> {
+        let handle = self.app.clone();
+        let quit = plico_window::nested::pump(self, hosts, || pump(&handle, timeout))?;
+        self.check_displays();
+        if quit {
+            self.quit();
+        }
         Ok(())
     }
     fn request_redraw(&mut self, key: Key) {
@@ -155,25 +213,23 @@ impl Driver for AppKitLoop {
         if w.pending() {
             return Some(Duration::ZERO);
         }
-        let now = Instant::now();
-        let delay = if w.native.isMiniaturized() {
-            None
-        } else if w.dirty {
-            w.frame.redraw_delay(now)
-        } else if source.has_anim() {
-            Some(w.next.unwrap_or(now).saturating_duration_since(now))
+        let gate = if w.occluded() {
+            FrameGate::Hidden
+        } else if w.clock.is_some() {
+            FrameGate::AwaitDisplay
         } else {
-            source
-                .animation_deadline()
-                .map(|d| d.saturating_duration_since(now))
+            FrameGate::Open
         };
-        delay.into_iter().chain(w.frame.maintenance()).min()
+        w.frame.timeout(FrameDemand::new(source, w.dirty, gate))
     }
     fn tick(&mut self, key: Key, host: &mut dyn Host) -> Result<bool, Whatever> {
         let Some(w) = self.windows.get_mut(&key) else {
             return Ok(false);
         };
         autoreleasepool(|_| w.tick(key, host, &self.wake))
+    }
+    fn surface_parent(&self, key: Key) -> Option<Arc<dyn plico_wgpu::SurfaceHost>> {
+        Some(self.windows.get(&key)?.surface.clone())
     }
     fn raw_handle(&self, key: Key) -> Option<RawWindowHandle> {
         Some(
@@ -205,7 +261,7 @@ impl Driver for AppKitLoop {
     fn window_mode(&self, key: Key) -> Option<WindowMode> {
         let w = self.windows.get(&key)?;
         Some(WindowMode {
-            maximized: w.native.isZoomed(),
+            maximized: w.maximized(),
             fullscreen: w.fullscreen(),
         })
     }
@@ -226,9 +282,23 @@ impl Driver for AppKitLoop {
         Some(&mut w.events)
     }
     fn supports_transparency(&self, key: Key) -> bool {
-        self.windows
-            .get(&key)
-            .is_some_and(|w| w.frame.supports_transparency())
+        self.windows.get(&key).is_some_and(|w| {
+            w.options.background.requires_alpha() || w.frame.supports_transparency()
+        })
+    }
+    fn place_top_right(&mut self, key: Key, margin: u32) -> bool {
+        let Some(w) = self.windows.get(&key) else {
+            return false;
+        };
+        let Some(screen) = w.native.screen() else {
+            return false;
+        };
+        let frame = screen.visibleFrame();
+        w.native.setFrameTopLeftPoint(NSPoint::new(
+            frame.origin.x + frame.size.width - w.native.frame().size.width - margin as f64,
+            frame.origin.y + frame.size.height - margin as f64,
+        ));
+        true
     }
     fn monitor_size(&self, key: Key) -> Option<[u32; 2]> {
         let size = self.windows.get(&key)?.native.screen()?.frame().size;
@@ -239,5 +309,69 @@ impl Driver for AppKitLoop {
     }
     fn text(&mut self, key: Key) -> Option<&mut TextContext> {
         Some(&mut self.windows.get_mut(&key)?.frame.text)
+    }
+}
+
+fn pump(app: &NSApplication, timeout: Option<Duration>) -> Result<bool, Whatever> {
+    let mut quit = false;
+    autoreleasepool(|_| {
+        let until = timeout.map_or_else(NSDate::distantFuture, |d| {
+            NSDate::dateWithTimeIntervalSinceNow(d.as_secs_f64())
+        });
+        // SAFETY: Foundation's default mode is a process-lifetime constant.
+        let mode = unsafe { NSDefaultRunLoopMode };
+        if let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+            NSEventMask::Any,
+            Some(&until),
+            mode,
+            true,
+        ) {
+            if event.r#type() == NSEventType::KeyDown
+                && event.keyCode() == 12
+                && event
+                    .modifierFlags()
+                    .contains(NSEventModifierFlags::Command)
+            {
+                // Cmd-Q requests closure of every window. The host can veto
+                // each request. Cmd-W stays local to the key window.
+                quit = true;
+            } else {
+                app.sendEvent(&event);
+            }
+        }
+        app.updateWindows();
+    });
+    Ok(quit)
+}
+
+impl AppKitLoop {
+    fn check_displays(&mut self) {
+        if self.delegate.as_ref().is_some_and(|d| d.changed()) {
+            crate::macos_frame_clock::legacy::reset();
+            for w in self.windows.values_mut() {
+                w.view().ivars().rebind.set(true);
+                w.view().ivars().changed.set(true);
+                w.dirty = true;
+            }
+        }
+    }
+    fn quit(&self) {
+        for w in self.windows.values() {
+            w.view().ivars().close.set(true);
+        }
+    }
+}
+
+impl plico_window::nested::Tracking for AppKitLoop {
+    fn tracking_key(&self, id: usize) -> Option<Key> {
+        self.windows.iter().find_map(|(&key, w)| {
+            (std::ptr::from_ref(w.view()) as usize == id && !w.view().ivars().close.get())
+                .then_some(key)
+        })
+    }
+    fn defer_close(&self, key: Key) {
+        if let Some(w) = self.windows.get(&key) {
+            w.view().ivars().close.set(true);
+        }
     }
 }

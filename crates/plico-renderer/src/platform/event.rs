@@ -432,6 +432,9 @@ pub use plico::AppLifecycleEvent;
 /// Cursor offsets and delete ranges are UTF-8 byte offsets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImeEvent {
+    /// Select a replacement target in the committed document, in UTF-16 units.
+    /// Precedes the corresponding preedit or commit in the same client session.
+    SelectRange(std::ops::Range<usize>),
     /// Platform text input was enabled for the focused control.
     Enabled,
     /// Replace the active preedit text without committing it.
@@ -584,6 +587,13 @@ pub struct EmbeddedViewFocus {
 #[derive(Debug, Clone, PartialEq)]
 /// Input and window-state events delivered to a frame source or widget.
 pub enum UiEvent {
+    /// Application activation requested through the Dock.
+    Reopen {
+        /// Whether AppKit already has visible windows.
+        visible: bool,
+    },
+    /// Native open requests, including file URLs. Treat URLs as untrusted input.
+    OpenUrls(Vec<String>),
     /// Android predictive navigation preview. System Back commits separately.
     BackGesture(plico::BackGesture),
     /// Operating-system application lifecycle notification.

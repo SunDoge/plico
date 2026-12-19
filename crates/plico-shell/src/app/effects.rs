@@ -12,15 +12,18 @@ impl App {
         F: FnOnce(Option<&dyn crate::system::Window>) -> T,
         T: Future<Output = crate::EffectResult> + 'static,
     {
-        #[cfg(any(target_os = "linux", all(target_os = "windows", not(feature = "wgpu"))))]
+        #[cfg(any(
+            target_os = "linux",
+            all(any(target_os = "windows", target_os = "macos"), not(feature = "wgpu"))
+        ))]
         let parent = None;
-        #[cfg(all(target_os = "windows", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "windows", target_os = "macos"), feature = "wgpu"))]
         let parent = self
             .native_host
             .as_ref()
             .and_then(|services| services.dialog_parent.as_ref())
             .map(|p| p as &dyn crate::system::Window);
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
         let parent = self.state.as_ref().map(|shell| &**shell.window());
         let future = run(parent);
         self.pending_modal_effects.push(Box::pin(async move {
@@ -84,7 +87,7 @@ impl App {
                 EffectPayload::WindowControl { window_id, command } => {
                     match window_id {
                         #[cfg(all(
-                            any(target_os = "linux", target_os = "windows"),
+                            any(target_os = "linux", target_os = "windows", target_os = "macos"),
                             feature = "wgpu"
                         ))]
                         id if self.native_host.is_some()
@@ -95,7 +98,7 @@ impl App {
                         }
                         Some(window_id) => self.pending_window_commands.push((window_id, command)),
                         #[cfg(all(
-                            any(target_os = "linux", target_os = "windows"),
+                            any(target_os = "linux", target_os = "windows", target_os = "macos"),
                             feature = "wgpu"
                         ))]
                         None if self.native_host.is_some()
@@ -253,7 +256,7 @@ impl App {
             op: crate::effect::builtin::CONTEXT_MENU_SHOW,
             result,
         });
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
         if let Some(shell) = &self.state {
             shell.window().request_redraw();
         }
@@ -284,7 +287,7 @@ impl App {
         changed
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     pub(super) fn fail_initial_frame(&mut self, error: crate::Error) {
         *self
             .startup_error

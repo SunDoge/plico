@@ -1,4 +1,5 @@
 use super::*;
+use plico_window::{FrameDemand, FrameGate};
 use plico_window::{WindowEvent, WindowEvents};
 use sctk::reexports::calloop::Dispatcher;
 use wayland_client::{QueueHandle, globals::GlobalList};
@@ -39,11 +40,7 @@ impl WaylandLoop {
             .whatever_context("Register Wayland queue")?;
         let (wake, wake_source) = ping::make_ping().whatever_context("Create wake source")?;
         handle
-            .insert_source(wake_source, |_, _, state| {
-                for w in state.windows.values_mut() {
-                    w.dirty = true;
-                }
-            })
+            .insert_source(wake_source, |_, _, _| {})
             .map_err(|e| e.error)
             .whatever_context("Register wake source")?;
         let compositor =
@@ -259,6 +256,9 @@ impl Driver for WaylandLoop {
     fn clipboard(&self, key: Key) -> Option<std::rc::Rc<dyn plico_window::Clipboard>> {
         Some(self.state.windows.get(&key)?.selection.clone())
     }
+    fn frame(&self, key: Key) -> Option<&plico_window::WindowFrame> {
+        Some(&self.state.windows.get(&key)?.render)
+    }
     fn wake(&self) -> WakeCallback {
         self.wake.clone()
     }
@@ -390,6 +390,9 @@ impl Driver for WaylandLoop {
         let state = self.state.windows.get(&key)?;
         // A suspended surface can stop receiving frame callbacks indefinitely.
         // Drain explicit work even with a pending callback, but park animation.
+        if state.configured && state.previous != Some(state.metrics) {
+            return Some(Duration::ZERO);
+        }
         if state.mapped && state.metrics.occluded {
             return if state.dirty || state.close || !state.events.is_empty() {
                 Some(Duration::ZERO)
@@ -397,27 +400,23 @@ impl Driver for WaylandLoop {
                 state.render.maintenance()
             };
         }
-        let deadline = source.animation_deadline();
-        let ready = state.configured && !state.surface.frame_pending();
-        let maintenance = state.render.maintenance();
-        let now = Instant::now();
-        let redraw = if (state.configured && !state.events.is_empty()) || state.close {
-            Some(Duration::ZERO)
-        } else if ready && (state.dirty || source.has_anim()) {
-            state.render.redraw_delay(now)
-        } else if ready {
-            deadline.map(|t| t.saturating_duration_since(now))
+        if (state.configured && !state.events.is_empty()) || state.close {
+            return Some(Duration::ZERO);
+        }
+        let gate = if state.configured && !state.surface.frame_pending() {
+            FrameGate::Open
         } else {
-            None
+            FrameGate::AwaitSurface
         };
-        redraw.into_iter().chain(maintenance).min()
+        state
+            .render
+            .timeout(FrameDemand::new(source, state.dirty, gate))
     }
     /// Return true for a close request. The shell decides whether to veto it.
     fn tick(&mut self, key: Key, host: &mut dyn Host) -> Result<bool, Whatever> {
         let Some(state) = self.state.windows.get_mut(&key) else {
             return Ok(false);
         };
-        let deadline = host.source().animation_deadline();
         let input_batch = &mut self.input_batch;
 
         if std::mem::take(&mut state.close) {
@@ -692,14 +691,16 @@ impl Driver for WaylandLoop {
             self.poll_host(key, host);
             return Ok(false);
         }
-        state.dirty |= host.source().has_anim() || deadline.is_some_and(|t| t <= Instant::now());
-        if !state.dirty {
-            sync_ime(&mut self.state.devices, key, state, host);
-        }
-        if state.surface.frame_pending()
-            || !state.dirty
-            || state.render.redraw_delay(Instant::now()) != Some(Duration::ZERO)
+        let gate = if state.surface.frame_pending() {
+            FrameGate::AwaitSurface
+        } else {
+            FrameGate::Open
+        };
+        if !state
+            .render
+            .ready(FrameDemand::new(host.source(), state.dirty, gate))
         {
+            sync_ime(&mut self.state.devices, key, state, host);
             return Ok(false);
         }
         let result = state.render.draw(

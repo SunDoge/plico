@@ -12,6 +12,7 @@ use plico_renderer::{
     FrameSource, TextContext, UiEvent, WakeCallback, WindowCommand, WindowMetrics, WindowOptions,
 };
 use plico_window::{Driver, Host, Key, Present, WindowEvents, WindowFrame};
+use plico_window::{FrameDemand, FrameGate};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use rustix::event::{PollFd, PollFlags, poll};
 use snafu::{ResultExt, Whatever};
@@ -60,7 +61,7 @@ struct Client {
     edge: Option<u32>,
     buttons: u32,
     pointer: [i32; 2],
-    next: Option<Instant>,
+    unmapped: bool,
 }
 impl X11Loop {
     pub fn connect() -> Result<Self, Whatever> {
@@ -132,6 +133,9 @@ impl X11Loop {
     }
 }
 impl Driver for X11Loop {
+    fn frame(&self, key: Key) -> Option<&plico_window::WindowFrame> {
+        Some(&self.windows.get(&key)?.render)
+    }
     fn wake(&self) -> WakeCallback {
         self.wake.clone()
     }
@@ -218,9 +222,6 @@ impl Driver for X11Loop {
         }
         if fds[1].revents().contains(PollFlags::IN) {
             let _ = rustix::io::read(&self.read, &mut [0; 4096]);
-            for w in self.windows.values_mut() {
-                w.dirty = true;
-            }
         }
         if !queued {
             self.drain()?;
@@ -240,21 +241,18 @@ impl Driver for X11Loop {
     }
     fn timeout(&self, key: Key, source: &dyn FrameSource) -> Option<Duration> {
         let w = self.windows.get(&key)?;
-        if w.close || !w.events.is_empty() {
+        if w.close || !w.events.is_empty() || w.previous != Some(w.metrics) {
             return Some(Duration::ZERO);
         }
         let now = Instant::now();
-        let next = if w.dirty {
-            w.render.redraw_delay(now)
-        } else if source.has_anim() {
-            Some(w.next.unwrap_or(now).saturating_duration_since(now))
+        let gate = if w.metrics.occluded {
+            FrameGate::Hidden
         } else {
-            source
-                .animation_deadline()
-                .map(|t| t.saturating_duration_since(now))
+            FrameGate::Open
         };
-        next.into_iter()
-            .chain(w.render.maintenance())
+        w.render
+            .timeout(FrameDemand::new(source, w.dirty, gate))
+            .into_iter()
             .chain(
                 self.outgoing
                     .as_ref()
@@ -280,6 +278,11 @@ impl Driver for X11Loop {
         w.dirty |= w.render.maintain(host)?;
         host.update_metrics(&mut w.metrics);
         if w.previous != Some(w.metrics) {
+            if w.previous
+                .is_none_or(|old| old.occluded != w.metrics.occluded)
+            {
+                w.render.set_occluded(w.metrics.occluded);
+            }
             w.previous = Some(w.metrics);
             host.dispatch(UiEvent::WindowMetrics(w.metrics));
             w.dirty = true;
@@ -359,11 +362,14 @@ impl Driver for X11Loop {
         }
         let mut commands = Vec::new();
         w.dirty |= host.poll(&mut commands);
-        let now = Instant::now();
-        let source = host.source();
-        let animate = (source.has_anim() && w.next.is_none_or(|t| now >= t))
-            || source.animation_deadline().is_some_and(|t| now >= t);
-        if (w.dirty || animate) && w.render.redraw_delay(now) == Some(Duration::ZERO) {
+        let gate = if w.metrics.occluded {
+            FrameGate::Hidden
+        } else {
+            FrameGate::Open
+        };
+        if w.render
+            .ready(FrameDemand::new(host.source(), w.dirty, gate))
+        {
             let result = w.render.draw(
                 host,
                 w.surface.clone(),
@@ -372,8 +378,6 @@ impl Driver for X11Loop {
                 &self.wake,
             )?;
             w.dirty = matches!(result, Present::Deferred);
-            // FIFO regulates submitted frames. A skipped frame has no presentation wait.
-            w.next = matches!(result, Present::Unchanged).then(|| now + Duration::from_millis(16));
             w.dirty |= host.poll(&mut commands);
         }
         if let Some(ime) = &mut self.ime {

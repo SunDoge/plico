@@ -1,4 +1,4 @@
-//! Common Wayland and X11 offer decoding.
+//! Common desktop offer decoding.
 use plico_renderer::{DropData, DropFormat, transfer};
 use transfer::mime::text_offer;
 pub fn format(mime: &str) -> Option<DropFormat> {

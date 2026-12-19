@@ -1,14 +1,13 @@
 //! Behind-window vibrancy, following MyGO internal/darwin/window.go
 //! SetVibrancy (492277acc, MIT). See third_party/README.md.
-use std::sync::Arc;
 
 use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained};
 use objc2_app_kit::{
     NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
     NSVisualEffectView, NSWindowOrderingMode,
 };
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use winit::window::Window;
+use raw_window_handle::HasWindowHandle;
+use raw_window_handle::RawWindowHandle;
 
 pub(super) struct Blur(Retained<NSVisualEffectView>);
 
@@ -18,15 +17,15 @@ impl Drop for Blur {
     }
 }
 
-pub(super) fn install(window: &Arc<dyn Window>) -> Option<Blur> {
+pub(super) fn install(window: &dyn HasWindowHandle) -> Option<Blur> {
     let mtm = MainThreadMarker::new()?;
     let RawWindowHandle::AppKit(handle) = window.window_handle().ok()?.as_raw() else {
         return None;
     };
-    // SAFETY: winit owns the live NSView on this AppKit thread. We only
+    // SAFETY: The driver owns the live NSView on this AppKit thread. We only
     // borrow it while installing its sibling in the same view hierarchy.
     let surface = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-    // SAFETY: the surface is attached to winit's content view on this thread.
+    // SAFETY: the surface is attached to AppKit's content view on this thread.
     let parent = unsafe { surface.superview() }?;
     let effect = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), surface.frame());
     effect.setAutoresizingMask(surface.autoresizingMask());

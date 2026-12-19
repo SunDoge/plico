@@ -1,5 +1,5 @@
 //! Native click thresholds and titlebar actions. Selection receives a threshold;
-//! titlebar drag commands use the current NSEvent, like winit. See third_party.
+//! titlebar double clicks use the current NSEvent. See third_party.
 use plico_renderer::MultiClickSettings;
 
 pub(crate) fn multi_click_settings() -> MultiClickSettings {
@@ -20,9 +20,6 @@ pub(crate) struct PreparedTitlebarAction {
     action: crate::titlebar_action::TitlebarAction,
 }
 impl PreparedTitlebarAction {
-    pub fn minimizes(&self) -> bool {
-        self.action == crate::titlebar_action::TitlebarAction::Minimize
-    }
     pub fn perform(self) {
         use crate::titlebar_action::TitlebarAction;
         match self.action {
@@ -38,24 +35,24 @@ pub(crate) struct NativeInput {
     titlebar_event: crate::titlebar_action::TitlebarEvent,
 }
 impl NativeInput {
-    /// Parse/consume in winit's current drag gesture, retaining the native target
+    /// Parse/consume in AppKit's current drag gesture, retaining the native target
     /// so renderer preparation can precede a visibility-changing action.
     pub(crate) fn prepare_titlebar_double_click(
         &self,
-        window: &dyn winit::window::Window,
+        window: &dyn raw_window_handle::HasWindowHandle,
     ) -> Option<PreparedTitlebarAction> {
         use crate::titlebar_action::{TitlebarAction, titlebar_action};
         use objc2::{MainThreadMarker, rc::autoreleasepool};
         use objc2_app_kit::{NSApplication, NSEventType, NSView};
         use objc2_foundation::{NSString, NSUserDefaults};
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use raw_window_handle::RawWindowHandle;
         let mtm = MainThreadMarker::new()?;
         autoreleasepool(|_| {
             let handle = window.window_handle().ok()?;
             let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
                 return None;
             };
-            // SAFETY: A live winit-owned view, borrowed only on the AppKit thread.
+            // SAFETY: A live AppKit-owned view, borrowed only on the AppKit thread.
             let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
             let native = view.window()?;
             let event = NSApplication::sharedApplication(mtm).currentEvent()?;
