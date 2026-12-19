@@ -65,13 +65,7 @@ impl<C: CollectionNavigation> Widget for CollectionWidget<C> {
     crate::widget::impl_taffy_box_style!(Column, layout);
     crate::widget::impl_paint_children!(style);
 
-    fn focusable(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(focusable = true, interactive = true);
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         if let UiEvent::Key(key) = event

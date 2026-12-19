@@ -67,9 +67,7 @@ impl Widget for Inspector {
         self.keyboard
     }
 
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(interactive = true);
 
     fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
         None

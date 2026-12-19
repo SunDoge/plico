@@ -258,9 +258,7 @@ impl Widget for TableWidget {
         scene.pop_layer();
     }
 
-    fn clips_children(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(clips_children = true);
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = SemanticRole::Table;

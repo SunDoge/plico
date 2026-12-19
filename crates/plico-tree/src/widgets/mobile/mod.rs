@@ -277,9 +277,7 @@ impl Widget for BottomBarListWidget {
         cx.paint_children(scene);
     }
 
-    fn wants_window_keys(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(wants_window_keys = true);
 
     fn on_event(&mut self, _cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let UiEvent::Key(ev) = event else {
@@ -377,9 +375,7 @@ impl WidgetSpec for InkSpec {
 }
 
 impl Widget for InkWidget {
-    fn observes_parent_press(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(observes_parent_press = true);
 
     fn taffy_style(&self) -> TaffyStyle {
         TaffyStyle {

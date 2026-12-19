@@ -56,13 +56,7 @@ impl Widget for SquareWidget {
         paint::saturation(cx, scene, self.props.hue, s, v);
     }
 
-    fn interactive(&self) -> bool {
-        true
-    }
-    fn focusable(&self) -> bool {
-        true
-    }
-
+    crate::widget::flags!(interactive = true, focusable = true);
     fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
         Some(crate::CursorStyle::Crosshair)
     }

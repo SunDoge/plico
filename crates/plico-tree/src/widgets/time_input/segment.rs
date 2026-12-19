@@ -81,13 +81,7 @@ impl Widget for SegmentWidget {
         self.visual.taffy_style()
     }
 
-    fn focusable(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(focusable = true, interactive = true);
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let action = match event {

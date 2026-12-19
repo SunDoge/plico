@@ -75,13 +75,7 @@ struct InlineLayer {
 }
 
 impl Widget for InlineLayer {
-    fn is_overlay(&self) -> bool {
-        true
-    }
-
-    fn is_inert(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(is_overlay = true, is_inert = true);
 
     fn overlay_anchor(&self) -> Option<NodeId> {
         Some(self.anchor)

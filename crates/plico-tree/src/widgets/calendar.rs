@@ -251,13 +251,7 @@ impl Widget for Table {
         self.layout.paint(cx, scene);
     }
 
-    fn focusable(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(focusable = true, interactive = true);
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let UiEvent::Key(key) = event else {

@@ -244,17 +244,11 @@ impl Widget for ZoomWidget {
         scene.pop_layer();
     }
 
-    fn accepts_multi_touch(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
-
-    fn clips_children(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(
+        accepts_multi_touch = true,
+        interactive = true,
+        clips_children = true
+    );
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let rect = cx.rect();

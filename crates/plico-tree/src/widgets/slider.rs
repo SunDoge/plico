@@ -141,9 +141,7 @@ impl SliderWidget {
 }
 
 impl Widget for SliderWidget {
-    fn focus_only_on_semantic_click(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(focus_only_on_semantic_click = true);
 
     crate::widget::impl_taffy_box_style!(Row);
 

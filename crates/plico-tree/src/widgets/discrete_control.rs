@@ -141,9 +141,7 @@ impl DiscreteControl {
 impl Widget for DiscreteControl {
     crate::widget::impl_taffy_box_style!(Row);
 
-    fn focusable(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(focusable = true);
 
     fn focus_changed(&mut self, focused: bool) -> DirtyFlags {
         if !focused {
@@ -153,9 +151,7 @@ impl Widget for DiscreteControl {
         DirtyFlags::PAINT
     }
 
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(interactive = true);
 
     fn focus_ring_outset(&self) -> f64 {
         2.75

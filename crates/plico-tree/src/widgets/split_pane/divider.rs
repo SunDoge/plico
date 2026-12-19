@@ -135,13 +135,7 @@ impl Widget for Divider {
         self.options.moving
     }
 
-    fn focusable(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(focusable = true, interactive = true);
 
     fn pointer_cursor(&self) -> Option<CursorStyle> {
         Some(self.cursor())

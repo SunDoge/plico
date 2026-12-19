@@ -359,9 +359,7 @@ impl Widget for ScrollWidget {
         self.style.to_taffy_flex(self.axis.direction())
     }
 
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(interactive = true);
 
     fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
         None
@@ -386,9 +384,7 @@ impl Widget for ScrollWidget {
         self.headers.ids()
     }
 
-    fn clips_children(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(clips_children = true);
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         self.fragments.reset();

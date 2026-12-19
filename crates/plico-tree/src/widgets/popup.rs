@@ -129,9 +129,7 @@ fn panel_radius(metrics: crate::Metrics, role: SemanticRole, stretch: bool, cent
 }
 
 impl Widget for PopupWidget {
-    fn is_overlay(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(is_overlay = true);
 
     fn overlay_present(&self) -> bool {
         self.open || self.presence.exit_at.is_some()
@@ -176,13 +174,7 @@ impl Widget for PopupWidget {
         }
     }
 
-    fn interactive(&self) -> bool {
-        true
-    }
-
-    fn focus_on_pointer(&self) -> bool {
-        false
-    }
+    crate::widget::flags!(interactive = true, focus_on_pointer = false);
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let children = cx.children();

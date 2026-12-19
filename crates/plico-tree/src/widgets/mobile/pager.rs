@@ -197,9 +197,7 @@ impl Widget for PagerWidget {
         scene.pop_layer();
     }
 
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(interactive = true);
 
     fn gesture_axis(&self, _down: &plico_renderer::PointerEvent) -> Option<crate::GestureAxis> {
         Some(crate::GestureAxis::Horizontal)

@@ -26,9 +26,7 @@ impl Widget for Panel {
         !self.open
     }
 
-    fn clips_children(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(clips_children = true);
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let Some(&child) = cx.children().first() else {

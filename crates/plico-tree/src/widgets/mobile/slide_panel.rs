@@ -132,9 +132,7 @@ impl Widget for SlidePanelWidget {
         cx.paint_children(scene);
     }
 
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(interactive = true);
 
     fn gesture_slop(&self, _down: &PointerEvent) -> f64 {
         match self.panel.kind {

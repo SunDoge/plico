@@ -1154,6 +1154,14 @@ macro_rules! impl_widget_any {
     };
 }
 
+/// Fixed Widget capabilities. State-dependent methods stay explicit in the impl.
+macro_rules! flags {
+    ($($name:ident = $value:literal),+ $(,)?) => {
+        $(fn $name(&self) -> bool { $value })+
+    };
+}
+pub(crate) use flags;
+
 /// Delegate a BoxStyle-backed widget's Taffy style and optional children layout.
 macro_rules! impl_taffy_box_style {
     ($direction:ident) => {

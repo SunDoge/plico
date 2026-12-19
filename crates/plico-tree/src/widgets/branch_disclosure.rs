@@ -50,9 +50,7 @@ impl Widget for DisclosureWidget {
 
     crate::widget::impl_paint_children!();
 
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(interactive = true);
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let UiEvent::Pointer(pointer) = event else {

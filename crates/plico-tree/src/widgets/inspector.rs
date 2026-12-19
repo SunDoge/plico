@@ -284,9 +284,7 @@ impl Widget for InspectorDividerWidget {
 
     fn paint(&self, _cx: &mut PaintCx<'_>, _scene: &mut Scene) {}
 
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(interactive = true);
 
     fn pointer_cursor(&self) -> Option<CursorStyle> {
         Some(CursorStyle::EwResize)

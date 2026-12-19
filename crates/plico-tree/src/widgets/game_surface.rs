@@ -95,17 +95,11 @@ impl Widget for GameSurfaceWidget {
         plico_renderer::drawing::paint(scene, &drawing, cx.theme());
     }
 
-    fn focusable(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
-
-    fn wants_window_keys(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(
+        focusable = true,
+        interactive = true,
+        wants_window_keys = true
+    );
 
     fn focus_changed(&mut self, focused: bool) -> DirtyFlags {
         if !focused {

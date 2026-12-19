@@ -137,9 +137,7 @@ impl Widget for LinkTarget {
         constraints.min
     }
 
-    fn focusable(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(focusable = true);
 
     fn pointer_hit_test(&self, _: kurbo::Point) -> bool {
         // The parent owns pointer hits so the text stays selectable across links.

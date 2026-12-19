@@ -316,13 +316,7 @@ impl Widget for WheelWidget {
 
     crate::widget::impl_paint_children!();
 
-    fn focusable(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(focusable = true, interactive = true);
 
     fn set_numeric_value(&mut self, value: f64) -> EventResult {
         if !value.is_finite() || self.count == 0 {

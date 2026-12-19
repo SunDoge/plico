@@ -168,9 +168,7 @@ impl Widget for PageWidget {
         self.pose.active
     }
 
-    fn tab_stop(&self) -> bool {
-        false
-    }
+    crate::widget::flags!(tab_stop = false);
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         if let Some(title) = &self.title {

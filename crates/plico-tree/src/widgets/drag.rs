@@ -394,13 +394,7 @@ impl<T: Copy + 'static> Widget for DragSourceWidget<T> {
 
     crate::widget::impl_paint_children!(style);
 
-    fn focusable(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(focusable = true, interactive = true);
 
     fn pointer_cursor(&self) -> Option<CursorStyle> {
         Some(self.style.cursor.unwrap_or(CursorStyle::Pointer))
@@ -590,9 +584,7 @@ impl Widget for SpringDragWidget {
         self.presentation
     }
 
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(interactive = true);
 
     fn pointer_cursor(&self) -> Option<CursorStyle> {
         Some(if self.dragged {

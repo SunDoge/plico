@@ -72,21 +72,12 @@ impl<P: PanelOrigin> WidgetSpec for ModalOverlay<P> {
 }
 
 impl<P: PanelOrigin> Widget for ModalOverlayWidget<P> {
-    fn is_overlay(&self) -> bool {
-        true
-    }
-
-    fn is_modal(&self) -> bool {
-        true
-    }
-
-    fn wants_window_keys(&self) -> bool {
-        true
-    }
-
-    fn interactive(&self) -> bool {
-        true
-    }
+    crate::widget::flags!(
+        is_overlay = true,
+        is_modal = true,
+        wants_window_keys = true,
+        interactive = true
+    );
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, _constraints: BoxConstraints) -> Size {
         let viewport = self.spec.viewport;
