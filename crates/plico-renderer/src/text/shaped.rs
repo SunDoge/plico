@@ -1,5 +1,5 @@
 //! Keep the chosen backend and its declaration together through measurement and paint.
-use super::{TextContext, layout_text_styled_clamped, layout_text_styled_overflow};
+use super::{TextContext, clamp, overflow, text_layout_key};
 use crate::{Scene, paragraph::ParagraphLayout};
 use kurbo::Affine;
 use plico_text::ParagraphRequest;
@@ -83,49 +83,36 @@ impl TextContext {
     }
 
     fn shape_portable(&mut self, request: ParagraphRequest) -> ShapedParagraph {
-        let previous = std::mem::replace(&mut self.break_all, request.wrap && request.break_all);
-        let layout = self.with_tabular_nums(request.tabular_nums, |text| {
-            let width = if request.wrap || request.ellipsis {
-                request.width
-            } else {
-                None
-            };
-            if request.max_lines > 1 || (request.max_lines == 1 && !request.ellipsis) {
-                layout_text_styled_clamped(
-                    text,
-                    request.text,
-                    request.font_size,
-                    request.font_weight,
-                    request.italic,
-                    request.letter_spacing,
-                    request.line_height,
-                    request.align,
-                    request.color,
-                    request.runs,
-                    Some(&request.family),
-                    width,
-                    request.max_lines.min(u32::MAX as usize) as u32,
-                    request.ellipsis,
-                )
-            } else {
-                layout_text_styled_overflow(
-                    text,
-                    request.text,
-                    request.font_size,
-                    request.font_weight,
-                    request.italic,
-                    request.letter_spacing,
-                    request.line_height,
-                    request.align,
-                    request.color,
-                    request.runs,
-                    Some(&request.family),
-                    width,
-                    request.ellipsis,
-                )
-            }
-        });
-        self.break_all = previous;
+        let width = if request.wrap || request.ellipsis {
+            request.width
+        } else {
+            None
+        };
+        let key = text_layout_key(
+            request.text,
+            request.font_size,
+            request.font_weight,
+            request.italic,
+            request.letter_spacing,
+            request.line_height,
+            request.align,
+            request.color,
+            request.runs,
+            Some(&request.family),
+            width,
+            request.tabular_nums,
+            request.wrap && request.break_all,
+        );
+        let layout = if request.max_lines > 1 || (request.max_lines == 1 && !request.ellipsis) {
+            clamp(
+                self,
+                key,
+                request.max_lines.min(u32::MAX as usize) as u32,
+                request.ellipsis,
+            )
+        } else {
+            overflow(self, key, request.ellipsis)
+        };
         ShapedParagraph {
             layout: ParagraphLayout::Parley(layout),
             request: None,

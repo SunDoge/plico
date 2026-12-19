@@ -160,7 +160,6 @@ pub struct TextContext {
     pub layout_cx: LayoutContext,
     loaded_fonts: std::collections::HashSet<(u64, Option<Arc<str>>)>,
     tabular_nums: bool,
-    break_all: bool,
     cache: LruCache<TextLayoutKey, Arc<Layout<[u8; 4]>>>,
     intrinsic_width_cache: LruCache<(TextLayoutKey, bool), [f32; 2]>,
     ellipsis_cache: LruCache<TextLayoutKey, Arc<Layout<[u8; 4]>>>,
@@ -291,7 +290,6 @@ impl TextContext {
             layout_cx: LayoutContext::new(),
             loaded_fonts: Default::default(),
             tabular_nums: false,
-            break_all: false,
             cache: LruCache::new(NonZeroUsize::new(2048).unwrap()),
             intrinsic_width_cache: LruCache::new(NonZeroUsize::new(2048).unwrap()),
             ellipsis_cache: LruCache::new(NonZeroUsize::new(1024).unwrap()),
@@ -803,7 +801,7 @@ fn text_layout_key(
     line_height: Option<(f32, bool)>,
     alignment: TextAlign,
     color: [u8; 4],
-    runs: &Arc<[TextRun]>,
+    runs: Arc<[TextRun]>,
     font_family: Option<&Arc<str>>,
     max_width: Option<f32>,
     tabular_nums: bool,
@@ -819,44 +817,89 @@ fn text_layout_key(
         max_width: max_width.map(f32::to_bits),
         alignment,
         color,
-        runs: TextRunsKey(runs.clone()),
+        runs: TextRunsKey(runs),
         font_family: font_family.cloned(),
         tabular_nums,
         break_all,
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-/// Shape and cache styled text with an optional logical width constraint.
-pub fn layout_text_styled_with_spacing(
-    tcx: &mut TextContext,
-    text: Arc<str>,
-    font_size: f32,
-    font_weight: f32,
-    font_italic: bool,
-    letter_spacing: f32,
-    line_height: Option<(f32, bool)>,
-    alignment: TextAlign,
-    color: [u8; 4],
-    runs: Arc<[TextRun]>,
-    font_family: Option<&Arc<str>>,
-    max_width: Option<f32>,
-) -> Arc<Layout<[u8; 4]>> {
-    let key = text_layout_key(
-        text.clone(),
-        font_size,
-        font_weight,
-        font_italic,
-        letter_spacing,
-        line_height,
-        alignment,
-        color,
-        &runs,
-        font_family,
-        max_width,
-        tcx.tabular_nums,
-        tcx.break_all,
-    );
+// Keep one typed style signature for the public Parley entry points.
+// Each operation declares its trailing options and the width to cache.
+macro_rules! styled_layout {
+    (
+        $(#[$doc:meta])*
+        fn $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;
+        $operation:ident($width:expr $(, $option:ident)*)
+    ) => {
+        $(#[$doc])*
+        #[allow(clippy::too_many_arguments)]
+        pub fn $name(
+            tcx: &mut TextContext,
+            text: Arc<str>,
+            font_size: f32,
+            font_weight: f32,
+            font_italic: bool,
+            letter_spacing: f32,
+            line_height: Option<(f32, bool)>,
+            alignment: TextAlign,
+            color: [u8; 4],
+            runs: Arc<[TextRun]>,
+            font_family: Option<&Arc<str>>,
+            $($arg: $ty),*
+        ) -> $ret {
+            let key = text_layout_key(
+                text, font_size, font_weight, font_italic, letter_spacing,
+                line_height, alignment, color, runs, font_family, $width,
+                tcx.tabular_nums, false,
+            );
+            $operation(tcx, key $(, $option)*)
+        }
+    };
+}
+
+styled_layout! {
+    /// Shape and cache styled text with an optional logical width constraint.
+    fn layout_text_styled_with_spacing(max_width: Option<f32>) -> Arc<Layout<[u8; 4]>>;
+    shape(max_width)
+}
+
+styled_layout! {
+    /// Measure the intrinsic inline widths of styled text.
+    ///
+    /// The returned pair is `[min_content, max_content]`. When wrapping is
+    /// disabled both values equal the natural unbroken width. Results share the
+    /// same style key as shaped layouts and are invalidated when fonts change.
+    fn measure_text_intrinsic_widths(wrap: bool) -> [f32; 2];
+    intrinsic_widths(None, wrap)
+}
+
+styled_layout! {
+    /// Shape text and limit the visible result to `max_lines`.
+    ///
+    /// `max_lines == 0` means unlimited. The truncation point follows grapheme
+    /// boundaries and is derived from Parley's actual line breaking rather than
+    /// an estimated character count. `ellipsis` controls whether the final visible
+    /// line receives an ellipsis or ends at its natural shaped boundary.
+    fn layout_text_styled_clamped(
+        max_width: Option<f32>,
+        max_lines: u32,
+        ellipsis: bool
+    ) -> Arc<Layout<[u8; 4]>>;
+    clamp(max_width, max_lines, ellipsis)
+}
+
+styled_layout! {
+    /// Layout text with CSS-style single-line ellipsis when it exceeds `max_width`.
+    /// Truncation follows grapheme boundaries, so emoji sequences and combining
+    /// marks are never split in the middle.
+    fn layout_text_styled_overflow(max_width: Option<f32>, ellipsis: bool) -> Arc<Layout<[u8; 4]>>;
+    overflow(max_width, ellipsis)
+}
+
+// Shape directly from the cache key so measurement, truncation and the
+// paragraph backend can't disagree on style, wrapping or OpenType features.
+fn shape(tcx: &mut TextContext, key: TextLayoutKey) -> SharedTextLayout {
     if let Some(layout) = tcx.cache.get(&key) {
         tcx.stats.parley_hits += 1;
         #[cfg(feature = "profiling")]
@@ -865,6 +908,9 @@ pub fn layout_text_styled_with_spacing(
         }
         return layout.clone();
     }
+    let text = &key.text;
+    let runs = &key.runs.0;
+    let max_width = key.max_width.map(f32::from_bits);
     tcx.stats.parley_misses += 1;
     #[cfg(feature = "profiling")]
     {
@@ -882,32 +928,36 @@ pub fn layout_text_styled_with_spacing(
     let _guard = span.enter();
     let mut builder = tcx
         .layout_cx
-        .ranged_builder(&mut tcx.font_cx, &text, 1.0, false);
-    builder.push_default(StyleProperty::FontSize(font_size));
-    builder.push_default(StyleProperty::Brush(color));
+        .ranged_builder(&mut tcx.font_cx, text, 1.0, false);
+    builder.push_default(StyleProperty::FontSize(f32::from_bits(key.font_size)));
+    builder.push_default(StyleProperty::Brush(key.color));
     builder.push_default(StyleProperty::FontWeight(parley::FontWeight::new(
-        font_weight,
+        f32::from_bits(key.font_weight),
     )));
-    builder.push_default(StyleProperty::FontStyle(if font_italic {
+    builder.push_default(StyleProperty::FontStyle(if key.font_italic {
         parley::FontStyle::Italic
     } else {
         parley::FontStyle::Normal
     }));
-    builder.push_default(StyleProperty::LetterSpacing(letter_spacing));
+    builder.push_default(StyleProperty::LetterSpacing(f32::from_bits(
+        key.letter_spacing,
+    )));
     builder.push_default(StyleProperty::FontFamily(parley::FontFamily::from(
-        font_family
+        key.font_family
+            .as_ref()
             .or(tcx.default_font_family.as_ref())
             .map_or(DEFAULT_UI_FONT_FAMILY, |family| family.as_ref()),
     )));
-    if tcx.break_all {
+    if key.break_all {
         builder.push_default(StyleProperty::WordBreak(parley::WordBreak::BreakAll));
     }
-    if tcx.tabular_nums {
+    if key.tabular_nums {
         builder.push_default(StyleProperty::FontFeatures(parley::FontFeatures::from(
             "'tnum' 1",
         )));
     }
-    if let Some((value, relative)) = line_height {
+    if let Some((value, relative)) = key.line_height {
+        let value = f32::from_bits(value);
         builder.push_default(StyleProperty::LineHeight(if relative {
             parley::LineHeight::FontSizeRelative(value)
         } else {
@@ -944,10 +994,10 @@ pub fn layout_text_styled_with_spacing(
             );
         }
     }
-    let mut layout = builder.build(&text);
+    let mut layout = builder.build(text);
     layout.break_all_lines(max_width);
     layout.align(
-        match alignment {
+        match key.alignment {
             TextAlign::Start => Alignment::Start,
             TextAlign::Center => Alignment::Center,
             TextAlign::End => Alignment::End,
@@ -995,58 +1045,12 @@ pub fn layout_text_styled(
     )
 }
 
-/// Measure the intrinsic inline widths of styled text.
-///
-/// The returned pair is `[min_content, max_content]`. When wrapping is
-/// disabled both values equal the natural unbroken width. Results share the
-/// same style key as shaped layouts and are invalidated when fonts change.
-#[allow(clippy::too_many_arguments)]
-pub fn measure_text_intrinsic_widths(
-    tcx: &mut TextContext,
-    text: Arc<str>,
-    font_size: f32,
-    font_weight: f32,
-    font_italic: bool,
-    letter_spacing: f32,
-    line_height: Option<(f32, bool)>,
-    alignment: TextAlign,
-    color: [u8; 4],
-    runs: Arc<[TextRun]>,
-    font_family: Option<&Arc<str>>,
-    wrap: bool,
-) -> [f32; 2] {
-    let key = text_layout_key(
-        text.clone(),
-        font_size,
-        font_weight,
-        font_italic,
-        letter_spacing,
-        line_height,
-        alignment,
-        color,
-        &runs,
-        font_family,
-        None,
-        tcx.tabular_nums,
-        tcx.break_all,
-    );
-    if let Some(widths) = tcx.intrinsic_width_cache.get(&(key.clone(), wrap)) {
+fn intrinsic_widths(tcx: &mut TextContext, key: TextLayoutKey, wrap: bool) -> [f32; 2] {
+    let cache_key = (key, wrap);
+    if let Some(widths) = tcx.intrinsic_width_cache.get(&cache_key) {
         return *widths;
     }
-    let layout = layout_text_styled_with_spacing(
-        tcx,
-        text,
-        font_size,
-        font_weight,
-        font_italic,
-        letter_spacing,
-        line_height,
-        alignment,
-        color,
-        runs,
-        font_family,
-        None,
-    );
+    let layout = shape(tcx, cache_key.0.clone());
     let widths = layout.calculate_content_widths();
     let max = widths.max.max(0.0);
     let measured = if wrap {
@@ -1054,50 +1058,17 @@ pub fn measure_text_intrinsic_widths(
     } else {
         [max, max]
     };
-    tcx.intrinsic_width_cache.put((key, wrap), measured);
+    tcx.intrinsic_width_cache.put(cache_key, measured);
     measured
 }
 
-/// Shape text and limit the visible result to `max_lines`.
-///
-/// `max_lines == 0` means unlimited. The truncation point follows grapheme
-/// boundaries and is derived from Parley's actual line breaking rather than
-/// an estimated character count. `ellipsis` controls whether the final visible
-/// line receives an ellipsis or ends at its natural shaped boundary.
-#[allow(clippy::too_many_arguments)]
-pub fn layout_text_styled_clamped(
+fn clamp(
     tcx: &mut TextContext,
-    text: Arc<str>,
-    font_size: f32,
-    font_weight: f32,
-    font_italic: bool,
-    letter_spacing: f32,
-    line_height: Option<(f32, bool)>,
-    alignment: TextAlign,
-    color: [u8; 4],
-    runs: Arc<[TextRun]>,
-    font_family: Option<&Arc<str>>,
-    max_width: Option<f32>,
+    key: TextLayoutKey,
     max_lines: u32,
     ellipsis: bool,
-) -> Arc<Layout<[u8; 4]>> {
-    let layout = |tcx: &mut TextContext, text, runs| {
-        layout_text_styled_with_spacing(
-            tcx,
-            text,
-            font_size,
-            font_weight,
-            font_italic,
-            letter_spacing,
-            line_height,
-            alignment,
-            color,
-            runs,
-            font_family,
-            max_width,
-        )
-    };
-    let base = layout(tcx, text.clone(), runs.clone());
+) -> SharedTextLayout {
+    let base = shape(tcx, key.clone());
     let Ok(line_limit) = usize::try_from(max_lines) else {
         return base;
     };
@@ -1105,147 +1076,99 @@ pub fn layout_text_styled_clamped(
         return base;
     }
 
-    let key = text_layout_key(
-        text.clone(),
-        font_size,
-        font_weight,
-        font_italic,
-        letter_spacing,
-        line_height,
-        alignment,
-        color,
-        &runs,
-        font_family,
-        max_width,
-        tcx.tabular_nums,
-        tcx.break_all,
-    );
-    if let Some(layout) = tcx.clamp_cache.get(&(key.clone(), max_lines, ellipsis)) {
+    let cache_key = (key, max_lines, ellipsis);
+    if let Some(layout) = tcx.clamp_cache.get(&cache_key) {
         tcx.stats.parley_hits += 1;
         return layout.clone();
     }
     tcx.stats.parley_misses += 1;
+    let key = &cache_key.0;
+    let text = &key.text;
+    let runs = &key.runs.0;
     let final_line_end = base
         .lines()
         .nth(line_limit - 1)
         .map(|line| line.text_range().end.min(text.len()))
         .unwrap_or(0);
-    if !ellipsis {
-        let clipped = layout(
+    let result = if ellipsis {
+        fit_ellipsis(tcx, key, final_line_end, "…", |candidate| {
+            candidate.len() <= line_limit
+        })
+    } else {
+        key.reshape(
             tcx,
             Arc::from(&text[..final_line_end]),
-            clip_text_runs(&runs, final_line_end),
-        );
-        tcx.clamp_cache
-            .put((key, max_lines, ellipsis), clipped.clone());
-        return clipped;
-    }
-    let boundaries = std::iter::once(0)
-        .chain(
-            text[..final_line_end]
-                .grapheme_indices(true)
-                .map(|(index, grapheme)| index + grapheme.len()),
+            clip_text_runs(runs, final_line_end),
         )
-        .collect::<Vec<_>>();
-    let ellipsis_only = layout(tcx, Arc::from("…"), Arc::from([]));
-    let best = fit_ellipsis(
-        &text,
-        &runs,
-        &boundaries,
-        ellipsis_only,
-        |text, runs| layout(tcx, text, runs),
-        |candidate| candidate.len() <= line_limit,
-    );
-    tcx.clamp_cache
-        .put((key, max_lines, ellipsis), best.clone());
-    best
+    };
+    tcx.clamp_cache.put(cache_key, result.clone());
+    result
 }
 
-/// Layout text with CSS-style single-line ellipsis when it exceeds `max_width`.
-/// Truncation follows grapheme boundaries, so emoji sequences and combining
-/// marks are never split in the middle.
-#[allow(clippy::too_many_arguments)]
-pub fn layout_text_styled_overflow(
-    tcx: &mut TextContext,
-    text: Arc<str>,
-    font_size: f32,
-    font_weight: f32,
-    font_italic: bool,
-    letter_spacing: f32,
-    line_height: Option<(f32, bool)>,
-    alignment: TextAlign,
-    color: [u8; 4],
-    runs: Arc<[TextRun]>,
-    font_family: Option<&Arc<str>>,
-    max_width: Option<f32>,
-    ellipsis: bool,
-) -> Arc<Layout<[u8; 4]>> {
-    let layout =
-        |tcx: &mut TextContext, text: Arc<str>, runs: Arc<[TextRun]>, max_width: Option<f32>| {
-            layout_text_styled_with_spacing(
-                tcx,
+impl TextLayoutKey {
+    fn reshape(
+        &self,
+        tcx: &mut TextContext,
+        text: Arc<str>,
+        runs: Arc<[TextRun]>,
+    ) -> SharedTextLayout {
+        shape(
+            tcx,
+            Self {
                 text,
-                font_size,
-                font_weight,
-                font_italic,
-                letter_spacing,
-                line_height,
-                alignment,
-                color,
-                runs,
-                font_family,
-                max_width,
-            )
-        };
-    let Some(max_width) = max_width.filter(|width| width.is_finite()) else {
-        return layout(tcx, text, runs, max_width);
-    };
-    if !ellipsis {
-        return layout(tcx, text, runs, Some(max_width));
+                runs: TextRunsKey(runs),
+                font_family: self.font_family.clone(),
+                ..*self
+            },
+        )
     }
+}
 
-    let overflow_key = text_layout_key(
-        text.clone(),
-        font_size,
-        font_weight,
-        font_italic,
-        letter_spacing,
-        line_height,
-        alignment,
-        color,
-        &runs,
-        font_family,
-        Some(max_width),
-        tcx.tabular_nums,
-        tcx.break_all,
-    );
+fn overflow(
+    tcx: &mut TextContext,
+    overflow_key: TextLayoutKey,
+    ellipsis: bool,
+) -> SharedTextLayout {
+    let Some(max_width) = overflow_key
+        .max_width
+        .map(f32::from_bits)
+        .filter(|w| ellipsis && w.is_finite())
+    else {
+        return shape(tcx, overflow_key);
+    };
     if let Some(layout) = tcx.ellipsis_cache.get(&overflow_key) {
         tcx.stats.parley_hits += 1;
         return layout.clone();
     }
     tcx.stats.parley_misses += 1;
 
-    let unconstrained = layout(tcx, text.clone(), runs.clone(), None);
+    let unconstrained = shape(
+        tcx,
+        TextLayoutKey {
+            max_width: None,
+            ..overflow_key.clone()
+        },
+    );
     if unconstrained.len() <= 1 && unconstrained.width() <= max_width.max(0.0) {
         tcx.ellipsis_cache.put(overflow_key, unconstrained.clone());
         return unconstrained;
     }
 
-    let boundaries = text
-        .grapheme_indices(true)
-        .map(|(index, _)| index)
-        .chain(std::iter::once(text.len()))
-        .collect::<Vec<_>>();
-    let empty = layout(tcx, Arc::from(""), Arc::from([]), None);
-    let best = fit_ellipsis(
-        &text,
-        &runs,
-        &boundaries,
-        empty,
-        |text, runs| layout(tcx, text, runs, None),
-        |candidate| candidate.len() <= 1 && candidate.width() <= max_width.max(0.0),
+    // Shape candidates without wrapping, but cache the result by the requested width.
+    let key = TextLayoutKey {
+        max_width: None,
+        ..overflow_key
+    };
+    let best = fit_ellipsis(tcx, &key, key.text.len(), "", |candidate| {
+        candidate.len() <= 1 && candidate.width() <= max_width.max(0.0)
+    });
+    tcx.ellipsis_cache.put(
+        TextLayoutKey {
+            max_width: Some(max_width.to_bits()),
+            ..key
+        },
+        best.clone(),
     );
-    tcx.ellipsis_cache.put(overflow_key, best.clone());
     best
 }
 
@@ -1262,21 +1185,28 @@ fn clip_text_runs(runs: &[TextRun], end: usize) -> Arc<[TextRun]> {
 
 #[inline]
 fn fit_ellipsis(
-    text: &str,
-    runs: &[TextRun],
-    boundaries: &[usize],
-    mut best: Arc<Layout<[u8; 4]>>,
-    mut layout: impl FnMut(Arc<str>, Arc<[TextRun]>) -> Arc<Layout<[u8; 4]>>,
+    tcx: &mut TextContext,
+    key: &TextLayoutKey,
+    end: usize,
+    fallback: &'static str,
     fits: impl Fn(&Layout<[u8; 4]>) -> bool,
-) -> Arc<Layout<[u8; 4]>> {
+) -> SharedTextLayout {
+    let text = &key.text[..end];
+    let boundaries = text
+        .grapheme_indices(true)
+        .map(|(index, _)| index)
+        .chain(std::iter::once(end))
+        .collect::<Vec<_>>();
+    let mut best = key.reshape(tcx, Arc::from(fallback), Arc::from([]));
     let mut low = 0;
     let mut high = boundaries.len();
     while low < high {
         let middle = usize::midpoint(low, high);
         let end = boundaries[middle];
-        let candidate = layout(
+        let candidate = key.reshape(
+            tcx,
             Arc::from(format!("{}…", &text[..end])),
-            clip_text_runs(runs, end),
+            clip_text_runs(&key.runs.0, end),
         );
         if fits(&candidate) {
             best = candidate;
