@@ -50,26 +50,31 @@ impl Permission {
         Self::Calendars,
     ];
 
-    pub const fn id(self) -> &'static str {
+    const fn metadata(self) -> (&'static str, &'static str) {
         match self {
-            Self::Accessibility => "accessibility",
-            Self::ScreenRecording => "screen-recording",
-            Self::InputMonitoring => "input-monitoring",
-            Self::FullDiskAccess => "full-disk-access",
-            Self::AppManagement => "app-management",
-            Self::DeveloperTools => "developer-tools",
-            Self::Microphone => "microphone",
-            Self::Camera => "camera",
-            Self::Calendars => "calendars",
-            Self::Reminders => "reminders",
-            Self::Bluetooth => "bluetooth",
-            Self::MediaAppleMusic => "media-apple-music",
-            Self::Photos => "photos",
-            Self::Contacts => "contacts",
-            Self::Notifications => "notifications",
-            Self::Location => "location",
+            Self::Accessibility => ("accessibility", "Accessibility"),
+            Self::ScreenRecording => ("screen-recording", "Screen Recording"),
+            Self::InputMonitoring => ("input-monitoring", "Input Monitoring"),
+            Self::FullDiskAccess => ("full-disk-access", "Full Disk Access"),
+            Self::AppManagement => ("app-management", "App Management"),
+            Self::DeveloperTools => ("developer-tools", "Developer Tools"),
+            Self::Microphone => ("microphone", "Microphone"),
+            Self::Camera => ("camera", "Camera"),
+            Self::Calendars => ("calendars", "Calendars"),
+            Self::Reminders => ("reminders", "Reminders"),
+            Self::Bluetooth => ("bluetooth", "Bluetooth"),
+            Self::MediaAppleMusic => ("media-apple-music", "Media & Apple Music"),
+            Self::Photos => ("photos", "Photos"),
+            Self::Contacts => ("contacts", "Contacts"),
+            Self::Notifications => ("notifications", "Notifications"),
+            Self::Location => ("location", "Location"),
         }
     }
+
+    pub const fn id(self) -> &'static str {
+        self.metadata().0
+    }
+
     pub fn title(self) -> &'static str {
         #[cfg(target_os = "macos")]
         if self == Self::Accessibility
@@ -80,26 +85,10 @@ impl Permission {
         {
             return "Device Control and Data Access";
         }
-        match self {
-            Self::Accessibility => "Accessibility",
-            Self::ScreenRecording => "Screen Recording",
-            Self::InputMonitoring => "Input Monitoring",
-            Self::FullDiskAccess => "Full Disk Access",
-            Self::AppManagement => "App Management",
-            Self::DeveloperTools => "Developer Tools",
-            Self::Microphone => "Microphone",
-            Self::Camera => "Camera",
-            Self::Calendars => "Calendars",
-            Self::Reminders => "Reminders",
-            Self::Bluetooth => "Bluetooth",
-            Self::MediaAppleMusic => "Media & Apple Music",
-            Self::Photos => "Photos",
-            Self::Contacts => "Contacts",
-            Self::Notifications => "Notifications",
-            Self::Location => "Location",
-        }
+        self.metadata().1
     }
 }
+
 impl fmt::Display for Permission {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.id())
