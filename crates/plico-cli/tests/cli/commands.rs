@@ -1,11 +1,10 @@
+use super::RunCommand;
 #[test]
 fn help_does_not_need_a_workspace_or_cargo() {
     let output = super::plico()
         .arg("--help")
         .env("PLICO_CARGO", "/does/not/exist")
-        .output()
-        .unwrap();
-    super::assert_success(&output);
+        .run_ok();
     let help = String::from_utf8(output.stdout).unwrap();
     for command in ["new", "dev", "fmt", "icons", "capture", "record"] {
         assert!(help.contains(&format!("  {command} ")), "{help}");
@@ -16,9 +15,7 @@ fn missing_cargo_is_reported() {
     let output = super::plico()
         .args(["dev", "--no-watch"])
         .env("PLICO_CARGO", "/does/not/exist")
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
+        .run_err();
     assert!(String::from_utf8(output.stderr).unwrap().contains("plico:"));
 }
 
@@ -30,13 +27,10 @@ fn path_wrapper_is_used_even_when_parent_cargo_injects_its_binary() {
     let wrapper = root.path().join("cargo");
     fs::write(&wrapper, "#!/bin/sh\necho wrapper-$1 >&2\nexit 1\n").unwrap();
     fs::set_permissions(wrapper, fs::Permissions::from_mode(0o755)).unwrap();
-    let output = super::plico()
+    super::plico()
         .arg("dev")
         .env_remove("PLICO_CARGO")
         .env("CARGO", "/does/not/exist/toolchain/cargo")
         .env("PATH", root.path())
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("wrapper-locate-project"));
+        .fails_with("wrapper-locate-project");
 }

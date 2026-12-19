@@ -1,3 +1,4 @@
+use super::RunCommand;
 use std::{fs, path::Path, process::Command};
 
 fn fixture(default: &str) -> tempfile::TempDir {
@@ -52,9 +53,7 @@ fn dev_once_infers_directory_preserves_arguments_and_uses_normal_features() {
     let root = fixture("apps/two");
     let output = command(root.path())
         .args(["dev", "apps/one", "--no-watch", "--", "a b"])
-        .output()
-        .unwrap();
-    super::assert_success(&output);
+        .run_ok();
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         stdout.contains("app=one desktop=true extra=false"),
@@ -64,9 +63,7 @@ fn dev_once_infers_directory_preserves_arguments_and_uses_normal_features() {
     let output = command(root.path())
         .current_dir(root.path().join("apps/one/src/nested"))
         .args(["dev", "--no-watch"])
-        .output()
-        .unwrap();
-    super::assert_success(&output);
+        .run_ok();
     assert!(String::from_utf8_lossy(&output.stdout).contains("app=one desktop=true extra=false"));
     let output = command(root.path())
         .args([
@@ -76,9 +73,7 @@ fn dev_once_infers_directory_preserves_arguments_and_uses_normal_features() {
             "--features",
             "extra",
         ])
-        .output()
-        .unwrap();
-    super::assert_success(&output);
+        .run_ok();
     assert!(String::from_utf8_lossy(&output.stdout).contains("app=two desktop=false extra=true"));
 }
 #[test]
@@ -90,8 +85,7 @@ fn dev_uses_directory_or_workspace_default_instead_of_gallery() {
         if let Some(path) = path {
             cmd.arg(path);
         }
-        let output = cmd.arg("--no-watch").output().unwrap();
-        super::assert_success(&output);
+        let output = cmd.arg("--no-watch").run_ok();
         assert!(
             String::from_utf8_lossy(&output.stdout)
                 .contains(&format!("app={selected} desktop=true extra=false"))
@@ -101,16 +95,14 @@ fn dev_uses_directory_or_workspace_default_instead_of_gallery() {
 #[test]
 fn ambiguous_workspace_and_non_application_directory_are_actionable_errors() {
     let root = fixture("helper");
-    let output = command(root.path()).arg("dev").output().unwrap();
+    let output = command(root.path()).arg("dev").run_err();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success());
     assert!(stderr.contains("multiple applications"), "{stderr}");
     assert!(stderr.contains("apps/one") && stderr.contains("apps/two"));
     for flags in [&["dev", "helper"][..], &["dev", "helper", "--no-watch"][..]] {
-        let output = command(root.path()).args(flags).output().unwrap();
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(!output.status.success());
-        assert!(stderr.contains("package helper"), "{stderr}");
+        command(root.path())
+            .args(flags)
+            .fails_with("package helper");
     }
 }
 
@@ -119,9 +111,7 @@ fn dev_runs_normal_binary_without_module_exports() {
     let root = fixture("apps/two");
     let output = command(root.path())
         .args(["dev", "apps/one", "--no-watch", "--", "payload"])
-        .output()
-        .unwrap();
-    super::assert_success(&output);
+        .run_ok();
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         stdout.contains("app=one desktop=true extra=false"),
@@ -168,14 +158,10 @@ fn watch_keeps_old_process_on_build_failure_and_restarts_after_fix() {
         )
     };
     fs::write(&source, code("before")).unwrap();
-    assert!(
-        Command::new("cargo")
-            .arg("generate-lockfile")
-            .current_dir(root.path())
-            .status()
-            .unwrap()
-            .success()
-    );
+    Command::new("cargo")
+        .arg("generate-lockfile")
+        .current_dir(root.path())
+        .run_ok();
     let log_path = root.path().join("dev.log");
     let mut command = command(root.path());
     command
@@ -222,12 +208,8 @@ fn watch_keeps_old_process_on_build_failure_and_restarts_after_fix() {
             thread::sleep(Duration::from_millis(20));
         }
     };
-    wait(&|| {
-        fs::read_to_string(&record)
-            .unwrap_or_default()
-            .ends_with(":before")
-    });
     let read_record = || fs::read_to_string(&record).unwrap_or_default();
+    wait(&|| read_record().ends_with(":before"));
     let first = read_record();
     fs::write(app.join("preview.png"), "updated capture").unwrap();
     fs::write(root.path().join("apps/two/src/main.rs"), "fn main() {}").unwrap();
@@ -272,11 +254,7 @@ fn watch_keeps_old_process_on_build_failure_and_restarts_after_fix() {
     });
     assert_eq!(fs::read_to_string(&record).unwrap(), before);
     fs::write(&source, code("after")).unwrap();
-    wait(&|| {
-        fs::read_to_string(&record)
-            .unwrap_or_default()
-            .ends_with(":after")
-    });
+    wait(&|| read_record().ends_with(":after"));
     let after = fs::read_to_string(&record).unwrap();
     assert_ne!(before.split(':').next(), after.split(':').next());
 }
@@ -291,16 +269,9 @@ fn dev_once_selects_release_binary_and_returns_its_exit_code() {
         "fn main() { assert!(!cfg!(debug_assertions)); std::process::exit(7); }",
     )
     .unwrap();
-    let output = command(root.path())
+    command(root.path())
         .args(["dev", "--no-watch", "--release", "--bin", "other"])
-        .output()
-        .unwrap();
-    assert_eq!(
-        output.status.code(),
-        Some(7),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+        .exits_with(7);
 }
 
 #[test]
@@ -335,12 +306,7 @@ fn previews_resolve_paths_relative_to_the_cli_directory() {
             cmd.args(["--fps", "24"]);
             args.extend(["--fps".into(), "24".into()]);
         }
-        let result = cmd.output().unwrap();
-        assert!(
-            result.status.success(),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
+        let result = cmd.run_ok();
         assert!(dir.join("output").is_dir());
         let stdout = String::from_utf8_lossy(&result.stdout);
         assert!(stdout.contains(&format!("args={args:?}")), "{stdout}");

@@ -13,12 +13,42 @@ fn plico() -> Command {
     Command::new(env!("CARGO_BIN_EXE_plico"))
 }
 
-#[track_caller]
-fn assert_success(output: &Output) {
-    assert!(
-        output.status.success(),
-        "CLI exited with {}: {}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr)
-    );
+trait RunCommand {
+    fn run_ok(&mut self) -> Output;
+    fn run_err(&mut self) -> Output;
+    fn fails_with(&mut self, message: &str);
+    fn exits_with(&mut self, code: i32) -> Output;
+}
+
+impl RunCommand for Command {
+    #[track_caller]
+    fn run_ok(&mut self) -> Output {
+        self.exits_with(0)
+    }
+
+    #[track_caller]
+    fn run_err(&mut self) -> Output {
+        let output = self.output().unwrap();
+        assert!(!output.status.success(), "{self:?} unexpectedly succeeded");
+        output
+    }
+
+    #[track_caller]
+    fn fails_with(&mut self, message: &str) {
+        let output = self.run_err();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "expected {message:?} in {stderr}");
+    }
+
+    #[track_caller]
+    fn exits_with(&mut self, code: i32) -> Output {
+        let output = self.output().unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(code),
+            "{self:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    }
 }

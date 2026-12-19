@@ -1,4 +1,5 @@
 //! Exercise the installed CLI with real Cargo metadata and rustfmt, without GUI dependencies.
+use super::RunCommand;
 use std::{fs, process::Command};
 const SOURCE: &str = r#"#[component]
 #[rustfmt::skip]
@@ -33,39 +34,23 @@ fn command(directory: &tempfile::TempDir) -> Command {
 fn check_is_read_only_write_is_idempotent_and_explicit_paths_work() {
     let directory = fixture();
     let path = directory.path().join("src/lib.rs");
-    let output = command(&directory).arg("--check").output().unwrap();
-    assert_eq!(
-        output.status.code(),
-        Some(1),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let output = command(&directory).arg("--check").exits_with(1);
     assert!(String::from_utf8_lossy(&output.stderr).contains("would format"));
     assert_eq!(fs::read_to_string(&path).unwrap(), SOURCE);
-    let output = command(&directory)
+    command(&directory)
         .args(["--width", "80", "src/lib.rs"])
-        .output()
-        .unwrap();
-    super::assert_success(&output);
+        .run_ok();
     let once = fs::read_to_string(&path).unwrap();
     assert!(once.contains("column(cx).gap(8) + |cx| {"));
-    assert!(
-        command(&directory)
-            .args(["--check", "src/lib.rs"])
-            .status()
-            .unwrap()
-            .success()
-    );
-    assert!(command(&directory).status().unwrap().success());
+    command(&directory).args(["--check", "src/lib.rs"]).run_ok();
+    command(&directory).run_ok();
     assert_eq!(fs::read_to_string(&path).unwrap(), once);
 }
 #[test]
 fn failure_in_another_file_leaves_every_file_untouched() {
     let directory = fixture();
     fs::write(directory.path().join("src/z_invalid.rs"), "fn invalid( {").unwrap();
-    let output = command(&directory).output().unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("invalid Rust"));
+    command(&directory).fails_with("invalid Rust");
     assert_eq!(
         fs::read_to_string(directory.path().join("src/lib.rs")).unwrap(),
         SOURCE
@@ -79,26 +64,17 @@ fn failure_in_another_file_leaves_every_file_untouched() {
 fn package_selection_and_rustfmt_configuration_are_respected() {
     let directory = fixture();
     fs::write(directory.path().join("rustfmt.toml"), "hard_tabs = true\n").unwrap();
-    let output = command(&directory)
+    command(&directory)
         .args(["-p", "formatter-fixture"])
-        .output()
-        .unwrap();
-    super::assert_success(&output);
+        .run_ok();
     let source = fs::read_to_string(directory.path().join("src/lib.rs")).unwrap();
     assert!(source.contains("\tlet n = 1;"));
-    assert!(
-        command(&directory)
-            .args(["--check", "-p", "formatter-fixture"])
-            .status()
-            .unwrap()
-            .success()
-    );
-    let output = command(&directory)
+    command(&directory)
+        .args(["--check", "-p", "formatter-fixture"])
+        .run_ok();
+    command(&directory)
         .args(["-p", "missing"])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("no workspace package"));
+        .fails_with("no workspace package");
 }
 
 #[test]
@@ -109,33 +85,18 @@ fn wgsl_is_discovered_with_rust_and_check_is_read_only() {
     let path = shaders.join("test.wgsl");
     let shader = "// Keep this comment.\nfn  shade( x:f32)->f32{return x+1.0;}";
     fs::write(&path, shader).unwrap();
-    let output = command(&directory).arg("--check").output().unwrap();
-    assert_eq!(output.status.code(), Some(1));
+    let output = command(&directory).arg("--check").exits_with(1);
     assert!(String::from_utf8_lossy(&output.stderr).contains("test.wgsl"));
     assert_eq!(fs::read_to_string(&path).unwrap(), shader);
-    let output = command(&directory)
+    command(&directory)
         .args(["-p", "formatter-fixture"])
-        .output()
-        .unwrap();
-    super::assert_success(&output);
+        .run_ok();
     let once = fs::read_to_string(&path).unwrap();
     assert!(once.contains("// Keep this comment."));
     assert!(once.contains("fn shade(x: f32) -> f32"), "{once}");
     assert!(once.ends_with('\n'));
-    assert!(
-        command(&directory)
-            .arg("--check")
-            .status()
-            .unwrap()
-            .success()
-    );
-    assert!(
-        command(&directory)
-            .arg("assets/shaders/test.wgsl")
-            .status()
-            .unwrap()
-            .success()
-    );
+    command(&directory).arg("--check").run_ok();
+    command(&directory).arg("assets/shaders/test.wgsl").run_ok();
     assert_eq!(fs::read_to_string(path).unwrap(), once);
 }
 
@@ -145,9 +106,7 @@ fn invalid_wgsl_prevents_writes_to_rust_and_other_shaders() {
     let path = directory.path().join("src/broken.wgsl");
     let invalid = "fn broken( {";
     fs::write(&path, invalid).unwrap();
-    let output = command(&directory).output().unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("WGSL syntax error"));
+    command(&directory).fails_with("WGSL syntax error");
     assert_eq!(fs::read_to_string(path).unwrap(), invalid);
     assert_eq!(
         fs::read_to_string(directory.path().join("src/lib.rs")).unwrap(),
@@ -179,18 +138,17 @@ fn draw(ui: &mut plico_tree::Ui<'_>) {
         if check {
             cli.arg("--check");
         }
-        cli.output().unwrap()
+        cli
     };
-    assert_eq!(format(true).status.code(), Some(1));
+    format(true).exits_with(1);
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
-    let output = format(false);
-    super::assert_success(&output);
+    format(false).run_ok();
     let formatted = fs::read_to_string(&path).unwrap();
     assert!(formatted.contains("column().gap(8.).show(ui, |content| {"));
     assert!(formatted.contains("        // Apply to the whole row."));
     assert!(formatted.contains("            text(\"标题\").show(row_ui);"));
-    assert!(format(true).status.success());
-    assert!(format(false).status.success());
+    format(true).run_ok();
+    format(false).run_ok();
     assert_eq!(fs::read_to_string(&path).unwrap(), formatted);
 }
 
@@ -237,17 +195,12 @@ esac
         .env("TOOLS", &tools)
         .env("LOG", &log)
         .arg("--check");
-    assert!(cmd.status().unwrap().success());
+    cmd.run_ok();
     let calls = fs::read_to_string(&log).unwrap();
     assert_eq!(calls.lines().filter(|&s| s == "probe").count(), 1);
     assert_eq!(calls.lines().filter(|&s| s == "direct").count(), 4);
     assert_eq!(calls.lines().filter(|&s| s == "rustfmt").count(), 1);
     fs::write(&log, "").unwrap();
-    assert!(
-        cmd.env("RUSTFMT", tools.join("custom"))
-            .status()
-            .unwrap()
-            .success()
-    );
+    cmd.env("RUSTFMT", tools.join("custom")).run_ok();
     assert_eq!(fs::read_to_string(log).unwrap(), "custom\n".repeat(5));
 }
