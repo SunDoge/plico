@@ -293,6 +293,12 @@ impl Renderer {
         self.force_general = force;
     }
     #[cfg(test)]
+    pub(crate) fn wait_for_class_pipelines(&self) {
+        for pipeline in self.pipelines.classes.iter() {
+            pipeline.wait();
+        }
+    }
+    #[cfg(test)]
     pub(crate) fn wait_for_path_gradient_pipeline(&self) {
         self.pipelines.classes[PipelineClass::PathGradient.slot().unwrap()].wait();
     }

@@ -14,7 +14,7 @@ test = false
 doctest = false
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(plico_wgpu_30)', 'cfg(feature, values("recording", "surface", "web", "window"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(plico_wgpu_30)', 'cfg(feature, values("profiling", "recording", "surface", "wayland-presentation", "web", "window"))'] }
 
 [features]
 default = ["system-text"]

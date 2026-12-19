@@ -63,7 +63,7 @@ const stages: [string, string[]][] = [
     [
       "env", "-u", "WAYLAND_DISPLAY", "xvfb-run", "-a",
       ...(name === "x11-clipboard-without-xres" ? ["-s", "-screen 0 640x480x24 -extension X-Resource"] : []),
-      ...cargoTestCommand(["-p", "plico-shell", "--no-default-features", "--features", "x11-clipboard",
+      ...cargoTestCommand(["-p", "plico-shell", "--features", "x11-clipboard",
         "--lib", filter, "--", "--ignored", "--test-threads=1"]),
     ],
   ]),

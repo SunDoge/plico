@@ -7,7 +7,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_REFERENCES = [
     re.compile(r"\bUiContext\b"),
-    re.compile(r"\.\s*component\s*\("),
+    # The old scope API takes a closure. A zero-argument component()
+    # factory (such as ScriptPanel) returns a retained builder for .show(ui).
+    re.compile(r"\.\s*component\s*\((?!\s*\))"),
     re.compile(r"\bplico::prelude\b"),
     re.compile(r"\bplico::Engine\b|\buse\s+plico::\{[^}]*\bEngine\b"),
     re.compile(r"\bplico_runtime::(?:HostView|Source)\b|\buse\s+plico_runtime::\{[^}]*\b(?:HostView|Source)\b"),

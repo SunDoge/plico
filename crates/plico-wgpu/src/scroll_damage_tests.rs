@@ -3,6 +3,16 @@ use plico_renderer::{
     FrameSource, GesturePhase, Modifiers, Point, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
 };
 
+// Compare damage against full replay with the same shader set. Independent
+// background warmers can otherwise switch shaders between the two draws.
+fn replay_pair() -> (Renderer, Renderer) {
+    let renderer = pollster::block_on(Renderer::new()).unwrap();
+    let reference = pollster::block_on(Renderer::new()).unwrap();
+    renderer.wait_for_class_pipelines();
+    reference.wait_for_class_pipelines();
+    (renderer, reference)
+}
+
 pub(crate) fn wheel(delta: f64) -> UiEvent {
     UiEvent::Wheel(WheelEvent {
         position: Point { x: 120., y: 100. },
@@ -42,8 +52,7 @@ impl plico_tree::TreeView for ScrollingCards {
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn layout_scroll_damage_matches_replay_as_overlay_fades_and_returns() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut reference) = replay_pair();
     let clock = plico::VirtualClock::default();
     let mut source = plico_tree::TreeSource::with_clock(ScrollingCards, clock.clone());
     let mut scene = Scene::new();
@@ -86,8 +95,7 @@ fn layout_scroll_damage_matches_replay_as_overlay_fades_and_returns() {
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn layout_scroll_damage_matches_replay_with_overlay() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut reference) = replay_pair();
     let logical = (240, 208);
     let background = [1.; 4];
     for scale in [1., 1.25, 2.] {
@@ -133,8 +141,7 @@ fn layout_scroll_damage_matches_replay_beside_static_text_in_an_outer_clip() {
         }
     }
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut reference) = replay_pair();
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.25).unwrap();
     reference
@@ -214,8 +221,7 @@ fn diagonal_layout_scroll_damage_matches_replay_with_both_overlays() {
 }
 
 fn check_horizontal_scroll_damage(vertical: bool) {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut reference) = replay_pair();
     let logical = (240, 208);
     let background = [1.; 4];
     for direction in [plico::Direction::Ltr, plico::Direction::Rtl] {
