@@ -7,9 +7,11 @@ pub mod drag;
 pub mod keycode;
 pub mod nested;
 mod scheduler;
+mod standalone;
 #[cfg(target_os = "linux")]
 pub use dialog_parent::DialogParent;
 pub use scheduler::{FrameDemand, FrameGate, WindowScheduler};
+pub use standalone::run_single;
 
 /// Seat identity follows input across extension filtering and popup forwarding.
 /// A driver with just one input source can use the default seat (zero).

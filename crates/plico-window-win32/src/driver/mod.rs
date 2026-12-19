@@ -7,12 +7,9 @@ mod drag;
 mod ime;
 mod input;
 mod pointer;
-mod run;
 mod settings;
 mod surface;
 mod window;
-
-pub use run::run_source;
 
 use plico_renderer::{
     FrameSource, TextContext, UiEvent, WakeCallback, WindowCommand, WindowMetrics, WindowOptions,
@@ -51,6 +48,12 @@ pub struct Win32Loop {
     idle: settings::DisplayIdle,
     signal: Arc<Signal>,
     wake: WakeCallback,
+}
+
+/// Run one native window on the calling thread. Handles window commands.
+/// Use Win32Loop directly for multi-window or custom effect handling.
+pub fn run_source(source: impl FrameSource, options: WindowOptions) -> Result<(), Whatever> {
+    plico_window::run_single(Win32Loop::connect()?, source, options, "Win32")
 }
 
 impl Win32Loop {

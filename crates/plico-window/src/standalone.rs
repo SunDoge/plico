@@ -1,16 +1,19 @@
-use super::*;
+use super::{Driver, FrameSource, Host, UiEvent, Whatever, WindowCommand, WindowOptions};
 use plico_renderer::platform::{
     EffectCompletion, EffectErrorCode, EffectPayload, EffectResult, initial_window_resource_key,
 };
 
-struct Single<S>(S);
+struct Single<S> {
+    source: S,
+    platform: &'static str,
+}
 impl<S: FrameSource> Host for Single<S> {
     fn source(&mut self) -> &mut dyn FrameSource {
-        &mut self.0
+        &mut self.source
     }
     fn poll(&mut self, commands: &mut Vec<WindowCommand>) -> bool {
-        let mut changed = self.0.poll_async();
-        while let Some(req) = self.0.take_effect() {
+        let mut changed = self.source.poll_async();
+        while let Some(req) = self.source.take_effect() {
             let op = req.payload.op();
             let result = match req.payload {
                 EffectPayload::WindowControl { window_id, command }
@@ -21,10 +24,13 @@ impl<S: FrameSource> Host for Single<S> {
                 }
                 _ => EffectResult::Error {
                     code: EffectErrorCode::Unsupported,
-                    message: format!("The standalone AppKit host does not implement {op:?}"),
+                    message: format!(
+                        "The standalone {} host does not implement {op:?}",
+                        self.platform
+                    ),
                 },
             };
-            self.0.complete_effect(EffectCompletion {
+            self.source.complete_effect(EffectCompletion {
                 id: req.id,
                 op,
                 result,
@@ -35,13 +41,17 @@ impl<S: FrameSource> Host for Single<S> {
     }
 }
 
-/// Run one native window on the calling thread. Handles window commands.
-/// Use AppKitLoop directly for multi-window or custom effect handling.
-pub fn run_source(source: impl FrameSource, options: WindowOptions) -> Result<(), Whatever> {
-    let mut driver = AppKitLoop::connect()?;
+/// Drive a single window and resolve its control effects without shell services.
+pub fn run_single(
+    driver: impl Driver,
+    source: impl FrameSource,
+    options: WindowOptions,
+    platform: &'static str,
+) -> Result<(), Whatever> {
+    let mut driver = driver;
     let key = initial_window_resource_key(0);
     driver.open(key, options)?;
-    let mut host = Single(source);
+    let mut host = Single { source, platform };
     host.set_wake(driver.wake());
     while !driver.tick(key, &mut host)? {
         for event in driver.application_events() {
@@ -51,7 +61,7 @@ pub fn run_source(source: impl FrameSource, options: WindowOptions) -> Result<()
             host.dispatch(event);
             driver.request_redraw(key);
         }
-        driver.dispatch_with_hosts(driver.timeout(key, &host.0), &mut (key, &mut host))?;
+        driver.dispatch_with_hosts(driver.timeout(key, &host.source), &mut (key, &mut host))?;
     }
     driver.remove(key);
     Ok(())

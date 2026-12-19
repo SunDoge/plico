@@ -2,9 +2,7 @@ use objc2::DefinedClass;
 mod application;
 mod drag;
 mod input;
-mod run;
 mod window;
-pub use run::run_source;
 
 use objc2::{
     MainThreadMarker,
@@ -37,6 +35,12 @@ pub struct AppKitLoop {
     windows: HashMap<Key, Window>,
     wake: WakeCallback,
     mtm: MainThreadMarker,
+}
+
+/// Run one native window on the calling thread. Handles window commands.
+/// Use AppKitLoop directly for multi-window or custom effect handling.
+pub fn run_source(source: impl FrameSource, options: WindowOptions) -> Result<(), Whatever> {
+    plico_window::run_single(AppKitLoop::connect()?, source, options, "AppKit")
 }
 
 impl AppKitLoop {
