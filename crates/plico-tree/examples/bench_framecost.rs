@@ -10,7 +10,7 @@ fn main() {}
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod desktop {
     use plico_renderer::{
-        FrameSource, ImeEvent, Point, PointerButton, PointerPhase, Scene, TextContext, UiEvent,
+        FrameSource, Point, PointerButton, PointerPhase, Scene, TextContext, UiEvent,
     };
     use plico_tree::{NodeId, prelude::*};
     use std::time::{Duration, Instant};
@@ -204,7 +204,7 @@ mod desktop {
                     if src.view().query.len() > 64 {
                         src.update(|v| v.query.clear());
                     }
-                    src.dispatch(&mut tcx, UiEvent::Ime(ImeEvent::Commit("a".into())));
+                    src.dispatch(&mut tcx, UiEvent::ime_commit("a"));
                 }
             }
             let (_, _, paint) = render(&mut src, &mut tcx);

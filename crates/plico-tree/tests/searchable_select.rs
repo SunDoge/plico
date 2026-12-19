@@ -1,4 +1,4 @@
-use plico_renderer::{FrameSource, ImeEvent, Modifiers, SemanticAction, SemanticRole, UiEvent};
+use plico_renderer::{FrameSource, Modifiers, SemanticAction, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 #[derive(Default)]
@@ -47,10 +47,7 @@ fn open() -> (TreeTester<Search>, u64, u64) {
 fn searchable_list_accepts_filtered_choices_from_the_keyboard_after_ime_commit() {
     for (navigation, chosen) in [(None, 2), (Some("ArrowDown"), 2), (Some("ArrowUp"), 3)] {
         let (mut ui, trigger, editor) = open();
-        ui.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
-            text: "zhong".into(),
-            cursor: None,
-        }));
+        ui.dispatch_event(UiEvent::ime_preedit("zhong", None));
         for composing_key in ["ArrowDown", "Enter"] {
             ui.press_key(composing_key);
             assert_eq!(ui.semantics().focus, Some(editor));
@@ -58,7 +55,7 @@ fn searchable_list_accepts_filtered_choices_from_the_keyboard_after_ime_commit()
             assert_eq!(ui.view().query, "");
             assert_eq!(ui.view().value, 0);
         }
-        ui.dispatch_event(UiEvent::Ime(ImeEvent::Commit("中".into())));
+        ui.dispatch_event(UiEvent::ime_commit("中"));
         assert_eq!(ui.view().query, "中");
         assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_none());
         let snapshot = ui.semantics();
@@ -131,10 +128,7 @@ fn tab_moves_focus_out_and_closes_the_search() {
 #[test]
 fn escape_cancels_preedit_before_closing_the_popup() {
     let (mut ui, trigger, editor) = open();
-    ui.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "zhong".into(),
-        cursor: None,
-    }));
+    ui.dispatch_event(UiEvent::ime_preedit("zhong", None));
     ui.press_key("Escape");
     assert_eq!(ui.semantics().focus, Some(editor));
     assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_none());

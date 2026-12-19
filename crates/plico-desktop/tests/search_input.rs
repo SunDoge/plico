@@ -102,10 +102,7 @@ fn window_key_fallback_does_not_intercept_editing_composition_or_modal_input() {
     let primary = Modifiers::PRIMARY;
     assert!(s.handle_event(key("a", primary)).handled);
     assert_eq!(s.view().fallback, 0);
-    s.handle_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "input".into(),
-        cursor: None,
-    }));
+    s.handle_event(UiEvent::ime_preedit("input", None));
     assert!(!s.handle_event(key("F2", Modifiers::empty())).handled);
     assert_eq!(s.view().fallback, 0);
     s.handle_event(UiEvent::Ime(ImeEvent::Disabled));

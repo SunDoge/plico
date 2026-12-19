@@ -32,15 +32,12 @@ fn semantic_selection_and_ime_commit_share_the_retained_document() {
     assert_eq!(tester.source.selected_text().as_deref(), Some("😀"));
     assert!(ime.cursor_area[3] > ime.cursor_area[1]);
 
-    tester.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "かな".into(),
-        cursor: Some((0, 3)),
-    }));
+    tester.dispatch_event(UiEvent::ime_preedit("かな", Some((0, 3))));
     let ime = tester.source.ime_state().unwrap();
     assert_eq!(ime.marked_range_utf16, Some(1..3));
     assert!(tester.source.primary_selection().unwrap().1.is_empty());
     assert_eq!(tester.view().0, "a😀b");
-    tester.dispatch_event(UiEvent::Ime(ImeEvent::Commit("漢".into())));
+    tester.dispatch_event(UiEvent::ime_commit("漢"));
     assert_eq!(tester.view().0, "a漢b");
     assert_eq!(tester.source.ime_state().unwrap().marked_range_utf16, None);
     assert!(!tester.source.handle_semantic_action(select));
@@ -154,11 +151,7 @@ fn native_menu_uses_its_window_and_ignores_a_reply_for_an_old_document() {
             window_key: window,
             ..Default::default()
         }));
-    let [x0, y0, x1, y1] = tester.node_bounds(SemanticRole::TextInput, "Message");
-    let position = Point {
-        x: f64::from((x0 + x1) / 2.),
-        y: f64::from((y0 + y1) / 2.),
-    };
+    let position = Point::center_of(tester.node_bounds(SemanticRole::TextInput, "Message"));
     let response = tester.source.handle_event(UiEvent::mouse(
         PointerPhase::Down,
         position,
@@ -209,7 +202,7 @@ fn password_reveal_keeps_platform_text_and_clipboard_protected() {
         reveal: false,
     });
     tester.focus_input("Password");
-    tester.dispatch_event(UiEvent::Ime(ImeEvent::Commit("鍵😀".into())));
+    tester.dispatch_event(UiEvent::ime_commit("鍵😀"));
     assert!(tester.view().buffer.with_value(|value| value == "鍵😀"));
     for reveal in [false, true] {
         tester.source.update(|view| {
@@ -261,6 +254,6 @@ fn ime_replacement_and_queries_use_document_utf16_offsets() {
         tester.source.ime_state().unwrap().marked_range_utf16,
         Some(1..3)
     );
-    tester.dispatch_event(UiEvent::Ime(ImeEvent::Commit("你".into())));
+    tester.dispatch_event(UiEvent::ime_commit("你"));
     assert_eq!(tester.source.ime_query_text(0..4).unwrap().value, "a你b");
 }

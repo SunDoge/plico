@@ -102,8 +102,7 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
 mod tests {
     use super::*;
     use plico_renderer::{
-        FrameSource, ImeEvent, Modifiers, Point, PointerButton, PointerPhase, Scene, TextContext,
-        UiEvent,
+        FrameSource, Modifiers, Point, PointerButton, PointerPhase, Scene, TextContext, UiEvent,
     };
 
     fn click(source: &mut ZoomSource, text: &mut TextContext, point: Point) {
@@ -157,11 +156,7 @@ mod tests {
 
         let editor_center = node_center(&source, "Zoomed editor");
         click(&mut source, &mut text, editor_center);
-        assert!(
-            source
-                .handle_event(UiEvent::Ime(ImeEvent::Commit("世界".into())))
-                .handled
-        );
+        assert!(source.handle_event(UiEvent::ime_commit("世界")).handled);
         render(&mut source, &mut text);
         let ime = source
             .ime_state()

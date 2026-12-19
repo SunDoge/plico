@@ -72,7 +72,7 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::Demo;
-        use plico_renderer::{ClipboardRequest, FrameSource, ImeEvent, Modifiers, UiEvent};
+        use plico_renderer::{ClipboardRequest, FrameSource, Modifiers, UiEvent};
         use plico_tree::TreeTester;
         use plico_tree::widgets::hosted::HostedWidget;
 
@@ -121,20 +121,13 @@ mod native {
                 .dispatch(&mut demo.text, UiEvent::Paste("你好".into()));
             assert_eq!(demo.view().state.text(), "你好");
 
-            demo.source.dispatch(
-                &mut demo.text,
-                UiEvent::Ime(ImeEvent::Preedit {
-                    text: "せ".into(),
-                    cursor: None,
-                }),
-            );
+            demo.source
+                .dispatch(&mut demo.text, UiEvent::ime_preedit("せ", None));
             demo.frame();
             let ime = demo.source.ime_state().unwrap();
             assert!(ime.marked_range_utf16.is_some());
-            demo.source.dispatch(
-                &mut demo.text,
-                UiEvent::Ime(ImeEvent::Commit("世界".into())),
-            );
+            demo.source
+                .dispatch(&mut demo.text, UiEvent::ime_commit("世界"));
             assert_eq!(demo.view().state.text(), "你好世界");
             assert_eq!(demo.source.ime_query_text(2..4).unwrap().value, "世界");
 

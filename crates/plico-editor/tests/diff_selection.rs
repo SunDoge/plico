@@ -60,11 +60,7 @@ fn large_unchanged_diff() -> TreeTester<SelectionView> {
 }
 
 fn gutter(ui: &TreeTester<SelectionView>, label: &str) -> Point {
-    let [left, top, right, bottom] = ui.find(label).unwrap().bounds;
-    Point {
-        x: f64::from((left + right) / 2.),
-        y: f64::from((top + bottom) / 2.),
-    }
+    Point::center_of(ui.find(label).unwrap().bounds)
 }
 
 fn settle(ui: &mut TreeTester<SelectionView>) {

@@ -3,8 +3,8 @@ mod key_events;
 use plico::TextBuffer;
 use plico_renderer::testing::draw_frame;
 use plico_renderer::{
-    FrameSource, ImeEvent, Modifiers, PaintCommand, Scene, SemanticAction, SemanticRole,
-    TextContext, UiEvent, WidgetImePurpose,
+    FrameSource, Modifiers, PaintCommand, Scene, SemanticAction, SemanticRole, TextContext,
+    UiEvent, WidgetImePurpose,
 };
 use plico_tree::prelude::*;
 #[derive(Default)]
@@ -116,15 +116,12 @@ fn native_events_mask_secret_ime_and_clipboard_and_submit_from_enter() {
     s.handle_event(key("a", primary));
     assert!(s.handle_event(key("c", primary)).clipboard.is_none());
     s.handle_event(UiEvent::Paste("替换".into()));
-    s.handle_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "组合".into(),
-        cursor: None,
-    }));
+    s.handle_event(UiEvent::ime_preedit("组合", None));
     assert_eq!(
         s.view().secret.as_ref().unwrap().presentation().text,
         "••••"
     );
-    s.handle_event(UiEvent::Ime(ImeEvent::Commit("确认".into())));
+    s.handle_event(UiEvent::ime_commit("确认"));
     assert!(
         s.handle_event(key("Enter", Modifiers::empty()))
             .consume_key_text

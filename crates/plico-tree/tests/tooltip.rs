@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use plico::Motion;
 use plico_renderer::{
-    FrameSource, ImeEvent, Modifiers, Point, PointerPhase, SemanticAction, SemanticRole, UiEvent,
+    FrameSource, Modifiers, Point, PointerPhase, SemanticAction, SemanticRole, UiEvent,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -193,10 +193,7 @@ fn escape_cancels_ime_before_the_tip_and_window_blur_dismisses_it() {
     let id = ui.find("Name").unwrap().id;
     focus(&mut ui, id);
     assert!(visible(&ui, "Type a project name"));
-    ui.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "合成".into(),
-        cursor: None,
-    }));
+    ui.dispatch_event(UiEvent::ime_preedit("合成", None));
     assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_some());
     ui.press_key("Escape");
     assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_none());

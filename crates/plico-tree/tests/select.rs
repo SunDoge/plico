@@ -224,11 +224,9 @@ fn pointer_highlight_can_be_activated_by_keyboard_without_changing_value_on_hove
     focus_channel(&mut ui);
     ui.press_key("Enter");
     ui.advance(Duration::from_millis(350));
-    let [left, top, right, bottom] = ui.node_bounds(SemanticRole::Option, "Nightly");
-    let hover = UiEvent::mouse_move(Point {
-        x: f64::from((left + right) / 2.),
-        y: f64::from((top + bottom) / 2.),
-    });
+    let hover = UiEvent::mouse_move(Point::center_of(
+        ui.node_bounds(SemanticRole::Option, "Nightly"),
+    ));
 
     ui.dispatch_event(hover.clone());
     assert_active_channel(&ui, "Nightly");

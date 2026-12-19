@@ -20,7 +20,7 @@ use gallery::component_preview::{ComponentPreview, PreviewView};
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico_renderer::testing::{Command, TestClipboard};
-use plico_renderer::{EventResponse, FrameSource, ImeEvent, UiEvent};
+use plico_renderer::{EventResponse, FrameSource, UiEvent};
 use plico_tree::{TreeTester, prelude::*};
 
 use crate::{
@@ -466,7 +466,7 @@ impl TreeSession {
 
     #[napi]
     pub fn ime_commit(&mut self, text: String) {
-        self.dispatch_event(UiEvent::Ime(ImeEvent::Commit(text)));
+        self.dispatch_event(UiEvent::ime_commit(text));
     }
 
     #[napi]

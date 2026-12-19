@@ -311,31 +311,19 @@ fn ime_composition_state_follows_windows_and_wayland_event_sequences() {
 
     // Both Win32 IMM and Wayland text-input-v3 may replace an active preedit
     // without an intervening Disabled event.
-    app.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "かな".into(),
-        cursor: Some((3, 6)),
-    }));
+    app.dispatch_event(UiEvent::ime_preedit("かな", Some((3, 6))));
     assert!(app.ime_composing);
-    app.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "仮名".into(),
-        cursor: Some((6, 6)),
-    }));
+    app.dispatch_event(UiEvent::ime_preedit("仮名", Some((6, 6))));
     assert!(app.ime_composing);
 
     // Windows Japanese IMEs commonly clear preedit before delivering the
     // result string. Treat either half of that sequence as ending preedit.
-    app.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: String::new(),
-        cursor: None,
-    }));
+    app.dispatch_event(UiEvent::ime_preedit(String::new(), None));
     assert!(!app.ime_composing);
-    app.dispatch_event(UiEvent::Ime(ImeEvent::Commit("仮名".into())));
+    app.dispatch_event(UiEvent::ime_commit("仮名"));
     assert!(!app.ime_composing);
 
-    app.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "한".into(),
-        cursor: Some((3, 3)),
-    }));
+    app.dispatch_event(UiEvent::ime_preedit("한", Some((3, 3))));
     assert!(app.ime_composing);
     app.dispatch_event(UiEvent::Ime(ImeEvent::Disabled));
     assert!(!app.ime_composing);

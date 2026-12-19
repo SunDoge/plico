@@ -1,7 +1,7 @@
 use plico::{KeyEvent, Modifiers, Shortcut};
 use plico_app_host::{TreeServiceApp, TreeServiceView};
+use plico_renderer::UiEvent;
 use plico_renderer::testing::{Command, dispatch};
-use plico_renderer::{ImeEvent, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 #[derive(Default)]
@@ -51,13 +51,7 @@ fn tree_view_receives_combinations_but_text_editing_and_ime_keep_priority() {
     assert_eq!(driver.view().count, 2);
     send(&mut driver, key("c"));
     assert_eq!(driver.view().count, 2);
-    send(
-        &mut driver,
-        UiEvent::Ime(ImeEvent::Preedit {
-            text: "あ".into(),
-            cursor: None,
-        }),
-    );
+    send(&mut driver, UiEvent::ime_preedit("あ", None));
     send(&mut driver, key("k"));
     assert_eq!(driver.view().count, 2);
 }

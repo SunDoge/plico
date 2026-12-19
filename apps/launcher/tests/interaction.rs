@@ -1,8 +1,7 @@
 use launcher::{Category, Launcher};
 use plico_desktop::{EffectPayload, WindowCommand};
 use plico_renderer::{
-    FrameSource, ImeEvent, KeyEvent, KeyPhase, Modifiers, SemanticAction, SemanticRole,
-    TextContext, UiEvent,
+    FrameSource, KeyEvent, KeyPhase, Modifiers, SemanticAction, SemanticRole, TextContext, UiEvent,
 };
 use plico_tree::{TreeSource, widgets::ScrollWidget};
 
@@ -108,10 +107,7 @@ fn ime_owns_arrows_enter_and_first_escape_while_composing() {
     let mut s = TreeSource::new(Launcher::default());
     let mut tcx = TextContext::new();
     frame(&mut s, &mut tcx);
-    s.handle_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "zhong".into(),
-        cursor: None,
-    }));
+    s.handle_event(UiEvent::ime_preedit("zhong", None));
     assert!(!s.handle_event(key("ArrowDown")).consume_key_text);
     s.handle_event(key("Enter"));
     frame(&mut s, &mut tcx);
@@ -121,7 +117,7 @@ fn ime_owns_arrows_enter_and_first_escape_while_composing() {
     frame(&mut s, &mut tcx);
     assert!(!s.view().query_is_composing());
     assert!(s.take_effect().is_none());
-    s.handle_event(UiEvent::Ime(ImeEvent::Commit("终端".into())));
+    s.handle_event(UiEvent::ime_commit("终端"));
     frame(&mut s, &mut tcx);
     assert_eq!(s.view().selected_id(), Some("terminal"));
 }

@@ -2,7 +2,7 @@
 use crate::session::Bounds;
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
-use plico_renderer::platform::event::{ImeEvent, UiEvent};
+use plico_renderer::platform::event::UiEvent;
 
 /// Endpoints in JavaScript string (UTF-16) units. Head may precede anchor.
 #[napi(object)]
@@ -51,7 +51,7 @@ pub(crate) fn preedit_event(text: String, selection: Option<ImeSelection>) -> Re
         )),
         None => None,
     };
-    Ok(UiEvent::Ime(ImeEvent::Preedit { text, cursor }))
+    Ok(UiEvent::ime_preedit(text, cursor))
 }
 
 impl From<plico_renderer::ImeState> for ImeSnapshot {

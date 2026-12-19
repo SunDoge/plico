@@ -293,10 +293,7 @@ fn rich_ime_queries_use_absolute_offsets_across_paragraphs_and_bounded_context()
     document.set_selection(start, start + 2);
     let mut editor = harness(document.clone(), [320., 100.]);
     editor.paint();
-    editor.event(&UiEvent::Ime(ImeEvent::Preedit {
-        text: "😀拼".into(),
-        cursor: Some((7, 4)),
-    }));
+    editor.event(&UiEvent::ime_preedit("😀拼", Some((7, 4))));
     editor.paint();
     let snapshot = editor.widget().ime_state().unwrap();
     assert!(snapshot.surrounding_text.len() < 4000);

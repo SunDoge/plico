@@ -48,17 +48,11 @@ fn ime_updates_do_not_edit_document_and_commit_is_one_undo() {
     let s = CodeEditorState::new("abc");
     s.select(1, 2);
     let mut e = CodeEditor::new(s.clone());
-    e.handle_event(&UiEvent::Ime(ImeEvent::Preedit {
-        text: "ni".into(),
-        cursor: Some((2, 2)),
-    }));
-    e.handle_event(&UiEvent::Ime(ImeEvent::Preedit {
-        text: "你".into(),
-        cursor: Some((3, 3)),
-    }));
+    e.handle_event(&UiEvent::ime_preedit("ni", Some((2, 2))));
+    e.handle_event(&UiEvent::ime_preedit("你", Some((3, 3))));
     assert_eq!(s.text(), "abc");
     assert_eq!(s.revision(), 0);
-    e.handle_event(&UiEvent::Ime(ImeEvent::Commit("你".into())));
+    e.handle_event(&UiEvent::ime_commit("你"));
     assert_eq!(s.text(), "a你c");
     assert!(s.undo());
     assert_eq!(s.text(), "abc");
@@ -102,10 +96,7 @@ fn lost_focus_discards_composition_and_clipboard_uses_selection() {
     let mut tcx = TextContext::new();
     prepare(&mut e, &mut tcx);
     assert_eq!(e.ime_state().unwrap().selection_utf16, 0..5);
-    e.handle_event(&UiEvent::Ime(ImeEvent::Preedit {
-        text: "临时".into(),
-        cursor: None,
-    }));
+    e.handle_event(&UiEvent::ime_preedit("临时", None));
     e.focus_changed(false);
     assert!(e.ime_state().is_none());
     assert_eq!(s.text(), "alpha\nbeta");
@@ -181,17 +172,14 @@ fn composition_replacing_multiple_lines_shapes_without_changing_document() {
     s.select(2, 11);
     let mut e = CodeEditor::new(s.clone());
     e.focus_changed(true);
-    e.handle_event(&UiEvent::Ime(ImeEvent::Preedit {
-        text: "中文".into(),
-        cursor: Some((0, 3)),
-    }));
+    e.handle_event(&UiEvent::ime_preedit("中文", Some((0, 3))));
     let mut tcx = TextContext::new();
     prepare(&mut e, &mut tcx);
     let mut paint = PaintContext::new(600., 240., 1., &mut tcx);
     e.paint(&mut paint);
     assert!(!paint.finish().commands.is_empty());
     assert_eq!(s.text(), "first\nsecond\nthird");
-    e.handle_event(&UiEvent::Ime(ImeEvent::Commit("中文".into())));
+    e.handle_event(&UiEvent::ime_commit("中文"));
     assert_eq!(s.text(), "fi中文d\nthird");
     assert!(s.undo());
     assert_eq!(s.text(), "first\nsecond\nthird");
@@ -206,10 +194,7 @@ fn native_queries_bound_context_and_preserve_absolute_composition_offsets() {
     let mut editor = CodeEditor::new(state);
     editor.focus_changed(true);
     prepare(&mut editor, &mut TextContext::new());
-    editor.handle_event(&UiEvent::Ime(ImeEvent::Preedit {
-        text: "😀拼".into(),
-        cursor: Some((7, 4)),
-    }));
+    editor.handle_event(&UiEvent::ime_preedit("😀拼", Some((7, 4))));
     let snapshot = editor.ime_state().unwrap();
     assert!(snapshot.surrounding_text.len() < 4000);
     assert_eq!(
@@ -235,10 +220,7 @@ fn ime_geometry_uses_visible_lines_and_virtual_utf16_offsets() {
     let mut text = TextContext::new();
     editor.focus_changed(true);
     prepare(&mut editor, &mut text);
-    editor.handle_event(&UiEvent::Ime(ImeEvent::Preedit {
-        text: "😀拼".into(),
-        cursor: Some((4, 4)),
-    }));
+    editor.handle_event(&UiEvent::ime_preedit("😀拼", Some((4, 4))));
     editor.prepare_for_event(&mut text);
     assert!(editor.ime_bounds_for_range(0..1).is_none());
     let mark = editor.ime_query_bounds(start + 1..start + 3).unwrap();

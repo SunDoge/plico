@@ -44,10 +44,7 @@ fn rich_geometry_uses_virtual_utf16_offsets_during_composition() {
     doc.set_selection(1, 2);
     let mut h = harness(doc.clone(), [300., 90.]);
     h.paint();
-    h.event(&UiEvent::Ime(ImeEvent::Preedit {
-        text: "😀字".into(),
-        cursor: Some((4, 4)),
-    }));
+    h.event(&UiEvent::ime_preedit("😀字", Some((4, 4))));
     h.paint();
     let editor = h.widget();
     let composed = editor.ime_query_bounds(2..4).unwrap();

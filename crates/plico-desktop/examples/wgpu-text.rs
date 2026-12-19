@@ -66,7 +66,7 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plico_renderer::{ImeEvent, SemanticRole, UiEvent};
+    use plico_renderer::{SemanticRole, UiEvent};
     use plico_tree::{Size, TreeTester};
 
     #[test]
@@ -77,18 +77,13 @@ mod tests {
         let modified = tester.find(samples[1]).unwrap();
 
         tester.focus_input("Native editing");
-        tester.source.dispatch(
-            &mut tester.text,
-            UiEvent::Ime(ImeEvent::Preedit {
-                text: "に".into(),
-                cursor: None,
-            }),
-        );
+        tester
+            .source
+            .dispatch(&mut tester.text, UiEvent::ime_preedit("に", None));
         assert!(tester.view().input.is_empty());
-        tester.source.dispatch(
-            &mut tester.text,
-            UiEvent::Ime(ImeEvent::Commit("日本語".into())),
-        );
+        tester
+            .source
+            .dispatch(&mut tester.text, UiEvent::ime_commit("日本語"));
         tester.frame();
         let snapshot = tester.semantics();
         let input = snapshot

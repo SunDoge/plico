@@ -119,11 +119,7 @@ fn pointer(ui: &mut TreeTester<Demo>, phase: PointerPhase, position: Point) -> E
 
 fn click_row_20(ui: &mut TreeTester<Demo>) {
     let semantics = ui.semantics();
-    let [x0, y0, x1, y1] = semantics.expect_node(SemanticRole::Button, "Row 20").bounds;
-    let at = Point {
-        x: f64::from((x0 + x1) / 2.),
-        y: f64::from((y0 + y1) / 2.),
-    };
+    let at = Point::center_of(semantics.expect_node(SemanticRole::Button, "Row 20").bounds);
     assert!((0.0..240.0).contains(&at.y), "target must be visible");
     for phase in [PointerPhase::Down, PointerPhase::Up] {
         assert!(pointer(ui, phase, at).handled);

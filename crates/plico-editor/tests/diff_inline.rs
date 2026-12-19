@@ -3,7 +3,7 @@ use plico_editor::{
     CodeEditorState, DiffLayout, DiffSide, DiffState,
     retained_diff::{InlineEditor, editable_diff_view, inline_editor},
 };
-use plico_renderer::{FrameSource, ImeEvent, Point, Scene, TextContext, UiEvent, WheelDeltaMode};
+use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent, WheelDeltaMode};
 use plico_tree::prelude::*;
 
 struct View(DiffState, InlineEditor);
@@ -99,10 +99,7 @@ fn clicking_the_new_text_edits_in_place_and_preserves_undo_for_both_layouts() {
         assert_eq!(host.editor.text(), "same\nnew value\n");
 
         host.click(host.position("new value"));
-        host.source.handle_event(UiEvent::Ime(ImeEvent::Preedit {
-            text: "临时".into(),
-            cursor: None,
-        }));
+        host.source.handle_event(UiEvent::ime_preedit("临时", None));
         host.settle();
         let ime = host.source.ime_state().unwrap();
         assert_eq!(ime.marked_range_utf16, Some(5..7));
@@ -126,8 +123,7 @@ fn clicking_the_new_text_edits_in_place_and_preserves_undo_for_both_layouts() {
         );
         assert_eq!(host.editor.text(), "same\nnew value\n");
 
-        host.source
-            .handle_event(UiEvent::Ime(ImeEvent::Commit("更新".into())));
+        host.source.handle_event(UiEvent::ime_commit("更新"));
         host.settle();
         assert_eq!(host.editor.text(), "same\n更新new value\n");
         assert_eq!(
@@ -290,10 +286,8 @@ fn projected_geometry_maps_the_suffix_after_a_multiline_composition_replacement(
     let mut host = HostedDiff::new("top\nremoved\n", "top\nabc\ndef\nlast", DiffLayout::Split);
     host.click(host.position("abc"));
     assert!(host.editor.select(5, 10)); // b, c, newline, d, e
-    host.source.handle_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "😀".into(),
-        cursor: Some((4, 4)),
-    }));
+    host.source
+        .handle_event(UiEvent::ime_preedit("😀", Some((4, 4))));
     host.settle();
     assert_eq!(
         host.source.ime_text_for_range(4..9).as_deref(),

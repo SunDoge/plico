@@ -659,6 +659,20 @@ impl UiEvent {
         Self::Key(KeyEvent::logical(KeyPhase::Down, key, modifiers))
     }
 
+    /// Replace uncommitted IME text. The optional cursor endpoints are byte
+    /// offsets in the preedit string and retain the selection direction.
+    pub fn ime_preedit(text: impl Into<String>, cursor: Option<(usize, usize)>) -> Self {
+        Self::Ime(ImeEvent::Preedit {
+            text: text.into(),
+            cursor,
+        })
+    }
+
+    /// Commit text through the input method, distinct from ordinary key input.
+    pub fn ime_commit(text: impl Into<String>) -> Self {
+        Self::Ime(ImeEvent::Commit(text.into()))
+    }
+
     /// Mouse input with default pointer identity and no tool measurements.
     pub fn mouse(
         phase: PointerPhase,

@@ -99,7 +99,7 @@ fn native_text_respects_nonrectangular_clip_without_whole_layout_rasterization(
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() {
-    use plico_renderer::{ImeEvent, Modifiers, SemanticAction, SemanticRole, UiEvent};
+    use plico_renderer::{Modifiers, SemanticAction, SemanticRole, UiEvent};
     #[derive(Default)]
     struct Form {
         value: String,
@@ -151,10 +151,7 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
         assert!((ime.cursor_area[2] - ime.cursor_area[0] - 1. / scale).abs() < 0.001);
         let size = [(320. * scale) as u32, (100. * scale) as u32];
         render_on_white(&mut renderer, &scene, size, true);
-        source.handle_event(UiEvent::Ime(ImeEvent::Preedit {
-            text: "にほん".into(),
-            cursor: None,
-        }));
+        source.handle_event(UiEvent::ime_preedit("にほん", None));
         source.prepare_for_event(&mut text).unwrap();
         draw_frame(&mut source, &mut scene, &mut text, (320, 100), scale);
         assert_eq!(source.view().value, value, "preedit became committed text");
@@ -162,7 +159,7 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
             |c| matches!(c,PaintCommand::Paragraph {request,..} if request.text.ends_with("にほん"))
         ));
         render_on_white(&mut renderer, &scene, size, true);
-        source.handle_event(UiEvent::Ime(ImeEvent::Commit("日本".into())));
+        source.handle_event(UiEvent::ime_commit("日本"));
         source.prepare_for_event(&mut text).unwrap();
         draw_frame(&mut source, &mut scene, &mut text, (320, 100), scale);
         assert_eq!(source.view().value, format!("{value}日本"));

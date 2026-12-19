@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use plico::Motion;
 use plico_renderer::{
-    FrameSource, GesturePhase, ImeEvent, Modifiers, Point, PointerButton, PointerPhase,
-    SemanticRole, TabletPadControl, TabletPadEvent, UiEvent, WheelDeltaMode,
+    FrameSource, GesturePhase, Modifiers, Point, PointerButton, PointerPhase, SemanticRole,
+    TabletPadControl, TabletPadEvent, UiEvent, WheelDeltaMode,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -206,10 +206,7 @@ fn backdrop_releases_only_a_completed_press_and_never_clicks_through() {
 fn ime_gets_escape_first_and_locked_modal_rejects_both_dismiss_actions() {
     let mut ui = fixture();
     click_open(&mut ui);
-    ui.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "合成".into(),
-        cursor: None,
-    }));
+    ui.dispatch_event(UiEvent::ime_preedit("合成", None));
     assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_some());
     ui.press_key("Escape");
     assert!(ui.view().outer);

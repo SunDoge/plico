@@ -1,4 +1,4 @@
-use plico_renderer::{ImeEvent, UiEvent};
+use plico_renderer::UiEvent;
 use plico_tree::{TreeTester, prelude::*};
 
 #[derive(Default)]
@@ -33,15 +33,9 @@ fn paste_overwrite_and_ime_share_one_editable_value() {
     );
     send(&mut ui, UiEvent::Paste("１２3-4a5".into()));
     assert_eq!(ui.view().code, "12345");
-    send(
-        &mut ui,
-        UiEvent::Ime(ImeEvent::Preedit {
-            text: "６".into(),
-            cursor: None,
-        }),
-    );
+    send(&mut ui, UiEvent::ime_preedit("６", None));
     assert_eq!(ui.view().completed, 0);
-    send(&mut ui, UiEvent::Ime(ImeEvent::Commit("６".into())));
+    send(&mut ui, UiEvent::ime_commit("６"));
     assert_eq!(ui.view().code, "123456");
     assert_eq!(ui.view().completed, 1);
     ui.press_key("ArrowLeft");

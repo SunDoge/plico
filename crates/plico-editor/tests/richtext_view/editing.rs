@@ -25,11 +25,8 @@ fn read_only_editor_preserves_selection_clipboard_and_links_without_editing() {
     for event in [
         UiEvent::TextInput("text".into()),
         UiEvent::Paste("plain".into()),
-        UiEvent::Ime(ImeEvent::Preedit {
-            text: "draft".into(),
-            cursor: None,
-        }),
-        UiEvent::Ime(ImeEvent::Commit("committed".into())),
+        UiEvent::ime_preedit("draft", None),
+        UiEvent::ime_commit("committed"),
         UiEvent::Ime(ImeEvent::DeleteSurrounding {
             before_bytes: 3,
             after_bytes: 0,
@@ -85,10 +82,7 @@ fn switching_to_read_only_discards_pending_paste_and_preedit() {
     let primary = Modifiers::PRIMARY;
     view.event(&key("v", primary));
     let paste = view.widget_mut().take_effect().unwrap();
-    view.event(&UiEvent::Ime(ImeEvent::Preedit {
-        text: "uncommitted".into(),
-        cursor: None,
-    }));
+    view.event(&UiEvent::ime_preedit("uncommitted", None));
     view.paint();
     assert!(
         view.widget()
@@ -179,10 +173,7 @@ fn native_composition_keeps_committed_text_and_uses_utf16_selection() {
     assert_eq!(original.surrounding_anchor, 5);
     assert!(original.selection_reversed);
 
-    harness.event(&UiEvent::Ime(ImeEvent::Preedit {
-        text: "理由😀".into(),
-        cursor: Some((0, 6)),
-    }));
+    harness.event(&UiEvent::ime_preedit("理由😀", Some((0, 6))));
     let scene = harness.paint().flattened();
     assert!(
         scene
@@ -194,11 +185,7 @@ fn native_composition_keeps_committed_text_and_uses_utf16_selection() {
     let composing = harness.widget().ime_state().unwrap();
     assert_eq!(composing.marked_range_utf16, Some(1..5));
     assert!(composing.cursor_area[0] > original.cursor_area[0]);
-    assert!(
-        harness
-            .event(&UiEvent::Ime(ImeEvent::Commit("理由".into())))
-            .value_changed()
-    );
+    assert!(harness.event(&UiEvent::ime_commit("理由")).value_changed());
     harness.paint();
     assert_eq!(document.text().to_string(), "a理由文");
     assert_eq!(

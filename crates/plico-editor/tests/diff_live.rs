@@ -2,7 +2,7 @@ use plico_editor::{
     CodeEditor, CodeEditorState, DiffDocument, DiffReviewAction, DiffState,
     retained_diff::diff_view,
 };
-use plico_renderer::{ImeEvent, KeyEvent, KeyPhase, Modifiers, Point, SemanticRole, UiEvent};
+use plico_renderer::{KeyEvent, KeyPhase, Modifiers, Point, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -160,13 +160,10 @@ fn host_editor_events_refresh_the_live_diff_on_the_next_frame() {
     }) {
         ui.source.dispatch(&mut ui.text, event);
     }
-    ui.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "更".into(),
-        cursor: None,
-    }));
+    ui.dispatch_event(UiEvent::ime_preedit("更", None));
     assert!(ui.view().diff.document().hunks().is_empty());
 
-    ui.dispatch_event(UiEvent::Ime(ImeEvent::Commit("更新".into())));
+    ui.dispatch_event(UiEvent::ime_commit("更新"));
     assert_eq!(ui.view().diff.document().new_text(), "更新a\n");
 
     ui.dispatch_event(UiEvent::Key(KeyEvent {
