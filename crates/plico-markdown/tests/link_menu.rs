@@ -223,11 +223,7 @@ fn shift_f10_opens_focused_table_link_and_replaced_links_reject_stale_commands()
         .node_by_role(plico_renderer::SemanticRole::Link, "Website", None)
         .unwrap()
         .id;
-    assert!(
-        ui.source
-            .handle_semantic_action(plico_renderer::SemanticAction::Focus { target })
-    );
-    ui.frame();
+    ui.perform_action(plico_renderer::SemanticAction::Focus { target });
     assert!(
         ui.source
             .handle_event(UiEvent::Key(KeyEvent::logical(

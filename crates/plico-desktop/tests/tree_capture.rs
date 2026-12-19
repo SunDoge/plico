@@ -3,9 +3,8 @@
 
 use std::time::Duration;
 
-use plico::DisplayPreferences;
 use plico_desktop::{CaptureOptions, CaptureSession};
-use plico_renderer::{FrameSource, PaintCommand, SemanticAction, SemanticRole};
+use plico_renderer::{PaintCommand, SemanticAction, SemanticRole};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 #[test]
@@ -78,11 +77,7 @@ fn wgpu_composites_glass_during_the_fade_and_reduced_motion_snaps() {
     let moving = capture.render(&mut ui.source, options).unwrap();
     assert_ne!(initial.rgba(), moving.rgba());
 
-    ui.source.tree.set_display_preferences(DisplayPreferences {
-        reduce_motion: true,
-        ..Default::default()
-    });
-    ui.frame();
+    ui.set_reduced_motion(true);
     assert!(!ui.frame_pending());
     let rest = capture.render(&mut ui.source, options).unwrap();
     assert_ne!(moving.rgba(), rest.rgba());
@@ -110,11 +105,7 @@ fn wgpu_replays_shader_and_removes_the_cached_tooltip_on_escape() {
     let options = CaptureOptions::new(400, 240);
     let baseline = capture.render(&mut ui.source, options).unwrap();
     let target = ui.find("Help").unwrap().id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target });
     let [l, t, _, b] = ui
         .semantics()
         .node_by_role(SemanticRole::Tooltip, "Help on a shader screen", None)

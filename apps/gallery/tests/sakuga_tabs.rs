@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use gallery::component_preview::{ComponentPreview, PreviewView};
-use plico_renderer::{FrameSource, PaintCommand, PrimitiveShape, UiEvent, WindowMetrics};
+use plico_renderer::{PaintCommand, PrimitiveShape, UiEvent, WindowMetrics};
 use plico_tree::{Theme, TreeTester};
 
 fn pill(ui: &TreeTester<PreviewView>) -> (f64, f64) {
@@ -51,12 +51,10 @@ fn streak_tabs_retarget_without_a_jump_and_paint_without_layout() {
     assert_ne!(pill(&ui), in_flight);
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
 
-    ui.source
-        .handle_event(UiEvent::WindowMetrics(WindowMetrics {
-            reduced_motion: true,
-            ..WindowMetrics::default()
-        }));
-    ui.frame();
+    ui.send_event(UiEvent::WindowMetrics(WindowMetrics {
+        reduced_motion: true,
+        ..WindowMetrics::default()
+    }));
     assert_eq!(pill(&ui), (before.0 + 148., 76.));
     assert!(!ui.frame_pending());
 }

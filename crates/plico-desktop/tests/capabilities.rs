@@ -1,6 +1,6 @@
 #[path = "../../../tests/support/key.rs"]
 mod key_events;
-use plico_renderer::{FrameSource, Modifiers, SemanticAction, SemanticRole, UiEvent};
+use plico_renderer::{Modifiers, SemanticAction, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 #[derive(Default)]
 struct Demo {
@@ -45,26 +45,14 @@ fn tab_navigation_and_assistive_activation_use_distinct_capabilities() {
     // A non-activatable editor/slider can be focused by an assistive click,
     // without emitting an application activation or changing its value.
     for id in [ids[0], ids[1]] {
-        assert!(
-            ui.source
-                .handle_semantic_action(SemanticAction::Click { target: id })
-        );
-        ui.frame();
+        ui.perform_action(SemanticAction::Click { target: id });
         assert_eq!(ui.semantics().focus, Some(id));
         assert_eq!(ui.view().clicks, 0);
         assert_eq!(ui.view().value, 0.);
     }
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Click { target: ids[2] })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Click { target: ids[2] });
     assert!(ui.view().checked);
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Click { target: ids[3] })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Click { target: ids[3] });
     assert_eq!(ui.view().clicks, 1);
 }
 
@@ -95,11 +83,7 @@ fn programmatic_dialog_focus_does_not_require_a_tab_stop() {
         .node_by_role(SemanticRole::Button, "Close dialog", None)
         .unwrap()
         .id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target: dialog })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target: dialog });
     assert_eq!(ui.semantics().focus, Some(dialog));
     // The dialog itself accepts programmatic focus, but Tab enters its actual
     // control (the close button), not the dialog or read-only label.

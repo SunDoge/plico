@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use plico_renderer::{FrameSource, SemanticRole, UiEvent, WindowMetrics};
+use plico_renderer::{SemanticRole, UiEvent, WindowMetrics};
 use plico_tree::{Size, TreeTester, prelude::*, widgets::DisclosurePose};
 
 #[derive(Default)]
@@ -102,12 +102,10 @@ fn disclosure_reverses_from_the_current_height_and_reduced_motion_settles_immedi
     ui.click("Details");
     assert_eq!(after_y(&ui), reversing);
 
-    ui.source
-        .handle_event(UiEvent::WindowMetrics(WindowMetrics {
-            reduced_motion: true,
-            ..Default::default()
-        }));
-    ui.frame();
+    ui.send_event(UiEvent::WindowMetrics(WindowMetrics {
+        reduced_motion: true,
+        ..Default::default()
+    }));
     assert!(!ui.frame_pending());
     assert_eq!(after_y(&ui), closed + 80.);
     ui.click("Details");

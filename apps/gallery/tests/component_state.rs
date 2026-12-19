@@ -6,7 +6,7 @@ use gallery::{
 };
 use plico::Modifiers;
 use plico_dev::StateSnapshot;
-use plico_renderer::{FrameSource, SemanticAction, SemanticRole, UiEvent};
+use plico_renderer::{SemanticAction, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester};
 
 type Driver = TreeTester<RetainedGallery>;
@@ -47,11 +47,7 @@ fn channel_and_shader_controls_survive_navigation_and_reload() {
         .node_by_role(SemanticRole::Slider, "Exposure", None)
         .unwrap()
         .id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::SetNumericValue { target, value: 0.5 })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::SetNumericValue { target, value: 0.5 });
     ui.click("Pause shader");
     assert!(ui.has_text("Resume shader"));
     ui.click("Layout");
@@ -89,11 +85,7 @@ fn controls_values_and_route_history_survive_reloading_with_a_forward_entry() {
             .clone()
     };
     for target in [notifications(&ui).id, saving(&ui).id] {
-        assert!(
-            ui.source
-                .handle_semantic_action(SemanticAction::Click { target })
-        );
-        ui.frame();
+        ui.perform_action(SemanticAction::Click { target });
     }
     ui.click("Motion");
     assert_eq!(ui.view().shell.navigation.page(), Page::Motion);

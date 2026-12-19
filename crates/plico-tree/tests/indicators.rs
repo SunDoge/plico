@@ -58,20 +58,14 @@ fn activity_deadlines_only_repaint_the_due_widget_and_its_ancestors() {
     assert_eq!(tester.view().shows, shows);
     assert_eq!(tester.source.tree.last_layout_runs(), 0);
 
-    tester
-        .source
-        .handle_event(UiEvent::WindowMetrics(WindowMetrics {
-            reduced_motion: true,
-            ..WindowMetrics::default()
-        }));
-    tester.frame();
+    tester.send_event(UiEvent::WindowMetrics(WindowMetrics {
+        reduced_motion: true,
+        ..WindowMetrics::default()
+    }));
     assert_eq!(spoke_colors(&tester), initial);
     assert!(tester.source.animation_deadline().is_none());
 
-    tester
-        .source
-        .handle_event(UiEvent::WindowMetrics(WindowMetrics::default()));
-    tester.frame();
+    tester.send_event(UiEvent::WindowMetrics(WindowMetrics::default()));
     assert!(tester.source.animation_deadline().is_some());
 
     tester.view_mut().hidden = true;

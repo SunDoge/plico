@@ -54,11 +54,7 @@ fn back_restores_the_cached_page_local_value_and_focus() {
 }
 
 fn focus(ui: &mut TreeTester<impl TreeView>, target: u64) {
-    assert!(
-        ui.source
-            .handle_semantic_action(plico_renderer::SemanticAction::Focus { target })
-    );
-    ui.frame();
+    ui.perform_action(plico_renderer::SemanticAction::Focus { target });
 }
 
 #[test]
@@ -177,7 +173,7 @@ fn page_focus_anchors_tab_order_and_announces_only_when_focus_stays_outside() {
 
 #[test]
 fn navigation_from_a_popup_focuses_the_destination_without_reannouncing_its_title() {
-    use plico::{DisplayPreferences, Motion};
+    use plico::Motion;
     use plico_renderer::{SemanticAction, SemanticRole};
 
     #[derive(Default)]
@@ -217,19 +213,11 @@ fn navigation_from_a_popup_focuses_the_destination_without_reannouncing_its_titl
 
     let mut ui = TreeTester::new(Routes::default());
     ui.set_accessibility_enabled(true);
-    ui.source.tree.set_display_preferences(DisplayPreferences {
-        reduce_motion: true,
-        ..Default::default()
-    });
-    ui.frame();
+    ui.set_reduced_motion(true);
     ui.click_button("Go to");
     let item = ui.find("Open details").unwrap().id;
     focus(&mut ui, item);
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Click { target: item })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Click { target: item });
     let semantics = ui.semantics();
     let destination = semantics
         .node_by_role(SemanticRole::Group, "Details", None)

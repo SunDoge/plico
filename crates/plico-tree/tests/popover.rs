@@ -70,11 +70,7 @@ fn pointer_click<V: TreeView>(ui: &mut TreeTester<V>, label: &str) {
 }
 
 fn focus<V: TreeView>(ui: &mut TreeTester<V>, target: u64) {
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target });
 }
 
 #[test]

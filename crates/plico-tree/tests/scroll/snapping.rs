@@ -1,5 +1,5 @@
 use crate::{line_or_pixel_wheel as wheel, vertical_offset as offset};
-use plico_renderer::{FrameSource, Modifiers, Point, UiEvent, WheelDeltaMode};
+use plico_renderer::{Modifiers, Point, UiEvent, WheelDeltaMode};
 use plico_tree::{Size, TreeTester, prelude::*};
 use std::time::Duration;
 
@@ -45,13 +45,7 @@ fn cards(mode: Snap, leading: bool) -> plico_tree::TreeTester<Cards> {
 }
 
 fn no_motion<V: plico_tree::TreeView>(ui: &mut plico_tree::TreeTester<V>) {
-    ui.source
-        .tree
-        .set_display_preferences(plico::DisplayPreferences {
-            reduce_motion: true,
-            ..Default::default()
-        });
-    ui.frame();
+    ui.set_reduced_motion(true);
 }
 
 #[test]
@@ -106,11 +100,7 @@ fn first_mark_focus_navigation_and_reflow_keep_the_same_card() {
         .node_by_role(SemanticRole::Button, "Card 1", None)
         .unwrap()
         .id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target: button })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target: button });
     assert_eq!(offset(&ui), 260.);
     let arrow = UiEvent::key_down("ArrowDown", Modifiers::empty());
     assert!(ui.source.dispatch(&mut ui.text, arrow).handled);

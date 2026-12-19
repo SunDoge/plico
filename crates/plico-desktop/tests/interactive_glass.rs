@@ -3,7 +3,6 @@
 use std::time::Duration;
 
 use kurbo::Shape;
-use plico::DisplayPreferences;
 use plico_desktop::{CaptureOptions, CaptureSession, CapturedFrame};
 use plico_renderer::{PaintCommand, Point, PointerButton, PointerPhase, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
@@ -104,11 +103,7 @@ fn hover_and_press_sample_the_clock_without_redeclaring_or_moving_content() {
     pointer(&mut ui, PointerPhase::Up, 100.);
     assert_eq!(ui.view().clicks, 1);
 
-    ui.source.tree.set_display_preferences(DisplayPreferences {
-        reduce_motion: true,
-        ..Default::default()
-    });
-    ui.frame();
+    ui.set_reduced_motion(true);
     assert_eq!(feedback(&ui), [1., 0.]);
     assert!(!ui.frame_pending());
     ui.click_point(39.4, 50.);

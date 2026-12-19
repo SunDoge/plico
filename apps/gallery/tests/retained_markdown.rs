@@ -16,11 +16,7 @@ fn chat() -> TreeTester<RetainedGallery> {
 
 fn check(test: &mut TreeTester<RetainedGallery>, label: &str) {
     let target = node(test, SemanticRole::CheckBox, label).id;
-    assert!(
-        test.source
-            .handle_semantic_action(SemanticAction::Click { target })
-    );
-    test.frame();
+    test.perform_action(SemanticAction::Click { target });
 }
 
 #[test]

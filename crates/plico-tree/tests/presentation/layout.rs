@@ -99,13 +99,7 @@ fn window_resize_reduced_motion_and_removing_binding_cancel_the_flight() {
         match mode {
             0 => ui.resize(701, 501),
             1 => {
-                ui.source
-                    .tree
-                    .set_display_preferences(plico::DisplayPreferences {
-                        reduce_motion: true,
-                        ..Default::default()
-                    });
-                ui.frame();
+                ui.set_reduced_motion(true);
             }
             _ => {
                 ui.source.update(|card| card.unbound = true);

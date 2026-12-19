@@ -158,15 +158,11 @@ fn submenu_preserves_a_diagonal_pointer_path_for_its_grace_period() {
 
 #[test]
 fn menu_skips_disabled_commands_wraps_and_restores_focus_after_activation() {
-    use plico_renderer::{FrameSource, SemanticAction};
+    use plico_renderer::SemanticAction;
 
     let mut ui = TreeTester::with_viewport(Demo::default(), Size::new(600., 400.));
     let target = control(&ui, SemanticRole::Button, "Actions").id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target });
 
     for (opening_key, label) in [("ArrowDown", "Export"), ("ArrowUp", "Duplicate")] {
         ui.press_key(opening_key);

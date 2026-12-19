@@ -5,15 +5,11 @@ use semantic::node;
 use std::time::Duration;
 
 use plico::Direction;
-use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
+use plico_renderer::{SemanticAction, SemanticRole};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 fn focus<V: TreeView>(ui: &mut TreeTester<V>, target: u64) {
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target });
 }
 
 struct FileTree {
@@ -226,11 +222,7 @@ fn sidebar_selection_follows_its_focus_scope_without_application_focus_state() {
     assert!(has_face(&ui, Color::ControlPressed));
     focus(&mut ui, inbox.id);
     assert!(has_face(&ui, Color::Accent));
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Blur { target: inbox.id })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Blur { target: inbox.id });
     assert_eq!(ui.semantics().focus, None);
     assert!(has_face(&ui, Color::ControlPressed));
     assert_eq!(ui.view().selected, "inbox");

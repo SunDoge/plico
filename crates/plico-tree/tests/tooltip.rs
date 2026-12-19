@@ -93,11 +93,7 @@ fn hover<V: TreeView>(ui: &mut TreeTester<V>, name: &str) {
 }
 
 fn focus<V: TreeView>(ui: &mut TreeTester<V>, id: u64) {
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target: id })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target: id });
 }
 
 #[test]

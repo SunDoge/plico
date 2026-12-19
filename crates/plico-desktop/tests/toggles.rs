@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use kurbo::{Point, Rect, Shape};
-use plico::{Animation, DisplayPreferences, Easing};
+use plico::{Animation, Easing};
 use plico_renderer::{
     FrameSource, PaintCommand, SemanticAction, SemanticRole, SemanticToggleState,
 };
@@ -126,13 +126,7 @@ fn keyboard_and_semantic_actions_apply_final_disabled_config_and_toggle_once() {
 #[test]
 fn density_changes_indicator_and_label_geometry_together() {
     let mut test = setup();
-    test.source
-        .tree
-        .set_display_preferences(DisplayPreferences {
-            reduce_motion: true,
-            ..DisplayPreferences::default()
-        });
-    test.frame();
+    test.set_reduced_motion(true);
     let full = indicator(&test, "Editable");
     assert_eq!(full.size(), kurbo::Size::new(36., 20.));
     assert_eq!(label_origin(&test, "Editable").x - full.x0, 44.);

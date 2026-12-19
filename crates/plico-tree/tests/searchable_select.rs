@@ -113,10 +113,9 @@ fn prefix_matches_win_and_accessible_option_focus_keeps_the_editor_active() {
         .node_by_role(SemanticRole::Option, "Contains Alpha", None)
         .unwrap();
     assert!(prefix.bounds[1] < contains.bounds[1]);
-    assert!(ui.source.handle_semantic_action(SemanticAction::Focus {
-        target: contains.id
-    }));
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus {
+        target: contains.id,
+    });
     assert_eq!(ui.semantics().focus, Some(editor));
     assert_eq!(
         ui.semantics()

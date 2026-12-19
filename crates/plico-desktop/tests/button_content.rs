@@ -61,10 +61,6 @@ fn composite_buttons_expose_names_and_route_activation_to_parent() {
     let text = test.text_bounds("Save file").unwrap().center();
     test.click_point(text.x as f32, text.y as f32);
     assert_eq!(test.view().clicks, 1);
-    assert!(
-        test.source
-            .handle_semantic_action(SemanticAction::Click { target: save.id })
-    );
-    test.frame();
+    test.perform_action(SemanticAction::Click { target: save.id });
     assert_eq!(test.view().clicks, 2);
 }

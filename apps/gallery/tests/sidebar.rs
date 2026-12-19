@@ -1,7 +1,7 @@
 #![cfg(feature = "host")]
 
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{FrameSource, PaintCommand, Point, Scene, SemanticAction, SemanticRole};
+use plico_renderer::{PaintCommand, Point, Scene, SemanticAction, SemanticRole};
 use plico_tree::{Size, TreeTester};
 use std::time::Duration;
 
@@ -80,11 +80,7 @@ fn gallery_navigation_matches_a_cold_replay() {
                 .node_by_role(SemanticRole::TreeItem, "Controls", None)
                 .unwrap()
                 .id;
-            assert!(
-                ui.source
-                    .handle_semantic_action(SemanticAction::Click { target })
-            );
-            ui.frame();
+            ui.perform_action(SemanticAction::Click { target });
         },
         |ui| ui.advance(Duration::from_millis(80)),
         |ui| ui.resize(960, 720),

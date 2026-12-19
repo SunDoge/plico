@@ -169,7 +169,7 @@ fn vertical_radio_group_keeps_storage_order_in_rtl_and_skips_disabled_options() 
 
 #[test]
 fn radio_group_tabs_to_the_selection_and_wraps_keyboard_choices() {
-    use plico_renderer::{FrameSource, SemanticAction};
+    use plico_renderer::SemanticAction;
 
     struct Sizes(usize);
 
@@ -202,11 +202,7 @@ fn radio_group_tabs_to_the_selection_and_wraps_keyboard_choices() {
     );
 
     ui.resize(400, 300);
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target: medium })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target: medium });
     for (key, expected, name) in [
         ("ArrowDown", 2, "Large"),
         ("ArrowRight", 0, "Small"),

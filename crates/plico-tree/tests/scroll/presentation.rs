@@ -138,13 +138,7 @@ fn bar_alpha(ui: &TreeTester<Demo>) -> Option<f32> {
 }
 
 fn reduce_motion(ui: &mut TreeTester<Demo>) {
-    ui.source
-        .tree
-        .set_display_preferences(plico::DisplayPreferences {
-            reduce_motion: true,
-            ..Default::default()
-        });
-    ui.frame();
+    ui.set_reduced_motion(true);
 }
 
 #[test]
@@ -691,9 +685,7 @@ fn fading_scrollbar_reuses_contents_until_a_child_timer_fires() {
     }
 
     let mut ui = TreeTester::with_viewport(Loading, Size::new(300., 200.));
-    ui.source
-        .handle_event(UiEvent::mouse_move(Point { x: 50., y: 50. }));
-    ui.frame();
+    ui.send_event(UiEvent::mouse_move(Point { x: 50., y: 50. }));
     ui.advance(Duration::from_millis(800));
     let initial = body(&ui.scene).unwrap().clone();
     assert!(!initial.commands.is_empty());

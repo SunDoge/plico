@@ -1,5 +1,5 @@
 use plico::{AttachmentPoint, Motion};
-use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
+use plico_renderer::{SemanticAction, SemanticRole};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 struct Room {
@@ -74,11 +74,7 @@ fn content_fits_available_room_and_can_reveal_its_last_button() {
         assert!(bounds[3] - bounds[1] <= max_height);
         let label = format!("Row {}", rows - 1);
         let last = ui.find(&label).unwrap().id;
-        assert!(
-            ui.source
-                .handle_semantic_action(SemanticAction::Focus { target: last })
-        );
-        ui.frame();
+        ui.perform_action(SemanticAction::Focus { target: last });
         let last = ui.find(&label).unwrap().bounds;
         assert!(
             last[1] >= bounds[1] && last[3] <= bounds[3] + 0.5,

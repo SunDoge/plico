@@ -126,8 +126,7 @@ fn hover_is_delayed_then_transfers_between_two_links_in_one_paragraph() {
 
     for name in ["Top", "https://automatic.example/"] {
         let center = link_center(&ui, name);
-        ui.source.handle_event(pointer(PointerPhase::Move, center));
-        ui.frame();
+        ui.send_event(pointer(PointerPhase::Move, center));
         assert!(tip(&ui, SECOND_URL).is_none());
         assert!(tip(&ui, "#heading").is_none());
         assert!(ui.source.animation_deadline().is_none());

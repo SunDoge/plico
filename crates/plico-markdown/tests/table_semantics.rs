@@ -147,11 +147,7 @@ fn scroll_into_view_on_accessibility_row_reveals_its_cells() {
     assert_eq!(bottom.states.row_index, Some(25));
     assert!(bottom.bounds[1] > 160.);
     let id = bottom.id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::ScrollIntoView { target: id })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::ScrollIntoView { target: id });
     let snapshot = ui.semantics();
     let after = children(&snapshot, table(&snapshot));
     assert_eq!(after.last().unwrap().id, id);

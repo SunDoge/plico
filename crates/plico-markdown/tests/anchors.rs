@@ -55,12 +55,11 @@ fn visible<V: TreeView>(ui: &TreeTester<V>, label: &str) -> bool {
 }
 
 fn top<V: TreeView>(ui: &mut TreeTester<V>) {
-    ui.source.handle_event(UiEvent::scroll(
+    ui.send_event(UiEvent::scroll(
         Point { x: 60., y: 80. },
         [0., -10000.],
         WheelDeltaMode::Pixel,
     ));
-    ui.frame();
     assert_eq!(offsets(ui), vec![0.]);
 }
 
@@ -84,11 +83,7 @@ fn heading_links_resolve_formatted_unicode_slugs_without_an_external_effect() {
         .node_by_role(SemanticRole::Link, "Jump", None)
         .unwrap()
         .id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Click { target })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Click { target });
     assert!(visible(&ui, "Bücher 章_42!"));
     assert!(ui.source.take_effect().is_none());
 }

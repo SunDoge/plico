@@ -49,15 +49,10 @@ fn rating_is_one_named_slider_with_pointer_toggle_and_rtl_keyboard_steps() {
     assert_eq!(tester.view().rating, 1);
     tester.press_key("ArrowRight");
     assert_eq!(tester.view().rating, 0);
-    assert!(
-        tester
-            .source
-            .handle_semantic_action(SemanticAction::SetNumericValue {
-                target: rating.id,
-                value: 4.,
-            })
-    );
-    tester.frame();
+    tester.perform_action(SemanticAction::SetNumericValue {
+        target: rating.id,
+        value: 4.,
+    });
     assert_eq!(tester.view().rating, 4);
 }
 
@@ -84,10 +79,7 @@ fn stepper_repeats_on_the_frame_clock_and_stops_on_leave_and_at_the_limit() {
         x: f64::from((left + right) * 0.5),
         y: f64::from(top + (bottom - top) * 0.25),
     };
-    tester
-        .source
-        .handle_event(pointer(PointerPhase::Down, arrow));
-    tester.frame();
+    tester.send_event(pointer(PointerPhase::Down, arrow));
     assert_eq!(tester.view().quantity, 2.5);
 
     tester.advance(Duration::from_millis(399));
@@ -97,19 +89,13 @@ fn stepper_repeats_on_the_frame_clock_and_stops_on_leave_and_at_the_limit() {
     tester.advance(Duration::from_millis(160));
     assert_eq!(tester.view().quantity, 4.);
 
-    tester
-        .source
-        .handle_event(pointer(PointerPhase::Leave, arrow));
-    tester.frame();
+    tester.send_event(pointer(PointerPhase::Leave, arrow));
     assert!(tester.source.animation_deadline().is_none());
     tester.advance(Duration::from_millis(500));
     assert_eq!(tester.view().quantity, 4.);
     tester.press_key("End");
     assert_eq!(tester.view().quantity, 5.);
-    tester
-        .source
-        .handle_event(pointer(PointerPhase::Down, arrow));
-    tester.frame();
+    tester.send_event(pointer(PointerPhase::Down, arrow));
     assert!(tester.source.animation_deadline().is_none());
     assert_eq!(tester.view().quantity, 5.);
 }

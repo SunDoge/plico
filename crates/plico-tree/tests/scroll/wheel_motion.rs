@@ -304,11 +304,7 @@ fn focusing_a_control_cancels_scroll_and_reveals_it_immediately() {
         .node_by_role(SemanticRole::Button, "Item 19", None)
         .unwrap()
         .id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target });
     let (_, offset, range) = ui.scroll_viewports(Vertical)[0];
     assert_eq!(offset, range);
     // The focus ring can still animate after the viewport has settled.

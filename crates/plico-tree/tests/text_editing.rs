@@ -56,16 +56,11 @@ fn semantic_selection_and_ime_commit_share_the_retained_document() {
     assert_eq!(tester.source.ime_state().unwrap().marked_range_utf16, None);
     assert!(!tester.source.handle_semantic_action(select));
 
-    assert!(
-        tester
-            .source
-            .handle_semantic_action(SemanticAction::ReplaceText {
-                target: id,
-                range: plico::TextReplacement::All,
-                text: "New message".into(),
-            })
-    );
-    tester.frame();
+    tester.perform_action(SemanticAction::ReplaceText {
+        target: id,
+        range: plico::TextReplacement::All,
+        text: "New message".into(),
+    });
     assert_eq!(tester.view().0, "New message");
 }
 
@@ -78,16 +73,11 @@ fn ime_can_delete_an_exact_range_away_from_the_selection() {
         .node_by_role(SemanticRole::TextInput, "Message", None)
         .unwrap()
         .id;
-    assert!(
-        tester
-            .source
-            .handle_semantic_action(SemanticAction::SetTextSelection {
-                target: id,
-                revision: snapshot.input_text[&id].revision,
-                selection: [0, 1],
-            })
-    );
-    tester.frame();
+    tester.perform_action(SemanticAction::SetTextSelection {
+        target: id,
+        revision: snapshot.input_text[&id].revision,
+        selection: [0, 1],
+    });
     tester.source.dispatch(
         &mut tester.text,
         UiEvent::Ime(ImeEvent::DeleteRange {

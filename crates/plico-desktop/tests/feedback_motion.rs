@@ -4,7 +4,7 @@ mod semantic;
 use std::time::Duration;
 
 use kurbo::Shape;
-use plico::{Direction, DisplayPreferences, Easing};
+use plico::{Direction, Easing};
 use plico_renderer::{PaintCommand, SemanticRole};
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -91,13 +91,7 @@ fn reduced_motion_snaps_interaction_feedback_and_stops_clock_requests() {
     let origin = knob(&test);
     click(&mut test);
     test.advance(Duration::from_millis(70));
-    test.source
-        .tree
-        .set_display_preferences(DisplayPreferences {
-            reduce_motion: true,
-            ..Default::default()
-        });
-    test.frame();
+    test.set_reduced_motion(true);
     assert_eq!(knob(&test), origin + 16.);
     assert!(!test.frame_pending());
     click(&mut test);

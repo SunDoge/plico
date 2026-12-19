@@ -1,6 +1,6 @@
 use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
-    UiEvent, WheelDeltaMode,
+    Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole, UiEvent,
+    WheelDeltaMode,
 };
 use plico_tree::{
     Size, TreeTester,
@@ -71,11 +71,7 @@ fn wheel_moves_without_relayout_and_keyboard_focus_reveals_clipped_items() {
         .node_by_role(SemanticRole::Button, "Item 19", None)
         .unwrap()
         .id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target });
     let semantics = ui.semantics();
     assert_eq!(semantics.focus, Some(target));
     let last = semantics

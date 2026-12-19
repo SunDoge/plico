@@ -130,10 +130,9 @@ fn a_late_definition_turns_an_unresolved_reference_into_a_link() {
         .filter(|node| node.role == SemanticRole::Link && node.label.as_deref() == Some("[1]"))
         .collect();
     assert_eq!(references.len(), 2);
-    assert!(ui.source.handle_semantic_action(SemanticAction::Click {
-        target: references[1].id
-    }));
-    ui.frame();
+    ui.perform_action(SemanticAction::Click {
+        target: references[1].id,
+    });
     assert!((0. ..200.).contains(&y(&ui, "Arrived.")));
     assert!(ui.source.take_effect().is_none());
 }

@@ -149,14 +149,10 @@ fn divider_tab_order_keyboard_and_accessibility_follow_the_split_bounds() {
     ui.press_key("Tab");
     ui.press_key("ArrowRight");
     assert_eq!(ui.view().value, 120.);
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::SetNumericValue {
-                target: handle.id,
-                value: 182.5,
-            })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::SetNumericValue {
+        target: handle.id,
+        value: 182.5,
+    });
     assert_eq!(ui.view().value, 182.5);
 
     ui.source.update(|view| view.width = 180.);
@@ -255,11 +251,7 @@ fn nested_split_clamps_to_its_parent_pane_and_recovers_the_saved_request() {
     };
     let first = inner(&ui);
     assert_eq!(first.max_numeric_value, Some(238.));
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target: first.id })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target: first.id });
     ui.press_key("End");
     assert_eq!(ui.view().inner, 238.);
     assert_eq!(ui.view().outer, 180.);

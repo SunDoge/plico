@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use kurbo::{Rect, Shape};
 use peniko::Brush;
-use plico::{Animation, DisplayPreferences, Easing};
+use plico::{Animation, Easing};
 use plico_renderer::{
     FrameSource, Modifiers, PaintCommand, Point, PointerButton, PointerPhase, SemanticAction,
 };
@@ -51,11 +51,7 @@ fn bounds(ui: &TreeTester<Demo>, label: &str) -> Rect {
 #[test]
 fn borders_padding_clips_and_keyboard_only_focus_are_real_backend_properties() {
     let mut ui = TreeTester::with_viewport(Demo::default(), Size::new(400., 300.));
-    ui.source.tree.set_display_preferences(DisplayPreferences {
-        reduce_motion: true,
-        ..Default::default()
-    });
-    ui.frame();
+    ui.set_reduced_motion(true);
     let action = bounds(&ui, "Action");
     assert_eq!(action.origin(), kurbo::Point::new(12., 8.));
     let border = resolve_color(ui.source.tree.theme(), Color::Border);
@@ -111,11 +107,7 @@ fn borders_padding_clips_and_keyboard_only_focus_are_real_backend_properties() {
     assert!(!focus_ring(&ui));
     send(&mut ui, PointerPhase::Up);
     let target = ui.find("Action").unwrap().id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target });
     assert!(focus_ring(&ui));
 
     ui.source.update(|view| view.locked = true);

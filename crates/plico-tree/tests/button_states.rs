@@ -108,13 +108,7 @@ fn reduced_motion_theme_change_disable_and_unmount_settle_the_button() {
         .dispatch(&mut ui.text, pointer(PointerPhase::Move));
     ui.frame();
     assert!(ui.source.has_anim());
-    ui.source
-        .tree
-        .set_display_preferences(plico::DisplayPreferences {
-            reduce_motion: true,
-            ..Default::default()
-        });
-    ui.frame();
+    ui.set_reduced_motion(true);
     assert_eq!(
         face(&ui),
         Some(resolve_color(ui.source.tree.theme(), Color::ControlHover))
@@ -175,11 +169,7 @@ fn focus_ring_fades_without_layout_and_cleans_up_on_blur() {
     };
 
     assert_eq!(ring(&ui), None);
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target });
     let declarations = ui.view().declarations;
     ui.advance(Duration::from_millis(32));
     assert!(matches!(ring(&ui), Some(1..=254)));
@@ -188,11 +178,7 @@ fn focus_ring_fades_without_layout_and_cleans_up_on_blur() {
     ui.advance(Duration::from_secs(1));
     assert_eq!(ring(&ui), Some(255));
 
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Blur { target })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Blur { target });
     ui.advance(Duration::from_millis(32));
     assert!(matches!(ring(&ui), Some(1..=254)));
     assert_eq!(ui.source.tree.last_layout_runs(), 0);

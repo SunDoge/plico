@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use kurbo::Shape;
 use peniko::Brush;
-use plico::DisplayPreferences;
 use plico_renderer::{FrameSource, PaintCommand, SemanticAction};
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -132,11 +131,7 @@ fn animated_modal_samples_one_channel_and_freezes_then_reuses_the_content() {
 #[test]
 fn reduced_motion_finishes_mount_and_exit_immediately() {
     let mut ui = tester();
-    ui.source.tree.set_display_preferences(DisplayPreferences {
-        reduce_motion: true,
-        ..Default::default()
-    });
-    ui.frame();
+    ui.set_reduced_motion(true);
     assert_eq!(visual(&ui).unwrap().0, 1.);
     assert!(!ui.frame_pending());
     ui.source.update(|view| view.open = false);

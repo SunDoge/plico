@@ -408,6 +408,34 @@ impl<V: TreeView> TreeTester<V> {
         self.frame();
     }
 
+    /// Deliver one raw host event and render its resulting frame.
+    pub fn send_event(&mut self, event: UiEvent) -> plico_renderer::EventResponse {
+        let response = self.source.handle_event(event);
+        self.frame();
+        response
+    }
+
+    /// Require an assistive action to be handled, then render one frame.
+    #[track_caller]
+    pub fn perform_action(&mut self, action: SemanticAction) {
+        assert!(
+            self.source.handle_semantic_action(action),
+            "unhandled semantic action"
+        );
+        self.frame();
+    }
+
+    /// Change only the motion preference and render one frame at the current time.
+    pub fn set_reduced_motion(&mut self, reduce_motion: bool) {
+        self.source
+            .tree
+            .set_display_preferences(plico::DisplayPreferences {
+                reduce_motion,
+                ..self.source.tree.inner.display_preferences
+            });
+        self.frame();
+    }
+
     pub fn press_key(&mut self, key: &str) {
         self.source
             .dispatch(&mut self.text, UiEvent::key_down(key, Modifiers::empty()));

@@ -43,14 +43,10 @@ fn glass_background_moves_without_layout_and_pause_returns_to_idle() {
         .node_by_role(SemanticRole::Slider, "Backdrop blur", None)
         .unwrap()
         .id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::SetNumericValue {
-                target: slider,
-                value: 8.
-            })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::SetNumericValue {
+        target: slider,
+        value: 8.,
+    });
     assert_eq!(blend_radius(&ui.scene), Some(8.));
 
     ui.click("Blur background");

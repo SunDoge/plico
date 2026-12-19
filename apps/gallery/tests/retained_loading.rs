@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use gallery::component_preview::{ComponentPreview, PreviewView};
-use plico_renderer::{FrameSource, SemanticRole, UiEvent, WindowMetrics};
+use plico_renderer::{SemanticRole, UiEvent, WindowMetrics};
 use plico_tree::{Theme, TreeTester, TreeView, Ui};
 
 struct Counted {
@@ -54,11 +54,9 @@ fn the_loading_catalogue_animates_only_paint_and_pauses_cleanly() {
 
     ui.click("Pause animations");
     assert!(ui.frame_pending());
-    ui.source
-        .handle_event(UiEvent::WindowMetrics(WindowMetrics {
-            reduced_motion: true,
-            ..WindowMetrics::default()
-        }));
-    ui.frame();
+    ui.send_event(UiEvent::WindowMetrics(WindowMetrics {
+        reduced_motion: true,
+        ..WindowMetrics::default()
+    }));
     assert!(!ui.frame_pending());
 }

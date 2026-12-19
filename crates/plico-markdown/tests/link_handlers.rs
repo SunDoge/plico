@@ -204,11 +204,7 @@ fn routed_preview_switches_pages_on_the_retained_host_path() {
         .node_by_role(SemanticRole::Link, "Guide", None)
         .unwrap()
         .id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Click { target })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Click { target });
     assert!(ui.has_text("Guide page"));
     assert!(ui.source.take_effect().is_none());
 }

@@ -358,11 +358,7 @@ fn disabled_and_focus_paint_updates_preserve_geometry() {
             .iter()
             .any(|cmd| matches!(cmd, PaintCommand::Stroke { style, .. } if style.width == 2.))
     };
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target: a })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target: a });
     ui.advance(Duration::from_millis(200));
     assert!(ring(&ui));
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
@@ -376,11 +372,7 @@ fn disabled_and_focus_paint_updates_preserve_geometry() {
         !ui.source
             .handle_semantic_action(SemanticAction::Click { target: a })
     );
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target: b })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target: b });
     ui.advance(Duration::from_millis(200));
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
     assert_eq!(geometry(&ui, "A"), (a, a_bounds));

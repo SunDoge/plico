@@ -150,12 +150,10 @@ fn reduced_motion_closes_a_fading_menu_immediately() {
     ui.advance(Duration::from_millis(50));
     ui.press_key("Escape");
     assert!(alpha(&ui).is_some());
-    ui.source
-        .handle_event(UiEvent::WindowMetrics(WindowMetrics {
-            reduced_motion: true,
-            ..WindowMetrics::default()
-        }));
-    ui.frame();
+    ui.send_event(UiEvent::WindowMetrics(WindowMetrics {
+        reduced_motion: true,
+        ..WindowMetrics::default()
+    }));
     assert!(alpha(&ui).is_none());
     assert!(ui.source.animation_deadline().is_none());
     ui.click("Actions");
@@ -240,12 +238,10 @@ fn switching_to_reduced_motion_keeps_open_menu_and_draws_only_settled_glass() {
     ui.click("Glass");
     ui.advance(Duration::from_millis(50));
     assert_eq!(glass_halves(&ui).len(), 2);
-    ui.source
-        .handle_event(UiEvent::WindowMetrics(WindowMetrics {
-            reduced_motion: true,
-            ..WindowMetrics::default()
-        }));
-    ui.frame();
+    ui.send_event(UiEvent::WindowMetrics(WindowMetrics {
+        reduced_motion: true,
+        ..WindowMetrics::default()
+    }));
     assert_eq!(glass_halves(&ui).len(), 0);
     assert!(ui.find("Copy").is_some());
     assert!(!ui.frame_pending());

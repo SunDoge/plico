@@ -69,11 +69,7 @@ fn selecting_offscreen_options_reveals_them_without_taking_focus() {
         .node_by_role(SemanticRole::Option, label, None)
         .unwrap()
         .id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target: last })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target: last });
     let snapshot = ui.semantics();
     let trigger = snapshot
         .node_by_role(SemanticRole::ComboBox, "Channel", None)
@@ -131,11 +127,7 @@ impl TreeView for ReleaseChannel {
 
 fn focus_channel(ui: &mut TreeTester<ReleaseChannel>) -> u64 {
     let target = node(ui, SemanticRole::ComboBox, "Release channel").id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::Focus { target });
     target
 }
 

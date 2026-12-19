@@ -267,12 +267,11 @@ fn virtual_cards_reuse_intrinsic_measurements_at_row_boundary() {
 
     let mut ui = TreeTester::with_viewport(Cards, Size::new(960., 740.));
     let before = ui.find("Card 2/0").unwrap();
-    ui.source.handle_event(UiEvent::scroll(
+    ui.send_event(UiEvent::scroll(
         Point { x: 350., y: 220. },
         [0., 898.],
         WheelDeltaMode::Pixel,
     ));
-    ui.frame();
     let moved = ui.find("Card 2/0").unwrap();
     assert_eq!(before.id, moved.id);
     assert_eq!(moved.bounds[1], before.bounds[1] - 898.);

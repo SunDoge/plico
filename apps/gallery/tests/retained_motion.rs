@@ -3,7 +3,7 @@ mod support;
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{FrameSource, Modifiers, SemanticAction, SemanticRole, UiEvent};
+use plico_renderer::{Modifiers, SemanticAction, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester};
 use support::{mount, node};
 
@@ -62,11 +62,7 @@ fn timeline_supports_pause_scrub_reverse_and_restart() {
         .node_by_role(SemanticRole::Slider, "Playback position", None)
         .unwrap()
         .id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::SetNumericValue { target, value: 0.5 })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::SetNumericValue { target, value: 0.5 });
     assert!(ui.has_text("435 / 870 ms"));
 
     ui.click_button("Reverse");

@@ -122,13 +122,10 @@ fn replacements_sample_in_paint_and_clear_after_settling() {
 #[test]
 fn reduced_motion_preserves_the_fade_at_full_icon_size() {
     let mut tester = TreeTester::new(Demo::default());
-    tester
-        .source
-        .handle_event(UiEvent::WindowMetrics(WindowMetrics {
-            reduced_motion: true,
-            ..WindowMetrics::default()
-        }));
-    tester.frame();
+    tester.send_event(UiEvent::WindowMetrics(WindowMetrics {
+        reduced_motion: true,
+        ..WindowMetrics::default()
+    }));
     change(&mut tester);
     tester.advance(Duration::from_millis(60));
     assert_eq!(icon_scales(&tester), [4., 4.]);

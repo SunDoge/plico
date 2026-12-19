@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use kurbo::{Rect, Shape};
 use peniko::Brush;
-use plico::{Animation, DisplayPreferences, Easing, VirtualClock};
+use plico::{Animation, Easing, VirtualClock};
 use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -130,11 +130,7 @@ fn reduced_motion_snaps_layout_and_paint() {
     ui.source.update(|view| view.expanded = true);
     ui.frame();
     assert!(ui.source.has_anim());
-    ui.source.tree.set_display_preferences(DisplayPreferences {
-        reduce_motion: true,
-        ..Default::default()
-    });
-    ui.frame();
+    ui.set_reduced_motion(true);
     assert_eq!(bounds(&ui, "Animated").width(), 300.);
     assert_eq!(face(&ui).components[3], 0.5);
     assert!(!ui.source.has_anim());
@@ -364,11 +360,7 @@ fn style_spring_carries_each_axis_into_a_third_pose() {
     let handoff = ui.trace_motion(&[ms(0), ms(8)], observe);
     assert_eq!(approach[1], handoff[0]);
     assert!(handoff[0].velocity_to(&handoff[1]).unwrap()[1] < 0.);
-    ui.source.tree.set_display_preferences(DisplayPreferences {
-        reduce_motion: true,
-        ..Default::default()
-    });
-    ui.frame();
+    ui.set_reduced_motion(true);
     assert_eq!(observe(&ui), [270., 190.]);
     assert!(!ui.frame_pending());
 }

@@ -33,11 +33,7 @@ fn showcase_replays_visible_popups_without_exposing_them_or_capturing_focus() {
             .unwrap()
             .id;
         ui.click_toggle(TOGGLE);
-        assert!(
-            ui.source
-                .handle_semantic_action(SemanticAction::Focus { target: slider })
-        );
-        ui.frame();
+        ui.perform_action(SemanticAction::Focus { target: slider });
         let focus = ui.source.focused();
         assert!(focus.is_some());
         ui.advance(Duration::from_millis(300));
@@ -100,11 +96,7 @@ fn showcase_autoplay_loops_and_restores_manual_values_and_reduced_motion() {
             .clone()
     };
     let target = brightness(&ui).id;
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::SetNumericValue { target, value: 65. })
-    );
-    ui.frame();
+    ui.perform_action(SemanticAction::SetNumericValue { target, value: 65. });
     ui.advance(Duration::from_secs(8));
     assert_eq!(brightness(&ui).numeric_value, Some(65.));
     start(&mut ui);
@@ -138,12 +130,10 @@ fn showcase_autoplay_loops_and_restores_manual_values_and_reduced_motion() {
     assert_eq!(brightness(&ui).numeric_value, Some(65.));
     assert!(ui.find("Play").is_some());
     start(&mut ui);
-    ui.source
-        .handle_event(UiEvent::WindowMetrics(WindowMetrics {
-            reduced_motion: true,
-            ..Default::default()
-        }));
-    ui.frame();
+    ui.send_event(UiEvent::WindowMetrics(WindowMetrics {
+        reduced_motion: true,
+        ..Default::default()
+    }));
     ui.advance(Duration::from_secs(4));
     let semantics = ui.semantics();
     let toggle = semantics.node_by_role(CheckBox, TOGGLE, None).unwrap();

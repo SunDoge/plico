@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
+    Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
     SemanticToggleState, UiEvent,
 };
 use plico_tree::{Size, TreeTester};
@@ -89,13 +89,7 @@ fn presentation_fills_the_window_and_can_reflow_the_wall() {
     test.resize(500, 800);
     let plan = test.text_bounds("Studio plan").unwrap();
     assert!(plan.y0 > storage.y0);
-    test.source
-        .tree
-        .set_display_preferences(plico::DisplayPreferences {
-            reduce_motion: true,
-            ..Default::default()
-        });
-    test.frame();
+    test.set_reduced_motion(true);
     assert!(!test.frame_pending());
     assert!(test.has_text("74.2"));
 }
@@ -107,11 +101,7 @@ fn price_roll_moves_by_fractional_pixels_at_120_hz() {
     });
     test.click_toggle("Play animations");
     let yearly = test.find("Yearly").unwrap().id;
-    assert!(
-        test.source
-            .handle_semantic_action(SemanticAction::Click { target: yearly })
-    );
-    test.frame();
+    test.perform_action(SemanticAction::Click { target: yearly });
 
     let mut samples = Vec::new();
     for _ in 0..30 {
