@@ -1,23 +1,6 @@
 use crate::{FontAsset, NativeParagraph, ParagraphEngine, ParagraphError, ParagraphRequest};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-/// Backend storage shared between paragraph measurement and rasterization.
-pub(crate) trait NativeTextCache {
-    /// Diagnostic backend name.
-    const ENGINE_NAME: &'static str;
-
-    /// Resolve a paragraph at the requested physical density.
-    fn layout_for_engine(
-        &mut self,
-        request: Arc<ParagraphRequest>,
-        scale: f64,
-    ) -> Result<Rc<dyn NativeParagraph>, ParagraphError>;
-    /// Register a shared font.
-    fn register_font(&mut self, asset: &FontAsset) -> Result<(), ParagraphError>;
-    /// Drop cached layouts.
-    fn clear(&mut self);
-}
-
 #[cfg(target_os = "linux")]
 use crate::linux_paragraph::Cache;
 #[cfg(target_os = "macos")]
@@ -54,9 +37,13 @@ impl TextSystem {
         &mut self,
         request: impl Into<Arc<ParagraphRequest>>,
     ) -> Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.cache
-            .borrow_mut()
-            .layout_for_engine(request.into(), self.scale)
+        let mut cache = self.cache.borrow_mut();
+        // CoreText shapes in logical units and applies device scale at rasterization.
+        #[cfg(target_os = "macos")]
+        let paragraph = cache.layout(request.into())?;
+        #[cfg(not(target_os = "macos"))]
+        let paragraph = cache.layout(request.into(), self.scale)?;
+        Ok(paragraph)
     }
 
     /// Update device density. Returns whether the scale changed.
@@ -70,7 +57,17 @@ impl TextSystem {
 
     /// Register a font with every handle sharing this cache.
     pub fn register_font(&mut self, asset: &FontAsset) -> Result<(), ParagraphError> {
-        self.cache.borrow_mut().register_font(asset)
+        let mut cache = self.cache.borrow_mut();
+        if cache.font_assets.iter().any(|font| {
+            font.family() == asset.family()
+                && (font.blob().id() == asset.blob().id() || font.bytes() == asset.bytes())
+        }) {
+            return Ok(());
+        }
+        cache.install_font(asset)?;
+        cache.font_assets.push(asset.clone());
+        cache.clear();
+        Ok(())
     }
 
     /// Discard derived layouts and pixels, keeping fonts and live paragraphs.

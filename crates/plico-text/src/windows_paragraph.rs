@@ -1,7 +1,7 @@
 //! DirectWrite geometry shared by retained measurement and subsequent painting.
 use crate::TextAlign;
 use crate::TextSystem;
-use crate::engine::{NativeTextCache, rejected, valid_device_scale};
+use crate::engine::{rejected, valid_device_scale};
 use crate::windows_text::{
     Alignment, Context, Paragraph as Layout, Rasterized, Request, StyleSpan,
 };
@@ -41,7 +41,7 @@ pub struct WindowsTextCacheStats {
     pub colorizations: u64,
 }
 
-struct Paragraph {
+pub(crate) struct Paragraph {
     request: Arc<ParagraphRequest>,
     layout: Layout,
     scale: f64,
@@ -91,18 +91,20 @@ pub(crate) struct Cache {
     pub(crate) last_layout_hit: bool,
     context: Context,
     entries: ByteLru<(u64, u64), Rc<Paragraph>>,
-    fonts: Vec<FontAsset>,
+    pub(crate) font_assets: Vec<FontAsset>,
     rasters: ByteLru<(u64, u64, u64, bool), Raster>,
     rasterizations: u64,
     colorizations: u64,
 }
 impl Cache {
+    pub(crate) const ENGINE_NAME: &'static str = "directwrite";
+
     pub(crate) fn new() -> std::result::Result<Self, ParagraphError> {
         Ok(Self {
             last_layout_hit: false,
             context: Context::new().map_err(|e| rejected(e.to_string()))?,
             entries: ByteLru::new(512),
-            fonts: Vec::new(),
+            font_assets: Vec::new(),
             rasters: ByteLru::new(512),
             rasterizations: 0,
             colorizations: 0,
@@ -192,7 +194,7 @@ impl Cache {
         Ok(images)
     }
 
-    fn layout(
+    pub(crate) fn layout(
         &mut self,
         request: Arc<ParagraphRequest>,
         scale: f64,
@@ -324,35 +326,14 @@ impl Cache {
         self.entries.put(key, p.clone(), bytes, BYTE_LIMIT);
         Ok(p)
     }
-}
-impl NativeTextCache for Cache {
-    const ENGINE_NAME: &'static str = "directwrite";
 
-    fn layout_for_engine(
-        &mut self,
-        request: Arc<ParagraphRequest>,
-        scale: f64,
-    ) -> std::result::Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.layout(request, scale)
-            .map(|paragraph| paragraph as Rc<dyn NativeParagraph>)
-    }
-
-    fn register_font(&mut self, asset: &FontAsset) -> Result<(), ParagraphError> {
-        if self.fonts.iter().any(|font| {
-            font.family() == asset.family()
-                && (font.blob().id() == asset.blob().id() || font.bytes() == asset.bytes())
-        }) {
-            return Ok(());
-        }
+    pub(crate) fn install_font(&mut self, asset: &FontAsset) -> Result<(), ParagraphError> {
         self.context
             .register_font(asset.bytes(), asset.family())
-            .map_err(|e| rejected(e.to_string()))?;
-        self.fonts.push(asset.clone());
-        self.clear();
-        Ok(())
+            .map_err(|e| rejected(e.to_string()))
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.rasters.clear();
         self.entries.clear();
     }
@@ -365,8 +346,8 @@ impl TextSystem {
         let (layouts, layout_bytes) = cache.entries.stats();
         let (rasters, raster_bytes) = cache.rasters.stats();
         WindowsTextCacheStats {
-            font_files: cache.fonts.len(),
-            font_copy_bytes: cache.fonts.iter().map(|f| f.bytes().len()).sum(),
+            font_files: cache.font_assets.len(),
+            font_copy_bytes: cache.font_assets.iter().map(|f| f.bytes().len()).sum(),
             layouts,
             layout_bytes,
             rasters,
@@ -414,13 +395,13 @@ mod tests {
         .with_family("Plico Windows Asset");
         engine.register_font(&asset).unwrap();
         engine.register_font(&asset.clone()).unwrap();
-        assert_eq!(cache.borrow().fonts.len(), 1);
+        assert_eq!(cache.borrow().font_assets.len(), 1);
         let mut declaration = (*request()).clone();
         declaration.family = "Plico Windows Asset".into();
         let first = engine.layout(Arc::new(declaration.clone())).unwrap();
         assert!(first.metrics().width > 0.);
         engine.clear();
-        assert_eq!(cache.borrow().fonts.len(), 1);
+        assert_eq!(cache.borrow().font_assets.len(), 1);
         assert!(first.caret_rect(2).is_some());
         assert!(
             !cache
@@ -432,25 +413,8 @@ mod tests {
     }
     fn request() -> Arc<ParagraphRequest> {
         Arc::new(ParagraphRequest {
-            font_revision: 0,
-            raster_scale_hint: None,
-            raster_unhinted: false,
-            text: "Hello ffi".into(),
-            font_size: 16.,
-            font_weight: 400.,
-            italic: false,
-            tabular_nums: false,
-            letter_spacing: 0.,
-            line_height: None,
-            align: TextAlign::Start,
             color: [20, 30, 40, 255],
-            runs: Arc::from([]),
-            family: "system-ui".into(),
-            width: None,
-            wrap: true,
-            break_all: false,
-            max_lines: 0,
-            ellipsis: false,
+            ..ParagraphRequest::new("Hello ffi", 16.)
         })
     }
     #[test]

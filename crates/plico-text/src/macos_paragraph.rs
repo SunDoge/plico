@@ -1,7 +1,7 @@
 //! Experimental retained CoreText geometry and bounded per-line RGBA cache.
 use crate::TextAlign;
 use crate::TextSystem;
-use crate::engine::{NativeTextCache, rejected};
+use crate::engine::rejected;
 use crate::macos_text::{
     Alignment, FontCollection, FontStyle, FontWeight, Line, Paragraph as Layout, Request, StyleSpan,
 };
@@ -22,7 +22,7 @@ pub struct PreparedParagraph {
     pub clip_height: Option<f64>,
 }
 
-struct Paragraph {
+pub(crate) struct Paragraph {
     request: Arc<ParagraphRequest>,
     layout: Layout,
     ink: [f64; 4],
@@ -172,11 +172,13 @@ pub(crate) struct Cache {
     families: lru::LruCache<Arc<str>, Arc<str>>,
     #[cfg(test)]
     family_probes: u64,
-    font_assets: Vec<FontAsset>,
+    pub(crate) font_assets: Vec<FontAsset>,
     intrinsic: ByteLru<u64, Intrinsic>,
     intrinsic_measurements: u64,
 }
 impl Cache {
+    pub(crate) const ENGINE_NAME: &'static str = "coretext";
+
     pub(crate) fn new() -> Self {
         Self {
             last_layout_hit: false,
@@ -231,7 +233,7 @@ impl Cache {
         Err(rejected("no requested CoreText family is installed"))
     }
     #[tracing::instrument(name = "plico_text.coretext_layout", skip_all, fields(text_bytes = request.text.len()))]
-    fn layout(
+    pub(crate) fn layout(
         &mut self,
         request: Arc<ParagraphRequest>,
     ) -> std::result::Result<Rc<Paragraph>, ParagraphError> {
@@ -590,35 +592,14 @@ impl Cache {
         }
         Ok(Rc::new(images))
     }
-}
-impl NativeTextCache for Cache {
-    const ENGINE_NAME: &'static str = "coretext";
 
-    fn layout_for_engine(
-        &mut self,
-        request: Arc<ParagraphRequest>,
-        _scale: f64,
-    ) -> std::result::Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.layout(request)
-            .map(|paragraph| paragraph as Rc<dyn NativeParagraph>)
-    }
-
-    fn register_font(&mut self, asset: &FontAsset) -> Result<(), ParagraphError> {
-        if self.font_assets.iter().any(|font| {
-            font.family() == asset.family()
-                && (font.blob().id() == asset.blob().id() || font.bytes() == asset.bytes())
-        }) {
-            return Ok(());
-        }
+    pub(crate) fn install_font(&mut self, asset: &FontAsset) -> Result<(), ParagraphError> {
         self.fonts
             .register(asset.bytes(), asset.family())
-            .map_err(|e| rejected(e.to_string()))?;
-        self.font_assets.push(asset.clone());
-        self.clear();
-        Ok(())
+            .map_err(|e| rejected(e.to_string()))
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.families.clear();
         self.layouts.clear();
         self.rasters.clear();
@@ -680,25 +661,9 @@ mod tests {
     use std::cell::RefCell;
     fn request() -> Arc<ParagraphRequest> {
         Arc::new(ParagraphRequest {
-            font_revision: 0,
-            raster_scale_hint: None,
-            raster_unhinted: false,
-            text: "Hello ffi 中文🙂".into(),
-            font_size: 16.,
             font_weight: 500.,
-            italic: false,
-            tabular_nums: false,
-            letter_spacing: 0.,
-            line_height: None,
-            align: TextAlign::Start,
             color: [20, 30, 40, 255],
-            runs: Arc::from([]),
-            family: "system-ui".into(),
-            width: None,
-            wrap: true,
-            break_all: false,
-            max_lines: 0,
-            ellipsis: false,
+            ..ParagraphRequest::new("Hello ffi 中文🙂", 16.)
         })
     }
     #[test]

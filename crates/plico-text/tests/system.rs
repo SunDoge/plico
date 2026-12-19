@@ -86,6 +86,9 @@ fn failed_registration_does_not_poison_layout_or_the_font_collection() {
     request.family = "Plico private test".into();
     let first = system.layout(request.clone()).unwrap();
     system.register_font(&asset.clone()).unwrap();
+    assert!(Rc::ptr_eq(&first, &system.layout(request.clone()).unwrap()));
+    let same_bytes = FontAsset::new(asset.bytes().to_vec()).with_family("Plico private test");
+    system.clone().register_font(&same_bytes).unwrap();
     assert!(Rc::ptr_eq(&first, &system.layout(request).unwrap()));
 }
 

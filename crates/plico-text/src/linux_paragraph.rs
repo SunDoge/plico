@@ -2,7 +2,7 @@
 use crate::TextSystem;
 use plico_cache::ByteLru;
 
-use crate::engine::{NativeTextCache, rejected};
+use crate::engine::rejected;
 use crate::text::{
     TextRequest,
     atlas::{GlyphLayout, LayoutContext},
@@ -38,7 +38,7 @@ pub(crate) struct Cache {
     prefetched: lru::LruCache<FontsetKey, ()>,
     can_prefetch: bool,
     generation: u64,
-    fonts: Vec<FontAsset>,
+    pub(crate) font_assets: Vec<FontAsset>,
     stats: ParagraphCacheStats,
     byte_limit: usize,
 }
@@ -50,7 +50,7 @@ struct FontsetKey {
     italic: bool,
     pixels: u64,
 }
-struct Paragraph {
+pub(crate) struct Paragraph {
     request: Arc<ParagraphRequest>,
     layout: Rc<GlyphLayout>,
     geometry: OnceCell<ParagraphGeometry>,
@@ -104,6 +104,8 @@ impl NativeParagraph for Paragraph {
 }
 
 impl Cache {
+    pub(crate) const ENGINE_NAME: &'static str = "pango";
+
     pub(crate) fn new() -> std::result::Result<Self, ParagraphError> {
         Ok(Self {
             last_layout_hit: false,
@@ -112,7 +114,7 @@ impl Cache {
             prefetched: lru::LruCache::new(NonZeroUsize::new(16).unwrap()),
             can_prefetch: true,
             generation: 0,
-            fonts: Vec::new(),
+            font_assets: Vec::new(),
             stats: ParagraphCacheStats::default(),
             byte_limit: PARAGRAPH_BYTES,
         })
@@ -151,7 +153,7 @@ impl Cache {
         self.context.prefetch_latin_font(&native, previous);
         self.can_prefetch = false;
     }
-    fn layout(
+    pub(crate) fn layout(
         &mut self,
         request: Arc<ParagraphRequest>,
         scale: f64,
@@ -260,35 +262,14 @@ impl Cache {
             .put(key, p.clone(), payload_bytes, self.byte_limit);
         Ok(p)
     }
-}
-impl NativeTextCache for Cache {
-    const ENGINE_NAME: &'static str = "pango";
 
-    fn layout_for_engine(
-        &mut self,
-        request: Arc<ParagraphRequest>,
-        scale: f64,
-    ) -> std::result::Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.layout(request, scale)
-            .map(|paragraph| paragraph as Rc<dyn NativeParagraph>)
-    }
-
-    fn register_font(&mut self, asset: &FontAsset) -> Result<(), ParagraphError> {
-        if self.fonts.iter().any(|font| {
-            font.family() == asset.family()
-                && (font.blob().id() == asset.blob().id() || font.bytes() == asset.bytes())
-        }) {
-            return Ok(());
-        }
+    pub(crate) fn install_font(&mut self, asset: &FontAsset) -> Result<(), ParagraphError> {
         self.context
             .register_font(asset.bytes(), asset.family())
-            .map_err(|e| rejected(e.to_string()))?;
-        self.fonts.push(asset.clone());
-        self.clear();
-        Ok(())
+            .map_err(|e| rejected(e.to_string()))
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.entries.clear();
         self.prefetched.clear();
         self.generation = self.generation.wrapping_add(1);
@@ -303,8 +284,8 @@ impl TextSystem {
         ParagraphCacheStats {
             layouts,
             rust_payload_bytes,
-            fonts: cache.fonts.len(),
-            font_bytes: cache.fonts.iter().map(|f| f.bytes().len()).sum(),
+            fonts: cache.font_assets.len(),
+            font_bytes: cache.font_assets.iter().map(|f| f.bytes().len()).sum(),
             ..cache.stats
         }
     }
