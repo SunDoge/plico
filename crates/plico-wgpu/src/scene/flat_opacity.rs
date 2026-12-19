@@ -74,6 +74,7 @@ pub(super) fn flat_opacity(
 #[cfg(test)]
 mod tests {
     use crate::Renderer;
+    use crate::render_fixture::render_against;
     use kurbo::Rect;
     use peniko::Color;
     use plico_renderer::Scene;
@@ -104,7 +105,7 @@ mod tests {
             scene.pop_layer();
             let bg = [0.125, 0.5, 0.75, 1.];
             let actual = renderer.render_scene(&scene, size, bg, true).unwrap();
-            let expected = isolated.render_scene(&scene, size, bg, false).unwrap();
+            let expected = render_against(&mut isolated, &scene, size, bg);
             assert_eq!(actual, expected, "opacity {alpha}");
             assert_eq!(renderer.batch_stats().layer_color_passes, expected_passes);
         }
@@ -125,7 +126,7 @@ mod tests {
         scene.fill_shape(Color::WHITE, &outer);
         scene.fill_shape(Color::BLACK, &inner);
         scene.pop_layer();
-        let actual = renderer.render_scene(&scene, size, bg, false).unwrap();
+        let actual = render_against(&mut renderer, &scene, size, bg);
         assert_eq!(renderer.batch_stats().layer_color_passes, 1);
         // The padded texture remains tight on both axes.
         let prepared = renderer.prepare_scene(&scene, size).unwrap();
@@ -134,7 +135,7 @@ mod tests {
 
         let mut reference = pollster::block_on(Renderer::new()).unwrap();
         reference.force_full_opacity_pass = true;
-        let expected = reference.render_scene(&scene, size, bg, false).unwrap();
+        let expected = render_against(&mut reference, &scene, size, bg);
         let max_diff = actual
             .iter()
             .zip(&expected)

@@ -3,6 +3,7 @@
 //! ClassFill and ClassShadow). Specialized paths must be pixel-identical to the
 //! general shader, and class runs must never reorder painter sequence.
 use crate::image_fixture::rgba8_image;
+use crate::render_fixture::render_draws;
 
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad, mask::CoverageMask};
@@ -93,9 +94,7 @@ fn image_fixture() -> ImageQuad {
 fn warm_image_pipeline(renderer: &mut Renderer, image: &ImageQuad, size: [u32; 2]) -> Vec<u8> {
     renderer.force_general_pipelines(false);
     for _ in 0..2_000 {
-        let pixels = renderer
-            .render_items(&[Draw::Image(image)], size, [0.03; 4], 0.)
-            .unwrap();
+        let pixels = render_draws(renderer, &[Draw::Image(image)], size, [0.03; 4]);
         if renderer.batch_stats().image_draw_calls == 1 {
             return pixels;
         }
@@ -112,9 +111,7 @@ fn specialized_image_pipeline_is_pixel_identical_to_general_sampling() {
     let items = [Draw::Image(&image)];
     let specialized = warm_image_pipeline(&mut renderer, &image, [192, 144]);
     renderer.force_general_pipelines(true);
-    let general = renderer
-        .render_items(&items, [192, 144], [0.03; 4], 0.)
-        .unwrap();
+    let general = render_draws(&mut renderer, &items, [192, 144], [0.03; 4]);
     assert_eq!(renderer.batch_stats().image_draw_calls, 0);
     assert_eq!(specialized, general);
 }
@@ -137,9 +134,7 @@ fn native_pad_sampling_keeps_far_uvs_on_the_edge_texels() {
         let items = [Draw::Image(&image)];
         let specialized = warm_image_pipeline(&mut renderer, &image, [128, 96]);
         renderer.force_general_pipelines(true);
-        let general = renderer
-            .render_items(&items, [128, 96], [0.03; 4], 0.)
-            .unwrap();
+        let general = render_draws(&mut renderer, &items, [128, 96], [0.03; 4]);
         assert_eq!(specialized, general);
         for (x, expected) in [(4, [255, 0, 0, 255]), (123, [0, 0, 255, 255])] {
             let offset = (48 * 128 + x) * 4;
@@ -167,9 +162,7 @@ fn specialized_glyph_pipelines_are_pixel_identical_to_general_sampling() {
     let items = [Draw::Text(run)];
     let mut specialized = Vec::new();
     for _ in 0..2_000 {
-        specialized = renderer
-            .render_items(&items, [640, 240], [1.; 4], 0.)
-            .unwrap();
+        specialized = render_draws(&mut renderer, &items, [640, 240], [1.; 4]);
         let stats = renderer.batch_stats();
         if stats.glyph_draw_calls > 0 && stats.color_glyph_draw_calls > 0 {
             break;
@@ -180,9 +173,7 @@ fn specialized_glyph_pipelines_are_pixel_identical_to_general_sampling() {
     assert!(stats.glyph_draw_calls > 0, "{stats:?}");
     assert!(stats.color_glyph_draw_calls > 0, "{stats:?}");
     renderer.force_general_pipelines(true);
-    let general = renderer
-        .render_items(&items, [640, 240], [1.; 4], 0.)
-        .unwrap();
+    let general = render_draws(&mut renderer, &items, [640, 240], [1.; 4]);
     assert_eq!(renderer.batch_stats().glyph_draw_calls, 0);
     assert_eq!(renderer.batch_stats().color_glyph_draw_calls, 0);
     assert_eq!(specialized, general);
@@ -293,24 +284,20 @@ fn plain_classification_covers_solid_fills_and_masks() {
         },
         rect: [0., 0., 16., 16.],
     };
-    let masked = renderer
-        .render_items(
-            &[Draw::SetMask(&mask), Draw::Quad(&solid), Draw::ResetMask],
-            size,
-            [0.; 4],
-            0.,
-        )
-        .unwrap();
+    let masked = render_draws(
+        &mut renderer,
+        &[Draw::SetMask(&mask), Draw::Quad(&solid), Draw::ResetMask],
+        size,
+        [0.; 4],
+    );
     assert_eq!(renderer.batch_stats().plain_draw_calls, 1);
     renderer.force_general_pipelines(true);
-    let masked_general = renderer
-        .render_items(
-            &[Draw::SetMask(&mask), Draw::Quad(&solid), Draw::ResetMask],
-            size,
-            [0.; 4],
-            0.,
-        )
-        .unwrap();
+    let masked_general = render_draws(
+        &mut renderer,
+        &[Draw::SetMask(&mask), Draw::Quad(&solid), Draw::ResetMask],
+        size,
+        [0.; 4],
+    );
     assert_eq!(masked, masked_general);
     assert_eq!(renderer.batch_stats().plain_draw_calls, 0);
     renderer.force_general_pipelines(false);

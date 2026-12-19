@@ -153,6 +153,7 @@ impl PreparedScene {
 mod tests {
     use super::*;
     use crate::Renderer;
+    use crate::render_fixture::render_on_white;
     use kurbo::Affine;
     use peniko::Color;
     use plico_renderer::Scene;
@@ -251,8 +252,8 @@ mod tests {
             renderer.invalidate_scene_damage();
             for frame in &frames {
                 retained.damage_visited.set(indexed);
-                let actual = renderer.render_scene(frame, size, [1.; 4], true).unwrap();
-                let expected = oracle.render_scene(frame, size, [1.; 4], false).unwrap();
+                let actual = render_on_white(&mut renderer, frame, size, true);
+                let expected = render_on_white(&mut oracle, frame, size, false);
                 assert_eq!(actual, expected, "indexed={indexed}");
             }
         }

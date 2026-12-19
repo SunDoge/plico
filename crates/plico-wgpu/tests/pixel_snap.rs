@@ -1,4 +1,4 @@
-use crate::render_fixture::render_full;
+use crate::render_fixture::{render_against, render_full};
 use kurbo::Affine;
 use peniko::Color as PaintColor;
 use plico_renderer::{FrameSource, Scene};
@@ -31,7 +31,7 @@ fn opaque_viewport_fill_folds_into_full_and_partial_clears() {
             &kurbo::Rect::new(x, 20., x + 12., 32.),
         );
         let frame = renderer.render_scene(&scene, size, clear, partial).unwrap();
-        let expected = reference.render_scene(&scene, size, clear, false).unwrap();
+        let expected = render_against(&mut reference, &scene, size, clear);
         assert_ne!(frame, previous);
         assert_eq!(frame, expected);
         let stats = renderer.batch_stats();

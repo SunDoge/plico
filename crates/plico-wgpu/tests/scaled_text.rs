@@ -1,3 +1,4 @@
+use crate::render_fixture::render_full;
 use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
 use plico_tree::prelude::*;
 use plico_wgpu::Renderer;
@@ -23,8 +24,8 @@ fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
     // Exercise the portable fallback as well as native shaping with the same transforms.
     for native in [false, true] {
         let mut tcx = TextContext::new();
-        if native {
-            renderer.configure_text(&mut tcx, 1.5).unwrap();
+        if native && !crate::render_fixture::configure_native_text(&mut renderer, &mut tcx, 1.5) {
+            continue;
         }
         let mut source = TreeSource::new(Label(1.));
         let mut render = |scale, source: &mut TreeSource<Label>| {
@@ -40,9 +41,7 @@ fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
                 _ => None,
             });
             assert_eq!(before, Some(scale == 1.));
-            let actual = renderer
-                .render_scene(&text, [210, 150], [0.; 4], false)
-                .unwrap();
+            let actual = render_full(&mut renderer, &text, [210, 150]);
             for command in text.commands.iter_mut() {
                 match command {
                     PaintCommand::GlyphRun { hint, .. } => *hint = true,
@@ -52,9 +51,7 @@ fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
                     _ => {}
                 }
             }
-            let fitted = renderer
-                .render_scene(&text, [210, 150], [0.; 4], false)
-                .unwrap();
+            let fitted = render_full(&mut renderer, &text, [210, 150]);
             (actual, fitted)
         };
         let (rest, fitted_rest) = render(1., &mut source);
@@ -172,9 +169,7 @@ fn native_digits_and_multiline_strikes_survive_style_changes() {
                 .tabular_nums,
             digits
         );
-        let pixels = renderer
-            .render_scene(&scene, [240, 128], [0.; 4], false)
-            .unwrap();
+        let pixels = render_full(&mut renderer, &scene, [240, 128]);
         (first.fingerprint(), pixels)
     };
     let plain = frame(false, false);
@@ -353,8 +348,6 @@ fn rejected_native_layout_falls_back_per_paragraph_and_renders() {
         }
     }
     assert_eq!(labels, ["Native"]);
-    let pixels = renderer
-        .render_scene(&scene, [320, 120], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [320, 120]);
     assert!(pixels.as_chunks::<4>().0.iter().any(|px| px[3] != 0));
 }

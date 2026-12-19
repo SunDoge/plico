@@ -219,6 +219,7 @@ pub(super) fn outside_core(whole: [u32; 4], core: [u32; 4]) -> ScissorStrips {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render_fixture::render_draws;
 
     #[test]
     fn opaque_panel_keeps_fractional_ends_and_rejects_ambiguous_coverage() {
@@ -266,8 +267,8 @@ mod tests {
             panel.clip = Some([12., 6., 490., 460.]);
             let ink = Quad::new([96., 36., 260., 24.], [0.8, 0.1, 0.2, 0.6]);
             let draws = [crate::Draw::Quad(&panel), crate::Draw::Quad(&ink)];
-            let expected = renderer.render_items(&draws, size, bg, 0.).unwrap();
-            renderer.render_items(&[], size, bg, 0.).unwrap();
+            let expected = render_draws(&mut renderer, &draws, size, bg);
+            render_draws(&mut renderer, &[], size, bg);
             let encoder = renderer
                 .encode_frame_regions(
                     DrawSource::Borrowed(&draws),

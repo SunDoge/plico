@@ -24,6 +24,7 @@ impl Renderer {
 }
 #[cfg(test)]
 mod gpu_tests {
+    use crate::render_fixture::render_on_white;
     use plico_renderer::TextContext;
     use plico_text::TextAlign;
 
@@ -72,9 +73,7 @@ mod gpu_tests {
                 transform: kurbo::Affine::translate((12.25, 12. - f64::from(offset))),
             });
             scene.commands.push(PaintCommand::PopLayer);
-            let pixels = renderer
-                .render_scene(&scene, [128, 64], [1.; 4], false)
-                .unwrap();
+            let pixels = render_on_white(&mut renderer, &scene, [128, 64], false);
             assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] < 200));
             let current = (
                 renderer.macos_text_cache_stats().rasterizations,
@@ -127,9 +126,7 @@ mod gpu_tests {
                 request: make("SSSS\nhidden", 1),
                 transform,
             });
-        let pixels = renderer
-            .render_scene(&limited, [360, 100], [1.; 4], false)
-            .unwrap();
+        let pixels = render_on_white(&mut renderer, &limited, [360, 100], false);
         let mut reference = plico_renderer::Scene::new();
         reference
             .commands
@@ -191,9 +188,7 @@ mod gpu_tests {
                 request,
                 transform: kurbo::Affine::new([1.25, 0., 0., 1.25, 20.25, 15.]),
             });
-        let first = renderer
-            .render_scene(&scene, [360, 150], [1.; 4], false)
-            .unwrap();
+        let first = render_on_white(&mut renderer, &scene, [360, 150], false);
         assert!(
             first
                 .as_chunks::<4>()

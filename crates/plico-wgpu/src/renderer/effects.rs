@@ -155,6 +155,7 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render_fixture::{render_against, render_full};
     use kurbo::Affine;
     use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 
@@ -177,9 +178,7 @@ mod tests {
         paint.draw_shader_effect(ShaderEffectId::new(), source, 0., values.into());
         let scene = paint.finish();
         let draw = |renderer: &mut Renderer| {
-            renderer
-                .render_scene(&scene, [48, 32], [0.25, 0., 0.5, 1.], false)
-                .unwrap()
+            render_against(renderer, &scene, [48, 32], [0.25, 0., 0.5, 1.])
         };
         let pixels = draw(&mut renderer);
         assert_eq!(renderer.effect_cache_stats().2, 1);
@@ -310,9 +309,7 @@ mod tests {
                     )),
                 );
             }
-            let pixels = renderer
-                .render_scene(&scene, size, [0.25, 0., 0.5, 1.], false)
-                .unwrap();
+            let pixels = render_against(&mut renderer, &scene, size, [0.25, 0., 0.5, 1.]);
             for index in 0..32 {
                 let offset = ((index / 8 * 32 + 16) * size[0] as usize + index % 8 * 32 + 16) * 4;
                 assert_eq!(&pixels[offset..offset + 4], &[64, green(index), 128, 255]);
@@ -459,9 +456,7 @@ mod tests {
             ];
             let mut reference = pollster::block_on(Renderer::new()).unwrap();
             let expected = [0, 1].map(|phase| {
-                reference
-                    .render_scene(&scenes[phase], size, backgrounds[phase], false)
-                    .unwrap()
+                render_against(&mut reference, &scenes[phase], size, backgrounds[phase])
             });
             assert_ne!(
                 expected[0], expected[1],
@@ -558,7 +553,7 @@ mod tests {
                 #[cfg(not(feature = "surface"))]
                 drop(commands);
             }
-            let pixels = renderer.render_scene(scene, size, [0.; 4], false).unwrap();
+            let pixels = render_full(&mut renderer, scene, size);
             for pane in 0..33 {
                 let offset = pane * 16;
                 assert_eq!(

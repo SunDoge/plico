@@ -1,5 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
+use crate::render_fixture::{render_against, render_draws};
 use kurbo::{Affine, Point, Rect, Shape};
 use plico_renderer::{Scene, TextContext, text::layout_text_styled};
 use plico_wgpu::Renderer;
@@ -84,9 +85,7 @@ fn positioned_glyphs_batch_with_the_same_pixels_as_separate_rasters() {
             .iter()
             .flat_map(|cell| cell.draw_iter())
             .collect();
-        let expected = reference
-            .render_items(&draws, size, background, 0.)
-            .unwrap();
+        let expected = render_draws(&mut reference, &draws, size, background);
         let sources: std::collections::HashSet<_> = draws
             .iter()
             .filter_map(|draw| match draw {
@@ -104,14 +103,10 @@ fn positioned_glyphs_batch_with_the_same_pixels_as_separate_rasters() {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(1));
-                actual = batched
-                    .render_scene(&scene, size, background, false)
-                    .unwrap();
+                actual = render_against(&mut batched, &scene, size, background);
             }
         }
-        let joined = general
-            .render_scene(&scene, size, background, false)
-            .unwrap();
+        let joined = render_against(&mut general, &scene, size, background);
         assert!(joined == actual, "general pipeline, frame {frame}");
         assert_eq!(actual.len(), expected.len());
         let stats = batched.batch_stats();
@@ -201,9 +196,7 @@ fn native_bitmaps_survive_the_gpu_image_path_without_dark_alpha_fringes() {
         scene.draw_image(raster.brush().into(), Affine::translate((3., 5.)));
         // The opaque clear means premultiplied and straight-alpha output are identical.
         let size = [bitmap.pixels[0] + 6, bitmap.pixels[1] + 10];
-        let output = renderer
-            .render_scene(&scene, size, Color::WHITE.components, false)
-            .unwrap();
+        let output = render_against(&mut renderer, &scene, size, Color::WHITE.components);
         for y in 0..bitmap.pixels[1] {
             for x in 0..bitmap.pixels[0] {
                 let i = (y as usize * bitmap.pixels[0] as usize + x as usize) * 4;

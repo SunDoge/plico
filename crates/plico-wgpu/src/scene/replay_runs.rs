@@ -104,6 +104,7 @@ impl Projection<'_> {
 mod tests {
     use super::ReplayRunLookup;
     use crate::Renderer;
+    use crate::render_fixture::{render_against, render_on_white};
     use kurbo::{Affine, Rect};
     use peniko::Color;
     use plico_renderer::Scene;
@@ -134,10 +135,8 @@ mod tests {
             let left = 20. + f64::from(i);
             scene.fill_shape(Color::WHITE, &Rect::new(left, 10., left + 5., 16.));
             let prepared = renderer.prepare_scene(&scene, SIZE).unwrap();
-            let actual = renderer.render_scene(&scene, SIZE, [1.; 4], true).unwrap();
-            let expected = oracle
-                .render_scene(&scene.flattened(), SIZE, [1.; 4], false)
-                .unwrap();
+            let actual = render_on_white(&mut renderer, &scene, SIZE, true);
+            let expected = render_on_white(&mut oracle, &scene.flattened(), SIZE, false);
             assert!(actual == expected, "frame {i}");
             match i {
                 2 => retained = Some(prepared.replay_runs[0].scene.clone()),
@@ -238,9 +237,7 @@ mod tests {
         let bg = [0.2, 0.3, 0.4, 1.];
         let actual = renderer.render_scene(&reordered, SIZE, bg, true).unwrap();
         let mut oracle = pollster::block_on(Renderer::new()).unwrap();
-        let expected = oracle
-            .render_scene(&reordered.flattened(), SIZE, bg, false)
-            .unwrap();
+        let expected = render_against(&mut oracle, &reordered.flattened(), SIZE, bg);
         assert_eq!(actual, expected);
     }
 
@@ -275,9 +272,7 @@ mod tests {
             );
             frame.pop_layer();
             let actual = renderer.render_scene(&frame, SIZE, bg, true).unwrap();
-            let expected = oracle
-                .render_scene(&frame.flattened(), SIZE, bg, false)
-                .unwrap();
+            let expected = render_against(&mut oracle, &frame.flattened(), SIZE, bg);
             assert!(actual == expected, "grid at {x}, {y}, scale {scale}");
         }
     }

@@ -1,5 +1,6 @@
 use super::Renderer;
 use crate::image::{ImageSampling, premultiplied_rgba};
+use crate::render_fixture::render_full;
 use peniko::{Extend, ImageData, ImageQuality};
 use std::sync::Arc;
 
@@ -151,9 +152,7 @@ fn pressure_reuses_compatible_textures_with_live_cpu_snapshots() {
     let render = |renderer: &mut Renderer, image: &ImageData| {
         let mut scene = Scene::new();
         scene.draw_image(image.into(), Affine::IDENTITY);
-        renderer
-            .render_scene(&scene, [1, 1], [0.; 4], false)
-            .unwrap()
+        render_full(renderer, &scene, [1, 1])
     };
     let mut warmup = Scene::new();
     for (index, image) in images[..256].iter().enumerate() {
@@ -162,9 +161,7 @@ fn pressure_reuses_compatible_textures_with_live_cpu_snapshots() {
             Affine::translate(((index % 16) as f64, (index / 16) as f64)),
         );
     }
-    let pixels = renderer
-        .render_scene(&warmup, [16, 16], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &warmup, [16, 16]);
     assert!(
         pixels
             .as_chunks::<4>()
@@ -189,9 +186,7 @@ fn pressure_reuses_compatible_textures_with_live_cpu_snapshots() {
     let mut scene = Scene::new();
     scene.draw_image((&new).into(), Affine::IDENTITY);
     scene.draw_image((&images[2]).into(), Affine::translate((1., 0.)));
-    let pixels = renderer
-        .render_scene(&scene, [2, 1], [0.; 4], false)
-        .unwrap();
+    let pixels = render_full(&mut renderer, &scene, [2, 1]);
     assert_eq!(&pixels[..4], new.data.data());
     assert_eq!(&pixels[4..], images[2].data.data());
 }

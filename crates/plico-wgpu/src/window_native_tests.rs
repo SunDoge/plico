@@ -1,6 +1,7 @@
 //! Native Linux window fixtures and swapchain lifecycle regressions.
 
 use super::*;
+use crate::render_fixture::render_against;
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
@@ -251,14 +252,12 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
         let (captured_size, pixels) = gpu.read_retained_rgba().unwrap().unwrap();
         assert_eq!(captured_size, [actual.width, actual.height]);
         let mut reference = pollster::block_on(Renderer::new()).unwrap();
-        let expected = reference
-            .render_scene(
-                &changed,
-                [actual.width, actual.height],
-                Color::BLACK.components,
-                false,
-            )
-            .unwrap();
+        let expected = render_against(
+            &mut reference,
+            &changed,
+            [actual.width, actual.height],
+            Color::BLACK.components,
+        );
         assert_eq!(
             pixels, expected,
             "partial resumed frame must match full replay"
@@ -363,14 +362,12 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
             );
             assert!(!gpu.last_present_skipped());
             let pixels = gpu.read_retained_rgba().unwrap().unwrap().1;
-            let expected = reference
-                .render_scene(
-                    &newer,
-                    [actual.width, actual.height],
-                    Color::BLACK.components,
-                    false,
-                )
-                .unwrap();
+            let expected = render_against(
+                &mut reference,
+                &newer,
+                [actual.width, actual.height],
+                Color::BLACK.components,
+            );
             assert_eq!(
                 pixels, expected,
                 "{operation}: no stale uploads, false skips or old target"

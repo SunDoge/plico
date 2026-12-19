@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_on_white};
+use crate::render_fixture::{render_against, render_draws, render_full, render_on_white};
 use crate::scene_fixture::{clip_rect, fill_rect, fill_rgb, fill_rgba};
 use kurbo::{Affine, Rect, RoundedRect};
 use peniko::{Color, Fill};
@@ -38,17 +38,11 @@ fn leaf_rounded_clip_matches_direct_geometry_without_a_mask() {
     let mut masked = pollster::block_on(Renderer::new()).unwrap();
     masked.force_no_analytic_clip_reduction(true);
 
-    let actual = analytic
-        .render_scene(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.], false)
-        .unwrap();
+    let actual = render_against(&mut analytic, &scene, [1024, 720], [0.03, 0.04, 0.06, 1.]);
     let prepared = analytic.prepare_scene(&scene, [1024, 720]).unwrap();
     let draws = prepared.draws();
-    let replayed = analytic
-        .render_items(&draws, [1024, 720], [0.03, 0.04, 0.06, 1.], 0.)
-        .unwrap();
-    let masked_pixels = masked
-        .render_scene(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.], false)
-        .unwrap();
+    let replayed = render_draws(&mut analytic, &draws, [1024, 720], [0.03, 0.04, 0.06, 1.]);
+    let masked_pixels = render_against(&mut masked, &scene, [1024, 720], [0.03, 0.04, 0.06, 1.]);
     let mut direct = pollster::block_on(Renderer::new()).unwrap();
     let mut quad = Quad::new(CLIP_RECT, FILL);
     quad.radii = [CLIP_RADIUS; 4];
@@ -283,7 +277,7 @@ fn incremental_repaint_preserves_a_fractionally_cropped_continuous_clip() {
         let actual = incremental
             .render_scene(&scene, size, background, true)
             .unwrap();
-        let expected = full.render_scene(&scene, size, background, false).unwrap();
+        let expected = render_against(&mut full, &scene, size, background);
         assert!(incremental.batch_stats().analytic_clip_draws > 0);
         let damage = incremental.scene_damage_coverage(size);
         if damage > 0. && damage < 1. {

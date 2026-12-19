@@ -1,3 +1,5 @@
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+use crate::render_fixture::render_draws;
 use plico_wgpu::{DEFAULT_MATERIAL, Quad, Renderer};
 
 fn pixel(image: &[u8], size: [u32; 2], x: u32, y: u32) -> [u8; 4] {
@@ -109,18 +111,16 @@ fn text_is_ordered_dpi_aware_culled_and_upload_stable() {
     assert_eq!(double.scale, 2.);
     assert!((layout.logical_size[0] - double.logical_size[0]).abs() < 6.);
     assert!((layout.baseline - double.baseline).abs() < 2.);
-    let outside = renderer
-        .render_items(
-            &[Draw::Text(TextRun::new(
-                &layout,
-                [10_000., 10_000.],
-                [0., 0., 0., 1.],
-            ))],
-            size,
-            [1.; 4],
-            0.,
-        )
-        .unwrap();
+    let outside = render_draws(
+        &mut renderer,
+        &[Draw::Text(TextRun::new(
+            &layout,
+            [10_000., 10_000.],
+            [0., 0., 0., 1.],
+        ))],
+        size,
+        [1.; 4],
+    );
     assert!(outside.iter().all(|p| *p == 255));
     assert_eq!(
         renderer.text_stats().uploaded_bytes,
@@ -128,9 +128,7 @@ fn text_is_ordered_dpi_aware_culled_and_upload_stable() {
         "invisible glyphs were rasterized/uploaded"
     );
     let run = TextRun::new(&layout, [8., 8.], [0., 0., 0., 1.]);
-    let pixels = renderer
-        .render_items(&[Draw::Text(run)], size, [1.; 4], 0.)
-        .unwrap();
+    let pixels = render_draws(&mut renderer, &[Draw::Text(run)], size, [1.; 4]);
     assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] < 100));
     let warm = renderer.text_stats();
     assert_eq!(
@@ -143,15 +141,16 @@ fn text_is_ordered_dpi_aware_culled_and_upload_stable() {
     // Changing monochrome tint does not change the glyph cache or its uploaded bytes.
     let mut red = run;
     red.color = [1., 0., 0., 1.];
-    let red_pixels = renderer
-        .render_items(&[Draw::Text(red)], size, [1.; 4], 0.)
-        .unwrap();
+    let red_pixels = render_draws(&mut renderer, &[Draw::Text(red)], size, [1.; 4]);
     assert_ne!(red_pixels, pixels);
     assert_eq!(warm.uploaded_bytes, renderer.text_stats().uploaded_bytes);
     let cover = Quad::new([0., 0., 420., 96.], [0., 0., 1., 1.]);
-    let covered = renderer
-        .render_items(&[Draw::Text(run), Draw::Quad(&cover)], size, [1.; 4], 0.)
-        .unwrap();
+    let covered = render_draws(
+        &mut renderer,
+        &[Draw::Text(run), Draw::Quad(&cover)],
+        size,
+        [1.; 4],
+    );
     assert!(
         covered
             .as_chunks::<4>()
@@ -161,34 +160,30 @@ fn text_is_ordered_dpi_aware_culled_and_upload_stable() {
         "text ignored painter order"
     );
     for offset in [0., 0.25, 0.5, 0.75] {
-        let _ = renderer
-            .render_items(
-                &[Draw::Text(TextRun::new(
-                    &layout,
-                    [8. + offset, 8.],
-                    run.color,
-                ))],
-                size,
-                [1.; 4],
-                0.,
-            )
-            .unwrap();
+        let _ = render_draws(
+            &mut renderer,
+            &[Draw::Text(TextRun::new(
+                &layout,
+                [8. + offset, 8.],
+                run.color,
+            ))],
+            size,
+            [1.; 4],
+        );
     }
     let warm = renderer.text_stats();
     for frame in 0..60 {
         let offset = (frame % 4) as f64 / 4.;
-        let _ = renderer
-            .render_items(
-                &[Draw::Text(TextRun::new(
-                    &layout,
-                    [8. + offset, 8. + offset],
-                    run.color,
-                ))],
-                size,
-                [1.; 4],
-                0.,
-            )
-            .unwrap();
+        let _ = render_draws(
+            &mut renderer,
+            &[Draw::Text(TextRun::new(
+                &layout,
+                [8. + offset, 8. + offset],
+                run.color,
+            ))],
+            size,
+            [1.; 4],
+        );
     }
     assert_eq!(renderer.text_stats().cached_glyphs, warm.cached_glyphs);
     assert_eq!(renderer.text_stats().uploaded_bytes, warm.uploaded_bytes);
@@ -214,14 +209,12 @@ fn native_text_scroll_preserves_pixels_and_atlas_at_fractional_dpi() {
         let layout = renderer.layout_text(&request).unwrap();
         assert_eq!(layout.missing_glyphs, 0);
         let origin = [32.25, 48.];
-        let baseline = renderer
-            .render_items(
-                &[Draw::Text(TextRun::new(&layout, origin, [0., 0., 0., 1.]))],
-                size,
-                [1.; 4],
-                0.,
-            )
-            .unwrap();
+        let baseline = render_draws(
+            &mut renderer,
+            &[Draw::Text(TextRun::new(&layout, origin, [0., 0., 0., 1.]))],
+            size,
+            [1.; 4],
+        );
         assert!(
             baseline
                 .as_chunks::<4>()
@@ -231,18 +224,16 @@ fn native_text_scroll_preserves_pixels_and_atlas_at_fractional_dpi() {
         );
         let warm = renderer.text_stats();
         for [dx, dy] in [[7, 9], [-40, -31], [0, 17], [0, 0]] {
-            let image = renderer
-                .render_items(
-                    &[Draw::Text(TextRun::new(
-                        &layout,
-                        [origin[0] + f64::from(dx), origin[1] + f64::from(dy)],
-                        [0., 0., 0., 1.],
-                    ))],
-                    size,
-                    [1.; 4],
-                    0.,
-                )
-                .unwrap();
+            let image = render_draws(
+                &mut renderer,
+                &[Draw::Text(TextRun::new(
+                    &layout,
+                    [origin[0] + f64::from(dx), origin[1] + f64::from(dy)],
+                    [0., 0., 0., 1.],
+                ))],
+                size,
+                [1.; 4],
+            );
             for y in 0..size[1] as i32 {
                 for x in 0..size[0] as i32 {
                     let (sx, sy) = (x - dx, y - dy);

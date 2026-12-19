@@ -1,7 +1,9 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
 use crate::key_events;
-use crate::render_fixture::{render_full, render_incremental, render_on_white, renderer_pair};
+use crate::render_fixture::{
+    render_against, render_full, render_incremental, render_on_white, renderer_pair,
+};
 use crate::scene_fixture::{clip_rect, fill_rgba};
 use kurbo::{Affine, Circle};
 use plico_renderer::{
@@ -696,9 +698,7 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
                   scene: &mut Scene,
                   text: &mut TextContext| {
         source.render_frame(scene, text, logical, scale).unwrap();
-        renderer
-            .render_scene(scene, device, [0., 0., 0., 1.], false)
-            .unwrap()
+        render_against(renderer, scene, device, [0., 0., 0., 1.])
     };
 
     let original = sample(&mut source, &mut renderer, &mut scene, &mut text);

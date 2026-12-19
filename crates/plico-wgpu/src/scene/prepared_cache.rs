@@ -159,6 +159,7 @@ impl PreparedCache {
 #[cfg(test)]
 mod tests {
     use crate::Renderer;
+    use crate::render_fixture::render_against;
     use kurbo::{Affine, Rect};
     use plico_renderer::Scene;
 
@@ -199,9 +200,7 @@ mod tests {
         for x in [84., 98., 112.] {
             let scene = frame(x);
             let actual = renderer.render_scene(&scene, size, bg, true).unwrap();
-            let expected = oracle
-                .render_scene(&scene.flattened(), size, bg, false)
-                .unwrap();
+            let expected = render_against(&mut oracle, &scene.flattened(), size, bg);
             assert_eq!(actual, expected);
             if x > 84. {
                 let coverage = renderer.scene_damage.damage_rects();
@@ -263,9 +262,7 @@ mod tests {
         let render = |renderer: &mut Renderer, oracle: &mut Renderer, scene: &Scene, damage| {
             let actual = renderer.render_scene(scene, size, bg, damage).unwrap();
             oracle.trim_raster_cache();
-            let expected = oracle
-                .render_scene(&scene.flattened(), size, bg, false)
-                .unwrap();
+            let expected = render_against(oracle, &scene.flattened(), size, bg);
             assert_eq!(actual, expected);
             actual
         };

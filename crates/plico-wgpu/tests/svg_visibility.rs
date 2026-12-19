@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_incremental, renderer_pair};
+use crate::render_fixture::{render_draws, render_full, render_incremental, renderer_pair};
 
 use kurbo::{Affine, Rect};
 use peniko::Color;
@@ -110,7 +110,7 @@ fn tinted_svgs_share_coverage_atlas_without_changing_pixels() {
             })
             .collect();
         let draws: Vec<_> = standalone_images.iter().map(Draw::Image).collect();
-        let expected = reference.render_items(&draws, size, [0.; 4], 0.).unwrap();
+        let expected = render_draws(&mut reference, &draws, size, [0.; 4]);
         assert_eq!(actual, expected, "frame {frame}");
         assert_eq!(packed.image_cache_stats().0, 1);
         assert_eq!(reference.image_cache_stats().0, icons.len());

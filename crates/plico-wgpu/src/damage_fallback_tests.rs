@@ -1,4 +1,5 @@
 use super::Renderer;
+use crate::render_fixture::{render_full, render_incremental, render_on_white};
 use kurbo::Rect;
 use peniko::Color;
 use plico_renderer::Scene;
@@ -15,12 +16,8 @@ fn full_fallback_preserves_history_for_small_and_unchanged_frames() {
     };
     for color in [Color::BLACK, Color::from_rgb8(30, 90, 200)] {
         scene = make(color);
-        let actual = partial
-            .render_scene(&scene, [100, 100], [1.; 4], true)
-            .unwrap();
-        let expected = full
-            .render_scene(&scene, [100, 100], [1.; 4], false)
-            .unwrap();
+        let actual = render_on_white(&mut partial, &scene, [100, 100], true);
+        let expected = render_on_white(&mut full, &scene, [100, 100], false);
         assert!(actual == expected);
         assert_eq!(
             partial.batch_stats().clears,
@@ -30,21 +27,15 @@ fn full_fallback_preserves_history_for_small_and_unchanged_frames() {
         assert_eq!(partial.batch_stats().draw_calls, 1);
     }
     scene.fill_shape(Color::BLACK, &Rect::new(90., 20., 94., 24.));
-    let actual = partial
-        .render_scene(&scene, [100, 100], [1.; 4], true)
-        .unwrap();
-    let expected = full
-        .render_scene(&scene, [100, 100], [1.; 4], false)
-        .unwrap();
+    let actual = render_on_white(&mut partial, &scene, [100, 100], true);
+    let expected = render_on_white(&mut full, &scene, [100, 100], false);
     assert!(actual == expected);
     assert!(partial.scene_damage_coverage([100, 100]) < 0.5);
     assert!(
         partial.batch_stats().clears > 0,
         "full fallback must not invalidate next frame's history"
     );
-    let unchanged = partial
-        .render_scene(&scene, [100, 100], [1.; 4], true)
-        .unwrap();
+    let unchanged = render_on_white(&mut partial, &scene, [100, 100], true);
     assert!(unchanged == actual);
     assert_eq!(partial.batch_stats().draw_calls, 0);
 }
@@ -67,12 +58,8 @@ fn broad_viewport_keeps_static_sidebar_pixels() {
             &Rect::new(0., 0., 100., 100.),
         );
         scene.fill_shape(color, &Rect::new(28., 0., 100., 100.));
-        let pixels = partial
-            .render_scene(&scene, [100, 100], [0.; 4], true)
-            .unwrap();
-        let expected = full
-            .render_scene(&scene, [100, 100], [0.; 4], false)
-            .unwrap();
+        let pixels = render_incremental(&mut partial, &scene, [100, 100]);
+        let expected = render_full(&mut full, &scene, [100, 100]);
         assert!(pixels == expected);
         if i > 0 {
             assert_eq!(partial.batch_stats().clears > 0, single_scissor);
@@ -92,7 +79,7 @@ fn stacked_backgrounds_clear_once_and_restore_exposed_pixels() {
             scene.fill_shape(color, &full);
         }
         scene.fill_shape(Color::BLACK, &Rect::new(x, 10., x + 8., 18.));
-        let pixels = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let pixels = render_incremental(&mut renderer, &scene, size);
         assert_eq!(renderer.batch_stats().instances, 1);
         assert_eq!(renderer.batch_stats().clears, u64::from(x == 24.));
         for (index, pixel) in pixels.as_chunks::<4>().0.iter().copied().enumerate() {
@@ -122,7 +109,7 @@ fn moving_dot_on_partial_panel_uses_one_foreground_instance() {
         for (rect, color) in [(panel, Color::from_rgb8(40, 98, 210)), (dot, Color::WHITE)] {
             scene.fill_shape(color, &rect);
         }
-        let pixels = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let pixels = render_incremental(&mut renderer, &scene, size);
         if x == 88 {
             assert!(renderer.batch_stats().clears > 0);
             assert_eq!(renderer.batch_stats().instances, 1);

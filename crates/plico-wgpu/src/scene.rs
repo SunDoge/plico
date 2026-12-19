@@ -3477,6 +3477,7 @@ impl Renderer {
 #[cfg(test)]
 mod storage_profile {
     use super::*;
+    use crate::render_fixture::render_against;
 
     #[cfg(feature = "surface")]
     #[test]
@@ -3497,9 +3498,7 @@ mod storage_profile {
         };
         for x in [4., 36., 90.] {
             let initial = scene(Color::BLACK, x);
-            renderer
-                .render_scene(&initial, size, background, false)
-                .unwrap();
+            render_against(&mut renderer, &initial, size, background);
             // Skip updating the retained target, as when scrolling directly to the surface.
             let direct = renderer
                 .plan_scene_frame(&scene(Color::WHITE, x), size, background, true)
@@ -3517,9 +3516,7 @@ mod storage_profile {
             let regions = next.regions.as_ref().unwrap();
             assert_eq!(regions.len(), if x == 4. { 2 } else { 1 });
             let actual = next.read_pixels(&mut renderer).unwrap();
-            let full = renderer
-                .render_scene(&updated, size, background, false)
-                .unwrap();
+            let full = render_against(&mut renderer, &updated, size, background);
             assert!(actual == full, "x={x}");
         }
     }
@@ -3793,9 +3790,7 @@ mod storage_profile {
             for x in [6., 33., 76.] {
                 let scene = frame(x);
                 let actual = renderer.render_scene(&scene, size, bg, true).unwrap();
-                let expected = reference
-                    .render_scene(&scene.flattened(), size, bg, false)
-                    .unwrap();
+                let expected = render_against(&mut reference, &scene.flattened(), size, bg);
                 assert_eq!(actual, expected);
             }
         }

@@ -1,3 +1,4 @@
+use crate::render_fixture::{render_against, render_draws, render_full, render_incremental};
 #[test]
 fn damage_selection_reuses_storage_without_retaining_draws() {
     let mut scratch = PassScratch::default();
@@ -217,27 +218,28 @@ fn unavailable_class_pipelines_fall_back_to_identical_general_pixels() {
             height: 1,
         },
     );
-    let general_image = renderer
-        .render_items(&[crate::Draw::Image(&image)], [128, 128], [0.; 4], 0.)
-        .unwrap();
+    let general_image = render_draws(
+        &mut renderer,
+        &[crate::Draw::Image(&image)],
+        [128, 128],
+        [0.; 4],
+    );
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     let (layout, general_glyphs) = {
         let mut request = crate::text::TextRequest::new("AA🙂");
         request.family = "Noto Sans, Noto Color Emoji, sans-serif";
         request.size = 180.;
         let layout = renderer.layout_text(&request).unwrap();
-        let pixels = renderer
-            .render_items(
-                &[crate::Draw::Text(crate::text::TextRun::new(
-                    &layout,
-                    [8., 8.],
-                    [0.2, 0.4, 0.8, 0.9],
-                ))],
-                [640, 240],
-                [0.; 4],
-                0.,
-            )
-            .unwrap();
+        let pixels = render_draws(
+            &mut renderer,
+            &[crate::Draw::Text(crate::text::TextRun::new(
+                &layout,
+                [8., 8.],
+                [0.2, 0.4, 0.8, 0.9],
+            ))],
+            [640, 240],
+            [0.; 4],
+        );
         (layout, pixels)
     };
 
@@ -252,25 +254,26 @@ fn unavailable_class_pipelines_fall_back_to_identical_general_pixels() {
     assert_eq!(renderer.batch_stats().glyph_draw_calls, 0);
     assert_eq!(renderer.batch_stats().color_glyph_draw_calls, 0);
     assert_eq!(renderer.batch_stats().image_draw_calls, 0);
-    let fallback_image = renderer
-        .render_items(&[crate::Draw::Image(&image)], [128, 128], [0.; 4], 0.)
-        .unwrap();
+    let fallback_image = render_draws(
+        &mut renderer,
+        &[crate::Draw::Image(&image)],
+        [128, 128],
+        [0.; 4],
+    );
     assert_eq!(fallback_image, general_image);
     assert_eq!(renderer.batch_stats().image_draw_calls, 0);
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     {
-        let fallback_glyphs = renderer
-            .render_items(
-                &[crate::Draw::Text(crate::text::TextRun::new(
-                    &layout,
-                    [8., 8.],
-                    [0.2, 0.4, 0.8, 0.9],
-                ))],
-                [640, 240],
-                [0.; 4],
-                0.,
-            )
-            .unwrap();
+        let fallback_glyphs = render_draws(
+            &mut renderer,
+            &[crate::Draw::Text(crate::text::TextRun::new(
+                &layout,
+                [8., 8.],
+                [0.2, 0.4, 0.8, 0.9],
+            ))],
+            [640, 240],
+            [0.; 4],
+        );
         assert_eq!(fallback_glyphs, general_glyphs);
         assert_eq!(renderer.batch_stats().glyph_draw_calls, 0);
         assert_eq!(renderer.batch_stats().color_glyph_draw_calls, 0);
@@ -299,11 +302,7 @@ fn joined_plain_glyph_runs_preserve_pixels_and_order() {
         Draw::Quad(&marker),
         label(26.),
     ];
-    let draw = |renderer: &mut Renderer| {
-        renderer
-            .render_items(&items, [64, 32], [0.; 4], 0.)
-            .unwrap()
-    };
+    let draw = |renderer: &mut Renderer| render_draws(renderer, &items, [64, 32], [0.; 4]);
     let joined = draw(&mut renderer);
     assert_eq!(renderer.batch_stats().draw_calls, 1);
     assert_eq!(renderer.batch_stats().glyph_draw_calls, 1);
@@ -487,12 +486,8 @@ fn stable_native_raster_windows_preserve_clipped_gpu_pixels() {
         for shift in [0., 0.25, 0.5, 0.75] {
             let full = make_image(ink, ratio, shift);
             let cached = make_image(window, ratio, shift);
-            let expected = renderer
-                .render_items(&[Draw::Image(&full)], [256, 128], [0.; 4], 0.)
-                .unwrap();
-            let actual = renderer
-                .render_items(&[Draw::Image(&cached)], [256, 128], [0.; 4], 0.)
-                .unwrap();
+            let expected = render_draws(&mut renderer, &[Draw::Image(&full)], [256, 128], [0.; 4]);
+            let actual = render_draws(&mut renderer, &[Draw::Image(&cached)], [256, 128], [0.; 4]);
             assert!(
                 actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1),
                 "bitmap window changed GPU coverage/sampling at {ratio} / {shift}"
@@ -556,9 +551,7 @@ fn coverage_masks_use_one_gpu_byte_per_pixel_without_aliasing_rgba_images() {
     };
     let fill = crate::Quad::new(rect, [1., 0., 0., 1.]);
     let render = |renderer: &mut Renderer, mask| {
-        renderer
-            .render_items(&[mask, Draw::Quad(&fill)], [width, 1], [0.; 4], 0.)
-            .unwrap()
+        render_draws(renderer, &[mask, Draw::Quad(&fill)], [width, 1], [0.; 4])
     };
     let expected = render(&mut renderer, Draw::SetMask(&rgba));
     let actual = render(&mut renderer, Draw::SetCoverage(&coverage));
@@ -665,9 +658,7 @@ fn frame_timing_reports_color_backdrop_and_foreground_in_one_sample() {
     renderer.set_frame_probe(Some((42, |id, ms| {
         *COMPLETED.lock().unwrap() = Some((id, ms));
     })));
-    let timed = renderer
-        .render_scene(&scene, [48, 40], [0.; 4], false)
-        .unwrap();
+    let timed = render_full(&mut renderer, &scene, [48, 40]);
     let sample = renderer.take_gpu_stage_sample().unwrap();
     #[cfg(all(feature = "profiling", feature = "surface"))]
     assert_eq!(
@@ -705,9 +696,7 @@ fn frame_timing_reports_color_backdrop_and_foreground_in_one_sample() {
     assert!(elapsed <= sample.frame_ms);
     assert!(renderer.take_gpu_stage_sample().is_none());
     renderer.gpu_timer = None;
-    let untimed = renderer
-        .render_scene(&scene, [48, 40], [0.; 4], false)
-        .unwrap();
+    let untimed = render_full(&mut renderer, &scene, [48, 40]);
     assert_eq!(timed, untimed);
 }
 
@@ -740,9 +729,7 @@ fn animated_transparent_blur_reuses_nearby_layer_sizes_without_bleeding() {
         );
         scene.fill_shape(peniko::Color::WHITE, &Rect::new(4., 4., 36., 28.));
         scene.pop_layer();
-        let rgba = renderer
-            .render_scene(&scene, [48, 40], [0.; 4], false)
-            .unwrap();
+        let rgba = render_full(&mut renderer, &scene, [48, 40]);
         assert_eq!(
             rgba,
             separate
@@ -801,7 +788,7 @@ fn isolated_blur_damage_includes_changes_in_the_sampling_halo() {
     };
     let clip = Rect::new(20., 16., 58., 48.);
     let a = make(14., clip);
-    let first = renderer.render_scene(&a, size, [0.; 4], true).unwrap();
+    let first = render_incremental(&mut renderer, &a, size);
     assert_eq!(
         renderer.render_scene(&a, size, [0.; 4], true).unwrap(),
         first
@@ -812,9 +799,7 @@ fn isolated_blur_damage_includes_changes_in_the_sampling_halo() {
         make(13., clip + kurbo::Vec2::new(1., 2.)),
         Scene::new(),
     ] {
-        let image = renderer
-            .render_scene(&changed, size, [0.; 4], true)
-            .unwrap();
+        let image = render_incremental(&mut renderer, &changed, size);
         assert_ne!(image, first);
         assert!(renderer.scene_damage_coverage(size) > 0.);
         assert!(renderer.scene_damage_coverage(size) < 0.25);
@@ -851,21 +836,15 @@ fn transparent_blur_bounds_follow_ink_without_clipping_offscreen_samples() {
         scene
     };
     let size = [240, 180];
-    let bounded = renderer
-        .render_scene(&make(BlurEdge::Transparent, 1.), size, [0.; 4], false)
-        .unwrap();
+    let bounded = render_full(&mut renderer, &make(BlurEdge::Transparent, 1.), size);
     let bounded_bytes = renderer.layer_frame_bytes();
     assert!(bounded[(53 * 240) * 4 + 3] > 0);
     // The uncropped clamp target already has transparent pixels at its
     // outermost edge, so both edge modes have the same effective samples.
-    let full = renderer
-        .render_scene(&make(BlurEdge::Clamp, 1.), size, [0.; 4], false)
-        .unwrap();
+    let full = render_full(&mut renderer, &make(BlurEdge::Clamp, 1.), size);
     assert_eq!(bounded, full);
     assert!(bounded_bytes * 4 < renderer.layer_frame_bytes());
-    let hidden = renderer
-        .render_scene(&make(BlurEdge::Transparent, 0.), size, [0.; 4], false)
-        .unwrap();
+    let hidden = render_full(&mut renderer, &make(BlurEdge::Transparent, 0.), size);
     assert!(hidden.iter().all(|value| *value == 0));
     assert_eq!(renderer.layer_frame_bytes(), 0);
 }
@@ -885,9 +864,7 @@ fn accepted_material_replacement_invalidates_layers_and_damage_but_rejection_doe
     );
     scene.fill_shape(peniko::Color::WHITE, &kurbo::Rect::new(0., 0., 16., 16.));
     scene.pop_layer();
-    let original = renderer
-        .render_scene(&scene, [32, 32], [0.; 4], true)
-        .unwrap();
+    let original = render_incremental(&mut renderer, &scene, [32, 32]);
     assert_eq!(
         renderer
             .render_scene(&scene, [32, 32], [0.; 4], true)
@@ -959,12 +936,8 @@ fn cpu_mip_fallback_matches_gpu_for_borrowed_and_converted_uploads() {
                     },
                 )
             };
-            let expected = cpu
-                .render_items(&[crate::Draw::Image(&image)], [7, 5], [0.; 4], 0.)
-                .unwrap();
-            let actual = gpu
-                .render_items(&[crate::Draw::Image(&image)], [7, 5], [0.; 4], 0.)
-                .unwrap();
+            let expected = render_draws(&mut cpu, &[crate::Draw::Image(&image)], [7, 5], [0.; 4]);
+            let actual = render_draws(&mut gpu, &[crate::Draw::Image(&image)], [7, 5], [0.; 4]);
             assert!(
                 actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 3),
                 "{format:?} {alpha:?}"
@@ -1110,9 +1083,7 @@ fn mip_uploads_remain_retryable_and_join_the_frame_submission() {
         premultiplied_rgba([65, 67], vec![128; 65 * 67 * 4]),
     );
     image.quality = peniko::ImageQuality::Low;
-    renderer
-        .render_items(&[Draw::Image(&image)], [32, 32], [0.; 4], 0.)
-        .unwrap();
+    render_draws(&mut renderer, &[Draw::Image(&image)], [32, 32], [0.; 4]);
     assert_eq!(renderer.frame_budget().command_buffers, 1);
     let uploads = renderer.image_cache_stats().2;
     image.quality = peniko::ImageQuality::Medium;
@@ -1151,14 +1122,12 @@ fn interior_damage_filters_out_nonintersecting_ring_strips_before_upload() {
     let old = Quad::new([480., 340., 16., 16.], [1., 0., 0., 1.]);
     let new = Quad::new([480., 340., 16., 16.], [0., 1., 0., 1.]);
     let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    partial
-        .render_items(
-            &[crate::Draw::Quad(&ring), crate::Draw::Quad(&old)],
-            size,
-            background,
-            0.,
-        )
-        .unwrap();
+    render_draws(
+        &mut partial,
+        &[crate::Draw::Quad(&ring), crate::Draw::Quad(&old)],
+        size,
+        background,
+    );
     let updated = [crate::Draw::Quad(&ring), crate::Draw::Quad(&new)];
     let encoder = partial
         .encode_frame_regions(
@@ -1175,7 +1144,7 @@ fn interior_damage_filters_out_nonintersecting_ring_strips_before_upload() {
     assert_eq!(partial.batch_stats.draw_calls, 1);
 
     let mut oracle = pollster::block_on(Renderer::new()).unwrap();
-    let expected = oracle.render_items(&updated, size, background, 0.).unwrap();
+    let expected = render_draws(&mut oracle, &updated, size, background);
     assert_eq!(actual, expected);
 }
 
@@ -1249,7 +1218,7 @@ fn geometry_trim_releases_peak_capacity_preserves_pixels_and_keeps_pipelines_hot
         scene.fill_shape(peniko::Color::WHITE, &kurbo::Rect::new(1., 1., 8., 8.));
     }
     let size = [16, 16];
-    let expected = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+    let expected = render_incremental(&mut renderer, &scene, size);
     let baseline_bytes = INITIAL_INSTANCE_CAPACITY as u64 * std::mem::size_of::<Instance>() as u64;
     assert!(renderer.instance_storage_bytes().0 > baseline_bytes);
     assert!(renderer.instance_storage_bytes().1 > 0);
@@ -1300,7 +1269,7 @@ fn direct_vertex_upload_does_not_grow_the_copy_destination() {
         scene.fill_shape(peniko::Color::WHITE, &kurbo::Rect::new(x, 0., x + 1., 1.));
     }
     let size = [INITIAL_INSTANCE_CAPACITY as u32 + 1, 1];
-    let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+    let pixels = render_full(&mut renderer, &scene, size);
     assert!(pixels.iter().all(|&byte| byte == 255));
     if renderer.instance_upload.is_some() {
         assert_eq!(renderer.instances, renderer.startup_instances);
@@ -1336,9 +1305,7 @@ fn encoded_layers_release_scene_owners_before_submission_and_after_failure() {
     scene.append_scene(paint.finish(), Affine::IDENTITY);
     scene.pop_layer();
     scene.pop_layer();
-    let expected = renderer
-        .render_scene(&scene, [32, 32], [0.; 4], false)
-        .unwrap();
+    let expected = render_full(&mut renderer, &scene, [32, 32]);
     assert_eq!(
         renderer.frame_budget().submissions,
         1,
@@ -1429,9 +1396,7 @@ fn encoded_layers_release_scene_owners_before_submission_and_after_failure() {
             .unwrap(),
         expected
     );
-    renderer
-        .render_scene(&Scene::new(), [32, 32], [0.; 4], false)
-        .unwrap();
+    render_full(&mut renderer, &Scene::new(), [32, 32]);
     assert_eq!(renderer.occlusion_scratch.len(), 3);
     assert_eq!(
         renderer
@@ -1457,9 +1422,7 @@ fn encoded_frames_release_temporary_image_owners_on_success_and_failure() {
         Quad::new([0., 0., 8., 8.], [1.; 4]),
         premultiplied_rgba([1, 1], vec![255, 0, 0, 255]),
     );
-    let pixels = renderer
-        .render_items(&[Draw::Image(&image)], [16, 16], [0.; 4], 0.)
-        .unwrap();
+    let pixels = render_draws(&mut renderer, &[Draw::Image(&image)], [16, 16], [0.; 4]);
     assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
     assert!(renderer.pass_scratch.images.is_empty());
     assert!(renderer.pass_scratch.image_slots.is_empty());
@@ -1501,9 +1464,7 @@ fn startup_frame_is_complete_before_exposure_without_readback_allocation() {
         &kurbo::Rect::new(3., 2., 41., 28.).to_rounded_rect(7.),
     );
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
-    let expected = reference
-        .render_scene(&scene, [48, 32], [0.; 4], false)
-        .unwrap();
+    let expected = render_full(&mut reference, &scene, [48, 32]);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let plan = renderer
         .plan_scene_frame(&scene, [48, 32], [0.; 4], true)
@@ -1558,9 +1519,7 @@ fn failed_acquisition_discards_encoded_work_and_requires_a_fresh_frame() {
     let encoder = renderer.encode_scene_plan(plan).unwrap();
     let actual = renderer.read_frame(encoder, [32, 24]).unwrap();
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
-    let expected = reference
-        .render_scene(&scene, [32, 24], [0.2, 0.3, 0.4, 1.], false)
-        .unwrap();
+    let expected = render_against(&mut reference, &scene, [32, 24], [0.2, 0.3, 0.4, 1.]);
     assert_eq!(
         actual, expected,
         "acquisition recovery matches a fresh complete frame"
@@ -1585,9 +1544,7 @@ fn trimming_idle_target_releases_storage_and_rebuilds_unchanged_scene_pixels() {
     );
     let size = [128, 96];
     let background = [0.2, 0.3, 0.4, 0.5];
-    let before = renderer
-        .render_scene(&scene, size, background, false)
-        .unwrap();
+    let before = render_against(&mut renderer, &scene, size, background);
     assert!(renderer.target_storage_bytes().0 > 0);
     assert!(renderer.target_storage_bytes().1 > 0);
     assert!(
@@ -1663,7 +1620,7 @@ fn scene_present_skip_requires_valid_retained_target() {
     renderer.invalidate_scene_damage();
     assert!(draw(&mut renderer, [0.; 4]));
     assert!(draw(&mut renderer, [1.; 4]));
-    renderer.render_items(&[], [32, 32], [0.; 4], 0.).unwrap();
+    render_draws(&mut renderer, &[], [32, 32], [0.; 4]);
     assert!(draw(&mut renderer, [1.; 4]));
     assert!(!draw(&mut renderer, [1.; 4]));
 }
@@ -1829,7 +1786,7 @@ fn transparent_blur_replays_moving_ink_without_sampling_stale_rows() {
             &Rect::new(19.25, y, 29.75, y + 19.75),
         );
         scene.pop_layer();
-        let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let pixels = render_full(&mut renderer, &scene, size);
         let prepared = reference.prepare_scene(&scene, size).unwrap();
         let mut draws = prepared.draws();
         let (index, layer) = draws
@@ -1843,7 +1800,7 @@ fn transparent_blur_replays_moving_ink_without_sampling_stale_rows() {
         let mut full_layer = layer.clone();
         full_layer.source_ink = None;
         draws[index] = crate::Draw::Layer(&full_layer);
-        let expected = reference.render_items(&draws, size, [0.; 4], 0.).unwrap();
+        let expected = render_draws(&mut reference, &draws, size, [0.; 4]);
         assert!(
             pixels
                 .iter()
@@ -1865,9 +1822,7 @@ fn frame_budget_reports_stages_and_collects_gpu_timestamps() {
     let instance = wgpu::Instance::new(crate::instance_descriptor());
     let mut renderer =
         pollster::block_on(super::Renderer::new_compatible(&instance, None, true)).unwrap();
-    let pixels = renderer
-        .render_items(&[], [32, 32], [0., 0., 0., 1.], 0.)
-        .unwrap();
+    let pixels = render_draws(&mut renderer, &[], [32, 32], [0., 0., 0., 1.]);
     assert_eq!(pixels.len(), 32 * 32 * 4);
     let budget = renderer.frame_budget();
     assert_eq!(budget.instances, 0);
@@ -1889,9 +1844,7 @@ fn frame_budget_reports_stages_and_collects_gpu_timestamps() {
         pixels,
     );
     assert_eq!(renderer.frame_budget().upload_bytes, 0);
-    let red = renderer
-        .render_items(&[], [32, 32], [1., 0., 0., 1.], 0.)
-        .unwrap();
+    let red = render_draws(&mut renderer, &[], [32, 32], [1., 0., 0., 1.]);
     assert_eq!(&red[..4], &[255, 0, 0, 255]);
     // A different clear color changes the attachment, not the frame uniform.
     assert_eq!(renderer.frame_budget().upload_bytes, 0);
@@ -1908,13 +1861,9 @@ fn recording_readback_preserves_submitted_frames_and_recycles_staging() {
     let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
     let size = [67, 29]; // Rows require padding in the staging buffer.
     let smaller = [37, 19]; // Reuse the old buffer with a different pitch and extent.
-    let first = renderer
-        .render_items(&[], size, [1., 0., 0., 1.], 0.)
-        .unwrap();
+    let first = render_draws(&mut renderer, &[], size, [1., 0., 0., 1.]);
     let readback = renderer.copy_retained_frame(None).unwrap();
-    let second = renderer
-        .render_items(&[], smaller, [0., 0., 1., 1.], 0.)
-        .unwrap();
+    let second = render_draws(&mut renderer, &[], smaller, [0., 0., 1., 1.]);
 
     let readback = std::thread::spawn(move || {
         assert_eq!(readback.size(), size);
@@ -2070,9 +2019,7 @@ fn continuous_boxes_match_between_specialized_and_general_pipelines() {
     );
     let size = [104, 72];
     let transparent = [0.; 4];
-    let reference = renderer
-        .render_scene(&path_reference, size, transparent, false)
-        .unwrap();
+    let reference = render_against(&mut renderer, &path_reference, size, transparent);
     let alpha = |pixels: &[u8], x: usize, y: usize| pixels[(y * size[0] as usize + x) * 4 + 3];
     let alpha_mass = |pixels: &[u8]| -> u32 {
         pixels
@@ -2083,13 +2030,9 @@ fn continuous_boxes_match_between_specialized_and_general_pipelines() {
             .sum()
     };
     let expected = alpha_mass(&reference);
-    let specialized = renderer
-        .render_scene(&scene, size, transparent, false)
-        .unwrap();
+    let specialized = render_against(&mut renderer, &scene, size, transparent);
     renderer.force_general_pipelines(true);
-    let general = renderer
-        .render_scene(&scene, size, transparent, false)
-        .unwrap();
+    let general = render_against(&mut renderer, &scene, size, transparent);
     assert_eq!(specialized, general);
     assert_eq!(alpha(&specialized, 52, 36), 0);
     assert_eq!(alpha(&specialized, 7, 36), 0);
@@ -2107,18 +2050,14 @@ fn continuous_boxes_match_between_specialized_and_general_pipelines() {
         1.,
         Color::WHITE,
     );
-    let filled = renderer
-        .render_scene(&fill, size, transparent, false)
-        .unwrap();
+    let filled = render_against(&mut renderer, &fill, size, transparent);
     assert_eq!(renderer.batch_stats().fill_draw_calls, 1);
     assert_eq!(renderer.batch_stats().image_draw_calls, 0);
     assert_eq!(alpha(&filled, 52, 36), 255);
     assert_eq!(alpha(&filled, 8, 8), 0);
 
     renderer.force_general_pipelines(true);
-    let general_fill = renderer
-        .render_scene(&fill, size, transparent, false)
-        .unwrap();
+    let general_fill = render_against(&mut renderer, &fill, size, transparent);
     assert_eq!(filled, general_fill);
 }
 
@@ -2136,9 +2075,7 @@ fn continuous_boxes_match_fractional_motion_without_path_uploads() {
             let mut scene = Scene::new();
             let transform = Affine::translate((8. + delta, 8. + delta));
             scene.draw_box_fill(transform, Rect::new(0., 0., w, h), radii, 1., Color::WHITE);
-            let pixels = renderer
-                .render_scene(&scene, [96, 96], [0.; 4], false)
-                .unwrap();
+            let pixels = render_full(&mut renderer, &scene, [96, 96]);
             assert_eq!(renderer.raster_cache_stats()[0], (0, 0));
             assert_eq!(renderer.batch_stats().image_draw_calls, 0);
             let alpha = |x: usize, y: usize| pixels[(y * 96 + x) * 4 + 3];
@@ -2173,28 +2110,22 @@ fn continuous_outer_shadow_excludes_its_face_without_a_mask() {
 
     let mut analytic = Scene::new();
     analytic.draw_outer_rounded_box_shadow(Affine::IDENTITY, face, 12., shadow, color, profile);
-    let specialized = renderer
-        .render_scene(&analytic, size, clear, false)
-        .unwrap();
+    let specialized = render_against(&mut renderer, &analytic, size, clear);
     assert_eq!(renderer.raster_cache_stats()[0].1, 0);
     assert_eq!(renderer.batch_stats().shadow_draw_calls, 1);
     assert_eq!(renderer.batch_stats().ring_split_quads, 1);
     renderer.force_general_pipelines(true);
-    let general = renderer
-        .render_scene(&analytic, size, clear, false)
-        .unwrap();
+    let general = render_against(&mut renderer, &analytic, size, clear);
     assert_eq!(general, specialized);
     renderer.force_no_ring_splitting(true);
-    let whole = renderer
-        .render_scene(&analytic, size, clear, false)
-        .unwrap();
+    let whole = render_against(&mut renderer, &analytic, size, clear);
     assert_eq!(renderer.batch_stats().ring_split_quads, 0);
     assert_eq!(whole, specialized);
 
     let mut raster = Scene::new();
     let shape = corner_shape(face, CornerRadii::uniform(12.), 1.);
     raster.draw_outer_box_shadow(Affine::IDENTITY, &shape, shadow, color, profile);
-    let expected = renderer.render_scene(&raster, size, clear, false).unwrap();
+    let expected = render_against(&mut renderer, &raster, size, clear);
     let alpha = |pixels: &[u8], x, y| pixels[(y * size[0] as usize + x) * 4 + 3];
     assert_eq!(alpha(&specialized, 64, 60), 0);
     assert!(alpha(&specialized, 64, 118) > 0);
@@ -2239,9 +2170,7 @@ fn continuous_clip_keeps_its_corner_when_a_rectangle_crops_it() {
         renderer.trim_raster_cache();
         renderer.force_no_analytic_clip_reduction(false);
         let scene = render_scene(crop_left);
-        let analytic = renderer
-            .render_scene(&scene, size, background, false)
-            .unwrap();
+        let analytic = render_against(&mut renderer, &scene, size, background);
         assert!(renderer.batch_stats().analytic_clip_draws > 0);
         assert_eq!(renderer.raster_cache_stats()[0].1, 0);
         assert_eq!(alpha(&analytic, edge - 1, 60), 0);
@@ -2249,9 +2178,7 @@ fn continuous_clip_keeps_its_corner_when_a_rectangle_crops_it() {
         assert_eq!(alpha(&analytic, 127, 8), 0);
 
         renderer.force_no_analytic_clip_reduction(true);
-        let raster = renderer
-            .render_scene(&scene, size, background, false)
-            .unwrap();
+        let raster = render_against(&mut renderer, &scene, size, background);
         let total_error: u32 = analytic
             .as_chunks::<4>()
             .0
@@ -2276,7 +2203,7 @@ fn direct_viewport_restores_static_strips_and_clears_old_content() {
     let stale = Quad::new([18., 20., 85., 54.], [1.; 4]);
     let fresh = Quad::new([32., 20., 45., 30.], [0.2, 0.8, 0.1, 0.7]);
     let updated = [crate::Draw::Quad(&edge), crate::Draw::Quad(&fresh)];
-    let expected = renderer.render_items(&updated, size, bg, 0.).unwrap();
+    let expected = render_draws(&mut renderer, &updated, size, bg);
     // Recycle the oracle's texture as a drawable with deliberately wrong
     // initial pixels. Keep the retained target separate across presents.
     renderer.render(&[], size, [1., 0., 1., 1.], 0.).unwrap();
@@ -2315,7 +2242,7 @@ fn direct_scene_view_discards_stale_retained_pixels() {
     let scene = plico_renderer::Scene::new();
     let old = [1., 0., 0., 1.];
     let new = [0., 1., 0., 1.];
-    let expected = renderer.render_scene(&scene, size, new, false).unwrap();
+    let expected = render_against(&mut renderer, &scene, size, new);
     let surface = renderer.target.take().unwrap();
     let format = wgpu::TextureFormat::Rgba8Unorm;
     for (damage, color) in [(true, old), (false, new)] {

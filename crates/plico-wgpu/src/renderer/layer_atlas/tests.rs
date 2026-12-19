@@ -1,4 +1,7 @@
 use super::*;
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+use crate::render_fixture::render_incremental;
+use crate::render_fixture::{render_against, render_full};
 
 mod coverage;
 mod positioned_glyphs;
@@ -171,12 +174,8 @@ fn titled_atlas_cards_keep_rasters_for_integer_motion() {
         let mut scene = Scene::new();
         scene.append_cached_scene(cards.clone(), Affine::translate((x, y)));
         atlas.trim_native_atlas();
-        let actual = atlas
-            .render_scene(&scene, [352, 48], [0.; 4], false)
-            .unwrap();
-        let expected = separate
-            .render_scene(&scene, [352, 48], [0.; 4], false)
-            .unwrap();
+        let actual = render_full(&mut atlas, &scene, [352, 48]);
+        let expected = render_full(&mut separate, &scene, [352, 48]);
         let max = actual
             .iter()
             .zip(&expected)
@@ -199,9 +198,7 @@ fn titled_atlas_cards_keep_rasters_for_integer_motion() {
 fn retained_atlas_titles_leave_glyphs_for_a_layer_beyond_tile_limit() {
     let size = [352, 680];
     let mut atlas = pollster::block_on(Renderer::new()).unwrap();
-    atlas
-        .render_scene(&titled_cards(MAX_TILES as u32, false), size, [0.; 4], false)
-        .unwrap();
+    render_full(&mut atlas, &titled_cards(MAX_TILES as u32, false), size);
     assert_eq!(
         atlas.batch_stats().layer_atlas_content_draws,
         MAX_TILES as u64
@@ -209,16 +206,14 @@ fn retained_atlas_titles_leave_glyphs_for_a_layer_beyond_tile_limit() {
 
     atlas.trim_native_atlas();
     let overflow = titled_cards(MAX_TILES as u32 + 1, false);
-    let actual = atlas.render_scene(&overflow, size, [0.; 4], false).unwrap();
+    let actual = render_full(&mut atlas, &overflow, size);
     assert_eq!(atlas.batch_stats().layer_atlas_content_draws, 0);
     assert_eq!(atlas.batch_stats().layer_color_passes, 1);
     assert!(atlas.text_stats().cached_glyphs > 0);
 
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
     reference.force_separate_layers = true;
-    let expected = reference
-        .render_scene(&overflow, size, [0.; 4], false)
-        .unwrap();
+    let expected = render_full(&mut reference, &overflow, size);
     assert!(actual == expected);
 }
 
@@ -239,12 +234,8 @@ fn retained_title_rasters_survive_glyph_atlas_eviction() {
         cached.trim_native_atlas();
         let mut scene = Scene::new();
         scene.append_cached_scene(cards.clone(), Affine::translate((0., y)));
-        let actual = cached
-            .render_scene(&scene, [352, 48], [0.; 4], false)
-            .unwrap();
-        let expected = reference
-            .render_scene(&scene, [352, 48], [0.; 4], false)
-            .unwrap();
+        let actual = render_full(&mut cached, &scene, [352, 48]);
+        let expected = render_full(&mut reference, &scene, [352, 48]);
         assert!(actual == expected, "offset {y}");
         assert_eq!(cached.batch_stats().layer_color_passes, passes);
         assert_eq!(cached.text_stats().cached_glyphs == 0, passes == 0);
@@ -264,12 +255,8 @@ fn atlas_reuses_integer_scroll_without_reusing_a_different_sampling_phase() {
     for (y, passes) in [(0., 1), (1., 0), (1.25, 1), (2., 1), (3., 0)] {
         let mut scene = Scene::new();
         scene.append_cached_scene(cards.clone(), Affine::translate((0., y)));
-        let actual = atlas
-            .render_scene(&scene, [192, 64], [0.; 4], false)
-            .unwrap();
-        let expected = separate
-            .render_scene(&scene, [192, 64], [0.; 4], false)
-            .unwrap();
+        let actual = render_full(&mut atlas, &scene, [192, 64]);
+        let expected = render_full(&mut separate, &scene, [192, 64]);
         assert!(actual == expected, "frame at offset {y}");
         assert_eq!(
             atlas.batch_stats().layer_color_passes,
@@ -303,9 +290,9 @@ fn sparse_damage_only_reserves_layers_sampled_by_the_frame() {
         let [before, after] = sparse_damage_title_frames(marker_x);
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         renderer.force_separate_layers = true;
-        renderer.render_scene(&before, size, [0.; 4], true).unwrap();
+        render_incremental(&mut renderer, &before, size);
         assert_eq!(renderer.batch_stats().layer_color_passes, 96);
-        let actual = renderer.render_scene(&after, size, [0.; 4], true).unwrap();
+        let actual = render_incremental(&mut renderer, &after, size);
         assert_eq!(renderer.batch_stats().layer_color_passes, 0);
         assert_eq!(
             renderer.layer_used.iter().filter(|used| **used).count(),
@@ -313,7 +300,7 @@ fn sparse_damage_only_reserves_layers_sampled_by_the_frame() {
         );
         assert_eq!(renderer.layer_pool_stats().entries, 96);
 
-        let expected = renderer.render_scene(&after, size, [0.; 4], false).unwrap();
+        let expected = render_full(&mut renderer, &after, size);
         assert!(actual == expected);
         assert_eq!(renderer.batch_stats().layer_color_passes, 0);
         assert_eq!(renderer.layer_used.iter().filter(|used| **used).count(), 96);
@@ -383,7 +370,7 @@ fn disjoint_partial_damage_keeps_untouched_atlas_tiles_available() {
             let actual = atlas
                 .render_scene(&scene, size, [0.; 4], frame > 0)
                 .unwrap();
-            let expected = separate.render_scene(&scene, size, [0.; 4], false).unwrap();
+            let expected = render_full(&mut separate, &scene, size);
             assert!(actual == expected);
             if frame > 0 {
                 assert!(atlas.scene_damage_coverage(size) < 0.1);
@@ -406,12 +393,8 @@ fn layered_cards_keep_order_across_texture_runs_and_partial_repaint() {
     let second = card_cover([41, 112, 199, 230]);
     for (alternate, draws, clears) in [(&first, 12, 0), (&second, 8, 1)] {
         let cards = card_scene(8, &cover, Some(alternate));
-        let actual = atlas
-            .render_scene(&cards, [192, 32], [0.; 4], false)
-            .unwrap();
-        let expected = separate
-            .render_scene(&cards, [192, 32], [0.; 4], false)
-            .unwrap();
+        let actual = render_full(&mut atlas, &cards, [192, 32]);
+        let expected = render_full(&mut separate, &cards, [192, 32]);
         assert!(
             actual == expected,
             "layered cards differ from dedicated color passes"
@@ -494,7 +477,7 @@ fn atlas_uploads_respect_pass_boundaries_and_retained_tiles() {
                 let encoder = renderer.encode_scene_plan(plan).unwrap();
                 let pixels = renderer.read_frame(encoder, size).unwrap();
                 if label == "partial" {
-                    let expected = reference.render_scene(frame, size, [0.; 4], false).unwrap();
+                    let expected = render_full(&mut reference, frame, size);
                     assert!(pixels == expected, "{count} tiles, {label}, frame {i}");
                 }
                 if i < 2 {
@@ -569,8 +552,8 @@ fn atlas_batches_linear_gradients_and_borders_with_their_original_pipelines() {
             }
             scene.pop_layer();
         }
-        let actual = atlas.render_scene(&scene, size, [0.; 4], false).unwrap();
-        let expected = separate.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let actual = render_full(&mut atlas, &scene, size);
+        let expected = render_full(&mut separate, &scene, size);
         let max = actual
             .iter()
             .zip(&expected)
@@ -626,10 +609,8 @@ fn plain_tile_batch_preserves_integer_clips_and_fractional_fallback() {
         scene.append_cached_scene(tiles.clone(), Affine::translate((offset, 0.)));
         let size = [256, 128];
         let background = [0.1, 0.3, 0.2, 1.];
-        let actual = atlas.render_scene(&scene, size, background, false).unwrap();
-        let expected = separate
-            .render_scene(&scene, size, background, false)
-            .unwrap();
+        let actual = render_against(&mut atlas, &scene, size, background);
+        let expected = render_against(&mut separate, &scene, size, background);
         assert_eq!(actual, expected);
         assert_eq!(atlas.batch_stats().layer_atlas_content_draws, draws);
         if offset == 0. {
@@ -687,8 +668,8 @@ fn shared_tile_pass_respects_repeated_and_changing_texture_bindings() {
             scene.pop_layer();
         }
         let size = [144, 24];
-        let actual = atlas.render_scene(&scene, size, [0.; 4], false).unwrap();
-        let expected = separate.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let actual = render_full(&mut atlas, &scene, size);
+        let expected = render_full(&mut separate, &scene, size);
         assert_eq!(actual, expected);
         let stats = atlas.batch_stats();
         assert_eq!(stats.layer_color_passes, 1);
@@ -761,8 +742,8 @@ fn indexed_layer_atlas_matches_separate_layers_after_reorder_and_growth() {
             assert_eq!(atlas.batch_stats().layer_color_passes, 0);
             continue;
         }
-        let actual = atlas.render_scene(&scene, size, [0.; 4], false).unwrap();
-        let expected = separate.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let actual = render_full(&mut atlas, &scene, size);
+        let expected = render_full(&mut separate, &scene, size);
         assert_eq!(actual, expected);
         assert_eq!(atlas.batch_stats().layer_color_passes, passes);
         assert_eq!(atlas.batch_stats().layer_atlas_instance_writes, passes);
@@ -807,9 +788,7 @@ fn atlas_growth_copies_only_the_retained_tile_at_its_existing_origin() {
         (first, Color::BLACK),
         (retained, Color::from_rgb8(8, 34, 100)),
     ]);
-    renderer
-        .render_scene(&initial, size, background, false)
-        .unwrap();
+    render_against(&mut renderer, &initial, size, background);
     assert_eq!(renderer.batch_stats().layer_atlas_copied_pixels, 0);
     let atlas = renderer.layer_atlas.as_ref().unwrap();
     let [old_width, old_height] = atlas.target.as_ref().unwrap().size;
@@ -820,12 +799,8 @@ fn atlas_growth_copies_only_the_retained_tile_at_its_existing_origin() {
         (retained, Color::from_rgb8(8, 34, 100)),
         (new, Color::BLACK),
     ]);
-    let actual = renderer
-        .render_scene(&changed, size, background, false)
-        .unwrap();
-    let expected = separate
-        .render_scene(&changed, size, background, false)
-        .unwrap();
+    let actual = render_against(&mut renderer, &changed, size, background);
+    let expected = render_against(&mut separate, &changed, size, background);
     assert_eq!(actual, expected);
     let stats = renderer.batch_stats();
     let original_pixels = u64::from(old_width) * u64::from(old_height);

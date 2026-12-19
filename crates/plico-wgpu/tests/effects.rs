@@ -1,8 +1,8 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
 use crate::render_fixture::{
-    assert_pixels_within, backdrop_comparison, render_full, render_incremental, render_on_white,
-    renderer_pair,
+    assert_pixels_within, backdrop_comparison, render_against, render_full, render_incremental,
+    render_on_white, renderer_pair,
 };
 
 use crate::target_fixture::color_target;
@@ -621,9 +621,7 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
             fill_rect(&mut scene, &gradient, [0., 0., 200., 80.]);
         }
         scene.append_scene(pane, Affine::IDENTITY);
-        renderer
-            .render_scene(&scene, output, [0., 0., 0., 1.], false)
-            .unwrap()
+        render_against(&mut renderer, &scene, output, [0., 0., 0., 1.])
     };
     let opaque = plico::LiquidGlass {
         style: plico::GlassStyle::Regular,

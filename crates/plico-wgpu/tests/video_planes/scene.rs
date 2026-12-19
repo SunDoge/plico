@@ -1,4 +1,5 @@
 use super::{reference, textures::Plane};
+use crate::render_fixture::{render_against, render_full};
 use kurbo::{Affine, Rect, RoundedRect};
 use peniko::Color;
 use plico_renderer::{ExternalSurface, Scene};
@@ -95,7 +96,7 @@ fn scene_samples_both_planes_of_one_nv12_texture() {
         Affine::IDENTITY,
         1.,
     );
-    let actual = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+    let actual = render_full(&mut renderer, &scene, size);
     compare(&actual, &reference::rgba(size, &y, &uv, 1, false, siting));
 }
 
@@ -130,7 +131,7 @@ fn scene_nv12_matches_cpu_reference_on_odd_dimensions() {
                     Affine::IDENTITY,
                     1.,
                 );
-                let actual = renderer.render_scene(&scene, SIZE, [0.; 4], false).unwrap();
+                let actual = render_full(&mut renderer, &scene, SIZE);
                 compare(
                     &actual,
                     &reference::rgba(SIZE, &Y, &UV, index as u32, full, siting),
@@ -197,9 +198,7 @@ fn scene_nv12_composites_and_repaints_revised_frames() {
             "wgpu",
             packed.clone(),
         ));
-        let expected = renderer
-            .render_scene(&reference, [9, 7], background, false)
-            .unwrap();
+        let expected = render_against(&mut renderer, &reference, [9, 7], background);
         compare(&actual, &expected);
     }
 }

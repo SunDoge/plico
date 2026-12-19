@@ -1,4 +1,5 @@
 use super::*;
+use crate::render_fixture::render_full;
 use crate::{Draw, Renderer, image::CoverageTint};
 use kurbo::{BezPath, Circle, Stroke};
 use peniko::{Color, Fill, Gradient};
@@ -80,8 +81,8 @@ fn radial_recolor_matches_cpu_under_similarity_transforms() {
                 }
                 _ => None,
             });
-            let actual = gpu.render_scene(&scene, size, [0.; 4], false).unwrap();
-            let expected = cpu.render_scene(&scene, size, [0.; 4], false).unwrap();
+            let actual = render_full(&mut gpu, &scene, size);
+            let expected = render_full(&mut cpu, &scene, size);
             let max = actual
                 .iter()
                 .zip(&expected)
@@ -156,8 +157,8 @@ fn sweep_recolor_matches_cpu_at_rotated_and_mirrored_seams() {
                     }
                     _ => None,
                 });
-                let actual = gpu.render_scene(&scene, size, [0.; 4], false).unwrap();
-                let expected = cpu.render_scene(&scene, size, [0.; 4], false).unwrap();
+                let actual = render_full(&mut gpu, &scene, size);
+                let expected = render_full(&mut cpu, &scene, size);
                 let max = actual
                     .iter()
                     .zip(&expected)
@@ -302,11 +303,11 @@ fn gpu_path_gradient_matches_cpu_and_reuses_coverage_after_recolor() {
                 }
                 mask_id = Some(ids);
             }
-            let actual = gpu.render_scene(&scene, size, [0.; 4], false).unwrap();
+            let actual = render_full(&mut gpu, &scene, size);
             if uses_gpu && i != 1 && i != 3 {
                 assert_eq!(gpu.image_upload_bytes(), upload_bytes);
             }
-            let expected = cpu.render_scene(&scene, size, [0.; 4], false).unwrap();
+            let expected = render_full(&mut cpu, &scene, size);
             let max = actual
                 .iter()
                 .zip(&expected)

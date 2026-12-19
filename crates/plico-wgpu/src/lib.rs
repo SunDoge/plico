@@ -51,6 +51,8 @@ mod gpu_budget;
 mod positioned_glyph_tests;
 mod raster_atlas;
 mod readback;
+#[cfg(test)]
+mod render_fixture;
 mod renderer;
 pub use gpu_budget::{GpuFrameBudget, GpuFrameReport};
 #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]

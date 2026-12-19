@@ -182,6 +182,7 @@ impl Renderer {
 
 #[cfg(all(test, feature = "system-text", not(feature = "recording")))]
 mod tests {
+    use crate::render_fixture::render_against;
     mod target {
         use crate as plico_wgpu;
         include!("../../tests/support/target_fixture.rs");
@@ -256,9 +257,7 @@ mod tests {
                 .unwrap();
             assert_eq!(rendered, step != 5);
             let pixels = renderer.read_retained_rgba().unwrap().unwrap().1;
-            let expected = oracle
-                .render_scene(&root.flattened(), size, bg, false)
-                .unwrap();
+            let expected = render_against(&mut oracle, &root.flattened(), size, bg);
             assert!(pixels == expected, "mismatch at step {step}");
             if step == 7 {
                 assert!(renderer.fragments.is_none());

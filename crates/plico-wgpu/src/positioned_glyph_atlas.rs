@@ -140,6 +140,7 @@ impl PositionedGlyphAtlas {
 #[cfg(test)]
 mod tests {
     use crate::image::{ImageQuad, PositionedGlyph};
+    use crate::render_fixture::render_draws;
     use crate::{Draw, Quad, Renderer};
     use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat, ImageQuality};
     use std::sync::Arc;
@@ -181,10 +182,8 @@ mod tests {
         // different colors reveal any cross-tile sampling.
         let size = [super::WIDTH, super::MAX_HEIGHT + SIDE];
         let bg = [0.; 4];
-        let full = expected.render_items(&reference, size, bg, 0.).unwrap();
-        let last = expected
-            .render_items(&reference[LAST..], size, bg, 0.)
-            .unwrap();
+        let full = render_draws(&mut expected, &reference, size, bg);
+        let last = render_draws(&mut expected, &reference[LAST..], size, bg);
         for _ in super::INITIAL_HEIGHT.trailing_zeros()..=super::MAX_HEIGHT.trailing_zeros() {
             assert_eq!(actual.render_items(&atlas, size, bg, 0.).unwrap(), full);
         }

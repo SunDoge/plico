@@ -1,4 +1,5 @@
 use super::*;
+use crate::render_fixture::{configure_native_text, render_against, render_on_white};
 use plico_renderer::{
     FrameSource, GesturePhase, Modifiers, Point, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
 };
@@ -73,10 +74,8 @@ fn layout_scroll_damage_matches_replay_as_overlay_fades_and_returns() {
         source
             .render_frame(&mut scene, &mut text, (size[0], size[1]), 1.)
             .unwrap();
-        let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-        let expected = reference
-            .render_scene(&scene, size, [1.; 4], false)
-            .unwrap();
+        let actual = render_on_white(&mut renderer, &scene, size, true);
+        let expected = render_on_white(&mut reference, &scene, size, false);
         assert!(
             actual == expected,
             "frame at {ms} ms and wheel delta {delta}"
@@ -115,9 +114,7 @@ fn layout_scroll_damage_matches_replay_with_overlay() {
             let actual = renderer
                 .render_scene(&scene, size, background, true)
                 .unwrap();
-            let expected = reference
-                .render_scene(&scene, size, background, false)
-                .unwrap();
+            let expected = render_against(&mut reference, &scene, size, background);
             assert!(actual == expected, "scale {scale}, wheel delta {delta}");
         }
     }
@@ -142,10 +139,8 @@ fn layout_scroll_damage_matches_replay_beside_static_text_in_an_outer_clip() {
 
     let (mut renderer, mut reference) = replay_pair();
     let mut text = TextContext::new();
-    renderer.configure_text(&mut text, 1.25).unwrap();
-    reference
-        .configure_text(&mut TextContext::new(), 1.25)
-        .unwrap();
+    configure_native_text(&mut renderer, &mut text, 1.25);
+    configure_native_text(&mut reference, &mut TextContext::new(), 1.25);
     let mut source = TreeSource::new(Catalog("Library"));
     let mut scene = Scene::new();
     let size = [400, 260];
@@ -159,10 +154,8 @@ fn layout_scroll_damage_matches_replay_beside_static_text_in_an_outer_clip() {
         source
             .render_frame(&mut scene, &mut text, (320, 208), 1.25)
             .unwrap();
-        let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
-        let expected = reference
-            .render_scene(&scene, size, [1.; 4], false)
-            .unwrap();
+        let actual = render_on_white(&mut renderer, &scene, size, true);
+        let expected = render_on_white(&mut reference, &scene, size, false);
         assert!(actual == expected, "wheel delta {delta}");
     }
 }
@@ -258,9 +251,7 @@ fn check_horizontal_scroll_damage(vertical: bool) {
                 let actual = renderer
                     .render_scene(&scene, size, background, true)
                     .unwrap();
-                let expected = reference
-                    .render_scene(&scene, size, background, false)
-                    .unwrap();
+                let expected = render_against(&mut reference, &scene, size, background);
                 assert!(
                     actual == expected,
                     "{direction:?}, scale {scale}, wheel delta {delta}"

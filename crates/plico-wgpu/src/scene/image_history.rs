@@ -194,6 +194,7 @@ impl RetainedImages {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render_fixture::render_against;
     use kurbo::{Affine, Rect};
     use peniko::Color;
     use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext, widget::PaintContext};
@@ -285,7 +286,7 @@ mod tests {
             if step == 19 {
                 assert!(pool.history.recent.is_empty());
             }
-            let expected = oracle.render_scene(&scene, size, bg, false).unwrap();
+            let expected = render_against(&mut oracle, &scene, size, bg);
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             layout.copy(&mut encoder, &images[index], &readback);
             gpu.queue.submit([encoder.finish()]);

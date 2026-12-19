@@ -1,3 +1,4 @@
+use crate::render_fixture::render_full;
 use crate::{Draw, Renderer, image::CoverageTint};
 use kurbo::{Affine, BezPath, Rect, Stroke};
 use peniko::{Brush, Color, Gradient};
@@ -37,8 +38,8 @@ fn verify_path_tiles(gradient: bool) {
     {
         let mut cards = Scene::new();
         cards.append_cached_scene(sources[version].clone(), Affine::translate((24., y + 24.)));
-        let actual = renderer.render_scene(&cards, size, [0.; 4], false).unwrap();
-        let expected = separate.render_scene(&cards, size, [0.; 4], false).unwrap();
+        let actual = render_full(&mut renderer, &cards, size);
+        let expected = render_full(&mut separate, &cards, size);
         assert!(actual == expected, "frame {step}");
         assert_eq!(
             renderer.batch_stats().layer_color_passes,

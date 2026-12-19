@@ -1,5 +1,5 @@
 use crate::image_fixture::sample_image;
-use crate::render_fixture::{render_full, render_incremental, renderer_pair};
+use crate::render_fixture::{render_draws, render_full, render_incremental, renderer_pair};
 
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{
@@ -122,9 +122,12 @@ fn affine_image_motion_clips_and_mask_restoration_match_full_redraw() {
         quality: ImageQuality::High,
         ..plico_wgpu::image::ImageQuad::new(plico_wgpu::Quad::new([0., 0., 8., 8.], [1.; 4]), image)
     };
-    partial
-        .render_items(&[plico_wgpu::Draw::Image(&quad)], [80, 64], [0.; 4], 0.)
-        .unwrap();
+    render_draws(
+        &mut partial,
+        &[plico_wgpu::Draw::Image(&quad)],
+        [80, 64],
+        [0.; 4],
+    );
     assert_eq!(
         uploads,
         partial.image_cache_stats().2,

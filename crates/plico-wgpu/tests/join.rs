@@ -2,6 +2,7 @@
 //! below the join area, merge into one general-pipeline call. Large runs
 //! keep their specialized shader, and texture boundaries never join.
 use crate::image_fixture::rgba8_image;
+use crate::render_fixture::render_draws;
 
 use peniko::{ImageAlphaType, ImageData};
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
@@ -92,19 +93,17 @@ fn texture_boundaries_never_join() {
     let right = Quad::new([44., 0., 12., 12.], [0., 0., 0., 1.]);
     let a = ImageQuad::new(Quad::new([16., 0., 10., 10.], [1.; 4]), red);
     let b = ImageQuad::new(Quad::new([28., 0., 10., 10.], [1.; 4]), blue);
-    let pixels = renderer
-        .render_items(
-            &[
-                Draw::Quad(&left),
-                Draw::Image(&a),
-                Draw::Image(&b),
-                Draw::Quad(&right),
-            ],
-            size,
-            [0.; 4],
-            0.,
-        )
-        .unwrap();
+    let pixels = render_draws(
+        &mut renderer,
+        &[
+            Draw::Quad(&left),
+            Draw::Image(&a),
+            Draw::Image(&b),
+            Draw::Quad(&right),
+        ],
+        size,
+        [0.; 4],
+    );
     let stats = renderer.batch_stats();
     assert_eq!(stats.draw_calls, 2, "each texture needs its own run");
     assert_eq!(

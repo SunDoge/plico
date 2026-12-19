@@ -1,4 +1,5 @@
 use super::*;
+use crate::render_fixture::{render_against, render_full};
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
@@ -33,12 +34,8 @@ fn opacity_only_reuses_layer_with_unchanged_shader_uniforms() {
         (0.5, 0.75, 0),
     ] {
         let scene = frame(opacity, time);
-        let actual = renderer
-            .render_scene(&scene, [64, 52], [0.; 4], false)
-            .unwrap();
-        let expected = oracle
-            .render_scene(&scene, [64, 52], [0.; 4], false)
-            .unwrap();
+        let actual = render_full(&mut renderer, &scene, [64, 52]);
+        let expected = render_full(&mut oracle, &scene, [64, 52]);
         assert!(actual == expected, "opacity {opacity}, shader time {time}");
         assert_eq!(renderer.batch_stats().layer_color_passes, passes);
     }
@@ -80,12 +77,8 @@ fn idle_layer_sweep_keeps_the_current_panel_and_releases_wide_layers() {
     let wide_size = [2240, 416];
     let small_size = [96, 64];
     let background = [0.; 4];
-    let wide_pixels = renderer
-        .render_scene(&wide, wide_size, background, false)
-        .unwrap();
-    let small_pixels = renderer
-        .render_scene(&small, small_size, background, false)
-        .unwrap();
+    let wide_pixels = render_against(&mut renderer, &wide, wide_size, background);
+    let small_pixels = render_against(&mut renderer, &small, small_size, background);
     let warm = renderer.layer_pool_stats();
     assert_eq!(warm.entries, 6);
     assert!(renderer.layer_atlas.is_some());
@@ -170,8 +163,8 @@ fn translated_standalone_layers_reserve_later_texture_hits() {
             drop(renderer.encode_scene_plan(plan).unwrap());
             assert_eq!(renderer.batch_stats().layer_color_passes, passes);
         }
-        let actual = renderer.render_scene(&scene, size, bg, false).unwrap();
-        let expected = oracle.render_scene(&scene, size, bg, false).unwrap();
+        let actual = render_against(&mut renderer, &scene, size, bg);
+        let expected = render_against(&mut oracle, &scene, size, bg);
         assert!(actual == expected, "offset {offset}");
         assert_eq!(
             renderer.batch_stats().layer_color_passes,
@@ -221,13 +214,11 @@ fn inserted_layer_preserves_the_later_layers_submitted_texture() {
         }
         scene
     };
-    renderer
-        .render_scene(&frame(false), size, bg, false)
-        .unwrap();
+    render_against(&mut renderer, &frame(false), size, bg);
     assert_eq!(renderer.batch_stats().layer_color_passes, 1);
     let changed = frame(true);
-    let actual = renderer.render_scene(&changed, size, bg, false).unwrap();
-    let expected = oracle.render_scene(&changed, size, bg, false).unwrap();
+    let actual = render_against(&mut renderer, &changed, size, bg);
+    let expected = render_against(&mut oracle, &changed, size, bg);
     assert_eq!(actual, expected);
     assert_eq!(renderer.batch_stats().layer_color_passes, 1);
     assert_eq!(renderer.layer_pool_stats().entries, 2);
@@ -284,8 +275,8 @@ fn isolated_layer_reuses_only_submitted_rasters() {
     .into_iter()
     .enumerate()
     {
-        let actual = renderer.render_scene(&scene, size, bg, false).unwrap();
-        let expected = oracle.render_scene(&scene, size, bg, false).unwrap();
+        let actual = render_against(&mut renderer, &scene, size, bg);
+        let expected = render_against(&mut oracle, &scene, size, bg);
         assert_eq!(actual, expected, "frame {index}");
         assert_eq!(
             renderer.batch_stats().layer_color_passes,
@@ -301,7 +292,7 @@ fn isolated_layer_reuses_only_submitted_rasters() {
 
     renderer.trim_layer_pool();
     let scene = frame(0.7, 3., 24.);
-    let actual = renderer.render_scene(&scene, size, bg, false).unwrap();
+    let actual = render_against(&mut renderer, &scene, size, bg);
     assert_eq!(
         actual,
         oracle.render_scene(&scene, size, bg, false).unwrap()
@@ -371,10 +362,10 @@ fn prepared_layer_versions_survive_a_busy_frame() {
             assert!(renderer.prepare_scene(&rejected, size).is_err());
         }
         let before = renderer.scene_prepare_stats();
-        let actual = renderer.render_scene(&scene, size, bg, false).unwrap();
+        let actual = render_against(&mut renderer, &scene, size, bg);
         let after = renderer.scene_prepare_stats();
         oracle.trim_raster_cache();
-        let expected = oracle.render_scene(&scene, size, bg, false).unwrap();
+        let expected = render_against(&mut oracle, &scene, size, bg);
         assert_eq!(actual, expected, "frame {index}");
         assert_eq!(
             (after.0 - before.0, after.1 - before.1),

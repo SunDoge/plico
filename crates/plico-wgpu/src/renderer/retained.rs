@@ -193,6 +193,7 @@ fn stable_stride(scene: &Scene, prepared: &PreparedScene) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render_fixture::render_against;
     use kurbo::Rect;
     use peniko::Color;
 
@@ -253,8 +254,8 @@ mod tests {
         let bg = [0.; 4];
         let base = boxes(|_| false);
         let edit = boxes(|i| i % 100 == 0);
-        let expected = renderer.render_scene(&edit, size, bg, false).unwrap();
-        renderer.render_scene(&base, size, bg, false).unwrap();
+        let expected = render_against(&mut renderer, &edit, size, bg);
+        render_against(&mut renderer, &base, size, bg);
         let surface = renderer.target.take().unwrap();
         let draw = |renderer: &mut Renderer, scene: &Scene| {
             renderer

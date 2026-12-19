@@ -1,5 +1,7 @@
 use crate::image_fixture::{rgba8_image, sample_image};
-use crate::render_fixture::{render_full, render_incremental, render_on_white, renderer_pair};
+use crate::render_fixture::{
+    render_draws, render_full, render_incremental, render_on_white, renderer_pair,
+};
 
 use kurbo::Affine;
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality};
@@ -200,9 +202,7 @@ fn cubic_pad_extension_handles_large_finite_uvs() {
             extend: [peniko::Extend::Pad; 2],
             alpha: 1.,
         };
-        let actual = renderer
-            .render_items(&[Draw::Image(&quad)], [8, 8], [0.; 4], 0.)
-            .unwrap();
+        let actual = render_draws(&mut renderer, &[Draw::Image(&quad)], [8, 8], [0.; 4]);
         assert!(actual.as_chunks::<4>().0.iter().all(|p| *p == expected));
     }
 }
@@ -238,9 +238,7 @@ fn image_extension_modes_match_cpu_sampling_across_negative_uvs_and_seams() {
                     extend: [xmode, ymode],
                     alpha: 1.,
                 };
-                let actual = renderer
-                    .render_items(&[Draw::Image(&quad)], [19, 13], [0.; 4], 0.)
-                    .unwrap();
+                let actual = render_draws(&mut renderer, &[Draw::Image(&quad)], [19, 13], [0.; 4]);
                 for y in 0..13 {
                     for x in 0..19 {
                         let px = (-0.7 + (x as f64 + 0.5) / 19. * 3.4) * 4. - 0.5;
@@ -327,9 +325,7 @@ fn shared_image_brush_preserves_independent_extend_axes() {
     quad.extend = [Extend::Repeat, Extend::Reflect];
     quad.quality = ImageQuality::High;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let expected = renderer
-        .render_items(&[Draw::Image(&quad)], [32, 24], [0.; 4], 0.)
-        .unwrap();
+    let expected = render_draws(&mut renderer, &[Draw::Image(&quad)], [32, 24], [0.; 4]);
     assert_eq!(expected, render_full(&mut renderer, &scene, [32, 24]));
     assert_eq!(renderer.image_cache_stats().2, 1);
 }

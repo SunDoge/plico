@@ -1,4 +1,4 @@
-use crate::render_fixture::render_full;
+use crate::render_fixture::{render_draws, render_full};
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_renderer::Scene;
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
@@ -30,18 +30,14 @@ fn opaque_cover_culls_hidden_work_before_resource_preparation_with_identical_pix
     ];
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
 
-    let culled = renderer
-        .render_items(&draws, [192, 144], [0.; 4], 0.)
-        .unwrap();
+    let culled = render_draws(&mut renderer, &draws, [192, 144], [0.; 4]);
     let stats = renderer.batch_stats();
     assert_eq!(stats.occlusion_culled_draws, 2);
     assert_eq!(stats.instances, 1);
     assert_eq!(renderer.image_cache_stats().2, 0, "hidden image uploaded");
 
     renderer.force_no_occlusion_culling(true);
-    let complete = renderer
-        .render_items(&draws, [192, 144], [0.; 4], 0.)
-        .unwrap();
+    let complete = render_draws(&mut renderer, &draws, [192, 144], [0.; 4]);
     assert_eq!(renderer.batch_stats().occlusion_culled_draws, 0);
     assert_eq!(renderer.batch_stats().instances, 3);
     assert_eq!(renderer.image_cache_stats().2, 1);
@@ -74,16 +70,12 @@ fn rounded_cover_culls_its_interior_and_keeps_visible_corners() {
     cover.clip_antialias = true;
     let draws = [Draw::Quad(&hidden), Draw::Quad(&corner), Draw::Quad(&cover)];
 
-    let culled = renderer
-        .render_items(&draws, [192, 144], [0.; 4], 0.)
-        .unwrap();
+    let culled = render_draws(&mut renderer, &draws, [192, 144], [0.; 4]);
     assert_eq!(renderer.batch_stats().occlusion_culled_draws, 1);
     assert_eq!(&culled[4 * (4 * 192 + 3)..][..4], &[255, 0, 0, 255]);
 
     renderer.force_no_occlusion_culling(true);
-    let complete = renderer
-        .render_items(&draws, [192, 144], [0.; 4], 0.)
-        .unwrap();
+    let complete = render_draws(&mut renderer, &draws, [192, 144], [0.; 4]);
     assert_eq!(culled, complete);
 }
 
@@ -131,7 +123,7 @@ fn opaque_panel_culls_the_stack_inside_its_rounded_edges() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for disabled in [true, false] {
         renderer.force_no_occlusion_culling(disabled);
-        renderer.render_items(&draws, size, [0.; 4], 0.).unwrap();
+        render_draws(&mut renderer, &draws, size, [0.; 4]);
         let stats = renderer.batch_stats();
         if disabled {
             assert_eq!(stats.occlusion_culled_draws, 0);

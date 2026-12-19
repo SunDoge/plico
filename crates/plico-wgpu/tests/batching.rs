@@ -1,5 +1,5 @@
 use crate::image_fixture::rgba8_image;
-use crate::render_fixture::{render_full, render_on_white, renderer_pair};
+use crate::render_fixture::{render_draws, render_full, render_on_white, renderer_pair};
 
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData};
 use plico_renderer::Scene;
@@ -47,9 +47,7 @@ fn assert_batch_boundaries(renderer: &mut Renderer, interleaved_fills: bool) {
     } else {
         images.iter().map(Draw::Image).collect()
     };
-    renderer
-        .render_items(&draws, [1024, 768], [0.; 4], 0.)
-        .unwrap();
+    render_draws(renderer, &draws, [1024, 768], [0.; 4]);
     assert_eq!(
         renderer.batch_stats().draw_calls,
         if interleaved_fills { 1 } else { 768 }
@@ -94,14 +92,12 @@ fn batching_never_sorts_transparent_images_or_collapses_instance_blending() {
         image([0, 0, 128, 128]),
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mixed = renderer
-        .render_items(
-            &[Draw::Image(&red), Draw::Image(&blue), Draw::Image(&red)],
-            [8, 8],
-            [0.; 4],
-            0.,
-        )
-        .unwrap();
+    let mixed = render_draws(
+        &mut renderer,
+        &[Draw::Image(&red), Draw::Image(&blue), Draw::Image(&red)],
+        [8, 8],
+        [0.; 4],
+    );
     assert_eq!(
         renderer.batch_stats().draw_calls,
         3,
@@ -113,9 +109,7 @@ fn batching_never_sorts_transparent_images_or_collapses_instance_blending() {
             assert!(a.abs_diff(b) <= 1);
         }
     }
-    let repeated = renderer
-        .render_items(&[Draw::Image(&red); 3], [8, 8], [0.; 4], 0.)
-        .unwrap();
+    let repeated = render_draws(&mut renderer, &[Draw::Image(&red); 3], [8, 8], [0.; 4]);
     assert_eq!(renderer.batch_stats().draw_calls, 1);
     for pixel in repeated.as_chunks::<4>().0 {
         for (a, b) in pixel.iter().zip([224, 0, 0, 224]) {
@@ -130,14 +124,12 @@ fn plain_geometry_shares_an_image_batch_in_painter_order() {
     let top = ImageQuad::new(Quad::new(rect, [1.; 4]), image([128, 0, 0, 128]));
     let bottom = Quad::new(rect, [0., 0., 1., 0.5]);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_items(
-            &[Draw::Image(&top), Draw::Quad(&bottom), Draw::Image(&top)],
-            [8, 8],
-            [0.; 4],
-            0.,
-        )
-        .unwrap();
+    let pixels = render_draws(
+        &mut renderer,
+        &[Draw::Image(&top), Draw::Quad(&bottom), Draw::Image(&top)],
+        [8, 8],
+        [0.; 4],
+    );
     assert_eq!(renderer.batch_stats().draw_calls, 1);
     assert_eq!(renderer.image_cache_stats().3, 0);
     for pixel in pixels.as_chunks::<4>().0 {
@@ -221,23 +213,21 @@ fn small_masks_share_one_binding_and_keep_independent_coverage() {
     let red = ImageQuad::new(Quad::new([0., 0., 4., 1.], [1.; 4]), source.clone());
     let last = ImageQuad::new(Quad::new([3., 0., 1., 1.], [1.; 4]), source);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = renderer
-        .render_items(
-            &[
-                Draw::SetMask(&left),
-                Draw::Image(&red),
-                Draw::SetMask(&middle),
-                Draw::Image(&red),
-                Draw::SetMask(&opaque),
-                Draw::Image(&red),
-                Draw::ResetMask,
-                Draw::Image(&last),
-            ],
-            [4, 1],
-            [0.; 4],
-            0.,
-        )
-        .unwrap();
+    let pixels = render_draws(
+        &mut renderer,
+        &[
+            Draw::SetMask(&left),
+            Draw::Image(&red),
+            Draw::SetMask(&middle),
+            Draw::Image(&red),
+            Draw::SetMask(&opaque),
+            Draw::Image(&red),
+            Draw::ResetMask,
+            Draw::Image(&last),
+        ],
+        [4, 1],
+        [0.; 4],
+    );
     assert_eq!(
         pixels,
         [
@@ -266,51 +256,45 @@ fn transient_masks_do_not_displace_a_reused_clip() {
     let fill = Quad::new([0., 0., 160., 80.], [1.; 4]);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let expired = mask(80., 64);
-    renderer
-        .render_items(
-            &[
-                Draw::SetMask(&expired),
-                Draw::Quad(&fill),
-                Draw::SetMask(&stable),
-                Draw::Quad(&fill),
-            ],
-            [160, 80],
-            [0.; 4],
-            0.,
-        )
-        .unwrap();
+    render_draws(
+        &mut renderer,
+        &[
+            Draw::SetMask(&expired),
+            Draw::Quad(&fill),
+            Draw::SetMask(&stable),
+            Draw::Quad(&fill),
+        ],
+        [160, 80],
+        [0.; 4],
+    );
     let uploads = renderer.image_cache_stats().2;
-    let pixels = renderer
-        .render_items(
-            &[
-                Draw::SetMask(&stable),
-                Draw::Quad(&fill),
-                Draw::SetMask(&expired),
-                Draw::Quad(&fill),
-            ],
-            [160, 80],
-            [0.; 4],
-            0.,
-        )
-        .unwrap();
+    let pixels = render_draws(
+        &mut renderer,
+        &[
+            Draw::SetMask(&stable),
+            Draw::Quad(&fill),
+            Draw::SetMask(&expired),
+            Draw::Quad(&fill),
+        ],
+        [160, 80],
+        [0.; 4],
+    );
     assert_eq!(renderer.image_cache_stats().2, uploads);
     assert_eq!(&pixels[..4], &[192; 4]);
     assert_eq!(&pixels[80 * 4..81 * 4], &[64; 4]);
     for alpha in 1..=64 {
         let changing = mask(80., alpha);
-        let pixels = renderer
-            .render_items(
-                &[
-                    Draw::SetMask(&stable),
-                    Draw::Quad(&fill),
-                    Draw::SetMask(&changing),
-                    Draw::Quad(&fill),
-                ],
-                [160, 80],
-                [0.; 4],
-                0.,
-            )
-            .unwrap();
+        let pixels = render_draws(
+            &mut renderer,
+            &[
+                Draw::SetMask(&stable),
+                Draw::Quad(&fill),
+                Draw::SetMask(&changing),
+                Draw::Quad(&fill),
+            ],
+            [160, 80],
+            [0.; 4],
+        );
         assert_eq!(&pixels[..4], &[192; 4]);
         assert_eq!(&pixels[80 * 4..81 * 4], &[alpha; 4]);
     }

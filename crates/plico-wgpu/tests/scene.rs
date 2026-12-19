@@ -1,6 +1,8 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-use crate::render_fixture::{render_full, render_incremental, render_on_white, renderer_pair};
+use crate::render_fixture::{
+    render_against, render_draws, render_full, render_incremental, render_on_white, renderer_pair,
+};
 
 use crate::image_fixture::rgba8_image;
 
@@ -53,9 +55,12 @@ fn external_gpu_surface_participates_in_scene_composition() {
         scene
     };
     upload([255; 4]);
-    let pixels = renderer
-        .render_scene(&external_scene(1), [32, 32], [0., 0., 0., 1.], false)
-        .unwrap();
+    let pixels = render_against(
+        &mut renderer,
+        &external_scene(1),
+        [32, 32],
+        [0., 0., 0., 1.],
+    );
     let center = (16 * 32 + 16) * 4;
     assert_eq!(&pixels[center..center + 4], &[255, 255, 255, 255]);
 
@@ -125,9 +130,7 @@ fn copied_external_gpu_surface_participates_in_scene_composition() {
     let mut paint = plico_renderer::PaintContext::new(640., 360., 1., &mut text);
     paint.draw_external_surface_in(surface, [0., 0., 640., 360.]);
     let scene = paint.finish();
-    let pixels = renderer
-        .render_scene(&scene, [640, 360], [0., 0., 0., 1.], false)
-        .unwrap();
+    let pixels = render_against(&mut renderer, &scene, [640, 360], [0., 0., 0., 1.]);
     let center = (180 * 640 + 320) * 4;
     assert_eq!(&pixels[center..center + 4], &pixel);
 }
@@ -179,17 +182,13 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
     let repeated = renderer.prepare_scene(&scene, [320, 180]).unwrap();
     assert!(std::rc::Rc::ptr_eq(&prepared, &repeated));
     assert_eq!(renderer.scene_prepare_stats(), (1, 1));
-    let before = renderer
-        .render_items(&prepared.draws(), [320, 180], [1.; 4], 0.)
-        .unwrap();
+    let before = render_draws(&mut renderer, &prepared.draws(), [320, 180], [1.; 4]);
     source.update(|v| v.value = 42);
     source
         .render_frame(&mut scene, &mut text, (320, 180), 1.)
         .unwrap();
     let prepared = renderer.prepare_scene(&scene, [320, 180]).unwrap();
-    let after = renderer
-        .render_items(&prepared.draws(), [320, 180], [1.; 4], 0.)
-        .unwrap();
+    let after = render_draws(&mut renderer, &prepared.draws(), [320, 180], [1.; 4]);
     assert_ne!(before, after);
     let generation = text.cache_generation();
     renderer.configure_text(&mut text, 1.25).unwrap();
@@ -203,9 +202,7 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
         "DPI change kept stale text geometry"
     );
     let prepared = renderer.prepare_scene(&scene, [400, 225]).unwrap();
-    let dpi = renderer
-        .render_items(&prepared.draws(), [400, 225], [1.; 4], 0.)
-        .unwrap();
+    let dpi = render_draws(&mut renderer, &prepared.draws(), [400, 225], [1.; 4]);
     assert_eq!(dpi.len(), 400 * 225 * 4);
     // A supported command followed by an unsupported one must not silently draw half a frame.
     let mut bad = Scene::new();
@@ -267,9 +264,7 @@ fn shared_rect_clip_keeps_fractional_coverage_and_nested_scopes() {
     scene.pop_layer();
     scene.pop_layer();
     let prepared = renderer.prepare_scene(&scene, [32, 32]).unwrap();
-    let pixels = renderer
-        .render_items(&prepared.draws(), [32, 32], [0.; 4], 0.)
-        .unwrap();
+    let pixels = render_draws(&mut renderer, &prepared.draws(), [32, 32], [0.; 4]);
     let pixel = |x: usize| &pixels[(10 * 32 + x) * 4..(10 * 32 + x) * 4 + 4];
     assert_eq!(pixel(7), [0; 4]);
     assert!(pixel(8)[3].abs_diff(191) <= 1);
@@ -294,9 +289,7 @@ fn shared_gradient_respects_alpha_interpolation_space() {
         let mut scene = Scene::new();
         fill_rect(&mut scene, &gradient, [0., 0., 32., 32.]);
         let prepared = renderer.prepare_scene(&scene, [32, 32]).unwrap();
-        let pixels = renderer
-            .render_items(&prepared.draws(), [32, 32], [0.; 4], 0.)
-            .unwrap();
+        let pixels = render_draws(&mut renderer, &prepared.draws(), [32, 32], [0.; 4]);
         samples.push(pixels[(16 * 32 + 16) * 4..(16 * 32 + 16) * 4 + 4].to_vec());
     }
     assert!(samples[0][0] <= 1);
@@ -391,16 +384,12 @@ fn implicit_root_quad_order_preserves_partial_replay() {
     let prepared = renderer.prepare_scene(&initial, size).unwrap();
     assert_eq!(prepared.draw_iter().len(), 161);
     assert_eq!(prepared.storage_stats().order_bytes, 0);
-    let mut previous = renderer
-        .render_scene(&initial, size, background, false)
-        .unwrap();
+    let mut previous = render_against(&mut renderer, &initial, size, background);
     for next in [frame(36., false), frame(72., true)] {
         let partial = renderer
             .render_scene(&next, size, background, true)
             .unwrap();
-        let full = reference
-            .render_scene(&next.flattened(), size, background, false)
-            .unwrap();
+        let full = render_against(&mut reference, &next.flattened(), size, background);
         assert_ne!(partial, previous);
         assert_eq!(partial, full);
         previous = full;
@@ -439,9 +428,7 @@ fn disjoint_damage_shares_a_draw_without_repainting_the_gap() {
     assert_eq!(renderer.batch_stats().clears, 3);
     assert_eq!(renderer.batch_stats().clear_draw_calls, 1);
     assert_eq!(renderer.batch_stats().draw_calls, 1);
-    let full = renderer
-        .render_scene(&updated, size, background, false)
-        .unwrap();
+    let full = render_against(&mut renderer, &updated, size, background);
     assert!(partial == full, "partial replay differs from full replay");
 }
 
@@ -481,7 +468,7 @@ fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
         scene.pop_layer();
         // Unchanged translucent foreground still contributes over moved content.
         fill_rgba(&mut scene, [30, 200, 100, 80], [20., 20., 180., 90.]);
-        let expected = full.render_scene(&scene, size, background, false).unwrap();
+        let expected = render_against(&mut full, &scene, size, background);
         let actual = partial
             .render_scene(&scene, size, background, true)
             .unwrap();
@@ -503,9 +490,7 @@ fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
         if frame == 6 {
             // A screenshot/raw API may replace the same persistent target.
             // Its next scene frame must be full, even when commands are equal.
-            partial
-                .render_items(&[], size, [1., 0., 1., 1.], 0.)
-                .unwrap();
+            render_draws(&mut partial, &[], size, [1., 0., 1., 1.]);
             assert_eq!(
                 partial
                     .render_scene(&scene, size, background, true)
@@ -1694,9 +1679,7 @@ fn matched_flight_paints_outside_its_parent_clip_and_respects_overlay_order() {
         source
             .render_frame(&mut scene, &mut text, size, 1.)
             .unwrap();
-        renderer
-            .render_scene(&scene, [size.0, size.1], [0., 0., 0., 1.], false)
-            .unwrap()
+        render_against(&mut renderer, &scene, [size.0, size.1], [0., 0., 0., 1.])
     };
     let sample = |rgba: &[u8], x: usize| rgba[(55 * size.0 as usize + x) * 4];
     let origin = pixels(&mut source);

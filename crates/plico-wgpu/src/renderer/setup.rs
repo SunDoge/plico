@@ -295,10 +295,7 @@ impl Renderer {
     #[cfg(test)]
     #[track_caller]
     pub(crate) fn test_pair() -> (Self, Self) {
-        (
-            pollster::block_on(Self::new()).unwrap(),
-            pollster::block_on(Self::new()).unwrap(),
-        )
+        crate::render_fixture::renderer_pair()
     }
 
     #[cfg(test)]

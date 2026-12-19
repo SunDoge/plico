@@ -1,3 +1,4 @@
+use crate::render_fixture::{render_against, render_draws};
 use kurbo::{Affine, Rect, RoundedRect, Stroke};
 use peniko::Color;
 use plico_renderer::Scene;
@@ -28,9 +29,7 @@ fn continuous_inside_borders_match_unsplit_pixels() {
             Color::from_rgba8(64, 160, 255, 220),
         );
         let render = |renderer: &mut Renderer| {
-            renderer
-                .render_scene(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.], false)
-                .unwrap()
+            render_against(renderer, &scene, [1024, 720], [0.03, 0.04, 0.06, 1.])
         };
         let expected = render(&mut whole);
         let actual = render(&mut split);
@@ -51,12 +50,18 @@ fn large_border_only_quads_skip_their_transparent_interior_exactly() {
     let mut whole = pollster::block_on(Renderer::new()).unwrap();
     whole.force_no_ring_splitting(true);
     for quad in &cases {
-        let expected = whole
-            .render_items(&[Draw::Quad(quad)], [1024, 720], [0.03, 0.04, 0.06, 1.], 0.)
-            .unwrap();
-        let actual = split
-            .render_items(&[Draw::Quad(quad)], [1024, 720], [0.03, 0.04, 0.06, 1.], 0.)
-            .unwrap();
+        let expected = render_draws(
+            &mut whole,
+            &[Draw::Quad(quad)],
+            [1024, 720],
+            [0.03, 0.04, 0.06, 1.],
+        );
+        let actual = render_draws(
+            &mut split,
+            &[Draw::Quad(quad)],
+            [1024, 720],
+            [0.03, 0.04, 0.06, 1.],
+        );
         assert_eq!(actual, expected);
         assert_eq!(whole.batch_stats().ring_split_quads, 0);
         assert_eq!(whole.batch_stats().instances, 1);
@@ -75,9 +80,7 @@ fn small_and_nontransparent_fills_remain_single_draws() {
     filled.colors = [[0.1, 0.2, 0.3, 0.01]; 2];
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for quad in [&small, &filled] {
-        renderer
-            .render_items(&[Draw::Quad(quad)], [1024, 720], [0.; 4], 0.)
-            .unwrap();
+        render_draws(&mut renderer, &[Draw::Quad(quad)], [1024, 720], [0.; 4]);
         assert_eq!(renderer.batch_stats().ring_split_quads, 0);
         assert_eq!(renderer.batch_stats().instances, 1);
         assert_eq!(renderer.batch_stats().draw_calls, 1);
@@ -104,9 +107,7 @@ fn split_rings_preserve_damage_and_cropped_layer_coordinates() {
         let actual = partial
             .render_scene(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.], true)
             .unwrap();
-        let expected = oracle
-            .render_scene(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.], false)
-            .unwrap();
+        let expected = render_against(&mut oracle, &scene, [1024, 720], [0.03, 0.04, 0.06, 1.]);
         assert_eq!(actual, expected, "frame {frame}");
         let stats = partial.batch_stats();
         if frame == 0 {
@@ -157,7 +158,7 @@ fn raster_rings_skip_only_proven_transparent_pixels() {
         );
         scene.pop_layer();
         let actual = split.render_scene(&scene, size, background, true).unwrap();
-        let expected = whole.render_scene(&scene, size, background, false).unwrap();
+        let expected = render_against(&mut whole, &scene, size, background);
         assert!(actual == expected, "frame {frame}");
         assert_eq!(
             split.batch_stats().ring_split_quads,
@@ -208,14 +209,12 @@ fn adjacent_box_fill_and_border_preserve_source_over() {
             let [Draw::Quad(fill), Draw::Quad(rim)] = draws.as_slice() else {
                 panic!("expected two analytical commands");
             };
-            let actual = renderer.render_items(&draws, size, background, 0.).unwrap();
+            let actual = render_draws(&mut renderer, &draws, size, background);
             assert_eq!(renderer.batch_stats().instances, 1);
             // Break adjacency without changing any pixels.
             let spacer = Quad::new([1., 1., 1., 1.], [0.; 4]);
             let separate = [Draw::Quad(fill), Draw::Quad(&spacer), Draw::Quad(rim)];
-            let expected = renderer
-                .render_items(&separate, size, background, 0.)
-                .unwrap();
+            let expected = render_draws(&mut renderer, &separate, size, background);
             assert!(renderer.batch_stats().instances >= 3);
             let error = actual
                 .iter()
@@ -229,14 +228,12 @@ fn adjacent_box_fill_and_border_preserve_source_over() {
             );
             let mut clipped = **rim;
             clipped.clip = Some([0., 0., 100., 100.]);
-            renderer
-                .render_items(
-                    &[Draw::Quad(fill), Draw::Quad(&clipped)],
-                    size,
-                    background,
-                    0.,
-                )
-                .unwrap();
+            render_draws(
+                &mut renderer,
+                &[Draw::Quad(fill), Draw::Quad(&clipped)],
+                size,
+                background,
+            );
             assert!(renderer.batch_stats().instances >= 2);
         }
     }

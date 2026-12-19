@@ -1,6 +1,7 @@
 //! Shared window and offscreen fragment replay contracts.
 use super::replay_fixture::{image, label, layer};
 use super::*;
+use crate::render_fixture::render_against;
 use peniko::Color;
 use plico_renderer::{ShaderEffectId, ShaderEffectSource};
 use std::rc::Rc;
@@ -73,9 +74,7 @@ fn overlapping_resources_invalidate_independently() {
             assert_eq!(DrawSource::Prepared(&prepared).layers().count(), 1);
         }
         let actual = renderer.render_scene(&root, size, bg, true).unwrap();
-        let expected = oracle
-            .render_scene(&root.flattened(), size, bg, false)
-            .unwrap();
+        let expected = render_against(&mut oracle, &root.flattened(), size, bg);
         assert!(actual == expected, "mismatch at step {step}");
         previous = Some(prepared);
     }
