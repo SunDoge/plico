@@ -1,10 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountRetainedGallery, mountRetainedPreview } from "../generated";
+import { mountRetainedGallery } from "../generated";
 import { checkFrames } from "../support/frames";
-import { hz120, target } from "./fixtures";
+import { hz120, target, testPreview } from "./fixtures";
 
-test("radio selection follows its arrow navigation", () => {
-  const ui = mountRetainedPreview("radio--sakuga-pop");
+testPreview("radio--sakuga-pop", "radio selection follows its arrow navigation", (ui) => {
   const medium = target("radio", "Medium");
   const large = target("radio", "Large");
   ui.click(medium);
@@ -14,8 +13,7 @@ test("radio selection follows its arrow navigation", () => {
   expect(ui.control(medium).selected).toBe(false);
 });
 
-test("tabs change the visible panel on click and arrow navigation", () => {
-  const ui = mountRetainedPreview("tabs--sakuga-streak");
+testPreview("tabs--sakuga-streak", "tabs change the visible panel on click and arrow navigation", (ui) => {
   const files = target("tab", "Files");
   expect(ui.control(target("tab", "Overview")).selected).toBe(true);
   ui.click(files);
@@ -26,8 +24,7 @@ test("tabs change the visible panel on click and arrow navigation", () => {
   expect(ui.visible(target("label", "Project notes"))).toBe(true);
 });
 
-test("virtual list mounts rows as the viewport scrolls", () => {
-  const ui = mountRetainedPreview("virtual-list");
+testPreview("virtual-list", "virtual list mounts rows as the viewport scrolls", (ui) => {
   const { left, top, right, bottom } = ui.control(
     target("label", "Build 1"),
   ).bounds;
@@ -39,8 +36,7 @@ test("virtual list mounts rows as the viewport scrolls", () => {
   expect(row.bounds.top).toBeCloseTo(top, 0);
 });
 
-test("tree supports keyboard disclosure and pointer selection", () => {
-  const ui = mountRetainedPreview("tree");
+testPreview("tree", "tree supports keyboard disclosure and pointer selection", (ui) => {
   const folder = target("treeitem", "src");
   const file = target("treeitem", "widgets.rs");
   ui.focus(folder);

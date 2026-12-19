@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { target } from "./fixtures";
+import { pressKeys, target } from "./fixtures";
 
 const notes = target("textbox", "Notes");
 
@@ -22,8 +22,7 @@ test("vertical movement restores the intended column after a shorter line", () =
   expect(ui.control(notes).textSelection).toEqual([10, 10]);
   ui.key("ArrowDown");
   expect(ui.control(notes).textSelection).toEqual([16, 16]);
-  ui.key("ArrowUp");
-  ui.key("ArrowUp");
+  pressKeys(ui, "ArrowUp", "ArrowUp");
   expect(ui.control(notes).textSelection).toEqual([5, 5]);
 });
 
@@ -40,9 +39,7 @@ test("Shift keeps the original anchor and movement past the document reaches its
 
 test("horizontal movement starts a fresh vertical column", () => {
   const ui = editor(threeLines);
-  ui.key("ArrowDown");
-  ui.key("ArrowLeft");
-  ui.key("ArrowDown");
+  pressKeys(ui, "ArrowDown", "ArrowLeft", "ArrowDown");
   expect(ui.control(notes).textSelection).toEqual([11, 11]);
 });
 

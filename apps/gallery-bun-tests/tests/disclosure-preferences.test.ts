@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { keyTo } from "../support/interaction";
-import { button, target } from "./fixtures";
+import { button, keyAndSettle, target } from "./fixtures";
 
 test("accordion navigation skips open panels while Tab reaches their controls", () => {
   const ui = mountRetainedPreview("accordion--preferences");
@@ -10,8 +10,7 @@ test("accordion navigation skips open panels while Tab reaches their controls", 
   const share = target("checkbox", "Share usage data");
   ui.focus(general);
   keyTo(ui, "ArrowDown", privacy);
-  ui.key("Enter");
-  ui.settle();
+  keyAndSettle(ui, "Enter");
   expect(ui.control(general).expanded).toBe(true);
   expect(ui.control(privacy).expanded).toBe(true);
   keyTo(ui, "Tab", share);
@@ -24,7 +23,6 @@ test("accordion navigation skips open panels while Tab reaches their controls", 
   keyTo(ui, "ArrowDown", privacy);
   ui.key("Space");
   expect(ui.visible(share)).toBe(false);
-  ui.key("Enter");
-  ui.settle();
+  keyAndSettle(ui, "Enter");
   expect(ui.control(share).checked).toBe("on");
 });

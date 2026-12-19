@@ -1,6 +1,7 @@
+import { keyTo } from "../support/interaction";
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { button, target } from "./fixtures";
+import { button, keyAndSettle, target } from "./fixtures";
 
 test.each([400, 710])("meeting and due date remain independent at %ipx", width => {
   const ui = mountRetainedPreview("calendar--meeting");
@@ -16,13 +17,10 @@ test.each([400, 710])("meeting and due date remain independent at %ipx", width =
   expect(ui.control(due).expanded).toBe(true);
   ui.key("PageDown");
   expect(ui.visible(target("table", "November 2026"))).toBe(true);
-  ui.key("Escape");
-  expect(ui.control(due).focused).toBe(true);
-  ui.key("Enter");
-  ui.settle();
+  keyTo(ui, "Escape", due);
+  keyAndSettle(ui, "Enter");
   ui.key("PageDown");
-  ui.key("Enter");
-  ui.settle();
+  keyAndSettle(ui, "Enter");
   expect(ui.control(due)).toMatchObject({expanded: false, focused: true, value: "2026-11-29"});
   const tint = target("colorwell", "Meeting tint");
   ui.click(tint);

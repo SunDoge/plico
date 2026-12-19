@@ -1,15 +1,20 @@
 import { expect } from "bun:test";
 import { centerOf, type MeasuredBox } from "./geometry";
-import type { TreeSession, Target } from "../generated";
+import type { KeyModifier, TreeSession, Target } from "../generated";
 
 /** Assert against the current semantic tree, including the target in failures. */
 export function expectFocus(ui: Pick<TreeSession, "control">, target: Target) {
   expect(ui.control(target).focused, `focus on ${target.role} "${target.label}"`).toBe(true);
 }
 
-/** One ordinary keystroke followed by its expected focus destination. */
-export function keyTo(ui: Pick<TreeSession, "key" | "control">, key: string, target: Target) {
-  ui.key(key);
+/** One keystroke followed by its expected focus destination. */
+export function keyTo(
+  ui: Pick<TreeSession, "key" | "control">,
+  key: string,
+  target: Target,
+  modifiers?: KeyModifier[],
+) {
+  ui.key(key, modifiers);
   expectFocus(ui, target);
 }
 

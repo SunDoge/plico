@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountRetainedGallery, type Target, type TreeSession } from "../generated";
-import { mountGalleryPage, target } from "./fixtures";
+import { mountGalleryPage, pressKeys, target } from "./fixtures";
 
 function choosePreview(ui: TreeSession, picker: Target, label: string) {
   ui.click(picker);
@@ -43,8 +43,7 @@ test("a searchable select filters options and commits the keyboard choice", () =
   ui.typeText("ple");
   expect(ui.visible(target("option", "Pear"))).toBe(false);
   expect(ui.visible(target("option", "Pineapple"))).toBe(true);
-  ui.key("ArrowUp");
-  ui.key("Enter");
+  pressKeys(ui, "ArrowUp", "Enter");
   expect(ui.control(fruit)).toMatchObject({ value: "Pineapple", focused: true });
   expect(ui.visible(search)).toBe(false);
 });

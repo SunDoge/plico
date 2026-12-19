@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { target, testPreview } from "./fixtures";
+import { pressKeys, target, testPreview } from "./fixtures";
 
 testPreview("tabs--period", "period pills share one tab selection across keyboard and pointer", (ui) => {
   const tab = (name: string) => target("tab", name);
@@ -36,8 +36,7 @@ testPreview("select--checkmarks", "fruit select keeps a provisional choice until
   expect(Math.min(Math.abs(panel.top - opener.bottom), Math.abs(opener.top - panel.bottom))).toBeCloseTo(4);
   ui.key("End");
   highlight("Durian");
-  ui.key("Escape");
-  ui.key("ArrowDown");
+  pressKeys(ui, "Escape", "ArrowDown");
   highlight("Apple");
   ui.key("C", ["shift"]);
   highlight("Cherry");

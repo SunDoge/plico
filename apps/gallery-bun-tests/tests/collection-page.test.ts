@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { target } from "./fixtures";
+import { pressKeys, target } from "./fixtures";
 
 const mac = process.platform === "darwin";
 const grouped = () => mountRetainedPreview("data-table--sectioned");
@@ -25,11 +25,9 @@ test.skipIf(mac)("page selection uses the clipped viewport and measured row heig
   expect(chosen()).toEqual(["Run 4", "Run 5", "Run 7"]);
   ui.key("Space", ["control"]);
   expect(chosen()).toEqual(["Run 5", "Run 7"]);
-  ui.key("Home");
-  ui.key("PageUp");
+  pressKeys(ui, "Home", "PageUp");
   expect(chosen()).toEqual(["Run 1"]);
-  ui.key("End");
-  ui.key("PageDown");
+  pressKeys(ui, "End", "PageDown");
   expect(chosen()).toEqual(["Run 25"]);
 });
 

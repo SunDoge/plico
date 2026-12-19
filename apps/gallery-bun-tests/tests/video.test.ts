@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { button, target, testPreview } from "./fixtures";
+import { button, pressKeys, target, testPreview } from "./fixtures";
 
 const seek = target("slider", "Playback position");
 const frame = target("img", "Moving waves");
@@ -14,8 +14,7 @@ testPreview("video", "video presents on schedule, holds its position on pause an
   ui.advance(500_000_000);
   expect(ui.control(seek).numericValue).toBeCloseTo(0.1);
   ui.focus(seek);
-  ui.key("Home");
-  ui.key("ArrowRight");
+  pressKeys(ui, "Home", "ArrowRight");
   expect(ui.control(seek).numericValue).toBeCloseTo(0.05);
   ui.click(button("Play"));
   ui.advance(100_000_000);

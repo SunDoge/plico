@@ -1,3 +1,4 @@
+import { keyTo } from "../support/interaction";
 import { expect, test } from "bun:test";
 import { button, mountGalleryPage, target } from "./fixtures";
 
@@ -106,15 +107,12 @@ test("keyboard traverses enabled controls and assistive activation updates prefe
   const ui = mountGalleryPage(controls);
   ui.focus(button("Increment"));
   ui.key("Enter");
-  ui.key("Tab");
-  expect(ui.control(button("Reset")).focused).toBe(true);
-  ui.key("Tab");
-  expect(ui.control(button("Quick settings")).focused).toBe(true);
+  keyTo(ui, "Tab", button("Reset"));
+  keyTo(ui, "Tab", button("Quick settings"));
   ui.key("Tab");
   const notifications = target("switch", "Notifications");
   expect(ui.control(notifications).focused).toBe(true);
-  ui.key("Tab", ["shift"]);
-  expect(ui.control(button("Quick settings")).focused).toBe(true);
+  keyTo(ui, "Tab", button("Quick settings"), ["shift"]);
 
   ui.semanticClick(notifications);
   expect(ui.control(notifications).checked).toBe("on");
@@ -129,8 +127,7 @@ test("keyboard traverses enabled controls and assistive activation updates prefe
   ui.focus(dark);
   ui.key("Space");
   expect(ui.control(dark).checked).toBe("on");
-  ui.key("Tab");
-  expect(ui.control(large).focused).toBe(true);
+  keyTo(ui, "Tab", large);
   ui.key("Space");
   expect(ui.control(large).checked).toBe("on");
 });

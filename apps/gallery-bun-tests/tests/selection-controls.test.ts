@@ -6,7 +6,7 @@ import {
   mountSegments,
   mountToggleGroup,
 } from "../generated";
-import { button, radio, target, testPreview } from "./fixtures";
+import { button, pressKeys, radio, target, testPreview } from "./fixtures";
 
 test("equal segments distribute width and preserve hit targets on resize", () => {
   const ui = mountSegments(true, false);
@@ -120,8 +120,7 @@ test("toggle group remembers focus and keeps bound values independent", () => {
 
 test("toggle activates on release and exposes persistent pressed state", () => {
   const ui = mountToggleGroup();
-  ui.key("Tab");
-  ui.key("Tab");
+  pressKeys(ui, "Tab", "Tab");
   ui.keyDown(" ");
   expect(ui.toggleGroupState().bold).toBe(false);
   ui.keyUp(" ");

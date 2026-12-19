@@ -5,15 +5,14 @@ import {
   mountTextInput,
   type SliderConfig,
 } from "../generated";
-import { target, testPreview } from "./fixtures";
+import { pressKeys, target, testPreview } from "./fixtures";
 
 const slider = target("slider", "Volume");
 
 testPreview("slider--sakuga-speed", "slider accepts keys and pointer dragging", (ui) => {
   const value = () => ui.control(slider).numericValue;
   expect(value()).toBe(30);
-  ui.key("Tab");
-  ui.key("End");
+  pressKeys(ui, "Tab", "End");
   expect(value()).toBe(100);
   ui.key("ArrowLeft");
   expect(value()).toBe(99);
@@ -41,8 +40,7 @@ test("text input preserves grapheme selection through replacement and undo", () 
   const ui = mountTextInput("A👩‍💻B");
   const input = target("textbox", "Message");
   ui.click(input);
-  ui.key("End");
-  ui.key("ArrowLeft");
+  pressKeys(ui, "End", "ArrowLeft");
   ui.key("ArrowLeft", ["shift"]);
   expect(ui.control(input).textSelection).toEqual([4, 1]);
   ui.typeText("汉字");

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { keyTo } from "../support/interaction";
-import { button, target, testPreview } from "./fixtures";
+import { button, pressKeys, target, testPreview } from "./fixtures";
 
 test.each([360, 740])("keyboard editing stays with the active suggestion field at %ipx", width => {
   const ui = mountRetainedPreview("search--choose");
@@ -23,9 +23,7 @@ test.each([360, 740])("keyboard editing stays with the active suggestion field a
   expect(ui.control(font).value).toBe("Helvetica");
   ui.typeText("L");
   expect(ui.controls("option").map(item => item.label)).toEqual(["Lisbon", "London", "Berlin"]);
-  ui.key("ArrowDown");
-  ui.key("ArrowDown");
-  ui.key("Enter");
+  pressKeys(ui, "ArrowDown", "ArrowDown", "Enter");
   expect(ui.control(city)).toMatchObject({ value: "London", focused: true, expanded: false });
   keyTo(ui, "Tab", tags);
   ui.typeText("design,go,custom,");
@@ -37,8 +35,7 @@ test.each([360, 740])("keyboard editing stays with the active suggestion field a
   ui.typeText("perf");
   const tagsList = ui.control(target("listbox", "Tags"));
   expect(tagsList.bounds.left).toBeLessThan(ui.control(tags).bounds.left);
-  ui.key("ArrowDown");
-  ui.key("Enter");
+  pressKeys(ui, "ArrowDown", "Enter");
   expect(ui.visible(button("Remove performance"))).toBe(true);
   expect(ui.control(tags).focused).toBe(true);
   expect(ui.control(city).value).toBe("London");

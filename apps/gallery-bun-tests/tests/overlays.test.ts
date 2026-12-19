@@ -1,7 +1,8 @@
+import { keyTo } from "../support/interaction";
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
-import { clickAndSettle, target, testPreview } from "./fixtures";
+import { clickAndSettle, keyAndSettle, target, testPreview } from "./fixtures";
 
 testPreview("select--long-labels", "select with long labels retains selection and restores focus", (ui) => {
   const channel = target("combobox", "Release channel");
@@ -28,8 +29,7 @@ testPreview("popover", "popover preserves settings across reopening", (ui) => {
   expect(ui.control(notifications).checked).toBe("on");
   ui.click(notifications);
   expect(ui.control(notifications).checked).toBe("off");
-  ui.key("Escape");
-  ui.settle();
+  keyAndSettle(ui, "Escape");
   expect(ui.visible(notifications)).toBe(false);
   clickAndSettle(ui, settings);
   expect(ui.control(notifications).checked).toBe("off");
@@ -88,11 +88,9 @@ testPreview("liquid-overlays", "one outside press moves from an open menu to a s
   const settingsPoint = centerOf(ui.control(settings));
 
   ui.focus(actions);
-  ui.key("Enter");
-  ui.settle();
+  keyAndSettle(ui, "Enter");
   expect(ui.visible(row)).toBe(true);
-  ui.key("Escape");
-  ui.settle();
+  keyAndSettle(ui, "Escape");
   expect(ui.control(actions).focused).toBe(true);
 
   ui.clickAt(...menuPoint);
@@ -124,14 +122,12 @@ test.each([
   const trigger = target("button", label);
   const panel = target(role, label);
   ui.focus(trigger);
-  ui.key("Enter");
-  ui.settle();
+  keyAndSettle(ui, "Enter");
   const panelId = ui.control(panel).id;
   expect(ui.control(trigger).controls).toContain(panelId);
   expect(ui.visible(content)).toBe(true);
 
-  ui.key("Escape");
-  expect(ui.control(trigger).focused).toBe(true);
+  keyTo(ui, "Escape", trigger);
   expect(ui.control(trigger).expanded).toBe(false);
   expect(ui.control(trigger).controls).toEqual([]);
   for (const elapsed of [0, 16_000_000]) {

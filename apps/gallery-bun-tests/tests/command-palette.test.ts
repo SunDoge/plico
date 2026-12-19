@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { button, clickAndSettle, target } from "./fixtures";
+import { button, clickAndSettle, keyAndSettle, pressKeys, target } from "./fixtures";
 
 const opener = button("Open commands");
 const field = target("combobox", "Search");
@@ -22,8 +22,7 @@ test.each([
   const ui = open();
   ui.typeText(query);
   expect(ui.control(field).activeDescendant).toBe(ui.control(option(title)).id);
-  ui.key("Enter");
-  ui.settle();
+  keyAndSettle(ui, "Enter");
   expect(ui.hasText("Executed " + id)).toBe(true);
   expect(ui.control(opener).focused).toBe(true);
   clickAndSettle(ui, opener);
@@ -57,8 +56,7 @@ test("empty and disabled results cannot execute and Escape restores the opener",
   expect(ui.visible(field)).toBe(true);
   ui.typeText("XXXXXX");
   expect(ui.hasText("No results")).toBe(true);
-  ui.key("Escape");
-  ui.settle();
+  keyAndSettle(ui, "Escape");
   expect(ui.visible(field)).toBe(false);
   expect(ui.control(opener).focused).toBe(true);
 });
@@ -76,8 +74,7 @@ test("an arriving command preserves keyboard selection by ID in the localized pa
   expect(ui.control(search).activeDescendant).toBe(selected);
   ui.typeText("missing");
   expect(ui.hasText("没有结果")).toBe(true);
-  ui.key("Escape");
-  ui.settle();
+  keyAndSettle(ui, "Escape");
   expect(ui.control(button("Search recent files")).focused).toBe(true);
 });
 
@@ -92,8 +89,7 @@ test("a backdrop click dismisses without dispatch", () => {
 test("changing the Gallery text size reanchors the selected command at the top", () => {
   const ui = open();
   const list = target("listbox", "Search");
-  ui.key("PageDown");
-  ui.key("PageDown");
+  pressKeys(ui, "PageDown", "PageDown");
   const selected = option("Open file 13");
   expect(ui.control(selected).selected).toBe(true);
   expect(ui.control(selected).bounds.top).toBeGreaterThan(ui.control(list).bounds.top + 100);
@@ -120,8 +116,7 @@ test("reanchoring clamps at the last command and leaves subsequent scrolling alo
   const earlier = ui.control(option("Open file 23")).bounds;
   expect(earlier.top).toBeGreaterThanOrEqual(viewport.top);
   expect(earlier.bottom).toBeLessThanOrEqual(viewport.bottom);
-  ui.key("Escape");
-  ui.settle();
+  keyAndSettle(ui, "Escape");
   clickAndSettle(ui, opener);
   expect(ui.control(option("Show Sidebar")).bounds.top).toBeCloseTo(ui.control(list).bounds.top, 0);
 });

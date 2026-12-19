@@ -1,8 +1,9 @@
+import { keyTo } from "../support/interaction";
 import { centerOf, heightOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import { mountEditableFilename, mountRetainedPreview } from "../generated";
 import { startFilenameEdit } from "../support/editor";
-import { target } from "./fixtures";
+import { keyAndSettle, pressKeys, target } from "./fixtures";
 
 const editor = target("textbox", "Edit text");
 const other = target("button", "Other");
@@ -22,8 +23,7 @@ test("double-click edits only the filename stem and Tab commits without stealing
   expect(heightOf(input.bounds)).toBeGreaterThanOrEqual(20);
   ui.typeText("封面");
   expect(ui.filenameState().name).toBe(name);
-  ui.key("Tab");
-  ui.settle();
+  keyAndSettle(ui, "Tab");
   expect(ui.filenameState()).toMatchObject({ name: "封面.png", changes: 1 });
   expect(ui.control(other).focused).toBe(true);
   expect(ui.hasText("Edit text")).toBe(false);
@@ -31,23 +31,19 @@ test("double-click edits only the filename stem and Tab commits without stealing
 
 test("Enter and Escape restore filename focus and report only committed changes", () => {
   const ui = mountEditableFilename(".gitignore");
-  ui.key("Tab");
-  ui.key("Space");
+  pressKeys(ui, "Tab", "Space");
   expect(ui.hasText("Edit text")).toBe(false);
   ui.key("Enter");
   ui.typeText("discard");
-  ui.key("Escape");
-  ui.settle();
+  keyAndSettle(ui, "Escape");
   expect(ui.control(label(".gitignore")).focused).toBe(true);
   expect(ui.filenameState().changes).toBe(0);
   ui.key("Enter");
   ui.typeText("ignore");
-  ui.key("Enter");
-  ui.settle();
+  keyAndSettle(ui, "Enter");
   expect(ui.control(label("ignore")).focused).toBe(true);
   expect(ui.filenameState()).toMatchObject({ name: "ignore", changes: 1 });
-  ui.key("Enter");
-  ui.key("Enter");
+  pressKeys(ui, "Enter", "Enter");
   expect(ui.filenameState().changes).toBe(1);
 });
 
@@ -74,8 +70,7 @@ test("resting filename selects its enclosing card once and retains Enter-to-rena
   expect(ui.control(label("Notes")).focused).toBe(true);
   ui.key("Enter");
   ui.typeText("Plan");
-  ui.key("Enter");
-  ui.settle();
+  keyAndSettle(ui, "Enter");
   expect(ui.control(label("Plan")).focused).toBe(true);
   expect(ui.hasText("Card selections: 1")).toBe(true);
   ui.advance(1_000_000_000);
@@ -94,8 +89,7 @@ test("clickable card handles passive content, keyboard activation and accessibil
   ui.key("Space");
   ui.semanticClick(card);
   expect(ui.hasText("Card selections: 3")).toBe(true);
-  ui.key("Tab");
-  expect(ui.control(label("Notes")).focused).toBe(true);
+  keyTo(ui, "Tab", label("Notes"));
 });
 
 test("standalone filename keeps its first click and uses the second for editing", () => {

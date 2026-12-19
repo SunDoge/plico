@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { drag } from "../support/interaction";
+import { drag, keyTo } from "../support/interaction";
 import { mountRetainedPreview } from "../generated";
 import { centerOf, widthOf } from "../support/geometry";
-import { button, clickAndSettle, target, testPreview } from "./fixtures";
+import { button, clickAndSettle, keyAndSettle, pressKeys, target, testPreview } from "./fixtures";
 
 test.each([
   { action: "Pin", distance: 96, offset: 80 },
@@ -71,9 +71,7 @@ test("closed actions stay out of Tab and accessibility; revealing only part of a
   ui.settle();
   const names = () => ui.controls("button").map(b => b.label);
   expect(names()).toEqual(["Close actions"]);
-  ui.key("Tab");
-  ui.key("Tab");
-  ui.key("Enter");
+  pressKeys(ui, "Tab", "Tab", "Enter");
   expect(ui.hasText("Action: None")).toBe(true);
   expect(() => ui.click(button("Delete"))).toThrow();
   const [x, y] = centerOf(ui.control(target("label", "Project notes")));
@@ -91,10 +89,8 @@ test("closed actions stay out of Tab and accessibility; revealing only part of a
   ui.settle();
   expect(names()).toEqual(["Close actions", "Pin"]);
   ui.focus(button("Close actions"));
-  ui.key("Tab");
-  expect(ui.control(button("Pin")).focused).toBe(true);
-  ui.key("Enter");
-  ui.settle();
+  keyTo(ui, "Tab", button("Pin"));
+  keyAndSettle(ui, "Enter");
   expect(ui.hasText("Action: Pin")).toBe(true);
   expect(names()).toEqual(["Close actions"]);
 });

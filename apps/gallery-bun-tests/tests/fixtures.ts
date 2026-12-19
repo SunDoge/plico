@@ -12,6 +12,17 @@ export function clickAndSettle(ui: Pick<TreeSession, "click" | "settle">, contro
   ui.settle();
 }
 
+/** Send each key separately, without advancing the virtual clock between them. */
+export function pressKeys(ui: Pick<TreeSession, "key">, ...keys: string[]) {
+  for (const key of keys) ui.key(key);
+}
+
+/** Wait for keyboard-driven transitions before checking the final state. */
+export function keyAndSettle(ui: Pick<TreeSession, "key" | "settle">, key: string) {
+  ui.key(key);
+  ui.settle();
+}
+
 export function target(role: string, label: string): Target {
   return { role, label };
 }

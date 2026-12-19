@@ -1,3 +1,4 @@
+import { keyTo } from "../support/interaction";
 import { widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import { mountAlert } from "../generated";
@@ -45,8 +46,7 @@ test("the alert describes itself, focuses the default action and restores the op
     ui.control(target("label", message)).id,
   ]);
   expect(ui.control(target("button", "Save")).focused).toBe(true);
-  ui.key("Tab");
-  expect(ui.control(target("button", "Cancel")).focused).toBe(true);
+  keyTo(ui, "Tab", target("button", "Cancel"));
   ui.key("Enter");
   expect(ui.alertState().actions).toEqual([0]);
   expect(ui.control(ask).focused).toBe(true);
@@ -118,8 +118,7 @@ test("an alert with only destructive actions waits for an explicit choice", () =
   expect(ui.control(target("alertdialog", title)).focused).toBe(true);
   ui.key("Enter");
   expect(ui.alertState()).toEqual({ open: true, actions: [] });
-  ui.key("Tab");
-  expect(ui.control(target("button", "Delete")).focused).toBe(true);
+  keyTo(ui, "Tab", target("button", "Delete"));
   ui.key("Enter");
   expect(ui.alertState()).toEqual({ open: false, actions: [0] });
   expect(ui.control(ask).focused).toBe(true);

@@ -1,3 +1,4 @@
+import { keyTo } from "../support/interaction";
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
@@ -17,8 +18,7 @@ testPreview("tree", "pressing a disclosure focuses its row without selecting it"
   ui.key("ArrowRight");
   expect(ui.control(folder).expanded).toBe(true);
   expect(ui.control(file).selected).toBe(true);
-  ui.key("ArrowRight");
-  expect(ui.control(file).focused).toBe(true);
+  keyTo(ui, "ArrowRight", file);
 });
 
 testPreview("tree", "the indentation of a tree row selects the item", (ui) => {

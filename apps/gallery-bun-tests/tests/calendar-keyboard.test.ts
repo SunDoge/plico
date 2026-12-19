@@ -5,7 +5,7 @@ import {
   mountCalendarKeyboard,
   mountDateField,
 } from "../generated";
-import { button, target } from "./fixtures";
+import { button, pressKeys, target } from "./fixtures";
 
 const january = target("table", "January 2026");
 const february = target("table", "February 2026");
@@ -41,8 +41,7 @@ test("calendar arrows follow the visual direction in RTL", () => {
   expect(ui.control(button("2026-01-06")).bounds.left).toBeLessThan(
     ui.control(button("2026-01-05")).bounds.left,
   );
-  ui.key("Tab");
-  ui.key("ArrowLeft");
+  pressKeys(ui, "Tab", "ArrowLeft");
   expect(ui.calendarSelection()).toBe("2026-01-06");
   ui.key("ArrowRight");
   expect(ui.calendarSelection()).toBe("2026-01-05");
@@ -53,8 +52,7 @@ test("date input browses without mutation and restores focus on commit or Escape
   const trigger = ui.control(birthday);
   expect(trigger.popup).toBe("dialog");
   expect(trigger.value).toBe("2026-01-31");
-  ui.key("Tab");
-  ui.key("Enter");
+  pressKeys(ui, "Tab", "Enter");
   expect(ui.dateFieldState().open).toBe(true);
   expectFocus(ui, january);
   ui.key("PageDown");
@@ -69,9 +67,7 @@ test("date input browses without mutation and restores focus on commit or Escape
     focused: true,
     value: "2026-02-28",
   });
-  ui.key(" ");
-  ui.key("PageUp");
-  ui.key("Escape");
+  pressKeys(ui, " ", "PageUp", "Escape");
   expect(ui.dateFieldState()).toEqual({ day: "2026-02-28", open: false });
   expect(ui.control(birthday)).toMatchObject({ id: trigger.id, focused: true });
 });
@@ -83,9 +79,7 @@ test("reopening the date field discards an unconfirmed day", () => {
   expect(ui.control(button("Next month")).bounds.right).toBeLessThan(
     (field.left + field.right) * 0.5,
   );
-  ui.key("ArrowRight");
-  ui.key("Escape");
-  ui.key("Enter");
+  pressKeys(ui, "ArrowRight", "Escape", "Enter");
   expect(ui.control(january).activeDescendant).toBe(
     ui.control(button("2026-01-10")).id,
   );
@@ -95,8 +89,7 @@ test("reopening the date field discards an unconfirmed day", () => {
 
 test("confirming the current day reports a choice without a value change", () => {
   const ui = mountCalendarBrowse();
-  ui.key("Tab");
-  ui.key("Enter");
+  pressKeys(ui, "Tab", "Enter");
   expect(ui.calendarBrowseState()).toEqual({ choices: 1, changes: 0 });
   ui.key("ArrowRight");
   expect(ui.calendarBrowseState()).toEqual({ choices: 1, changes: 0 });

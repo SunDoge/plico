@@ -1,3 +1,4 @@
+import { keyTo } from "../support/interaction";
 import { widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import {
@@ -5,7 +6,7 @@ import {
   mountToolbarSpacer,
   type TreeSession,
 } from "../generated";
-import { button, clickAndSettle, target, testPreview } from "./fixtures";
+import { button, clickAndSettle, keyAndSettle, target, testPreview } from "./fixtures";
 
 const menu = (label: string) => target("menuitem", label);
 const checkbox = (label: string) => target("menuitemcheckbox", label);
@@ -106,12 +107,10 @@ testPreview("toolbar--document", "document toolbar preserves style and view choi
   expect(ui.control(checkbox("Bold")).checked).toBe("on");
   expect(ui.control(checkbox("Grid")).checked).toBe("on");
   ui.key("End");
-  ui.key("ArrowUp");
-  ui.settle();
+  keyAndSettle(ui, "ArrowUp");
   ui.click(checkbox("Columns"));
   openMore(ui);
-  ui.key("End");
-  ui.settle();
+  keyAndSettle(ui, "End");
   ui.click(checkbox("Inspector"));
   ui.resize(820, 320);
   ui.settle();
@@ -126,10 +125,8 @@ testPreview("toolbar--document", "split menu searches multiword commands and use
   clickAndSettle(ui, button("More options"));
   for (const key of ["N", "E", "W"]) ui.key(key, ["shift"]);
   ui.key("Space");
-  ui.key("r");
-  expect(ui.control(menu("New Report")).focused).toBe(true);
-  ui.key("é");
-  expect(ui.control(menu("New Résumé")).focused).toBe(true);
+  keyTo(ui, "r", menu("New Report"));
+  keyTo(ui, "é", menu("New Résumé"));
   ui.advance(1_000_000_000);
   ui.key("Space");
   expect(ui.hasText("New Résumé")).toBe(true);
@@ -140,30 +137,21 @@ testPreview("toolbar--document", "toolbar overflow cycles repeated initials and 
   ui.resize(190, 360);
   ui.settle();
   openMore(ui);
-  ui.key("I", ["shift"]);
-  expect(ui.control(checkbox("Italic")).focused).toBe(true);
-  ui.key("I", ["shift"]);
-  expect(ui.control(checkbox("Inspector")).focused).toBe(true);
-  ui.key("b", ["control"]);
-  expect(ui.control(checkbox("Inspector")).focused).toBe(true);
+  keyTo(ui, "I", checkbox("Italic"), ["shift"]);
+  keyTo(ui, "I", checkbox("Inspector"), ["shift"]);
+  keyTo(ui, "b", checkbox("Inspector"), ["control"]);
   ui.advance(1_000_000_000);
-  ui.key("B", ["shift"]);
-  expect(ui.control(checkbox("Bold")).focused).toBe(true);
+  keyTo(ui, "B", checkbox("Bold"), ["shift"]);
 });
 
 
 test("toolbar uses one tab stop and remembers the focused command", () => {
   const ui = mountToolbarCommands(620, 210, false);
-  ui.key("Tab");
-  expect(ui.control(button("Save")).focused).toBe(true);
-  ui.key("ArrowRight");
-  expect(ui.control(button("Keep pinned")).focused).toBe(true);
-  ui.key("End");
-  expect(ui.control(button("Duplicate")).focused).toBe(true);
-  ui.key("Tab");
-  expect(ui.control(button("Outside")).focused).toBe(true);
-  ui.key("Tab", ["shift"]);
-  expect(ui.control(button("Duplicate")).focused).toBe(true);
+  keyTo(ui, "Tab", button("Save"));
+  keyTo(ui, "ArrowRight", button("Keep pinned"));
+  keyTo(ui, "End", button("Duplicate"));
+  keyTo(ui, "Tab", button("Outside"));
+  keyTo(ui, "Tab", button("Duplicate"), ["shift"]);
 });
 
 testPreview("toolbar--document", "arrow navigation crosses both segments of a split button in the toolbar", (ui) => {

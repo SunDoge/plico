@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mountMailSidebar, mountSidebarChoices } from "../generated";
-import { tapCenter } from "../support/interaction";
-import { target } from "./fixtures";
+import { keyTo, tapCenter } from "../support/interaction";
+import { keyAndSettle, pressKeys, target } from "./fixtures";
 
 const tree = target("tree", "Mail");
 const item = (name: string) => target("treeitem", name);
@@ -11,8 +11,7 @@ test("sidebar typeahead cycles matches and keeps focus on the container", () => 
   ui.settle();
   const id = ui.control(tree).id;
   ui.key("Tab");
-  ui.key("Tab");
-  expect(ui.control(tree).focused).toBe(true);
+  keyTo(ui, "Tab", tree);
   for (const selected of ["Archive", "Activity", "Archive"]) {
     ui.key("a");
     expect(ui.mailSidebarState().selected).toBe(selected);
@@ -37,10 +36,8 @@ test("keyboard navigation reveals selection and skips headings and disabled rows
   expect(ui.control(invoices).bounds.bottom).toBeGreaterThan(
     initial.bounds.bottom,
   );
-  ui.key("Tab");
-  ui.key("Tab");
-  ui.key("End");
-  ui.settle();
+  pressKeys(ui, "Tab", "Tab");
+  keyAndSettle(ui, "End");
   expect(ui.mailSidebarState().selected).toBe("Invoices");
   expect(ui.control(tree)).toMatchObject({ id: initial.id, focused: true });
   const end = ui.control(invoices);
@@ -51,16 +48,14 @@ test("keyboard navigation reveals selection and skips headings and disabled rows
   expect(ui.mailSidebarState().selected).toBe("Activity");
   ui.key("Home");
   expect(ui.mailSidebarState().selected).toBe("Inbox");
-  ui.key("Tab");
-  expect(ui.control(target("button", "After")).focused).toBe(true);
+  keyTo(ui, "Tab", target("button", "After"));
 });
 
 test("assistive collapse keeps focus and clears the unmounted active item", () => {
   const ui = mountMailSidebar();
   ui.settle();
   const id = ui.control(tree).id;
-  ui.key("Tab");
-  ui.key("Tab");
+  pressKeys(ui, "Tab", "Tab");
   for (const expanded of [false, false]) {
     ui.setExpanded("Mailboxes", expanded);
     expect(ui.mailSidebarState().open).toBe(false);
@@ -92,8 +87,7 @@ test("bound sidebar choices retain identity after reordering and badges activate
   ui.reverseSidebarChoices();
   ui.settle();
   expect(ui.control(accounts).activeDescendant).toBe(work);
-  ui.key("ArrowDown");
-  ui.settle();
+  keyAndSettle(ui, "ArrowDown");
   expect(ui.control(accounts).activeDescendant).toBe(original);
   expect(ui.sidebarChoiceState().changes).toBe(2);
 });

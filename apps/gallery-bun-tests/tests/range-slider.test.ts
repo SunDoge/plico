@@ -1,7 +1,8 @@
+import { keyTo } from "../support/interaction";
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { centerOf, widthOf } from "../support/geometry";
-import { target, testPreview } from "./fixtures";
+import { pressKeys, target, testPreview } from "./fixtures";
 
 const low = target("slider", "Price minimum");
 const high = target("slider", "Price maximum");
@@ -60,8 +61,7 @@ test("a track press away from coincident thumbs moves the nearest endpoint immed
 });
 
 testPreview("slider--range", "range handles reserve arrows and bounds for the focused endpoint", (ui) => {
-  ui.key("Tab");
-  expect(ui.control(low).focused).toBe(true);
+  keyTo(ui, "Tab", low);
   ui.key("PageUp");
   ui.key("ArrowRight", ["shift"]);
   expect(ui.control(low).numericValue).toBe(20);
@@ -69,8 +69,7 @@ testPreview("slider--range", "range handles reserve arrows and bounds for the fo
   expect(ui.control(low).numericValue).toBe(21);
   ui.key("End");
   expect(ui.control(low).numericValue).toBe(75);
-  ui.key("Tab");
-  expect(ui.control(high).focused).toBe(true);
+  keyTo(ui, "Tab", high);
   ui.key("PageDown");
   ui.key("ArrowUp", ["alt"]);
   ui.key("Home");
@@ -85,8 +84,7 @@ test.each([
 ])("ordinary $slug keeps page steps of at least one tick", ({ slug, page }) => {
   const ui = mountRetainedPreview(slug);
   const volume = target("slider", "Volume");
-  ui.key("Tab");
-  ui.key("PageUp");
+  pressKeys(ui, "Tab", "PageUp");
   expect(ui.control(volume).numericValue).toBe(40 + page);
   ui.key("PageDown");
   expect(ui.control(volume).numericValue).toBe(40);

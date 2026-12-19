@@ -1,15 +1,13 @@
 import { expect, test } from "bun:test";
 import { mountCheckout } from "../generated";
 import { findCaretHit, startFilenameEdit } from "../support/editor";
-import { target } from "./fixtures";
+import { pressKeys, target } from "./fixtures";
 
 const field = target("textbox", "Edit text");
 
 function composing() {
   const ui = startFilenameEdit("abOLDcd");
-  ui.key("Home");
-  ui.key("ArrowRight");
-  ui.key("ArrowRight");
+  pressKeys(ui, "Home", "ArrowRight", "ArrowRight");
   for (let i = 0; i < 3; i++) ui.key("ArrowRight", ["shift"]);
   expect(ui.control(field).textSelection).toEqual([2, 5]);
   ui.imePreedit("仮😀");

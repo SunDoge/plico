@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { button, clickAndSettle, target, testPreview } from "./fixtures";
+import { button, clickAndSettle, keyAndSettle, pressKeys, target, testPreview } from "./fixtures";
 
 testPreview("context-menu--card", "pointer and keyboard card menus share pin, zoom, and command state", (ui) => {
   ui.resize(660, 440);
@@ -16,8 +16,7 @@ testPreview("context-menu--card", "pointer and keyboard card menus share pin, zo
   expect(ui.control(pinned).checked).toBe("on");
   expect(ui.control(item("Delete")).disabled).toBe(true);
   ui.key("z");
-  ui.key("ArrowRight");
-  ui.settle();
+  keyAndSettle(ui, "ArrowRight");
   expect(ui.control(zoom("Medium")).checked).toBe("on");
   clickAndSettle(ui, zoom("Large"));
   expect(ui.control(more).expanded).toBe(false);
@@ -57,8 +56,7 @@ testPreview("menu--command-icons", "check and icon columns align rows independen
   const child = offset("PNG");
   expect(offset("SVG")).toBe(child);
   expect(child).toBeLessThan(both);
-  ui.key("Escape");
-  ui.key("Escape");
+  pressKeys(ui, "Escape", "Escape");
   toggle("Icons");
   show();
   const marks = offset("Duplicate");

@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { keyTo } from "../support/interaction";
-import { target, testPreview } from "./fixtures";
+import { pressKeys, target, testPreview } from "./fixtures";
 
 testPreview("time-input", "time input wraps hours, types into segments, and exposes numeric actions", (ui) => {
   const hour = target("spinbutton", "Start time hours");
@@ -11,12 +11,10 @@ testPreview("time-input", "time input wraps hours, types into segments, and expo
   expect(ui.control(hour).numericValue).toBe(0);
   ui.key("ArrowDown");
   expect(ui.control(hour).numericValue).toBe(23);
-  ui.key("1");
-  ui.key("7");
+  pressKeys(ui, "1", "7");
   expect(ui.control(hour).numericValue).toBe(17);
   expect(ui.control(minute).focused).toBe(true);
-  ui.key("4");
-  ui.key("2");
+  pressKeys(ui, "4", "2");
   expect(ui.control(minute).numericValue).toBe(42);
   keyTo(ui, "ArrowLeft", hour);
   keyTo(ui, "ArrowRight", minute);

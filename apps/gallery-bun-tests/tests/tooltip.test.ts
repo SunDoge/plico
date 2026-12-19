@@ -1,7 +1,8 @@
+import { keyTo } from "../support/interaction";
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
-import { button, clickAndSettle, target, testPreview } from "./fixtures";
+import { button, clickAndSettle, keyAndSettle, target, testPreview } from "./fixtures";
 
 test.each([
   { dialog: false, label: "Publish", reason: "Choose a destination to publish." },
@@ -37,12 +38,10 @@ test.each([
   if (dialog) {
     const panel = target("dialog", "Export project");
     expect(ui.visible(panel)).toBe(true);
-    ui.key("Escape");
-    ui.settle();
+    keyAndSettle(ui, "Escape");
     expect(ui.visible(panel)).toBe(false);
   } else {
-    ui.key("Tab");
-    expect(ui.control(button("Export")).focused).toBe(true);
+    keyTo(ui, "Tab", button("Export"));
     ui.key("Tab");
     expect(ui.control(control).focused).toBe(false);
   }
@@ -65,8 +64,7 @@ testPreview("context-menu", "pressing an unavailable menu item keeps its reason 
   ui.key("Escape");
   expect(ui.visible(tip)).toBe(false);
   expect(ui.visible(row)).toBe(true);
-  ui.key("Escape");
-  ui.settle();
+  keyAndSettle(ui, "Escape");
   expect(ui.visible(row)).toBe(false);
 });
 
@@ -113,8 +111,7 @@ test.each([
   ui.settle();
   expect(ui.visible(item)).toBe(true);
   expect(ui.visible(tip)).toBe(false);
-  ui.key("Escape");
-  ui.settle();
+  keyAndSettle(ui, "Escape");
   expect(ui.control(anchor).focused).toBe(true);
   expect(ui.visible(tip)).toBe(false);
   ui.focus(button("First"));
@@ -189,8 +186,7 @@ testPreview("tooltip--popup", "Tab closes the canvas menu and one outside click 
   const settings = button("Settings");
   const originalBounds = ui.control(actions).bounds;
   ui.focus(actions);
-  ui.key("ArrowDown");
-  expect(ui.control(target("menuitem", "Duplicate")).focused).toBe(true);
+  keyTo(ui, "ArrowDown", target("menuitem", "Duplicate"));
   expect(ui.control(actions).bounds).toEqual(originalBounds);
   ui.key("Tab");
   expect(ui.visible(target("menu", "Actions"))).toBe(false);

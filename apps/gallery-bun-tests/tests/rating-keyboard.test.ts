@@ -1,10 +1,10 @@
+import { keyTo } from "../support/interaction";
 import { expect } from "bun:test";
 import { target, testPreview } from "./fixtures";
 
 testPreview("rating", "rating responds only to its own unmodified navigation shortcuts", (ui) => {
   const stars = target("slider", "Rating");
-  ui.key("Tab");
-  expect(ui.control(stars).focused).toBe(true);
+  keyTo(ui, "Tab", stars);
   for (const key of ["PageUp", "PageDown"]) {
     ui.key(key);
     expect(ui.control(stars).numericValue).toBe(3);

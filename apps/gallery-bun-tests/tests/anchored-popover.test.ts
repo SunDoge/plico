@@ -1,3 +1,4 @@
+import { keyTo } from "../support/interaction";
 import { heightOf, widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import {
@@ -108,12 +109,10 @@ test("attached transform origin follows the panel edge after a flip", () => {
 
 test("attached popup stays in the anchor's keyboard order and restores focus", () => {
   const ui = mountAttachment(defaults);
-  ui.key("Tab");
-  expect(ui.control(trigger).focused).toBe(true);
+  keyTo(ui, "Tab", trigger);
   ui.key("Enter");
   expect(ui.control(panel).id).toBeDefined();
-  ui.key("Tab");
-  expect(ui.control(apply).focused).toBe(true);
+  keyTo(ui, "Tab", apply);
   ui.key("Escape");
   expect(ui.visible(panel)).toBe(false);
   expect(ui.control(trigger).focused).toBe(true);
@@ -193,14 +192,10 @@ test("a moving unused anchor leaves the open panel and its layout untouched", ()
 test("Tab and Shift+Tab traverse popup controls between the anchor and its sibling", () => {
   const ui = open();
   ui.focus(trigger);
-  ui.key("Tab");
-  expect(ui.control(apply).focused).toBe(true);
-  ui.key("Tab");
-  expect(ui.control(target("button", "Other")).focused).toBe(true);
-  ui.key("Tab", ["shift"]);
-  expect(ui.control(apply).focused).toBe(true);
-  ui.key("Tab", ["shift"]);
-  expect(ui.control(trigger).focused).toBe(true);
+  keyTo(ui, "Tab", apply);
+  keyTo(ui, "Tab", target("button", "Other"));
+  keyTo(ui, "Tab", apply, ["shift"]);
+  keyTo(ui, "Tab", trigger, ["shift"]);
 });
 
 test("two open popovers only lay out the panel whose anchor moved", () => {
@@ -227,10 +222,8 @@ test("a nested panel follows its moving parent and stays in the inner anchor's t
   const inside = target("button", "Inside");
   const companion = target("dialog", "Companion");
   ui.focus(inside);
-  ui.key("Tab");
-  expect(ui.control(target("button", "Inspect")).focused).toBe(true);
-  ui.key("Tab");
-  expect(ui.control(apply).focused).toBe(true);
+  keyTo(ui, "Tab", target("button", "Inspect"));
+  keyTo(ui, "Tab", apply);
   for (const y of [14, -10]) {
     const before = ui.attachmentLayoutRuns();
     ui.translateAttachmentAnchor(0, y);
