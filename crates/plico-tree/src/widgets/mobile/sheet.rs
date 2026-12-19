@@ -5,15 +5,13 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use plico::{Align, Color, Justify};
-use plico_renderer::{
-    PointerButton, PointerPhase, PointerType, SemanticNode, SemanticRole, UiEvent,
-};
+use plico_renderer::{PointerPhase, SemanticNode, SemanticRole, UiEvent};
 
 pub use plico::widgets::mobile::{ActionSheetOptions, SheetAction, SheetOptions};
 
 use super::overlay::{ModalOverlay, PanelOrigin};
 use super::slide_panel::{SlidePanel, SlidePanelKind, SlideState};
-use super::spring::DragSpring;
+use super::spring::{DragSpring, nearest_stop, primary_or_touch};
 use super::{CloseModalFlag, is_cupertino, resolve_look, with_look};
 use crate::style::FlexDirection;
 use crate::widgets::{button_base, column, text};
@@ -254,12 +252,11 @@ impl SheetPanel {
         let UiEvent::Pointer(ev) = event else {
             return EventResult::IGNORED;
         };
-        let is_touch = ev.properties.pointer_type == PointerType::Touch;
         let now = cx.now();
         let min_top = self.tops.iter().copied().fold(self.vh, f32::min);
         let mut phys = self.physics.borrow_mut();
         match ev.phase {
-            PointerPhase::Down if ev.button == Some(PointerButton::Primary) || is_touch => {
+            PointerPhase::Down if primary_or_touch(ev) => {
                 phys.slide.begin_drag(ev, now, ev.position.y as f32, true);
                 EventResult::HANDLED
             }
@@ -307,15 +304,7 @@ impl SheetPanel {
                     phys.slide.dismiss_requested = true;
                     phys.slide.target = self.vh;
                 } else {
-                    let mut best_i = 0;
-                    let mut best_dist = (projected - self.tops[0]).abs();
-                    for (i, &t) in self.tops.iter().enumerate().skip(1) {
-                        let d = (projected - t).abs();
-                        if d < best_dist {
-                            best_i = i;
-                            best_dist = d;
-                        }
-                    }
+                    let best_i = nearest_stop(&self.tops, projected);
                     phys.detent_index = best_i;
                     phys.slide.target = self.tops[best_i];
                 }

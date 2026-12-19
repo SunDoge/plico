@@ -3,14 +3,14 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use plico_renderer::{PointerButton, PointerPhase, PointerType, UiEvent};
+use plico_renderer::UiEvent;
 
 pub use plico::widgets::mobile::DrawerOptions;
 
 use super::CloseModalFlag;
 use super::overlay::{ModalOverlay, PanelOrigin};
 use super::slide_panel::{SlidePanel, SlidePanelKind, SlidePanelWidget, SlideState};
-use super::spring::DragSpring;
+use super::spring::{DragSpring, DragStart, DragStep};
 use crate::widgets::column;
 use crate::{EventCx, EventResult, Size, Ui, Widget};
 
@@ -114,12 +114,9 @@ impl DrawerPanel {
         cx: &mut EventCx<'_>,
         event: &plico_renderer::PointerEvent,
     ) {
-        let physics = &mut *self.physics.borrow_mut();
-        if !physics.drag.dragging {
-            physics
-                .drag
-                .begin_horizontal(event, cx.now(), &mut physics.spring, false);
-        }
+        let phys = &mut *self.physics.borrow_mut();
+        phys.drag
+            .observe_horizontal(event, cx.now(), &mut phys.spring, DragStart::Immediate);
     }
 
     pub(super) fn on_event(
@@ -131,31 +128,22 @@ impl DrawerPanel {
         let UiEvent::Pointer(ev) = event else {
             return EventResult::IGNORED;
         };
-        let is_touch = ev.properties.pointer_type == PointerType::Touch;
         let now = cx.now();
         let sign = if self.end { 1. } else { -1. };
         let phys = &mut *self.physics.borrow_mut();
-        match ev.phase {
-            PointerPhase::Down if ev.button == Some(PointerButton::Primary) || is_touch => {
-                phys.drag.begin_horizontal(ev, now, &mut phys.spring, true);
-                EventResult::HANDLED
+        match phys
+            .drag
+            .horizontal(ev, now, &mut phys.spring, sign, DragStart::Immediate)
+        {
+            DragStep::Respond(reply) => return reply,
+            DragStep::Tap => {
+                phys.target = 0.;
+                phys.spring.last_time = Some(now);
             }
-            PointerPhase::Move if phys.drag.pointer == Some(ev.properties.id) => {
-                let offset = match phys.drag.track_horizontal(ev, now, &mut phys.spring, sign) {
-                    Ok(offset) => offset,
-                    Err(result) => return result,
-                };
+            DragStep::Move(offset) => {
                 phys.spring.position = offset.clamp(0., width);
-                EventResult::REBUILD
             }
-            PointerPhase::Up if phys.drag.pointer == Some(ev.properties.id) => {
-                let was_locked = phys.drag.end();
-                if !was_locked {
-                    phys.target = 0.;
-                    phys.spring.last_time = Some(now);
-                    return EventResult::REBUILD;
-                }
-                let v = phys.drag.release_velocity(now, phys.spring.velocity);
+            DragStep::Release(v) => {
                 let projected = phys.spring.position + v * 0.499;
                 if projected >= width * 0.5 {
                     phys.dismiss_requested = true;
@@ -163,16 +151,11 @@ impl DrawerPanel {
                 } else {
                     phys.target = 0.;
                 }
-                phys.spring.start_settle(now, v);
-                EventResult::REBUILD
             }
-            PointerPhase::Cancel if phys.drag.pointer == Some(ev.properties.id) => {
-                phys.drag.end();
+            DragStep::Cancel => {
                 phys.target = 0.;
-                phys.spring.start_settle(now, 0.);
-                EventResult::REBUILD
             }
-            _ => EventResult::IGNORED,
         }
+        EventResult::REBUILD
     }
 }

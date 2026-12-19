@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use plico_renderer::{PointerEvent, PointerType, platform::event::PointerId};
+use plico_renderer::{
+    PointerButton, PointerEvent, PointerPhase, PointerType, platform::event::PointerId,
+};
 
 use crate::EventResult;
 
@@ -79,6 +81,25 @@ pub(super) struct AxisDrag {
     last_move: Option<Duration>,
 }
 
+pub(super) enum DragStart {
+    Immediate,
+    /// Leave taps to the row content until horizontal motion wins.
+    OnLock,
+}
+
+pub(super) enum DragStep {
+    Move(f32),
+    Release(f32),
+    Tap,
+    Cancel,
+    Respond(EventResult),
+}
+
+pub(super) fn primary_or_touch(event: &PointerEvent) -> bool {
+    event.button == Some(PointerButton::Primary)
+        || event.properties.pointer_type == PointerType::Touch
+}
+
 impl AxisDrag {
     pub(super) fn begin(
         &mut self,
@@ -100,34 +121,75 @@ impl AxisDrag {
         spring.velocity = 0.;
     }
 
-    pub(super) fn begin_horizontal(
+    pub(super) fn observe_horizontal(
         &mut self,
         event: &PointerEvent,
         now: Duration,
         spring: &mut DragSpring,
-        dragging: bool,
+        start: DragStart,
     ) {
-        self.begin(event, now, spring, event.position.x as f32, dragging);
+        let busy = match start {
+            DragStart::Immediate => self.dragging,
+            DragStart::OnLock => self.pointer.is_some(),
+        };
+        if !busy && primary_or_touch(event) {
+            self.begin(event, now, spring, event.position.x as f32, false);
+        }
     }
 
-    pub(super) fn track_horizontal(
+    pub(super) fn horizontal(
         &mut self,
         event: &PointerEvent,
         now: Duration,
         spring: &mut DragSpring,
         sign: f32,
-    ) -> Result<f32, EventResult> {
-        let x = event.position.x as f32;
-        let dx = x - self.start[0];
-        let dy = event.position.y as f32 - self.start[1];
-        let touch = event.properties.pointer_type == PointerType::Touch;
-        if let Some(result) = self.wait_for_horizontal(dx, dy, touch) {
-            return Err(result);
+        start: DragStart,
+    ) -> DragStep {
+        if event.phase == PointerPhase::Down {
+            let immediate = matches!(start, DragStart::Immediate);
+            if (!immediate && self.pointer.is_some()) || !primary_or_touch(event) {
+                return DragStep::Respond(EventResult::IGNORED);
+            }
+            self.begin(event, now, spring, event.position.x as f32, immediate);
+            return DragStep::Respond(EventResult::HANDLED);
         }
-        if let Some(velocity) = self.sample(now, x, sign) {
-            spring.velocity = velocity;
+        if self.pointer != Some(event.properties.id) {
+            return DragStep::Respond(EventResult::IGNORED);
         }
-        Ok(self.start_position + dx * sign)
+        match event.phase {
+            PointerPhase::Move => {
+                let x = event.position.x as f32;
+                let dx = x - self.start[0];
+                let dy = event.position.y as f32 - self.start[1];
+                let touch = event.properties.pointer_type == PointerType::Touch;
+                if let Some(result) = self.wait_for_horizontal(dx, dy, touch) {
+                    return DragStep::Respond(result);
+                }
+                if let Some(velocity) = self.sample(now, x, sign) {
+                    spring.velocity = velocity;
+                }
+                DragStep::Move(self.start_position + dx * sign)
+            }
+            PointerPhase::Up => {
+                let moved = match start {
+                    DragStart::Immediate => self.locked,
+                    DragStart::OnLock => self.dragging,
+                };
+                self.end();
+                if !moved {
+                    return DragStep::Tap;
+                }
+                let velocity = self.release_velocity(now, spring.velocity);
+                spring.start_settle(now, velocity);
+                DragStep::Release(velocity)
+            }
+            PointerPhase::Cancel => {
+                self.end();
+                spring.start_settle(now, 0.);
+                DragStep::Cancel
+            }
+            _ => DragStep::Respond(EventResult::IGNORED),
+        }
     }
 
     pub(super) fn end(&mut self) -> bool {
@@ -192,4 +254,18 @@ pub(super) fn elastic(value: f32, min: f32, max: f32, span: f32) -> f32 {
     } else {
         value
     }
+}
+
+/// Prefer the first stop when two are equally close.
+pub(super) fn nearest_stop(stops: &[f32], projected: f32) -> usize {
+    let mut best = 0;
+    let mut distance = (projected - stops[0]).abs();
+    for (i, &stop) in stops.iter().enumerate().skip(1) {
+        let d = (projected - stop).abs();
+        if d < distance {
+            best = i;
+            distance = d;
+        }
+    }
+    best
 }

@@ -1,11 +1,9 @@
 use std::time::Duration;
 
 use plico::{Color, Position};
-use plico_renderer::{
-    PointerButton, PointerEvent, PointerType, SemanticNode, SemanticRole, UiEvent,
-};
+use plico_renderer::{PointerEvent, SemanticNode, SemanticRole, UiEvent};
 
-use super::spring::{AxisDrag, DragSpring};
+use super::spring::{AxisDrag, DragSpring, primary_or_touch};
 use super::{drawer::DrawerPanel, sheet::SheetPanel};
 use crate::style::FlexDirection;
 use crate::{
@@ -153,14 +151,13 @@ impl Widget for SlidePanelWidget {
     }
 
     fn observe_pointer_down(&mut self, cx: &mut EventCx<'_>, event: &PointerEvent) {
-        if event.button != Some(PointerButton::Primary)
-            && event.properties.pointer_type != PointerType::Touch
-        {
-            return;
-        }
         match &mut self.panel.kind {
             SlidePanelKind::Drawer(drawer) => drawer.observe_pointer_down(cx, event),
-            SlidePanelKind::Sheet(sheet) => sheet.observe_pointer_down(cx, event),
+            SlidePanelKind::Sheet(sheet) => {
+                if primary_or_touch(event) {
+                    sheet.observe_pointer_down(cx, event);
+                }
+            }
         }
     }
 

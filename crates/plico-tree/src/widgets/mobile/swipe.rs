@@ -5,11 +5,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use plico::{Align, Color, Direction, Justify, Position};
-use plico_renderer::{PointerButton, PointerPhase, PointerType, UiEvent};
+use plico_renderer::UiEvent;
 
 pub use plico::widgets::mobile::{SwipeAction, SwipeOptions, SwipeSelection};
 
-use super::spring::{AxisDrag, DragSpring, elastic};
+use super::spring::{AxisDrag, DragSpring, DragStart, DragStep, elastic, nearest_stop};
 use crate::style::FlexDirection;
 use crate::widgets::{button_base, column, row, text};
 use crate::{
@@ -263,72 +263,38 @@ impl Widget for SwipeFaceWidget {
     }
 
     fn observe_pointer_down(&mut self, cx: &mut EventCx<'_>, ev: &plico_renderer::PointerEvent) {
-        let is_touch = ev.properties.pointer_type == PointerType::Touch;
-        if ev.button != Some(PointerButton::Primary) && !is_touch {
-            return;
-        }
         let phys = &mut *self.physics.borrow_mut();
-        if phys.drag.pointer.is_some() {
-            return;
-        }
         phys.drag
-            .begin_horizontal(ev, cx.now(), &mut phys.spring, false);
+            .observe_horizontal(ev, cx.now(), &mut phys.spring, DragStart::OnLock);
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let UiEvent::Pointer(ev) = event else {
             return EventResult::IGNORED;
         };
-        let is_touch = ev.properties.pointer_type == PointerType::Touch;
         let now = cx.now();
         let phys = &mut *self.physics.borrow_mut();
-        match ev.phase {
-            PointerPhase::Down if ev.button == Some(PointerButton::Primary) || is_touch => {
-                if phys.drag.pointer.is_some() {
-                    return EventResult::IGNORED;
-                }
-                phys.drag.begin_horizontal(ev, now, &mut phys.spring, false);
-                EventResult::HANDLED
-            }
-            PointerPhase::Move if phys.drag.pointer == Some(ev.properties.id) => {
-                let offset = match phys.drag.track_horizontal(ev, now, &mut phys.spring, 1.) {
-                    Ok(offset) => offset,
-                    Err(result) => return result,
-                };
+        match phys
+            .drag
+            .horizontal(ev, now, &mut phys.spring, 1., DragStart::OnLock)
+        {
+            DragStep::Respond(reply) => return reply,
+            DragStep::Tap => return EventResult::IGNORED,
+            DragStep::Move(offset) => {
                 phys.spring.position = elastic(offset, self.min_x, self.max_x, phys.width);
-                EventResult::REBUILD
             }
-            PointerPhase::Up if phys.drag.pointer == Some(ev.properties.id) => {
-                let was_dragging = phys.drag.dragging;
-                phys.drag.end();
-                if !was_dragging {
-                    return EventResult::IGNORED;
-                }
-                let v = phys.drag.release_velocity(now, phys.spring.velocity);
+            DragStep::Release(v) => {
                 let projected = (phys.spring.position + v * 0.499).clamp(self.min_x, self.max_x);
-                let mut best = self.snaps[0];
-                let mut best_dist = (projected - best).abs();
-                for &s in &self.snaps[1..] {
-                    let d = (projected - s).abs();
-                    if d < best_dist {
-                        best = s;
-                        best_dist = d;
-                    }
-                }
+                let best = self.snaps[nearest_stop(&self.snaps, projected)];
                 phys.target = best;
                 phys.pending_target = Some(best);
-                phys.spring.start_settle(now, v);
-                EventResult::REBUILD
             }
-            PointerPhase::Cancel if phys.drag.pointer == Some(ev.properties.id) => {
-                phys.drag.end();
+            DragStep::Cancel => {
                 phys.target = phys.drag.start_position;
                 phys.pending_target = Some(phys.drag.start_position);
-                phys.spring.start_settle(now, 0.);
-                EventResult::REBUILD
             }
-            _ => EventResult::IGNORED,
         }
+        EventResult::REBUILD
     }
 
     crate::impl_widget_any!();

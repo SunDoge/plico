@@ -6,11 +6,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use plico::{Align, Color, Justify, Position};
-use plico_renderer::{
-    PointerButton, PointerPhase, PointerType, SemanticNode, SemanticRole, UiEvent,
-};
+use plico_renderer::{SemanticNode, SemanticRole, UiEvent};
 
-use super::spring::{AxisDrag, DragSpring, elastic};
+use super::spring::{AxisDrag, DragSpring, DragStart, DragStep, elastic};
 use crate::style::FlexDirection;
 use crate::widgets::{column, row};
 use crate::{
@@ -18,6 +16,7 @@ use crate::{
     Scene, Size, Ui, Widget, WidgetSpec,
 };
 
+#[derive(Default)]
 struct PagerPhysics {
     /// Current horizontal offset in pixels (negative for later pages: `-index * width`).
     spring: DragSpring,
@@ -25,18 +24,6 @@ struct PagerPhysics {
     pending_page: Option<usize>,
     last_width: f32,
     drag: AxisDrag,
-}
-
-impl Default for PagerPhysics {
-    fn default() -> Self {
-        Self {
-            spring: DragSpring::new(0.),
-            target_page: 0,
-            pending_page: None,
-            last_width: 0.,
-            drag: AxisDrag::default(),
-        }
-    }
 }
 
 impl PagerPhysics {
@@ -219,46 +206,29 @@ impl Widget for PagerWidget {
     }
 
     fn observe_pointer_down(&mut self, cx: &mut EventCx<'_>, ev: &plico_renderer::PointerEvent) {
-        let is_touch = ev.properties.pointer_type == PointerType::Touch;
-        if ev.button != Some(PointerButton::Primary) && !is_touch {
-            return;
-        }
         let phys = &mut *self.physics.borrow_mut();
-        if phys.drag.dragging {
-            return;
-        }
         phys.drag
-            .begin_horizontal(ev, cx.now(), &mut phys.spring, false);
+            .observe_horizontal(ev, cx.now(), &mut phys.spring, DragStart::Immediate);
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let UiEvent::Pointer(ev) = event else {
             return EventResult::IGNORED;
         };
-        let is_touch = ev.properties.pointer_type == PointerType::Touch;
         let now = cx.now();
         let phys = &mut *self.physics.borrow_mut();
         let width = phys.last_width.max(1.);
         let min_offset = -((self.count.saturating_sub(1)) as f32) * width;
-        match ev.phase {
-            PointerPhase::Down if ev.button == Some(PointerButton::Primary) || is_touch => {
-                phys.drag.begin_horizontal(ev, now, &mut phys.spring, true);
-                EventResult::HANDLED
-            }
-            PointerPhase::Move if phys.drag.pointer == Some(ev.properties.id) => {
-                let offset = match phys.drag.track_horizontal(ev, now, &mut phys.spring, 1.) {
-                    Ok(offset) => offset,
-                    Err(result) => return result,
-                };
+        match phys
+            .drag
+            .horizontal(ev, now, &mut phys.spring, 1., DragStart::Immediate)
+        {
+            DragStep::Respond(reply) => return reply,
+            DragStep::Tap => return EventResult::IGNORED,
+            DragStep::Move(offset) => {
                 phys.spring.position = elastic(offset, min_offset, 0., width);
-                EventResult::REBUILD
             }
-            PointerPhase::Up if phys.drag.pointer == Some(ev.properties.id) => {
-                let was_locked = phys.drag.end();
-                if !was_locked {
-                    return EventResult::IGNORED;
-                }
-                let v = phys.drag.release_velocity(now, phys.spring.velocity);
+            DragStep::Release(v) => {
                 let projected = phys.spring.position + v * 0.3;
                 let current_page = phys.target_page;
                 let desired = ((-projected / width).round() as isize).clamp(
@@ -267,16 +237,10 @@ impl Widget for PagerWidget {
                 ) as usize;
                 phys.target_page = desired;
                 phys.pending_page = Some(desired);
-                phys.spring.start_settle(now, v);
-                EventResult::REBUILD
             }
-            PointerPhase::Cancel if phys.drag.pointer == Some(ev.properties.id) => {
-                phys.drag.end();
-                phys.spring.start_settle(now, 0.);
-                EventResult::REBUILD
-            }
-            _ => EventResult::IGNORED,
+            DragStep::Cancel => {}
         }
+        EventResult::REBUILD
     }
 
     fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {

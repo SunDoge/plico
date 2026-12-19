@@ -5,11 +5,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use plico::{Align, CalendarDate, CalendarState, Color, Justify, TimeOfDay};
-use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, PointerType, SemanticNode, SemanticRole, UiEvent,
-    platform::event::PointerId,
-};
+use plico_renderer::{KeyPhase, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 
+use super::spring::{AxisDrag, DragSpring, primary_or_touch};
 use super::{Look, is_cupertino};
 use crate::style::FlexDirection;
 use crate::widgets::{calendar, column, row, text};
@@ -20,19 +18,12 @@ use crate::{
 
 const WHEEL_HEIGHT: f32 = 180.;
 const ROW_HEIGHT: f32 = 40.;
-const STALE_VELOCITY: Duration = Duration::from_millis(50);
 
+#[derive(Default)]
 struct WheelPhysics {
-    offset: f32,
-    velocity: f32,
+    spring: DragSpring,
+    drag: AxisDrag,
     target_index: usize,
-    dragging: bool,
-    pointer: Option<PointerId>,
-    start_y: f32,
-    start_offset: f32,
-    last_y: f32,
-    last_move_time: Option<Duration>,
-    last_time: Option<Duration>,
     commit_pending: bool,
     immediate_value: Option<usize>,
 }
@@ -40,68 +31,20 @@ struct WheelPhysics {
 impl WheelPhysics {
     fn new(index: usize) -> Self {
         Self {
-            offset: index as f32 * ROW_HEIGHT,
-            velocity: 0.,
+            spring: DragSpring::new(index as f32 * ROW_HEIGHT),
             target_index: index,
-            dragging: false,
-            pointer: None,
-            start_y: 0.,
-            start_offset: 0.,
-            last_y: 0.,
-            last_move_time: None,
-            last_time: None,
-            commit_pending: false,
-            immediate_value: None,
+            ..Self::default()
         }
-    }
-
-    fn at_rest(&self) -> bool {
-        let target = self.target_index as f32 * ROW_HEIGHT;
-        !self.dragging && (self.offset - target).abs() < 0.25 && self.velocity.abs() < 1.0
     }
 
     fn step(&mut self, now: Duration, reduce_motion: bool) -> bool {
-        if self.dragging {
-            self.last_time = Some(now);
-            return false;
-        }
-        let target = self.target_index as f32 * ROW_HEIGHT;
-        if reduce_motion {
-            self.offset = target;
-            self.velocity = 0.;
-            self.last_time = None;
-            return false;
-        }
-        let dt = self
-            .last_time
-            .replace(now)
-            .map_or(0., |prev| now.saturating_sub(prev).as_secs_f32().min(0.05));
-        if self.at_rest() {
-            self.offset = target;
-            self.velocity = 0.;
-            self.last_time = None;
-            return false;
-        }
-        if dt > 0. {
-            let k = 380.0_f32;
-            let c = 38.0_f32;
-            let mut rem = dt;
-            let sub = 1. / 240.;
-            while rem > 0. {
-                let h = rem.min(sub);
-                let acc = -k * (self.offset - target) - c * self.velocity;
-                self.velocity += acc * h;
-                self.offset += self.velocity * h;
-                rem -= h;
-            }
-            if (self.offset - target).abs() < 0.25 && self.velocity.abs() < 1.0 {
-                self.offset = target;
-                self.velocity = 0.;
-                self.last_time = None;
-                return false;
-            }
-        }
-        true
+        self.spring.step(
+            DragSpring::STANDARD,
+            now,
+            self.target_index as f32 * ROW_HEIGHT,
+            self.drag.dragging,
+            reduce_motion,
+        )
     }
 }
 
@@ -138,30 +81,30 @@ pub fn wheel<S: AsRef<str>>(
                         changed = true;
                     }
                     phys.target_index = clamped;
-                    phys.offset = clamped as f32 * ROW_HEIGHT;
-                    phys.velocity = 0.;
+                    phys.spring.position = clamped as f32 * ROW_HEIGHT;
+                    phys.spring.velocity = 0.;
                     phys.commit_pending = false;
-                    phys.last_time = None;
+                    phys.spring.last_time = None;
                 } else {
                     let animating = phys.step(now, reduce_motion);
                     if animating {
                         ui.request_animation_frame();
-                    } else if phys.commit_pending && !phys.dragging {
+                    } else if phys.commit_pending && !phys.drag.dragging {
                         phys.commit_pending = false;
                         let clamped = phys.target_index.min(count - 1);
                         if *selected != clamped {
                             *selected = clamped;
                             changed = true;
                         }
-                    } else if !phys.dragging
+                    } else if !phys.drag.dragging
                         && !phys.commit_pending
                         && phys.target_index != *selected
                     {
                         phys.target_index = *selected;
-                        phys.offset = *selected as f32 * ROW_HEIGHT;
+                        phys.spring.position = *selected as f32 * ROW_HEIGHT;
                     }
                 }
-                phys.offset
+                phys.spring.position
             };
 
             let center_index =
@@ -406,57 +349,40 @@ impl Widget for WheelWidget {
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         match event {
             UiEvent::Pointer(ev) => {
-                let is_touch = ev.properties.pointer_type == PointerType::Touch;
                 let now = cx.now();
                 let max_offset = (self.count.saturating_sub(1) as f32) * ROW_HEIGHT;
-                let mut phys = self.physics.borrow_mut();
+                let phys = &mut *self.physics.borrow_mut();
                 match ev.phase {
-                    PointerPhase::Down if ev.button == Some(PointerButton::Primary) || is_touch => {
+                    PointerPhase::Down if primary_or_touch(ev) => {
                         cx.focus_self();
-                        phys.pointer = Some(ev.properties.id);
-                        phys.start_y = ev.position.y as f32;
-                        phys.last_y = phys.start_y;
-                        phys.start_offset = phys.offset;
-                        phys.last_move_time = Some(now);
-                        phys.velocity = 0.;
-                        phys.dragging = true;
+                        phys.drag
+                            .begin(ev, now, &mut phys.spring, ev.position.y as f32, true);
                         EventResult::HANDLED
                     }
-                    PointerPhase::Move if phys.pointer == Some(ev.properties.id) => {
+                    PointerPhase::Move if phys.drag.pointer == Some(ev.properties.id) => {
                         let y = ev.position.y as f32;
-                        let dy = y - phys.start_y;
-                        if let Some(prev_t) = phys.last_move_time {
-                            let dt = now.saturating_sub(prev_t).as_secs_f32();
-                            if dt > 1e-4 {
-                                phys.velocity = -(y - phys.last_y) / dt;
-                            }
+                        if let Some(velocity) = phys.drag.sample(now, y, -1.) {
+                            phys.spring.velocity = velocity;
                         }
-                        phys.last_y = y;
-                        phys.last_move_time = Some(now);
-                        phys.offset = (phys.start_offset - dy).clamp(0., max_offset);
+                        let dy = y - phys.drag.start[1];
+                        phys.spring.position =
+                            (phys.drag.start_position - dy).clamp(0., max_offset);
                         EventResult::REBUILD
                     }
-                    PointerPhase::Up if phys.pointer == Some(ev.properties.id) => {
-                        phys.pointer = None;
-                        phys.dragging = false;
-                        let stale = phys
-                            .last_move_time
-                            .is_none_or(|t| now.saturating_sub(t) > STALE_VELOCITY);
-                        let v = if stale { 0. } else { phys.velocity };
-                        let projected = (phys.offset + v * 0.25).clamp(0., max_offset);
+                    PointerPhase::Up if phys.drag.pointer == Some(ev.properties.id) => {
+                        phys.drag.end();
+                        let v = phys.drag.release_velocity(now, phys.spring.velocity);
+                        let projected = (phys.spring.position + v * 0.25).clamp(0., max_offset);
                         let target = ((projected / ROW_HEIGHT).round() as usize)
                             .min(self.count.saturating_sub(1));
                         phys.target_index = target;
                         phys.commit_pending = true;
-                        phys.velocity = v;
-                        phys.last_time = Some(now);
+                        phys.spring.start_settle(now, v);
                         EventResult::REBUILD
                     }
-                    PointerPhase::Cancel if phys.pointer == Some(ev.properties.id) => {
-                        phys.pointer = None;
-                        phys.dragging = false;
-                        phys.velocity = 0.;
-                        phys.last_time = Some(now);
+                    PointerPhase::Cancel if phys.drag.pointer == Some(ev.properties.id) => {
+                        phys.drag.end();
+                        phys.spring.start_settle(now, 0.);
                         EventResult::REBUILD
                     }
                     _ => EventResult::IGNORED,
