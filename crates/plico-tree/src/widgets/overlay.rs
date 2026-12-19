@@ -47,13 +47,7 @@ pub struct ModalWidget {
 
 impl ModalWidget {
     pub(super) fn describe(ui: &mut Ui<'_>, modal: NodeId, message: Option<NodeId>) {
-        if let Some(widget) = ui
-            .tree
-            .pod_mut(modal)
-            .widget
-            .as_deref_mut()
-            .and_then(|widget| widget.as_any_mut().downcast_mut::<Self>())
-        {
+        if let Some(widget) = ui.tree.pod_mut(modal).widget_mut::<Self>() {
             widget.description = message;
         }
     }

@@ -149,13 +149,7 @@ impl<'t> Ui<'t> {
         }
         self.tree
             .pod_mut(id)
-            .widget
-            .as_deref_mut()
-            .and_then(|widget| {
-                widget
-                    .as_any_mut()
-                    .downcast_mut::<crate::widgets::ScrollWidget>()
-            })
+            .widget_mut::<crate::widgets::ScrollWidget>()
             .map_or_else(Vec::new, crate::widgets::ScrollWidget::take_cross_scroll)
     }
 
@@ -323,9 +317,7 @@ impl<'t> Ui<'t> {
         let hit = self
             .tree
             .pod(id)
-            .widget
-            .as_deref()
-            .and_then(|w| w.as_any().downcast_ref::<PassThroughWidget>())
+            .widget_ref::<PassThroughWidget>()
             .and_then(|scope| scope.dep.as_deref())
             .and_then(|value| value.downcast_ref::<(LabelStyle, u64, D)>())
             .is_some_and(|(style, cached_generation, value)| {
@@ -352,9 +344,7 @@ impl<'t> Ui<'t> {
         {
             return;
         }
-        if let Some(w) = self.tree.pod_mut(id).widget.as_deref_mut()
-            && let Some(m) = w.as_any_mut().downcast_mut::<PassThroughWidget>()
-        {
+        if let Some(m) = self.tree.pod_mut(id).widget_mut::<PassThroughWidget>() {
             m.dep = Some(Box::new((self.label_style, generation, dep)));
         }
         self.with_parent(id, body);
@@ -511,11 +501,7 @@ impl<'t> Ui<'t> {
         let Some(pod) = self.tree.get_pod(id) else {
             return Vec::new();
         };
-        let Some(text) = pod
-            .widget
-            .as_deref()
-            .and_then(|widget| widget.as_any().downcast_ref::<crate::widgets::TextWidget>())
-        else {
+        let Some(text) = pod.widget_ref::<crate::widgets::TextWidget>() else {
             return Vec::new();
         };
         if self.tree.layout_hidden(id)
@@ -544,12 +530,7 @@ impl<'t> Ui<'t> {
     }
 
     pub(crate) fn current_widget_mut<W: Widget>(&mut self) -> Option<&mut W> {
-        self.tree
-            .pod_mut(self.parent)
-            .widget
-            .as_deref_mut()?
-            .as_any_mut()
-            .downcast_mut()
+        self.tree.pod_mut(self.parent).widget_mut()
     }
 
     #[inline]

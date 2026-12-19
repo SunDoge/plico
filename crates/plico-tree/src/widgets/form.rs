@@ -34,13 +34,7 @@ impl Widget for FormWidget {
         // Measure the label column separately so fields lay out their controls only once.
         let mut max_label_w: f32 = 0.;
         for &child in &children {
-            if let Some(field) = cx
-                .tree
-                .pod_mut(child)
-                .widget
-                .as_deref_mut()
-                .and_then(|w| w.as_any_mut().downcast_mut::<FieldWidget>())
-            {
+            if let Some(field) = cx.tree.pod_mut(child).widget_mut::<FieldWidget>() {
                 let label = field.label_layout(cx.text, cx.theme);
                 max_label_w = max_label_w.max(label.width().ceil());
             }
@@ -54,9 +48,7 @@ impl Widget for FormWidget {
             let changed = cx
                 .tree
                 .pod_mut(child)
-                .widget
-                .as_deref_mut()
-                .and_then(|w| w.as_any_mut().downcast_mut::<FieldWidget>())
+                .widget_mut::<FieldWidget>()
                 .is_some_and(|field| {
                     if field.aligned_label_width == max_label_w && field.col_gap == self.col_gap {
                         return false;
@@ -265,13 +257,7 @@ impl<'t> Field<'t> {
         });
         let mut controls = Vec::new();
         ui.tree.collect_focusable(id, &mut controls);
-        if let Some(widget) = ui
-            .tree
-            .pod_mut(id)
-            .widget
-            .as_deref_mut()
-            .and_then(|widget| widget.as_any_mut().downcast_mut::<FieldWidget>())
-        {
+        if let Some(widget) = ui.tree.pod_mut(id).widget_mut::<FieldWidget>() {
             let control = controls.first().copied();
             if widget.control != control {
                 widget.control = control;

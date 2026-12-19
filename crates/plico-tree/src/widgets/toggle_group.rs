@@ -31,10 +31,7 @@ impl GroupFocus {
 pub(super) fn parent_group<'a>(ui: &'a Ui<'_>) -> Option<&'a GroupFocus> {
     ui.tree
         .pod(ui.parent)
-        .widget
-        .as_deref()?
-        .as_any()
-        .downcast_ref::<FlexWidget>()?
+        .widget_ref::<FlexWidget>()?
         .toggle_group
         .as_deref()
 }

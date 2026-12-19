@@ -57,9 +57,7 @@ impl IntrinsicTable {
         let widget = ui
             .tree
             .pod_mut(id)
-            .widget
-            .as_deref_mut()
-            .and_then(|widget| widget.as_any_mut().downcast_mut::<TableWidget>())
+            .widget_mut::<TableWidget>()
             .expect("mounted table");
         widget.row_count = count;
         id

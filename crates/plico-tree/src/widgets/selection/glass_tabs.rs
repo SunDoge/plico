@@ -47,12 +47,7 @@ impl Lens {
             (slot as f32 * stride + drag.x - width * 0.5).clamp(0., maximum)
         });
         let released = if let Some((_, id, _)) = drag.filter(|(_, _, drag)| drag.released) {
-            let widget = ui
-                .tree
-                .pod_mut(id)
-                .widget
-                .as_deref_mut()
-                .and_then(|widget| widget.as_any_mut().downcast_mut::<ButtonWidget>());
+            let widget = ui.tree.pod_mut(id).widget_mut::<ButtonWidget>();
             if let Some(button) = widget {
                 button.clear_horizontal_drag();
             }

@@ -102,12 +102,7 @@ pub(super) fn register_popup_rows(ui: &mut Ui<'_>, list: NodeId) {
     let Some(owner) = ui.env::<PopupListOwner>().and_then(|owner| owner.0) else {
         return;
     };
-    if let Some(popup) = ui
-        .tree
-        .pod_mut(owner)
-        .widget
-        .as_deref_mut()
-        .and_then(|widget| widget.as_any_mut().downcast_mut::<PopupWidget>())
+    if let Some(popup) = ui.tree.pod_mut(owner).widget_mut::<PopupWidget>()
         && let Some(glass) = &mut popup.glass
     {
         glass.rows = Some(list);
@@ -617,12 +612,7 @@ impl<'a> Portal<'a> {
         });
         if geometry.stretch_glass {
             let hide_anchor = glass.is_some() && centered && (*open || status.exit_at.is_some());
-            if let Some(button) = ui
-                .tree
-                .pod_mut(anchor)
-                .widget
-                .as_deref_mut()
-                .and_then(|widget| widget.as_any_mut().downcast_mut::<super::ButtonWidget>())
+            if let Some(button) = ui.tree.pod_mut(anchor).widget_mut::<super::ButtonWidget>()
                 && button.popup_morphing != hide_anchor
             {
                 button.popup_morphing = hide_anchor;

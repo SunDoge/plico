@@ -300,11 +300,7 @@ impl Selection {
                     && drag.initial.head.node == node
                     && let Some((index, key)) = inline_link_at(tree, node, point)
                     && key == link
-                    && let Some(text) = tree
-                        .pod_mut(node)
-                        .widget
-                        .as_deref_mut()
-                        .and_then(|widget| widget.as_any_mut().downcast_mut::<TextWidget>())
+                    && let Some(text) = tree.pod_mut(node).widget_mut::<TextWidget>()
                 {
                     activated = text.activate_inline(index);
                     if activated {
@@ -523,7 +519,7 @@ fn blocks_selection(widget: &dyn Widget) -> bool {
 }
 
 fn text_widget(tree: &TreeInner, id: NodeId) -> Option<&TextWidget> {
-    tree.get_pod(id)?.widget.as_deref()?.as_any().downcast_ref()
+    tree.get_widget(id)
 }
 
 fn inline_link_at(tree: &TreeInner, node: NodeId, point: Point) -> Option<(usize, crate::Key)> {

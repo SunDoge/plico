@@ -50,11 +50,7 @@ impl TreeInner {
             let rect = self.pod(id).world_rect;
             if !self.layout_hidden(id) && rect.area() > 0. && rect.is_finite() {
                 let pod = self.pod(id);
-                let Some(flex) = pod
-                    .widget
-                    .as_deref()
-                    .and_then(|w| w.as_any().downcast_ref::<FlexWidget>())
-                else {
+                let Some(flex) = pod.widget_ref::<FlexWidget>() else {
                     continue;
                 };
                 let target = MatchFace::from(*flex.box_style());

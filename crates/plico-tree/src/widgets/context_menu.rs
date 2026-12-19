@@ -84,9 +84,7 @@ impl ContextMenu<'_> {
                 let (opening, shortcut) = if let Some(target) = ui
                     .tree
                     .pod_mut(anchor)
-                    .widget
-                    .as_deref_mut()
-                    .and_then(|widget| widget.as_any_mut().downcast_mut::<FlexWidget>())
+                    .widget_mut::<FlexWidget>()
                     .and_then(|flex| flex.context_menu.as_deref_mut())
                 {
                     target.bindings.clear();

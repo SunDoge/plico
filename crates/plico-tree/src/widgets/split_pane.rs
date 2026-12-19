@@ -249,13 +249,7 @@ impl Widget for SplitWidget {
             cx.tree.set_child_placement(child, origin, rest);
         }
         cx.place_child(handle, opts.point(divider_origin));
-        if let Some(divider) = cx
-            .tree
-            .pod_mut(handle)
-            .widget
-            .as_deref_mut()
-            .and_then(|widget| widget.as_any_mut().downcast_mut::<Divider>())
-        {
+        if let Some(divider) = cx.tree.pod_mut(handle).widget_mut::<Divider>() {
             divider.measure(geometry, leading, room, space * 2.5);
         }
         opts.size(total, cross)

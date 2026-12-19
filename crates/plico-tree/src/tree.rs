@@ -192,12 +192,22 @@ fn append_presented(scene: &mut Scene, content: Scene, transform: Affine, opacit
 }
 
 impl WidgetPod {
+    /// A pod may have no widget while its callback runs. A type mismatch
+    /// also means the requested widget is unavailable.
+    #[inline]
+    pub(crate) fn widget_ref<W: Widget>(&self) -> Option<&W> {
+        self.widget.as_deref()?.as_any().downcast_ref()
+    }
+
+    #[inline]
+    pub(crate) fn widget_mut<W: Widget>(&mut self) -> Option<&mut W> {
+        self.widget.as_deref_mut()?.as_any_mut().downcast_mut()
+    }
+
     fn anonymous_layout(&self) -> bool {
         self.widget_type == TypeId::of::<PassThroughWidget>()
             || self
-                .widget
-                .as_deref()
-                .and_then(|w| w.as_any().downcast_ref::<crate::widgets::FlexWidget>())
+                .widget_ref::<crate::widgets::FlexWidget>()
                 .is_some_and(crate::widgets::FlexWidget::anonymous_layout)
     }
 
@@ -714,6 +724,11 @@ impl TreeInner {
             .get(id.slot())?
             .as_ref()
             .filter(|pod| pod.id == id)
+    }
+
+    #[inline]
+    pub(crate) fn get_widget<W: Widget>(&self, id: NodeId) -> Option<&W> {
+        self.get_pod(id)?.widget_ref()
     }
 
     #[inline]
@@ -1236,12 +1251,7 @@ impl TreeInner {
         let id = self.focused?;
         let pod = self.focused_widget()?;
         let index = TextWidget::focused_inline_index(pod.widget.as_deref()?)?;
-        let paragraph = self
-            .get_pod(pod.parent?)?
-            .widget
-            .as_deref()?
-            .as_any()
-            .downcast_ref::<TextWidget>()?;
+        let paragraph = self.get_widget::<TextWidget>(pod.parent?)?;
         let rect =
             crate::visibility::clipped_bounds(self, id, pod.world_rect, crate::Edges::all(0.))?;
         paragraph.inline_tip_for_index(id, index, rect)
@@ -1363,12 +1373,7 @@ impl TreeInner {
     }
 
     pub(crate) fn select_option_anchor(&self, id: NodeId) -> Option<NodeId> {
-        let option = self
-            .get_pod(id)?
-            .widget
-            .as_deref()?
-            .as_any()
-            .downcast_ref::<crate::widgets::ButtonWidget>()?;
+        let option = self.get_widget::<crate::widgets::ButtonWidget>(id)?;
         if !option.is_select_option() || !option.interactive() {
             return None;
         }
@@ -1391,11 +1396,7 @@ impl TreeInner {
         {
             return;
         }
-        if let Some(tree) = pod
-            .widget
-            .as_deref()
-            .and_then(|widget| widget.as_any().downcast_ref::<crate::widgets::TreeWidget>())
-        {
+        if let Some(tree) = pod.widget_ref::<crate::widgets::TreeWidget>() {
             out.extend(tree.tab_entry(self));
             return;
         }
@@ -1410,9 +1411,7 @@ impl TreeInner {
             return;
         }
         if pod
-            .widget
-            .as_deref()
-            .and_then(|widget| widget.as_any().downcast_ref::<crate::widgets::FlexWidget>())
+            .widget_ref::<crate::widgets::FlexWidget>()
             .is_some_and(crate::widgets::FlexWidget::is_choice_group)
             && let Some(current) = self.focused.filter(|&id| !self.is_inert(id))
             && let Some(child) = self.get_pod(current)
@@ -1553,11 +1552,7 @@ impl TreeInner {
         self.focus_revision = self.focus_revision.wrapping_add(1);
         if let Some(id) = focus {
             self.remember_roving_focus(id);
-            if let Some(row) = self.pod(id).widget.as_deref().and_then(|widget| {
-                widget
-                    .as_any()
-                    .downcast_ref::<crate::widgets::TreeItemWidget>()
-            }) {
+            if let Some(row) = self.pod(id).widget_ref::<crate::widgets::TreeItemWidget>() {
                 row.remember_focus(id);
             }
             self.notify_focus(id, self.window_focused);
@@ -1606,11 +1601,7 @@ impl TreeInner {
             let pod = self.pod(node);
             let scale = pod.world_scale;
             let viewport = Affine::scale(1. / scale).transform_rect_bbox(pod.world_rect);
-            if !pod
-                .widget
-                .as_deref()
-                .is_some_and(|widget| widget.as_any().is::<ScrollWidget>())
-            {
+            if pod.widget_ref::<ScrollWidget>().is_none() {
                 continue;
             }
             let mut widget = self.pod_mut(node).widget.take().unwrap();
@@ -1917,11 +1908,7 @@ impl Tree {
     pub fn svg_diagnostics(&self) -> impl Iterator<Item = Arc<str>> + '_ {
         let mut seen = HashSet::new();
         self.inner.pods.iter().flatten().filter_map(move |pod| {
-            let widget = pod
-                .widget
-                .as_deref()?
-                .as_any()
-                .downcast_ref::<crate::widgets::SvgWidget>()?;
+            let widget = pod.widget_ref::<crate::widgets::SvgWidget>()?;
             let (color, error) = widget.parse_error(&self.theme)?;
             seen.insert((widget.markup(), color)).then_some(error)
         })
@@ -1930,10 +1917,7 @@ impl Tree {
     /// Report invalid declarations on mounted shader surfaces.
     pub fn shader_diagnostics(&self) -> impl Iterator<Item = &str> {
         self.inner.pods.iter().flatten().filter_map(|pod| {
-            pod.widget
-                .as_deref()?
-                .as_any()
-                .downcast_ref::<crate::widgets::ShaderWidget>()?
+            pod.widget_ref::<crate::widgets::ShaderWidget>()?
                 .diagnostic()
         })
     }
@@ -2712,14 +2696,7 @@ impl Tree {
         if !matches || key.phase != KeyPhase::Down || key.repeat {
             return None;
         }
-        let text_input = |id| {
-            self.inner
-                .pod(id)
-                .widget
-                .as_deref()?
-                .as_any()
-                .downcast_ref::<TextInputWidget>()
-        };
+        let text_input = |id| self.inner.pod(id).widget_ref::<TextInputWidget>();
         if self
             .inner
             .focused
@@ -2749,10 +2726,7 @@ impl Tree {
         Some(
             self.inner
                 .pod_mut(target)
-                .widget
-                .as_deref_mut()?
-                .as_any_mut()
-                .downcast_mut::<TextInputWidget>()?
+                .widget_mut::<TextInputWidget>()?
                 .navigate_find(key.modifiers.shift()),
         )
     }
@@ -3418,10 +3392,7 @@ impl Tree {
     /// Look up the first retained widget of type `W` (useful in deterministic tests).
     pub fn find_widget<W: Widget>(&self, pred: impl Fn(&W) -> bool) -> Option<NodeId> {
         for pod in self.inner.pods.iter().flatten() {
-            if let Some(w) = pod
-                .widget
-                .as_deref()
-                .and_then(|w| w.as_any().downcast_ref::<W>())
+            if let Some(w) = pod.widget_ref::<W>()
                 && pred(w)
             {
                 return Some(pod.id);

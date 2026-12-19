@@ -290,9 +290,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         let old_focus = ui
             .tree
             .pod(anchor)
-            .widget
-            .as_deref()
-            .and_then(|widget| widget.as_any().downcast_ref::<Trigger>())
+            .widget_ref::<Trigger>()
             .and_then(Trigger::active);
         let direction = ui
             .env::<plico::Direction>()
@@ -360,13 +358,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         let (node, picked) = details.unwrap_or_default();
         chosen = chosen.or(picked);
         let active = node.filter(|_| state.open && !state.previewing);
-        if let Some(trigger) = ui
-            .tree
-            .pod_mut(anchor)
-            .widget
-            .as_deref_mut()
-            .and_then(|widget| widget.as_any_mut().downcast_mut::<Trigger>())
-        {
+        if let Some(trigger) = ui.tree.pod_mut(anchor).widget_mut::<Trigger>() {
             trigger.highlight(
                 active,
                 search_editor.filter(|_| state.open && !state.previewing),

@@ -66,7 +66,7 @@ impl Toolbar {
                 .popup(SemanticPopup::Menu, *open).show_id(ui);
             (result, anchor, response)
         });
-        let widget = ui.tree.pod(bar).widget.as_deref().unwrap().as_any().downcast_ref::<ToolbarWidget>().unwrap();
+        let widget = ui.tree.pod(bar).widget_ref::<ToolbarWidget>().unwrap();
         let overflow = !widget.hidden.is_empty();
         if !overflow || disabled {
             *open = false;
@@ -82,7 +82,7 @@ impl Toolbar {
         }
         let mut commands = Vec::new();
         if *open {
-            let widget = ui.tree.pod(bar).widget.as_deref().unwrap().as_any().downcast_ref::<ToolbarWidget>().unwrap();
+            let widget = ui.tree.pod(bar).widget_ref::<ToolbarWidget>().unwrap();
             for &id in &widget.hidden {
                 let start = commands.len();
                 collect_commands(ui, id, &mut commands);

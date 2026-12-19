@@ -90,12 +90,7 @@ impl Sidebar {
 }
 
 fn sidebar_widget<'a>(ui: &'a mut Ui<'_>, owner: NodeId) -> Option<&'a mut SidebarWidget> {
-    ui.tree
-        .pod_mut(owner)
-        .widget
-        .as_deref_mut()?
-        .as_any_mut()
-        .downcast_mut()
+    ui.tree.pod_mut(owner).widget_mut()
 }
 
 #[derive(Clone)]

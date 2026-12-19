@@ -147,13 +147,7 @@ pub(super) fn update_editor(
     id: NodeId,
     update: impl FnOnce(&mut TextInputWidget) -> crate::DirtyFlags,
 ) {
-    let Some(widget) = ui
-        .tree
-        .pod_mut(id)
-        .widget
-        .as_deref_mut()
-        .and_then(|widget| widget.as_any_mut().downcast_mut::<TextInputWidget>())
-    else {
+    let Some(widget) = ui.tree.pod_mut(id).widget_mut::<TextInputWidget>() else {
         return;
     };
     let dirty = update(widget);

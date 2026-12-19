@@ -293,9 +293,7 @@ impl WidgetLayout<'_, '_> {
                 .cx
                 .tree
                 .pod(node)
-                .widget
-                .as_deref()
-                .and_then(|widget| widget.as_any().downcast_ref::<crate::widgets::FlexWidget>())
+                .widget_ref::<crate::widgets::FlexWidget>()
                 .is_some_and(|flex| !flex.box_style().uses_parent_size())
         {
             return Flow::Independent;

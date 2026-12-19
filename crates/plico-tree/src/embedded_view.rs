@@ -26,7 +26,7 @@ struct Region {
 
 impl TreeInner {
     pub(crate) fn web_view_widget(&self, id: NodeId) -> Option<&WebViewWidget> {
-        self.get_pod(id)?.widget.as_deref()?.as_any().downcast_ref()
+        self.get_widget(id)
     }
 
     pub(crate) fn sync_embedded_views(&mut self, viewport: Size) {

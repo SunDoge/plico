@@ -84,10 +84,7 @@ impl Visibility {
                 let mut parent = tree.pod(node).parent;
                 while let Some(id) = parent {
                     let pod = tree.pod_mut(id);
-                    if let Some(scope) = pod.widget.as_deref_mut().and_then(|w| {
-                        w.as_any_mut()
-                            .downcast_mut::<crate::tree::PassThroughWidget>()
-                    }) {
+                    if let Some(scope) = pod.widget_mut::<crate::tree::PassThroughWidget>() {
                         scope.dep = None;
                     }
                     parent = pod.parent;

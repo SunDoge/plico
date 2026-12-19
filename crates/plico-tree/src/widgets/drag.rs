@@ -932,11 +932,7 @@ fn update_spring_drag_presentation(
     presentation: crate::Presentation,
 ) {
     let pod = ui.tree.pod_mut(node_id);
-    if let Some(widget) = pod
-        .widget
-        .as_deref_mut()
-        .and_then(|widget| widget.as_any_mut().downcast_mut::<SpringDragWidget>())
-    {
+    if let Some(widget) = pod.widget_mut::<SpringDragWidget>() {
         widget.presentation = presentation;
     }
     pod.presentation = presentation;

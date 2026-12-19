@@ -165,12 +165,7 @@ impl<'a> Calendar<'a> {
                 picked = true;
             }
         });
-        let table = ui
-            .tree
-            .pod_mut(id)
-            .widget
-            .as_deref_mut()
-            .and_then(|widget| widget.as_any_mut().downcast_mut::<Table>());
+        let table = ui.tree.pod_mut(id).widget_mut::<Table>();
         if let Some(table) = table
             && table.active != active
         {

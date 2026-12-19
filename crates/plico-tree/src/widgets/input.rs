@@ -556,9 +556,7 @@ impl<'t> TextInput<'t> {
         let needs_autofocus = ui
             .tree
             .pod_mut(id)
-            .widget
-            .as_deref_mut()
-            .and_then(|w| w.as_any_mut().downcast_mut::<TextInputWidget>())
+            .widget_mut::<TextInputWidget>()
             .is_some_and(|w| std::mem::take(&mut w.needs_autofocus));
         if !resp.enabled && ui.is_focused(id) {
             ui.tree.set_focus(None);

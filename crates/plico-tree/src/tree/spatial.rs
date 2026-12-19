@@ -115,9 +115,8 @@ impl Tree {
             if self
                 .inner
                 .pod(id)
-                .widget
-                .as_deref()
-                .is_some_and(|w| w.as_any().is::<crate::widgets::ScrollWidget>())
+                .widget_ref::<crate::widgets::ScrollWidget>()
+                .is_some()
             {
                 let reply = self.inner.dispatch_to(id, event);
                 if reply.handled {

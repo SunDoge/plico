@@ -51,12 +51,7 @@ impl TreeInner {
                 .then_some(id)
         })?;
         std::iter::successors(Some(hit), |&id| self.get_pod(id)?.parent).find_map(|id| {
-            let target = self
-                .get_pod(id)?
-                .widget
-                .as_deref()?
-                .as_any()
-                .downcast_ref::<DropWidget>()?;
+            let target = self.get_widget::<DropWidget>(id)?;
             target
                 .acceptance(offer, final_drop)
                 .map(|acceptance| (id, acceptance))
@@ -106,9 +101,7 @@ impl TreeInner {
                 if let Some(target) = self.native_drops.pending.remove(&id)
                     && !self.is_inert(target)
                     && let Some(drop) = self
-                        .get_pod(target)
-                        .and_then(|pod| pod.widget.as_deref())
-                        .and_then(|widget| widget.as_any().downcast_ref::<DropWidget>())
+                        .get_widget::<DropWidget>(target)
                         .and_then(|widget| widget.filter_drop(drop?))
                 {
                     self.native_drops

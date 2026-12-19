@@ -368,11 +368,7 @@ impl<V: TreeView> TreeSource<V> {
 
     fn menu_target_current(&self, target: Target) -> bool {
         let tree = &self.tree.inner;
-        let Some(input) = self
-            .tree
-            .mounted_widget(target.node)
-            .and_then(|widget| widget.as_any().downcast_ref::<TextInputWidget>())
-        else {
+        let Some(input) = tree.get_widget::<TextInputWidget>(target.node) else {
             return false;
         };
         let modal = tree

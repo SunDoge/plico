@@ -357,13 +357,7 @@ impl<V: TreeView> TreeTester<V> {
                 continue;
             };
             if let Some(scroll) = pod
-                .widget
-                .as_deref()
-                .and_then(|widget| {
-                    widget
-                        .as_any()
-                        .downcast_ref::<crate::widgets::ScrollWidget>()
-                })
+                .widget_ref::<crate::widgets::ScrollWidget>()
                 .and_then(|scroll| scroll.position(axis))
             {
                 viewports.push((pod.world_rect, scroll.offset, scroll.range()));
@@ -413,11 +407,7 @@ impl<V: TreeView> TreeTester<V> {
         let tree = &self.source.tree;
         let id = tree.find_widget::<crate::widgets::TextWidget>(|text| text.content == label)?;
         let pod = tree.inner.get_pod(id)?;
-        let text = pod
-            .widget
-            .as_deref()?
-            .as_any()
-            .downcast_ref::<crate::widgets::TextWidget>()?;
+        let text = pod.widget_ref::<crate::widgets::TextWidget>()?;
         Some((pod, text.selection_layout()?))
     }
 

@@ -73,12 +73,7 @@ impl TreeInner {
             return false;
         };
         let frames = (now.saturating_sub(point.last_tick).as_secs_f32() * 60.).min(3.);
-        let Some(scroll) = self
-            .pod_mut(id)
-            .widget
-            .as_deref_mut()
-            .and_then(|widget| widget.as_any_mut().downcast_mut::<ScrollWidget>())
-        else {
+        let Some(scroll) = self.pod_mut(id).widget_mut::<ScrollWidget>() else {
             return false;
         };
         if !scroll.scroll_to(scroll.offset() + speed * frames).handled {

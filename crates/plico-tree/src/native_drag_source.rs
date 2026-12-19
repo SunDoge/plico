@@ -208,12 +208,7 @@ impl TreeInner {
     }
 
     fn drag_transfer(&self, id: NodeId) -> Option<&DragTransfer> {
-        self.get_pod(id)?
-            .widget
-            .as_deref()?
-            .as_any()
-            .downcast_ref::<DragAreaWidget>()?
-            .native_transfer()
+        self.get_widget::<DragAreaWidget>(id)?.native_transfer()
     }
 
     fn drag_preview(&self, id: NodeId, grab: Point) -> Option<NativeDragPreview> {

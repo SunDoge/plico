@@ -17,11 +17,7 @@ impl TreeInner {
         while let Some((id, point)) = hit {
             let pod = self.pod(id);
             let parent = pod.parent;
-            if pod
-                .widget
-                .as_deref()
-                .is_some_and(|widget| widget.as_any().is::<ScrollWidget>())
-            {
+            if pod.widget_ref::<ScrollWidget>().is_some() {
                 let local = pod.event_point(point);
                 changed |= self.update_scrollbar_port(id, Some(local));
                 previous.retain(|&port| port != id);
@@ -45,9 +41,7 @@ impl TreeInner {
         let now = self.event_time;
         let changed = self
             .pod_mut(id)
-            .widget
-            .as_deref_mut()
-            .and_then(|widget| widget.as_any_mut().downcast_mut::<ScrollWidget>())
+            .widget_mut::<ScrollWidget>()
             .is_some_and(|scroll| scroll.update_bar_hover(bounds, point, now));
         if changed {
             self.mark_dirty(id, DirtyFlags::PAINT);

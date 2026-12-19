@@ -14,23 +14,14 @@ impl TreeInner {
     }
 
     pub(super) fn is_wheel_moving(&self, id: NodeId) -> bool {
-        self.get_pod(id)
-            .and_then(|pod| pod.widget.as_deref())
-            .and_then(|widget| widget.as_any().downcast_ref::<ScrollWidget>())
+        self.get_widget::<ScrollWidget>(id)
             .is_some_and(ScrollWidget::wheel_motion_pending)
     }
 
     pub(crate) fn snap_deadline(&self) -> Option<Duration> {
         self.wheel_motions
             .iter()
-            .filter_map(|&id| {
-                self.get_pod(id)?
-                    .widget
-                    .as_deref()?
-                    .as_any()
-                    .downcast_ref::<ScrollWidget>()?
-                    .wheel_snap_deadline()
-            })
+            .filter_map(|&id| self.get_widget::<ScrollWidget>(id)?.wheel_snap_deadline())
             .min()
     }
 
@@ -86,11 +77,7 @@ impl Tree {
         });
         while let Some(id) = node {
             let pod = self.inner.pod(id);
-            if pod
-                .widget
-                .as_deref()
-                .is_some_and(|widget| widget.as_any().is::<ScrollWidget>())
-            {
+            if pod.widget_ref::<ScrollWidget>().is_some() {
                 let reply = self.inner.dispatch_to(id, event);
                 if reply.handled {
                     self.needs_rebuild |= reply.request_rebuild;

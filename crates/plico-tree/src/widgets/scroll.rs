@@ -493,9 +493,7 @@ impl Widget for ScrollWidget {
                 && let Some(inset) = cx
                     .tree
                     .pod(child)
-                    .widget
-                    .as_deref()
-                    .and_then(|widget| widget.as_any().downcast_ref::<super::flex::FlexWidget>())
+                    .widget_ref::<super::flex::FlexWidget>()
                     .and_then(super::flex::FlexWidget::sticky_header_inset)
             {
                 self.headers.push(child, cursor, size.height, inset);
@@ -962,12 +960,9 @@ pub(super) fn reconcile_virtual_snap(ui: &mut Ui<'_>, count: usize, key: &dyn Fn
 
 fn observe_scroll_feedback(ui: &mut Ui<'_>, id: crate::NodeId, offset: f32, max: Option<f32>) {
     ui.tree.layout_observers.push(Box::new(move |tree| {
-        tree.get_pod(id)
-            .and_then(|pod| pod.widget.as_deref())
-            .and_then(|widget| widget.as_any().downcast_ref::<ScrollWidget>())
-            .is_some_and(|scroll| {
-                scroll.offset() != offset || max.is_some_and(|max| scroll.max_scroll() != max)
-            })
+        tree.get_widget::<ScrollWidget>(id).is_some_and(|scroll| {
+            scroll.offset() != offset || max.is_some_and(|max| scroll.max_scroll() != max)
+        })
     }));
 }
 

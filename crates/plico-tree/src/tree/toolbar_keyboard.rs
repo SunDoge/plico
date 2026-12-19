@@ -11,17 +11,11 @@ use super::{NodeId, Tree, TreeInner, Widget};
 
 impl TreeInner {
     pub(super) fn toolbar_widget(&self, id: NodeId) -> Option<&ToolbarWidget> {
-        self.get_pod(id)?.widget.as_deref()?.as_any().downcast_ref()
+        self.get_widget(id)
     }
 
     pub(super) fn toggle_group(&self, id: NodeId) -> Option<&GroupFocus> {
-        self.get_pod(id)?
-            .widget
-            .as_deref()?
-            .as_any()
-            .downcast_ref::<FlexWidget>()?
-            .toggle_group
-            .as_deref()
+        self.get_widget::<FlexWidget>(id)?.toggle_group.as_deref()
     }
 
     pub(super) fn roving_tab_entry(
@@ -88,20 +82,14 @@ impl TreeInner {
     pub(super) fn remember_roving_focus(&mut self, focused: NodeId) {
         let (toolbar, group) = self.roving_ancestors(focused);
         if let Some(id) = toolbar
-            && let Some(toolbar) = self
-                .pod_mut(id)
-                .widget
-                .as_deref_mut()
-                .and_then(|widget| widget.as_any_mut().downcast_mut::<ToolbarWidget>())
+            && let Some(toolbar) = self.pod_mut(id).widget_mut::<ToolbarWidget>()
         {
             toolbar.last_focus = Some(focused);
         }
         if let Some(id) = group
             && let Some(group) = self
                 .pod_mut(id)
-                .widget
-                .as_deref_mut()
-                .and_then(|widget| widget.as_any_mut().downcast_mut::<FlexWidget>())
+                .widget_mut::<FlexWidget>()
                 .and_then(|widget| widget.toggle_group.as_deref_mut())
         {
             group.last_focus = Some(focused);

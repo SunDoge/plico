@@ -17,21 +17,12 @@ impl TreeInner {
     }
 
     pub(super) fn context_target(&self, id: NodeId) -> Option<&ContextTarget> {
-        self.get_pod(id)?
-            .widget
-            .as_deref()?
-            .as_any()
-            .downcast_ref::<FlexWidget>()?
-            .context_menu
-            .as_deref()
+        self.get_widget::<FlexWidget>(id)?.context_menu.as_deref()
     }
 
     fn context_target_mut(&mut self, id: NodeId) -> Option<&mut ContextTarget> {
         self.pod_mut(id)
-            .widget
-            .as_deref_mut()?
-            .as_any_mut()
-            .downcast_mut::<FlexWidget>()?
+            .widget_mut::<FlexWidget>()?
             .context_menu
             .as_deref_mut()
     }

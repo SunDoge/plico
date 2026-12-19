@@ -137,13 +137,7 @@ impl RangeSlider<'_> {
                 .0
             })
         });
-        if let Some(parent) = ui
-            .tree
-            .pod_mut(id)
-            .widget
-            .as_deref_mut()
-            .and_then(|widget| widget.as_any_mut().downcast_mut::<RangeWidget>())
-        {
+        if let Some(parent) = ui.tree.pod_mut(id).widget_mut::<RangeWidget>() {
             parent.thumbs = Some(thumbs);
         }
         *self.low = range.value;

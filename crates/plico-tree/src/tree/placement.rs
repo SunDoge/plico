@@ -66,9 +66,7 @@ impl TreeInner {
         if !children.iter().all(|&(_, child)| {
             let p = self.pod(child);
             p.presentation == crate::Presentation::default()
-                && p.widget
-                    .as_deref()
-                    .and_then(|w| w.as_any().downcast_ref::<crate::widgets::FlexWidget>())
+                && p.widget_ref::<crate::widgets::FlexWidget>()
                     .is_some_and(|w| w.bounded_ink())
         }) {
             return None;

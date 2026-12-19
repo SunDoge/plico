@@ -31,12 +31,7 @@ impl TreeInner {
     }
 
     fn submenu_direction(&self, opener: NodeId) -> Option<Direction> {
-        self.get_pod(opener)?
-            .widget
-            .as_deref()?
-            .as_any()
-            .downcast_ref::<ButtonWidget>()?
-            .submenu_direction()
+        self.get_widget::<ButtonWidget>(opener)?.submenu_direction()
     }
 
     pub(super) fn containing_menu(&self, mut id: NodeId) -> Option<(NodeId, NodeId)> {
@@ -195,13 +190,7 @@ impl Tree {
         let next = search.find(typed, now, active, items.len(), |index, prefix| {
             self.inner
                 .pod(items[index])
-                .widget
-                .as_deref()
-                .and_then(|widget| {
-                    widget
-                        .as_any()
-                        .downcast_ref::<crate::widgets::ButtonWidget>()
-                })
+                .widget_ref::<crate::widgets::ButtonWidget>()
                 .is_some_and(|button| {
                     button
                         .aria_label
