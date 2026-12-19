@@ -8,13 +8,9 @@ impl App {
             && !self.window_metrics.maximized)
             .then(|| {
                 let shell = self.state.as_ref()?;
-                let [offset_x, offset_y] = shell.content_offset();
-                let (width, height) = shell.surface_logical_size();
+                let (width, height) = shell.logical_size();
                 resize_direction_at(
-                    Point {
-                        x: self.pointer_position.x + offset_x,
-                        y: self.pointer_position.y + offset_y,
-                    },
+                    self.pointer_position,
                     f64::from(width),
                     f64::from(height),
                     CUSTOM_DECORATION_RESIZE_BORDER,
@@ -203,10 +199,9 @@ impl App {
             shell.set_title(title);
         }
         if let Some(wake) = self.wake_callback.clone() {
-            shell.observe_native_events(wake);
-            shell.refresh_display_preferences();
+            shell.renderer.set_surface_wake(wake);
         }
-        self.source.set_gpu_context(shell.gpu_context());
+        self.source.set_gpu_context(shell.renderer.gpu_context());
         let window = shell.window().clone();
         self.state = Some(shell);
         self.sync_multi_click_settings();
@@ -222,8 +217,8 @@ impl App {
 
     #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     pub(super) fn sync_multi_click_settings(&mut self) {
-        if let Some(shell) = &self.state {
-            let settings = shell.multi_click_settings();
+        if self.state.is_some() {
+            let settings = plico_renderer::MultiClickSettings::default();
             if self.multi_click_settings != Some(settings) {
                 self.source.set_multi_click_settings(settings);
                 self.multi_click_settings = Some(settings);
@@ -243,11 +238,9 @@ impl App {
         };
         let (surface_width, surface_height) = shell.size();
         let (logical_width, logical_height) = shell.logical_size();
-        let inset = (shell.client_frame_inset() * shell.scale_factor()).round() as u32;
-        let physical_width = surface_width.saturating_sub(inset.saturating_mul(2)).max(1);
-        let physical_height = surface_height
-            .saturating_sub(inset.saturating_mul(2))
-            .max(1);
+        let physical_width = surface_width.max(1);
+        let physical_height = surface_height.max(1);
+        let preferences = plico_renderer::DisplayPreferences::default();
         let outer_position = shell.window().outer_position().ok();
         let edges = shell.window().safe_area();
         let next = WindowMetrics {
@@ -269,13 +262,11 @@ impl App {
                 winit::window::Theme::Light => crate::ColorScheme::Light,
                 winit::window::Theme::Dark => crate::ColorScheme::Dark,
             }),
-            reduced_motion: shell.display_preferences().reduce_motion,
-            reduced_transparency: shell.display_preferences().reduce_transparency,
-            high_contrast: shell.display_preferences().high_contrast,
+            reduced_motion: preferences.reduce_motion,
+            reduced_transparency: preferences.reduce_transparency,
+            high_contrast: preferences.high_contrast,
         }
-        .with_physical_safe_area(
-            [edges.top, edges.right, edges.bottom, edges.left].map(|v| v.saturating_sub(inset)),
-        );
+        .with_physical_safe_area([edges.top, edges.right, edges.bottom, edges.left]);
         if next != self.window_metrics {
             self.window_metrics = next;
             self.dispatch_event(UiEvent::WindowMetrics(next));

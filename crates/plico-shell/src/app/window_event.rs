@@ -60,13 +60,13 @@ impl App {
                 if occluded != self.window_metrics.occluded
                     && let Some(shell) = self.state.as_mut()
                 {
-                    shell.set_occluded(occluded, Instant::now());
+                    shell.renderer.set_occluded(occluded, Instant::now());
                 }
                 // Keep the previous metrics intact until the change is dispatched.
                 self.sync_window_metrics_with_occlusion(occluded);
                 if !occluded {
                     if let Some(shell) = self.state.as_mut() {
-                        shell.invalidate_presentation();
+                        shell.renderer.invalidate_presentation();
                     }
                     self.present_retry_pending = false;
                 }
@@ -312,31 +312,30 @@ impl App {
     }
 
     fn next_frame_wake(&mut self, now: Instant) -> WindowWake {
-        let maintenance = self.state.as_mut().and_then(|shell| shell.maintain(now));
+        let maintenance = self
+            .state
+            .as_mut()
+            .and_then(|shell| shell.renderer.maintain(now));
         let visible = self.state.is_some()
             && self.lifecycle.presence() == WindowPresence::Visible
             && !self.window_metrics.occluded;
         if let Some(shell) = &self.state
             && shell.renderer.device_lost()
         {
-            shell.animation_frame_ready(false);
-            let frame = self
-                .gpu_recovery
-                .wake(now, visible || shell.initial_show_pending());
+            let frame = self.gpu_recovery.wake(now, visible);
             return WindowWake { frame, maintenance };
         }
         let source_animation = self.source.has_anim();
-        let fallback = self.state.as_ref().and_then(Shell::presentation_deadline);
-        let waits_for_tick = self
+        let fallback = self
             .state
             .as_ref()
-            .is_some_and(Shell::presentation_waits_for_display);
+            .and_then(|shell| shell.renderer.presentation_deadline());
         let source_deadline = (!source_animation || fallback.is_some())
             .then(|| self.source.animation_deadline())
             .flatten();
         let (has_animation, deadline) =
             presentation_work(source_animation, source_deadline, fallback);
-        let mut wake = scheduled_frame_wake(
+        let wake = scheduled_frame_wake(
             visible,
             has_animation,
             self.skipped_present_deadline,
@@ -345,14 +344,8 @@ impl App {
             now,
             self.state
                 .as_ref()
-                .is_some_and(Shell::surface_acquire_pending),
+                .is_some_and(|shell| shell.renderer.surface_acquire_pending()),
         );
-        if let Some(shell) = &self.state {
-            let waiting = waits_for_tick && visible;
-            let ready =
-                shell.animation_frame_ready(waiting || has_animation && wake == FrameWake::Redraw);
-            wake = display_wait_wake(wake, has_animation, waiting, ready);
-        }
         WindowWake {
             frame: wake,
             maintenance,

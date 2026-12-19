@@ -63,14 +63,10 @@ pub(super) fn window_capabilities(handle: Option<RawWindowHandle>) -> WindowCapa
 // outer few pixels are otherwise surprisingly difficult to hit on touchpads.
 pub(super) const CUSTOM_DECORATION_RESIZE_BORDER: f64 = 12.0;
 
-pub(super) fn content_pointer_position(
-    position: PhysicalPosition<f64>,
-    scale: f64,
-    offset: [f64; 2],
-) -> Point {
+pub(super) fn content_pointer_position(position: PhysicalPosition<f64>, scale: f64) -> Point {
     Point {
-        x: position.x / scale - offset[0],
-        y: position.y / scale - offset[1],
+        x: position.x / scale,
+        y: position.y / scale,
     }
 }
 
@@ -201,22 +197,6 @@ pub(super) fn presentation_work(
     };
     (continuous, deadline)
 }
-/// Display waits add one tick request; they do not throttle independent timers.
-pub(super) fn display_wait_wake(
-    wake: FrameWake,
-    animation: bool,
-    waiting: bool,
-    tick_ready: bool,
-) -> FrameWake {
-    if waiting && tick_ready {
-        FrameWake::Redraw
-    } else if animation && wake == FrameWake::Redraw && !tick_ready {
-        FrameWake::Idle
-    } else {
-        wake
-    }
-}
-
 pub(super) fn scheduled_frame_wake(
     visible: bool,
     has_animation: bool,
@@ -533,27 +513,20 @@ pub(super) fn ime_client_changed(
 mod transaction_wake_tests {
     use super::*;
     #[test]
-    fn static_resize_requests_a_display_tick_and_stops_after_submission() {
+    fn static_windows_only_wake_for_reported_work() {
         assert_eq!(presentation_work(false, None, None), (false, None));
-        assert_eq!(
-            display_wait_wake(FrameWake::Idle, false, true, false),
-            FrameWake::Idle
-        );
-        assert_eq!(
-            display_wait_wake(FrameWake::Idle, false, true, true),
-            FrameWake::Redraw
-        );
         let now = Instant::now();
-        assert_eq!(
-            display_wait_wake(FrameWake::Deadline(now), false, true, false),
-            FrameWake::Deadline(now)
-        );
-        assert_eq!(
-            display_wait_wake(FrameWake::Redraw, false, true, false),
-            FrameWake::Redraw,
-            "independent source deadline remains immediate"
-        );
+        let mut scheduled = None;
+        let mut wake = |deadline| {
+            scheduled_frame_wake(true, false, None, deadline, &mut scheduled, now, false)
+        };
+        assert_eq!(wake(None), FrameWake::Idle);
+        let later = now + Duration::from_millis(5);
+        assert_eq!(wake(Some(later)), FrameWake::Deadline(later));
+        assert_eq!(wake(Some(now)), FrameWake::Redraw);
+        assert_eq!(wake(None), FrameWake::Idle);
     }
+
     #[test]
     fn fallback_wait_retains_deadlines_and_suspends_continuous_polling() {
         let now = Instant::now();

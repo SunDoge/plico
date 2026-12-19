@@ -7,11 +7,7 @@ impl App {
             .state
             .as_ref()
             .map_or(1.0, |shell| shell.scale_factor());
-        let [offset_x, offset_y] = self
-            .state
-            .as_ref()
-            .map_or([0., 0.], |shell| shell.content_offset());
-        event_translate::content_pointer_position(position, scale, [offset_x, offset_y])
+        event_translate::content_pointer_position(position, scale)
     }
 
     pub(super) fn update_pointer_state(
@@ -258,34 +254,26 @@ impl App {
     /// for close-to-tray windows whose frame source is intentionally retained.
     pub(super) fn poll_background_work(&mut self) -> bool {
         #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-        let (preferences_changed, surface_ready, device_lost) = {
-            let preferences_changed = self
-                .state
-                .as_mut()
-                .is_some_and(|shell| shell.refresh_display_preferences());
-            if preferences_changed {
-                self.sync_window_metrics();
-            }
+        let (surface_ready, device_lost) = {
             let surface_ready = self
                 .state
                 .as_ref()
-                .is_some_and(|shell| shell.take_surface_ready());
+                .is_some_and(|shell| shell.renderer.take_surface_ready());
             let device_lost = self
                 .state
                 .as_ref()
                 .is_some_and(|shell| shell.renderer.device_lost())
                 && !self.gpu_recovery.waiting();
-            (preferences_changed, surface_ready, device_lost)
+            (surface_ready, device_lost)
         };
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        let (preferences_changed, surface_ready, device_lost) = (false, false, false);
+        let (surface_ready, device_lost) = (false, false);
         let underlays_changed = self
             .embedded_views
             .as_mut()
             .is_some_and(|views| views.sync_registration(self.source.as_mut()));
 
-        preferences_changed
-            | surface_ready
+        surface_ready
             | underlays_changed
             | self.poll_modal_effects()
             | self.poll_effect_completions()

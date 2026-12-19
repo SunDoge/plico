@@ -256,10 +256,6 @@ impl App {
             op: crate::effect::builtin::CONTEXT_MENU_SHOW,
             result,
         });
-        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-        if let Some(shell) = &self.state {
-            shell.window().request_redraw();
-        }
     }
 
     pub(super) fn poll_modal_effects(&mut self) -> bool {
@@ -285,14 +281,5 @@ impl App {
             self.source.complete_effect(completion);
         }
         changed
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-    pub(super) fn fail_initial_frame(&mut self, error: crate::Error) {
-        *self
-            .startup_error
-            .lock()
-            .expect("startup error mutex poisoned") = Some(error);
-        self.application_exit_requested = true;
     }
 }

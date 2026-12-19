@@ -93,7 +93,7 @@ impl App {
 
         match shell.renderer.recover_device() {
             Ok(true) => {
-                self.source.set_gpu_context(shell.gpu_context());
+                self.source.set_gpu_context(shell.renderer.gpu_context());
                 shell.scene = plico_renderer::Scene::new();
                 self.present_retry_pending = false;
                 self.scheduled_frame_deadline = None;
@@ -104,15 +104,11 @@ impl App {
             Ok(false) => true,
             Err(error) => {
                 crate::telemetry::report_error("GPU recovery failed", &error);
-                if shell.initial_show_pending() {
-                    self.fail_initial_frame(error);
-                } else {
-                    if !self.gpu_recovery.waiting() {
-                        self.source.set_gpu_context(None);
-                    }
-                    // Start the wait after the failed acquisition returns.
-                    self.gpu_recovery.failed(Instant::now());
+                if !self.gpu_recovery.waiting() {
+                    self.source.set_gpu_context(None);
                 }
+                // Start the wait after the failed acquisition returns.
+                self.gpu_recovery.failed(Instant::now());
                 false
             }
         }

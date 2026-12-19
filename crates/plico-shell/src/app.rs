@@ -134,8 +134,8 @@ pub use extensions::ShellExtension;
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use event_translate::{
     CUSTOM_DECORATION_RESIZE_BORDER, FrameWake, WakeSchedule, WindowWake, allowed_external_url,
-    button_mask, button_source_properties, committed_key_text, display_wait_wake, gesture_phase,
-    ime_client_changed, ime_cursor_rect, ime_hint_and_purpose, key_location, logical_key_name,
+    button_mask, button_source_properties, committed_key_text, gesture_phase, ime_client_changed,
+    ime_cursor_rect, ime_hint_and_purpose, key_location, logical_key_name,
     modifiers as translate_modifiers, ms, physical_key_name, pointer_button,
     pointer_kind_properties, pointer_navigation_key, pointer_source_properties, presentation_work,
     resize_direction_at, scheduled_frame_wake, unconsumed_key_text, update_present_retry,
@@ -243,7 +243,7 @@ impl ApplicationHandler for App {
     fn resumed(&mut self, _event_loop: &dyn ActiveEventLoop) {
         self.skipped_present_deadline = None;
         if let Some(shell) = self.state.as_mut() {
-            shell.invalidate_presentation();
+            shell.renderer.invalidate_presentation();
             if self.embedded_views.is_some() {
                 shell.window().request_redraw();
             }
@@ -261,7 +261,7 @@ impl ApplicationHandler for App {
             }
         }
         if let Some(shell) = self.state.as_mut() {
-            shell.trim_gpu_cache();
+            shell.renderer.trim_gpu_cache();
         }
         self.dispatch_event(UiEvent::AppLifecycle(AppLifecycleEvent::Suspended));
     }
@@ -269,7 +269,7 @@ impl ApplicationHandler for App {
     fn memory_warning(&mut self, _event_loop: &dyn ActiveEventLoop) {
         if let Some(shell) = self.state.as_mut() {
             shell.tcx.clear_caches();
-            shell.trim_gpu_cache();
+            shell.renderer.trim_gpu_cache();
         }
         self.dispatch_event(UiEvent::AppLifecycle(AppLifecycleEvent::MemoryWarning));
     }
@@ -431,7 +431,7 @@ fn apply_surface_command(
 ) {
     match command {
         WindowCommand::Minimize => {
-            shell.prepare_hide();
+            shell.renderer.prepare_hide();
             shell.window().set_minimized(true);
         }
         WindowCommand::SetMaximized(maximized) => shell.window().set_maximized(maximized),

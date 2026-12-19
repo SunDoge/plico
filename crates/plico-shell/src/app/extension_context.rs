@@ -1,6 +1,4 @@
 use super::*;
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-use peniko::Color;
 
 // Select the host representation at compile time. Keep both expressions in
 // the caller's scope so early returns and borrowed window references work.
@@ -122,11 +120,7 @@ impl ExtensionContext<'_> {
                 .state
                 .as_mut()
                 .ok_or_else(|| "native window has no render surface".to_owned())?;
-            let base_color = if shell.client_frame_inset() > 0. {
-                Color::TRANSPARENT
-            } else {
-                app.source.base_color()
-            };
+            let base_color = app.source.base_color();
             let (width, height) = shell.size();
             shell
                 .renderer
@@ -229,14 +223,10 @@ impl ExtensionContext<'_> {
             let Some(shell) = app.state.as_mut() else {
                 return false;
             };
-            let inset = shell.client_frame_inset();
-            if let Some(size) = shell.window().request_surface_size(
-                LogicalSize::new(
-                    f64::from(width) + inset * 2.,
-                    f64::from(height) + inset * 2.,
-                )
-                .into(),
-            ) {
+            if let Some(size) = shell
+                .window()
+                .request_surface_size(LogicalSize::new(f64::from(width), f64::from(height)).into())
+            {
                 // Some platforms apply the size synchronously and need not emit a
                 // SurfaceResized event. Never keep rendering at the old extent.
                 shell.resize(size.width, size.height);
@@ -608,7 +598,7 @@ impl ExtensionContext<'_> {
                 match app.lifecycle.transition(WindowIntent::Show, capabilities) {
                     Some(WindowEffect::SetVisible(true)) => {
                         app.skipped_present_deadline = None;
-                        shell.invalidate_presentation();
+                        shell.renderer.invalidate_presentation();
                         shell.window().set_visible(true);
                     }
                     None => {}
@@ -695,7 +685,7 @@ impl ExtensionContext<'_> {
                                 shell.publish_semantics(app.source.semantic_snapshot());
                             }
                         }
-                        shell.prepare_hide();
+                        shell.renderer.prepare_hide();
                         shell.window().set_visible(false);
                         true
                     }

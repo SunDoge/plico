@@ -1,4 +1,4 @@
-//! Reusable window + Vello GPU backend + scene + text context.
+//! Reusable window + wgpu backend + scene + text context.
 //!
 //! Extracted from the app so multiple hosts share one windowing setup. A host
 //! provides a [`plico_renderer::source::FrameSource`] that fills the scene each frame;
@@ -16,14 +16,12 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowAttributes};
 
 use crate::accessibility::AccessibilityState;
-use crate::window_backdrop::WindowBackdrop;
 use crate::window_renderer::WindowRenderer;
 use plico_renderer::source::{WindowInputMode, WindowLevel, WindowOptions};
 use plico_renderer::text::TextContext;
 
 /// Native rendering resources owned by one live window.
 pub struct Shell {
-    _backdrop: WindowBackdrop,
     /// Platform window handle.
     pub window: Arc<dyn Window>,
     /// Selected graphics consumer for this window.
@@ -31,13 +29,8 @@ pub struct Shell {
     /// Current physical render size.
     surface_size: [u32; 2],
     corner_radius: u32,
-    requested_corner_radius: u32,
-    decorations: bool,
-    has_shadow: bool,
-    linux_csd: bool,
     min_content_size: Option<(u32, u32)>,
     max_content_size: Option<(u32, u32)>,
-    deferred_show: bool,
     presentation_error: Option<String>,
     /// Reused backend-neutral application scene for the current frame.
     pub scene: Scene,
@@ -55,6 +48,10 @@ fn native_level(level: WindowLevel) -> winit::window::WindowLevel {
     }
 }
 
+fn surface_size((width, height): (u32, u32)) -> winit::dpi::Size {
+    winit::dpi::LogicalSize::new(f64::from(width), f64::from(height)).into()
+}
+
 impl Shell {
     pub(crate) fn set_title(&mut self, title: &str) {
         self.window.set_title(title);
@@ -66,59 +63,16 @@ impl Shell {
         self.window().set_window_level(native_level(level));
     }
 
-    pub(crate) fn gpu_context(&self) -> Option<plico_renderer::source::GpuContext> {
-        self.renderer.gpu_context()
-    }
-
     pub(crate) fn set_decorations(&mut self, decorations: bool, requested_corner_radius: u32) {
         let content_size = self.logical_size();
         self.window.set_decorations(decorations);
-        self.decorations = decorations;
-        self.requested_corner_radius = requested_corner_radius;
-        self.corner_radius =
-            crate::window_frame::client_corner_radius(requested_corner_radius, decorations);
-        let inset = self.client_frame_inset();
-        self.sync_surface_size_constraints(inset);
-        let _ = self.window.request_surface_size(
-            winit::dpi::LogicalSize::new(
-                f64::from(content_size.0) + inset * 2.,
-                f64::from(content_size.1) + inset * 2.,
-            )
-            .into(),
-        );
+        self.corner_radius = requested_corner_radius;
+        self.window
+            .set_min_surface_size(self.min_content_size.map(surface_size));
+        self.window
+            .set_max_surface_size(self.max_content_size.map(surface_size));
+        let _ = self.window.request_surface_size(surface_size(content_size));
         self.window.request_redraw();
-    }
-
-    fn sync_surface_size_constraints(&self, inset: f64) {
-        let framed = |(width, height): (u32, u32)| {
-            winit::dpi::LogicalSize::new(
-                f64::from(width) + inset * 2.,
-                f64::from(height) + inset * 2.,
-            )
-            .into()
-        };
-        self.window
-            .set_min_surface_size(self.min_content_size.map(framed));
-        self.window
-            .set_max_surface_size(self.max_content_size.map(framed));
-    }
-
-    pub(crate) fn client_frame_inset(&self) -> f64 {
-        if cfg!(target_os = "linux")
-            && self.linux_csd
-            && !self.decorations
-            && !self.is_maximized()
-            && self.window.fullscreen().is_none()
-        {
-            crate::window_frame::LINUX_CSD_INSET
-        } else {
-            0.
-        }
-    }
-
-    pub(crate) fn content_offset(&self) -> [f64; 2] {
-        let inset = self.client_frame_inset();
-        [inset, inset]
     }
 
     /// Create the window, selected graphics backend and a fresh
@@ -127,37 +81,11 @@ impl Shell {
         event_loop: &dyn ActiveEventLoop,
         options: &WindowOptions,
     ) -> crate::Result<Shell> {
-        Self::create_with_attributes(event_loop, options, |attrs| attrs)
-    }
-
-    pub(crate) fn create_with_attributes(
-        event_loop: &dyn ActiveEventLoop,
-        options: &WindowOptions,
-        configure: impl FnOnce(WindowAttributes) -> WindowAttributes,
-    ) -> crate::Result<Shell> {
         let options = options.clone().normalized();
-        let corner_radius =
-            crate::window_frame::client_corner_radius(options.corner_radius, options.decorations);
-        let client_frame_inset = if cfg!(target_os = "linux")
-            && options.linux_csd
-            && !options.decorations
-            && !options.maximized
-            && !options.fullscreen
-        {
-            crate::window_frame::LINUX_CSD_INSET
-        } else {
-            0.
-        };
-        let transparent = options.background.requires_alpha()
-            || corner_radius > 0
-            || cfg!(target_os = "linux") && options.linux_csd;
-        let framed_size = |(width, height): (u32, u32)| {
-            (
-                f64::from(width) + client_frame_inset * 2.,
-                f64::from(height) + client_frame_inset * 2.,
-            )
-        };
-        let initial_surface_size = framed_size(options.initial_inner_size);
+        let corner_radius = options.corner_radius;
+        let transparent = options.background.requires_alpha() || corner_radius > 0;
+        let (width, height) = options.initial_inner_size;
+        let initial_surface_size = (f64::from(width), f64::from(height));
         let level = native_level(options.window_level);
         let mut attrs = WindowAttributes::default()
             .with_title(options.title.clone())
@@ -185,13 +113,11 @@ impl Shell {
         if options.fullscreen {
             attrs = attrs.with_fullscreen(Some(winit::monitor::Fullscreen::Borderless(None)));
         }
-        if let Some((width, height)) = options.min_inner_size {
-            let (width, height) = framed_size((width, height));
-            attrs = attrs.with_min_surface_size(winit::dpi::LogicalSize::new(width, height));
+        if let Some(size) = options.min_inner_size {
+            attrs = attrs.with_min_surface_size(surface_size(size));
         }
-        if let Some((width, height)) = options.max_inner_size {
-            let (width, height) = framed_size((width, height));
-            attrs = attrs.with_max_surface_size(winit::dpi::LogicalSize::new(width, height));
+        if let Some(size) = options.max_inner_size {
+            attrs = attrs.with_max_surface_size(surface_size(size));
         }
         if options.centered
             && let Some(monitor) = event_loop
@@ -214,7 +140,7 @@ impl Shell {
                 tracing::trace_span!(target: "plico::perf::startup", "startup.window").entered();
             Arc::from(
                 event_loop
-                    .create_window(configure(attrs))
+                    .create_window(attrs)
                     .context(crate::error::CreateWindowSnafu)?,
             )
         };
@@ -248,23 +174,13 @@ impl Shell {
             text_backend = tcx.raster_backend_name(),
             "Window text layout initialized"
         );
-        let backdrop = WindowBackdrop::install(&window, &options);
-        let deferred_show = renderer.defers_initial_show();
-        if !deferred_show {
-            window.set_visible(true);
-        }
+        window.set_visible(true);
 
         Ok(Shell {
-            _backdrop: backdrop,
             window,
             corner_radius,
-            requested_corner_radius: options.corner_radius,
-            decorations: options.decorations,
-            has_shadow: options.has_shadow,
-            linux_csd: options.linux_csd,
             min_content_size: options.min_inner_size,
             max_content_size: options.max_inner_size,
-            deferred_show,
             presentation_error: None,
             renderer,
             surface_size: [surface_width, surface_height],
@@ -282,35 +198,6 @@ impl Shell {
                 false
             }
         }
-    }
-
-    pub(crate) fn multi_click_settings(&self) -> plico_renderer::MultiClickSettings {
-        Default::default()
-    }
-
-    pub(crate) fn display_preferences(&self) -> plico_renderer::DisplayPreferences {
-        Default::default()
-    }
-    pub(crate) fn observe_native_events(&mut self, _wake: plico_renderer::WakeCallback) {
-        self.renderer.set_surface_wake(_wake.clone());
-    }
-    pub(crate) fn animation_frame_ready(&self, _continuous: bool) -> bool {
-        true
-    }
-    pub(crate) fn presentation_deferred(&self) -> bool {
-        self.renderer.presentation_deferred()
-    }
-    pub(crate) fn presentation_waits_for_display(&self) -> bool {
-        false
-    }
-    pub(crate) fn presentation_deadline(&self) -> Option<std::time::Instant> {
-        self.renderer.presentation_deadline()
-    }
-    pub(crate) fn take_surface_ready(&self) -> bool {
-        self.renderer.take_surface_ready()
-    }
-    pub(crate) fn refresh_display_preferences(&mut self) -> bool {
-        false
     }
 
     /// Current surface size (w,h).
@@ -363,7 +250,7 @@ impl Shell {
     }
 
     /// CSS/layout viewport in logical pixels; the surface remains physical.
-    pub(crate) fn surface_logical_size(&self) -> (u32, u32) {
+    pub fn logical_size(&self) -> (u32, u32) {
         let (width, height) = self.size();
         let scale = self.scale_factor();
         (
@@ -372,31 +259,8 @@ impl Shell {
         )
     }
 
-    /// Current logical application content size, excluding a Linux CSD frame.
-    pub fn logical_size(&self) -> (u32, u32) {
-        let (width, height) = self.surface_logical_size();
-        let inset = self.client_frame_inset();
-        (
-            (f64::from(width) - inset * 2.).ceil().max(1.0) as u32,
-            (f64::from(height) - inset * 2.).ceil().max(1.0) as u32,
-        )
-    }
-
     /// Apply client-area rounding after scene/HUD assembly, before screenshots.
     pub fn prepare_window_frame(&mut self, base_color: Color) -> Color {
-        let client_inset = self.client_frame_inset();
-        if client_inset > 0. {
-            let scale = self.scale_factor();
-            return crate::window_frame::decorate_linux_client_scene(
-                &mut self.scene,
-                self.surface_size,
-                client_inset,
-                f64::from(self.requested_corner_radius),
-                scale,
-                base_color,
-                self.has_shadow,
-            );
-        }
         let radius = if self.is_maximized() {
             0
         } else {
@@ -415,22 +279,14 @@ impl Shell {
         &mut self,
         snapshot: Option<Arc<plico_renderer::SemanticSnapshot>>,
     ) {
-        let offset = self.content_offset();
-        self.accessibility
-            .set_snapshot_with_offset(snapshot, offset);
+        self.accessibility.set_snapshot(snapshot);
         self.accessibility.publish_root(self.window.as_ref());
     }
 
     /// Accept [`Self::scene`], returning true for presentation or an unchanged-frame skip.
     pub fn present(&mut self, base_color: Color) -> bool {
         self.accessibility.publish_root(self.window.as_ref());
-        let result = self
-            .renderer
-            .present(&mut self.scene, base_color, self.deferred_show);
-        if self.deferred_show && self.window.is_visible() == Some(true) {
-            self.deferred_show = false;
-        }
-        match result {
+        match self.renderer.present(&mut self.scene, base_color) {
             Ok(presented) => {
                 self.presentation_error = None;
                 presented
@@ -444,46 +300,6 @@ impl Shell {
                 false
             }
         }
-    }
-
-    pub(crate) fn initial_show_pending(&self) -> bool {
-        self.deferred_show
-    }
-    pub(crate) fn initial_show_error(&self) -> Option<String> {
-        self.deferred_show
-            .then(|| self.presentation_error.clone())
-            .flatten()
-    }
-
-    pub(crate) fn damage_coverage(&self) -> Option<f64> {
-        self.renderer.damage_coverage()
-    }
-
-    pub(crate) fn frame_budget(&self) -> Option<plico_renderer::FrameBudgetSample> {
-        self.renderer.frame_budget()
-    }
-
-    pub(crate) fn surface_acquire_pending(&self) -> bool {
-        self.renderer.surface_acquire_pending()
-    }
-    pub(crate) fn present_skipped(&self) -> bool {
-        self.renderer.present_skipped()
-    }
-    pub(crate) fn invalidate_presentation(&mut self) {
-        self.renderer.invalidate_presentation();
-    }
-    pub(crate) fn maintain(&mut self, now: std::time::Instant) -> Option<std::time::Instant> {
-        self.renderer.maintain(now)
-    }
-    pub(crate) fn prepare_hide(&mut self) {
-        self.animation_frame_ready(false);
-        self.renderer.prepare_hide();
-    }
-    pub(crate) fn trim_gpu_cache(&mut self) {
-        self.renderer.trim_gpu_cache();
-    }
-    pub(crate) fn set_occluded(&mut self, occluded: bool, now: std::time::Instant) {
-        self.renderer.set_occluded(occluded, now);
     }
 
     /// Borrow the platform window.

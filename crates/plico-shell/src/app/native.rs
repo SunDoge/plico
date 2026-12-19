@@ -447,21 +447,8 @@ impl Host for App {
         }
         let base = self.source.base_color();
         #[cfg(target_os = "linux")]
-        let base = if self.window_options.linux_csd
-            && !self.window_options.decorations
-            && !metrics.maximized
-            && !metrics.fullscreen
-            && metrics.tiled_edges.is_empty()
-        {
-            crate::window_frame::clip_window_frame(
-                scene,
-                [metrics.physical_width, metrics.physical_height],
-                f64::from(self.window_options.corner_radius) * metrics.scale_factor,
-                base,
-            )
-        } else {
-            base
-        };
+        let base =
+            crate::window_frame::clip_linux_client(scene, &self.window_options, &metrics, base);
         if let Some(mut request) = self.source.take_screenshot_request() {
             let size = [metrics.physical_width, metrics.physical_height];
             let result = gpu

@@ -64,10 +64,6 @@ impl WindowRenderer {
         Ok(false)
     }
 
-    pub(crate) fn defers_initial_show(&self) -> bool {
-        false
-    }
-
     pub(crate) fn configure_text(&mut self, text: &mut TextContext) -> crate::Result<()> {
         #[cfg(feature = "wgpu")]
         {
@@ -194,20 +190,10 @@ impl WindowRenderer {
         self.surface.set_occluded(occluded, now);
     }
 
-    pub(crate) fn present(
-        &mut self,
-        scene: &mut Scene,
-        color: Color,
-        first_show: bool,
-    ) -> crate::Result<bool> {
+    pub(crate) fn present(&mut self, scene: &mut Scene, color: Color) -> crate::Result<bool> {
         #[cfg(feature = "wgpu")]
         {
-            let result = if first_show {
-                self.surface.present_initial(scene, color)
-            } else {
-                self.surface.present(scene, color)
-            };
-            result.map_err(renderer_error)
+            self.surface.present(scene, color).map_err(renderer_error)
         }
         #[cfg(not(feature = "wgpu"))]
         Err(wgpu_required())

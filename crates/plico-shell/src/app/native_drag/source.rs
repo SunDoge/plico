@@ -148,9 +148,8 @@ impl App {
         {
             let preview = request.preview?;
             let scale = shell.scale_factor();
-            let offset = shell.content_offset();
             let image = shell.renderer.read_retained_rgba()?;
-            drag_icon(&image, preview, scale, offset)
+            drag_icon(&image, preview, scale, [0., 0.])
         }
         #[cfg(not(feature = "wgpu"))]
         None

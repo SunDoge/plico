@@ -54,7 +54,7 @@ impl App {
         }
         let embedded_geometry = self.embedded_views.as_mut().map(|views| {
             views.sync_registration(self.source.as_mut());
-            (shell.content_offset(), shell.scale_factor(), shell.size())
+            (shell.scale_factor(), shell.size())
         });
         let (node_count, build_frame_ms, scene_ms) =
             match Self::build(shell, self.source.as_mut(), frame_measurement.id()) {
@@ -64,9 +64,6 @@ impl App {
                     if let Some(request) = self.source.take_screenshot_request() {
                         self.source
                             .complete_screenshot(&request.path, Err(error.to_string()));
-                    }
-                    if shell.initial_show_pending() {
-                        self.fail_initial_frame(error);
                     }
                     return;
                 }
@@ -84,10 +81,9 @@ impl App {
         let Some(shell) = self.state.as_mut() else {
             return;
         };
-        let content_offset = shell.content_offset();
         shell
             .accessibility
-            .set_snapshot_with_offset(self.source.semantic_snapshot(), content_offset);
+            .set_snapshot(self.source.semantic_snapshot());
         shell
             .accessibility
             .queue_announcements(self.source.take_accessibility_announcements());
@@ -119,25 +115,21 @@ impl App {
         } else {
             false
         };
-        // AppKit can request redraws for an occluded view, and asynchronous
+        // Occluded views can receive redraws, and asynchronous
         // services can wake hidden windows. Keep declarations, host actions,
         // semantics and explicit captures above alive, but do not reacquire a
         // drawable or rebuild trimmed GPU caches just to present out of sight.
-        // Hidden startup still needs its first frame before ready-to-show.
-        if self.lifecycle.presence() != WindowPresence::Visible
-            || self.window_metrics.occluded && !shell.initial_show_pending()
-        {
+        if self.lifecycle.presence() != WindowPresence::Visible || self.window_metrics.occluded {
             if let Some(views) = &mut self.embedded_views {
                 views.hide();
                 if views.sync_tab_stops(self.source.as_mut()) {
                     shell.publish_semantics(self.source.semantic_snapshot());
                 }
             }
-            shell.animation_frame_ready(false);
             if captured {
                 // Explicit capture may recreate the offscreen/readback targets
                 // after idle trim; it must not leave them pinned out of sight.
-                shell.trim_gpu_cache();
+                shell.renderer.trim_gpu_cache();
             }
             self.present_retry_pending = false;
             self.skipped_present_deadline = None;
@@ -148,8 +140,8 @@ impl App {
             if actual.width == 0 || actual.height == 0 {
                 return;
             }
-            if *geometry != (content_offset, shell.scale_factor(), shell.size())
-                || (actual.width, actual.height) != geometry.2
+            if *geometry != (shell.scale_factor(), shell.size())
+                || (actual.width, actual.height) != geometry.1
             {
                 shell.window().request_redraw();
                 return;
@@ -172,31 +164,21 @@ impl App {
         #[cfg(all(feature = "profiling", feature = "wgpu"))]
         let surface = recording.as_ref().map(|_| shell.renderer.end_frame_probe());
         if let Some(views) = &mut self.embedded_views
-            && let Some(((offset, scale, _), placements)) = embedded_frame
+            && let Some(((scale, _), placements)) = embedded_frame
         {
             // An unchanged-pixels skip also accepts this geometry.
-            if views.finish_frame(presented, placements, offset, scale) {
+            if views.finish_frame(presented, placements, [0., 0.], scale) {
                 if views.occludes_parent_drawable() {
-                    shell.invalidate_presentation();
+                    shell.renderer.invalidate_presentation();
                 }
                 if views.sync_tab_stops(self.source.as_mut()) {
                     shell.publish_semantics(self.source.semantic_snapshot());
                 }
             }
         }
-        if let Some(message) = shell.initial_show_error() {
-            if shell.renderer.device_lost() {
-                shell.window().request_redraw();
-                return;
-            }
-            // A failed hidden startup must not become an invisible animation
-            // loop continually submitting work (e.g. after a GPU wait timeout).
-            self.fail_initial_frame(crate::Error::Renderer { message });
-            return;
-        }
         let present_end = Instant::now();
         let present_ms = ms(present_end - t2);
-        let present_skipped = shell.present_skipped();
+        let present_skipped = shell.renderer.present_skipped();
         if presented
             && !present_skipped
             && let Some(hud) = &mut self.inline_hud
@@ -241,7 +223,7 @@ impl App {
         #[cfg(feature = "profiling")]
         frame_span.record("present_ms", present_ms);
         let budget = (presented && !present_skipped)
-            .then(|| shell.frame_budget())
+            .then(|| shell.renderer.frame_budget())
             .flatten();
         #[cfg(feature = "profiling")]
         if let Some(frame) = recording {
@@ -311,7 +293,7 @@ impl App {
             self.frame_stats.apply_budget(budget);
         }
         self.frame_stats.damage_coverage = if presented {
-            shell.damage_coverage()
+            shell.renderer.damage_coverage()
         } else {
             None
         };
@@ -335,7 +317,7 @@ impl App {
                 [build_frame_ms, scene_ms, present_ms],
             );
         }
-        if shell.surface_acquire_pending() || shell.presentation_deferred() {
+        if shell.renderer.surface_acquire_pending() || shell.renderer.presentation_deferred() {
             // The worker will wake us once. Do not turn a normal wait into an
             // immediate failed-present retry and redundant UI/scene work.
             self.present_retry_pending = false;

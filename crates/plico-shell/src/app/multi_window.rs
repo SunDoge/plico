@@ -1,6 +1,13 @@
 use super::*;
 
 impl MultiWindowApp {
+    fn all_apps_mut(&mut self) -> impl Iterator<Item = &mut App> {
+        self.pending
+            .iter_mut()
+            .chain(self.windows.values_mut())
+            .chain(self.hidden_windows.values_mut())
+    }
+
     pub(super) fn new(
         mut apps: Vec<App>,
         factory: Option<FrameSourceFactory>,
@@ -369,34 +376,19 @@ impl MultiWindowApp {
 
 impl ApplicationHandler for MultiWindowApp {
     fn resumed(&mut self, event_loop: &dyn ActiveEventLoop) {
-        for app in self
-            .pending
-            .iter_mut()
-            .chain(self.windows.values_mut())
-            .chain(self.hidden_windows.values_mut())
-        {
+        for app in self.all_apps_mut() {
             app.resumed(event_loop);
         }
     }
 
     fn suspended(&mut self, event_loop: &dyn ActiveEventLoop) {
-        for app in self
-            .pending
-            .iter_mut()
-            .chain(self.windows.values_mut())
-            .chain(self.hidden_windows.values_mut())
-        {
+        for app in self.all_apps_mut() {
             app.suspended(event_loop);
         }
     }
 
     fn memory_warning(&mut self, event_loop: &dyn ActiveEventLoop) {
-        for app in self
-            .pending
-            .iter_mut()
-            .chain(self.windows.values_mut())
-            .chain(self.hidden_windows.values_mut())
-        {
+        for app in self.all_apps_mut() {
             app.memory_warning(event_loop);
         }
     }

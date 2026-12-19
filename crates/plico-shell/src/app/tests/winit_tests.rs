@@ -69,14 +69,14 @@ fn custom_decoration_edges_map_to_native_resize_directions() {
 }
 
 #[test]
-fn linux_csd_pointer_coordinates_are_relative_to_content() {
+fn pointer_coordinates_use_surface_scale_without_a_decoration_offset() {
     let physical = PhysicalPosition::new(40., 60.);
     assert_eq!(
-        content_pointer_position(physical, 2., [14., 14.]),
-        Point { x: 6., y: 16. }
+        content_pointer_position(physical, 1.25),
+        Point { x: 32., y: 48. }
     );
     assert_eq!(
-        content_pointer_position(physical, 2., [0., 0.]),
+        content_pointer_position(physical, 2.),
         Point { x: 20., y: 30. }
     );
 }

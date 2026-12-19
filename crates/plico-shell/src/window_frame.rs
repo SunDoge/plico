@@ -1,36 +1,7 @@
 //! Native client-area clipping, independent of platform window decorations.
 use kurbo::{Affine, Rect};
 use peniko::Color;
-#[cfg(any(
-    test,
-    not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
-))]
-use plico_renderer::style::CornerRadii;
 use plico_renderer::{PaintCommand, Scene};
-
-/// Logical room reserved around Linux application content for the client-side
-/// resize target and compositor-style shadow.
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-pub(crate) const LINUX_CSD_INSET: f64 = 14.;
-
-/// Linux CSD, Windows DWM and AppKit own their outer contours. MyGO likewise avoids a
-/// second client clip there: it would disagree with the native border/shadow.
-#[cfg(any(
-    test,
-    not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
-))]
-pub(crate) fn client_corner_radius(requested: u32, decorations: bool) -> u32 {
-    if cfg!(any(
-        target_os = "linux",
-        target_os = "windows",
-        target_os = "macos"
-    )) {
-        0
-    } else {
-        let _ = decorations;
-        requested
-    }
-}
 
 /// Clip a completed physical-pixel scene and select a transparent renderer clear.
 ///
@@ -68,72 +39,31 @@ pub fn clip_window_frame(scene: &mut Scene, size: [u32; 2], radius: f64, base: C
     Color::TRANSPARENT
 }
 
-/// Wrap a completed physical-pixel application scene in Plico's pure-Rust
-/// Linux client-side frame. The outer surface stays transparent; content,
-/// semantics and input use coordinates relative to the inset rectangle.
-#[cfg(any(
-    test,
-    not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
-))]
-pub(crate) fn decorate_linux_client_scene(
+/// Linux draws its decorations outside the application surface. Clip only a
+/// floating, client-decorated window and keep the scene in content coordinates.
+#[cfg(any(test, all(target_os = "linux", feature = "wgpu")))]
+pub(crate) fn clip_linux_client(
     scene: &mut Scene,
-    surface_size: [u32; 2],
-    inset: f64,
-    radius: f64,
-    scale: f64,
+    options: &plico_renderer::WindowOptions,
+    metrics: &plico_renderer::WindowMetrics,
     base: Color,
-    has_shadow: bool,
 ) -> Color {
-    let inset = (inset * scale).max(0.);
-    if inset <= 0. {
+    if !options.linux_csd
+        || options.decorations
+        || metrics.maximized
+        || metrics.fullscreen
+        || !metrics.tiled_edges.is_empty()
+    {
         return base;
     }
-    let width = f64::from(surface_size[0]);
-    let height = f64::from(surface_size[1]);
-    let content = Rect::new(inset, inset, width - inset, height - inset);
-    if content.width() <= 0. || content.height() <= 0. {
-        return Color::TRANSPARENT;
-    }
-    let radius = (radius * scale)
-        .max(0.)
-        .min(content.width().min(content.height()) * 0.5);
-    let radii = CornerRadii::uniform(radius as f32);
-    let application = std::mem::replace(scene, Scene::new());
-    if has_shadow {
-        scene.commands.push(PaintCommand::BoxShadow {
-            transform: Affine::translate((0., scale)),
-            rect: content,
-            brush: Color::from_rgba8(28, 24, 38, 72),
-            radius,
-            std_dev: 6.5 * scale,
-            corner_smoothing: 1.,
-            snap_to_pixels: true,
-            // The caster stays at the frame origin when the shadow moves.
-            cast: Some((content - kurbo::Vec2::new(0., scale), radius)),
-        });
-    }
-    scene.push_box_clip(Affine::IDENTITY, content, radii, 1.);
-    if base != Color::TRANSPARENT {
-        scene.draw_box_fill(Affine::IDENTITY, content, radii, 1., base);
-    }
-    scene.commands.push(PaintCommand::Fragment {
-        scene: application,
-        transform: Affine::translate((inset, inset)),
-    });
-    scene.commands.push(PaintCommand::PopLayer);
-    // Expand by half the stroke so the inside ring stays centered on the clip.
-    let width = scale.max(1.);
-    let outset = width * 0.5;
-    scene.draw_inside_border(
-        Affine::IDENTITY,
-        content.inflate(outset, outset),
-        CornerRadii::uniform((radius + outset) as f32),
-        1.,
-        width as f32,
-        Color::from_rgba8(90, 82, 104, 42),
-    );
-    Color::TRANSPARENT
+    clip_window_frame(
+        scene,
+        [metrics.physical_width, metrics.physical_height],
+        f64::from(options.corner_radius) * metrics.scale_factor,
+        base,
+    )
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,76 +100,61 @@ mod tests {
         assert_eq!(&rgba[..4], &[255; 4]);
     }
     #[test]
-    fn native_desktop_windows_delegate_the_outer_contour() {
-        assert_eq!(
-            client_corner_radius(16, false),
-            if cfg!(any(
-                target_os = "linux",
-                target_os = "windows",
-                target_os = "macos"
-            )) {
-                0
-            } else {
-                16
-            }
-        );
-        assert_eq!(client_corner_radius(0, true), 0);
-        assert_eq!(
-            client_corner_radius(16, true),
-            if cfg!(any(
-                target_os = "linux",
-                target_os = "windows",
-                target_os = "macos"
-            )) {
-                0
-            } else {
-                16
-            }
-        );
-    }
-    #[test]
-    fn linux_csd_wraps_content_in_a_continuous_shadowed_frame() {
+    fn linux_only_clips_floating_client_decorated_windows() {
+        use plico_renderer::{WindowMetrics, WindowOptions, WindowResizeEdges};
+        let options = WindowOptions::new()
+            .linux_csd(true)
+            .decorations(false)
+            .corner_radius(16);
+        let metrics = WindowMetrics {
+            physical_width: 100,
+            physical_height: 80,
+            ..Default::default()
+        };
         let mut scene = Scene::new();
-        scene.fill_shape(Color::from_rgb8(20, 30, 40), &Rect::new(0., 0., 72., 52.));
-        let base =
-            decorate_linux_client_scene(&mut scene, [100, 80], 14., 16., 1., Color::BLACK, true);
-        assert_eq!(base, Color::TRANSPARENT);
-        assert!(matches!(
-            scene.commands.first(),
-            Some(PaintCommand::BoxShadow {
-                corner_smoothing: 1.,
-                cast: Some((face, 16.)),
-                ..
-            }) if *face == Rect::new(14.,13.,86.,65.)
-        ));
-        assert!(scene.commands.iter().any(|command| matches!(
-            command,
-            PaintCommand::Fragment { transform, .. }
-                if *transform == Affine::translate((14., 14.))
-        )));
-        assert!(matches!(
-            scene.commands.last(),
-            Some(PaintCommand::Fill {
-                fill: peniko::Fill::EvenOdd,
-                ..
-            })
-        ));
+        for (options, metrics) in [
+            (options.clone().linux_csd(false), metrics),
+            (options.clone().decorations(true), metrics),
+            (options.clone().corner_radius(0), metrics),
+            (
+                options.clone(),
+                WindowMetrics {
+                    maximized: true,
+                    ..metrics
+                },
+            ),
+            (
+                options.clone(),
+                WindowMetrics {
+                    fullscreen: true,
+                    ..metrics
+                },
+            ),
+            (
+                options.clone(),
+                WindowMetrics {
+                    tiled_edges: WindowResizeEdges::LEFT,
+                    ..metrics
+                },
+            ),
+        ] {
+            assert_eq!(
+                clip_linux_client(&mut scene, &options, &metrics, Color::BLACK),
+                Color::BLACK
+            );
+            assert!(scene.commands.is_empty());
+        }
+        assert_eq!(
+            clip_linux_client(&mut scene, &options, &metrics, Color::BLACK),
+            Color::TRANSPARENT
+        );
+        assert!(matches!(scene.commands.as_slice(), [
+            PaintCommand::PushClip { transform, .. },
+            PaintCommand::Fill { .. },
+            PaintCommand::PopLayer
+        ] if *transform == Affine::IDENTITY));
     }
 
-    #[test]
-    fn linux_csd_frame_renders_a_transparent_margin_and_opaque_content() {
-        let folder = tempfile::tempdir().unwrap();
-        let mut scene = Scene::new();
-        scene.fill_shape(Color::from_rgb8(30, 40, 50), &Rect::new(0., 0., 72., 52.));
-        let base =
-            decorate_linux_client_scene(&mut scene, [100, 80], 14., 16., 1., Color::BLACK, true);
-        let path = folder.path().join("linux-csd.png");
-        crate::renderer::render_to_png(&scene, 100, 80, base, path.to_str().unwrap()).unwrap();
-        let image = image::open(path).unwrap().into_rgba8();
-        assert_eq!(image.get_pixel(0, 0)[3], 0);
-        assert_eq!(image.get_pixel(50, 40)[3], 255);
-        assert!(image.get_pixel(7, 40)[3] > 0);
-    }
     #[test]
     fn rounded_window_has_transparent_corners_at_both_scales() {
         let folder = tempfile::tempdir().unwrap();
