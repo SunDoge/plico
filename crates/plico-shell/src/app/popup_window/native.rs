@@ -98,11 +98,7 @@ impl FrameSource for MenuSource {
             }
             _ => return EventResponse::IGNORED,
         }
-        EventResponse {
-            handled: true,
-            request_redraw: true,
-            ..Default::default()
-        }
+        EventResponse::handled()
     }
     fn paint_scene(
         &mut self,

@@ -983,18 +983,11 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         let text = widget.ime_text()?;
         let utf16_len = text.encode_utf16().count();
         Some(ImeState {
-            client_id: id.raw(),
-            cursor_area: [r.x0, r.y0, r.x1, r.y1],
             surrounding_text: text.to_owned(),
             surrounding_cursor: text.len(),
             surrounding_anchor: text.len(),
             selection_utf16: utf16_len..utf16_len,
-            selection_reversed: false,
-            marked_range_utf16: None,
-            purpose: plico_renderer::WidgetImePurpose::Normal,
-            multiline: false,
-            completion: false,
-            spellcheck: false,
+            ..ImeState::new(id.raw(), [r.x0, r.y0, r.x1, r.y1])
         })
     }
 
@@ -1159,11 +1152,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             let safe_area = self.tree.set_safe_area(metrics.safe_area);
             let visibility = self.set_window_occluded(metrics.occluded);
             if preferences || safe_area || effects_changed || visibility {
-                return EventResponse {
-                    handled: true,
-                    request_redraw: true,
-                    ..EventResponse::IGNORED
-                };
+                return EventResponse::handled();
             }
         }
         if let UiEvent::NativeDrag(event) = event {

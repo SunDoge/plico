@@ -320,10 +320,7 @@ impl TextInputWidget {
                 return self.apply_edit(InputEdit::Insert("\n".to_owned().into()));
             }
             self.pending_submit = true;
-            return EventResult {
-                consume_key_text: true,
-                ..EventResult::REBUILD
-            };
+            return EventResult::REBUILD.consuming_key_text();
         }
         if self.navigation && mods.is_empty() {
             let nav = match key {
@@ -337,10 +334,7 @@ impl TextInputWidget {
             };
             if let Some(nav) = nav {
                 self.pending_nav = Some(nav);
-                return EventResult {
-                    consume_key_text: true,
-                    ..EventResult::REBUILD
-                };
+                return EventResult::REBUILD.consuming_key_text();
             }
         }
         if self.multiline
@@ -356,11 +350,7 @@ impl TextInputWidget {
         {
             self.buffer.edit(edit);
             self.vertical_goal = Some((self.buffer.revision(), x));
-            return EventResult {
-                request_paint: true,
-                consume_key_text: true,
-                ..EventResult::HANDLED
-            };
+            return EventResult::REPAINT.consuming_key_text();
         }
         let word = if cfg!(target_os = "macos") {
             mods.alt()
@@ -411,11 +401,7 @@ impl TextInputWidget {
                         };
                         drop(hit_guard);
                         self.buffer.edit(InputEdit::Select(next_byte, shift));
-                        return EventResult {
-                            request_paint: true,
-                            consume_key_text: true,
-                            ..EventResult::HANDLED
-                        };
+                        return EventResult::REPAINT.consuming_key_text();
                     }
                 }
                 return EventResult::IGNORED;
@@ -444,11 +430,7 @@ impl TextInputWidget {
                         |caret| carets.caret_rect(caret),
                         |caret, right| carets.step(caret, right),
                     );
-                    return EventResult {
-                        request_paint: true,
-                        consume_key_text: true,
-                        ..EventResult::HANDLED
-                    };
+                    return EventResult::REPAINT.consuming_key_text();
                 }
                 if right {
                     InputEdit::Right(shift)
@@ -482,10 +464,7 @@ impl TextInputWidget {
             .selected_text()
             .filter(|value| !value.is_empty())
         else {
-            return EventResult {
-                consume_key_text: true,
-                ..EventResult::HANDLED
-            };
+            return EventResult::HANDLED.consuming_key_text();
         };
         let mut result = if cut {
             self.apply_edit(InputEdit::Delete)

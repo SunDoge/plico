@@ -278,16 +278,8 @@ mod tests {
 
     fn key(name: &str, code: &str, modifiers: Modifiers) -> KeyEvent {
         KeyEvent {
-            phase: crate::KeyPhase::Down,
-            key: name.into(),
-            key_without_modifiers: name.into(),
             code: code.into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: crate::KeyLocation::Standard,
-            modifiers,
-            repeat: false,
-            synthetic: false,
+            ..KeyEvent::logical(crate::KeyPhase::Down, name, modifiers)
         }
     }
     #[test]

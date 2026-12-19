@@ -262,16 +262,8 @@ fn non_text_surface_declined_key_reaches_window_fallback() {
     source.handle_event(pointer(10., 10.));
     assert!(surface.borrow().0);
     let result = source.handle_event(UiEvent::Key(plico_renderer::KeyEvent {
-        phase: plico_renderer::KeyPhase::Down,
-        key: "q".into(),
-        key_without_modifiers: "q".into(),
         code: "KeyQ".into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: plico_renderer::KeyLocation::Standard,
-        modifiers: Modifiers::CONTROL,
-        repeat: false,
-        synthetic: false,
+        ..plico_renderer::KeyEvent::logical(plico_renderer::KeyPhase::Down, "q", Modifiers::CONTROL)
     }));
     assert!(source.view().invoked);
     assert!(result.handled && result.consume_key_text && result.request_redraw);

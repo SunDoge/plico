@@ -145,10 +145,7 @@ impl TextInputWidget {
         } else {
             InputNavigation::Next
         });
-        EventResult {
-            consume_key_text: true,
-            ..EventResult::REBUILD
-        }
+        EventResult::REBUILD.consuming_key_text()
     }
 
     pub(super) fn set_suggestion_popup(
@@ -311,10 +308,7 @@ impl Widget for TextInputWidget {
         {
             return EventResult::IGNORED;
         }
-        EventResult {
-            request_paint: true,
-            ..EventResult::HANDLED
-        }
+        EventResult::REPAINT
     }
 
     fn replace_text(&mut self, range: plico::TextReplacement, text: &str) -> EventResult {

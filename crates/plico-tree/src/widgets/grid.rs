@@ -169,10 +169,7 @@ impl WidgetSpec for Grid {
                 row_gap: self.row_gap,
                 baselines: [None; 2],
             },
-            Response {
-                enabled,
-                ..Response::default()
-            },
+            Response::idle(enabled),
         )
     }
 
@@ -195,13 +192,7 @@ impl WidgetSpec for Grid {
             widget.row_gap = self.row_gap;
             dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        (
-            dirty,
-            Response {
-                enabled: !self.style.disabled,
-                ..Response::default()
-            },
-        )
+        (dirty, Response::idle(!self.style.disabled))
     }
 }
 

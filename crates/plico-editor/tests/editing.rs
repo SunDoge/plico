@@ -1,22 +1,11 @@
 use plico_editor::{CodeEditor, CodeEditorState};
 use plico_renderer::{
-    ImeEvent, KeyEvent, KeyLocation, KeyPhase, Modifiers, PaintContext, Point, PointerButton,
-    PointerPhase, TextContext, UiEvent, Widget, WidgetGeometry,
+    ImeEvent, Modifiers, PaintContext, Point, PointerButton, PointerPhase, TextContext, UiEvent,
+    Widget, WidgetGeometry,
 };
 
 fn key(editor: &mut CodeEditor, name: &str, modifiers: Modifiers) {
-    editor.handle_event(&UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: name.into(),
-        key_without_modifiers: name.into(),
-        code: String::new(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers,
-        repeat: false,
-        synthetic: false,
-    }));
+    editor.handle_event(&UiEvent::key_down(name, modifiers));
 }
 fn prepare(editor: &mut CodeEditor, text: &mut TextContext) {
     editor.layout_changed(WidgetGeometry {

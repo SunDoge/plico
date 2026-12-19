@@ -19,20 +19,7 @@ impl FrameSource for Probe {
         peniko::Color::WHITE
     }
     fn ime_state(&self) -> Option<ImeState> {
-        Some(ImeState {
-            client_id: self.editor?,
-            cursor_area: [2., 3., 3., 23.],
-            surrounding_text: String::new(),
-            surrounding_cursor: 0,
-            surrounding_anchor: 0,
-            selection_utf16: 0..0,
-            selection_reversed: false,
-            marked_range_utf16: None,
-            purpose: Default::default(),
-            multiline: false,
-            completion: false,
-            spellcheck: false,
-        })
+        Some(ImeState::new(self.editor?, [2., 3., 3., 23.]))
     }
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
         let mut r = EventResponse::default();

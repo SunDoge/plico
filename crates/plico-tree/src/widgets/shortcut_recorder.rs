@@ -34,10 +34,7 @@ impl TreeInner {
                 }
             }
         }
-        Some(EventResult {
-            consume_key_text: true,
-            ..EventResult::REBUILD
-        })
+        Some(EventResult::REBUILD.consuming_key_text())
     }
 }
 

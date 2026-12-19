@@ -126,10 +126,7 @@ impl Tree {
         {
             self.inner.focus_with_reveal(first);
             self.needs_paint = true;
-            return Some(EventResult {
-                request_paint: true,
-                ..EventResult::HANDLED
-            });
+            return Some(EventResult::REPAINT);
         }
         (!key.repeat && self.activate(target)).then_some(EventResult::REBUILD)
     }

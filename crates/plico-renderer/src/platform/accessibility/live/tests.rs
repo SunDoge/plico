@@ -4,22 +4,8 @@ use SemanticRole::{Alert, Dialog, Group, Label, Link, Log, Status};
 
 fn node(id: u64, role: SemanticRole, label: &str, children: &[u64]) -> SemanticNode {
     SemanticNode {
-        id,
-        role,
-        label: Some(label.into()),
-        value: None,
-        numeric_value: None,
-        min_numeric_value: None,
-        max_numeric_value: None,
-        numeric_value_step: None,
-        bounds: [0.; 4],
         children: children.to_vec(),
-        controls: vec![],
-        described_by: vec![],
-        relations: None,
-        active_descendant: None,
-        disabled: false,
-        states: Default::default(),
+        ..SemanticNode::new(id, role, Some(label.into()), [0.; 4])
     }
 }
 

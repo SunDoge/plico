@@ -10,7 +10,7 @@ use kurbo::{Affine, Point as KurboPoint, Rect, TranslateScale};
 use plico::{CursorStyle, DisplayPreferences, Edges, widgets::PrefixSearch};
 use plico_renderer::{
     KeyPhase, PointerButton, PointerEvent, PointerId, PointerPhase, PointerProperties, PointerType,
-    Scene, SemanticNode, SemanticRole, SemanticSnapshot, SemanticStates, TextContext, UiEvent,
+    Scene, SemanticNode, SemanticRole, SemanticSnapshot, TextContext, UiEvent,
 };
 use std::sync::Arc;
 
@@ -2471,29 +2471,17 @@ impl Tree {
             return;
         }
         let sem_id = id.raw();
-        let mut node = SemanticNode {
-            id: sem_id,
-            role: SemanticRole::Generic,
-            label: None,
-            value: None,
-            numeric_value: None,
-            min_numeric_value: None,
-            max_numeric_value: None,
-            numeric_value_step: None,
-            bounds: [
+        let mut node = SemanticNode::new(
+            sem_id,
+            SemanticRole::Generic,
+            None,
+            [
                 pod.world_rect.x0 as f32,
                 pod.world_rect.y0 as f32,
                 pod.world_rect.x1 as f32,
                 pod.world_rect.y1 as f32,
             ],
-            children: Vec::new(),
-            controls: Vec::new(),
-            described_by: Vec::new(),
-            relations: None,
-            active_descendant: None,
-            disabled: false,
-            states: SemanticStates::default(),
-        };
+        );
         if let Some(widget) = pod.widget.as_deref() {
             let cx = crate::widget::AccessCx {
                 theme: &self.theme,
@@ -3033,10 +3021,7 @@ impl Tree {
                     && ev.modifiers.is_empty()
                     && self.move_menu_focus(ev.key.as_str())
                 {
-                    return EventResult {
-                        request_paint: true,
-                        ..EventResult::HANDLED
-                    };
+                    return EventResult::REPAINT;
                 }
                 if ev.phase == KeyPhase::Down
                     && ev.key == "Escape"
@@ -3100,10 +3085,7 @@ impl Tree {
                     }
                 }
                 if self.move_roving_focus(ev) {
-                    return EventResult {
-                        request_paint: true,
-                        ..EventResult::HANDLED
-                    };
+                    return EventResult::REPAINT;
                 }
                 if let Some(result) = self.inner.select_with_key(ev) {
                     self.needs_paint |= result.request_paint;
@@ -3118,10 +3100,7 @@ impl Tree {
                     result = r;
                 }
                 if self.activate_scoped_shortcut(ev) {
-                    return EventResult {
-                        consume_key_text: true,
-                        ..EventResult::REBUILD
-                    };
+                    return EventResult::REBUILD.consuming_key_text();
                 }
                 if let Some(r) = self.run_context_shortcut(ev) {
                     return r;
@@ -3367,10 +3346,7 @@ impl Tree {
         };
         self.inner.focus_with_reveal(focusables[next]);
         self.needs_paint = true;
-        EventResult {
-            request_paint: true,
-            ..EventResult::HANDLED
-        }
+        EventResult::REPAINT
     }
 
     /// Internal mount root used by backends projecting the widget hierarchy.

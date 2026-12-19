@@ -1,5 +1,5 @@
 use super::*;
-use plico_renderer::{ImeEvent, ImeState, WidgetImePurpose};
+use plico_renderer::{ImeEvent, ImeState};
 use plico_window::{InputStamp, WindowEvent};
 use wayland_protocols::wp::text_input::zv3::server::{
     zwp_text_input_manager_v3::{Request as ManagerRequest, ZwpTextInputManagerV3 as Manager},
@@ -86,20 +86,7 @@ fn text_input_disables_on_surface_removal_and_rejects_old_edits_after_reopen() {
         let seat = &mut state.devices[0];
         let window = state.windows.get_mut(&key).unwrap();
         seat.ime.sync(
-            Some(ImeState {
-                client_id,
-                cursor_area: [0., 0., 1., 20.],
-                surrounding_text: String::new(),
-                surrounding_cursor: 0,
-                surrounding_anchor: 0,
-                selection_utf16: 0..0,
-                selection_reversed: false,
-                marked_range_utf16: None,
-                purpose: WidgetImePurpose::Normal,
-                multiline: false,
-                completion: false,
-                spellcheck: false,
-            }),
+            Some(ImeState::new(client_id, [0., 0., 1., 20.])),
             &mut window.input_from(seat.id),
         );
     };

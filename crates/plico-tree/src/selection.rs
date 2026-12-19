@@ -326,7 +326,7 @@ impl Selection {
         self.update_ranges(tree);
         Some(EventResult {
             request_rebuild: activated,
-            ..redraw()
+            ..EventResult::REPAINT
         })
     }
 
@@ -450,10 +450,7 @@ impl Selection {
             return None;
         }
         self.update_ranges(tree);
-        Some(EventResult {
-            consume_key_text: true,
-            ..redraw()
-        })
+        Some(EventResult::REPAINT.consuming_key_text())
     }
 }
 
@@ -518,13 +515,6 @@ impl TreeInner {
         {
             self.refresh_text_selection();
         }
-    }
-}
-
-fn redraw() -> EventResult {
-    EventResult {
-        request_paint: true,
-        ..EventResult::HANDLED
     }
 }
 

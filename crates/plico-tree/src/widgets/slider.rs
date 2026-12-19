@@ -387,10 +387,7 @@ impl WidgetSpec for Slider<'_> {
                 pending_value: None,
                 press_motion: RefCell::new(None),
             },
-            Response {
-                enabled,
-                ..Response::default()
-            },
+            Response::idle(enabled),
         )
     }
 

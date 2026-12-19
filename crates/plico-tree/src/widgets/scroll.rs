@@ -1031,10 +1031,7 @@ impl WidgetSpec for Scroll {
                 pull_start: None,
                 refresh_requested: false,
             },
-            Response {
-                enabled,
-                ..Response::default()
-            },
+            Response::idle(enabled),
         )
     }
 

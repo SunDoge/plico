@@ -343,10 +343,7 @@ impl ScrollWidget {
         if smooth && (target.offset - self.primary.offset).abs() > Self::OFFSET_EPSILON {
             self.queue_primary_wheel_target(target.offset, now);
             self.bars.reveal(now);
-            EventResult {
-                request_paint: true,
-                ..EventResult::HANDLED
-            }
+            EventResult::REPAINT
         } else {
             self.wheel_motion = None;
             self.scroll_axis_with_tolerance(self.axis, target.offset, 0.)

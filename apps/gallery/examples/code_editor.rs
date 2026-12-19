@@ -72,26 +72,12 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::Demo;
-        use plico::KeyLocation;
-        use plico_renderer::{
-            ClipboardRequest, FrameSource, ImeEvent, KeyEvent, KeyPhase, Modifiers, UiEvent,
-        };
+        use plico_renderer::{ClipboardRequest, FrameSource, ImeEvent, Modifiers, UiEvent};
         use plico_tree::TreeTester;
         use plico_tree::widgets::hosted::HostedWidget;
 
         fn key(key: &str, modifiers: Modifiers) -> UiEvent {
-            UiEvent::Key(KeyEvent {
-                phase: KeyPhase::Down,
-                key: key.into(),
-                key_without_modifiers: key.into(),
-                code: String::new(),
-                text: None,
-                text_with_all_modifiers: None,
-                location: KeyLocation::Standard,
-                modifiers,
-                repeat: false,
-                synthetic: false,
-            })
+            UiEvent::key_down(key, modifiers)
         }
 
         #[test]

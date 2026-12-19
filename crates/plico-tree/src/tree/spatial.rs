@@ -128,9 +128,6 @@ impl Tree {
         }
         self.inner.focus_with_reveal(next.id);
         self.needs_paint = true;
-        Some(EventResult {
-            request_paint: true,
-            ..EventResult::HANDLED
-        })
+        Some(EventResult::REPAINT)
     }
 }

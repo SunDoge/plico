@@ -1,8 +1,8 @@
 //! Project the same menu model used by hit testing and painting.
 use super::*;
 use crate::{
-    SemanticAction, SemanticPopup, SemanticRole, SemanticSnapshot, SemanticToggleState,
-    accessibility::semantic_node,
+    SemanticAction, SemanticNode, SemanticPopup, SemanticRole, SemanticSnapshot,
+    SemanticToggleState,
 };
 
 const MENU_ID: u64 = 1;
@@ -36,7 +36,7 @@ fn snapshot(
     let back = usize::from(submenu);
     let count = items.len() + back;
     let mut nodes = Vec::with_capacity(count + 1);
-    let mut menu = semantic_node(
+    let mut menu = SemanticNode::new(
         MENU_ID,
         SemanticRole::Menu,
         Some(label),
@@ -64,13 +64,13 @@ fn snapshot(
             };
         let id = row_id(level, row);
         let mut entry = match item {
-            None => semantic_node(id, SemanticRole::MenuItem, Some("Back".into()), bounds),
+            None => SemanticNode::new(id, SemanticRole::MenuItem, Some("Back".into()), bounds),
             Some(ContextMenuItem::Separator) => {
-                semantic_node(id, SemanticRole::Separator, None, bounds)
+                SemanticNode::new(id, SemanticRole::Separator, None, bounds)
             }
             Some(ContextMenuItem::Submenu { label, .. }) => {
                 let mut entry =
-                    semantic_node(id, SemanticRole::MenuItem, Some(label.clone()), bounds);
+                    SemanticNode::new(id, SemanticRole::MenuItem, Some(label.clone()), bounds);
                 entry.states.popup = Some(SemanticPopup::Menu);
                 entry.states.expanded = Some(false);
                 entry
@@ -82,7 +82,7 @@ fn snapshot(
                     MenuMark::Checkbox(_) => SemanticRole::MenuItemCheckBox,
                     MenuMark::Radio(_) => SemanticRole::MenuItemRadio,
                 };
-                let mut entry = semantic_node(id, role, Some(command.label.to_owned()), bounds);
+                let mut entry = SemanticNode::new(id, role, Some(command.label.to_owned()), bounds);
                 entry.disabled = !command.enabled;
                 entry.states.checked =
                     (command.mark != MenuMark::None).then_some(if command.mark.checked() {

@@ -52,11 +52,7 @@ impl FrameSource for Demo {
                     ],
                 }),
             });
-            return EventResponse {
-                handled: true,
-                request_redraw: true,
-                ..Default::default()
-            };
+            return EventResponse::handled();
         }
         EventResponse::IGNORED
     }

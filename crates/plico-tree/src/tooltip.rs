@@ -389,29 +389,17 @@ impl Tooltips {
         } else {
             Rect::ZERO
         };
-        Some(SemanticNode {
-            id: tip.id.raw(),
-            role: SemanticRole::Tooltip,
-            label: Some(tip.message.to_string()),
-            value: None,
-            numeric_value: None,
-            min_numeric_value: None,
-            max_numeric_value: None,
-            numeric_value_step: None,
-            bounds: [
+        Some(SemanticNode::new(
+            tip.id.raw(),
+            SemanticRole::Tooltip,
+            Some(tip.message.to_string()),
+            [
                 rect.x0 as f32,
                 rect.y0 as f32,
                 rect.x1 as f32,
                 rect.y1 as f32,
             ],
-            children: Vec::new(),
-            controls: Vec::new(),
-            described_by: Vec::new(),
-            relations: None,
-            active_descendant: None,
-            disabled: false,
-            states: Default::default(),
-        })
+        ))
     }
 
     pub(crate) fn paint(

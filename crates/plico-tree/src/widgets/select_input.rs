@@ -121,10 +121,7 @@ impl Widget for Trigger {
             }
         };
         self.pending = Some(input);
-        EventResult {
-            consume_key_text: true,
-            ..EventResult::REBUILD
-        }
+        EventResult::REBUILD.consuming_key_text()
     }
 
     fn accessibility_focus_proxy(&self) -> Option<NodeId> {

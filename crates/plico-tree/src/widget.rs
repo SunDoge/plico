@@ -137,21 +137,23 @@ impl EventResult {
 
     pub const HANDLED: Self = Self {
         handled: true,
-        request_rebuild: false,
-        request_paint: false,
-        request_layout: false,
-        consume_key_text: false,
-        clipboard: None,
+        ..Self::IGNORED
+    };
+
+    pub(crate) const REPAINT: Self = Self {
+        request_paint: true,
+        ..Self::HANDLED
     };
 
     pub const REBUILD: Self = Self {
-        handled: true,
         request_rebuild: true,
-        request_paint: true,
-        request_layout: false,
-        consume_key_text: false,
-        clipboard: None,
+        ..Self::REPAINT
     };
+
+    pub(crate) fn consuming_key_text(mut self) -> Self {
+        self.consume_key_text = true;
+        self
+    }
 
     pub(crate) fn merge(&mut self, next: Self) {
         self.handled |= next.handled;
@@ -180,6 +182,13 @@ pub struct Response {
 }
 
 impl Response {
+    pub(crate) fn idle(enabled: bool) -> Self {
+        Self {
+            enabled,
+            ..Self::default()
+        }
+    }
+
     #[inline]
     pub const fn clicked(self) -> bool {
         self.clicked

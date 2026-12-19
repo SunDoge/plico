@@ -170,10 +170,7 @@ impl Widget for SidebarWidget {
             && let Some(next) = self.navigate(&key.key, cx.now())
         {
             self.pending = Some(next);
-            return EventResult {
-                consume_key_text: true,
-                ..EventResult::REBUILD
-            };
+            return EventResult::REBUILD.consuming_key_text();
         }
         EventResult::IGNORED
     }

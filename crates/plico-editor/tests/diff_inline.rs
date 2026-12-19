@@ -3,10 +3,7 @@ use plico_editor::{
     CodeEditorState, DiffLayout, DiffSide, DiffState,
     retained_diff::{InlineEditor, editable_diff_view, inline_editor},
 };
-use plico_renderer::{
-    FrameSource, ImeEvent, KeyEvent, KeyLocation, KeyPhase, Point, Scene, TextContext, UiEvent,
-    WheelDeltaMode,
-};
+use plico_renderer::{FrameSource, ImeEvent, Point, Scene, TextContext, UiEvent, WheelDeltaMode};
 use plico_tree::prelude::*;
 
 struct View(DiffState, InlineEditor);
@@ -86,21 +83,8 @@ impl HostedDiff {
 
     fn key(&mut self, key: &str, modifiers: Modifiers) {
         self.source.prepare_for_event(&mut self.text).unwrap();
-        self.source.dispatch(
-            &mut self.text,
-            UiEvent::Key(KeyEvent {
-                phase: KeyPhase::Down,
-                key: key.into(),
-                key_without_modifiers: key.into(),
-                code: String::new(),
-                text: None,
-                text_with_all_modifiers: None,
-                location: KeyLocation::Standard,
-                modifiers,
-                repeat: false,
-                synthetic: false,
-            }),
-        );
+        self.source
+            .dispatch(&mut self.text, UiEvent::key_down(key, modifiers));
         self.settle();
     }
 }

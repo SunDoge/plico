@@ -511,10 +511,7 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
                 observe_layout: self.observe_layout,
                 focused: false,
             },
-            Response {
-                enabled: !self.style.disabled,
-                ..Response::default()
-            },
+            Response::idle(!self.style.disabled),
         )
     }
 
@@ -558,13 +555,7 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
         dirty |= widget.style.update(style);
         dirty.update(&mut widget.aria_label, self.aria_label, DirtyFlags::ACCESS);
         dirty.update(&mut widget.revision, self.revision, DirtyFlags::PAINT);
-        (
-            dirty,
-            Response {
-                enabled: !self.style.disabled,
-                ..Response::default()
-            },
-        )
+        (dirty, Response::idle(!self.style.disabled))
     }
 }
 

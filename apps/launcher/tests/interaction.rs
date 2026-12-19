@@ -1,23 +1,15 @@
 use launcher::{Category, Launcher};
 use plico_desktop::{EffectPayload, WindowCommand};
 use plico_renderer::{
-    FrameSource, ImeEvent, KeyEvent, KeyLocation, KeyPhase, Modifiers, SemanticAction,
-    SemanticRole, TextContext, UiEvent,
+    FrameSource, ImeEvent, KeyEvent, KeyPhase, Modifiers, SemanticAction, SemanticRole,
+    TextContext, UiEvent,
 };
 use plico_tree::{TreeSource, widgets::ScrollWidget};
 
 fn key(value: &str) -> UiEvent {
     UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: value.into(),
         code: value.into(),
-        key_without_modifiers: value.into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::empty(),
-        repeat: false,
-        synthetic: false,
+        ..KeyEvent::logical(KeyPhase::Down, value, Modifiers::empty())
     })
 }
 

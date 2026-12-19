@@ -161,10 +161,7 @@ impl WidgetSpec for ButtonGroup {
                 effect: ShaderEffectId::new(),
                 motion: RefCell::new([ValueChannel::new(0., self.now); 2]),
             },
-            crate::Response {
-                enabled: !self.style.disabled,
-                ..Default::default()
-            },
+            crate::Response::idle(!self.style.disabled),
         )
     }
 
@@ -176,12 +173,6 @@ impl WidgetSpec for ButtonGroup {
         } else {
             DirtyFlags::empty()
         };
-        (
-            dirty,
-            crate::Response {
-                enabled: !self.style.disabled,
-                ..Default::default()
-            },
-        )
+        (dirty, crate::Response::idle(!self.style.disabled))
     }
 }

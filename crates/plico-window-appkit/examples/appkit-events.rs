@@ -30,20 +30,7 @@ fn main() -> Result<(), snafu::Whatever> {
     let mut deadline = Some(Instant::now() + Duration::from_secs(5));
     let mut previous = None;
     let mut clicks = 0;
-    let mut ime = ImeState {
-        client_id: 1,
-        cursor_area: [20., 20., 22., 40.],
-        surrounding_text: String::new(),
-        surrounding_cursor: 0,
-        surrounding_anchor: 0,
-        selection_utf16: 0..0,
-        selection_reversed: false,
-        marked_range_utf16: None,
-        purpose: Default::default(),
-        multiline: false,
-        completion: false,
-        spellcheck: false,
-    };
+    let mut ime = ImeState::new(1, [20., 20., 22., 40.]);
     // This is a disposable input probe. It prints typed text to the terminal.
     while let Some((metrics, events)) = driver.poll_window(key, Some(ime.clone())) {
         if previous != Some(metrics) {

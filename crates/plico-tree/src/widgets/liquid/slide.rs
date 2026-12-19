@@ -206,20 +206,13 @@ impl Widget for SlideToConfirmWidget {
                     cx.focus_self();
                     self.dragging = true;
                     self.drag_start_x = ev.position.x;
-                    EventResult {
-                        request_paint: true,
-                        ..EventResult::HANDLED
-                    }
+                    EventResult::REPAINT
                 }
                 PointerPhase::Move if self.dragging => {
                     let travel = (cx.rect().width() - cx.rect().height()).max(1.);
                     self.progress =
                         ((ev.position.x - self.drag_start_x) / travel).clamp(0., 1.) as f32;
-                    EventResult {
-                        handled: true,
-                        request_paint: true,
-                        ..EventResult::IGNORED
-                    }
+                    EventResult::REPAINT
                 }
                 PointerPhase::Up | PointerPhase::Cancel if self.dragging => {
                     self.dragging = false;
@@ -229,11 +222,7 @@ impl Widget for SlideToConfirmWidget {
                         EventResult::REBUILD
                     } else {
                         self.progress = 0.;
-                        EventResult {
-                            handled: true,
-                            request_paint: true,
-                            ..EventResult::IGNORED
-                        }
+                        EventResult::REPAINT
                     }
                 }
                 _ => EventResult::IGNORED,

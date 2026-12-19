@@ -648,10 +648,7 @@ impl WidgetSpec for Flex {
                     .filter(|_| enabled)
                     .map(|focusable| Box::new(super::context_menu::ContextTarget::new(focusable))),
             },
-            Response {
-                enabled,
-                ..Response::default()
-            },
+            Response::idle(enabled),
         )
     }
 
@@ -747,13 +744,7 @@ impl WidgetSpec for Flex {
                 }
             }
         }
-        (
-            dirty,
-            Response {
-                enabled: !self.style.disabled,
-                ..Response::default()
-            },
-        )
+        (dirty, Response::idle(!self.style.disabled))
     }
 }
 

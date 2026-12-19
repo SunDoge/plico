@@ -271,11 +271,7 @@ impl FrameSource for ZoomSource {
             };
             if let Some(command) = command {
                 self.controller.set(command);
-                return EventResponse {
-                    handled: true,
-                    request_redraw: true,
-                    ..Default::default()
-                };
+                return EventResponse::handled();
             }
         }
         match &mut event {

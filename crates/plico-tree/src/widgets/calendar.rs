@@ -282,18 +282,12 @@ impl Widget for Table {
             "End" => Move::LastDay,
             "Enter" | " " | "Space" if !key.repeat => {
                 self.action = Some(Action::Confirm);
-                return EventResult {
-                    consume_key_text: true,
-                    ..EventResult::REBUILD
-                };
+                return EventResult::REBUILD.consuming_key_text();
             }
             _ => return EventResult::IGNORED,
         };
         self.action = Some(Action::Navigate(movement));
-        EventResult {
-            consume_key_text: true,
-            ..EventResult::REBUILD
-        }
+        EventResult::REBUILD.consuming_key_text()
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {

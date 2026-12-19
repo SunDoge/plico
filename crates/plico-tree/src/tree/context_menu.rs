@@ -133,9 +133,6 @@ impl Tree {
             .find(|binding| binding.matches(event))?;
         context.shortcut = Some(binding);
         self.needs_rebuild = true;
-        Some(EventResult {
-            consume_key_text: true,
-            ..EventResult::REBUILD
-        })
+        Some(EventResult::REBUILD.consuming_key_text())
     }
 }

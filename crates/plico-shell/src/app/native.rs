@@ -176,11 +176,7 @@ impl App {
                     self.window_metrics.physical_height,
                 ]);
             }
-            return EventResponse {
-                handled: true,
-                request_redraw: true,
-                ..Default::default()
-            };
+            return EventResponse::handled();
         }
         #[cfg(all(target_os = "linux", feature = "linux-webview"))]
         if self
@@ -235,11 +231,7 @@ impl App {
                         && start_move(p.properties) =>
                 {
                     self.hand_off_window_drag(p.position, p.properties);
-                    return EventResponse {
-                        handled: true,
-                        request_redraw: true,
-                        ..Default::default()
-                    };
+                    return EventResponse::handled();
                 }
                 PointerPhase::Cancel | PointerPhase::Leave | PointerPhase::Up => {
                     if self

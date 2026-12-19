@@ -78,16 +78,10 @@ fn key(value: &str, modifiers: plico_renderer::Modifiers) -> UiEvent {
     let committed_text =
         (modifiers.is_empty() && value.chars().count() == 1).then(|| value.to_owned());
     UiEvent::Key(plico_renderer::KeyEvent {
-        phase: plico_renderer::KeyPhase::Down,
-        key: value.into(),
-        key_without_modifiers: value.into(),
         code: value.into(),
         text: committed_text.clone(),
         text_with_all_modifiers: committed_text,
-        location: plico_renderer::KeyLocation::Standard,
-        modifiers,
-        repeat: false,
-        synthetic: false,
+        ..plico_renderer::KeyEvent::logical(plico_renderer::KeyPhase::Down, value, modifiers)
     })
 }
 #[test]

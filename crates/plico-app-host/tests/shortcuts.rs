@@ -1,4 +1,4 @@
-use plico::{KeyEvent, KeyLocation, KeyPhase, Modifiers, Shortcut};
+use plico::{KeyEvent, Modifiers, Shortcut};
 use plico_app_host::{TreeServiceApp, TreeServiceView};
 use plico_renderer::testing::{Command, dispatch};
 use plico_renderer::{ImeEvent, UiEvent};
@@ -26,22 +26,7 @@ impl TreeView for Demo {
 }
 
 fn key(name: &str) -> UiEvent {
-    UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: name.into(),
-        key_without_modifiers: name.into(),
-        code: String::new(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: if cfg!(target_os = "macos") {
-            Modifiers::META
-        } else {
-            Modifiers::CONTROL
-        },
-        repeat: false,
-        synthetic: false,
-    })
+    UiEvent::key_down(name, Modifiers::PRIMARY)
 }
 
 #[test]

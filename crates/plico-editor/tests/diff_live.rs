@@ -2,9 +2,7 @@ use plico_editor::{
     CodeEditor, CodeEditorState, DiffDocument, DiffReviewAction, DiffState,
     retained_diff::diff_view,
 };
-use plico_renderer::{
-    ImeEvent, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point, SemanticRole, UiEvent,
-};
+use plico_renderer::{ImeEvent, KeyEvent, KeyPhase, Modifiers, Point, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -172,16 +170,8 @@ fn host_editor_events_refresh_the_live_diff_on_the_next_frame() {
     assert_eq!(ui.view().diff.document().new_text(), "更新a\n");
 
     ui.dispatch_event(UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: "z".into(),
-        key_without_modifiers: "z".into(),
         code: "KeyZ".into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::PRIMARY,
-        repeat: false,
-        synthetic: false,
+        ..KeyEvent::logical(KeyPhase::Down, "z", Modifiers::PRIMARY)
     }));
     assert_eq!(editor.text(), "a\n");
     assert!(ui.view().diff.document().hunks().is_empty());

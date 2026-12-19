@@ -370,16 +370,11 @@ fn application_keypad_mode_encodes_physical_numpad_keys() {
     let mut widget = TerminalWidget::headless(20, 4);
     let key = |logical: &str, code: &str| {
         UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: logical.into(),
-            key_without_modifiers: logical.into(),
             code: format!("Code({code})"),
             text: Some(logical.into()),
             text_with_all_modifiers: Some(logical.into()),
             location: KeyLocation::Numpad,
-            modifiers: Modifiers::empty(),
-            repeat: false,
-            synthetic: false,
+            ..KeyEvent::logical(KeyPhase::Down, logical, Modifiers::empty())
         })
     };
 
@@ -417,16 +412,10 @@ fn negotiated_kitty_keyboard_reports_press_and_release_without_double_text() {
     let mut widget = TerminalWidget::headless(20, 4);
     widget.feed(b"\x1b[>31u");
     let mut key = KeyEvent {
-        phase: KeyPhase::Down,
-        key: "x".into(),
-        key_without_modifiers: "x".into(),
         code: "KeyX".into(),
         text: Some("x".into()),
         text_with_all_modifiers: Some("x".into()),
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::empty(),
-        repeat: false,
-        synthetic: false,
+        ..KeyEvent::logical(KeyPhase::Down, "x", Modifiers::empty())
     };
 
     let pressed = widget.handle_event(&UiEvent::Key(key.clone()));
@@ -443,16 +432,8 @@ fn kitty_disambiguation_does_not_repeat_key_on_release() {
     let mut widget = TerminalWidget::headless(20, 4);
     widget.feed(b"\x1b[>1u");
     let mut key = KeyEvent {
-        phase: KeyPhase::Down,
-        key: "Backspace".into(),
-        key_without_modifiers: "Backspace".into(),
         code: "Backspace".into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::empty(),
-        repeat: false,
-        synthetic: false,
+        ..KeyEvent::logical(KeyPhase::Down, "Backspace", Modifiers::empty())
     };
 
     assert!(widget.handle_event(&UiEvent::Key(key.clone())).is_handled());

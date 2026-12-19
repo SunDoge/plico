@@ -20,7 +20,7 @@ fn multiple_input_documents_publish_ranges_and_incremental_selection() {
     };
     let editor = |id| SemanticNode {
         value: Some("a😀b".into()),
-        ..semantic_node(
+        ..SemanticNode::new(
             id,
             SemanticRole::TextInput,
             Some(format!("Editor {id}")),
@@ -198,14 +198,14 @@ fn live_region_roles_reach_accesskit() {
         nodes: vec![
             SemanticNode {
                 value: Some("complete".into()),
-                ..semantic_node(
+                ..SemanticNode::new(
                     2,
                     SemanticRole::Status,
                     Some("Saved".into()),
                     [0.0, 0.0, 100.0, 20.0],
                 )
             },
-            semantic_node(
+            SemanticNode::new(
                 3,
                 SemanticRole::Alert,
                 Some("Connection lost".into()),
@@ -236,7 +236,7 @@ fn live_region_roles_reach_accesskit() {
 fn search_editor_exposes_its_native_role_and_keeps_focusable_text() {
     let mut input = SemanticNode {
         value: Some("invoice".into()),
-        ..semantic_node(
+        ..SemanticNode::new(
             2,
             SemanticRole::TextInput,
             Some("Search mail".into()),
@@ -269,7 +269,7 @@ fn search_editor_exposes_its_native_role_and_keeps_focusable_text() {
 
 #[test]
 fn static_label_text_reaches_the_accesskit_value() {
-    let mut label = semantic_node(2, SemanticRole::Label, Some("最后一行".into()), [0.; 4]);
+    let mut label = SemanticNode::new(2, SemanticRole::Label, Some("最后一行".into()), [0.; 4]);
     assert_eq!(accesskit_node(&label, 1., None).value(), Some("最后一行"));
     label.value = Some("explicit value".into());
     assert_eq!(
@@ -285,7 +285,7 @@ fn static_label_text_reaches_the_accesskit_value() {
 fn linux_csd_offsets_semantic_bounds_but_not_the_window_root() {
     let snapshot = SemanticSnapshot {
         revision: 1,
-        nodes: vec![semantic_node(
+        nodes: vec![SemanticNode::new(
             2,
             SemanticRole::Button,
             Some("Save".into()),
@@ -315,7 +315,7 @@ fn linux_csd_offsets_semantic_bounds_but_not_the_window_root() {
 
 #[test]
 fn interactive_grid_cells_expose_actions_but_static_cells_do_not() {
-    let mut semantic = semantic_node(
+    let mut semantic = SemanticNode::new(
         2,
         SemanticRole::GridCell,
         Some("B1 6".into()),
@@ -400,7 +400,7 @@ fn interaction_states_reach_accesskit() {
             modal: Some(true),
             ..crate::SemanticStates::default()
         },
-        ..semantic_node(
+        ..SemanticNode::new(
             2,
             SemanticRole::CheckBox,
             Some("Partial selection".into()),
@@ -499,7 +499,7 @@ fn numeric_range_reaches_accesskit() {
         numeric_value: Some(64.0),
         min_numeric_value: Some(0.0),
         max_numeric_value: Some(100.0),
-        ..semantic_node(
+        ..SemanticNode::new(
             2,
             SemanticRole::ProgressBar,
             Some("Build progress".into()),
@@ -546,7 +546,7 @@ fn composite_widget_relations_reach_accesskit_and_filter_hidden_targets() {
             invalid: true,
             ..Default::default()
         },
-        ..semantic_node(
+        ..SemanticNode::new(
             2,
             SemanticRole::ComboBox,
             Some("Workspace".into()),
@@ -583,7 +583,7 @@ fn composite_widget_relations_reach_accesskit_and_filter_hidden_targets() {
 #[test]
 fn tooltip_description_tree_updates_keep_names_and_remove_closed_links() {
     let semantic = |id, role, label: &str| {
-        semantic_node(id, role, Some(label.into()), [0.0, 0.0, 100.0, 20.0])
+        SemanticNode::new(id, role, Some(label.into()), [0.0, 0.0, 100.0, 20.0])
     };
     let mut snapshot = SemanticSnapshot {
         revision: 1,
@@ -665,7 +665,7 @@ impl accesskit_consumer::TreeChangeHandler for IgnoreChanges {
 fn focus_and_caption_updates_only_send_changed_nodes() {
     let nodes = (1..=1024)
         .map(|id| {
-            semantic_node(
+            SemanticNode::new(
                 id,
                 SemanticRole::Button,
                 Some(format!("Row {id}")),
@@ -709,7 +709,7 @@ fn focus_and_caption_updates_only_send_changed_nodes() {
 fn publication_filters_dangling_structural_ids_before_accesskit() {
     let semantic = |id, children| SemanticNode {
         children,
-        ..semantic_node(
+        ..SemanticNode::new(
             id,
             SemanticRole::Group,
             Some(format!("node {id}")),
@@ -786,7 +786,7 @@ fn structural_roles_reach_accesskit_without_becoming_generic_containers() {
         (SemanticRole::GridCell, Role::GridCell),
     ];
     for (index, (semantic, _)) in roles.iter().enumerate() {
-        let node = semantic_node(
+        let node = SemanticNode::new(
             index as u64 + 2,
             *semantic,
             Some(format!("table node {index}")),
@@ -801,7 +801,7 @@ fn modal_snapshot_exposes_only_the_modal_at_the_window_root() {
     let snapshot = SemanticSnapshot {
         revision: 1,
         nodes: vec![
-            semantic_node(
+            SemanticNode::new(
                 2,
                 SemanticRole::Button,
                 Some("Background".into()),
@@ -809,14 +809,14 @@ fn modal_snapshot_exposes_only_the_modal_at_the_window_root() {
             ),
             SemanticNode {
                 children: vec![4],
-                ..semantic_node(
+                ..SemanticNode::new(
                     3,
                     SemanticRole::Dialog,
                     Some("Settings".into()),
                     [10.0, 10.0, 90.0, 90.0],
                 )
             },
-            semantic_node(
+            SemanticNode::new(
                 4,
                 SemanticRole::Button,
                 Some("Save".into()),

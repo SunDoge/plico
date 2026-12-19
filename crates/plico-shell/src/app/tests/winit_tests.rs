@@ -287,18 +287,9 @@ fn ime_snapshot_maps_backend_neutral_purpose_and_hints_to_winit() {
 #[test]
 fn ime_session_restarts_only_when_focus_moves_between_distinct_text_clients() {
     let state = |client_id| crate::ImeState {
-        client_id,
-        cursor_area: [0.0, 0.0, 1.0, 16.0],
-        surrounding_text: String::new(),
-        surrounding_cursor: 0,
-        surrounding_anchor: 0,
-        selection_utf16: 0..0,
-        selection_reversed: false,
-        marked_range_utf16: None,
-        purpose: plico_renderer::WidgetImePurpose::Normal,
-        multiline: false,
         completion: true,
         spellcheck: true,
+        ..crate::ImeState::new(client_id, [0.0, 0.0, 1.0, 16.0])
     };
     let first = state(7);
     let same = state(7);

@@ -115,10 +115,7 @@ impl Widget for SegmentWidget {
         };
         if action.is_some() {
             self.pending = action;
-            EventResult {
-                consume_key_text: true,
-                ..EventResult::REBUILD
-            }
+            EventResult::REBUILD.consuming_key_text()
         } else {
             EventResult::IGNORED
         }

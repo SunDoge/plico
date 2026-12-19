@@ -375,20 +375,7 @@ fn delayed_paste_is_discarded_even_when_keyboard_focus_returns() {
         }
 
         fn ime_state(&self) -> Option<ImeState> {
-            Some(ImeState {
-                client_id: self.editor,
-                cursor_area: [0.; 4],
-                surrounding_text: String::new(),
-                surrounding_cursor: 0,
-                surrounding_anchor: 0,
-                selection_utf16: 0..0,
-                selection_reversed: false,
-                marked_range_utf16: None,
-                purpose: plico_renderer::WidgetImePurpose::Normal,
-                multiline: false,
-                completion: false,
-                spellcheck: false,
-            })
+            Some(ImeState::new(self.editor, [0.; 4]))
         }
         fn handle_event(&mut self, event: UiEvent) -> EventResponse {
             match event {

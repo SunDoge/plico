@@ -332,6 +332,31 @@ pub struct SemanticNode {
     pub states: SemanticStates,
 }
 
+impl SemanticNode {
+    /// An enabled leaf without values, relationships or interaction states.
+    #[inline]
+    pub fn new(id: u64, role: SemanticRole, label: Option<String>, bounds: [f32; 4]) -> Self {
+        Self {
+            id,
+            role,
+            label,
+            bounds,
+            disabled: false,
+            value: None,
+            numeric_value: None,
+            min_numeric_value: None,
+            max_numeric_value: None,
+            numeric_value_step: None,
+            children: Vec::new(),
+            controls: Vec::new(),
+            described_by: Vec::new(),
+            relations: None,
+            active_descendant: None,
+            states: Default::default(),
+        }
+    }
+}
+
 /// Optional name, help and validation metadata for one control.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SemanticRelations {
@@ -668,22 +693,8 @@ mod tests {
 
     fn node(id: u64, children: &[u64]) -> SemanticNode {
         SemanticNode {
-            id,
-            role: SemanticRole::Generic,
-            label: None,
-            value: None,
-            numeric_value: None,
-            min_numeric_value: None,
-            max_numeric_value: None,
-            numeric_value_step: None,
-            bounds: [0.0; 4],
             children: children.to_vec(),
-            controls: Vec::new(),
-            described_by: Vec::new(),
-            relations: None,
-            active_descendant: None,
-            disabled: false,
-            states: SemanticStates::default(),
+            ..SemanticNode::new(id, SemanticRole::Generic, None, [0.0; 4])
         }
     }
 

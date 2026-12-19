@@ -89,6 +89,26 @@ pub struct ImeState {
     pub spellcheck: bool,
 }
 
+impl ImeState {
+    /// Empty single-line text client with no selection or active composition.
+    pub fn new(client_id: u64, cursor_area: [f64; 4]) -> Self {
+        Self {
+            client_id,
+            cursor_area,
+            surrounding_text: String::new(),
+            surrounding_cursor: 0,
+            surrounding_anchor: 0,
+            selection_utf16: 0..0,
+            selection_reversed: false,
+            marked_range_utf16: None,
+            purpose: crate::WidgetImePurpose::Normal,
+            multiline: false,
+            completion: false,
+            spellcheck: false,
+        }
+    }
+}
+
 pub use crate::platform::event::*;
 pub use crate::platform::{
     WindowCommand, WindowIcon, WindowInputMode, WindowLevel, WindowOptions, WindowResizeEdges,

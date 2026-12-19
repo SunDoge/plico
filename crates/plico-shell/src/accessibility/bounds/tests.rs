@@ -1,16 +1,16 @@
 use accesskit::{NodeId, Point, TreeId};
 use accesskit_consumer::{FilterResult, Tree};
-use plico_renderer::platform::accessibility::{SemanticRole, SemanticText};
+use plico_renderer::platform::accessibility::{SemanticNode, SemanticRole, SemanticText};
 
 use super::*;
 use crate::accessibility::tests::IgnoreChanges;
-use crate::accessibility::{incremental_tree_update, root_update_with_offset, semantic_node};
+use crate::accessibility::{incremental_tree_update, root_update_with_offset};
 
 #[test]
 fn entering_and_leaving_text_editing_republishes_bounds_in_the_new_coordinate_mode() {
-    let mut panel = semantic_node(1, SemanticRole::Group, None, [10., 12., 200., 90.]);
+    let mut panel = SemanticNode::new(1, SemanticRole::Group, None, [10., 12., 200., 90.]);
     panel.children.push(2);
-    let editor = semantic_node(2, SemanticRole::TextInput, None, [16., 18., 180., 80.]);
+    let editor = SemanticNode::new(2, SemanticRole::TextInput, None, [16., 18., 180., 80.]);
     let initial = SemanticSnapshot {
         nodes: vec![panel, editor],
         root_children: vec![1],
@@ -58,13 +58,13 @@ fn entering_and_leaving_text_editing_republishes_bounds_in_the_new_coordinate_mo
 
 #[test]
 fn focus_update_keeps_local_geometry_and_filters_unexposed_nodes() {
-    let first = semantic_node(
+    let first = SemanticNode::new(
         1,
         SemanticRole::Button,
         Some("Back".into()),
         [8., 20., 40., 44.],
     );
-    let second = semantic_node(
+    let second = SemanticNode::new(
         2,
         SemanticRole::Button,
         Some("Play".into()),
@@ -113,7 +113,7 @@ fn relative_focus_update_matches_full_update_in_a_large_tree() {
     let previous = SemanticSnapshot {
         nodes: (1..=1024)
             .map(|id| {
-                semantic_node(
+                SemanticNode::new(
                     id,
                     SemanticRole::Button,
                     Some(format!("Row {id}")),
@@ -144,9 +144,9 @@ fn relative_focus_update_matches_full_update_in_a_large_tree() {
 
 #[test]
 fn moving_group_changes_its_transform_and_preserves_descendant_hit_testing() {
-    let mut group = semantic_node(1, SemanticRole::Group, None, [6., 20., 110., 80.]);
+    let mut group = SemanticNode::new(1, SemanticRole::Group, None, [6., 20., 110., 80.]);
     group.children.push(2);
-    let button = semantic_node(
+    let button = SemanticNode::new(
         2,
         SemanticRole::Button,
         Some("Play".into()),

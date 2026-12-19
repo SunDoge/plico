@@ -1102,10 +1102,7 @@ impl WidgetSpec for Button<'_> {
                 face_motion: (self.variant != ButtonVariant::CustomBase)
                     .then(|| Box::new(FaceMotion::default())),
             },
-            Response {
-                enabled,
-                ..Response::default()
-            },
+            Response::idle(enabled),
         )
     }
 

@@ -106,10 +106,7 @@ impl ScrollWidget {
                     );
                     let result = if used != [0.; 2] {
                         self.snap_at = None;
-                        EventResult {
-                            request_paint: true,
-                            ..EventResult::HANDLED
-                        }
+                        EventResult::REPAINT
                     } else {
                         EventResult::IGNORED
                     };
@@ -320,10 +317,7 @@ impl ScrollWidget {
                         if let Some(drag) = self.drag.take() =>
                     {
                         self.bars.reveal(cx.now);
-                        let result = EventResult {
-                            request_paint: true,
-                            ..EventResult::HANDLED
-                        };
+                        let result = EventResult::REPAINT;
                         if drag.axis == self.axis {
                             self.defer_snap(cx.now, result)
                         } else {

@@ -432,16 +432,8 @@ fn copy_shortcut_without_selection_never_reaches_the_pty() {
     widget.feed(b"\x1b[>3u");
     let modifiers = clipboard_modifiers();
     let mut key = KeyEvent {
-        phase: KeyPhase::Down,
-        key: "c".into(),
-        key_without_modifiers: "c".into(),
         code: "KeyC".into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers,
-        repeat: false,
-        synthetic: false,
+        ..KeyEvent::logical(KeyPhase::Down, "c", modifiers)
     };
     let response = widget.handle_event(&UiEvent::Key(key.clone()));
 

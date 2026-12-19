@@ -938,12 +938,7 @@ impl EventResponse {
         Self {
             handled: true,
             request_redraw: true,
-            consume_key_text: false,
-            text_input: None,
-            clipboard: None,
-            native_drop: None,
-            start_native_drag: None,
-            embedded_view_focus: None,
+            ..Self::IGNORED
         }
     }
 }

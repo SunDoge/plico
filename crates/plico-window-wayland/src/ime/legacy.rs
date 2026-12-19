@@ -430,18 +430,11 @@ mod tests {
     #[test]
     fn delete_validates_relative_and_weston_backspace_byte_offsets() {
         let mut editor = ImeState {
-            client_id: 1,
-            cursor_area: [0.; 4],
             surrounding_text: "a好".into(),
             surrounding_cursor: 4,
             surrounding_anchor: 4,
             selection_utf16: 2..2,
-            selection_reversed: false,
-            marked_range_utf16: None,
-            purpose: Purpose::Normal,
-            multiline: false,
-            completion: false,
-            spellcheck: false,
+            ..ImeState::new(1, [0.; 4])
         };
         let mut weston = false;
         assert_eq!(

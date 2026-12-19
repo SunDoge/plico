@@ -29,33 +29,6 @@ use crate::{
 
 const ROOT_ID: NodeId = NodeId(0);
 
-#[cfg(any(test, not(target_os = "macos")))]
-pub(crate) fn semantic_node(
-    id: u64,
-    role: SemanticRole,
-    label: Option<String>,
-    bounds: [f32; 4],
-) -> SemanticNode {
-    SemanticNode {
-        id,
-        role,
-        label,
-        bounds,
-        disabled: false,
-        value: None,
-        numeric_value: None,
-        min_numeric_value: None,
-        max_numeric_value: None,
-        numeric_value_step: None,
-        children: Vec::new(),
-        controls: Vec::new(),
-        described_by: Vec::new(),
-        relations: None,
-        active_descendant: None,
-        states: Default::default(),
-    }
-}
-
 fn text_replacement(
     target: u64,
     range: TextReplacement,

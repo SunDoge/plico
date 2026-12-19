@@ -330,20 +330,7 @@ mod tests {
         let mut ime = Ime {
             entered: true,
             session: 7,
-            last: Some(ImeState {
-                client_id: 10,
-                cursor_area: [0.; 4],
-                surrounding_text: String::new(),
-                surrounding_cursor: 0,
-                surrounding_anchor: 0,
-                selection_utf16: 0..0,
-                selection_reversed: false,
-                marked_range_utf16: None,
-                purpose: Purpose::Normal,
-                multiline: false,
-                completion: false,
-                spellcheck: false,
-            }),
+            last: Some(ImeState::new(10, [0.; 4])),
             ..Default::default()
         };
         let mut events = plico_window::WindowEvents::default();
