@@ -288,7 +288,7 @@ revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
 同一文本框内点击会先在原选区确认预编辑，再移动光标。Linux X11 已用 Fcitx5 拼音验证：输入 `nihao` 后点击开头并键入 `X`，结果为 `X你好`。[桌面复验步骤](testing.md#linux-xim-pointer-placement)
 
 [Tree 输入测试](../crates/plico-tree/tests/text_editing.rs)覆盖编辑和无障碍文本替换，
-[富文本编辑器测试](../crates/plico-editor/tests/richtext_view.rs)覆盖宿主编辑器的文本输入。
+[富文本编辑器测试](../crates/plico-editor/tests/richtext_view/hosted_editor.rs)覆盖宿主编辑器的文本输入。
 普通输入框会发布逻辑文本范围，并接收有方向的选区设置。密码输入保持无范围投影。
 宿主编辑器可通过 renderer widget 契约提供 UTF-16 文档范围、选区和可见字符位置。
 
