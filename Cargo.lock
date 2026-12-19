@@ -8153,11 +8153,13 @@ dependencies = [
 name = "plico-android"
 version = "0.10.0"
 dependencies = [
+ "android-activity",
+ "dpi",
  "jni",
  "plico-permissionflow",
  "plico-renderer",
  "plico-wgpu",
- "winit 0.31.0-beta.4",
+ "raw-window-handle",
 ]
 
 [[package]]
@@ -8345,16 +8347,18 @@ dependencies = [
 name = "plico-ios"
 version = "0.10.0"
 dependencies = [
+ "dispatch2",
+ "dpi",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
+ "objc2-quartz-core 0.3.2",
  "objc2-ui-kit 0.3.2",
  "plico",
  "plico-renderer",
  "plico-tree",
  "plico-wgpu",
  "raw-window-handle",
- "winit 0.31.0-beta.4",
 ]
 
 [[package]]

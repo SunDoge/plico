@@ -11,7 +11,6 @@ use objc2_ui_kit::{
     UIAccessibilityIsReduceTransparencyEnabled,
 };
 use plico_renderer::{GestureEvent, GesturePhase, KeyEvent, KeyPhase, WakeCallback};
-use winit::{event::TouchPhase, platform::ios::WindowExtIOS};
 
 use plico_renderer::{
     AppLifecycleEvent, FrameSource, Point, PointerButton, PointerEvent, PointerId, PointerPhase,
@@ -20,24 +19,23 @@ use plico_renderer::{
 use plico_tree::{TreeSource, TreeView};
 use plico_wgpu::WgpuWindow;
 use std::{collections::HashMap, sync::Arc, time::Instant};
-use winit::{
-    application::ApplicationHandler,
-    event::{ButtonSource, ElementState, PointerKind, PointerSource, WindowEvent},
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    window::{Window, WindowAttributes, WindowId},
-};
+
+mod application;
+mod surface;
+use objc2::{MainThreadMarker, rc::Retained};
+use objc2_ui_kit::UIView;
+use plico_wgpu::SurfaceHost;
+use surface::Window;
 
 /// Start UIKit on the main thread. Supply an application-owned font for portable text.
-pub fn run(view: impl TreeView + 'static, font: &[u8]) -> Result<(), winit::error::EventLoopError> {
-    let events = EventLoop::new()?;
-    let proxy = events.create_proxy();
+pub fn run(view: impl TreeView + 'static, font: &[u8]) -> ! {
     let mut source = TreeSource::with_clock(view, plico::SystemClock::default());
-    let wake: WakeCallback = Arc::new(move || proxy.wake_up());
+    let wake = application::waker();
     source.set_wake_callback(wake.clone());
     source.set_semantics_enabled(true);
     let mut text = TextContext::new();
     text.load_font(font.to_vec());
-    events.run_app(Host {
+    application::launch(Box::new(Host {
         surface: None,
         wake,
         source,
@@ -45,13 +43,12 @@ pub fn run(view: impl TreeView + 'static, font: &[u8]) -> Result<(), winit::erro
         scene: Scene::new(),
         touches: HashMap::new(),
         suspended: false,
-    })
+    }))
 }
-
 struct Surface {
     native: Native,
     gpu: WgpuWindow,
-    window: Arc<dyn Window>,
+    window: Arc<Window>,
     metrics: Option<WindowMetrics>,
 }
 
@@ -84,25 +81,28 @@ impl<V: TreeView> Host<V> {
             return;
         }
         let logical = size.to_logical::<f32>(scale);
-        let edges = window.safe_area();
+        let edges = surface.native.view.safeAreaInsets();
         let mut metrics = WindowMetrics {
             physical_width: size.width,
             physical_height: size.height,
             logical_width: logical.width.round() as u32,
             logical_height: logical.height.round() as u32,
             scale_factor: scale,
-            focused: window.has_focus(),
+            focused: !self.suspended,
             reduced_motion: UIAccessibilityIsReduceMotionEnabled(),
             reduced_transparency: UIAccessibilityIsReduceTransparencyEnabled(),
             high_contrast: UIAccessibilityDarkerSystemColorsEnabled(),
             ..Default::default()
         }
-        .with_physical_safe_area([edges.top, edges.right, edges.bottom, edges.left]);
+        .with_physical_safe_area(
+            [edges.top, edges.right, edges.bottom, edges.left].map(|v| (v * scale).round() as u32),
+        );
         metrics.safe_area.bottom = metrics
             .safe_area
             .bottom
             .max(surface.native.keyboard_inset());
         if surface.metrics != Some(metrics) {
+            surface.gpu.resize(size.width, size.height);
             self.source
                 .dispatch(&mut self.text, UiEvent::WindowMetrics(metrics));
             surface.metrics = Some(metrics);
@@ -126,7 +126,7 @@ impl<V: TreeView> Host<V> {
         window.pre_present_notify();
         match surface.gpu.present(&self.scene, self.source.base_color()) {
             Err(error) => eprintln!("iOS presentation failed: {error}"),
-            Ok(false) => window.request_redraw(),
+            Ok(false) => (self.wake)(),
             Ok(true) => {}
         }
     }
@@ -139,21 +139,17 @@ fn end_contact(mut contact: PointerEvent, phase: PointerPhase) -> UiEvent {
     UiEvent::Pointer(contact)
 }
 
-impl<V: TreeView> ApplicationHandler for Host<V> {
-    fn can_create_surfaces(&mut self, events: &dyn ActiveEventLoop) {
-        if self.surface.is_some() {
-            return;
-        }
-        let window: Arc<dyn Window> = events
-            .create_window(WindowAttributes::default())
-            .expect("UIKit window")
-            .into();
-        window.recognize_pinch_gesture(true);
-        window.recognize_rotation_gesture(true);
-        let native = Native::new(window.as_ref(), self.wake.clone());
-        let gpu = WgpuWindow::new(window.clone(), false).expect("Metal surface");
+trait Driver {
+    fn mount(&mut self, view: Retained<UIView>, mtm: MainThreadMarker);
+    fn frame(&mut self, events: Vec<UiEvent>) -> Option<Instant>;
+}
+impl<V: TreeView> Driver for Host<V> {
+    fn mount(&mut self, view: Retained<UIView>, mtm: MainThreadMarker) {
+        let window = Arc::new(Window(dispatch2::MainThreadBound::new(view.clone(), mtm)));
+        let native = Native::new(view, self.wake.clone());
+        let mut gpu = WgpuWindow::from_host(window.clone(), false).expect("Metal surface");
+        gpu.set_surface_wake(self.wake.clone());
         self.source.set_gpu_context(gpu.gpu_context());
-        window.request_redraw();
         self.surface = Some(Surface {
             native,
             window,
@@ -162,35 +158,42 @@ impl<V: TreeView> ApplicationHandler for Host<V> {
         });
     }
 
-    fn destroy_surfaces(&mut self, _: &dyn ActiveEventLoop) {
-        self.cancel_touches();
-        self.source.set_gpu_context(None);
-        self.surface = None;
-    }
-
-    fn resumed(&mut self, _: &dyn ActiveEventLoop) {
-        self.suspended = false;
-        self.source
-            .handle_event(UiEvent::AppLifecycle(AppLifecycleEvent::Resumed));
-        if let Some(s) = &self.surface {
-            s.window.request_redraw();
+    fn frame(&mut self, events: Vec<UiEvent>) -> Option<Instant> {
+        for mut event in events {
+            match &mut event {
+                UiEvent::AppLifecycle(AppLifecycleEvent::Suspended) => {
+                    self.cancel_touches();
+                    self.suspended = true;
+                }
+                UiEvent::AppLifecycle(AppLifecycleEvent::Resumed) => self.suspended = false,
+                UiEvent::AppLifecycle(AppLifecycleEvent::MemoryWarning) => {
+                    self.text.clear_caches();
+                    if let Some(s) = &mut self.surface {
+                        s.gpu.trim_gpu_cache();
+                    }
+                }
+                UiEvent::Pointer(contact) => {
+                    let id = contact.properties.id;
+                    contact.properties.primary = self
+                        .touches
+                        .get(&id)
+                        .map_or(self.touches.is_empty(), |p| p.properties.primary);
+                    if matches!(contact.phase, PointerPhase::Up | PointerPhase::Cancel) {
+                        self.touches.remove(&id);
+                    } else {
+                        self.touches.insert(id, *contact);
+                    }
+                }
+                _ => {}
+            }
+            self.source.dispatch(&mut self.text, event);
         }
-    }
-
-    fn suspended(&mut self, _: &dyn ActiveEventLoop) {
-        self.suspended = true;
-        self.cancel_touches();
-        self.source
-            .handle_event(UiEvent::AppLifecycle(AppLifecycleEvent::Suspended));
-    }
-
-    fn proxy_wake_up(&mut self, _: &dyn ActiveEventLoop) {
         let actions = self
             .surface
             .as_ref()
             .map(|s| s.native.drain())
             .unwrap_or_default();
-        let changed = self.source.poll_async() || !actions.is_empty();
+        self.source.poll_async();
         for action in actions {
             match action {
                 Action::RefreshMetrics => {}
@@ -230,149 +233,21 @@ impl<V: TreeView> ApplicationHandler for Host<V> {
                 _ => {}
             }
         }
-        if changed && let Some(s) = &self.surface {
-            s.window.request_redraw();
-        }
-    }
 
-    fn about_to_wait(&mut self, events: &dyn ActiveEventLoop) {
-        let mut flow = ControlFlow::Wait;
-        let completed = effects::drain(&mut self.source);
-        if !self.suspended
-            && let Some(s) = &self.surface
-        {
-            if completed || self.source.has_anim() {
-                s.window.request_redraw();
-            } else if let Some(deadline) = self.source.animation_deadline() {
-                if deadline <= Instant::now() {
-                    s.window.request_redraw();
-                } else {
-                    flow = ControlFlow::WaitUntil(deadline);
-                }
-            }
+        if self.suspended {
+            return None;
         }
-        events.set_control_flow(flow);
-    }
-
-    fn window_event(&mut self, el: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
-        let Some(s) = &mut self.surface else { return };
-        if id != s.window.id() {
-            return;
-        }
-        match event {
-            WindowEvent::CloseRequested => return el.exit(),
-            WindowEvent::SurfaceResized(size) => s.gpu.resize(size.width, size.height),
-            WindowEvent::ScaleFactorChanged { .. } => {}
-            WindowEvent::Focused(focus) => {
-                if !focus {
-                    self.cancel_touches();
-                }
-                self.source.dispatch(&mut self.text, UiEvent::Focus(focus));
-            }
-            WindowEvent::PointerButton {
-                button: ButtonSource::Touch { finger_id, force },
-                position,
-                primary,
-                ..
-            }
-            | WindowEvent::PointerMoved {
-                source: PointerSource::Touch { finger_id, force },
-                position,
-                primary,
-                ..
-            } => {
-                let phase = match event {
-                    WindowEvent::PointerButton {
-                        state: ElementState::Pressed,
-                        ..
-                    } => PointerPhase::Down,
-                    WindowEvent::PointerButton { .. } => PointerPhase::Up,
-                    _ => PointerPhase::Move,
-                };
-                let id = touch_id(finger_id.into_raw());
-                let scale = s.window.scale_factor();
-                let contact = PointerEvent {
-                    phase,
-                    position: Point {
-                        x: position.x / scale,
-                        y: position.y / scale,
-                    },
-                    button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-                    buttons: u32::from(phase != PointerPhase::Up),
-                    modifiers: Default::default(),
-                    properties: PointerProperties {
-                        id,
-                        primary,
-                        pointer_type: PointerType::Touch,
-                        pressure: force.map(|force| force.normalized(None)),
-                        ..Default::default()
-                    },
-                };
-                if phase == PointerPhase::Up {
-                    self.touches.remove(&id);
-                } else {
-                    self.touches.insert(id, contact);
-                }
-                self.source
-                    .dispatch(&mut self.text, UiEvent::Pointer(contact));
-                // A lifted finger cannot keep a button hovered.
-                if phase == PointerPhase::Up && primary {
-                    self.source
-                        .dispatch(&mut self.text, end_contact(contact, PointerPhase::Leave));
-                }
-            }
-            WindowEvent::PointerLeft {
-                kind: PointerKind::Touch(finger),
-                ..
-            } => {
-                // UIKit sends Left without Up when the system cancels a gesture.
-                let Some(contact) = self.touches.remove(&touch_id(finger.into_raw())) else {
-                    return;
-                };
-                self.source
-                    .dispatch(&mut self.text, end_contact(contact, PointerPhase::Cancel));
-            }
-            WindowEvent::PinchGesture { delta, phase, .. } => {
-                self.source.dispatch(
-                    &mut self.text,
-                    UiEvent::Gesture(GestureEvent::Pinch {
-                        position: None,
-                        delta,
-                        phase: gesture_phase(phase),
-                    }),
-                );
-            }
-            WindowEvent::RotationGesture { delta, phase, .. } => {
-                self.source.dispatch(
-                    &mut self.text,
-                    UiEvent::Gesture(GestureEvent::Rotation {
-                        position: None,
-                        delta: delta.into(),
-                        phase: gesture_phase(phase),
-                    }),
-                );
-            }
-            WindowEvent::RedrawRequested => return self.draw(),
-            _ => return,
-        }
-        if let Some(s) = &self.surface {
-            s.window.request_redraw();
+        self.draw();
+        if effects::drain(&mut self.source) || self.source.has_anim() {
+            Some(Instant::now())
+        } else {
+            self.source.animation_deadline()
         }
     }
 }
-
 fn touch_id(raw: usize) -> PointerId {
     PointerId {
         lo: raw as u32,
         hi: (raw as u64 >> 32) as u32,
-    }
-}
-
-fn gesture_phase(phase: TouchPhase) -> GesturePhase {
-    match phase {
-        TouchPhase::Started => GesturePhase::Started,
-        TouchPhase::Moved => GesturePhase::Changed,
-        TouchPhase::Ended => GesturePhase::Ended,
-        TouchPhase::Cancelled => GesturePhase::Cancelled,
     }
 }

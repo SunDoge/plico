@@ -10,11 +10,13 @@ description = "Experimental UIKit and Metal host for Plico"
 plico.workspace = true
 plico-tree.workspace = true
 plico-renderer.workspace = true
-plico-wgpu = { path = "../plico-wgpu", default-features = false, features = ["window"] }
-winit.workspace = true
+plico-wgpu = { path = "../plico-wgpu", default-features = false, features = ["surface"] }
+dpi = "0.1"
+dispatch2 = { version = "0.3", features = ["objc2"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CADisplayLink"] }
 raw-window-handle = "0.6"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSObject", "NSArray", "NSRange", "NSNotification"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSObject", "NSArray", "NSRange", "NSRunLoop", "NSSet", "NSDictionary", "NSNotification"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
 objc2-ui-kit = { version = "0.3", default-features = false, features = [
     "std", "objc2-core-foundation", "UIAccessibility", "UIAccessibilityConstants",
@@ -23,5 +25,5 @@ objc2-ui-kit = { version = "0.3", default-features = false, features = [
     "UIFeedbackGenerator", "UIImpactFeedbackGenerator", "UISelectionFeedbackGenerator",
     "UINotificationFeedbackGenerator", "UIPasteboard", "UIScrollView", "UITextInput",
     "UIKeyboardLayoutGuide", "UITrackingLayoutGuide", "UILayoutGuide", "UIWindow",
-    "UITextInputTraits", "UITextView",
+    "UIApplication", "UIScreen", "UIViewController", "UITouch", "UIEvent", "UIPinchGestureRecognizer", "UIRotationGestureRecognizer", "UITextInputTraits", "UITextView",
 ] }

@@ -13,12 +13,10 @@ use objc2_ui_kit::*;
 use plico_renderer::{
     BackGesture, ImeEvent, ImeState, SemanticAction, WakeCallback, WidgetImePurpose,
 };
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
-use winit::window::Window;
 
 pub(super) enum Action {
     Edit(u64, ImeEvent),
@@ -189,15 +187,8 @@ macro_rules! set_trait {
 }
 
 impl Native {
-    pub fn new(window: &dyn Window, wake: WakeCallback) -> Self {
+    pub fn new(view: Retained<UIView>, wake: WakeCallback) -> Self {
         let mtm = MainThreadMarker::new().expect("UIKit main thread");
-        let RawWindowHandle::UiKit(handle) = window.window_handle().expect("UIKit handle").as_raw()
-        else {
-            unreachable!()
-        };
-        // SAFETY: winit supplies a live UIView on the main thread. Retain it
-        // until the delegate and attached native objects have been detached.
-        let view = unsafe { Retained::retain(handle.ui_view.cast::<UIView>().as_ptr()) }.unwrap();
         let inbox = Inbox {
             actions: Default::default(),
             wake,

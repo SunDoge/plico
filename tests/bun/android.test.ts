@@ -35,7 +35,7 @@ for (const target of ["aarch64-linux-android", "x86_64-linux-android"]) {
       return result.stdout.toString();
     };
     expect(tree("-p", "android-counter")).not.toMatch(
-      /^(plico-desktop|plico-shell|arboard|tray-icon|rfd) /m,
+      /^(plico-desktop|plico-shell|arboard|tray-icon|rfd|winit) /m,
     );
     expect(
       tree(

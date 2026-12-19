@@ -4,7 +4,10 @@ Call `plico_ios::run(view, font_bytes)` on the main thread with a `TreeView`
 and a font that covers your text. The host owns one UIKit window, a Metal
 surface and the retained tree. It forwards touch contacts, window metrics,
 safe areas (including the docked keyboard) and suspend/resume events.
-Target iOS 17 or newer, matching the simulator example.
+The host enters UIApplication directly and schedules frames with CADisplayLink.
+The link pauses while idle. Async work wakes the main queue and animation
+deadlines schedule a one-shot wake. Use a single-window app without a scene
+manifest, targeting iOS 17 or newer as in the simulator example.
 
 Plico draws the controls, text and caret. A transparent UIKit text view
 handles keyboard input, marked text, commits and deletion for the focused

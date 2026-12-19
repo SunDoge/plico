@@ -1,38 +1,41 @@
 //! Android Activity host for a Plico frame source.
 #![cfg(target_os = "android")]
 
+pub use android_activity::AndroidApp;
+use android_activity::{MainEvent, PollEvent};
 use plico_renderer::{
     FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerId, PointerPhase,
     PointerProperties, PointerType, Scene, TextContext, UiEvent, WindowMetrics,
 };
+use plico_wgpu::SurfaceHost;
 use plico_wgpu::WgpuWindow;
-use std::sync::Arc;
-pub use winit::platform::android::activity::AndroidApp;
-use winit::{
-    application::ApplicationHandler,
-    event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoop},
-    platform::android::EventLoopBuilderExtAndroid,
-    window::{
-        ImeCapabilities, ImeEnableRequest, ImeRequest, ImeRequestData, Window, WindowAttributes,
-        WindowId,
-    },
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
 };
-
+mod input;
+mod surface;
+use surface::Surface;
 struct Host<S> {
     activity: activity::Events,
     system_insets: [u32; 4],
     reduced_motion: bool,
     editor: ime::Editor,
     legacy_ime: bool,
-    modifiers: Modifiers,
     app: AndroidApp,
-    viewport: Option<[u32; 4]>,
     metrics: Option<WindowMetrics>,
     source: S,
     touches: std::collections::HashMap<PointerId, PointerEvent>,
     text: TextContext,
-    surface: Option<(WgpuWindow, Arc<dyn Window>)>,
+    scene: Scene,
+
+    surface: Option<(WgpuWindow, Arc<Surface>)>,
+    dirty: bool,
+    resumed: bool,
+    focused: bool,
+    exit: bool,
+    keyboard: bool,
+    accent: Option<char>,
 }
 
 mod activity;
@@ -41,10 +44,9 @@ mod haptics;
 mod ime;
 mod links;
 
-fn content_viewport(window: &dyn Window) -> [u32; 4] {
-    use winit::platform::android::WindowExtAndroid;
+fn content_viewport(app: &AndroidApp, window: &Surface) -> [u32; 4] {
+    let rect = app.content_rect();
     let size = window.surface_size();
-    let rect = window.content_rect();
     let left = (rect.left.max(0) as u32).min(size.width);
     let top = (rect.top.max(0) as u32).min(size.height);
     let width = (rect.right.max(0) as u32)
@@ -67,19 +69,12 @@ impl<S: FrameSource> Host<S> {
             return;
         }
         if self.source.system_back() {
-            if let Some((_, window)) = &self.surface {
-                window.request_redraw();
-            }
+            self.dirty = true;
         } else {
             activity::background(&self.app);
         }
     }
-}
-
-impl<S: FrameSource> ApplicationHandler for Host<S> {
-    fn about_to_wait(&mut self, events: &dyn ActiveEventLoop) {
-        use winit::event_loop::ControlFlow;
-        let mut flow = ControlFlow::Wait;
+    fn effects(&mut self) {
         let mut completed = false;
         while let Some(request) = self.source.take_effect() {
             use plico_renderer::platform::{
@@ -120,7 +115,7 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                     command: plico_renderer::WindowCommand::Close,
                 }
                 | EffectPayload::ApplicationExit => {
-                    events.exit();
+                    self.exit = true;
                     EffectResult::Unit
                 }
                 EffectPayload::AppDirsResolve(dirs) => EffectResult::AppDirectories(dirs),
@@ -140,46 +135,9 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
             });
             completed = true;
         }
-        if let Some((_, window)) = &self.surface
-            && (completed || Some(content_viewport(window.as_ref())) != self.viewport)
-        {
-            window.request_redraw();
-        }
-        if let Some((_, window)) = &self.surface
-            && let Some(deadline) = self.source.animation_deadline()
-        {
-            if deadline <= std::time::Instant::now() {
-                window.request_redraw();
-            } else {
-                flow = ControlFlow::WaitUntil(deadline);
-            }
-        }
-        events.set_control_flow(flow);
+        self.dirty |= completed;
     }
-
-    fn resumed(&mut self, _: &dyn ActiveEventLoop) {
-        self.source.handle_event(UiEvent::AppLifecycle(
-            plico_renderer::AppLifecycleEvent::Resumed,
-        ));
-    }
-
-    fn suspended(&mut self, _: &dyn ActiveEventLoop) {
-        self.source.handle_event(UiEvent::AppLifecycle(
-            plico_renderer::AppLifecycleEvent::Suspended,
-        ));
-    }
-
-    fn memory_warning(&mut self, _: &dyn ActiveEventLoop) {
-        self.text.clear_caches();
-        if let Some((renderer, _)) = &mut self.surface {
-            renderer.trim_gpu_cache();
-        }
-        self.source.handle_event(UiEvent::AppLifecycle(
-            plico_renderer::AppLifecycleEvent::MemoryWarning,
-        ));
-    }
-
-    fn proxy_wake_up(&mut self, _: &dyn ActiveEventLoop) {
+    fn wake(&mut self) {
         while let Some(event) = self.activity.take() {
             match event {
                 activity::Event::Back => self.commit_back(),
@@ -193,322 +151,228 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                         .source
                         .handle_event(UiEvent::BackGesture(phase))
                         .request_redraw
-                        && let Some((_, window)) = &self.surface
                     {
-                        window.request_redraw();
+                        self.dirty = true;
                     }
                 }
                 activity::Event::ReducedMotion(reduced) => {
                     self.reduced_motion = reduced;
-                    if let Some((_, window)) = &self.surface {
-                        window.request_redraw();
-                    }
+                    self.dirty = true;
                 }
                 activity::Event::SafeArea(insets) => {
                     self.system_insets = insets;
-                    if let Some((_, window)) = &self.surface {
-                        window.request_redraw();
-                    }
+                    self.dirty = true;
                 }
             }
         }
-        let mut edited = false;
+
         for event in self.editor.drain() {
             self.source.handle_event(UiEvent::Ime(event));
-            edited = true;
         }
-        if (self.source.poll_async() || edited)
-            && let Some((_, window)) = &self.surface
-        {
-            window.request_redraw();
-        }
+        self.source.poll_async();
     }
-    fn can_create_surfaces(&mut self, events: &dyn ActiveEventLoop) {
-        if self.surface.is_some() {
-            return;
-        }
-        let window: Arc<dyn Window> = events
-            .create_window(WindowAttributes::default())
-            .expect("create Android window")
-            .into();
-        let renderer = WgpuWindow::new(window.clone(), false).expect("create Android renderer");
-        self.source.set_gpu_context(renderer.gpu_context());
-        window.request_redraw();
-        self.surface = Some((renderer, window));
-    }
-
-    fn destroy_surfaces(&mut self, _: &dyn ActiveEventLoop) {
-        self.source.set_gpu_context(None);
-        for (_, mut contact) in self.touches.drain() {
-            contact.phase = PointerPhase::Cancel;
-            contact.buttons = 0;
-            contact.button = None;
-            self.source.handle_event(UiEvent::Pointer(contact));
-        }
-        self.surface = None;
-    }
-
-    fn window_event(&mut self, events: &dyn ActiveEventLoop, _: WindowId, event: WindowEvent) {
+    fn draw(&mut self) -> plico_wgpu::Result<()> {
         let Some((renderer, window)) = &mut self.surface else {
-            return;
+            return Ok(());
+        };
+        let [left, top, width, height] = content_viewport(&self.app, window);
+        let size = window.surface_size();
+        if size.width == 0 || size.height == 0 {
+            return Ok(());
+        }
+        renderer.resize(size.width, size.height);
+        let scale = window.scale_factor();
+        let logical = size.to_logical::<u32>(scale);
+        // Older NativeActivity configurations inset the content rectangle.
+        // Edge-to-edge windows expose system overlays through WindowInsets.
+        let legacy = [
+            top,
+            size.width.saturating_sub(left + width),
+            size.height.saturating_sub(top + height),
+            left,
+        ];
+        let metrics = WindowMetrics {
+            physical_width: size.width,
+            physical_height: size.height,
+            logical_width: logical.width,
+            logical_height: logical.height,
+            scale_factor: scale,
+            focused: self.focused,
+            reduced_motion: self.reduced_motion,
+            ..Default::default()
+        }
+        .with_physical_safe_area(std::array::from_fn(|i| {
+            legacy[i].max(self.system_insets[i])
+        }));
+        if self.metrics != Some(metrics) {
+            self.source.handle_event(UiEvent::WindowMetrics(metrics));
+            self.metrics = Some(metrics);
+        }
+        self.source
+            .render_frame(
+                &mut self.scene,
+                &mut self.text,
+                (logical.width, logical.height),
+                scale,
+            )
+            .expect("build Android frame");
+        self.dirty = !renderer.present(&self.scene, self.source.base_color())?;
+        let state = self.source.ime_state();
+        let wants_keyboard = state.is_some();
+        if !self.legacy_ime && self.editor.update(&self.app, state).is_err() {
+            self.legacy_ime = true;
+        }
+        if self.legacy_ime && wants_keyboard != self.keyboard {
+            self.keyboard = wants_keyboard;
+            if wants_keyboard {
+                self.app.show_soft_input(false)
+            } else {
+                self.app.hide_soft_input(false)
+            }
+        }
+        self.dirty |= self.source.has_anim();
+        Ok(())
+    }
+    fn detach(&mut self) {
+        self.cancel();
+        self.source.set_gpu_context(None);
+        self.surface = None;
+        self.metrics = None;
+    }
+    fn event(
+        &mut self,
+        event: PollEvent<'_>,
+        wake: &plico_renderer::WakeCallback,
+    ) -> plico_wgpu::Result<()> {
+        use plico_renderer::AppLifecycleEvent;
+        let PollEvent::Main(event) = event else {
+            return Ok(());
         };
         match event {
-            WindowEvent::CloseRequested => events.exit(),
-            WindowEvent::Focused(false) => self.modifiers = Modifiers::empty(),
-            WindowEvent::KeyboardInput { event, .. } => {
-                use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
-                let pressed = event.state == winit::event::ElementState::Pressed;
-                if event.physical_key == PhysicalKey::Code(KeyCode::BrowserBack) {
-                    if !pressed && !event.repeat {
-                        self.commit_back();
-                    }
-                    return;
-                }
-                let modifier = match &event.logical_key {
-                    Key::Named(NamedKey::Control) => Some(Modifiers::CONTROL),
-                    Key::Named(NamedKey::Shift) => Some(Modifiers::SHIFT),
-                    Key::Named(NamedKey::Alt) => Some(Modifiers::ALT),
-                    Key::Named(NamedKey::Meta) => Some(Modifiers::META),
-                    _ => None,
-                };
-                if let Some(flag) = modifier {
-                    self.modifiers.set(flag, pressed);
-                }
-                let shortcut = self.modifiers.primary_shortcut();
-                let logical = match (&event.logical_key, event.physical_key) {
-                    (_, PhysicalKey::Code(KeyCode::KeyA)) if shortcut => "a".into(),
-                    (_, PhysicalKey::Code(KeyCode::KeyC)) if shortcut => "c".into(),
-                    (_, PhysicalKey::Code(KeyCode::KeyV)) if shortcut => "v".into(),
-                    (_, PhysicalKey::Code(KeyCode::KeyX)) if shortcut => "x".into(),
-                    (Key::Named(key), _) => format!("{key:?}"),
-                    (Key::Character(ch), _) => ch.to_string(),
-                    _ => return,
-                };
-                let phase = if pressed {
-                    plico_renderer::KeyPhase::Down
-                } else {
-                    plico_renderer::KeyPhase::Up
-                };
-                let mut key = plico_renderer::KeyEvent::logical(phase, logical, self.modifiers);
-                key.repeat = event.repeat;
-                let response = self.source.handle_event(UiEvent::Key(key));
-                match response.clipboard {
-                    Some(plico_renderer::ClipboardRequest::Write(value)) => {
-                        let _ = clipboard::text(&self.app, Some(&value));
-                    }
-                    Some(plico_renderer::ClipboardRequest::WriteContent(content)) => {
-                        if let Some(text) = content.text.as_deref() {
-                            let _ = clipboard::text(&self.app, Some(text));
-                        }
-                    }
-                    Some(
-                        request @ (plico_renderer::ClipboardRequest::Read
-                        | plico_renderer::ClipboardRequest::ReadIncludingEmpty),
-                    ) => {
-                        let value = clipboard::text(&self.app, None).ok().flatten();
-                        if value.is_some()
-                            || request == plico_renderer::ClipboardRequest::ReadIncludingEmpty
-                        {
-                            self.source
-                                .handle_event(UiEvent::Paste(value.unwrap_or_default()));
-                        }
-                    }
-                    None => {}
-                }
-                if pressed
-                    && !shortcut
-                    && !response.consume_key_text
-                    && let Some(text) = event
-                        .text
-                        .filter(|text| !text.is_empty() && !text.chars().any(char::is_control))
-                {
-                    self.source
-                        .handle_event(UiEvent::TextInput(text.to_string()));
-                }
-                window.request_redraw();
-            }
-            WindowEvent::Ime(event) => {
-                use plico_renderer::ImeEvent;
-                use winit::event::Ime;
-                let event = match event {
-                    Ime::Commit(text) => ImeEvent::Commit(text),
-                    Ime::Preedit(text, cursor) => ImeEvent::Preedit { text, cursor },
-                    Ime::Enabled => ImeEvent::Enabled,
-                    Ime::Disabled => ImeEvent::Disabled,
-                    Ime::DeleteSurrounding {
-                        before_bytes,
-                        after_bytes,
-                    } => ImeEvent::DeleteSurrounding {
-                        before_bytes,
-                        after_bytes,
-                    },
-                };
-                self.source.handle_event(UiEvent::Ime(event));
-                window.request_redraw();
-            }
-            WindowEvent::PointerButton {
-                button: winit::event::ButtonSource::Touch { finger_id, force },
-                position,
-                primary,
-                ..
-            }
-            | WindowEvent::PointerMoved {
-                source: winit::event::PointerSource::Touch { finger_id, force },
-                position,
-                primary,
-                ..
-            } => {
-                let phase = match &event {
-                    WindowEvent::PointerButton {
-                        state: winit::event::ElementState::Pressed,
-                        ..
-                    } => PointerPhase::Down,
-                    WindowEvent::PointerButton { .. } => PointerPhase::Up,
-                    _ => PointerPhase::Move,
-                };
-                let id = PointerId {
-                    lo: finger_id.into_raw() as u32,
-                    hi: 1,
-                };
-                let scale = window.scale_factor();
-                let contact = PointerEvent {
-                    phase,
-                    position: Point {
-                        x: position.x / scale,
-                        y: position.y / scale,
-                    },
-                    button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-                    buttons: u32::from(phase != PointerPhase::Up),
-                    modifiers: Modifiers::empty(),
-                    properties: PointerProperties {
-                        id,
-                        primary,
-                        pointer_type: PointerType::Touch,
-                        pressure: force.map(|force| force.normalized(None)),
-                        ..Default::default()
-                    },
-                };
-                if phase == PointerPhase::Up {
-                    self.touches.remove(&id);
-                } else {
-                    self.touches.insert(id, contact);
-                }
-                self.source.handle_event(UiEvent::Pointer(contact));
-                window.request_redraw();
-            }
-            WindowEvent::PointerLeft {
-                kind: winit::event::PointerKind::Touch(finger),
-                ..
-            } => {
-                // Android sends Up then Left on release, and only Left on cancellation.
-                if let Some(mut contact) = self.touches.remove(&PointerId {
-                    lo: finger.into_raw() as u32,
-                    hi: 1,
-                }) {
-                    contact.phase = PointerPhase::Cancel;
-                    contact.buttons = 0;
-                    contact.button = None;
-                    self.source.handle_event(UiEvent::Pointer(contact));
-                    window.request_redraw();
+            MainEvent::InitWindow { .. } => {
+                if let Some(native) = self.app.native_window() {
+                    let window = Arc::new(Surface(native, self.app.clone()));
+                    let mut renderer = WgpuWindow::from_host(window.clone(), false)?;
+                    renderer.set_surface_wake(wake.clone());
+                    self.source.set_gpu_context(renderer.gpu_context());
+                    self.surface = Some((renderer, window));
+                    self.dirty = true;
                 }
             }
-            WindowEvent::SurfaceResized(size) => {
-                renderer.resize(size.width, size.height);
-                window.request_redraw();
+            MainEvent::TerminateWindow { .. } => self.detach(),
+            MainEvent::InputAvailable => self.input(),
+            MainEvent::WindowResized { .. }
+            | MainEvent::ContentRectChanged { .. }
+            | MainEvent::InsetsChanged { .. }
+            | MainEvent::ConfigChanged { .. }
+            | MainEvent::RedrawNeeded { .. } => self.dirty = true,
+            MainEvent::GainedFocus | MainEvent::LostFocus => {
+                self.focused = matches!(event, MainEvent::GainedFocus);
+                if !self.focused {
+                    self.cancel();
+                }
+                self.source.handle_event(UiEvent::Focus(self.focused));
+                self.dirty = true;
             }
-            WindowEvent::RedrawRequested => {
-                let viewport @ [left, top, width, height] = content_viewport(window.as_ref());
-                let size = window.surface_size();
-                let scale = window.scale_factor();
-                let logical = size.to_logical::<u32>(scale);
-                // Older NativeActivity configurations inset the content rectangle.
-                // Edge-to-edge windows expose system overlays through WindowInsets.
-                let legacy = [
-                    top,
-                    size.width.saturating_sub(left + width),
-                    size.height.saturating_sub(top + height),
-                    left,
-                ];
-                let metrics = WindowMetrics {
-                    physical_width: size.width,
-                    physical_height: size.height,
-                    logical_width: logical.width,
-                    logical_height: logical.height,
-                    scale_factor: scale,
-                    focused: window.has_focus(),
-                    reduced_motion: self.reduced_motion,
-                    ..Default::default()
-                }
-                .with_physical_safe_area(std::array::from_fn(|i| {
-                    legacy[i].max(self.system_insets[i])
-                }));
-                if self.metrics != Some(metrics) {
-                    self.source.handle_event(UiEvent::WindowMetrics(metrics));
-                    self.metrics = Some(metrics);
-                }
-                self.viewport = Some(viewport);
-                let mut scene = Scene::new();
+            MainEvent::Resume { .. } => {
+                self.resumed = true;
+                self.dirty = true;
                 self.source
-                    .render_frame(
-                        &mut scene,
-                        &mut self.text,
-                        (logical.width, logical.height),
-                        scale,
-                    )
-                    .expect("build Android frame");
-                renderer
-                    .present(&scene, self.source.base_color())
-                    .expect("present Android frame");
-                let state = self.source.ime_state();
-                let wants_keyboard = state.is_some();
-                if !self.legacy_ime && self.editor.update(&self.app, state).is_err() {
-                    self.legacy_ime = true;
+                    .handle_event(UiEvent::AppLifecycle(AppLifecycleEvent::Resumed));
+            }
+            MainEvent::Pause => {
+                self.resumed = false;
+                self.cancel();
+                self.source
+                    .handle_event(UiEvent::AppLifecycle(AppLifecycleEvent::Suspended));
+            }
+            MainEvent::LowMemory => {
+                self.text.clear_caches();
+                if let Some((renderer, _)) = &mut self.surface {
+                    renderer.trim_gpu_cache();
                 }
-                if self.legacy_ime && wants_keyboard != window.ime_capabilities().is_some() {
-                    let request = if wants_keyboard {
-                        ImeRequest::Enable(
-                            ImeEnableRequest::new(
-                                ImeCapabilities::new(),
-                                ImeRequestData::default(),
-                            )
-                            .expect("empty IME capabilities"),
-                        )
-                    } else {
-                        ImeRequest::Disable
-                    };
-                    let _ = window.request_ime_update(request);
-                }
-                if self.source.has_anim() {
-                    window.request_redraw();
-                }
+                self.source.handle_event(UiEvent::AppLifecycle(
+                    plico_renderer::AppLifecycleEvent::MemoryWarning,
+                ));
+            }
+
+            MainEvent::Destroy => {
+                self.detach();
+                self.exit = true;
             }
             _ => {}
         }
+        Ok(())
     }
 }
-
-pub fn run(
-    app: AndroidApp,
-    mut source: impl FrameSource + 'static,
-) -> Result<(), winit::error::EventLoopError> {
+pub fn run(app: AndroidApp, mut source: impl FrameSource + 'static) -> plico_wgpu::Result<()> {
     let _permissions = plico_permissionflow::android::install(app.clone());
-    let events = EventLoop::builder().with_android_app(app.clone()).build()?;
-    let proxy = events.create_proxy();
-    let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || proxy.wake_up());
+    let waker = app.create_waker();
+    // ALooper_pollOnce can return another event instead of POLL_WAKE.
+    // Track pending work independently so a simultaneous vsync cannot lose it.
+    let pending = Arc::new(AtomicBool::new(false));
+    let token = pending.clone();
+    let wake: plico_renderer::WakeCallback = Arc::new(move || {
+        if !token.swap(true, Ordering::Release) {
+            waker.wake();
+        }
+    });
     source.set_wake_callback(wake.clone());
-    events.run_app(Host {
+    let mut host = Host {
         activity: activity::Events::install(&app, wake.clone()),
         system_insets: [0; 4],
         reduced_motion: false,
-        editor: ime::Editor::new(wake),
+        editor: ime::Editor::new(wake.clone()),
         legacy_ime: false,
-        modifiers: Modifiers::empty(),
-        app,
+        dirty: false,
+        focused: false,
+        resumed: false,
+        exit: false,
+        keyboard: false,
+        accent: None,
+        app: app.clone(),
         source,
-        viewport: None,
         metrics: None,
         touches: Default::default(),
         text: TextContext::new(),
+        scene: Scene::new(),
         surface: None,
-    })
+    };
+    let mut scheduled = false;
+    while !host.exit {
+        let active = host.resumed && host.surface.is_some();
+        let delay = host
+            .source
+            .animation_deadline()
+            .map(|t| t.saturating_duration_since(std::time::Instant::now()));
+        if active && delay.is_some_and(|d| d.is_zero()) {
+            host.dirty = true;
+        }
+        if active && host.dirty && !scheduled {
+            surface::schedule();
+            scheduled = true;
+        }
+        if surface::take_tick() {
+            scheduled = false;
+            if active && host.dirty {
+                host.dirty = false;
+                host.draw()?;
+                host.effects();
+            }
+            continue;
+        }
+        let mut result = Ok(());
+        app.poll_events(if active && !scheduled { delay } else { None }, |event| {
+            if result.is_ok() {
+                result = host.event(event, &wake);
+            }
+        });
+        result?;
+        if pending.swap(false, Ordering::Acquire) {
+            host.wake();
+            host.dirty = true;
+        }
+        host.effects();
+    }
+    Ok(())
 }

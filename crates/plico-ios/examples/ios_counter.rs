@@ -72,7 +72,7 @@ impl TreeView for Counter {
 #[cfg(target_os = "ios")]
 fn main() {
     let font = include_bytes!("../../../backend/examples/web-preview/public/DejaVuSans.ttf");
-    plico_ios::run(Counter::default(), font).expect("iOS event loop");
+    plico_ios::run(Counter::default(), font)
 }
 
 #[cfg(not(target_os = "ios"))]

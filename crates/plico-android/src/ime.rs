@@ -39,10 +39,10 @@ pub extern "system" fn Java_dev_plico_PlicoActivity_edit(
             },
             _ => return Ok(()),
         };
-        if let Some((tx, wake)) = CLIENTS.lock().unwrap().get(&token) {
-            if tx.send(event).is_ok() {
-                wake();
-            }
+        if let Some((tx, wake)) = CLIENTS.lock().unwrap().get(&token)
+            && tx.send(event).is_ok()
+        {
+            wake();
         }
         Ok(())
     })

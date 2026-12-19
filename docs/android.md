@@ -3,6 +3,9 @@
 The Android counter uses the same Plico widgets, runtime and wgpu rendering as
 desktop applications. Its NativeActivity entry point passes a frame source to
 `plico_android::run`. The host keeps the source alive across surface recreation.
+It polls NativeActivity through `android-activity` and requests a single
+Choreographer callback when drawing is needed. Losing the native window
+cancels active touches and releases the GPU surface before returning to Android.
 
 The host provides the full window viewport. NativeActivity's content rectangle and
 Android 11+ WindowInsets supply safe-area edges, including the IME over an edge-to-edge window. The layout root keeps ordinary content clear of system
@@ -76,5 +79,4 @@ gallery's animated fluid-dots shader.
 
 Run `bun run test:android` from the repository root with both Rust targets, a JDK and the Android 35 platform installed. Set `ANDROID_HOME` to the SDK directory. The suite tests
 the shared platform contracts, type-checks the app for both ABIs and checks
-the resolved dependency graphs. It also compiles the Java Activity and runs the SDK-specific permission mapping on the JVM. Set `ANDROID_SERIAL` to an unlocked x86_64 test emulator to exercise runtime permission dialogs and Activity teardown. The Android host can use winit while the
-`plico-wgpu/surface` renderer can build independently of it.
+the resolved dependency graphs. It also compiles the Java Activity and runs the SDK-specific permission mapping on the JVM. Set `ANDROID_SERIAL` to an unlocked x86_64 test emulator to exercise runtime permission dialogs and Activity teardown. Both the Android app and the standalone `plico-wgpu/surface` renderer build without Winit.
