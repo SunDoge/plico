@@ -38,8 +38,6 @@ pub struct Shell {
     min_content_size: Option<(u32, u32)>,
     max_content_size: Option<(u32, u32)>,
     deferred_show: bool,
-    #[cfg(target_os = "linux")]
-    preferences: crate::linux_preferences::NativePreferences,
     presentation_error: Option<String>,
     /// Reused backend-neutral application scene for the current frame.
     pub scene: Scene,
@@ -254,12 +252,6 @@ impl Shell {
         let deferred_show = renderer.defers_initial_show();
         if !deferred_show {
             window.set_visible(true);
-            // X11 window managers can ignore _NET_WM_STATE requests issued
-            // before a hidden window is mapped. Repeat explicit levels only.
-            #[cfg(target_os = "linux")]
-            if options.window_level != WindowLevel::Normal {
-                window.set_window_level(level);
-            }
         }
 
         Ok(Shell {
@@ -273,8 +265,6 @@ impl Shell {
             min_content_size: options.min_inner_size,
             max_content_size: options.max_inner_size,
             deferred_show,
-            #[cfg(target_os = "linux")]
-            preferences: Default::default(),
             presentation_error: None,
             renderer,
             surface_size: [surface_width, surface_height],
@@ -303,8 +293,6 @@ impl Shell {
     }
     pub(crate) fn observe_native_events(&mut self, _wake: plico_renderer::WakeCallback) {
         self.renderer.set_surface_wake(_wake.clone());
-        #[cfg(target_os = "linux")]
-        self.preferences.observe(_wake);
     }
     pub(crate) fn animation_frame_ready(&self, _continuous: bool) -> bool {
         true

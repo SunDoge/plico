@@ -216,12 +216,6 @@ impl App {
             modifiers: self.modifiers,
             properties,
         }));
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        if state == ElementState::Pressed
-            && properties.pointer_type == plico_renderer::PointerType::Mouse
-        {
-            self.reset_ime_after_pointer_selection();
-        }
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]

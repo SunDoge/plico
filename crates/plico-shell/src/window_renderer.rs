@@ -19,9 +19,6 @@ impl WindowRenderer {
     ) -> crate::Result<Self> {
         #[cfg(feature = "wgpu")]
         {
-            #[cfg(target_os = "linux")]
-            let opened = plico_wgpu::WgpuWindow::new_with_wayland_clock(window, transparent);
-            #[cfg(not(target_os = "linux"))]
             let opened = plico_wgpu::WgpuWindow::new(window, transparent);
             let mut surface = opened.map_err(renderer_error)?;
             surface.resize(width, height);
@@ -31,37 +28,6 @@ impl WindowRenderer {
         }
         #[cfg(not(feature = "wgpu"))]
         Err(wgpu_required())
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) fn wayland_presentation(&mut self) -> Option<(Instant, std::time::Duration)> {
-        #[cfg(feature = "wgpu")]
-        return self.surface.wayland_presentation();
-        #[cfg(not(feature = "wgpu"))]
-        None
-    }
-
-    #[cfg(all(target_os = "linux", feature = "wgpu"))]
-    pub(crate) fn wayland_frame_ready(&mut self) -> bool {
-        self.surface.wayland_frame_ready()
-    }
-
-    #[cfg(all(target_os = "linux", feature = "wgpu"))]
-    pub(crate) fn prepare_wayland_frame(&self) {
-        self.surface.prepare_wayland_frame();
-    }
-
-    #[cfg(all(target_os = "linux", feature = "wgpu"))]
-    pub(crate) fn set_wayland_frame_lead(&mut self, enabled: bool) {
-        self.surface.set_wayland_frame_lead(enabled);
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) fn uses_wayland_clock(&self) -> bool {
-        #[cfg(feature = "wgpu")]
-        return self.surface.uses_wayland_clock();
-        #[cfg(not(feature = "wgpu"))]
-        false
     }
 
     pub(crate) fn supports_transparency(&self) -> bool {

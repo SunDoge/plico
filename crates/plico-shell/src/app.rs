@@ -242,8 +242,6 @@ pub struct App {
 impl ApplicationHandler for App {
     fn resumed(&mut self, _event_loop: &dyn ActiveEventLoop) {
         self.skipped_present_deadline = None;
-        #[cfg(target_os = "linux")]
-        self.wayland_lead.cancel();
         if let Some(shell) = self.state.as_mut() {
             shell.invalidate_presentation();
             if self.embedded_views.is_some() {
@@ -328,8 +326,6 @@ impl ApplicationHandler for App {
 /// Each window owns its own frame source, input state, surface and renderer.
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 struct MultiWindowApp {
-    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
-    popup: Option<popup_window::Popup>,
     pending: Vec<App>,
     windows: HashMap<WindowId, App>,
     /// Windows intentionally closed to the tray on platforms such as Wayland,

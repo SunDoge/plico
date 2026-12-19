@@ -300,8 +300,6 @@ impl App {
     fn service_frame_deadline(&mut self, now: Instant) -> WindowWake {
         let mut wake = self.next_frame_wake(now);
         if wake.frame != FrameWake::Redraw {
-            #[cfg(target_os = "linux")]
-            self.wayland_lead.cancel();
             return wake;
         }
         // Keep the normal compositor callback armed. Winit coalesces
@@ -310,32 +308,6 @@ impl App {
             shell.window().request_redraw();
         }
         wake.frame = FrameWake::Idle;
-        #[cfg(target_os = "linux")]
-        {
-            let continuous = self.source.has_anim();
-            #[cfg(feature = "wgpu")]
-            if continuous
-                && self.wayland_lead.pipelined
-                && let Some(shell) = &self.state
-            {
-                shell.renderer.prepare_wayland_frame();
-            }
-            wake.frame = self.wayland_lead.poll(now, continuous);
-            if wake.frame == FrameWake::Redraw {
-                #[cfg(feature = "wgpu")]
-                if let Some(shell) = &mut self.state
-                    && !shell.renderer.wayland_frame_ready()
-                {
-                    // The regular redraw is still armed; readiness wakes the host.
-                    wake.frame = FrameWake::Idle;
-                    return wake;
-                }
-                self.redraw();
-                // A speculative presentation must never schedule another.
-                self.wayland_lead.cancel();
-                return self.next_frame_wake(Instant::now());
-            }
-        }
         wake
     }
 

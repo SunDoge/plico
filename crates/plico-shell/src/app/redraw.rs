@@ -2,11 +2,6 @@ use super::*;
 
 impl App {
     pub(super) fn redraw(&mut self) {
-        #[cfg(target_os = "linux")]
-        let frame_start = {
-            self.wayland_lead.callback();
-            Instant::now()
-        };
         #[cfg(feature = "profiling")]
         let recording = crate::frame_recorder::begin();
         let mut frame_measurement = crate::telemetry::span("frame", "redraw.cpu");
@@ -160,10 +155,6 @@ impl App {
                 return;
             }
         }
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
-        shell
-            .renderer
-            .set_wayland_frame_lead(self.wayland_lead.pipelined);
         #[cfg(all(feature = "profiling", feature = "wgpu"))]
         if let Some(frame) = &recording {
             shell.renderer.begin_frame_probe(frame.id);
@@ -212,8 +203,6 @@ impl App {
         {
             hud.begin_frame(Instant::now());
         }
-        #[cfg(target_os = "linux")]
-        let sample = shell.renderer.wayland_presentation();
         let refresh_rate = std::cell::LazyCell::new(|| {
             shell
                 .window()
@@ -231,20 +220,6 @@ impl App {
             .flatten();
         self.skipped_present_deadline =
             present_skipped.then(|| Instant::now() + refresh_interval());
-        #[cfg(target_os = "linux")]
-        if shell.renderer.uses_wayland_clock() {
-            if presented && !present_skipped && !resized {
-                self.wayland_lead
-                    .arm(frame_start, Instant::now(), *refresh_rate, sample);
-            }
-            // Preserve the stable input extrapolation horizon when a callback
-            // and a pipelined frame alternate within the refresh cycle.
-            self.source.set_presentation_lead(
-                refresh_rate.map_or(std::time::Duration::ZERO, |hz| {
-                    std::time::Duration::from_secs_f64(0.5 / hz.max(60.))
-                }),
-            );
-        }
         #[cfg(feature = "profiling")]
         frame_span.record("node_count", node_count as u64);
         #[cfg(feature = "profiling")]
