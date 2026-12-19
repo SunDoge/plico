@@ -1,0 +1,579 @@
+//! Win32 lifetime and geometry. See MyGO internal/windows/{app,window}.go
+//! at 492277acc for DPI change handling and native message flow.
+use super::surface::Surface;
+use super::*;
+use plico_renderer::platform::{WindowInputMode, WindowLevel};
+use std::{
+    cell::{Cell, RefCell},
+    num::NonZeroIsize,
+};
+use windows_sys::{
+    Win32::{System::LibraryLoader::GetModuleHandleW, UI::Input::KeyboardAndMouse::*},
+    w,
+};
+
+const CLASS: *const u16 = w!("Plico.Win32.Window");
+pub(super) const DESTROY: u32 = WM_APP + 1;
+thread_local! {
+    static INBOXES: RefCell<HashMap<HWND, Rc<Inbox>>> = RefCell::default();
+}
+
+#[derive(Default)]
+pub(super) struct Inbox {
+    pub events: RefCell<WindowEvents>,
+    pub close: Cell<bool>,
+    pub changed: Cell<bool>,
+    pub input: input::Input,
+    min: Cell<Option<(u32, u32)>>,
+    max: Cell<Option<(u32, u32)>>,
+    passthrough: Cell<bool>,
+    edges: Cell<plico_renderer::platform::WindowResizeEdges>,
+}
+impl Inbox {
+    pub fn pending(&self) -> bool {
+        self.close.get() || self.changed.get() || !self.events.borrow().is_empty()
+    }
+    pub fn push(&self, event: UiEvent) {
+        self.events.borrow_mut().push(event);
+    }
+}
+
+pub(super) fn register() -> Result<(), Whatever> {
+    // SAFETY: the class name and procedure are static. An existing host may
+    // already have selected a process DPI policy, in which case it wins.
+    unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(procedure),
+            hInstance: GetModuleHandleW(null()),
+            lpszClassName: CLASS,
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            ..Default::default()
+        };
+        if RegisterClassW(&class) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
+            snafu::whatever!(
+                "Register Win32 window class: {}",
+                std::io::Error::last_os_error()
+            );
+        }
+    }
+    Ok(())
+}
+
+unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let inbox = INBOXES.with(|all| all.borrow().get(&hwnd).cloned());
+    // SAFETY: Windows invokes this on the creating thread. Copy the inbox
+    // reference before calling back into Win32, which may re-enter this proc.
+    unsafe {
+        if let Some(i) = inbox {
+            match msg {
+                WM_CLOSE => {
+                    i.close.set(true);
+                    return 0;
+                }
+                WM_ERASEBKGND => return 1,
+                WM_PAINT => {
+                    ValidateRect(hwnd, null());
+                    i.changed.set(true);
+                    return 0;
+                }
+                WM_SIZE | WM_MOVE | WM_DISPLAYCHANGE | WM_SHOWWINDOW => i.changed.set(true),
+                WM_SETFOCUS | WM_KILLFOCUS => {
+                    i.changed.set(true);
+                    i.push(UiEvent::Focus(msg == WM_SETFOCUS));
+                }
+                WM_DPICHANGED if lp != 0 => {
+                    let r = *(lp as *const RECT);
+                    SetWindowPos(
+                        hwnd,
+                        null_mut(),
+                        r.left,
+                        r.top,
+                        r.right - r.left,
+                        r.bottom - r.top,
+                        SWP_NOACTIVATE | SWP_NOZORDER,
+                    );
+                    i.changed.set(true);
+                    return 0;
+                }
+                WM_GETMINMAXINFO if lp != 0 => {
+                    let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+                    let dpi = GetDpiForWindow(hwnd);
+                    let limits = &mut *(lp as *mut MINMAXINFO);
+                    if let Some(size) = i.min.get() {
+                        limits.ptMinTrackSize = outer(size, style, dpi);
+                    }
+                    if let Some(size) = i.max.get() {
+                        limits.ptMaxTrackSize = outer(size, style, dpi);
+                    }
+                    return 0;
+                }
+                WM_NCHITTEST if i.passthrough.get() => return HTTRANSPARENT as LRESULT,
+                WM_NCHITTEST if !i.edges.get().is_empty() && IsZoomed(hwnd) == 0 => {
+                    let mut p = input::point(lp);
+                    ScreenToClient(hwnd, &mut p);
+                    let mut rect = RECT::default();
+                    GetClientRect(hwnd, &mut rect);
+                    return hit(
+                        i.edges.get(),
+                        p,
+                        rect,
+                        (GetDpiForWindow(hwnd) / 16).max(1) as i32,
+                    );
+                }
+                _ => {}
+            }
+            if let Some(r) = input::message(hwnd, &i, msg, wp, lp) {
+                return r;
+            }
+        } else if msg == DESTROY {
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        DefWindowProcW(hwnd, msg, wp, lp)
+    }
+}
+fn hit(e: plico_renderer::platform::WindowResizeEdges, p: POINT, r: RECT, b: i32) -> LRESULT {
+    use plico_renderer::platform::WindowResizeEdges as Edge;
+    let left = p.x < b && e.contains(Edge::LEFT);
+    let right = p.x >= r.right - b && e.contains(Edge::RIGHT);
+    let top = p.y < b && e.contains(Edge::TOP);
+    let bottom = p.y >= r.bottom - b && e.contains(Edge::BOTTOM);
+    (match (left, right, top, bottom) {
+        (true, _, true, _) => HTTOPLEFT,
+        (_, true, true, _) => HTTOPRIGHT,
+        (true, _, _, true) => HTBOTTOMLEFT,
+        (_, true, _, true) => HTBOTTOMRIGHT,
+        (true, _, _, _) => HTLEFT,
+        (_, true, _, _) => HTRIGHT,
+        (_, _, true, _) => HTTOP,
+        (_, _, _, true) => HTBOTTOM,
+        _ => HTCLIENT,
+    }) as LRESULT
+}
+
+fn outer((width, height): (u32, u32), style: u32, dpi: u32) -> POINT {
+    let px = |n: u32| {
+        (n as f64 * dpi as f64 / 96.)
+            .round()
+            .clamp(1., i32::MAX as f64 / 2.) as i32
+    };
+    let mut r = RECT {
+        right: px(width),
+        bottom: px(height),
+        ..Default::default()
+    };
+    // SAFETY: stack-owned output rectangle, no menu.
+    unsafe {
+        AdjustWindowRectExForDpi(&mut r, style, 0, 0, dpi);
+    }
+    POINT {
+        x: r.right - r.left,
+        y: r.bottom - r.top,
+    }
+}
+fn style(o: &WindowOptions, popup: bool) -> u32 {
+    if popup || !o.decorations {
+        WS_POPUP
+    } else if o.resizable {
+        WS_OVERLAPPEDWINDOW
+    } else {
+        WS_OVERLAPPEDWINDOW & !(WS_THICKFRAME | WS_MAXIMIZEBOX)
+    }
+}
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
+pub(super) struct Window {
+    backdrop: Option<crate::Backdrop>,
+    pub frame: WindowFrame,
+    pub surface: Arc<Surface>,
+    pub inbox: Rc<Inbox>,
+    pub owner: HWND,
+    pub options: WindowOptions,
+    pub metrics: WindowMetrics,
+    pub previous: Option<WindowMetrics>,
+    pub windowed: (u32, u32),
+    pub events: WindowEvents,
+    pub dirty: bool,
+    pub next: Option<Instant>,
+    pub consume: bool,
+    popup: bool,
+    modal: bool,
+    restore: Option<WINDOWPLACEMENT>,
+}
+
+impl Window {
+    pub fn hwnd(&self) -> HWND {
+        self.surface.hwnd()
+    }
+    pub fn create(
+        k: Key,
+        options: WindowOptions,
+        owner: HWND,
+        anchor: Option<([i32; 2], bool)>,
+    ) -> Result<Self, Whatever> {
+        let popup = anchor.is_some();
+        let modal = !owner.is_null() && !popup;
+        if modal && unsafe { IsWindowEnabled(owner) } == 0 {
+            snafu::whatever!("Open nested modals on the active dialog, not its disabled owner");
+        }
+        let mut ex = if popup {
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+        } else {
+            0
+        };
+        if options.background.requires_alpha() {
+            ex |= WS_EX_NOREDIRECTIONBITMAP;
+        }
+        let s = style(&options, popup);
+        let size = options.initial_inner_size;
+        // SAFETY: class is registered, title lives through CreateWindowExW,
+        // and owner is a live window on this same thread or null.
+        unsafe {
+            let dpi = if owner.is_null() {
+                GetDpiForSystem()
+            } else {
+                GetDpiForWindow(owner)
+            };
+            let extent = outer(size, s, dpi);
+            let scale = |v: i32| (v as f64 * dpi as f64 / 96.).round() as i32;
+            let (x, y) = if let Some(([x, y], rtl)) = anchor {
+                let mut p = POINT {
+                    x: scale(x),
+                    y: scale(y),
+                };
+                ClientToScreen(owner, &mut p);
+                (p.x - if rtl { extent.x } else { 0 }, p.y)
+            } else if let Some((x, y)) = options.initial_position {
+                (scale(x), scale(y))
+            } else if options.centered || modal {
+                (
+                    (GetSystemMetrics(SM_CXSCREEN) - extent.x) / 2,
+                    (GetSystemMetrics(SM_CYSCREEN) - extent.y) / 2,
+                )
+            } else if s & WS_POPUP != 0 {
+                (0, 0)
+            } else {
+                (CW_USEDEFAULT, CW_USEDEFAULT)
+            };
+            let hwnd = CreateWindowExW(
+                ex,
+                CLASS,
+                wide(&options.title).as_ptr(),
+                s,
+                x,
+                y,
+                extent.x,
+                extent.y,
+                owner,
+                null_mut(),
+                GetModuleHandleW(null()),
+                null(),
+            );
+            let Some(id) = NonZeroIsize::new(hwnd as isize) else {
+                snafu::whatever!("Create Win32 window: {}", std::io::Error::last_os_error());
+            };
+            let show_mode = if popup || !options.activate_on_show {
+                SW_SHOWNOACTIVATE
+            } else if options.maximized && !options.fullscreen {
+                SW_SHOWMAXIMIZED
+            } else {
+                SW_SHOW
+            };
+            let surface = Arc::new(Surface {
+                id,
+                show_mode,
+                thread: GetCurrentThreadId(),
+            });
+            let inbox = Rc::new(Inbox::default());
+            inbox.min.set(options.min_inner_size);
+            inbox.max.set(options.max_inner_size);
+            inbox
+                .passthrough
+                .set(options.input_mode == WindowInputMode::Passthrough);
+            INBOXES.with(|all| all.borrow_mut().insert(hwnd, inbox.clone()));
+            if modal {
+                EnableWindow(owner, 0);
+            }
+            let backdrop = surface.window_handle().ok().and_then(|handle| {
+                crate::Backdrop::install(
+                    handle,
+                    options.background,
+                    options.decorations,
+                    surface.size()[1],
+                )
+            });
+            let mut w = Self {
+                backdrop,
+                frame: WindowFrame::default(),
+                surface,
+                inbox,
+                owner,
+                options,
+                metrics: WindowMetrics {
+                    window_key: k,
+                    ..Default::default()
+                },
+                previous: None,
+                windowed: size,
+                events: WindowEvents::default(),
+                dirty: true,
+                next: None,
+                consume: false,
+                popup,
+                modal,
+                restore: None,
+            };
+            w.resize(size.0, size.1);
+            w.reframe();
+            w.command(WindowCommand::SetWindowLevel(w.options.window_level));
+            if w.options.fullscreen {
+                w.fullscreen(true);
+            }
+            w.inbox.changed.set(true);
+            w.collect();
+            Ok(w)
+        }
+    }
+
+    pub fn collect(&mut self) {
+        if self.inbox.changed.replace(false) {
+            let [width, height] = self.surface.size();
+            let scale = self.surface.scale();
+            let m = &mut self.metrics;
+            m.physical_width = width;
+            m.physical_height = height;
+            m.logical_width = (width as f64 / scale).round().max(1.) as u32;
+            m.logical_height = (height as f64 / scale).round().max(1.) as u32;
+            m.scale_factor = scale;
+            let h = self.surface.hwnd();
+            let mut r = RECT::default();
+            // SAFETY: geometry queries on the live HWND.
+            unsafe {
+                m.maximized = IsZoomed(h) != 0;
+                m.focused = GetFocus() == h;
+                m.occluded = IsIconic(h) != 0;
+                if GetWindowRect(h, &mut r) != 0 {
+                    m.outer_x = Some(r.left);
+                    m.outer_y = Some(r.top);
+                }
+            }
+            m.fullscreen = self.restore.is_some();
+            if let Some(b) = &mut self.backdrop
+                && let Ok(handle) = self.surface.window_handle()
+            {
+                b.sync(handle, self.options.decorations && !m.fullscreen, height);
+            }
+            if !m.occluded && !m.maximized && !m.fullscreen {
+                self.windowed = (m.logical_width, m.logical_height);
+            }
+            if self.previous.is_none_or(|prev| prev.occluded != m.occluded) {
+                self.frame.set_occluded(m.occluded);
+            }
+            self.dirty = true;
+        }
+        self.events.0.append(&mut self.inbox.events.borrow_mut().0);
+    }
+    pub fn monitor(&self) -> Option<MONITORINFOEXW> {
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        // SAFETY: monitor selected by Windows; valid output buffer.
+        unsafe {
+            (GetMonitorInfoW(
+                MonitorFromWindow(self.hwnd(), MONITOR_DEFAULTTONEAREST),
+                &mut info.monitorInfo,
+            ) != 0)
+                .then_some(info)
+        }
+    }
+    pub fn resize(&self, width: u32, height: u32) -> bool {
+        let h = self.hwnd();
+        // SAFETY: the owning event thread controls size and position.
+        unsafe {
+            let extent = outer(
+                (width, height),
+                GetWindowLongW(h, GWL_STYLE) as u32,
+                GetDpiForWindow(h),
+            );
+            SetWindowPos(
+                h,
+                null_mut(),
+                0,
+                0,
+                extent.x,
+                extent.y,
+                SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE,
+            ) != 0
+        }
+    }
+    pub fn position(&self, [x, y]: [i32; 2]) -> bool {
+        // SAFETY: HWND is live; size and Z order remain unchanged.
+        unsafe {
+            SetWindowPos(
+                self.hwnd(),
+                null_mut(),
+                x,
+                y,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE,
+            ) != 0
+        }
+    }
+    fn reframe(&self) {
+        let h = self.hwnd();
+        let fullscreen = self.restore.is_some();
+        let edges = if !self.options.decorations && !fullscreen && !self.popup {
+            self.options.effective_resize_edges()
+        } else {
+            plico_renderer::platform::WindowResizeEdges::empty()
+        };
+        self.inbox.edges.set(edges);
+        // SAFETY: patch only window frame style bits, preserving visibility.
+        unsafe {
+            use windows_sys::Win32::Graphics::Dwm::*;
+            let preference = if fullscreen {
+                DWMWCP_DONOTROUND
+            } else if self.options.decorations {
+                DWMWCP_DEFAULT
+            } else if self.options.corner_radius > 0 {
+                DWMWCP_ROUND
+            } else {
+                DWMWCP_DONOTROUND
+            };
+            // Windows 10 ignores the Windows 11 contour preference.
+            DwmSetWindowAttribute(
+                h,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&raw const preference).cast(),
+                size_of_val(&preference) as u32,
+            );
+            let old = GetWindowLongW(h, GWL_STYLE) as u32;
+            SetWindowLongW(
+                h,
+                GWL_STYLE,
+                ((old & !(WS_POPUP | WS_OVERLAPPEDWINDOW))
+                    | style(&self.options, fullscreen || self.popup)) as i32,
+            );
+            SetWindowPos(
+                h,
+                null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+    fn fullscreen(&mut self, on: bool) {
+        if self.restore.is_some() == on {
+            return;
+        }
+        let h = self.hwnd();
+        // SAFETY: save and restore placement on the same live window.
+        unsafe {
+            if on {
+                let Some(info) = self.monitor() else { return };
+                let mut saved = WINDOWPLACEMENT {
+                    length: size_of::<WINDOWPLACEMENT>() as u32,
+                    ..Default::default()
+                };
+                if GetWindowPlacement(h, &mut saved) == 0 {
+                    return;
+                }
+                // A placement captured before the first present has SW_HIDE.
+                // Restoring it must not hide a window that has since been shown.
+                if saved.showCmd == SW_HIDE as u32 {
+                    saved.showCmd = SW_SHOWNORMAL as u32;
+                }
+                self.restore = Some(saved);
+                self.reframe();
+                let r = info.monitorInfo.rcMonitor;
+                SetWindowPos(
+                    h,
+                    null_mut(),
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            } else if let Some(saved) = self.restore.take() {
+                self.reframe();
+                SetWindowPlacement(h, &saved);
+            }
+        }
+        self.inbox.changed.set(true);
+    }
+    pub fn command(&mut self, cmd: WindowCommand) {
+        use WindowCommand::*;
+        let h = self.hwnd();
+        // SAFETY: commands are applied on the window thread after input dispatch.
+        unsafe {
+            match cmd {
+                Close => self.inbox.close.set(true),
+                Minimize => {
+                    ShowWindow(h, SW_MINIMIZE);
+                }
+                Show => {
+                    ShowWindow(h, SW_RESTORE);
+                    SetForegroundWindow(h);
+                }
+                SetMaximized(v) => {
+                    ShowWindow(h, if v { SW_MAXIMIZE } else { SW_RESTORE });
+                }
+                ToggleMaximized => self.command(SetMaximized(IsZoomed(h) == 0)),
+                SetFullscreen(v) => self.fullscreen(v),
+                ToggleFullscreen => self.fullscreen(self.restore.is_none()),
+                SetTitle(title) => {
+                    SetWindowTextW(h, wide(&title).as_ptr());
+                }
+                RestoreTitle => self.command(SetTitle(self.options.title.clone())),
+                RequestAttention => {
+                    FlashWindow(h, 1);
+                }
+                SetDecorations(v) => {
+                    self.options.decorations = v;
+                    self.reframe();
+                }
+                SetWindowLevel(level) => {
+                    let after = match level {
+                        WindowLevel::AlwaysOnTop => HWND_TOPMOST,
+                        WindowLevel::AlwaysOnBottom => HWND_BOTTOM,
+                        WindowLevel::Normal => HWND_NOTOPMOST,
+                    };
+                    SetWindowPos(
+                        h,
+                        after,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
+                    );
+                }
+                StartDragging => {
+                    if GetKeyState(VK_LBUTTON as i32) < 0 {
+                        ReleaseCapture();
+                        SendMessageW(h, WM_SYSCOMMAND, (SC_MOVE | HTCAPTION) as usize, 0);
+                    }
+                }
+            }
+        }
+    }
+}
+impl Drop for Window {
+    fn drop(&mut self) {
+        INBOXES.with(|all| all.borrow_mut().remove(&self.hwnd()));
+        if self.modal {
+            // SAFETY: owned children are removed before their parent.
+            unsafe {
+                EnableWindow(self.owner, 1);
+                SetActiveWindow(self.owner);
+            }
+        }
+    }
+}

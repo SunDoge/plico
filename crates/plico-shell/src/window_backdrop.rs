@@ -3,6 +3,8 @@
 use std::sync::Arc;
 
 use plico_renderer::source::WindowOptions;
+#[cfg(target_os = "windows")]
+use raw_window_handle::HasWindowHandle;
 use winit::window::Window;
 
 #[cfg(target_os = "macos")]
@@ -34,20 +36,19 @@ impl WindowBackdrop {
                 _ => None,
             },
             #[cfg(target_os = "windows")]
-            material: windows::Backdrop::install(
-                window.as_ref(),
-                options.background,
-                options.decorations,
-                height,
-            ),
+            material: window.window_handle().ok().and_then(|handle| {
+                windows::Backdrop::install(handle, options.background, options.decorations, height)
+            }),
         }
     }
 
     // DWM margins are physical pixels.
     pub(crate) fn sync(&mut self, window: &dyn Window, decorations: bool, height: u32) {
         #[cfg(target_os = "windows")]
-        if let Some(material) = &mut self.material {
-            material.sync(window, decorations, height);
+        if let Some(material) = &mut self.material
+            && let Ok(handle) = window.window_handle()
+        {
+            material.sync(handle, decorations, height);
         }
         #[cfg(not(target_os = "windows"))]
         let _ = (window, decorations, height);

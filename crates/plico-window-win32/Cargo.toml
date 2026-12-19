@@ -1,0 +1,33 @@
+[package]
+name = "plico-window-win32"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Native Win32 window driver for Plico"
+
+[features]
+default = ["driver"]
+driver = ["dep:plico-window", "dep:plico-wgpu", "dep:dpi", "dep:snafu"]
+
+[[example]]
+name = "win32-counter"
+required-features = ["driver"]
+
+[target.'cfg(target_os = "windows")'.dependencies]
+plico-window = { path = "../plico-window", optional = true }
+plico-renderer.workspace = true
+plico-wgpu = { path = "../plico-wgpu", features = ["surface"], optional = true }
+raw-window-handle = "0.6"
+dpi = { version = "0.1", optional = true }
+snafu = { workspace = true, optional = true }
+tracing.workspace = true
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_Controls",
+    "Win32_Security", "Win32_System_LibraryLoader", "Win32_System_Threading",
+    "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Ime",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+plico-tree.workspace = true

@@ -1,0 +1,160 @@
+use super::*;
+use plico_renderer::{PointerPhase, platform::initial_window_resource_key as key};
+use plico_tree::prelude::{TreeSource, TreeView, Ui, button, column, component, text_input};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+
+#[derive(Default)]
+struct View {
+    clicks: u32,
+    name: String,
+}
+impl TreeView for View {
+    #[component]
+    #[rustfmt::skip]
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().size_full().padding(12.).gap(8.).show(ui, |ui| {
+            text_input("Name", &mut self.name).show(ui);
+            if button("Click").primary().show(ui).clicked() {
+                self.clicks += 1;
+            }
+        });
+    }
+}
+
+#[test]
+fn signed_pointer_coordinates() {
+    let p = input::point(0xfff6_fffeu32 as isize);
+    assert_eq!((p.x, p.y), (-2, -10));
+}
+
+#[test]
+#[ignore = "requires a Windows desktop"]
+fn lifecycle_input_and_wake() {
+    let mut d = Win32Loop::connect().unwrap();
+    let k = key(0);
+    let options = WindowOptions::new()
+        .title("Plico test")
+        .initial_inner_size(420, 240);
+    d.open(k, options.clone()).unwrap();
+    assert!(d.open(k, options.clone()).is_err());
+    let h = d.windows[&k].hwnd();
+    assert!(d.monitor_size(k).is_some());
+    assert!(matches!(d.raw_handle(k), Some(RawWindowHandle::Win32(_))));
+    d.open_modal(key(1), k, options.clone()).unwrap();
+    assert_eq!(unsafe { IsWindowEnabled(h) }, 0);
+    assert!(d.open_modal(key(2), k, options.clone()).is_err());
+    d.remove(key(1));
+    assert_ne!(unsafe { IsWindowEnabled(h) }, 0);
+    d.popup(key(2), k, options, [0, 0], false).unwrap();
+    let child = d.windows[&key(2)].hwnd();
+    assert!(d.resize(k, 560, 330));
+    d.events(k).unwrap().0.clear();
+    assert_eq!(d.windowed_size(k), Some((560, 330)));
+    d.command(k, WindowCommand::SetFullscreen(true));
+    d.events(k).unwrap();
+    assert!(d.window_mode(k).unwrap().fullscreen);
+    d.command(k, WindowCommand::SetFullscreen(false));
+    d.events(k).unwrap();
+    assert!(!d.window_mode(k).unwrap().fullscreen);
+    // SAFETY: synchronous messages to our own UI thread.
+    unsafe {
+        SendMessageW(h, WM_LBUTTONDOWN, 1, 0x00090008);
+        SendMessageW(h, WM_LBUTTONUP, 0, 0x00090008);
+        for unit in "你🦀".encode_utf16() {
+            SendMessageW(h, WM_CHAR, unit.into(), 0);
+        }
+    }
+    let events = &d.events(k).unwrap().0;
+    let text: String = events
+        .iter()
+        .filter_map(|e| match &e.event {
+            UiEvent::TextInput(s) => Some(s.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(text, "你🦀");
+    let buttons: Vec<_> = events
+        .iter()
+        .filter_map(|e| match &e.event {
+            UiEvent::Pointer(p) if p.button.is_some() => Some((p.phase, p.buttons)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(buttons, [(PointerPhase::Down, 1), (PointerPhase::Up, 0)]);
+    d.remove(k);
+    assert!(d.windows.is_empty());
+    assert_eq!(unsafe { IsWindow(h) }, 0);
+    assert_eq!(unsafe { IsWindow(child) }, 0);
+    d.dispatch(Some(Duration::ZERO)).unwrap();
+    let wake = d.wake();
+    let done = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(20));
+        wake();
+    });
+    let start = Instant::now();
+    d.dispatch(Some(Duration::from_secs(3))).unwrap();
+    assert!(start.elapsed() < Duration::from_secs(2));
+    done.join().unwrap();
+}
+
+#[test]
+#[ignore = "requires Windows desktop and a GPU or software Vulkan"]
+fn tree_presents_interacts_and_resizes() {
+    let mut d = Win32Loop::connect().unwrap();
+    let k = key(0);
+    d.open(k, WindowOptions::new().initial_inner_size(420, 240))
+        .unwrap();
+    let h = d.windows[&k].hwnd();
+    let mut view = TreeSource::new(View::default());
+    let draw = |d: &mut Win32Loop, v: &mut TreeSource<View>| {
+        d.dispatch(Some(Duration::from_millis(10))).unwrap();
+        let mut source = v as &mut dyn FrameSource;
+        assert!(!d.tick(k, &mut source).unwrap());
+    };
+    draw(&mut d, &mut view);
+    assert_ne!(unsafe { IsWindowVisible(h) }, 0);
+    let scale = d.windows[&k].metrics.scale_factor;
+    let click = |y: f64| {
+        let p = ((y * scale) as isize) << 16 | (40. * scale) as isize;
+        unsafe {
+            SendMessageW(h, WM_MOUSEMOVE, 0, p);
+            SendMessageW(h, WM_LBUTTONDOWN, 1, p);
+            SendMessageW(h, WM_LBUTTONUP, 0, p);
+        }
+    };
+    click(28.);
+    draw(&mut d, &mut view);
+    for u in "Plico".encode_utf16() {
+        unsafe {
+            SendMessageW(h, WM_CHAR, u.into(), 0);
+        }
+    }
+    draw(&mut d, &mut view);
+    assert_eq!(view.view().name, "Plico");
+    click(72.);
+    draw(&mut d, &mut view);
+    assert_eq!(view.view().clicks, 1);
+    d.command(k, WindowCommand::SetFullscreen(true));
+    draw(&mut d, &mut view);
+    assert!(d.window_mode(k).unwrap().fullscreen);
+    d.command(k, WindowCommand::SetFullscreen(false));
+    draw(&mut d, &mut view);
+    assert_ne!(unsafe { IsWindowVisible(h) }, 0);
+    assert_eq!(d.windowed_size(k), Some((420, 240)));
+    for (width, height) in [(560, 330), (320, 180), (420, 240)] {
+        assert!(d.resize(k, width, height));
+        draw(&mut d, &mut view);
+        assert_eq!(d.windowed_size(k), Some((width, height)));
+        let (size, pixels) = d.capture(k).unwrap();
+        assert_eq!(size, d.windows[&k].surface.size());
+        assert_eq!(pixels.len(), size[0] as usize * size[1] as usize * 4);
+        let (rgba, _) = pixels.as_chunks::<4>();
+        assert!(rgba.iter().any(|p| p != &rgba[0]));
+    }
+    unsafe {
+        SendMessageW(h, WM_CLOSE, 0, 0);
+    }
+    assert!(d.tick(k, &mut (&mut view as &mut dyn FrameSource)).unwrap());
+    d.remove(k);
+    assert_eq!(unsafe { IsWindow(h) }, 0);
+}

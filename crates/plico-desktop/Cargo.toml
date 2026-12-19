@@ -32,7 +32,11 @@ plico-shell = { workspace = true, default-features = false }
 tempfile = { workspace = true, optional = true }
 image = { workspace = true, optional = true, features = ["png"] }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+plico-window-win32 = { path = "../plico-window-win32", optional = true }
+
 [features]
+native-win32 = ["dep:plico-window-win32"]
 x11-clipboard = ["plico-shell/x11-clipboard"]
 linux-webview = ["wgpu", "plico-shell/linux-webview"]
 desktop-integration = ["plico-shell/desktop-integration"]

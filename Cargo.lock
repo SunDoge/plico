@@ -8240,6 +8240,7 @@ dependencies = [
  "plico-shell",
  "plico-tree",
  "plico-wgpu",
+ "plico-window-win32",
  "pollster 1.0.1",
  "serde",
  "serde_json",
@@ -8608,6 +8609,7 @@ dependencies = [
  "plico-wgpu",
  "plico-window",
  "plico-window-wayland",
+ "plico-window-win32",
  "plico-window-x11",
  "pollster 1.0.1",
  "raw-window-handle",
@@ -8923,6 +8925,21 @@ dependencies = [
  "wayland-protocols-plasma",
  "wayland-server",
  "xkbcommon",
+]
+
+[[package]]
+name = "plico-window-win32"
+version = "0.10.0"
+dependencies = [
+ "dpi",
+ "plico-renderer",
+ "plico-tree",
+ "plico-wgpu",
+ "plico-window",
+ "raw-window-handle",
+ "snafu",
+ "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

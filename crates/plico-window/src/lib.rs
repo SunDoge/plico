@@ -1,8 +1,11 @@
 //! Shared native window contract. Protocol ownership stays with each driver.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(target_os = "linux")]
 mod dialog_parent;
+#[cfg(target_os = "linux")]
 pub mod drag;
 pub mod keycode;
+#[cfg(target_os = "linux")]
 pub use dialog_parent::DialogParent;
 
 /// Seat identity follows input across extension filtering and popup forwarding.
@@ -22,7 +25,7 @@ pub enum InputStamp {
     PointerPress(u32),
     /// Local text-input session in which the compositor queued this edit.
     Ime(u32),
-    /// XIM edit tied to the editor owning the input context.
+    /// Native edit tied to the editor owning the input context.
     ImeClient(u64),
     /// A disabled input session can only clear the editor it belonged to.
     ImeDisabled(u64),
@@ -202,6 +205,7 @@ pub trait Driver {
     fn command(&mut self, key: Key, cmd: WindowCommand);
     fn timeout(&self, key: Key, source: &dyn FrameSource) -> Option<Duration>;
     fn tick(&mut self, key: Key, host: &mut dyn Host) -> Result<bool, Whatever>;
+    #[cfg(target_os = "linux")]
     fn dialog_parent(&self, _key: Key) -> Option<DialogParent> {
         None
     }
@@ -435,9 +439,13 @@ impl WindowFrame {
         let (nodes, build_ms, scene_ms) = self.build(host, m)?;
         let gpu = self.gpu.as_mut().unwrap();
         let start = Instant::now();
-        let accepted = gpu
-            .present(&self.scene, self.base)
-            .whatever_context("Present native frame")?;
+        // Win32 creates a hidden HWND and reveals it only after the first
+        // retained frame is ready. Linux drivers map their own surfaces.
+        #[cfg(target_os = "windows")]
+        let result = gpu.present_initial(&self.scene, self.base);
+        #[cfg(target_os = "linux")]
+        let result = gpu.present(&self.scene, self.base);
+        let accepted = result.whatever_context("Present native frame")?;
         host.frame_presented(
             gpu,
             FrameSample {

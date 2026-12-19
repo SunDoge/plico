@@ -1,4 +1,4 @@
-//! wl_keyboard delivers Linux evdev codes. Keep physical shortcuts independent
+//! Normalize physical keys to evdev codes. Keep shortcuts independent
 //! of the active XKB group and the logical character.
 use plico::KeyLocation;
 pub fn physical(raw: u32) -> (String, KeyLocation) {
@@ -115,7 +115,9 @@ fn physical_code_and_location() {
     assert_eq!(physical(11).0, "Digit0");
 }
 
+#[cfg(target_os = "linux")]
 use xkeysym::Keysym;
+#[cfg(target_os = "linux")]
 pub fn key_name(sym: Keysym) -> String {
     match sym {
         Keysym::Control_L | Keysym::Control_R => "Control",
