@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use plico::Direction;
-use plico_renderer::{Point, PointerEvent, PointerPhase, SemanticNode, SemanticRole, UiEvent};
+use plico_renderer::{Point, SemanticNode, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 #[derive(Default)]
@@ -119,16 +119,9 @@ fn submenu_preserves_a_diagonal_pointer_path_for_its_grace_period() {
     let move_to = |ui: &mut TreeTester<Demo>, x: f32, y: f32| {
         ui.source.dispatch(
             &mut ui.text,
-            UiEvent::Pointer(PointerEvent {
-                phase: PointerPhase::Move,
-                position: Point {
-                    x: x.into(),
-                    y: y.into(),
-                },
-                button: None,
-                buttons: 0,
-                modifiers: Default::default(),
-                properties: Default::default(),
+            UiEvent::mouse_move(Point {
+                x: x.into(),
+                y: y.into(),
             }),
         );
         ui.frame();

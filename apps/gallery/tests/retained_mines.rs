@@ -1,5 +1,5 @@
 mod support;
-use support::{center, dispatch_frame, mount, node, pointer_events};
+use support::{center, dispatch_frame, mount, node};
 
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ fn tile(ui: &TreeTester<RetainedGallery>, label: &str) -> plico_renderer::Semant
 fn right(ui: &mut TreeTester<RetainedGallery>, phase: PointerPhase, bounds: [f32; 4]) {
     dispatch_frame(
         ui,
-        pointer_events::event(
+        UiEvent::mouse(
             phase,
             center(bounds),
             Some(PointerButton::Secondary),

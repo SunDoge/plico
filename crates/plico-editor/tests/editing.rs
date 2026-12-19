@@ -1,5 +1,3 @@
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
 use plico_editor::{CodeEditor, CodeEditorState};
 use plico_renderer::{
     ImeEvent, KeyEvent, KeyLocation, KeyPhase, Modifiers, PaintContext, Point, PointerButton,
@@ -133,7 +131,7 @@ fn click_hit_testing_uses_shaped_positions_after_edit_without_paint() {
     prepare(&mut e, &mut tcx);
     e.handle_event(&UiEvent::TextInput("XYZ".into()));
     e.prepare_for_event(&mut tcx);
-    e.handle_event(&pointer_events::event(
+    e.handle_event(&UiEvent::mouse(
         PointerPhase::Down,
         Point { x: 60., y: 15. },
         Some(PointerButton::Primary),
@@ -300,7 +298,7 @@ fn overview_scroll_drag_semantic_revision_and_pinned_header() {
     e.paint(&mut paint);
     assert!(paint.finish().commands.len() < 1000);
     let pointer = |phase, y| {
-        pointer_events::event(
+        UiEvent::mouse(
             phase,
             Point { x: 570., y },
             Some(PointerButton::Primary),

@@ -2,12 +2,10 @@
 use std::time::Duration;
 
 mod support;
-use support::{center, dispatch_frame, pointer_events};
+use support::{center, dispatch_frame};
 
 use gallery::retained_gallery::RetainedGallery;
-use plico_renderer::{
-    FrameSource, Modifiers, PaintCommand, Point, PointerPhase, Scene, SemanticNode, SemanticRole,
-};
+use plico_renderer::{FrameSource, PaintCommand, Point, Scene, SemanticNode, SemanticRole};
 use plico_tree::{Size, TreeTester};
 
 const ACTIONS: [&str; 3] = ["Save changes", "Reset changes", "Archive project"];
@@ -29,10 +27,7 @@ fn actions(ui: &TreeTester<RetainedGallery>) -> [SemanticNode; 3] {
 }
 
 fn move_pointer(ui: &mut TreeTester<RetainedGallery>, position: Point) {
-    dispatch_frame(
-        ui,
-        pointer_events::event(PointerPhase::Move, position, None, 0, Modifiers::empty()),
-    );
+    dispatch_frame(ui, plico_renderer::UiEvent::mouse_move(position));
 }
 
 fn glyph_counts(scene: &Scene) -> (usize, usize) {

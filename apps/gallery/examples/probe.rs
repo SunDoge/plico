@@ -2,10 +2,7 @@
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico::{Route, VirtualClock};
 use plico_desktop::testing::{Command, dispatch};
-use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, Scene, TextContext, UiEvent, WheelDeltaMode,
-    WheelEvent,
-};
+use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent, WheelDeltaMode};
 use plico_tree::TreeSource;
 
 #[derive(usage_rs::Cli)]
@@ -55,14 +52,11 @@ impl Probe {
     fn scroll(&mut self, delta_y: f64) {
         self.source.dispatch(
             &mut self.text,
-            UiEvent::Wheel(WheelEvent {
-                position: Point { x: 560., y: 410. },
-                delta_x: 0.,
-                delta_y,
-                delta_mode: WheelDeltaMode::Pixel,
-                phase: GesturePhase::Changed,
-                modifiers: Modifiers::empty(),
-            }),
+            UiEvent::scroll(
+                Point { x: 560., y: 410. },
+                [0., delta_y],
+                WheelDeltaMode::Pixel,
+            ),
         );
     }
 

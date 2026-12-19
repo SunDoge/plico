@@ -1,9 +1,6 @@
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer;
-
 use std::time::Duration;
 
-use plico_renderer::{Modifiers, Point, PointerPhase, SemanticRole};
+use plico_renderer::{Point, SemanticRole};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 const DESCRIPTION: &str = "Preview details";
@@ -48,16 +45,10 @@ fn measured_tooltip_builds_on_themed_deadline_reanchors_and_stays_out_of_tab_ord
     let mut ui = TreeTester::with_viewport(Custom::default(), Size::new(320., 160.));
     let anchor = ui.find("Anchor").unwrap();
     let [l, t, r, b] = anchor.bounds;
-    let event = pointer::event(
-        PointerPhase::Move,
-        Point {
-            x: f64::from(l + r) / 2.,
-            y: f64::from(t + b) / 2.,
-        },
-        None,
-        0,
-        Modifiers::empty(),
-    );
+    let event = plico_renderer::UiEvent::mouse_move(Point {
+        x: f64::from(l + r) / 2.,
+        y: f64::from(t + b) / 2.,
+    });
     ui.source.dispatch(&mut ui.text, event);
     ui.frame();
     ui.advance(Duration::from_millis(29));

@@ -1,9 +1,7 @@
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{
-    Modifiers, PaintCommand, Point, PointerButton, PointerEvent, PointerPhase, UiEvent,
-};
+use plico_renderer::{Modifiers, PaintCommand, Point, PointerButton, PointerPhase, UiEvent};
 use plico_tree::TreeTester;
 
 fn playground() -> TreeTester<RetainedGallery> {
@@ -62,17 +60,16 @@ fn liquid_search_follows_pointer_then_springs_open_and_accepts_text() {
     let x = (bounds[0] + bounds[2]) * 0.5;
     let y = bounds[1] + 32.;
     let dispatch = |tester: &mut TreeTester<RetainedGallery>, phase, offset, buttons| {
-        let event = UiEvent::Pointer(PointerEvent {
+        let event = UiEvent::mouse(
             phase,
-            position: Point {
+            Point {
                 x: f64::from(x),
                 y: f64::from(y + offset),
             },
-            button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
             buttons,
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        });
+            Modifiers::empty(),
+        );
         assert!(tester.source.dispatch(&mut tester.text, event).handled);
         tester.frame();
     };
@@ -139,14 +136,7 @@ fn cursor_lens_follows_the_pointer_and_stays_enabled_across_pages() {
     assert!(tester.has_text("Overlay on"));
 
     for (x, y) in [(410., 260.), (520., 300.)] {
-        let event = UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Move,
-            position: Point { x, y },
-            button: None,
-            buttons: 0,
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        });
+        let event = UiEvent::mouse_move(Point { x, y });
         tester.source.dispatch(&mut tester.text, event);
         tester.frame();
         assert_eq!(uniforms(&tester)[4..6], [x as f32, y as f32]);

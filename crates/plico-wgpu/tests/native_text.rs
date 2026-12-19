@@ -1,9 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
 use crate::key_events;
-#[path = "../../../tests/support/wheel.rs"]
-mod wheel_events;
-
 use crate::render_fixture::{render_full, render_incremental, render_on_white, renderer_pair};
 use crate::scene_fixture::{clip_rect, fill_rect};
 use kurbo::{Affine, Circle};
@@ -325,7 +322,7 @@ fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
                 source.prepare_for_event(&mut text).unwrap();
                 assert!(
                     source
-                        .handle_event(wheel_events::scroll(
+                        .handle_event(plico_renderer::UiEvent::scroll(
                             position,
                             [0., if frame % 24 == 0 { 96. } else { -96. }],
                             WheelDeltaMode::Pixel,

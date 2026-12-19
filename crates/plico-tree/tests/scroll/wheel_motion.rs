@@ -1,9 +1,9 @@
-use crate::{line_or_pixel_wheel as event, vertical_offset as offset, wheel_events};
+use crate::{line_or_pixel_wheel as event, vertical_offset as offset};
 use std::time::Duration;
 
 use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
-    SemanticAction, SemanticRole, UiEvent, WheelDeltaMode,
+    FrameSource, GesturePhase, Modifiers, Point, PointerButton, PointerPhase, SemanticAction,
+    SemanticRole, UiEvent, WheelDeltaMode,
 };
 use plico_tree::{
     Size, TreeTester,
@@ -229,14 +229,13 @@ fn grabbing_thumb_interrupts_animation_and_dragging_is_direct() {
         .0
         .center();
     let pointer = |phase, y| {
-        UiEvent::Pointer(PointerEvent {
+        UiEvent::mouse(
             phase,
-            position: Point { x: position.x, y },
-            button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            buttons: u32::from(phase != PointerPhase::Up),
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        })
+            Point { x: position.x, y },
+            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+            u32::from(phase != PointerPhase::Up),
+            Modifiers::empty(),
+        )
     };
     assert!(send(&mut ui, pointer(PointerPhase::Down, position.y)));
     ui.frame();
@@ -267,7 +266,7 @@ fn nested_smooth_ports_chain_to_ancestors_and_settle() {
         }
     }
     let mut ui = TreeTester::with_viewport(Nested, Size::new(400., 300.));
-    let event = wheel_events::scroll(Point { x: 20., y: 110. }, [0., 320.], WheelDeltaMode::Line);
+    let event = UiEvent::scroll(Point { x: 20., y: 110. }, [0., 320.], WheelDeltaMode::Line);
     assert!(send(&mut ui, event));
     ui.frame();
     assert_eq!(ui.scroll_offsets(Vertical), [0., 0.]);

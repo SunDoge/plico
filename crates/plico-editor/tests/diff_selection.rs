@@ -1,5 +1,3 @@
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
 use std::time::Duration;
 
 use plico::Modifiers;
@@ -82,7 +80,7 @@ fn send_pointer(
 ) {
     ui.source.dispatch(
         &mut ui.text,
-        pointer_events::event(
+        UiEvent::mouse(
             phase,
             position,
             (phase != PointerPhase::Move).then_some(PointerButton::Primary),

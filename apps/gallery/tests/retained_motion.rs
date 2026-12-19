@@ -3,9 +3,7 @@ mod support;
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, SemanticAction, SemanticRole, UiEvent,
-};
+use plico_renderer::{FrameSource, Modifiers, SemanticAction, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester};
 use support::{mount, node};
 
@@ -93,7 +91,7 @@ fn history_shortcuts_restore_motion_page_and_shader_preference() {
     ui.frame();
     assert_eq!(ui.view().shell.navigation.page(), Page::Workspace);
     let navigate = |ui: &mut TreeTester<RetainedGallery>, key| {
-        let event = UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, Modifiers::empty()));
+        let event = UiEvent::key_down(key, Modifiers::empty());
         assert!(ui.source.dispatch(&mut ui.text, event).handled);
         ui.frame();
     };

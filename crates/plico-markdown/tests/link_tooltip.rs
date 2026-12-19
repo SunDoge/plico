@@ -1,7 +1,5 @@
 use plico_markdown::{LinkHandlers, LinkPreviewContent, Stream, ViewOptions};
-use plico_renderer::{
-    FrameSource, Point, PointerButton, PointerEvent, PointerPhase, SemanticRole, UiEvent,
-};
+use plico_renderer::{FrameSource, Point, PointerButton, PointerPhase, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*, widgets::TextWidget};
 use std::{cell::Cell, time::Duration};
 
@@ -61,15 +59,13 @@ fn setup(content: &str, preview: Option<&str>) -> TreeTester<Preview> {
 }
 
 fn pointer(phase: PointerPhase, position: Point) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    UiEvent::mouse(
         phase,
         position,
-        button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-            .then_some(PointerButton::Primary),
-        buttons: u32::from(phase == PointerPhase::Down),
-        modifiers: Default::default(),
-        properties: Default::default(),
-    })
+        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
+        u32::from(phase == PointerPhase::Down),
+        Default::default(),
+    )
 }
 
 fn hover<V: TreeView>(ui: &mut TreeTester<V>, position: Point) {

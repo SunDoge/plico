@@ -1,4 +1,4 @@
-use super::{FrameSource, Renderer, Scene, configured_text, wheel_events};
+use super::{FrameSource, Renderer, Scene, configured_text};
 use plico_renderer::{Point, WheelDeltaMode};
 use plico_tree::{TreeSource, prelude::*, widgets::TextWidget};
 
@@ -79,7 +79,7 @@ fn fractional_digit_motion_matches_geometry_and_returns_to_rest() {
                 if mode != Wheel {
                     source.update(|view| view.1 = (shift / scale) as f32);
                 } else if initial.is_some() {
-                    let event = wheel_events::scroll(
+                    let event = plico_renderer::UiEvent::scroll(
                         Point { x: 12., y: 32. },
                         [0., (shift - previous) / scale],
                         WheelDeltaMode::Pixel,

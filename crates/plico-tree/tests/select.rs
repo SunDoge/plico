@@ -248,7 +248,7 @@ fn tab_closes_select_and_moves_past_the_trigger() {
 
 #[test]
 fn pointer_highlight_can_be_activated_by_keyboard_without_changing_value_on_hover() {
-    use plico_renderer::{Modifiers, Point, PointerEvent, PointerPhase, UiEvent};
+    use plico_renderer::{Point, UiEvent};
     use std::time::Duration;
 
     let mut ui = TreeTester::with_viewport(ReleaseChannel::default(), Size::new(600., 400.));
@@ -256,16 +256,9 @@ fn pointer_highlight_can_be_activated_by_keyboard_without_changing_value_on_hove
     ui.press_key("Enter");
     ui.advance(Duration::from_millis(350));
     let [left, top, right, bottom] = node(&ui, SemanticRole::Option, "Nightly").bounds;
-    let hover = UiEvent::Pointer(PointerEvent {
-        phase: PointerPhase::Move,
-        position: Point {
-            x: f64::from((left + right) / 2.),
-            y: f64::from((top + bottom) / 2.),
-        },
-        button: None,
-        buttons: 0,
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
+    let hover = UiEvent::mouse_move(Point {
+        x: f64::from((left + right) / 2.),
+        y: f64::from((top + bottom) / 2.),
     });
 
     ui.source.dispatch(&mut ui.text, hover.clone());

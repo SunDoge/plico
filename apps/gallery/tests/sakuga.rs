@@ -1,6 +1,6 @@
 use gallery::component_preview::{ComponentPreview, PreviewView};
 use plico_renderer::{
-    KeyEvent, KeyPhase, Modifiers, PaintCommand, Point, PointerEvent, PointerPhase, SemanticRole,
+    KeyEvent, KeyPhase, Modifiers, PaintCommand, Point, PointerPhase, SemanticRole,
     SemanticToggleState, UiEvent,
 };
 use plico_tree::{Size, Theme, TreeTester};
@@ -127,17 +127,8 @@ fn speech_tooltip_opens_immediately_and_retains_its_exit() {
             .bounds
     };
     let move_to = |ui: &mut TreeTester<PreviewView>, x, y| {
-        ui.source.dispatch(
-            &mut ui.text,
-            UiEvent::Pointer(PointerEvent {
-                phase: PointerPhase::Move,
-                position: Point { x, y },
-                button: None,
-                buttons: 0,
-                modifiers: Modifiers::empty(),
-                properties: Default::default(),
-            }),
-        );
+        ui.source
+            .dispatch(&mut ui.text, UiEvent::mouse_move(Point { x, y }));
         ui.frame();
     };
     let painted = |ui: &TreeTester<PreviewView>| {
@@ -273,17 +264,16 @@ fn speed_slider_shows_the_release_artwork_without_moving_the_hit_box() {
     let send = |ui: &mut TreeTester<PreviewView>, phase, x| {
         ui.source.dispatch(
             &mut ui.text,
-            UiEvent::Pointer(PointerEvent {
+            UiEvent::mouse(
                 phase,
-                position: Point {
+                Point {
                     x,
                     y: f64::from((top + bottom) * 0.5),
                 },
-                button: Some(plico_renderer::PointerButton::Primary),
-                buttons: u32::from(phase != PointerPhase::Up),
-                modifiers: Modifiers::empty(),
-                properties: Default::default(),
-            }),
+                Some(plico_renderer::PointerButton::Primary),
+                u32::from(phase != PointerPhase::Up),
+                Modifiers::empty(),
+            ),
         );
         ui.frame();
     };

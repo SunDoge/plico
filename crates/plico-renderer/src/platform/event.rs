@@ -628,6 +628,62 @@ pub enum UiEvent {
     WindowMetrics(WindowMetrics),
 }
 
+impl UiEvent {
+    /// Synthetic logical key press without a physical key code.
+    pub fn key_down(key: impl Into<String>, modifiers: Modifiers) -> Self {
+        Self::Key(KeyEvent::logical(KeyPhase::Down, key, modifiers))
+    }
+
+    /// Mouse input with default pointer identity and no tool measurements.
+    pub fn mouse(
+        phase: PointerPhase,
+        position: Point,
+        button: Option<PointerButton>,
+        buttons: u32,
+        modifiers: Modifiers,
+    ) -> Self {
+        Self::Pointer(PointerEvent {
+            phase,
+            position,
+            button,
+            buttons,
+            modifiers,
+            properties: Default::default(),
+        })
+    }
+
+    /// Move the mouse without pressed buttons or modifiers.
+    pub fn mouse_move(position: Point) -> Self {
+        Self::mouse(PointerPhase::Move, position, None, 0, Modifiers::empty())
+    }
+
+    /// Primary button down and up at the same point, without modifiers.
+    /// Dispatch each separately so the host can flush input between phases.
+    pub fn click(position: Point) -> [Self; 2] {
+        [PointerPhase::Down, PointerPhase::Up].map(|phase| {
+            Self::mouse(
+                phase,
+                position,
+                Some(PointerButton::Primary),
+                u32::from(phase == PointerPhase::Down),
+                Modifiers::empty(),
+            )
+        })
+    }
+
+    /// A scroll update without modifiers. Both deltas are in logical pixels.
+    pub fn scroll(position: Point, [delta_x, delta_y]: [f64; 2], mode: WheelDeltaMode) -> Self {
+        Self::Wheel(WheelEvent {
+            position,
+            delta_x,
+            delta_y,
+            delta_mode: mode,
+            phase: GesturePhase::Changed,
+            modifiers: Modifiers::empty(),
+        })
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 /// Synchronous effects requested while handling a [`UiEvent`].
 pub struct EventResponse {

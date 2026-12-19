@@ -115,9 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn retained_toolbar_activates_and_follows_the_pointer() {
-    use plico_renderer::{
-        Modifiers, Point, PointerButton, PointerEvent, PointerPhase, PointerProperties, UiEvent,
-    };
+    use plico_renderer::{Modifiers, Point, PointerButton, PointerPhase, UiEvent};
     use plico_tree::TreeTester;
 
     let mut ui = TreeTester::new(WaterDemo::new());
@@ -141,17 +139,16 @@ fn retained_toolbar_activates_and_follows_the_pointer() {
     ] {
         ui.source.dispatch(
             &mut ui.text,
-            UiEvent::Pointer(PointerEvent {
+            UiEvent::mouse(
                 phase,
-                position: Point {
+                Point {
                     x: x + dx,
                     y: y + dy,
                 },
-                button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-                buttons: if phase == PointerPhase::Up { 0 } else { 1 },
-                modifiers: Modifiers::empty(),
-                properties: PointerProperties::default(),
-            }),
+                (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+                if phase == PointerPhase::Up { 0 } else { 1 },
+                Modifiers::empty(),
+            ),
         );
         ui.frame();
     }

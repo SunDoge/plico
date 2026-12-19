@@ -1,7 +1,5 @@
 #[path = "../../../tests/support/key.rs"]
 mod key_events;
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
 use plico_renderer::{
     ClipboardRequest, FrameSource, Modifiers, PaintCommand, Point, PointerButton, PointerPhase,
     Scene, SemanticRole, TextContext, UiEvent,
@@ -46,7 +44,7 @@ impl TreeView for Document {
     }
 }
 fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
-    pointer_events::event(
+    UiEvent::mouse(
         phase,
         Point { x, y },
         matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),

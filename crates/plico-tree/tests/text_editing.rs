@@ -138,7 +138,7 @@ fn ime_can_delete_an_exact_range_away_from_the_selection() {
 
 #[test]
 fn idle_time_between_rename_presses_is_measured_without_intermediate_redraws() {
-    use plico_renderer::{Point, PointerButton, PointerEvent, PointerPhase, TextContext};
+    use plico_renderer::{Point, TextContext};
     use plico_tree::TreeSource;
     use std::time::Duration;
 
@@ -166,15 +166,8 @@ fn idle_time_between_rename_presses_is_measured_without_intermediate_redraws() {
         y: f64::from((bounds[1] + bounds[3]) * 0.5),
     };
     let click = |source: &mut TreeSource<Filename>| {
-        for phase in [PointerPhase::Down, PointerPhase::Up] {
-            source.handle_event(UiEvent::Pointer(PointerEvent {
-                phase,
-                position,
-                button: Some(PointerButton::Primary),
-                buttons: u32::from(phase == PointerPhase::Down),
-                modifiers: Default::default(),
-                properties: Default::default(),
-            }));
+        for event in UiEvent::click(position) {
+            source.handle_event(event);
         }
     };
     click(&mut source);
@@ -199,7 +192,7 @@ fn idle_time_between_rename_presses_is_measured_without_intermediate_redraws() {
 #[test]
 fn native_menu_uses_its_window_and_ignores_a_reply_for_an_old_document() {
     use plico_renderer::{
-        EffectCompletion, Point, PointerButton, PointerEvent, PointerPhase, WindowMetrics,
+        EffectCompletion, Point, PointerButton, PointerPhase, WindowMetrics,
         platform::{EffectPayload, EffectResult, EffectScope, initial_window_resource_key},
     };
 
@@ -220,14 +213,13 @@ fn native_menu_uses_its_window_and_ignores_a_reply_for_an_old_document() {
         x: f64::from((x0 + x1) / 2.),
         y: f64::from((y0 + y1) / 2.),
     };
-    let response = tester.source.handle_event(UiEvent::Pointer(PointerEvent {
+    let response = tester.source.handle_event(UiEvent::mouse(
+        PointerPhase::Down,
         position,
-        phase: PointerPhase::Down,
-        button: Some(PointerButton::Secondary),
-        buttons: 2,
-        modifiers: Default::default(),
-        properties: Default::default(),
-    }));
+        Some(PointerButton::Secondary),
+        2,
+        Default::default(),
+    ));
     assert!(response.handled);
     let request = tester.source.take_effect().unwrap();
     assert_eq!(request.scope, EffectScope::Window(window));

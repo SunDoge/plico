@@ -1,12 +1,11 @@
 mod support;
-use support::{activate, center, mount, pointer_events, primary_drag as drag};
+use support::{activate, center, mount, primary_drag as drag};
 
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{
-    GesturePhase, Modifiers, Point, PointerButton, PointerPhase, SemanticRole, UiEvent,
-    WheelDeltaMode, WheelEvent,
+    Modifiers, Point, PointerButton, PointerPhase, SemanticRole, UiEvent, WheelDeltaMode,
 };
 use plico_tree::{Size, TreeTester};
 
@@ -60,14 +59,7 @@ fn horizontal_scroll_snaps_once_after_the_gesture() {
     let p = point(&test, "Snap pages");
     let response = test.source.dispatch(
         &mut test.text,
-        UiEvent::Wheel(WheelEvent {
-            position: p,
-            delta_x: 134.,
-            delta_y: 0.,
-            delta_mode: WheelDeltaMode::Pixel,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::empty(),
-        }),
+        UiEvent::scroll(p, [134., 0.], WheelDeltaMode::Pixel),
     );
     test.frame();
     let after_wheel = test.text_bounds("Page 2").unwrap().x0;
@@ -163,7 +155,7 @@ fn patterns_native_transfer_uses_tree_source() {
     let send = |test: &mut TreeTester<RetainedGallery>, phase, position| {
         test.source.dispatch(
             &mut test.text,
-            pointer_events::event(
+            UiEvent::mouse(
                 phase,
                 position,
                 (phase == PointerPhase::Down).then_some(PointerButton::Primary),

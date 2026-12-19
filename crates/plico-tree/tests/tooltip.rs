@@ -1,6 +1,3 @@
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer;
-
 use std::time::Duration;
 
 use plico::Motion;
@@ -76,7 +73,7 @@ fn move_pointer<V: TreeView>(
     phase: PointerPhase,
     [x0, y0, x1, y1]: [f32; 4],
 ) {
-    let event = pointer::event(
+    let event = plico_renderer::UiEvent::mouse(
         phase,
         Point {
             x: f64::from(x0 + x1) / 2.,

@@ -1,5 +1,5 @@
 mod support;
-use support::{activate, dispatch_frame, node, pointer_events, set_value};
+use support::{activate, dispatch_frame, node, set_value};
 
 use std::time::Duration;
 
@@ -23,7 +23,7 @@ fn pointer(
 ) {
     dispatch_frame(
         tester,
-        pointer_events::event(
+        plico_renderer::UiEvent::mouse(
             phase,
             Point {
                 x: f64::from(x),

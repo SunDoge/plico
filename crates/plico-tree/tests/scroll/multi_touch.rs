@@ -128,16 +128,7 @@ fn trackpad_pan_uses_the_original_pane_after_mouse_moves() {
         ui.frame();
     };
     let point = Point { x: 100., y: 70. };
-    let mouse = |position| {
-        UiEvent::Pointer(PointerEvent {
-            phase: Move,
-            position,
-            button: None,
-            buttons: 0,
-            modifiers: Default::default(),
-            properties: PointerProperties::default(),
-        })
-    };
+    let mouse = |position| UiEvent::mouse(Move, position, None, 0, Default::default());
     let pan = |phase, delta_x| {
         UiEvent::Gesture(plico_renderer::GestureEvent::Pan {
             position: Some(point),

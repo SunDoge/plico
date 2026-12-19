@@ -1,6 +1,3 @@
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
-
 use std::time::Duration;
 
 use kurbo::{Rect, Shape};
@@ -87,7 +84,7 @@ fn borders_padding_clips_and_keyboard_only_focus_are_real_backend_properties() {
     }));
 
     let send = |ui: &mut TreeTester<Demo>, phase| {
-        let event = pointer_events::event(
+        let event = plico_renderer::UiEvent::mouse(
             phase,
             Point { x: 24., y: 18. },
             Some(PointerButton::Primary),
@@ -247,10 +244,8 @@ fn scroll_body_blurs_an_editor_but_its_scrollbar_and_keep_focus_button_do_not() 
         x: f64::from(x1) - 5.,
         y: f64::from(y1) - 10.,
     };
-    ui.source.dispatch(
-        &mut ui.text,
-        pointer_events::event(PointerPhase::Move, track, None, 0, Modifiers::empty()),
-    );
+    ui.source
+        .dispatch(&mut ui.text, plico_renderer::UiEvent::mouse_move(track));
     ui.frame();
     ui.click_point(track.x as f32, track.y as f32);
     assert_eq!(ui.semantics().focus, Some(editor), "scrollbar keeps focus");

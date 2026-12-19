@@ -1,7 +1,6 @@
-use crate::wheel_events;
 use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase, SemanticAction,
-    SemanticRole, UiEvent, WheelDeltaMode,
+    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
+    UiEvent, WheelDeltaMode,
 };
 use plico_tree::{
     Size, TreeTester,
@@ -30,7 +29,7 @@ impl TreeView for Demo {
 }
 
 fn wheel(position: Point, delta: [f64; 2]) -> UiEvent {
-    wheel_events::scroll(position, delta, WheelDeltaMode::Pixel)
+    UiEvent::scroll(position, delta, WheelDeltaMode::Pixel)
 }
 
 #[test]
@@ -55,14 +54,13 @@ fn wheel_moves_without_relayout_and_keyboard_focus_reveals_clipped_items() {
         (PointerPhase::Move, thumb.y + 20.),
         (PointerPhase::Up, thumb.y + 20.),
     ] {
-        let event = UiEvent::Pointer(PointerEvent {
+        let event = UiEvent::mouse(
             phase,
-            position: Point { x: thumb.x, y },
-            button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            buttons: u32::from(phase != PointerPhase::Up),
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        });
+            Point { x: thumb.x, y },
+            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+            u32::from(phase != PointerPhase::Up),
+            Modifiers::empty(),
+        );
         assert!(ui.source.dispatch(&mut ui.text, event).handled);
         ui.frame();
     }

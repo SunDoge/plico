@@ -4,8 +4,8 @@ use semantic::node;
 
 use plico::Direction;
 use plico_renderer::{
-    FrameSource, Point, PointerButton, PointerEvent, PointerPhase, SemanticAction, SemanticNode,
-    SemanticRole, UiEvent,
+    FrameSource, Point, PointerButton, PointerPhase, SemanticAction, SemanticNode, SemanticRole,
+    UiEvent,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -89,15 +89,14 @@ fn point(handle: &SemanticNode) -> Point {
 fn pointer(ui: &mut TreeTester<Demo>, phase: PointerPhase, position: Point) {
     ui.source.dispatch(
         &mut ui.text,
-        UiEvent::Pointer(PointerEvent {
+        UiEvent::mouse(
             phase,
             position,
-            button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
+            matches!(phase, PointerPhase::Down | PointerPhase::Up)
                 .then_some(PointerButton::Primary),
-            buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
-            modifiers: Default::default(),
-            properties: Default::default(),
-        }),
+            u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
+            Default::default(),
+        ),
     );
     ui.frame();
 }

@@ -2,9 +2,8 @@ use std::time::Duration;
 
 use plico::Motion;
 use plico_renderer::{
-    FrameSource, GesturePhase, ImeEvent, Modifiers, Point, PointerButton, PointerEvent,
-    PointerPhase, PointerProperties, SemanticRole, TabletPadControl, TabletPadEvent, UiEvent,
-    WheelDeltaMode, WheelEvent,
+    FrameSource, GesturePhase, ImeEvent, Modifiers, Point, PointerButton, PointerPhase,
+    SemanticRole, TabletPadControl, TabletPadEvent, UiEvent, WheelDeltaMode,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -188,17 +187,16 @@ fn backdrop_releases_only_a_completed_press_and_never_clicks_through() {
     for phase in [PointerPhase::Down, PointerPhase::Cancel, PointerPhase::Up] {
         dispatch(
             &mut ui,
-            UiEvent::Pointer(PointerEvent {
+            UiEvent::mouse(
                 phase,
-                position: Point {
+                Point {
                     x: f64::from(background.0),
                     y: f64::from(background.1),
                 },
-                button: Some(PointerButton::Primary),
-                buttons: u32::from(phase == PointerPhase::Down),
-                modifiers: Modifiers::empty(),
-                properties: PointerProperties::default(),
-            }),
+                Some(PointerButton::Primary),
+                u32::from(phase == PointerPhase::Down),
+                Modifiers::empty(),
+            ),
         );
     }
     assert!(ui.view().outer);
@@ -286,16 +284,7 @@ fn viewport_constrains_modal_and_wheels_scroll_its_body_only() {
         .unwrap()
         .bounds;
     assert!(dialog[0] >= 16. && dialog[1] >= 16. && dialog[2] <= 304. && dialog[3] <= 224.);
-    let wheel = |x, y| {
-        UiEvent::Wheel(WheelEvent {
-            position: Point { x, y },
-            delta_x: 0.,
-            delta_y: 70.,
-            delta_mode: WheelDeltaMode::Pixel,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::empty(),
-        })
-    };
+    let wheel = |x, y| UiEvent::scroll(Point { x, y }, [0., 70.], WheelDeltaMode::Pixel);
     dispatch(&mut ui, wheel(5., 5.));
     assert!(
         ui.scroll_offsets(ScrollAxis::Vertical)

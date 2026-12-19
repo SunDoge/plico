@@ -1,11 +1,11 @@
-use crate::{line_or_pixel_wheel, vertical_offset, wheel_events};
+use crate::{line_or_pixel_wheel, vertical_offset};
 
 use std::time::Duration;
 
 use plico::VirtualClock;
 use plico_renderer::{
-    EventResponse, FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
-    SemanticRole, UiEvent, WheelDeltaMode,
+    EventResponse, FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticRole,
+    UiEvent, WheelDeltaMode,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -107,15 +107,13 @@ fn wheel(ui: &mut TreeTester<Demo>, delta: f64) {
 
 fn pointer(ui: &mut TreeTester<Demo>, phase: PointerPhase, position: Point) -> EventResponse {
     ui.source.prepare_for_event(&mut ui.text).unwrap();
-    ui.source.handle_event(UiEvent::Pointer(PointerEvent {
+    ui.source.handle_event(UiEvent::mouse(
         phase,
         position,
-        button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-            .then_some(PointerButton::Primary),
-        buttons: u32::from(phase == PointerPhase::Down),
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    }))
+        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
+        u32::from(phase == PointerPhase::Down),
+        Modifiers::empty(),
+    ))
 }
 
 fn click_row_20(ui: &mut TreeTester<Demo>) {
@@ -431,7 +429,7 @@ fn scroll_feedback_observes_the_first_layout_and_stays_local_to_the_watched_port
     let mut ui =
         plico_tree::TreeTester::with_viewport(Ports::default(), plico_tree::Size::new(320., 240.));
     assert_eq!(ui.view().reads, [(0., 0.), (0., 200.)]);
-    let wheel = wheel_events::scroll(Point { x: 160., y: 20. }, [0., 12.], WheelDeltaMode::Pixel);
+    let wheel = UiEvent::scroll(Point { x: 160., y: 20. }, [0., 12.], WheelDeltaMode::Pixel);
     assert!(ui.source.dispatch(&mut ui.text, wheel).handled);
     ui.frame();
     assert_eq!(ui.view().reads, [(0., 0.), (0., 200.)]);
@@ -648,17 +646,8 @@ fn nested_rows_replay_only_visible_ink_and_keep_hit_geometry() {
         if expected == 50 {
             assert!(has_fill(7.));
         }
-        ui.source.dispatch(
-            &mut ui.text,
-            UiEvent::Pointer(PointerEvent {
-                phase: PointerPhase::Move,
-                position: Point { x: 20., y: 10. },
-                button: None,
-                buttons: 0,
-                modifiers: Modifiers::empty(),
-                properties: Default::default(),
-            }),
-        );
+        ui.source
+            .dispatch(&mut ui.text, UiEvent::mouse_move(Point { x: 20., y: 10. }));
         ui.source.update(|_| {});
         ui.frame();
         assert_eq!(ui.view().hovered, Some(expected));
@@ -702,14 +691,8 @@ fn fading_scrollbar_reuses_contents_until_a_child_timer_fires() {
     }
 
     let mut ui = TreeTester::with_viewport(Loading, Size::new(300., 200.));
-    ui.source.handle_event(UiEvent::Pointer(PointerEvent {
-        phase: PointerPhase::Move,
-        position: Point { x: 50., y: 50. },
-        button: None,
-        buttons: 0,
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    }));
+    ui.source
+        .handle_event(UiEvent::mouse_move(Point { x: 50., y: 50. }));
     ui.frame();
     ui.advance(Duration::from_millis(800));
     let initial = body(&ui.scene).unwrap().clone();

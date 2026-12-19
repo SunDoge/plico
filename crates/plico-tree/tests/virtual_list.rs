@@ -1,6 +1,5 @@
 use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, PaintCommand, Point, PointerButton, PointerEvent,
-    PointerPhase, PointerProperties, UiEvent, WheelDeltaMode, WheelEvent,
+    FrameSource, GesturePhase, Modifiers, PaintCommand, Point, UiEvent, WheelDeltaMode, WheelEvent,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -96,16 +95,9 @@ fn input_flush_mounts_the_new_window_before_the_next_pointer_event() {
     assert_eq!(test.view().declarations, declarations + 1);
 
     // Host input can arrive twice before it renders another frame.
-    for phase in [PointerPhase::Down, PointerPhase::Up] {
+    for event in UiEvent::click(Point { x: 20., y: 70. }) {
         test.source.prepare_for_event(&mut test.text).unwrap();
-        let event = UiEvent::Pointer(PointerEvent {
-            phase,
-            position: Point { x: 20., y: 70. },
-            button: Some(PointerButton::Primary),
-            buttons: u32::from(phase == PointerPhase::Down),
-            modifiers: Modifiers::empty(),
-            properties: PointerProperties::default(),
-        });
+
         assert!(test.source.handle_event(event).handled);
     }
     test.frame();
@@ -171,17 +163,8 @@ fn growing_split_column_keeps_virtual_list_geometry_and_scrollbar_finite() {
     );
     let row = ui.find("Row 0").unwrap();
     assert_eq!([row.bounds[0], row.bounds[2]], [224., 960.]);
-    ui.source.dispatch(
-        &mut ui.text,
-        UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Move,
-            position: Point { x: 260., y: 30. },
-            button: None,
-            buttons: 0,
-            modifiers: Modifiers::empty(),
-            properties: PointerProperties::default(),
-        }),
-    );
+    ui.source
+        .dispatch(&mut ui.text, UiEvent::mouse_move(Point { x: 260., y: 30. }));
     ui.frame();
     let scene = ui.scene.flattened();
     let mut thumb = None;
@@ -284,14 +267,11 @@ fn virtual_cards_reuse_intrinsic_measurements_at_row_boundary() {
 
     let mut ui = TreeTester::with_viewport(Cards, Size::new(960., 740.));
     let before = ui.find("Card 2/0").unwrap();
-    ui.source.handle_event(UiEvent::Wheel(WheelEvent {
-        position: Point { x: 350., y: 220. },
-        delta_x: 0.,
-        delta_y: 898.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    }));
+    ui.source.handle_event(UiEvent::scroll(
+        Point { x: 350., y: 220. },
+        [0., 898.],
+        WheelDeltaMode::Pixel,
+    ));
     ui.frame();
     let moved = ui.find("Card 2/0").unwrap();
     assert_eq!(before.id, moved.id);
@@ -312,14 +292,7 @@ fn wheel_input_updates_geometry_without_projecting_semantics_per_event() {
     assert!(std::sync::Arc::ptr_eq(&original, &test.semantics()));
     let y = test.find("Row 2").unwrap().bounds[1];
     wheel(&mut test, 5.);
-    let next = UiEvent::Wheel(WheelEvent {
-        position: Point { x: 20., y: 20. },
-        delta_x: 0.,
-        delta_y: 5.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    });
+    let next = UiEvent::scroll(Point { x: 20., y: 20. }, [0., 5.], WheelDeltaMode::Pixel);
     test.source
         .prepare_for_input(&mut test.text, &next)
         .unwrap();

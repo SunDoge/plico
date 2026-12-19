@@ -1,7 +1,5 @@
 #[path = "../../../tests/support/key.rs"]
 mod key_events;
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
 use kurbo::Shape;
 use plico::SvgAsset;
 use plico_renderer::{
@@ -39,7 +37,7 @@ impl TreeView for Demo {
     }
 }
 fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
-    pointer_events::event(
+    UiEvent::mouse(
         phase,
         Point { x, y },
         Some(PointerButton::Primary),

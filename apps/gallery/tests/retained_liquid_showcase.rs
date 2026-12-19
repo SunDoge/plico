@@ -1,5 +1,5 @@
 mod support;
-use support::{activate, center, mount, node, pointer_events};
+use support::{activate, center, mount, node};
 
 use std::time::Duration;
 
@@ -104,16 +104,8 @@ fn bounds(ui: &TreeTester<RetainedGallery>, role: SemanticRole, label: &str) -> 
 }
 
 fn tap(ui: &mut TreeTester<RetainedGallery>, bounds: [f32; 4]) {
-    use plico_renderer::{Modifiers, PointerButton, PointerPhase};
     let point = center(bounds);
-    for phase in [PointerPhase::Down, PointerPhase::Up] {
-        let event = pointer_events::event(
-            phase,
-            point,
-            Some(PointerButton::Primary),
-            u32::from(phase == PointerPhase::Down),
-            Modifiers::empty(),
-        );
+    for event in plico_renderer::UiEvent::click(point) {
         assert!(ui.source.dispatch(&mut ui.text, event).handled);
     }
     ui.frame();

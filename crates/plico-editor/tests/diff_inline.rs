@@ -1,13 +1,11 @@
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
 use plico::Modifiers;
 use plico_editor::{
     CodeEditorState, DiffLayout, DiffSide, DiffState,
     retained_diff::{InlineEditor, editable_diff_view, inline_editor},
 };
 use plico_renderer::{
-    FrameSource, GesturePhase, ImeEvent, KeyEvent, KeyLocation, KeyPhase, Point, PointerButton,
-    PointerPhase, Scene, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
+    FrameSource, ImeEvent, KeyEvent, KeyLocation, KeyPhase, Point, Scene, TextContext, UiEvent,
+    WheelDeltaMode,
 };
 use plico_tree::prelude::*;
 
@@ -73,31 +71,15 @@ impl HostedDiff {
     }
 
     fn click(&mut self, position: Point) {
-        for phase in [PointerPhase::Down, PointerPhase::Up] {
-            self.source.dispatch(
-                &mut self.text,
-                pointer_events::event(
-                    phase,
-                    position,
-                    Some(PointerButton::Primary),
-                    u32::from(phase == PointerPhase::Down),
-                    Modifiers::empty(),
-                ),
-            );
+        for event in UiEvent::click(position) {
+            self.source.dispatch(&mut self.text, event);
         }
     }
 
     fn wheel(&mut self, position: Point, delta_x: f64, delta_y: f64) {
         self.source.dispatch(
             &mut self.text,
-            UiEvent::Wheel(WheelEvent {
-                position,
-                delta_x,
-                delta_y,
-                delta_mode: WheelDeltaMode::Pixel,
-                phase: GesturePhase::Changed,
-                modifiers: Modifiers::empty(),
-            }),
+            UiEvent::scroll(position, [delta_x, delta_y], WheelDeltaMode::Pixel),
         );
         self.settle();
     }

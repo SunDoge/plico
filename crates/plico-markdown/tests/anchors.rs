@@ -5,8 +5,8 @@ mod anchor_document;
 use anchor_document::{filler, resolve};
 use plico_markdown::{AnchorResolver, Stream};
 use plico_renderer::{
-    FrameSource, GesturePhase, KeyEvent, KeyPhase, Modifiers, Point, SemanticAction, SemanticRole,
-    UiEvent, WheelDeltaMode, WheelEvent,
+    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, SemanticAction, SemanticRole, UiEvent,
+    WheelDeltaMode,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -55,14 +55,11 @@ fn visible<V: TreeView>(ui: &TreeTester<V>, label: &str) -> bool {
 }
 
 fn top<V: TreeView>(ui: &mut TreeTester<V>) {
-    ui.source.handle_event(UiEvent::Wheel(WheelEvent {
-        position: Point { x: 60., y: 80. },
-        delta_x: 0.,
-        delta_y: -10000.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    }));
+    ui.source.handle_event(UiEvent::scroll(
+        Point { x: 60., y: 80. },
+        [0., -10000.],
+        WheelDeltaMode::Pixel,
+    ));
     ui.frame();
     assert_eq!(offsets(ui), vec![0.]);
 }

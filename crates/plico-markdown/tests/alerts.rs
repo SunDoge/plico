@@ -1,8 +1,5 @@
 use plico_markdown::{AlertKind, BlockKind, Document, Stream};
-use plico_renderer::{
-    ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, PaintCommand, Point,
-    PointerButton, PointerEvent, PointerPhase, UiEvent,
-};
+use plico_renderer::{ClipboardRequest, FrameSource, Modifiers, PaintCommand, Point, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 use std::time::Duration;
 
@@ -115,34 +112,19 @@ fn alert_copy_keeps_its_semantics_and_omits_the_generated_title_from_plain_text(
     let input = "> [!NOTE]\n>\n> Save **first**.\n\n> [!TIP]\n> - Continue\n\nTail.";
     let mut ui = preview(input, true);
     let rect = ui.text_caret("Save first.", 2).unwrap();
-    for phase in [PointerPhase::Down, PointerPhase::Up] {
-        ui.source.handle_event(UiEvent::Pointer(PointerEvent {
-            phase,
-            position: Point {
-                x: rect.x0 + 0.1,
-                y: rect.center().y,
-            },
-            button: Some(PointerButton::Primary),
-            buttons: u32::from(phase == PointerPhase::Down),
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        }));
+    for event in UiEvent::click(Point {
+        x: rect.x0 + 0.1,
+        y: rect.center().y,
+    }) {
+        ui.source.handle_event(event);
     }
     let primary = if cfg!(target_os = "macos") {
         Modifiers::META
     } else {
         Modifiers::CONTROL
     };
-    ui.source.handle_event(UiEvent::Key(KeyEvent::logical(
-        KeyPhase::Down,
-        "a",
-        primary,
-    )));
-    let response = ui.source.handle_event(UiEvent::Key(KeyEvent::logical(
-        KeyPhase::Down,
-        "c",
-        primary,
-    )));
+    ui.source.handle_event(UiEvent::key_down("a", primary));
+    let response = ui.source.handle_event(UiEvent::key_down("c", primary));
     let Some(ClipboardRequest::WriteContent(data)) = response.clipboard else {
         panic!("expected rich alert clipboard formats");
     };

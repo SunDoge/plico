@@ -1,8 +1,8 @@
 use plico::ContextMenuItem;
 use plico_markdown::{LinkHandlers, Stream, ViewOptions};
 use plico_renderer::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
-    PointerProperties, SemanticRole, UiEvent,
+    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerPhase, SemanticRole,
+    UiEvent,
     platform::{EffectCompletion, EffectPayload, EffectRequest, EffectResult},
 };
 use plico_tree::{Size, TreeTester, prelude::*};
@@ -108,18 +108,17 @@ fn pointer(
     button: PointerButton,
     position: Point,
 ) {
-    source.handle_event(UiEvent::Pointer(PointerEvent {
+    source.handle_event(UiEvent::mouse(
         phase,
         position,
-        button: (phase != PointerPhase::Move).then_some(button),
-        buttons: match (phase, button) {
+        (phase != PointerPhase::Move).then_some(button),
+        match (phase, button) {
             (PointerPhase::Up, _) => 0,
             (_, PointerButton::Secondary) => 2,
             _ => 1,
         },
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    }));
+        Modifiers::empty(),
+    ));
 }
 
 fn right_click(ui: &mut TreeTester<Preview>, label: &str, byte: usize) {

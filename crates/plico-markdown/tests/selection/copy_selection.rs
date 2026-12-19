@@ -172,11 +172,8 @@ fn tab_reveals_an_inline_link_inside_a_horizontally_scrolled_table() {
     );
     ui.frame();
     assert!(offset(&ui) > 100., "offset = {}", offset(&ui));
-    ui.source.handle_event(UiEvent::Key(KeyEvent::logical(
-        KeyPhase::Down,
-        "Enter",
-        Modifiers::empty(),
-    )));
+    ui.source
+        .handle_event(UiEvent::key_down("Enter", Modifiers::empty()));
     assert_eq!(opened_url(&mut ui), "https://example.org");
 }
 

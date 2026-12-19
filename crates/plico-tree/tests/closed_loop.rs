@@ -6,8 +6,8 @@
 //! - Scoped `ui.provide` / `ui.env` & `ui.local` lifecycle
 
 use plico_renderer::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, Point as RendererPoint, PointerButton,
-    PointerEvent, PointerPhase, PointerProperties, TextContext, UiEvent,
+    FrameSource, Modifiers, Point as RendererPoint, PointerButton, PointerPhase, TextContext,
+    UiEvent,
 };
 use plico_tree::{
     Size, Tree, TreeSource, TreeView, Ui,
@@ -16,21 +16,20 @@ use plico_tree::{
 };
 
 fn pointer_event(phase: PointerPhase, x: f32, y: f32, button: Option<PointerButton>) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    UiEvent::mouse(
         phase,
-        position: RendererPoint {
+        RendererPoint {
             x: f64::from(x),
             y: f64::from(y),
         },
         button,
-        buttons: if button.is_some() && phase == PointerPhase::Down {
+        if button.is_some() && phase == PointerPhase::Down {
             1
         } else {
             0
         },
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    })
+        Modifiers::empty(),
+    )
 }
 
 fn click_at(source: &mut TreeSource<impl TreeView>, tcx: &mut TextContext, x: f32, y: f32) {
@@ -198,20 +197,10 @@ fn button_switch_and_text_input_closed_loop() {
         input_rect.center().y as f32,
     );
     for key in ["h", "i"] {
-        source.dispatch(
-            &mut tcx,
-            UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, Modifiers::empty())),
-        );
+        source.dispatch(&mut tcx, UiEvent::key_down(key, Modifiers::empty()));
     }
     assert_eq!(source.view.query, "hi");
-    source.dispatch(
-        &mut tcx,
-        UiEvent::Key(KeyEvent::logical(
-            KeyPhase::Down,
-            "Backspace",
-            Modifiers::empty(),
-        )),
-    );
+    source.dispatch(&mut tcx, UiEvent::key_down("Backspace", Modifiers::empty()));
     assert_eq!(source.view.query, "h");
 }
 
@@ -284,7 +273,7 @@ fn scoped_provide_env_and_local_state_lifecycle() {
 
 #[test]
 fn grid_slider_and_scroll_without_rebuild() {
-    use plico_renderer::{GesturePhase, WheelDeltaMode, WheelEvent};
+    use plico_renderer::WheelDeltaMode;
     use plico_tree::widgets::{ScrollWidget, SliderWidget};
 
     struct GridScrollApp {
@@ -330,17 +319,14 @@ fn grid_slider_and_scroll_without_rebuild() {
     let scroll_rect = source.tree.rect_of(scroll_id).expect("laid-out widget");
     source.dispatch(
         &mut tcx,
-        UiEvent::Wheel(WheelEvent {
-            position: RendererPoint {
+        UiEvent::scroll(
+            RendererPoint {
                 x: scroll_rect.center().x,
                 y: scroll_rect.center().y,
             },
-            delta_x: 0.,
-            delta_y: 48.,
-            delta_mode: WheelDeltaMode::Pixel,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::empty(),
-        }),
+            [0., 48.],
+            WheelDeltaMode::Pixel,
+        ),
     );
     assert_eq!(
         source.view.show_runs, runs_after_init,
@@ -359,11 +345,7 @@ fn grid_slider_and_scroll_without_rebuild() {
     let after_click = source.view.volume;
     source.dispatch(
         &mut tcx,
-        UiEvent::Key(KeyEvent::logical(
-            KeyPhase::Down,
-            "ArrowRight",
-            Modifiers::empty(),
-        )),
+        UiEvent::key_down("ArrowRight", Modifiers::empty()),
     );
     assert!((source.view.volume - (after_click + 5.)).abs() < 1e-6);
 }
@@ -517,14 +499,7 @@ fn portal_modal_escapes_clip_blocks_background_and_exposes_semantics() {
     source.view.open = true;
     source.tree.declare(|ui| source.view.show(ui));
     source.tree.layout(&mut tcx, Size::new(600., 400.));
-    source.dispatch(
-        &mut tcx,
-        UiEvent::Key(KeyEvent::logical(
-            KeyPhase::Down,
-            "Escape",
-            Modifiers::empty(),
-        )),
-    );
+    source.dispatch(&mut tcx, UiEvent::key_down("Escape", Modifiers::empty()));
     assert!(!source.view.open, "Escape must dismiss modal");
 }
 
@@ -792,7 +767,7 @@ fn native_web_view_uses_clipped_geometry_and_directional_tab_stops() {
     );
 
     source.set_embedded_view_tab_stops(&[key]);
-    let tab = |modifiers| UiEvent::Key(KeyEvent::logical(KeyPhase::Down, "Tab", modifiers));
+    let tab = |modifiers| UiEvent::key_down("Tab", modifiers);
     assert!(source.dispatch(&mut text, tab(Modifiers::empty())).handled);
     let response = source.dispatch(&mut text, tab(Modifiers::empty()));
     assert_eq!(

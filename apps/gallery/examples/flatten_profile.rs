@@ -2,8 +2,7 @@
 //! Run: cargo run --release -p gallery --features profiling --example flatten_profile
 use plico::VirtualClock;
 use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, Scene, SemanticAction, SemanticRole, TextContext,
-    UiEvent, WheelDeltaMode, WheelEvent,
+    FrameSource, Point, Scene, SemanticAction, SemanticRole, TextContext, UiEvent, WheelDeltaMode,
 };
 use plico_tree::prelude::*;
 use std::{
@@ -195,14 +194,11 @@ fn run(rows: usize, case: Case, counters: &Mutex<Counters>, count: usize) {
         match case {
             Case::Idle => {}
             Case::Scroll | Case::VirtualScroll => {
-                let wheel = UiEvent::Wheel(WheelEvent {
-                    position: Point { x: 20., y: 20. },
-                    delta_x: 0.,
-                    delta_y: if forward { 24. } else { -24. },
-                    delta_mode: WheelDeltaMode::Pixel,
-                    phase: GesturePhase::Changed,
-                    modifiers: Modifiers::empty(),
-                });
+                let wheel = UiEvent::scroll(
+                    Point { x: 20., y: 20. },
+                    [0., if forward { 24. } else { -24. }],
+                    WheelDeltaMode::Pixel,
+                );
                 source.prepare_for_input(&mut text, &wheel).unwrap();
                 assert!(source.handle_event(wheel).handled);
             }

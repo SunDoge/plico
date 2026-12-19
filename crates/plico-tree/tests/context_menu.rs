@@ -3,9 +3,7 @@ mod semantic;
 use semantic::node;
 
 use plico::{Modifiers, Shortcut};
-use plico_renderer::{
-    KeyEvent, KeyPhase, Point, PointerButton, PointerEvent, PointerPhase, SemanticRole, UiEvent,
-};
+use plico_renderer::{Point, PointerButton, PointerPhase, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -54,10 +52,7 @@ impl TreeView for Demo {
 fn key(ui: &mut TreeTester<Demo>, name: &str, modifiers: Modifiers) -> bool {
     let handled = ui
         .source
-        .dispatch(
-            &mut ui.text,
-            UiEvent::Key(KeyEvent::logical(KeyPhase::Down, name, modifiers)),
-        )
+        .dispatch(&mut ui.text, UiEvent::key_down(name, modifiers))
         .handled;
     ui.frame();
     handled
@@ -74,14 +69,13 @@ fn pointer_and_keyboard_menu_use_different_attachments_and_restore_focus() {
     };
     ui.source.dispatch(
         &mut ui.text,
-        UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Down,
-            position: point,
-            button: Some(PointerButton::Secondary),
-            buttons: 2,
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        }),
+        UiEvent::mouse(
+            PointerPhase::Down,
+            point,
+            Some(PointerButton::Secondary),
+            2,
+            Modifiers::empty(),
+        ),
     );
     ui.frame();
     let menu = node(&ui, SemanticRole::Menu, "Commands");

@@ -25,14 +25,11 @@ fn visible(ui: &TreeTester<CustomPreview>, label: &str) -> bool {
 }
 
 fn top(ui: &mut TreeTester<CustomPreview>) {
-    ui.source.handle_event(UiEvent::Wheel(WheelEvent {
-        position: Point { x: 60., y: 80. },
-        delta_x: 0.,
-        delta_y: -10000.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    }));
+    ui.source.handle_event(UiEvent::scroll(
+        Point { x: 60., y: 80. },
+        [0., -10000.],
+        WheelDeltaMode::Pixel,
+    ));
     ui.frame();
     assert_eq!(ui.scroll_offsets(ScrollAxis::Vertical), vec![0.]);
 }

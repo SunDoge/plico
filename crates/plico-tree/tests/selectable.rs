@@ -1,6 +1,5 @@
 use plico_renderer::{
-    ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
-    PointerEvent, PointerPhase, PointerProperties, UiEvent,
+    ClipboardRequest, FrameSource, Modifiers, Point, PointerButton, PointerPhase, UiEvent,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 use std::time::Duration;
@@ -34,14 +33,13 @@ impl TreeView for Example {
 fn send<V: TreeView>(test: &mut TreeTester<V>, phase: PointerPhase, point: Point) {
     test.source.dispatch(
         &mut test.text,
-        UiEvent::Pointer(PointerEvent {
+        UiEvent::mouse(
             phase,
-            position: point,
-            button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            buttons: u32::from(phase != PointerPhase::Up),
-            modifiers: Modifiers::empty(),
-            properties: PointerProperties::default(),
-        }),
+            point,
+            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+            u32::from(phase != PointerPhase::Up),
+            Modifiers::empty(),
+        ),
     );
     test.frame();
 }
@@ -53,10 +51,7 @@ fn shortcut(test: &mut TreeTester<Example>, key: &str) -> Option<ClipboardReques
         Modifiers::CONTROL
     };
     test.source
-        .dispatch(
-            &mut test.text,
-            UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, modifiers)),
-        )
+        .dispatch(&mut test.text, UiEvent::key_down(key, modifiers))
         .clipboard
 }
 
@@ -141,14 +136,13 @@ fn native_menu_preserves_an_existing_selection_and_rejects_stale_copy() {
         for phase in [PointerPhase::Down, PointerPhase::Up] {
             test.source.dispatch(
                 &mut test.text,
-                UiEvent::Pointer(PointerEvent {
+                UiEvent::mouse(
                     phase,
                     position,
-                    button: Some(PointerButton::Secondary),
-                    buttons: if phase == PointerPhase::Down { 2 } else { 0 },
-                    modifiers: Modifiers::empty(),
-                    properties: PointerProperties::default(),
-                }),
+                    Some(PointerButton::Secondary),
+                    if phase == PointerPhase::Down { 2 } else { 0 },
+                    Modifiers::empty(),
+                ),
             );
             if cfg!(target_os = "windows") && phase == PointerPhase::Down {
                 assert!(test.source.take_effect().is_none());
@@ -224,11 +218,7 @@ fn native_menu_preserves_an_existing_selection_and_rejects_stale_copy() {
 
     test.source.dispatch(
         &mut test.text,
-        UiEvent::Key(KeyEvent::logical(
-            KeyPhase::Down,
-            "ContextMenu",
-            Modifiers::empty(),
-        )),
+        UiEvent::key_down("ContextMenu", Modifiers::empty()),
     );
     let keyboard = test.source.take_effect().unwrap();
     let EffectPayload::ContextMenuShow(menu) = keyboard.payload else {

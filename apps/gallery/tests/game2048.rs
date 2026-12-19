@@ -7,7 +7,7 @@ use gallery::{
 };
 use plico::{Color, VirtualClock, drawing::Shape};
 use plico_renderer::{FrameSource, PaintCommand, Scene, SemanticAction, TextContext};
-use plico_renderer::{KeyEvent, KeyPhase, Modifiers, SemanticRole, UiEvent};
+use plico_renderer::{Modifiers, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeSource, TreeTester};
 
 fn game_view(game: Game) -> RetainedGallery {
@@ -18,7 +18,7 @@ fn game_view(game: Game) -> RetainedGallery {
 }
 
 fn key(value: &str) -> UiEvent {
-    UiEvent::Key(KeyEvent::logical(KeyPhase::Down, value, Modifiers::empty()))
+    UiEvent::key_down(value, Modifiers::empty())
 }
 
 #[test]

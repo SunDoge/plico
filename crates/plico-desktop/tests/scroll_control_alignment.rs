@@ -1,10 +1,3 @@
-#[path = "../../../tests/support/wheel.rs"]
-mod wheel;
-
-#[cfg(feature = "wgpu")]
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer;
-
 use plico::VirtualClock;
 use plico_renderer::{FrameSource, PaintCommand, Point, Scene, TextContext, WheelDeltaMode};
 use plico_tree::prelude::*;
@@ -33,7 +26,7 @@ impl TreeView for Controls {
 }
 
 fn wheel_event(delta: f64, mode: WheelDeltaMode) -> plico_renderer::UiEvent {
-    wheel::scroll(Point { x: 250., y: 80. }, [0., delta], mode)
+    plico_renderer::UiEvent::scroll(Point { x: 250., y: 80. }, [0., delta], mode)
 }
 
 #[cfg(feature = "wgpu")]
@@ -179,7 +172,7 @@ fn sliders_keep_ticks_and_pressed_lens_at_scroll_edges() {
             source
                 .dispatch(
                     &mut text,
-                    pointer::event(
+                    plico_renderer::UiEvent::mouse(
                         PointerPhase::Down,
                         target,
                         Some(PointerButton::Primary),

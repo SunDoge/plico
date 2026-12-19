@@ -1,8 +1,5 @@
 #![cfg(feature = "wgpu")]
 
-#[path = "../../../tests/support/wheel.rs"]
-mod wheel;
-
 use plico::VirtualClock;
 use plico_renderer::{FrameSource, PaintCommand, Point, Scene, TextContext, WheelDeltaMode};
 use plico_tree::{TreeSource, prelude::*};
@@ -108,7 +105,7 @@ fn cached_sidebar_matches_full_scene_through_scroll_and_invalidation() {
             let width = if step < 5 { 440 } else { 450 };
             assert!(
                 source
-                    .handle_event(wheel::scroll(
+                    .handle_event(plico_renderer::UiEvent::scroll(
                         Point { x: 70., y: 60. },
                         [0., 12.],
                         WheelDeltaMode::Pixel,

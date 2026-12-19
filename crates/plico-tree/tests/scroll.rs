@@ -1,6 +1,3 @@
-#[path = "../../../tests/support/wheel.rs"]
-mod wheel_events;
-
 mod scroll {
     pub(super) mod pointer_input;
     pub(super) mod presentation;
@@ -41,13 +38,13 @@ fn painted_thumb(scene: &plico_renderer::Scene, axis: ScrollAxis) -> Option<(kur
 fn wheel<V: TreeView>(ui: &mut TreeTester<V>, delta_y: f64, delta_mode: WheelDeltaMode) {
     ui.source.dispatch(
         &mut ui.text,
-        wheel_events::scroll(Point { x: 30., y: 60. }, [0., delta_y], delta_mode),
+        UiEvent::scroll(Point { x: 30., y: 60. }, [0., delta_y], delta_mode),
     );
     ui.frame();
 }
 
 fn line_or_pixel_wheel(delta_y: f64, mode: WheelDeltaMode) -> UiEvent {
-    wheel_events::scroll(Point { x: 20., y: 20. }, [0., delta_y], mode)
+    UiEvent::scroll(Point { x: 20., y: 20. }, [0., delta_y], mode)
 }
 
 fn vertical_offset<V: TreeView>(ui: &TreeTester<V>) -> f32 {
@@ -395,14 +392,11 @@ fn sticky_section_headers_push_in_flow_and_keep_paint_and_input_aligned() {
             let (delta_x, delta_y) = if along == 1 { (0., delta) } else { (delta, 0.) };
             let response = ui.source.dispatch(
                 &mut ui.text,
-                UiEvent::Wheel(WheelEvent {
-                    position: Point { x: 50., y: 50. },
-                    delta_x,
-                    delta_y,
-                    delta_mode: WheelDeltaMode::Pixel,
-                    phase: GesturePhase::Changed,
-                    modifiers: Modifiers::empty(),
-                }),
+                UiEvent::scroll(
+                    Point { x: 50., y: 50. },
+                    [delta_x, delta_y],
+                    WheelDeltaMode::Pixel,
+                ),
             );
             assert!(response.handled);
             ui.frame();
@@ -473,14 +467,11 @@ fn dual_axis_viewport_moves_both_offsets_and_drags_the_horizontal_thumb() {
         let declarations = ui.view().1;
         let result = ui.source.dispatch(
             &mut ui.text,
-            UiEvent::Wheel(WheelEvent {
-                position: Point { x: 60., y: 60. },
-                delta_x: 32. * sign,
-                delta_y: 28.,
-                delta_mode: WheelDeltaMode::Pixel,
-                phase: GesturePhase::Changed,
-                modifiers: Modifiers::empty(),
-            }),
+            UiEvent::scroll(
+                Point { x: 60., y: 60. },
+                [32. * sign, 28.],
+                WheelDeltaMode::Pixel,
+            ),
         );
         assert!(result.handled);
         assert!(result.request_redraw);

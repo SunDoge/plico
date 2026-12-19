@@ -1,4 +1,4 @@
-use crate::{line_or_pixel_wheel as wheel, vertical_offset as offset, wheel_events};
+use crate::{line_or_pixel_wheel as wheel, vertical_offset as offset};
 use plico_renderer::{FrameSource, Modifiers, Point, UiEvent, WheelDeltaMode};
 use plico_tree::{Size, TreeTester, prelude::*};
 use std::time::Duration;
@@ -97,7 +97,7 @@ fn precise_scroll_rests_after_a_quiet_interval() {
 
 #[test]
 fn first_mark_focus_navigation_and_reflow_keep_the_same_card() {
-    use plico_renderer::{KeyEvent, KeyPhase, SemanticAction, SemanticRole};
+    use plico_renderer::{SemanticAction, SemanticRole};
     let mut ui = cards(Snap::Mandatory, true);
     no_motion(&mut ui);
     assert_eq!(offset(&ui), 110.);
@@ -112,11 +112,7 @@ fn first_mark_focus_navigation_and_reflow_keep_the_same_card() {
     );
     ui.frame();
     assert_eq!(offset(&ui), 260.);
-    let arrow = UiEvent::Key(KeyEvent::logical(
-        KeyPhase::Down,
-        "ArrowDown",
-        Modifiers::empty(),
-    ));
+    let arrow = UiEvent::key_down("ArrowDown", Modifiers::empty());
     assert!(ui.source.dispatch(&mut ui.text, arrow).handled);
     ui.frame();
     assert_eq!(offset(&ui), 410.);
@@ -157,7 +153,7 @@ fn horizontal_cards_snap_in_logical_order_in_both_directions() {
         assert_eq!(maximum, 224., "{direction:?}, {viewport:?}");
         for expected in [112., 224.] {
             let point = viewport.center();
-            let event = wheel_events::scroll(
+            let event = UiEvent::scroll(
                 Point {
                     x: point.x,
                     y: point.y,

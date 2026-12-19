@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, SemanticAction, SemanticRole, SemanticToggleState,
-    UiEvent, WheelDeltaMode, WheelEvent,
+    FrameSource, Modifiers, Point, SemanticAction, SemanticRole, SemanticToggleState, UiEvent,
+    WheelDeltaMode,
 };
 use plico_tree::TreeTester;
 use support::{mount, node};
@@ -129,17 +129,14 @@ fn wheel_up_releases_follow_and_explicit_resume_returns_to_the_tail() {
         assert!(bottom > 0. && (bottom - max).abs() < 0.1);
 
         let [left, top, right, bottom_edge] = test.find("Reply").unwrap().bounds;
-        let event = UiEvent::Wheel(WheelEvent {
-            position: Point {
+        let event = UiEvent::scroll(
+            Point {
                 x: f64::from((left + right) * 0.5),
                 y: f64::from((top + bottom_edge) * 0.5),
             },
-            delta_x: 0.,
-            delta_y: delta,
-            delta_mode: WheelDeltaMode::Pixel,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::empty(),
-        });
+            [0., delta],
+            WheelDeltaMode::Pixel,
+        );
         assert!(test.source.dispatch(&mut test.text, event).handled);
         test.frame();
         assert!(test.settle_for(120, Duration::from_millis(16)));

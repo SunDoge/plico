@@ -4,7 +4,7 @@ use gallery::{
     Page,
     retained_gallery::{RetainedGallery, ScenarioState},
 };
-use plico::{KeyEvent, KeyPhase, Modifiers};
+use plico::Modifiers;
 use plico_dev::StateSnapshot;
 use plico_renderer::{FrameSource, SemanticAction, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester};
@@ -13,7 +13,7 @@ type Driver = TreeTester<RetainedGallery>;
 const VIEWPORT: Size = Size::new(1120., 820.);
 
 fn history_key(ui: &mut Driver, key: &str) {
-    let back = UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, Modifiers::empty()));
+    let back = UiEvent::key_down(key, Modifiers::empty());
     assert!(ui.source.dispatch(&mut ui.text, back).handled);
     ui.frame();
 }

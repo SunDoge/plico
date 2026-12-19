@@ -3,7 +3,7 @@ use plico_editor::richtext::{Document, RichTextEditor};
 use plico_markdown::Stream;
 use plico_renderer::{
     ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
-    PointerEvent, PointerPhase, PointerProperties, UiEvent, Widget, WidgetGeometry, WidgetHarness,
+    PointerPhase, UiEvent, Widget, WidgetGeometry, WidgetHarness,
     platform::{EffectCompletion, EffectResult},
 };
 use plico_tree::{Size, TreeTester, prelude::*};
@@ -114,14 +114,13 @@ fn copy_as_markdown_from_a_caret_uses_the_whole_visible_source() {
 }
 
 fn menu_button(phase: PointerPhase, position: Point) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    UiEvent::mouse(
         phase,
         position,
-        button: Some(PointerButton::Secondary),
-        buttons: if phase == PointerPhase::Down { 2 } else { 0 },
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    })
+        Some(PointerButton::Secondary),
+        if phase == PointerPhase::Down { 2 } else { 0 },
+        Modifiers::empty(),
+    )
 }
 
 fn right_click(source: &mut TreeSource<Preview>, point: Point) -> plico_renderer::EffectRequest {
@@ -272,11 +271,8 @@ fn markdown_context_menu_select_all_source_copy_keyboard_and_stale_results() {
     assert!(menu.position.is_some());
 
     // A result from a dismissed popup cannot copy from a later selection.
-    ui.source.handle_event(UiEvent::Key(KeyEvent::logical(
-        KeyPhase::Down,
-        "Escape",
-        Modifiers::empty(),
-    )));
+    ui.source
+        .handle_event(UiEvent::key_down("Escape", Modifiers::empty()));
     choose(&mut ui.source, &request, Some("copy-source"));
     assert!(ui.source.take_effect().is_none());
 }

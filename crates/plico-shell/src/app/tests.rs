@@ -429,14 +429,13 @@ fn native_window_drag_ignores_secondary_release() {
     use plico_window::Host;
     let mut app = App::new(Box::new(EventRecordingSource(Default::default())));
     let pointer = |phase, button, buttons, x| {
-        UiEvent::Pointer(PointerEvent {
+        UiEvent::mouse(
             phase,
+            Point { x, y: 0. },
             button,
             buttons,
-            position: Point { x, y: 0. },
-            modifiers: Default::default(),
-            properties: PointerProperties::default(),
-        })
+            Default::default(),
+        )
     };
     let primary = PointerButton::Primary.mask();
     app.dispatch(pointer(

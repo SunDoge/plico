@@ -1,7 +1,4 @@
 //! CPU probe for pixel wheel dispatch and retained scene generation through TreeSource.
-#[path = "../../../tests/support/wheel.rs"]
-mod wheel_events;
-
 use plico::VirtualClock;
 use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent, WheelDeltaMode};
 use plico_tree::{prelude::*, widgets::ScrollWidget};
@@ -77,7 +74,7 @@ impl TreeView for Log {
 }
 
 fn wheel(delta: f64) -> UiEvent {
-    wheel_events::scroll(Point { x: 20., y: 20. }, [0., delta], WheelDeltaMode::Pixel)
+    UiEvent::scroll(Point { x: 20., y: 20. }, [0., delta], WheelDeltaMode::Pixel)
 }
 
 fn measure_dispatch(source: &mut TreeSource<Log>, clock: &VirtualClock) {

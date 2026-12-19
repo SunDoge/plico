@@ -1,7 +1,7 @@
 //! Retained frame and input-geometry contracts for the interactive Controls page.
 
 mod support;
-use support::{node as named, pointer_events};
+use support::node as named;
 
 use std::time::Duration;
 
@@ -93,7 +93,7 @@ fn pointer_cancel_after_press_does_not_activate_on_release() {
         y: f64::from((top + bottom) * 0.5),
     };
     for phase in [PointerPhase::Down, PointerPhase::Cancel, PointerPhase::Up] {
-        let event = pointer_events::event(
+        let event = plico_renderer::UiEvent::mouse(
             phase,
             position,
             Some(PointerButton::Primary),

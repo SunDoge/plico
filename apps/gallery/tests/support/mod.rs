@@ -1,9 +1,6 @@
 //! Shared inputs and semantic lookups for Gallery integration tests.
 #![allow(dead_code, reason = "each integration test uses different fixtures")]
 
-#[path = "../../../../tests/support/pointer.rs"]
-pub mod pointer_events;
-
 #[path = "../../../../tests/support/semantic.rs"]
 mod semantic;
 
@@ -46,7 +43,7 @@ pub fn primary_drag<V: TreeView>(ui: &mut TreeTester<V>, from: Point, to: Point)
     ] {
         dispatch_frame(
             ui,
-            pointer_events::event(
+            UiEvent::mouse(
                 phase,
                 position,
                 (phase != PointerPhase::Move).then_some(PointerButton::Primary),

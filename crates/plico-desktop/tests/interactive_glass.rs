@@ -5,7 +5,7 @@ use std::time::Duration;
 use kurbo::Shape;
 use plico::DisplayPreferences;
 use plico_desktop::{CaptureOptions, CaptureSession, CapturedFrame};
-use plico_renderer::{PaintCommand, Point, PointerButton, PointerEvent, PointerPhase, UiEvent};
+use plico_renderer::{PaintCommand, Point, PointerButton, PointerPhase, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 #[derive(Default)]
@@ -67,14 +67,13 @@ fn feedback(ui: &TreeTester<Demo>) -> [f32; 2] {
 fn pointer(ui: &mut TreeTester<Demo>, phase: PointerPhase, x: f64) {
     ui.source.dispatch(
         &mut ui.text,
-        UiEvent::Pointer(PointerEvent {
+        UiEvent::mouse(
             phase,
-            position: Point { x, y: 50. },
-            button: Some(PointerButton::Primary),
-            buttons: u32::from(phase == PointerPhase::Down),
-            modifiers: Default::default(),
-            properties: Default::default(),
-        }),
+            Point { x, y: 50. },
+            Some(PointerButton::Primary),
+            u32::from(phase == PointerPhase::Down),
+            Default::default(),
+        ),
     );
     ui.frame();
 }

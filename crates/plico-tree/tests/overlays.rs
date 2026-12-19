@@ -174,9 +174,7 @@ fn selection_and_overlay_family_works() {
 
 #[test]
 fn a_short_alert_scrolls_its_message_without_moving_its_actions_or_the_page() {
-    use plico_renderer::{
-        GesturePhase, Modifiers, Point, SemanticRole, UiEvent, WheelDeltaMode, WheelEvent,
-    };
+    use plico_renderer::{Point, SemanticRole, UiEvent, WheelDeltaMode};
 
     struct View {
         open: bool,
@@ -220,14 +218,7 @@ fn a_short_alert_scrolls_its_message_without_moving_its_actions_or_the_page() {
     assert!(action[3] <= panel[3]);
     let body = bounds(&ui, SemanticRole::Label, &message);
     let background = bounds(&ui, SemanticRole::Label, "Background");
-    let event = UiEvent::Wheel(WheelEvent {
-        position: Point { x: 150., y: 56. },
-        delta_x: 0.,
-        delta_y: 60.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    });
+    let event = UiEvent::scroll(Point { x: 150., y: 56. }, [0., 60.], WheelDeltaMode::Pixel);
     ui.source.dispatch(&mut ui.text, event);
     ui.frame();
     assert!(bounds(&ui, SemanticRole::Label, &message)[1] < body[1]);
@@ -237,7 +228,7 @@ fn a_short_alert_scrolls_its_message_without_moving_its_actions_or_the_page() {
 
 #[test]
 fn menu_search_cycles_matches_and_preserves_space_activation() {
-    use plico_renderer::{KeyEvent, KeyPhase, Modifiers, UiEvent};
+    use plico_renderer::{Modifiers, UiEvent};
     use std::time::Duration;
 
     #[derive(Default)]
@@ -273,12 +264,12 @@ fn menu_search_cycles_matches_and_preserves_space_activation() {
         t.press_key("i");
         focused(&t, label);
     }
-    let shortcut = UiEvent::Key(KeyEvent::logical(KeyPhase::Down, "b", Modifiers::CONTROL));
+    let shortcut = UiEvent::key_down("b", Modifiers::CONTROL);
     assert!(!t.source.dispatch(&mut t.text, shortcut).handled);
     focused(&t, "Italic");
     t.advance(Duration::from_secs(1));
     for key in ["N", "E", "W", "Space", "r", "é"] {
-        let key = UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, Modifiers::SHIFT));
+        let key = UiEvent::key_down(key, Modifiers::SHIFT);
         assert!(t.source.dispatch(&mut t.text, key).consume_key_text);
         t.frame();
     }
@@ -302,7 +293,7 @@ fn menu_search_cycles_matches_and_preserves_space_activation() {
 
 #[test]
 fn split_button_keeps_one_tab_stop_and_attaches_its_menu_without_reflow() {
-    use plico_renderer::{KeyEvent, KeyPhase, Modifiers, SemanticRole, UiEvent};
+    use plico_renderer::{Modifiers, SemanticRole, UiEvent};
 
     #[derive(Default)]
     struct Split {
@@ -349,11 +340,7 @@ fn split_button_keeps_one_tab_stop_and_attaches_its_menu_without_reflow() {
     t.press_key("Tab");
     t.press_key("ArrowLeft");
     assert_eq!(t.semantics().focus, Some(main.id));
-    let alt_down = UiEvent::Key(KeyEvent::logical(
-        KeyPhase::Down,
-        "ArrowDown",
-        Modifiers::ALT,
-    ));
+    let alt_down = UiEvent::key_down("ArrowDown", Modifiers::ALT);
     assert!(t.source.dispatch(&mut t.text, alt_down).handled);
     t.frame();
     let panel = t
@@ -425,7 +412,7 @@ fn rtl_split_button_mirrors_navigation_and_can_disable_only_its_main_action() {
 
 #[test]
 fn pointer_events_show_and_hide_a_tooltip_from_an_anchor_descendant_without_redeclaring() {
-    use plico_renderer::{Point, PointerEvent, PointerPhase, SemanticRole, UiEvent};
+    use plico_renderer::{Point, SemanticRole, UiEvent};
     use std::time::Duration;
 
     #[derive(Default)]
@@ -461,17 +448,9 @@ fn pointer_events_show_and_hide_a_tooltip_from_an_anchor_descendant_without_rede
             .bounds
     };
     let send_move = |tester: &mut TreeTester<Tooltips>, x: f64, y: f64| {
-        tester.source.dispatch(
-            &mut tester.text,
-            UiEvent::Pointer(PointerEvent {
-                phase: PointerPhase::Move,
-                position: Point { x, y },
-                button: None,
-                buttons: 0,
-                modifiers: Default::default(),
-                properties: Default::default(),
-            }),
-        );
+        tester
+            .source
+            .dispatch(&mut tester.text, UiEvent::mouse_move(Point { x, y }));
         tester.frame();
     };
     assert_eq!(tip_bounds(&tester), [0.; 4]);
@@ -596,7 +575,7 @@ fn an_anchor_relayout_keeps_the_cached_popover_at_the_same_position() {
 
 #[test]
 fn preview_waits_then_allows_crossing_the_gap_and_dismissal() {
-    use plico_renderer::{Point, PointerEvent, PointerPhase, UiEvent};
+    use plico_renderer::{Point, UiEvent};
     use std::time::Duration;
     struct Example;
     impl TreeView for Example {
@@ -613,17 +592,8 @@ fn preview_waits_then_allows_crossing_the_gap_and_dismissal() {
     }
     let mut t = TreeTester::with_viewport(Example, Size::new(640., 480.));
     let hover = |t: &mut TreeTester<Example>, x, y| {
-        t.source.dispatch(
-            &mut t.text,
-            UiEvent::Pointer(PointerEvent {
-                phase: PointerPhase::Move,
-                position: Point { x, y },
-                button: None,
-                buttons: 0,
-                modifiers: Default::default(),
-                properties: Default::default(),
-            }),
-        );
+        t.source
+            .dispatch(&mut t.text, UiEvent::mouse_move(Point { x, y }));
         t.frame();
     };
     hover(&mut t, 20., 20.);

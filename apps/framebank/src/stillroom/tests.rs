@@ -134,21 +134,18 @@ fn stillroom_wall_packs_different_aspect_ratios_by_column() {
 
 #[test]
 fn stillroom_reverses_the_photo_flight_and_restores_the_wall_scroll() {
-    use plico_renderer::{GesturePhase, Modifiers, Point, UiEvent, WheelDeltaMode, WheelEvent};
+    use plico_renderer::{Point, UiEvent, WheelDeltaMode};
     use std::time::Duration;
 
     let library = Library::new(crate::media::samples().unwrap(), false, Design::Stillroom);
     let mut t = TreeTester::with_viewport(library, Size::new(900., 600.));
     t.source.dispatch(
         &mut t.text,
-        UiEvent::Wheel(WheelEvent {
-            position: Point { x: 300., y: 220. },
-            delta_x: 0.,
-            delta_y: 180.,
-            delta_mode: WheelDeltaMode::Pixel,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::empty(),
-        }),
+        UiEvent::scroll(
+            Point { x: 300., y: 220. },
+            [0., 180.],
+            WheelDeltaMode::Pixel,
+        ),
     );
     t.frame();
     let label = "Road to red rock";

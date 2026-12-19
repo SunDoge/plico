@@ -1,7 +1,5 @@
 #[path = "../../../tests/support/key.rs"]
 mod key_events;
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
 use plico_renderer::{
     FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
     UiEvent,
@@ -36,7 +34,7 @@ fn key(name: &str) -> UiEvent {
     key_events::press(name, Modifiers::empty())
 }
 fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
-    pointer_events::event(
+    UiEvent::mouse(
         phase,
         Point { x, y },
         Some(PointerButton::Primary),

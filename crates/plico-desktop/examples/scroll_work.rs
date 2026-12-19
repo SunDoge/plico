@@ -1,11 +1,8 @@
 //! CPU-only scroll declaration experiment. No window, GPU submission or sleeps.
-#[path = "../../../tests/support/wheel.rs"]
-mod wheel_events;
-
 use plico::VirtualClock;
 use plico_renderer::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
-    Scene, TextContext, UiEvent, WheelDeltaMode,
+    FrameSource, Modifiers, Point, PointerButton, PointerPhase, Scene, TextContext, UiEvent,
+    WheelDeltaMode,
 };
 use plico_tree::{TreeSource, prelude::*};
 use std::time::{Duration, Instant};
@@ -154,18 +151,17 @@ fn main() {
             } else {
                 Modifiers::CONTROL
             };
-            UiEvent::Key(KeyEvent::logical(KeyPhase::Down, "a", shortcut))
+            UiEvent::key_down("a", shortcut)
         };
         if mode == "select_all" {
             for (phase, buttons) in [(PointerPhase::Down, 1), (PointerPhase::Up, 0)] {
-                source.handle_event(UiEvent::Pointer(PointerEvent {
+                source.handle_event(UiEvent::mouse(
                     phase,
-                    position: Point { x: 20., y: 10. },
-                    button: Some(PointerButton::Primary),
+                    Point { x: 20., y: 10. },
+                    Some(PointerButton::Primary),
                     buttons,
-                    modifiers: Modifiers::empty(),
-                    properties: Default::default(),
-                }));
+                    Modifiers::empty(),
+                ));
             }
             assert!(source.handle_event(select_all()).handled);
             assert_eq!(
@@ -192,11 +188,8 @@ fn main() {
                 clock.advance(Duration::from_millis(16)).unwrap();
                 let before = source.view().calls;
                 let delta = if cycle % 2 == 0 { 24. } else { -24. };
-                let event = wheel_events::scroll(
-                    Point { x: 20., y: 20. },
-                    [0., delta],
-                    WheelDeltaMode::Pixel,
-                );
+                let event =
+                    UiEvent::scroll(Point { x: 20., y: 20. }, [0., delta], WheelDeltaMode::Pixel);
                 source.prepare_for_input(&mut text, &event).unwrap();
                 assert!(source.handle_event(event).handled);
                 if mode == "forced_declaration" {
@@ -249,16 +242,9 @@ fn main() {
                     paints += paint_runs;
                     if mode == "inputs" {
                         let start = Instant::now();
-                        std::hint::black_box(source.handle_event(UiEvent::Pointer(PointerEvent {
-                            phase: PointerPhase::Move,
-                            position: Point {
-                                x: 280.,
-                                y: 20. + f64::from(frame % 2),
-                            },
-                            button: None,
-                            buttons: 0,
-                            modifiers: Modifiers::empty(),
-                            properties: Default::default(),
+                        std::hint::black_box(source.handle_event(UiEvent::mouse_move(Point {
+                            x: 280.,
+                            y: 20. + f64::from(frame % 2),
                         })));
                         pointer_times.push(start.elapsed().as_secs_f64() * 1e6);
                     }

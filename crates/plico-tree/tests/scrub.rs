@@ -1,5 +1,5 @@
 use plico::{Direction, Modifiers};
-use plico_renderer::{Point, PointerButton, PointerEvent, PointerPhase, UiEvent};
+use plico_renderer::{Point, PointerButton, PointerPhase, UiEvent};
 use plico_tree::{TreeTester, prelude::*};
 
 #[derive(Default)]
@@ -34,15 +34,14 @@ impl TreeView for App {
 fn send(t: &mut TreeTester<App>, phase: PointerPhase, x: f64, modifiers: Modifiers) {
     t.source.dispatch(
         &mut t.text,
-        UiEvent::Pointer(PointerEvent {
+        UiEvent::mouse(
             phase,
-            position: Point { x, y: x },
-            button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
+            Point { x, y: x },
+            matches!(phase, PointerPhase::Down | PointerPhase::Up)
                 .then_some(PointerButton::Primary),
-            buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
+            u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
             modifiers,
-            properties: Default::default(),
-        }),
+        ),
     );
     t.frame();
 }

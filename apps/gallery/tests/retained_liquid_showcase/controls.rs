@@ -45,7 +45,7 @@ pub(super) fn dispatch_pointer(
     use plico_renderer::{Modifiers, Point, PointerButton, PointerPhase};
     ui.source.dispatch(
         &mut ui.text,
-        pointer_events::event(
+        plico_renderer::UiEvent::mouse(
             phase,
             Point { x, y },
             Some(PointerButton::Primary),

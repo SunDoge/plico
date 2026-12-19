@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase, SemanticAction,
-    SemanticRole, SemanticToggleState, UiEvent,
+    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
+    SemanticToggleState, UiEvent,
 };
 use plico_tree::{Size, TreeTester};
 
@@ -139,14 +139,13 @@ fn publish_requires_a_continuous_hold() {
     let send = |test: &mut TreeTester<RetainedGallery>, phase| {
         test.source.dispatch(
             &mut test.text,
-            UiEvent::Pointer(PointerEvent {
+            UiEvent::mouse(
                 phase,
                 position,
-                button: Some(PointerButton::Primary),
-                buttons: u32::from(phase == PointerPhase::Down),
-                modifiers: Modifiers::empty(),
-                properties: Default::default(),
-            }),
+                Some(PointerButton::Primary),
+                u32::from(phase == PointerPhase::Down),
+                Modifiers::empty(),
+            ),
         );
         test.frame();
     };

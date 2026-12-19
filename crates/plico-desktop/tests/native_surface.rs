@@ -1,6 +1,4 @@
 #![cfg(not(target_arch = "wasm32"))]
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use plico::RouterTransition;
@@ -103,7 +101,7 @@ impl Widget for Native {
     }
 }
 fn pointer(x: f64, y: f64) -> UiEvent {
-    pointer_events::event(
+    UiEvent::mouse(
         PointerPhase::Down,
         Point { x, y },
         Some(PointerButton::Primary),

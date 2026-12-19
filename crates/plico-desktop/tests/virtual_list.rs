@@ -1,5 +1,3 @@
-#[path = "../../../tests/support/wheel.rs"]
-mod wheel_events;
 use plico_renderer::{Point, WheelDeltaMode};
 use plico_tree::{Size, TreeTester, prelude::*, widgets::ScrollAxis::Vertical};
 
@@ -25,7 +23,7 @@ impl TreeView for Demo {
 }
 
 fn wheel<V: TreeView>(ui: &mut TreeTester<V>, point: Point, delta: f64) {
-    let event = wheel_events::scroll(point, [0., delta], WheelDeltaMode::Pixel);
+    let event = plico_renderer::UiEvent::scroll(point, [0., delta], WheelDeltaMode::Pixel);
     assert!(ui.source.dispatch(&mut ui.text, event).handled);
     ui.frame();
 }

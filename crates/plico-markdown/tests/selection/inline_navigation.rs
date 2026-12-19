@@ -102,11 +102,8 @@ fn streamed_append_keeps_link_focus_and_replacement_rejects_stale_activation() {
         .node_by_role(SemanticRole::Link, "one", None)
         .unwrap()
         .id;
-    ui.source.handle_event(UiEvent::Key(KeyEvent::logical(
-        KeyPhase::Down,
-        "Tab",
-        Modifiers::empty(),
-    )));
+    ui.source
+        .handle_event(UiEvent::key_down("Tab", Modifiers::empty()));
     ui.source
         .update(|view| view.stream.push(" and [two](https://two.example)"));
     ui.frame();

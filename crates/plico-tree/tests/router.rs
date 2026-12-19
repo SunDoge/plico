@@ -63,7 +63,7 @@ fn focus(ui: &mut TreeTester<impl TreeView>, target: u64) {
 
 #[test]
 fn page_focus_anchors_tab_order_and_announces_only_when_focus_stays_outside() {
-    use plico::{DisplayPreferences, KeyEvent, KeyPhase, Modifiers, RouterTransition};
+    use plico::{DisplayPreferences, Modifiers, RouterTransition};
     use plico_renderer::{SemanticRole, UiEvent};
 
     struct Routes(Router<u8>);
@@ -125,7 +125,7 @@ fn page_focus_anchors_tab_order_and_announces_only_when_focus_stays_outside() {
         assert_eq!(ui.semantics().focus, Some(page.id));
         let second = ui.find("Second page").unwrap().id;
         let go_tab = |ui: &mut TreeTester<Routes>, modifiers, expected| {
-            let event = UiEvent::Key(KeyEvent::logical(KeyPhase::Down, "Tab", modifiers));
+            let event = UiEvent::key_down("Tab", modifiers);
             assert!(ui.source.dispatch(&mut ui.text, event).handled);
             ui.frame();
             assert_eq!(ui.semantics().focus, Some(expected));

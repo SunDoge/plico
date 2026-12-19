@@ -2,9 +2,7 @@ use std::time::Duration;
 
 use kurbo::{Point as KurboPoint, Shape};
 use peniko::Brush;
-use plico_renderer::{
-    FrameSource, PaintCommand, Point, PointerButton, PointerEvent, PointerPhase, UiEvent,
-};
+use plico_renderer::{FrameSource, PaintCommand, Point, PointerButton, PointerPhase, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 #[derive(Default)]
@@ -42,15 +40,13 @@ impl TreeView for Buttons {
 }
 
 fn pointer(phase: PointerPhase) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    UiEvent::mouse(
         phase,
-        position: Point { x: 20., y: 20. },
-        button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-            .then_some(PointerButton::Primary),
-        buttons: u32::from(phase == PointerPhase::Down),
-        modifiers: Default::default(),
-        properties: Default::default(),
-    })
+        Point { x: 20., y: 20. },
+        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
+        u32::from(phase == PointerPhase::Down),
+        Default::default(),
+    )
 }
 
 fn face(ui: &TreeTester<Buttons>) -> Option<peniko::Color> {

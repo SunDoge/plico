@@ -10,8 +10,7 @@ fn main() {}
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod desktop {
     use plico_renderer::{
-        FrameSource, ImeEvent, Point, PointerButton, PointerEvent, PointerPhase, Scene,
-        TextContext, UiEvent,
+        FrameSource, ImeEvent, Point, PointerButton, PointerPhase, Scene, TextContext, UiEvent,
     };
     use plico_tree::{NodeId, prelude::*};
     use std::time::{Duration, Instant};
@@ -122,14 +121,13 @@ mod desktop {
     }
 
     fn pointer(phase: PointerPhase, position: Point) -> UiEvent {
-        UiEvent::Pointer(PointerEvent {
+        UiEvent::mouse(
             phase,
             position,
-            button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            buttons: u32::from(phase == PointerPhase::Down),
-            modifiers: Default::default(),
-            properties: Default::default(),
-        })
+            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+            u32::from(phase == PointerPhase::Down),
+            Default::default(),
+        )
     }
 
     fn bench(n: usize, case: Case, mode: Mode) {

@@ -200,10 +200,10 @@ mod desktop {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use plico::{KeyEvent, KeyPhase, Modifiers};
+        use plico::Modifiers;
         use plico_renderer::{
-            EffectCompletion, FrameSource, Point, PointerButton, PointerEvent, PointerPhase,
-            SemanticAction, UiEvent,
+            EffectCompletion, FrameSource, Point, PointerButton, PointerPhase, SemanticAction,
+            UiEvent,
             platform::{ClipboardContent, EffectPayload, EffectResult, EffectScope},
         };
         use plico_tree::{Size, testing::TreeTester};
@@ -239,10 +239,8 @@ mod desktop {
             } else {
                 Modifiers::CONTROL
             };
-            ui.source.dispatch(
-                &mut ui.text,
-                UiEvent::Key(KeyEvent::logical(KeyPhase::Down, "k", primary)),
-            );
+            ui.source
+                .dispatch(&mut ui.text, UiEvent::key_down("k", primary));
             ui.frame();
             let url = ui.find("URL").expect("open link popover");
             assert_eq!(ui.semantics().focus, Some(url.id));
@@ -277,17 +275,16 @@ mod desktop {
             let [x0, y0, _, _] = ui.find("Note").unwrap().bounds;
             ui.source.dispatch(
                 &mut ui.text,
-                UiEvent::Pointer(PointerEvent {
-                    phase: PointerPhase::Down,
-                    position: Point {
+                UiEvent::mouse(
+                    PointerPhase::Down,
+                    Point {
                         x: f64::from(x0) + 16.,
                         y: f64::from(y0) + 16.,
                     },
-                    button: Some(PointerButton::Secondary),
-                    buttons: 2,
-                    modifiers: Modifiers::empty(),
-                    properties: Default::default(),
-                }),
+                    Some(PointerButton::Secondary),
+                    2,
+                    Modifiers::empty(),
+                ),
             );
             let menu = ui
                 .source

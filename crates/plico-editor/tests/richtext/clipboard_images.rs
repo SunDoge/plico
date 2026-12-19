@@ -1,11 +1,11 @@
-use plico::{KeyEvent, KeyPhase, Modifiers};
+use plico::Modifiers;
 use plico_editor::richtext::{Document, RichTextEditor, Text};
 use plico_renderer::{
     PaintCommand, UiEvent, Widget, WidgetGeometry, WidgetHarness, WidgetRasterImage,
 };
 
 fn key(key: &str, modifiers: Modifiers) -> UiEvent {
-    UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, modifiers))
+    UiEvent::key_down(key, modifiers)
 }
 
 fn harness(document: Document, size: [f32; 2]) -> WidgetHarness<RichTextEditor> {

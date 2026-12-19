@@ -57,17 +57,16 @@ fn raw_secondary_events_reach_widgets_and_secondary_clicks_keep_primary_capture(
         let [left, top, right, bottom] = ui.find(label).unwrap().bounds;
         ui.source.dispatch(
             &mut ui.text,
-            UiEvent::Pointer(PointerEvent {
+            UiEvent::mouse(
                 phase,
-                button: Some(button),
-                position: Point {
+                Point {
                     x: f64::from((left + right) * 0.5),
                     y: f64::from((top + bottom) * 0.5),
                 },
-                buttons: 0,
-                modifiers: Modifiers::empty(),
-                properties: Default::default(),
-            }),
+                Some(button),
+                0,
+                Modifiers::empty(),
+            ),
         );
         ui.frame();
     };

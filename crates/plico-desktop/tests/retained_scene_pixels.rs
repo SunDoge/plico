@@ -1,8 +1,6 @@
 #![cfg(all(feature = "wgpu", not(target_arch = "wasm32")))]
 
-use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerEvent, PointerPhase, Scene, TextContext, UiEvent,
-};
+use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent};
 use plico_tree::prelude::*;
 
 fn scene_at(view: impl TreeView, width: u32, height: u32, scale: f64) -> Scene {
@@ -37,14 +35,7 @@ fn overlay_scrollbar_pixels_scale_once_at_one_and_two_x() {
         source
             .render_frame(&mut scene, &mut text, (100, 100), f64::from(scale))
             .unwrap();
-        source.handle_event(UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Move,
-            position: Point { x: 93., y: 16. },
-            button: None,
-            buttons: 0,
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        }));
+        source.handle_event(UiEvent::mouse_move(Point { x: 93., y: 16. }));
         source
             .render_frame(&mut scene, &mut text, (100, 100), f64::from(scale))
             .unwrap();

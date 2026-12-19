@@ -180,8 +180,8 @@ fn wgpu_preview_captures_a_hosted_image_canvas_with_the_same_backend() {
 fn hosted_scene_fragments_match_full_paint_pixels() {
     use plico::{DisplayPreferences, VirtualClock};
     use plico_renderer::{
-        GesturePhase, PaintCommand, PaintContext, Point, Scene, UiEvent, WheelDeltaMode,
-        WheelEvent, Widget, WidgetRasterImage,
+        PaintCommand, PaintContext, Point, Scene, UiEvent, WheelDeltaMode, Widget,
+        WidgetRasterImage,
     };
     use plico_tree::prelude::{Color, box_, row, scroll};
 
@@ -273,14 +273,11 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
 
     fn scroll_pair(source: &mut TreeSource<Board>, delta: f64) {
         for x in [32., 132.] {
-            let response = source.handle_event(UiEvent::Wheel(WheelEvent {
-                position: Point { x, y: 140. },
-                delta_x: 0.,
-                delta_y: delta,
-                delta_mode: WheelDeltaMode::Pixel,
-                phase: GesturePhase::Changed,
-                modifiers: Default::default(),
-            }));
+            let response = source.handle_event(UiEvent::scroll(
+                Point { x, y: 140. },
+                [0., delta],
+                WheelDeltaMode::Pixel,
+            ));
             assert!(response.handled);
         }
     }

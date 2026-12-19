@@ -8,9 +8,8 @@ pub use error::Error;
 pub use menu::{native_menu_choice, native_menu_labels};
 
 use crate::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
-    PointerProperties, SemanticAction, SemanticNode, SemanticRole, SemanticSnapshot, TextContext,
-    UiEvent,
+    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerPhase, SemanticAction,
+    SemanticNode, SemanticRole, SemanticSnapshot, TextContext, UiEvent,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -240,14 +239,7 @@ fn mouse_event(
     buttons: u32,
     modifiers: Modifiers,
 ) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
-        phase,
-        position,
-        button,
-        buttons,
-        modifiers,
-        properties: PointerProperties::default(),
-    })
+    UiEvent::mouse(phase, position, button, buttons, modifiers)
 }
 
 /// Apply a shared command to an existing source, including the development host.

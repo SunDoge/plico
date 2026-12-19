@@ -4,10 +4,6 @@ use plico_renderer::{ClipboardRequest, KeyEvent, KeyLocation, Modifiers, Point};
 
 #[path = "../../../tests/support/key.rs"]
 mod key_events;
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
-#[path = "../../../tests/support/wheel.rs"]
-mod wheel_events;
 use key_events::press as key;
 
 fn clipboard_modifiers() -> Modifiers {
@@ -28,7 +24,7 @@ fn letter_key(key: &str, unmodified: &str, modifiers: Modifiers) -> UiEvent {
 }
 
 fn pixel_scroll(position: Point, delta_y: f64) -> UiEvent {
-    wheel_events::scroll(
+    UiEvent::scroll(
         position,
         [0., delta_y],
         plico_renderer::WheelDeltaMode::Pixel,
@@ -46,7 +42,7 @@ fn pointer_with_modifiers(
     buttons: u32,
     modifiers: Modifiers,
 ) -> UiEvent {
-    pointer_events::event(
+    UiEvent::mouse(
         phase,
         Point { x, y },
         Some(PointerButton::Primary),

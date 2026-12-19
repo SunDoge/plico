@@ -1,9 +1,8 @@
 use plico_markdown::ViewOptions;
 use plico_markdown::{Stream, TaskChange};
 use plico_renderer::{
-    ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
-    PointerEvent, PointerPhase, SemanticAction, SemanticNode, SemanticRole, SemanticToggleState,
-    TextContext, UiEvent,
+    ClipboardRequest, FrameSource, Modifiers, Point, SemanticAction, SemanticNode, SemanticRole,
+    SemanticToggleState, TextContext, UiEvent,
 };
 use plico_tree::prelude::*;
 
@@ -62,24 +61,13 @@ fn task(source: &TreeSource<Preview>, name: &str) -> SemanticNode {
 
 fn press(source: &mut TreeSource<Preview>, name: &str) -> bool {
     source
-        .handle_event(UiEvent::Key(KeyEvent::logical(
-            KeyPhase::Down,
-            name,
-            Modifiers::empty(),
-        )))
+        .handle_event(UiEvent::key_down(name, Modifiers::empty()))
         .handled
 }
 
 fn pointer(source: &mut TreeSource<Preview>, x: f64, y: f64) {
-    for phase in [PointerPhase::Down, PointerPhase::Up] {
-        source.handle_event(UiEvent::Pointer(PointerEvent {
-            phase,
-            position: Point { x, y },
-            button: Some(PointerButton::Primary),
-            buttons: u32::from(phase == PointerPhase::Down),
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        }));
+    for event in UiEvent::click(Point { x, y }) {
+        source.handle_event(event);
     }
 }
 
@@ -190,11 +178,7 @@ fn checked_marker_stays_in_markdown_clipboard_but_out_of_selected_text() {
         Modifiers::CONTROL
     };
     for key in ["a", "c"] {
-        let response = source.handle_event(UiEvent::Key(KeyEvent::logical(
-            KeyPhase::Down,
-            key,
-            shortcut,
-        )));
+        let response = source.handle_event(UiEvent::key_down(key, shortcut));
         if key == "c" {
             let Some(ClipboardRequest::WriteContent(data)) = response.clipboard else {
                 panic!("copy must preserve Markdown formats");

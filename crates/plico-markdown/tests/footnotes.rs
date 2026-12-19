@@ -1,8 +1,8 @@
 use plico_markdown::Stream;
 use plico_markdown::ViewOptions;
 use plico_renderer::{
-    ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
-    PointerEvent, PointerPhase, SemanticAction, SemanticRole, UiEvent,
+    ClipboardRequest, FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction,
+    SemanticRole, UiEvent,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -40,7 +40,7 @@ fn y(ui: &TreeTester<Preview>, label: &str) -> f64 {
 }
 
 fn key(name: &str, modifiers: Modifiers) -> UiEvent {
-    UiEvent::Key(KeyEvent::logical(KeyPhase::Down, name, modifiers))
+    UiEvent::key_down(name, modifiers)
 }
 
 #[test]
@@ -104,15 +104,8 @@ fn a_smaller_reference_uses_the_shaped_link_geometry() {
         x: (left + right) * 0.5,
         y: (top + bottom) * 0.5,
     };
-    for phase in [PointerPhase::Down, PointerPhase::Up] {
-        ui.source.handle_event(UiEvent::Pointer(PointerEvent {
-            phase,
-            position,
-            button: Some(PointerButton::Primary),
-            buttons: u32::from(phase == PointerPhase::Down),
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        }));
+    for event in UiEvent::click(position) {
+        ui.source.handle_event(event);
     }
     ui.frame();
     assert!((0. ..200.).contains(&y(&ui, "Jump here.")));
@@ -156,17 +149,16 @@ fn copies_follow_display_order_and_supply_referenced_definitions() {
         (PointerPhase::Move, to),
         (PointerPhase::Up, to),
     ] {
-        ui.source.handle_event(UiEvent::Pointer(PointerEvent {
+        ui.source.handle_event(UiEvent::mouse(
             phase,
-            position: Point {
+            Point {
                 x: rect.x0 + 0.1,
                 y: rect.center().y,
             },
-            button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            buttons: u32::from(phase != PointerPhase::Up),
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        }));
+            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+            u32::from(phase != PointerPhase::Up),
+            Modifiers::empty(),
+        ));
     }
     let mods = if cfg!(target_os = "macos") {
         Modifiers::META

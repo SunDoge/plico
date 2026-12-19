@@ -1,6 +1,4 @@
 #![cfg(feature = "wgpu")]
-#[path = "../../../tests/support/wheel.rs"]
-mod wheel_events;
 use plico_renderer::{FrameSource, Point, Scene, TextContext, WheelDeltaMode};
 use plico_tree::{NodeId, TreeSource, prelude::*};
 
@@ -62,7 +60,7 @@ fn scrolling_glass_and_shadows_cannot_escape_the_scrollport_at_multiple_scales()
         source.update(|view| view.glass = true);
         for delta in [0., -30., -70., 40., -200., 200.] {
             source.prepare_for_event(&mut text).unwrap();
-            source.handle_event(wheel_events::scroll(
+            source.handle_event(plico_renderer::UiEvent::scroll(
                 Point { x: 60., y: 60. },
                 [0., delta],
                 WheelDeltaMode::Pixel,

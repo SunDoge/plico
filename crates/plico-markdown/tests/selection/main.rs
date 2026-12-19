@@ -3,10 +3,7 @@ mod document_copy;
 mod inline_navigation;
 
 use plico_markdown::{RevealUnit, Stream, ViewOptions};
-use plico_renderer::{
-    KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
-    PointerProperties, UiEvent,
-};
+use plico_renderer::{Modifiers, Point, PointerButton, PointerPhase, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 struct Preview {
@@ -53,14 +50,13 @@ fn caret<V: TreeView>(ui: &TreeTester<V>, shown: &str, byte: usize) -> Point {
 }
 
 fn pointer(phase: PointerPhase, position: Point) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    UiEvent::mouse(
         phase,
         position,
-        button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-        buttons: u32::from(phase != PointerPhase::Up),
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    })
+        (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+        u32::from(phase != PointerPhase::Up),
+        Modifiers::empty(),
+    )
 }
 
 fn key(value: &str, shift: bool) -> UiEvent {
@@ -70,7 +66,7 @@ fn key(value: &str, shift: bool) -> UiEvent {
         Modifiers::CONTROL
     };
     modifiers.set(Modifiers::SHIFT, shift);
-    UiEvent::Key(KeyEvent::logical(KeyPhase::Down, value, modifiers))
+    UiEvent::key_down(value, modifiers)
 }
 
 fn opened_url(ui: &mut TreeTester<Preview>) -> String {

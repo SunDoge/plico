@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use plico::Direction;
 use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase, PointerProperties,
-    SemanticAction, SemanticRole, UiEvent,
+    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
+    UiEvent,
 };
 use plico_tree::{TreeTester, prelude::*};
 
@@ -72,14 +72,13 @@ fn stepper_repeats_on_the_frame_clock_and_stops_on_leave_and_at_the_limit() {
     let [left, top, right, bottom] = stepper.bounds;
     let pointer = |phase, position| {
         let down = phase == PointerPhase::Down;
-        UiEvent::Pointer(PointerEvent {
+        UiEvent::mouse(
             phase,
             position,
-            button: down.then_some(PointerButton::Primary),
-            buttons: u32::from(down),
-            modifiers: Modifiers::empty(),
-            properties: PointerProperties::default(),
-        })
+            down.then_some(PointerButton::Primary),
+            u32::from(down),
+            Modifiers::empty(),
+        )
     };
     let arrow = Point {
         x: f64::from((left + right) * 0.5),

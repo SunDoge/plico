@@ -1,12 +1,9 @@
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
 use plico_editor::{
     CodeEditor, CodeEditorState, DiffDocument, DiffReviewAction, DiffState,
     retained_diff::diff_view,
 };
 use plico_renderer::{
-    ImeEvent, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point, PointerButton, PointerPhase,
-    SemanticRole, UiEvent,
+    ImeEvent, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point, SemanticRole, UiEvent,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -163,20 +160,11 @@ fn host_editor_events_refresh_the_live_diff_on_the_next_frame() {
         .node_by_role(SemanticRole::TextInput, "Editor", None)
         .unwrap()
         .bounds;
-    for phase in [PointerPhase::Down, PointerPhase::Up] {
-        ui.source.dispatch(
-            &mut ui.text,
-            pointer_events::event(
-                phase,
-                Point {
-                    x: f64::from(x) + 60.,
-                    y: f64::from(y) + 12.,
-                },
-                Some(PointerButton::Primary),
-                u32::from(phase == PointerPhase::Down),
-                Modifiers::empty(),
-            ),
-        );
+    for event in UiEvent::click(Point {
+        x: f64::from(x) + 60.,
+        y: f64::from(y) + 12.,
+    }) {
+        ui.source.dispatch(&mut ui.text, event);
     }
     ui.source.dispatch(
         &mut ui.text,

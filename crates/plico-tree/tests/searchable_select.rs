@@ -1,6 +1,4 @@
-use plico_renderer::{
-    FrameSource, ImeEvent, KeyEvent, KeyPhase, Modifiers, SemanticAction, SemanticRole, UiEvent,
-};
+use plico_renderer::{FrameSource, ImeEvent, Modifiers, SemanticAction, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 #[derive(Default)]
@@ -87,10 +85,7 @@ fn searchable_list_accepts_filtered_choices_from_the_keyboard_after_ime_commit()
             .unwrap();
         assert!(disabled.disabled);
         if let Some(key) = navigation {
-            let response = dispatch(
-                &mut ui,
-                UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, Modifiers::empty())),
-            );
+            let response = dispatch(&mut ui, UiEvent::key_down(key, Modifiers::empty()));
             assert!(response.handled && response.consume_key_text);
             assert_eq!(response.text_input, Some(true));
         }

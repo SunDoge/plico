@@ -1,7 +1,5 @@
 #[path = "richtext_view/ime_geometry.rs"]
 mod ime_geometry;
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
 use plico::{KeyEvent, KeyPhase, Modifiers, Theme};
 use plico_editor::richtext::{
     Attachment, Attributes, Document, InlineFormat, ListKind, Paragraph, ParagraphStyle,
@@ -18,7 +16,7 @@ use plico_tree::{
 use std::{cell::RefCell, rc::Rc};
 
 fn key(key: &str, modifiers: Modifiers) -> UiEvent {
-    UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, modifiers))
+    UiEvent::key_down(key, modifiers)
 }
 
 fn harness(document: Document, size: [f32; 2]) -> WidgetHarness<RichTextEditor> {
@@ -33,7 +31,7 @@ fn harness(document: Document, size: [f32; 2]) -> WidgetHarness<RichTextEditor> 
 
 #[test]
 fn read_only_editor_preserves_selection_clipboard_and_links_without_editing() {
-    use plico_renderer::{Point, PointerButton, PointerPhase, platform::EffectPayload};
+    use plico_renderer::{Point, platform::EffectPayload};
 
     let text = Text::from_html("<p><a href=\"https://example.com\">Guide</a></p>");
     let document = Document::new(text);
@@ -97,17 +95,11 @@ fn read_only_editor_preserves_selection_clipboard_and_links_without_editing() {
             .contains("href=\"https://example.com\"")
     );
 
-    for phase in [PointerPhase::Down, PointerPhase::Up] {
-        view.event(&pointer_events::event(
-            phase,
-            Point {
-                x: f64::from(x) + 2.,
-                y: f64::from((y0 + y1) / 2.),
-            },
-            Some(PointerButton::Primary),
-            u32::from(phase == PointerPhase::Down),
-            Modifiers::empty(),
-        ));
+    for event in UiEvent::click(Point {
+        x: f64::from(x) + 2.,
+        y: f64::from((y0 + y1) / 2.),
+    }) {
+        view.event(&event);
     }
     assert_eq!(
         view.widget_mut().take_effect().unwrap().payload,
@@ -435,21 +427,18 @@ fn wrapped_paragraph_paints_only_the_visible_inline_images() {
 
 #[test]
 fn whole_paragraph_selection_only_paints_visible_rows() {
-    use plico_renderer::{GesturePhase, Point, WheelDeltaMode, WheelEvent};
+    use plico_renderer::{Point, WheelDeltaMode};
 
     let document = Document::new(Text::new("Plico עברית e\u{301} ".repeat(500)));
     document.set_selection(0, document.text().len());
     let mut view = harness(document, [240., 100.]);
     let _ = view.paint();
     for delta_y in [-100_000., 800., 2500.] {
-        view.event(&UiEvent::Wheel(WheelEvent {
-            position: Point { x: 40., y: 40. },
-            delta_x: 0.,
-            delta_y,
-            delta_mode: WheelDeltaMode::Pixel,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::empty(),
-        }));
+        view.event(&UiEvent::scroll(
+            Point { x: 40., y: 40. },
+            [0., delta_y],
+            WheelDeltaMode::Pixel,
+        ));
         let fills = view
             .paint()
             .commands
@@ -664,7 +653,7 @@ fn a_click_opens_a_link_but_dragging_or_clicking_after_the_text_does_not() {
     view.paint();
     let [x, y0, _, y1] = view.widget().ime_cursor_area().unwrap();
     let event = |phase, x| {
-        pointer_events::event(
+        UiEvent::mouse(
             phase,
             Point {
                 x,
@@ -1029,7 +1018,7 @@ fn selection_pointer(
     phase: plico_renderer::PointerPhase,
 ) -> UiEvent {
     use plico_renderer::{PointerButton, PointerPhase};
-    pointer_events::event(
+    UiEvent::mouse(
         phase,
         position,
         matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
@@ -1081,7 +1070,7 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
     let inside = caret_position(&mut host, 2);
     let outside = caret_position(&mut host, 8);
     let click = |point| {
-        pointer_events::event(
+        UiEvent::mouse(
             PointerPhase::Down,
             point,
             Some(PointerButton::Secondary),

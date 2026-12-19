@@ -1,13 +1,7 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 use crate::key_events;
 use crate::render_fixture::render_on_white;
-#[path = "../../../tests/support/pointer.rs"]
-mod pointer_events;
-
-use plico_renderer::{
-    ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
-    PointerPhase, UiEvent,
-};
+use plico_renderer::{ClipboardRequest, FrameSource, Modifiers, Point, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 use plico_wgpu::Renderer;
 use std::time::Duration;
@@ -62,14 +56,8 @@ fn tree_word_selection_highlights_and_copies_at_fractional_dpi() {
         };
         let shows = test.view().shows;
         for _ in 0..2 {
-            for phase in [PointerPhase::Down, PointerPhase::Up] {
-                test.source.handle_event(pointer_events::event(
-                    phase,
-                    point,
-                    Some(PointerButton::Primary),
-                    u32::from(phase == PointerPhase::Down),
-                    Modifiers::empty(),
-                ));
+            for event in UiEvent::click(point) {
+                test.source.handle_event(event);
             }
             test.advance(Duration::from_millis(100));
         }
@@ -81,11 +69,9 @@ fn tree_word_selection_highlights_and_copies_at_fractional_dpi() {
         let after = render_pixels(&mut renderer, &mut test, scale);
         assert_ne!(before, after, "selection was not painted at scale={scale}");
         assert_eq!(test.view().shows, shows, "selection reran declarations");
-        let response = test.source.handle_event(UiEvent::Key(KeyEvent::logical(
-            KeyPhase::Down,
-            "c",
-            Modifiers::CONTROL,
-        )));
+        let response = test
+            .source
+            .handle_event(UiEvent::key_down("c", Modifiers::CONTROL));
         assert!(matches!(response.clipboard, Some(ClipboardRequest::Write(text)) if text == "two"));
 
         test.source

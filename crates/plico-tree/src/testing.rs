@@ -5,8 +5,7 @@ use std::time::Duration;
 
 use plico::{Clock, VirtualClock};
 use plico_renderer::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, Point as RendererPoint, PointerButton,
-    PointerEvent, PointerPhase, PointerProperties, Scene, SemanticAction, SemanticNode,
+    FrameSource, Modifiers, Point as RendererPoint, Scene, SemanticAction, SemanticNode,
     SemanticSnapshot, TextContext, UiEvent,
 };
 
@@ -233,38 +232,21 @@ impl<V: TreeView> TreeTester<V> {
     pub fn move_pointer(&mut self, x: f32, y: f32) {
         self.source.dispatch(
             &mut self.text,
-            UiEvent::Pointer(PointerEvent {
-                phase: PointerPhase::Move,
-                position: RendererPoint {
-                    x: f64::from(x),
-                    y: f64::from(y),
-                },
-                button: None,
-                buttons: 0,
-                modifiers: Modifiers::empty(),
-                properties: PointerProperties::default(),
+            UiEvent::mouse_move(RendererPoint {
+                x: f64::from(x),
+                y: f64::from(y),
             }),
         );
         self.frame();
     }
 
     pub fn click_point(&mut self, x: f32, y: f32) {
-        let make = |phase| {
-            UiEvent::Pointer(PointerEvent {
-                phase,
-                position: RendererPoint {
-                    x: f64::from(x),
-                    y: f64::from(y),
-                },
-                button: Some(PointerButton::Primary),
-                buttons: if phase == PointerPhase::Down { 1 } else { 0 },
-                modifiers: Modifiers::empty(),
-                properties: PointerProperties::default(),
-            })
-        };
-        self.source
-            .dispatch(&mut self.text, make(PointerPhase::Down));
-        self.source.dispatch(&mut self.text, make(PointerPhase::Up));
+        for event in UiEvent::click(RendererPoint {
+            x: f64::from(x),
+            y: f64::from(y),
+        }) {
+            self.source.dispatch(&mut self.text, event);
+        }
         self.frame();
     }
 
@@ -427,10 +409,8 @@ impl<V: TreeView> TreeTester<V> {
     }
 
     pub fn press_key(&mut self, key: &str) {
-        self.source.dispatch(
-            &mut self.text,
-            UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, Modifiers::empty())),
-        );
+        self.source
+            .dispatch(&mut self.text, UiEvent::key_down(key, Modifiers::empty()));
         self.frame();
     }
 

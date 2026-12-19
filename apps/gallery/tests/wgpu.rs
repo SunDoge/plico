@@ -446,8 +446,7 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn liquid_controls_present_while_the_lenses_are_deforming() {
     use plico_renderer::{
-        Modifiers, PaintCommand, Point, PointerButton, PointerEvent, PointerPhase,
-        PointerProperties, SemanticRole, UiEvent,
+        Modifiers, PaintCommand, Point, PointerButton, PointerPhase, SemanticRole, UiEvent,
     };
     use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -535,14 +534,13 @@ fn liquid_controls_present_while_the_lenses_are_deforming() {
     let pointer = |ui: &mut TreeTester<Controls>, phase: PointerPhase, x| {
         ui.source.dispatch(
             &mut ui.text,
-            UiEvent::Pointer(PointerEvent {
+            UiEvent::mouse(
                 phase,
-                position: Point { x, y },
-                button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-                buttons: if phase == PointerPhase::Up { 0 } else { 1 },
-                modifiers: Modifiers::empty(),
-                properties: PointerProperties::default(),
-            }),
+                Point { x, y },
+                (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+                if phase == PointerPhase::Up { 0 } else { 1 },
+                Modifiers::empty(),
+            ),
         );
         ui.frame();
     };
@@ -645,7 +643,7 @@ fn liquid_controls_present_slide_lens_through_drag_and_cancel() {
         let pointer = |ui: &mut TreeTester<Slide>, phase, x| {
             ui.source.dispatch(
                 &mut ui.text,
-                support::pointer_events::event(
+                plico_renderer::UiEvent::mouse(
                     phase,
                     Point { x, y },
                     Some(PointerButton::Primary),
