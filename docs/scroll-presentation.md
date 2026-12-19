@@ -208,7 +208,7 @@ retained-frame 测试检查。
 
 ### 跨段落选区顺序遍历
 
-对照 MyGO `1cda950d` 的段落顺序绘制和范围复制，Plico 以同一个段落范围迭代器更新高亮、构造复制内容和判断菜单落点。更新高亮时按已放置节点顺序消耗范围，普通文本复制直接拼接借用的切片。反向选择、嵌套的独立选择区和聚焦链接有回归覆盖。[选区实现](../crates/plico-runtime/src/selection.rs) · [Markdown 复制回归](../crates/plico-markdown/tests/copy_selection.rs)
+对照 MyGO `1cda950d` 的段落顺序绘制和范围复制，Plico 以同一个段落范围迭代器更新高亮、构造复制内容和判断菜单落点。更新高亮时按已放置节点顺序消耗范围，普通文本复制直接拼接借用的切片。反向选择、嵌套的独立选择区和聚焦链接有回归覆盖。[选区实现](../crates/plico-runtime/src/selection.rs) · [Markdown 复制回归](../crates/plico-markdown/tests/markdown/selection/copy_selection.rs)
 
 `select_all` 场景在 1000 段滚动中每帧触发全选并更新高亮。固定 CPU，两版各四轮，每轮计时 200 帧。滚动至 CPU Scene 编码的中位数从 1.546–1.589 ms 降到 1.202–1.239 ms。随后生成全选纯文本的中位数从 95.42–96.51 µs 降到 5.93–6.26 µs。复制计时覆盖文本构造，系统剪贴板交互另计。[基准](../crates/plico-desktop/examples/scroll_work.rs)
 

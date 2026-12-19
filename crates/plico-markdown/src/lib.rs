@@ -256,7 +256,7 @@ pub enum RevealUnit {
     Line,
     AtOnce,
 }
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "StreamSnapshot")]
 pub struct Stream {
     received: String,
@@ -301,26 +301,8 @@ impl TryFrom<StreamSnapshot> for Stream {
             credit: value.credit,
             unit: value.unit,
             reduced_motion: value.reduced_motion,
-            document: Document::default(),
-            pending_anchor: None,
-            pending_reference: None,
+            ..Self::default()
         })
-    }
-}
-impl Default for Stream {
-    fn default() -> Self {
-        Self {
-            received: String::new(),
-            shown: 0,
-            done: false,
-            last: None,
-            credit: 0.,
-            unit: RevealUnit::default(),
-            reduced_motion: false,
-            document: Document::default(),
-            pending_anchor: None,
-            pending_reference: None,
-        }
     }
 }
 /// Interaction options for a Markdown view.

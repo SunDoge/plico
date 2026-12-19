@@ -24,12 +24,7 @@ impl TreeView for Preview {
 }
 
 fn preview(markdown: &str, finish: bool) -> TreeTester<Preview> {
-    let mut stream = Stream::default();
-    stream.reduced_motion = true;
-    stream.push(markdown);
-    if finish {
-        stream.finish();
-    }
+    let stream = crate::stream(markdown, finish);
     TreeTester::with_viewport(Preview(stream), Size::new(440., 200.))
 }
 

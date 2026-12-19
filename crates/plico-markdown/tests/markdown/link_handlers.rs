@@ -55,10 +55,7 @@ impl TreeView for Preview {
 }
 
 fn preview(route: bool, intercept: bool) -> (TreeSource<Preview>, TextContext) {
-    let mut stream = Stream::default();
-    stream.reduced_motion = true;
-    stream.push(MARKDOWN);
-    stream.finish();
+    let stream = crate::stream(MARKDOWN, true);
     let mut source = TreeSource::new(Preview {
         stream,
         router: Router::new(Page::Home),
@@ -192,10 +189,7 @@ fn routed_preview_switches_pages_on_the_retained_host_path() {
         }
     }
 
-    let mut stream = Stream::default();
-    stream.reduced_motion = true;
-    stream.push(MARKDOWN);
-    stream.finish();
+    let stream = crate::stream(MARKDOWN, true);
     let mut router = Router::new(Page::Home);
     router.history.transition = plico::RouterTransition::None;
     let mut ui = TreeTester::with_viewport(RoutedPreview { stream, router }, Size::new(480., 320.));

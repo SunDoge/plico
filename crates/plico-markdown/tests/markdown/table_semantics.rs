@@ -1,8 +1,8 @@
 use plico::GridTemplate;
 use plico_markdown::Stream;
 use plico_renderer::{
-    FrameSource, GesturePhase, KeyEvent, KeyPhase, Modifiers, Point, SemanticAction, SemanticNode,
-    SemanticRole, SemanticSnapshot, UiEvent, WheelDeltaMode, WheelEvent,
+    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, SemanticAction, SemanticNode, SemanticRole,
+    SemanticSnapshot, UiEvent, WheelDeltaMode,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -17,10 +17,7 @@ impl TreeView for Preview {
 }
 
 fn preview(markdown: &str, [width, height]: [u32; 2]) -> TreeTester<Preview> {
-    let mut stream = Stream::default();
-    stream.reduced_motion = true;
-    stream.push(markdown);
-    stream.finish();
+    let stream = crate::stream(markdown, true);
     TreeTester::with_viewport(Preview(stream), Size::new(width as f32, height as f32))
 }
 
@@ -114,14 +111,11 @@ fn nested_shared_grid_groups_real_cells_under_stable_rows_and_keeps_header_links
 
     assert!(
         ui.source
-            .handle_event(UiEvent::Wheel(WheelEvent {
-                position: Point { x: 40., y: 50. },
-                delta_x: 100.,
-                delta_y: 0.,
-                delta_mode: WheelDeltaMode::Pixel,
-                phase: GesturePhase::Changed,
-                modifiers: Modifiers::empty(),
-            }))
+            .handle_event(UiEvent::scroll(
+                Point { x: 40., y: 50. },
+                [100., 0.],
+                WheelDeltaMode::Pixel
+            ))
             .handled
     );
     ui.frame();
@@ -178,9 +172,7 @@ fn tables_beyond_the_grid_track_budget_report_the_same_row_and_column_contract()
 
 #[test]
 fn streamed_rows_keep_their_semantic_identity_as_the_table_grows() {
-    let mut stream = Stream::default();
-    stream.reduced_motion = true;
-    stream.push("| Key | Value |\n| --- | --- |\n| Before | A |\n");
+    let stream = crate::stream("| Key | Value |\n| --- | --- |\n| Before | A |\n", false);
     let mut ui = TreeTester::with_viewport(Preview(stream), Size::new(500., 400.));
     let snapshot = ui.semantics();
     let before = table(&snapshot);

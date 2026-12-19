@@ -34,10 +34,7 @@ impl TreeView for Preview {
 }
 
 fn preview(input: &str, interactive: bool, apply: bool) -> (TreeSource<Preview>, TextContext) {
-    let mut stream = Stream::default();
-    stream.reduced_motion = true;
-    stream.push(input);
-    stream.finish();
+    let stream = crate::stream(input, true);
     let mut source = TreeSource::new(Preview {
         stream,
         interactive,

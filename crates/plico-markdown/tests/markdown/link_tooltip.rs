@@ -11,14 +11,6 @@ const MARKDOWN: &str = concat!(
     "<https://automatic.example/>\n\n# Heading\n",
 );
 
-fn stream(content: &str) -> Stream {
-    let mut stream = Stream::default();
-    stream.reduced_motion = true;
-    stream.push(content);
-    stream.finish();
-    stream
-}
-
 struct Preview {
     stream: Stream,
     preview: Option<String>,
@@ -49,7 +41,7 @@ impl TreeView for Preview {
 fn setup(content: &str, preview: Option<&str>) -> TreeTester<Preview> {
     TreeTester::with_viewport(
         Preview {
-            stream: stream(content),
+            stream: crate::stream(content, true),
             preview: preview.map(str::to_owned),
             shows: 0,
             decline_component: false,
@@ -224,7 +216,7 @@ fn component_preview_mounts_lazily_through_memos_and_passes_input_to_the_link() 
 
     let mut ui = TreeTester::with_viewport(
         Components {
-            stream: stream(MARKDOWN),
+            stream: crate::stream(MARKDOWN, true),
             builds: Cell::new(0),
             opened: Vec::new(),
         },

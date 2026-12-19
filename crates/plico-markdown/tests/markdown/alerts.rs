@@ -66,12 +66,7 @@ impl TreeView for Preview {
 }
 
 fn preview(input: &str, finished: bool) -> TreeTester<Preview> {
-    let mut stream = Stream::default();
-    stream.reduced_motion = true;
-    stream.push(input);
-    if finished {
-        stream.finish();
-    }
+    let stream = crate::stream(input, finished);
     TreeTester::with_viewport(
         Preview {
             stream,

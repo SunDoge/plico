@@ -6,7 +6,7 @@ use plico_tree::{TreeTester, prelude::*};
 
 #[test]
 fn markdown_tables_share_intrinsic_columns_and_scroll_horizontally() {
-    use plico_renderer::{GesturePhase, WheelDeltaMode, WheelEvent};
+    use plico_renderer::WheelDeltaMode;
 
     let mut ui = preview(concat!(
         "| Left | Center | Right |\n",
@@ -41,14 +41,7 @@ fn markdown_tables_share_intrinsic_columns_and_scroll_horizontally() {
     };
     assert!(
         ui.source
-            .handle_event(UiEvent::Wheel(WheelEvent {
-                position,
-                delta_x: 64.,
-                delta_y: 0.,
-                delta_mode: WheelDeltaMode::Pixel,
-                phase: GesturePhase::Changed,
-                modifiers: Modifiers::empty(),
-            }))
+            .handle_event(UiEvent::scroll(position, [64., 0.], WheelDeltaMode::Pixel))
             .handled
     );
     ui.frame();
