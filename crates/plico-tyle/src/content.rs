@@ -61,86 +61,33 @@ pub(crate) enum UiProperty {
     Disabled(bool),
 }
 
-#[derive(Tyle, Clone, Copy)]
-pub(crate) enum UiColor {
-    Foreground,
-    Surface,
-    Accent,
-    Muted,
-    Panel,
-    Control,
-    Selection,
-    Border,
-    Success,
-    Warning,
-    Danger,
-    Info,
-    Rgba(u32),
+// Only expose the native variants supported by the script API. Declaration order
+// determines Tyle's variant indices, so keep the conversion beside the declaration.
+macro_rules! ui_enum {
+    ($script:ident => $native:ident { $($variant:ident $(($arg:ident: $ty:ty))?),+ $(,)? }) => {
+        #[derive(Tyle, Clone, Copy)]
+        pub(crate) enum $script {
+            $($variant $(($ty))?,)+
+        }
+
+        impl From<$script> for $native {
+            fn from(value: $script) -> Self {
+                match value {
+                    $($script::$variant $(($arg))? => Self::$variant $(($arg))?,)+
+                }
+            }
+        }
+    };
 }
 
-impl From<UiColor> for Color {
-    fn from(value: UiColor) -> Self {
-        match value {
-            UiColor::Foreground => Self::Foreground,
-            UiColor::Surface => Self::Surface,
-            UiColor::Accent => Self::Accent,
-            UiColor::Muted => Self::Muted,
-            UiColor::Panel => Self::Panel,
-            UiColor::Control => Self::Control,
-            UiColor::Selection => Self::Selection,
-            UiColor::Border => Self::Border,
-            UiColor::Success => Self::Success,
-            UiColor::Warning => Self::Warning,
-            UiColor::Danger => Self::Danger,
-            UiColor::Info => Self::Info,
-            UiColor::Rgba(value) => Self::Rgba(value),
-        }
-    }
-}
-
-#[derive(Tyle, Clone, Copy)]
-pub(crate) enum UiAlign {
-    Start,
-    Center,
-    End,
-    Stretch,
-    Baseline,
-}
-impl From<UiAlign> for Align {
-    fn from(value: UiAlign) -> Self {
-        match value {
-            UiAlign::Start => Self::Start,
-            UiAlign::Center => Self::Center,
-            UiAlign::End => Self::End,
-            UiAlign::Stretch => Self::Stretch,
-            UiAlign::Baseline => Self::Baseline,
-        }
-    }
-}
-
-#[derive(Tyle, Clone, Copy)]
-pub(crate) enum UiJustify {
-    Start,
-    Center,
-    End,
-    SpaceBetween,
-    SpaceAround,
-    SpaceEvenly,
-    Stretch,
-}
-impl From<UiJustify> for Justify {
-    fn from(value: UiJustify) -> Self {
-        match value {
-            UiJustify::Start => Self::Start,
-            UiJustify::Center => Self::Center,
-            UiJustify::End => Self::End,
-            UiJustify::SpaceBetween => Self::SpaceBetween,
-            UiJustify::SpaceAround => Self::SpaceAround,
-            UiJustify::SpaceEvenly => Self::SpaceEvenly,
-            UiJustify::Stretch => Self::Stretch,
-        }
-    }
-}
+ui_enum!(UiColor => Color {
+    Foreground, Surface, Accent, Muted, Panel, Control, Selection, Border,
+    Success, Warning, Danger, Info, Rgba(value: u32),
+});
+ui_enum!(UiAlign => Align { Start, Center, End, Stretch, Baseline });
+ui_enum!(UiJustify => Justify {
+    Start, Center, End, SpaceBetween, SpaceAround, SpaceEvenly, Stretch,
+});
 
 #[derive(Tyle)]
 pub(crate) struct UiBuilder {
