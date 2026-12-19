@@ -23,6 +23,11 @@ mod native {
         glyphs_per_line: u32,
         #[usage(long)]
         rounded_clip: bool,
+        /// Burst size, up to a full viewport of distinct lines per paint.
+        #[usage(long, default = "1")]
+        lines_per_frame: u32,
+        #[usage(long)]
+        colored_background: bool,
     }
 
     pub(super) fn run() {
@@ -32,6 +37,7 @@ mod native {
             (1..=12).contains(&options.glyphs_per_line),
             "glyphs per line must be in 1..=12"
         );
+        assert!((1..=48).contains(&options.lines_per_frame));
         let size = [1600, 1680];
         let mut widget = TerminalWidget::headless(100, 48);
         widget.set_font_metrics(8.0, 17.5);
@@ -59,6 +65,12 @@ mod native {
             .create_view(&Default::default());
         let line =
             "\x1b[36mcompiling plico-terminal\x1b[0m: processing terminal output 0123456789 abcdef";
+        let colored = format!("\x1b[44;97m{line}\x1b[0m");
+        let line = if options.colored_background {
+            colored.as_str()
+        } else {
+            line
+        };
         for index in 0..48 {
             widget.feed(format!("{index:02} {line}\r\n").as_bytes());
         }
@@ -72,7 +84,10 @@ mod native {
                     .map(|column| char::from_u32(0x4e00 + index * count + column).unwrap())
                     .collect(),
             };
-            widget.feed(format!("\x1b[48;1H{index:03} {line}{suffix}\r\n").as_bytes());
+            for offset in 0..options.lines_per_frame {
+                let sequence = index * options.lines_per_frame + offset;
+                widget.feed(format!("\x1b[48;1H{sequence:03} {line}{suffix}\r\n").as_bytes());
+            }
             let start = Instant::now();
             let mut cx = PaintContext::new(800., 840., SCALE, &mut text);
             Widget::paint(&mut widget, &mut cx);

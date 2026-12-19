@@ -5,6 +5,8 @@ use plico::{Modifiers, Shortcut};
 use plico_desktop::{EffectPayload, EffectRequest, WindowCommand};
 use std::cell::Cell;
 
+const CONTROLS_WIDTH: f32 = 3. * 16. + 32.;
+const TAB_HEIGHT: f32 = 46.;
 const GREEN: Color = Color::Literal(0x83d558);
 const CLEAR: Color = Color::Rgba(0);
 pub(super) const KEYS: &[Shortcut] = &[
@@ -18,10 +20,11 @@ pub(super) const KEYS: &[Shortcut] = &[
     Shortcut::primary("b").shift(),
     Shortcut::primary("n").shift(),
     Shortcut::new("F11", Modifiers::empty()),
+    Shortcut::primary("f").shift(),
 ];
 
 #[component]
-fn controls(ui: &mut Ui, effects: &mut EffectQueue) {
+fn controls(ui: &mut Ui, window: &Cell<Option<WindowCommand>>) {
     for (label, color, cmd) in [
         ("Close window", 0xff5f57, WindowCommand::Close),
         ("Minimize", 0xfebc2e, WindowCommand::Minimize),
@@ -46,7 +49,7 @@ fn controls(ui: &mut Ui, effects: &mut EffectQueue) {
             .response
             .clicked()
         {
-            effects.push(EffectPayload::window(cmd));
+            window.set(Some(cmd));
         }
     }
 }
@@ -54,6 +57,7 @@ fn controls(ui: &mut Ui, effects: &mut EffectQueue) {
 struct Screen<'a> {
     glass: bool,
     multi: bool,
+    resizing: bool,
     pane_ground: Color,
     panes: &'a HashMap<Id, Pane>,
     active: Id,
@@ -75,6 +79,7 @@ impl Screen<'_> {
                 let min = if *down { 90. } else { 140. };
                 let mut position = ratio.get();
                 let split = split_pane(&mut position)
+                    .moving(self.resizing)
                     .fill()
                     .gap(8.)
                     .percent()
@@ -185,6 +190,7 @@ impl Screen<'_> {
                     .grow(1.)
                     .min_height(0.)
                     .clip(true)
+                    .freeze_size(self.resizing)
                     .revision(pane.rev)
                     .rebuild_on_focus(true)
                     .request_focus(self.focus && active)
@@ -195,16 +201,16 @@ impl Screen<'_> {
             });
     }
 
+    // One set of window buttons stays under the pointer throughout a reversal.
     #[component]
-    fn toolbar(&self, ui: &mut Ui, effects: &mut EffectQueue) {
+    fn window_controls(&self, ui: &mut Ui, slide: f32) {
         row()
-            .width_full()
-            .height(40.)
-            .shrink(0.)
+            .absolute(8., 0.)
+            .height(46. - 6. * slide)
             .align(Align::Center)
-            .gap(2.)
+            .gap(6. - 4. * slide)
             .show(ui, |ui| {
-                controls(ui, effects);
+                controls(ui, &self.window);
                 if icon_button(
                     ui,
                     &PANEL_LEFT,
@@ -213,6 +219,19 @@ impl Screen<'_> {
                 ) {
                     self.act(Action::Sidebar);
                 }
+            });
+    }
+
+    #[component]
+    fn toolbar(&self, ui: &mut Ui) {
+        row()
+            .width_full()
+            .height(40.)
+            .shrink(0.)
+            .align(Align::Center)
+            .padding_left(CONTROLS_WIDTH + 4. * 2.)
+            .gap(2.)
+            .show(ui, |ui| {
                 let drag = button_base("Drag window")
                     .grow(1.)
                     .min_width(0.)
@@ -351,13 +370,18 @@ impl Screen<'_> {
     }
 
     #[component]
-    fn sidebar(&self, ui: &mut Ui, tabs: &[Tab], current: usize, effects: &mut EffectQueue) {
+    fn sidebar(&self, ui: &mut Ui, tabs: &[Tab], current: usize, offset: f32) {
         column()
             .size_full()
             .padding_x(8.)
             .padding_bottom(6.)
             .show(ui, |ui| {
-                self.toolbar(ui, effects);
+                row()
+                    .width_full()
+                    .height(40.)
+                    .shrink(0.)
+                    .translate(offset, 0.)
+                    .show(ui, |ui| self.toolbar(ui));
                 self.tabs(ui, tabs, current, true);
                 row()
                     .width_full()
@@ -373,6 +397,44 @@ impl Screen<'_> {
             });
     }
     #[component]
+    fn tab_strip(&self, ui: &mut Ui, tabs: &[Tab], current: usize, slide: f32) {
+        column()
+            .width_full()
+            .absolute(0., 0.)
+            .height(TAB_HEIGHT * (1. - slide))
+            .shrink(0.)
+            .clip(true)
+            .show(ui, |ui| {
+                row()
+                    .width_full()
+                    .height(TAB_HEIGHT)
+                    .shrink(0.)
+                    .translate(0., -TAB_HEIGHT * slide)
+                    .align(Align::Center)
+                    .padding_x(8.)
+                    .padding_left(8. + CONTROLS_WIDTH + 4. * 6.)
+                    .gap(6.)
+                    .show(ui, |ui| {
+                        self.tabs(ui, tabs, current, false);
+                        if icon_button(
+                            ui,
+                            &COMMAND,
+                            "Command palette",
+                            IconStyle::Toolbar(self.glass),
+                        ) {
+                            self.act(Action::Dialog(Dialog::Commands));
+                        }
+                        if icon_button(ui, &PLUS, "New tab", IconStyle::Toolbar(self.glass)) {
+                            self.act(Action::New(false));
+                        }
+                        if tool(ui, &SETTINGS, "Settings") {
+                            self.act(Action::Dialog(Dialog::Settings));
+                        }
+                    });
+            });
+    }
+
+    #[component]
     fn content(&self, ui: &mut Ui, id: Id, layout: &Layout) {
         column().key(id).size_full().padding(8.).show(ui, |ui| {
             if self.zoom {
@@ -385,7 +447,7 @@ impl Screen<'_> {
 }
 
 impl Workspace {
-    pub(super) fn commands(&self) -> [(&'static str, Action); 10] {
+    pub(super) fn commands(&self) -> [(&'static str, Action); 11] {
         let id = self.tabs[self.current].active;
         [
             ("New tab", Action::New(false)),
@@ -398,6 +460,7 @@ impl Workspace {
             ("Toggle sidebar", Action::Sidebar),
             ("New session", Action::New(true)),
             ("Toggle theme", Action::Light),
+            ("Find in terminal", Action::Find),
         ]
     }
 }
@@ -453,22 +516,22 @@ impl TreeView for Workspace {
         let current = self.current;
         // One wash across the entire window, then one per pane. Repeating
         // the ground inside the split would effectively hide the compositor.
-        let glass = self.glass && !ui.display_preferences().reduce_transparency;
-        let mac = cfg!(target_os = "macos");
+        let glass = self.glass.enabled && !ui.display_preferences().reduce_transparency;
         let ground = if glass {
             ui.theme()
-                .with_alpha(Color::Surface, if mac { 0.80 } else { 0.84 })
+                .with_alpha(Color::Surface, self.glass.window_opacity as f32 / 100.)
         } else {
             Color::Surface
         };
         let pane_ground = if glass {
             ui.theme()
-                .with_alpha(Color::Panel, if mac && self.light { 0.60 } else { 0.76 })
+                .with_alpha(Color::Panel, self.glass.terminal_opacity as f32 / 100.)
         } else {
             Color::Panel
         };
         let mut screen = Screen {
             glass,
+            resizing: false,
             multi: matches!(self.tabs[current].layout, Layout::Split { .. }),
             pane_ground,
             panes: &self.panes,
@@ -486,93 +549,63 @@ impl TreeView for Workspace {
                     plico::Easing::cubic_bezier(0.4, 0., 0.2, 1.),
                 ),
             );
-            // At the end of a collapse the PTY moves from the split to the
-            // tab strip layout. Transfer focus only on that mount boundary.
-            let mounted = slide > 0. || self.sidebar;
-            if mounted != self.sidebar_mounted {
-                self.sidebar_mounted = mounted;
-                screen.focus = self.dialog.is_none();
-            }
-            if mounted {
-                let tab = &self.tabs[current];
-
-                // Reveal a fixed-width sidebar inside the split clip. Keep the
-                // PTY at full width in flight so it only reflows at the ends.
-                let width = self.width.min((ui.viewport_width() - 300.).max(180.));
-                let mut ratio = width * slide;
-                let moving = slide < 1.;
-                split_pane(&mut ratio)
-                    .moving(moving)
-                    .fill()
-                    .gap(0.)
-                    .reset(260.)
-                    .limits(SplitLimits {
-                        first_min: if moving { 0. } else { 180. },
-                        first_max: 420.,
-                        second_min: 300.,
-                        ..Default::default()
-                    })
-                    .show(
-                        ui,
-                        |ui| {
+            // Keep the same split and hosted terminal identities at both ends.
+            // The strip and the pane edges follow one reversible animation.
+            let width = self.width.min((ui.viewport_width() - 300.).max(180.));
+            let mut ratio = width * slide;
+            screen.resizing = slide > 0. && slide < 1.;
+            split_pane(&mut ratio)
+                .moving(slide < 1.)
+                .fill()
+                .gap(0.)
+                .reset(260.)
+                .limits(SplitLimits {
+                    first_min: if slide < 1. { 0. } else { 180. },
+                    first_max: 420.,
+                    second_min: 300.,
+                    ..Default::default()
+                })
+                .show(
+                    ui,
+                    |ui| {
+                        if slide > 0. {
                             column()
                                 .width(width)
                                 .height_full()
                                 .shrink(0.)
                                 .translate((slide - 1.) * width, 0.)
                                 .show(ui, |ui| {
-                                    screen.sidebar(ui, &self.tabs, current, &mut self.effects);
+                                    screen.sidebar(ui, &self.tabs, current, (1. - slide) * width)
                                 });
-                        },
-                        |ui| {
-                            let body = column().height_full().shrink(0.);
-                            let body = if moving {
-                                body.width(ui.viewport_width())
-                            } else {
-                                body.width_full()
-                            };
-                            body.show(ui, |ui| screen.content(ui, tab.id, &tab.layout));
-                        },
-                    );
-
-                if !moving {
-                    self.width = ratio;
-                }
-            } else {
-                row()
-                    .width_full()
-                    .height(46.)
-                    .align(Align::Center)
-                    .padding_x(8.)
-                    .gap(6.)
-                    .show(ui, |ui| {
-                        controls(ui, &mut self.effects);
-                        if icon_button(ui, &PANEL_LEFT, "Toggle sidebar", IconStyle::Toolbar(glass))
-                        {
-                            screen.act(Action::Sidebar);
                         }
-                        screen.tabs(ui, &self.tabs, current, false);
-                        if icon_button(ui, &COMMAND, "Command palette", IconStyle::Toolbar(glass)) {
-                            screen.act(Action::Dialog(Dialog::Commands));
+                    },
+                    |ui| {
+                        if slide < 1. {
+                            screen.tab_strip(ui, &self.tabs, current, slide);
                         }
-                        if icon_button(ui, &PLUS, "New tab", IconStyle::Toolbar(glass)) {
-                            screen.act(Action::New(false));
-                        }
-                        if tool(ui, &SETTINGS, "Settings") {
-                            screen.act(Action::Dialog(Dialog::Settings));
-                        }
-                    });
-                column().width_full().height(0.).grow(1.).show(ui, |ui| {
-                    let tab = &self.tabs[current];
-                    screen.content(ui, tab.id, &tab.layout)
-                });
+                        let tab = &self.tabs[current];
+                        let top = TAB_HEIGHT * (1. - slide);
+                        column()
+                            .width_full()
+                            .height((ui.viewport_size()[1] - top).max(0.))
+                            .translate(0., top)
+                            .show(ui, |ui| {
+                                screen.content(ui, tab.id, &tab.layout);
+                            });
+                    },
+                );
+            screen.window_controls(ui, slide);
+            if slide == 1. {
+                self.width = ratio;
             }
         });
         if let Some(cmd) = screen.window.take() {
             self.effects.push(EffectPayload::window(cmd));
         }
         let action = screen.action.take();
-        if let Some(action) = self.overlay(ui).or(action) {
+        let overlay_action = self.overlay(ui);
+        self.find_panel(ui);
+        if let Some(action) = overlay_action.or(action) {
             self.apply(action);
             ui.request_rebuild();
         }

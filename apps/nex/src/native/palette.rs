@@ -4,6 +4,29 @@ use super::*;
 use crate::icons::{MOON, SUN, X};
 use plico::InputNavigation;
 
+#[component]
+fn opacity_control(ui: &mut Ui, label: &'static str, value: &mut f64, disabled: bool) {
+    row()
+        .key(label)
+        .width_full()
+        .gap(8.)
+        .align(Align::Center)
+        .show(ui, |ui| {
+            row().width(120.).show(ui, |ui| {
+                text(label).show(ui);
+            });
+            slider(label, value, 0. ..=100.)
+                .step(1.)
+                .grow(1.)
+                .min_width(0.)
+                .disabled(disabled)
+                .show(ui);
+            row().width(42.).justify(Justify::End).show(ui, |ui| {
+                text(format!("{value:.0}%")).show(ui);
+            });
+        });
+}
+
 impl Workspace {
     #[component]
     pub(super) fn overlay(&mut self, ui: &mut Ui) -> Option<Action> {
@@ -25,7 +48,7 @@ impl Workspace {
             .gap(8.)
             .tween(std::time::Duration::from_millis(ms), chrome::ease())
             .backdrop_alpha(89);
-        if self.glass && !ui.display_preferences().reduce_transparency {
+        if self.glass.enabled && !ui.display_preferences().reduce_transparency {
             panel = panel.material(chrome::glass(true));
         }
         let modal = panel.show(ui, |ui| {
@@ -40,9 +63,30 @@ impl Workspace {
                     }
                 });
             if kind == Dialog::Settings {
+                let previous = self.glass;
+                let reduced = ui.display_preferences().reduce_transparency;
                 row().width_full().align(Align::Center).show(ui, |ui| {
-                    switch("Glass background", &mut self.glass).show(ui);
+                    switch("Glass background", &mut self.glass.enabled)
+                        .disabled(reduced)
+                        .show(ui);
                 });
+                let disabled = reduced || !self.glass.enabled;
+                opacity_control(
+                    ui,
+                    "Window opacity",
+                    &mut self.glass.window_opacity,
+                    disabled,
+                );
+                opacity_control(
+                    ui,
+                    "Terminal opacity",
+                    &mut self.glass.terminal_opacity,
+                    disabled,
+                );
+                // The window and panes were declared before the settings overlay.
+                if previous != self.glass {
+                    ui.request_rebuild();
+                }
                 row().width_full().align(Align::Center).show(ui, |ui| {
                     text("Appearance").grow(1.).show(ui);
                     if tool(ui, if self.light { &MOON } else { &SUN }, "Toggle theme") {

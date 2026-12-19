@@ -1,6 +1,7 @@
 //! Sessions own tabs. Layout changes never transfer ownership of a running shell.
 mod chrome;
 mod demo;
+mod find;
 mod palette;
 mod persistent;
 mod view;
@@ -41,7 +42,7 @@ pub fn run() -> Result<(), Error> {
     let mut app = Workspace::new(opts.demo || opts.capture.is_some(), opts.light);
     if let Some(path) = opts.capture {
         // Offscreen captures have no desktop compositor behind them.
-        app.glass = false;
+        app.glass.enabled = false;
         let mut source = TreeSource::new(app);
         plico_desktop::capture(
             &mut source,
@@ -55,10 +56,12 @@ pub fn run() -> Result<(), Error> {
         .context(CaptureSnafu)?;
         return Ok(());
     }
-    if !opts.demo
-        && let Some(name) = opts.workspace
-    {
-        app.restore(&name).context(RestoreSnafu)?;
+    if !opts.demo {
+        if let Some(name) = opts.workspace {
+            app.restore(&name).context(RestoreSnafu)?;
+        } else {
+            app.load_glass_preferences();
+        }
     }
     plico_desktop::run_tree(
         app,
@@ -210,6 +213,7 @@ enum Action {
     CloseTab(Id),
     Split(Id, bool),
     Zoom(Id),
+    Find,
     Close(Id),
     SelectPane(Id),
     Focus(Id),
@@ -220,6 +224,25 @@ enum Action {
     Rename,
     Cancel,
 }
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct GlassSettings {
+    #[serde(rename = "glass")]
+    enabled: bool,
+    window_opacity: f64,
+    terminal_opacity: f64,
+}
+
+impl Default for GlassSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            window_opacity: 65.,
+            terminal_opacity: 45.,
+        }
+    }
+}
+
 struct Workspace {
     store: Option<persistent::Store>,
     tabs: Vec<Tab>,
@@ -227,15 +250,16 @@ struct Workspace {
     panes: HashMap<Id, Pane>,
     next: Id,
     sidebar: bool,
-    sidebar_mounted: bool,
     width: f32,
     light: bool,
-    glass: bool,
+    glass: GlassSettings,
+    saved_glass: Option<GlassSettings>,
     font: f32,
     demo: bool,
     wake: Option<WakeCallback>,
     focus: bool,
     choice: usize,
+    find: Option<find::Find>,
     dialog: Option<Dialog>,
     last_dialog: Option<Dialog>,
     input: String,
@@ -251,15 +275,16 @@ impl Workspace {
             panes: HashMap::new(),
             next: 1,
             sidebar: true,
-            sidebar_mounted: true,
             width: 260.,
             light,
-            glass: true,
+            glass: GlassSettings::default(),
+            saved_glass: None,
             font: 13.,
             demo,
             wake: None,
             focus: true,
             choice: 0,
+            find: None,
             dialog: None,
             last_dialog: None,
             input: String::new(),
@@ -349,6 +374,9 @@ impl Workspace {
         }
     }
     fn apply(&mut self, action: Action) {
+        if !matches!(action, Action::Find) {
+            self.close_find();
+        }
         let updating_settings = self.dialog == Some(Dialog::Settings)
             && matches!(action, Action::Light | Action::Font(_));
         if !updating_settings {
@@ -361,6 +389,12 @@ impl Workspace {
                 if let Some(index) = self.tabs.iter().position(|t| t.id == id) {
                     self.current = index;
                 }
+            }
+            Action::Find => {
+                self.focus = false;
+                self.find
+                    .get_or_insert_with(|| find::Find::new(self.tabs[i].active))
+                    .focus = true;
             }
             Action::New(group) => self.add_tab(group),
             Action::CloseTab(id) => self.close_tab(id),

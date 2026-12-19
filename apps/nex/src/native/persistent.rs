@@ -23,9 +23,27 @@ struct State {
     width: f32,
     sidebar: bool,
     light: bool,
-    #[serde(default)]
-    glass: Option<bool>,
+    #[serde(flatten)]
+    glass: GlassSettings,
     font: f32,
+}
+
+fn directories() -> io::Result<AppDirectories> {
+    let config = AppDirectoryConfig::new("dev", "Plico", "PlicoNex");
+    AppDirectories::resolve(&config, "")
+        .ok_or_else(|| io::Error::other("missing application directory"))
+}
+
+impl GlassSettings {
+    fn bounded(mut self) -> Self {
+        self.window_opacity = self.window_opacity.clamp(0., 100.).round();
+        self.terminal_opacity = self.terminal_opacity.clamp(0., 100.).round();
+        self
+    }
+}
+
+fn glass_file() -> io::Result<PathBuf> {
+    Ok(directories()?.config_dir.join("glass.json"))
 }
 
 impl Store {
@@ -47,10 +65,7 @@ impl Store {
         {
             return Err(io::Error::other("--workspace requires tmux in PATH"));
         }
-        let config = AppDirectoryConfig::new("dev", "Plico", "PlicoNex");
-        let root = AppDirectories::resolve(&config, "")
-            .ok_or_else(|| io::Error::other("missing application directory"))?
-            .local_data_dir;
+        let root = directories()?.local_data_dir;
         fs::create_dir_all(&root)?;
         let lock = File::options()
             .read(true)
@@ -111,6 +126,18 @@ impl Store {
 }
 
 impl Workspace {
+    pub(super) fn load_glass_preferences(&mut self) {
+        let load = || -> io::Result<GlassSettings> {
+            Ok(serde_json::from_slice(&fs::read(glass_file()?)?)?)
+        };
+        match load() {
+            Ok(settings) => self.glass = settings.bounded(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => eprintln!("Cannot load glass preferences: {e}"),
+        }
+        self.saved_glass = Some(self.glass);
+    }
+
     pub(super) fn restore(&mut self, name: &str) -> io::Result<()> {
         let store = Store::open(name)?;
         let state = match fs::read(&store.file) {
@@ -136,7 +163,7 @@ impl Workspace {
             self.current = state.current;
             self.sidebar = state.sidebar;
             self.light |= state.light;
-            self.glass = state.glass.unwrap_or(self.glass);
+            self.glass = state.glass.bounded();
             self.font = state.font.clamp(9., 28.);
             self.width = state.width.clamp(180., 420.);
             self.panes.clear();
@@ -154,9 +181,27 @@ impl Workspace {
     }
 }
 
+fn save_json(file: &std::path::Path, value: &impl serde::Serialize) -> io::Result<()> {
+    if let Some(parent) = file.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
+    fs::write(&tmp, serde_json::to_vec(value)?)?;
+    fs::rename(tmp, file)
+}
+
 impl Drop for Workspace {
     fn drop(&mut self) {
-        let Some(store) = &self.store else { return };
+        let Some(store) = &self.store else {
+            if self
+                .saved_glass
+                .is_some_and(|previous| previous != self.glass)
+                && let Err(e) = glass_file().and_then(|file| save_json(&file, &self.glass))
+            {
+                eprintln!("Cannot save glass preferences: {e}");
+            }
+            return;
+        };
         let state = State {
             tabs: std::mem::take(&mut self.tabs),
             current: self.current,
@@ -164,16 +209,36 @@ impl Drop for Workspace {
             width: self.width,
             sidebar: self.sidebar,
             light: self.light,
-            glass: Some(self.glass),
+            glass: self.glass,
             font: self.font,
         };
-        let save = || -> io::Result<()> {
-            let tmp = store.file.with_extension("tmp");
-            fs::write(&tmp, serde_json::to_vec(&state)?)?;
-            fs::rename(tmp, &store.file)
-        };
-        if let Err(e) = save() {
+        if let Err(e) = save_json(&store.file, &state) {
             eprintln!("Cannot save workspace: {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_workspace_keeps_its_switch_and_defaults_missing_opacities() {
+        let json = r#"{"tabs":[],"current":0,"next":1,"width":260,"sidebar":true,"light":false,"glass":false,"font":13}"#;
+        let mut state: State = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            state.glass,
+            GlassSettings {
+                enabled: false,
+                ..Default::default()
+            }
+        );
+        state.glass.window_opacity = 19.;
+        state.glass.terminal_opacity = 82.;
+        let saved = serde_json::to_vec(&state).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<State>(&saved).unwrap().glass,
+            state.glass
+        );
     }
 }

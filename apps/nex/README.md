@@ -25,8 +25,16 @@ processes do not survive reboots. Only one window can open a given name at a tim
 
 ## Window material
 
-Glass is enabled by default. Toggle **Glass background** in Settings for
-opaque Classic surfaces. The system reduce-transparency preference takes
+Glass is enabled by default. In Settings, **Window opacity** (65%) controls
+the window tint. **Terminal opacity** (45%) adds a second tint over the window
+inside each pane. Neither slider changes text opacity. Turn off **Glass
+background** for opaque surfaces without resetting the sliders.
+
+On normal exit, Nex saves these settings in the PlicoNex config directory
+as `glass.json`. Named workspaces save their own settings with the layout.
+Demo and capture modes leave saved settings untouched.
+
+The system reduce-transparency preference takes
 precedence. Desktop blur depends on the compositor (KWin on Wayland, AppKit
 on macOS or DWM on Windows). Without blur support the tint may still be
 transparent. PNG captures use Classic because there is no desktop behind them.
@@ -43,6 +51,11 @@ Use Ctrl+Shift on Linux or Command+Shift on macOS with the following keys.
 | Z / W | Toggle pane zoom / close pane |
 | P / K | Command palette / switch tab |
 | B | Toggle sidebar |
+| F | Find in the active terminal |
+
+Find searches literal text regardless of case, starting at the newest match.
+Enter moves toward older output, Shift+Enter toward newer output, and Escape
+returns focus to the shell. The find bar leaves the PTY dimensions unchanged.
 
 F11 switches theme. In the command palette, type to filter, use the arrow
 keys to select and Enter to run.

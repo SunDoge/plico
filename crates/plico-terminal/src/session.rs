@@ -228,7 +228,8 @@ impl TerminalWidget {
     pub(super) fn handle_native_event(&mut self, event: &UiEvent) -> TerminalInputResult {
         match event {
             UiEvent::Pointer(pointer) => self.handle_pointer_event(pointer),
-            UiEvent::TextInput(text) | UiEvent::Ime(ImeEvent::Commit(text)) => {
+            UiEvent::TextInput(text)
+            | UiEvent::Ime(ImeEvent::Commit(text) | ImeEvent::CommitWithSelection { text, .. }) => {
                 if self.exit_reported {
                     return TerminalInputResult::Handled;
                 }

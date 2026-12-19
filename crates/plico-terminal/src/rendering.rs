@@ -61,19 +61,6 @@ pub(super) fn cursor_visual(
     Some(CursorVisual::Filled(rect))
 }
 
-pub(super) fn fill_cell(
-    scene: &mut Scene,
-    column: usize,
-    row: usize,
-    cell_width: f32,
-    line_height: f32,
-    device_scale: f64,
-    color: Color,
-) {
-    let rect = cell_fill_rect(column, row, cell_width, line_height, device_scale);
-    scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
-}
-
 pub(super) fn cell_fill_rect(
     column: usize,
     row: usize,
@@ -107,6 +94,16 @@ pub(super) fn draw_cell_decorations(
     theme_background: TerminalColor,
     decoration_override: Option<Color>,
 ) {
+    if !style.flags.intersects(
+        StyleFlags::STRIKEOUT
+            | StyleFlags::DOUBLE_UNDERLINE
+            | StyleFlags::DOTTED_UNDERLINE
+            | StyleFlags::DASHED_UNDERLINE
+            | StyleFlags::UNDERCURL
+            | StyleFlags::UNDERLINE,
+    ) {
+        return;
+    }
     let (strike_color, underline_color) = decoration_colors(
         style,
         foreground,

@@ -35,11 +35,35 @@ impl TerminalInputResult {
 }
 
 struct RowPaintContext<'a> {
+    span: Option<(Rect, Color)>,
     scene: &'a mut Scene,
     text: &'a mut TextContext,
     colors: &'a TermColors,
     default_background: Color,
     device_scale: f64,
+}
+
+impl RowPaintContext<'_> {
+    // As in MyGO's bgSpan, merge only touching cells of the same color.
+    // Each edge was snapped independently, including at fractional scales.
+    fn background(&mut self, rect: Rect, color: Color) {
+        if let Some((prev, paint)) = &mut self.span
+            && *paint == color
+            && prev.x1 == rect.x0
+        {
+            prev.x1 = rect.x1;
+        } else {
+            self.flush_background();
+            self.span = Some((rect, color));
+        }
+    }
+
+    fn flush_background(&mut self) {
+        if let Some((rect, color)) = self.span.take() {
+            self.scene
+                .fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+        }
+    }
 }
 
 fn selection_on_row(selection: Option<SelectionRange>, line: Line) -> Option<SelectionRange> {
@@ -114,11 +138,12 @@ impl TerminalWidget {
     fn draw_row(
         &self,
         context: &mut RowPaintContext<'_>,
+        ink: &mut row_cache::RowInk,
         selection: Option<SelectionRange>,
         display_offset: usize,
         row_index: usize,
     ) {
-        let start = context.scene.commands.len();
+        // Paint every cell background before any ink so a wide spacer cannot cover its glyph.
         let row = &self.visible_rows[row_index].inner;
         let cells = &row[..row.len().min(self.size.columns)];
         let line = Line(row_index as i32 - display_offset as i32);
@@ -144,82 +169,65 @@ impl TerminalWidget {
                     let background =
                         terminal_indexed_color(square.bg_palette_index(), context.colors);
                     self.draw_background_cell(
-                        context.scene,
+                        context,
                         column,
                         row_index,
-                        background,
+                        Some(background),
                         selected,
-                        context.device_scale,
                     );
                     continue;
                 }
                 ContentTag::BgRgb => {
                     let (red, green, blue) = square.bg_rgb();
                     self.draw_background_cell(
-                        context.scene,
+                        context,
                         column,
                         row_index,
-                        Color::from_rgb8(red, green, blue),
+                        Some(Color::from_rgb8(red, green, blue)),
                         selected,
-                        context.device_scale,
                     );
                     continue;
                 }
             };
             self.draw_codepoint_cell(
-                context.scene,
-                context.text,
-                square,
-                character,
-                style,
-                column,
-                row_index,
-                y,
-                selected,
-                context.colors,
-                context.default_background,
-                context.device_scale,
+                context, ink, square, character, style, column, row_index, y, selected,
             );
         }
-        row_cache::batch_row(context.scene, start);
+        context.flush_background();
+        row_cache::batch_row(context.scene, &mut ink.scene);
     }
 
     fn draw_background_cell(
         &self,
-        scene: &mut Scene,
+        context: &mut RowPaintContext<'_>,
         column: usize,
         row: usize,
-        background: Color,
+        background: Option<Color>,
         selected: bool,
-        device_scale: f64,
     ) {
-        fill_cell(
-            scene,
+        if background.is_none() && !selected {
+            return;
+        }
+        let rect = cell_fill_rect(
             column,
             row,
             self.cell_width,
             self.line_height,
-            device_scale,
-            background,
+            context.device_scale,
         );
+        if let Some(color) = background {
+            context.background(rect, color);
+        }
         if selected {
-            fill_cell(
-                scene,
-                column,
-                row,
-                self.cell_width,
-                self.line_height,
-                device_scale,
-                vello_color(self.selection_background),
-            );
+            context.background(rect, vello_color(self.selection_background));
         }
     }
 
     #[allow(clippy::too_many_arguments)]
     fn draw_codepoint_cell(
         &self,
-        scene: &mut Scene,
-        tcx: &mut TextContext,
+        context: &mut RowPaintContext<'_>,
+        ink: &mut row_cache::RowInk,
         square: Square,
         character: char,
         style: Style,
@@ -227,10 +235,9 @@ impl TerminalWidget {
         row: usize,
         y: f32,
         selected: bool,
-        colors: &TermColors,
-        default_background: Color,
-        device_scale: f64,
     ) {
+        let colors = context.colors;
+        let device_scale = context.device_scale;
         let mut foreground = terminal_ansi_color(
             style.fg,
             true,
@@ -248,28 +255,13 @@ impl TerminalWidget {
         if style.flags.contains(StyleFlags::INVERSE) {
             std::mem::swap(&mut foreground, &mut background);
         }
-        if background != default_background {
-            fill_cell(
-                scene,
-                column,
-                row,
-                self.cell_width,
-                self.line_height,
-                device_scale,
-                background,
-            );
-        }
-        if selected {
-            fill_cell(
-                scene,
-                column,
-                row,
-                self.cell_width,
-                self.line_height,
-                device_scale,
-                vello_color(self.selection_background),
-            );
-        }
+        self.draw_background_cell(
+            context,
+            column,
+            row,
+            (background != context.default_background).then_some(background),
+            selected,
+        );
         if style.flags.contains(StyleFlags::HIDDEN) {
             return;
         }
@@ -280,7 +272,7 @@ impl TerminalWidget {
             foreground = vello_color(selection_foreground);
         }
         draw_cell_decorations(
-            scene,
+            &mut ink.scene,
             column,
             y,
             self.cell_width,
@@ -300,7 +292,7 @@ impl TerminalWidget {
         }
 
         if box_drawing::draw_box_drawing(
-            scene,
+            &mut ink.scene,
             character,
             box_drawing::BoxCell {
                 column,
@@ -314,35 +306,55 @@ impl TerminalWidget {
             return;
         }
 
-        let cell_text = cell_text(
-            square,
-            square
-                .extras_id()
-                .and_then(|extras_id| self.visible_extras.get(&extras_id)),
-        );
-        let font_weight = cell_font_weight(style);
-        let layout = layout_text_styled(
-            tcx,
-            Arc::from(cell_text),
-            self.font_size,
-            font_weight,
-            false,
-            None,
-            Default::default(),
-            foreground.to_rgba8().to_u8_array(),
-            Arc::from([]),
-            Some(&self.font_family),
-            None,
-        );
-        let glyph_scene = tcx.glyph_scene_scaled(&layout, device_scale);
+        let key = row_cache::CellShape {
+            character,
+            bold: style.flags.contains(StyleFlags::BOLD),
+            color: foreground.to_rgba8().to_u8_array(),
+        };
+        let mut build = || {
+            let tcx = &mut *context.text;
+            let text: Arc<str> = if square.has_extras() {
+                Arc::from(cell_text(
+                    square,
+                    square
+                        .extras_id()
+                        .and_then(|id| self.visible_extras.get(&id)),
+                ))
+            } else {
+                Arc::from(&*character.encode_utf8(&mut [0; 4]))
+            };
+            let layout = layout_text_styled(
+                tcx,
+                text,
+                self.font_size,
+                cell_font_weight(style),
+                false,
+                None,
+                Default::default(),
+                key.color,
+                Arc::from([]),
+                Some(&self.font_family),
+                None,
+            );
+            (
+                tcx.glyph_scene_scaled(&layout, device_scale),
+                layout.height(),
+            )
+        };
+        // Combining marks live in Rio's extras table and can change independently.
+        let (glyph_scene, height) = if square.has_extras() {
+            build()
+        } else {
+            ink.shape(key, build)
+        };
         let x = column as f64 * self.cell_width as f64;
-        let text_y = y as f64 + ((self.line_height - layout.height()) * 0.5).max(0.0) as f64;
+        let text_y = y as f64 + ((self.line_height - height) * 0.5) as f64;
         let italic = if style.flags.contains(StyleFlags::ITALIC) {
             Affine::skew(-0.18, 0.0)
         } else {
             Affine::IDENTITY
         };
-        scene.append_scene(
+        ink.scene.append_scene(
             (*glyph_scene).clone(),
             Affine::translate((x, text_y)) * italic * Affine::scale(device_scale.recip()),
         );
@@ -523,6 +535,7 @@ impl Widget for TerminalWidget {
         row_cache.draw_rows(
             self,
             &mut RowPaintContext {
+                span: None,
                 scene: &mut scene,
                 text: tcx,
                 colors: &colors,
@@ -534,6 +547,7 @@ impl Widget for TerminalWidget {
         );
         self.row_paint_cache = row_cache;
 
+        self.paint_search(&mut scene, display_offset);
         self.draw_cursor(&mut scene, &cursor, display_offset, &colors);
 
         self.graphics.draw_kitty(

@@ -53,6 +53,7 @@ mod kitty_keyboard;
 mod process;
 mod prompt;
 mod rendering;
+mod search;
 mod selection;
 mod session;
 mod vello_graphics;
@@ -69,6 +70,7 @@ use process::{LaunchConfig, validate_launch_command};
 use process::{pty_spawn_parts, quote_windows_command_arg};
 pub use prompt::TerminalPrompt;
 use rendering::*;
+pub use search::SearchStatus;
 pub use session::{
     TerminalEvent, TerminalFrame, TerminalInputResult, TerminalProgressState, TerminalSelection,
     TerminalSelectionKind,
@@ -274,6 +276,7 @@ pub struct TerminalWidget {
     visible_styles: Vec<Vec<Style>>,
     visible_extras: FxHashMap<u16, Extras>,
     row_paint_cache: widget::RowPaintCache,
+    search: Option<Box<search::Search>>,
     listener: TerminalListener,
     parser: Processor,
     pty_send: Option<PtySend>,
@@ -357,6 +360,7 @@ impl TerminalWidget {
             visible_styles: Vec::new(),
             visible_extras: FxHashMap::default(),
             row_paint_cache: widget::RowPaintCache::default(),
+            search: None,
             listener,
             parser: Processor::default(),
             pty_send: None,
@@ -513,6 +517,7 @@ impl TerminalWidget {
     /// Feed raw PTY output into the VT parser (useful for tests/replay).
     pub fn feed(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut *self.terminal.lock(), bytes);
+        self.invalidate_search();
         self.listener.wake();
     }
 
@@ -702,6 +707,10 @@ impl TerminalWidget {
         }
         self.size = size;
         self.terminal.lock().resize(size.crosswords());
+        if self.search.is_some() {
+            self.invalidate_search();
+            self.listener.wake();
+        }
         self.sync_selection_change();
         if let Some(send) = &self.pty_send {
             send(Msg::Resize(size.winsize()));
@@ -729,6 +738,7 @@ impl TerminalWidget {
                 self.send_bytes(reply.into_bytes());
             }
             RioEvent::TerminalDamaged(_) | RioEvent::Render | RioEvent::RenderRoute(_) => {
+                self.invalidate_search();
                 return true;
             }
             RioEvent::UpdateGraphics { queues, .. } => {

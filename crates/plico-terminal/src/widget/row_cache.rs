@@ -8,12 +8,51 @@ use std::hash::{BuildHasher, Hash, Hasher};
 #[derive(Default)]
 pub(crate) struct RowPaintCache {
     configuration: Option<Configuration>,
+    ink: RowInk,
     rows: Vec<Arc<PaintedRow>>,
     next_rows: Vec<Arc<PaintedRow>>,
     by_key: FxHashMap<Arc<RowKey>, Arc<PaintedRow>>,
     key: RowKey,
     selection: Option<SelectionRange>,
     display_offset: usize,
+}
+
+// As in MyGO plugins/terminal/paint.go (492277acc), a repeated shape
+// should not allocate its text again. Keep a small direct-mapped working
+// set per terminal. Rows with new sequence numbers still share most cells.
+#[derive(Default)]
+pub(super) struct RowInk {
+    pub scene: Scene,
+    cells: Vec<Option<(CellShape, Arc<Scene>, f32)>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct CellShape {
+    pub character: char,
+    pub bold: bool,
+    pub color: [u8; 4],
+}
+
+impl RowInk {
+    pub(super) fn shape(
+        &mut self,
+        key: CellShape,
+        build: impl FnOnce() -> (Arc<Scene>, f32),
+    ) -> (Arc<Scene>, f32) {
+        const SLOTS: usize = 512;
+        if self.cells.is_empty() {
+            self.cells.resize_with(SLOTS, || None);
+        }
+        let slot = &mut self.cells[FxBuildHasher.hash_one(key) as usize % SLOTS];
+        if let Some((cached, scene, height)) = slot
+            && *cached == key
+        {
+            return (scene.clone(), *height);
+        }
+        let (scene, height) = build();
+        *slot = Some((key, scene.clone(), height));
+        (scene, height)
+    }
 }
 
 #[derive(PartialEq)]
@@ -105,6 +144,7 @@ impl RowPaintCache {
         };
         if self.configuration.as_ref() != Some(&configuration) {
             self.rows.clear();
+            self.ink.cells.clear();
             self.configuration = Some(configuration);
         }
 
@@ -135,6 +175,17 @@ impl RowPaintCache {
                     .read(widget, row_selection, line, row, fractional_height);
                 self.key.hash = FxBuildHasher.hash_one(&self.key.content);
                 if !indexed {
+                    // A status refresh can rewrite identical cells. Check the
+                    // retained slot before indexing every row for moved content.
+                    if same_viewport
+                        && self.rows[row].key.hash == self.key.hash
+                        && self.rows[row].key.content == self.key.content
+                    {
+                        let painted = &self.rows[row];
+                        painted.append_at(context.scene, row, widget.line_height);
+                        self.next_rows.push(painted.clone());
+                        continue;
+                    }
                     self.by_key
                         .extend(self.rows.iter().map(|row| (row.key.clone(), row.clone())));
                     indexed = true;
@@ -145,12 +196,14 @@ impl RowPaintCache {
                     let mut scene = Scene::new();
                     widget.draw_row(
                         &mut RowPaintContext {
+                            span: None,
                             scene: &mut scene,
                             text: context.text,
                             colors: context.colors,
                             default_background: context.default_background,
                             device_scale: context.device_scale,
                         },
+                        &mut self.ink,
                         selection,
                         display_offset,
                         row,
@@ -249,14 +302,11 @@ impl RowContent {
 }
 
 // Shape each cell independently to preserve the terminal grid, then submit
-// contiguous runs together. Never cross decorations, backgrounds or selections.
+// contiguous runs together. Never cross decorations.
 // Only translation along the baseline may differ between matching runs.
-pub(super) fn batch_row(scene: &mut Scene, start: usize) {
+pub(super) fn batch_row(scene: &mut Scene, ink: &mut Scene) {
     use plico_renderer::PaintCommand::GlyphRun;
-    if scene.commands.len() - start < 2 {
-        return;
-    }
-    let mut runs = scene.commands.split_off(start).into_iter().peekable();
+    let mut runs = ink.commands.drain(..).peekable();
     let mut glyphs = Vec::new();
     while let Some(mut cmd) = runs.next() {
         if let GlyphRun {

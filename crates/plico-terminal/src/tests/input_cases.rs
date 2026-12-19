@@ -150,6 +150,35 @@ fn selection_highlight_covers_both_cells_of_wide_glyphs() {
 }
 
 #[test]
+fn wide_spacer_background_precedes_the_glyph() {
+    use plico_renderer::PaintCommand;
+    let mut widget = TerminalWidget::headless(10, 2);
+    widget.feed("\x1b[?25l\x1b[41m你".as_bytes());
+    let mut text = TextContext::new();
+    for scale in [1., 1.75] {
+        let scene = widget.paint_scaled(100., 40., scale, &mut text);
+        let backgrounds = scene
+            .commands
+            .iter()
+            .take_while(|command| matches!(command, PaintCommand::Fill { .. }))
+            .count();
+        // The terminal canvas and both cell backgrounds must precede the ink.
+        assert_eq!(backgrounds, 2);
+        let PaintCommand::Fill { shape, .. } = &scene.commands[1] else {
+            unreachable!()
+        };
+        let second = cell_fill_rect(1, 0, widget.cell_width, widget.line_height, scale);
+        assert_eq!(
+            shape.primitive(),
+            Some(plico_renderer::PrimitiveShape::Rect(Rect::new(
+                0., 0., second.x1, second.y1
+            )))
+        );
+        assert!(scene.commands.len() > backgrounds);
+    }
+}
+
+#[test]
 fn wide_spacer_cells_keep_background_and_decorations() {
     let scene_paths = |bytes: &[u8]| {
         let mut widget = TerminalWidget::headless(10, 2);
@@ -168,8 +197,8 @@ fn wide_spacer_cells_keep_background_and_decorations() {
     let narrow = scene_paths(b"\x1b[41;4mA");
     let wide = scene_paths("\x1b[41;4m你".as_bytes());
     assert!(
-        wide >= narrow + 2,
-        "the wide spacer must contribute its background and underline"
+        wide == narrow + 1,
+        "the wide spacer shares the background span but must retain its own underline"
     );
 }
 
