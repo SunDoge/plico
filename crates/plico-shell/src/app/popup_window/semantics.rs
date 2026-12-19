@@ -126,33 +126,6 @@ fn snapshot(
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-impl Popup {
-    pub(super) fn accessibility_actions(&mut self) -> Option<String> {
-        self.shell.accessibility.prepare_frame();
-        self.model
-            .apply_actions(self.shell.accessibility.take_actions())
-    }
-    pub(super) fn publish_accessibility(&mut self) {
-        if !self.shell.accessibility.prepare_frame() {
-            self.semantic_snapshot = None;
-            return;
-        }
-        let window = self.shell.window().clone();
-        let size = window
-            .surface_size()
-            .to_logical::<f32>(window.scale_factor());
-        let snapshot = self.model.snapshot([size.width, size.height]);
-        if self.semantic_snapshot.as_deref() != Some(&snapshot) {
-            self.semantic_snapshot = Some(Arc::new(snapshot));
-            self.shell
-                .accessibility
-                .set_snapshot(self.semantic_snapshot.clone());
-        }
-        self.shell.accessibility.publish_root(window.as_ref());
-    }
-}
-
 impl Menu {
     pub(super) fn apply_actions(
         &mut self,

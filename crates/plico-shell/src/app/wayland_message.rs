@@ -261,7 +261,7 @@ fn submit(job: impl FnOnce(&'static Gtk) + Send + 'static) -> Result<(), String>
 pub(super) async fn show(
     parent: plico_window::DialogParent,
     request: MessageDialogRequest,
-    fallback: super::linux::dialog::Queue,
+    fallback: super::native::dialog::Queue,
 ) -> EffectResult {
     if parent.xid().is_some() {
         if parent.is_closed() {

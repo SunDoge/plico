@@ -30,8 +30,8 @@ pub use plico_shell::app::windows_webview;
 pub use plico_shell::app::x11_clipboard::{WriteError as X11ClipboardWriteError, X11Clipboard};
 #[cfg(not(target_arch = "wasm32"))]
 pub use plico_shell::{EmbeddedViewHost, Error as DesktopError};
-/// Opt-in native driver and single-window launcher. Does not change run_source.
-#[cfg(all(target_os = "windows", feature = "native-win32"))]
+/// Low-level access to the native driver used by the default Windows host.
+#[cfg(all(target_os = "windows", feature = "wgpu"))]
 pub use plico_window_win32 as win32;
 
 pub use plico_renderer::platform::{

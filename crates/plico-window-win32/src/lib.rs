@@ -1,5 +1,4 @@
-//! Native Win32 integration. The DWM helper also serves the Winit shell
-//! without requiring the standalone wgpu driver.
+//! Native Win32 desktop driver and compositor integration.
 #![cfg(target_os = "windows")]
 
 mod backdrop;

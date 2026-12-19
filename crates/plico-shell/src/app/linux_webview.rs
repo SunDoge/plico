@@ -77,7 +77,7 @@ impl BrowserThread {
                 super::gtk_thread::call(|| -> NativeResult<Self> {
                     #[allow(deprecated)]
                     let (sender, receiver) = glib::MainContext::channel(glib::Priority::DEFAULT);
-                    let mut handle: Box<dyn FnMut(Command)> = if super::linux::wayland_session() {
+                    let mut handle: Box<dyn FnMut(Command)> = if super::native::wayland_session() {
                         let mut host = wayland::Host::default();
                         Box::new(move |c| host.handle(c))
                     } else {

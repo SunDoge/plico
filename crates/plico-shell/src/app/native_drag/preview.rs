@@ -1,10 +1,10 @@
 //! Construct the native drag image at the window's display density.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 use super::*;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 use winit::icon::{Icon, RgbaIcon};
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub(in crate::app) fn image_icon(bytes: &[u8], hotspot: [i32; 2], scale: f64) -> Option<DragIcon> {
     image_pixels(bytes, hotspot, scale).and_then(rgba_icon)
 }
@@ -47,7 +47,7 @@ pub(in crate::app) struct Pixels {
     pub offset: [i32; 2],
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 fn rgba_icon(
     Pixels {
         image: pixels,
@@ -66,7 +66,7 @@ fn rgba_icon(
 }
 
 #[cfg(feature = "wgpu")]
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub(in crate::app) fn drag_icon(
     image: &image::RgbaImage,
     preview: plico_renderer::NativeDragPreview,

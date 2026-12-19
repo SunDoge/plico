@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --locked --profile ci --example counter
 export TITLE_PROBE_BIN
-TITLE_PROBE_BIN=$(cargo test --locked --profile ci -p plico-shell --test linux_windows \
-    --no-run --message-format=json | jq -er 'select(.reason == "compiler-artifact" and .target.name == "linux_windows") | .executable')
+TITLE_PROBE_BIN=$(cargo test --locked --profile ci -p plico-shell --test native_windows \
+    --no-run --message-format=json | jq -er 'select(.reason == "compiler-artifact" and .target.name == "native_windows") | .executable')
 source scripts/wayland-test-bus.sh
 wayland_test_bus <<'SESSION'
 unset DISPLAY NO_AT_BRIDGE AT_SPI_BUS_ADDRESS

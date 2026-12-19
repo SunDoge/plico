@@ -353,13 +353,13 @@ Tree 用 `drag_area(label).native_drag(data, options).show(ui, |ui, response| { 
 要指定图片，可传入
 `NativeDragOptions { preview: Some(&image), ..Default::default() }`。
 `DragImage::hotspot` 以图片左上角为原点。原图的一个像素对应窗口的一个逻辑像素，
-Windows 宿主按显示缩放同步调整图像和热点，AppKit 和 Wayland 接收逻辑尺寸。图片解码失败时回退到控件截图。`NativeDragResponse::outcome`
+AppKit 和 Wayland 接收逻辑尺寸。图片解码失败时回退到控件截图。`NativeDragResponse::outcome`
 报告投递、取消或失败。系统返回的操作必须属于拖动开始时实际提供的操作，
 否则源控件收到失败结果。系统确认投递但未报告操作时，源控件收到 `Dropped(None)`。
 只有收到 `Dropped(Some(DropAction::Move))` 才可按移动处理原数据。同窗口拖放可用 `drag_source(value)`。
 Wayland 原生后端使用发起按下事件的席位和序列号，可以从鼠标或触屏发起拖放。
 释放后按接收方顺序异步读取已协商的格式，全部读取成功才确认投递。
-macOS 和 Windows 通过 Winit 发起拖放，默认 X11 后端提供系统拖入。
+macOS 通过 Winit 发起拖放。Windows 通过 Shell 拖出文件和纯文本，通过 `WM_DROPFILES` 接收文件复制，暂不提供外部悬停协商和自定义拖动预览。
 
 ### 大纲表格
 

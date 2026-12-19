@@ -1,5 +1,5 @@
 use super::*;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 use peniko::Color;
 
 impl ExtensionContext<'_> {
@@ -23,13 +23,13 @@ impl ExtensionContext<'_> {
     }
 
     fn visible_app(&self, window_key: WindowResourceKey) -> Option<&App> {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             self.host.apps.get(&window_key)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             self.host
                 .windows
@@ -38,34 +38,34 @@ impl ExtensionContext<'_> {
         }
     }
     fn visible_mut(&mut self, key: WindowResourceKey) -> Option<&mut App> {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             self.host.apps.get_mut(&key)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             find_window_by_key(self.host.windows.values_mut(), key)
         }
     }
     fn primary(&mut self) -> Option<&mut App> {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             self.host.primary()
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             self.host.windows.values_mut().next()
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     fn active_loop(&self) -> Option<&dyn ActiveEventLoop> {
         Some(self.host.event_loop)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     pub(super) fn visible_shell(&self, window_key: WindowResourceKey) -> Option<&Shell> {
         self.visible_app(window_key)?.state.as_ref()
     }
@@ -77,7 +77,7 @@ impl ExtensionContext<'_> {
     }
     /// Replace the primary window's persisted state before the first frame.
     pub fn restore_persisted(&mut self, bytes: &[u8]) -> bool {
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             let d = &mut *self.host;
             d.driver
@@ -94,14 +94,14 @@ impl ExtensionContext<'_> {
         window_key: WindowResourceKey,
         path: &std::path::Path,
     ) -> Result<(), String> {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             let d = &mut *self.host;
             d.screenshot(window_key, path)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let app = self
                 .visible_mut(window_key)
@@ -131,9 +131,9 @@ impl ExtensionContext<'_> {
         window_key: WindowResourceKey,
         host: Box<dyn EmbeddedViewHost>,
     ) -> bool {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             let d = &mut *self.host;
             let Some(app) = d.apps.get_mut(&window_key) else {
@@ -148,7 +148,7 @@ impl ExtensionContext<'_> {
             d.driver.request_redraw(window_key);
             true
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let Some(app) = self.visible_mut(window_key) else {
                 return false;
@@ -175,14 +175,14 @@ impl ExtensionContext<'_> {
     /// Includes taskbars and other reserved space. A backend that cannot
     /// identify the current display or its active mode returns `None`.
     pub fn window_monitor_size(&self, window_key: WindowResourceKey) -> Option<[u32; 2]> {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             let d = &*self.host;
             d.driver.monitor_size(window_key)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let monitor = self.visible_shell(window_key)?.window().current_monitor()?;
             let size = monitor.current_video_mode()?.size();
@@ -192,16 +192,16 @@ impl ExtensionContext<'_> {
 
     /// Nominal refresh rate in Hz of the display hosting the window.
     pub fn window_monitor_refresh_rate(&self, window_key: WindowResourceKey) -> Option<f64> {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             let d = &*self.host;
             d.driver
                 .monitor_refresh_millihertz(window_key)
                 .map(|rate| f64::from(rate) / 1000.)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let monitor = self.visible_shell(window_key)?.window().current_monitor()?;
             let refresh = monitor.current_video_mode()?.refresh_rate_millihertz()?;
@@ -219,14 +219,14 @@ impl ExtensionContext<'_> {
         width: u32,
         height: u32,
     ) -> bool {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             let d = &mut *self.host;
             d.driver.resize(window_key, width, height)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             if width == 0 || height == 0 {
                 return false;
@@ -258,14 +258,14 @@ impl ExtensionContext<'_> {
     /// A macOS titlebar double click can consume it as the system's action.
     /// On Linux, a successful request may wait for the drag threshold.
     pub fn start_window_drag(&mut self, window_key: WindowResourceKey) -> bool {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             let d = &mut *self.host;
             d.arm_window_drag(window_key)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             self.visible_mut(window_key)
                 .and_then(|app| app.state.as_mut())
@@ -276,14 +276,14 @@ impl ExtensionContext<'_> {
     /// Request a physical desktop position, clamped to an available monitor.
     /// Compositors that do not expose absolute positions return false.
     pub fn position_window(&mut self, window_key: WindowResourceKey, x: i32, y: i32) -> bool {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             let d = &mut *self.host;
             d.driver.position(window_key, [x, y])
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let Some(shell) = self.visible_shell(window_key) else {
                 return false;
@@ -331,14 +331,14 @@ impl ExtensionContext<'_> {
 
     /// Place a utility window near the upper-right of its current monitor.
     pub fn place_window_top_right(&mut self, window_key: WindowResourceKey, margin: u32) -> bool {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             let d = &mut *self.host;
             d.driver.place_top_right(window_key, margin)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let Some(shell) = self.visible_shell(window_key) else {
                 return false;
@@ -415,9 +415,9 @@ impl ExtensionContext<'_> {
 
     /// Deliver synthetic input through the same frame-source path as winit.
     pub fn dispatch_event(&mut self, window_key: WindowResourceKey, event: UiEvent) -> bool {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             let d = &mut *self.host;
             let Some(app) = d.apps.get_mut(&window_key) else {
@@ -433,7 +433,7 @@ impl ExtensionContext<'_> {
             }
             true
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let Some(app) = self.visible_mut(window_key) else {
                 return false;
@@ -457,7 +457,7 @@ impl ExtensionContext<'_> {
         window_key: WindowResourceKey,
         action: SemanticAction,
     ) -> bool {
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             let d = &mut *self.host;
             let Some(app) = d.apps.get_mut(&window_key) else {
@@ -473,7 +473,7 @@ impl ExtensionContext<'_> {
         let Some(app) = self.visible_mut(window_key) else {
             return false;
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         if let Some(shell) = app.state.as_mut()
             && let Err(source) = app.source.prepare_for_event(&mut shell.tcx)
         {
@@ -561,21 +561,21 @@ impl ExtensionContext<'_> {
             return false;
         };
         app.source.complete_effect(completion);
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         self.host.driver.request_redraw(window_key);
         true
     }
 
     /// Return a visible window's raw handle for a platform extension.
     pub fn window_handle(&self, window_key: WindowResourceKey) -> Option<RawWindowHandle> {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             let d = &*self.host;
             d.driver.raw_handle(window_key)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             self.visible_shell(window_key)?.raw_window_handle().ok()
         }
@@ -583,12 +583,12 @@ impl ExtensionContext<'_> {
 
     /// Return a visible window's physical-pixels-per-logical-pixel scale.
     pub fn window_scale_factor(&self, window_key: WindowResourceKey) -> Option<f64> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             self.visible_app(window_key)
                 .map(|a| a.window_metrics.scale_factor)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             self.visible_app(window_key).map(|a| {
                 a.state
@@ -600,17 +600,17 @@ impl ExtensionContext<'_> {
 
     /// Return lifecycle state for a visible or surface-released window.
     pub fn window_lifecycle(&self, window_key: WindowResourceKey) -> Option<WindowLifecycle> {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(any(not(target_os = "linux"), feature = "wgpu"))]
+        #[cfg(any(not(any(target_os = "linux", target_os = "windows")), feature = "wgpu"))]
         {
             self.visible_app(window_key)
                 .or_else(|| {
-                    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+                    #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
                     {
                         self.host.hidden.get(&window_key)
                     }
-                    #[cfg(not(target_os = "linux"))]
+                    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
                     {
                         let ContextHost { hidden_windows, .. } = &self.host;
                         hidden_windows.get(&window_key)
@@ -632,13 +632,13 @@ impl ExtensionContext<'_> {
         window_key: WindowResourceKey,
         token: Option<&str>,
     ) -> bool {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             self.host.show(window_key, token)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let _ = token;
             let ContextHost {
@@ -701,14 +701,14 @@ impl ExtensionContext<'_> {
         window_key: WindowResourceKey,
         override_capabilities: Option<WindowCapabilities>,
     ) -> bool {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             let _ = override_capabilities;
             self.host.hide(window_key)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let ContextHost {
                 windows,
@@ -757,13 +757,13 @@ impl ExtensionContext<'_> {
 
     /// Request orderly termination of the shared native event loop.
     pub fn exit(&self) {
-        #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "wgpu")))]
         match *self.host {}
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
         {
             self.host.exit.set(true)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             self.host.event_loop.exit()
         }

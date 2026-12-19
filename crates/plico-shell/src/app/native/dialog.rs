@@ -120,7 +120,7 @@ impl Desktop {
             .apps
             .iter()
             .filter_map(|(&owner, app)| {
-                let services = app.native_linux.as_ref()?;
+                let services = app.native_host.as_ref()?;
                 if services.modal_child {
                     return None;
                 }
@@ -191,7 +191,7 @@ impl Desktop {
         let owner_services = self
             .apps
             .get_mut(&owner)
-            .and_then(|app| app.native_linux.as_mut());
+            .and_then(|app| app.native_host.as_mut());
         if let Some(services) = owner_services {
             services.modal_child = true;
         }
@@ -233,7 +233,7 @@ impl Desktop {
         if let Some(services) = self
             .apps
             .get_mut(&owner)
-            .and_then(|app| app.native_linux.as_mut())
+            .and_then(|app| app.native_host.as_mut())
         {
             services.modal_child = false;
         }

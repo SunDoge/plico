@@ -16,14 +16,6 @@ impl App {
                 .accessibility
                 .process_window_event(shell.window.as_ref(), &event);
         }
-        #[cfg(all(target_os = "windows", feature = "wgpu"))]
-        if self
-            .embedded_views
-            .as_mut()
-            .is_some_and(|views| views.window_event(&event, self.modifiers, self.pointer_buttons))
-        {
-            return false;
-        }
         match event {
             WindowEvent::CloseRequested => {
                 if self.source.close_requested() {

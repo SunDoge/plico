@@ -158,3 +158,29 @@ fn tree_presents_interacts_and_resizes() {
     d.remove(k);
     assert_eq!(unsafe { IsWindow(h) }, 0);
 }
+
+#[test]
+#[ignore = "requires a Windows 11 22H2+ desktop with DWM"]
+fn native_acrylic_accepts_a_direct_composition_window() {
+    let mut driver = Win32Loop::connect().unwrap();
+    driver
+        .open(
+            key(0),
+            WindowOptions::new().background(plico_renderer::platform::WindowBackground::Blurred),
+        )
+        .unwrap();
+    let surface = &driver.windows[&key(0)].surface;
+    let handle = surface.window_handle().unwrap();
+    let mut backdrop = crate::Backdrop::install(
+        handle,
+        plico_renderer::platform::WindowBackground::Blurred,
+        true,
+        360,
+    )
+    .unwrap();
+    assert_eq!(backdrop.extension(), -1);
+    for height in [360, 480] {
+        backdrop.sync(handle, false, height);
+        assert_eq!(backdrop.extension(), height as i32);
+    }
+}

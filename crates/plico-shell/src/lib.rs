@@ -6,7 +6,7 @@ extern crate self as plico_shell;
 
 // Shell implementation vocabulary. Keep this private: applications consume
 // these contracts from plico-renderer instead of a second facade.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 use plico_renderer::{ColorScheme, ImeState, WHEEL_LINE_DELTA};
 #[cfg(test)]
 use plico_renderer::{PaintContext, SemanticStates};
@@ -51,7 +51,7 @@ mod performance_hud;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod renderer;
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub mod shell;
 #[cfg(not(target_arch = "wasm32"))]
 mod single_instance;
@@ -64,12 +64,12 @@ mod wake_queue;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod watch;
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 mod window_backdrop;
 #[cfg(all(not(target_arch = "wasm32"), feature = "recording"))]
 mod window_recording;
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 mod window_renderer;
 #[cfg(not(target_arch = "wasm32"))]
 mod window_state;
@@ -101,15 +101,13 @@ pub use error::{Error, Result};
 #[cfg(not(target_arch = "wasm32"))]
 pub use raw_window_handle;
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub use shell::Shell;
 #[cfg(not(target_arch = "wasm32"))]
 pub use window_state::WindowStatePersistence;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod window_frame;
-#[cfg(target_os = "windows")]
-mod windows_window_frame;
 
 #[cfg(all(
     feature = "global-hotkeys",

@@ -8,6 +8,7 @@ use plico_renderer::{
     Modifiers,
     platform::{EmbeddedViewFocus, EmbeddedViewKey, EmbeddedViewPlacement},
 };
+use plico_renderer::{UiEvent, style::CursorStyle as CursorIcon};
 use plico_wgpu::WindowsUnderlay;
 use raw_window_handle::RawWindowHandle;
 use std::{
@@ -16,7 +17,6 @@ use std::{
     os::windows::ffi::OsStrExt,
     path::Path,
     rc::{Rc, Weak},
-    sync::{Arc, Weak as WindowWeak},
 };
 use webview2_com::{
     CreateCoreWebView2CompositionControllerCompletedHandler,
@@ -34,7 +34,6 @@ use windows::{
     core::{HSTRING, Interface, PCWSTR},
 };
 use windows_numerics::Matrix3x2;
-use winit::{cursor::CursorIcon, event::WindowEvent, window::Window};
 
 /// Errors initializing, creating or navigating a WebView2 resource.
 #[derive(Debug, snafu::Snafu)]
@@ -118,7 +117,7 @@ impl NativePage {
         composition: ICoreWebView2CompositionController,
         key: EmbeddedViewKey,
         tab_exits: Weak<RefCell<Vec<EmbeddedViewFocus>>>,
-        window: WindowWeak<dyn Window>,
+        window: Rc<dyn Fn()>,
     ) -> windows::core::Result<Self> {
         // SAFETY: WebView2 and the visual tree belong to the current UI thread.
         unsafe {
@@ -138,9 +137,7 @@ impl NativePage {
             let focus_window = window.clone();
             let focus_requested =
                 MoveFocusRequestedEventHandler::create(Box::new(move |_, args| {
-                    let (Some(args), Some(exits), Some(window)) =
-                        (args, tab_exits.upgrade(), focus_window.upgrade())
-                    else {
+                    let (Some(args), Some(exits)) = (args, tab_exits.upgrade()) else {
                         return Ok(());
                     };
                     let mut reason = COREWEBVIEW2_MOVE_FOCUS_REASON::default();
@@ -159,14 +156,14 @@ impl NativePage {
                         if exits.last() != Some(&exit) {
                             exits.push(exit);
                         }
-                        window.request_redraw();
+                        focus_window();
                     }
                     Ok(())
                 }));
             let mut focus_token = 0;
             controller.add_MoveFocusRequested(&focus_requested, &mut focus_token)?;
             let changed = CursorChangedEventHandler::create(Box::new(move |_, _| {
-                webview_host::request_redraw(&window);
+                window();
                 Ok(())
             }));
             let mut cursor_token = 0;
@@ -198,15 +195,14 @@ impl NativePage {
             32513 => CursorIcon::Text,
             32514 => CursorIcon::Wait,
             32515 => CursorIcon::Crosshair,
-            32642 => CursorIcon::NwseResize,
-            32643 => CursorIcon::NeswResize,
+
             32644 => CursorIcon::EwResize,
             32645 => CursorIcon::NsResize,
             32646 => CursorIcon::Move,
             32648 => CursorIcon::NotAllowed,
             32649 => CursorIcon::Pointer,
-            32650 => CursorIcon::Progress,
-            32651 => CursorIcon::Help,
+            32650 => CursorIcon::Wait,
+
             _ => CursorIcon::Default,
         }
     }
@@ -302,7 +298,7 @@ struct Page {
 
 struct State {
     hwnd: HWND,
-    window: WindowWeak<dyn Window>,
+    window: Rc<dyn Fn()>,
     plane: WindowsUnderlay,
     messages: Rc<RefCell<Vec<Message>>>,
     environment: Option<ICoreWebView2Environment3>,
@@ -478,10 +474,10 @@ impl State {
     }
 }
 
-fn enqueue(queue: &Weak<RefCell<Vec<Message>>>, window: &WindowWeak<dyn Window>, message: Message) {
+fn enqueue(queue: &Weak<RefCell<Vec<Message>>>, window: &Rc<dyn Fn()>, message: Message) {
     if let Some(queue) = queue.upgrade() {
         queue.borrow_mut().push(message);
-        webview_host::request_redraw(window);
+        window();
     } else if let Message::Controller(_, result) = message {
         close_unused_controller(result);
     }
@@ -521,7 +517,7 @@ impl EmbeddedViewHost for Host {
         }
     }
 
-    fn window_event(&mut self, event: &WindowEvent, modifiers: Modifiers, ui_buttons: u32) -> bool {
+    fn window_event(&mut self, event: &UiEvent, modifiers: Modifiers, ui_buttons: u32) -> bool {
         let mut state = self.0.borrow_mut();
         state.touch_event(event, modifiers) || state.mouse_event(event, modifiers, ui_buttons)
     }
@@ -564,23 +560,32 @@ impl WebViews {
         key: WindowResourceKey,
         data_directory: &Path,
     ) -> Result<Self, WebViewError> {
-        let shell = context
-            .visible_shell(key)
-            .ok_or(WebViewError::WindowUnavailable)?;
-        let window = shell.window();
-        let RawWindowHandle::Win32(handle) = shell
-            .raw_window_handle()
-            .map_err(|_| WebViewError::WindowUnavailable)?
-        else {
+        let Some(RawWindowHandle::Win32(handle)) = context.window_handle(key) else {
             return Err(WebViewError::WindowUnavailable);
         };
+        let driver = &mut context.host.driver;
+        let app = context
+            .host
+            .apps
+            .get_mut(&key)
+            .ok_or(WebViewError::WindowUnavailable)?;
+        let plane = driver
+            .windows_underlay(key, app)
+            .ok_or(WebViewError::WindowUnavailable)?;
+        let redraw = app
+            .native_host
+            .as_ref()
+            .ok_or(WebViewError::WindowUnavailable)?
+            .redraw
+            .clone();
+        let wake = driver.wake();
         let state = Rc::new(RefCell::new(State {
             hwnd: HWND(handle.hwnd.get() as *mut _),
-            window: Arc::downgrade(window),
-            plane: shell
-                .renderer
-                .windows_underlay()
-                .ok_or(WebViewError::WindowUnavailable)?,
+            window: Rc::new(move || {
+                redraw.set(true);
+                wake();
+            }),
+            plane,
             messages: Rc::default(),
             environment: None,
             environment_error: None,
@@ -611,7 +616,7 @@ impl WebViews {
         host.pages.insert(key, Page::default());
         host.order.push(key);
         host.start_page(key);
-        webview_host::request_redraw(&host.window);
+        (host.window)();
         Ok(WebView {
             state: self.0.clone(),
             key,
@@ -685,7 +690,7 @@ impl WebView {
             {
                 state.pages.remove(&self.key);
             }
-            webview_host::request_redraw(&state.window);
+            (state.window)();
         }
     }
 }

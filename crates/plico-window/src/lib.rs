@@ -109,6 +109,9 @@ pub trait Host {
     ) -> bool {
         false
     }
+    fn native_pointer_cursor(&mut self) -> plico_renderer::style::CursorStyle {
+        FrameSource::pointer_cursor(self.source())
+    }
     fn native_ime_state(&mut self) -> Option<plico_renderer::ImeState> {
         FrameSource::ime_state(self.source())
     }
@@ -233,6 +236,14 @@ pub trait Driver {
     }
     fn capture(&mut self, key: Key) -> Result<([u32; 2], Vec<u8>), String>;
     fn events(&mut self, key: Key) -> Option<&mut WindowEvents>;
+    #[cfg(target_os = "windows")]
+    fn windows_parent(&self, key: Key) -> Option<std::sync::Arc<dyn plico_wgpu::SurfaceHost>>;
+    #[cfg(target_os = "windows")]
+    fn windows_underlay(
+        &mut self,
+        key: Key,
+        host: &mut dyn Host,
+    ) -> Option<plico_wgpu::WindowsUnderlay>;
     fn supports_transparency(&self, key: Key) -> bool;
     fn monitor_size(&self, key: Key) -> Option<[u32; 2]>;
     /// Nominal refresh rate of the current output, when known.
@@ -415,14 +426,13 @@ impl WindowFrame {
         }
     }
 
-    pub fn draw(
+    pub fn prepare_surface(
         &mut self,
         host: &mut dyn Host,
         surface: Arc<dyn SurfaceHost>,
         transparent: bool,
-        m: WindowMetrics,
         wake: &WakeCallback,
-    ) -> Result<Present, Whatever> {
+    ) -> Result<&mut WgpuWindow, Whatever> {
         if self.gpu.is_none() {
             let mut gpu = WgpuWindow::from_host_with_clock(
                 surface,
@@ -436,6 +446,17 @@ impl WindowFrame {
             host.source().set_gpu_context(gpu.gpu_context());
             self.gpu = Some(gpu);
         }
+        Ok(self.gpu.as_mut().unwrap())
+    }
+    pub fn draw(
+        &mut self,
+        host: &mut dyn Host,
+        surface: Arc<dyn SurfaceHost>,
+        transparent: bool,
+        m: WindowMetrics,
+        wake: &WakeCallback,
+    ) -> Result<Present, Whatever> {
+        self.prepare_surface(host, surface, transparent, wake)?;
         let (nodes, build_ms, scene_ms) = self.build(host, m)?;
         let gpu = self.gpu.as_mut().unwrap();
         let start = Instant::now();

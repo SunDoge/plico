@@ -26,7 +26,7 @@ pub struct Shell {
     // Invalidate before the window/view is dropped (fields drop in order).
     #[cfg(target_os = "macos")]
     frame_clock: Option<crate::macos_frame_clock::NativeFrameClock>,
-    backdrop: WindowBackdrop,
+    _backdrop: WindowBackdrop,
     /// Platform window handle.
     pub window: Arc<dyn Window>,
     /// Selected graphics consumer for this window.
@@ -88,15 +88,6 @@ impl Shell {
         self.requested_corner_radius = requested_corner_radius;
         self.corner_radius =
             crate::window_frame::client_corner_radius(requested_corner_radius, decorations);
-        #[cfg(target_os = "windows")]
-        crate::windows_window_frame::apply(
-            self.window.as_ref(),
-            decorations,
-            self.has_shadow,
-            requested_corner_radius,
-        );
-        self.backdrop
-            .sync(self.window.as_ref(), decorations, self.surface_size[1]);
         let inset = self.client_frame_inset();
         self.sync_surface_size_constraints(inset);
         let _ = self.window.request_surface_size(
@@ -212,17 +203,6 @@ impl Shell {
             }
             attrs = attrs.with_platform_attributes(Box::new(platform));
         }
-        #[cfg(target_os = "windows")]
-        {
-            attrs = attrs.with_platform_attributes(Box::new(
-                crate::windows_window_frame::attributes(
-                    options.decorations,
-                    options.has_shadow,
-                    options.corner_radius,
-                )
-                .with_no_redirection_bitmap(transparent),
-            ));
-        }
         if let Some((x, y)) = options.initial_position {
             attrs = attrs.with_position(winit::dpi::LogicalPosition::new(x, y));
         }
@@ -308,7 +288,7 @@ impl Shell {
                 [surface_width, surface_height],
             );
         }
-        let backdrop = WindowBackdrop::install(&window, &options, surface_height);
+        let backdrop = WindowBackdrop::install(&window, &options);
         // MyGO makes a window ready only after its first content frame. Metal
         // cannot acquire a hidden drawable, so wgpu first fills its retained
         // target and exposes the window only for the final surface copy.
@@ -326,7 +306,7 @@ impl Shell {
         Ok(Shell {
             #[cfg(target_os = "macos")]
             frame_clock: None,
-            backdrop,
+            _backdrop: backdrop,
             window,
             corner_radius,
             requested_corner_radius: options.corner_radius,
@@ -459,8 +439,6 @@ impl Shell {
             return false;
         }
         self.surface_size = [width, height];
-        self.backdrop
-            .sync(self.window.as_ref(), self.decorations, height);
         self.renderer.resize(width, height);
         true
     }
@@ -554,13 +532,6 @@ impl Shell {
     /// Apply client-area rounding after scene/HUD assembly, before screenshots.
     pub fn prepare_window_frame(&mut self, base_color: Color) -> Color {
         let client_inset = self.client_frame_inset();
-        #[cfg(target_os = "linux")]
-        self.backdrop.sync_frame(
-            self.surface_size,
-            self.scale_factor(),
-            client_inset,
-            self.requested_corner_radius,
-        );
         if client_inset > 0. {
             let scale = self.scale_factor();
             return crate::window_frame::decorate_linux_client_scene(

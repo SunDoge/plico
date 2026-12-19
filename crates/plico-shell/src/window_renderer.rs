@@ -64,11 +64,6 @@ impl WindowRenderer {
         false
     }
 
-    #[cfg(all(target_os = "windows", feature = "wgpu"))]
-    pub(crate) fn windows_underlay(&self) -> Option<plico_wgpu::WindowsUnderlay> {
-        self.surface.windows_underlay()
-    }
-
     pub(crate) fn supports_transparency(&self) -> bool {
         #[cfg(feature = "wgpu")]
         return self.surface.supports_transparency();

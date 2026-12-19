@@ -93,7 +93,7 @@ pub trait EmbeddedViewHost {
     fn mounted_views(&self) -> Vec<EmbeddedViewKey>;
 
     /// Composited views paint into the scene and need no alpha-capable surface.
-    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
     fn composited(&self) -> bool {
         false
     }
@@ -169,10 +169,9 @@ pub trait EmbeddedViewHost {
     /// Forward events arriving at the window to a native underlay.
     /// Return true to consume the event before Plico's own input handlers.
     #[cfg(all(target_os = "windows", feature = "wgpu"))]
-    #[cfg(not(target_os = "linux"))]
     fn window_event(
         &mut self,
-        _event: &winit::event::WindowEvent,
+        _event: &plico_renderer::UiEvent,
         _modifiers: plico_renderer::Modifiers,
         _ui_buttons: u32,
     ) -> bool {
@@ -181,8 +180,7 @@ pub trait EmbeddedViewHost {
 
     /// Cursor requested by the native view under the mouse, if any.
     #[cfg(all(target_os = "windows", feature = "wgpu"))]
-    #[cfg(not(target_os = "linux"))]
-    fn cursor(&self) -> Option<winit::cursor::CursorIcon> {
+    fn cursor(&self) -> Option<plico_renderer::style::CursorStyle> {
         None
     }
 }
@@ -320,10 +318,9 @@ impl EmbeddedViews {
     }
 
     #[cfg(all(target_os = "windows", feature = "wgpu"))]
-    #[cfg(not(target_os = "linux"))]
     pub(super) fn window_event(
         &mut self,
-        event: &winit::event::WindowEvent,
+        event: &plico_renderer::UiEvent,
         modifiers: plico_renderer::Modifiers,
         ui_buttons: u32,
     ) -> bool {
@@ -331,12 +328,11 @@ impl EmbeddedViews {
     }
 
     #[cfg(all(target_os = "windows", feature = "wgpu"))]
-    #[cfg(not(target_os = "linux"))]
-    pub(super) fn cursor(&self) -> Option<winit::cursor::CursorIcon> {
+    pub(super) fn cursor(&self) -> Option<plico_renderer::style::CursorStyle> {
         self.host.cursor()
     }
 
-    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
     pub(super) fn surface_bound(&self) -> bool {
         !self.host.composited()
     }

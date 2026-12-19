@@ -1,18 +1,18 @@
 //! Native client-area clipping, independent of platform window decorations.
 use kurbo::{Affine, Rect};
 use peniko::Color;
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(any(test, not(any(target_os = "linux", target_os = "windows"))))]
 use plico_renderer::style::CornerRadii;
 use plico_renderer::{PaintCommand, Scene};
 
 /// Logical room reserved around Linux application content for the client-side
 /// resize target and compositor-style shadow.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub(crate) const LINUX_CSD_INSET: f64 = 14.;
 
 /// Linux CSD and Windows DWM own their outer contours. MyGO likewise avoids a
 /// second client clip there: it would disagree with the native border/shadow.
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(any(test, not(any(target_os = "linux", target_os = "windows"))))]
 pub(crate) fn client_corner_radius(requested: u32, decorations: bool) -> u32 {
     if cfg!(any(target_os = "linux", target_os = "windows")) {
         0
@@ -61,7 +61,7 @@ pub fn clip_window_frame(scene: &mut Scene, size: [u32; 2], radius: f64, base: C
 /// Wrap a completed physical-pixel application scene in Plico's pure-Rust
 /// Linux client-side frame. The outer surface stays transparent; content,
 /// semantics and input use coordinates relative to the inset rectangle.
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(any(test, not(any(target_os = "linux", target_os = "windows"))))]
 pub(crate) fn decorate_linux_client_scene(
     scene: &mut Scene,
     surface_size: [u32; 2],
@@ -128,7 +128,7 @@ mod tests {
     #[cfg(all(target_os = "linux", feature = "wgpu"))]
     #[test]
     #[ignore = "requires an X11 display and working wgpu adapter; Xvfb is sufficient"]
-    fn native_linux_decorations_do_not_clip_the_client_area_twice() {
+    fn native_host_decorations_do_not_clip_the_client_area_twice() {
         use plico_window::Driver;
         let mut driver = plico_window_x11::X11Loop::connect().unwrap();
         let key = crate::initial_window_resource_key(0);

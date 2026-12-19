@@ -21,7 +21,9 @@ thread_local! {
 #[derive(Default)]
 pub(super) struct Inbox {
     pub events: RefCell<WindowEvents>,
+    pub last_drop: Cell<i64>,
     pub close: Cell<bool>,
+    preferences: Cell<bool>,
     pub changed: Cell<bool>,
     pub input: input::Input,
     min: Cell<Option<(u32, u32)>>,
@@ -67,6 +69,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     unsafe {
         if let Some(i) = inbox {
             match msg {
+                WM_DROPFILES => {
+                    drag::receive(hwnd, &i, wp as _);
+                    return 0;
+                }
                 WM_CLOSE => {
                     i.close.set(true);
                     return 0;
@@ -76,6 +82,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     ValidateRect(hwnd, null());
                     i.changed.set(true);
                     return 0;
+                }
+                WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
+                    i.preferences.set(true);
+                    i.changed.set(true);
                 }
                 WM_SIZE | WM_MOVE | WM_DISPLAYCHANGE | WM_SHOWWINDOW => i.changed.set(true),
                 WM_SETFOCUS | WM_KILLFOCUS => {
@@ -190,6 +200,8 @@ pub(super) struct Window {
     pub frame: WindowFrame,
     pub surface: Arc<Surface>,
     pub inbox: Rc<Inbox>,
+    _icon: Option<settings::Icon>,
+    pub inhibit_idle: bool,
     pub owner: HWND,
     pub options: WindowOptions,
     pub metrics: WindowMetrics,
@@ -245,7 +257,25 @@ impl Window {
                     y: scale(y),
                 };
                 ClientToScreen(owner, &mut p);
-                (p.x - if rtl { extent.x } else { 0 }, p.y)
+                let mut area = MONITORINFO {
+                    cbSize: size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                let x = p.x.saturating_sub(if rtl { extent.x } else { 0 });
+                if GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mut area) != 0 {
+                    let r = area.rcWork;
+                    let y = if p.y.saturating_add(extent.y) > r.bottom {
+                        p.y.saturating_sub(extent.y)
+                    } else {
+                        p.y
+                    };
+                    (
+                        x.clamp(r.left, (r.right - extent.x).max(r.left)),
+                        y.clamp(r.top, (r.bottom - extent.y).max(r.top)),
+                    )
+                } else {
+                    (x, p.y)
+                }
             } else if let Some((x, y)) = options.initial_position {
                 (scale(x), scale(y))
             } else if options.centered || modal {
@@ -258,11 +288,14 @@ impl Window {
             } else {
                 (CW_USEDEFAULT, CW_USEDEFAULT)
             };
+            // The host publishes metrics before the first show. Apply the
+            // maximized placement even for windows shown without activation.
+            let maximized = options.maximized && !options.fullscreen && !popup;
             let hwnd = CreateWindowExW(
                 ex,
                 CLASS,
                 wide(&options.title).as_ptr(),
-                s,
+                if maximized { s | WS_MAXIMIZE } else { s },
                 x,
                 y,
                 extent.x,
@@ -276,7 +309,7 @@ impl Window {
                 snafu::whatever!("Create Win32 window: {}", std::io::Error::last_os_error());
             };
             let show_mode = if popup || !options.activate_on_show {
-                SW_SHOWNOACTIVATE
+                SW_SHOWNA
             } else if options.maximized && !options.fullscreen {
                 SW_SHOWMAXIMIZED
             } else {
@@ -294,6 +327,9 @@ impl Window {
                 .passthrough
                 .set(options.input_mode == WindowInputMode::Passthrough);
             INBOXES.with(|all| all.borrow_mut().insert(hwnd, inbox.clone()));
+            if !popup && !inbox.passthrough.get() {
+                windows_sys::Win32::UI::Shell::DragAcceptFiles(hwnd, 1);
+            }
             if modal {
                 EnableWindow(owner, 0);
             }
@@ -307,6 +343,8 @@ impl Window {
             });
             let mut w = Self {
                 backdrop,
+                _icon: settings::Icon::install(hwnd, &options),
+                inhibit_idle: false,
                 frame: WindowFrame::default(),
                 surface,
                 inbox,
@@ -326,7 +364,10 @@ impl Window {
                 modal,
                 restore: None,
             };
-            w.resize(size.0, size.1);
+            w.inbox.preferences.set(true);
+            if !maximized {
+                w.resize(size.0, size.1);
+            }
             w.reframe();
             w.command(WindowCommand::SetWindowLevel(w.options.window_level));
             if w.options.fullscreen {
@@ -349,6 +390,9 @@ impl Window {
             m.logical_height = (height as f64 / scale).round().max(1.) as u32;
             m.scale_factor = scale;
             let h = self.surface.hwnd();
+            if self.inbox.preferences.replace(false) {
+                settings::refresh(h, m);
+            }
             let mut r = RECT::default();
             // SAFETY: geometry queries on the live HWND.
             unsafe {
@@ -434,15 +478,11 @@ impl Window {
         // SAFETY: patch only window frame style bits, preserving visibility.
         unsafe {
             use windows_sys::Win32::Graphics::Dwm::*;
-            let preference = if fullscreen {
-                DWMWCP_DONOTROUND
-            } else if self.options.decorations {
-                DWMWCP_DEFAULT
-            } else if self.options.corner_radius > 0 {
-                DWMWCP_ROUND
-            } else {
-                DWMWCP_DONOTROUND
-            };
+            let preference = corner_preference(
+                fullscreen,
+                self.options.decorations,
+                self.options.corner_radius,
+            );
             // Windows 10 ignores the Windows 11 contour preference.
             DwmSetWindowAttribute(
                 h,
@@ -519,7 +559,14 @@ impl Window {
                     ShowWindow(h, SW_MINIMIZE);
                 }
                 Show => {
-                    ShowWindow(h, SW_RESTORE);
+                    ShowWindow(
+                        h,
+                        if IsIconic(h) != 0 {
+                            SW_RESTORE
+                        } else {
+                            SW_SHOW
+                        },
+                    );
                     SetForegroundWindow(h);
                 }
                 SetMaximized(v) => {
@@ -576,4 +623,29 @@ impl Drop for Window {
             }
         }
     }
+}
+
+fn corner_preference(
+    fullscreen: bool,
+    decorated: bool,
+    radius: u32,
+) -> windows_sys::Win32::Graphics::Dwm::DWM_WINDOW_CORNER_PREFERENCE {
+    use windows_sys::Win32::Graphics::Dwm::*;
+    if fullscreen {
+        DWMWCP_DONOTROUND
+    } else if decorated {
+        DWMWCP_DEFAULT
+    } else if radius > 0 {
+        DWMWCP_ROUND
+    } else {
+        DWMWCP_DONOTROUND
+    }
+}
+#[test]
+fn custom_frames_use_system_corners_only_when_requested() {
+    use windows_sys::Win32::Graphics::Dwm::*;
+    assert_eq!(corner_preference(false, true, 16), DWMWCP_DEFAULT);
+    assert_eq!(corner_preference(false, false, 16), DWMWCP_ROUND);
+    assert_eq!(corner_preference(false, false, 0), DWMWCP_DONOTROUND);
+    assert_eq!(corner_preference(true, false, 16), DWMWCP_DONOTROUND);
 }

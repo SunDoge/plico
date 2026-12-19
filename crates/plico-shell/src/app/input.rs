@@ -1,7 +1,7 @@
 use super::*;
 
 impl App {
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     pub(super) fn logical_pointer_position(&self, position: PhysicalPosition<f64>) -> Point {
         let scale = self
             .state
@@ -30,7 +30,7 @@ impl App {
 
     // A pressed response can be observed by multiple rebuilds. Only arm once
     // per gesture, preserving the origin across those repeated commands.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) fn arm_window_drag(&mut self) -> bool {
         if self.pending_window_drag.is_none() {
             self.pending_window_drag =
@@ -44,7 +44,7 @@ impl App {
         self.pending_window_drag.is_some()
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) fn take_window_drag(&mut self, id: PointerId, position: Point) -> bool {
         let Some((owner, origin)) = self.pending_window_drag else {
             return false;
@@ -68,7 +68,7 @@ impl App {
         true
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(super) fn hand_off_window_drag(&mut self, position: Point, properties: PointerProperties) {
         // Wayland delivers the release to the compositor, not the pressed
         // widget. Retire the press before dispatch so a rebuild cannot reuse it.
@@ -84,7 +84,7 @@ impl App {
         }));
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     pub(super) fn handle_pointer_motion(
         &mut self,
         phase: PointerPhase,
@@ -109,7 +109,7 @@ impl App {
         response.start_native_drag
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     pub(super) fn handle_pointer_left(
         &mut self,
         position: Option<PhysicalPosition<f64>>,
@@ -134,7 +134,7 @@ impl App {
         self.sync_pointer_cursor();
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     pub(super) fn handle_pointer_button(
         &mut self,
         position: PhysicalPosition<f64>,
@@ -207,7 +207,7 @@ impl App {
             modifiers: self.modifiers,
             properties,
         }));
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if state == ElementState::Pressed
             && properties.pointer_type == plico_renderer::PointerType::Mouse
         {
@@ -215,7 +215,7 @@ impl App {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     pub(super) fn handle_wheel(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
         let (delta_x, delta_y, delta_mode) = match delta {
             // Winit reports the direction content should move; the DOM/Wabou
@@ -254,7 +254,7 @@ impl App {
     /// Drain work which does not require a native surface. This remains active
     /// for close-to-tray windows whose frame source is intentionally retained.
     pub(super) fn poll_background_work(&mut self) -> bool {
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         let (preferences_changed, surface_ready, device_lost) = {
             let preferences_changed = self
                 .state
@@ -274,7 +274,7 @@ impl App {
                 && !self.gpu_recovery.waiting();
             (preferences_changed, surface_ready, device_lost)
         };
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         let (preferences_changed, surface_ready, device_lost) = (false, false, false);
         let underlays_changed = self
             .embedded_views

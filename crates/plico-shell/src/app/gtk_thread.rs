@@ -17,7 +17,7 @@ fn queue() -> Result<Queue, String> {
                 .spawn(move || {
                     let backend = "x11";
                     #[cfg(feature = "wgpu")]
-                    let backend = if super::linux::wayland_session() {
+                    let backend = if super::native::wayland_session() {
                         "wayland"
                     } else {
                         backend

@@ -36,11 +36,10 @@ image = { workspace = true, optional = true, features = ["png"] }
 plico-window-win32 = { path = "../plico-window-win32", optional = true }
 
 [features]
-native-win32 = ["dep:plico-window-win32"]
 x11-clipboard = ["plico-shell/x11-clipboard"]
 linux-webview = ["wgpu", "plico-shell/linux-webview"]
 desktop-integration = ["plico-shell/desktop-integration"]
-wgpu = ["plico-shell/wgpu", "dep:plico-wgpu", "dep:pollster", "dep:image", "dep:tempfile"]
+wgpu = ["dep:plico-window-win32", "plico-shell/wgpu", "dep:plico-wgpu", "dep:pollster", "dep:image", "dep:tempfile"]
 recording = ["wgpu", "plico-shell/recording"]
 linux-bundled-freetype = ["wgpu", "plico-wgpu/linux-bundled-freetype"]
 default = ["wgpu"]

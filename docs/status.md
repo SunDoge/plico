@@ -44,15 +44,17 @@ GTK 不可用时，Plico 用自己的 Wayland 窗口展示消息框。子窗口�
 支持 layer-shell v2 时，这类浮窗可以在运行时切换置顶和置底。窗口隐藏后重新显示时会恢复请求的层级。普通 xdg-shell 窗口的堆叠仍由合成器管理。
 独立性能 HUD 在支持 layer-shell 的合成器上使用不透明、鼠标穿透的右上角窗口。扩展也可用 `place_window_top_right` 给这种窗口设置逻辑边距。
 
-`plico-window` 共享宿主、帧调度和 GPU 绘制契约。Linux 上检测到 `WAYLAND_DISPLAY` 或 `WAYLAND_SOCKET` 时使用原生 Wayland，否则使用基于 x11rb 的原生 X11。无需额外 feature。Windows 和 macOS 的默认桌面入口仍使用 Winit。
+`plico-window` 共享宿主、帧调度和 GPU 绘制契约。Linux 上检测到 `WAYLAND_DISPLAY` 或 `WAYLAND_SOCKET` 时使用原生 Wayland，否则使用基于 x11rb 的原生 X11。无需额外 feature。Windows 默认使用原生 Win32 驱动，macOS 仍使用 Winit。
 X11 支持 XIM 预编辑和提交（行内预编辑取决于输入法设置）、XDND 双向拖放、主题光标、RandR 显示器信息和对话框父窗口。拖出暂不显示拖动预览图。
 `bash scripts/x11-windows-smoke.sh` 验证多窗口生命周期，`bash scripts/x11-input-smoke.sh` 使用隔离的 Xvfb 和 Fcitx5 拼音验证中文输入和窗口间拖放。后者需要 xdotool、dbus-run-session 和可用的 Vulkan 驱动。
-Linux 桌面宿主的正常依赖树不再包含 Winit。wgpu 的 Wayland 交换链回归测试通过直接连接合成器创建测试窗口。
+Linux 和 Windows 桌面宿主的正常依赖树不再包含 Winit。wgpu 的 Wayland 交换链回归测试通过直接连接合成器创建测试窗口。
 独立构建的 `plico-window-wayland` 也启用 wgpu 的 Wayland 呈现反馈与 Vulkan 交换链支持，无需引入 Winit。
 
 Windows 可用 `cargo run --locked -p plico-window-win32 --example win32-counter` 运行原生 Win32 示例。直接依赖 `plico-window-win32` 并调用 `run_source(TreeSource::new(view), options)` 即可使用不依赖 Winit 的单窗口路径。多窗口宿主可通过 `Win32Loop` 实现的 `Driver` 接口分别管理窗口、模态对话框和弹出窗口。
 
-已有桌面应用可启用 `plico-desktop/native-win32` 并显式调用 `plico_desktop::win32::run_source`。这个入口保留原桌面宿主依赖，单窗口启动器只执行窗口控制请求，不提供完整 Shell 的剪贴板、原生拖放、无障碍和 WebView2 服务。需要这些功能时使用默认的 `plico_desktop::run_source`。
+Windows 应用继续使用默认的 `plico_desktop::run_source`，无需额外 feature。它与 Linux 共用多窗口宿主，提供剪贴板、无障碍、WebView2 及窗口扩展。低层 `plico_desktop::win32::run_source` 只处理单窗口和窗口控制请求。
+
+在交互式 Windows 11 桌面上运行 `bun run test:rust -p plico-window-win32 --lib -- --include-ignored --test-threads=1`，再运行 `bun run test:rust -p plico-shell --test native_windows -- --ignored --test-threads=1`。GNU 工具链需将 x64 WebView2Loader.dll 放在测试程序旁或加入搜索路径。透明弹窗依赖 DirectComposition。
 
 在带桌面和图形驱动的 Windows 上执行 `bun run test:rust -p plico-window-win32 --lib -- --include-ignored --test-threads=1`。Wine 下的 Vulkan 测试覆盖消息、输入、窗口生命周期和 Tree 呈现，不验证 Windows 11 的 DWM 材质、真实输入法或多屏 DPI 切换。
 

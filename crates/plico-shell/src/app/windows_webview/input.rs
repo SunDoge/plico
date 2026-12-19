@@ -2,10 +2,15 @@
 
 use super::{NativePage, State};
 use crate::app::embedded_views::{accepts_pointer, layout_point, view_outline};
+use dpi::PhysicalPosition;
 use kurbo::Point;
 use plico_renderer::{
     Modifiers, PaintShape,
     platform::{EmbeddedViewKey, EmbeddedViewPlacement},
+};
+use plico_renderer::{
+    PointerButton as MouseButton, PointerPhase, PointerType, UiEvent, WHEEL_LINE_DELTA,
+    style::CursorStyle as CursorIcon,
 };
 use std::{
     collections::HashMap,
@@ -14,7 +19,6 @@ use std::{
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::{
     Foundation::{POINT, RECT},
-    Graphics::Gdi::ScreenToClient,
     UI::{
         Input::{
             KeyboardAndMouse::{GetDoubleClickTime, GetFocus, SetFocus},
@@ -27,21 +31,12 @@ use windows::Win32::{
             },
         },
         WindowsAndMessaging::{
-            GetCursorPos, GetMessageExtraInfo, GetMessageTime, GetSystemMetrics, IsChild, PT_TOUCH,
-            SM_CXDOUBLECLK, SM_CYDOUBLECLK, SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES,
-            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, TOUCH_MASK_CONTACTAREA,
-            TOUCH_MASK_PRESSURE,
+            GetMessageTime, GetSystemMetrics, IsChild, PT_TOUCH, SM_CXDOUBLECLK, SM_CYDOUBLECLK,
+            TOUCH_MASK_CONTACTAREA, TOUCH_MASK_PRESSURE,
         },
     },
 };
-use winit::{
-    cursor::CursorIcon,
-    dpi::PhysicalPosition,
-    event::{
-        ButtonSource, ElementState, FingerId, Force, MouseButton, MouseScrollDelta, PointerKind,
-        PointerSource, WindowEvent,
-    },
-};
+type FingerId = u32;
 
 struct Hit {
     placement: EmbeddedViewPlacement,
@@ -61,7 +56,6 @@ pub(super) struct Mouse {
     // Retain ownership through the trailing PointerLeft, including after cancellation.
     touches: HashMap<FingerId, Option<TouchContact>>,
     touch_frame: u32,
-    touch_mouse_owned: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -179,31 +173,31 @@ fn mouse_button(
     pressed: bool,
 ) -> Option<(COREWEBVIEW2_MOUSE_EVENT_KIND, i32, u32)> {
     let (down, up, flag, data) = match button {
-        MouseButton::Left => (
+        MouseButton::Primary => (
             COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_DOWN,
             COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_UP,
             COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_LEFT_BUTTON,
             0,
         ),
-        MouseButton::Right => (
+        MouseButton::Secondary => (
             COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_DOWN,
             COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_UP,
             COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_RIGHT_BUTTON,
             0,
         ),
-        MouseButton::Middle => (
+        MouseButton::Auxiliary => (
             COREWEBVIEW2_MOUSE_EVENT_KIND_MIDDLE_BUTTON_DOWN,
             COREWEBVIEW2_MOUSE_EVENT_KIND_MIDDLE_BUTTON_UP,
             COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_MIDDLE_BUTTON,
             0,
         ),
-        MouseButton::Back => (
+        MouseButton::Other(3) => (
             COREWEBVIEW2_MOUSE_EVENT_KIND_X_BUTTON_DOWN,
             COREWEBVIEW2_MOUSE_EVENT_KIND_X_BUTTON_UP,
             COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_X_BUTTON1,
             1,
         ),
-        MouseButton::Forward => (
+        MouseButton::Other(4) => (
             COREWEBVIEW2_MOUSE_EVENT_KIND_X_BUTTON_DOWN,
             COREWEBVIEW2_MOUSE_EVENT_KIND_X_BUTTON_UP,
             COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_X_BUTTON2,
@@ -232,38 +226,13 @@ fn double_click_kind(kind: COREWEBVIEW2_MOUSE_EVENT_KIND) -> COREWEBVIEW2_MOUSE_
     }
 }
 
-fn wheel_ticks(delta: f32, horizontal: bool) -> i32 {
-    // Winit applies the Windows scroll setting when it produces LineDelta.
-    // WebView2 expects the original signed Win32 wheel delta and applies it itself.
-    let setting = if horizontal {
-        SPI_GETWHEELSCROLLCHARS
-    } else {
-        SPI_GETWHEELSCROLLLINES
-    };
-    let mut speed = 3u32;
-    // SAFETY: Each query writes one unsigned integer.
-    let _ = unsafe {
-        SystemParametersInfoW(
-            setting,
-            0,
-            Some((&mut speed as *mut u32).cast()),
-            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
-        )
-    };
-    if !horizontal && speed == u32::MAX {
-        speed = 3;
-    }
-    let sign = if horizontal { -1. } else { 1. };
-    (sign * delta * 120. / speed.max(1) as f32).round() as i32
-}
-
 impl State {
     fn send_touch(
         &mut self,
         id: FingerId,
         contact: TouchContact,
         phase: TouchPhase,
-        force: Option<Force>,
+        force: Option<f64>,
         modifiers: Modifiers,
     ) -> bool {
         let Some((environment, page)) = self.environment.as_ref().zip(
@@ -279,16 +248,14 @@ impl State {
             flags |= POINTER_FLAG_PRIMARY;
         }
         let point = contact.point;
-        // Winit does not expose the Windows contact rectangle.
+        // The pointer event does not expose the Windows contact rectangle.
         let area = RECT {
             left: point.x,
             top: point.y,
             right: point.x.saturating_add(1),
             bottom: point.y.saturating_add(1),
         };
-        let pressure = force
-            .map(|force| force.normalized(None))
-            .filter(|value| value.is_finite());
+        let pressure = force.filter(|value| value.is_finite());
         let mut touch_mask = TOUCH_MASK_CONTACTAREA;
         if pressure.is_some() {
             touch_mask |= TOUCH_MASK_PRESSURE;
@@ -306,7 +273,7 @@ impl State {
             (|| {
                 let info = environment.CreateCoreWebView2PointerInfo()?;
                 info.SetPointerKind(PT_TOUCH.0 as u32)?;
-                info.SetPointerId(id.into_raw() as u32)?;
+                info.SetPointerId(id)?;
                 info.SetFrameId(self.mouse.touch_frame)?;
                 info.SetPointerFlags(flags.0)?;
                 info.SetPixelLocation(point)?;
@@ -331,15 +298,22 @@ impl State {
         true
     }
 
-    pub(super) fn touch_event(&mut self, event: &WindowEvent, modifiers: Modifiers) -> bool {
-        let (id, phase, position, force) = match *event {
-            WindowEvent::PointerButton {
-                button: ButtonSource::Touch { finger_id, force },
-                state: ElementState::Pressed,
-                position,
-                primary,
-                ..
-            } => {
+    pub(super) fn touch_event(&mut self, event: &UiEvent, modifiers: Modifiers) -> bool {
+        let UiEvent::Pointer(p) = event else {
+            return false;
+        };
+        if p.properties.pointer_type != PointerType::Touch {
+            return false;
+        }
+        let position = PhysicalPosition::new(
+            p.position.x * self.mouse.scale,
+            p.position.y * self.mouse.scale,
+        );
+        let finger_id = p.properties.id.lo;
+        let primary = p.properties.primary;
+        let force = p.properties.pressure;
+        let phase = match p.phase {
+            PointerPhase::Down => {
                 if let Some(Some(contact)) = self.mouse.touches.remove(&finger_id) {
                     self.send_touch(finger_id, contact, TouchPhase::Cancel, None, modifiers);
                 }
@@ -358,37 +332,23 @@ impl State {
                     }
                     true
                 });
-                if primary {
-                    self.mouse.touch_mouse_owned = accepted;
-                    if !accepted {
-                        self.relinquish_focus();
-                    }
+                if primary && !accepted {
+                    self.relinquish_focus();
                 }
                 return accepted;
             }
-            WindowEvent::PointerButton {
-                button: ButtonSource::Touch { finger_id, force },
-                state: ElementState::Released,
-                position,
-                ..
-            } => (finger_id, TouchPhase::Up, position, force),
-            WindowEvent::PointerMoved {
-                source: PointerSource::Touch { finger_id, force },
-                position,
-                ..
-            } => (finger_id, TouchPhase::Move, position, force),
-            WindowEvent::PointerLeft {
-                kind: PointerKind::Touch(id),
-                ..
-            } => {
-                if let Some(Some(contact)) = self.mouse.touches.remove(&id) {
-                    self.send_touch(id, contact, TouchPhase::Cancel, None, modifiers);
+            PointerPhase::Up => TouchPhase::Up,
+            PointerPhase::Move => TouchPhase::Move,
+            PointerPhase::Cancel | PointerPhase::Leave => {
+                if let Some(Some(contact)) = self.mouse.touches.remove(&finger_id) {
+                    self.send_touch(finger_id, contact, TouchPhase::Cancel, None, modifiers);
+                    return true;
                 }
-                // Plico saw PointerEntered and still needs to discard its hover state.
                 return false;
             }
             _ => return false,
         };
+        let id = finger_id;
         let Some(contact) = self.mouse.update_touch(id, phase, position) else {
             return false;
         };
@@ -415,39 +375,6 @@ impl State {
         for (id, contact) in cancelled {
             self.send_touch(id, contact, TouchPhase::Cancel, None, Modifiers::empty());
         }
-    }
-
-    fn suppress_touch_mouse(&mut self, event: &WindowEvent) -> bool {
-        if !matches!(
-            event,
-            WindowEvent::PointerMoved {
-                source: PointerSource::Mouse,
-                ..
-            } | WindowEvent::PointerButton {
-                button: ButtonSource::Mouse(MouseButton::Left),
-                ..
-            }
-        ) {
-            return false;
-        }
-        // SAFETY: This reads the extra information of the thread's current Win32 message.
-        let extra = unsafe { GetMessageExtraInfo() }.0 as u32;
-        // The Win32 promoted mouse signature has bit 7 set for touch. Pen and mouse keep
-        // their current paths.
-        if extra & 0xffff_ff80 != 0xff51_5780 {
-            return false;
-        }
-        let owned = self.mouse.touch_mouse_owned;
-        if matches!(
-            event,
-            WindowEvent::PointerButton {
-                state: ElementState::Released,
-                ..
-            }
-        ) {
-            self.mouse.touch_mouse_owned = false;
-        }
-        owned
     }
 
     fn send_mouse(
@@ -510,11 +437,11 @@ impl State {
             return;
         };
         for button in [
-            MouseButton::Left,
-            MouseButton::Right,
-            MouseButton::Middle,
-            MouseButton::Back,
-            MouseButton::Forward,
+            MouseButton::Primary,
+            MouseButton::Secondary,
+            MouseButton::Auxiliary,
+            MouseButton::Other(3),
+            MouseButton::Other(4),
         ] {
             let Some((kind, flag, data)) = mouse_button(button, false) else {
                 continue;
@@ -567,19 +494,17 @@ impl State {
 
     pub(super) fn mouse_event(
         &mut self,
-        event: &WindowEvent,
+        event: &UiEvent,
         modifiers: Modifiers,
         ui_buttons: u32,
     ) -> bool {
-        if self.suppress_touch_mouse(event) {
-            return true;
-        }
+        let physical = |p: plico_renderer::Point| {
+            PhysicalPosition::new(p.x * self.mouse.scale, p.y * self.mouse.scale)
+        };
         match event {
-            WindowEvent::PointerMoved {
-                source: PointerSource::Mouse,
-                position,
-                ..
-            } => {
+            UiEvent::Pointer(p) if p.properties.pointer_type == PointerType::Touch => false,
+            UiEvent::Pointer(p) if matches!(p.phase, PointerPhase::Move | PointerPhase::Enter) => {
+                let position = &physical(p.position);
                 self.mouse.position = Some(*position);
                 let target = self.mouse_at(*position, ui_buttons);
                 self.set_hovered(target);
@@ -590,22 +515,23 @@ impl State {
                 // Plico still tracks hover and the last position over the browser.
                 false
             }
-            WindowEvent::PointerLeft {
-                kind: PointerKind::Mouse,
-                ..
-            } => {
+            UiEvent::Pointer(p)
+                if matches!(p.phase, PointerPhase::Leave | PointerPhase::Cancel) =>
+            {
+                if p.phase == PointerPhase::Cancel {
+                    self.cancel_mouse_capture();
+                }
                 self.mouse.position = None;
                 self.set_hovered(None);
                 false
             }
-            WindowEvent::PointerButton {
-                button: ButtonSource::Mouse(button),
-                state,
-                position,
-                ..
-            } => {
+            UiEvent::Pointer(p) if matches!(p.phase, PointerPhase::Down | PointerPhase::Up) => {
+                let Some(button) = p.button.as_ref() else {
+                    return false;
+                };
+                let position = &physical(p.position);
                 self.mouse.position = Some(*position);
-                let pressed = *state == ElementState::Pressed;
+                let pressed = p.phase == PointerPhase::Down;
                 let target = self.mouse.captured.or_else(|| {
                     if pressed {
                         self.mouse_at(*position, ui_buttons)
@@ -674,41 +600,33 @@ impl State {
                 }
                 true
             }
-            WindowEvent::MouseWheel {
-                delta: MouseScrollDelta::LineDelta(x, y),
-                ..
-            } => {
-                let mut point = POINT::default();
-                // SAFETY: Both Win32 calls read/write a live POINT on the window thread.
-                if unsafe {
-                    GetCursorPos(&mut point).is_err()
-                        || !ScreenToClient(self.hwnd, &mut point).as_bool()
-                } {
-                    return false;
-                }
-                let position = PhysicalPosition::new(f64::from(point.x), f64::from(point.y));
+            UiEvent::Wheel(wheel) => {
+                let position = physical(wheel.position);
                 let Some(key) = self.mouse_at(position, ui_buttons) else {
                     return false;
                 };
                 let point = self.mouse.page_point(key, position);
-                for (delta, kind, horizontal) in [
-                    (*x, COREWEBVIEW2_MOUSE_EVENT_KIND_HORIZONTAL_WHEEL, true),
-                    (*y, COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL, false),
+                for (delta, kind) in [
+                    (
+                        wheel.delta_x,
+                        COREWEBVIEW2_MOUSE_EVENT_KIND_HORIZONTAL_WHEEL,
+                    ),
+                    (-wheel.delta_y, COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL),
                 ] {
                     if delta != 0. {
                         self.send_mouse(
                             key,
                             kind,
                             modifiers,
-                            wheel_ticks(delta, horizontal) as u32,
+                            (delta * 120. / WHEEL_LINE_DELTA).round() as i32 as u32,
                             point,
                         );
                     }
                 }
                 true
             }
-            WindowEvent::Focused(false) => {
-                // Winit also reports the parent losing focus when focus moves
+            UiEvent::Focus(false) => {
+                // Windows reports the parent losing focus when focus moves
                 // into the browser's child window during a press.
                 // SAFETY: This asks for focus on the owning UI thread.
                 if self.mouse.focused.is_some()
@@ -819,8 +737,8 @@ mod tests {
         let outside = mouse.page_point(upper, PhysicalPosition::new(5., 0.));
         assert_eq!((outside.x, outside.y), (-5, -15));
 
-        let first = FingerId::from_raw(11);
-        let second = FingerId::from_raw(12);
+        let first = 11;
+        let second = 12;
         mouse.touches.insert(
             first,
             Some(TouchContact {
@@ -861,11 +779,7 @@ mod tests {
             .unwrap();
         assert_eq!(other.key, lower);
         assert!(!other.primary);
-        assert!(
-            mouse
-                .update_touch(FingerId::from_raw(13), TouchPhase::Move, position)
-                .is_none()
-        );
+        assert!(mouse.update_touch(13, TouchPhase::Move, position).is_none());
     }
 
     #[test]
@@ -883,7 +797,7 @@ mod tests {
         let interval = Duration::from_millis(500);
         let first = Click {
             key,
-            button: MouseButton::Left,
+            button: MouseButton::Primary,
             position: PhysicalPosition::new(20., 40.),
             time: Instant::now(),
         };
@@ -899,7 +813,7 @@ mod tests {
         second.key = EmbeddedViewKey::from_parts(2, 1).unwrap();
         assert!(!second.follows(&first, interval, [2., 2.]));
         second.key = first.key;
-        second.button = MouseButton::Right;
+        second.button = MouseButton::Secondary;
         assert!(!second.follows(&first, interval, [2., 2.]));
         second.button = first.button;
         second.time += Duration::from_millis(1);

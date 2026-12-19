@@ -5,7 +5,7 @@ source scripts/wayland-test-session.sh 1.75
 log=$(mktemp)
 trap 'rm -f -- "$log"; kill "$server" 2>/dev/null || true; wait "$server" || true' EXIT
 XDG_ACTIVATION_TOKEN=plico-test-launch WAYLAND_DEBUG=client \
-    timeout 120 bun run test:rust -p plico-shell --test linux_windows -- --ignored --nocapture --test-threads=1 --skip accessibility_window_title_probe >"$log" 2>&1 ||
+    timeout 120 bun run test:rust -p plico-shell --test native_windows -- --ignored --nocapture --test-threads=1 --skip accessibility_window_title_probe >"$log" 2>&1 ||
     { grep -n -C 4 'panicked at' "$log" >&2 || true; tail -60 "$log" >&2; exit 1; }
 for token in plico-test-launch plico-test-restore; do
     [[ $(grep -Fc ".activate(\"$token\", wl_surface" "$log") == 1 ]] ||

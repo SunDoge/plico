@@ -2,9 +2,12 @@
 //! the owning thread dispatches native messages for every window. A callback
 //! never borrows the driver or the view, including during synchronous SendMessage.
 
+mod drag;
 mod ime;
 mod input;
+mod pointer;
 mod run;
+mod settings;
 mod surface;
 mod window;
 
@@ -42,6 +45,7 @@ impl Signal {
 /// Construct and pump on the UI thread. The wake callback can cross threads.
 pub struct Win32Loop {
     windows: HashMap<Key, Window>,
+    idle: settings::DisplayIdle,
     signal: Arc<Signal>,
     wake: WakeCallback,
 }
@@ -67,6 +71,7 @@ impl Win32Loop {
             }
         });
         Ok(Self {
+            idle: Default::default(),
             windows: HashMap::new(),
             signal,
             wake,
@@ -122,6 +127,7 @@ impl Driver for Win32Loop {
         let Some(mut w) = self.windows.remove(&k) else {
             return WindowEvents::default();
         };
+        self.idle.update(&mut w.inhibit_idle, false);
         // Destroy owned swapchains before Windows destroys their HWNDs.
         let children: Vec<_> = self
             .windows
@@ -213,7 +219,18 @@ impl Driver for Win32Loop {
             host.dispatch(UiEvent::WindowMetrics(metrics));
             w.dirty = true;
         }
-        for e in w.events.0.drain(..) {
+        use plico_renderer::{DropAction, DropFormat, NativeDragEvent as Drag};
+        let mut accepted = None;
+        let hwnd = w.hwnd();
+        for mut e in w.events.0.drain(..) {
+            let offer = match &mut e.event {
+                UiEvent::NativeDrag(Drag::RequestDrop(o)) => Some(o.id),
+                UiEvent::NativeDrag(Drag::Drop { id, drop }) if accepted.take() != Some(*id) => {
+                    *drop = None;
+                    None
+                }
+                _ => None,
+            };
             if std::mem::take(&mut w.consume) && matches!(e.event, UiEvent::TextInput(_)) {
                 continue;
             }
@@ -230,6 +247,23 @@ impl Driver for Win32Loop {
                 }
                 (_, event) => host.dispatch(event),
             };
+            if let Some(id) = offer
+                && r.native_drop.as_ref().is_some_and(|a| {
+                    a.formats.contains(&DropFormat::UriList)
+                        && a.actions.contains(&DropAction::Copy)
+                })
+            {
+                accepted = Some(id);
+            }
+            if let Some(request) = r.start_native_drag {
+                let outcome = drag::start(hwnd, &request);
+                w.dirty |= host
+                    .dispatch(UiEvent::NativeDrag(Drag::Finished {
+                        id: request.id,
+                        outcome,
+                    }))
+                    .request_redraw;
+            }
             w.consume = key_down && r.consume_key_text;
             w.dirty |= r.request_redraw;
         }
@@ -254,6 +288,10 @@ impl Driver for Win32Loop {
             w.next = matches!(result, Present::Unchanged).then(|| now + Duration::from_millis(16));
             w.dirty |= host.poll(&mut commands);
         }
+        self.idle.update(
+            &mut w.inhibit_idle,
+            !metrics.occluded && host.source().inhibit_display_idle(),
+        );
         w.sync_input(host);
         for command in commands {
             w.command(command);
@@ -292,6 +330,29 @@ impl Driver for Win32Loop {
         let w = self.windows.get_mut(&k)?;
         w.collect();
         Some(&mut w.events)
+    }
+    fn windows_parent(&self, k: Key) -> Option<Arc<dyn plico_wgpu::SurfaceHost>> {
+        Some(self.windows.get(&k)?.surface.clone())
+    }
+    fn windows_underlay(
+        &mut self,
+        k: Key,
+        host: &mut dyn Host,
+    ) -> Option<plico_wgpu::WindowsUnderlay> {
+        let w = self.windows.get_mut(&k)?;
+        let gpu = w
+            .frame
+            .prepare_surface(
+                host,
+                w.surface.clone(),
+                w.options.background.requires_alpha(),
+                &self.wake,
+            )
+            .ok()?;
+        gpu.windows_underlay()
+    }
+    fn supports_display_idle_inhibition(&self) -> bool {
+        true
     }
     fn supports_transparency(&self, k: Key) -> bool {
         self.windows

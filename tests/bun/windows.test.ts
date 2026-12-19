@@ -11,9 +11,10 @@ if (process.platform === "win32") {
     "windows_paragraph::tests::app_font_registration_is_deduplicated_and_survives_cache_trim",
   );
   cargoTest(
-    "native single-instance forwarding, cancellation and window backdrop policy",
-    "-p", "plico-shell", "--no-default-features", "--lib", "--", "single_instance::", "windows_window_frame::tests::", "window_backdrop::",
+    "native single-instance forwarding and cancellation",
+    "-p", "plico-shell", "--no-default-features", "--lib", "--", "single_instance::",
   );
+  cargoTest("Win32 frame, pointer and Shell transfer contracts", "-p", "plico-window-win32", "--lib");
   cargoTest("Media Foundation encodes and decodes real MP4 streams", "-p", "plico-render", "--lib", "output::media_foundation::tests::");
   cargoTest("native read-only Windows camera and microphone consent", "-p", "plico-permissionflow", "--test", "system");
   cargoTest(

@@ -8,6 +8,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 
 #[derive(Default)]
 pub(super) struct Input {
+    contacts: pointer::Contacts,
     buttons: Cell<u32>,
     inside: Cell<bool>,
     position: Cell<Point>,
@@ -42,7 +43,7 @@ fn cursor(style: CursorStyle) {
 impl Window {
     pub fn sync_input(&self, host: &mut dyn Host) {
         let i = &self.inbox.input;
-        let style = host.source().pointer_cursor();
+        let style = host.native_pointer_cursor();
         if i.cursor.replace(style) != style && i.inside.get() {
             cursor(style);
         }
@@ -62,7 +63,7 @@ pub(super) fn point(lp: LPARAM) -> POINT {
         y: (lp >> 16) as i16 as i32,
     }
 }
-fn modifiers() -> Modifiers {
+pub(super) fn modifiers() -> Modifiers {
     let pressed = |vk: u16| unsafe { GetKeyState(vk as i32) < 0 };
     let mut mods = Modifiers::empty();
     mods.set(Modifiers::CONTROL, pressed(VK_CONTROL));
@@ -185,6 +186,13 @@ pub(super) fn message(h: HWND, i: &Inbox, m: u32, wp: WPARAM, lp: LPARAM) -> Opt
     // re-enter it, so no queue borrow is held while calling user32.
     unsafe {
         match m {
+            WM_POINTERDOWN
+            | WM_POINTERUP
+            | WM_POINTERUPDATE
+            | WM_POINTERCAPTURECHANGED
+            | WM_POINTERLEAVE => {
+                return s.contacts.message(h, i, m, wp as u16 as u32).then_some(0);
+            }
             WM_SETCURSOR if lp as u16 as u32 == HTCLIENT => {
                 cursor(s.cursor.get());
                 return Some(1);
@@ -254,6 +262,9 @@ pub(super) fn message(h: HWND, i: &Inbox, m: u32, wp: WPARAM, lp: LPARAM) -> Opt
                 pointer(PointerPhase::Leave, None);
             }
             WM_CAPTURECHANGED | WM_KILLFOCUS => {
+                if m == WM_KILLFOCUS {
+                    s.contacts.clear(i);
+                }
                 if s.buttons.replace(0) != 0 {
                     pointer(PointerPhase::Cancel, None);
                 }

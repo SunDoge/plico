@@ -1,5 +1,5 @@
-//! Run with scripts/wayland-windows-smoke.sh or scripts/x11-windows-smoke.sh.
-#![cfg(all(target_os = "linux", feature = "wgpu"))]
+//! Run with scripts/{wayland,x11}-windows-smoke.sh or on an interactive Windows desktop.
+#![cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
 
 use plico_renderer::{
     EventResponse, FrameSource, KeyPhase, UiEvent, WakeCallback, WindowCommand, WindowOptions,
@@ -124,6 +124,7 @@ struct Driver {
 
 #[test]
 #[ignore = "requires isolated Fakeland and AT-SPI"]
+#[cfg(target_os = "linux")]
 fn accessibility_window_title_probe() {
     use plico_renderer::{EventResponse, KeyPhase, UiEvent};
 
@@ -317,7 +318,22 @@ impl ShellExtension for Driver {
                 let pixels = image::open(path).unwrap().into_rgba8();
                 let alpha = pixels.get_pixel(0, 0).0[3];
                 assert_eq!(pixels.get_pixel(50, 50).0[3], 255);
-                if (self.phase == 7 && alpha != 0) || (self.phase == 8 && alpha != 255) {
+                #[cfg(target_os = "linux")]
+                let pending = (self.phase == 7 && alpha != 0) || (self.phase == 8 && alpha != 255);
+                // DWM clips the composed window, not the backing texture.
+                #[cfg(target_os = "windows")]
+                let pending = {
+                    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+                    let raw_window_handle::RawWindowHandle::Win32(raw) =
+                        c.window_handle(key(0)).unwrap()
+                    else {
+                        unreachable!()
+                    };
+                    // SAFETY: the extension owns a live borrow of the desktop.
+                    let style = unsafe { GetWindowLongW(raw.hwnd.get() as _, GWL_STYLE) } as u32;
+                    (style & WS_CAPTION == WS_CAPTION) != (self.phase == 8)
+                };
+                if pending {
                     self.retries += 1;
                     assert!(
                         self.retries < 32,
@@ -341,7 +357,7 @@ impl ShellExtension for Driver {
 }
 
 #[test]
-#[ignore = "requires an isolated Linux display"]
+#[ignore = "requires an interactive desktop"]
 fn shared_loop_manages_window_generations() {
     let probe = Probe::default();
     let driver = Driver {
@@ -383,7 +399,7 @@ fn shared_loop_manages_window_generations() {
 }
 
 #[test]
-#[ignore = "requires isolated Fakeland"]
+#[ignore = "requires an interactive desktop"]
 fn surface_released_windows_accept_self_addressed_controls() {
     struct ReleasedWindowProbe {
         probe: Probe,
@@ -458,6 +474,7 @@ fn surface_released_windows_accept_self_addressed_controls() {
     assert_eq!(probe.done.get(), 3);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "requires isolated Fakeland"]
 fn ungrabbed_menu_closes_after_keyboard_focus_leaves() {
@@ -614,18 +631,21 @@ fn ungrabbed_menu_closes_after_keyboard_focus_leaves() {
     assert!(probe.dismissed.get());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "requires isolated Fakeland"]
 fn floating_overlay_stacks_above_and_passes_pointer_input() {
     check_passthrough_window(true);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "requires isolated Fakeland"]
 fn ordinary_wayland_window_passes_pointer_input() {
     check_passthrough_window(false);
 }
 
+#[cfg(target_os = "linux")]
 fn check_passthrough_window(layer: bool) {
     const UNDERLAY: &str = "title:^overlay underlay$";
     const PASSTHROUGH: &str = "title:^passthrough$";

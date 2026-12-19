@@ -7,16 +7,8 @@ use kurbo::{Affine, BezPath, Rect, Stroke};
 use peniko::{Color, Fill};
 use plico_renderer::GesturePhase;
 
-#[cfg(not(target_os = "linux"))]
-use std::time::Duration;
-#[cfg(not(target_os = "linux"))]
-use winit::window::{
-    Window, WindowAnchor, WindowConstraintAdjustment as Adjust, WindowGravity, WindowPositioner,
-    WindowType,
-};
-
-#[cfg(all(target_os = "linux", feature = "wgpu"))]
-pub(super) mod linux;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+pub(super) mod native;
 mod semantics;
 
 const PANEL_RADIUS: u32 = 8;
@@ -29,24 +21,10 @@ const TEXT_INSET: f64 = 15.;
 const MARK_COLUMN: f64 = 28.;
 const LIMIT: usize = 16;
 
-#[cfg(not(target_os = "linux"))]
-pub(super) struct Popup {
-    shell: Shell,
-    owner: Arc<dyn Window>,
-    requester: WindowResourceKey,
-    id: crate::EffectId,
-    first_frame: bool,
-    focused: bool,
-    focus_loss_deadline: Option<Instant>,
-    model: Menu,
-}
-
 pub(super) struct Menu {
     levels: Vec<Vec<ContextMenuItem>>,
     parent_cursors: Vec<(usize, usize)>,
     semantic_level: u32,
-    #[cfg(not(target_os = "linux"))]
-    semantic_snapshot: Option<Arc<crate::SemanticSnapshot>>,
     selected: Option<usize>,
     pointer_selection: bool,
     first: usize,
@@ -152,96 +130,12 @@ fn dimensions(
     ((width.ceil() as u32).clamp(160, 560), height)
 }
 
-#[cfg(not(target_os = "linux"))]
-impl Popup {
-    pub(super) fn owner_id(&self) -> WindowId {
-        self.owner.id()
-    }
-    pub(super) fn open(
-        events: &dyn ActiveEventLoop,
-        parent: &mut Shell,
-        menu: &crate::ContextMenuRequest,
-        requester: WindowResourceKey,
-        id: crate::EffectId,
-        x: f64,
-        y: f64,
-    ) -> Result<Self, String> {
-        let (width, height) = dimensions(parent.tcx_mut(), &menu.items, false);
-        let owner = parent.window().clone();
-        let raw = parent.raw_window_handle().map_err(|e| e.to_string())?;
-        let options = WindowOptions::new()
-            .title("Menu")
-            .initial_inner_size(width, height)
-            .decorations(false)
-            .linux_csd(false)
-            .centered(false)
-            .resizable(false)
-            .corner_radius(PANEL_RADIUS);
-        let mut shell = Shell::create_with_attributes(events, &options, |attrs| {
-            let positioner = WindowPositioner::new(
-                WindowAnchor::TopLeft,
-                (
-                    LogicalPosition::new(x, y).into(),
-                    LogicalSize::new(1, 1).into(),
-                ),
-                LogicalPosition::new(0, 0).into(),
-                if menu.right_to_left {
-                    WindowGravity::BottomLeft
-                } else {
-                    WindowGravity::BottomRight
-                },
-                Adjust::FLIP_X | Adjust::FLIP_Y | Adjust::SLIDE_X | Adjust::SLIDE_Y,
-            );
-            // Popup keeps its parent alive until after the child Shell drops.
-            unsafe { attrs.with_parent_window(Some(raw)) }
-                .with_window_type(WindowType::Popup)
-                .with_positioner(positioner)
-        })
-        .map_err(|e| e.to_string())?;
-
-        let has_keyboard = owner.has_focus() || shell.window().has_focus();
-        if has_keyboard {
-            parent.accessibility.set_focus(false);
-        }
-        shell.accessibility.set_focus(has_keyboard);
-        shell.window().request_redraw();
-        Ok(Self {
-            shell,
-            owner,
-            requester,
-            id,
-            first_frame: true,
-            focused: false,
-            focus_loss_deadline: None,
-            model: Menu::new(menu, width, height),
-        })
-    }
-    fn point(&mut self, position: PhysicalPosition<f64>) {
-        self.model
-            .point(position.to_logical(self.shell.scale_factor()));
-    }
-}
-#[cfg(not(target_os = "linux"))]
-impl std::ops::Deref for Popup {
-    type Target = Menu;
-    fn deref(&self) -> &Menu {
-        &self.model
-    }
-}
-#[cfg(not(target_os = "linux"))]
-impl std::ops::DerefMut for Popup {
-    fn deref_mut(&mut self) -> &mut Menu {
-        &mut self.model
-    }
-}
 impl Menu {
     fn new(menu: &crate::ContextMenuRequest, width: u32, height: u32) -> Self {
         let mut popup = Self {
             levels: vec![menu.items.clone()],
             parent_cursors: Vec::new(),
             semantic_level: 1,
-            #[cfg(not(target_os = "linux"))]
-            semantic_snapshot: None,
             selected: None,
             pointer_selection: false,
             first: 0,
@@ -625,200 +519,11 @@ impl Menu {
         gray(back)
     }
 }
-#[cfg(not(target_os = "linux"))]
-impl Popup {
-    fn paint(&mut self) {
-        self.shell.sync_surface_size();
-        self.shell.scene_mut().reset();
-        let scale = self.shell.scale_factor();
-
-        let dark = self.owner.theme() == Some(winit::window::Theme::Dark);
-        let size = self.shell.window().surface_size();
-        let logical = size.to_logical::<u32>(scale);
-        self.model.set_viewport(logical.width, logical.height);
-        let height = f64::from(size.height) / scale;
-        let back = self.model.draw(
-            &mut self.shell.scene,
-            &mut self.shell.tcx,
-            scale,
-            height,
-            dark,
-        );
-        let clear = self.shell.prepare_window_frame(back);
-        self.shell.present(clear);
-        if std::mem::take(&mut self.first_frame) {
-            self.shell.window().focus_window();
-        }
-    }
-}
 
 enum PopupKeyResult {
     KeepOpen,
     Select(String),
     Dismiss,
-}
-
-#[cfg(not(target_os = "linux"))]
-impl MultiWindowApp {
-    pub(super) fn poll_popup_focus(&mut self, now: Instant) -> Option<Instant> {
-        let popup = self.popup.as_mut()?;
-        let deadline = popup.focus_loss_deadline?;
-        if now < deadline {
-            return Some(deadline);
-        }
-        popup.focus_loss_deadline = None;
-        if !popup.owner.has_focus() && !popup.shell.window().has_focus() {
-            self.dismiss_popup(None, false);
-        }
-        None
-    }
-
-    pub(super) fn dismiss_popup(&mut self, value: Option<String>, focus: bool) {
-        let Some(popup) = self.popup.take() else {
-            return;
-        };
-        let Popup {
-            requester,
-            id,
-            owner,
-            mut shell,
-            ..
-        } = popup;
-        shell.accessibility.set_focus(false);
-        drop(shell);
-        if focus && !owner.has_focus() {
-            owner.focus_window();
-        }
-        if let Some(shell) = self
-            .windows
-            .get_mut(&owner.id())
-            .and_then(|app| app.state.as_mut())
-        {
-            shell.accessibility.set_focus(owner.has_focus());
-        }
-        if let Some(app) = find_window_by_key(self.windows.values_mut(), requester)
-            .or_else(|| self.hidden_windows.get_mut(&requester))
-        {
-            app.complete_menu(id, crate::EffectResult::ContextMenuSelection(value));
-        }
-    }
-    pub(super) fn popup_event(&mut self, id: WindowId, event: &WindowEvent) -> bool {
-        let Some(p) = &mut self.popup else {
-            return false;
-        };
-        let is_popup = id == p.shell.window().id();
-        let is_owner = id == p.owner.id();
-        if is_popup || is_owner {
-            match event {
-                // Some compositors retain keyboard focus in the owner. Both
-                // delivery paths must take part in the same menu tracking.
-                WindowEvent::KeyboardInput {
-                    event,
-                    is_synthetic,
-                    ..
-                } => {
-                    if event.state == ElementState::Pressed && !is_synthetic {
-                        match p.key(&logical_key_name(&event.logical_key), event.repeat) {
-                            PopupKeyResult::Dismiss => self.dismiss_popup(None, true),
-                            PopupKeyResult::Select(value) => self.dismiss_popup(Some(value), true),
-                            _ => p.shell.window().request_redraw(),
-                        }
-                    }
-                    return true;
-                }
-                WindowEvent::Ime(_) => return true,
-                _ => {}
-            }
-        }
-        if !is_popup {
-            if is_owner {
-                match event {
-                    // The owner can blur before the popup receives its focus
-                    // event. Check both windows once the transfer has settled.
-                    WindowEvent::Focused(false) if !p.focused => {
-                        p.focus_loss_deadline = Some(Instant::now() + Duration::from_millis(40));
-                    }
-                    WindowEvent::Focused(true) => {
-                        p.focus_loss_deadline = None;
-                        p.shell.accessibility.set_focus(true);
-                    }
-                    _ => {}
-                }
-            }
-            if matches!(
-                event,
-                WindowEvent::PointerButton {
-                    state: ElementState::Pressed,
-                    ..
-                }
-            ) {
-                self.dismiss_popup(None, false);
-                return true;
-            }
-            if matches!(event, WindowEvent::Focused(true)) && !is_owner
-                || is_owner && matches!(event, WindowEvent::CloseRequested | WindowEvent::Destroyed)
-            {
-                self.dismiss_popup(None, false);
-            }
-            return false;
-        }
-        let mut selection = None;
-        match event {
-            WindowEvent::RedrawRequested => {
-                if let Some(command) = p.accessibility_actions() {
-                    self.dismiss_popup(Some(command), true);
-                    return true;
-                }
-                p.paint();
-                p.publish_accessibility();
-                return true;
-            }
-            WindowEvent::Focused(true) => {
-                p.focused = true;
-                p.focus_loss_deadline = None;
-                p.shell.accessibility.set_focus(true);
-                return true;
-            }
-            WindowEvent::Focused(false) if !p.focused => return true,
-            WindowEvent::Focused(false) | WindowEvent::CloseRequested | WindowEvent::Destroyed => {
-                self.dismiss_popup(None, false);
-                return true;
-            }
-            WindowEvent::PointerMoved { position, .. } => p.point(*position),
-            WindowEvent::PointerLeft { .. } if p.pointer_selection => p.selected = None,
-            WindowEvent::PointerButton {
-                state: ElementState::Released,
-                button,
-                position,
-                ..
-            } if pointer_button(button) == PointerButton::Primary => {
-                p.point(*position);
-                selection = p.activate(false);
-            }
-            WindowEvent::MouseWheel { delta, phase, .. } => {
-                let rows = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => -f64::from(*y),
-                    MouseScrollDelta::PixelDelta(d) => {
-                        -d.y / p.shell.scale_factor() / f64::from(ROW)
-                    }
-                    _ => return true,
-                };
-                if !p.scroll(rows, gesture_phase(*phase)) {
-                    return true;
-                }
-            }
-            WindowEvent::Moved(_)
-            | WindowEvent::SurfaceResized(_)
-            | WindowEvent::ScaleFactorChanged { .. } => {}
-            _ => return true,
-        }
-        if selection.is_some() {
-            self.dismiss_popup(selection, true);
-        } else {
-            p.shell.window().request_redraw();
-        }
-        true
-    }
 }
 
 #[cfg(test)]

@@ -1,22 +1,33 @@
-//! Native Linux desktop adapter and application services.
+//! Native desktop adapter and application services.
 mod desktop;
+#[cfg(target_os = "linux")]
 pub(super) mod dialog;
+#[cfg(target_os = "linux")]
 mod idle;
 mod menu;
 use super::*;
 pub(super) use desktop::{Desktop, run};
 use plico_window::Host;
 
+#[cfg(target_os = "linux")]
 pub(super) fn wayland_session() -> bool {
     let set = |key: &str| std::env::var_os(key).is_some_and(|v| !v.is_empty());
     set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET")
 }
 pub(super) struct Services {
+    #[cfg(target_os = "linux")]
     pub(super) dialog_parent: Option<plico_window::DialogParent>,
+    #[cfg(target_os = "linux")]
     pub(super) dialogs: dialog::Queue,
     pub(super) modal_child: bool,
+    #[cfg(target_os = "linux")]
     idle: Option<idle::PortalInhibit>,
+    #[cfg(target_os = "linux")]
     preferences: crate::linux_preferences::NativePreferences,
+    #[cfg(target_os = "windows")]
+    pub(super) dialog_parent: Option<Arc<dyn plico_wgpu::SurfaceHost>>,
+    #[cfg(target_os = "windows")]
+    pub(super) redraw: Rc<std::cell::Cell<bool>>,
     access: crate::accessibility::AccessibilityState,
     nominal_refresh: Option<u32>,
     refresh_changed_at: Instant,
@@ -29,20 +40,32 @@ impl Services {
     pub(super) fn attach(driver: &dyn plico_window::Driver, app: &App) -> Box<Self> {
         let handle = driver
             .raw_handle(app.window_key)
-            .expect("mounted Linux surface");
+            .expect("mounted native surface");
+        #[cfg(target_os = "linux")]
         let mut preferences = crate::linux_preferences::NativePreferences::default();
+        #[cfg(target_os = "linux")]
         preferences.observe(driver.wake());
+        #[cfg(target_os = "linux")]
         let dialog_parent = driver.dialog_parent(app.window_key);
+        #[cfg(target_os = "linux")]
         let idle = dialog_parent
             .clone()
             .filter(|_| !driver.supports_display_idle_inhibition())
             .map(idle::PortalInhibit::new);
         Box::new(Self {
+            #[cfg(target_os = "linux")]
             dialog_parent,
+            #[cfg(target_os = "linux")]
             dialogs: Default::default(),
             modal_child: false,
+            #[cfg(target_os = "linux")]
             idle,
+            #[cfg(target_os = "linux")]
             preferences,
+            #[cfg(target_os = "windows")]
+            dialog_parent: driver.windows_parent(app.window_key),
+            #[cfg(target_os = "windows")]
+            redraw: Rc::default(),
             access: crate::accessibility::AccessibilityState::attach(
                 handle,
                 app.window_title
@@ -79,7 +102,7 @@ impl App {
     }
 
     fn update_nominal_refresh(&mut self, refresh: Option<u32>) {
-        if let Some(native) = &mut self.native_linux
+        if let Some(native) = &mut self.native_host
             && native.nominal_refresh != refresh
         {
             native.nominal_refresh = refresh;
@@ -90,13 +113,13 @@ impl App {
     }
 
     pub(super) fn sync_native_accessibility_title(&mut self) {
-        if let Some(native) = &mut self.native_linux {
+        if let Some(native) = &mut self.native_host {
             native.access.set_title(
                 self.window_title
                     .as_deref()
                     .unwrap_or(&self.window_options.title),
             );
-            native.access.publish_linux(self.window_metrics);
+            native.access.publish_native(self.window_metrics);
         }
     }
 
@@ -106,7 +129,8 @@ impl App {
         start_move: &mut dyn FnMut(PointerProperties) -> bool,
         ime_client: Option<u64>,
     ) -> EventResponse {
-        let event = if self.native_linux.as_ref().is_some_and(|s| s.modal_child) {
+        #[cfg(target_os = "linux")]
+        let event = if self.native_host.as_ref().is_some_and(|s| s.modal_child) {
             let Some(event) = dialog::filter_parent_event(event) else {
                 return EventResponse {
                     handled: true,
@@ -136,11 +160,22 @@ impl App {
                 ..Default::default()
             };
         }
-        #[cfg(feature = "linux-webview")]
+        #[cfg(all(target_os = "linux", feature = "linux-webview"))]
         if self
             .embedded_views
             .as_mut()
             .is_some_and(|v| v.input(&event, ime_client))
+        {
+            return EventResponse {
+                handled: true,
+                ..Default::default()
+            };
+        }
+        #[cfg(target_os = "windows")]
+        if self
+            .embedded_views
+            .as_mut()
+            .is_some_and(|v| v.window_event(&event, self.modifiers, self.pointer_buttons))
         {
             return EventResponse {
                 handled: true,
@@ -158,7 +193,7 @@ impl App {
             return EventResponse::IGNORED;
         }
         if let UiEvent::Focus(focused) = &event
-            && let Some(s) = &mut self.native_linux
+            && let Some(s) = &mut self.native_host
         {
             s.access.set_focus(*focused);
             self.dispatch_focus_change(*focused);
@@ -207,13 +242,14 @@ impl App {
     }
 }
 impl Host for App {
+    #[cfg(target_os = "linux")]
     fn primary_paste_enabled(&self) -> bool {
-        self.native_linux
+        self.native_host
             .as_ref()
             .is_none_or(|s| !s.preferences.disable_primary_paste)
     }
 
-    #[cfg(feature = "linux-webview")]
+    #[cfg(all(target_os = "linux", feature = "linux-webview"))]
     fn trackpad_pinch(
         &mut self,
         seat: u32,
@@ -226,8 +262,15 @@ impl Host for App {
             .is_some_and(|views| views.trackpad_pinch(seat, position, delta, phase))
     }
 
+    #[cfg(target_os = "windows")]
+    fn native_pointer_cursor(&mut self) -> plico_renderer::style::CursorStyle {
+        self.embedded_views
+            .as_ref()
+            .and_then(|v| v.cursor())
+            .unwrap_or_else(|| self.source.pointer_cursor())
+    }
     fn native_ime_state(&mut self) -> Option<plico_renderer::ImeState> {
-        #[cfg(feature = "linux-webview")]
+        #[cfg(all(target_os = "linux", feature = "linux-webview"))]
         if let Some(snapshot) = self
             .embedded_views
             .as_ref()
@@ -273,8 +316,9 @@ impl Host for App {
         self.dispatch_native_input(UiEvent::Ime(event), &mut |_| false, Some(client))
     }
 
+    #[cfg(target_os = "linux")]
     fn update_metrics(&mut self, m: &mut WindowMetrics) {
-        let prefs = &mut self.native_linux.as_mut().unwrap().preferences;
+        let prefs = &mut self.native_host.as_mut().unwrap().preferences;
         prefs.refresh();
         let p = prefs.snapshot();
         m.color_scheme = prefs.scheme;
@@ -309,7 +353,7 @@ impl Host for App {
         text: &mut plico_renderer::TextContext,
         _gpu: &mut plico_wgpu::WgpuWindow,
     ) {
-        let s = self.native_linux.as_mut().unwrap();
+        let s = self.native_host.as_mut().unwrap();
         #[cfg(feature = "profiling")]
         {
             s.probe = (!self.window_metrics.occluded)
@@ -349,10 +393,10 @@ impl Host for App {
         gpu: &mut plico_wgpu::WgpuWindow,
     ) -> peniko::Color {
         self.frame_stats.text = text.take_text_stats();
-        let access = &mut self.native_linux.as_mut().unwrap().access;
+        let access = &mut self.native_host.as_mut().unwrap().access;
         access.set_snapshot(self.source.semantic_snapshot());
         access.queue_announcements(self.source.take_accessibility_announcements());
-        access.publish_linux(metrics);
+        access.publish_native(metrics);
         if let Some(hud) = &self.inline_hud {
             hud.paint(
                 scene,
@@ -363,6 +407,7 @@ impl Host for App {
             );
         }
         let base = self.source.base_color();
+        #[cfg(target_os = "linux")]
         let base = if self.window_options.linux_csd
             && !self.window_options.decorations
             && !metrics.maximized
@@ -399,12 +444,15 @@ impl Host for App {
     }
     fn frame_presented(&mut self, gpu: &mut plico_wgpu::WgpuWindow, f: plico_window::FrameSample) {
         let now = Instant::now();
-        let native = self.native_linux.as_ref().unwrap();
+        let native = self.native_host.as_ref().unwrap();
+        #[cfg(target_os = "linux")]
         let feedback = gpu
             .uses_wayland_clock()
             .then(|| gpu.wayland_presentation())
             .flatten()
             .filter(|(time, interval)| *time >= native.refresh_changed_at && !interval.is_zero());
+        #[cfg(target_os = "windows")]
+        let feedback: Option<(Instant, std::time::Duration)> = None;
         self.frame_stats.display_refresh_hz = feedback
             .map(|(_, interval)| 1. / interval.as_secs_f64())
             .or_else(|| native.nominal_refresh.map(|rate| f64::from(rate) / 1000.));
@@ -423,18 +471,19 @@ impl Host for App {
                 gpu.invalidate_presentation();
             }
             if views.sync_tab_stops(self.source.as_mut()) {
-                let access = &mut self.native_linux.as_mut().unwrap().access;
+                let access = &mut self.native_host.as_mut().unwrap().access;
                 access.set_snapshot(self.source.semantic_snapshot());
-                access.publish_linux(self.window_metrics);
+                access.publish_native(self.window_metrics);
             }
         }
         let presented = f.accepted && !gpu.last_present_skipped();
-        if presented && let Some(idle) = self.native_linux.as_mut().and_then(|s| s.idle.as_mut()) {
+        #[cfg(target_os = "linux")]
+        if presented && let Some(idle) = self.native_host.as_mut().and_then(|s| s.idle.as_mut()) {
             idle.presented();
         }
         let budget = presented.then(|| gpu.frame_budget());
         #[cfg(feature = "profiling")]
-        if let Some(probe) = self.native_linux.as_mut().unwrap().probe.take() {
+        if let Some(probe) = self.native_host.as_mut().unwrap().probe.take() {
             let surface = gpu.end_frame_probe();
             probe.finish(
                 self.window_key.into_packed(),
@@ -467,7 +516,7 @@ impl Host for App {
         }
         #[cfg(feature = "recording")]
         if f.accepted {
-            let s = self.native_linux.as_mut().unwrap();
+            let s = self.native_host.as_mut().unwrap();
             s.sequence += 1;
             self.recording.sample(
                 gpu,
@@ -485,12 +534,17 @@ impl Host for App {
         self.application_exit_requested || self.application_relaunch_requested
     }
     fn poll(&mut self, _: &mut Vec<WindowCommand>) -> bool {
+        #[cfg(target_os = "windows")]
+        let changed =
+            self.poll_background_work() | self.native_host.as_ref().unwrap().redraw.replace(false);
         self.drain_embedded_view_tab_exits();
+        #[cfg(target_os = "linux")]
         let changed = self.deliver_pastes() | self.poll_background_work();
-        if let Some(idle) = self.native_linux.as_mut().and_then(|s| s.idle.as_mut()) {
+        #[cfg(target_os = "linux")]
+        if let Some(idle) = self.native_host.as_mut().and_then(|s| s.idle.as_mut()) {
             idle.sync(!self.window_metrics.occluded && self.source.inhibit_display_idle());
         }
-        #[cfg(feature = "linux-webview")]
+        #[cfg(all(target_os = "linux", feature = "linux-webview"))]
         if let Some(v) = self.embedded_views.as_mut() {
             return changed | v.poll_frames(self.source.as_mut());
         }

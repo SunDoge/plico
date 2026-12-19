@@ -22,14 +22,14 @@ pub enum Error {
         /// Explanation of the unsupported renderer request.
         message: String,
     },
-    /// Failure while running the native Linux host.
-    #[cfg(all(target_os = "linux", feature = "wgpu"))]
-    #[snafu(display("Linux window host failed: {message}"))]
-    LinuxWindow {
+    /// Failure while running the native desktop host.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
+    #[snafu(display("native window host failed: {message}"))]
+    NativeWindow {
         /// Protocol or presentation failure including the source chain.
         message: String,
     },
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     /// Native window creation failed.
     #[snafu(display("failed to create window: {source}"))]
     CreateWindow {
@@ -75,7 +75,7 @@ pub enum Error {
         source: std::io::Error,
     },
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     /// Winit event-loop construction failed.
     #[snafu(display("failed to create event loop: {source}"))]
     CreateEventLoop {
@@ -83,7 +83,7 @@ pub enum Error {
         source: winit::error::EventLoopError,
     },
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     /// Winit event-loop execution failed.
     #[snafu(display("event loop failed: {source}"))]
     RunEventLoop {

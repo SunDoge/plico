@@ -12,9 +12,15 @@ impl App {
         F: FnOnce(Option<&dyn crate::system::Window>) -> T,
         T: Future<Output = crate::EffectResult> + 'static,
     {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", all(target_os = "windows", not(feature = "wgpu"))))]
         let parent = None;
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(all(target_os = "windows", feature = "wgpu"))]
+        let parent = self
+            .native_host
+            .as_ref()
+            .and_then(|services| services.dialog_parent.as_ref())
+            .map(|p| p as &dyn crate::system::Window);
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         let parent = self.state.as_ref().map(|shell| &**shell.window());
         let future = run(parent);
         self.pending_modal_effects.push(Box::pin(async move {
@@ -77,16 +83,22 @@ impl App {
                 }
                 EffectPayload::WindowControl { window_id, command } => {
                     match window_id {
-                        #[cfg(all(target_os = "linux", feature = "wgpu"))]
-                        id if self.native_linux.is_some()
+                        #[cfg(all(
+                            any(target_os = "linux", target_os = "windows"),
+                            feature = "wgpu"
+                        ))]
+                        id if self.native_host.is_some()
                             && id.unwrap_or(self.window_key) == self.window_key
                             && command == WindowCommand::StartDragging =>
                         {
                             self.arm_window_drag();
                         }
                         Some(window_id) => self.pending_window_commands.push((window_id, command)),
-                        #[cfg(all(target_os = "linux", feature = "wgpu"))]
-                        None if self.native_linux.is_some()
+                        #[cfg(all(
+                            any(target_os = "linux", target_os = "windows"),
+                            feature = "wgpu"
+                        ))]
+                        None if self.native_host.is_some()
                             || self.lifecycle.presence() == WindowPresence::SurfaceReleased =>
                         {
                             self.pending_window_commands
@@ -121,7 +133,7 @@ impl App {
                 | EffectPayload::DialogSave(_)
                 | EffectPayload::DialogPickDirectory(_))
                     if let Some((parent, dialogs)) = self
-                        .native_linux
+                        .native_host
                         .as_ref()
                         .and_then(|s| Some((s.dialog_parent.clone()?, s.dialogs.clone()))) =>
                 {
@@ -163,7 +175,7 @@ impl App {
                 #[cfg(all(target_os = "linux", feature = "wgpu"))]
                 EffectPayload::DialogMessage(request)
                     if let Some((parent, dialogs)) = self
-                        .native_linux
+                        .native_host
                         .as_ref()
                         .and_then(|s| Some((s.dialog_parent.clone()?, s.dialogs.clone()))) =>
                 {
@@ -241,7 +253,7 @@ impl App {
             op: crate::effect::builtin::CONTEXT_MENU_SHOW,
             result,
         });
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         if let Some(shell) = &self.state {
             shell.window().request_redraw();
         }
@@ -272,7 +284,7 @@ impl App {
         changed
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     pub(super) fn fail_initial_frame(&mut self, error: crate::Error) {
         *self
             .startup_error

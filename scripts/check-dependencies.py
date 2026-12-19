@@ -62,12 +62,13 @@ for package, denied in forbidden.items():
         violations.append(f"{package} must not depend on higher layer {dependency}")
 if sys.platform.startswith("linux"):
     # Bevy's example host is external. Check the Plico desktop runtime itself.
-    tree = subprocess.check_output(
-        ["cargo", "tree", "--locked", "-p", "plico-desktop", "--edges", "normal",
-         "--prefix", "none", "--format", "{p}"], cwd=ROOT, text=True,
-    )
-    if any(line.startswith(("winit ", "winit-")) for line in tree.splitlines()):
-        violations.append("Linux desktop must use native Wayland and X11 drivers without Winit")
+    for platform, target in [("Linux", []), ("Windows", ["--target", "x86_64-pc-windows-msvc"])]:
+        tree = subprocess.check_output(
+            ["cargo", "tree", "--locked", *target, "-p", "plico-desktop", "--edges", "normal",
+             "--prefix", "none", "--format", "{p}"], cwd=ROOT, text=True,
+        )
+        if any(line.startswith(("winit ", "winit-")) for line in tree.splitlines()):
+            violations.append(f"{platform} desktop must use native window drivers without Winit")
 if violations:
     sys.exit("Workspace dependency layering failed:\n" + "\n".join(violations))
 print("Workspace dependency layering holds.")

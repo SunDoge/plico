@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(target_os = "linux")]
 use plico_window_wayland::WaylandLoop;
 use std::cell::Cell;
 type Key = WindowResourceKey;
@@ -13,19 +14,25 @@ pub(in crate::app) struct Desktop {
     semantics: bool,
     relaunch: bool,
     pub(super) popup: Option<super::menu::Popup>,
+    #[cfg(target_os = "linux")]
     pub(super) dialogs: HashMap<Key, super::dialog::Active>,
     hud: Option<(Key, Key)>,
 }
 fn failure(error: snafu::Whatever) -> crate::Error {
-    crate::Error::LinuxWindow {
+    crate::Error::NativeWindow {
         message: snafu::Report::from_error(error).to_string(),
     }
 }
+#[cfg(target_os = "linux")]
 fn connect() -> Result<Box<dyn plico_window::Driver>, snafu::Whatever> {
     if !super::wayland_session() {
         return Ok(Box::new(plico_window_x11::X11Loop::connect()?));
     }
     Ok(Box::new(WaylandLoop::connect()?))
+}
+#[cfg(target_os = "windows")]
+fn connect() -> Result<Box<dyn plico_window::Driver>, snafu::Whatever> {
+    Ok(Box::new(plico_window_win32::Win32Loop::connect()?))
 }
 pub(in crate::app) fn run(
     windows: Vec<(Box<dyn FrameSource>, WindowOptions)>,
@@ -41,6 +48,7 @@ pub(in crate::app) fn run(
         semantics: options.extensions.iter().any(|e| e.requires_semantics()),
         relaunch: false,
         popup: None,
+        #[cfg(target_os = "linux")]
         dialogs: HashMap::new(),
         hud: None,
     };
@@ -52,12 +60,15 @@ pub(in crate::app) fn run(
         let metrics = Rc::new(RefCell::new(metrics));
         let owner = crate::initial_window_resource_key(0);
         let key = d.reserve();
-        let mut options = HudSource::window_options();
-        if super::wayland_session() {
-            options = options
+        let options = HudSource::window_options();
+        #[cfg(target_os = "linux")]
+        let options = if super::wayland_session() {
+            options
                 .decorations(false)
-                .input_mode(plico_renderer::WindowInputMode::Passthrough);
-        }
+                .input_mode(plico_renderer::WindowInputMode::Passthrough)
+        } else {
+            options
+        };
         d.mount(key, Box::new(HudSource(metrics.clone())), options)?;
         d.driver.place_top_right(key, 24);
         d.apps.get_mut(&owner).unwrap().hud_metrics = Some(metrics);
@@ -82,6 +93,7 @@ pub(in crate::app) fn run(
         }
         app.source.set_gpu_context(None);
         app.set_wake_callback(Arc::new(|| {}));
+        app.native_host = None;
     }
     result?;
     Ok(if d.relaunch {
@@ -112,11 +124,14 @@ impl Desktop {
         let mut app = App::with_options(source, opts);
         app.window_key = key;
         app.window_metrics.window_key = key;
-        app.selection = self
-            .driver
-            .clipboard(key)
-            .map(clipboard::native::Client::new);
-        app.native_linux = Some(Services::attach(self.driver.as_ref(), &app));
+        #[cfg(target_os = "linux")]
+        {
+            app.selection = self
+                .driver
+                .clipboard(key)
+                .map(clipboard::native::Client::new);
+        }
+        app.native_host = Some(Services::attach(self.driver.as_ref(), &app));
         app.force_semantics = self.semantics;
         app.source.set_semantics_enabled(self.semantics);
         app.set_wake_callback(self.driver.wake());
@@ -147,9 +162,11 @@ impl Desktop {
         crate::renderer::save_png(&img, &path.to_string_lossy()).map_err(|e| e.to_string())
     }
     pub(in crate::app) fn hide(&mut self, key: Key) -> bool {
+        #[cfg(target_os = "linux")]
         if self.close_dialog_window(key) {
             return true;
         }
+        #[cfg(target_os = "linux")]
         self.finish_dialog(key, None);
         self.dismiss_related(key);
         let Some(mut app) = self.apps.remove(&key) else {
@@ -182,13 +199,14 @@ impl Desktop {
             });
         app.window_options.maximized = mode.maximized;
         app.window_options.fullscreen = mode.fullscreen;
+        app.native_host = None;
         app.dispatch_native_teardown(self.driver.remove(key));
         app.dispatch_event(UiEvent::AppLifecycle(AppLifecycleEvent::Suspended));
         app.source.set_gpu_context(None);
+        #[cfg(target_os = "linux")]
         if let Some(c) = &mut app.selection {
             c.cancel_paste();
         }
-        app.native_linux = None;
         app.pending_window_drag = None;
         app.pointer_states.clear();
         app.pointer_buttons = 0;
@@ -215,15 +233,18 @@ impl Desktop {
             self.driver
                 .command(key, WindowCommand::SetTitle(title.clone()));
         }
-        #[cfg(feature = "linux-webview")]
+        #[cfg(all(target_os = "linux", feature = "linux-webview"))]
         if let Some(views) = &mut app.embedded_views {
             views.set_dialog_parent(self.driver.dialog_parent(key));
         }
-        app.selection = self
-            .driver
-            .clipboard(key)
-            .map(clipboard::native::Client::new);
-        app.native_linux = Some(Services::attach(self.driver.as_ref(), &app));
+        #[cfg(target_os = "linux")]
+        {
+            app.selection = self
+                .driver
+                .clipboard(key)
+                .map(clipboard::native::Client::new);
+        }
+        app.native_host = Some(Services::attach(self.driver.as_ref(), &app));
         if !token.is_some_and(|token| self.driver.activate_with_token(key, token))
             && app.window_options.activate_on_show
         {
@@ -238,6 +259,7 @@ impl Desktop {
         true
     }
     fn close(&mut self, key: Key, extensions: &mut [Box<dyn ShellExtension>]) {
+        #[cfg(target_os = "linux")]
         if self.close_dialog_window(key) {
             return;
         }
@@ -258,6 +280,7 @@ impl Desktop {
             return;
         }
         self.dismiss_related(key);
+        #[cfg(target_os = "linux")]
         self.finish_dialog(key, None);
         if let Some(mut app) = self.apps.remove(&key).or_else(|| self.hidden.remove(&key)) {
             if let Some(mut views) = app.embedded_views.take() {
@@ -265,6 +288,7 @@ impl Desktop {
             }
             app.source.set_gpu_context(None);
             app.set_wake_callback(Arc::new(|| {}));
+            app.native_host = None;
             self.driver.remove(key);
             self.release(key);
             if let Some((owner, hud)) = self.hud {
@@ -324,7 +348,13 @@ impl Desktop {
             self.route_menu_input();
             keys.extend(self.apps.keys().copied());
             for key in keys.drain(..) {
-                if !extensions.is_empty() && !self.dialogs.contains_key(&key) {
+                if !extensions.is_empty()
+                    && !self
+                        .apps
+                        .get(&key)
+                        .and_then(|app| app.native_host.as_ref())
+                        .is_some_and(|s| s.modal_child)
+                {
                     self.observe_input(key, extensions);
                 }
                 let Some(app) = self.apps.get_mut(&key) else {
@@ -345,6 +375,7 @@ impl Desktop {
             for app in self.hidden.values_mut() {
                 app.poll_background_work();
             }
+            #[cfg(target_os = "linux")]
             self.poll_dialogs();
             for app in self.apps.values_mut().chain(self.hidden.values_mut()) {
                 let key = app.window_key;
