@@ -290,11 +290,7 @@ impl<Route: Copy + Eq + 'static> Router<Route> {
                     let focus = entry.focus.filter(|&id| {
                         ui.tree.contains_node(node, id)
                             && !ui.tree.is_inert(id)
-                            && ui
-                                .tree
-                                .get_pod(id)
-                                .and_then(|pod| pod.widget.as_deref())
-                                .is_some_and(Widget::focusable)
+                            && ui.tree.mounted_widget(id).is_some_and(Widget::focusable)
                     });
                     ui.request_focus(focus.unwrap_or(node));
                 } else if outgoing.is_some()

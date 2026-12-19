@@ -36,7 +36,7 @@ impl TreeInner {
                 return Some(node);
             }
             let pod = self.get_pod(node)?;
-            if pod.widget.as_deref().is_some_and(Widget::is_overlay) {
+            if pod.as_widget().is_some_and(Widget::is_overlay) {
                 return None;
             }
             node = pod.parent?;
@@ -79,11 +79,7 @@ impl Tree {
             .or(self.inner.focused);
         let restore_focus = focused.into_iter().chain([target]).find(|&id| {
             self.inner.contains_node(target, id)
-                && self
-                    .inner
-                    .get_pod(id)
-                    .and_then(|pod| pod.widget.as_deref())
-                    .is_some_and(Widget::focusable)
+                && self.inner.mounted_widget(id).is_some_and(Widget::focusable)
         });
         let menus: Vec<_> = self
             .inner
@@ -95,14 +91,13 @@ impl Tree {
                     && self
                         .inner
                         .pod(menu)
-                        .widget
-                        .as_deref()
+                        .as_widget()
                         .is_some_and(Widget::is_menu_overlay))
                 .then_some(menu)
             })
             .collect();
         for menu in menus {
-            if let Some(widget) = self.inner.pod_mut(menu).widget.as_deref_mut() {
+            if let Some(widget) = self.inner.pod_mut(menu).as_widget_mut() {
                 widget.dismiss_overlay();
             }
         }

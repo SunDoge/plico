@@ -33,7 +33,7 @@ impl TreeInner {
         let mut active = std::mem::take(&mut self.wheel_motions);
         let mut moved = false;
         active.retain(|&id| {
-            let Some(mut widget) = self.pod_mut(id).widget.take() else {
+            let Some(mut widget) = self.pod_mut(id).take_widget() else {
                 return false;
             };
             let scroll = widget.as_any_mut().downcast_mut::<ScrollWidget>().unwrap();
@@ -44,7 +44,7 @@ impl TreeInner {
                 moved = true;
             }
             let pending = scroll.scroll_motion_scheduled();
-            self.pod_mut(id).widget = Some(widget);
+            self.pod_mut(id).restore_widget(widget);
             if result.request_paint {
                 self.mark_dirty(id, DirtyFlags::PAINT);
             }

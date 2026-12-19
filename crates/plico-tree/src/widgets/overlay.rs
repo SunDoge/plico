@@ -296,8 +296,7 @@ impl<'t> Modal<'t> {
                     .find(|&id| {
                         ui.tree
                             .pod(id)
-                            .widget
-                            .as_deref()
+                            .as_widget()
                             .is_some_and(Widget::accepts_text_input)
                     })
                     .or_else(|| focusable.first().copied());

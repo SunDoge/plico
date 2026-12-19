@@ -211,7 +211,7 @@ impl<'a> Shader<'a> {
         self.now = ui.now();
         self.reduce_motion = ui.display_preferences().reduce_motion;
         let (id, result) = ui.widget(self);
-        let active = ui.tree.pod(id).widget.as_deref().and_then(|widget| {
+        let active = ui.tree.pod(id).as_widget().and_then(|widget| {
             let shader = widget.as_any().downcast_ref::<ShaderWidget>()?;
             Some(shader.pointer_uniforms && shader.source.is_some())
         }) == Some(true);

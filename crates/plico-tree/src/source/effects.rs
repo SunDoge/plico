@@ -190,8 +190,7 @@ impl<V: TreeView> TreeSource<V> {
                 .tree
                 .inner
                 .pod_mut(node)
-                .widget
-                .as_deref_mut()
+                .as_widget_mut()
                 .and_then(Widget::take_hosted_effect)
             else {
                 continue;
@@ -248,7 +247,7 @@ impl<V: TreeView> TreeSource<V> {
             ) => {
                 let tree = &mut self.tree.inner;
                 if tree.get_pod(node).is_some()
-                    && let Some(widget) = tree.pod_mut(node).widget.as_deref_mut()
+                    && let Some(widget) = tree.pod_mut(node).as_widget_mut()
                 {
                     completion.id = original;
                     completion.result = result;
@@ -275,8 +274,7 @@ impl<V: TreeView> TreeSource<V> {
                         && self
                             .tree
                             .inner
-                            .get_pod(anchor)
-                            .and_then(|pod| pod.widget.as_deref())
+                            .mounted_widget(anchor)
                             .is_some_and(Widget::interactive)
                     {
                         self.tree
@@ -492,7 +490,7 @@ impl<V: TreeView> TreeSource<V> {
         pointer: Option<kurbo::Point>,
     ) -> Option<EventResponse> {
         let rect = self.tree.rect_of(id)?;
-        let widget = self.tree.inner.get_pod(id)?.widget.as_deref()?;
+        let widget = self.tree.inner.mounted_widget(id)?;
         if !widget.interactive() || !widget.as_any().is::<TextInputWidget>() {
             return None;
         }
@@ -504,7 +502,7 @@ impl<V: TreeView> TreeSource<V> {
             self.settle().ok()?;
         }
         self.tree.inner.get_pod(id)?;
-        let widget = self.tree.inner.pod_mut(id).widget.as_deref_mut()?;
+        let widget = self.tree.inner.pod_mut(id).as_widget_mut()?;
         let input = widget.as_any_mut().downcast_mut::<TextInputWidget>()?;
         if let Some(point) = pointer {
             input.prepare_pointer_menu(point - rect.origin());

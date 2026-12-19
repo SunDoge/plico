@@ -217,7 +217,7 @@ impl<V: TreeView> TreeSource<V> {
         self.tree
             .inner
             .focused_widget()
-            .and_then(|pod| pod.widget.as_deref())
+            .and_then(|pod| pod.as_widget())
             .is_some_and(crate::Widget::accepts_text_input)
     }
 
@@ -231,7 +231,7 @@ impl<V: TreeView> TreeSource<V> {
         self.tree
             .inner
             .focused_widget()
-            .and_then(|pod| pod.widget.as_deref()?.selected_text())
+            .and_then(|pod| pod.as_widget()?.selected_text())
             .or_else(|| self.tree.inner.selected_static_text())
     }
 
@@ -269,7 +269,7 @@ impl<V: TreeView> TreeSource<V> {
         let tree = &self.tree.inner;
         let editor = tree
             .focused_widget()
-            .and_then(|pod| pod.widget.as_deref())
+            .and_then(|pod| pod.as_widget())
             .filter(|widget| widget.accepts_text_input());
         !editor.is_some_and(|widget| {
             widget.ime_composing()
@@ -286,8 +286,7 @@ impl<V: TreeView> TreeSource<V> {
             !tree.is_inert(id)
                 && tree
                     .pod(id)
-                    .widget
-                    .as_deref()
+                    .as_widget()
                     .is_some_and(|overlay| overlay.is_modal() || overlay.is_menu_overlay())
         })
     }
@@ -384,7 +383,7 @@ impl<V: TreeView> TreeSource<V> {
     }
 
     fn accessible_focus_target(&self, id: NodeId) -> Option<NodeId> {
-        let widget = self.tree.inner.get_pod(id)?.widget.as_deref()?;
+        let widget = self.tree.inner.mounted_widget(id)?;
         Some(widget.accessibility_focus_proxy().unwrap_or(id))
     }
 
@@ -421,8 +420,7 @@ impl<V: TreeView> TreeSource<V> {
         let focusable = self
             .tree
             .inner
-            .get_pod(target)
-            .and_then(|pod| pod.widget.as_deref())
+            .mounted_widget(target)
             .is_some_and(crate::Widget::focusable);
         if !focusable {
             return false;
@@ -531,8 +529,7 @@ impl<V: TreeView> TreeSource<V> {
                 .tree
                 .inner
                 .pod_mut(id)
-                .widget
-                .as_deref_mut()
+                .as_widget_mut()
                 .map_or_else(crate::DirtyFlags::empty, |widget| {
                     widget.prepare_for_event(tcx)
                 });
@@ -594,7 +591,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         self.prepare_input_geometry(tcx)?;
         if let UiEvent::Key(key) = event
             && let Some(id) = self.tree.focused()
-            && let Some(widget) = self.tree.inner.pod_mut(id).widget.as_deref_mut()
+            && let Some(widget) = self.tree.inner.pod_mut(id).as_widget_mut()
         {
             widget.prepare_for_key_event(tcx, key);
         }
@@ -811,8 +808,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                     return false;
                 };
                 if pod
-                    .widget
-                    .as_deref()
+                    .as_widget()
                     .is_some_and(crate::Widget::focus_only_on_semantic_click)
                 {
                     return self.focus_accessible_widget(id);
@@ -883,7 +879,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
 
     fn primary_selection(&self) -> Option<(u64, String)> {
         let id = self.tree.focused()?;
-        let widget = self.tree.inner.focused_widget()?.widget.as_deref()?;
+        let widget = self.tree.inner.focused_widget()?.as_widget()?;
         if widget.accepts_text_input() {
             let input = widget
                 .as_any()
@@ -904,7 +900,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     fn primary_paste_target(&self, at: RendererPoint) -> Option<u64> {
         let id = self.hit_test(at)?;
         let inner = &self.tree.inner;
-        let widget = inner.get_pod(id)?.widget.as_deref()?;
+        let widget = inner.mounted_widget(id)?;
         (inner.window_focused
             && inner.in_active_modal(id)
             && !inner.is_inert(id)
@@ -945,7 +941,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     fn ime_state(&self) -> Option<ImeState> {
         let id = self.tree.focused()?;
         let pod = self.tree.inner.focused_widget()?;
-        let widget = pod.widget.as_deref()?;
+        let widget = pod.as_widget()?;
         let r = pod.world_rect;
         if let Some(state) = widget.ime_state() {
             return Some(ImeState {
@@ -983,15 +979,14 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn ime_query_text(&self, range: Range<usize>) -> Option<plico::ImeRangeResult<String>> {
-        let widget = self.tree.inner.focused_widget()?.widget.as_deref()?;
+        let widget = self.tree.inner.focused_widget()?.as_widget()?;
         widget.ime_query_text(range.start.min(range.end)..range.start.max(range.end))
     }
 
     fn ime_query_bounds(&self, range: Range<usize>) -> Option<plico::ImeRangeResult<[f64; 4]>> {
         let pod = self.tree.inner.focused_widget()?;
         let result = pod
-            .widget
-            .as_deref()?
+            .as_widget()?
             .ime_query_bounds(range.start.min(range.end)..range.start.max(range.end))?;
         Some(plico::ImeRangeResult {
             value: window_bounds(result.value, pod),
@@ -1001,7 +996,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
 
     fn ime_character_index_for_point(&self, point: RendererPoint) -> Option<usize> {
         let pod = self.tree.inner.focused_widget()?;
-        pod.widget.as_deref()?.ime_character_index_for_point({
+        pod.as_widget()?.ime_character_index_for_point({
             let local = pod.world_to_local(point.into());
             RendererPoint {
                 x: local.x,
@@ -1187,8 +1182,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             r.request_rebuild |= [focused, next_focus].into_iter().flatten().any(|id| {
                 self.tree
                     .inner
-                    .get_pod(id)
-                    .and_then(|pod| pod.widget.as_deref())
+                    .mounted_widget(id)
                     .is_none_or(|widget| !widget.as_any().is::<crate::widgets::TextWidget>())
             });
         }

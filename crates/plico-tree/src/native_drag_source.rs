@@ -222,8 +222,7 @@ impl TreeInner {
         while let Some(id) = parent {
             let pod = self.get_pod(id)?;
             if pod
-                .widget
-                .as_deref()
+                .as_widget()
                 .is_some_and(|widget| widget.clips_children())
             {
                 bounds = bounds.intersect(pod.world_rect);

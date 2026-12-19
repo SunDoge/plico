@@ -125,7 +125,7 @@ pub(crate) struct WidgetPod {
     pub(crate) scope: u64,
     pub(crate) parent: Option<NodeId>,
     pub(crate) widget_type: TypeId,
-    pub(crate) widget: Option<Box<dyn Widget>>,
+    widget: Option<Box<dyn Widget>>,
     pub(crate) children: Vec<(Key, NodeId)>,
     pub(crate) duplicate_children: bool,
     pub(crate) hit_axis: std::cell::Cell<placement::HitAxis>,
@@ -192,16 +192,36 @@ fn append_presented(scene: &mut Scene, content: Scene, transform: Affine, opacit
 }
 
 impl WidgetPod {
+    #[inline]
+    pub(crate) fn as_widget(&self) -> Option<&dyn Widget> {
+        self.widget.as_deref()
+    }
+
+    #[inline]
+    pub(crate) fn as_widget_mut(&mut self) -> Option<&mut dyn Widget> {
+        self.widget.as_deref_mut()
+    }
+
+    // A callback may need the entire tree while using this widget.
+    pub(crate) fn take_widget(&mut self) -> Option<Box<dyn Widget>> {
+        self.widget.take()
+    }
+
+    pub(crate) fn restore_widget(&mut self, widget: Box<dyn Widget>) {
+        debug_assert!(self.widget.is_none());
+        self.widget = Some(widget);
+    }
+
     /// A pod may have no widget while its callback runs. A type mismatch
     /// also means the requested widget is unavailable.
     #[inline]
     pub(crate) fn widget_ref<W: Widget>(&self) -> Option<&W> {
-        self.widget.as_deref()?.as_any().downcast_ref()
+        self.as_widget()?.as_any().downcast_ref()
     }
 
     #[inline]
     pub(crate) fn widget_mut<W: Widget>(&mut self) -> Option<&mut W> {
-        self.widget.as_deref_mut()?.as_any_mut().downcast_mut()
+        self.as_widget_mut()?.as_any_mut().downcast_mut()
     }
 
     fn anonymous_layout(&self) -> bool {
@@ -592,7 +612,7 @@ impl TreeInner {
         if flags.contains(DirtyFlags::PLACEMENT) {
             flags.remove(DirtyFlags::PLACEMENT);
             self.cancel_presentation_motion(id);
-            if let Some(widget) = self.pod(id).widget.as_deref() {
+            if let Some(widget) = self.pod(id).as_widget() {
                 let presentation = widget.presentation();
                 self.apply_presentation(id, presentation);
             }
@@ -617,8 +637,7 @@ impl TreeInner {
             // Portals have their own scene entry. A paint-only change inside
             // one does not invalidate the cached scene behind it.
             if pod.dirty == prev
-                || (flags == DirtyFlags::PAINT
-                    && pod.widget.as_deref().is_some_and(Widget::is_overlay))
+                || (flags == DirtyFlags::PAINT && pod.as_widget().is_some_and(Widget::is_overlay))
             {
                 break;
             }
@@ -708,10 +727,7 @@ impl TreeInner {
             let opener = self.modal_openers.remove(&id);
             if self.focused.is_none()
                 && let Some(target) = opener
-                && self
-                    .get_pod(target)
-                    .and_then(|p| p.widget.as_deref())
-                    .is_some_and(Widget::focusable)
+                && self.mounted_widget(target).is_some_and(Widget::focusable)
             {
                 self.set_focus(Some(target));
             }
@@ -724,6 +740,11 @@ impl TreeInner {
             .get(id.slot())?
             .as_ref()
             .filter(|pod| pod.id == id)
+    }
+
+    #[inline]
+    pub(crate) fn mounted_widget(&self, id: NodeId) -> Option<&dyn Widget> {
+        self.get_pod(id)?.as_widget()
     }
 
     #[inline]
@@ -818,7 +839,7 @@ impl TreeInner {
     }
 
     fn scope_child_style(&self, pod: &WidgetPod) -> Option<taffy::Style> {
-        let widget = pod.widget.as_deref()?;
+        let widget = pod.as_widget()?;
         if widget.is_overlay() {
             return None;
         }
@@ -846,8 +867,7 @@ impl TreeInner {
                 ..taffy::Style::DEFAULT
             })
         } else {
-            pod.widget
-                .as_deref()
+            pod.as_widget()
                 .map_or(taffy::Style::DEFAULT, Widget::taffy_style)
         }
     }
@@ -870,7 +890,7 @@ impl TreeInner {
         theme: &Theme,
     ) -> crate::layout_measurements::LayoutMeasurement {
         let pod = self.pod_mut(id);
-        if let Some(widget) = pod.widget.as_deref_mut()
+        if let Some(widget) = pod.as_widget_mut()
             && !widget.is_overlay()
             && let Some((size, baselines)) = widget.measure_intrinsic(constraints, text, theme)
         {
@@ -897,8 +917,7 @@ impl TreeInner {
                 .and_then(crate::shared_layout::NodeLayout::baselines)
                 .unwrap_or_else(|| {
                     self.pod(id)
-                        .widget
-                        .as_deref()
+                        .as_widget()
                         .map_or([None; 2], Widget::layout_baselines)
                 }),
         };
@@ -916,12 +935,7 @@ impl TreeInner {
         text: &mut TextContext,
         theme: &Theme,
     ) -> Size {
-        if self
-            .pod(id)
-            .widget
-            .as_deref()
-            .is_some_and(Widget::is_overlay)
-        {
+        if self.pod(id).as_widget().is_some_and(Widget::is_overlay) {
             return Size::ZERO;
         }
         self.layout_node_direct(id, constraints, text, theme)
@@ -946,7 +960,7 @@ impl TreeInner {
         if let Some(layout) = pod.taffy.get_mut() {
             layout.clear_applied_baselines();
         }
-        let mut widget = pod.widget.take().expect("re-entrant widget layout");
+        let mut widget = pod.take_widget().expect("re-entrant widget layout");
         let deferred_placements = self.deferred_placements;
         let size = {
             let mut cx = LayoutCx {
@@ -959,7 +973,7 @@ impl TreeInner {
         };
         let needs_final_layout = deferred_placements != self.deferred_placements;
         let pod = self.pod_mut(id);
-        pod.widget = Some(widget);
+        pod.restore_widget(widget);
         if pod.size != size {
             pod.cached_scene = None;
             pod.dirty.insert(DirtyFlags::PAINT);
@@ -981,7 +995,7 @@ impl TreeInner {
         let pod = self.pod(id);
         if self.matches.flying.contains(&id)
             || pod.layout_hidden
-            || pod.widget.as_deref().is_some_and(Widget::is_overlay)
+            || pod.as_widget().is_some_and(Widget::is_overlay)
         {
             return;
         }
@@ -1057,7 +1071,7 @@ impl TreeInner {
             self.paint_deadlines.remove(&id);
         }
         self.image_flights.retain(|(node, _)| *node != id);
-        let widget = match self.pod_mut(id).widget.take() {
+        let widget = match self.pod_mut(id).take_widget() {
             Some(w) => w,
             None => return,
         };
@@ -1086,7 +1100,7 @@ impl TreeInner {
         );
 
         let pod = self.pod_mut(id);
-        pod.widget = Some(widget);
+        pod.restore_widget(widget);
         pod.cached_scene = Some(local_scene);
         pod.last_paint_state = state;
         pod.dirty.remove(DirtyFlags::PAINT);
@@ -1096,13 +1110,12 @@ impl TreeInner {
         let pod = self.pod(id);
         if pod.layout_hidden
             || !pod.world_rect.contains(point)
-            || pod.widget.as_deref().is_some_and(Widget::is_inert)
+            || pod.as_widget().is_some_and(Widget::is_inert)
         {
             return None;
         }
         let promoted = pod
-            .widget
-            .as_deref()
+            .as_widget()
             .map_or(&[][..], Widget::pointer_priority_children);
         for &child in promoted
             .iter()
@@ -1124,7 +1137,7 @@ impl TreeInner {
             }
         }
         // Paint-only siblings and transparent scopes must not intercept wheel input.
-        let widget = pod.widget.as_deref()?;
+        let widget = pod.as_widget()?;
         (widget.accepts_wheel()
             && widget.pointer_hit_test(KurboPoint::ORIGIN + pod.world_to_local(point)))
         .then_some(id)
@@ -1150,7 +1163,7 @@ impl TreeInner {
         }
         if let Some(cursor) = self
             .pressed
-            .and_then(|id| self.get_pod(id)?.widget.as_deref()?.captured_cursor())
+            .and_then(|id| self.mounted_widget(id)?.captured_cursor())
         {
             return cursor;
         }
@@ -1179,12 +1192,7 @@ impl TreeInner {
             if let Some(hit) = self.hit_node(overlay, point, query) {
                 return Some(hit);
             }
-            if self
-                .pod(overlay)
-                .widget
-                .as_deref()
-                .is_some_and(Widget::is_modal)
-            {
+            if self.pod(overlay).as_widget().is_some_and(Widget::is_modal) {
                 return None;
             }
         }
@@ -1250,7 +1258,7 @@ impl TreeInner {
         use crate::widgets::TextWidget;
         let id = self.focused?;
         let pod = self.focused_widget()?;
-        let index = TextWidget::focused_inline_index(pod.widget.as_deref()?)?;
+        let index = TextWidget::focused_inline_index(pod.as_widget()?)?;
         let paragraph = self.get_widget::<TextWidget>(pod.parent?)?;
         let rect =
             crate::visibility::clipped_bounds(self, id, pod.world_rect, crate::Edges::all(0.))?;
@@ -1267,7 +1275,7 @@ impl TreeInner {
         if pod.layout_hidden || !pod.world_rect.contains(point) {
             return None;
         }
-        let widget = pod.widget.as_deref()?;
+        let widget = pod.as_widget()?;
         if widget.is_inert() {
             return None;
         }
@@ -1301,7 +1309,7 @@ impl TreeInner {
             let Some(pod) = self.get_pod(id) else {
                 return true;
             };
-            if pod.layout_hidden || pod.widget.as_deref().is_some_and(Widget::is_inert) {
+            if pod.layout_hidden || pod.as_widget().is_some_and(Widget::is_inert) {
                 return true;
             }
             let Some(parent) = self.relocated_popups.get(&id).copied().or(pod.parent) else {
@@ -1332,8 +1340,7 @@ impl TreeInner {
             let restore = previous.into_iter().chain(anchor).find(|&candidate| {
                 !self.is_inert(candidate)
                     && self
-                        .get_pod(candidate)
-                        .and_then(|pod| pod.widget.as_deref())
+                        .mounted_widget(candidate)
                         .is_some_and(Widget::focusable)
             });
             self.set_focus(restore);
@@ -1360,11 +1367,11 @@ impl TreeInner {
     }
 
     pub(crate) fn active_modal(&self) -> Option<NodeId> {
-        self.overlays.iter().rev().copied().find(|&id| {
-            self.get_pod(id)
-                .and_then(|pod| pod.widget.as_deref())
-                .is_some_and(Widget::is_modal)
-        })
+        self.overlays
+            .iter()
+            .rev()
+            .copied()
+            .find(|&id| self.mounted_widget(id).is_some_and(Widget::is_modal))
     }
 
     pub(crate) fn in_active_modal(&self, id: NodeId) -> bool {
@@ -1380,7 +1387,7 @@ impl TreeInner {
         let mut current = id;
         while let Some(parent) = self.get_pod(current)?.parent {
             let pod = self.get_pod(parent)?;
-            if let Some(anchor) = pod.widget.as_deref().and_then(Widget::overlay_anchor) {
+            if let Some(anchor) = pod.as_widget().and_then(Widget::overlay_anchor) {
                 return (self.popup_controls.get(&anchor) == Some(&parent)).then_some(anchor);
             }
             current = parent;
@@ -1392,7 +1399,7 @@ impl TreeInner {
         let pod = self.pod(id);
         if pod.layout_hidden
             || pod.world_scale == 0.
-            || pod.widget.as_deref().is_some_and(Widget::is_inert)
+            || pod.as_widget().is_some_and(Widget::is_inert)
         {
             return;
         }
@@ -1416,14 +1423,13 @@ impl TreeInner {
             && let Some(current) = self.focused.filter(|&id| !self.is_inert(id))
             && let Some(child) = self.get_pod(current)
             && child.parent == Some(id)
-            && child.widget.as_deref().is_some_and(Widget::focusable)
+            && child.as_widget().is_some_and(Widget::focusable)
         {
             out.push(current);
             return;
         }
         if pod
-            .widget
-            .as_deref()
+            .as_widget()
             .is_some_and(|widget| widget.focusable() && widget.tab_stop())
             || self.web_view_widget(id).is_some_and(|view| {
                 !view.style.disabled && self.embedded_views.tab_stops.contains(&view.view)
@@ -1438,10 +1444,10 @@ impl TreeInner {
 
     pub(crate) fn collect_window_key_targets(&self, id: NodeId, out: &mut Vec<NodeId>) {
         let pod = self.pod(id);
-        if pod.layout_hidden || pod.widget.as_deref().is_some_and(Widget::is_inert) {
+        if pod.layout_hidden || pod.as_widget().is_some_and(Widget::is_inert) {
             return;
         }
-        if pod.widget.as_deref().is_some_and(Widget::wants_window_keys) {
+        if pod.as_widget().is_some_and(Widget::wants_window_keys) {
             out.push(id);
         }
         for &(_, child) in &pod.children {
@@ -1454,8 +1460,7 @@ impl TreeInner {
         for child in children {
             if self
                 .pod(child)
-                .widget
-                .as_deref()
+                .as_widget()
                 .is_some_and(Widget::observes_parent_press)
             {
                 self.mark_dirty(child, DirtyFlags::PAINT);
@@ -1477,7 +1482,7 @@ impl TreeInner {
             ..*ev
         };
         let multi_click_settings = self.multi_click_settings;
-        let Some(mut widget) = self.pod_mut(id).widget.take() else {
+        let Some(mut widget) = self.pod_mut(id).take_widget() else {
             return;
         };
         let mut request_focus = None;
@@ -1492,7 +1497,7 @@ impl TreeInner {
             smooth_wheel: false,
         };
         widget.observe_pointer_down(&mut cx, &ev);
-        self.pod_mut(id).widget = Some(widget);
+        self.pod_mut(id).restore_widget(widget);
     }
 
     pub(crate) fn focused_widget(&self) -> Option<&WidgetPod> {
@@ -1519,7 +1524,7 @@ impl TreeInner {
         };
         let keeps_focus = std::iter::successors(hit, |&id| self.pod(id).parent).any(|id| {
             let pod = self.pod(id);
-            pod.widget.as_deref().is_some_and(|widget| {
+            pod.as_widget().is_some_and(|widget| {
                 widget.retains_focus_on_pointer(pod.event_rect(), pod.event_point(point))
             })
         });
@@ -1528,8 +1533,7 @@ impl TreeInner {
         }
         if self
             .pod(target)
-            .widget
-            .as_deref()
+            .as_widget()
             .is_some_and(Widget::focus_on_pointer)
         {
             self.set_focus(Some(target));
@@ -1586,14 +1590,14 @@ impl TreeInner {
             bounds.y1 = bounds.y0 + f64::from(bottom) * pod.world_scale;
             bounds.y0 += f64::from(top) * pod.world_scale;
         }
-        let ring = pod.widget.as_deref().map_or(0., Widget::focus_ring_outset) * pod.world_scale;
+        let ring = pod.as_widget().map_or(0., Widget::focus_ring_outset) * pod.world_scale;
         let mut node = target;
         let mut changed = false;
         // Apply the inner scroll offsets to the target box before revealing
         // it in outer viewports. Overlay roots are in window coordinates.
         loop {
             let pod = self.pod(node);
-            if pod.widget.as_deref().is_some_and(Widget::is_overlay) {
+            if pod.as_widget().is_some_and(Widget::is_overlay) {
                 break;
             }
             let Some(parent) = pod.parent else { break };
@@ -1604,12 +1608,12 @@ impl TreeInner {
             if pod.widget_ref::<ScrollWidget>().is_none() {
                 continue;
             }
-            let mut widget = self.pod_mut(node).widget.take().unwrap();
+            let mut widget = self.pod_mut(node).take_widget().unwrap();
             let scroll = widget.as_any_mut().downcast_mut::<ScrollWidget>().unwrap();
             let local_bounds = Affine::scale(1. / scale).transform_rect_bbox(bounds);
             let moved = scroll.reveal_focus(local_bounds, viewport, ring / scale)
                 + scroll.apply_focus_snap(Some(target), self, node);
-            self.pod_mut(node).widget = Some(widget);
+            self.pod_mut(node).restore_widget(widget);
             if moved != kurbo::Vec2::ZERO {
                 bounds = bounds - moved * scale;
                 self.mark_dirty(node, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
@@ -1643,7 +1647,7 @@ impl TreeInner {
             || self.hover_group(old) != self.hover_group(hit);
         for (id, hovered) in [(old, false), (hit, true)] {
             if let Some(id) = id {
-                if let Some(widget) = self.pod_mut(id).widget.as_deref_mut() {
+                if let Some(widget) = self.pod_mut(id).as_widget_mut() {
                     rebuild |= widget.hover_changed(hovered);
                 }
                 self.mark_dirty(id, DirtyFlags::PAINT);
@@ -1659,8 +1663,7 @@ impl TreeInner {
     fn notify_focus(&mut self, id: NodeId, focused: bool) {
         let (dirty, rebuild) = self
             .pod_mut(id)
-            .widget
-            .as_deref_mut()
+            .as_widget_mut()
             .map_or((DirtyFlags::empty(), false), |widget| {
                 (widget.focus_changed(focused), widget.rebuild_on_focus())
             });
@@ -1730,7 +1733,7 @@ impl TreeInner {
         let event = normalized.as_ref().unwrap_or(event);
         let focused = self.window_focused && self.focused == Some(id);
         let mut request_focus = None;
-        let mut widget = match self.pod_mut(id).widget.take() {
+        let mut widget = match self.pod_mut(id).take_widget() {
             Some(w) => w,
             None => return EventResult::IGNORED,
         };
@@ -1771,7 +1774,7 @@ impl TreeInner {
             }
         }
         let pod = self.pod_mut(id);
-        pod.widget = Some(widget);
+        pod.restore_widget(widget);
         let mut dirty = DirtyFlags::empty();
         if result.request_paint {
             dirty.insert(DirtyFlags::PAINT);
@@ -2216,8 +2219,7 @@ impl Tree {
                     && self
                         .inner
                         .pod(id)
-                        .widget
-                        .as_deref()
+                        .as_widget()
                         .is_some_and(Widget::overlay_present))
                 .then_some(id)
             });
@@ -2226,7 +2228,7 @@ impl Tree {
         self.inner.overlays.extend(relocated);
         let mut index = 0;
         while let Some(overlay_id) = self.inner.overlays.get(index).copied() {
-            let widget = self.inner.pod(overlay_id).widget.as_deref();
+            let widget = self.inner.pod(overlay_id).as_widget();
             let origin = widget.map_or(Point::ZERO, Widget::overlay_origin);
             let target = widget.and_then(Widget::overlay_layout_target);
             // Ancestors may have assigned a local origin while they were laying out.
@@ -2385,8 +2387,7 @@ impl Tree {
             if self
                 .inner
                 .pod(overlay_id)
-                .widget
-                .as_deref()
+                .as_widget()
                 .is_some_and(Widget::is_modal)
             {
                 modal_root = Some(overlay_id.raw());
@@ -2406,7 +2407,7 @@ impl Tree {
             .filter_map(|node| {
                 let id = NodeId::from_raw(node.id)?;
                 let pod = self.inner.get_pod(id)?;
-                let mut text = pod.widget.as_deref()?.semantic_text(&crate::AccessCx {
+                let mut text = pod.as_widget()?.semantic_text(&crate::AccessCx {
                     theme: &self.theme,
                     rect: pod.world_rect,
                     focused: self.inner.focused == Some(id),
@@ -2436,7 +2437,7 @@ impl Tree {
         let pod = self.inner.pod(id);
         if pod.layout_hidden
             || pod.world_scale == 0.
-            || pod.widget.as_deref().is_some_and(Widget::is_inert)
+            || pod.as_widget().is_some_and(Widget::is_inert)
         {
             return;
         }
@@ -2458,7 +2459,7 @@ impl Tree {
                 pod.world_rect.y1 as f32,
             ],
         );
-        if let Some(widget) = pod.widget.as_deref() {
+        if let Some(widget) = pod.as_widget() {
             let cx = crate::widget::AccessCx {
                 theme: &self.theme,
                 rect: pod.world_rect,
@@ -2581,7 +2582,7 @@ impl Tree {
             && self
                 .inner
                 .focused_widget()
-                .and_then(|pod| pod.widget.as_deref())
+                .and_then(|pod| pod.as_widget())
                 .is_some_and(Widget::ime_composing)
         {
             let result = self.inner.dispatch_to(target, event);
@@ -2614,8 +2615,7 @@ impl Tree {
                         || self
                             .inner
                             .pod(id)
-                            .widget
-                            .as_deref()
+                            .as_widget()
                             .is_some_and(Widget::interactive)
                 }),
             _ => None,
@@ -2676,7 +2676,7 @@ impl Tree {
             .collect();
         let dismissed = !dismiss.is_empty();
         for popup in dismiss {
-            if let Some(widget) = self.inner.pod_mut(popup).widget.as_deref_mut() {
+            if let Some(widget) = self.inner.pod_mut(popup).as_widget_mut() {
                 widget.dismiss_overlay();
             }
         }
@@ -2705,13 +2705,13 @@ impl Tree {
         {
             return None;
         }
-        let modal = self.inner.overlays.iter().rev().copied().find(|&id| {
-            self.inner
-                .pod(id)
-                .widget
-                .as_deref()
-                .is_some_and(Widget::is_modal)
-        });
+        let modal = self
+            .inner
+            .overlays
+            .iter()
+            .rev()
+            .copied()
+            .find(|&id| self.inner.pod(id).as_widget().is_some_and(Widget::is_modal));
         let target = self
             .inner
             .focused
@@ -2748,8 +2748,7 @@ impl Tree {
                 if self
                     .inner
                     .pod(owner)
-                    .widget
-                    .as_deref()
+                    .as_widget()
                     .is_some_and(Widget::accepts_secondary_click)
                 {
                     self.inner.secondary_pressed = Some(SecondaryPress {
@@ -2822,13 +2821,13 @@ impl Tree {
         let Some(focused) = self.inner.focused.filter(|&id| !self.inner.is_inert(id)) else {
             return false;
         };
-        let modal = self.inner.overlays.iter().rev().copied().find(|&id| {
-            self.inner
-                .pod(id)
-                .widget
-                .as_deref()
-                .is_some_and(Widget::is_modal)
-        });
+        let modal = self
+            .inner
+            .overlays
+            .iter()
+            .rev()
+            .copied()
+            .find(|&id| self.inner.pod(id).as_widget().is_some_and(Widget::is_modal));
         if modal.is_some_and(|id| !self.inner.contains_node(id, focused)) {
             return false;
         }
@@ -3004,7 +3003,7 @@ impl Tree {
                         && self
                             .inner
                             .focused_widget()
-                            .and_then(|pod| pod.widget.as_deref())
+                            .and_then(|pod| pod.as_widget())
                             .is_some_and(Widget::accepts_text_input)
                     {
                         let result = self.inner.dispatch_to(id, event);
@@ -3019,8 +3018,7 @@ impl Tree {
                         .map(|mut current| {
                             loop {
                                 let (menu, opener) = current;
-                                if let Some(widget) = self.inner.pod_mut(menu).widget.as_deref_mut()
-                                {
+                                if let Some(widget) = self.inner.pod_mut(menu).as_widget_mut() {
                                     widget.dismiss_overlay();
                                 }
                                 if let Some(parent) = self.inner.containing_menu(opener) {
@@ -3108,8 +3106,7 @@ impl Tree {
                     if self
                         .inner
                         .pod(overlay)
-                        .widget
-                        .as_deref()
+                        .as_widget()
                         .is_some_and(Widget::is_modal)
                     {
                         return EventResult::HANDLED;
@@ -3329,7 +3326,7 @@ impl Tree {
 
     /// Read a mounted widget for a host-owned native projection.
     pub fn mounted_widget(&self, id: NodeId) -> Option<&dyn Widget> {
-        self.inner.get_pod(id)?.widget.as_deref()
+        self.inner.mounted_widget(id)
     }
 
     /// Iterate over a mounted node's children in declaration order.
@@ -3361,7 +3358,7 @@ impl Tree {
         id: NodeId,
         edit: impl FnOnce(&mut dyn Widget) -> EventResult,
     ) -> bool {
-        let Some(widget) = self.inner.get_pod(id).and_then(|pod| pod.widget.as_deref()) else {
+        let Some(widget) = self.inner.mounted_widget(id) else {
             return false;
         };
         if self.inner.is_inert(id) || (!widget.interactive() && !widget.focusable()) {
@@ -3370,8 +3367,7 @@ impl Tree {
         let result = edit(
             self.inner
                 .pod_mut(id)
-                .widget
-                .as_deref_mut()
+                .as_widget_mut()
                 .expect("mounted widget"),
         );
         self.needs_rebuild |= result.request_rebuild;

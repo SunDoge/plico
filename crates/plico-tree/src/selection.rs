@@ -108,7 +108,7 @@ impl Selection {
         let mut current = Some(id);
         while let Some(node) = current {
             let pod = tree.get_pod(node)?;
-            let widget = pod.widget.as_deref()?;
+            let widget = pod.as_widget()?;
             if blocks_selection(widget) {
                 return None;
             }
@@ -147,7 +147,7 @@ impl Selection {
             let Some(pod) = tree.get_pod(id) else {
                 continue;
             };
-            let Some(widget) = pod.widget.as_deref() else {
+            let Some(widget) = pod.as_widget() else {
                 continue;
             };
             if id != scope
@@ -587,7 +587,7 @@ fn visible_bounds(tree: &TreeInner, id: NodeId) -> Option<Rect> {
     let mut current = tree.get_pod(id)?.parent;
     while let Some(ancestor) = current {
         let pod = tree.get_pod(ancestor)?;
-        let widget = pod.widget.as_deref()?;
+        let widget = pod.as_widget()?;
         if widget.clips_children() {
             rect = rect.intersect(pod.world_rect);
         }

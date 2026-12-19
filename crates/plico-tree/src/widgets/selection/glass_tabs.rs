@@ -33,7 +33,7 @@ impl Lens {
             .children
             .iter()
             .filter_map(|&(_, id)| {
-                let widget = ui.tree.pod(id).widget.as_deref()?;
+                let widget = ui.tree.pod(id).as_widget()?;
                 widget
                     .as_any()
                     .downcast_ref::<ButtonWidget>()

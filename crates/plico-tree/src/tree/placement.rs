@@ -98,7 +98,7 @@ impl TreeInner {
             let pod = self.pod(id);
             if pod.layout_hidden
                 || self.relocated_popups.contains_key(&id)
-                || pod.widget.as_deref().is_some_and(crate::Widget::is_overlay)
+                || pod.as_widget().is_some_and(crate::Widget::is_overlay)
             {
                 return HitAxis::Unordered;
             }
@@ -147,7 +147,7 @@ impl TreeInner {
             if pod.layout_hidden {
                 continue;
             }
-            if let Some(widget) = pod.widget.as_deref().filter(|widget| widget.is_overlay()) {
+            if let Some(widget) = pod.as_widget().filter(|widget| widget.is_overlay()) {
                 if collect_overlays && widget.overlay_present() && !self.is_inert(id) {
                     self.overlays.push(child);
                 }
@@ -212,7 +212,7 @@ impl super::WidgetPod {
             x + f64::from(size.width) * scale,
             y + f64::from(size.height) * scale,
         );
-        let repaint = self.widget.as_deref().is_some_and(|widget| {
+        let repaint = self.as_widget().is_some_and(|widget| {
             (bounds != self.world_rect && widget.tracks_world_rect())
                 || (glyph_raster(self.world_scale) != glyph_raster(scale)
                     && widget.tracks_glyph_hinting())

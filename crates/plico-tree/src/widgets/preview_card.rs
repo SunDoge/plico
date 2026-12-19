@@ -14,7 +14,7 @@ impl TreeInner {
                 return Some(id);
             }
             let pod = self.get_pod(id)?;
-            if let Some(anchor) = pod.widget.as_deref().and_then(|w| w.overlay_anchor())
+            if let Some(anchor) = pod.as_widget().and_then(|w| w.overlay_anchor())
                 && self.preview_anchors.contains(&anchor)
                 && self.popup_controls.get(&anchor) == Some(&id)
             {

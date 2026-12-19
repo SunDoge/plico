@@ -710,8 +710,7 @@ impl<'a> Portal<'a> {
                 let first_input = entries.iter().copied().find(|&id| {
                     ui.tree
                         .pod(id)
-                        .widget
-                        .as_deref()
+                        .as_widget()
                         .is_some_and(Widget::accepts_text_input)
                 });
                 if let Some(entry) = first_input.or_else(|| entries.first().copied()) {

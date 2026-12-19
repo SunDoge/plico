@@ -13,7 +13,7 @@ pub(super) fn in_scroll(ui: &Ui<'_>) -> bool {
     let mut ancestor = Some(ui.parent);
     while let Some(id) = ancestor {
         let pod = ui.tree.pod(id);
-        if let Some(widget) = pod.widget.as_deref() {
+        if let Some(widget) = pod.as_widget() {
             if widget.is_overlay() {
                 break;
             }

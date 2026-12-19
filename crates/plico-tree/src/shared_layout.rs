@@ -403,7 +403,7 @@ impl WidgetLayout<'_, '_> {
             .set_child_placement(id, origin, Point::new(rest_x, rest_y));
 
         if flow != Flow::Positioned
-            && let Some(widget) = self.cx.tree.pod(id).widget.as_deref()
+            && let Some(widget) = self.cx.tree.pod(id).as_widget()
             && !widget.is_overlay()
         {
             let [first, last] = self

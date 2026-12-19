@@ -57,7 +57,7 @@ fn paint_trigger_label(
     if opacity == 0. {
         return;
     }
-    let Some(widget) = cx.tree.pod_mut(anchor_id).widget.take() else {
+    let Some(widget) = cx.tree.pod_mut(anchor_id).take_widget() else {
         return;
     };
     if let Some(trigger) = widget.as_any().downcast_ref::<ButtonWidget>() {
@@ -72,7 +72,7 @@ fn paint_trigger_label(
         }
         cx.rect = panel;
     }
-    cx.tree.pod_mut(anchor_id).widget = Some(widget);
+    cx.tree.pod_mut(anchor_id).restore_widget(widget);
 }
 
 fn paint_contents(cx: &mut PaintCx<'_>, scene: &mut Scene, pose: &PopupMorphPose) {

@@ -90,7 +90,7 @@ impl SnapState {
             return;
         }
         let pod = tree.pod(id);
-        let Some(widget) = pod.widget.as_deref() else {
+        let Some(widget) = pod.as_widget() else {
             return;
         };
         if pod.layout_hidden || widget.is_overlay() || widget.is_inert() {

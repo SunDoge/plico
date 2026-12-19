@@ -41,7 +41,7 @@ impl TreeInner {
         while let Some(id) = ancestor {
             let pod = self.pod(id);
             ancestor = pod.parent;
-            if let Some(widget) = pod.widget.as_deref()
+            if let Some(widget) = pod.as_widget()
                 && pod.world_scale > 0.
                 && let Some(axis) = widget.gesture_axis(down)
             {
@@ -128,10 +128,7 @@ impl TreeInner {
     pub(super) fn pair_owner(&self, mut first: NodeId, second: NodeId) -> Option<NodeId> {
         loop {
             let pod = self.get_pod(first)?;
-            if pod
-                .widget
-                .as_deref()
-                .is_some_and(|w| w.accepts_multi_touch())
+            if pod.as_widget().is_some_and(|w| w.accepts_multi_touch())
                 && self.contains_node(first, second)
                 && !self.is_inert(first)
             {

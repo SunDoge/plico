@@ -93,14 +93,9 @@ impl<P: PanelOrigin> Widget for ModalOverlayWidget<P> {
         let constraints = BoxConstraints::loose(viewport);
         for child in cx.children() {
             let size = cx.layout_child(child, constraints);
-            let origin = cx
-                .tree
-                .pod(child)
-                .widget
-                .as_deref()
-                .map_or(Point::ZERO, |panel| {
-                    self.spec.placement.origin(panel, viewport, size)
-                });
+            let origin = cx.tree.pod(child).as_widget().map_or(Point::ZERO, |panel| {
+                self.spec.placement.origin(panel, viewport, size)
+            });
             cx.tree.set_child_origin(child, origin);
         }
         viewport

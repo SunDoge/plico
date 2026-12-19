@@ -10,7 +10,7 @@ impl TreeInner {
     pub(crate) fn menu_entries(&self, menu: NodeId) -> Vec<NodeId> {
         fn collect(tree: &TreeInner, id: NodeId, out: &mut Vec<NodeId>) {
             let pod = tree.pod(id);
-            let Some(widget) = pod.widget.as_deref() else {
+            let Some(widget) = pod.as_widget() else {
                 return;
             };
             if pod.layout_hidden || widget.is_inert() || widget.is_overlay() {
@@ -36,7 +36,7 @@ impl TreeInner {
 
     pub(super) fn containing_menu(&self, mut id: NodeId) -> Option<(NodeId, NodeId)> {
         while let Some(parent) = self.get_pod(id)?.parent {
-            let widget = self.get_pod(parent)?.widget.as_deref()?;
+            let widget = self.mounted_widget(parent)?;
             if widget.is_menu_overlay() {
                 return Some((parent, widget.overlay_anchor()?));
             }
@@ -59,7 +59,7 @@ impl Tree {
     pub(super) fn focused_menu(&self) -> Option<(NodeId, NodeId)> {
         let focused = self.inner.focused?;
         self.inner.overlays.iter().rev().copied().find_map(|menu| {
-            let widget = self.inner.pod(menu).widget.as_deref()?;
+            let widget = self.inner.pod(menu).as_widget()?;
             let opener = widget.overlay_anchor()?;
             (!self.inner.is_inert(menu)
                 && widget.is_menu_overlay()
@@ -72,14 +72,14 @@ impl Tree {
     pub(super) fn dismiss_dialog_popover_on_tab(&mut self) -> Option<NodeId> {
         let focused = self.inner.focused?;
         let (popup, anchor) = self.inner.overlays.iter().rev().find_map(|&popup| {
-            let widget = self.inner.pod(popup).widget.as_deref()?;
+            let widget = self.inner.pod(popup).as_widget()?;
             let anchor = widget.overlay_anchor()?;
             (widget.dismisses_on_tab()
                 && !self.inner.is_inert(popup)
                 && (focused == anchor || self.inner.contains_node(popup, focused)))
             .then_some((popup, anchor))
         })?;
-        if let Some(widget) = self.inner.pod_mut(popup).widget.as_deref_mut() {
+        if let Some(widget) = self.inner.pod_mut(popup).as_widget_mut() {
             widget.dismiss_overlay();
         }
         self.inner.set_focus(Some(anchor));
@@ -103,11 +103,7 @@ impl Tree {
                 .submenu_direction(opener)
                 .is_some_and(|direction| forward != (direction == Direction::Ltr))
         {
-            self.inner
-                .pod_mut(menu)
-                .widget
-                .as_deref_mut()?
-                .dismiss_overlay();
+            self.inner.pod_mut(menu).as_widget_mut()?.dismiss_overlay();
             self.needs_rebuild = true;
             return Some(EventResult::REBUILD);
         }
@@ -158,7 +154,7 @@ impl Tree {
             || self
                 .inner
                 .focused_widget()
-                .and_then(|pod| pod.widget.as_deref())
+                .and_then(|pod| pod.as_widget())
                 .is_some_and(Widget::accepts_text_input)
         {
             return None;

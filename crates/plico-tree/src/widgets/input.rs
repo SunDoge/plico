@@ -576,7 +576,7 @@ impl Ui<'_> {
         if !self.tree.window_focused || !self.is_focused(id) {
             return None;
         }
-        let widget = self.tree.get_pod(id)?.widget.as_deref()?;
+        let widget = self.tree.mounted_widget(id)?;
         widget
             .as_any()
             .downcast_ref::<TextInputWidget>()?

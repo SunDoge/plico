@@ -21,10 +21,7 @@ pub(crate) struct HostedServices {
 
 impl TreeInner {
     fn hosted_animation_deadline(&self, id: NodeId) -> Option<Instant> {
-        self.get_pod(id)?
-            .widget
-            .as_deref()?
-            .hosted_animation_deadline()
+        self.mounted_widget(id)?.hosted_animation_deadline()
     }
 
     pub(crate) fn register_hosted(&mut self, id: NodeId) {
@@ -37,7 +34,7 @@ impl TreeInner {
         let gpu = self.hosted.gpu.clone();
         let wake = self.hosted.wake.clone();
         let clicks = self.hosted.clicks;
-        if let Some(widget) = self.pod_mut(id).widget.as_deref_mut() {
+        if let Some(widget) = self.pod_mut(id).as_widget_mut() {
             widget.install_host_services(gpu, wake, clicks);
         }
     }
@@ -68,10 +65,10 @@ impl<V: TreeView> TreeSource<V> {
                 local_to_window: placement.as_coeffs(),
                 window_to_local: placement.inverse().as_coeffs(),
             };
-            if let Some(mut widget) = pod.widget.take() {
+            if let Some(mut widget) = pod.take_widget() {
                 widget.sync_hosted_geometry(geometry, time);
                 let changes = widget.hosted_layout_feedback(text, &|node| tree.rect_of(node));
-                tree.pod_mut(id).widget = Some(widget);
+                tree.pod_mut(id).restore_widget(widget);
                 if changes.contains(WidgetChanges::LAYOUT) {
                     // Layout feedback may ask the enclosing view to reveal content.
                     self.tree.needs_rebuild = true;
@@ -99,8 +96,7 @@ impl<V: TreeView> TreeSource<V> {
         for index in 0..tree.hosted.nodes.len() {
             let id = tree.hosted.nodes[index];
             if tree
-                .get_pod(id)
-                .and_then(|pod| pod.widget.as_deref())
+                .mounted_widget(id)
                 .is_some_and(|widget| widget.take_due_hosted_frame(now))
             {
                 tree.mark_dirty(id, DirtyFlags::PAINT);
@@ -120,7 +116,7 @@ impl<V: TreeView> TreeSource<V> {
 
     pub(super) fn poll_hosted_node(&mut self, id: NodeId) -> bool {
         let tree = &mut self.tree.inner;
-        let Some(widget) = tree.pod_mut(id).widget.as_deref_mut() else {
+        let Some(widget) = tree.pod_mut(id).as_widget_mut() else {
             return false;
         };
         let changes = widget.poll_hosted();

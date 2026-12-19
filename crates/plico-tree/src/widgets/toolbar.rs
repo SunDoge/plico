@@ -74,7 +74,7 @@ impl Toolbar {
             *open = !*open;
             if let Some(&popup) = ui.tree.popup_controls.get(&anchor)
                 && ui.tree.relocated_popups.contains_key(&popup)
-                && let Some(widget) = ui.tree.pod_mut(popup).widget.as_deref_mut()
+                && let Some(widget) = ui.tree.pod_mut(popup).as_widget_mut()
             {
                 widget.dismiss_overlay();
             }
@@ -136,7 +136,7 @@ impl Toolbar {
             if item.opens_menu {
                 ui.tree.overflow_openers.insert(item.id, anchor);
             }
-            if let Some(widget) = ui.tree.pod_mut(item.id).widget.as_deref_mut()
+            if let Some(widget) = ui.tree.pod_mut(item.id).as_widget_mut()
                 && widget.activate().request_rebuild
             {
                 ui.request_rebuild();
@@ -165,7 +165,7 @@ struct Command {
 
 fn collect_commands(ui: &Ui<'_>, id: NodeId, out: &mut Vec<Command>) {
     let pod = ui.tree.pod(id);
-    let Some(widget) = pod.widget.as_deref() else {
+    let Some(widget) = pod.as_widget() else {
         return;
     };
     if widget.is_overlay() {

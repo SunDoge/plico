@@ -118,7 +118,7 @@ impl TreeInner {
             let Some(parent) = pod.parent else { break };
             if pod.layout_motion.is_some()
                 || pod.widget_type == std::any::TypeId::of::<ScrollWidget>()
-                || pod.widget.as_deref().is_some_and(crate::Widget::is_overlay)
+                || pod.as_widget().is_some_and(crate::Widget::is_overlay)
             {
                 break;
             }

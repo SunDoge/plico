@@ -29,7 +29,7 @@ impl Selection {
         let mut current = tree.get_pod(node)?.parent;
         while let Some(id) = current {
             let pod = tree.get_pod(id)?;
-            let widget = pod.widget.as_deref()?;
+            let widget = pod.as_widget()?;
             if let Some(scroll) = widget.as_any().downcast_ref::<ScrollWidget>()
                 && !scroll.style.disabled
                 && scroll.scrollable()

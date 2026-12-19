@@ -32,14 +32,14 @@ impl TreeInner {
                 members
                     .iter()
                     .copied()
-                    .find(|&id| self.pod(id).widget.as_deref().is_some_and(Widget::tab_stop))
+                    .find(|&id| self.pod(id).as_widget().is_some_and(Widget::tab_stop))
             })
     }
 
     fn roving_members(&self, group: NodeId) -> Vec<NodeId> {
         fn collect(tree: &TreeInner, id: NodeId, out: &mut Vec<NodeId>) {
             let pod = tree.pod(id);
-            let Some(widget) = pod.widget.as_deref() else {
+            let Some(widget) = pod.as_widget() else {
                 return;
             };
             if pod.layout_hidden
@@ -64,7 +64,7 @@ impl TreeInner {
     fn roving_ancestors(&self, mut id: NodeId) -> (Option<NodeId>, Option<NodeId>) {
         let mut group = None;
         while let Some(pod) = self.get_pod(id) {
-            if pod.widget.as_deref().is_some_and(Widget::is_overlay) {
+            if pod.as_widget().is_some_and(Widget::is_overlay) {
                 break;
             }
             if self.toolbar_widget(id).is_some() {
@@ -123,15 +123,9 @@ impl Tree {
             .unwrap_or_default();
 
         // Nested toggle groups are part of the toolbar's horizontal sequence.
-        if !self
-            .inner
-            .pod(focused)
-            .widget
-            .as_deref()
-            .is_some_and(|widget| {
-                widget.as_any().is::<ButtonWidget>() || widget.as_any().is::<ToggleWidget>()
-            })
-        {
+        if !self.inner.pod(focused).as_widget().is_some_and(|widget| {
+            widget.as_any().is::<ButtonWidget>() || widget.as_any().is::<ToggleWidget>()
+        }) {
             return false;
         }
         let entries = self.inner.roving_members(owner);

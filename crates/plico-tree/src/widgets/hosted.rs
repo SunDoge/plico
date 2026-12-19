@@ -463,8 +463,7 @@ impl<W: RendererWidget + 'static> Hosted<W> {
         if let Some(widget) = ui
             .tree
             .pod_mut(id)
-            .widget
-            .as_deref_mut()
+            .as_widget_mut()
             .and_then(|widget| widget.as_any_mut().downcast_mut::<HostedWidget<W>>())
             && !widget.services_installed
         {

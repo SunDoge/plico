@@ -141,7 +141,7 @@ impl TreeInner {
 
     pub(super) fn caption_control(&self, caption: NodeId) -> Option<NodeId> {
         let control = *self.accessibility.control_by_caption.get(&caption)?;
-        let target = self.get_pod(control)?.widget.as_deref()?;
+        let target = self.mounted_widget(control)?;
         (target.focusable() && !self.is_inert(control)).then_some(control)
     }
 

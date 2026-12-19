@@ -45,7 +45,7 @@ impl TreeInner {
                 .iter()
                 .rev()
                 .copied()
-                .find(|&id| self.pod(id).widget.as_deref().is_some_and(Widget::is_modal));
+                .find(|&id| self.pod(id).as_widget().is_some_and(Widget::is_modal));
             let mut regions = Vec::new();
             self.embedded_regions(self.root, viewport, modal, modal.is_none(), &mut regions);
             for &id in &self.overlays {
@@ -134,7 +134,7 @@ impl TreeInner {
         regions: &mut Vec<Region>,
     ) {
         let pod = self.pod(id);
-        let Some(widget) = pod.widget.as_deref() else {
+        let Some(widget) = pod.as_widget() else {
             return;
         };
         let bounds = pod.world_rect.intersect(clip);
@@ -157,12 +157,7 @@ impl TreeInner {
             return;
         }
         for &(_, child) in &pod.children {
-            if !self
-                .pod(child)
-                .widget
-                .as_deref()
-                .is_some_and(Widget::is_overlay)
-            {
+            if !self.pod(child).as_widget().is_some_and(Widget::is_overlay) {
                 self.embedded_regions(child, child_clip, modal, modal_allows, regions);
             }
         }

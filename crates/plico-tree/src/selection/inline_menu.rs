@@ -79,7 +79,7 @@ impl TreeInner {
 
     fn focused_menu_link(&self) -> Option<Target> {
         let target = self.focused_widget()?;
-        let index = TextWidget::focused_inline_index(target.widget.as_deref()?)?;
+        let index = TextWidget::focused_inline_index(target.as_widget()?)?;
         self.inline_menu_target(target.parent?, index)
     }
 

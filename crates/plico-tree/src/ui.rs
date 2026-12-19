@@ -576,11 +576,7 @@ impl<'t> Ui<'t> {
 
     /// Move keyboard focus to a mounted, focusable node and reveal it in its scroll container.
     pub fn request_focus(&mut self, id: NodeId) {
-        if self
-            .tree
-            .get_pod(id)
-            .and_then(|pod| pod.widget.as_deref())
-            .is_some_and(Widget::focusable)
+        if self.tree.mounted_widget(id).is_some_and(Widget::focusable)
             && !self.tree.is_inert(id)
             && self.tree.in_active_modal(id)
         {
@@ -760,8 +756,7 @@ impl<'t> Ui<'t> {
             };
             let pod = self.tree.pod_mut(id);
             let widget = pod
-                .widget
-                .as_deref_mut()
+                .as_widget_mut()
                 .expect("valid widget")
                 .as_any_mut()
                 .downcast_mut::<S::Widget>()
@@ -843,7 +838,7 @@ impl<'t> Ui<'t> {
             .find(|entry| matches(self.tree, entry))
         {
             self.tree.pod_mut(self.parent).duplicate_children = true;
-            let widget = self.tree.pod(prior).widget.as_deref();
+            let widget = self.tree.pod(prior).as_widget();
             let kind = widget.map_or("unknown widget", Widget::inspection_type);
             self.record_duplicate(identity, kind);
         }

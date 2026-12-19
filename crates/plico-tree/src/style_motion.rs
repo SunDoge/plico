@@ -112,11 +112,7 @@ impl TreeInner {
     /// Let reconciliation compare declarations while retaining the current sample.
     pub(crate) fn begin_style_update(&mut self, id: NodeId) -> Option<BoxStyle> {
         let target = self.style_motions.get(&id).map(StyleMotion::target);
-        let style = self
-            .pod_mut(id)
-            .widget
-            .as_deref_mut()?
-            .animated_box_style()?;
+        let style = self.pod_mut(id).as_widget_mut()?.animated_box_style()?;
         let sample = *style;
         if let Some(target) = target {
             *style = target;
@@ -208,8 +204,7 @@ impl TreeInner {
     fn style_placement_dirty(&self, id: NodeId) -> DirtyFlags {
         let pod = self.pod(id);
         if pod
-            .widget
-            .as_deref()
+            .as_widget()
             .is_some_and(|widget| widget.presentation() != pod.presentation)
         {
             DirtyFlags::PLACEMENT
@@ -220,8 +215,7 @@ impl TreeInner {
 
     fn sampled_box_style(&mut self, id: NodeId) -> &mut BoxStyle {
         self.pod_mut(id)
-            .widget
-            .as_deref_mut()
+            .as_widget_mut()
             .and_then(Widget::animated_box_style)
             .expect("a widget with an active style motion has a box style")
     }

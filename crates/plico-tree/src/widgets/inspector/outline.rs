@@ -15,7 +15,7 @@ pub(super) struct Outline {
 impl Outline {
     pub(super) fn snapshot(tree: &TreeInner, id: NodeId, root: bool) -> Option<Self> {
         let pod = tree.get_pod(id)?;
-        let widget = pod.widget.as_deref()?;
+        let widget = pod.as_widget()?;
         let name = if root {
             "Content".into()
         } else if let Some(text) = widget.as_any().downcast_ref::<TextWidget>() {

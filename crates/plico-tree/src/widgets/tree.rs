@@ -114,7 +114,7 @@ impl TreeWidget {
         let state = self.state.borrow();
         let visible = |id: NodeId| {
             tree.get_pod(id).is_some_and(|pod| {
-                pod.world_scale != 0. && pod.widget.as_deref().is_some_and(Widget::focusable)
+                pod.world_scale != 0. && pod.as_widget().is_some_and(Widget::focusable)
             }) && !tree.is_inert(id)
         };
         state

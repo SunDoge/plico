@@ -126,10 +126,7 @@ pub(crate) fn is_paint_visible(tree: &TreeInner, node: NodeId) -> bool {
     let Some(pod) = tree.get_pod(node) else {
         return false;
     };
-    let [x, y] = pod
-        .widget
-        .as_deref()
-        .map_or([0.; 2], crate::Widget::paint_outset);
+    let [x, y] = pod.as_widget().map_or([0.; 2], crate::Widget::paint_outset);
     let bounds = pod.world_rect.inflate(
         f64::from(x) * pod.world_scale,
         f64::from(y) * pod.world_scale,
@@ -166,7 +163,7 @@ pub(crate) fn clipped_bounds(
         if pod.layout_hidden {
             return None;
         }
-        if pod.widget.as_deref().is_some_and(crate::Widget::is_overlay) {
+        if pod.as_widget().is_some_and(crate::Widget::is_overlay) {
             break;
         }
         let Some(parent_id) = pod.parent else {
@@ -175,7 +172,7 @@ pub(crate) fn clipped_bounds(
         let Some(parent) = tree.get_pod(parent_id) else {
             break;
         };
-        if let Some(widget) = parent.widget.as_deref()
+        if let Some(widget) = parent.as_widget()
             && widget.clips_children()
         {
             let clip = if widget.as_any().is::<ScrollWidget>() {
