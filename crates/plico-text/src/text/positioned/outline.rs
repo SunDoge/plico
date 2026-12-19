@@ -1,4 +1,4 @@
-//! Rasterize a single ordinary outline without reloading it for Cairo compositing.
+//! Rasterize ordinary outlines without reloading it for Cairo compositing.
 
 use cairo::{Context, Format, Glyph, ImageSurface, ScaledFont, freetype::ffi as ft};
 use plico_cache::ByteLru;
@@ -44,12 +44,15 @@ struct MaskKey {
 
 pub(super) struct Masks {
     entries: ByteLru<MaskKey, ImageSurface>,
+    // Only a routing hint. A collision can never return another glyph's pixels.
+    recent: [u32; 256],
 }
 
 impl Default for Masks {
     fn default() -> Self {
         Self {
             entries: ByteLru::new(MAX_CACHED_MASKS),
+            recent: [u32::MAX; 256],
         }
     }
 }
@@ -165,6 +168,68 @@ fn mask(
     placement: Placement,
     [width, height]: [u32; 2],
 ) -> Option<ImageSurface> {
+    let stride = Format::A8.stride_for_width(width).ok()?;
+    let mut data = vec![0; stride as usize * height as usize];
+    write_mask(
+        font,
+        glyph,
+        placement,
+        [width, height],
+        stride as usize,
+        &mut data,
+    )?;
+    ImageSurface::create_for_data(data, Format::A8, width as i32, height as i32, stride).ok()
+}
+
+impl Masks {
+    // Terminal text is batched into runs. Keep one A8 surface for the run,
+    // preserving Cairo's quarter-pixel placement for each glyph.
+    pub(super) fn run_mask(
+        &mut self,
+        font: &ScaledFont,
+        glyphs: &[Glyph],
+        origin: [i32; 2],
+        [width, height]: [u32; 2],
+    ) -> Option<ImageSurface> {
+        if !(2..=128).contains(&glyphs.len()) || width.max(height) > 512 {
+            return None;
+        }
+        // Cairo already caches hot glyphs. Bypass its extra outline loads
+        // only on cold runs, not on changing combinations of the same digits.
+        let mut cold = 0;
+        for glyph in glyphs {
+            let id = glyph.index() as u32;
+            let index = id as usize % self.recent.len();
+            let slot = &mut self.recent[index];
+            cold += usize::from(*slot != id);
+            *slot = id;
+        }
+        if cold * 2 < glyphs.len() || !supported(font, &glyphs[0], origin, [width, height]) {
+            return None;
+        }
+        let stride = Format::A8.stride_for_width(width).ok()?;
+        let mut data = vec![0; stride as usize * height as usize];
+        for glyph in glyphs {
+            write_mask(
+                font,
+                glyph.index().try_into().ok()?,
+                Placement::new(glyph, origin)?,
+                [width, height],
+                stride as usize,
+                &mut data,
+            )?;
+        }
+        ImageSurface::create_for_data(data, Format::A8, width as i32, height as i32, stride).ok()
+    }
+}
+fn write_mask(
+    font: &ScaledFont,
+    glyph: u32,
+    placement: Placement,
+    [width, height]: [u32; 2],
+    stride: usize,
+    data: &mut [u8],
+) -> Option<()> {
     // SAFETY: this scaled font is backed by FreeType and stays alive until
     // unlocking. The raw face and slot never escape the lock scope.
     let face = unsafe { cairo::ffi::cairo_ft_scaled_font_lock_face(font.to_raw_none()) };
@@ -209,12 +274,15 @@ fn mask(
     // positive-pitch grayscale slot. The slice is consumed before unlock.
     let bytes = isize::try_from(pitch.checked_mul(rows)?).ok()? as usize;
     let source = unsafe { std::slice::from_raw_parts(bitmap.buffer, bytes) };
-    let stride = Format::A8.stride_for_width(width).ok()?;
-    let mut data = vec![0; stride as usize * height as usize];
     for row in 0..rows {
-        let offset = (top + row) * stride as usize + left;
-        data[offset..offset + columns].copy_from_slice(&source[row * pitch..][..columns]);
+        let offset = (top + row) * stride + left;
+        let dest = &mut data[offset..offset + columns];
+        // Let Cairo handle overlapping outlines and their coverage operator.
+        if dest.iter().any(|&v| v != 0) {
+            return None;
+        }
+        dest.copy_from_slice(&source[row * pitch..][..columns]);
     }
     drop(lock);
-    ImageSurface::create_for_data(data, Format::A8, width as i32, height as i32, stride).ok()
+    Some(())
 }

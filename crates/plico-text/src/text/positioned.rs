@@ -320,6 +320,11 @@ impl Font {
                     origin,
                     dimensions,
                 )
+            } else if outline_eligible && glyphs.len() > 1 {
+                self.masks
+                    .get_or_init(RefCell::default)
+                    .borrow_mut()
+                    .run_mask(&scaled_font, &glyphs, origin, dimensions)
             } else {
                 None
             };
