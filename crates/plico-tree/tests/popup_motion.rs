@@ -84,11 +84,7 @@ fn reopening_reuses_the_panel_and_samples_opacity_without_layout() {
 
     ui.press_key("Escape");
     assert_eq!(alpha(&ui), Some(entry));
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Menu, "Actions", None)
-            .is_none()
-    );
+    ui.semantics().expect_absent(SemanticRole::Menu, "Actions");
     assert!(
         !ui.source
             .handle_semantic_action(SemanticAction::Click { target: item })
@@ -132,11 +128,7 @@ fn reduced_motion_closes_a_fading_menu_immediately() {
     assert!(ui.source.animation_deadline().is_none());
     ui.click("Actions");
     assert!(alpha(&ui).is_none());
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Menu, "Actions", None)
-            .is_some()
-    );
+    ui.semantics().expect_node(SemanticRole::Menu, "Actions");
 }
 
 #[derive(Default)]

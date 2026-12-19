@@ -117,11 +117,8 @@ fn gallery_navigation_matches_a_cold_replay() {
         assert_same_commands(&live.scene, &replay.scene);
     }
     assert_eq!(live.view().shell.navigation.page(), Page::Controls);
-    assert!(
-        live.semantics()
-            .node_by_role(SemanticRole::Button, "Increment", None)
-            .is_some()
-    );
+    live.semantics()
+        .expect_node(SemanticRole::Button, "Increment");
 }
 
 fn assert_same_commands(left: &Scene, right: &Scene) {

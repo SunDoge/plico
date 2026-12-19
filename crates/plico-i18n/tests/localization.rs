@@ -289,11 +289,7 @@ fn find_status_and_search_controls_follow_the_active_widget_catalog() {
             find: "needle".into(),
             search: "needle".into(),
         });
-        assert!(
-            test.semantics()
-                .node_by_role(SemanticRole::Status, &label, None)
-                .is_some()
-        );
+        test.semantics().expect_node(SemanticRole::Status, &label);
         assert!(test.find(action).is_some() && test.find(clear).is_some());
     }
 }

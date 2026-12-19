@@ -62,11 +62,7 @@ fn searchable_list_accepts_filtered_choices_from_the_keyboard_after_ime_commit()
         assert_eq!(ui.view().query, "中");
         assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_none());
         let snapshot = ui.semantics();
-        assert!(
-            snapshot
-                .node_by_role(SemanticRole::Option, "Other", None)
-                .is_none()
-        );
+        snapshot.expect_absent(SemanticRole::Option, "Other");
         let disabled = snapshot.expect_node(SemanticRole::Option, "中 Disabled");
         assert!(disabled.disabled);
         if let Some(key) = navigation {
@@ -78,11 +74,8 @@ fn searchable_list_accepts_filtered_choices_from_the_keyboard_after_ime_commit()
         assert_eq!(ui.view().value, chosen);
         assert_eq!(ui.view().changes, 1);
         assert_eq!(ui.semantics().focus, Some(trigger));
-        assert!(
-            ui.semantics()
-                .node_by_role(SemanticRole::ListBox, "Language", None)
-                .is_none()
-        );
+        ui.semantics()
+            .expect_absent(SemanticRole::ListBox, "Language");
     }
 }
 

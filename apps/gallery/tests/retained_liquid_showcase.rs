@@ -44,11 +44,8 @@ fn delivery_selection_commits_and_reminder_selection_closes_its_portal() {
     ui.activate(SemanticRole::Button, "Remind me");
     ui.activate(SemanticRole::Button, "Tonight at 8");
     assert!(ui.find("Tonight at 8").is_some());
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Dialog, "Remind me", None)
-            .is_none()
-    );
+    ui.semantics()
+        .expect_absent(SemanticRole::Dialog, "Remind me");
 }
 
 #[test]
@@ -147,11 +144,8 @@ fn exhibition_places_glass_choices_and_reuses_four_distinct_menu_commands() {
     );
     tap(&mut ui, express);
     ui.advance(Duration::from_millis(900));
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::ListBox, "Delivery", None)
-            .is_none()
-    );
+    ui.semantics()
+        .expect_absent(SemanticRole::ListBox, "Delivery");
 
     for (trigger, centered) in [("Options", true), ("Actions", false)] {
         let anchor = bounds(&ui, SemanticRole::Button, trigger);
@@ -180,11 +174,7 @@ fn exhibition_places_glass_choices_and_reuses_four_distinct_menu_commands() {
             let row = bounds(&ui, SemanticRole::MenuItem, command);
             tap(&mut ui, row);
             ui.advance(Duration::from_millis(900));
-            assert!(
-                ui.semantics()
-                    .node_by_role(SemanticRole::Menu, trigger, None)
-                    .is_none()
-            );
+            ui.semantics().expect_absent(SemanticRole::Menu, trigger);
         }
     }
 }

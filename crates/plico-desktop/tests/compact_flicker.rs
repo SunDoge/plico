@@ -58,11 +58,7 @@ fn compact_toggle_publishes_geometry_and_paint_on_the_same_frame() {
         regular.bounds[3] - regular.bounds[1],
         f32::from(Theme::light().metrics.control_height)
     );
-    assert!(
-        semantics
-            .node_by_role(SemanticRole::Button, "Only when compact", None)
-            .is_none()
-    );
+    semantics.expect_absent(SemanticRole::Button, "Only when compact");
 
     for compact in [true, false] {
         source.update(|view| view.compact = compact);

@@ -109,23 +109,11 @@ fn exhibition_deploy_restarts_its_deadline_after_reset() {
     ui.activate(Button, "Start over");
     ui.activate(Button, "Deploy to production");
     ui.advance(Duration::from_millis(1399));
-    assert!(
-        ui.semantics()
-            .node_by_role(Button, "Deploying", None)
-            .is_some()
-    );
+    ui.semantics().expect_node(Button, "Deploying");
     ui.advance(Duration::from_millis(1));
-    assert!(
-        ui.semantics()
-            .node_by_role(Button, "Deployed", None)
-            .is_some()
-    );
+    ui.semantics().expect_node(Button, "Deployed");
     ui.activate(Button, "Start over");
-    assert!(
-        ui.semantics()
-            .node_by_role(Button, "Deploy to production", None)
-            .is_some()
-    );
+    ui.semantics().expect_node(Button, "Deploy to production");
 }
 
 #[test]

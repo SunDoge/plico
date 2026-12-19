@@ -74,11 +74,8 @@ fn controls_values_and_route_history_survive_reloading_with_a_forward_entry() {
     }
     ui.click("Motion");
     assert_eq!(ui.view().shell.navigation.page(), Page::Motion);
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Button, "Increment", None)
-            .is_none()
-    );
+    ui.semantics()
+        .expect_absent(SemanticRole::Button, "Increment");
     history_key(&mut ui, "BrowserBack");
     let mut ui = reload(ui);
     assert_eq!(ui.view().shell.navigation.page(), Page::Controls);

@@ -72,11 +72,7 @@ fn selecting_offscreen_options_reveals_them_without_taking_focus() {
     let snapshot = ui.semantics();
     assert_eq!(ui.view().selected, 5);
     assert_eq!(snapshot.focus, Some(trigger_id));
-    assert!(
-        snapshot
-            .node_by_role(SemanticRole::ListBox, "Channel", None)
-            .is_none()
-    );
+    snapshot.expect_absent(SemanticRole::ListBox, "Channel");
 }
 
 #[derive(Default)]
@@ -121,11 +117,8 @@ fn assert_active_channel(ui: &TreeTester<ReleaseChannel>, label: &str) {
 }
 
 fn assert_channel_closed(ui: &TreeTester<ReleaseChannel>) {
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::ListBox, "Release channel", None)
-            .is_none()
-    );
+    ui.semantics()
+        .expect_absent(SemanticRole::ListBox, "Release channel");
 }
 
 #[test]

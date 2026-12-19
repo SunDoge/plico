@@ -40,6 +40,20 @@ impl SemanticSnapshot {
         self.node_by_role(role, label, None)
             .unwrap_or_else(|| panic!("expected one exposed {role:?} named {label:?}"))
     }
+
+    /// Require no exposed node with this role and label, including duplicate matches.
+    ///
+    /// # Panics
+    /// Panics at the test call site if even one matching node is present.
+    #[track_caller]
+    pub fn expect_absent(&self, role: SemanticRole, label: &str) {
+        if let Some(node) = self.node_by_role(role, label, Some(0)) {
+            panic!(
+                "unexpected exposed {role:?} named {label:?} (node {})",
+                node.id
+            );
+        }
+    }
 }
 
 /// Value-only commands for a test transport. They never contain arena handles.

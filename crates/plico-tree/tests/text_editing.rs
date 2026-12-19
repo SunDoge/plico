@@ -129,20 +129,14 @@ fn idle_time_between_rename_presses_is_measured_without_intermediate_redraws() {
     click(&mut source);
     clock.advance(Duration::from_secs(1)).unwrap();
     click(&mut source);
-    assert!(
-        source
-            .semantics()
-            .node_by_role(SemanticRole::TextInput, "Edit text", None)
-            .is_none()
-    );
+    source
+        .semantics()
+        .expect_absent(SemanticRole::TextInput, "Edit text");
     clock.advance(Duration::from_millis(100)).unwrap();
     click(&mut source);
-    assert!(
-        source
-            .semantics()
-            .node_by_role(SemanticRole::TextInput, "Edit text", None)
-            .is_some()
-    );
+    source
+        .semantics()
+        .expect_node(SemanticRole::TextInput, "Edit text");
 }
 
 #[test]

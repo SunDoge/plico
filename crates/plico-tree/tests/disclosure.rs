@@ -55,11 +55,8 @@ fn sampled_accordion_transfers_height_without_playback_history() {
     let y = |test: &TreeTester<Demo>, label| test.node_bounds(SemanticRole::Button, label)[1];
     let middle = y(&test, "Second");
     let after = y(&test, "After");
-    assert!(
-        test.semantics()
-            .node_by_role(SemanticRole::Button, "Closed content", None)
-            .is_none()
-    );
+    test.semantics()
+        .expect_absent(SemanticRole::Button, "Closed content");
     assert!(!test.frame_pending());
     test.source.update(|view| view.0 = 1.);
     test.frame();
@@ -83,11 +80,7 @@ fn disclosure_reverses_from_the_current_height_and_reduced_motion_settles_immedi
     assert!(partial > closed && partial < closed + 80.);
     ui.click("Details");
     assert_eq!(after_y(&ui), partial);
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Button, "Inside", None)
-            .is_none()
-    );
+    ui.semantics().expect_absent(SemanticRole::Button, "Inside");
     ui.advance(Duration::from_millis(30));
     let reversing = after_y(&ui);
     assert!(reversing < partial && reversing > closed);
@@ -132,11 +125,8 @@ fn accordion_arrows_skip_disabled_headers_and_leave_panel_tab_order_intact() {
         let node = semantics.expect_node(SemanticRole::Button, name);
         assert_eq!(semantics.focus, Some(node.id), "expected focus on {name}");
     };
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Button, "Inside disabled", None)
-            .is_none()
-    );
+    ui.semantics()
+        .expect_absent(SemanticRole::Button, "Inside disabled");
     ui.press_key("Tab");
     focused(&ui, "First");
     ui.press_key("ArrowUp");

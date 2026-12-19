@@ -214,11 +214,7 @@ fn link_menu_preserves_selection_and_edit_commands_cannot_collide_with_custom_id
 fn shift_f10_opens_focused_table_link_and_replaced_links_reject_stale_commands() {
     let mut ui = preview(false);
     let snapshot = ui.source.semantics();
-    assert!(
-        snapshot
-            .node_by_role(plico_renderer::SemanticRole::Link, "Notes", None)
-            .is_none()
-    );
+    snapshot.expect_absent(plico_renderer::SemanticRole::Link, "Notes");
     let target = snapshot
         .expect_node(plico_renderer::SemanticRole::Link, "Website")
         .id;

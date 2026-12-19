@@ -61,8 +61,8 @@ fn showcase_replays_visible_popups_without_exposing_them_or_capturing_focus() {
                 semantics.expect_node(ComboBox, "Delivery").states.expanded,
                 Some(true)
             );
-            assert!(semantics.node_by_role(Option, "Same day", None).is_some());
-            assert!(semantics.node_by_role(Menu, "Options", None).is_none());
+            semantics.expect_node(Option, "Same day");
+            semantics.expect_absent(Menu, "Options");
             ui.press_key("Escape");
         }
         ui.click_toggle(TOGGLE);

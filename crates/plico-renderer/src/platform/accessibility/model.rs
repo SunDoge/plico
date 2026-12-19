@@ -803,6 +803,14 @@ mod tests {
                 .node_by_role(SemanticRole::Button, "Save", None)
                 .is_none()
         );
+        // An ambiguous lookup must not pass an absence assertion.
+        assert!(
+            std::panic::catch_unwind(|| {
+                snapshot.expect_absent(SemanticRole::Button, "Save");
+            })
+            .is_err()
+        );
+        snapshot.expect_absent(SemanticRole::Button, "Discard");
         assert_eq!(
             snapshot
                 .node_by_role(SemanticRole::Button, "Save", Some(1))

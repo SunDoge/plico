@@ -81,11 +81,8 @@ fn tree_is_one_tab_stop_and_arrows_follow_visible_parent_child_order() {
         ui.press_key(back);
         assert!(!ui.view().open);
         assert_eq!(ui.semantics().focus, Some(src));
-        assert!(
-            ui.semantics()
-                .node_by_role(SemanticRole::TreeItem, "main.rs", None)
-                .is_none()
-        );
+        ui.semantics()
+            .expect_absent(SemanticRole::TreeItem, "main.rs");
     }
 }
 

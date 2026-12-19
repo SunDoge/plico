@@ -75,11 +75,8 @@ fn bounds(ui: &TreeTester<Review>, label: &str, occurrence: Option<usize>) -> [f
 #[test]
 fn split_annotations_align_the_following_line_and_follow_context_expansion() {
     let mut ui = fixture();
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Label, "Folded comment", None)
-            .is_none()
-    );
+    ui.semantics()
+        .expect_absent(SemanticRole::Label, "Folded comment");
     let old = bounds(&ui, "Deleted line comment", None);
     let new = bounds(&ui, "Added line comment", None);
     assert_eq!(old[1], new[1]);

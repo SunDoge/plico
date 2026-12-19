@@ -47,14 +47,7 @@ fn recorded_overview_scenario_runs_through_tree_input_at_1080p() {
         ui.frame();
     }
     ui.advance(Duration::from_millis(scenario.time_ms));
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Button, "Pause", None)
-            .is_some()
-    );
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Button, "Tonight at 8", None)
-            .is_some()
-    );
+    ui.semantics().expect_node(SemanticRole::Button, "Pause");
+    ui.semantics()
+        .expect_node(SemanticRole::Button, "Tonight at 8");
 }

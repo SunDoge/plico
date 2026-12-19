@@ -1,4 +1,14 @@
+use super::*;
+use crate::image::premultiplied_rgba;
 use crate::render_fixture::{render_against, render_draws, render_full, render_incremental};
+use kurbo::{Affine, Rect};
+use peniko::Color;
+use plico_renderer::{
+    Scene,
+    filter::{BlurEdge, GaussianBlur},
+    style::CornerRadii,
+};
+
 #[test]
 fn damage_selection_reuses_storage_without_retaining_draws() {
     let mut scratch = PassScratch::default();
@@ -369,8 +379,6 @@ fn interior_clip_matches_reference_pixels(mut renderer: super::Renderer) {
 
 #[plico_test::gpu]
 fn abandoned_prepared_frames_preserve_partial_damage_and_pixels(mut renderer: Renderer) {
-    use super::*;
-    use plico_renderer::Scene;
     let size = [128, 128];
     let background = [0., 0., 0., 1.];
     let baseline = Scene::new();
@@ -435,8 +443,6 @@ fn abandoned_prepared_frames_preserve_partial_damage_and_pixels(mut renderer: Re
 
 #[plico_test::gpu]
 fn stable_native_raster_windows_preserve_clipped_gpu_pixels(mut renderer: Renderer) {
-    use super::*;
-    use crate::image::premultiplied_rgba;
     use crate::{Draw, image::ImageQuad, native_raster_window::cache_window};
     let ink = [0., 0., 1024., 64.];
     let visible = [160., 8., 224., 48.];
@@ -490,7 +496,6 @@ fn stable_native_raster_windows_preserve_clipped_gpu_pixels(mut renderer: Render
 #[plico_test::gpu]
 fn coverage_masks_use_one_gpu_byte_per_pixel_without_aliasing_rgba_images(mut renderer: Renderer) {
     use crate::Draw;
-    use crate::image::premultiplied_rgba;
     let image = premultiplied_rgba([2, 1], vec![10, 20, 30, 40, 50, 60, 70, 80]);
     renderer
         .images
@@ -556,10 +561,7 @@ fn coverage_masks_use_one_gpu_byte_per_pixel_without_aliasing_rgba_images(mut re
 }
 
 #[plico_test::gpu]
-fn texture_count_pressure_preserves_large_image_uploads() {
-    use crate::image::premultiplied_rgba;
-
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+fn texture_count_pressure_preserves_large_image_uploads(mut renderer: Renderer) {
     let make_image =
         |side| premultiplied_rgba([side, side], vec![255; side as usize * side as usize * 4]);
     let photo = make_image(512);
@@ -595,16 +597,9 @@ fn texture_count_pressure_preserves_large_image_uploads() {
     assert_eq!(renderer.images.stats().2, uploads);
 }
 
-use super::*;
 #[test]
 #[ignore = "requires timestamp queries on a working wgpu adapter"]
 fn frame_timing_reports_color_backdrop_and_foreground_in_one_sample() {
-    use kurbo::{Affine, Rect};
-    use plico_renderer::{
-        Scene,
-        filter::{BlurEdge, GaussianBlur},
-    };
-
     let instance = wgpu::Instance::new(crate::instance_descriptor());
     let mut renderer = pollster::block_on(Renderer::new_compatible(&instance, None, true)).unwrap();
     if !crate::mipmap::MipGenerator::supported(&renderer.device) {
@@ -690,11 +685,6 @@ fn frame_timing_reports_color_backdrop_and_foreground_in_one_sample() {
 
 #[plico_test::gpu]
 fn animated_transparent_blur_reuses_nearby_layer_sizes_without_bleeding() {
-    use kurbo::{Affine, Rect};
-    use plico_renderer::{
-        Scene,
-        filter::{BlurEdge, GaussianBlur},
-    };
     let (mut renderer, mut separate) = Renderer::test_pair();
     // Exercise both allocation plans with the same driver and animated clip.
     renderer.in_place_foreground_blur = true;
@@ -749,11 +739,6 @@ fn animated_transparent_blur_reuses_nearby_layer_sizes_without_bleeding() {
 
 #[plico_test::gpu]
 fn isolated_blur_damage_includes_changes_in_the_sampling_halo() {
-    use kurbo::{Affine, Rect};
-    use plico_renderer::{
-        Scene,
-        filter::{BlurEdge, GaussianBlur},
-    };
     let (mut renderer, mut full) = Renderer::test_pair();
     let size = [128, 96];
     let make = |x: f64, clip: Rect| {
@@ -797,13 +782,7 @@ fn isolated_blur_damage_includes_changes_in_the_sampling_halo() {
 }
 
 #[plico_test::gpu]
-fn transparent_blur_bounds_follow_ink_without_clipping_offscreen_samples() {
-    use kurbo::{Affine, Rect};
-    use plico_renderer::{
-        Scene,
-        filter::{BlurEdge, GaussianBlur},
-    };
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+fn transparent_blur_bounds_follow_ink_without_clipping_offscreen_samples(mut renderer: Renderer) {
     let make = |edge, opacity| {
         let mut scene = Scene::new();
         scene.push_layer(
@@ -838,7 +817,6 @@ fn transparent_blur_bounds_follow_ink_without_clipping_offscreen_samples() {
 fn accepted_material_replacement_invalidates_layers_and_damage_but_rejection_does_not(
     mut renderer: Renderer,
 ) {
-    use plico_renderer::Scene;
     let mut scene = Scene::new();
     scene.push_layer(
         peniko::Compose::Plus,
@@ -1054,7 +1032,6 @@ fn gpu_mip_levels_match_cpu_area_reference_and_preserve_premultiplication(render
 
 #[plico_test::gpu]
 fn mip_uploads_remain_retryable_and_join_the_frame_submission() {
-    use crate::image::premultiplied_rgba;
     use crate::{Draw, image::ImageQuad};
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -1188,7 +1165,6 @@ fn cache_trim_dispatches_completed_work_and_preserves_retained_pixels() {
 fn geometry_trim_releases_peak_capacity_preserves_pixels_and_keeps_pipelines_hot(
     mut renderer: Renderer,
 ) {
-    use plico_renderer::Scene;
     let startup = renderer.instances.clone();
     let mut scene = Scene::new();
     for _ in 0..1024 {
@@ -1255,8 +1231,6 @@ fn direct_vertex_upload_does_not_grow_the_copy_destination(mut renderer: Rendere
 
 #[plico_test::gpu]
 fn encoded_layers_release_scene_owners_before_submission_and_after_failure(mut renderer: Renderer) {
-    use kurbo::{Affine, Rect};
-    use plico_renderer::Scene;
     let mut scene = Scene::new();
     for alpha in [0.8, 0.7] {
         scene.push_clipped_layer(alpha, &Rect::new(0., 0., 32., 32.));
@@ -1386,7 +1360,6 @@ fn encoded_layers_release_scene_owners_before_submission_and_after_failure(mut r
 
 #[plico_test::gpu]
 fn encoded_frames_release_temporary_image_owners_on_success_and_failure() {
-    use crate::image::premultiplied_rgba;
     use crate::{Draw, image::ImageQuad};
     let instance = wgpu::Instance::new(crate::instance_descriptor());
     let mut renderer = pollster::block_on(Renderer::new_compatible(&instance, None, true)).unwrap();
@@ -1428,7 +1401,6 @@ fn encoded_frames_release_temporary_image_owners_on_success_and_failure() {
 #[cfg(feature = "surface")]
 #[plico_test::gpu]
 fn startup_frame_is_complete_before_exposure_without_readback_allocation() {
-    use plico_renderer::Scene;
     let mut scene = Scene::new();
     scene.fill_shape(
         peniko::Color::from_rgba8(55, 120, 190, 210),
@@ -1467,7 +1439,6 @@ fn startup_frame_is_complete_before_exposure_without_readback_allocation() {
 #[cfg(feature = "surface")]
 #[plico_test::gpu]
 fn failed_acquisition_discards_encoded_work_and_requires_a_fresh_frame() {
-    use plico_renderer::Scene;
     let scene = Scene::new();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for _ in 0..32 {
@@ -1506,7 +1477,6 @@ fn failed_acquisition_discards_encoded_work_and_requires_a_fresh_frame() {
 fn trimming_idle_target_releases_storage_and_rebuilds_unchanged_scene_pixels(
     mut renderer: Renderer,
 ) {
-    use plico_renderer::Scene;
     let mut scene = Scene::new();
     scene.fill_shape(
         peniko::Color::from_rgba8(35, 120, 210, 180),
@@ -1560,7 +1530,6 @@ fn trimming_idle_target_releases_storage_and_rebuilds_unchanged_scene_pixels(
 
 #[plico_test::gpu]
 fn scene_present_skip_requires_valid_retained_target(mut renderer: Renderer) {
-    use plico_renderer::Scene;
     let texture = crate::texture::create_2d(
         &renderer.device,
         None,
@@ -1721,14 +1690,7 @@ fn gpu_present_preserves_encoded_pixels_on_unorm_and_srgb_targets(first: Rendere
     }
 }
 #[plico_test::gpu]
-fn transparent_blur_replays_moving_ink_without_sampling_stale_rows() {
-    use kurbo::{Affine, Rect};
-    use plico_renderer::{
-        Scene,
-        filter::{BlurEdge, GaussianBlur},
-    };
-
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+fn transparent_blur_replays_moving_ink_without_sampling_stale_rows(mut renderer: Renderer) {
     if !crate::mipmap::MipGenerator::supported(&renderer.device) {
         return;
     }
@@ -1848,9 +1810,6 @@ fn recording_readback_preserves_submitted_frames_and_recycles_staging(
 
 #[plico_test::gpu]
 fn isolated_color_atlas_matches_separate_passes_with_partial_damage() {
-    use kurbo::{Affine, Rect};
-    use plico_renderer::Scene;
-
     let (mut batched, mut separate) = Renderer::layer_test_pair();
 
     let mut fills = Scene::new();
@@ -1952,9 +1911,9 @@ fn isolated_color_atlas_matches_separate_passes_with_partial_damage() {
 
 #[plico_test::gpu]
 fn continuous_boxes_match_between_specialized_and_general_pipelines() {
-    use kurbo::{Affine, Rect, Shape};
-    use peniko::{Color, Fill};
-    use plico_renderer::{PaintCommand, Scene, style::CornerRadii};
+    use kurbo::Shape;
+    use peniko::Fill;
+    use plico_renderer::PaintCommand;
 
     let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
     renderer.wait_for_class_pipelines();
@@ -2024,12 +1983,7 @@ fn continuous_boxes_match_between_specialized_and_general_pipelines() {
 }
 
 #[plico_test::gpu]
-fn continuous_boxes_match_fractional_motion_without_path_uploads() {
-    use kurbo::{Affine, Rect};
-    use peniko::Color;
-    use plico_renderer::{Scene, style::CornerRadii};
-
-    let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
+fn continuous_boxes_match_fractional_motion_without_path_uploads(mut renderer: super::Renderer) {
     let radii = CornerRadii::uniform(4.);
     for (w, h) in [(16., 80.), (80., 16.)] {
         for delta in [0., 0.25, 0.5, 0.75] {
@@ -2051,9 +2005,7 @@ fn continuous_boxes_match_fractional_motion_without_path_uploads() {
 
 #[plico_test::gpu]
 fn continuous_outer_shadow_excludes_its_face_without_a_mask() {
-    use kurbo::{Affine, Rect};
-    use peniko::Color;
-    use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
+    use plico_renderer::{ShadowProfile, corner_shape::corner_shape};
 
     let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
     renderer.wait_for_class_pipelines();
@@ -2101,12 +2053,7 @@ fn continuous_outer_shadow_excludes_its_face_without_a_mask() {
 }
 
 #[plico_test::gpu]
-fn continuous_clip_keeps_its_corner_when_a_rectangle_crops_it() {
-    use kurbo::{Affine, Rect};
-    use peniko::Color;
-    use plico_renderer::{Scene, style::CornerRadii};
-
-    let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
+fn continuous_clip_keeps_its_corner_when_a_rectangle_crops_it(mut renderer: super::Renderer) {
     let size = [144, 128];
     let background = [0.; 4];
     let render_scene = |crop_left| {

@@ -11,6 +11,7 @@ use crate::scene_fixture::{
     backdrop_copy, clip_rect, fill_rect, fill_rgb, fill_rgba, fixed_liquid_glass, shader_scene,
 };
 use kurbo::{Affine, Rect};
+use peniko::{Color, Gradient};
 use plico::{ShaderAsset, VirtualClock};
 use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, Scene, ShaderEffectId, ShaderEffectSource, TextContext};
@@ -305,7 +306,7 @@ fn frame_preflight_skips_resources_and_shader_failure_recovers(mut renderer: Ren
     use plico_wgpu::Error;
     let mut good = Scene::new();
     good.fill_shape(
-        peniko::Color::from_rgba8(255, 0, 0, 255),
+        Color::from_rgba8(255, 0, 0, 255),
         &kurbo::Rect::new(0., 0., 16., 16.),
     );
     let baseline = render_incremental(&mut renderer, &good, [16, 16]);
@@ -471,7 +472,6 @@ struct U { size: vec2f, time: f32, progress: f32, color: vec3f, alpha: f32 };
 fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws(
     mut renderer: Renderer,
 ) {
-    use peniko::{Color, Gradient};
     let mut text = TextContext::new();
     let mut base = Scene::new();
     let gradient = Gradient::new_linear((0., 0.), (0., 16.)).with_stops([
@@ -496,7 +496,6 @@ fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws(
 
 #[plico_test::gpu]
 fn backdrop_subregion_uses_local_coordinates(mut renderer: Renderer) {
-    use peniko::{Color, Gradient};
     let mut text = TextContext::new();
     let mut base = Scene::new();
     let gradient = Gradient::new_linear((0., 0.), (64., 48.)).with_stops([
@@ -539,8 +538,6 @@ fn builtin_liquid_glass_renders_a_local_pane(mut renderer: Renderer) {
 
 #[plico_test::gpu]
 fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
-    use peniko::Gradient;
-
     struct Pane {
         material: Option<plico::LiquidGlass>,
         radius: f32,
@@ -572,7 +569,7 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
                             .size_full()
                             .radius(self.radius)
                             .corner_smoothing(self.smoothing)
-                            .background(Color::Literal(0xffffff))
+                            .background(plico_tree::prelude::Color::Literal(0xffffff))
                             .show(ui);
                     }
                 });
@@ -597,8 +594,8 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
         let mut scene = Scene::new();
         if with_backdrop {
             let gradient = Gradient::new_linear((20., 40.), (175., 55.)).with_stops([
-                peniko::Color::from_rgb8(13, 40, 215),
-                peniko::Color::from_rgb8(245, 190, 30),
+                Color::from_rgb8(13, 40, 215),
+                Color::from_rgb8(245, 190, 30),
             ]);
             fill_rect(&mut scene, &gradient, [0., 0., 200., 80.]);
         }
@@ -607,7 +604,7 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
     };
     let opaque = plico::LiquidGlass {
         style: plico::GlassStyle::Regular,
-        tint: Color::Literal(0xffffff),
+        tint: plico_tree::prelude::Color::Literal(0xffffff),
         tint_opacity: 1.,
         refraction: 0.,
         rim: 0.,
@@ -690,7 +687,6 @@ fn capsule_mask_matches_the_webgl_reference_at_fractional_scale() {
 
 #[plico_test::gpu]
 fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
-    use peniko::Color;
     let source = fixed_liquid_glass();
     let mut text = TextContext::new();
     let mut scene = Scene::new();
@@ -756,7 +752,6 @@ fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
 
 #[plico_test::gpu]
 fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
-    use peniko::Color;
     let source = fixed_liquid_glass();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
@@ -845,8 +840,6 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
 
 #[plico_test::gpu]
 fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
-    use peniko::Color;
-
     let source = fixed_liquid_glass();
     let mut text = TextContext::new();
     let ids = [ShaderEffectId::new(), ShaderEffectId::new()];
@@ -891,7 +884,6 @@ fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
 
 #[plico_test::gpu]
 fn liquid_glass_bends_straight_edges_along_their_surface_normal(mut renderer: Renderer) {
-    use peniko::{Color, Gradient};
     let mut text = TextContext::new();
     let mut base = Scene::new();
     let ramp = Gradient::new_linear((0., 0.), (160., 0.)).with_stops([
@@ -935,7 +927,6 @@ fn liquid_glass_bends_straight_edges_along_their_surface_normal(mut renderer: Re
 
 #[plico_test::gpu]
 fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge(mut renderer: Renderer) {
-    use peniko::Color;
     let mut text = TextContext::new();
     let mut base = Scene::new();
     for x in 0..16 {
@@ -1129,7 +1120,6 @@ fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
 #[plico_test::gpu]
 fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
     use kurbo::RoundedRect;
-    use peniko::Color;
     let source = ShaderEffectSource::with_backdrop(
         "fn plico_effect(_uv:vec2f)->vec4f { return vec4f(0.,0.,1.,1.); }",
         true,
@@ -1199,7 +1189,6 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
 
 #[plico_test::gpu]
 fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside_target() {
-    use peniko::Color;
     let copy = backdrop_copy();
     let mut text = TextContext::new();
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
@@ -1233,8 +1222,6 @@ fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside
 
 #[plico_test::gpu]
 fn fixed_gaussians_batch_only_independent_painter_prefixes() {
-    use peniko::Color;
-
     let source = fixed_liquid_glass();
     let values = fixed_glass_values();
     let mut text = TextContext::new();
@@ -1333,8 +1320,8 @@ fn cropped_opacity_keeps_the_glass_sampling_halo(mut renderer: Renderer) {
     );
     let mut draw = |opacity: f32| {
         let mut scene = Scene::new();
-        fill_rect(&mut scene, peniko::Color::BLACK, [0., 0., 800., 600.]);
-        fill_rect(&mut scene, peniko::Color::WHITE, [0., 0., 200., 600.]);
+        fill_rect(&mut scene, Color::BLACK, [0., 0., 800., 600.]);
+        fill_rect(&mut scene, Color::WHITE, [0., 0., 200., 600.]);
         if opacity < 1. {
             scene.push_opacity_layer(opacity);
         }

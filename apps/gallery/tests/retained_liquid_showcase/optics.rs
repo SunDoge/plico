@@ -45,11 +45,7 @@ fn group_press_shades_one_shared_face_and_keeps_menu_commands_clickable() {
         tap(&mut ui, item);
         ui.advance(Duration::from_millis(800));
     }
-    assert!(
-        ui.semantics()
-            .node_by_role(Button, "Tonight at 8", None)
-            .is_some()
-    );
+    ui.semantics().expect_node(Button, "Tonight at 8");
 }
 
 fn clear_optics(ui: &TreeTester<RetainedGallery>) -> [f32; 3] {

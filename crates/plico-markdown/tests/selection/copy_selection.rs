@@ -121,11 +121,7 @@ fn table_header_link_is_named_and_activates_from_its_text_fragment() {
     );
     let snapshot = ui.semantics();
     for label in ["Name", "Size"] {
-        assert!(
-            snapshot
-                .node_by_role(SemanticRole::ColumnHeader, label, None)
-                .is_some()
-        );
+        snapshot.expect_node(SemanticRole::ColumnHeader, label);
     }
     let link = snapshot.expect_node(SemanticRole::Link, "Name");
     assert_eq!(

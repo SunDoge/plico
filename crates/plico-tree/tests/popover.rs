@@ -124,11 +124,8 @@ fn disabled_button_refuses_programmatic_opens_and_pointer_activation() {
     });
     assert!(ui.find("Options").unwrap().disabled);
     assert!(!ui.view().open);
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Dialog, "Options", None)
-            .is_none()
-    );
+    ui.semantics()
+        .expect_absent(SemanticRole::Dialog, "Options");
     pointer_click(&mut ui, "Options");
     assert!(!ui.view().open);
 }

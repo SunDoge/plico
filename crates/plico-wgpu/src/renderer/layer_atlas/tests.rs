@@ -2,6 +2,9 @@ use super::*;
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 use crate::render_fixture::render_incremental;
 use crate::render_fixture::{render_against, render_full};
+use kurbo::{Affine, Rect};
+use peniko::Color;
+use plico_renderer::Scene;
 
 mod coverage;
 mod positioned_glyphs;
@@ -35,11 +38,7 @@ fn ordered_atlas_placement_finds_the_first_available_pixel() {
 }
 
 #[plico_test::gpu]
-fn prepared_layer_index_matches_linear_traversal() {
-    use kurbo::Rect;
-    use plico_renderer::Scene;
-
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+fn prepared_layer_index_matches_linear_traversal(mut renderer: Renderer) {
     let mut scene = Scene::new();
     let fill = |scene: &mut Scene, rect: &Rect| {
         scene.fill_shape(peniko::Color::WHITE, rect);
@@ -85,8 +84,7 @@ fn card_scene(
     cover: &peniko::ImageBrush,
     second: Option<&peniko::ImageBrush>,
 ) -> plico_renderer::Scene {
-    use kurbo::{Affine, Rect, Stroke};
-    use peniko::Color;
+    use kurbo::Stroke;
 
     let mut cards = plico_renderer::Scene::new();
     for i in 0..count {
@@ -117,9 +115,7 @@ fn card_scene(
 
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 fn titled_cards(count: u32, changed: bool) -> plico_renderer::Scene {
-    use kurbo::{Affine, Rect};
-    use peniko::Color;
-    use plico_renderer::{PaintCommand, Scene, paragraph::request_from_paint, style::Paint};
+    use plico_renderer::{PaintCommand, paragraph::request_from_paint, style::Paint};
     use std::sync::Arc;
 
     let mut cards = Scene::new();
@@ -154,9 +150,6 @@ fn titled_cards(count: u32, changed: bool) -> plico_renderer::Scene {
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 #[plico_test::gpu]
 fn titled_atlas_cards_keep_rasters_for_integer_motion() {
-    use kurbo::Affine;
-    use plico_renderer::Scene;
-
     let cards = titled_cards(4, false);
     let changed = titled_cards(4, true);
     let (mut atlas, mut separate) = Renderer::layer_test_pair();
@@ -217,9 +210,6 @@ fn retained_atlas_titles_leave_glyphs_for_a_layer_beyond_tile_limit() {
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 #[plico_test::gpu]
 fn retained_title_rasters_survive_glyph_atlas_eviction() {
-    use kurbo::Affine;
-    use plico_renderer::Scene;
-
     let cards = titled_cards(4, false);
     let changed = titled_cards(4, true);
     let (mut cached, mut reference) = Renderer::test_pair();
@@ -240,9 +230,6 @@ fn retained_title_rasters_survive_glyph_atlas_eviction() {
 
 #[plico_test::gpu]
 fn atlas_reuses_integer_scroll_without_reusing_a_different_sampling_phase() {
-    use kurbo::Affine;
-    use plico_renderer::Scene;
-
     let (mut atlas, mut separate) = Renderer::layer_test_pair();
     let cover = card_cover([101, 53, 113, 211]);
     let alternate = card_cover([41, 112, 199, 230]);
@@ -263,10 +250,6 @@ fn atlas_reuses_integer_scroll_without_reusing_a_different_sampling_phase() {
 
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 fn sparse_damage_title_frames(marker_x: f64) -> [plico_renderer::Scene; 2] {
-    use kurbo::{Affine, Rect};
-    use peniko::Color;
-    use plico_renderer::Scene;
-
     let cards = titled_cards(96, false);
     [Color::from_rgb8(12, 34, 56), Color::WHITE].map(|color| {
         let mut scene = Scene::new();
@@ -303,10 +286,7 @@ fn sparse_damage_only_reserves_layers_sampled_by_the_frame() {
 
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 #[plico_test::gpu]
-fn image_source_walk_skips_text_only_layers() {
-    use kurbo::Affine;
-
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+fn image_source_walk_skips_text_only_layers(mut renderer: Renderer) {
     let mut cards = titled_cards(96, false);
     let cover = card_cover([32, 85, 151, 255]);
     for count in 0..=1 {
@@ -326,10 +306,6 @@ fn image_source_walk_skips_text_only_layers() {
 
 #[plico_test::gpu]
 fn disjoint_partial_damage_keeps_untouched_atlas_tiles_available() {
-    use kurbo::Rect;
-    use peniko::Color;
-    use plico_renderer::Scene;
-
     for edited in [0, 7] {
         let (mut atlas, mut separate) = Renderer::layer_test_pair();
         let size = [400, 96];
@@ -399,9 +375,6 @@ fn layered_cards_keep_order_across_texture_runs_and_partial_repaint() {
 
 #[plico_test::gpu]
 fn atlas_uploads_respect_pass_boundaries_and_retained_tiles() {
-    use kurbo::{Affine, Rect};
-    use plico_renderer::Scene;
-
     for count in [8, MAX_TILES] {
         let (mut renderer, mut reference) = Renderer::test_pair();
         reference.force_separate_layers = true;
@@ -508,9 +481,8 @@ fn atlas_uploads_respect_pass_boundaries_and_retained_tiles() {
 
 #[plico_test::gpu]
 fn atlas_batches_linear_gradients_and_borders_with_their_original_pipelines() {
-    use kurbo::{Rect, Stroke};
-    use peniko::{Color, Gradient, InterpolationAlphaSpace};
-    use plico_renderer::Scene;
+    use kurbo::Stroke;
+    use peniko::{Gradient, InterpolationAlphaSpace};
 
     let (mut atlas, mut separate) = Renderer::layer_test_pair();
     let size = [160, 96];
@@ -558,9 +530,7 @@ fn atlas_batches_linear_gradients_and_borders_with_their_original_pipelines() {
 
 #[plico_test::gpu]
 fn plain_tile_batch_preserves_integer_clips_and_fractional_fallback() {
-    use kurbo::{Affine, Rect, RoundedRectRadii};
-    use peniko::Color;
-    use plico_renderer::Scene;
+    use kurbo::RoundedRectRadii;
 
     let mut tiles = Scene::new();
     let count = 32;
@@ -609,9 +579,7 @@ fn plain_tile_batch_preserves_integer_clips_and_fractional_fallback() {
 
 #[plico_test::gpu]
 fn shared_tile_pass_respects_repeated_and_changing_texture_bindings() {
-    use kurbo::{Affine, Rect};
-    use peniko::{Blob, Color, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
-    use plico_renderer::Scene;
+    use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
     use std::sync::Arc;
 
     let image = |color: [u8; 4]| {
@@ -672,9 +640,6 @@ fn shared_tile_pass_respects_repeated_and_changing_texture_bindings() {
 
 #[plico_test::gpu]
 fn indexed_layer_atlas_matches_separate_layers_after_reorder_and_growth() {
-    use kurbo::Rect;
-    use plico_renderer::Scene;
-
     let (mut atlas, mut separate) = Renderer::layer_test_pair();
     let size = [192, 320];
     let mut initial_height = None;
@@ -749,10 +714,6 @@ fn indexed_layer_atlas_matches_separate_layers_after_reorder_and_growth() {
 
 #[plico_test::gpu]
 fn atlas_growth_copies_only_the_retained_tile_at_its_existing_origin() {
-    use kurbo::Rect;
-    use peniko::Color;
-    use plico_renderer::Scene;
-
     let first = Rect::new(0., 0., 64., 32.);
     let retained = Rect::new(72., 0., 136., 32.);
     let new = Rect::new(0., 40., 64., 140.);

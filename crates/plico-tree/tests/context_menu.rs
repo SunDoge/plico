@@ -109,11 +109,7 @@ fn only_enabled_shortcuts_in_the_focused_target_are_dispatched() {
     assert!(key(&mut ui, "ContextMenu", Modifiers::empty()));
     let child = ui.node_bounds(SemanticRole::Button, "Child");
     ui.click_point((child[0] + child[2]) * 0.5, (child[1] + child[3]) * 0.5);
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Menu, "Commands", None)
-            .is_none()
-    );
+    ui.semantics().expect_absent(SemanticRole::Menu, "Commands");
 
     assert!(key(&mut ui, "ContextMenu", Modifiers::empty()));
     ui.press_key("Tab");
@@ -121,9 +117,5 @@ fn only_enabled_shortcuts_in_the_focused_target_are_dispatched() {
         ui.semantics().focus,
         Some(ui.node_id(SemanticRole::Button, "After"))
     );
-    assert!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Menu, "Commands", None)
-            .is_none()
-    );
+    ui.semantics().expect_absent(SemanticRole::Menu, "Commands");
 }
