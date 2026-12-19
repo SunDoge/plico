@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1](https://github.com/SunDoge/plico/compare/v0.10.0...v0.10.1) - 2026-12-17
+
+### Added
+
+- *(tree)* animate resolved layout bounds and keyed positions with FLIP
+- *(nex)* add Rio terminal workspace and optimize animated surfaces
+- *(shell)* pace Wayland frames using presentation feedback and GPU completion
+- *(desktop)* blend WGSL glass with native window backdrops
+- animate matched surfaces, arbitrate multitouch and check GPU frame budgets
+- *(tree)* add retained transitions, motion budgets and drag arbitration
+- *(tree)* expose asynchronous native dialogs on Ui
+
+### Fixed
+
+- preserve subpixel text motion during placement and scrolling
+- *(tree)* restore liquid lens feedback for slide to confirm
+- *(tree)* align positioned children with rounded parent edges
+- *(tree)* stabilize text layout during Liquid Glass animations
+
+### Other
+
+- *(cli)* resolve rustfmt once per batch and improve UI chain wrapping
+- *(shell)* pipeline one animation frame on high-refresh Wayland outputs
+- *(tree)* reuse measured paragraphs and unify byte cache eviction
+
 ## [0.10.0](https://github.com/SunDoge/plico/compare/v0.9.2...v0.10.0) - 2026-12-15
 
 ### Added
