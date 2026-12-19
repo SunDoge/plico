@@ -197,7 +197,7 @@ pub struct Form {
 }
 
 impl Form {
-    builder_setters! {
+    plico::builder_setters! {
         row_gap(gap: f32);
         col_gap(gap: f32);
     }

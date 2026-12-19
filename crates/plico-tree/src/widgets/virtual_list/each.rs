@@ -122,7 +122,7 @@ impl<'a, S: EachSource, F> Each<'a, S, F> {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         /// Use an independent scroll viewport of this height in logical pixels.
         height(height: f32) => window.height = Some(height);
         /// Extra rows on either side of the visible range (default 3).

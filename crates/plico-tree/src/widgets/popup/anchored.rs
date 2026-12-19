@@ -86,7 +86,7 @@ impl<'a> AnchoredPopover<'a> {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         /// Supply a standard button with custom styling or an icon for the anchor.
         trigger(trigger: Button<'a>) => opener = Opener::Button(trigger);
         /// Paint a preview while closed. Activating the trigger opens the interactive panel.

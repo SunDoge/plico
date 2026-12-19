@@ -93,14 +93,9 @@ pub struct RangeSlider<'a> {
 impl RangeSlider<'_> {
     impl_box_style_methods!(style);
 
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    pub fn step(mut self, step: f64) -> Self {
-        self.range.step = if step.is_finite() { step.max(0.) } else { 0. };
-        self
+    plico::builder_setters! {
+        key(key: impl Hash) => key = Some(Key::of(key));
+        step(step: f64) => range.step = if step.is_finite() { step.max(0.) } else { 0. };
     }
 
     pub fn show(self, ui: &mut Ui<'_>) -> Response {

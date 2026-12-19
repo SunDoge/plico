@@ -240,15 +240,10 @@ pub struct Svg<'t> {
 impl<'t> Svg<'t> {
     picture_identity_methods!();
 
-    pub fn size(mut self, width: f32, height: f32) -> Self {
-        self.size = Some([width, height]);
-        self
-    }
-
-    /// Use this font size when an icon has no explicit dimensions.
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.font_size = (size.is_finite() && size > 0.).then_some(size);
-        self
+    plico::builder_setters! {
+        size(width: f32, height: f32) => size = Some([width, height]);
+        /// Use this font size when an icon has no explicit dimensions.
+        font_size(size: f32) => font_size = (size.is_finite() && size > 0.).then_some(size);
     }
 
     pub fn width_full(mut self) -> Self {
@@ -272,7 +267,7 @@ impl<'t> Svg<'t> {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         /// Turn clockwise once per period, starting at the angle set by `rotate`.
         /// Samples the frame clock during paint without rebuilding the view.
         /// A zero period or reduced motion leaves the artwork at its base angle.

@@ -310,7 +310,7 @@ impl Flex {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         /// Mark this container as a resting position on the enclosing scrollport's primary axis.
         snap_align(align: crate::Align) => snap_align = Some(align);
         /// Pin this direct scroll child at the top or left edge of its viewport.
@@ -466,13 +466,9 @@ impl Flex {
         self
     }
 
-    /// Set the inherited font size for this container's labels and icons.
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.font_size = (size.is_finite() && size > 0.).then_some(size);
-        self
-    }
-
-    builder_setters! {
+    plico::builder_setters! {
+        /// Set the inherited font size for this container's labels and icons.
+        font_size(size: f32) => font_size = (size.is_finite() && size > 0.).then_some(size);
         /// Set the inherited foreground for this container's labels and icons.
         text_color(color: Color) => text_color = Some(color);
         /// Let users select and copy this container's text across paragraphs.
@@ -778,7 +774,7 @@ impl BoxBuilder {
 
     impl_box_style_methods!(style);
 
-    builder_setters! {
+    plico::builder_setters! {
         /// Set the cursor without making this container intercept clicks.
         cursor(cursor: crate::CursorStyle) => style.cursor = Some(cursor);
         key(key: impl Hash) => key = Some(Key::of(key));

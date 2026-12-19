@@ -33,16 +33,11 @@ pub fn reveal() -> Reveal {
 impl Reveal {
     impl_box_style_methods!(style);
 
-    /// Reveal at a timestamp on the host frame clock and scale in over `duration`.
-    pub fn timing(mut self, at: Duration, duration: Duration) -> Self {
-        self.timing = Some((at, duration));
-        self
-    }
-
-    /// Show this fill while waiting for the reveal. Content keeps its destination layout.
-    pub fn placeholder(mut self, fill: Color) -> Self {
-        self.placeholder = Some(fill);
-        self
+    plico::builder_setters! {
+        /// Reveal at a timestamp on the host frame clock and scale in over `duration`.
+        timing(at: Duration, duration: Duration) => timing = Some((at, duration));
+        /// Show this fill while waiting for the reveal. Content keeps its destination layout.
+        placeholder(fill: Color) => placeholder = Some(fill);
     }
 
     pub fn show(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>)) {

@@ -466,7 +466,7 @@ pub fn one_time_code_input<'a>(label: &'a str, value: &'a mut String) -> OneTime
 }
 
 impl OneTimeCodeInput<'_> {
-    builder_setters! {
+    plico::builder_setters! {
         length(length: usize) => options.length = length.max(1);
         /// Insert a separator after every group. Zero disables separators.
         group_size(size: usize) => options.group_size = Some(size);

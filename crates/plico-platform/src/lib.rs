@@ -2,6 +2,7 @@
 pub mod app_dirs;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod background;
+mod builder;
 pub mod effect;
 mod effect_protocol;
 pub mod embedded_view;

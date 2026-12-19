@@ -512,7 +512,7 @@ pub fn drag_source<T: Copy + 'static>(payload: T) -> DragSource<T> {
 impl<T: Copy + 'static> DragSource<T> {
     crate::impl_box_style_methods!(style);
 
-    builder_setters! {
+    plico::builder_setters! {
         key(key: impl Hash) => key = Some(Key::of(key));
         cursor(cursor: CursorStyle) => style.cursor = Some(cursor);
     }
@@ -815,24 +815,11 @@ impl DraggableBox {
         self
     }
 
-    pub fn animation(mut self, animation: Animation) -> Self {
-        self.animation = animation;
-        self
-    }
-
-    pub fn limits(mut self, x: [f32; 2], y: [f32; 2]) -> Self {
-        self.limits = [x, y];
-        self
-    }
-
-    pub fn bounds(mut self, x: DragBounds, y: DragBounds) -> Self {
-        self.bounds = [x, y];
-        self
-    }
-
-    pub fn scale(mut self, scale: f32) -> Self {
-        self.scale = scale;
-        self
+    plico::builder_setters! {
+        animation(animation: Animation);
+        limits(x: [f32; 2], y: [f32; 2]) => limits = [x, y];
+        bounds(x: DragBounds, y: DragBounds) => bounds = [x, y];
+        scale(scale: f32);
     }
 
     pub fn show(

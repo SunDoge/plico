@@ -55,7 +55,7 @@ pub fn preview_card(label: &str, anchor: NodeId) -> PreviewCard<'_> {
 }
 
 impl PreviewCard<'_> {
-    builder_setters! {
+    plico::builder_setters! {
         delay(value: Duration);
         close_delay(value: Duration);
         width(value: f32);

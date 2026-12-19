@@ -44,19 +44,10 @@ where
         }
     }
 
-    pub fn fps(mut self, fps: f64) -> Self {
-        self.fps = fps;
-        self
-    }
-
-    pub fn scale(mut self, scale: f64) -> Self {
-        self.scale = scale;
-        self
-    }
-
-    pub fn theme(mut self, theme: Theme) -> Self {
-        self.theme = theme;
-        self
+    plico::builder_setters! {
+        fps(fps: f64);
+        scale(scale: f64);
+        theme(theme: Theme);
     }
 
     /// Inherit this catalog in the view, its child widgets and portals.
@@ -68,24 +59,11 @@ where
         self
     }
 
-    pub fn background(mut self, color: plico::Color) -> Self {
-        self.background = Some(color);
-        self
-    }
-
-    pub fn preferences(mut self, preferences: plico::DisplayPreferences) -> Self {
-        self.preferences = preferences;
-        self
-    }
-
-    pub fn transparent(mut self, transparent: bool) -> Self {
-        self.transparent = transparent;
-        self
-    }
-
-    pub fn motion_blur(mut self, motion_blur: MotionBlur) -> Self {
-        self.motion_blur = motion_blur;
-        self
+    plico::builder_setters! {
+        background(color: plico::Color) => background = Some(color);
+        preferences(preferences: plico::DisplayPreferences);
+        transparent(transparent: bool);
+        motion_blur(motion_blur: MotionBlur);
     }
 
     pub(super) fn validate(&self) -> Result<plico_desktop::CaptureViewport, Error> {

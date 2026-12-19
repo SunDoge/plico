@@ -40,17 +40,10 @@ pub(super) struct Overview {
 }
 
 impl CodeEditor {
-    pub fn minimap(mut self, enabled: bool) -> Self {
-        self.overview.enabled = enabled;
-        self
-    }
-    pub fn sticky_scroll(mut self, enabled: bool) -> Self {
-        self.overview.sticky = enabled;
-        self
-    }
-    pub fn viewport(mut self, binding: EditorViewport) -> Self {
-        self.overview.binding = Some(binding);
-        self
+    plico::builder_setters! {
+        minimap(enabled: bool) => overview.enabled = enabled;
+        sticky_scroll(enabled: bool) => overview.sticky = enabled;
+        viewport(binding: EditorViewport) => overview.binding = Some(binding);
     }
     pub(super) fn map_width(&self) -> f32 {
         if self.overview.enabled && self.size[0] > WIDTH + GUTTER + 80. {

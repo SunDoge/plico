@@ -266,27 +266,14 @@ impl BoxStyle {
     }
 }
 
+#[doc(hidden)]
+pub use plico::builder_setters;
+
 /// Shared builder style methods implemented on any builder holding a `BoxStyle` field.
 #[macro_export]
 macro_rules! impl_box_style_methods {
-    // Single-field setters share one expansion with the built-in widget builders.
-    (@setters $(
-        $(#[$attr:meta])*
-        $name:ident($arg:ident: $ty:ty) $(=> $($field:ident).+ = $value:expr)?;
-    )*) => {
-        $(
-            $(#[$attr])*
-            pub fn $name(mut self, $arg: $ty) -> Self {
-                $crate::impl_box_style_methods!(@assign self, $name, $arg $(, $($field).+ = $value)?);
-                self
-            }
-        )*
-    };
-    (@assign $this:ident, $name:ident, $arg:ident) => {
-        $this.$name = $arg
-    };
-    (@assign $this:ident, $name:ident, $arg:ident, $($field:ident).+ = $value:expr) => {
-        $this.$($field).+ = $value
+    (@setters $($methods:tt)*) => {
+        $crate::style::builder_setters! { $($methods)* }
     };
 
     ($field:ident) => {

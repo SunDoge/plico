@@ -63,7 +63,7 @@ pub struct NumericText<'a> {
 }
 
 impl<'a> NumericText<'a> {
-    builder_setters! {
+    plico::builder_setters! {
         font_size(size: f32) => size = Some(size);
         /// Resolve the given color against the current theme.
         color(color: Color);

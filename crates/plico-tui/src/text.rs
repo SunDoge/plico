@@ -34,29 +34,12 @@ pub struct Text {
 }
 
 impl Text {
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    pub fn color(mut self, color: Color) -> Self {
-        self.color = color;
-        self
-    }
-
-    pub fn weight(mut self, weight: u16) -> Self {
-        self.weight = weight;
-        self
-    }
-
-    pub fn shrink(mut self, shrink: f32) -> Self {
-        self.shrink = shrink;
-        self
-    }
-
-    pub fn align(mut self, align: Align) -> Self {
-        self.align = align;
-        self
+    plico::builder_setters! {
+        key(key: impl Hash) => key = Some(Key::of(key));
+        color(color: Color);
+        weight(weight: u16);
+        shrink(shrink: f32);
+        align(align: Align);
     }
 
     pub fn show(self, ui: &mut Ui<'_>) {

@@ -68,13 +68,9 @@ pub struct RecorderResponse {
 }
 
 impl<'a> ShortcutRecorder<'a> {
-    pub fn disabled(mut self, value: bool) -> Self {
-        self.disabled = value;
-        self
-    }
-    pub fn validate(mut self, check: &'a dyn Fn(Shortcut) -> Result<(), String>) -> Self {
-        self.validate = Some(check);
-        self
+    plico::builder_setters! {
+        disabled(value: bool);
+        validate(check: &'a dyn Fn(Shortcut) -> Result<(), String>) => validate = Some(check);
     }
     pub fn show(self, ui: &mut Ui<'_>) -> RecorderResponse {
         let old = *self.value;

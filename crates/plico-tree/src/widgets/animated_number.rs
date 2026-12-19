@@ -48,7 +48,7 @@ struct Reels {
 }
 
 impl AnimatedNumber {
-    builder_setters! {
+    plico::builder_setters! {
         precision(digits: usize) => precision = digits.min(16);
         grouping(enabled: bool);
         weight(weight: u16);

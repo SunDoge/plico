@@ -919,7 +919,7 @@ pub fn outline() -> Outline {
 }
 
 impl Outline {
-    builder_setters! {
+    plico::builder_setters! {
         height(height: f32) => height = height.max(32.);
         aria_label(label: impl Into<String>) => aria_label = label.into();
         generation(generation: u64) => generation = Some(generation);
@@ -987,7 +987,7 @@ pub fn outline_table() -> OutlineTable {
 }
 
 impl OutlineTable {
-    builder_setters! {
+    plico::builder_setters! {
         height(height: f32) => height = height.max(32.);
         aria_label(label: impl Into<String>) => aria_label = label.into();
         generation(generation: u64) => generation = Some(generation);

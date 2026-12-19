@@ -342,17 +342,13 @@ impl<'t> Slider<'t> {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         /// Run the track vertically, with larger values toward the top.
         vertical(vertical: bool);
         /// Set the pointer channel inset for a custom slider track.
         channel_inset(inset: f32) => channel_inset = Some(inset);
-    }
-
-    /// Enable a custom thumb grab zone and map dragging to the full track.
-    pub fn grab_width(mut self, width: f32) -> Self {
-        self.grab_width = (width.is_finite() && width > 0.).then_some(width);
-        self
+        /// Enable a custom thumb grab zone and map dragging to the full track.
+        grab_width(width: f32) => grab_width = (width.is_finite() && width > 0.).then_some(width);
     }
 
     pub fn show(self, ui: &mut Ui<'_>) -> Response {

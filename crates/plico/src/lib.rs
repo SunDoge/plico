@@ -10,6 +10,8 @@ mod cursor;
 pub use cursor::{CursorStyle, PointerConstraint, RelativeMotion};
 pub mod drawing;
 #[doc(hidden)]
+pub use plico_platform::builder_setters;
+#[doc(hidden)]
 pub use plico_platform::effect::MenuKeyboardFocus;
 pub use plico_platform::effect::{ContextMenuCommand, ContextMenuItem, MenuMark, MenuShortcut};
 mod native_drag;

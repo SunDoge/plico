@@ -196,15 +196,11 @@ impl ContextMenuCommand {
             shortcut: None,
         }
     }
-    /// Change whether this command can be chosen.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-    /// Add a radio or checkbox state.
-    pub fn mark(mut self, mark: MenuMark) -> Self {
-        self.mark = mark;
-        self
+    crate::builder_setters! {
+        /// Change whether this command can be chosen.
+        enabled(enabled: bool);
+        /// Add a radio or checkbox state.
+        mark(mark: MenuMark);
     }
     /// Add a subtitle.
     pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {

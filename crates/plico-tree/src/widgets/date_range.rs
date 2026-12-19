@@ -71,7 +71,7 @@ pub fn range_calendar(value: &mut Option<DateRange>, initial: CalendarDate) -> R
 }
 
 impl RangeCalendar<'_> {
-    builder_setters! {
+    plico::builder_setters! {
         months(months: usize) => months = months.clamp(1, 3);
         request_focus(enabled: bool) => focus = enabled;
     }

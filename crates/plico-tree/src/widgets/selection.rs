@@ -45,7 +45,7 @@ pub struct Selection<'a> {
 }
 
 impl<'a> Selection<'a> {
-    builder_setters! {
+    plico::builder_setters! {
         /// Label this group for assistive technology.
         aria_label(label: &'a str);
         /// Indices skipped by pointer and keyboard navigation.

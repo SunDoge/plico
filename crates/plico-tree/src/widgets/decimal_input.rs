@@ -29,7 +29,7 @@ pub struct DecimalInput<'a> {
 }
 
 impl<'a> DecimalInput<'a> {
-    builder_setters! {
+    plico::builder_setters! {
         min(value: &'a str);
         max(value: &'a str);
     }

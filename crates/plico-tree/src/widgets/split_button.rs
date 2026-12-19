@@ -53,7 +53,7 @@ impl<'a> SplitButton<'a> {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         disabled(disabled: bool);
         action_disabled(disabled: bool);
     }

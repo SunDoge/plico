@@ -34,7 +34,7 @@ pub fn sidebar_entry<'a>(label: impl Into<Cow<'a, str>>, selected: bool) -> Side
 }
 
 impl<'a> SidebarEntry<'a> {
-    builder_setters! {
+    plico::builder_setters! {
         key(key: impl Hash) => key = Some(Key::of(key));
         icon(icon: &'a SvgAsset) => icon = Some(icon);
         /// Fade the visual label while retaining the item's accessible name.

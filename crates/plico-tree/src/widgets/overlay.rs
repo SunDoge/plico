@@ -201,7 +201,7 @@ pub struct Modal<'t> {
 impl<'t> Modal<'t> {
     impl_box_style_methods!(style);
 
-    builder_setters! {
+    plico::builder_setters! {
         key(key: impl Hash) => key = Some(Key::of(key));
         dismiss_on_backdrop(allow: bool);
         dismiss_on_escape(allow: bool);

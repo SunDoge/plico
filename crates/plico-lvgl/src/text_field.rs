@@ -56,39 +56,14 @@ impl Widget for NativeTextField {
 }
 
 impl TextField {
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    pub fn height(mut self, value: impl Into<plico::Length>) -> Self {
-        self.field.style.height = value.into();
-        self
-    }
-
-    pub fn width(mut self, value: impl Into<plico::Length>) -> Self {
-        self.field.style.width = value.into();
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.field.style.disabled = disabled;
-        self
-    }
-
-    pub fn font_size(mut self, size: u16) -> Self {
-        self.field.font_size = size;
-        self
-    }
-
-    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
-        self.field.placeholder = text.into();
-        self
-    }
-
-    pub fn password_visible(mut self, visible: bool) -> Self {
-        self.field.revealed = visible;
-        self
+    plico::builder_setters! {
+        key(key: impl Hash) => key = Some(Key::of(key));
+        height(value: impl Into<plico::Length>) => field.style.height = value.into();
+        width(value: impl Into<plico::Length>) => field.style.width = value.into();
+        disabled(disabled: bool) => field.style.disabled = disabled;
+        font_size(size: u16) => field.font_size = size;
+        placeholder(text: impl Into<String>) => field.placeholder = text.into();
+        password_visible(visible: bool) => field.revealed = visible;
     }
 
     pub fn show(self, ui: &mut Ui<'_>) {

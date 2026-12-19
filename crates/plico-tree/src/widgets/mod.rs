@@ -3,14 +3,6 @@
 //! All built-in widgets use the exact same [`crate::Widget`] + [`crate::WidgetSpec`]
 //! protocol available to application and third-party crates.
 
-// A bare signature assigns the argument to the same-named field. An arrow
-// specifies a different target or conversion. Keep multi-field changes handwritten.
-macro_rules! builder_setters {
-    ($($methods:tt)*) => {
-        $crate::impl_box_style_methods! { @setters $($methods)* }
-    };
-}
-
 pub(crate) mod click_sequence;
 mod cloth;
 mod editable_text;

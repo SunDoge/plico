@@ -64,7 +64,7 @@ pub fn autocomplete<'a>(
 }
 
 impl<'a> SuggestionField<'a> {
-    builder_setters! {
+    plico::builder_setters! {
         placeholder(placeholder: impl Into<Cow<'a, str>>) => placeholder = placeholder.into();
         width(width: f32) => width = Some(width);
         autofocus(enabled: bool);

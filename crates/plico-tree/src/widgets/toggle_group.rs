@@ -58,7 +58,7 @@ pub fn toggle_group(label: impl Into<String>) -> ToggleGroup {
 }
 
 impl ToggleGroup {
-    builder_setters! {
+    plico::builder_setters! {
         width(width: impl Into<crate::Length>) => width = Some(width.into());
         disabled(disabled: bool);
     }

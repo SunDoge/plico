@@ -742,7 +742,7 @@ impl<'t> Button<'t> {
 
     impl_box_style_methods!(style);
 
-    builder_setters! {
+    plico::builder_setters! {
         cursor(cursor: crate::CursorStyle) => style.cursor = Some(cursor);
         key(key: impl Hash) => key = Some(Key::of(key));
         icon(asset: &SvgAsset) => icon_source = Some(asset.source());
@@ -915,7 +915,7 @@ impl<'t> Button<'t> {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         /// Space from the control's edge to the inside of the focus ring.
         focus_ring_offset(offset: f32);
         focus_ring_color(color: Color);

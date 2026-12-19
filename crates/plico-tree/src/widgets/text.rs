@@ -573,7 +573,7 @@ impl Widget for TextWidget {
 
 macro_rules! impl_text_style_methods {
     () => {
-        builder_setters! {
+        plico::builder_setters! {
             /// Allow soft wrapping at the available width. Explicit newlines still start new lines.
             wrap(wrap: bool);
             /// Wrap at grapheme boundaries, including inside words. Does not enable wrapping.
@@ -666,7 +666,7 @@ impl<'t> Text<'t> {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         /// Shape styled byte ranges together as one paragraph. Invalid ranges are ignored.
         spans(spans: &'t [plico::TextSpan]);
         /// Paint backgrounds behind glyph ranges without changing line breaks or size.

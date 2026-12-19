@@ -121,7 +121,7 @@ pub struct WebView {
 impl WebView {
     impl_box_style_methods!(style);
 
-    builder_setters! {
+    plico::builder_setters! {
         key(key: impl Hash) => key = Some(Key::of(key));
         aria_label(label: impl Into<String>) => label = Some(label.into());
     }

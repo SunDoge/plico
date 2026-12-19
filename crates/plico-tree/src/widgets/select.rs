@@ -146,7 +146,7 @@ pub struct Select<'a, T> {
 }
 
 impl<'a, T: PartialEq + Clone> Select<'a, T> {
-    builder_setters! {
+    plico::builder_setters! {
         placeholder(label: impl Into<Cow<'a, str>>) => placeholder = label.into();
         material(material: LiquidGlass) => material = Some(material);
     }
@@ -172,7 +172,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         checkmarks(enabled: bool);
         disabled(disabled: bool);
         /// Add an editable filter to the popup. The caller owns the committed query.

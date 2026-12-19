@@ -152,7 +152,7 @@ impl<'a> Shader<'a> {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         key(value: impl Hash) => key = Some(Key::of(value));
         values(values: &'a [f32]);
     }
@@ -206,7 +206,7 @@ impl<'a> Shader<'a> {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         animated(animated: bool);
         paused(paused: bool);
     }

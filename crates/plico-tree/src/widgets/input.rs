@@ -462,7 +462,7 @@ enum InputValue<'t> {
 impl<'t> TextInput<'t> {
     impl_box_style_methods!(style);
 
-    builder_setters! {
+    plico::builder_setters! {
         key(key: impl Hash) => key = Some(Key::of(key));
         /// Reveal only the painted password. Clipboard, IME and accessibility stay protected.
         password_visible(visible: bool);

@@ -84,7 +84,7 @@ pub fn split_pane(value: &mut f32) -> SplitPane<'_> {
 }
 
 impl<'a> SplitPane<'a> {
-    builder_setters! {
+    plico::builder_setters! {
         /// During divider animation, move pane text with the pane instead of
         /// rasterizing it at a different subpixel phase on every frame.
         /// The divider is inert until the animation releases its position.
@@ -113,7 +113,7 @@ impl<'a> SplitPane<'a> {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         direction(direction: Direction) => options.direction = Some(direction);
         limits(limits: SplitLimits) => options.limits = limits;
         /// Reserve a gap instead of drawing a divider line at rest.

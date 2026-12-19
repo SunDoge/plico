@@ -49,7 +49,7 @@ pub fn editable_text(value: &mut String) -> EditableText<'_> {
 }
 
 impl<'a> EditableText<'a> {
-    builder_setters! {
+    plico::builder_setters! {
         key(key: impl Hash) => key = Some(Key::of(key));
         placeholder(placeholder: &'a str);
         disabled(value: bool);

@@ -128,7 +128,7 @@ macro_rules! picture_placement_methods {
 
 macro_rules! picture_identity_methods {
     () => {
-        builder_setters! {
+        plico::builder_setters! {
             key(key: impl std::hash::Hash) => key = Some(Key::of(key));
             aria_label(label: impl Into<String>) => label = Some(label.into());
         }

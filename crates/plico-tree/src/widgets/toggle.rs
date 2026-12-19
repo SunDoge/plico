@@ -432,7 +432,7 @@ impl<'t> Toggle<'t> {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         font_size(size: f32) => font_size = Some(size);
         key(key: impl Hash) => key = Some(Key::of(key));
         direction(direction: plico::Direction) => direction = Some(direction);

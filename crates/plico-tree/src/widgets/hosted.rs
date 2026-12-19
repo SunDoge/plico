@@ -423,7 +423,7 @@ pub struct Hosted<W: RendererWidget + 'static> {
 impl<W: RendererWidget + 'static> Hosted<W> {
     impl_box_style_methods!(style);
 
-    builder_setters! {
+    plico::builder_setters! {
         key(key: impl Hash) => key = Some(Key::of(key));
         /// Override the accessible name supplied by the hosted widget.
         aria_label(label: impl Into<String>) => aria_label = Some(label.into());

@@ -34,7 +34,7 @@ pub fn token_field<'a>(
 }
 
 impl<'a> TokenField<'a> {
-    builder_setters! {
+    plico::builder_setters! {
         query(value: &'a mut String) => query = Some(value);
         placeholder(placeholder: impl Into<Cow<'a, str>>) => placeholder = placeholder.into();
         width(width: impl Into<Length>) => width = width.into();

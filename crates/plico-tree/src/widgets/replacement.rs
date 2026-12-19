@@ -22,15 +22,10 @@ pub fn presence(open: bool) -> Presence {
 }
 
 impl Presence {
-    pub fn animation(mut self, timing: Animation) -> Self {
-        self.timing = timing;
-        self
-    }
-
-    /// Offset at zero opacity in logical pixels.
-    pub fn slide(mut self, x: f32, y: f32) -> Self {
-        self.offset = (x, y);
-        self
+    plico::builder_setters! {
+        animation(timing: Animation) => timing = timing;
+        /// Offset at zero opacity in logical pixels.
+        slide(x: f32, y: f32) => offset = (x, y);
     }
 
     fn layer(&self, alpha: f32, exiting: bool) -> Flex {

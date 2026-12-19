@@ -60,7 +60,7 @@ impl State {
 }
 
 impl<'a> DateInput<'a> {
-    builder_setters! {
+    plico::builder_setters! {
         /// Display a compact application caption. The control still exposes its full date value.
         caption(value: impl Into<Cow<'a, str>>) => caption = Some(value.into());
         locale(locale: &'a dyn Localizer) => locale = Some(locale);

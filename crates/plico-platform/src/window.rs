@@ -230,67 +230,30 @@ impl WindowOptions {
             .activate_on_show(false)
     }
 
-    /// Set the Wayland application ID independently of the executable name.
-    pub fn app_id(mut self, id: impl Into<String>) -> Self {
-        self.app_id = Some(id.into());
-        self
-    }
-
-    /// Set a theme name or a square RGBA8 window icon (up to 1024 pixels per side).
-    pub fn icon(mut self, icon: WindowIcon) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// Set the initial native window title.
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = title.into();
-        self
-    }
-
-    /// Set the requested logical client-area size, clamped to at least 1×1.
-    pub fn initial_inner_size(mut self, width: u32, height: u32) -> Self {
-        self.initial_inner_size = (width.max(1), height.max(1));
-        self
-    }
-
-    /// Request an initial outer-window position in logical desktop coordinates.
-    pub fn initial_position(mut self, x: i32, y: i32) -> Self {
-        self.initial_position = Some((x, y));
-        self
-    }
-
-    /// Start the window maximized.
-    pub fn maximized(mut self, maximized: bool) -> Self {
-        self.maximized = maximized;
-        self
-    }
-
-    /// Start the window fullscreen.
-    pub fn fullscreen(mut self, fullscreen: bool) -> Self {
-        self.fullscreen = fullscreen;
-        self
-    }
-
-    /// Set the minimum logical client-area size, clamped to at least 1×1.
-    pub fn min_inner_size(mut self, width: u32, height: u32) -> Self {
-        self.min_inner_size = Some((width.max(1), height.max(1)));
-        self
-    }
-
-    /// Set the maximum logical client-area size, clamped to at least 1×1.
-    /// Equal minimum and maximum widths/heights lock that dimension where
-    /// supported by the window manager. A conflicting minimum takes precedence.
-    pub fn max_inner_size(mut self, width: u32, height: u32) -> Self {
-        self.max_inner_size = Some((width.max(1), height.max(1)));
-        self
-    }
-
-    /// Select draggable edges for custom decorations. Native decorations and
-    /// OS shortcuts are unaffected; `resizable(false)` disables all edges.
-    pub fn resize_edges(mut self, edges: WindowResizeEdges) -> Self {
-        self.resize_edges = edges;
-        self
+    crate::builder_setters! {
+        /// Set the Wayland application ID independently of the executable name.
+        app_id(id: impl Into<String>) => app_id = Some(id.into());
+        /// Set a theme name or a square RGBA8 window icon (up to 1024 pixels per side).
+        icon(icon: WindowIcon) => icon = Some(icon);
+        /// Set the initial native window title.
+        title(title: impl Into<String>) => title = title.into();
+        /// Set the requested logical client-area size, clamped to at least 1×1.
+        initial_inner_size(width: u32, height: u32) => initial_inner_size = (width.max(1), height.max(1));
+        /// Request an initial outer-window position in logical desktop coordinates.
+        initial_position(x: i32, y: i32) => initial_position = Some((x, y));
+        /// Start the window maximized.
+        maximized(maximized: bool);
+        /// Start the window fullscreen.
+        fullscreen(fullscreen: bool);
+        /// Set the minimum logical client-area size, clamped to at least 1×1.
+        min_inner_size(width: u32, height: u32) => min_inner_size = Some((width.max(1), height.max(1)));
+        /// Set the maximum logical client-area size, clamped to at least 1×1.
+        /// Equal minimum and maximum widths/heights lock that dimension where
+        /// supported by the window manager. A conflicting minimum takes precedence.
+        max_inner_size(width: u32, height: u32) => max_inner_size = Some((width.max(1), height.max(1)));
+        /// Select draggable edges for custom decorations. Native decorations and
+        /// OS shortcuts are unaffected; `resizable(false)` disables all edges.
+        resize_edges(edges: WindowResizeEdges);
     }
 
     /// Normalize size constraints and clamp the initial size. Minimums take
@@ -327,79 +290,38 @@ impl WindowOptions {
         edges
     }
 
-    /// Control whether the user may resize the window.
-    pub fn resizable(mut self, resizable: bool) -> Self {
-        self.resizable = resizable;
-        self
-    }
-
-    /// Clip client content to rounded corners on an alpha-capable native surface.
-    /// Linux delegates the outer contour to its compositor/CSD because a client
-    /// clip cannot supply the matching native border and shadow.
-    pub fn corner_radius(mut self, radius: u32) -> Self {
-        self.corner_radius = radius;
-        self
-    }
-
-    /// Enable or disable native window-manager decorations.
-    /// On Linux, decorated windows leave the outer contour to the window system;
-    /// `corner_radius` does not additionally clip their client area. Enable
-    /// `linux_csd` to give undecorated windows a Plico-drawn frame.
-    pub fn decorations(mut self, decorations: bool) -> Self {
-        self.decorations = decorations;
-        self
-    }
-
-    /// Enable or disable the native outer window shadow.
-    pub fn has_shadow(mut self, has_shadow: bool) -> Self {
-        self.has_shadow = has_shadow;
-        self
-    }
-
-    /// Enable the pure-Rust Linux client-side frame for undecorated windows.
-    /// The application remains responsible for its titlebar contents and drag
-    /// regions; the host supplies the outer contour, shadow and resize margin.
-    pub fn linux_csd(mut self, enabled: bool) -> Self {
-        self.linux_csd = enabled;
-        self
-    }
-
-    /// Use an app-drawn header beneath the native macOS window controls.
-    /// The app must reserve space for traffic lights and supply drag regions.
-    /// Other platforms retain their existing native decorations.
-    pub fn titlebar_overlay(mut self, enabled: bool) -> Self {
-        self.titlebar_overlay = enabled;
-        self
-    }
-
-    /// Place the initial window in the center of the primary monitor when supported.
-    pub fn centered(mut self, centered: bool) -> Self {
-        self.centered = centered;
-        self
-    }
-
-    /// Select the native compositor material behind transparent app content.
-    pub fn background(mut self, background: WindowBackground) -> Self {
-        self.background = background;
-        self
-    }
-
-    /// Set the initial native stacking level.
-    pub fn window_level(mut self, window_level: WindowLevel) -> Self {
-        self.window_level = window_level;
-        self
-    }
-
-    /// Request whether the first show activates this window, where supported.
-    pub fn activate_on_show(mut self, activate: bool) -> Self {
-        self.activate_on_show = activate;
-        self
-    }
-
-    /// Set the initial pointer hit-test behavior.
-    pub fn input_mode(mut self, input_mode: WindowInputMode) -> Self {
-        self.input_mode = input_mode;
-        self
+    crate::builder_setters! {
+        /// Control whether the user may resize the window.
+        resizable(resizable: bool);
+        /// Clip client content to rounded corners on an alpha-capable native surface.
+        /// Linux delegates the outer contour to its compositor/CSD because a client
+        /// clip cannot supply the matching native border and shadow.
+        corner_radius(radius: u32);
+        /// Enable or disable native window-manager decorations.
+        /// On Linux, decorated windows leave the outer contour to the window system;
+        /// `corner_radius` does not additionally clip their client area. Enable
+        /// `linux_csd` to give undecorated windows a Plico-drawn frame.
+        decorations(decorations: bool);
+        /// Enable or disable the native outer window shadow.
+        has_shadow(has_shadow: bool);
+        /// Enable the pure-Rust Linux client-side frame for undecorated windows.
+        /// The application remains responsible for its titlebar contents and drag
+        /// regions; the host supplies the outer contour, shadow and resize margin.
+        linux_csd(enabled: bool);
+        /// Use an app-drawn header beneath the native macOS window controls.
+        /// The app must reserve space for traffic lights and supply drag regions.
+        /// Other platforms retain their existing native decorations.
+        titlebar_overlay(enabled: bool);
+        /// Place the initial window in the center of the primary monitor when supported.
+        centered(centered: bool);
+        /// Select the native compositor material behind transparent app content.
+        background(background: WindowBackground);
+        /// Set the initial native stacking level.
+        window_level(window_level: WindowLevel);
+        /// Request whether the first show activates this window, where supported.
+        activate_on_show(activate: bool);
+        /// Set the initial pointer hit-test behavior.
+        input_mode(input_mode: WindowInputMode);
     }
 }
 

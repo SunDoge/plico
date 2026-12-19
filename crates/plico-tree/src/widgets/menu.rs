@@ -66,7 +66,7 @@ impl<'a, A> MenuItem<'a, A> {
         Self::item("", Entry::Separator)
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         checked(checked: bool) => mark = Some(Mark::Check(checked));
         radio(selected: bool) => mark = Some(Mark::Radio(selected));
         icon(asset: &'a SvgAsset) => icon = Some(asset);

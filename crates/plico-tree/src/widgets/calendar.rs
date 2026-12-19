@@ -70,7 +70,7 @@ impl Cursor {
 }
 
 impl<'a> Calendar<'a> {
-    builder_setters! {
+    plico::builder_setters! {
         locale(localizer: &'a dyn Localizer) => localizer = Some(localizer);
         week_start(first_day: WeekStart) => week_start = Some(first_day);
         today(day: CalendarDate) => today = Some(day);

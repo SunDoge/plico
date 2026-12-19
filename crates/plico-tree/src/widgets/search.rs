@@ -34,7 +34,7 @@ pub fn search_field<'a>(label: impl Into<Cow<'a, str>>, query: &'a mut String) -
 }
 
 impl<'a> SearchField<'a> {
-    builder_setters! {
+    plico::builder_setters! {
         placeholder(value: impl Into<Cow<'a, str>>) => placeholder = value.into();
         width(width: impl Into<Length>) => width = width.into();
         request_focus(request: bool);
@@ -116,7 +116,7 @@ pub fn find_bar(query: &mut String, current: usize, total: usize) -> FindBar<'_>
 }
 
 impl<'a> FindBar<'a> {
-    builder_setters! {
+    plico::builder_setters! {
         request_focus(request: bool);
         placeholder(placeholder: &'a str);
     }

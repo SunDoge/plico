@@ -25,7 +25,7 @@ pub struct Avatar<'a> {
 }
 
 impl<'a> Avatar<'a> {
-    builder_setters! {
+    plico::builder_setters! {
         key(key: impl Hash) => key = Some(crate::Key::of(key));
         size(size: f32) => size = Some(size);
     }
@@ -37,7 +37,7 @@ impl<'a> Avatar<'a> {
         self
     }
 
-    builder_setters! {
+    plico::builder_setters! {
         image(asset: &'a ImageAsset) => image = Some(asset);
         tooltip(message: impl Into<Cow<'a, str>>) => tooltip = Some(message.into());
     }
