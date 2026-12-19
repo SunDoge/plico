@@ -1,59 +1,7 @@
 //! A parented GTK file chooser for sessions without the FileChooser portal.
 use super::*;
-use crate::{DialogFilter, system::wayland_dialog::FileDialog};
+use crate::system::{FileDialog, FileMode};
 use std::ptr::null_mut;
-
-pub(crate) async fn show_file(
-    parent: plico_window::DialogParent,
-    request: FileDialog,
-    fallback: impl FnOnce(FileDialog) -> tokio::sync::oneshot::Receiver<EffectResult>,
-) -> EffectResult {
-    if parent.xid().is_some() {
-        if parent.is_closed() {
-            return EffectResult::DialogPaths(None);
-        }
-        return match select(Box::pin(fallback(request)), Box::pin(parent.closed())).await {
-            Either::Left((Ok(result), _)) => result,
-            _ => EffectResult::DialogPaths(None),
-        };
-    }
-    let handle = parent.handle().await;
-    if parent.is_closed() {
-        return EffectResult::DialogPaths(None);
-    }
-    let (keep_open, cancel) = match UnixStream::pair() {
-        Ok(pair) => pair,
-        Err(error) => return failed(error),
-    };
-    let (reply, result) = tokio::sync::oneshot::channel();
-    let owner = parent.clone();
-    let gtk_request = request.clone();
-    let submitted = submit(move |gtk| {
-        let answer = if owner.is_closed() {
-            Ok(EffectResult::DialogPaths(None))
-        } else {
-            present_file(gtk, handle, gtk_request, cancel)
-        };
-        let _ = reply.send(answer);
-    });
-    let error = match submitted {
-        Err(error) => error,
-        Ok(()) => match select(Box::pin(result), Box::pin(parent.closed())).await {
-            Either::Left((Ok(Ok(result)), _)) => return result,
-            Either::Left((Ok(Err(error)), _)) => error.to_string(),
-            _ => return EffectResult::DialogPaths(None),
-        },
-    };
-    drop(keep_open);
-    tracing::debug!(%error, "using Plico Wayland file chooser");
-    if parent.is_closed() {
-        return EffectResult::DialogPaths(None);
-    }
-    match select(Box::pin(fallback(request)), Box::pin(parent.closed())).await {
-        Either::Left((Ok(result), _)) => result,
-        _ => EffectResult::DialogPaths(None),
-    }
-}
 
 #[repr(C)]
 struct SList {
@@ -185,65 +133,24 @@ impl Chooser {
     }
 }
 
-fn present_file(
+pub(super) fn present_file(
     gtk: &Gtk,
     handle: Option<String>,
     request: FileDialog,
-    mut cancel: UnixStream,
+    cancel: UnixStream,
 ) -> Result<EffectResult, libloading::Error> {
-    match waiting_for_cancel(&mut cancel) {
-        Ok(true) => {}
-        Ok(false) => return Ok(EffectResult::DialogPaths(None)),
-        Err(error) => return Ok(failed(error)),
-    }
     let handle = handle.map(|handle| c_string(&handle));
     let chooser = Chooser::load(gtk)?;
-    let (action, label, title, directory, multiple, name, filters): (
-        _,
-        _,
-        _,
-        _,
-        _,
-        _,
-        &[DialogFilter],
-    ) = match &request {
-        FileDialog::Open(request) => (
-            0,
-            c"_Open",
-            &request.title,
-            &request.directory,
-            request.multiple,
-            None,
-            &request.filters,
-        ),
-        FileDialog::Save(request) => (
-            1,
-            c"_Save",
-            &request.title,
-            &request.directory,
-            false,
-            request.default_name.as_deref(),
-            &request.filters,
-        ),
-        FileDialog::Directory(request) => (
-            2,
-            c"_Select",
-            &request.title,
-            &request.directory,
-            false,
-            None,
-            &[],
-        ),
+    let (action, label) = match request.mode {
+        FileMode::Open { .. } => (0, c"_Open"),
+        FileMode::Save => (1, c"_Save"),
+        FileMode::Directory => (2, c"_Select"),
     };
     let title = c_string(
-        title
+        request
+            .title
             .as_deref()
-            .filter(|value| !value.is_empty())
-            .unwrap_or(match action {
-                0 => "Open File",
-                1 => "Save File",
-                _ => "Select Folder",
-            }),
+            .unwrap_or_else(|| request.mode.default_title()),
     );
 
     // SAFETY: the chooser, filter objects and returned model belong to this
@@ -257,18 +164,15 @@ fn present_file(
         (gtk.add_button)(dialog, c"_Cancel".as_ptr(), CANCEL);
         (gtk.add_button)(dialog, label.as_ptr(), ACCEPT);
         (gtk.set_default_response)(dialog, ACCEPT);
-        if multiple {
+        if matches!(request.mode, FileMode::Open { multiple: true }) {
             (chooser.set_multiple)(dialog, 1);
         }
-        if let Some(directory) = directory
-            .as_deref()
-            .filter(|directory| !directory.is_empty())
-        {
+        if let Some(directory) = request.directory.as_deref() {
             let file = (chooser.new_file)(c_string(directory).as_ptr());
             (chooser.set_folder)(dialog, file, null_mut());
             (chooser.unref)(file);
         }
-        if action == 1 {
+        if request.mode == FileMode::Save {
             match chooser.files {
                 Files::Gtk3 {
                     confirm_overwrite, ..
@@ -276,14 +180,11 @@ fn present_file(
                 #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
                 Files::Gtk4 { .. } => {}
             }
-            if let Some(name) = name.filter(|name| !name.is_empty()) {
+            if let Some(name) = request.default_name.as_deref() {
                 (chooser.set_name)(dialog, c_string(name).as_ptr());
             }
         }
-        for filter in filters
-            .iter()
-            .filter(|f| !f.name.is_empty() && !f.extensions.is_empty())
-        {
+        for filter in &request.filters {
             let object = (chooser.new_filter)();
             (chooser.set_filter_name)(object, c_string(&filter.name).as_ptr());
             for extension in &filter.extensions {

@@ -1,12 +1,14 @@
 //! Load GTK only for native Wayland dialogs that need it.
 mod file;
-pub(crate) use file::show_file;
+
 #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
 mod gtk4;
 
+use super::native::dialog::Queue;
+use crate::system::Dialog as Content;
 use crate::{
-    EffectErrorCode, EffectResult, MessageDialogButtons as Buttons, MessageDialogLevel,
-    MessageDialogRequest,
+    EffectResult, MessageDialogButtons as Buttons, MessageDialogLevel, MessageDialogRequest,
+    system::wayland_dialog::failed,
 };
 use futures_util::future::{Either, select};
 use std::{
@@ -260,49 +262,75 @@ fn submit(job: impl FnOnce(&'static Gtk) + Send + 'static) -> Result<(), String>
 
 pub(super) async fn show(
     parent: plico_window::DialogParent,
-    request: MessageDialogRequest,
-    fallback: super::native::dialog::Queue,
+    request: Content,
+    fallback: Queue,
 ) -> EffectResult {
-    if parent.xid().is_some() {
-        if parent.is_closed() {
-            return cancelled();
+    let cancel: fn() -> EffectResult = match &request {
+        Content::Message(_) => cancelled,
+        Content::Files(files) => {
+            if let Some(result) = files.try_portal(&parent).await {
+                return result;
+            }
+            || EffectResult::DialogPaths(None)
         }
-        return match select(Box::pin(fallback.show(request)), Box::pin(parent.closed())).await {
-            Either::Left((Ok(result), _)) => result,
-            _ => cancelled(),
-        };
+    };
+    if parent.xid().is_none()
+        && let Some(result) = try_gtk(&parent, &request, cancel).await
+    {
+        return result;
     }
+    if parent.is_closed() {
+        return cancel();
+    }
+    match select(fallback.enqueue(request), std::pin::pin!(parent.closed())).await {
+        Either::Left((Ok(result), _)) => result,
+        _ => cancel(),
+    }
+}
+
+/// Only GTK startup or missing chooser APIs should trigger a second backend.
+async fn try_gtk(
+    parent: &plico_window::DialogParent,
+    request: &Content,
+    cancel: fn() -> EffectResult,
+) -> Option<EffectResult> {
     let handle = parent.handle().await;
     if parent.is_closed() {
-        return cancelled();
+        return Some(cancel());
     }
-    let (keep_open, cancel) = match UnixStream::pair() {
+    let (_keep_open, mut socket) = match UnixStream::pair() {
         Ok(pair) => pair,
-        Err(error) => return failed(error),
+        Err(error) => return Some(failed(error)),
     };
     let (reply, result) = tokio::sync::oneshot::channel();
     let owner = parent.clone();
-    let native_request = request.clone();
-    if let Err(error) = submit(move |gtk| {
-        let answer = if owner.is_closed() {
-            cancelled()
-        } else {
-            present(gtk, handle, native_request, cancel)
+    let native = request.clone();
+    let submitted = submit(move |gtk| {
+        // A queued job may outlive either its parent or the awaiting future.
+        // Check both before constructing or mapping any GTK widget.
+        if owner.is_closed() {
+            return;
+        }
+        let answer = match waiting_for_cancel(&mut socket) {
+            Ok(false) => return,
+            Err(error) => Ok(failed(error)),
+            Ok(true) => match native {
+                Content::Message(message) => Ok(present(gtk, handle, message, socket)),
+                Content::Files(files) => file::present_file(gtk, handle, files, socket),
+            },
         };
         let _ = reply.send(answer);
-    }) {
-        tracing::debug!(%error, "using Plico Wayland message dialog");
-        return match select(Box::pin(fallback.show(request)), Box::pin(parent.closed())).await {
-            Either::Left((Ok(result), _)) => result,
-            _ => cancelled(),
-        };
-    }
-    let answer = match select(Box::pin(result), Box::pin(parent.closed())).await {
-        Either::Left((Ok(result), _)) => result,
-        _ => cancelled(),
+    });
+    let error = match submitted {
+        Err(error) => error,
+        Ok(()) => match select(result, std::pin::pin!(parent.closed())).await {
+            Either::Left((Ok(Ok(result)), _)) => return Some(result),
+            Either::Left((Ok(Err(error)), _)) => error.to_string(),
+            _ => return Some(cancel()),
+        },
     };
-    drop(keep_open);
-    answer
+    tracing::debug!(%error, "using Plico Wayland dialog");
+    None
 }
 
 struct CancelSource {
@@ -321,15 +349,8 @@ fn present(
     gtk: &Gtk,
     handle: Option<String>,
     request: MessageDialogRequest,
-    mut cancel: UnixStream,
+    cancel: UnixStream,
 ) -> EffectResult {
-    // The request may have been waiting behind another dialog on the GTK
-    // thread. Check for cancellation before constructing or mapping a widget.
-    match waiting_for_cancel(&mut cancel) {
-        Ok(true) => {}
-        Ok(false) => return cancelled(),
-        Err(error) => return failed(error),
-    }
     let Ok(handle) = handle.map(CString::new).transpose() else {
         return cancelled();
     };
@@ -456,10 +477,4 @@ fn dropped_dialog_future_cancels_queued_work() {
 }
 fn cancelled() -> EffectResult {
     EffectResult::DialogMessage("cancel".into())
-}
-fn failed(error: impl std::fmt::Display) -> EffectResult {
-    EffectResult::Error {
-        code: EffectErrorCode::PlatformFailure,
-        message: error.to_string(),
-    }
 }

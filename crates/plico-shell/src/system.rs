@@ -21,101 +21,123 @@ use crate::{
 #[cfg(all(any(target_os = "windows", target_os = "macos"), feature = "wgpu"))]
 impl Window for std::sync::Arc<dyn plico_wgpu::SurfaceHost> {}
 
-fn configure_file_dialog(
-    mut dialog: AsyncFileDialog,
-    parent: Option<&dyn Window>,
-    title: Option<&str>,
-    directory: Option<&str>,
-    filters: &[DialogFilter],
-) -> AsyncFileDialog {
-    if let Some(parent) = parent {
-        dialog = dialog.set_parent(parent);
+#[derive(Clone)]
+pub(crate) enum Dialog {
+    Message(MessageDialogRequest),
+    Files(FileDialog),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FileMode {
+    Open { multiple: bool },
+    Save,
+    Directory,
+}
+
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
+impl FileMode {
+    pub fn default_title(self) -> &'static str {
+        match self {
+            Self::Open { .. } => "Open File",
+            Self::Save => "Save File",
+            Self::Directory => "Select Folder",
+        }
     }
-    if let Some(title) = title.filter(|title| !title.is_empty()) {
-        dialog = dialog.set_title(title);
+}
+
+/// Normalize optional fields once, before selecting a platform backend.
+#[derive(Clone)]
+pub(crate) struct FileDialog {
+    pub mode: FileMode,
+    pub title: Option<String>,
+    pub directory: Option<String>,
+    pub default_name: Option<String>,
+    pub filters: Vec<DialogFilter>,
+}
+
+impl FileDialog {
+    pub fn open(r: OpenDialogRequest) -> Self {
+        Self::new(
+            FileMode::Open {
+                multiple: r.multiple,
+            },
+            r.title,
+            r.directory,
+            None,
+            r.filters,
+        )
     }
-    if let Some(directory) = directory.filter(|directory| !directory.is_empty()) {
-        dialog = dialog.set_directory(Path::new(directory));
+
+    pub fn save(r: SaveDialogRequest) -> Self {
+        Self::new(
+            FileMode::Save,
+            r.title,
+            r.directory,
+            r.default_name,
+            r.filters,
+        )
     }
-    for filter in filters {
-        if !filter.name.is_empty() && !filter.extensions.is_empty() {
+
+    pub fn directory(r: PickDirectoryRequest) -> Self {
+        Self::new(FileMode::Directory, r.title, r.directory, None, Vec::new())
+    }
+
+    fn new(
+        mode: FileMode,
+        title: Option<String>,
+        directory: Option<String>,
+        default_name: Option<String>,
+        mut filters: Vec<DialogFilter>,
+    ) -> Self {
+        filters.retain(|f| !f.name.is_empty() && !f.extensions.is_empty());
+        Self {
+            mode,
+            title: title.filter(|s| !s.is_empty()),
+            directory: directory.filter(|s| !s.is_empty()),
+            default_name: default_name.filter(|s| !s.is_empty()),
+            filters,
+        }
+    }
+
+    pub fn show(
+        self,
+        parent: Option<&dyn Window>,
+    ) -> impl Future<Output = Option<Vec<String>>> + use<> {
+        let mut dialog = AsyncFileDialog::new();
+        if let Some(parent) = parent {
+            dialog = dialog.set_parent(parent);
+        }
+        if let Some(title) = self.title {
+            dialog = dialog.set_title(title);
+        }
+        if let Some(directory) = self.directory {
+            dialog = dialog.set_directory(Path::new(&directory));
+        }
+        for filter in self.filters {
             dialog = dialog.add_filter(&filter.name, &filter.extensions);
         }
-    }
-    dialog
-}
-
-fn path_string(path: std::path::PathBuf) -> String {
-    path.to_string_lossy().into_owned()
-}
-
-pub(crate) fn open_dialog(
-    parent: Option<&dyn Window>,
-    request: OpenDialogRequest,
-) -> impl Future<Output = Option<Vec<String>>> + use<> {
-    let dialog = configure_file_dialog(
-        AsyncFileDialog::new(),
-        parent,
-        request.title.as_deref(),
-        request.directory.as_deref(),
-        &request.filters,
-    );
-    async move {
-        if request.multiple {
-            dialog.pick_files().await.map(|paths| {
-                paths
-                    .into_iter()
-                    .map(|path| path_string(path.path().to_owned()))
-                    .collect()
-            })
-        } else {
-            dialog
-                .pick_file()
-                .await
-                .map(|path| vec![path_string(path.path().to_owned())])
+        if let Some(name) = self.default_name {
+            dialog = dialog.set_file_name(name);
+        }
+        async move {
+            let path = match self.mode {
+                FileMode::Open { multiple: true } => {
+                    return dialog
+                        .pick_files()
+                        .await
+                        .map(|files| files.into_iter().map(file_path).collect());
+                }
+                FileMode::Open { multiple: false } => dialog.pick_file().await,
+                FileMode::Save => dialog.save_file().await,
+                FileMode::Directory => dialog.pick_folder().await,
+            };
+            path.map(|file| vec![file_path(file)])
         }
     }
 }
 
-pub(crate) fn save_dialog(
-    parent: Option<&dyn Window>,
-    request: SaveDialogRequest,
-) -> impl Future<Output = Option<Vec<String>>> + use<> {
-    let mut dialog = configure_file_dialog(
-        AsyncFileDialog::new(),
-        parent,
-        request.title.as_deref(),
-        request.directory.as_deref(),
-        &request.filters,
-    );
-    if let Some(name) = request.default_name.filter(|name| !name.is_empty()) {
-        dialog = dialog.set_file_name(name);
-    }
-    async move {
-        dialog
-            .save_file()
-            .await
-            .map(|path| vec![path_string(path.path().to_owned())])
-    }
-}
-
-pub(crate) fn pick_directory(
-    parent: Option<&dyn Window>,
-    request: PickDirectoryRequest,
-) -> impl Future<Output = Option<Vec<String>>> + use<> {
-    let dialog = configure_file_dialog(
-        AsyncFileDialog::new(),
-        parent,
-        request.title.as_deref(),
-        request.directory.as_deref(),
-        &[],
-    );
-    async move {
-        dialog
-            .pick_folder()
-            .await
-            .map(|path| vec![path_string(path.path().to_owned())])
-    }
+fn file_path(file: rfd::FileHandle) -> String {
+    file.path().to_string_lossy().into_owned()
 }
 
 pub(crate) fn message_dialog(
@@ -196,14 +218,31 @@ mod tests {
 
     #[test]
     fn dialog_configuration_accepts_empty_optional_fields() {
-        let request = OpenDialogRequest::default();
-        let _dialog = configure_file_dialog(
-            AsyncFileDialog::new(),
-            None,
-            request.title.as_deref(),
-            request.directory.as_deref(),
-            &request.filters,
-        );
+        let _dialog = FileDialog::open(OpenDialogRequest::default()).show(None);
+        let request = FileDialog::save(SaveDialogRequest {
+            title: Some(String::new()),
+            directory: Some(String::new()),
+            default_name: Some(String::new()),
+            filters: vec![
+                DialogFilter {
+                    name: "Empty".into(),
+                    extensions: vec![],
+                },
+                DialogFilter {
+                    name: String::new(),
+                    extensions: vec!["txt".into()],
+                },
+                DialogFilter {
+                    name: "All".into(),
+                    extensions: vec!["*".into()],
+                },
+            ],
+        });
+        assert_eq!(request.title, None);
+        assert_eq!(request.directory, None);
+        assert_eq!(request.default_name, None);
+        assert_eq!(request.filters.len(), 1);
+        assert_eq!(request.filters[0].name, "All");
     }
 
     #[test]

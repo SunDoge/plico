@@ -2,11 +2,8 @@
 mod files;
 
 use super::Desktop;
-use crate::system::wayland_dialog::FileDialog;
-use crate::{
-    EffectErrorCode, EffectResult, MessageDialogButtons as Buttons, MessageDialogLevel,
-    MessageDialogRequest,
-};
+use crate::system::Dialog as Content;
+use crate::{EffectErrorCode, EffectResult, MessageDialogButtons as Buttons, MessageDialogLevel};
 use plico_renderer::{
     FrameSource, KeyEvent, KeyPhase, PointerPhase, UiEvent, WindowMetrics, WindowOptions,
     platform::WindowResourceKey as Key,
@@ -20,29 +17,13 @@ struct Request {
     reply: oneshot::Sender<EffectResult>,
 }
 
-enum Content {
-    Message(MessageDialogRequest),
-    Files(FileDialog),
-}
-
 type Answer = Rc<RefCell<Option<EffectResult>>>;
 
 #[derive(Clone, Default)]
 pub(in crate::app) struct Queue(Rc<RefCell<VecDeque<Request>>>);
 
 impl Queue {
-    pub(in crate::app) fn show(
-        &self,
-        message: MessageDialogRequest,
-    ) -> oneshot::Receiver<EffectResult> {
-        self.enqueue(Content::Message(message))
-    }
-
-    pub(in crate::app) fn show_file(&self, request: FileDialog) -> oneshot::Receiver<EffectResult> {
-        self.enqueue(Content::Files(request))
-    }
-
-    fn enqueue(&self, content: Content) -> oneshot::Receiver<EffectResult> {
+    pub(in crate::app) fn enqueue(&self, content: Content) -> oneshot::Receiver<EffectResult> {
         let (reply, receive) = oneshot::channel();
         self.0.borrow_mut().push_back(Request { content, reply });
         receive

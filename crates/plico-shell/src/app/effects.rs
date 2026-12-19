@@ -1,5 +1,8 @@
 use super::*;
-use crate::{EffectErrorCode, EffectPayload, EffectResult};
+use crate::{
+    EffectErrorCode, EffectPayload, EffectResult,
+    system::{Dialog, FileDialog},
+};
 
 impl App {
     /// Run a modal effect (dialog) future to completion on the event loop.
@@ -35,6 +38,28 @@ impl App {
         }));
         if let Some(wake) = &self.wake_callback {
             wake();
+        }
+    }
+
+    fn push_dialog(&mut self, id: crate::EffectId, op: crate::EffectOp, dialog: Dialog) {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if let Some(host) = &self.native_host
+            && let Some(parent) = host.dialog_parent.clone()
+        {
+            let queue = host.dialogs.clone();
+            return self.push_modal_effect(id, op, move |_| {
+                super::wayland_message::show(parent, dialog, queue)
+            });
+        }
+        match dialog {
+            Dialog::Files(request) => self.push_modal_effect(id, op, move |parent| {
+                let future = request.show(parent);
+                async move { EffectResult::DialogPaths(future.await) }
+            }),
+            Dialog::Message(request) => self.push_modal_effect(id, op, move |parent| {
+                let future = crate::system::message_dialog(parent, request);
+                async move { EffectResult::DialogMessage(future.await) }
+            }),
         }
     }
 
@@ -131,67 +156,20 @@ impl App {
                 EffectPayload::AppDirsResolve(directories) => {
                     EffectResult::AppDirectories(directories)
                 }
-                #[cfg(all(target_os = "linux", feature = "wgpu"))]
-                payload @ (EffectPayload::DialogOpen(_)
-                | EffectPayload::DialogSave(_)
-                | EffectPayload::DialogPickDirectory(_))
-                    if let Some((parent, dialogs)) = self
-                        .native_host
-                        .as_ref()
-                        .and_then(|s| Some((s.dialog_parent.clone()?, s.dialogs.clone()))) =>
-                {
-                    use crate::system::wayland_dialog::FileDialog;
-                    let dialog = match payload {
-                        EffectPayload::DialogOpen(request) => FileDialog::Open(request),
-                        EffectPayload::DialogSave(request) => FileDialog::Save(request),
-                        EffectPayload::DialogPickDirectory(request) => {
-                            FileDialog::Directory(request)
-                        }
-                        _ => unreachable!(),
-                    };
-                    self.push_modal_effect(id, op, move |_| {
-                        dialog.run(parent, move |request| dialogs.show_file(request))
-                    });
+                EffectPayload::DialogOpen(r) => {
+                    self.push_dialog(id, op, Dialog::Files(FileDialog::open(r)));
                     continue;
                 }
-                EffectPayload::DialogOpen(request) => {
-                    self.push_modal_effect(id, op, move |parent| {
-                        let future = crate::system::open_dialog(parent, request);
-                        async move { EffectResult::DialogPaths(future.await) }
-                    });
+                EffectPayload::DialogSave(r) => {
+                    self.push_dialog(id, op, Dialog::Files(FileDialog::save(r)));
                     continue;
                 }
-                EffectPayload::DialogSave(request) => {
-                    self.push_modal_effect(id, op, move |parent| {
-                        let future = crate::system::save_dialog(parent, request);
-                        async move { EffectResult::DialogPaths(future.await) }
-                    });
+                EffectPayload::DialogPickDirectory(r) => {
+                    self.push_dialog(id, op, Dialog::Files(FileDialog::directory(r)));
                     continue;
                 }
-                EffectPayload::DialogPickDirectory(request) => {
-                    self.push_modal_effect(id, op, move |parent| {
-                        let future = crate::system::pick_directory(parent, request);
-                        async move { EffectResult::DialogPaths(future.await) }
-                    });
-                    continue;
-                }
-                #[cfg(all(target_os = "linux", feature = "wgpu"))]
-                EffectPayload::DialogMessage(request)
-                    if let Some((parent, dialogs)) = self
-                        .native_host
-                        .as_ref()
-                        .and_then(|s| Some((s.dialog_parent.clone()?, s.dialogs.clone()))) =>
-                {
-                    self.push_modal_effect(id, op, move |_| {
-                        super::wayland_message::show(parent, request, dialogs)
-                    });
-                    continue;
-                }
-                EffectPayload::DialogMessage(request) => {
-                    self.push_modal_effect(id, op, move |parent| {
-                        let future = crate::system::message_dialog(parent, request);
-                        async move { EffectResult::DialogMessage(future.await) }
-                    });
+                EffectPayload::DialogMessage(r) => {
+                    self.push_dialog(id, op, Dialog::Message(r));
                     continue;
                 }
                 EffectPayload::NotificationShow(request) if request.title.trim().is_empty() => {

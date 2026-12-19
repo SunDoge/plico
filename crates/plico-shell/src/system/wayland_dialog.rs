@@ -9,19 +9,12 @@ use ashpd::{
 };
 use futures_util::future::{Either, select};
 
-#[derive(Clone)]
-pub(crate) enum FileDialog {
-    Open(OpenDialogRequest),
-    Save(SaveDialogRequest),
-    Directory(PickDirectoryRequest),
-}
-
 impl FileDialog {
-    pub(crate) async fn run(
-        self,
-        parent: plico_window::DialogParent,
-        fallback: impl FnOnce(Self) -> tokio::sync::oneshot::Receiver<EffectResult>,
-    ) -> EffectResult {
+    /// Only an unavailable portal permits trying another chooser.
+    pub(crate) async fn try_portal(
+        &self,
+        parent: &plico_window::DialogParent,
+    ) -> Option<EffectResult> {
         let identifier = if let Some(xid) = parent.xid() {
             Some(WindowIdentifier::from_xid(xid.into()))
         } else {
@@ -31,20 +24,17 @@ impl FileDialog {
                 .map(WindowIdentifier::from_xdg_foreign_exported)
         };
         if parent.is_closed() {
-            return EffectResult::DialogPaths(None);
+            return Some(EffectResult::DialogPaths(None));
         }
         let runtime = match portal_runtime() {
             Ok(runtime) => runtime,
-            Err(error) => return failed(error),
+            Err(error) => return Some(failed(error)),
         };
         let mut task = PortalTask(runtime.spawn(self.clone().choose(identifier)));
-        match select(&mut task.0, Box::pin(parent.closed())).await {
-            Either::Left((Ok(Some(result)), _)) => result,
-            Either::Left((Ok(None), _)) => {
-                crate::app::wayland_message::show_file(parent.clone(), self, fallback).await
-            }
-            Either::Left((Err(error), _)) => failed(error),
-            Either::Right(_) => EffectResult::DialogPaths(None),
+        match select(&mut task.0, std::pin::pin!(parent.closed())).await {
+            Either::Left((Ok(result), _)) => result,
+            Either::Left((Err(error), _)) => Some(failed(error)),
+            Either::Right(_) => Some(EffectResult::DialogPaths(None)),
         }
     }
 
@@ -73,7 +63,9 @@ impl FileDialog {
                         .iter()
                         .filter_map(|uri| {
                             let url = url::Url::parse(uri.as_str()).ok()?;
-                            url.to_file_path().ok().map(path_string)
+                            url.to_file_path()
+                                .ok()
+                                .map(|p| p.to_string_lossy().into_owned())
                         })
                         .collect(),
                 )),
@@ -97,52 +89,34 @@ impl FileDialog {
         parent: Option<WindowIdentifier>,
         connection: zbus::Connection,
     ) -> ashpd::Result<Request<SelectedFiles>> {
-        match self {
-            Self::Open(request) => {
-                let dialog = SelectedFiles::open_file()
-                    .connection(Some(connection))
-                    .identifier(parent)
-                    .modal(true)
-                    .multiple(request.multiple)
-                    .title(nonempty(&request.title))
-                    .filters(filters(&request.filters));
-                let dialog = if let Some(dir) = nonempty(&request.directory) {
-                    dialog.current_folder(dir)?
-                } else {
-                    dialog
-                };
-                dialog.send().await
+        let title = self.title.as_deref();
+        if self.mode == FileMode::Save {
+            let mut dialog = SelectedFiles::save_file()
+                .connection(Some(connection))
+                .identifier(parent)
+                .modal(true)
+                .title(title)
+                .current_name(self.default_name.as_deref())
+                .filters(filters(&self.filters));
+            if let Some(dir) = self.directory.as_deref() {
+                dialog = dialog.current_folder(dir)?;
             }
-            Self::Save(request) => {
-                let dialog = SelectedFiles::save_file()
-                    .connection(Some(connection))
-                    .identifier(parent)
-                    .modal(true)
-                    .title(nonempty(&request.title))
-                    .current_name(nonempty(&request.default_name))
-                    .filters(filters(&request.filters));
-                let dialog = if let Some(dir) = nonempty(&request.directory) {
-                    dialog.current_folder(dir)?
-                } else {
-                    dialog
-                };
-                dialog.send().await
-            }
-            Self::Directory(request) => {
-                let dialog = SelectedFiles::open_file()
-                    .connection(Some(connection))
-                    .identifier(parent)
-                    .modal(true)
-                    .directory(true)
-                    .title(nonempty(&request.title));
-                let dialog = if let Some(dir) = nonempty(&request.directory) {
-                    dialog.current_folder(dir)?
-                } else {
-                    dialog
-                };
-                dialog.send().await
-            }
+            return dialog.send().await;
         }
+        let dialog = SelectedFiles::open_file()
+            .connection(Some(connection))
+            .identifier(parent)
+            .modal(true)
+            .title(title);
+        let mut dialog = if let FileMode::Open { multiple } = self.mode {
+            dialog.multiple(multiple).filters(filters(&self.filters))
+        } else {
+            dialog.directory(true)
+        };
+        if let Some(dir) = self.directory.as_deref() {
+            dialog = dialog.current_folder(dir)?;
+        }
+        dialog.send().await
     }
 }
 
@@ -169,29 +143,22 @@ fn unavailable(error: &ashpd::Error) -> bool {
     )
 }
 
-fn nonempty(value: &Option<String>) -> Option<&str> {
-    value.as_deref().filter(|s| !s.is_empty())
-}
-
 fn filters(options: &[DialogFilter]) -> impl Iterator<Item = FileFilter> {
-    options
-        .iter()
-        .filter(|filter| !filter.name.is_empty() && !filter.extensions.is_empty())
-        .map(|filter| {
-            filter
-                .extensions
-                .iter()
-                .fold(FileFilter::new(&filter.name), |item, extension| {
-                    if extension.is_empty() || extension == "*" {
-                        item.glob("*")
-                    } else {
-                        item.glob(&format!("*.{extension}"))
-                    }
-                })
-        })
+    options.iter().map(|filter| {
+        filter
+            .extensions
+            .iter()
+            .fold(FileFilter::new(&filter.name), |item, extension| {
+                if extension.is_empty() || extension == "*" {
+                    item.glob("*")
+                } else {
+                    item.glob(&format!("*.{extension}"))
+                }
+            })
+    })
 }
 
-fn failed(error: impl std::fmt::Display) -> EffectResult {
+pub(crate) fn failed(error: impl std::fmt::Display) -> EffectResult {
     EffectResult::Error {
         code: EffectErrorCode::PlatformFailure,
         message: error.to_string(),

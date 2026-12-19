@@ -4,13 +4,6 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Mode {
-    Open { multiple: bool },
-    Save,
-    Directory,
-}
-
 pub(super) struct Entry {
     pub path: PathBuf,
     pub name: String,

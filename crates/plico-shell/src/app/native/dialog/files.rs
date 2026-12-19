@@ -1,7 +1,10 @@
 mod storage;
 
-use super::{Answer, EffectResult, FileDialog, KeyEvent, KeyPhase, WindowOptions};
-use crate::DialogFilter;
+use super::{Answer, EffectResult, KeyEvent, KeyPhase, WindowOptions};
+use crate::{
+    DialogFilter,
+    system::{FileDialog, FileMode as Mode},
+};
 use plico_renderer::{Modifiers, WakeCallback};
 use plico_tree::prelude::*;
 use std::{
@@ -11,7 +14,7 @@ use std::{
     sync::mpsc::{self, Receiver, TryRecvError},
     time::Duration,
 };
-use storage::{Entry, Job, Mode, Output};
+use storage::{Entry, Job, Output};
 
 pub(super) struct Picker {
     mode: Mode,
@@ -37,29 +40,11 @@ pub(super) struct Picker {
 
 impl Picker {
     pub(super) fn new(request: FileDialog, answer: Answer, dark: bool) -> (WindowOptions, Self) {
-        let (mode, title, initial, name, mut filters) = match request {
-            FileDialog::Open(r) => (
-                Mode::Open {
-                    multiple: r.multiple,
-                },
-                r.title,
-                r.directory,
-                None,
-                r.filters,
-            ),
-            FileDialog::Save(r) => (Mode::Save, r.title, r.directory, r.default_name, r.filters),
-            FileDialog::Directory(r) => (Mode::Directory, r.title, r.directory, None, Vec::new()),
-        };
-        let title = title.filter(|title| !title.is_empty()).unwrap_or_else(|| {
-            match mode {
-                Mode::Open { .. } => "Open File",
-                Mode::Save => "Save File",
-                Mode::Directory => "Select Folder",
-            }
-            .into()
-        });
-        let directory = initial
-            .filter(|dir| !dir.is_empty())
+        let title = request
+            .title
+            .unwrap_or_else(|| request.mode.default_title().into());
+        let directory = request
+            .directory
             .map(PathBuf::from)
             .or_else(|| {
                 std::env::var_os("HOME")
@@ -67,7 +52,6 @@ impl Picker {
                     .map(PathBuf::from)
             })
             .unwrap_or_else(|| PathBuf::from("."));
-        filters.retain(|item| !item.name.is_empty() && !item.extensions.is_empty());
         let options = WindowOptions::new()
             .title(title)
             .initial_inner_size(640, 450)
@@ -75,15 +59,15 @@ impl Picker {
         (
             options,
             Self {
-                mode,
+                mode: request.mode,
                 address: directory.to_string_lossy().into_owned(),
                 directory,
-                name: name.unwrap_or_default(),
+                name: request.default_name.unwrap_or_default(),
                 entries: Vec::new(),
                 visible: Vec::new(),
                 selected: BTreeSet::new(),
                 show_hidden: false,
-                filters,
+                filters: request.filters,
                 filter: 0,
                 focus_address: false,
                 reveal_top: false,
@@ -231,7 +215,7 @@ impl Picker {
 fn file_filter_keeps_directories_and_prunes_hidden_selections() {
     use crate::OpenDialogRequest;
     let (_, mut picker) = Picker::new(
-        FileDialog::Open(OpenDialogRequest {
+        FileDialog::open(OpenDialogRequest {
             multiple: true,
             filters: vec![DialogFilter {
                 name: "Archive".into(),
