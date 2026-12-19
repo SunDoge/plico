@@ -1,5 +1,6 @@
 use kurbo::Rect;
 use peniko::BrushRef;
+use peniko::Color;
 use plico_renderer::{
     Scene, ShaderEffectId, ShaderEffectSource, TextContext, widget::PaintContext,
 };
@@ -48,4 +49,12 @@ pub fn shader_scene(
     let mut paint = PaintContext::new(width, height, scale, text);
     paint.draw_shader_effect(id, source, time, values.into());
     paint.finish()
+}
+
+pub fn fill_rgb(scene: &mut Scene, [r, g, b]: [u8; 3], bounds: [f64; 4]) {
+    fill_rect(scene, Color::from_rgb8(r, g, b), bounds);
+}
+
+pub fn fill_rgba(scene: &mut Scene, [r, g, b, a]: [u8; 4], bounds: [f64; 4]) {
+    fill_rect(scene, Color::from_rgba8(r, g, b, a), bounds);
 }

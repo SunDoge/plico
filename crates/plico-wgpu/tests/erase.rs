@@ -1,5 +1,5 @@
 use crate::render_fixture::{render_full, render_incremental};
-use crate::scene_fixture::fill_rect;
+use crate::scene_fixture::{fill_rect, fill_rgba};
 use kurbo::{Affine, Circle, Rect, RoundedRect};
 use peniko::Color;
 use plico_renderer::Scene;
@@ -17,11 +17,7 @@ fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
     let mut direct = pollster::block_on(Renderer::new()).unwrap();
     let frame = |offset: f64| {
         let mut scene = Scene::new();
-        fill_rect(
-            &mut scene,
-            Color::from_rgba8(255, 0, 0, 255),
-            [0., 0., 96., 60.],
-        );
+        fill_rgba(&mut scene, [255, 0, 0, 255], [0., 0., 96., 60.]);
         let mut hole = Scene::new();
         hole.erase(
             Affine::IDENTITY,
@@ -30,11 +26,7 @@ fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
         );
         scene.append_cached_scene(hole, Affine::translate((offset, 8.)));
         scene.erase(Affine::IDENTITY, &Rect::new(68., 8., 85., 40.), 0.5);
-        fill_rect(
-            &mut scene,
-            Color::from_rgba8(0, 0, 255, 255),
-            [32., 16., 40., 24.],
-        );
+        fill_rgba(&mut scene, [0, 0, 255, 255], [32., 16., 40., 24.]);
         scene
     };
     let pixels = render_incremental(&mut renderer, &frame(12.), SIZE);

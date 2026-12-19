@@ -4,7 +4,7 @@ use crate::render_fixture::{render_full, render_incremental, render_on_white, re
 
 use crate::image_fixture::rgba8_image;
 
-use crate::scene_fixture::{backdrop_copy, clip_rect, fill_rect};
+use crate::scene_fixture::{backdrop_copy, clip_rect, fill_rect, fill_rgb, fill_rgba};
 use crate::target_fixture::texture_2d;
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{Color as PaintColor, Fill};
@@ -263,11 +263,7 @@ fn shared_rect_clip_keeps_fractional_coverage_and_nested_scopes() {
     let mut scene = Scene::new();
     clip_rect(&mut scene, [8.25, 0., 24., 32.]);
     clip_rect(&mut scene, [0., 0., 16., 32.]);
-    fill_rect(
-        &mut scene,
-        PaintColor::from_rgb8(255, 0, 0),
-        [0., 0., 32., 32.],
-    );
+    fill_rgb(&mut scene, [255, 0, 0], [0., 0., 32., 32.]);
     scene.pop_layer();
     scene.pop_layer();
     let prepared = renderer.prepare_scene(&scene, [32, 32]).unwrap();
@@ -319,11 +315,7 @@ fn prepared_damage_covers_move_removal_and_retained_snapshot_mutation() {
     let size = [256, 128];
     let mut scene = Scene::new();
     let append = |scene: &mut Scene, x: f64| {
-        fill_rect(
-            scene,
-            PaintColor::from_rgba8(200, 30, 60, 128),
-            [x, 10., x + 20., 30.],
-        );
+        fill_rgba(scene, [200, 30, 60, 128], [x, 10., x + 20., 30.]);
     };
     append(&mut scene, 10.);
     let old = renderer.prepare_scene(&scene, size).unwrap();
@@ -433,11 +425,7 @@ fn disjoint_damage_shares_a_draw_without_repainting_the_gap() {
                 &rect,
             );
         }
-        fill_rect(
-            &mut scene,
-            PaintColor::from_rgba8(230, 80, 20, 160),
-            [34., 16., 37., 48.],
-        );
+        fill_rgba(&mut scene, [230, 80, 20, 160], [34., 16., 37., 48.]);
         scene
     };
     let background = [0.1, 0.2, 0.3, 0.5];
@@ -472,18 +460,10 @@ fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
             [0.9, 0.8, 0.7, 0.6]
         };
         let mut scene = Scene::new();
-        fill_rect(
-            &mut scene,
-            PaintColor::from_rgba8(20, 70, 150, 120),
-            [0., 0., 256., 128.],
-        );
+        fill_rgba(&mut scene, [20, 70, 150, 120], [0., 0., 256., 128.]);
         if frame != 5 {
             let x = 10. + (frame % 4) as f64 * 33.25;
-            fill_rect(
-                &mut scene,
-                PaintColor::from_rgba8(200, 40, 20, 100),
-                [x, 10.25, x + 30., 40.5],
-            );
+            fill_rgba(&mut scene, [200, 40, 20, 100], [x, 10.25, x + 30., 40.5]);
         }
         clip_rect(&mut scene, [4.25, 3., 220. - frame as f64, 110.]);
         let request = request_from_paint(
@@ -500,11 +480,7 @@ fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
         });
         scene.pop_layer();
         // Unchanged translucent foreground still contributes over moved content.
-        fill_rect(
-            &mut scene,
-            PaintColor::from_rgba8(30, 200, 100, 80),
-            [20., 20., 180., 90.],
-        );
+        fill_rgba(&mut scene, [30, 200, 100, 80], [20., 20., 180., 90.]);
         let expected = full.render_scene(&scene, size, background, false).unwrap();
         let actual = partial
             .render_scene(&scene, size, background, true)
@@ -601,11 +577,7 @@ fn images_preserve_alpha_channels_painter_order_cache_and_damage() {
                 (&blue).into(),
                 Affine::translate((x + 4., 4.)) * Affine::scale(8.),
             );
-            fill_rect(
-                &mut scene,
-                PaintColor::from_rgba8(0, 255, 0, 255),
-                [x + 8., 8., x + 10., 10.],
-            );
+            fill_rgba(&mut scene, [0, 255, 0, 255], [x + 8., 8., x + 10., 10.]);
             let actual = render_incremental(&mut renderer, &scene, [64, 32]);
             let expected = render_full(&mut oracle, &scene, [64, 32]);
             assert_eq!(actual, expected);
@@ -915,11 +887,7 @@ fn clipping_and_painting_share_identical_path_coverage() {
         let scene = |mask_first, fill_rule| {
             let clipped = |scene: &mut Scene| {
                 scene.push_clip_layer(transform, &shape);
-                fill_rect(
-                    scene,
-                    PaintColor::from_rgba8(50, 100, 230, 132),
-                    [0., 0., 224., 224.],
-                );
+                fill_rgba(scene, [50, 100, 230, 132], [0., 0., 224., 224.]);
                 scene.pop_layer();
             };
             let paint = |scene: &mut Scene| {
@@ -1441,29 +1409,13 @@ fn nested_path_clip_masks_match_cpu_intersection_and_damage() {
         let dx = frame as f64 + 4.25;
         let mut scene = Scene::new();
         scene.push_clip_layer(Affine::translate((dx, 0.5)), &outer);
-        fill_rect(
-            &mut scene,
-            PaintColor::from_rgba8(200, 30, 50, 255),
-            [0., 0., 96., 96.],
-        );
+        fill_rgba(&mut scene, [200, 30, 50, 255], [0., 0., 96., 96.]);
         scene.push_clip_layer(Affine::translate((0., frame as f64 * 0.25)), &inner);
-        fill_rect(
-            &mut scene,
-            PaintColor::from_rgba8(20, 80, 220, 255),
-            [0., 0., 96., 96.],
-        );
+        fill_rgba(&mut scene, [20, 80, 220, 255], [0., 0., 96., 96.]);
         scene.pop_layer();
-        fill_rect(
-            &mut scene,
-            PaintColor::from_rgba8(0, 255, 0, 255),
-            [2., 2., 8., 8.],
-        );
+        fill_rgba(&mut scene, [0, 255, 0, 255], [2., 2., 8., 8.]);
         scene.pop_layer();
-        fill_rect(
-            &mut scene,
-            PaintColor::from_rgba8(255, 0, 200, 255),
-            [0., 0., 3., 3.],
-        );
+        fill_rgba(&mut scene, [255, 0, 200, 255], [0., 0., 3., 3.]);
         let actual = render_incremental(&mut partial, &scene, [96, 96]);
         assert_eq!(actual, render_full(&mut full, &scene, [96, 96]));
         let mut mask = sk::Mask::new(96, 96).unwrap();
@@ -1562,11 +1514,7 @@ fn disjoint_clip_masks_are_empty_and_pop_restores_the_parent() {
     scene.push_clip(&Circle::new((70., 16.), 8.));
     fill_rect(&mut scene, PaintColor::WHITE, [0., 0., 96., 32.]);
     scene.pop_layer();
-    fill_rect(
-        &mut scene,
-        PaintColor::from_rgba8(255, 0, 0, 255),
-        [0., 0., 96., 32.],
-    );
+    fill_rgba(&mut scene, [255, 0, 0, 255], [0., 0., 96., 32.]);
     scene.pop_layer();
     let pixels = render_incremental(&mut renderer, &scene, [96, 32]);
     assert_eq!(

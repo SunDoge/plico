@@ -7,7 +7,9 @@ use crate::render_fixture::{
 
 use crate::target_fixture::color_target;
 
-use crate::scene_fixture::{backdrop_copy, clip_rect, fill_rect, fixed_liquid_glass, shader_scene};
+use crate::scene_fixture::{
+    backdrop_copy, clip_rect, fill_rect, fill_rgb, fill_rgba, fixed_liquid_glass, shader_scene,
+};
 use kurbo::{Affine, Rect};
 use plico::{ShaderAsset, VirtualClock};
 use plico_renderer::{FrameSource, Scene, ShaderEffectId, ShaderEffectSource, TextContext};
@@ -274,7 +276,6 @@ fn effects_compose_through_nonrectangular_clip_and_isolated_opacity() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
-    use peniko::Color;
     let source =
         ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,1.,0.,1.);}")
             .unwrap();
@@ -289,11 +290,7 @@ fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
                 Affine::translate((if step == 4 { 4. } else { 0. }, 0.)),
             );
         }
-        fill_rect(
-            &mut scene,
-            Color::from_rgb8(step * 30, 0, 0),
-            [48., 0., 64., 16.],
-        );
+        fill_rgb(&mut scene, [step * 30, 0, 0], [48., 0., 64., 16.]);
         let actual = render_incremental(&mut partial, &scene, [64, 16]);
         let expected = render_full(&mut full, &scene, [64, 16]);
         assert_eq!(actual, expected, "frame {step}");
@@ -501,7 +498,7 @@ fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
         Affine::IDENTITY,
     );
     for scene in [&mut actual, &mut expected] {
-        fill_rect(scene, Color::from_rgba8(0, 255, 0, 255), [0., 0., 4., 4.]);
+        fill_rgba(scene, [0, 255, 0, 255], [0., 0., 4., 4.]);
     }
     let actual = render_full(&mut renderer, &actual, [16, 16]);
     let expected = render_full(&mut renderer, &expected, [16, 16]);
@@ -533,15 +530,10 @@ fn backdrop_subregion_uses_local_coordinates() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn builtin_liquid_glass_renders_a_local_pane() {
-    use peniko::Color;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    fill_rect(
-        &mut scene,
-        Color::from_rgba8(30, 90, 140, 255),
-        [0., 0., 64., 48.],
-    );
+    fill_rgba(&mut scene, [30, 90, 140, 255], [0., 0., 64., 48.]);
     let source =
         ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true).unwrap();
     scene.append_scene(
@@ -776,11 +768,7 @@ fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
     assert!(reused.backdrop_reuses > first.backdrop_reuses);
 
     let mut plain = Scene::new();
-    fill_rect(
-        &mut plain,
-        Color::from_rgb8(12, 18, 24),
-        [0., 0., 320., 220.],
-    );
+    fill_rgb(&mut plain, [12, 18, 24], [0., 0., 320., 220.]);
     render_full(&mut fast, &plain, [320, 220]);
     render_full(&mut fast, &scene, [320, 220]);
     let after_gap = fast.layer_pool_stats();
@@ -829,11 +817,7 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
         scene.append_scene(paint.finish(), Affine::translate((x, 20.)));
         if frame >= 6 {
             let y = 32. + (frame - 6) as f64 * 2.;
-            fill_rect(
-                &mut scene,
-                Color::from_rgba8(255, 80, 20, 112),
-                [44., y, 52., y + 8.],
-            );
+            fill_rgba(&mut scene, [255, 80, 20, 112], [44., y, 52., y + 8.]);
         }
         if frame == 8 {
             incremental.trim_layer_pool();
@@ -1035,7 +1019,6 @@ fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_markers_survive_recursive_opacity_layers() {
-    use peniko::Color;
     let copy = backdrop_copy();
     let blue = ShaderEffectSource::with_backdrop(
         "fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,0.,1.,1.);}",
@@ -1045,11 +1028,7 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
     let mut text = TextContext::new();
     let mut make = |effects: bool| {
         let mut scene = Scene::new();
-        fill_rect(
-            &mut scene,
-            Color::from_rgba8(255, 0, 0, 255),
-            [0., 0., 16., 16.],
-        );
+        fill_rgba(&mut scene, [255, 0, 0, 255], [0., 0., 16., 16.]);
         if effects {
             scene.append_scene(
                 effect_scene(&mut text, copy.clone(), ShaderEffectId::new(), &[]),
@@ -1063,11 +1042,7 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
                 Affine::IDENTITY,
             );
         } else {
-            fill_rect(
-                &mut scene,
-                Color::from_rgba8(0, 0, 255, 255),
-                [0., 0., 16., 16.],
-            );
+            fill_rgba(&mut scene, [0, 0, 255, 255], [0., 0., 16., 16.]);
         }
         scene.pop_layer();
         if effects {
@@ -1091,24 +1066,15 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
-    use peniko::Color;
     let copy = backdrop_copy();
     let mut text = TextContext::new();
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for frame in 0..96 {
         let mut scene = Scene::new();
-        fill_rect(
-            &mut scene,
-            Color::from_rgb8(frame, 0, 0),
-            [0., 0., 16., 16.],
-        );
+        fill_rgb(&mut scene, [frame, 0, 0], [0., 0., 16., 16.]);
         scene.append_scene(effect.clone(), Affine::IDENTITY);
-        fill_rect(
-            &mut scene,
-            Color::from_rgb8(0, 0, frame),
-            [16., 0., 32., 16.],
-        );
+        fill_rgb(&mut scene, [0, 0, frame], [16., 0., 32., 16.]);
         scene.append_scene(effect.clone(), Affine::translate((16., 0.)));
         let pixels = render_full(&mut renderer, &scene, [32, 16]);
         assert_eq!(
@@ -1147,17 +1113,12 @@ fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
-    use peniko::Color;
     let copy = backdrop_copy();
     let mut text = TextContext::new();
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
     let mut scene = Scene::new();
     scene.push_clipped_layer(0.5, &Rect::new(0., 0., 512., 256.));
-    fill_rect(
-        &mut scene,
-        Color::from_rgb8(255, 0, 0),
-        [320., 128., 336., 144.],
-    );
+    fill_rgb(&mut scene, [255, 0, 0], [320., 128., 336., 144.]);
     scene.append_scene(effect, Affine::translate((320., 128.)));
     scene.pop_layer();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -1215,7 +1176,7 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
             for shift in [-40., -7., 0., 7., 40.] {
                 let make = |shader: bool| {
                     let mut scene = Scene::new();
-                    fill_rect(&mut scene, Color::from_rgb8(255, 0, 0), [0., 0., 48., 48.]);
+                    fill_rgb(&mut scene, [255, 0, 0], [0., 0., 48., 48.]);
                     if isolated {
                         scene.push_clipped_layer(0.75, &Rect::new(0., 0., 48., 48.));
                     }
@@ -1278,7 +1239,7 @@ fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
     let make = |with_effect: bool| {
         let mut scene = Scene::new();
-        fill_rect(&mut scene, Color::from_rgb8(255, 0, 0), [0., 0., 48., 48.]);
+        fill_rgb(&mut scene, [255, 0, 0], [0., 0., 48., 48.]);
         scene.push_clipped_layer(0.75, &Rect::new(0., 0., 48., 48.));
         clip_rect(&mut scene, [12., 12., 28., 28.]);
         for x in 8..24 {

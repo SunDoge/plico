@@ -2,9 +2,8 @@
 
 use crate::key_events;
 use crate::render_fixture::{render_full, render_incremental, render_on_white, renderer_pair};
-use crate::scene_fixture::{clip_rect, fill_rect};
+use crate::scene_fixture::{clip_rect, fill_rgba};
 use kurbo::{Affine, Circle};
-use peniko::Color as PaintColor;
 use plico_renderer::{
     FrameSource, PaintCommand, Scene, TextContext, paragraph::request_from_paint, style::Paint,
 };
@@ -628,11 +627,7 @@ fn fractional_text_damage_matches_full_replay_at_phase_and_clip_boundaries() {
             }
             scene.pop_layer();
             // Replay must preserve painter order where translucent content overlaps text.
-            fill_rect(
-                &mut scene,
-                PaintColor::from_rgba8(30, 90, 180, 90),
-                [64., 15., 98., 110.],
-            );
+            fill_rgba(&mut scene, [30, 90, 180, 90], [64., 15., 98., 110.]);
             let expected = render_on_white(&mut full, &scene, size, false);
             let actual = render_on_white(&mut partial, &scene, size, true);
             assert_eq!(

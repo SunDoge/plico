@@ -1,5 +1,5 @@
 use crate::render_fixture::{render_full, render_incremental, renderer_pair};
-use crate::scene_fixture::{BACKDROP_BLUR as BLUR, fill_rect, shader_scene};
+use crate::scene_fixture::{BACKDROP_BLUR as BLUR, fill_rect, fill_rgb, shader_scene};
 use kurbo::{Affine, Rect};
 use peniko::Color;
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
@@ -192,11 +192,7 @@ fn prefiltered_blur_keeps_crop_mapping_parent_mask_and_moving_partial_damage() {
     let mut text = TextContext::new();
     for n in 0..12 {
         let mut scene = Scene::new();
-        fill_rect(
-            &mut scene,
-            Color::from_rgb8(40, 80, 160),
-            [0., 0., 96., 80.],
-        );
+        fill_rgb(&mut scene, [40, 80, 160], [0., 0., 96., 80.]);
         fill_rect(&mut scene, Color::WHITE, [42., 0., 43., 80.]);
         if n < 11 {
             scene.push_clipped_layer(0.8, &Rect::new(12., 10., 84., 72.));

@@ -1,14 +1,11 @@
 use crate::render_fixture::{render_full, render_incremental, renderer_pair};
-use crate::scene_fixture::{backdrop_copy, shader_scene};
+use crate::scene_fixture::{backdrop_copy, fill_rect, fill_rgb, fill_rgba, shader_scene};
 use kurbo::{Affine, Rect};
 use peniko::Color;
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
 fn effect(text: &mut TextContext, id: ShaderEffectId) -> Scene {
     shader_scene(text, id, backdrop_copy(), [40., 40.], 1., 0., &[])
-}
-fn fill(scene: &mut Scene, rect: Rect, color: Color) {
-    scene.fill_shape(color, &rect);
 }
 #[test]
 #[ignore = "requires a working wgpu adapter"]
@@ -23,7 +20,7 @@ fn opacity_groups_sample_prior_context_and_mix_premultiplied_alpha_once() {
         for alpha in [0.01, 0.25, 0.5, 0.9, 1.] {
             for nested in [false, true] {
                 let mut scene = Scene::new();
-                fill(&mut scene, Rect::new(0., 0., 80., 80.), base);
+                fill_rect(&mut scene, base, [0., 0., 80., 80.]);
                 scene.push_clipped_layer(alpha, &Rect::new(10., 10., 70., 70.));
                 if nested {
                     scene.push_clipped_layer(0.5, &Rect::new(20., 20., 60., 60.));
@@ -61,16 +58,12 @@ fn grouped_effect_and_foreground_crossfade_together_and_release_contexts() {
     let effect = shader_scene(&mut text, id, source, [40., 40.], 1., 0., &[]);
     let base = || {
         let mut s = Scene::new();
-        fill(
-            &mut s,
-            Rect::new(0., 0., 80., 80.),
-            Color::from_rgba8(40, 80, 120, 128),
-        );
+        fill_rgba(&mut s, [40, 80, 120, 128], [0., 0., 80., 80.]);
         s
     };
     let append = |s: &mut Scene| {
         s.append_scene(effect.clone(), Affine::translate((20., 20.)));
-        fill(s, Rect::new(30., 30., 40., 40.), Color::WHITE);
+        fill_rect(s, Color::WHITE, [30., 30., 40., 40.]);
     };
     let before = render_full(&mut full, &base(), [80, 80]);
     let mut reference = base();
@@ -105,31 +98,23 @@ fn changing_prior_and_later_ink_matches_full_replay_for_nested_groups() {
     let id = ShaderEffectId::new();
     for i in 0..12 {
         let mut s = Scene::new();
-        fill(
-            &mut s,
-            Rect::new(0., 0., 100., 80.),
-            Color::from_rgb8(20 + i * 10, 80, 120),
-        );
+        fill_rgb(&mut s, [20 + i * 10, 80, 120], [0., 0., 100., 80.]);
         s.push_clip(&Rect::new(10., 10., 90., 70.).to_rounded_rect(8.));
         s.push_clipped_layer(0.5, &Rect::new(0., 0., 100., 80.));
-        fill(
-            &mut s,
-            Rect::new(18., 18., 45., 45.),
-            Color::from_rgba8(200, 20, 50, 128),
-        );
+        fill_rgba(&mut s, [200, 20, 50, 128], [18., 18., 45., 45.]);
         s.push_clipped_layer(0.4, &Rect::new(20., 20., 60., 60.));
         s.append_scene(effect(&mut text, id), Affine::translate((20., 20.)));
         s.pop_layer();
         s.pop_layer();
         s.pop_layer();
-        fill(
+        fill_rect(
             &mut s,
-            Rect::new(40., 0., 48., 80.),
             if i % 2 == 0 {
                 Color::WHITE
             } else {
                 Color::BLACK
             },
+            [40., 0., 48., 80.],
         );
         let actual = render_incremental(&mut renderer, &s, [100, 80]);
         let expected = render_full(&mut full, &s, [100, 80]);
@@ -150,21 +135,17 @@ fn small_backdrop_group_replays_its_input_alongside_unrelated_damage() {
     let effect = shader_scene(&mut text, id, source, [40., 40.], 1., 0., &[]);
     for i in 0..6 {
         let mut scene = Scene::new();
-        fill(
+        fill_rgb(&mut scene, [72, 80, 100], [0., 0., 256., 192.]);
+        fill_rect(
             &mut scene,
-            Rect::new(0., 0., 256., 192.),
-            Color::from_rgb8(72, 80, 100),
-        );
-        fill(
-            &mut scene,
-            Rect::new(30., 40., 48., 54.),
             if i == 0 { Color::WHITE } else { Color::BLACK },
+            [30., 40., 48., 54.],
         );
         scene.push_clipped_layer(0.5, &Rect::new(0., 0., 256., 192.));
         scene.append_scene(effect.clone(), Affine::translate((24., 32.)));
         scene.pop_layer();
         let x = f64::from(200 + i);
-        fill(&mut scene, Rect::new(x, 135., x + 9., 142.), Color::WHITE);
+        fill_rect(&mut scene, Color::WHITE, [x, 135., x + 9., 142.]);
         let pixels = render_incremental(&mut partial, &scene, [256, 192]);
         assert_eq!(pixels, render_full(&mut full, &scene, [256, 192]));
         if i > 0 {

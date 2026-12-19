@@ -1,7 +1,7 @@
 use crate::image_fixture::rgba8_image;
 use crate::render_fixture::{render_on_white, renderer_pair};
 
-use crate::scene_fixture::{clip_rect, fill_rect};
+use crate::scene_fixture::{clip_rect, fill_rect, fill_rgb, fill_rgba};
 use kurbo::{Affine, Circle, Rect};
 use peniko::Color;
 use plico_renderer::{Scene, svg::SvgImage};
@@ -77,17 +77,9 @@ fn disjoint_clip_moves_repaint_both_footprints_and_keep_the_gap() {
     .enumerate()
     {
         let mut scene = Scene::new();
-        fill_rect(
-            &mut scene,
-            Color::from_rgb8(80, 135, 210),
-            [92., 56., 150., 102.],
-        );
+        fill_rgb(&mut scene, [80, 135, 210], [92., 56., 150., 102.]);
         scene.push_clip(&clip);
-        fill_rect(
-            &mut scene,
-            Color::from_rgba8(220, 125, 30, 160),
-            [0., 0., 280., 160.],
-        );
+        fill_rgba(&mut scene, [220, 125, 30, 160], [0., 0., 280., 160.]);
         scene.pop_layer();
         let actual = render_on_white(&mut partial, &scene, size, true);
         let expected = render_on_white(&mut full, &scene, size, false);

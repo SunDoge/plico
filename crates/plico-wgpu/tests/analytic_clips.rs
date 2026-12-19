@@ -1,5 +1,5 @@
 use crate::render_fixture::{render_full, render_on_white};
-use crate::scene_fixture::{clip_rect, fill_rect};
+use crate::scene_fixture::{clip_rect, fill_rect, fill_rgb, fill_rgba};
 use kurbo::{Affine, Rect, RoundedRect};
 use peniko::{Color, Fill};
 use plico_renderer::{FrameSource, Scene};
@@ -25,11 +25,7 @@ fn clipped_scene_at(offset: f64) -> Scene {
         CLIP_RADIUS as f64,
     );
     scene.push_clip(&clip);
-    fill_rect(
-        &mut scene,
-        Color::from_rgba8(35, 110, 225, 220),
-        [0., 0., 1024., 720.],
-    );
+    fill_rgba(&mut scene, [35, 110, 225, 220], [0., 0., 1024., 720.]);
     scene.pop_layer();
     scene
 }
@@ -249,17 +245,9 @@ fn translating_a_continuous_border_reuses_its_raster() {
 #[ignore = "requires a working wgpu adapter"]
 fn rounded_clip_never_becomes_a_rectangular_occluder() {
     let mut scene = Scene::new();
-    fill_rect(
-        &mut scene,
-        Color::from_rgb8(220, 30, 40),
-        [0., 0., 96., 72.],
-    );
+    fill_rgb(&mut scene, [220, 30, 40], [0., 0., 96., 72.]);
     scene.push_clip(&RoundedRect::from_rect(Rect::new(8., 8., 88., 64.), 24.));
-    fill_rect(
-        &mut scene,
-        Color::from_rgb8(20, 80, 230),
-        [0., 0., 96., 72.],
-    );
+    fill_rgb(&mut scene, [20, 80, 230], [0., 0., 96., 72.]);
     scene.pop_layer();
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -288,11 +276,7 @@ fn incremental_repaint_preserves_a_fractionally_cropped_continuous_clip() {
             1.,
         );
         clip_rect(&mut scene, [19.25, 0., 200., 180.]);
-        fill_rect(
-            &mut scene,
-            Color::from_rgba8(230, 130, 15, 195),
-            [x, 8., x + 34., 39.],
-        );
+        fill_rgba(&mut scene, [230, 130, 15, 195], [x, 8., x + 34., 39.]);
         scene.pop_layer();
         scene.pop_layer();
 

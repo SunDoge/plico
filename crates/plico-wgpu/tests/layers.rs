@@ -4,7 +4,7 @@ use crate::render_fixture::{render_full, render_incremental, render_on_white, re
 
 use crate::image_fixture::rgba8_image;
 
-use crate::scene_fixture::fill_rect;
+use crate::scene_fixture::{fill_rect, fill_rgb, fill_rgba};
 use kurbo::{Affine, Circle, Rect};
 use peniko::Color as PaintColor;
 use plico_renderer::{
@@ -28,11 +28,7 @@ fn subpixel_gaussian_keeps_rgba8_coverage_and_skips_filter_dispatches() {
             &Rect::new(2., 2., 43., 37.),
             blur,
         );
-        fill_rect(
-            &mut scene,
-            PaintColor::from_rgb8(255, 255, 255),
-            [1., 2., 15.25, 20.5],
-        );
+        fill_rgb(&mut scene, [255, 255, 255], [1., 2., 15.25, 20.5]);
         // Both neighboring taps differ from the center at this isolated pixel.
         fill_rect(&mut scene, PaintColor::WHITE, [27., 27., 28., 28.]);
         scene.pop_layer();
@@ -107,11 +103,7 @@ fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
             &viewport,
             blur,
         );
-        fill_rect(
-            &mut scene,
-            PaintColor::from_rgb8(240, 210, 70),
-            [x, 48.75, x + 24., 69.25],
-        );
+        fill_rgb(&mut scene, [240, 210, 70], [x, 48.75, x + 24., 69.25]);
         scene.pop_layer();
         let actual = render_incremental(&mut partial, &scene, size);
         let expected = render_full(&mut full, &scene, size);
@@ -132,22 +124,10 @@ fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
     scene.push_clipped_layer(0.5, &Rect::new(0., 0., 64., 32.));
-    fill_rect(
-        &mut scene,
-        PaintColor::from_rgba8(255, 0, 0, 255),
-        [0., 0., 24., 32.],
-    );
-    fill_rect(
-        &mut scene,
-        PaintColor::from_rgba8(0, 0, 255, 255),
-        [16., 0., 40., 32.],
-    );
+    fill_rgba(&mut scene, [255, 0, 0, 255], [0., 0., 24., 32.]);
+    fill_rgba(&mut scene, [0, 0, 255, 255], [16., 0., 40., 32.]);
     scene.push_clipped_layer(0.5, &Rect::new(40., 0., 64., 32.));
-    fill_rect(
-        &mut scene,
-        PaintColor::from_rgba8(0, 255, 0, 255),
-        [40., 0., 64., 32.],
-    );
+    fill_rgba(&mut scene, [0, 255, 0, 255], [40., 0., 64., 32.]);
     scene.pop_layer();
     scene.pop_layer();
     let pixels = render_incremental(&mut renderer, &scene, [64, 32]);
@@ -187,11 +167,7 @@ fn isolated_groups_preserve_native_text_masks_images_and_damage() {
     for frame in 0..5 {
         let size = if frame < 4 { [128, 96] } else { [144, 104] };
         let mut scene = Scene::new();
-        fill_rect(
-            &mut scene,
-            PaintColor::from_rgba8(220, 230, 240, 255),
-            [0., 0., 144., 104.],
-        );
+        fill_rgba(&mut scene, [220, 230, 240, 255], [0., 0., 144., 104.]);
         scene.push_clip(&Circle::new((60., 48.), 44.));
         scene.push_clipped_layer(
             0.2 + frame as f32 * 0.15,
@@ -220,11 +196,7 @@ fn isolated_groups_preserve_native_text_masks_images_and_damage() {
             Affine::translate((80., 32.)) * Affine::scale(12.),
         );
         scene.pop_layer();
-        fill_rect(
-            &mut scene,
-            PaintColor::from_rgba8(0, 200, 100, 255),
-            [0., 0., 8., 8.],
-        );
+        fill_rgba(&mut scene, [0, 200, 100, 255], [0., 0., 8., 8.]);
         let actual = render_incremental(&mut renderer, &scene, size);
         assert_eq!(
             actual,
@@ -247,11 +219,7 @@ fn layer_depth_limit_rejects_unbounded_recursion_and_recovers() {
         for _ in 0..depth {
             scene.push_clipped_layer(1., &Rect::new(0., 0., 1., 1.));
         }
-        fill_rect(
-            &mut scene,
-            PaintColor::from_rgba8(20, 40, 60, 255),
-            [0., 0., 1., 1.],
-        );
+        fill_rgba(&mut scene, [20, 40, 60, 255], [0., 0., 1., 1.]);
         for _ in 0..depth {
             scene.pop_layer();
         }
@@ -324,11 +292,7 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
             &Rect::new(8., 8., 16. + (frame % 8) as f64, 40.),
         );
         scene.push_clipped_layer(0.6, &Rect::new(12., 12., 24., 24.));
-        fill_rect(
-            &mut scene,
-            PaintColor::from_rgba8(0, 100, 240, 255),
-            [12., 12., 24., 24.],
-        );
+        fill_rgba(&mut scene, [0, 100, 240, 255], [12., 12., 24., 24.]);
         scene.pop_layer();
         scene.pop_layer();
         let right = if frame < 12 { 80. } else { 88. };
@@ -468,11 +432,7 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
     ] {
         for frame in 0..4 {
             let mut scene = Scene::new();
-            fill_rect(
-                &mut scene,
-                PaintColor::from_rgba8(255, 0, 0, 128),
-                [0., 0., 64., 32.],
-            );
+            fill_rgba(&mut scene, [255, 0, 0, 128], [0., 0., 64., 32.]);
             if frame < 3 {
                 scene.push_layer(
                     compose,
@@ -481,25 +441,13 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
                     &Rect::new(0., 0., 48., 32.),
                     None,
                 );
-                fill_rect(
-                    &mut scene,
-                    PaintColor::from_rgb8(0, 0, 255),
-                    [0., 0., 20., 32.],
-                );
+                fill_rgb(&mut scene, [0, 0, 255], [0., 0., 20., 32.]);
                 scene.push_clipped_layer(1., &Rect::new(12., 0., 32., 32.));
-                fill_rect(
-                    &mut scene,
-                    PaintColor::from_rgb8(0, 0, 255),
-                    [12., 0., 32., 32.],
-                );
+                fill_rgb(&mut scene, [0, 0, 255], [12., 0., 32., 32.]);
                 scene.pop_layer();
                 scene.pop_layer();
             }
-            fill_rect(
-                &mut scene,
-                PaintColor::from_rgba8(0, 255, 0, 128),
-                [24., 0., 40., 32.],
-            );
+            fill_rgba(&mut scene, [0, 255, 0, 128], [24., 0., 40., 32.]);
             if frame == 1 {
                 // Replacing material must also invalidate the lazy blend variant.
                 pollster::block_on(partial.set_material(&format!(

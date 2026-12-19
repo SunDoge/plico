@@ -1,7 +1,7 @@
 use crate::render_fixture::{
     assert_pixels_within, backdrop_comparison, render_on_white, renderer_pair,
 };
-use crate::scene_fixture::{BACKDROP_BLUR, fixed_liquid_glass, shader_scene};
+use crate::scene_fixture::{BACKDROP_BLUR, fill_rect, fill_rgb, fixed_liquid_glass, shader_scene};
 use crate::target_fixture::color_target;
 
 use kurbo::{Affine, Rect};
@@ -67,29 +67,14 @@ fn removed_ink_reaches_a_shifted_backdrop_without_repainting_the_suffix() {
     let (mut partial, mut full) = renderer_pair();
     for (frame, show_ink) in [false, true, false, true].into_iter().enumerate() {
         let mut scene = Scene::new();
-        fill(
-            &mut scene,
-            Rect::new(0., 0., 256., 160.),
-            Color::from_rgb8(20, 60, 100),
-            1.,
-        );
+        fill_rgb(&mut scene, [20, 60, 100], [0., 0., 256., 160.]);
         scene.push_clip(&Rect::new(6., 8., 90., 80.));
         if show_ink {
-            fill(
-                &mut scene,
-                Rect::new(33., 34., 53., 52.),
-                Color::from_rgb8(255, 200, 0),
-                1.,
-            );
+            fill_rgb(&mut scene, [255, 200, 0], [33., 34., 53., 52.]);
         }
         scene.append_scene(pane.clone(), Affine::IDENTITY);
         scene.pop_layer();
-        fill(
-            &mut scene,
-            Rect::new(104., 0., 256., 160.),
-            Color::from_rgb8(130, 20, 44),
-            1.,
-        );
+        fill_rgb(&mut scene, [130, 20, 44], [104., 0., 256., 160.]);
         compare(&mut partial, &mut full, &scene, size, frame);
         if frame > 0 {
             assert!(partial.scene_damage_coverage(size) < 0.25);
@@ -107,12 +92,7 @@ fn stable_backdrop_snapshots_reuse_textures_until_the_pool_is_trimmed() {
         let mut text = TextContext::new();
         let ids = [ShaderEffectId::new(), ShaderEffectId::new()];
         let mut scene = Scene::new();
-        fill(
-            &mut scene,
-            Rect::new(0., 0., 180., 100.),
-            Color::from_rgb8(70, 110, 160),
-            1.,
-        );
+        fill_rgb(&mut scene, [70, 110, 160], [0., 0., 180., 100.]);
         for (id, x) in ids.into_iter().zip([12., 100.]) {
             scene.append_scene(
                 pane(&mut text, id, Rect::new(x, 18., x + 64., 82.), 1., 0.),
@@ -168,15 +148,9 @@ fn unchanged_backdrops_idle_and_unrelated_changes_do_not_resample_them() {
     let id = ShaderEffectId::new();
     for frame in 0..8 {
         let mut scene = Scene::new();
-        fill(
+        fill_rgb(&mut scene, [90, 120, 150], [0., 0., 320., 200.]);
+        fill_rect(
             &mut scene,
-            Rect::new(0., 0., 320., 200.),
-            Color::from_rgb8(90, 120, 150),
-            1.,
-        );
-        fill(
-            &mut scene,
-            Rect::new(200., 50., 204., 68.),
             if frame < 2 {
                 Color::BLACK
             } else if frame % 2 == 0 {
@@ -184,7 +158,7 @@ fn unchanged_backdrops_idle_and_unrelated_changes_do_not_resample_them() {
             } else {
                 Color::BLACK
             },
-            1.,
+            [200., 50., 204., 68.],
         );
         scene.append_scene(
             pane(&mut text, id, Rect::new(20., 20., 84., 84.), 1., 0.),
@@ -231,27 +205,16 @@ fn animated_backdrops_reuse_only_clean_submitted_snapshots() {
         renderer.force_separate_backdrops(separate);
         for frame in 0..5 {
             let mut scene = Scene::new();
-            fill(
+            fill_rgb(&mut scene, [128, 0, 25], [0., 0., 128., 144.]);
+            fill_rgb(&mut scene, [25, 0, 194], [128., 0., 256., 144.]);
+            fill_rect(
                 &mut scene,
-                Rect::new(0., 0., 128., 144.),
-                Color::from_rgb8(128, 0, 25),
-                1.,
-            );
-            fill(
-                &mut scene,
-                Rect::new(128., 0., 256., 144.),
-                Color::from_rgb8(25, 0, 194),
-                1.,
-            );
-            fill(
-                &mut scene,
-                Rect::new(44., 48., 56., 74.),
                 if frame < 2 {
                     Color::BLACK
                 } else {
                     Color::WHITE
                 },
-                1.,
+                [44., 48., 56., 74.],
             );
             for (id, x) in ids.into_iter().zip([48., 176.]) {
                 let mut paint = plico_renderer::widget::PaintContext::new(24., 24., 1., &mut text);
@@ -334,33 +297,22 @@ fn retained_backdrop_replays_only_dirty_foreground_rectangles() {
     let id = ShaderEffectId::new();
     for frame in 0..5 {
         let mut scene = Scene::new();
-        fill(
+        fill_rgb(&mut scene, [96, 120, 144], [0., 0., 256., 144.]);
+        fill_rect(
             &mut scene,
-            Rect::new(0., 0., 256., 144.),
-            Color::from_rgb8(96, 120, 144),
-            1.,
-        );
-        fill(
-            &mut scene,
-            Rect::new(12., 20., 80., 112.),
             if frame < 3 {
                 Color::BLACK
             } else {
                 Color::WHITE
             },
-            1.,
+            [12., 20., 80., 112.],
         );
         scene.append_scene(
             pane(&mut text, id, Rect::new(12., 12., 244., 132.), 1., 0.),
             Affine::IDENTITY,
         );
         // A backdrop draw outside the damage would erase this foreground.
-        fill(
-            &mut scene,
-            Rect::new(52., 24., 206., 36.),
-            Color::from_rgb8(112, 12, 194),
-            1.,
-        );
+        fill_rgb(&mut scene, [112, 12, 194], [52., 24., 206., 36.]);
         for (x, y) in [(36., 48.), (160., 80.)] {
             let x = x + frame as f64 * 2.;
             fill(
@@ -401,21 +353,15 @@ fn overlapping_dependency_chains_and_removed_panes_match_full_replay() {
     ];
     for frame in 0..16 {
         let mut scene = Scene::new();
-        fill(
+        fill_rgb(&mut scene, [50, 100, 180], [0., 0., 400., 240.]);
+        fill_rect(
             &mut scene,
-            Rect::new(0., 0., 400., 240.),
-            Color::from_rgb8(50, 100, 180),
-            1.,
-        );
-        fill(
-            &mut scene,
-            Rect::new(28., 30., 32., 38.),
             if frame % 2 == 0 {
                 Color::BLACK
             } else {
                 Color::WHITE
             },
-            1.,
+            [28., 30., 32., 38.],
         );
         for (i, id) in ids.iter().enumerate() {
             if frame > 10 && i == 1 {
@@ -495,20 +441,10 @@ fn consecutive_groups_composite_before_the_next_backdrop_capture() {
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     let pane_bounds = Rect::new(12., 12., 84., 84.);
-    fill(
-        &mut scene,
-        Rect::new(0., 0., 112., 96.),
-        Color::from_rgb8(100, 100, 100),
-        1.,
-    );
+    fill_rgb(&mut scene, [100, 100, 100], [0., 0., 112., 96.]);
     for index in 0..2 {
         if index == 1 {
-            fill(
-                &mut scene,
-                Rect::new(20., 34., 76., 62.),
-                Color::from_rgb8(200, 100, 60),
-                1.,
-            );
+            fill_rgb(&mut scene, [200, 100, 60], [20., 34., 76., 62.]);
         }
         scene.push_clipped_layer(0.5, &pane_bounds);
         scene.append_scene(
@@ -626,12 +562,7 @@ fn intervening_writes_and_overlaps_split_background_stages_instead_of_reordering
         batched.invalidate_scene_damage();
         for frame in 0..6 {
             let mut scene = Scene::new();
-            fill(
-                &mut scene,
-                Rect::new(0., 0., 240., 160.),
-                Color::from_rgb8(80, 100, 200),
-                1.,
-            );
+            fill_rgb(&mut scene, [80, 100, 200], [0., 0., 240., 160.]);
             scene.append_scene(
                 blur_surface(&mut text, ids[0], Rect::new(10., 10., 74., 74.), 1., 8.),
                 Affine::IDENTITY,
@@ -824,7 +755,7 @@ fn retained_liquid_glass_foreground_reuses_its_snapshot() {
     let mut paint = plico_renderer::widget::PaintContext::new(1180., 640., 1., &mut text);
     paint.draw_shader_effect(ShaderEffectId::new(), source, 0., Vec::new().into());
     let mut base = Scene::new();
-    fill(&mut base, Rect::new(0., 0., 640., 720.), Color::WHITE, 1.);
+    fill_rect(&mut base, Color::WHITE, [0., 0., 640., 720.]);
     base.append_scene(paint.finish(), Affine::translate((50., 40.)));
     let scenes = [0., 4.].map(|offset| {
         let mut scene = base.clone();
@@ -880,12 +811,7 @@ fn batched_capture_never_includes_offscreen_future_members_at_aa_boundaries() {
         (10., 160.),
     ];
     let mut scene = Scene::new();
-    fill(
-        &mut scene,
-        Rect::new(0., 0., 320., 160.),
-        Color::from_rgb8(80, 120, 160),
-        1.,
-    );
+    fill_rgb(&mut scene, [80, 120, 160], [0., 0., 320., 160.]);
     for (i, (x, y)) in positions.into_iter().enumerate() {
         scene.append_scene(
             blur_surface(&mut text, ids[i], Rect::new(x, y, x + 64., y + 64.), 1., 8.),
