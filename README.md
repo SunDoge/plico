@@ -56,6 +56,8 @@ fn counter(ui: &mut Ui<'_>, count: &mut u32) {
 }
 ```
 
+On a fresh checkout, run `anvix repo edit tyle` before invoking Cargo. The workspace resolves the Tyle source even when building other examples. See [checkout instructions and Git fallback](docs/contributing.md) if your Anvix lacks the `repo` command.
+
 Run the complete [counter example](examples/counter.rs) with `cargo run --example counter`.
 
 New desktop applications implement `plico_tree::TreeView` and launch with

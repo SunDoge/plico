@@ -5,7 +5,17 @@
 
 ```sh
 mise install
+anvix repo edit tyle
 mise exec -- hk install --mise
+```
+
+Tyle 源码由 Anvix 管理在 `repos/tyle`，使用支持 `repo` 命令的 Anvix。Cargo 直接读取 checkout，`anvix.lock` 记录 CI 使用的提交。
+
+如果 Anvix 缺少 `repo` 子命令（例如 0.3.1），新检出可以用以下命令获取 CI 锁定的版本。已有本地 Tyle 开发分支时请保留它。
+
+```sh
+git clone --branch feature/plico --single-branch https://github.com/SunDoge/tyle.git repos/tyle
+git -C repos/tyle checkout --detach "$(python3 -c "import json;print(json.load(open('anvix.lock'))['sources']['tyle']['commit'])")"
 ```
 
 Git hook 本身不会随 clone 自动安装，`hk.pkl` 中的共享配置会提交到仓库。pre-commit

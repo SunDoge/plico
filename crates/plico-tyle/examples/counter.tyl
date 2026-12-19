@@ -1,0 +1,15 @@
+pub fn view(state: Counter) -> void {
+    column().padding(16.0).gap(12.0).show() {
+        text("Count: ${state.count}").font_size(28.0).show();
+        row().gap(8.0).show() {
+            button("Subtract", "subtract").ghost().show();
+            button("Add", "add").primary().show();
+        };
+    };
+}
+
+pub fn update(state: Counter, action: str) -> Counter {
+    if action == "add" { return Counter { count: state.count + 1 }; }
+    if action == "subtract" { return Counter { count: state.count - 1 }; }
+    return state;
+}

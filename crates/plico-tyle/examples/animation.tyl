@@ -1,0 +1,12 @@
+pub fn animate() -> void {
+    let mut frame = 0;
+    loop {
+        column().padding(24.0).gap(8.0).show() {
+            text("Tyle requestAnimationFrame").font_size(20.0).weight(600).show();
+            text("Frame ${frame}").font_size(36.0).show();
+            text("Time ${frame_time():.3}s").color(UiColor::Muted).show();
+        };
+        frame = frame + 1;
+        raf();
+    }
+}

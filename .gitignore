@@ -21,3 +21,4 @@ crates/plico/assets/lucide/icons/
 
 # Anvix local build state
 /.anvix/
+/repos/tyle/

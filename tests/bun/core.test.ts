@@ -47,4 +47,5 @@ cargoTest(
   "--all-features",
 );
 cargoTest("host-decoded video frames", "-p", "plico-video", "--features", "ui", "--lib", "--tests");
+cargoTest("Tyle UI declarations and identity", "-p", "plico-tyle", "--features", "watch");
 cargoTest("core API documentation", "-p", "plico", "--doc");

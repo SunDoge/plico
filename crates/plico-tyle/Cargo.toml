@@ -1,0 +1,33 @@
+[package]
+name = "plico-tyle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+plico-tree.workspace = true
+snafu.workspace = true
+notify = { workspace = true, optional = true }
+tyle = { path = "../../repos/tyle/crates/tyle" }
+
+plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"], optional = true }
+
+[features]
+desktop = ["dep:plico-desktop"]
+watch = ["dep:notify"]
+
+[[example]]
+name = "counter"
+required-features = ["desktop"]
+
+[[example]]
+name = "animation"
+required-features = ["desktop"]
+
+[[example]]
+name = "hybrid"
+required-features = ["desktop", "watch"]
+
+[dev-dependencies]
+tempfile.workspace = true
