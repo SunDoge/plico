@@ -3,7 +3,7 @@ use plico_markdown::{LinkHandlers, Stream, ViewOptions};
 use plico_renderer::{
     FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerPhase, SemanticRole,
     UiEvent,
-    platform::{EffectCompletion, EffectPayload, EffectRequest, EffectResult},
+    platform::{EffectPayload, EffectRequest, EffectResult},
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 use std::sync::Arc;
@@ -142,11 +142,9 @@ fn items(request: &EffectRequest) -> &[ContextMenuItem] {
 }
 
 fn complete(source: &mut TreeSource<Preview>, request: EffectRequest, command: Option<&str>) {
-    source.complete_effect(EffectCompletion {
-        id: request.id,
-        op: request.payload.op(),
-        result: EffectResult::ContextMenuSelection(command.map(str::to_owned)),
-    });
+    source.complete_effect(request.reply(EffectResult::ContextMenuSelection(
+        command.map(str::to_owned),
+    )));
 }
 
 #[test]

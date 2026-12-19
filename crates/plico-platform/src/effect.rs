@@ -698,6 +698,17 @@ pub struct EffectRequest {
     pub payload: EffectPayload,
 }
 
+impl EffectRequest {
+    /// Pair a result with this request's original routing and replay keys.
+    pub fn reply(&self, result: EffectResult) -> EffectCompletion {
+        EffectCompletion {
+            id: self.id,
+            op: self.payload.op(),
+            result,
+        }
+    }
+}
+
 /// Allocate local request IDs and stage effects until the host drains them.
 #[derive(Debug, Default)]
 pub struct EffectQueue {
@@ -868,14 +879,10 @@ impl ReplayEffectExecutor {
     }
 
     fn divergence(request: &EffectRequest, message: impl Into<String>) -> EffectDispatch {
-        EffectDispatch::Complete(EffectCompletion {
-            id: request.id,
-            op: request.payload.op(),
-            result: EffectResult::Error {
-                code: EffectErrorCode::ReplayDiverged,
-                message: message.into(),
-            },
-        })
+        EffectDispatch::Complete(request.reply(EffectResult::Error {
+            code: EffectErrorCode::ReplayDiverged,
+            message: message.into(),
+        }))
     }
 }
 

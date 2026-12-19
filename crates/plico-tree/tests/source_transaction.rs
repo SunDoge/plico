@@ -85,18 +85,8 @@ fn duplicate_keys_preserve_the_published_frame_and_retry_until_repaired() {
 
 mod dialogs {
     use super::*;
-    use plico_renderer::platform::{
-        EffectCompletion, EffectPayload, EffectRequest, EffectResult, EffectScope,
-    };
+    use plico_renderer::platform::{EffectPayload, EffectResult, EffectScope};
     use plico_tree::{TreeTester, dialogs::*};
-
-    fn answer(request: &EffectRequest, result: EffectResult) -> EffectCompletion {
-        EffectCompletion {
-            id: request.id,
-            op: request.payload.op(),
-            result,
-        }
-    }
 
     #[derive(Default)]
     struct Confirm {
@@ -138,9 +128,9 @@ mod dialogs {
             app.frame();
             assert!(app.view().pending.is_pending());
             assert!(app.source.take_effect().is_none());
-            app.source.complete_effect(answer(&request, result));
+            app.source.complete_effect(request.reply(result));
             app.source
-                .complete_effect(answer(&request, EffectResult::DialogMessage("ok".into())));
+                .complete_effect(request.reply(EffectResult::DialogMessage("ok".into())));
             app.frame();
             assert!(!app.view().pending.is_pending());
         }
@@ -201,7 +191,7 @@ mod dialogs {
             (files, EffectResult::DialogPaths(Some(selected.clone()))),
             (notice, EffectResult::DialogMessage("ok".into())),
         ] {
-            app.source.complete_effect(answer(&request, result));
+            app.source.complete_effect(request.reply(result));
         }
         let view = app.view_mut();
         assert_eq!(view.files.take(), Some(Ok(Some(selected))));

@@ -569,11 +569,7 @@ fn osc_clipboard_read_requires_opt_in_and_formats_the_reply() {
     assert!(allowed.poll_async());
     let request = allowed.take_effect().expect("clipboard read request");
     assert_eq!(request.payload, EffectPayload::ClipboardRead);
-    allowed.complete_effect(EffectCompletion {
-        id: request.id,
-        op: request.payload.op(),
-        result: EffectResult::ClipboardText(Some("hello".into())),
-    });
+    allowed.complete_effect(request.reply(EffectResult::ClipboardText(Some("hello".into()))));
     assert_eq!(allowed.take_input(), b"\x1b]52;c;aGVsbG8=\x07");
 
     allowed.set_allow_clipboard_read(false);

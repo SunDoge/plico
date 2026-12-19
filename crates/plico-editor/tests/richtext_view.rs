@@ -111,7 +111,7 @@ fn read_only_editor_preserves_selection_clipboard_and_links_without_editing() {
 
 #[test]
 fn switching_to_read_only_discards_pending_paste_and_preedit() {
-    use plico_renderer::platform::{ClipboardContent, EffectCompletion, EffectResult};
+    use plico_renderer::platform::{ClipboardContent, EffectResult};
 
     let document = Document::new(Text::new("Original"));
     let mut view = harness(document.clone(), [320., 120.]);
@@ -145,14 +145,13 @@ fn switching_to_read_only_discards_pending_paste_and_preedit() {
             .marked_range_utf16
             .is_none()
     );
-    view.widget_mut().complete_effect(EffectCompletion {
-        id: paste.id,
-        op: paste.payload.op(),
-        result: EffectResult::ClipboardContent(ClipboardContent {
-            text: Some("stale".into()),
-            ..ClipboardContent::default()
-        }),
-    });
+    view.widget_mut()
+        .complete_effect(
+            paste.reply(EffectResult::ClipboardContent(ClipboardContent {
+                text: Some("stale".into()),
+                ..ClipboardContent::default()
+            })),
+        );
     assert_eq!(document.text().to_string(), "Original");
     view.event(&UiEvent::TextInput("!".into()));
     assert_ne!(document.text().to_string(), "Original");
@@ -779,9 +778,7 @@ fn markdown_shortcuts_convert_only_typing_and_restore_markers_on_undo() {
 
 #[test]
 fn hosted_rich_clipboard_dispatch_preserves_html_and_rejects_stale_paste() {
-    use plico_renderer::platform::{
-        ClipboardContent, EffectCompletion, EffectPayload, EffectResult,
-    };
+    use plico_renderer::platform::{ClipboardContent, EffectPayload, EffectResult};
 
     let doc = Document::new(Text::new("alpha").format(0..5, |a| a.weight = 700));
     doc.set_selection(0, 5);
@@ -833,15 +830,13 @@ fn hosted_rich_clipboard_dispatch_preserves_html_and_rejects_stale_paste() {
         if stale {
             doc.set_selection(0, 0);
         }
-        host.complete_effect(EffectCompletion {
-            id: request.id,
-            op: request.payload.op(),
-            result: EffectResult::ClipboardContent(ClipboardContent {
+        host.complete_effect(
+            request.reply(EffectResult::ClipboardContent(ClipboardContent {
                 html: Some("<p><em>乙</em></p>".into()),
                 text: Some("乙".into()),
                 ..ClipboardContent::default()
-            }),
-        });
+            })),
+        );
     };
 
     complete_paste(&mut host, primary, true);
@@ -860,9 +855,7 @@ fn hosted_rich_clipboard_dispatch_preserves_html_and_rejects_stale_paste() {
 
 #[test]
 fn image_only_clipboard_paste_mounts_a_local_attachment() {
-    use plico_renderer::platform::{
-        ClipboardContent, ClipboardImage, EffectCompletion, EffectResult,
-    };
+    use plico_renderer::platform::{ClipboardContent, ClipboardImage, EffectResult};
 
     let doc = Document::default();
     let mut view = harness(doc.clone(), [320., 120.]);
@@ -873,18 +866,17 @@ fn image_only_clipboard_paste_mounts_a_local_attachment() {
     };
     view.event(&key("v", primary));
     let request = view.widget_mut().take_effect().unwrap();
-    view.widget_mut().complete_effect(EffectCompletion {
-        id: request.id,
-        op: request.payload.op(),
-        result: EffectResult::ClipboardContent(ClipboardContent {
-            image: Some(ClipboardImage {
-                width: 4,
-                height: 4,
-                rgba: vec![255; 64],
-            }),
-            ..ClipboardContent::default()
-        }),
-    });
+    view.widget_mut()
+        .complete_effect(
+            request.reply(EffectResult::ClipboardContent(ClipboardContent {
+                image: Some(ClipboardImage {
+                    width: 4,
+                    height: 4,
+                    rgba: vec![255; 64],
+                }),
+                ..ClipboardContent::default()
+            })),
+        );
     assert_eq!(doc.text().len(), 1);
     assert_eq!(doc.text().plain_text(), "Clipboard image");
     let scene = view.paint().flattened();
@@ -899,7 +891,7 @@ fn image_only_clipboard_paste_mounts_a_local_attachment() {
 
 #[test]
 fn native_rtf_and_markdown_clipboard_formats_have_ordered_fallbacks() {
-    use plico_renderer::platform::{ClipboardContent, EffectCompletion, EffectResult};
+    use plico_renderer::platform::{ClipboardContent, EffectResult};
     use std::collections::BTreeMap;
 
     let mut paragraph = Paragraph {
@@ -986,10 +978,8 @@ fn native_rtf_and_markdown_clipboard_formats_have_ordered_fallbacks() {
         doc.set_text(Text::default());
         view.event(&key("v", modifiers));
         let request = view.widget_mut().take_effect().unwrap();
-        view.widget_mut().complete_effect(EffectCompletion {
-            id: request.id,
-            op: request.payload.op(),
-            result: EffectResult::ClipboardContent(ClipboardContent {
+        view.widget_mut().complete_effect(
+            request.reply(EffectResult::ClipboardContent(ClipboardContent {
                 html: html.map(str::to_owned),
                 text: Some(plain.into()),
                 formats: formats
@@ -997,8 +987,8 @@ fn native_rtf_and_markdown_clipboard_formats_have_ordered_fallbacks() {
                     .map(|(mime, data)| (mime.to_owned(), data))
                     .collect(),
                 ..ClipboardContent::default()
-            }),
-        });
+            })),
+        );
         let text = doc.text();
         assert_eq!(text.to_string(), expected);
         assert!(text.paragraph(0).unwrap().style.id.is_empty());
@@ -1032,8 +1022,8 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
     use plico_renderer::{
         Point, PointerButton, PointerPhase, WindowMetrics,
         platform::{
-            ClipboardContent, ContextMenuItem, EffectCompletion, EffectPayload, EffectResult,
-            EffectScope, MenuPosition, effect::MenuKeyboardFocus, initial_window_resource_key,
+            ClipboardContent, ContextMenuItem, EffectPayload, EffectResult, EffectScope,
+            MenuPosition, effect::MenuKeyboardFocus, initial_window_resource_key,
         },
     };
 
@@ -1103,11 +1093,7 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
     assert_eq!(document.selection(), [5, 0]);
     assert_eq!(enabled(&menu.items, "cut"), Some(true));
     host.handle_event(UiEvent::Focus(false));
-    host.complete_effect(EffectCompletion {
-        id: request.id,
-        op: request.payload.op(),
-        result: EffectResult::ContextMenuSelection(Some("cut".into())),
-    });
+    host.complete_effect(request.reply(EffectResult::ContextMenuSelection(Some("cut".into()))));
     assert_eq!(document.text().to_string(), " beta");
     let EffectPayload::ClipboardWriteContent(clipboard) = host.take_effect().unwrap().payload
     else {
@@ -1124,24 +1110,18 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
     };
     assert_eq!(enabled(&menu.items, "copy"), Some(false));
     host.handle_event(UiEvent::Focus(false));
-    host.complete_effect(EffectCompletion {
-        id: request.id,
-        op: request.payload.op(),
-        result: EffectResult::ContextMenuSelection(Some("paste".into())),
-    });
+    host.complete_effect(request.reply(EffectResult::ContextMenuSelection(Some("paste".into()))));
     let request = host.take_effect().unwrap();
     assert!(matches!(
         request.payload,
         EffectPayload::ClipboardReadFormats { .. }
     ));
-    host.complete_effect(EffectCompletion {
-        id: request.id,
-        op: request.payload.op(),
-        result: EffectResult::ClipboardContent(ClipboardContent {
+    host.complete_effect(
+        request.reply(EffectResult::ClipboardContent(ClipboardContent {
             text: Some("!".into()),
             ..Default::default()
-        }),
-    });
+        })),
+    );
     assert_eq!(document.text().to_string(), "alpha be!ta");
 
     host.handle_event(UiEvent::Focus(true));
@@ -1156,20 +1136,16 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
     assert_eq!(enabled(&menu.items, "paste"), None);
     assert_eq!(enabled(&menu.items, "selectAll"), Some(true));
     document.set_selection(1, 1);
-    host.complete_effect(EffectCompletion {
-        id: request.id,
-        op: request.payload.op(),
-        result: EffectResult::ContextMenuSelection(Some("selectAll".into())),
-    });
+    host.complete_effect(
+        request.reply(EffectResult::ContextMenuSelection(Some("selectAll".into()))),
+    );
     assert_eq!(document.selection(), [1, 1]);
 }
 
 #[test]
 fn hosted_edit_menu_follows_the_slot_catalog_when_the_language_changes() {
     use plico::{CalendarDate, Direction, Localizer};
-    use plico_renderer::platform::{
-        ContextMenuItem, EffectCompletion, EffectPayload, EffectResult,
-    };
+    use plico_renderer::platform::{ContextMenuItem, EffectPayload, EffectResult};
     use std::borrow::Cow;
 
     struct Catalog;
@@ -1258,11 +1234,9 @@ fn hosted_edit_menu_follows_the_slot_catalog_when_the_language_changes() {
         assert_eq!(label("copy"), Some(copy));
         assert_eq!(label("selectAll"), Some(select_all));
         assert_eq!(label("paste"), Some("Paste"));
-        host.complete_effect(EffectCompletion {
-            id: request.id,
-            op: request.payload.op(),
-            result: EffectResult::ContextMenuSelection(Some("copy".into())),
-        });
+        host.complete_effect(
+            request.reply(EffectResult::ContextMenuSelection(Some("copy".into()))),
+        );
         let EffectPayload::ClipboardWriteContent(content) = host.take_effect().unwrap().payload
         else {
             panic!("expected the localized Copy item to write to the clipboard");

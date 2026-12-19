@@ -54,11 +54,7 @@ impl TestClipboard {
         request: &mut crate::EffectRequest,
     ) -> Option<EffectCompletion> {
         let result = execute(self, &mut request.payload)?;
-        Some(EffectCompletion {
-            id: request.id,
-            op: request.payload.op(),
-            result,
-        })
+        Some(request.reply(result))
     }
 
     fn write(&mut self, content: ClipboardContent) {

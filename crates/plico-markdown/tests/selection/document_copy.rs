@@ -3,8 +3,7 @@ use plico_editor::richtext::{Document, RichTextEditor};
 use plico_markdown::Stream;
 use plico_renderer::{
     ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
-    PointerPhase, UiEvent, Widget, WidgetGeometry, WidgetHarness,
-    platform::{EffectCompletion, EffectResult},
+    PointerPhase, UiEvent, Widget, WidgetGeometry, WidgetHarness, platform::EffectResult,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -53,11 +52,9 @@ fn markdown_preview_copies_cross_block_selection_into_rich_text_editor() {
     editor.widget_mut().focus_changed(true);
     editor.event(&key("v", false));
     let request = editor.widget_mut().take_effect().unwrap();
-    editor.widget_mut().complete_effect(EffectCompletion {
-        id: request.id,
-        op: request.payload.op(),
-        result: EffectResult::ClipboardContent(*content),
-    });
+    editor
+        .widget_mut()
+        .complete_effect(request.reply(EffectResult::ClipboardContent(*content)));
     let pasted = document.text();
     assert_eq!(pasted.to_string(), "Title\nFirst 中文 guide");
     assert_eq!(pasted.paragraph(0).unwrap().style.heading, 3);
@@ -148,11 +145,9 @@ fn choose(
     request: &plico_renderer::EffectRequest,
     command: Option<&str>,
 ) {
-    source.complete_effect(EffectCompletion {
-        id: request.id,
-        op: request.payload.op(),
-        result: EffectResult::ContextMenuSelection(command.map(str::to_owned)),
-    });
+    source.complete_effect(request.reply(EffectResult::ContextMenuSelection(
+        command.map(str::to_owned),
+    )));
 }
 
 #[test]
@@ -199,11 +194,7 @@ fn markdown_context_menu_reuses_selection_copy_data_and_native_effects() {
     assert!(
         matches!(&write.payload, EffectPayload::ClipboardWriteContent(content) if *content == *keyboard)
     );
-    ui.source.complete_effect(EffectCompletion {
-        id: write.id,
-        op: write.payload.op(),
-        result: EffectResult::Unit,
-    });
+    ui.source.complete_effect(write.reply(EffectResult::Unit));
     assert!(ui.source.take_effect().is_none());
 
     let elsewhere = caret(&ui, "A different paragraph", 3);

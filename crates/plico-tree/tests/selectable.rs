@@ -121,7 +121,7 @@ fn repeated_clicks_select_whole_units_and_use_the_injected_clock() {
 #[test]
 fn native_menu_preserves_an_existing_selection_and_rejects_stale_copy() {
     use plico_renderer::{
-        EffectCompletion, EffectRequest, WindowMetrics,
+        EffectRequest, WindowMetrics,
         platform::{EffectPayload, EffectResult, EffectScope, initial_window_resource_key},
     };
 
@@ -153,11 +153,9 @@ fn native_menu_preserves_an_existing_selection_and_rejects_stale_copy() {
         effect
     };
     let complete = |test: &mut TreeTester<Example>, request: EffectRequest, command: &str| {
-        test.source.complete_effect(EffectCompletion {
-            id: request.id,
-            op: request.payload.op(),
-            result: EffectResult::ContextMenuSelection(Some(command.into())),
-        });
+        test.source.complete_effect(
+            request.reply(EffectResult::ContextMenuSelection(Some(command.into()))),
+        );
     };
     let copy_enabled = |request: &EffectRequest| {
         let EffectPayload::ContextMenuShow(menu) = &request.payload else {

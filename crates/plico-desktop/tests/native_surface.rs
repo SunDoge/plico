@@ -210,11 +210,7 @@ fn surface_routes_concurrent_view_and_widget_completions_with_their_original_ids
     assert_ne!(widget.id, view.id);
 
     for (request, value) in [(view, "view response"), (widget, "widget response")] {
-        source.complete_effect(EffectCompletion {
-            id: request.id,
-            op: request.payload.op(),
-            result: EffectResult::ClipboardText(Some(value.into())),
-        });
+        source.complete_effect(request.reply(EffectResult::ClipboardText(Some(value.into()))));
     }
 
     let completion = source.view().reply.as_ref().unwrap();

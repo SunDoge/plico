@@ -229,17 +229,10 @@ impl MultiWindowApp {
             if !handled {
                 context.complete_effect(
                     window_key,
-                    crate::EffectCompletion {
-                        id: request.id,
-                        op: request.payload.op(),
-                        result: crate::EffectResult::Error {
-                            code: crate::EffectErrorCode::Unsupported,
-                            message: format!(
-                                "unsupported native effect {:?}",
-                                request.payload.op()
-                            ),
-                        },
-                    },
+                    request.reply(crate::EffectResult::Error {
+                        code: crate::EffectErrorCode::Unsupported,
+                        message: format!("unsupported native effect {:?}", request.payload.op()),
+                    }),
                 );
             }
         }

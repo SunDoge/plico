@@ -136,7 +136,7 @@ fn overflow_menu_opens_a_hidden_trigger_menu_from_more_and_closes_on_resize() {
 #[test]
 fn native_overflow_command_uses_the_visible_anchor_and_rejects_a_late_reply() {
     use plico_renderer::{
-        EffectCompletion, FrameSource,
+        FrameSource,
         platform::{EffectPayload, EffectResult},
     };
 
@@ -164,10 +164,8 @@ fn native_overflow_command_uses_the_visible_anchor_and_rejects_a_late_reply() {
     let more = snapshot
         .node_by_role(SemanticRole::Button, "More", None)
         .unwrap();
-    let selected = |request: &plico_renderer::EffectRequest| EffectCompletion {
-        id: request.id,
-        op: request.payload.op(),
-        result: EffectResult::ContextMenuSelection(Some("pdf".into())),
+    let selected = |request: &plico_renderer::EffectRequest| {
+        request.reply(EffectResult::ContextMenuSelection(Some("pdf".into())))
     };
 
     ui.click("More");

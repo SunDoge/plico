@@ -4,8 +4,7 @@ use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico_renderer::testing::{native_menu_choice, native_menu_labels};
 use plico_renderer::{
-    EffectCompletion, EffectRequest, FrameSource, SemanticAction, SemanticNode, SemanticRole,
-    SemanticSnapshot,
+    EffectRequest, FrameSource, SemanticAction, SemanticNode, SemanticRole, SemanticSnapshot,
     platform::{EffectPayload, EffectResult},
 };
 
@@ -69,11 +68,9 @@ impl TreeSession {
     }
 
     fn finish_native_menu(&mut self, request: EffectRequest, command: Option<String>) {
-        self.tester.source.complete_effect(EffectCompletion {
-            id: request.id,
-            op: request.payload.op(),
-            result: EffectResult::ContextMenuSelection(command),
-        });
+        self.tester
+            .source
+            .complete_effect(request.reply(EffectResult::ContextMenuSelection(command)));
     }
 
     fn choose_drawn_menu(&mut self, mut menu: u64, path: &[String]) -> Result<()> {

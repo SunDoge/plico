@@ -202,8 +202,7 @@ mod desktop {
         use super::*;
         use plico::Modifiers;
         use plico_renderer::{
-            EffectCompletion, FrameSource, Point, PointerButton, PointerPhase, SemanticAction,
-            UiEvent,
+            FrameSource, Point, PointerButton, PointerPhase, SemanticAction, UiEvent,
             platform::{ClipboardContent, EffectPayload, EffectResult, EffectScope},
         };
         use plico_tree::{Size, testing::TreeTester};
@@ -299,25 +298,22 @@ mod desktop {
                 [position.x, position.y],
                 [x0.round() as i32 + 16, y0.round() as i32 + 16]
             );
-            ui.source.complete_effect(EffectCompletion {
-                id: menu.id,
-                op: menu.payload.op(),
-                result: EffectResult::ContextMenuSelection(Some("paste".into())),
-            });
+            ui.source.complete_effect(
+                menu.reply(EffectResult::ContextMenuSelection(Some("paste".into()))),
+            );
             let paste = ui.source.take_effect().expect("clipboard read request");
             assert!(matches!(
                 paste.payload,
                 EffectPayload::ClipboardReadFormats { .. }
             ));
             assert_ne!(paste.id, menu.id);
-            ui.source.complete_effect(EffectCompletion {
-                id: paste.id,
-                op: paste.payload.op(),
-                result: EffectResult::ClipboardContent(ClipboardContent {
-                    text: Some("Pasted from menu".into()),
-                    ..ClipboardContent::default()
-                }),
-            });
+            ui.source
+                .complete_effect(
+                    paste.reply(EffectResult::ClipboardContent(ClipboardContent {
+                        text: Some("Pasted from menu".into()),
+                        ..ClipboardContent::default()
+                    })),
+                );
             ui.frame();
             assert!(document.text().plain_text().contains("Pasted from menu"));
         }

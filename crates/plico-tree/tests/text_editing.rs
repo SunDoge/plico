@@ -192,7 +192,7 @@ fn idle_time_between_rename_presses_is_measured_without_intermediate_redraws() {
 #[test]
 fn native_menu_uses_its_window_and_ignores_a_reply_for_an_old_document() {
     use plico_renderer::{
-        EffectCompletion, Point, PointerButton, PointerPhase, WindowMetrics,
+        Point, PointerButton, PointerPhase, WindowMetrics,
         platform::{EffectPayload, EffectResult, EffectScope, initial_window_resource_key},
     };
 
@@ -228,21 +228,17 @@ fn native_menu_uses_its_window_and_ignores_a_reply_for_an_old_document() {
     };
     assert_eq!(menu.window_id, window);
     assert!(menu.keyboard_focus.is_none());
-    tester.source.complete_effect(EffectCompletion {
-        id: request.id,
-        op: request.payload.op(),
-        result: EffectResult::ContextMenuSelection(Some("paste".into())),
-    });
+    tester
+        .source
+        .complete_effect(request.reply(EffectResult::ContextMenuSelection(Some("paste".into()))));
     let read = tester.source.take_effect().unwrap();
     assert!(matches!(read.payload, EffectPayload::ClipboardRead));
     tester.type_text("x");
     let edited = tester.view().0.clone();
     assert_ne!(edited, "original");
-    tester.source.complete_effect(EffectCompletion {
-        id: read.id,
-        op: read.payload.op(),
-        result: EffectResult::ClipboardText(Some("late paste".into())),
-    });
+    tester
+        .source
+        .complete_effect(read.reply(EffectResult::ClipboardText(Some("late paste".into()))));
     tester.frame();
     assert_eq!(tester.view().0, edited);
 }
