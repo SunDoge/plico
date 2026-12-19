@@ -1,3 +1,4 @@
+use plico_tree::testing::TestView;
 use std::time::Duration;
 
 use plico::Motion;
@@ -207,20 +208,17 @@ fn escape_cancels_ime_before_the_tip_and_window_blur_dismisses_it() {
 #[test]
 fn long_description_wraps_and_reanchors_above_the_button_on_resize() {
     const LONG: &str = "A longer description that wraps and stays within the window when the focused control is near its edge.";
-    struct Long;
-    impl TreeView for Long {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column()
-                .size_full()
-                .padding(8.)
-                .align(Align::End)
-                .justify(Justify::End)
-                .show(ui, |ui| {
-                    button("Edge").tooltip(LONG).show(ui);
-                });
-        }
-    }
-    let mut ui = TreeTester::with_viewport(Long, Size::new(220., 180.));
+    let view = TestView(|ui| {
+        column()
+            .size_full()
+            .padding(8.)
+            .align(Align::End)
+            .justify(Justify::End)
+            .show(ui, |ui| {
+                button("Edge").tooltip(LONG).show(ui);
+            });
+    });
+    let mut ui = TreeTester::with_viewport(view, Size::new(220., 180.));
     let target = ui.find("Edge").unwrap().id;
     focus(&mut ui, target);
     let mut heights = Vec::new();

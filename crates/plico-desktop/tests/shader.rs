@@ -1,5 +1,6 @@
 use plico::{DisplayPreferences, ShaderAsset};
 use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_tree::testing::TestView;
 use plico_tree::{TreeTester, prelude::*};
 use std::time::Duration;
 static EFFECT: ShaderAsset = ShaderAsset::new(
@@ -126,19 +127,16 @@ struct Uniforms { header: vec4<f32>, values: array<vec4<f32>,64> };
 @fragment fn fs_main() -> @location(0) vec4<f32> { return p.values[0]; }
 "#,
     );
-    struct Static;
-    impl TreeView for Static {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            shader(&MODULE)
-                .width(16.)
-                .height(16.)
-                .radius(0.)
-                .values(&[0., 0., 0., 1., 0.2, 0.4, 0.8, 1.])
-                .show(ui)
-                .unwrap();
-        }
-    }
-    let mut s = TreeSource::new(Static);
+    let view = TestView(|ui| {
+        shader(&MODULE)
+            .width(16.)
+            .height(16.)
+            .radius(0.)
+            .values(&[0., 0., 0., 1., 0.2, 0.4, 0.8, 1.])
+            .show(ui)
+            .unwrap();
+    });
+    let mut s = TreeSource::new(view);
     let mut text = TextContext::new();
     let mut scene = Scene::default();
     s.render_frame(&mut scene, &mut text, (16, 16), 1.).unwrap();

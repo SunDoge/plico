@@ -1,6 +1,7 @@
 //! Tree behavior that needs a real desktop capture backend.
 #![cfg(feature = "wgpu")]
 
+use plico_tree::testing::TestView;
 use std::time::Duration;
 
 use plico_desktop::{CaptureOptions, CaptureSession};
@@ -91,16 +92,13 @@ fn wgpu_replays_shader_and_removes_the_cached_tooltip_on_escape() {
     static GREEN: plico::ShaderAsset = plico::ShaderAsset::new(
         "fn plico_effect(uv: vec2<f32>) -> vec4<f32> {return vec4<f32>(0.0,1.0,0.0,1.0);}",
     );
-    struct Shaded;
-    impl TreeView for Shaded {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().padding(20.).align(Align::Start).show(ui, |ui| {
-                shader(&GREEN).width(240.).height(70.).show(ui).unwrap();
-                button("Help").tooltip("Help on a shader screen").show(ui);
-            });
-        }
-    }
-    let mut ui = TreeTester::with_viewport(Shaded, Size::new(400., 240.));
+    let view = TestView(|ui| {
+        column().padding(20.).align(Align::Start).show(ui, |ui| {
+            shader(&GREEN).width(240.).height(70.).show(ui).unwrap();
+            button("Help").tooltip("Help on a shader screen").show(ui);
+        });
+    });
+    let mut ui = TreeTester::with_viewport(view, Size::new(400., 240.));
     let mut capture = CaptureSession::default();
     let options = CaptureOptions::new(400, 240);
     let baseline = capture.render(&mut ui.source, options).unwrap();

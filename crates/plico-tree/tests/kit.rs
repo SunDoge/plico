@@ -1,3 +1,4 @@
+use plico_tree::testing::TestView;
 use plico_tree::{Size, TreeTester, prelude::*};
 
 #[derive(Default)]
@@ -120,20 +121,17 @@ fn kit_controls_interact_end_to_end() {
 fn button_base_clips_painted_children_to_its_rounded_outline() {
     use plico_renderer::PaintCommand;
 
-    struct Card;
-    impl TreeView for Card {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            button_base("Card")
-                .size(100., 70.)
-                .radius(14.)
-                .clip(true)
-                .show_children(ui, |ui| {
-                    box_().size_full().background(Color::Accent).show(ui)
-                });
-        }
-    }
+    let view = TestView(|ui| {
+        button_base("Card")
+            .size(100., 70.)
+            .radius(14.)
+            .clip(true)
+            .show_children(ui, |ui| {
+                box_().size_full().background(Color::Accent).show(ui)
+            });
+    });
 
-    let t = TreeTester::with_viewport(Card, Size::new(100., 70.));
+    let t = TreeTester::with_viewport(view, Size::new(100., 70.));
     let scene = t.scene.flattened();
     assert!(scene.commands.windows(3).any(|pass| matches!(
         pass,

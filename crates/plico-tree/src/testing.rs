@@ -17,6 +17,17 @@ use crate::{
     widgets::{ButtonWidget, TextInputWidget, ToggleWidget},
 };
 
+/// A stateless test scene. A function pointer lets unrelated fixtures share
+/// the same TreeSource and TreeTester instantiations without boxing the view.
+#[derive(Clone, Copy)]
+pub struct TestView(pub fn(&mut crate::Ui<'_>));
+
+impl TreeView for TestView {
+    fn show(&mut self, ui: &mut crate::Ui<'_>) {
+        (self.0)(ui);
+    }
+}
+
 /// An observation made at one exact virtual-clock instant.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TrajectorySample<T> {

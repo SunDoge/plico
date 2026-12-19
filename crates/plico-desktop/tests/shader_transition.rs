@@ -1,6 +1,7 @@
 use plico::ShaderAsset;
 use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
+use plico_tree::testing::TestView;
 use plico_tree::{NodeId, prelude::*};
 use std::time::Duration;
 static EFFECT: ShaderAsset = ShaderAsset::new(
@@ -134,23 +135,20 @@ fn shader_paint_overflow_expands_only_the_canvas_not_the_layout() {
 
 #[test]
 fn visible_shader_overflow_keeps_its_animation_scheduled() {
-    struct Overflow;
-    impl TreeView for Overflow {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().show(ui, |ui| {
-                shader(&EFFECT)
-                    .absolute(-12., 0.)
-                    .size(8., 8.)
-                    .paint_outset(6., 0.)
-                    .animated(true)
-                    .show(ui)
-                    .unwrap();
-            });
-        }
-    }
+    let view = TestView(|ui| {
+        column().show(ui, |ui| {
+            shader(&EFFECT)
+                .absolute(-12., 0.)
+                .size(8., 8.)
+                .paint_outset(6., 0.)
+                .animated(true)
+                .show(ui)
+                .unwrap();
+        });
+    });
 
     let clock = plico::VirtualClock::default();
-    let mut source = TreeSource::with_clock(Overflow, clock.clone());
+    let mut source = TreeSource::with_clock(view, clock.clone());
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     draw_frame(&mut source, &mut scene, &mut text, (64, 64), 1.);

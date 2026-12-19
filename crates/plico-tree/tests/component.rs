@@ -1,3 +1,4 @@
+use plico_tree::testing::TestView;
 use plico_tree::{NodeId, Size, TreeTester, component, prelude::*};
 
 fn label(ui: &mut Ui<'_>, caption: &str) -> NodeId {
@@ -251,14 +252,11 @@ fn component_keeps_instance_and_internal_call_sites_distinct_without_explicit_ke
 
 #[test]
 fn component_factory_arguments_can_return_from_the_caller() {
-    struct View;
-    impl TreeView for View {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            assert_eq!(show_readout(ui, Err(())), Err(()));
-            assert!(show_readout(ui, Ok("CPU")).is_ok());
-        }
-    }
-    let test = TreeTester::new(View);
+    let view = TestView(|ui| {
+        assert_eq!(show_readout(ui, Err(())), Err(()));
+        assert!(show_readout(ui, Ok("CPU")).is_ok());
+    });
+    let test = TreeTester::new(view);
     assert!(test.has_text("CPU"));
     assert_eq!(test.source.tree.last_created_nodes(), 2);
 }
@@ -284,15 +282,12 @@ fn component_literals_blocks_and_free_calls_preserve_early_return() {
         Ok(())
     }
 
-    struct View;
-    impl TreeView for View {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            assert_eq!(show_pair(ui, Err(())), Err(()));
-            assert_eq!(show_pair(ui, Ok("CPU")), Ok(()));
-        }
-    }
+    let view = TestView(|ui| {
+        assert_eq!(show_pair(ui, Err(())), Err(()));
+        assert_eq!(show_pair(ui, Ok("CPU")), Ok(()));
+    });
 
-    let test = TreeTester::new(View);
+    let test = TreeTester::new(view);
     assert!(test.has_text("literal"));
     assert!(test.has_text("block"));
 }

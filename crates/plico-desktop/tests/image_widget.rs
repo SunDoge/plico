@@ -1,5 +1,6 @@
 use plico::{Bitmap, ImageAsset, ImageFit};
 use plico_renderer::{FrameSource as _, SemanticRole};
+use plico_tree::testing::TestView;
 use plico_tree::{Size, TreeTester, prelude::*};
 
 fn test_png() -> &'static ImageAsset {
@@ -18,18 +19,15 @@ fn test_png() -> &'static ImageAsset {
 
 #[test]
 fn embedded_image_reaches_offscreen_pixels() {
-    struct App;
-    impl TreeView for App {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().padding(30.).show(ui, |ui| {
-                image(test_png())
-                    .size(40., 40.)
-                    .aria_label("Embedded image")
-                    .show(ui);
-            });
-        }
-    }
-    let ui = TreeTester::with_viewport(App, Size::new(100., 100.));
+    let view = TestView(|ui| {
+        column().padding(30.).show(ui, |ui| {
+            image(test_png())
+                .size(40., 40.)
+                .aria_label("Embedded image")
+                .show(ui);
+        });
+    });
+    let ui = TreeTester::with_viewport(view, Size::new(100., 100.));
     let semantics = ui.semantics();
     let image = semantics.expect_node(SemanticRole::Image, "Embedded image");
     assert_eq!(image.bounds, [30., 30., 70., 70.]);

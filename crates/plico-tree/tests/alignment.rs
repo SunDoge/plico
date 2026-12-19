@@ -1,3 +1,4 @@
+use plico_tree::testing::TestView;
 use std::{sync::Arc, time::Duration};
 
 use kurbo::{Point, Rect, Shape};
@@ -327,21 +328,18 @@ fn paint_only_toggle_animation_keeps_alignment_without_layout() {
 
 #[test]
 fn paint_and_measure_use_the_content_width_of_padded_text() {
-    struct PaddedText;
-    impl TreeView for PaddedText {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().align(Align::Start).show(ui, |ui| {
-                column()
-                    .width(180.)
-                    .padding(20.)
-                    .group("Padded label")
-                    .show(ui, |ui| {
-                        text(LONG).wrap(true).show(ui);
-                    });
-            });
-        }
-    }
-    let mut ui = TreeTester::with_viewport(PaddedText, Size::new(300., 500.));
+    let view = TestView(|ui| {
+        column().align(Align::Start).show(ui, |ui| {
+            column()
+                .width(180.)
+                .padding(20.)
+                .group("Padded label")
+                .show(ui, |ui| {
+                    text(LONG).wrap(true).show(ui);
+                });
+        });
+    });
+    let mut ui = TreeTester::with_viewport(view, Size::new(300., 500.));
     let content = bounds(&ui, "Padded label").inset(-20.);
     let label = ui.text_bounds(LONG).unwrap();
     assert_eq!(label, content);
@@ -408,21 +406,18 @@ fn tall_controls_center_the_text_block_without_paint_frame_drift() {
 #[test]
 fn constrained_button_keeps_icon_size_one_line_and_accessible_name() {
     const LABEL: &str = "保存更改 — a long action label";
-    struct Narrow;
-    impl TreeView for Narrow {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().align(Align::Start).show(ui, |ui| {
-                button(LABEL)
-                    .icon(&ICON)
-                    .icon_size(16.)
-                    .font_size(16.)
-                    .size(140., 40.)
-                    .show(ui);
-            });
-        }
-    }
+    let view = TestView(|ui| {
+        column().align(Align::Start).show(ui, |ui| {
+            button(LABEL)
+                .icon(&ICON)
+                .icon_size(16.)
+                .font_size(16.)
+                .size(140., 40.)
+                .show(ui);
+        });
+    });
 
-    let mut ui = TreeTester::with_viewport(Narrow, Size::new(200., 120.));
+    let mut ui = TreeTester::with_viewport(view, Size::new(200., 120.));
     let button = bounds(&ui, LABEL);
     let scene = ui.scene.flattened();
     let svg = svg_rect(&scene.commands);

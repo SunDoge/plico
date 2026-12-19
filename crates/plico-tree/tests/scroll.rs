@@ -8,6 +8,7 @@ mod scroll {
 use plico_renderer::{
     GesturePhase, Modifiers, Point, SemanticRole, UiEvent, WheelDeltaMode, WheelEvent,
 };
+use plico_tree::testing::TestView;
 use plico_tree::{Size, TreeTester, prelude::*};
 
 // Inspect the visible 6-DIP thumbs produced by the test scrollports.
@@ -90,30 +91,27 @@ fn visibility_only_redeclares_when_an_observed_threshold_changes() {
 
 #[test]
 fn keyboard_focus_reveals_a_button_through_both_enclosing_scrollports() {
-    struct View;
-    impl TreeView for View {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().align(Align::Start).show(ui, |ui| {
-                scroll()
-                    .size(280., 160.)
-                    .aria_label("Outer")
-                    .show(ui, |ui| {
-                        box_().height(220.).show(ui);
-                        scroll()
-                            .size(220., 100.)
-                            .aria_label("Inner")
-                            .show(ui, |ui| {
-                                box_().height(140.).show(ui);
-                                button("Target").focus_ring_offset(3.).show(ui);
-                                box_().height(140.).show(ui);
-                            });
-                        box_().height(220.).show(ui);
-                    });
-            });
-        }
-    }
+    let view = TestView(|ui| {
+        column().align(Align::Start).show(ui, |ui| {
+            scroll()
+                .size(280., 160.)
+                .aria_label("Outer")
+                .show(ui, |ui| {
+                    box_().height(220.).show(ui);
+                    scroll()
+                        .size(220., 100.)
+                        .aria_label("Inner")
+                        .show(ui, |ui| {
+                            box_().height(140.).show(ui);
+                            button("Target").focus_ring_offset(3.).show(ui);
+                            box_().height(140.).show(ui);
+                        });
+                    box_().height(220.).show(ui);
+                });
+        });
+    });
 
-    let mut ui = TreeTester::with_viewport(View, Size::new(360., 240.));
+    let mut ui = TreeTester::with_viewport(view, Size::new(360., 240.));
     ui.press_key("Tab");
     let semantics = ui.semantics();
     let target = semantics.expect_node(SemanticRole::Button, "Target");
@@ -127,31 +125,28 @@ fn keyboard_focus_reveals_a_button_through_both_enclosing_scrollports() {
 
 #[test]
 fn keyboard_focus_reveals_a_button_in_a_horizontal_view_inside_a_vertical_view() {
-    struct View;
-    impl TreeView for View {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().align(Align::Start).show(ui, |ui| {
-                scroll()
-                    .size(280., 160.)
-                    .aria_label("Outer")
-                    .show(ui, |ui| {
-                        box_().height(220.).show(ui);
-                        scroll()
-                            .axis(ScrollAxis::Horizontal)
-                            .size(220., 100.)
-                            .aria_label("Inner")
-                            .show(ui, |ui| {
-                                box_().width(300.).show(ui);
-                                button("Target").focus_ring_offset(3.).show(ui);
-                                box_().width(240.).show(ui);
-                            });
-                        box_().height(220.).show(ui);
-                    });
-            });
-        }
-    }
+    let view = TestView(|ui| {
+        column().align(Align::Start).show(ui, |ui| {
+            scroll()
+                .size(280., 160.)
+                .aria_label("Outer")
+                .show(ui, |ui| {
+                    box_().height(220.).show(ui);
+                    scroll()
+                        .axis(ScrollAxis::Horizontal)
+                        .size(220., 100.)
+                        .aria_label("Inner")
+                        .show(ui, |ui| {
+                            box_().width(300.).show(ui);
+                            button("Target").focus_ring_offset(3.).show(ui);
+                            box_().width(240.).show(ui);
+                        });
+                    box_().height(220.).show(ui);
+                });
+        });
+    });
 
-    let mut ui = TreeTester::with_viewport(View, Size::new(360., 240.));
+    let mut ui = TreeTester::with_viewport(view, Size::new(360., 240.));
     ui.press_key("Tab");
     let semantics = ui.semantics();
     let target = semantics.expect_node(SemanticRole::Button, "Target");
@@ -166,19 +161,16 @@ fn keyboard_focus_reveals_a_button_in_a_horizontal_view_inside_a_vertical_view()
 fn shift_wheel_routes_vertical_deltas_to_the_horizontal_axis() {
     use plico_tree::widgets::ScrollWidget;
 
-    struct View;
-    impl TreeView for View {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            scroll()
-                .axis(ScrollAxis::Horizontal)
-                .size(300., 120.)
-                .show(ui, |ui| {
-                    box_().width(800.).show(ui);
-                });
-        }
-    }
+    let view = TestView(|ui| {
+        scroll()
+            .axis(ScrollAxis::Horizontal)
+            .size(300., 120.)
+            .show(ui, |ui| {
+                box_().width(800.).show(ui);
+            });
+    });
 
-    let mut ui = TreeTester::with_viewport(View, Size::new(300., 120.));
+    let mut ui = TreeTester::with_viewport(view, Size::new(300., 120.));
     let id = ui
         .source
         .tree
@@ -518,23 +510,20 @@ fn dual_axis_viewport_moves_both_offsets_and_drags_the_horizontal_thumb() {
 
 #[test]
 fn scroll_repositions_only_its_subtree_with_static_siblings() {
-    struct View;
-    impl TreeView for View {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().align(Align::Start).show(ui, |ui| {
-                scroll().size(240., 120.).shrink(0.).show(ui, |ui| {
-                    box_().height(90.).show(ui);
-                    button("Target").width(120.).height(24.).show(ui);
-                    box_().height(220.).show(ui);
-                });
-                for key in 0..1000 {
-                    box_().key(key).size(200., 12.).show(ui);
-                }
+    let view = TestView(|ui| {
+        column().align(Align::Start).show(ui, |ui| {
+            scroll().size(240., 120.).shrink(0.).show(ui, |ui| {
+                box_().height(90.).show(ui);
+                button("Target").width(120.).height(24.).show(ui);
+                box_().height(220.).show(ui);
             });
-        }
-    }
+            for key in 0..1000 {
+                box_().key(key).size(200., 12.).show(ui);
+            }
+        });
+    });
 
-    let mut ui = TreeTester::new(View);
+    let mut ui = TreeTester::new(view);
     let start = ui.find("Target").unwrap().bounds;
     wheel(&mut ui, 40., WheelDeltaMode::Pixel);
     assert_eq!(ui.find("Target").unwrap().bounds[1], start[1] - 40.);

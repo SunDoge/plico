@@ -1,3 +1,4 @@
+use plico_tree::testing::TestView;
 use std::time::Duration;
 
 use plico::Motion;
@@ -248,25 +249,22 @@ fn empty_modal_clears_background_focus_and_blocks_text_input() {
 
 #[test]
 fn viewport_constrains_modal_and_wheels_scroll_its_body_only() {
-    struct Tall;
-    impl TreeView for Tall {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            scroll().width(120.).height(100.).show(ui, |ui| {
-                box_().height(600.).show(ui);
-                modal("Long settings", true)
-                    .motion(Motion::None)
-                    .show(ui, |ui| {
-                        for index in 0..30 {
-                            button(format!("Setting {index}"))
-                                .key(index)
-                                .height(30.)
-                                .show(ui);
-                        }
-                    });
-            });
-        }
-    }
-    let mut ui = TreeTester::with_viewport(Tall, Size::new(320., 240.));
+    let view = TestView(|ui| {
+        scroll().width(120.).height(100.).show(ui, |ui| {
+            box_().height(600.).show(ui);
+            modal("Long settings", true)
+                .motion(Motion::None)
+                .show(ui, |ui| {
+                    for index in 0..30 {
+                        button(format!("Setting {index}"))
+                            .key(index)
+                            .height(30.)
+                            .show(ui);
+                    }
+                });
+        });
+    });
+    let mut ui = TreeTester::with_viewport(view, Size::new(320., 240.));
     let dialog = ui.node_bounds(SemanticRole::Dialog, "Long settings");
     assert!(dialog[0] >= 16. && dialog[1] >= 16. && dialog[2] <= 304. && dialog[3] <= 224.);
     let wheel = |x, y| UiEvent::scroll(Point { x, y }, [0., 70.], WheelDeltaMode::Pixel);

@@ -1,4 +1,5 @@
 use crate::{line_or_pixel_wheel, vertical_offset};
+use plico_tree::testing::TestView;
 
 use std::time::Duration;
 
@@ -649,17 +650,14 @@ fn nested_rows_replay_only_visible_ink_and_keep_hit_geometry() {
 #[test]
 fn fading_scrollbar_reuses_contents_until_a_child_timer_fires() {
     use plico_renderer::{PaintCommand, Scene};
-    struct Loading;
-    impl TreeView for Loading {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().align(Align::Start).show(ui, |ui| {
-                scroll().size(240., 180.).show(ui, |ui| {
-                    spinner_with(ui, "Working", 24., Color::Accent);
-                    box_().height(400.).show(ui);
-                });
+    let view = TestView(|ui| {
+        column().align(Align::Start).show(ui, |ui| {
+            scroll().size(240., 180.).show(ui, |ui| {
+                spinner_with(ui, "Working", 24., Color::Accent);
+                box_().height(400.).show(ui);
             });
-        }
-    }
+        });
+    });
 
     fn body(scene: &Scene) -> Option<&Scene> {
         scene.commands.iter().find_map(|command| {
@@ -681,7 +679,7 @@ fn fading_scrollbar_reuses_contents_until_a_child_timer_fires() {
         })
     }
 
-    let mut ui = TreeTester::with_viewport(Loading, Size::new(300., 200.));
+    let mut ui = TreeTester::with_viewport(view, Size::new(300., 200.));
     ui.send_event(UiEvent::mouse_move(Point { x: 50., y: 50. }));
     ui.advance(Duration::from_millis(800));
     let initial = body(&ui.scene).unwrap().clone();

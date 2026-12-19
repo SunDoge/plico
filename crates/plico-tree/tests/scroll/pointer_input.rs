@@ -2,6 +2,7 @@ use plico_renderer::{
     Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole, UiEvent,
     WheelDeltaMode,
 };
+use plico_tree::testing::TestView;
 use plico_tree::{
     Size, TreeTester,
     prelude::*,
@@ -178,19 +179,16 @@ fn nested_ports_share_diagonal_input_without_shifting_the_remaining_axis() {
 
 #[test]
 fn wheel_targets_the_visible_nested_port_after_a_long_flow_scrolls() {
-    struct Ports;
-    impl TreeView for Ports {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            scroll().size(240., 180.).show(ui, |ui| {
-                for i in 0..40 {
-                    scroll().key(i).size(160., 60.).show(ui, |ui| {
-                        box_().height(200.).show(ui);
-                    });
-                }
-            });
-        }
-    }
-    let mut ui = TreeTester::with_viewport(Ports, Size::new(400., 300.));
+    let view = TestView(|ui| {
+        scroll().size(240., 180.).show(ui, |ui| {
+            for i in 0..40 {
+                scroll().key(i).size(160., 60.).show(ui, |ui| {
+                    box_().height(200.).show(ui);
+                });
+            }
+        });
+    });
+    let mut ui = TreeTester::with_viewport(view, Size::new(400., 300.));
     for (x, y, delta) in [(200., 20., 1200.), (40., 60., 25.)] {
         assert!(
             ui.dispatch_event(wheel(Point { x, y }, [0., delta]))

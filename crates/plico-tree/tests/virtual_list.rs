@@ -1,6 +1,7 @@
 use plico_renderer::{
     FrameSource, GesturePhase, Modifiers, PaintCommand, Point, UiEvent, WheelDeltaMode, WheelEvent,
 };
+use plico_tree::testing::TestView;
 use plico_tree::{Size, TreeTester, prelude::*};
 
 const ROW_HEIGHT: f32 = 30.;
@@ -197,68 +198,63 @@ fn growing_split_column_keeps_virtual_list_geometry_and_scrollbar_finite() {
 
 #[test]
 fn virtual_cards_reuse_intrinsic_measurements_at_row_boundary() {
-    struct Cards;
-    impl TreeView for Cards {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            row().size_full().show(ui, |ui| {
-                box_().width(180.).shrink(0.).show(ui);
-                column()
-                    .width(780.)
-                    .height_full()
-                    .padding(16.)
-                    .show(ui, |ui| {
-                        text("Library").font_size(24.).show(ui);
-                        each(0..2048)
-                            .item_height(224.)
-                            .height(660.)
-                            .show(ui, |ui, index| {
-                                row().width_full().height(220.).gap(12.).show(ui, |ui| {
-                                    for card in 0..4 {
-                                        column().key(card).size(176., 220.).padding(1.).show(
-                                            ui,
-                                            |ui| {
-                                                button_base(format!("Card {index}/{card}"))
-                                                    .width_full()
-                                                    .height(156.)
-                                                    .show_children(ui, |ui| {
-                                                        column().width_full().height(156.).show(
-                                                            ui,
-                                                            |ui| {
-                                                                box_()
-                                                                    .size_full()
-                                                                    .background(Color::Control)
-                                                                    .show(ui);
-                                                            },
-                                                        );
-                                                    });
-                                                column()
-                                                    .width_full()
-                                                    .grow(1.)
-                                                    .padding(10.)
-                                                    .gap(6.)
-                                                    .show(ui, |ui| {
-                                                        text("Example game")
+    let view = TestView(|ui| {
+        row().size_full().show(ui, |ui| {
+            box_().width(180.).shrink(0.).show(ui);
+            column()
+                .width(780.)
+                .height_full()
+                .padding(16.)
+                .show(ui, |ui| {
+                    text("Library").font_size(24.).show(ui);
+                    each(0..2048)
+                        .item_height(224.)
+                        .height(660.)
+                        .show(ui, |ui, index| {
+                            row().width_full().height(220.).gap(12.).show(ui, |ui| {
+                                for card in 0..4 {
+                                    column().key(card).size(176., 220.).padding(1.).show(
+                                        ui,
+                                        |ui| {
+                                            button_base(format!("Card {index}/{card}"))
+                                                .width_full()
+                                                .height(156.)
+                                                .show_children(ui, |ui| {
+                                                    column().width_full().height(156.).show(
+                                                        ui,
+                                                        |ui| {
+                                                            box_()
+                                                                .size_full()
+                                                                .background(Color::Control)
+                                                                .show(ui);
+                                                        },
+                                                    );
+                                                });
+                                            column()
+                                                .width_full()
+                                                .grow(1.)
+                                                .padding(10.)
+                                                .gap(6.)
+                                                .show(ui, |ui| {
+                                                    text("Example game").ellipsis(true).show(ui);
+                                                    row().width_full().gap(6.).show(ui, |ui| {
+                                                        text("Last played yesterday")
+                                                            .grow(1.)
                                                             .ellipsis(true)
                                                             .show(ui);
-                                                        row().width_full().gap(6.).show(ui, |ui| {
-                                                            text("Last played yesterday")
-                                                                .grow(1.)
-                                                                .ellipsis(true)
-                                                                .show(ui);
-                                                            text("1 hour").show(ui);
-                                                        });
+                                                        text("1 hour").show(ui);
                                                     });
-                                            },
-                                        );
-                                    }
-                                });
+                                                });
+                                        },
+                                    );
+                                }
                             });
-                    });
-            });
-        }
-    }
+                        });
+                });
+        });
+    });
 
-    let mut ui = TreeTester::with_viewport(Cards, Size::new(960., 740.));
+    let mut ui = TreeTester::with_viewport(view, Size::new(960., 740.));
     let before = ui.find("Card 2/0").unwrap();
     ui.send_event(UiEvent::scroll(
         Point { x: 350., y: 220. },

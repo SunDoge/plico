@@ -1,4 +1,5 @@
 use crate::{line_or_pixel_wheel as event, vertical_offset as offset};
+use plico_tree::testing::TestView;
 use std::time::Duration;
 
 use plico_renderer::{
@@ -249,23 +250,20 @@ fn grabbing_thumb_interrupts_animation_and_dragging_is_direct() {
 
 #[test]
 fn nested_smooth_ports_chain_to_ancestors_and_settle() {
-    struct Nested;
-    impl TreeView for Nested {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().align(Align::Start).show(ui, |ui| {
-                scroll().size(240., 180.).show(ui, |ui| {
-                    box_().height(100.).show(ui);
-                    scroll().size(220., 120.).show(ui, |ui| {
-                        for index in 0..10 {
-                            box_().key(index).height(40.).show(ui);
-                        }
-                    });
-                    box_().height(300.).show(ui);
+    let view = TestView(|ui| {
+        column().align(Align::Start).show(ui, |ui| {
+            scroll().size(240., 180.).show(ui, |ui| {
+                box_().height(100.).show(ui);
+                scroll().size(220., 120.).show(ui, |ui| {
+                    for index in 0..10 {
+                        box_().key(index).height(40.).show(ui);
+                    }
                 });
+                box_().height(300.).show(ui);
             });
-        }
-    }
-    let mut ui = TreeTester::with_viewport(Nested, Size::new(400., 300.));
+        });
+    });
+    let mut ui = TreeTester::with_viewport(view, Size::new(400., 300.));
     let event = UiEvent::scroll(Point { x: 20., y: 110. }, [0., 320.], WheelDeltaMode::Line);
     assert!(send(&mut ui, event));
     ui.frame();
@@ -280,23 +278,20 @@ fn nested_smooth_ports_chain_to_ancestors_and_settle() {
 
 #[test]
 fn focusing_a_control_cancels_scroll_and_reveals_it_immediately() {
-    struct FocusDemo;
-    impl TreeView for FocusDemo {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().align(Align::Start).show(ui, |ui| {
-                scroll().size(240., 180.).show(ui, |ui| {
-                    for index in 0..20 {
-                        button(format!("Item {index}"))
-                            .key(index)
-                            .height(40.)
-                            .show(ui);
-                    }
-                });
+    let view = TestView(|ui| {
+        column().align(Align::Start).show(ui, |ui| {
+            scroll().size(240., 180.).show(ui, |ui| {
+                for index in 0..20 {
+                    button(format!("Item {index}"))
+                        .key(index)
+                        .height(40.)
+                        .show(ui);
+                }
             });
-        }
-    }
+        });
+    });
 
-    let mut ui = TreeTester::with_viewport(FocusDemo, Size::new(400., 300.));
+    let mut ui = TreeTester::with_viewport(view, Size::new(400., 300.));
     assert!(send(&mut ui, notch(400.)));
     assert!(ui.frame_pending());
     let target = ui.node_id(SemanticRole::Button, "Item 19");
@@ -354,24 +349,21 @@ fn touching_trackpad_cancels_wheel_glide_at_the_visible_offset() {
 
 #[test]
 fn precise_contact_stops_both_axes_of_only_the_port_under_the_pointer() {
-    struct Ports;
-    impl TreeView for Ports {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            row().gap(12.).show(ui, |ui| {
-                for key in ["left", "right"] {
-                    scroll()
-                        .key(key)
-                        .size(120., 120.)
-                        .both_axes()
-                        .show(ui, |ui| {
-                            box_().size(820., 820.).show(ui);
-                        });
-                }
-            });
-        }
-    }
+    let view = TestView(|ui| {
+        row().gap(12.).show(ui, |ui| {
+            for key in ["left", "right"] {
+                scroll()
+                    .key(key)
+                    .size(120., 120.)
+                    .both_axes()
+                    .show(ui, |ui| {
+                        box_().size(820., 820.).show(ui);
+                    });
+            }
+        });
+    });
 
-    let mut ui = TreeTester::with_viewport(Ports, Size::new(400., 300.));
+    let mut ui = TreeTester::with_viewport(view, Size::new(400., 300.));
     let UiEvent::Wheel(mut wheel) = notch(400.) else {
         unreachable!();
     };

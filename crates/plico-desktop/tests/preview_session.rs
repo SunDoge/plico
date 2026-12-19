@@ -1,6 +1,7 @@
 #![cfg(feature = "wgpu")]
 use plico_desktop::{CaptureSession, PreviewScenario};
 use plico_tree::prelude::*;
+use plico_tree::testing::TestView;
 
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
@@ -145,12 +146,9 @@ fn recording_rejects_a_start_after_the_end_before_initializing_a_renderer() {
 
 #[plico_test::gpu]
 fn recording_reuses_identical_frames_without_changing_the_cadence() {
-    struct Still;
-    impl TreeView for Still {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            text("Hold").show(ui);
-        }
-    }
+    let view = TestView(|ui| {
+        text("Hold").show(ui);
+    });
     let scenario = PreviewScenario::<()> {
         time_ms: 100,
         ..Default::default()
@@ -161,7 +159,7 @@ fn recording_reuses_identical_frames_without_changing_the_cadence() {
         .record_source_frames_in(
             &mut session,
             60,
-            |(), clock| plico_tree::TreeSource::with_clock(Still, clock),
+            |(), clock| plico_tree::TreeSource::with_clock(view, clock),
             |time, image| {
                 frames.push((time, image));
                 Ok(())
