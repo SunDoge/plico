@@ -101,13 +101,7 @@ fn windows_share_one_device_and_keep_independent_frames() {
         let pixel = [20, 100, 180, 255];
         let image = crate::image::ImageQuad::new(
             crate::Quad::new([0., 0., 8., 8.], [1.; 4]),
-            peniko::ImageData {
-                data: peniko::Blob::new(Arc::new(pixel.to_vec())),
-                format: peniko::ImageFormat::Rgba8,
-                alpha_type: peniko::ImageAlphaType::AlphaPremultiplied,
-                width: 1,
-                height: 1,
-            },
+            crate::image::premultiplied_rgba([1, 1], pixel.to_vec()),
         );
         let render_image = |renderer: &mut Renderer| {
             assert_eq!(

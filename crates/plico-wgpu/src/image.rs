@@ -1014,13 +1014,7 @@ mod mip_tests {
 
     #[test]
     fn image_lod_uses_screen_space_uv_slopes() {
-        let data = peniko::ImageData {
-            data: peniko::Blob::new(std::sync::Arc::new(vec![0; 64 * 32 * 4])),
-            width: 64,
-            height: 32,
-            format: peniko::ImageFormat::Rgba8,
-            alpha_type: peniko::ImageAlphaType::AlphaPremultiplied,
-        };
+        let data = crate::image::premultiplied_rgba([64, 32], vec![0; 64 * 32 * 4]);
         let mut image = ImageQuad::new(Quad::new([0., 0., 16., 16.], [1.; 4]), data);
         assert_eq!(image.mip_lod(7), 2.);
         image.uv = [0.25, 1., 0.5, -1.];

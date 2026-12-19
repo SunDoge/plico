@@ -218,13 +218,7 @@ fn unavailable_class_pipelines_fall_back_to_identical_general_pixels(
     let general = renderer.render(&quads, [128, 128], [0.; 4], 0.).unwrap();
     let image = crate::image::ImageQuad::new(
         crate::Quad::new([0., 0., 128., 128.], [1.; 4]),
-        peniko::ImageData {
-            data: peniko::Blob::new(std::sync::Arc::new(vec![255, 0, 0, 255, 0, 0, 255, 255])),
-            format: peniko::ImageFormat::Rgba8,
-            alpha_type: peniko::ImageAlphaType::AlphaPremultiplied,
-            width: 2,
-            height: 1,
-        },
+        premultiplied_rgba([2, 1], vec![255, 0, 0, 255, 0, 0, 255, 255]),
     );
     let general_image = render_draws(
         &mut renderer,
@@ -1295,13 +1289,7 @@ fn encoded_layers_release_scene_owners_before_submission_and_after_failure(mut r
     );
     let broken = crate::image::ImageQuad::new(
         Quad::new([0., 0., 1., 1.], [1.; 4]),
-        peniko::ImageData {
-            data: peniko::Blob::new(std::sync::Arc::new(vec![255u8])),
-            format: peniko::ImageFormat::Rgba8,
-            alpha_type: peniko::ImageAlphaType::AlphaPremultiplied,
-            width: 1,
-            height: 1,
-        },
+        premultiplied_rgba([1, 1], vec![255u8]),
     );
     for fail in [false, true] {
         let prepared = renderer.prepare_scene(&scene, [32, 32]).unwrap();

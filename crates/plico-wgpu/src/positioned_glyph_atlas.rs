@@ -142,8 +142,7 @@ mod tests {
     use crate::image::{ImageQuad, PositionedGlyph};
     use crate::render_fixture::render_draws;
     use crate::{Draw, Quad, Renderer};
-    use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat, ImageQuality};
-    use std::sync::Arc;
+    use peniko::ImageQuality;
 
     #[plico_test::gpu]
     fn positioned_glyph_pressure_keeps_live_tiles_and_reclaims_inactive_page() {
@@ -151,15 +150,10 @@ mod tests {
         const LAST: usize = (super::MAX_HEIGHT / SIDE * 4) as usize;
         let images = (0..=LAST as u8)
             .map(|index| {
-                let source = ImageData {
-                    data: Blob::new(Arc::new(
-                        [index * 3, 30, 150, 255].repeat((SIDE * SIDE) as usize),
-                    )),
-                    format: ImageFormat::Rgba8,
-                    alpha_type: ImageAlphaType::AlphaPremultiplied,
-                    width: SIDE,
-                    height: SIDE,
-                };
+                let source = crate::image::premultiplied_rgba(
+                    [SIDE, SIDE],
+                    [index * 3, 30, 150, 255].repeat((SIDE * SIDE) as usize),
+                );
                 let rect = [
                     f32::from(index % 4) * SIDE as f32,
                     f32::from(index / 4) * SIDE as f32,

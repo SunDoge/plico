@@ -1,13 +1,10 @@
-use crate::image_fixture::sample_image;
+use crate::image_fixture::{odd_checkerboard, sample_image};
 use crate::render_fixture::{render_draws, render_full, render_incremental, renderer_pair};
 
 use kurbo::{Affine, Circle, Rect, Shape};
-use peniko::{
-    Blob, Extend, Fill, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality,
-};
+use peniko::{Extend, Fill, ImageAlphaType, ImageBrush, ImageQuality};
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
-use std::sync::Arc;
 #[plico_test::gpu]
 fn rotated_sheared_and_reflected_images_sample_the_original_source() {
     let (image, pixels) = sample_image();
@@ -261,22 +258,7 @@ fn moving_dashed_image_strokes_restore_parent_masks_and_match_full_redraw() {
 
 #[plico_test::gpu]
 fn mipmapped_affine_brushes_cross_extension_seams_and_match_partial_redraw() {
-    let image = ImageData {
-        data: Blob::new(Arc::new(
-            (0..193)
-                .flat_map(|y| {
-                    (0..257).flat_map(move |x| {
-                        let value = if (x + y) % 2 == 0 { 0u8 } else { 255 };
-                        [value, value, value, 255]
-                    })
-                })
-                .collect::<Vec<_>>(),
-        )),
-        width: 257,
-        height: 193,
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-    };
+    let image = odd_checkerboard(ImageAlphaType::AlphaPremultiplied, [0, 0, 0, 255], [255; 4]);
     let (mut partial, mut full) = renderer_pair();
     let mut partial_frames = 0;
     for quality in [ImageQuality::Medium, ImageQuality::High] {

@@ -1,9 +1,8 @@
+use crate::image_fixture::rgba8_image;
 use crate::render_fixture::render_draws;
 use crate::target_fixture::color_target;
 
-use std::sync::Arc;
-
-use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+use peniko::{ImageAlphaType, ImageData};
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
 
 fn photo() -> ImageData {
@@ -11,13 +10,7 @@ fn photo() -> ImageData {
     let pixels: Vec<_> = (0..SIDE * SIDE)
         .flat_map(|i| [(i / SIDE) as u8, i as u8, 195, 255])
         .collect();
-    ImageData {
-        data: Blob::new(Arc::new(pixels)),
-        width: SIDE,
-        height: SIDE,
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-    }
+    rgba8_image([SIDE, SIDE], ImageAlphaType::AlphaPremultiplied, pixels)
 }
 
 #[plico_test::gpu]
@@ -44,15 +37,11 @@ fn binding_images(count: usize, width: u32, height: u32) -> Vec<ImageQuad> {
                     ],
                     [1.; 4],
                 ),
-                ImageData {
-                    data: Blob::new(Arc::new(
-                        [index as u8, 100, 160, 255].repeat((width * height) as usize),
-                    )),
-                    format: ImageFormat::Rgba8,
-                    alpha_type: ImageAlphaType::AlphaPremultiplied,
-                    width,
-                    height,
-                },
+                rgba8_image(
+                    [width, height],
+                    ImageAlphaType::AlphaPremultiplied,
+                    [index as u8, 100, 160, 255].repeat((width * height) as usize),
+                ),
             );
             if width > 256 {
                 // Keep the allocation just above the count policy's small

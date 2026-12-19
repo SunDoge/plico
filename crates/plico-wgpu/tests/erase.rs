@@ -1,3 +1,4 @@
+use crate::image_fixture::rgba8_image;
 use crate::render_fixture::{render_full, render_incremental};
 use crate::scene_fixture::{fill_rect, fill_rgba};
 use kurbo::{Affine, Circle, Rect, RoundedRect};
@@ -126,13 +127,7 @@ fn mounted_native_underlay_opens_at_the_layout_slot_before_its_badge() {
     for color in [[255, 255, 0, 255], [0, 255, 255, 255]] {
         source.set_embedded_view_image(
             key,
-            peniko::ImageData {
-                data: peniko::Blob::new(std::sync::Arc::new(color.to_vec())),
-                format: peniko::ImageFormat::Rgba8,
-                alpha_type: peniko::ImageAlphaType::Alpha,
-                width: 1,
-                height: 1,
-            },
+            rgba8_image([1, 1], peniko::ImageAlphaType::Alpha, color.to_vec()),
         );
         let page = pixels(&mut source, &mut text, &mut scene, &mut renderer);
         assert_eq!(pixel(&page, 96, 40, 39), color);

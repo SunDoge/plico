@@ -1,4 +1,4 @@
-use crate::image_fixture::{rgba8_image, sample_image};
+use crate::image_fixture::{odd_checkerboard, rgba8_image, sample_image};
 use crate::render_fixture::{
     render_draws, render_full, render_incremental, render_on_white, renderer_pair,
 };
@@ -441,29 +441,15 @@ fn large_minification_prefilters_odd_images_without_transparent_color_bleed(
     mut renderer: Renderer,
 ) {
     for transparent in [false, true] {
-        let source = ImageData {
-            data: Blob::new(Arc::new(
-                (0..193)
-                    .flat_map(|y| {
-                        (0..257).flat_map(move |x| {
-                            if (x + y) % 2 == 0 {
-                                if transparent {
-                                    [255u8, 255, 255, 0]
-                                } else {
-                                    [0, 0, 0, 255]
-                                }
-                            } else {
-                                [255, 0, 0, 255]
-                            }
-                        })
-                    })
-                    .collect::<Vec<_>>(),
-            )),
-            width: 257,
-            height: 193,
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::Alpha,
-        };
+        let source = odd_checkerboard(
+            ImageAlphaType::Alpha,
+            if transparent {
+                [255, 255, 255, 0]
+            } else {
+                [0, 0, 0, 255]
+            },
+            [255, 0, 0, 255],
+        );
         let before = renderer.image_cache_stats();
         for quality in [ImageQuality::Low, ImageQuality::Medium, ImageQuality::High] {
             let mut brush = ImageBrush::new(source.clone());

@@ -88,19 +88,13 @@ mod tests {
     use super::*;
     use crate::{Draw, Renderer};
     use kurbo::{Affine, Circle, Rect, Shape};
-    use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+    use peniko::ImageBrush;
     use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
-    use std::{collections::HashMap, sync::Arc};
+    use std::collections::HashMap;
 
     #[plico_test::gpu]
     fn resource_tables_preserve_sources_when_replay_runs_deduplicate(mut renderer: Renderer) {
-        let image = ImageBrush::new(ImageData {
-            data: Blob::new(Arc::new(vec![255; 4])),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width: 1,
-            height: 1,
-        });
+        let image = ImageBrush::new(crate::image::premultiplied_rgba([1, 1], vec![255; 4]));
         let mut run = Scene::new();
         run.push_clip(&Circle::new((24., 24.), 21.));
         for i in 0..160 {

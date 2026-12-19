@@ -1,15 +1,10 @@
 //! Run joining (mygo joinLast): adjacent runs differing only in class, each
 //! below the join area, merge into one general-pipeline call. Large runs
 //! keep their specialized shader, and texture boundaries never join.
-use crate::image_fixture::rgba8_image;
+use crate::image_fixture::solid_pixel;
 use crate::render_fixture::render_draws;
 
-use peniko::{ImageAlphaType, ImageData};
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
-
-fn image(rgba: [u8; 4]) -> ImageData {
-    rgba8_image([1, 1], ImageAlphaType::AlphaPremultiplied, rgba.to_vec())
-}
 
 #[plico_test::gpu]
 fn interleaved_small_classes_join_into_one_call_without_pixel_changes(mut renderer: Renderer) {
@@ -79,8 +74,8 @@ fn large_runs_keep_their_class_instead_of_joining(mut renderer: Renderer) {
 #[plico_test::gpu]
 fn texture_boundaries_never_join(mut renderer: Renderer) {
     let size = [128, 64];
-    let red = image([255, 0, 0, 255]);
-    let blue = image([0, 0, 255, 255]);
+    let red = solid_pixel([255, 0, 0, 255]);
+    let blue = solid_pixel([0, 0, 255, 255]);
     // Each small fill can share its neighboring image's binding. The
     // two different image bindings still split the runs.
     let left = Quad::new([0., 0., 12., 12.], [0., 0., 0., 1.]);

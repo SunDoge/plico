@@ -1,19 +1,17 @@
+use crate::image_fixture::rgba8_image;
 use crate::render_fixture::{render_full, render_incremental, renderer_pair};
-use std::sync::Arc;
 
 use kurbo::{Affine, Rect};
-use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+use peniko::{ImageAlphaType, ImageBrush};
 use plico_renderer::Scene;
 use plico_wgpu::{Draw, Renderer};
 
 fn image(pixels: Vec<u8>) -> ImageBrush {
-    ImageBrush::new(ImageData {
-        data: Blob::new(Arc::new(pixels)),
-        width: 16,
-        height: 16,
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-    })
+    ImageBrush::new(rgba8_image(
+        [16, 16],
+        ImageAlphaType::AlphaPremultiplied,
+        pixels,
+    ))
 }
 
 fn bitmap_list(image: &ImageBrush, count: u32, clip: Rect) -> Scene {

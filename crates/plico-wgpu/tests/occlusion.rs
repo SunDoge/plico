@@ -1,19 +1,12 @@
+use crate::image_fixture::solid_pixel;
 use crate::render_fixture::{render_draws, render_full};
-use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_renderer::Scene;
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
-use std::sync::Arc;
 
 fn image() -> ImageQuad {
     ImageQuad::new(
         Quad::new([40., 40., 64., 64.], [1.; 4]),
-        ImageData {
-            data: Blob::new(Arc::new(vec![255, 0, 0, 255])),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width: 1,
-            height: 1,
-        },
+        solid_pixel([255, 0, 0, 255]),
     )
 }
 

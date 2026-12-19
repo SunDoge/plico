@@ -1,13 +1,10 @@
-use crate::image_fixture::rgba8_image;
+use crate::image_fixture::solid_pixel;
 use crate::render_fixture::{render_draws, render_full, render_on_white, renderer_pair};
 
-use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData};
+use peniko::{Blob, ImageBrush, ImageData};
 use plico_renderer::Scene;
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
 use std::sync::Arc;
-fn image(rgba: [u8; 4]) -> ImageData {
-    rgba8_image([1, 1], ImageAlphaType::AlphaPremultiplied, rgba.to_vec())
-}
 
 #[plico_test::gpu]
 fn ordered_bitmap_bindings_respect_fill_and_texture_batch_boundaries(mut renderer: Renderer) {
@@ -17,7 +14,10 @@ fn ordered_bitmap_bindings_respect_fill_and_texture_batch_boundaries(mut rendere
 }
 
 fn assert_batch_boundaries(renderer: &mut Renderer, interleaved_fills: bool) {
-    let palette = [image([172, 22, 40, 255]), image([17, 67, 212, 255])];
+    let palette = [
+        solid_pixel([172, 22, 40, 255]),
+        solid_pixel([17, 67, 212, 255]),
+    ];
     let images: Vec<_> = (0..768)
         .map(|i| {
             let quad = Quad::new(
@@ -54,7 +54,7 @@ fn assert_batch_boundaries(renderer: &mut Renderer, interleaved_fills: bool) {
 
 #[plico_test::gpu]
 fn adjacent_identical_image_bindings_use_one_ordered_draw_call() {
-    let brush = ImageBrush::new(image([255, 0, 0, 255]));
+    let brush = ImageBrush::new(solid_pixel([255, 0, 0, 255]));
     let mut scene = Scene::new();
     for x in 0..100 {
         scene.draw_image((&brush).into(), kurbo::Affine::translate((x as f64, 0.)));
@@ -81,11 +81,11 @@ fn adjacent_identical_image_bindings_use_one_ordered_draw_call() {
 fn batching_never_sorts_transparent_images_or_collapses_instance_blending() {
     let red = ImageQuad::new(
         Quad::new([0., 0., 8., 8.], [1.; 4]),
-        image([128, 0, 0, 128]),
+        solid_pixel([128, 0, 0, 128]),
     );
     let blue = ImageQuad::new(
         Quad::new([0., 0., 8., 8.], [1.; 4]),
-        image([0, 0, 128, 128]),
+        solid_pixel([0, 0, 128, 128]),
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mixed = render_draws(
@@ -116,7 +116,7 @@ fn batching_never_sorts_transparent_images_or_collapses_instance_blending() {
 #[plico_test::gpu]
 fn plain_geometry_shares_an_image_batch_in_painter_order() {
     let rect = [0., 0., 8., 8.];
-    let top = ImageQuad::new(Quad::new(rect, [1.; 4]), image([128, 0, 0, 128]));
+    let top = ImageQuad::new(Quad::new(rect, [1.; 4]), solid_pixel([128, 0, 0, 128]));
     let bottom = Quad::new(rect, [0., 0., 1., 0.5]);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let pixels = render_draws(
@@ -137,8 +137,8 @@ fn plain_geometry_shares_an_image_batch_in_painter_order() {
 #[plico_test::gpu]
 fn layer_local_slot_maps_cannot_alias_parent_bindings() {
     use kurbo::{Affine, Rect};
-    let red = ImageBrush::new(image([255, 0, 0, 255]));
-    let blue = ImageBrush::new(image([0, 0, 255, 255]));
+    let red = ImageBrush::new(solid_pixel([255, 0, 0, 255]));
+    let blue = ImageBrush::new(solid_pixel([0, 0, 255, 255]));
     let mut scene = Scene::new();
     scene.draw_image((&red).into(), Affine::scale(8.));
     scene.push_clipped_layer(0.5, &Rect::new(8., 0., 16., 8.));
@@ -189,7 +189,7 @@ fn layer_local_slot_maps_cannot_alias_parent_bindings() {
 #[plico_test::gpu]
 fn small_masks_share_one_binding_and_keep_independent_coverage() {
     use plico_wgpu::mask::CoverageMask;
-    let half = image([128, 128, 128, 128]);
+    let half = solid_pixel([128, 128, 128, 128]);
     let left = CoverageMask {
         image: half.clone(),
         rect: [0., 0., 1., 1.],
@@ -199,10 +199,10 @@ fn small_masks_share_one_binding_and_keep_independent_coverage() {
         rect: [1., 0., 1., 1.],
     };
     let opaque = CoverageMask {
-        image: image([255; 4]),
+        image: solid_pixel([255; 4]),
         rect: [2., 0., 1., 1.],
     };
-    let source = image([255, 0, 0, 255]);
+    let source = solid_pixel([255, 0, 0, 255]);
     let red = ImageQuad::new(Quad::new([0., 0., 4., 1.], [1.; 4]), source.clone());
     let last = ImageQuad::new(Quad::new([3., 0., 1., 1.], [1.; 4]), source);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -241,7 +241,7 @@ fn transient_masks_do_not_displace_a_reused_clip() {
             data: Blob::new(Arc::new(vec![alpha; 80 * 80 * 4])),
             width: 80,
             height: 80,
-            ..image([alpha; 4])
+            ..solid_pixel([alpha; 4])
         },
     };
     let stable = mask(0., 192);
@@ -302,7 +302,8 @@ fn separate_damage_regions_do_not_replay_unrelated_image_batches() {
         for frame in 0..5u8 {
             let mut scene = Scene::new();
             for (i, x) in [4., 64., 124.].into_iter().enumerate() {
-                let brush = ImageBrush::new(image([40 + frame * 20, 60 + i as u8 * 30, 180, 200]));
+                let brush =
+                    ImageBrush::new(solid_pixel([40 + frame * 20, 60 + i as u8 * 30, 180, 200]));
                 scene.draw_image(
                     (&brush).into(),
                     kurbo::Affine::scale(scale)

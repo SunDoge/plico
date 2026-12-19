@@ -1,7 +1,7 @@
 //! Common resources for full and nested fragment invalidation tests.
 use super::{Affine, Scene};
 use kurbo::Rect;
-use peniko::{Blob, Color, ImageAlphaType, ImageData, ImageFormat};
+use peniko::Color;
 use plico_renderer::paragraph::ParagraphRequest;
 use std::sync::Arc;
 
@@ -16,13 +16,7 @@ pub(super) fn label(value: &str) -> Scene {
 
 pub(super) fn image(color: [u8; 4]) -> Scene {
     let mut scene = Scene::new();
-    let image = ImageData {
-        data: Blob::new(Arc::new(color.to_vec())),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: 1,
-        height: 1,
-    };
+    let image = crate::image::premultiplied_rgba([1, 1], color.to_vec());
     scene.draw_image(
         (&image).into(),
         Affine::translate((16., 12.)) * Affine::scale(36.),

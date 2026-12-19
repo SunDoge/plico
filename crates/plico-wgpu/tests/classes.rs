@@ -5,9 +5,8 @@
 use crate::image_fixture::rgba8_image;
 use crate::render_fixture::render_draws;
 
-use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+use peniko::ImageAlphaType;
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad, mask::CoverageMask};
-use std::sync::Arc;
 
 fn fixture() -> Vec<Quad> {
     // Plain fills: solid, unbordered, no mask. Includes rounded and clipped
@@ -265,13 +264,11 @@ fn plain_classification_covers_solid_fills_and_masks(mut renderer: Renderer) {
     // A coverage mask is clip state, not a different paint class. It keeps the
     // minimal plain pipeline while sampling the same mask as the general path.
     let mask = CoverageMask {
-        image: ImageData {
-            data: Blob::new(Arc::new(vec![128; 16 * 16 * 4])),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width: 16,
-            height: 16,
-        },
+        image: rgba8_image(
+            [16, 16],
+            ImageAlphaType::AlphaPremultiplied,
+            vec![128; 16 * 16 * 4],
+        ),
         rect: [0., 0., 16., 16.],
     };
     let masked = render_draws(
