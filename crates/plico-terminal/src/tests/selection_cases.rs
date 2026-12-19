@@ -1,5 +1,44 @@
 use super::*;
 
+impl TerminalWidget {
+    fn click_at(&mut self, x: f64, y: f64) {
+        for event in UiEvent::click(Point { x, y }) {
+            self.handle_event(&event);
+        }
+    }
+
+    fn shift_click_at(&mut self, x: f64, y: f64) {
+        for (phase, buttons) in [(PointerPhase::Down, 1), (PointerPhase::Up, 0)] {
+            self.handle_event(&pointer_with_modifiers(
+                phase,
+                x,
+                y,
+                buttons,
+                Modifiers::SHIFT,
+            ));
+        }
+    }
+
+    fn drag_and_release_at(&mut self, x: f64, y: f64) {
+        self.handle_event(&pointer(PointerPhase::Move, x, y, 1));
+        self.handle_event(&pointer(PointerPhase::Up, x, y, 0));
+    }
+}
+
+fn secondary_down(x: f64, y: f64) -> UiEvent {
+    UiEvent::mouse(
+        PointerPhase::Down,
+        Point { x, y },
+        Some(PointerButton::Secondary),
+        4,
+        Modifiers::empty(),
+    )
+}
+
+fn cancel_at(x: f64, y: f64, modifiers: Modifiers) -> UiEvent {
+    UiEvent::mouse(PointerPhase::Cancel, Point { x, y }, None, 0, modifiers)
+}
+
 fn selection_change(text: Option<&str>, kind: Option<TerminalSelectionKind>) -> TerminalEvent {
     TerminalEvent::SelectionChange(TerminalSelection {
         text: text.map(str::to_owned),
@@ -12,18 +51,7 @@ fn pointer_drag_selects_terminal_grid_text() {
     let mut widget = TerminalWidget::headless(20, 4);
     widget.feed(b"hello world");
     widget.handle_event(&pointer(PointerPhase::Down, 0.1, 0.1, 1));
-    widget.handle_event(&pointer(
-        PointerPhase::Move,
-        f64::from(DEFAULT_CELL_WIDTH) * 4.75,
-        0.1,
-        1,
-    ));
-    widget.handle_event(&pointer(
-        PointerPhase::Up,
-        f64::from(DEFAULT_CELL_WIDTH) * 4.75,
-        0.1,
-        0,
-    ));
+    widget.drag_and_release_at(f64::from(DEFAULT_CELL_WIDTH) * 4.75, 0.1);
 
     assert_eq!(widget.selected_text().as_deref(), Some("hello"));
     assert!(!widget.selecting);
@@ -140,40 +168,14 @@ fn shift_click_extends_existing_terminal_selection_in_both_directions() {
     widget.handle_event(&pointer(PointerPhase::Up, cell * 4.75, 1.0, 0));
     assert_eq!(widget.selected_text().as_deref(), Some("hello"));
 
-    widget.handle_event(&pointer_with_modifiers(
-        PointerPhase::Down,
-        cell * 10.75,
-        1.0,
-        1,
-        Modifiers::SHIFT,
-    ));
-    widget.handle_event(&pointer_with_modifiers(
-        PointerPhase::Up,
-        cell * 10.75,
-        1.0,
-        0,
-        Modifiers::SHIFT,
-    ));
+    widget.shift_click_at(cell * 10.75, 1.);
     assert_eq!(widget.selected_text().as_deref(), Some("hello world"));
 
     widget.handle_event(&pointer(PointerPhase::Down, cell * 10.75, 1.0, 1));
     widget.handle_event(&pointer(PointerPhase::Up, cell * 6.25, 1.0, 0));
     assert_eq!(widget.selected_text().as_deref(), Some("world"));
 
-    widget.handle_event(&pointer_with_modifiers(
-        PointerPhase::Down,
-        cell * 0.25,
-        1.0,
-        1,
-        Modifiers::SHIFT,
-    ));
-    widget.handle_event(&pointer_with_modifiers(
-        PointerPhase::Up,
-        cell * 0.25,
-        1.0,
-        0,
-        Modifiers::SHIFT,
-    ));
+    widget.shift_click_at(cell * 0.25, 1.);
     assert_eq!(widget.selected_text().as_deref(), Some("hello world"));
 }
 
@@ -185,8 +187,7 @@ fn triple_click_selects_a_soft_wrapped_logical_line() {
     let y = f64::from(DEFAULT_LINE_HEIGHT) * 1.25;
 
     for _ in 0..3 {
-        widget.handle_event(&pointer(PointerPhase::Down, x, y, 1));
-        widget.handle_event(&pointer(PointerPhase::Up, x, y, 0));
+        widget.click_at(x, y);
     }
 
     assert_eq!(widget.selected_text().as_deref(), Some("abcdefghij\n"));
@@ -199,8 +200,7 @@ fn reverse_drag_selection_preserves_visual_text_order() {
     let cell = f64::from(DEFAULT_CELL_WIDTH);
 
     widget.handle_event(&pointer(PointerPhase::Down, cell * 11.75, 1.0, 1));
-    widget.handle_event(&pointer(PointerPhase::Move, cell * 5.25, 1.0, 1));
-    widget.handle_event(&pointer(PointerPhase::Up, cell * 5.25, 1.0, 0));
+    widget.drag_and_release_at(cell * 5.25, 1.0);
 
     assert_eq!(widget.selected_text().as_deref(), Some("one two"));
 }
@@ -212,16 +212,14 @@ fn selection_dragged_past_horizontal_edges_includes_boundary_cells() {
     let cell = f64::from(DEFAULT_CELL_WIDTH);
 
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, 1.0, 1));
-    widget.handle_event(&pointer(PointerPhase::Move, cell * 25.0, 1.0, 1));
-    widget.handle_event(&pointer(PointerPhase::Up, cell * 25.0, 1.0, 0));
+    widget.drag_and_release_at(cell * 25.0, 1.0);
     assert_eq!(
         widget.selected_text().as_deref(),
         Some("0123456789abcdefghij")
     );
 
     widget.handle_event(&pointer(PointerPhase::Down, cell * 19.75, 1.0, 1));
-    widget.handle_event(&pointer(PointerPhase::Move, -cell * 5.0, 1.0, 1));
-    widget.handle_event(&pointer(PointerPhase::Up, -cell * 5.0, 1.0, 0));
+    widget.drag_and_release_at(-cell * 5.0, 1.0);
     assert_eq!(
         widget.selected_text().as_deref(),
         Some("0123456789abcdefghij")
@@ -242,8 +240,7 @@ fn alt_drag_keeps_rectangular_selection_after_modifier_release() {
         1,
         Modifiers::ALT,
     ));
-    widget.handle_event(&pointer(PointerPhase::Move, cell * 3.75, line * 1.25, 1));
-    widget.handle_event(&pointer(PointerPhase::Up, cell * 3.75, line * 1.25, 0));
+    widget.drag_and_release_at(cell * 3.75, line * 1.25);
 
     assert_eq!(widget.selected_text().as_deref(), Some("bcd\nvwx"));
 }
@@ -262,8 +259,7 @@ fn rectangular_selection_never_copies_half_of_a_wide_glyph() {
         1,
         Modifiers::ALT,
     ));
-    widget.handle_event(&pointer(PointerPhase::Move, cell * 3.75, line * 1.25, 1));
-    widget.handle_event(&pointer(PointerPhase::Up, cell * 3.75, line * 1.25, 0));
+    widget.drag_and_release_at(cell * 3.75, line * 1.25);
 
     assert_eq!(widget.selected_text().as_deref(), Some("你b\n34"));
 }
@@ -275,12 +271,10 @@ fn drag_gesture_does_not_seed_the_double_click_streak() {
     let cell = f64::from(DEFAULT_CELL_WIDTH);
 
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, 1.0, 1));
-    widget.handle_event(&pointer(PointerPhase::Move, cell * 4.75, 1.0, 1));
-    widget.handle_event(&pointer(PointerPhase::Up, cell * 4.75, 1.0, 0));
+    widget.drag_and_release_at(cell * 4.75, 1.0);
     assert_eq!(widget.selected_text().as_deref(), Some("hello"));
 
-    widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, 1.0, 1));
-    widget.handle_event(&pointer(PointerPhase::Up, cell * 0.25, 1.0, 0));
+    widget.click_at(cell * 0.25, 1.0);
     assert_ne!(widget.selected_text().as_deref(), Some("hello"));
 }
 
@@ -289,14 +283,10 @@ fn input_and_focus_loss_break_the_terminal_click_streak() {
     let mut widget = TerminalWidget::headless(20, 4);
     widget.feed(b"hello world");
     let x = f64::from(DEFAULT_CELL_WIDTH) * 1.25;
-    let click = |widget: &mut TerminalWidget| {
-        widget.handle_event(&pointer(PointerPhase::Down, x, 1.0, 1));
-        widget.handle_event(&pointer(PointerPhase::Up, x, 1.0, 0));
-    };
 
-    click(&mut widget);
+    widget.click_at(x, 1.);
     widget.handle_event(&UiEvent::TextInput("x".into()));
-    click(&mut widget);
+    widget.click_at(x, 1.);
     assert_eq!(
         widget.terminal.lock().selection.as_ref().unwrap().ty,
         SelectionType::Simple,
@@ -305,20 +295,16 @@ fn input_and_focus_loss_break_the_terminal_click_streak() {
 
     widget.focus_changed(false);
     widget.focus_changed(true);
-    click(&mut widget);
+    widget.click_at(x, 1.);
     assert_eq!(
         widget.terminal.lock().selection.as_ref().unwrap().ty,
         SelectionType::Simple,
         "window focus sessions must not share a multi-click sequence"
     );
 
-    let mut secondary = match pointer(PointerPhase::Down, x, 1.0, 4) {
-        UiEvent::Pointer(pointer) => pointer,
-        _ => unreachable!(),
-    };
-    secondary.button = Some(PointerButton::Secondary);
-    widget.handle_event(&UiEvent::Pointer(secondary));
-    click(&mut widget);
+    let secondary = secondary_down(x, 1.0);
+    widget.handle_event(&secondary);
+    widget.click_at(x, 1.);
     assert_eq!(
         widget.terminal.lock().selection.as_ref().unwrap().ty,
         SelectionType::Simple,
@@ -331,23 +317,19 @@ fn local_keyboard_shortcuts_break_the_terminal_click_streak() {
     let mut widget = TerminalWidget::headless(20, 4);
     widget.feed(b"hello world");
     let x = f64::from(DEFAULT_CELL_WIDTH) * 1.25;
-    let click = |widget: &mut TerminalWidget| {
-        widget.handle_event(&pointer(PointerPhase::Down, x, 1.0, 1));
-        widget.handle_event(&pointer(PointerPhase::Up, x, 1.0, 0));
-    };
-    click(&mut widget);
+    widget.click_at(x, 1.);
     let copy_modifiers = clipboard_modifiers();
     widget.handle_event(&key("c", copy_modifiers));
-    click(&mut widget);
+    widget.click_at(x, 1.);
     assert_eq!(
         widget.terminal.lock().selection.as_ref().unwrap().ty,
         SelectionType::Simple,
         "a local clipboard shortcut must separate click gestures"
     );
 
-    click(&mut widget);
+    widget.click_at(x, 1.);
     widget.handle_event(&key("PageUp", Modifiers::SHIFT));
-    click(&mut widget);
+    widget.click_at(x, 1.);
     assert_eq!(
         widget.terminal.lock().selection.as_ref().unwrap().ty,
         SelectionType::Simple,
@@ -362,12 +344,8 @@ fn cancelled_terminal_click_does_not_seed_word_selection() {
     let x = f64::from(DEFAULT_CELL_WIDTH) * 1.25;
 
     widget.handle_event(&pointer(PointerPhase::Down, x, 1.0, 1));
-    let mut cancelled = match pointer(PointerPhase::Cancel, x, 1.0, 0) {
-        UiEvent::Pointer(pointer) => pointer,
-        _ => unreachable!(),
-    };
-    cancelled.button = None;
-    widget.handle_event(&UiEvent::Pointer(cancelled));
+    let cancelled = cancel_at(x, 1.0, Modifiers::empty());
+    widget.handle_event(&cancelled);
     widget.handle_event(&pointer(PointerPhase::Down, x, 1.0, 1));
 
     assert_eq!(
@@ -596,8 +574,7 @@ fn selection_tracks_content_as_new_output_scrolls_the_grid() {
     let cell = f64::from(DEFAULT_CELL_WIDTH);
     let row = f64::from(DEFAULT_LINE_HEIGHT) * 1.25;
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, row, 1));
-    widget.handle_event(&pointer(PointerPhase::Move, cell * 2.75, row, 1));
-    widget.handle_event(&pointer(PointerPhase::Up, cell * 2.75, row, 0));
+    widget.drag_and_release_at(cell * 2.75, row);
     assert_eq!(widget.selected_text().as_deref(), Some("two"));
 
     widget.feed(b"\r\nfour");
@@ -613,8 +590,7 @@ fn selection_survives_vertical_resize_without_reflow() {
     let cell = f64::from(DEFAULT_CELL_WIDTH);
     let row = f64::from(DEFAULT_LINE_HEIGHT) * 1.25;
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, row, 1));
-    widget.handle_event(&pointer(PointerPhase::Move, cell * 2.75, row, 1));
-    widget.handle_event(&pointer(PointerPhase::Up, cell * 2.75, row, 0));
+    widget.drag_and_release_at(cell * 2.75, row);
 
     widget.resize(DEFAULT_CELL_WIDTH * 20.0, DEFAULT_LINE_HEIGHT * 2.0, 1.0);
 
@@ -654,8 +630,7 @@ fn double_click_selects_semantic_word() {
     let x = f64::from(DEFAULT_CELL_WIDTH) * 7.25;
 
     for _ in 0..2 {
-        widget.handle_event(&pointer(PointerPhase::Down, x, 1.0, 1));
-        widget.handle_event(&pointer(PointerPhase::Up, x, 1.0, 0));
+        widget.click_at(x, 1.0);
     }
 
     assert_eq!(widget.selected_text().as_deref(), Some("world"));
@@ -668,33 +643,22 @@ fn sgr_mouse_mode_reports_to_pty_and_shift_bypasses_it() {
     let x = f64::from(DEFAULT_CELL_WIDTH) * 2.25;
     let y = f64::from(DEFAULT_LINE_HEIGHT) * 1.25;
 
-    widget.handle_event(&pointer(PointerPhase::Down, x, y, 1));
-    widget.handle_event(&pointer(PointerPhase::Up, x, y, 0));
+    widget.click_at(x, y);
     assert_eq!(widget.take_input(), b"\x1b[<0;3;2M\x1b[<0;3;2m");
 
-    let mut shifted = match pointer(PointerPhase::Down, x, y, 1) {
-        UiEvent::Pointer(pointer) => pointer,
-        _ => unreachable!(),
-    };
-    shifted.modifiers.insert(Modifiers::SHIFT);
-    widget.handle_event(&UiEvent::Pointer(shifted));
+    widget.handle_event(&pointer_with_modifiers(
+        PointerPhase::Down,
+        x,
+        y,
+        1,
+        Modifiers::SHIFT,
+    ));
     assert!(widget.take_input().is_empty());
     assert!(widget.selecting);
 
     // Once local selection owns the gesture, releasing Shift must not
     // hand the remaining move/up back to the terminal application.
-    widget.handle_event(&pointer(
-        PointerPhase::Move,
-        f64::from(DEFAULT_CELL_WIDTH) * 5.75,
-        y,
-        1,
-    ));
-    widget.handle_event(&pointer(
-        PointerPhase::Up,
-        f64::from(DEFAULT_CELL_WIDTH) * 5.75,
-        y,
-        0,
-    ));
+    widget.drag_and_release_at(f64::from(DEFAULT_CELL_WIDTH) * 5.75, y);
     assert!(widget.take_input().is_empty());
     assert!(!widget.selecting);
     assert_eq!(widget.selected_text().as_deref(), Some("cdef"));
@@ -704,22 +668,18 @@ fn sgr_mouse_mode_reports_to_pty_and_shift_bypasses_it() {
 fn pointer_cancel_releases_remote_mouse_buttons() {
     let x = f64::from(DEFAULT_CELL_WIDTH) * 2.25;
     let y = f64::from(DEFAULT_LINE_HEIGHT) * 1.25;
-    let mut cancelled = match pointer(PointerPhase::Cancel, x, y, 0) {
-        UiEvent::Pointer(pointer) => pointer,
-        _ => unreachable!(),
-    };
-    cancelled.button = None;
+    let cancelled = cancel_at(x, y, Modifiers::empty());
 
     let mut sgr = TerminalWidget::headless(20, 4);
     sgr.feed(b"\x1b[?1000h\x1b[?1006h");
     sgr.handle_event(&pointer(PointerPhase::Down, x, y, 1));
-    sgr.handle_event(&UiEvent::Pointer(cancelled));
+    sgr.handle_event(&cancelled);
     assert_eq!(sgr.take_input(), b"\x1b[<0;3;2M\x1b[<0;3;2m");
 
     let mut legacy = TerminalWidget::headless(20, 4);
     legacy.feed(b"\x1b[?1000h");
     legacy.handle_event(&pointer(PointerPhase::Down, x, y, 1));
-    legacy.handle_event(&UiEvent::Pointer(cancelled));
+    legacy.handle_event(&cancelled);
     assert_eq!(legacy.take_input(), b"\x1b[M #\"\x1b[M##\"");
 }
 
@@ -727,23 +687,14 @@ fn pointer_cancel_releases_remote_mouse_buttons() {
 fn remote_mouse_gesture_keeps_ownership_and_button_identity() {
     let x = f64::from(DEFAULT_CELL_WIDTH) * 2.25;
     let y = f64::from(DEFAULT_LINE_HEIGHT) * 1.25;
-    let mut down = match pointer(PointerPhase::Down, x, y, 4) {
-        UiEvent::Pointer(pointer) => pointer,
-        _ => unreachable!(),
-    };
-    down.button = Some(PointerButton::Secondary);
-    let mut cancelled =
-        match pointer_with_modifiers(PointerPhase::Cancel, x, y, 0, Modifiers::SHIFT) {
-            UiEvent::Pointer(pointer) => pointer,
-            _ => unreachable!(),
-        };
-    cancelled.button = None;
+    let down = secondary_down(x, y);
+    let cancelled = cancel_at(x, y, Modifiers::SHIFT);
 
     let mut widget = TerminalWidget::headless(20, 4);
     widget.feed(b"\x1b[?1000h\x1b[?1006h");
-    widget.handle_event(&UiEvent::Pointer(down));
+    widget.handle_event(&down);
     assert_eq!(widget.remote_mouse_button, Some(PointerButton::Secondary));
-    widget.handle_event(&UiEvent::Pointer(cancelled));
+    widget.handle_event(&cancelled);
 
     assert_eq!(widget.take_input(), b"\x1b[<2;3;2M\x1b[<6;3;2m");
     assert_eq!(widget.remote_mouse_button, None);
@@ -866,23 +817,19 @@ fn host_click_interval_changes_preserve_selection_and_use_the_injected_clock() {
     widget.set_clock(std::sync::Arc::new(clock.clone()));
     widget.feed(b"hello world");
     let x = f64::from(DEFAULT_CELL_WIDTH) * 7.25;
-    let click = |widget: &mut TerminalWidget| {
-        widget.handle_event(&pointer(PointerPhase::Down, x, 1., 1));
-        widget.handle_event(&pointer(PointerPhase::Up, x, 1., 0));
-    };
-    click(&mut widget);
+    widget.click_at(x, 1.);
     clock.advance(Duration::from_millis(750)).unwrap();
-    click(&mut widget);
+    widget.click_at(x, 1.);
     assert_ne!(widget.selected_text().as_deref(), Some("world"));
     plico_renderer::Widget::set_multi_click_interval(&mut widget, Duration::from_secs(1));
-    click(&mut widget);
+    widget.click_at(x, 1.);
     clock.advance(Duration::from_millis(750)).unwrap();
-    click(&mut widget);
+    widget.click_at(x, 1.);
     assert_eq!(widget.selected_text().as_deref(), Some("world"));
     plico_renderer::Widget::set_multi_click_interval(&mut widget, Duration::from_millis(100));
     assert_eq!(widget.selected_text().as_deref(), Some("world"));
-    click(&mut widget);
+    widget.click_at(x, 1.);
     clock.advance(Duration::from_millis(150)).unwrap();
-    click(&mut widget);
+    widget.click_at(x, 1.);
     assert_ne!(widget.selected_text().as_deref(), Some("world"));
 }

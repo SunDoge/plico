@@ -77,27 +77,14 @@ fn dragging_or_cancelling_an_osc8_link_does_not_open_it() {
     widget.feed(b"\x1b]8;;https://example.com/docs\x1b\\link\x1b]8;;\x1b\\");
 
     for terminal_phase in [PointerPhase::Up, PointerPhase::Cancel] {
-        widget.handle_event(&pointer_with_modifiers(
-            PointerPhase::Down,
-            1.0,
-            1.0,
-            1,
-            Modifiers::CONTROL,
-        ));
-        widget.handle_event(&pointer_with_modifiers(
-            PointerPhase::Move,
-            20.0,
-            1.0,
-            1,
-            Modifiers::CONTROL,
-        ));
-        widget.handle_event(&pointer_with_modifiers(
-            terminal_phase,
-            20.0,
-            1.0,
-            0,
-            Modifiers::CONTROL,
-        ));
+        for (phase, x, buttons) in [
+            (PointerPhase::Down, 1., 1),
+            (PointerPhase::Move, 20., 1),
+            (terminal_phase, 20., 0),
+        ] {
+            let event = pointer_with_modifiers(phase, x, 1., buttons, Modifiers::CONTROL);
+            widget.handle_event(&event);
+        }
         assert_eq!(widget.take_effect(), None);
         assert!(widget.pending_hyperlink.is_none());
     }
