@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { button, mountGalleryPage, radio, target } from "./fixtures";
+import { button, expectHidden, expectShown, mountGalleryPage, radio, target } from "./fixtures";
 
 test("Gallery component kit routes actions and updates the continuous-corner study", () => {
   const ui = mountGalleryPage("Component kit", [1280, 1000]);
@@ -10,16 +10,14 @@ test("Gallery component kit routes actions and updates the continuous-corner stu
   ui.semanticClick(pin);
   expect(ui.control(pin).pressed).toBe("on");
   ui.semanticClick(button("Remove Rust"));
-  expect(ui.visible(button("Remove Rust"))).toBe(false);
-  expect(ui.hasText("Rust")).toBe(false);
+  expectHidden(ui, button("Remove Rust"), "Rust");
   ui.semanticClick(button("Dismiss notification"));
   expect(ui.hasText("Your changes were saved.")).toBe(false);
   ui.semanticClick(button("Clear filters"));
   expect(ui.hasText("Filters cleared")).toBe(true);
 
   ui.click(button("Reset examples"));
-  expect(ui.hasText("Your changes were saved.")).toBe(true);
-  expect(ui.hasText("Page 1 of 1,000,000,000")).toBe(true);
+  expectShown(ui, "Your changes were saved.", "Page 1 of 1,000,000,000");
   ui.semanticClick(target("tab", "Corners"));
   expect(ui.hasText("Continuous corners")).toBe(true);
   ui.setNumericValue("Corner smoothing", 0.65);

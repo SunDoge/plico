@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountRetainedGallery } from "../generated";
-import { button, target } from "./fixtures";
+import { button, clickAndAdvance, clickEach, target } from "./fixtures";
 
 test.each([760, 1120])("the streamed Note keeps the reply width at %d px", width => {
   const ui = mountRetainedGallery();
@@ -36,10 +36,8 @@ test.each([760, 1120])("the streamed Note keeps the reply width at %d px", width
   expect(changes).toBeGreaterThan(10);
   expect(wrapped).toBe(true);
 
-  ui.click(target("checkbox", "Follow reply"));
-  ui.click(target("radio", "At once"));
-  ui.click(button("Send remaining"));
-  ui.advance(16_000_000);
+  clickEach(ui, target("checkbox", "Follow reply"), target("radio", "At once"));
+  clickAndAdvance(ui, button("Send remaining"), 16_000_000);
   expect(ui.hasText("Complete")).toBe(true);
   const body = noteBody();
   expect(body).toContain("inside one shaped text node.");

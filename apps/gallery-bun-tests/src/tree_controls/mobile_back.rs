@@ -103,6 +103,9 @@ impl TreeSession {
             "cancelled" => BackGesture::Cancelled,
             _ => return Err(Error::from_reason("unknown back gesture phase")),
         };
-        Ok(self.dispatch_event(UiEvent::BackGesture(event)).handled)
+        Ok(self
+            .tester
+            .dispatch_event(UiEvent::BackGesture(event))
+            .handled)
     }
 }

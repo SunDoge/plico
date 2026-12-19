@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountRetainedGallery } from "../generated";
-import { button, mountGalleryPage, radio, target } from "./fixtures";
+import { button, clickEach, expectShown, mountGalleryPage, radio, target } from "./fixtures";
 
 test("the Gallery mounts the chart cards and retains the selected month across navigation", () => {
   const charts = target("treeitem", "Charts");
@@ -29,8 +29,7 @@ test("the Gallery mounts the chart cards and retains the selected month across n
   const changed = caption();
   expect(changed).toMatch(/^Jan: \$/);
   expect(changed).not.toEqual(original);
-  ui.click(target("treeitem", "Workspace"));
-  ui.click(charts);
+  clickEach(ui, target("treeitem", "Workspace"), charts);
   expect(caption()).toBe(changed);
 
   const live = target("group", "Live samples");
@@ -50,14 +49,10 @@ test("the Gallery localizes the surrounding page while the nested calendar stays
   ui.scroll(112, 680, 0, 120);
   ui.advance(300_000_000);
   ui.click(target("treeitem", "Localization"));
-  expect(ui.hasText("Formatted number")).toBe(true);
-  expect(ui.hasText("1,234,567")).toBe(true);
-  expect(ui.visible(target("table", "November 2026"))).toBe(true);
+  expectShown(ui, "Formatted number", "1,234,567", target("table", "November 2026"));
 
   ui.click(button("中文"));
-  expect(ui.hasText("国际化")).toBe(true);
-  expect(ui.hasText("独立的英文作用域")).toBe(true);
-  expect(ui.visible(target("table", "November 2026"))).toBe(true);
+  expectShown(ui, "国际化", "独立的英文作用域", target("table", "November 2026"));
   ui.click(button("增加一条"));
   const message = () => ui.controls("label")
     .find(({ label }) => label?.endsWith("条消息"))?.label?.replace(/[\u2066-\u2069]/g, "");

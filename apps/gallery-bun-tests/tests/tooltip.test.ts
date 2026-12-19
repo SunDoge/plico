@@ -2,7 +2,7 @@ import { keyTo } from "../support/interaction";
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
-import { button, clickAndSettle, keyAndSettle, target, testPreview } from "./fixtures";
+import { button, clickAndSettle, expectShown, keyAndSettle, target, testPreview } from "./fixtures";
 
 test.each([
   { dialog: false, label: "Publish", reason: "Choose a destination to publish." },
@@ -59,8 +59,7 @@ testPreview("context-menu", "pressing an unavailable menu item keeps its reason 
   ui.pressAt(...point);
   expect(ui.visible(tip)).toBe(true);
   ui.releaseAt(...point);
-  expect(ui.visible(tip)).toBe(true);
-  expect(ui.visible(row)).toBe(true);
+  expectShown(ui, tip, row);
   ui.key("Escape");
   expect(ui.visible(tip)).toBe(false);
   expect(ui.visible(row)).toBe(true);

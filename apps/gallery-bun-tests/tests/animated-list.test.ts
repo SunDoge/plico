@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { button, target, testPreview } from "./fixtures";
+import { button, clickAndAdvance, target, testPreview } from "./fixtures";
 
 testPreview("animated-list", "adding and removing animate the surviving rows for 250 ms", (ui) => {
   const top = (id: number) => ui.control(target("label", "Item " + id)).bounds.top - ui.control(button("Add")).bounds.top;
@@ -11,8 +11,7 @@ testPreview("animated-list", "adding and removing animate the surviving rows for
   ui.advance(125_000_000);
   expect(top(1)).toBeCloseTo(start + 52, 1);
   const remove = button("Remove item 4");
-  ui.click(remove);
-  ui.advance(125_000_000);
+  clickAndAdvance(ui, remove, 125_000_000);
   expect(ui.control(remove).disabled).toBe(true);
   expect(top(1)).toBeCloseTo(start + 26, 1);
   ui.advance(125_000_000);

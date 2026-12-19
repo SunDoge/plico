@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { keyTo } from "../support/interaction";
-import { button, pressKeys, target, testPreview } from "./fixtures";
+import { button, expectShown, pressKeys, target, testPreview } from "./fixtures";
 
 test.each([360, 740])("keyboard editing stays with the active suggestion field at %ipx", width => {
   const ui = mountRetainedPreview("search--choose");
@@ -28,8 +28,7 @@ test.each([360, 740])("keyboard editing stays with the active suggestion field a
   keyTo(ui, "Tab", tags);
   ui.typeText("design,go,custom,");
   expect(ui.controls("button").filter(item => item.label === "Remove go").length).toBe(1);
-  expect(ui.visible(button("Remove design"))).toBe(true);
-  expect(ui.visible(button("Remove custom"))).toBe(true);
+  expectShown(ui, button("Remove design"), button("Remove custom"));
   ui.key("Backspace");
   expect(ui.visible(button("Remove custom"))).toBe(false);
   ui.typeText("perf");

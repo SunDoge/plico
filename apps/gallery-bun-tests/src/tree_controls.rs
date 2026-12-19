@@ -20,7 +20,7 @@ use gallery::component_preview::{ComponentPreview, PreviewView};
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico_renderer::testing::{Command, TestClipboard};
-use plico_renderer::{EventResponse, FrameSource, UiEvent};
+use plico_renderer::{FrameSource, UiEvent};
 use plico_tree::{TreeTester, prelude::*};
 
 use crate::{
@@ -105,21 +105,12 @@ impl TreeView for Controls {
     }
 
     fn show(&mut self, ui: &mut Ui<'_>) {
-        if let Self::Preview(view) = self {
-            view.show(ui);
-            return;
-        }
-        if let Self::Gallery(view) = self {
-            view.show(ui);
-            return;
-        }
-        if let Self::Alert(alert) = self {
-            alert.show(ui);
-            return;
-        }
-        if let Self::Attachment(view) = self {
-            view.show(ui);
-            return;
+        match self {
+            Self::Preview(view) => return view.show(ui),
+            Self::Gallery(view) => return view.show(ui),
+            Self::Alert(view) => return view.show(ui),
+            Self::Attachment(view) => return view.show(ui),
+            _ => {}
         }
         column().align(Align::Start).show(ui, |ui| match self {
             Self::Preview(_) | Self::Gallery(..) | Self::Alert(_) | Self::Attachment(_) => {
@@ -232,14 +223,8 @@ impl TreeSession {
 
     fn dispatch_input(&mut self, event: UiEvent) -> Result<()> {
         let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
-        self.dispatch_event(event);
+        self.tester.dispatch_event(event);
         Ok(())
-    }
-
-    fn dispatch_event(&mut self, event: UiEvent) -> EventResponse {
-        let response = self.tester.source.dispatch(&mut self.tester.text, event);
-        self.tester.frame();
-        response
     }
 
     fn refresh_fixture(&mut self) {
@@ -434,12 +419,10 @@ impl TreeSession {
     #[napi]
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.tester
-            .source
-            .handle_event(UiEvent::WindowMetrics(plico_renderer::WindowMetrics {
+            .send_event(UiEvent::WindowMetrics(plico_renderer::WindowMetrics {
                 reduced_motion: reduced,
                 ..Default::default()
             }));
-        self.tester.frame();
     }
 
     #[napi]
@@ -460,13 +443,13 @@ impl TreeSession {
 
     #[napi]
     pub fn ime_preedit(&mut self, text: String, selection: Option<ImeSelection>) -> Result<()> {
-        self.dispatch_event(preedit_event(text, selection)?);
+        self.tester.dispatch_event(preedit_event(text, selection)?);
         Ok(())
     }
 
     #[napi]
     pub fn ime_commit(&mut self, text: String) {
-        self.dispatch_event(UiEvent::ime_commit(text));
+        self.tester.dispatch_event(UiEvent::ime_commit(text));
     }
 
     #[napi]
@@ -497,21 +480,18 @@ impl TreeSession {
 
     #[napi]
     pub fn scroll(&mut self, x: f64, y: f64, dx: f64, dy: f64) -> Result<()> {
-        use plico_renderer::{GesturePhase, Point, WheelDeltaMode, WheelEvent};
+        use plico_renderer::{Point, WheelDeltaMode};
 
         if ![x, y, dx, dy].into_iter().all(f64::is_finite) {
             return Err(Error::from_reason(
                 "scroll coordinates and deltas must be finite",
             ));
         }
-        self.dispatch_event(UiEvent::Wheel(WheelEvent {
-            position: Point { x, y },
-            delta_x: dx,
-            delta_y: dy,
-            delta_mode: WheelDeltaMode::Pixel,
-            phase: GesturePhase::Changed,
-            modifiers: plico::Modifiers::empty(),
-        }));
+        self.tester.dispatch_event(UiEvent::scroll(
+            Point { x, y },
+            [dx, dy],
+            WheelDeltaMode::Pixel,
+        ));
         Ok(())
     }
 
@@ -575,33 +555,20 @@ impl TreeSession {
         if !x.is_finite() || !y.is_finite() {
             return Err(test_error(plico_renderer::testing::Error::PointerPosition));
         }
+        use crate::gestures::TouchPhase;
+        use plico_renderer::{Point, PointerPhase};
         let phase = match phase {
-            crate::gestures::TouchPhase::Down => plico_renderer::PointerPhase::Down,
-            crate::gestures::TouchPhase::Move => plico_renderer::PointerPhase::Move,
-            crate::gestures::TouchPhase::Up => plico_renderer::PointerPhase::Up,
-            crate::gestures::TouchPhase::Cancel => plico_renderer::PointerPhase::Cancel,
+            TouchPhase::Down => PointerPhase::Down,
+            TouchPhase::Move => PointerPhase::Move,
+            TouchPhase::Up => PointerPhase::Up,
+            TouchPhase::Cancel => PointerPhase::Cancel,
         };
-        let is_primary = primary.unwrap_or(true);
-        let event = UiEvent::Pointer(plico_renderer::PointerEvent {
+        self.dispatch_input(UiEvent::touch(
             phase,
-            position: plico_renderer::Point { x, y },
-            button: is_primary.then_some(plico_renderer::PointerButton::Primary),
-            buttons: u32::from(matches!(
-                phase,
-                plico_renderer::PointerPhase::Down | plico_renderer::PointerPhase::Move
-            )),
-            modifiers: plico::Modifiers::empty(),
-            properties: plico_renderer::PointerProperties {
-                id: plico_renderer::PointerId {
-                    lo: contact.unwrap_or(1),
-                    hi: 0,
-                },
-                primary: is_primary,
-                pointer_type: plico_renderer::PointerType::Touch,
-                ..Default::default()
-            },
-        });
-        self.dispatch_input(event)
+            Point { x, y },
+            contact.unwrap_or(1),
+            primary.unwrap_or(true),
+        ))
     }
 
     #[napi]
@@ -633,7 +600,7 @@ impl TreeSession {
 
     #[napi]
     pub fn set_window_focus(&mut self, focused: bool) {
-        self.dispatch_event(UiEvent::Focus(focused));
+        self.tester.dispatch_event(UiEvent::Focus(focused));
     }
 
     #[napi]
@@ -668,9 +635,7 @@ impl TreeSession {
         let ev = UiEvent::Gesture(plico_renderer::GestureEvent::Pinch {
             delta,
             position: None,
-            phase: stage
-                .unwrap_or(crate::gestures::GestureStage::Changed)
-                .into(),
+            phase: stage.unwrap_or_default().into(),
         });
         self.dispatch_input(ev)
     }
@@ -686,9 +651,7 @@ impl TreeSession {
             position: None,
             delta_x: dx,
             delta_y: dy,
-            phase: stage
-                .unwrap_or(crate::gestures::GestureStage::Changed)
-                .into(),
+            phase: stage.unwrap_or_default().into(),
         });
         self.dispatch_input(ev)
     }

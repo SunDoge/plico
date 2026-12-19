@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { widthOf, heightOf } from "../support/geometry";
-import { button, target, testPreview } from "./fixtures";
+import { button, clickAndAdvance, target, testPreview } from "./fixtures";
 
 testPreview("net-image", "network image keeps its accessible box and bounds decoded thumbnails", (ui) => {
   const photo = target("img", "Coast photograph");
@@ -25,8 +25,7 @@ testPreview("net-image--vector", "network SVG preserves its intrinsic dimensions
   const logo = target("img", "Plico logo");
   const original = target("img", "Original logo");
   const pending = ui.control(logo);
-  ui.click(button("Load logo"));
-  ui.advance(180_000_000);
+  clickAndAdvance(ui, button("Load logo"), 180_000_000);
   const loaded = ui.control(logo);
   expect(loaded.id).toBe(pending.id);
   expect(loaded.bounds).toEqual(pending.bounds);

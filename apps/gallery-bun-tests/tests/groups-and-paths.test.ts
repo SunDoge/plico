@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { button, target } from "./fixtures";
+import { button, clickEach, target } from "./fixtures";
 
 const checkbox = (name: string) => target("checkbox", name);
 const link = (name: string) => target("link", name);
@@ -22,8 +22,7 @@ test.each(["LTR", "RTL"])("%s groups reflect member state and paths open one lev
   expect(checks()).toEqual(["on", "on", "on", "on"]);
   ui.click(checkbox("Calendar"));
   expect(checks()).toEqual(["mixed", "on", "off", "on"]);
-  ui.click(header);
-  ui.click(header);
+  clickEach(ui, header, header);
   expect(checks()).toEqual(["off", "off", "off", "off"]);
 
   ui.focus(link("Users"));

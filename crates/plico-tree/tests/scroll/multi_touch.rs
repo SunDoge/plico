@@ -1,7 +1,7 @@
 use plico_renderer::{
-    Point, PointerEvent, PointerId,
+    Point,
     PointerPhase::{self, *},
-    PointerProperties, PointerType, UiEvent,
+    UiEvent,
 };
 use plico_tree::{
     TreeTester,
@@ -25,19 +25,7 @@ impl TreeView for Photo {
     }
 }
 fn touch(ui: &mut TreeTester<Photo>, phase: PointerPhase, id: u32, x: f64) {
-    ui.dispatch_event(UiEvent::Pointer(PointerEvent {
-        phase,
-        position: Point { x, y: 100. },
-        button: (id == 1).then_some(plico_renderer::PointerButton::Primary),
-        buttons: u32::from(matches!(phase, Down | Move)),
-        modifiers: Default::default(),
-        properties: PointerProperties {
-            id: PointerId { lo: id, hi: 0 },
-            primary: id == 1,
-            pointer_type: PointerType::Touch,
-            ..Default::default()
-        },
-    }));
+    ui.dispatch_event(UiEvent::touch(phase, Point { x, y: 100. }, id, id == 1));
 }
 
 #[test]

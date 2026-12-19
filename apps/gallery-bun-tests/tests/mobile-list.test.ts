@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { combinations } from "../support/cases";
 import { heightOf, widthOf } from "../support/geometry";
-import { button, radio } from "./fixtures";
+import { button, expectShown, radio } from "./fixtures";
 
 test.each(combinations({ look: ["Cupertino", "Material"], viewport: [320, 480] }))(
   "grouped mobile list ($look, width $viewport)",
@@ -18,8 +18,7 @@ test.each(combinations({ look: ["Cupertino", "Material"], viewport: [320, 480] }
     expect(heightOf(plain)).toBeCloseTo(apple ? 44 : 56);
     expect(row.bottom).toBeCloseTo(plain.top);
     expect(ui.hasText("›")).toBe(apple);
-    expect(ui.hasText("Library")).toBe(true);
-    expect(ui.hasText("12")).toBe(true);
+    expectShown(ui, "Library", "12");
     ui.click(first);
     expect(ui.hasText("Selected: Downloads")).toBe(true);
     ui.focus(second);

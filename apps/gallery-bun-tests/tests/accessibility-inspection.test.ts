@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountRetainedGallery, mountRetainedPreview } from "../generated";
-import { button, clickAndSettle, target, testPreview } from "./fixtures";
+import { button, clickAndSettle, clickEach, expectShown, target, testPreview } from "./fixtures";
 
 testPreview("alert-dialog", "bulk inspection follows modal isolation and the order of exposed buttons", (ui) => {
   const buttons = () => ui.controls("button").map(node => node.label);
@@ -87,10 +87,7 @@ test("the screen reader separates alert changes from appended log entries across
   ui.click(complete);
   ui.setAccessibilityEnabled(true);
   expect(ui.takeAnnouncements()).toEqual([]);
-  ui.click(fail);
-  ui.click(fail);
-  ui.click(complete);
-  ui.click(complete);
+  clickEach(ui, fail, fail, complete, complete);
   expect(ui.takeAnnouncements()).toEqual(["Upload 2 complete", "Upload 3 complete"]);
   expect(ui.takeAlerts()).toEqual(["Upload failed Retry the upload."]);
   ui.click(fail);
@@ -106,8 +103,7 @@ test("the screen reader separates alert changes from appended log entries across
 testPreview("find-bar", "the find bar announces each changed match count in navigation order", (ui) => {
   ui.setAccessibilityEnabled(true);
   expect(ui.takeAnnouncements()).toEqual([]);
-  ui.click(button("Next match"));
-  ui.click(button("Previous match"));
+  clickEach(ui, button("Next match"), button("Previous match"));
   expect(ui.takeAnnouncements()).toEqual(["2 of 2", "1 of 2"]);
   const find = target("textbox", "Find");
   ui.focus(find);
@@ -128,8 +124,7 @@ testPreview("find-bar", "the find bar announces each changed match count in navi
 
 testPreview("inspector", "Inspector switches between the element tree and frame diagnostics", (ui) => {
   ui.click(target("tab", "Performance"));
-  expect(ui.hasText("Content subtree")).toBe(true);
-  expect(ui.hasText("Cached paint fragments")).toBe(true);
+  expectShown(ui, "Content subtree", "Cached paint fragments");
   const rtl = button("RTL");
   expect(ui.control(rtl).pressed).toBe("off");
   ui.click(rtl);

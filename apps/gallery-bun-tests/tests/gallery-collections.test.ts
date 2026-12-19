@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { button, mountGalleryPage, target } from "./fixtures";
+import { button, clickEach, expectShown, mountGalleryPage, target } from "./fixtures";
 
 test("the Gallery table keeps project selections through sorting, filtering and navigation", () => {
   const table = target("treeitem", "Data table");
@@ -26,8 +26,7 @@ test("the Gallery table keeps project selections through sorting, filtering and 
   expect(ui.control(accessible).checked).toBe("on");
   expect(ui.hasText("2 selected")).toBe(true);
 
-  ui.click(button("Clear filter"));
-  ui.click(filter);
+  clickEach(ui, button("Clear filter"), filter);
   ui.typeText("Arun");
   expect(ui.hasText("2 / 6")).toBe(true);
   expect(ui.visible(router)).toBe(false);
@@ -76,24 +75,20 @@ test("the Gallery tree keeps selection when a folder is collapsed and never sele
   expect(ui.visible(button("plico-renderer"))).toBe(false);
   expect(ui.hasText("plico-renderer")).toBe(true);
   ui.click(button("Expand all"));
-  expect(ui.visible(button("launcher"))).toBe(true);
-  expect(ui.visible(button("plico-renderer"))).toBe(true);
+  expectShown(ui, button("launcher"), button("plico-renderer"));
 
   ui.click(button("Collapse all"));
   expect(ui.visible(button("crates"))).toBe(false);
   expect(ui.visible(button("API service"))).toBe(true);
 
-  ui.click(target("treeitem", "Workspace"));
-  ui.click(tree);
+  clickEach(ui, target("treeitem", "Workspace"), tree);
   expect(ui.control(button("Plico")).expanded).toBe(false);
   expect(ui.hasText("plico-renderer")).toBe(true);
 
-  ui.click(button("Expand all"));
-  ui.click(button("Collapse apps"));
+  clickEach(ui, button("Expand all"), button("Collapse apps"));
   ui.focus(button("Expand apps"));
   ui.key("Enter");
-  ui.click(button("gallery"));
-  ui.click(button("Background worker"));
+  clickEach(ui, button("gallery"), button("Background worker"));
   const expectIndependentSelections = () => {
     expect(ui.control(button("gallery")).selected).toBe(true);
     expect(ui.control(button("Background worker")).selected).toBe(true);

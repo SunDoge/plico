@@ -1,6 +1,6 @@
 import { keyTo } from "../support/interaction";
 import { expect, test } from "bun:test";
-import { button, mountGalleryPage, target } from "./fixtures";
+import { button, clickEach, mountGalleryPage, target } from "./fixtures";
 
 const controls = target("treeitem", "Controls");
 const workspace = target("treeitem", "Workspace");
@@ -12,16 +12,13 @@ test("the Gallery counter is shared with its nested menu and survives route chan
   ui.click(button("Increment"));
   expect(count()).toBe("Clicked 1 times");
 
-  ui.click(button("Quick settings"));
-  ui.click(button("Actions"));
-  ui.click(target("menuitem", "Increment count"));
+  clickEach(ui, button("Quick settings"), button("Actions"), target("menuitem", "Increment count"));
   expect(count()).toBe("Clicked 2 times");
   expect(ui.visible(target("dialog", "Quick settings"))).toBe(true);
 
   ui.click(button("Done"));
   expect(ui.controls("dialog")).toHaveLength(0);
-  ui.click(workspace);
-  ui.click(controls);
+  clickEach(ui, workspace, controls);
   expect(count()).toBe("Clicked 2 times");
   ui.click(button("Reset"));
   expect(count()).toBe("Clicked 0 times");
@@ -34,9 +31,7 @@ test("the Gallery applies edited preferences only after explicit confirmation", 
   const editId = ui.control(editing).id;
   expect(ui.control(notifications).checked).toBe("off");
 
-  ui.click(editing);
-  ui.click(target("checkbox", "Enable notifications"));
-  ui.click(button("Save preferences"));
+  clickEach(ui, editing, target("checkbox", "Enable notifications"), button("Save preferences"));
   expect(ui.controls("dialog").map(({ label }) => label)).toEqual(["Apply preferences?"]);
   ui.click(button("Keep editing"));
   expect(ui.controls("dialog").map(({ label }) => label)).toEqual(["Workspace preferences"]);
@@ -67,8 +62,7 @@ test("the release selector and segmented controls share one channel", () => {
   ui.key("Enter");
   expect(ui.control(details).expanded).toBe(true);
   expect(ui.control(coverage).numericValue).toBeCloseTo(0.4);
-  ui.click(channel);
-  ui.click(target("option", "Beta"));
+  clickEach(ui, channel, target("option", "Beta"));
   expect(ui.control(target("radio", "Beta")).checked).toBe("on");
   expect(ui.control(coverage).numericValue).toBeCloseTo(0.75);
   ui.click(details);

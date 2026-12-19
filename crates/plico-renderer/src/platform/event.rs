@@ -691,6 +691,25 @@ impl UiEvent {
         })
     }
 
+    /// Synthetic touch contact in the test host's pointer namespace.
+    /// The primary contact emulates the primary button, while all active
+    /// contacts contribute a pressed button mask until release or cancellation.
+    pub fn touch(phase: PointerPhase, position: Point, contact: u32, primary: bool) -> Self {
+        Self::Pointer(PointerEvent {
+            phase,
+            position,
+            button: primary.then_some(PointerButton::Primary),
+            buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
+            modifiers: Modifiers::empty(),
+            properties: PointerProperties {
+                id: PointerId { lo: contact, hi: 0 },
+                primary,
+                pointer_type: PointerType::Touch,
+                ..Default::default()
+            },
+        })
+    }
+
     /// Move the mouse without pressed buttons or modifiers.
     pub fn mouse_move(position: Point) -> Self {
         Self::mouse(PointerPhase::Move, position, None, 0, Modifiers::empty())

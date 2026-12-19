@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountCalendarCard, mountCalendarCards, mountRetainedGallery } from "../generated";
-import { button, target } from "./fixtures";
+import { button, clickEach, target } from "./fixtures";
 
 
 test("calendar range selection completes, reorders then restarts", () => {
@@ -70,8 +70,7 @@ test("the Gallery calendar keeps its months independent and closes the date pick
   expect(ui.controls("dialog")).toHaveLength(0);
   expect(ui.control(selected)).toMatchObject({ id, focused: true });
 
-  ui.click(target("treeitem", "Workspace"));
-  ui.click(calendar);
+  clickEach(ui, target("treeitem", "Workspace"), calendar);
   expect(months()).toEqual(["November 2026", "October 2026"]);
   expect(ui.visible(selected)).toBe(true);
 });

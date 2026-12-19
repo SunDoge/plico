@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { centerOf } from "../support/geometry";
-import { button, target, testPreview } from "./fixtures";
+import { button, clickAndAdvance, target, testPreview } from "./fixtures";
 
 testPreview("keyframes", "a replay starts at the displayed pose and still reaches all four keyframes", (ui) => {
   const x = () => centerOf(ui.control(target("group", "Moving card")))[0];
@@ -28,8 +28,7 @@ testPreview("keyframes", "reduced motion completes a sequence until an explicit 
   ui.setReducedMotion(false);
   ui.advance(150_000_000);
   expect(x()).toBeCloseTo(start, 1);
-  ui.click(button("Replay the sequence"));
-  ui.advance(250_000_000);
+  clickAndAdvance(ui, button("Replay the sequence"), 250_000_000);
   expect(x()).toBeCloseTo(start + 80, 1);
 });
 
@@ -41,8 +40,7 @@ testPreview("keyframes--cubic-bezier", "the Wind fade curve leads linear time an
   expect(x("Wind fade") - start).toBeCloseTo(148 * 0.684643, 1);
   ui.advance(500_000_000);
   expect(x("Wind fade")).toBeCloseTo(x("Linear"), 2);
-  ui.click(button("Reverse direction"));
-  ui.advance(500_000_000);
+  clickAndAdvance(ui, button("Reverse direction"), 500_000_000);
   expect(x("Wind fade")).toBeLessThan(x("Linear"));
   ui.advance(500_000_000);
   expect(x("Wind fade")).toBeCloseTo(start, 2);

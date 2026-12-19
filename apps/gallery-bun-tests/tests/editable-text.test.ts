@@ -3,7 +3,7 @@ import { centerOf, heightOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import { mountEditableFilename, mountRetainedPreview } from "../generated";
 import { startFilenameEdit } from "../support/editor";
-import { keyAndSettle, pressKeys, target } from "./fixtures";
+import { clickEach, expectShown, keyAndSettle, pressKeys, target } from "./fixtures";
 
 const editor = target("textbox", "Edit text");
 const other = target("button", "Other");
@@ -74,8 +74,7 @@ test("resting filename selects its enclosing card once and retains Enter-to-rena
   expect(ui.control(label("Plan")).focused).toBe(true);
   expect(ui.hasText("Card selections: 1")).toBe(true);
   ui.advance(1_000_000_000);
-  ui.click(label("Plan"));
-  ui.click(label("Plan"));
+  clickEach(ui, label("Plan"), label("Plan"));
   expect(ui.control(editor).focused).toBe(true);
   expect(ui.hasText("Card selections: 2")).toBe(true);
 });
@@ -99,6 +98,5 @@ test("standalone filename keeps its first click and uses the second for editing"
   expect(ui.visible(editor)).toBe(false);
   ui.click(label("Loose note"));
   expect(ui.control(editor).focused).toBe(true);
-  expect(ui.hasText("Standalone clicks: 1")).toBe(true);
-  expect(ui.hasText("Card selections: 0")).toBe(true);
+  expectShown(ui, "Standalone clicks: 1", "Card selections: 0");
 });

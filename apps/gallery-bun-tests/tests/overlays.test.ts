@@ -2,7 +2,7 @@ import { keyTo } from "../support/interaction";
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
-import { clickAndSettle, keyAndSettle, target, testPreview } from "./fixtures";
+import { clickAndSettle, expectHidden, keyAndSettle, target, testPreview } from "./fixtures";
 
 testPreview("select--long-labels", "select with long labels retains selection and restores focus", (ui) => {
   const channel = target("combobox", "Release channel");
@@ -110,8 +110,7 @@ testPreview("liquid-overlays", "one outside press moves from an open menu to a s
 
   ui.clickAt(...menuPoint);
   ui.settle();
-  expect(ui.hasText("Workspace settings")).toBe(false);
-  expect(ui.visible(row)).toBe(false);
+  expectHidden(ui, "Workspace settings", row);
 });
 
 test.each([
@@ -132,8 +131,7 @@ test.each([
   expect(ui.control(trigger).controls).toEqual([]);
   for (const elapsed of [0, 16_000_000]) {
     ui.advance(elapsed);
-    expect(ui.visible(panel)).toBe(false);
-    expect(ui.visible(content)).toBe(false);
+    expectHidden(ui, panel, content);
   }
 
   ui.key("Enter");

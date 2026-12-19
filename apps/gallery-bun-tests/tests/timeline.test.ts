@@ -1,19 +1,16 @@
 import { expect } from "bun:test";
-import { button, target, testPreview } from "./fixtures";
+import { button, clickAndAdvance, target, testPreview } from "./fixtures";
 
 testPreview("timeline", "the 870 ms intro pauses, plays, reverses and restarts all tracks together", (ui) => {
   const at = (ms: number) => expect(ui.hasText(`${ms} / 870 ms`)).toBe(true);
   at(0);
   ui.advance(300_000_000);
   at(300);
-  ui.click(button("Pause"));
-  ui.advance(200_000_000);
+  clickAndAdvance(ui, button("Pause"), 200_000_000);
   at(300);
-  ui.click(button("Play"));
-  ui.advance(100_000_000);
+  clickAndAdvance(ui, button("Play"), 100_000_000);
   at(400);
-  ui.click(button("Reverse"));
-  ui.advance(100_000_000);
+  clickAndAdvance(ui, button("Reverse"), 100_000_000);
   at(300);
   ui.click(button("Restart"));
   at(870);

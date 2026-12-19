@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { button, mountGalleryPage, target } from "./fixtures";
+import {
+  button, clickAndAdvance, clickEach, expectHidden, expectShown, mountGalleryPage, target,
+} from "./fixtures";
 
 function testStudio(
   scene: string | null,
@@ -10,8 +12,7 @@ function testStudio(
     const ui = mountGalleryPage("Interaction studio");
     ui.advance(300_000_000);
     if (scene) {
-      ui.click(button(scene));
-      ui.advance(300_000_000);
+      clickAndAdvance(ui, button(scene), 300_000_000);
     }
     run(ui);
   });
@@ -34,39 +35,31 @@ testStudio("Verification", "verification accepts a pasted numeric code in one fi
   ui.advance(900_000_000);
   ui.typeText("20a4816");
   ui.advance(1_000_000_000);
-  expect(ui.hasText("Welcome back, Maya")).toBe(true);
-  expect(ui.hasText("✓  Verified")).toBe(true);
+  expectShown(ui, "Welcome back, Maya", "✓  Verified");
   ui.click(button("Switch account"));
   expect(ui.hasText("Check your email")).toBe(true);
 });
 
 testStudio(null, "onboarding playback updates the ring after the completed task moves", (ui) => {
-  ui.click(button("Present"));
-  ui.advance(500_000_000);
-  expect(ui.visible(button("Completed (3) ⌃"))).toBe(true);
-  expect(ui.hasText("2 of 5 complete")).toBe(true);
+  clickAndAdvance(ui, button("Present"), 500_000_000);
+  expectShown(ui, button("Completed (3) ⌃"), "2 of 5 complete");
   ui.advance(400_000_000);
   expect(ui.hasText("3 of 5 complete")).toBe(true);
   ui.advance(35_590_000_000);
-  expect(ui.visible(button("Completed (5) ⌃"))).toBe(true);
-  expect(ui.hasText("4 of 5 complete")).toBe(true);
+  expectShown(ui, button("Completed (5) ⌃"), "4 of 5 complete");
   expect(ui.visible(button("Go to dashboard  →"))).toBe(false);
   ui.advance(1_070_000_000);
-  expect(ui.hasText("5 of 5 complete")).toBe(true);
-  expect(ui.visible(button("Go to dashboard  →"))).toBe(true);
+  expectShown(ui, "5 of 5 complete", button("Go to dashboard  →"));
 });
 
 testStudio("Code sample", "code samples keep one tab selection and copy the active source", (ui) => {
-  ui.click(target("radio", "Go"));
-  ui.advance(300_000_000);
+  clickAndAdvance(ui, target("radio", "Go"), 300_000_000);
   expect(ui.hasText("client := pulse.New()")).toBe(true);
   expect(ui.hasText("import { Pulse } from '@pulse/node'")).toBe(false);
-  ui.click(button("Copy"));
-  ui.advance(450_000_000);
+  clickAndAdvance(ui, button("Copy"), 450_000_000);
   expect(ui.visible(button("Copied"))).toBe(true);
   expect(ui.clipboard()).toContain("client := pulse.New()");
-  ui.click(target("radio", "Node.js"));
-  ui.advance(300_000_000);
+  clickAndAdvance(ui, target("radio", "Node.js"), 300_000_000);
   expect(ui.hasText("import { Pulse } from '@pulse/node'")).toBe(true);
   expect(ui.hasText("client := pulse.New()")).toBe(false);
   expect(ui.visible(button("Copy"))).toBe(true);
@@ -74,8 +67,7 @@ testStudio("Code sample", "code samples keep one tab selection and copy the acti
 
 testStudio("File selection", "file selection deletes and restores the same entries", (ui) => {
   const file = target("checkbox", "Brand guidelines.pdf");
-  ui.click(file);
-  ui.click(button("Delete"));
+  clickEach(ui, file, button("Delete"));
   expect(ui.visible(file)).toBe(false);
   ui.click(button("Undo"));
   expect(ui.visible(file)).toBe(true);
@@ -103,8 +95,7 @@ testStudio("File selection", "the surviving file moves continuously and undo rev
   expect(survivor()).toBeCloseTo(expanded, 1);
   expect(ui.hasText("3 selected")).toBe(true);
 
-  ui.click(button("Delete"));
-  ui.advance(80_000_000);
+  clickAndAdvance(ui, button("Delete"), 80_000_000);
   const interrupted = survivor();
   ui.click(button("Undo"));
   expect(survivor()).toBeCloseTo(interrupted, 1);
@@ -115,13 +106,10 @@ testStudio("File selection", "the surviving file moves continuously and undo rev
 });
 
 testStudio(null, "the sequence moves between chapters and manual selection stops it", (ui) => {
-  ui.click(button("Play sequence"));
-  ui.advance(2_700_000_000);
+  clickAndAdvance(ui, button("Play sequence"), 2_700_000_000);
   expect(ui.hasText("Check your email")).toBe(true);
-  ui.click(button("Plan pause"));
-  ui.advance(3_000_000_000);
-  expect(ui.hasText("Pro plan")).toBe(true);
-  expect(ui.visible(button("Play sequence"))).toBe(true);
+  clickAndAdvance(ui, button("Plan pause"), 3_000_000_000);
+  expectShown(ui, "Pro plan", button("Play sequence"));
 });
 
 testStudio(null, "each scene mounts and presentation can return to the Gallery", (ui) => {
@@ -131,11 +119,9 @@ testStudio(null, "each scene mounts and presentation can return to the Gallery",
     "Recently deleted", "Breadcrumbs", "Chat", "API keys", "Document desk",
     "Writing suggestions", "Onboarding",
   ]) {
-    ui.click(button(scene));
-    ui.advance(300_000_000);
+    clickAndAdvance(ui, button(scene), 300_000_000);
   }
-  ui.click(button("Present"));
-  ui.advance(300_000_000);
+  clickAndAdvance(ui, button("Present"), 300_000_000);
   expect(ui.visible(button("Present"))).toBe(false);
   ui.key("Escape");
   expect(ui.visible(button("Present"))).toBe(true);
@@ -144,16 +130,12 @@ testStudio(null, "each scene mounts and presentation can return to the Gallery",
 testStudio("Commute", "commute shares keyboard selection with the route estimate and badge", (ui) => {
   ui.focus(target("radio", "Drive"));
   ui.key("ArrowRight");
-  expect(ui.hasText("16")).toBe(true);
-  expect(ui.hasText("8:56 AM")).toBe(true);
+  expectShown(ui, "16", "8:56 AM");
   ui.key("ArrowRight");
-  expect(ui.hasText("49")).toBe(true);
-  expect(ui.hasText("9:29 AM")).toBe(true);
+  expectShown(ui, "49", "9:29 AM");
   ui.key("ArrowRight");
   ui.advance(250_000_000);
-  expect(ui.hasText("Fastest")).toBe(true);
-  expect(ui.hasText("15")).toBe(true);
-  expect(ui.hasText("8:55 AM")).toBe(true);
+  expectShown(ui, "Fastest", "15", "8:55 AM");
 });
 
 testStudio("Weather", "the forecast slider covers the same hours as the canvas for mouse and keyboard", (ui) => {
@@ -163,8 +145,7 @@ testStudio("Weather", "the forecast slider covers the same hours as the canvas f
   ui.focus(hour);
   ui.key("End");
   expect(ui.control(hour).numericValue).toBe(24);
-  expect(ui.hasText("24:00")).toBe(true);
-  expect(ui.hasText("Windy")).toBe(true);
+  expectShown(ui, "24:00", "Windy");
   expect(ui.placedTextBounds("Seoul")).toEqual(heading);
   ui.key("Home");
   expect(ui.control(hour).numericValue).toBe(0);
@@ -187,10 +168,8 @@ testStudio("Media picker", "selecting a project cover shows import progress befo
 testStudio(null, "presentation starts from its reference state and preserves manual changes", (ui) => {
   ui.click(button("Completed (3) ⌃"));
   expect(ui.hasText("Create your store")).toBe(false);
-  ui.click(button("Present"));
-  ui.advance(100_000_000);
-  expect(ui.visible(button("Completed (2) ⌃"))).toBe(true);
-  expect(ui.hasText("Create your store")).toBe(true);
+  clickAndAdvance(ui, button("Present"), 100_000_000);
+  expectShown(ui, button("Completed (2) ⌃"), "Create your store");
   ui.key("Escape");
   expect(ui.visible(button("Completed (3) ⌄"))).toBe(true);
   expect(ui.hasText("Create your store")).toBe(false);
@@ -214,27 +193,20 @@ testStudio("Chat", "chat reveals the same paragraph in place and can stop withou
 
 testStudio("Writing suggestions", "writing suggestions animate in and apply to the draft", (ui) => {
   expect(ui.hasText("Facts removed   3")).toBe(false);
-  ui.click(button("Review suggestions"));
-  ui.advance(400_000_000);
-  expect(ui.hasText("Facts removed   3")).toBe(true);
-  expect(ui.hasText("we launched in early September")).toBe(true);
-  ui.click(button("Discard"));
-  ui.advance(400_000_000);
+  clickAndAdvance(ui, button("Review suggestions"), 400_000_000);
+  expectShown(ui, "Facts removed   3", "we launched in early September");
+  clickAndAdvance(ui, button("Discard"), 400_000_000);
   expect(ui.hasText("Facts removed   3")).toBe(false);
   expect(ui.controls("label").some(({ label }) => label?.startsWith("October was honestly"))).toBe(true);
-  ui.click(button("Review suggestions"));
-  ui.advance(400_000_000);
-  ui.click(button("Accept"));
-  ui.advance(400_000_000);
+  clickAndAdvance(ui, button("Review suggestions"), 400_000_000);
+  clickAndAdvance(ui, button("Accept"), 400_000_000);
   expect(ui.hasText("Facts removed   3")).toBe(false);
   expect(ui.controls("label").some(({ label }) => label?.startsWith("October set a new revenue record."))).toBe(true);
 });
 
 testStudio("Plan pause", "switching pause months updates both the date and the total", (ui) => {
-  ui.click(target("radio", "2 months"));
-  ui.advance(300_000_000);
-  expect(ui.hasText("Feb 14,")).toBe(true);
-  expect(ui.hasText("You won’t be charged $24")).toBe(true);
+  clickAndAdvance(ui, target("radio", "2 months"), 300_000_000);
+  expectShown(ui, "Feb 14,", "You won’t be charged $24");
   ui.click(button("Pause 2 months"));
   expect(ui.hasText("Paused")).toBe(true);
   ui.advance(300_000_000);
@@ -244,10 +216,8 @@ testStudio("Plan pause", "switching pause months updates both the date and the t
 
 testStudio("Breadcrumbs", "choosing a breadcrumb parent replaces both the title and the listing", (ui) => {
   expect(ui.hasText("OLV_H26_0142.jpg")).toBe(true);
-  ui.click(button("Parent folders"));
-  ui.advance(300_000_000);
-  ui.click(button("Clients"));
-  ui.advance(300_000_000);
+  clickAndAdvance(ui, button("Parent folders"), 300_000_000);
+  clickAndAdvance(ui, button("Clients"), 300_000_000);
   expect(ui.hasText("OLV_H26_0142.jpg")).toBe(false);
   expect(ui.hasText("Halden Coffee")).toBe(true);
   ui.click(button("Fieldwork"));
@@ -255,8 +225,7 @@ testStudio("Breadcrumbs", "choosing a breadcrumb parent replaces both the title 
 });
 
 testStudio(null, "breadcrumb playback carries the title from a list row into the path", (ui) => {
-  ui.click(button("Present"));
-  ui.advance(26_145_000_000);
+  clickAndAdvance(ui, button("Present"), 26_145_000_000);
   const title = () => ui.placedTextBounds("Final selects");
   const row = title();
   ui.advance(100_000_000);
@@ -275,8 +244,7 @@ testStudio("API keys", "a key is readable only between Reveal and Done", (ui) =>
   const restingHeader = ui.control(panelHeader).bounds;
   const key = "demo_live_L7PtMP4c3D2tZE4bhwNEy0h";
   expect(ui.hasText(key)).toBe(false);
-  ui.click(button("Reveal Mobile app"));
-  ui.advance(300_000_000);
+  clickAndAdvance(ui, button("Reveal Mobile app"), 300_000_000);
   expect(ui.hasText(key)).toBe(true);
   expect(ui.control(panelHeader).bounds).toEqual(restingHeader);
   ui.click(button("Copy"));
@@ -295,8 +263,7 @@ testStudio("API keys", "a key is readable only between Reveal and Done", (ui) =>
 });
 
 testStudio(null, "key playback masks before the next card starts to move", (ui) => {
-  ui.click(button("Present"));
-  ui.advance(31_383_000_000);
+  clickAndAdvance(ui, button("Present"), 31_383_000_000);
   const key = "demo_live_L7PtMP4c3D2tZE4bhwNEy0h";
   const serverTop = () => ui.placedTextBounds("Production server").top;
   const expandedTop = serverTop();
@@ -328,56 +295,44 @@ testStudio("Checkout", "the checkout keeps its header still and retries a declin
   expect(ui.visible(button("Processing…"))).toBe(true);
   ui.advance(700_000_000);
   expect(ui.hasText("Visa • 4242 was declined")).toBe(true);
-  ui.click(button("Change"));
-  ui.advance(240_000_000);
+  clickAndAdvance(ui, button("Change"), 240_000_000);
   expect(ui.placedTextBounds("Pay with card")).toEqual(heading);
-  ui.click(button("Mastercard ending 8210"));
-  ui.advance(240_000_000);
+  clickAndAdvance(ui, button("Mastercard ending 8210"), 240_000_000);
   expect(ui.hasText("Mastercard ending 8210")).toBe(true);
   expect(ui.hasText("Visa • 4242 was declined")).toBe(false);
   expect(ui.placedTextBounds("Pay with card")).toEqual(heading);
-  ui.click(button("Subscribe"));
-  ui.advance(700_000_000);
+  clickAndAdvance(ui, button("Subscribe"), 700_000_000);
   expect(ui.hasText("Payment confirmed")).toBe(true);
 });
 
 testStudio("Tab groups", "browser tabs can be grouped and restored with their selection intact", (ui) => {
-  ui.click(button("Inspiration"));
-  ui.click(button("Materials"));
+  clickEach(ui, button("Inspiration"), button("Materials"));
   expect(ui.hasText("2 tabs selected")).toBe(true);
   const leadingEdge = () => ui.control(button("Inspiration")).bounds.left;
   const before = leadingEdge();
-  ui.click(button("Group tabs"));
-  ui.advance(80_000_000);
-  expect(ui.visible(button("Inspiration"))).toBe(true);
-  expect(ui.visible(button("Materials"))).toBe(true);
+  clickAndAdvance(ui, button("Group tabs"), 80_000_000);
+  expectShown(ui, button("Inspiration"), button("Materials"));
   const inFlight = leadingEdge();
   ui.advance(300_000_000);
-  expect(ui.visible(button("Ungroup tabs"))).toBe(true);
-  expect(ui.visible(button("Inspiration"))).toBe(true);
-  expect(ui.visible(button("Materials"))).toBe(true);
+  expectShown(ui, button("Ungroup tabs"), button("Inspiration"), button("Materials"));
   expect(inFlight).toBeGreaterThan(before);
   expect(inFlight).toBeLessThan(leadingEdge());
-  ui.click(button("Ungroup tabs"));
-  ui.advance(300_000_000);
+  clickAndAdvance(ui, button("Ungroup tabs"), 300_000_000);
   expect(ui.visible(button("Inspiration"))).toBe(true);
   expect(leadingEdge()).toBeCloseTo(before, 0);
   expect(ui.hasText("2 tabs selected")).toBe(true);
 });
 
 testStudio("Document desk", "selecting two desk documents files both into the same folder and undoes them together", (ui) => {
-  ui.click(button("Q4 budget"));
-  ui.click(button("Pitch"));
+  clickEach(ui, button("Q4 budget"), button("Pitch"));
   const folderTop = () => ui.control(button("Clients")).bounds.top;
   const restingTop = folderTop();
   ui.click(button("Clients"));
   expect(ui.hasText("2 files moved to Clients")).toBe(true);
-  expect(ui.visible(button("Pitch"))).toBe(false);
-  expect(ui.visible(button("Q4 budget"))).toBe(false);
+  expectHidden(ui, button("Pitch"), button("Q4 budget"));
   expect(folderTop()).toBeLessThan(restingTop);
   ui.advance(580_000_000);
   expect(folderTop()).toBeCloseTo(restingTop, 1);
   ui.click(button("Undo"));
-  expect(ui.visible(button("Pitch"))).toBe(true);
-  expect(ui.visible(button("Q4 budget"))).toBe(true);
+  expectShown(ui, button("Pitch"), button("Q4 budget"));
 });

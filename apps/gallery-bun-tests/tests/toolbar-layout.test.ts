@@ -6,7 +6,9 @@ import {
   mountToolbarSpacer,
   type TreeSession,
 } from "../generated";
-import { button, clickAndSettle, keyAndSettle, target, testPreview } from "./fixtures";
+import {
+  button, clickAndSettle, clickEach, expectHidden, expectShown, keyAndSettle, target, testPreview,
+} from "./fixtures";
 
 const menu = (label: string) => target("menuitem", label);
 const checkbox = (label: string) => target("menuitemcheckbox", label);
@@ -23,8 +25,7 @@ test("expanding with the overflow open reveals the original toolbar commands", (
   expect(ui.control(pinned).id).toBeDefined();
   ui.resize(620, 210);
   ui.settle();
-  expect(ui.visible(pinned)).toBe(false);
-  expect(ui.hasText("More")).toBe(false);
+  expectHidden(ui, pinned, "More");
   ui.click(button("Keep pinned"));
   expect(ui.toolbarState().pinned).toBe(true);
 });
@@ -33,8 +34,7 @@ test("wrapping keeps narrow toolbar controls out of an overflow menu", () => {
   const ui = mountToolbarCommands(180, 260, true);
   ui.settle();
   expect(ui.hasText("More")).toBe(false);
-  expect(ui.hasText("Export format")).toBe(true);
-  expect(ui.hasText("Keep pinned")).toBe(true);
+  expectShown(ui, "Export format", "Keep pinned");
 });
 
 test("toolbar forwards overflow actions and restores command identity after resize", () => {
@@ -99,8 +99,7 @@ testPreview("toolbar--document", "document toolbar preserves style and view choi
   clickAndSettle(ui, button("More options"));
   ui.click(menu("New Report"));
   expect(ui.hasText("New Report")).toBe(true);
-  ui.click(button("Bold"));
-  ui.click(target("radio", "Grid"));
+  clickEach(ui, button("Bold"), target("radio", "Grid"));
   ui.resize(190, 320);
   ui.settle();
   openMore(ui);

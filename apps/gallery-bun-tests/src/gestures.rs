@@ -11,8 +11,10 @@ pub enum TouchPhase {
 }
 
 #[napi(string_enum = "lowercase")]
+#[derive(Default)]
 pub enum GestureStage {
     Started,
+    #[default]
     Changed,
     Ended,
     Cancelled,
