@@ -113,7 +113,8 @@ pub mod scene;
 mod svg;
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 pub mod text;
-mod texture;
+#[doc(hidden)]
+pub mod texture;
 pub use external::{ChromaSiting, ExternalNv12Texture, ExternalTexture, YuvMatrix};
 pub use renderer::LayerPoolStats;
 pub use renderer::{ForegroundGpuTiming, FrameBatchStats, GpuPassTotal, GpuStageSample, Renderer};

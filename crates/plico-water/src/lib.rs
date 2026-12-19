@@ -472,27 +472,20 @@ impl Engine {
     fn new(gpu: ExternalGpuContext) -> Self {
         let device = &gpu.device;
         let state: [wgpu::Texture; 2] = std::array::from_fn(|index| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(if index == 0 {
+            plico_wgpu::texture::create_2d(
+                device,
+                Some(if index == 0 {
                     "Plico water state A"
                 } else {
                     "Plico water state B"
                 }),
-                size: wgpu::Extent3d {
-                    width: SIMULATION_SIZE,
-                    height: SIMULATION_SIZE,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                texture_binding_view_dimension: None,
-                format: wgpu::TextureFormat::Rgba16Float,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING
+                plico_wgpu::texture::extent_2d([SIMULATION_SIZE, SIMULATION_SIZE]),
+                1,
+                wgpu::TextureFormat::Rgba16Float,
+                wgpu::TextureUsages::TEXTURE_BINDING
                     | wgpu::TextureUsages::STORAGE_BINDING
                     | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            })
+            )
         });
         let state_views: [wgpu::TextureView; 2] =
             std::array::from_fn(|index| state[index].create_view(&Default::default()));
@@ -546,21 +539,14 @@ impl Engine {
                 )
             })
         });
-        let caustic_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Plico water projected caustics"),
-            size: wgpu::Extent3d {
-                width: CAUSTIC_SIZE,
-                height: CAUSTIC_SIZE,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
+        let caustic_texture = plico_wgpu::texture::create_2d(
+            device,
+            Some("Plico water projected caustics"),
+            plico_wgpu::texture::extent_2d([CAUSTIC_SIZE, CAUSTIC_SIZE]),
+            1,
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
         let caustic_view = caustic_texture.create_view(&Default::default());
         let caustic = caustic::CausticRenderer::new(device, &state_views);
         let scene = scene::SceneRenderer::new(device, &gpu.queue, &state_views, &caustic_view);
@@ -582,23 +568,16 @@ impl Engine {
     }
 
     fn create_output(device: &wgpu::Device, size: [u32; 2]) -> Arc<ExternalTexture> {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Plico water output"),
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            texture_binding_view_dimension: None,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+        let texture = plico_wgpu::texture::create_2d(
+            device,
+            Some("Plico water output"),
+            plico_wgpu::texture::extent_2d(size),
+            1,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+        );
         Arc::new(ExternalTexture::new(texture, size))
     }
 

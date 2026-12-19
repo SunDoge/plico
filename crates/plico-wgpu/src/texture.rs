@@ -1,6 +1,6 @@
 use crate::bindings;
 
-pub(crate) const fn extent_2d([width, height]: [u32; 2]) -> wgpu::Extent3d {
+pub const fn extent_2d([width, height]: [u32; 2]) -> wgpu::Extent3d {
     wgpu::Extent3d {
         width,
         height,
@@ -21,7 +21,7 @@ pub(crate) fn copy_at(
 
 /// Allocate a single-sampled 2D texture or array with its native view format.
 #[inline]
-pub(crate) fn create_2d(
+pub fn create_2d(
     device: &wgpu::Device,
     label: Option<&str>,
     size: wgpu::Extent3d,

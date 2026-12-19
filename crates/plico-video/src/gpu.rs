@@ -371,11 +371,7 @@ impl Engine {
                 ),
             });
         }
-        let size = wgpu::Extent3d {
-            width: options.width,
-            height: options.height,
-            depth_or_array_layers: 1,
-        };
+        let size = plico_wgpu::texture::extent_2d([options.width, options.height]);
         let zero_copy = options.prefer_zero_copy;
         let descriptor = wgpu::TextureDescriptor {
             label: Some("libmpv external video"),
@@ -428,19 +424,16 @@ impl Engine {
         let surface = if zero_copy {
             source.clone()
         } else {
-            let bridge = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("libmpv wgpu video bridge"),
+            let bridge = plico_wgpu::texture::create_2d(
+                &gpu.device,
+                Some("libmpv wgpu video bridge"),
                 size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                texture_binding_view_dimension: None,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::COPY_DST
+                1,
+                wgpu::TextureFormat::Rgba8Unorm,
+                wgpu::TextureUsages::COPY_DST
                     | wgpu::TextureUsages::COPY_SRC
                     | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            });
+            );
             Arc::new(ExternalTexture::new(
                 bridge,
                 [options.width, options.height],
@@ -785,11 +778,7 @@ impl Engine {
                     bytes_per_row: Some(width * 4),
                     rows_per_image: Some(height),
                 },
-                wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
+                plico_wgpu::texture::extent_2d([width, height]),
             );
         }
         Ok(true)

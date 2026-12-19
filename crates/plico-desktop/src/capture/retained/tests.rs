@@ -127,21 +127,14 @@ fn reused_and_freshly_drawn_frames_match_after_rebuilds_and_edits() {
 fn nested_external_surface_updates_even_with_an_unchanged_handle_and_revision() {
     let mut session = CaptureSession::default();
     let gpu = session.renderer().unwrap().external_gpu_context();
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: None,
-        size: wgpu::Extent3d {
-            width: 4,
-            height: 4,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        texture_binding_view_dimension: None,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
+    let texture = plico_wgpu::texture::create_2d(
+        &gpu.device,
+        None,
+        plico_wgpu::texture::extent_2d([4, 4]),
+        1,
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+    );
     let resource = Arc::new(plico_wgpu::ExternalTexture::new(texture, [4, 4]));
     let update = |pixel: [u8; 4]| {
         gpu.queue.write_texture(

@@ -224,21 +224,14 @@ impl Nv12Textures {
             ),
         ]
         .map(|(format, [width, height])| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("Plico GStreamer video plane"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                texture_binding_view_dimension: None,
+            plico_wgpu::texture::create_2d(
+                device,
+                Some("Plico GStreamer video plane"),
+                plico_wgpu::texture::extent_2d([width, height]),
+                1,
                 format,
-                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            })
+                wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            )
         });
         let surface = ExternalNv12Texture::new(
             planes[0].clone(),

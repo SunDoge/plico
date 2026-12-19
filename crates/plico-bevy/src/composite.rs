@@ -158,24 +158,18 @@ mod tests {
                 (32, wgpu::TextureFormat::Rgba8UnormSrgb, 188),
                 (16, wgpu::TextureFormat::Rgba8Unorm, 128),
             ] {
-                let extent = wgpu::Extent3d {
-                    width,
-                    height: 4,
-                    depth_or_array_layers: 1,
-                };
+                let extent = plico_wgpu_bevy::texture::extent_2d([width, 4]);
                 let texture = |format| {
-                    device.create_texture(&wgpu::TextureDescriptor {
-                        label: None,
-                        size: extent,
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgpu::TextureDimension::D2,
+                    plico_wgpu_bevy::texture::create_2d(
+                        &device,
+                        None,
+                        extent,
+                        1,
                         format,
-                        usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        wgpu::TextureUsages::TEXTURE_BINDING
                             | wgpu::TextureUsages::RENDER_ATTACHMENT
                             | wgpu::TextureUsages::COPY_SRC,
-                        view_formats: &[],
-                    })
+                    )
                 };
                 let ui = texture(wgpu::TextureFormat::Rgba8Unorm);
                 let target = texture(format);

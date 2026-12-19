@@ -704,21 +704,14 @@ fn frame_rate(reader: Reader) {
     let gpu = renderer.external_gpu_context();
     let size = [420, 570];
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let surface = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("120 FPS probe"),
-        size: wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        texture_binding_view_dimension: None,
+    let surface = plico_wgpu::texture::create_2d(
+        &gpu.device,
+        Some("120 FPS probe"),
+        plico_wgpu::texture::extent_2d(size),
+        1,
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+    );
     let destination = surface.create_view(&Default::default());
     let mut source = TreeSource::with_clock(reader, plico::SystemClock::default());
     let mut text = TextContext::new();

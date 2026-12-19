@@ -1056,11 +1056,7 @@ fn gpu_mip_levels_match_cpu_area_reference_and_preserve_premultiplication() {
                         rows_per_image: None,
                     },
                 },
-                wgpu::Extent3d {
-                    width: target[0],
-                    height: target[1],
-                    depth_or_array_layers: 1,
-                },
+                crate::texture::extent_2d(target),
             );
             renderer.queue.submit([encoder.finish()]);
             let (tx, rx) = std::sync::mpsc::channel();
@@ -1762,11 +1758,7 @@ fn gpu_present_preserves_encoded_pixels_on_unorm_and_srgb_targets() {
                     rows_per_image: Some(size[1]),
                 },
             },
-            wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
+            crate::texture::extent_2d(size),
         );
         renderer.queue.submit([encoder.finish()]);
         let (tx, rx) = std::sync::mpsc::channel();

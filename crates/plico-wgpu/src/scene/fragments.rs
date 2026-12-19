@@ -183,6 +183,7 @@ impl Renderer {
 #[cfg(all(test, feature = "system-text", not(feature = "recording")))]
 mod tests {
     mod target {
+        use crate as plico_wgpu;
         include!("../../tests/support/target_fixture.rs");
     }
     use super::super::replay_fixture::{image, label, layer};

@@ -259,35 +259,27 @@ fn prepare<V: TreeView + 'static>(
             // to reuse: Bevy has already submitted their last GPU read.
             ui.textures
                 .retain(|slot| slot.size == size && slot.window == entity);
-            let slot =
-                if let Some(slot) = ui.textures.iter().find(|slot| Arc::strong_count(slot) == 1) {
-                    slot.clone()
-                } else {
-                    let texture = device
-                        .wgpu_device()
-                        .create_texture(&wgpu::TextureDescriptor {
-                            label: Some("Plico Bevy UI"),
-                            size: wgpu::Extent3d {
-                                width: size[0],
-                                height: size[1],
-                                depth_or_array_layers: 1,
-                            },
-                            mip_level_count: 1,
-                            sample_count: 1,
-                            dimension: wgpu::TextureDimension::D2,
-                            format: wgpu::TextureFormat::Rgba8Unorm,
-                            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                                | wgpu::TextureUsages::TEXTURE_BINDING,
-                            view_formats: &[],
-                        });
-                    let slot = Arc::new(OutputTexture {
-                        view: texture.create_view(&Default::default()),
-                        window: entity,
-                        size,
-                    });
-                    ui.textures.push(slot.clone());
-                    slot
-                };
+            let slot = if let Some(slot) =
+                ui.textures.iter().find(|slot| Arc::strong_count(slot) == 1)
+            {
+                slot.clone()
+            } else {
+                let texture = plico_wgpu_bevy::texture::create_2d(
+                    device.wgpu_device(),
+                    Some("Plico Bevy UI"),
+                    plico_wgpu_bevy::texture::extent_2d(size),
+                    1,
+                    wgpu::TextureFormat::Rgba8Unorm,
+                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                );
+                let slot = Arc::new(OutputTexture {
+                    view: texture.create_view(&Default::default()),
+                    window: entity,
+                    size,
+                });
+                ui.textures.push(slot.clone());
+                slot
+            };
             renderer
                 .render_scene_to_view(
                     &ui.scene,

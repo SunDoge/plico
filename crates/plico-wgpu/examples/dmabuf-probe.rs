@@ -56,11 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let desc = wgpu::TextureDescriptor {
         label: Some("Plico DMA-BUF probe"),
-        size: wgpu::Extent3d {
-            width: WIDTH,
-            height: HEIGHT,
-            depth_or_array_layers: 1,
-        },
+        size: plico_wgpu::texture::extent_2d([WIDTH, HEIGHT]),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,

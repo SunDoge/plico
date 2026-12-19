@@ -82,11 +82,7 @@ fn scene_samples_both_planes_of_one_nv12_texture() {
                 bytes_per_row: Some(4),
                 rows_per_image: Some(height),
             },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+            plico_wgpu::texture::extent_2d([width, height]),
         );
     }
     let siting = ChromaSiting::Centered;

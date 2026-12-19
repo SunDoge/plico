@@ -162,11 +162,7 @@ impl Swap {
                     .push(owner.vk.create_semaphore(&Default::default(), None).ok()?);
             }
             let owner = Arc::new(owner);
-            let size = wgpu::Extent3d {
-                width: cfg.width,
-                height: cfg.height,
-                depth_or_array_layers: 1,
-            };
+            let size = crate::texture::extent_2d([cfg.width, cfg.height]);
             let image_usage =
                 wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST;
             #[cfg(test)]

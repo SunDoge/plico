@@ -302,21 +302,14 @@ fn draw_mesh<'a>(
 }
 
 fn create_depth(device: &wgpu::Device, size: [u32; 2]) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("Plico water scene depth"),
-        size: wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        texture_binding_view_dimension: None,
-        format: DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    })
+    plico_wgpu::texture::create_2d(
+        device,
+        Some("Plico water scene depth"),
+        plico_wgpu::texture::extent_2d(size),
+        1,
+        DEPTH_FORMAT,
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+    )
 }
 
 fn decode_jpeg(source: &str) -> image::RgbaImage {
@@ -336,23 +329,16 @@ fn create_texture_2d(
     source: &str,
 ) -> wgpu::Texture {
     let image = decode_jpeg(source);
-    let size = wgpu::Extent3d {
-        width: image.width(),
-        height: image.height(),
-        depth_or_array_layers: 1,
-    };
+    let size = plico_wgpu::texture::extent_2d([image.width(), image.height()]);
     let mip_level_count = image.width().max(image.height()).ilog2() + 1;
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
+    let texture = plico_wgpu::texture::create_2d(
+        device,
+        Some(label),
         size,
         mip_level_count,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        texture_binding_view_dimension: None,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+    );
     let mut level_image = image;
     for level in 0..mip_level_count {
         let width = level_image.width();
@@ -370,11 +356,7 @@ fn create_texture_2d(
                 bytes_per_row: Some(width * 4),
                 rows_per_image: Some(height),
             },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+            plico_wgpu::texture::extent_2d([width, height]),
         );
         if level + 1 < mip_level_count {
             level_image = image::imageops::resize(
@@ -406,21 +388,18 @@ fn create_sky_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Textu
             .all(|face| face.dimensions() == (width, height)),
         "embedded cubemap faces must have equal dimensions"
     );
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("Plico water original sky cubemap"),
-        size: wgpu::Extent3d {
+    let texture = plico_wgpu::texture::create_2d(
+        device,
+        Some("Plico water original sky cubemap"),
+        wgpu::Extent3d {
             width,
             height,
             depth_or_array_layers: 6,
         },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        texture_binding_view_dimension: None,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
+        1,
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+    );
     for (layer, face) in faces.iter().enumerate() {
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -439,11 +418,7 @@ fn create_sky_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Textu
                 bytes_per_row: Some(width * 4),
                 rows_per_image: Some(height),
             },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+            plico_wgpu::texture::extent_2d([width, height]),
         );
     }
     texture

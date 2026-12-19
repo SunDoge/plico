@@ -181,21 +181,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("profile target exceeds GPU texture limit of {limit}").into());
     }
     let format = wgpu::TextureFormat::Bgra8Unorm;
-    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("Showcase profile"),
-        size: wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        texture_binding_view_dimension: None,
+    let target = plico_wgpu::texture::create_2d(
+        &gpu.device,
+        Some("Showcase profile"),
+        plico_wgpu::texture::extent_2d(size),
+        1,
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+    );
     let destination = target.create_view(&Default::default());
     let clock = plico::VirtualClock::default();
     let mut source = TreeSource::with_clock(app, clock.clone());
