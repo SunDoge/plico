@@ -36,7 +36,7 @@ fn tab_navigation_and_assistive_activation_use_distinct_capabilities() {
         (SemanticRole::CheckBox, "Check"),
         (SemanticRole::Button, "Action"),
     ]
-    .map(|(role, label)| semantics.node_by_role(role, label, None).unwrap().id);
+    .map(|(role, label)| semantics.expect_node(role, label).id);
     for id in ids.into_iter().chain([ids[0]]) {
         assert!(ui.source.dispatch(&mut ui.text, tab()).handled);
         ui.frame();
@@ -75,21 +75,16 @@ fn programmatic_dialog_focus_does_not_require_a_tab_stop() {
     }
     let mut ui = TreeTester::with_viewport(EmptyDialog { open: true }, Size::new(400., 400.));
     let snapshot = ui.semantics();
-    let dialog = snapshot
-        .node_by_role(SemanticRole::Dialog, "Empty", None)
-        .unwrap()
-        .id;
+    let dialog = snapshot.expect_node(SemanticRole::Dialog, "Empty").id;
     let close = snapshot
-        .node_by_role(SemanticRole::Button, "Close dialog", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Close dialog")
         .id;
     ui.perform_action(SemanticAction::Focus { target: dialog });
     assert_eq!(ui.semantics().focus, Some(dialog));
     // The dialog itself accepts programmatic focus, but Tab enters its actual
     // control (the close button), not the dialog or read-only label.
     for _ in 0..2 {
-        ui.source.dispatch(&mut ui.text, tab());
-        ui.frame();
+        ui.dispatch_event(tab());
         assert_eq!(ui.semantics().focus, Some(close));
     }
 }

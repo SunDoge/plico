@@ -46,11 +46,7 @@ fn autofocus_is_mount_scoped_explicit_request_and_focus_restore_are_one_shot() {
     let mut tcx = TextContext::new();
     s.prepare_layout(&mut tcx, 400, 300).unwrap();
     let input = s.focused().unwrap();
-    let other = s
-        .semantics()
-        .node_by_role(SemanticRole::Button, "Other", None)
-        .unwrap()
-        .id;
+    let other = s.semantics().expect_node(SemanticRole::Button, "Other").id;
     s.handle_semantic_action(SemanticAction::Focus { target: other });
     s.prepare_layout(&mut tcx, 400, 300).unwrap();
     assert_ne!(s.focused(), Some(input), "autofocus must not steal focus");
@@ -125,11 +121,7 @@ fn window_key_fallback_does_not_intercept_editing_composition_or_modal_input() {
     s.prepare_layout(&mut tcx, 400, 300).unwrap();
     s.handle_event(key("F2", Modifiers::empty()));
     assert_eq!(s.view().fallback, 1);
-    let inside = s
-        .semantics()
-        .node_by_role(SemanticRole::Button, "Inside", None)
-        .unwrap()
-        .id;
+    let inside = s.semantics().expect_node(SemanticRole::Button, "Inside").id;
     assert!(s.handle_semantic_action(SemanticAction::Focus { target: inside }));
     // Repeated requests for an input behind a modal must not break the focus trap.
     s.update(|view| view.request = true);

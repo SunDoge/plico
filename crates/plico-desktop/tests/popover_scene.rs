@@ -61,11 +61,7 @@ fn retained_glass_popup_matches_flat_scene_through_reversal() {
     let mut full = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
     full.force_no_occlusion_culling(true);
     ui.click("Options");
-    let initial_bounds = ui
-        .semantics()
-        .node_by_role(SemanticRole::Menu, "Options", None)
-        .unwrap()
-        .bounds;
+    let initial_bounds = ui.node_bounds(SemanticRole::Menu, "Options");
     let mut previous_canvas = None;
     let mut changed_canvas = false;
     let mut paint_only = false;

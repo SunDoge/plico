@@ -24,8 +24,7 @@ pub fn mount(page: Page, width: f32, height: f32) -> TreeTester<RetainedGallery>
 }
 
 pub fn dispatch_frame<V: TreeView>(ui: &mut TreeTester<V>, event: UiEvent) {
-    ui.source.dispatch(&mut ui.text, event);
-    ui.frame();
+    ui.dispatch_event(event);
 }
 
 pub fn center([left, top, right, bottom]: [f32; 4]) -> Point {

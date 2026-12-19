@@ -31,9 +31,7 @@ fn embedded_image_reaches_offscreen_pixels() {
     }
     let ui = TreeTester::with_viewport(App, Size::new(100., 100.));
     let semantics = ui.semantics();
-    let image = semantics
-        .node_by_role(SemanticRole::Image, "Embedded image", None)
-        .unwrap();
+    let image = semantics.expect_node(SemanticRole::Image, "Embedded image");
     assert_eq!(image.bounds, [30., 30., 70., 70.]);
     let raster_sizes: Vec<_> = ui
         .scene
@@ -93,8 +91,7 @@ fn named_avatar_center_crops_a_wide_photo_and_exposes_one_image() {
     let semantic = ui.semantics();
     assert!(
         semantic
-            .node_by_role(SemanticRole::Image, "Ada Lovelace", None)
-            .unwrap()
+            .expect_node(SemanticRole::Image, "Ada Lovelace")
             .children
             .is_empty()
     );
@@ -252,10 +249,8 @@ fn an_unsized_picture_tracks_its_source_dimensions() {
         ui.frame();
         let semantics = ui.semantics();
         let size = |name| {
-            let [left, top, right, bottom] = semantics
-                .node_by_role(SemanticRole::Image, name, None)
-                .unwrap()
-                .bounds;
+            let [left, top, right, bottom] =
+                semantics.expect_node(SemanticRole::Image, name).bounds;
             [right - left, bottom - top]
         };
         assert_eq!(size("Raster"), [1., 1.]);

@@ -299,11 +299,7 @@ fn focusing_a_control_cancels_scroll_and_reveals_it_immediately() {
     let mut ui = TreeTester::with_viewport(FocusDemo, Size::new(400., 300.));
     assert!(send(&mut ui, notch(400.)));
     assert!(ui.frame_pending());
-    let target = ui
-        .semantics()
-        .node_by_role(SemanticRole::Button, "Item 19", None)
-        .unwrap()
-        .id;
+    let target = ui.node_id(SemanticRole::Button, "Item 19");
     ui.perform_action(SemanticAction::Focus { target });
     let (_, offset, range) = ui.scroll_viewports(Vertical)[0];
     assert_eq!(offset, range);

@@ -87,18 +87,13 @@ fn point(handle: &SemanticNode) -> Point {
 }
 
 fn pointer(ui: &mut TreeTester<Demo>, phase: PointerPhase, position: Point) {
-    ui.source.dispatch(
-        &mut ui.text,
-        UiEvent::mouse(
-            phase,
-            position,
-            matches!(phase, PointerPhase::Down | PointerPhase::Up)
-                .then_some(PointerButton::Primary),
-            u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
-            Default::default(),
-        ),
-    );
-    ui.frame();
+    ui.dispatch_event(UiEvent::mouse(
+        phase,
+        position,
+        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
+        u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
+        Default::default(),
+    ));
 }
 
 #[test]
@@ -245,8 +240,7 @@ fn nested_split_clamps_to_its_parent_pane_and_recovers_the_saved_request() {
     );
     let inner = |ui: &TreeTester<Nested>| {
         ui.semantics()
-            .node_by_role(SemanticRole::Separator, "Inner", None)
-            .unwrap()
+            .expect_node(SemanticRole::Separator, "Inner")
             .clone()
     };
     let first = inner(&ui);

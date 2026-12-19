@@ -75,9 +75,7 @@ fn hover_and_press_animate_without_declarations_or_layout_and_then_sleep() {
     let declarations = ui.view().declarations;
     let idle = face(&ui);
     let button_id = ui.find("Save").unwrap().id;
-    ui.source
-        .dispatch(&mut ui.text, pointer(PointerPhase::Move));
-    ui.frame();
+    ui.dispatch_event(pointer(PointerPhase::Move));
     assert!(ui.source.has_anim());
     ui.advance(Duration::from_millis(40));
     assert_ne!(face(&ui), idle);
@@ -86,9 +84,7 @@ fn hover_and_press_animate_without_declarations_or_layout_and_then_sleep() {
     assert_eq!(ui.view().declarations, declarations);
 
     let hovered = face(&ui);
-    ui.source
-        .dispatch(&mut ui.text, pointer(PointerPhase::Down));
-    ui.frame();
+    ui.dispatch_event(pointer(PointerPhase::Down));
     let declarations = ui.view().declarations;
     ui.advance(Duration::from_secs(2));
     assert_ne!(face(&ui), hovered);
@@ -104,9 +100,7 @@ fn reduced_motion_theme_change_disable_and_unmount_settle_the_button() {
     use plico_tree::style::resolve_color;
 
     let mut ui = TreeTester::with_viewport(Buttons::default(), Size::new(300., 200.));
-    ui.source
-        .dispatch(&mut ui.text, pointer(PointerPhase::Move));
-    ui.frame();
+    ui.dispatch_event(pointer(PointerPhase::Move));
     assert!(ui.source.has_anim());
     ui.set_reduced_motion(true);
     assert_eq!(
@@ -137,9 +131,7 @@ fn reduced_motion_theme_change_disable_and_unmount_settle_the_button() {
 
     ui.source.update(|view| view.disabled = false);
     ui.frame();
-    ui.source
-        .dispatch(&mut ui.text, pointer(PointerPhase::Leave));
-    ui.frame();
+    ui.dispatch_event(pointer(PointerPhase::Leave));
     assert!(ui.source.has_anim());
     ui.source.update(|view| view.hidden = true);
     ui.frame();
@@ -196,9 +188,7 @@ fn composed_toolbar_buttons_are_transparent_at_rest_and_hover_without_rebuilding
     let mut ui = TreeTester::with_viewport(view, Size::new(300., 200.));
     assert_eq!(face(&ui), None);
 
-    ui.source
-        .dispatch(&mut ui.text, pointer(PointerPhase::Move));
-    ui.frame();
+    ui.dispatch_event(pointer(PointerPhase::Move));
     let declarations = ui.view().declarations;
     ui.advance(Duration::from_millis(50));
     assert!(matches!(

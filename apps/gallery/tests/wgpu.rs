@@ -487,8 +487,7 @@ fn liquid_controls_present_while_the_lenses_are_deforming() {
     };
     let slider = |ui: &mut TreeTester<Controls>| {
         ui.semantics()
-            .node_by_role(SemanticRole::Slider, "Brightness", None)
-            .unwrap()
+            .expect_node(SemanticRole::Slider, "Brightness")
             .clone()
     };
     let thumb = |scene: &Scene| {
@@ -532,17 +531,13 @@ fn liquid_controls_present_while_the_lenses_are_deforming() {
     let y = f64::from((top + bottom) * 0.5);
     let grab = left + width * 0.4 + 14.;
     let pointer = |ui: &mut TreeTester<Controls>, phase: PointerPhase, x| {
-        ui.source.dispatch(
-            &mut ui.text,
-            UiEvent::mouse(
-                phase,
-                Point { x, y },
-                (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-                if phase == PointerPhase::Up { 0 } else { 1 },
-                Modifiers::empty(),
-            ),
-        );
-        ui.frame();
+        ui.dispatch_event(UiEvent::mouse(
+            phase,
+            Point { x, y },
+            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+            if phase == PointerPhase::Up { 0 } else { 1 },
+            Modifiers::empty(),
+        ));
     };
 
     pointer(&mut ui, PointerPhase::Down, grab);
@@ -641,17 +636,13 @@ fn liquid_controls_present_slide_lens_through_drag_and_cancel() {
         let y = f64::from((top + bottom) * 0.5);
         let x = f64::from(left + (bottom - top) * 0.5);
         let pointer = |ui: &mut TreeTester<Slide>, phase, x| {
-            ui.source.dispatch(
-                &mut ui.text,
-                plico_renderer::UiEvent::mouse(
-                    phase,
-                    Point { x, y },
-                    Some(PointerButton::Primary),
-                    u32::from(phase != PointerPhase::Cancel),
-                    Modifiers::empty(),
-                ),
-            );
-            ui.frame();
+            ui.dispatch_event(plico_renderer::UiEvent::mouse(
+                phase,
+                Point { x, y },
+                Some(PointerButton::Primary),
+                u32::from(phase != PointerPhase::Cancel),
+                Modifiers::empty(),
+            ));
         };
         let lens = |scene: &Scene| {
             scene.flattened().commands.into_iter().find_map(|command| {

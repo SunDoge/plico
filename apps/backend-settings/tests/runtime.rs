@@ -7,8 +7,7 @@ use std::time::Duration;
 fn click(source: &mut TreeSource<Settings>, label: &str) {
     let id = source
         .semantics()
-        .node_by_role(SemanticRole::Button, label, None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, label)
         .id;
     assert!(source.handle_semantic_action(SemanticAction::Click { target: id }));
 }

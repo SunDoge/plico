@@ -46,9 +46,7 @@ fn component_kit_preserves_both_corner_geometries() {
 fn cui_calendar_uses_a_round_selected_day() {
     let tester = page(Page::CuiShowcase);
     let semantics = tester.semantics();
-    let day = semantics
-        .node_by_role(SemanticRole::Button, "17", None)
-        .unwrap();
+    let day = semantics.expect_node(SemanticRole::Button, "17");
     let [left, top, right, bottom] = day.bounds;
     assert_eq!((right - left, bottom - top), (28., 28.));
     assert_eq!(day.states.selected, Some(true));
@@ -68,15 +66,13 @@ fn cui_reselecting_the_active_segment_keeps_layout_and_text_geometry() {
     let mut tester = page(Page::CuiShowcase);
     let before = tester
         .semantics()
-        .node_by_role(SemanticRole::RadioButton, "Team only", None)
-        .unwrap()
+        .expect_node(SemanticRole::RadioButton, "Team only")
         .clone();
     assert_eq!(before.states.selected, Some(true));
     activate(&mut tester, SemanticRole::RadioButton, "Team only");
     let after = tester
         .semantics()
-        .node_by_role(SemanticRole::RadioButton, "Team only", None)
-        .unwrap()
+        .expect_node(SemanticRole::RadioButton, "Team only")
         .clone();
     assert_eq!((after.id, after.bounds), (before.id, before.bounds));
     assert_eq!(tester.source.tree.last_layout_runs(), 0);

@@ -28,15 +28,9 @@ fn fields_align_on_relayout_and_the_label_focuses_its_control() {
         address: String::new(),
     });
     let snapshot = tester.semantics();
-    let first = snapshot
-        .node_by_role(SemanticRole::TextInput, "Name", None)
-        .unwrap();
-    let group = snapshot
-        .node_by_role(SemanticRole::Group, "Name", None)
-        .unwrap();
-    let second = snapshot
-        .node_by_role(SemanticRole::TextInput, "Address", None)
-        .unwrap();
+    let first = snapshot.expect_node(SemanticRole::TextInput, "Name");
+    let group = snapshot.expect_node(SemanticRole::Group, "Name");
+    let second = snapshot.expect_node(SemanticRole::TextInput, "Address");
     assert_eq!(first.bounds[0], second.bounds[0]);
     assert_eq!(group.controls, [first.id]);
     assert_eq!(
@@ -56,12 +50,8 @@ fn fields_align_on_relayout_and_the_label_focuses_its_control() {
         .update(|view| view.address_label = "Delivery address");
     tester.frame();
     let updated = tester.semantics();
-    let name = updated
-        .node_by_role(SemanticRole::TextInput, "Name", None)
-        .unwrap();
-    let address = updated
-        .node_by_role(SemanticRole::TextInput, "Delivery address", None)
-        .unwrap();
+    let name = updated.expect_node(SemanticRole::TextInput, "Name");
+    let address = updated.expect_node(SemanticRole::TextInput, "Delivery address");
     assert_eq!(name.bounds[0], address.bounds[0]);
     assert!(name.bounds[0] > first.bounds[0]);
     assert_eq!(updated.focus, Some(first.id));

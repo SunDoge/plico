@@ -33,11 +33,7 @@ fn back_restores_the_cached_page_local_value_and_focus() {
     let mut tester = TreeTester::new(Navigation::default());
     let draft = tester.find("Draft").unwrap().id;
     tester.click("Draft");
-    tester.source.dispatch(
-        &mut tester.text,
-        plico_renderer::UiEvent::TextInput("hello".into()),
-    );
-    tester.frame();
+    tester.dispatch_event(plico_renderer::UiEvent::TextInput("hello".into()));
     let declarations = tester.view().home_declarations;
     tester.view_mut().router.history.go(true);
     tester.source.request_rebuild();
@@ -114,8 +110,7 @@ fn page_focus_anchors_tab_order_and_announces_only_when_focus_stays_outside() {
         assert!(ui.take_accessibility_announcements().is_empty());
         let page = ui
             .semantics()
-            .node_by_role(SemanticRole::Group, "Second", None)
-            .unwrap()
+            .expect_node(SemanticRole::Group, "Second")
             .clone();
         assert!(page.states.focus_target);
         assert_eq!(ui.semantics().focus, Some(page.id));
@@ -219,9 +214,7 @@ fn navigation_from_a_popup_focuses_the_destination_without_reannouncing_its_titl
     focus(&mut ui, item);
     ui.perform_action(SemanticAction::Click { target: item });
     let semantics = ui.semantics();
-    let destination = semantics
-        .node_by_role(SemanticRole::Group, "Details", None)
-        .unwrap();
+    let destination = semantics.expect_node(SemanticRole::Group, "Details");
     assert_eq!(semantics.focus, Some(destination.id));
     assert!(ui.take_accessibility_announcements().is_empty());
 }

@@ -57,11 +57,7 @@ fn content_fits_available_room_and_can_reveal_its_last_button() {
             Size::new(400., 330.),
         );
         let trigger = ui.find("Room").unwrap();
-        let bounds = ui
-            .semantics()
-            .node_by_role(SemanticRole::Dialog, "Room", None)
-            .unwrap()
-            .bounds;
+        let bounds = ui.node_bounds(SemanticRole::Dialog, "Room");
         assert!(
             (bounds[1] - (trigger.bounds[3] + 6.).max(8.)).abs() < 1.,
             "{bounds:?}, {:?}",

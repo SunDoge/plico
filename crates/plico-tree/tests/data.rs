@@ -86,11 +86,7 @@ fn data_and_indicator_family_including_100k_virtual_list_works() {
     );
 
     // Rating
-    let [left, top, right, bottom] = t
-        .semantics()
-        .node_by_role(plico_renderer::SemanticRole::Slider, "Score", None)
-        .unwrap()
-        .bounds;
+    let [left, top, right, bottom] = t.node_bounds(plico_renderer::SemanticRole::Slider, "Score");
     t.click_point(right - (right - left) / 10., (top + bottom) * 0.5);
     assert_eq!(t.view().rating_val, 5);
 
@@ -154,8 +150,7 @@ fn pagination_keeps_the_active_page_and_endpoints_for_the_largest_count() {
     assert_eq!(ui.view().0, usize::MAX);
     assert!(
         ui.semantics()
-            .node_by_role(plico_renderer::SemanticRole::Button, "Next page", None)
-            .unwrap()
+            .expect_node(plico_renderer::SemanticRole::Button, "Next page")
             .disabled
     );
 }

@@ -27,11 +27,7 @@ fn start(ui: &mut TreeTester<RetainedGallery>) {
 fn showcase_replays_visible_popups_without_exposing_them_or_capturing_focus() {
     for (width, height, visible) in [(1920, 1080, true), (1120, 820, false)] {
         let mut ui = showcase(width, height);
-        let slider = ui
-            .semantics()
-            .node_by_role(Slider, "Brightness", None)
-            .unwrap()
-            .id;
+        let slider = ui.node_id(Slider, "Brightness");
         ui.click_toggle(TOGGLE);
         ui.perform_action(SemanticAction::Focus { target: slider });
         let focus = ui.source.focused();
@@ -52,7 +48,7 @@ fn showcase_replays_visible_popups_without_exposing_them_or_capturing_focus() {
                 "{label}"
             );
         }
-        let delivery = semantics.node_by_role(ComboBox, "Delivery", None).unwrap();
+        let delivery = semantics.expect_node(ComboBox, "Delivery");
         assert_eq!(delivery.states.expanded, Some(false));
         assert!(delivery.active_descendant.is_none());
         assert!(delivery.controls.is_empty());
@@ -62,11 +58,7 @@ fn showcase_replays_visible_popups_without_exposing_them_or_capturing_focus() {
             ui.advance(Duration::from_millis(2800));
             let semantics = ui.semantics();
             assert_eq!(
-                semantics
-                    .node_by_role(ComboBox, "Delivery", None)
-                    .unwrap()
-                    .states
-                    .expanded,
+                semantics.expect_node(ComboBox, "Delivery").states.expanded,
                 Some(true)
             );
             assert!(semantics.node_by_role(Option, "Same day", None).is_some());
@@ -77,8 +69,7 @@ fn showcase_replays_visible_popups_without_exposing_them_or_capturing_focus() {
         ui.advance(Duration::from_secs(4));
         assert_eq!(
             ui.semantics()
-                .node_by_role(ComboBox, "Delivery", None)
-                .unwrap()
+                .expect_node(ComboBox, "Delivery")
                 .states
                 .expanded,
             Some(false)
@@ -89,12 +80,8 @@ fn showcase_replays_visible_popups_without_exposing_them_or_capturing_focus() {
 #[test]
 fn showcase_autoplay_loops_and_restores_manual_values_and_reduced_motion() {
     let mut ui = showcase(1920, 1080);
-    let brightness = |ui: &TreeTester<RetainedGallery>| {
-        ui.semantics()
-            .node_by_role(Slider, "Brightness", None)
-            .unwrap()
-            .clone()
-    };
+    let brightness =
+        |ui: &TreeTester<RetainedGallery>| ui.semantics().expect_node(Slider, "Brightness").clone();
     let target = brightness(&ui).id;
     ui.perform_action(SemanticAction::SetNumericValue { target, value: 65. });
     ui.advance(Duration::from_secs(8));
@@ -104,11 +91,7 @@ fn showcase_autoplay_loops_and_restores_manual_values_and_reduced_motion() {
     assert!(ui.find("Deploying").is_some());
     assert_eq!(brightness(&ui).numeric_value, Some(82.));
     assert_eq!(
-        ui.semantics()
-            .node_by_role(Tab, "Year", None)
-            .unwrap()
-            .states
-            .selected,
+        ui.semantics().expect_node(Tab, "Year").states.selected,
         Some(true)
     );
     assert_eq!(ui.scene.flattened().commands.iter().filter(|command| {
@@ -136,7 +119,7 @@ fn showcase_autoplay_loops_and_restores_manual_values_and_reduced_motion() {
     }));
     ui.advance(Duration::from_secs(4));
     let semantics = ui.semantics();
-    let toggle = semantics.node_by_role(CheckBox, TOGGLE, None).unwrap();
+    let toggle = semantics.expect_node(CheckBox, TOGGLE);
     assert!(toggle.disabled);
     assert_eq!(toggle.states.checked, Some(Off));
     assert!(ui.find("Play").is_some());

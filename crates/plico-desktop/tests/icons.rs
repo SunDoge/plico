@@ -278,9 +278,7 @@ fn rotating_a_wide_icon_keeps_its_center_and_reuses_equivalent_angles() {
         ui.source.update(|bar| bar.0 = angle);
         ui.frame();
         let semantic = ui.semantics();
-        let bar = semantic
-            .node_by_role(plico_renderer::SemanticRole::Image, "Bar", None)
-            .unwrap();
+        let bar = semantic.expect_node(plico_renderer::SemanticRole::Image, "Bar");
         assert_eq!(bar.bounds, [12., 12., 32., 16.]);
         let pixels = gpu
             .render_scene(&ui.scene, [44, 32], [0.; 4], true)

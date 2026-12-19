@@ -45,8 +45,7 @@ fn animated_theme_reuses_scene_and_accepts_events_without_stale_geometry() {
     frame(&mut source, &mut text, &mut scene);
     let dark_switch = source
         .semantics()
-        .node_by_role(SemanticRole::Switch, "Dark theme", None)
-        .unwrap()
+        .expect_node(SemanticRole::Switch, "Dark theme")
         .id;
     assert!(source.handle_semantic_action(SemanticAction::Click {
         target: dark_switch
@@ -103,8 +102,7 @@ fn animated_theme_reuses_scene_and_accepts_events_without_stale_geometry() {
     assert!(source.has_anim());
     let target = source
         .semantics()
-        .node_by_role(SemanticRole::Button, "Increment", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Increment")
         .id;
     let calls = source.view().calls;
     assert!(source.handle_semantic_action(SemanticAction::Click { target }));

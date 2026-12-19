@@ -39,18 +39,14 @@ impl TreeView for Demo {
 fn composite_buttons_expose_names_and_route_activation_to_parent() {
     let mut test = TreeTester::new(Demo::default());
     let snapshot = test.semantics();
-    let save = snapshot
-        .node_by_role(SemanticRole::Button, "Save", None)
-        .unwrap();
+    let save = snapshot.expect_node(SemanticRole::Button, "Save");
     assert!(!save.disabled);
     assert!(
         snapshot
             .node_by_role(SemanticRole::Button, "Settings", None)
             .is_some()
     );
-    let locked = snapshot
-        .node_by_role(SemanticRole::Button, "Locked", None)
-        .unwrap();
+    let locked = snapshot.expect_node(SemanticRole::Button, "Locked");
     assert!(locked.disabled);
     assert!(
         !test

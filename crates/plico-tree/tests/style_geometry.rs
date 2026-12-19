@@ -87,8 +87,7 @@ fn borders_padding_clips_and_keyboard_only_focus_are_real_backend_properties() {
             u32::from(phase == PointerPhase::Down),
             Modifiers::empty(),
         );
-        ui.source.dispatch(&mut ui.text, event);
-        ui.frame();
+        ui.dispatch_event(event);
     };
     let focus_ring = |ui: &TreeTester<Demo>| {
         let focus = resolve_color(ui.source.tree.theme(), Color::Focus);
@@ -203,14 +202,10 @@ fn window_focus_hides_and_restores_the_retained_keyboard_ring() {
     ui.advance(Duration::from_millis(250));
     assert!(painted_color(&ui, Color::Focus));
 
-    ui.source
-        .dispatch(&mut ui.text, plico_renderer::UiEvent::Focus(false));
-    ui.frame();
+    ui.dispatch_event(plico_renderer::UiEvent::Focus(false));
     assert!(!painted_color(&ui, Color::Focus));
 
-    ui.source
-        .dispatch(&mut ui.text, plico_renderer::UiEvent::Focus(true));
-    ui.frame();
+    ui.dispatch_event(plico_renderer::UiEvent::Focus(true));
     ui.advance(Duration::from_millis(250));
     assert_eq!(ui.semantics().focus, Some(focused));
     assert!(painted_color(&ui, Color::Focus));
@@ -236,9 +231,7 @@ fn scroll_body_blurs_an_editor_but_its_scrollbar_and_keep_focus_button_do_not() 
         x: f64::from(x1) - 5.,
         y: f64::from(y1) - 10.,
     };
-    ui.source
-        .dispatch(&mut ui.text, plico_renderer::UiEvent::mouse_move(track));
-    ui.frame();
+    ui.dispatch_event(plico_renderer::UiEvent::mouse_move(track));
     ui.click_point(track.x as f32, track.y as f32);
     assert_eq!(ui.semantics().focus, Some(editor), "scrollbar keeps focus");
     assert!(ui.scroll_offsets(ScrollAxis::Vertical)[0] > 0.);

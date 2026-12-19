@@ -76,10 +76,7 @@ fn gallery_navigation_matches_a_cold_replay() {
     let steps: [fn(&mut GalleryTester); 4] = [
         |ui| {
             let snapshot = ui.semantics();
-            let target = snapshot
-                .node_by_role(SemanticRole::TreeItem, "Controls", None)
-                .unwrap()
-                .id;
+            let target = snapshot.expect_node(SemanticRole::TreeItem, "Controls").id;
             ui.perform_action(SemanticAction::Click { target });
         },
         |ui| ui.advance(Duration::from_millis(80)),
@@ -159,15 +156,11 @@ fn assert_same_commands(left: &Scene, right: &Scene) {
 
 #[cfg(feature = "inspector")]
 fn event_key(ui: &mut GalleryTester, key: &str, modifiers: plico::Modifiers) {
-    ui.source.dispatch(
-        &mut ui.text,
-        plico_renderer::UiEvent::Key(plico::KeyEvent::logical(
-            plico::KeyPhase::Down,
-            key,
-            modifiers,
-        )),
-    );
-    ui.frame();
+    ui.dispatch_event(plico_renderer::UiEvent::Key(plico::KeyEvent::logical(
+        plico::KeyPhase::Down,
+        key,
+        modifiers,
+    )));
 }
 
 #[cfg(feature = "inspector")]

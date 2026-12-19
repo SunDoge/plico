@@ -106,11 +106,7 @@ fn wgpu_replays_shader_and_removes_the_cached_tooltip_on_escape() {
     let baseline = capture.render(&mut ui.source, options).unwrap();
     let target = ui.find("Help").unwrap().id;
     ui.perform_action(SemanticAction::Focus { target });
-    let [l, t, _, b] = ui
-        .semantics()
-        .node_by_role(SemanticRole::Tooltip, "Help on a shader screen", None)
-        .unwrap()
-        .bounds;
+    let [l, t, _, b] = ui.node_bounds(SemanticRole::Tooltip, "Help on a shader screen");
     let index = ((l as usize + 4) + ((t + b) * 0.5) as usize * 400) * 4;
     let shown = capture.render(&mut ui.source, options).unwrap();
     assert_ne!(

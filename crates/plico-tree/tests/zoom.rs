@@ -46,17 +46,12 @@ fn viewport_semantic_bounds_and_pointer_hits_share_the_zoom_factor() {
     source.set_semantics_enabled(true);
     source.prepare_layout(&mut text, 900, 760).unwrap();
     let initial = source.semantic_snapshot().unwrap();
-    let bounds = initial
-        .node_by_role(SemanticRole::Button, "Counter", None)
-        .unwrap()
-        .bounds;
+    let bounds = initial.expect_node(SemanticRole::Button, "Counter").bounds;
     source.controller().set(1.5);
     source.poll_async();
     source.prepare_layout(&mut text, 900, 760).unwrap();
     let projected = source.semantic_snapshot().unwrap();
-    let button = projected
-        .node_by_role(SemanticRole::Button, "Counter", None)
-        .unwrap();
+    let button = projected.expect_node(SemanticRole::Button, "Counter");
     assert!((button.bounds[2] - button.bounds[0]) > (bounds[2] - bounds[0]));
     let point = Point {
         x: f64::from((button.bounds[0] + button.bounds[2]) * 0.5),
@@ -98,8 +93,7 @@ fn safe_area_stays_in_window_units_when_zoom_changes_between_native_metrics() {
         source.prepare_layout(&mut text, 900, 760).unwrap();
         let semantics = source.semantic_snapshot().unwrap();
         let bounds = semantics
-            .node_by_role(SemanticRole::Button, "Counter", None)
-            .unwrap()
+            .expect_node(SemanticRole::Button, "Counter")
             .bounds;
         let padding = 20. * factor as f32;
         assert_eq!([bounds[0], bounds[1]], [10. + padding, 24. + padding]);
@@ -155,8 +149,7 @@ fn ime_anchor_and_range_geometry_scale_without_changing_editor_offsets() {
     let target = plain
         .semantic_snapshot()
         .unwrap()
-        .node_by_role(SemanticRole::TextInput, "Editor", None)
-        .unwrap()
+        .expect_node(SemanticRole::TextInput, "Editor")
         .id;
     assert!(plain.handle_semantic_action(SemanticAction::Focus { target }));
     plain.prepare_layout(&mut text, 600, 507).unwrap();

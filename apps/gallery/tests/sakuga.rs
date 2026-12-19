@@ -127,9 +127,7 @@ fn speech_tooltip_opens_immediately_and_retains_its_exit() {
             .bounds
     };
     let move_to = |ui: &mut TreeTester<PreviewView>, x, y| {
-        ui.source
-            .dispatch(&mut ui.text, UiEvent::mouse_move(Point { x, y }));
-        ui.frame();
+        ui.dispatch_event(UiEvent::mouse_move(Point { x, y }));
     };
     let painted = |ui: &TreeTester<PreviewView>| {
         ui.scene.flattened().commands.iter().any(
@@ -262,20 +260,16 @@ fn speed_slider_shows_the_release_artwork_without_moving_the_hit_box() {
     let initial = ui.find("Volume").unwrap();
     let [left, top, right, bottom] = initial.bounds;
     let send = |ui: &mut TreeTester<PreviewView>, phase, x| {
-        ui.source.dispatch(
-            &mut ui.text,
-            UiEvent::mouse(
-                phase,
-                Point {
-                    x,
-                    y: f64::from((top + bottom) * 0.5),
-                },
-                Some(plico_renderer::PointerButton::Primary),
-                u32::from(phase != PointerPhase::Up),
-                Modifiers::empty(),
-            ),
-        );
-        ui.frame();
+        ui.dispatch_event(UiEvent::mouse(
+            phase,
+            Point {
+                x,
+                y: f64::from((top + bottom) * 0.5),
+            },
+            Some(plico_renderer::PointerButton::Primary),
+            u32::from(phase != PointerPhase::Up),
+            Modifiers::empty(),
+        ));
     };
     send(&mut ui, PointerPhase::Down, f64::from(left + 45.));
     send(&mut ui, PointerPhase::Move, f64::from(right + 15.));

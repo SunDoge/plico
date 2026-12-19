@@ -20,10 +20,7 @@ impl TreeView for DisclosureDemo {
 }
 
 fn after_y(ui: &TreeTester<DisclosureDemo>) -> f32 {
-    ui.semantics()
-        .node_by_role(SemanticRole::Button, "After", None)
-        .unwrap()
-        .bounds[1]
+    ui.node_bounds(SemanticRole::Button, "After")[1]
 }
 
 #[test]
@@ -55,12 +52,7 @@ fn sampled_accordion_transfers_height_without_playback_history() {
         }
     }
     let mut test = TreeTester::new(Demo(0.5));
-    let y = |test: &TreeTester<Demo>, label| {
-        test.semantics()
-            .node_by_role(SemanticRole::Button, label, None)
-            .unwrap()
-            .bounds[1]
-    };
+    let y = |test: &TreeTester<Demo>, label| test.node_bounds(SemanticRole::Button, label)[1];
     let middle = y(&test, "Second");
     let after = y(&test, "After");
     assert!(
@@ -137,9 +129,7 @@ fn accordion_arrows_skip_disabled_headers_and_leave_panel_tab_order_intact() {
     let mut ui = TreeTester::with_viewport(Demo::default(), Size::new(400., 360.));
     let focused = |ui: &TreeTester<Demo>, name| {
         let semantics = ui.semantics();
-        let node = semantics
-            .node_by_role(SemanticRole::Button, name, None)
-            .unwrap();
+        let node = semantics.expect_node(SemanticRole::Button, name);
         assert_eq!(semantics.focus, Some(node.id), "expected focus on {name}");
     };
     assert!(

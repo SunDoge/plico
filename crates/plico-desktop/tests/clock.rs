@@ -47,8 +47,7 @@ fn injected_clock_drives_ui_pause_and_future_frames_without_sleep() {
     assert_eq!(s.view().seen.last().unwrap().delta, Duration::ZERO);
     let id = s
         .semantics()
-        .node_by_role(SemanticRole::Button, "Increment", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Increment")
         .id;
     let before = s.view().seen.len();
     assert!(s.handle_semantic_action(SemanticAction::Click { target: id }));

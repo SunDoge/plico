@@ -478,9 +478,7 @@ fn hosted_read_only_editor_keeps_focusable_multiline_semantics_and_tab_order() {
     let size = (400, 260);
     host.render_frame(&mut scene, &mut text, size, 1.).unwrap();
     let snapshot = host.semantic_snapshot().unwrap();
-    let note = snapshot
-        .node_by_role(SemanticRole::TextInput, "Note", None)
-        .unwrap();
+    let note = snapshot.expect_node(SemanticRole::TextInput, "Note");
     assert!(note.states.multiline && note.states.read_only);
     assert!(!note.disabled);
     assert!(host.handle_semantic_action(SemanticAction::Focus { target: note.id }));
@@ -492,9 +490,7 @@ fn hosted_read_only_editor_keeps_focusable_multiline_semantics_and_tab_order() {
     );
     host.render_frame(&mut scene, &mut text, size, 1.).unwrap();
     let snapshot = host.semantic_snapshot().unwrap();
-    let after = snapshot
-        .node_by_role(SemanticRole::Button, "After", None)
-        .unwrap();
+    let after = snapshot.expect_node(SemanticRole::Button, "After");
     assert_eq!(snapshot.focus, Some(after.id));
     assert_eq!(document.text().paragraph(0).unwrap().style.indent, 0);
 }
@@ -512,14 +508,12 @@ fn hosted_editor_focus_routes_key_and_exposes_current_value() {
     let note = host
         .semantic_snapshot()
         .unwrap()
-        .node_by_role(SemanticRole::TextInput, "Note", None)
-        .unwrap()
+        .expect_node(SemanticRole::TextInput, "Note")
         .clone();
     assert!(host.handle_semantic_action(SemanticAction::Focus { target: note.id }));
     let format = host
         .semantics()
-        .node_by_role(SemanticRole::Button, "Format", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Format")
         .bounds;
     for phase in [
         plico_renderer::PointerPhase::Down,
@@ -554,8 +548,7 @@ fn hosted_editor_focus_routes_key_and_exposes_current_value() {
     assert_eq!(snapshot.focus, Some(note.id));
     assert_eq!(
         snapshot
-            .node_by_role(SemanticRole::TextInput, "Note", None)
-            .unwrap()
+            .expect_node(SemanticRole::TextInput, "Note")
             .value
             .as_deref(),
         Some("编辑")
@@ -771,8 +764,7 @@ fn hosted_rich_clipboard_dispatch_preserves_html_and_rejects_stale_paste() {
     let note = host
         .semantic_snapshot()
         .unwrap()
-        .node_by_role(SemanticRole::TextInput, "Note", None)
-        .unwrap()
+        .expect_node(SemanticRole::TextInput, "Note")
         .id;
     assert!(host.handle_semantic_action(SemanticAction::Focus { target: note }));
     let primary = Modifiers::PRIMARY;
@@ -1010,8 +1002,7 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
     let target = host
         .semantic_snapshot()
         .unwrap()
-        .node_by_role(SemanticRole::TextInput, "Note", None)
-        .unwrap()
+        .expect_node(SemanticRole::TextInput, "Note")
         .id;
     assert!(host.handle_semantic_action(SemanticAction::Focus { target }));
     let mut caret_position = |host: &mut TreeSource<Host>, offset| {
@@ -1180,8 +1171,7 @@ fn hosted_edit_menu_follows_the_slot_catalog_when_the_language_changes() {
         let target = host
             .semantic_snapshot()
             .unwrap()
-            .node_by_role(SemanticRole::TextInput, "Note", None)
-            .unwrap()
+            .expect_node(SemanticRole::TextInput, "Note")
             .id;
         assert!(host.handle_semantic_action(SemanticAction::Focus { target }));
         assert!(
@@ -1300,9 +1290,7 @@ fn hosted_rich_text_uses_event_time_without_requiring_a_new_frame() {
     host.render_frame(&mut scene, &mut text, (400, 250), 1.)
         .unwrap();
     let snapshot = host.semantic_snapshot().unwrap();
-    let note = snapshot
-        .node_by_role(SemanticRole::TextInput, "Note", None)
-        .unwrap();
+    let note = snapshot.expect_node(SemanticRole::TextInput, "Note");
     assert!(host.handle_semantic_action(SemanticAction::Focus { target: note.id }));
     host.render_frame(&mut scene, &mut text, (400, 250), 1.)
         .unwrap();
@@ -1450,9 +1438,7 @@ fn hosted_rich_text_pages_beyond_the_viewport_with_exact_column_and_shift_anchor
     let size = (400, 240);
     host.render_frame(&mut scene, &mut text, size, 1.).unwrap();
     let snapshot = host.semantic_snapshot().unwrap();
-    let note = snapshot
-        .node_by_role(SemanticRole::TextInput, "Note", None)
-        .unwrap();
+    let note = snapshot.expect_node(SemanticRole::TextInput, "Note");
     assert!(host.handle_semantic_action(SemanticAction::Focus { target: note.id }));
     host.render_frame(&mut scene, &mut text, size, 1.).unwrap();
 
@@ -1485,10 +1471,7 @@ fn accessible_rich_text_exposes_graphemes_formats_and_revision_checked_selection
     host.render_frame(&mut scene, &mut text, (400, 260), 1.)
         .unwrap();
     let snapshot = host.semantic_snapshot().unwrap();
-    let target = snapshot
-        .node_by_role(SemanticRole::TextInput, "Note", None)
-        .unwrap()
-        .id;
+    let target = snapshot.expect_node(SemanticRole::TextInput, "Note").id;
     let accessible = &snapshot.input_text[&target];
     let values: String = accessible
         .runs

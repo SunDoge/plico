@@ -38,11 +38,7 @@ fn glass_background_moves_without_layout_and_pause_returns_to_idle() {
     assert_eq!(ui.text_bounds("SLOW RADIO").unwrap(), paused);
     assert!(!ui.frame_pending());
 
-    let slider = ui
-        .semantics()
-        .node_by_role(SemanticRole::Slider, "Backdrop blur", None)
-        .unwrap()
-        .id;
+    let slider = ui.node_id(SemanticRole::Slider, "Backdrop blur");
     ui.perform_action(SemanticAction::SetNumericValue {
         target: slider,
         value: 8.,

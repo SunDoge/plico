@@ -64,17 +64,13 @@ fn feedback(ui: &TreeTester<Demo>) -> [f32; 2] {
 }
 
 fn pointer(ui: &mut TreeTester<Demo>, phase: PointerPhase, x: f64) {
-    ui.source.dispatch(
-        &mut ui.text,
-        UiEvent::mouse(
-            phase,
-            Point { x, y: 50. },
-            Some(PointerButton::Primary),
-            u32::from(phase == PointerPhase::Down),
-            Default::default(),
-        ),
-    );
-    ui.frame();
+    ui.dispatch_event(UiEvent::mouse(
+        phase,
+        Point { x, y: 50. },
+        Some(PointerButton::Primary),
+        u32::from(phase == PointerPhase::Down),
+        Default::default(),
+    ));
 }
 
 #[test]

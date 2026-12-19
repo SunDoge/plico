@@ -78,10 +78,7 @@ fn hover<V: TreeView>(ui: &mut TreeTester<V>, position: Point) {
 }
 
 fn link_bounds<V: TreeView>(ui: &TreeTester<V>, name: &str) -> [f32; 4] {
-    ui.semantics()
-        .node_by_role(SemanticRole::Link, name, None)
-        .unwrap()
-        .bounds
+    ui.node_bounds(SemanticRole::Link, name)
 }
 
 fn link_center<V: TreeView>(ui: &TreeTester<V>, name: &str) -> Point {
@@ -141,9 +138,7 @@ fn custom_preview_updates_without_losing_link_focus_or_accessible_description() 
     ui.press_key("Tab");
     assert!(tip(&ui, "App preview").is_some());
     let snapshot = ui.semantics();
-    let second = snapshot
-        .node_by_role(SemanticRole::Link, "Second", None)
-        .unwrap();
+    let second = snapshot.expect_node(SemanticRole::Link, "Second");
     let id = second.id;
     assert_eq!(snapshot.focus, Some(id));
     assert_eq!(

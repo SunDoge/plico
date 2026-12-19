@@ -20,8 +20,7 @@ impl TreeView for Form {
 }
 
 fn send(ui: &mut TreeTester<Form>, e: UiEvent) {
-    ui.source.dispatch(&mut ui.text, e);
-    ui.frame();
+    ui.dispatch_event(e);
 }
 
 #[test]

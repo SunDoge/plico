@@ -155,48 +155,34 @@ fn host_editor_events_refresh_the_live_diff_on_the_next_frame() {
         },
         Size::new(620., 500.),
     );
-    let [x, y, ..] = ui
-        .semantics()
-        .node_by_role(SemanticRole::TextInput, "Editor", None)
-        .unwrap()
-        .bounds;
+    let [x, y, ..] = ui.node_bounds(SemanticRole::TextInput, "Editor");
     for event in UiEvent::click(Point {
         x: f64::from(x) + 60.,
         y: f64::from(y) + 12.,
     }) {
         ui.source.dispatch(&mut ui.text, event);
     }
-    ui.source.dispatch(
-        &mut ui.text,
-        UiEvent::Ime(ImeEvent::Preedit {
-            text: "更".into(),
-            cursor: None,
-        }),
-    );
-    ui.frame();
+    ui.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
+        text: "更".into(),
+        cursor: None,
+    }));
     assert!(ui.view().diff.document().hunks().is_empty());
 
-    ui.source
-        .dispatch(&mut ui.text, UiEvent::Ime(ImeEvent::Commit("更新".into())));
-    ui.frame();
+    ui.dispatch_event(UiEvent::Ime(ImeEvent::Commit("更新".into())));
     assert_eq!(ui.view().diff.document().new_text(), "更新a\n");
 
-    ui.source.dispatch(
-        &mut ui.text,
-        UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: "z".into(),
-            key_without_modifiers: "z".into(),
-            code: "KeyZ".into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: KeyLocation::Standard,
-            modifiers: Modifiers::PRIMARY,
-            repeat: false,
-            synthetic: false,
-        }),
-    );
-    ui.frame();
+    ui.dispatch_event(UiEvent::Key(KeyEvent {
+        phase: KeyPhase::Down,
+        key: "z".into(),
+        key_without_modifiers: "z".into(),
+        code: "KeyZ".into(),
+        text: None,
+        text_with_all_modifiers: None,
+        location: KeyLocation::Standard,
+        modifiers: Modifiers::PRIMARY,
+        repeat: false,
+        synthetic: false,
+    }));
     assert_eq!(editor.text(), "a\n");
     assert!(ui.view().diff.document().hunks().is_empty());
 }

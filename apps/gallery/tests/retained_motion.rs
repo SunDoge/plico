@@ -57,11 +57,7 @@ fn timeline_supports_pause_scrub_reverse_and_restart() {
     assert!(ui.has_text("200 / 870 ms"));
     ui.advance(Duration::from_millis(300));
     assert!(ui.has_text("200 / 870 ms"));
-    let target = ui
-        .semantics()
-        .node_by_role(SemanticRole::Slider, "Playback position", None)
-        .unwrap()
-        .id;
+    let target = ui.node_id(SemanticRole::Slider, "Playback position");
     ui.perform_action(SemanticAction::SetNumericValue { target, value: 0.5 });
     assert!(ui.has_text("435 / 870 ms"));
 

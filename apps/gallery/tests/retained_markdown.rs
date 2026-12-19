@@ -141,8 +141,7 @@ fn wheel_up_releases_follow_and_explicit_resume_returns_to_the_tail() {
         check(&mut test, "Follow reply");
         let checkbox = test
             .semantics()
-            .node_by_role(SemanticRole::CheckBox, "Follow reply", None)
-            .unwrap()
+            .expect_node(SemanticRole::CheckBox, "Follow reply")
             .clone();
         assert_eq!(checkbox.states.checked, Some(SemanticToggleState::On));
         assert!(test.view().markdown_chat.follow);
@@ -203,18 +202,14 @@ fn authored_link_preview_is_delayed_and_anchored_at_the_link() {
         .bounds;
     let link = plico::drawing::Rect::new(left.into(), top.into(), right.into(), bottom.into());
     let move_pointer = |test: &mut plico_tree::TreeTester<_>, position| {
-        test.source.dispatch(
-            &mut test.text,
-            UiEvent::Pointer(plico_renderer::PointerEvent {
-                phase: plico_renderer::PointerPhase::Move,
-                position,
-                button: None,
-                buttons: 0,
-                modifiers: Modifiers::empty(),
-                properties: Default::default(),
-            }),
-        );
-        test.frame();
+        test.dispatch_event(UiEvent::Pointer(plico_renderer::PointerEvent {
+            phase: plico_renderer::PointerPhase::Move,
+            position,
+            button: None,
+            buttons: 0,
+            modifiers: Modifiers::empty(),
+            properties: Default::default(),
+        }));
     };
     let label = "CommonMark specification\nhttps://commonmark.org/";
     let bounds = |test: &plico_tree::TreeTester<_>| {

@@ -88,8 +88,7 @@ impl Glass {
         let checkbox = self
             .source
             .semantics()
-            .node_by_role(SemanticRole::CheckBox, "Blur background", None)
-            .unwrap()
+            .expect_node(SemanticRole::CheckBox, "Blur background")
             .bounds;
         let [x0, y0, x1, y1] = checkbox.map(|coord| f64::from(coord) * self.scale);
         [card, Rect::new(x0, y0, x1, y1)].map(|rect| rect.inflate(2., 2.))

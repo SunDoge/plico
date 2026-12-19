@@ -55,20 +55,16 @@ fn raw_secondary_events_reach_widgets_and_secondary_clicks_keep_primary_capture(
     });
     let send = |ui: &mut TreeTester<Demo>, label, phase, button| {
         let [left, top, right, bottom] = ui.find(label).unwrap().bounds;
-        ui.source.dispatch(
-            &mut ui.text,
-            UiEvent::mouse(
-                phase,
-                Point {
-                    x: f64::from((left + right) * 0.5),
-                    y: f64::from((top + bottom) * 0.5),
-                },
-                Some(button),
-                0,
-                Modifiers::empty(),
-            ),
-        );
-        ui.frame();
+        ui.dispatch_event(UiEvent::mouse(
+            phase,
+            Point {
+                x: f64::from((left + right) * 0.5),
+                y: f64::from((top + bottom) * 0.5),
+            },
+            Some(button),
+            0,
+            Modifiers::empty(),
+        ));
     };
     let (primary, secondary) = (PointerButton::Primary, PointerButton::Secondary);
     let (down, up) = (PointerPhase::Down, PointerPhase::Up);
@@ -106,21 +102,17 @@ fn another_pointer_cannot_release_or_cancel_a_button_press() {
         y: f64::from((top + bottom) * 0.5),
     };
     let send = |ui: &mut TreeTester<Demo>, phase, button, device| {
-        ui.source.dispatch(
-            &mut ui.text,
-            UiEvent::Pointer(PointerEvent {
-                phase,
-                button,
-                position,
-                buttons: 0,
-                modifiers: Modifiers::empty(),
-                properties: PointerProperties {
-                    id: PointerId { lo: 0, hi: device },
-                    ..Default::default()
-                },
-            }),
-        );
-        ui.frame();
+        ui.dispatch_event(UiEvent::Pointer(PointerEvent {
+            phase,
+            button,
+            position,
+            buttons: 0,
+            modifiers: Modifiers::empty(),
+            properties: PointerProperties {
+                id: PointerId { lo: 0, hi: device },
+                ..Default::default()
+            },
+        }));
     };
     for button in [PointerButton::Primary, PointerButton::Secondary] {
         send(&mut ui, PointerPhase::Down, Some(button), 1);

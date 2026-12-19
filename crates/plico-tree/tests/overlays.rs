@@ -108,8 +108,7 @@ fn synthesized_key_release_disarms_a_toggle_without_activating_it() {
     let space = |t: &mut TreeTester<OverlaysApp>, phase, synthetic| {
         let mut key = KeyEvent::logical(phase, "Space", Default::default());
         key.synthetic = synthetic;
-        t.source.dispatch(&mut t.text, UiEvent::Key(key));
-        t.frame();
+        t.dispatch_event(UiEvent::Key(key));
     };
     space(&mut t, KeyPhase::Down, false);
     space(&mut t, KeyPhase::Up, true);
@@ -219,8 +218,7 @@ fn a_short_alert_scrolls_its_message_without_moving_its_actions_or_the_page() {
     let body = bounds(&ui, SemanticRole::Label, &message);
     let background = bounds(&ui, SemanticRole::Label, "Background");
     let event = UiEvent::scroll(Point { x: 150., y: 56. }, [0., 60.], WheelDeltaMode::Pixel);
-    ui.source.dispatch(&mut ui.text, event);
-    ui.frame();
+    ui.dispatch_event(event);
     assert!(bounds(&ui, SemanticRole::Label, &message)[1] < body[1]);
     assert_eq!(bounds(&ui, SemanticRole::Button, "Save"), action);
     assert_eq!(bounds(&ui, SemanticRole::Label, "Background"), background);
@@ -448,10 +446,7 @@ fn pointer_events_show_and_hide_a_tooltip_from_an_anchor_descendant_without_rede
             .bounds
     };
     let send_move = |tester: &mut TreeTester<Tooltips>, x: f64, y: f64| {
-        tester
-            .source
-            .dispatch(&mut tester.text, UiEvent::mouse_move(Point { x, y }));
-        tester.frame();
+        tester.dispatch_event(UiEvent::mouse_move(Point { x, y }));
     };
     assert_eq!(tip_bounds(&tester), [0.; 4]);
     send_move(
@@ -504,18 +499,16 @@ fn custom_tooltip_escapes_its_scroll_clip_and_passes_pointer_input_through() {
     }
 
     let mut ui = TreeTester::new(CustomTooltip::default());
-    ui.source.dispatch(
-        &mut ui.text,
-        plico_renderer::UiEvent::Pointer(plico_renderer::PointerEvent {
+    ui.dispatch_event(plico_renderer::UiEvent::Pointer(
+        plico_renderer::PointerEvent {
             phase: plico_renderer::PointerPhase::Move,
             position: plico_renderer::Point { x: 60., y: 65. },
             button: None,
             buttons: 0,
             modifiers: Default::default(),
             properties: Default::default(),
-        }),
-    );
-    ui.frame();
+        },
+    ));
 
     let roles = ui.semantics();
     let tooltip = roles
@@ -592,9 +585,7 @@ fn preview_waits_then_allows_crossing_the_gap_and_dismissal() {
     }
     let mut t = TreeTester::with_viewport(Example, Size::new(640., 480.));
     let hover = |t: &mut TreeTester<Example>, x, y| {
-        t.source
-            .dispatch(&mut t.text, UiEvent::mouse_move(Point { x, y }));
-        t.frame();
+        t.dispatch_event(UiEvent::mouse_move(Point { x, y }));
     };
     hover(&mut t, 20., 20.);
     t.advance(Duration::from_millis(599));

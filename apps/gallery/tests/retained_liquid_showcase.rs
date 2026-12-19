@@ -39,9 +39,7 @@ fn delivery_selection_commits_and_reminder_selection_closes_its_portal() {
     activate(&mut ui, SemanticRole::ComboBox, "Delivery");
     activate(&mut ui, SemanticRole::Option, "Express");
     let semantics = ui.semantics();
-    let delivery = semantics
-        .node_by_role(SemanticRole::ComboBox, "Delivery", None)
-        .unwrap();
+    let delivery = semantics.expect_node(SemanticRole::ComboBox, "Delivery");
     assert_eq!(delivery.value.as_deref(), Some("Express"));
     activate(&mut ui, SemanticRole::Button, "Remind me");
     activate(&mut ui, SemanticRole::Button, "Tonight at 8");
@@ -144,8 +142,7 @@ fn exhibition_places_glass_choices_and_reuses_four_distinct_menu_commands() {
     assert!((express[3] - express[1] - 40.).abs() < 1.);
     assert!(
         ui.semantics()
-            .node_by_role(SemanticRole::Option, "Pickup (closed today)", None)
-            .unwrap()
+            .expect_node(SemanticRole::Option, "Pickup (closed today)")
             .disabled
     );
     tap(&mut ui, express);

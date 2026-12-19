@@ -161,9 +161,7 @@ fn native_overflow_command_uses_the_visible_anchor_and_rejects_a_late_reply() {
 
     let mut ui = TreeTester::with_viewport(Native::default(), Size::new(165., 280.));
     let snapshot = ui.semantics();
-    let more = snapshot
-        .node_by_role(SemanticRole::Button, "More", None)
-        .unwrap();
+    let more = snapshot.expect_node(SemanticRole::Button, "More");
     let selected = |request: &plico_renderer::EffectRequest| {
         request.reply(EffectResult::ContextMenuSelection(Some("pdf".into())))
     };

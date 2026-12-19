@@ -16,11 +16,7 @@ fn recorded_overview_scenario_runs_through_tree_input_at_1080p() {
             scenario.viewport.height as f32,
         ),
     );
-    let play = ui
-        .semantics()
-        .node_by_role(SemanticRole::Button, "Play", None)
-        .unwrap()
-        .id;
+    let play = ui.node_id(SemanticRole::Button, "Play");
     let labels = |ui: &TreeTester<RetainedGallery>| {
         [
             bounds(ui, SemanticRole::Label, "Button"),
@@ -35,13 +31,7 @@ fn recorded_overview_scenario_runs_through_tree_input_at_1080p() {
     let [first, second] = labels(&ui);
     assert_eq!(first[0], second[0]);
     assert!(second[1] > first[3]);
-    assert_eq!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Button, "Play", None)
-            .unwrap()
-            .id,
-        play
-    );
+    assert_eq!(ui.node_id(SemanticRole::Button, "Play"), play);
 
     ui.resize(scenario.viewport.width, scenario.viewport.height);
     for step in scenario.steps {

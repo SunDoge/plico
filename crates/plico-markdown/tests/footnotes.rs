@@ -57,9 +57,7 @@ fn definitions_number_in_source_order_and_move_to_the_footer() {
     assert!(ui.text_bounds("Duplicate.").is_none());
 
     let snapshot = ui.source.semantics();
-    let reference = snapshot
-        .node_by_role(SemanticRole::Link, "[2]", None)
-        .unwrap();
+    let reference = snapshot.expect_node(SemanticRole::Link, "[2]");
     assert_eq!(
         reference.relations.as_ref().unwrap().description.as_deref(),
         Some("Footnote 2")
@@ -96,8 +94,7 @@ fn a_smaller_reference_uses_the_shaped_link_geometry() {
     assert_eq!(span.font_size_percent, Some(75));
     let snapshot = ui.source.semantics();
     let [left, top, right, bottom] = snapshot
-        .node_by_role(SemanticRole::Link, "[1]", None)
-        .unwrap()
+        .expect_node(SemanticRole::Link, "[1]")
         .bounds
         .map(f64::from);
     let position = Point {

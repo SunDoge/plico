@@ -74,11 +74,9 @@ fn precise_scroll_rests_after_a_quiet_interval() {
     ] {
         let mut ui = cards(mode, false);
         assert!(
-            ui.source
-                .dispatch(&mut ui.text, wheel(100., WheelDeltaMode::Pixel))
+            ui.dispatch_event(wheel(100., WheelDeltaMode::Pixel))
                 .handled
         );
-        ui.frame();
         assert_eq!(offset(&ui), 100.);
         assert!(!ui.frame_pending());
         ui.advance(Duration::from_millis(149));
@@ -95,11 +93,7 @@ fn first_mark_focus_navigation_and_reflow_keep_the_same_card() {
     let mut ui = cards(Snap::Mandatory, true);
     no_motion(&mut ui);
     assert_eq!(offset(&ui), 110.);
-    let button = ui
-        .semantics()
-        .node_by_role(SemanticRole::Button, "Card 1", None)
-        .unwrap()
-        .id;
+    let button = ui.node_id(SemanticRole::Button, "Card 1");
     ui.perform_action(SemanticAction::Focus { target: button });
     assert_eq!(offset(&ui), 260.);
     let arrow = UiEvent::key_down("ArrowDown", Modifiers::empty());
@@ -152,10 +146,9 @@ fn horizontal_cards_snap_in_logical_order_in_both_directions() {
                 WheelDeltaMode::Line,
             );
             assert!(
-                ui.source.dispatch(&mut ui.text, event).handled,
+                ui.dispatch_event(event).handled,
                 "{direction:?}, {expected}"
             );
-            ui.frame();
             assert_eq!(ui.scroll_offsets(ScrollAxis::Horizontal), [expected]);
         }
     }
@@ -220,11 +213,9 @@ fn fixed_virtual_list_can_snap_past_its_entire_mounted_window() {
     let mut ui = virtual_rows(false, None);
     no_motion(&mut ui);
     assert!(
-        ui.source
-            .dispatch(&mut ui.text, wheel(24_011., WheelDeltaMode::Line))
+        ui.dispatch_event(wheel(24_011., WheelDeltaMode::Line))
             .handled
     );
-    ui.frame();
     assert_eq!(offset(&ui), 24_000.);
     assert!(ui.view().built < 30);
     let row = ui.find("Row 1000").unwrap().id;
@@ -268,12 +259,7 @@ fn virtual_list_snaps_only_to_selected_rows_in_offset_order() {
     assert_eq!(offset(&ui), 0.);
     // Row 1001 aligns its end, which is physically before row 1000's start.
     for expected in [23_928., 24_000., 95_952.] {
-        assert!(
-            ui.source
-                .dispatch(&mut ui.text, wheel(40., WheelDeltaMode::Line))
-                .handled
-        );
-        ui.frame();
+        assert!(ui.dispatch_event(wheel(40., WheelDeltaMode::Line)).handled);
         assert_eq!(offset(&ui), expected);
         assert!(ui.view().built < 30);
     }

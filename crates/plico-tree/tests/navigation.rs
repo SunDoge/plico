@@ -24,7 +24,7 @@ impl TreeView for Trail {
 fn rtl_breadcrumb_preserves_logical_order_and_exposes_the_current_page() {
     let mut tester = TreeTester::with_viewport(Trail::default(), Size::new(260., 150.));
     let snapshot = tester.semantics();
-    let node = |role, label| snapshot.node_by_role(role, label, None).unwrap();
+    let node = |role, label| snapshot.expect_node(role, label);
     let current = node(SemanticRole::Label, "Plico");
     let root = node(SemanticRole::Link, "Workspace");
     let parent = node(SemanticRole::Link, "Projects");

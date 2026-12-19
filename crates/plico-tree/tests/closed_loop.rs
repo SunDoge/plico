@@ -874,8 +874,7 @@ fn frame_scales_scene_roots_and_keeps_layout_and_input_logical() {
     let face = face_bounds(&scene, 1.);
     let bounds = source
         .semantics()
-        .node_by_role(SemanticRole::CheckBox, "Include logs", None)
-        .unwrap()
+        .expect_node(SemanticRole::CheckBox, "Include logs")
         .bounds;
 
     source
@@ -890,8 +889,7 @@ fn frame_scales_scene_roots_and_keeps_layout_and_input_logical() {
     assert_eq!(
         source
             .semantics()
-            .node_by_role(SemanticRole::CheckBox, "Include logs", None)
-            .unwrap()
+            .expect_node(SemanticRole::CheckBox, "Include logs")
             .bounds,
         bounds
     );

@@ -98,9 +98,7 @@ fn nested_shared_grid_groups_real_cells_under_stable_rows_and_keeps_header_links
     }
     let header = children(&first, rows[0])[0];
     assert_eq!(header.label.as_deref(), Some("Reference"));
-    let link = first
-        .node_by_role(SemanticRole::Link, "Reference", None)
-        .unwrap();
+    let link = first.expect_node(SemanticRole::Link, "Reference");
     let row_ids = t.children.clone();
     assert!(
         ui.source

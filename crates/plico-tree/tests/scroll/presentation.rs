@@ -118,10 +118,7 @@ fn pointer(ui: &mut TreeTester<Demo>, phase: PointerPhase, position: Point) -> E
 
 fn click_row_20(ui: &mut TreeTester<Demo>) {
     let semantics = ui.semantics();
-    let [x0, y0, x1, y1] = semantics
-        .node_by_role(SemanticRole::Button, "Row 20", None)
-        .unwrap()
-        .bounds;
+    let [x0, y0, x1, y1] = semantics.expect_node(SemanticRole::Button, "Row 20").bounds;
     let at = Point {
         x: f64::from((x0 + x1) / 2.),
         y: f64::from((y0 + y1) / 2.),

@@ -31,8 +31,7 @@ fn check(page: Page) {
             for source in [&mut split, &mut combined] {
                 let target = source
                     .semantics()
-                    .node_by_role(SemanticRole::Button, "Increment", None)
-                    .unwrap()
+                    .expect_node(SemanticRole::Button, "Increment")
                     .id;
                 assert!(source.handle_semantic_action(SemanticAction::Focus { target }));
             }

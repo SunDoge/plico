@@ -36,11 +36,11 @@ fn painted_thumb(scene: &plico_renderer::Scene, axis: ScrollAxis) -> Option<(kur
 }
 
 fn wheel<V: TreeView>(ui: &mut TreeTester<V>, delta_y: f64, delta_mode: WheelDeltaMode) {
-    ui.source.dispatch(
-        &mut ui.text,
-        UiEvent::scroll(Point { x: 30., y: 60. }, [0., delta_y], delta_mode),
-    );
-    ui.frame();
+    ui.dispatch_event(UiEvent::scroll(
+        Point { x: 30., y: 60. },
+        [0., delta_y],
+        delta_mode,
+    ));
 }
 
 fn line_or_pixel_wheel(delta_y: f64, mode: WheelDeltaMode) -> UiEvent {
@@ -116,14 +116,10 @@ fn keyboard_focus_reveals_a_button_through_both_enclosing_scrollports() {
     let mut ui = TreeTester::with_viewport(View, Size::new(360., 240.));
     ui.press_key("Tab");
     let semantics = ui.semantics();
-    let target = semantics
-        .node_by_role(SemanticRole::Button, "Target", None)
-        .unwrap();
+    let target = semantics.expect_node(SemanticRole::Button, "Target");
     assert_eq!(semantics.focus, Some(target.id));
     for label in ["Outer", "Inner"] {
-        let viewport = semantics
-            .node_by_role(SemanticRole::Group, label, None)
-            .unwrap();
+        let viewport = semantics.expect_node(SemanticRole::Group, label);
         assert_eq!(target.bounds[3] + 5., viewport.bounds[3], "{label}");
         assert!(target.bounds[1] > viewport.bounds[1]);
     }
@@ -158,15 +154,9 @@ fn keyboard_focus_reveals_a_button_in_a_horizontal_view_inside_a_vertical_view()
     let mut ui = TreeTester::with_viewport(View, Size::new(360., 240.));
     ui.press_key("Tab");
     let semantics = ui.semantics();
-    let target = semantics
-        .node_by_role(SemanticRole::Button, "Target", None)
-        .unwrap();
-    let outer = semantics
-        .node_by_role(SemanticRole::Group, "Outer", None)
-        .unwrap();
-    let inner = semantics
-        .node_by_role(SemanticRole::Group, "Inner", None)
-        .unwrap();
+    let target = semantics.expect_node(SemanticRole::Button, "Target");
+    let outer = semantics.expect_node(SemanticRole::Group, "Outer");
+    let inner = semantics.expect_node(SemanticRole::Group, "Inner");
     assert_eq!(semantics.focus, Some(target.id));
     assert_eq!(target.bounds[3] + 5., outer.bounds[3]);
     assert_eq!(target.bounds[2] + 5., inner.bounds[2]);
@@ -500,11 +490,7 @@ fn dual_axis_viewport_moves_both_offsets_and_drags_the_horizontal_thumb() {
             (PointerPhase::Move, start.x + 20. * sign),
             (PointerPhase::Up, start.x + 20. * sign),
         ] {
-            ui.source.dispatch(
-                &mut ui.text,
-                pointer_event(phase, x, start.y, PointerType::Mouse),
-            );
-            ui.frame();
+            ui.dispatch_event(pointer_event(phase, x, start.y, PointerType::Mouse));
         }
         let horizontal = ui.scroll_offsets(Horizontal)[0];
         assert!(horizontal > 32.);
@@ -516,18 +502,14 @@ fn dual_axis_viewport_moves_both_offsets_and_drags_the_horizontal_thumb() {
             (PointerPhase::Move, 70. - 20. * sign, 32.),
             (PointerPhase::Up, 70. - 20. * sign, 32.),
         ] {
-            ui.source
-                .dispatch(&mut ui.text, pointer_event(phase, x, y, PointerType::Touch));
-            ui.frame();
+            ui.dispatch_event(pointer_event(phase, x, y, PointerType::Touch));
         }
         assert_eq!(ui.scroll_offsets(Horizontal), [horizontal + 12.]);
         assert_eq!(ui.scroll_offsets(Vertical), [46.]);
 
         ui.press_key("Tab");
         let semantics = ui.semantics();
-        let target = semantics
-            .node_by_role(SemanticRole::Button, "Target", None)
-            .unwrap();
+        let target = semantics.expect_node(SemanticRole::Button, "Target");
         assert_eq!(semantics.focus, Some(target.id));
         let bounds = target.bounds;
         assert!(bounds[0] >= 0. && bounds[1] >= 0. && bounds[2] <= 160. && bounds[3] <= 120.);

@@ -138,11 +138,7 @@ fn input_boundaries_preserve_repeated_clicks() {
         }
     }
     let mut test = TreeTester::new(Counter::default());
-    let target = test
-        .semantics()
-        .node_by_role(SemanticRole::Button, "Increment", None)
-        .unwrap()
-        .id;
+    let target = test.node_id(SemanticRole::Button, "Increment");
     for _ in 0..3 {
         test.source.prepare_for_event(&mut test.text).unwrap();
         assert!(

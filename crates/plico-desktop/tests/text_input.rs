@@ -27,11 +27,7 @@ fn key(value: &str, modifiers: Modifiers) -> UiEvent {
     key_events::press(value, modifiers)
 }
 fn focus(s: &mut TreeSource<Form>, label: &str) {
-    let id = s
-        .semantics()
-        .node_by_role(SemanticRole::TextInput, label, None)
-        .unwrap()
-        .id;
+    let id = s.semantics().expect_node(SemanticRole::TextInput, label).id;
     assert!(s.handle_semantic_action(SemanticAction::Focus { target: id }));
 }
 
@@ -60,9 +56,7 @@ fn native_paragraph_geometry_reaches_accessibility_for_wrapped_bidi_text() {
         .unwrap();
     assert!(text.take_native_paragraph_error().is_none());
     let tree = source.semantics();
-    let editor = tree
-        .node_by_role(SemanticRole::TextInput, "Note", None)
-        .unwrap();
+    let editor = tree.expect_node(SemanticRole::TextInput, "Note");
     let document = &tree.input_text[&editor.id];
     let runs = document.visible.iter().flat_map(|range| range.runs.iter());
     assert!(runs.clone().any(|run| run.ends_line && run.start > 0));
@@ -98,9 +92,7 @@ fn native_events_mask_secret_ime_and_clipboard_and_submit_from_enter() {
     let masked = s.view().secret.as_ref().unwrap().presentation().text;
     assert_eq!(masked, "•".repeat("🌱synthetic-input".chars().count()));
     let semantic = s.semantics();
-    let password = semantic
-        .node_by_role(SemanticRole::TextInput, "Password", None)
-        .unwrap();
+    let password = semantic.expect_node(SemanticRole::TextInput, "Password");
     assert!(password.value.is_none());
     assert!(!semantic.input_text.contains_key(&password.id));
     let [x0, y0, x1, y1] = password.bounds.map(f64::from);

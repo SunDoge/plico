@@ -59,8 +59,7 @@ impl TreeView for Demo {
 
 fn panel<V: TreeView>(ui: &TreeTester<V>, label: &str) -> SemanticNode {
     ui.semantics()
-        .node_by_role(SemanticRole::Dialog, label, None)
-        .unwrap()
+        .expect_node(SemanticRole::Dialog, label)
         .clone()
 }
 
@@ -105,15 +104,9 @@ fn tab_leaves_at_the_trigger_and_exit_does_not_steal_focus() {
         } else {
             plico::Modifiers::empty()
         };
-        ui.source.dispatch(
-            &mut ui.text,
-            plico_renderer::UiEvent::Key(plico_renderer::KeyEvent::logical(
-                plico_renderer::KeyPhase::Down,
-                "Tab",
-                modifiers,
-            )),
-        );
-        ui.frame();
+        ui.dispatch_event(plico_renderer::UiEvent::Key(
+            plico_renderer::KeyEvent::logical(plico_renderer::KeyPhase::Down, "Tab", modifiers),
+        ));
         assert!(!ui.view().open);
         let id = ui.find(next).unwrap().id;
         assert_eq!(ui.semantics().focus, Some(id));

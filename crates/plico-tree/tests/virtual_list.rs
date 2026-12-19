@@ -163,9 +163,7 @@ fn growing_split_column_keeps_virtual_list_geometry_and_scrollbar_finite() {
     );
     let row = ui.find("Row 0").unwrap();
     assert_eq!([row.bounds[0], row.bounds[2]], [224., 960.]);
-    ui.source
-        .dispatch(&mut ui.text, UiEvent::mouse_move(Point { x: 260., y: 30. }));
-    ui.frame();
+    ui.dispatch_event(UiEvent::mouse_move(Point { x: 260., y: 30. }));
     let scene = ui.scene.flattened();
     let mut thumb = None;
     for command in &scene.commands {
@@ -183,21 +181,16 @@ fn growing_split_column_keeps_virtual_list_geometry_and_scrollbar_finite() {
     assert_eq!(thumb.unwrap().x1, 957.);
 
     assert!(
-        ui.source
-            .dispatch(
-                &mut ui.text,
-                UiEvent::Wheel(WheelEvent {
-                    position: Point { x: 250., y: 20. },
-                    delta_x: 0.,
-                    delta_y: 3_200.,
-                    delta_mode: WheelDeltaMode::Pixel,
-                    phase: GesturePhase::Changed,
-                    modifiers: Modifiers::empty(),
-                })
-            )
-            .handled
+        ui.dispatch_event(UiEvent::Wheel(WheelEvent {
+            position: Point { x: 250., y: 20. },
+            delta_x: 0.,
+            delta_y: 3_200.,
+            delta_mode: WheelDeltaMode::Pixel,
+            phase: GesturePhase::Changed,
+            modifiers: Modifiers::empty(),
+        }))
+        .handled
     );
-    ui.frame();
     assert!(!ui.has_text("Row 0"));
     assert!(ui.has_text("Row 107"));
 }

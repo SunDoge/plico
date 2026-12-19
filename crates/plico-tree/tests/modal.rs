@@ -134,11 +134,6 @@ fn click_open(ui: &mut TreeTester<Demo>) -> u64 {
     opener
 }
 
-fn dispatch<V: TreeView>(ui: &mut TreeTester<V>, event: UiEvent) {
-    ui.source.dispatch(&mut ui.text, event);
-    ui.frame();
-}
-
 #[test]
 fn modal_escapes_the_scroll_clip_traps_focus_and_restores_both_openers() {
     let mut ui = fixture();
@@ -185,19 +180,16 @@ fn backdrop_releases_only_a_completed_press_and_never_clicks_through() {
     let background = point(&ui, "Background");
     click_open(&mut ui);
     for phase in [PointerPhase::Down, PointerPhase::Cancel, PointerPhase::Up] {
-        dispatch(
-            &mut ui,
-            UiEvent::mouse(
-                phase,
-                Point {
-                    x: f64::from(background.0),
-                    y: f64::from(background.1),
-                },
-                Some(PointerButton::Primary),
-                u32::from(phase == PointerPhase::Down),
-                Modifiers::empty(),
-            ),
-        );
+        ui.dispatch_event(UiEvent::mouse(
+            phase,
+            Point {
+                x: f64::from(background.0),
+                y: f64::from(background.1),
+            },
+            Some(PointerButton::Primary),
+            u32::from(phase == PointerPhase::Down),
+            Modifiers::empty(),
+        ));
     }
     assert!(ui.view().outer);
     ui.click_point(background.0, background.1);
@@ -213,13 +205,10 @@ fn backdrop_releases_only_a_completed_press_and_never_clicks_through() {
 fn ime_gets_escape_first_and_locked_modal_rejects_both_dismiss_actions() {
     let mut ui = fixture();
     click_open(&mut ui);
-    dispatch(
-        &mut ui,
-        UiEvent::Ime(ImeEvent::Preedit {
-            text: "合成".into(),
-            cursor: None,
-        }),
-    );
+    ui.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
+        text: "合成".into(),
+        cursor: None,
+    }));
     assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_some());
     ui.press_key("Escape");
     assert!(ui.view().outer);
@@ -240,7 +229,7 @@ fn empty_modal_clears_background_focus_and_blocks_text_input() {
     ui.frame();
     let opener = click_open(&mut ui);
     assert_eq!(ui.semantics().focus, None);
-    dispatch(&mut ui, UiEvent::TextInput("blocked".into()));
+    ui.dispatch_event(UiEvent::TextInput("blocked".into()));
     ui.press_key("Tab");
     assert_eq!(ui.semantics().focus, None);
     assert_eq!(ui.view().name, "");
@@ -278,20 +267,16 @@ fn viewport_constrains_modal_and_wheels_scroll_its_body_only() {
         }
     }
     let mut ui = TreeTester::with_viewport(Tall, Size::new(320., 240.));
-    let dialog = ui
-        .semantics()
-        .node_by_role(SemanticRole::Dialog, "Long settings", None)
-        .unwrap()
-        .bounds;
+    let dialog = ui.node_bounds(SemanticRole::Dialog, "Long settings");
     assert!(dialog[0] >= 16. && dialog[1] >= 16. && dialog[2] <= 304. && dialog[3] <= 224.);
     let wheel = |x, y| UiEvent::scroll(Point { x, y }, [0., 70.], WheelDeltaMode::Pixel);
-    dispatch(&mut ui, wheel(5., 5.));
+    ui.dispatch_event(wheel(5., 5.));
     assert!(
         ui.scroll_offsets(ScrollAxis::Vertical)
             .iter()
             .all(|&offset| offset == 0.)
     );
-    dispatch(&mut ui, wheel(160., 120.));
+    ui.dispatch_event(wheel(160., 120.));
     assert_eq!(
         ui.scroll_offsets(ScrollAxis::Vertical)
             .iter()
@@ -305,7 +290,7 @@ fn viewport_constrains_modal_and_wheels_scroll_its_body_only() {
     if let UiEvent::Wheel(event) = &mut overshoot {
         event.delta_y = 10_000.;
     }
-    dispatch(&mut ui, overshoot);
+    ui.dispatch_event(overshoot);
     let ports = ui.scroll_viewports(ScrollAxis::Vertical);
     assert_eq!(ports.len(), 2);
     assert_eq!(ports[0].1, 0.);

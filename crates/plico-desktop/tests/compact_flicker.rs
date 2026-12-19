@@ -54,9 +54,7 @@ fn compact_toggle_publishes_geometry_and_paint_on_the_same_frame() {
     let mut text = TextContext::new();
     let initial = frame(&mut source, &mut text);
     let semantics = source.semantics();
-    let regular = semantics
-        .node_by_role(SemanticRole::Button, "Regular label", None)
-        .unwrap();
+    let regular = semantics.expect_node(SemanticRole::Button, "Regular label");
     assert_eq!(
         regular.bounds[3] - regular.bounds[1],
         f32::from(Theme::light().metrics.control_height)

@@ -75,8 +75,7 @@ fn material_effects_keep_profiles_prefilter_comparison_and_inset_shadows() {
     }
     let button = tester
         .semantics()
-        .node_by_role(SemanticRole::Button, "Unavailable", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Unavailable")
         .clone();
     assert!(button.disabled);
 }
@@ -206,10 +205,7 @@ fn material_buttons_keep_their_intrinsic_size_at_the_capture_viewport() {
         labels
             .iter()
             .map(|label| {
-                let bounds = snapshot
-                    .node_by_role(SemanticRole::Button, label, None)
-                    .unwrap()
-                    .bounds;
+                let bounds = snapshot.expect_node(SemanticRole::Button, label).bounds;
                 assert!(
                     (40. ..=132.).contains(&(bounds[2] - bounds[0])),
                     "{label}: {bounds:?}"
@@ -232,11 +228,7 @@ fn material_buttons_keep_their_intrinsic_size_at_the_capture_viewport() {
 #[test]
 fn glass_switch_commits_indicator_drag_on_release_and_cancels_without_changing_value() {
     let mut tester = viewer();
-    let bounds = tester
-        .semantics()
-        .node_by_role(SemanticRole::Switch, "Highlight", None)
-        .unwrap()
-        .bounds;
+    let bounds = tester.node_bounds(SemanticRole::Switch, "Highlight");
     let start = bounds[0] + 9.;
     let y = (bounds[1] + bounds[3]) * 0.5;
     for (phase, checked) in [(PointerPhase::Cancel, false), (PointerPhase::Up, true)] {

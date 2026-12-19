@@ -69,10 +69,7 @@ fn tester<A: TreeView>(view: A) -> TreeTester<A> {
 }
 
 fn bounds<A: TreeView>(ui: &TreeTester<A>, label: &str) -> [f32; 4] {
-    ui.semantics()
-        .node_by_role(SemanticRole::Button, label, None)
-        .unwrap()
-        .bounds
+    ui.node_bounds(SemanticRole::Button, label)
 }
 
 #[test]

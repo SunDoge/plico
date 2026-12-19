@@ -400,9 +400,7 @@ fn old_scene_survives_event_geometry_preparation_and_subsequent_paint() {
     clock.advance(Duration::from_millis(100)).unwrap();
     source.prepare_for_event(&mut text).unwrap();
     let snapshot = source.semantics();
-    let row = snapshot
-        .node_by_role(plico_renderer::SemanticRole::Group, "Row 0", None)
-        .unwrap();
+    let row = snapshot.expect_node(plico_renderer::SemanticRole::Group, "Row 0");
     assert_eq!(row.bounds[2] - row.bounds[0], 200.);
     assert_eq!(scene.flattened(), flat);
 

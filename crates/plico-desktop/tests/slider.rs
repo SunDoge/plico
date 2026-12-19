@@ -44,8 +44,7 @@ fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
 }
 fn node(ui: &TreeTester<Demo>) -> plico_renderer::SemanticNode {
     ui.semantics()
-        .node_by_role(SemanticRole::Slider, "Volume", None)
-        .unwrap()
+        .expect_node(SemanticRole::Slider, "Volume")
         .clone()
 }
 #[test]

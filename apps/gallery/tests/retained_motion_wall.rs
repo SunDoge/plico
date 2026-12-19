@@ -26,14 +26,12 @@ fn motion_wall_resumes_its_clock_and_supports_manual_interaction() {
     assert!(test.has_text("Canyon"));
     let level = |test: &TreeTester<RetainedGallery>| {
         test.semantics()
-            .node_by_role(SemanticRole::Slider, "Output level", None)
-            .unwrap()
+            .expect_node(SemanticRole::Slider, "Output level")
             .numeric_value
     };
     let contrast = |test: &TreeTester<RetainedGallery>| {
         test.semantics()
-            .node_by_role(SemanticRole::CheckBox, "Check contrast", None)
-            .unwrap()
+            .expect_node(SemanticRole::CheckBox, "Check contrast")
             .states
             .checked
     };
@@ -127,17 +125,13 @@ fn publish_requires_a_continuous_hold() {
         y: f64::from((top + bottom) * 0.5),
     };
     let send = |test: &mut TreeTester<RetainedGallery>, phase| {
-        test.source.dispatch(
-            &mut test.text,
-            UiEvent::mouse(
-                phase,
-                position,
-                Some(PointerButton::Primary),
-                u32::from(phase == PointerPhase::Down),
-                Modifiers::empty(),
-            ),
-        );
-        test.frame();
+        test.dispatch_event(UiEvent::mouse(
+            phase,
+            position,
+            Some(PointerButton::Primary),
+            u32::from(phase == PointerPhase::Down),
+            Modifiers::empty(),
+        ));
     };
     send(&mut test, PointerPhase::Down);
     test.advance(Duration::from_millis(400));

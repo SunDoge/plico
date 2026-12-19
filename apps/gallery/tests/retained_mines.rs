@@ -68,11 +68,7 @@ fn preset_secondary_click_and_keyboard_play_reach_the_game_model() {
 #[test]
 fn input_fields_follow_numeric_editing_navigation_and_submission() {
     let mut ui = page();
-    let id = ui
-        .semantics()
-        .node_by_role(SemanticRole::TextInput, "COLUMNS", None)
-        .unwrap()
-        .id;
+    let id = ui.node_id(SemanticRole::TextInput, "COLUMNS");
     assert!(
         ui.source
             .handle_semantic_action(SemanticAction::Focus { target: id })
@@ -80,9 +76,7 @@ fn input_fields_follow_numeric_editing_navigation_and_submission() {
     ui.press_key("Home");
     ui.press_key("Delete");
     ui.press_key("Delete");
-    ui.source
-        .dispatch(&mut ui.text, UiEvent::TextInput("9".into()));
-    ui.frame();
+    ui.dispatch_event(UiEvent::TextInput("9".into()));
     assert_eq!(ui.view().mines.columns, 9);
     ui.press_key("ArrowUp");
     assert_eq!(ui.view().mines.columns, 10);
@@ -123,19 +117,13 @@ fn reveal_wave_keeps_tile_identity_and_does_not_run_layout() {
     frame(&mut source);
     let before = source
         .semantics()
-        .node_by_role(SemanticRole::Button, "Row 9, column 16: hidden", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Row 9, column 16: hidden")
         .clone();
     assert!(source.handle_semantic_action(SemanticAction::Click { target: before.id }));
     frame(&mut source);
     let revealed = source
         .semantics()
-        .node_by_role(
-            SemanticRole::Button,
-            "Row 9, column 16: 0 adjacent mines",
-            None,
-        )
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Row 9, column 16: 0 adjacent mines")
         .clone();
     assert_eq!(before.id, revealed.id);
     assert_eq!(before.bounds, revealed.bounds);

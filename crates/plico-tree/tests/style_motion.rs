@@ -200,8 +200,7 @@ fn input_after_long_idle_starts_a_new_transition_instead_of_finishing_it() {
     let width = |source: &mut TreeSource<Demo>| {
         let snapshot = source.semantics();
         let [left, _, right, _] = snapshot
-            .node_by_role(plico_renderer::SemanticRole::Button, "Animated", None)
-            .unwrap()
+            .expect_node(plico_renderer::SemanticRole::Button, "Animated")
             .bounds;
         right - left
     };

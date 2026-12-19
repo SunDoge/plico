@@ -31,8 +31,7 @@ fn requested_family(ui: &TreeTester<Demo>, family: Option<&str>) -> Arc<str> {
 fn button_width(ui: &TreeTester<Demo>) -> f32 {
     let semantics = ui.semantics();
     let bounds = semantics
-        .node_by_role(SemanticRole::Button, "iiiiiiiiiiiiiiiiii", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "iiiiiiiiiiiiiiiiii")
         .bounds;
     bounds[2] - bounds[0]
 }

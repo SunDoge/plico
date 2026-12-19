@@ -32,18 +32,13 @@ impl TreeView for App {
 }
 
 fn send(t: &mut TreeTester<App>, phase: PointerPhase, x: f64, modifiers: Modifiers) {
-    t.source.dispatch(
-        &mut t.text,
-        UiEvent::mouse(
-            phase,
-            Point { x, y: x },
-            matches!(phase, PointerPhase::Down | PointerPhase::Up)
-                .then_some(PointerButton::Primary),
-            u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
-            modifiers,
-        ),
-    );
-    t.frame();
+    t.dispatch_event(UiEvent::mouse(
+        phase,
+        Point { x, y: x },
+        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
+        u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
+        modifiers,
+    ));
 }
 
 #[test]

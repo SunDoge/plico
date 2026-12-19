@@ -194,8 +194,7 @@ fn shortcut_capture_consumes_reserved_keys_and_releases_on_tab() {
     t.press_key("k");
     assert!(t.view().1);
     let event = KeyEvent::logical(KeyPhase::Down, "f", Modifiers::CONTROL);
-    t.source.dispatch(&mut t.text, UiEvent::Key(event.clone()));
-    t.frame();
+    t.dispatch_event(UiEvent::Key(event.clone()));
     let s = t.view().0.unwrap();
     assert!(s.matches(&event));
     assert_eq!(s.accelerator().parse::<Shortcut>().unwrap(), s);

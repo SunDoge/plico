@@ -274,8 +274,7 @@ fn checkbox_click_preserves_four_edges_and_draws_both_check_strokes() {
     render(&mut source);
     let target = source
         .semantics()
-        .node_by_role(SemanticRole::CheckBox, "Choice", None)
-        .unwrap()
+        .expect_node(SemanticRole::CheckBox, "Choice")
         .id;
     assert!(source.handle_semantic_action(SemanticAction::Focus { target }));
     let off = render(&mut source);

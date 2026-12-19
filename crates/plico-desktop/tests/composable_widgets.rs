@@ -70,11 +70,7 @@ fn clicking_an_svg_child_and_keyboard_activation_target_the_composite_parent() {
     s.handle_event(pointer(PointerPhase::Up, x, y));
     s.prepare_layout(&mut tcx, 320, 200).unwrap();
     assert_eq!(s.view().count, 1);
-    let save = s
-        .semantics()
-        .node_by_role(SemanticRole::Button, "Save", None)
-        .unwrap()
-        .id;
+    let save = s.semantics().expect_node(SemanticRole::Button, "Save").id;
     assert_eq!(s.semantics().focus, Some(save));
     s.handle_event(key("Enter"));
     s.prepare_layout(&mut tcx, 320, 200).unwrap();
@@ -82,8 +78,7 @@ fn clicking_an_svg_child_and_keyboard_activation_target_the_composite_parent() {
     s.handle_event(key("Tab"));
     let bare = s
         .semantics()
-        .node_by_role(SemanticRole::Button, "Bare action", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Bare action")
         .id;
     assert_eq!(s.semantics().focus, Some(bare));
     s.update(|view| view.disabled = true);
@@ -91,8 +86,7 @@ fn clicking_an_svg_child_and_keyboard_activation_target_the_composite_parent() {
     assert!(!s.handle_semantic_action(SemanticAction::Click { target: save }));
     assert!(
         s.semantics()
-            .node_by_role(SemanticRole::Label, "Save content", None)
-            .unwrap()
+            .expect_node(SemanticRole::Label, "Save content")
             .disabled
     );
     assert_eq!(s.view().count, 2);
@@ -107,10 +101,7 @@ fn headless_button_has_no_implicit_background_or_control_padding() {
         .unwrap();
     let semantics = s.semantics();
     let bounds = |label| {
-        let [x0, y0, x1, y1] = semantics
-            .node_by_role(SemanticRole::Button, label, None)
-            .unwrap()
-            .bounds;
+        let [x0, y0, x1, y1] = semantics.expect_node(SemanticRole::Button, label).bounds;
         kurbo::Rect::new(x0.into(), y0.into(), x1.into(), y1.into())
     };
     let bare = bounds("Bare action");

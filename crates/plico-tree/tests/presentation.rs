@@ -36,18 +36,14 @@ impl TreeView for Presented {
 fn presentation_reuses_local_scene_and_moves_semantics_and_pointer_hits() {
     let mut ui = TreeTester::new(Presented::default());
     let before = ui.semantics();
-    let card = before
-        .node_by_role(SemanticRole::Group, "Card", None)
-        .unwrap();
+    let card = before.expect_node(SemanticRole::Group, "Card");
     let id = card.id;
     assert_eq!(card.bounds, [50., 60., 170., 120.]);
 
     ui.source.update(|view| view.moved = true);
     ui.frame();
     let snapshot = ui.semantics();
-    let card = snapshot
-        .node_by_role(SemanticRole::Group, "Card", None)
-        .unwrap();
+    let card = snapshot.expect_node(SemanticRole::Group, "Card");
     assert_eq!(card.id, id);
     assert_eq!(card.bounds, [60., 45., 240., 135.]);
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
@@ -176,14 +172,10 @@ fn reduced_motion_snaps_and_releases_the_placement_channel() {
     ui.source.update(|view| view.target = 1.5);
     ui.frame();
     assert!(ui.frame_pending());
-    ui.source.dispatch(
-        &mut ui.text,
-        UiEvent::WindowMetrics(WindowMetrics {
-            reduced_motion: true,
-            ..Default::default()
-        }),
-    );
-    ui.frame();
+    ui.dispatch_event(UiEvent::WindowMetrics(WindowMetrics {
+        reduced_motion: true,
+        ..Default::default()
+    }));
     assert_eq!(
         ui.find("Motion card").unwrap().bounds,
         [35., 15., 185., 105.]

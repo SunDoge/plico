@@ -47,16 +47,13 @@ fn spans_keep_one_text_node_and_update_shaping_and_foreground() {
     let mut test = TreeTester::new(Paragraph::default());
     let plain = test
         .semantics()
-        .node_by_role(SemanticRole::Label, LABEL, None)
-        .unwrap()
+        .expect_node(SemanticRole::Label, LABEL)
         .clone();
     test.source.update(|view| view.rich = true);
     test.frame();
 
     let semantics = test.semantics();
-    let rich = semantics
-        .node_by_role(SemanticRole::Label, LABEL, None)
-        .unwrap();
+    let rich = semantics.expect_node(SemanticRole::Label, LABEL);
     assert_eq!(plain.id, rich.id);
     assert!(rich.bounds[3] - rich.bounds[1] > plain.bounds[3] - plain.bounds[1]);
     assert_eq!(

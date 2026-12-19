@@ -167,8 +167,7 @@ fn checked_marker_stays_in_markdown_clipboard_but_out_of_selected_text() {
     source.prepare_layout(&mut text, 500, 400).unwrap();
     let [left, top, right, bottom] = source
         .semantics()
-        .node_by_role(SemanticRole::Label, "Alpha", None)
-        .unwrap()
+        .expect_node(SemanticRole::Label, "Alpha")
         .bounds
         .map(f64::from);
     pointer(&mut source, (left + 10.).min(right), (top + bottom) * 0.5);

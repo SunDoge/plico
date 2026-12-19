@@ -57,14 +57,8 @@ fn tabs_visit_inline_links_in_order_and_ignore_unsupported_destinations() {
         "See [one](https://one.example) and [two](https://two.example), [local](file:///tmp/bad), [script](javascript:alert(1)).",
     );
     let first = ui.source.semantics();
-    let one = first
-        .node_by_role(SemanticRole::Link, "one", None)
-        .unwrap()
-        .id;
-    let two = first
-        .node_by_role(SemanticRole::Link, "two", None)
-        .unwrap()
-        .id;
+    let one = first.expect_node(SemanticRole::Link, "one").id;
+    let two = first.expect_node(SemanticRole::Link, "two").id;
     assert_eq!(
         first
             .nodes
@@ -99,8 +93,7 @@ fn streamed_append_keeps_link_focus_and_replacement_rejects_stale_activation() {
     let one = ui
         .source
         .semantics()
-        .node_by_role(SemanticRole::Link, "one", None)
-        .unwrap()
+        .expect_node(SemanticRole::Link, "one")
         .id;
     ui.source
         .handle_event(UiEvent::key_down("Tab", Modifiers::empty()));
@@ -125,8 +118,7 @@ fn streamed_append_keeps_link_focus_and_replacement_rejects_stale_activation() {
     let current = ui
         .source
         .semantics()
-        .node_by_role(SemanticRole::Link, "one", None)
-        .unwrap()
+        .expect_node(SemanticRole::Link, "one")
         .id;
     assert_ne!(current, one);
     assert!(

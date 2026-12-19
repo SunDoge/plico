@@ -69,16 +69,8 @@ fn projected_fade_matches_display_time_without_advancing_input_or_deadlines() {
 fn reopening_reuses_the_panel_and_samples_opacity_without_layout() {
     let mut ui = TreeTester::new(Menus::default());
     ui.click("Actions");
-    let panel = ui
-        .semantics()
-        .node_by_role(SemanticRole::Menu, "Actions", None)
-        .unwrap()
-        .id;
-    let item = ui
-        .semantics()
-        .node_by_role(SemanticRole::MenuItem, "Duplicate", None)
-        .unwrap()
-        .id;
+    let panel = ui.node_id(SemanticRole::Menu, "Actions");
+    let item = ui.node_id(SemanticRole::MenuItem, "Duplicate");
     let declarations = ui.view().declarations;
     // The first nontransparent frame records the panel's child scenes.
     ui.advance(Duration::from_millis(10));
@@ -111,20 +103,8 @@ fn reopening_reuses_the_panel_and_samples_opacity_without_layout() {
 
     ui.click("Actions");
     assert_eq!(alpha(&ui), Some(exit));
-    assert_eq!(
-        ui.semantics()
-            .node_by_role(SemanticRole::Menu, "Actions", None)
-            .unwrap()
-            .id,
-        panel
-    );
-    assert_eq!(
-        ui.semantics()
-            .node_by_role(SemanticRole::MenuItem, "Duplicate", None)
-            .unwrap()
-            .id,
-        item
-    );
+    assert_eq!(ui.node_id(SemanticRole::Menu, "Actions"), panel);
+    assert_eq!(ui.node_id(SemanticRole::MenuItem, "Duplicate"), item);
 
     ui.advance(Duration::from_millis(140));
     assert!(alpha(&ui).is_none());
@@ -134,13 +114,7 @@ fn reopening_reuses_the_panel_and_samples_opacity_without_layout() {
     ui.advance(Duration::from_millis(140));
     assert!(ui.source.animation_deadline().is_none());
     ui.click("Actions");
-    assert_ne!(
-        ui.semantics()
-            .node_by_role(SemanticRole::MenuItem, "Duplicate", None)
-            .unwrap()
-            .id,
-        item
-    );
+    assert_ne!(ui.node_id(SemanticRole::MenuItem, "Duplicate"), item);
 }
 
 #[test]
@@ -316,11 +290,7 @@ fn glass_select_keeps_layout_still_while_the_shader_canvas_changes() {
 
     let mut ui = TreeTester::new(GlassSelect::default());
     ui.click("Delivery");
-    let bounds = ui
-        .semantics()
-        .node_by_role(SemanticRole::ListBox, "Delivery", None)
-        .unwrap()
-        .bounds;
+    let bounds = ui.node_bounds(SemanticRole::ListBox, "Delivery");
     let builds = ui.view().builds;
     let mut prior_canvas = None;
     let mut varied = false;
@@ -346,13 +316,7 @@ fn glass_select_keeps_layout_still_while_the_shader_canvas_changes() {
         }
         assert_eq!(ui.source.tree.last_layout_runs(), 0);
         assert_eq!(ui.view().builds, builds);
-        assert_eq!(
-            ui.semantics()
-                .node_by_role(SemanticRole::ListBox, "Delivery", None)
-                .unwrap()
-                .bounds,
-            bounds
-        );
+        assert_eq!(ui.node_bounds(SemanticRole::ListBox, "Delivery"), bounds);
     }
     assert!(varied);
 }

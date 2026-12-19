@@ -40,14 +40,8 @@ fn tabs_have_one_tab_stop_and_move_focus_with_selection() {
     ui.click_button("Before");
     ui.press_key("Tab");
     let snapshot = ui.semantics();
-    let first = snapshot
-        .node_by_role(SemanticRole::Tab, "First", None)
-        .unwrap()
-        .id;
-    let third = snapshot
-        .node_by_role(SemanticRole::Tab, "Third", None)
-        .unwrap()
-        .id;
+    let first = snapshot.expect_node(SemanticRole::Tab, "First").id;
+    let third = snapshot.expect_node(SemanticRole::Tab, "Third").id;
     assert_eq!(snapshot.focus, Some(first));
 
     ui.press_key("ArrowRight");
@@ -64,18 +58,14 @@ fn tabs_have_one_tab_stop_and_move_focus_with_selection() {
 
     ui.press_key("Tab");
     let snapshot = ui.semantics();
-    let first_segment = snapshot
-        .node_by_role(SemanticRole::RadioButton, "Day", None)
-        .unwrap();
+    let first_segment = snapshot.expect_node(SemanticRole::RadioButton, "Day");
     assert_eq!(snapshot.focus, Some(first_segment.id));
     assert_eq!(first_segment.states.checked, Some(SemanticToggleState::On));
 
     ui.press_key("ArrowDown");
     assert_eq!(ui.view().segment, 1);
     let snapshot = ui.semantics();
-    let week = snapshot
-        .node_by_role(SemanticRole::RadioButton, "The full work week", None)
-        .unwrap();
+    let week = snapshot.expect_node(SemanticRole::RadioButton, "The full work week");
     assert_eq!(snapshot.focus, Some(week.id));
     assert_eq!(week.states.checked, Some(SemanticToggleState::On));
 
@@ -100,11 +90,7 @@ fn equal_segments_fit_narrow_groups_and_rtl_reverses_horizontal_keys() {
     );
     let snapshot = ui.semantics();
     let radios: Vec<_> = ["Day", "The full work week", "Month"]
-        .map(|label| {
-            snapshot
-                .node_by_role(SemanticRole::RadioButton, label, None)
-                .unwrap()
-        })
+        .map(|label| snapshot.expect_node(SemanticRole::RadioButton, label))
         .to_vec();
     let width = radios[0].bounds[2] - radios[0].bounds[0];
     assert!(width > 0.);
@@ -145,8 +131,7 @@ fn vertical_radio_group_keeps_storage_order_in_rtl_and_skips_disabled_options() 
     let get = |tester: &TreeTester<Radios>, label| {
         tester
             .semantics()
-            .node_by_role(plico_renderer::SemanticRole::RadioButton, label, None)
-            .unwrap()
+            .expect_node(plico_renderer::SemanticRole::RadioButton, label)
             .clone()
     };
     let first = get(&tester, "First");
@@ -184,9 +169,7 @@ fn radio_group_tabs_to_the_selection_and_wraps_keyboard_choices() {
     }
 
     let mut ui = TreeTester::with_viewport(Sizes(1), Size::new(720., 400.));
-    let id = |ui: &TreeTester<Sizes>, role, label| {
-        ui.semantics().node_by_role(role, label, None).unwrap().id
-    };
+    let id = |ui: &TreeTester<Sizes>, role, label| ui.node_id(role, label);
     ui.press_key("Tab");
     assert_eq!(
         ui.semantics().focus,

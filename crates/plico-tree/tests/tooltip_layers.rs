@@ -34,10 +34,7 @@ impl TreeView for Custom {
 }
 
 fn bounds(ui: &TreeTester<Custom>) -> [f32; 4] {
-    ui.semantics()
-        .node_by_role(SemanticRole::Tooltip, DESCRIPTION, None)
-        .unwrap()
-        .bounds
+    ui.node_bounds(SemanticRole::Tooltip, DESCRIPTION)
 }
 
 #[test]
@@ -49,8 +46,7 @@ fn measured_tooltip_builds_on_themed_deadline_reanchors_and_stays_out_of_tab_ord
         x: f64::from(l + r) / 2.,
         y: f64::from(t + b) / 2.,
     });
-    ui.source.dispatch(&mut ui.text, event);
-    ui.frame();
+    ui.dispatch_event(event);
     ui.advance(Duration::from_millis(29));
     assert_eq!(ui.view().content_builds, 0);
     assert_eq!(bounds(&ui), [0.; 4]);

@@ -54,15 +54,9 @@ fn twelve_hour_field_respects_local_segment_order_and_digit_timeout() {
         time: TimeOfDay::new(23, 30).unwrap(),
     });
     let snapshot = tester.semantics();
-    let period = snapshot
-        .node_by_role(SemanticRole::SpinButton, "Alarm AM/PM", None)
-        .unwrap();
-    let hour = snapshot
-        .node_by_role(SemanticRole::SpinButton, "Alarm hours", None)
-        .unwrap();
-    let minute = snapshot
-        .node_by_role(SemanticRole::SpinButton, "Alarm minutes", None)
-        .unwrap();
+    let period = snapshot.expect_node(SemanticRole::SpinButton, "Alarm AM/PM");
+    let hour = snapshot.expect_node(SemanticRole::SpinButton, "Alarm hours");
+    let minute = snapshot.expect_node(SemanticRole::SpinButton, "Alarm minutes");
     assert!(period.bounds[0] < hour.bounds[0] && hour.bounds[0] < minute.bounds[0]);
     assert_eq!(period.value.as_deref(), Some("Evening"));
     tester.press_key("Tab");

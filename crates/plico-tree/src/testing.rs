@@ -6,7 +6,7 @@ use std::time::Duration;
 use plico::{Clock, VirtualClock};
 use plico_renderer::{
     FrameSource, Modifiers, Point as RendererPoint, Scene, SemanticAction, SemanticNode,
-    SemanticSnapshot, TextContext, UiEvent,
+    SemanticRole, SemanticSnapshot, TextContext, UiEvent,
 };
 
 use plico_renderer::platform::accessibility::{LiveAnnouncements, LiveRegions};
@@ -228,16 +228,24 @@ impl<V: TreeView> TreeTester<V> {
             .expect("TreeTester enables semantics")
     }
 
+    /// ID of the unique exposed node matching this role and label.
+    #[track_caller]
+    pub fn node_id(&self, role: SemanticRole, label: &str) -> u64 {
+        self.semantics().expect_node(role, label).id
+    }
+
+    /// Logical bounds of the unique exposed node matching this role and label.
+    #[track_caller]
+    pub fn node_bounds(&self, role: SemanticRole, label: &str) -> [f32; 4] {
+        self.semantics().expect_node(role, label).bounds
+    }
+
     /// Move an unpressed pointer without clicking or changing keyboard focus.
     pub fn move_pointer(&mut self, x: f32, y: f32) {
-        self.source.dispatch(
-            &mut self.text,
-            UiEvent::mouse_move(RendererPoint {
-                x: f64::from(x),
-                y: f64::from(y),
-            }),
-        );
-        self.frame();
+        self.dispatch_event(UiEvent::mouse_move(RendererPoint {
+            x: f64::from(x),
+            y: f64::from(y),
+        }));
     }
 
     pub fn click_point(&mut self, x: f32, y: f32) {
@@ -387,10 +395,10 @@ impl<V: TreeView> TreeTester<V> {
                 n.label.as_deref() == Some(label)
                     && matches!(
                         n.role,
-                        plico_renderer::SemanticRole::Button
-                            | plico_renderer::SemanticRole::CheckBox
-                            | plico_renderer::SemanticRole::Switch
-                            | plico_renderer::SemanticRole::TextInput
+                        SemanticRole::Button
+                            | SemanticRole::CheckBox
+                            | SemanticRole::Switch
+                            | SemanticRole::TextInput
                     )
             })
             .or_else(|| {
@@ -406,6 +414,14 @@ impl<V: TreeView> TreeTester<V> {
             "semantic click on `{label}` was not handled"
         );
         self.frame();
+    }
+
+    /// Prepare layout for input, dispatch through the tree and render one frame.
+    /// Use [`Self::send_event`] for tests of raw host event handling.
+    pub fn dispatch_event(&mut self, event: UiEvent) -> plico_renderer::EventResponse {
+        let response = self.source.dispatch(&mut self.text, event);
+        self.frame();
+        response
     }
 
     /// Deliver one raw host event and render its resulting frame.
@@ -437,9 +453,7 @@ impl<V: TreeView> TreeTester<V> {
     }
 
     pub fn press_key(&mut self, key: &str) {
-        self.source
-            .dispatch(&mut self.text, UiEvent::key_down(key, Modifiers::empty()));
-        self.frame();
+        self.dispatch_event(UiEvent::key_down(key, Modifiers::empty()));
     }
 
     pub fn type_text(&mut self, text: &str) {

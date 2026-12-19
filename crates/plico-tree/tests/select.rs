@@ -38,14 +38,9 @@ fn selecting_offscreen_options_reveals_them_without_taking_focus() {
     ui.press_key("Enter");
 
     let snapshot = ui.semantics();
-    let trigger = snapshot
-        .node_by_role(SemanticRole::ComboBox, "Channel", None)
-        .unwrap();
+    let trigger = snapshot.expect_node(SemanticRole::ComboBox, "Channel");
     let trigger_id = trigger.id;
-    let disabled = snapshot
-        .node_by_role(SemanticRole::Option, "Unavailable", None)
-        .unwrap()
-        .id;
+    let disabled = snapshot.expect_node(SemanticRole::Option, "Unavailable").id;
     assert!(
         !ui.source
             .handle_semantic_action(SemanticAction::Focus { target: disabled })
@@ -55,8 +50,7 @@ fn selecting_offscreen_options_reveals_them_without_taking_focus() {
     let snapshot = ui.semantics();
     assert_eq!(
         snapshot
-            .node_by_role(SemanticRole::ComboBox, "Channel", None)
-            .unwrap()
+            .expect_node(SemanticRole::ComboBox, "Channel")
             .active_descendant,
         snapshot
             .node_by_role(SemanticRole::Option, "Public beta", None)
@@ -65,21 +59,12 @@ fn selecting_offscreen_options_reveals_them_without_taking_focus() {
     assert_eq!(ui.view().selected, 0);
 
     let label = "Release candidate with extended compatibility";
-    let last = snapshot
-        .node_by_role(SemanticRole::Option, label, None)
-        .unwrap()
-        .id;
+    let last = snapshot.expect_node(SemanticRole::Option, label).id;
     ui.perform_action(SemanticAction::Focus { target: last });
     let snapshot = ui.semantics();
-    let trigger = snapshot
-        .node_by_role(SemanticRole::ComboBox, "Channel", None)
-        .unwrap();
-    let panel = snapshot
-        .node_by_role(SemanticRole::ListBox, "Channel", None)
-        .unwrap();
-    let option = snapshot
-        .node_by_role(SemanticRole::Option, label, None)
-        .unwrap();
+    let trigger = snapshot.expect_node(SemanticRole::ComboBox, "Channel");
+    let panel = snapshot.expect_node(SemanticRole::ListBox, "Channel");
+    let option = snapshot.expect_node(SemanticRole::Option, label);
     assert_eq!(snapshot.focus, Some(trigger_id));
     assert_eq!(trigger.active_descendant, Some(last));
     assert!(option.bounds[2] - option.bounds[0] <= panel.bounds[2] - panel.bounds[0]);
@@ -253,13 +238,11 @@ fn pointer_highlight_can_be_activated_by_keyboard_without_changing_value_on_hove
         y: f64::from((top + bottom) / 2.),
     });
 
-    ui.source.dispatch(&mut ui.text, hover.clone());
-    ui.frame();
+    ui.dispatch_event(hover.clone());
     assert_active_channel(&ui, "Nightly");
     assert_eq!(ui.view().value, 0);
     ui.press_key("Home");
-    ui.source.dispatch(&mut ui.text, hover);
-    ui.frame();
+    ui.dispatch_event(hover);
     assert_active_channel(&ui, "Stable");
     ui.press_key("End");
     ui.press_key("Enter");

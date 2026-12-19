@@ -137,16 +137,11 @@ fn cursor_lens_follows_the_pointer_and_stays_enabled_across_pages() {
 
     for (x, y) in [(410., 260.), (520., 300.)] {
         let event = UiEvent::mouse_move(Point { x, y });
-        tester.source.dispatch(&mut tester.text, event);
-        tester.frame();
+        tester.dispatch_event(event);
         assert_eq!(uniforms(&tester)[4..6], [x as f32, y as f32]);
     }
 
-    let id = tester
-        .semantics()
-        .node_by_role(plico_renderer::SemanticRole::TreeItem, "Workspace", None)
-        .unwrap()
-        .id;
+    let id = tester.node_id(plico_renderer::SemanticRole::TreeItem, "Workspace");
     assert!(plico_renderer::FrameSource::handle_semantic_action(
         &mut tester.source,
         plico_renderer::SemanticAction::Click { target: id },

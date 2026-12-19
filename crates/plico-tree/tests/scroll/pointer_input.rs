@@ -36,12 +36,7 @@ fn wheel(position: Point, delta: [f64; 2]) -> UiEvent {
 fn wheel_moves_without_relayout_and_keyboard_focus_reveals_clipped_items() {
     let mut ui = TreeTester::with_viewport(Demo { count: 20 }, Size::new(400., 300.));
     let point = Point { x: 20., y: 20. };
-    assert!(
-        ui.source
-            .dispatch(&mut ui.text, wheel(point, [0., 64.]))
-            .handled
-    );
-    ui.frame();
+    assert!(ui.dispatch_event(wheel(point, [0., 64.])).handled);
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
     assert_eq!(ui.scroll_offsets(Vertical), [64.]);
 
@@ -66,17 +61,11 @@ fn wheel_moves_without_relayout_and_keyboard_focus_reveals_clipped_items() {
     }
     assert!(ui.scroll_offsets(Vertical)[0] > 64.);
 
-    let target = ui
-        .semantics()
-        .node_by_role(SemanticRole::Button, "Item 19", None)
-        .unwrap()
-        .id;
+    let target = ui.node_id(SemanticRole::Button, "Item 19");
     ui.perform_action(SemanticAction::Focus { target });
     let semantics = ui.semantics();
     assert_eq!(semantics.focus, Some(target));
-    let last = semantics
-        .node_by_role(SemanticRole::Button, "Item 19", None)
-        .unwrap();
+    let last = semantics.expect_node(SemanticRole::Button, "Item 19");
     assert!(
         last.bounds[1] >= 0. && last.bounds[3] <= 180.,
         "last={:?}, offsets={:?}",
@@ -125,22 +114,12 @@ fn nested_ports_chain_remaining_wheel_delta_to_ancestors() {
         let mut ui = TreeTester::with_viewport(Nested(scale), Size::new(400., 300.));
         let point = Point { x: 90., y: 155. };
         let delta = 280. * f64::from(scale) + 40.;
-        assert!(
-            ui.source
-                .dispatch(&mut ui.text, wheel(point, [0., delta]))
-                .handled
-        );
-        ui.frame();
+        assert!(ui.dispatch_event(wheel(point, [0., delta])).handled);
         assert_eq!(ui.scroll_offsets(Vertical), [40., 280.]);
         assert_eq!(ui.source.tree.last_layout_runs(), 0);
 
         let point = Point { y: 115., ..point };
-        assert!(
-            ui.source
-                .dispatch(&mut ui.text, wheel(point, [0., 1000.]))
-                .handled
-        );
-        ui.frame();
+        assert!(ui.dispatch_event(wheel(point, [0., 1000.])).handled);
         let ports = ui.scroll_viewports(Vertical);
         assert_eq!(ports.len(), 2);
         for (_, offset, range) in ports {
@@ -184,23 +163,13 @@ fn nested_ports_share_diagonal_input_without_shifting_the_remaining_axis() {
             unreachable!();
         };
         event.modifiers = Modifiers::SHIFT;
-        assert!(
-            ui.source
-                .dispatch(&mut ui.text, UiEvent::Wheel(event))
-                .handled
-        );
-        ui.frame();
+        assert!(ui.dispatch_event(UiEvent::Wheel(event)).handled);
         assert_eq!(ui.scroll_offsets(Horizontal), [50.]);
         assert_eq!(ui.scroll_offsets(Vertical), [45.]);
 
         event.delta_x = 0.;
         event.delta_y = 30. * sign;
-        assert!(
-            ui.source
-                .dispatch(&mut ui.text, UiEvent::Wheel(event))
-                .handled
-        );
-        ui.frame();
+        assert!(ui.dispatch_event(UiEvent::Wheel(event)).handled);
         assert_eq!(ui.scroll_offsets(Horizontal), [80.]);
         assert_eq!(ui.scroll_offsets(Vertical), [45.]);
         assert_eq!(ui.source.tree.last_layout_runs(), 0);
@@ -224,11 +193,9 @@ fn wheel_targets_the_visible_nested_port_after_a_long_flow_scrolls() {
     let mut ui = TreeTester::with_viewport(Ports, Size::new(400., 300.));
     for (x, y, delta) in [(200., 20., 1200.), (40., 60., 25.)] {
         assert!(
-            ui.source
-                .dispatch(&mut ui.text, wheel(Point { x, y }, [0., delta]))
+            ui.dispatch_event(wheel(Point { x, y }, [0., delta]))
                 .handled
         );
-        ui.frame();
     }
     let mut expected = vec![0.; 41];
     expected[0] = 1200.;

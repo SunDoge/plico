@@ -38,32 +38,19 @@ fn open() -> (TreeTester<Search>, u64, u64) {
     let mut ui = TreeTester::with_viewport(Search::default(), Size::new(440., 360.));
     let trigger = ui.find("Language").unwrap().id;
     ui.click("Language");
-    let editor = ui
-        .semantics()
-        .node_by_role(SemanticRole::TextInput, "Search options", None)
-        .unwrap()
-        .id;
+    let editor = ui.node_id(SemanticRole::TextInput, "Search options");
     assert_eq!(ui.semantics().focus, Some(editor));
     (ui, trigger, editor)
-}
-
-fn dispatch(ui: &mut TreeTester<Search>, event: UiEvent) -> plico_renderer::EventResponse {
-    let response = ui.source.dispatch(&mut ui.text, event);
-    ui.frame();
-    response
 }
 
 #[test]
 fn searchable_list_accepts_filtered_choices_from_the_keyboard_after_ime_commit() {
     for (navigation, chosen) in [(None, 2), (Some("ArrowDown"), 2), (Some("ArrowUp"), 3)] {
         let (mut ui, trigger, editor) = open();
-        dispatch(
-            &mut ui,
-            UiEvent::Ime(ImeEvent::Preedit {
-                text: "zhong".into(),
-                cursor: None,
-            }),
-        );
+        ui.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
+            text: "zhong".into(),
+            cursor: None,
+        }));
         for composing_key in ["ArrowDown", "Enter"] {
             ui.press_key(composing_key);
             assert_eq!(ui.semantics().focus, Some(editor));
@@ -71,7 +58,7 @@ fn searchable_list_accepts_filtered_choices_from_the_keyboard_after_ime_commit()
             assert_eq!(ui.view().query, "");
             assert_eq!(ui.view().value, 0);
         }
-        dispatch(&mut ui, UiEvent::Ime(ImeEvent::Commit("中".into())));
+        ui.dispatch_event(UiEvent::Ime(ImeEvent::Commit("中".into())));
         assert_eq!(ui.view().query, "中");
         assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_none());
         let snapshot = ui.semantics();
@@ -80,12 +67,10 @@ fn searchable_list_accepts_filtered_choices_from_the_keyboard_after_ime_commit()
                 .node_by_role(SemanticRole::Option, "Other", None)
                 .is_none()
         );
-        let disabled = snapshot
-            .node_by_role(SemanticRole::Option, "中 Disabled", None)
-            .unwrap();
+        let disabled = snapshot.expect_node(SemanticRole::Option, "中 Disabled");
         assert!(disabled.disabled);
         if let Some(key) = navigation {
-            let response = dispatch(&mut ui, UiEvent::key_down(key, Modifiers::empty()));
+            let response = ui.dispatch_event(UiEvent::key_down(key, Modifiers::empty()));
             assert!(response.handled && response.consume_key_text);
             assert_eq!(response.text_input, Some(true));
         }
@@ -106,12 +91,8 @@ fn prefix_matches_win_and_accessible_option_focus_keeps_the_editor_active() {
     let (mut ui, trigger, editor) = open();
     ui.type_text("alpha");
     let snapshot = ui.semantics();
-    let prefix = snapshot
-        .node_by_role(SemanticRole::Option, "Alpha prefix", None)
-        .unwrap();
-    let contains = snapshot
-        .node_by_role(SemanticRole::Option, "Contains Alpha", None)
-        .unwrap();
+    let prefix = snapshot.expect_node(SemanticRole::Option, "Alpha prefix");
+    let contains = snapshot.expect_node(SemanticRole::Option, "Contains Alpha");
     assert!(prefix.bounds[1] < contains.bounds[1]);
     ui.perform_action(SemanticAction::Focus {
         target: contains.id,
@@ -119,8 +100,7 @@ fn prefix_matches_win_and_accessible_option_focus_keeps_the_editor_active() {
     assert_eq!(ui.semantics().focus, Some(editor));
     assert_eq!(
         ui.semantics()
-            .node_by_role(SemanticRole::ComboBox, "Language", None)
-            .unwrap()
+            .expect_node(SemanticRole::ComboBox, "Language")
             .active_descendant,
         Some(contains.id)
     );
@@ -158,13 +138,10 @@ fn tab_moves_focus_out_and_closes_the_search() {
 #[test]
 fn escape_cancels_preedit_before_closing_the_popup() {
     let (mut ui, trigger, editor) = open();
-    dispatch(
-        &mut ui,
-        UiEvent::Ime(ImeEvent::Preedit {
-            text: "zhong".into(),
-            cursor: None,
-        }),
-    );
+    ui.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
+        text: "zhong".into(),
+        cursor: None,
+    }));
     ui.press_key("Escape");
     assert_eq!(ui.semantics().focus, Some(editor));
     assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_none());

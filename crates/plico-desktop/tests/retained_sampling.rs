@@ -122,8 +122,7 @@ fn inputs_services_resize_theme_and_font_changes_invalidate_native_samples() {
     sample(&mut source, &mut text, (400, 300), 1.);
     let target = source
         .semantics()
-        .node_by_role(SemanticRole::Button, "Increment", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Increment")
         .id;
     assert!(source.handle_semantic_action(SemanticAction::Click { target }));
     sample(&mut source, &mut text, (400, 300), 1.);

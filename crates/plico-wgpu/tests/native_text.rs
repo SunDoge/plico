@@ -125,8 +125,7 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
         render_on_white(&mut renderer, &scene, size, true);
         let id = source
             .semantics()
-            .node_by_role(SemanticRole::TextInput, "Native input", None)
-            .unwrap()
+            .expect_node(SemanticRole::TextInput, "Native input")
             .id;
         assert!(source.handle_semantic_action(SemanticAction::Focus { target: id }));
         let value = "你好🙂 e\u{301} العربية";
@@ -220,8 +219,7 @@ fn native_password_input_shapes_only_masked_presentation() {
         .unwrap();
     let id = source
         .semantics()
-        .node_by_role(SemanticRole::TextInput, "Password", None)
-        .unwrap()
+        .expect_node(SemanticRole::TextInput, "Password")
         .id;
     assert!(source.handle_semantic_action(SemanticAction::Focus { target: id }));
     assert!(

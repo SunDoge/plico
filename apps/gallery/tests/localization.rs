@@ -14,11 +14,7 @@ fn start(view: RetainedGallery) -> GalleryTester {
 }
 
 fn increment_id(tester: &GalleryTester, label: &str) -> u64 {
-    tester
-        .semantics()
-        .node_by_role(SemanticRole::Button, label, None)
-        .unwrap()
-        .id
+    tester.node_id(SemanticRole::Button, label)
 }
 
 #[test]

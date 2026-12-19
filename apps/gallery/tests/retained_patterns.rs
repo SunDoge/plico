@@ -89,12 +89,7 @@ fn horizontal_scroll_snaps_once_after_the_gesture() {
 fn patterns_radios_keep_distinct_stable_identity_across_theme_change() {
     let mut test = patterns();
     let ids = |test: &TreeTester<RetainedGallery>| {
-        ["Small", "Medium", "Large"].map(|label| {
-            test.semantics()
-                .node_by_role(SemanticRole::RadioButton, label, None)
-                .unwrap()
-                .id
-        })
+        ["Small", "Medium", "Large"].map(|label| test.node_id(SemanticRole::RadioButton, label))
     };
     let before = ids(&test);
     assert!(before[0] != before[1] && before[1] != before[2] && before[0] != before[2]);
@@ -107,12 +102,8 @@ fn collapsing_patterns_keeps_controls_in_viewport_and_navigation_identity_stable
     let mut view = RetainedGallery::default();
     view.shell.navigation.go(Page::Patterns);
     let mut test = TreeTester::with_viewport(view, Size::new(1120., 820.));
-    let motion_id = |test: &TreeTester<RetainedGallery>| {
-        test.semantics()
-            .node_by_role(SemanticRole::TreeItem, "Motion", None)
-            .unwrap()
-            .id
-    };
+    let motion_id =
+        |test: &TreeTester<RetainedGallery>| test.node_id(SemanticRole::TreeItem, "Motion");
     let heading =
         |test: &TreeTester<RetainedGallery>| test.text_bounds("Workspace / Gallery").unwrap().x0;
     let target = motion_id(&test);

@@ -22,8 +22,7 @@ fn activity_sort_is_restored_by_back_navigation() {
     source.prepare_layout(&mut tcx, 1100, 820).unwrap();
     let reverse_id = source
         .semantics()
-        .node_by_role(SemanticRole::Button, "Reverse order", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Reverse order")
         .id;
     assert!(source.handle_semantic_action(SemanticAction::Click { target: reverse_id }));
     source.prepare_layout(&mut tcx, 1100, 820).unwrap();

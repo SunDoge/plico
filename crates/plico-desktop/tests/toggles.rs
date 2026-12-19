@@ -94,19 +94,13 @@ fn label_origin(test: &TreeTester<Demo>, label: &str) -> Point {
 fn keyboard_and_semantic_actions_apply_final_disabled_config_and_toggle_once() {
     let mut test = setup();
     test.press_key("Tab");
-    let editable = test
-        .semantics()
-        .node_by_role(SemanticRole::Switch, "Editable", None)
-        .unwrap()
-        .id;
+    let editable = test.node_id(SemanticRole::Switch, "Editable");
     assert_eq!(test.semantics().focus, Some(editable));
     test.press_key("Space");
     assert!(test.view().checked);
     assert_eq!(test.view().actions, 1);
     let semantics = test.semantics();
-    let locked = semantics
-        .node_by_role(SemanticRole::CheckBox, "Locked", None)
-        .unwrap();
+    let locked = semantics.expect_node(SemanticRole::CheckBox, "Locked");
     assert!(locked.disabled);
     assert_eq!(locked.states.checked, Some(SemanticToggleState::On));
     assert!(

@@ -47,8 +47,7 @@ fn static_host_uses_same_typed_ui_without_serializing_or_repeating_service_actio
     source.prepare_layout(&mut tcx, 620, 520).unwrap();
     let counter = source
         .semantics()
-        .node_by_role(SemanticRole::Button, "Increment view counter", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Increment view counter")
         .id;
     assert!(source.handle_semantic_action(SemanticAction::Click { target: counter }));
     source.prepare_layout(&mut tcx, 620, 520).unwrap();
@@ -63,8 +62,7 @@ fn static_host_uses_same_typed_ui_without_serializing_or_repeating_service_actio
     assert_eq!(source.view().services.sends, 0);
     let id = source
         .semantics()
-        .node_by_role(SemanticRole::Button, "Start task", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Start task")
         .id;
     source.handle_semantic_action(SemanticAction::Click { target: id });
     for _ in 0..4 {
@@ -74,14 +72,12 @@ fn static_host_uses_same_typed_ui_without_serializing_or_repeating_service_actio
     assert_eq!(source.view().services.snapshot().started, 1);
     let node = source
         .semantics()
-        .node_by_role(SemanticRole::Button, "Start task", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Start task")
         .clone();
     assert!(node.disabled);
     let id = source
         .semantics()
-        .node_by_role(SemanticRole::Button, "Cancel task", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Cancel task")
         .id;
     source.handle_semantic_action(SemanticAction::Click { target: id });
     source.prepare_layout(&mut tcx, 620, 520).unwrap();
@@ -182,8 +178,7 @@ fn versioned_snapshots_are_reused_until_revision_changes() {
     assert_eq!(source.view().services.reads.get(), 2);
     let target = source
         .semantics()
-        .node_by_role(SemanticRole::Button, "Advance", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "Advance")
         .id;
     source.handle_semantic_action(SemanticAction::Click { target });
     source.prepare_layout(&mut tcx, 400, 300).unwrap();

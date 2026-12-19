@@ -14,6 +14,18 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+impl SemanticSnapshot {
+    /// Require exactly one exposed node with this role and label.
+    ///
+    /// # Panics
+    /// Panics at the test call site for missing or ambiguous nodes.
+    #[track_caller]
+    pub fn expect_node(&self, role: SemanticRole, label: &str) -> &SemanticNode {
+        self.node_by_role(role, label, None)
+            .unwrap_or_else(|| panic!("expected one exposed {role:?} named {label:?}"))
+    }
+}
+
 /// Value-only commands for a test transport. They never contain arena handles.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]

@@ -29,9 +29,7 @@ fn keyboard_slide_preserves_tile_identity_and_settles() {
 
     let read = |ui: &TreeTester<RetainedGallery>| {
         let snapshot = ui.semantics();
-        let tile = snapshot
-            .node_by_role(SemanticRole::Label, "8", None)
-            .unwrap();
+        let tile = snapshot.expect_node(SemanticRole::Label, "8");
         (tile.id, tile.bounds[0])
     };
     let (id, resting) = read(&ui);
@@ -181,8 +179,7 @@ fn scenario_uses_the_injected_key_time_and_keeps_the_serialized_game() {
     restored.set_semantics_enabled(true);
     let target = restored
         .semantics()
-        .node_by_role(SemanticRole::Button, "→", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "→")
         .id;
     clock.set(Duration::from_secs(20)).unwrap();
     assert!(restored.handle_semantic_action(SemanticAction::Click { target }));

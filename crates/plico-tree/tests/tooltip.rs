@@ -83,8 +83,7 @@ fn move_pointer<V: TreeView>(
         0,
         Modifiers::empty(),
     );
-    ui.source.dispatch(&mut ui.text, event);
-    ui.frame();
+    ui.dispatch_event(event);
 }
 
 fn hover<V: TreeView>(ui: &mut TreeTester<V>, name: &str) {
@@ -120,9 +119,7 @@ fn hover_uses_the_injected_clock_and_waits_without_declaring_or_layout() {
 fn focus_exposes_a_stable_description_and_escape_suppresses_until_focus_leaves() {
     let mut ui = tester(Demo::default());
     let snapshot = ui.semantics();
-    let tip = snapshot
-        .node_by_role(SemanticRole::Tooltip, FIRST, None)
-        .unwrap();
+    let tip = snapshot.expect_node(SemanticRole::Tooltip, FIRST);
     assert_eq!(tip.bounds, [0.; 4]);
     let anchor = ui.find("First").unwrap();
     assert_eq!(anchor.described_by, vec![tip.id]);
@@ -195,20 +192,15 @@ fn escape_cancels_ime_before_the_tip_and_window_blur_dismisses_it() {
     let id = ui.find("Name").unwrap().id;
     focus(&mut ui, id);
     assert!(visible(&ui, "Type a project name"));
-    ui.source.dispatch(
-        &mut ui.text,
-        UiEvent::Ime(ImeEvent::Preedit {
-            text: "合成".into(),
-            cursor: None,
-        }),
-    );
-    ui.frame();
+    ui.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
+        text: "合成".into(),
+        cursor: None,
+    }));
     assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_some());
     ui.press_key("Escape");
     assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_none());
     assert!(visible(&ui, "Type a project name"));
-    ui.source.dispatch(&mut ui.text, UiEvent::Focus(false));
-    ui.frame();
+    ui.dispatch_event(UiEvent::Focus(false));
     assert!(!visible(&ui, "Type a project name"));
 }
 
@@ -247,9 +239,7 @@ fn long_description_wraps_and_reanchors_above_the_button_on_resize() {
 fn anonymous_layout_preserves_the_order_and_parent_of_described_children() {
     let ui = tester(Demo::default());
     let snapshot = ui.semantics();
-    let tip = snapshot
-        .node_by_role(SemanticRole::Tooltip, "Outer description", None)
-        .unwrap();
+    let tip = snapshot.expect_node(SemanticRole::Tooltip, "Outer description");
     let outer = snapshot
         .nodes
         .iter()

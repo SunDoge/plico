@@ -67,17 +67,13 @@ fn pointer_and_keyboard_menu_use_different_attachments_and_restore_focus() {
         x: f64::from(child.bounds[0] + 5.),
         y: f64::from(child.bounds[1] + 6.),
     };
-    ui.source.dispatch(
-        &mut ui.text,
-        UiEvent::mouse(
-            PointerPhase::Down,
-            point,
-            Some(PointerButton::Secondary),
-            2,
-            Modifiers::empty(),
-        ),
-    );
-    ui.frame();
+    ui.dispatch_event(UiEvent::mouse(
+        PointerPhase::Down,
+        point,
+        Some(PointerButton::Secondary),
+        2,
+        Modifiers::empty(),
+    ));
     let menu = node(&ui, SemanticRole::Menu, "Commands");
     assert!((f64::from(menu.bounds[0]) - point.x).abs() < 0.01);
     assert!((f64::from(menu.bounds[1]) - point.y).abs() < 0.01);

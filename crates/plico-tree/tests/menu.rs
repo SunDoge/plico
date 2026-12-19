@@ -43,10 +43,7 @@ impl TreeView for Demo {
 }
 
 fn control(t: &TreeTester<Demo>, role: SemanticRole, label: &str) -> SemanticNode {
-    t.semantics()
-        .node_by_role(role, label, None)
-        .unwrap()
-        .clone()
+    t.semantics().expect_node(role, label).clone()
 }
 
 #[test]
@@ -117,14 +114,10 @@ fn submenu_preserves_a_diagonal_pointer_path_for_its_grace_period() {
     let export = control(&ui, SemanticRole::MenuItem, "Export").bounds;
     let duplicate = control(&ui, SemanticRole::MenuItem, "Duplicate").bounds;
     let move_to = |ui: &mut TreeTester<Demo>, x: f32, y: f32| {
-        ui.source.dispatch(
-            &mut ui.text,
-            UiEvent::mouse_move(Point {
-                x: x.into(),
-                y: y.into(),
-            }),
-        );
-        ui.frame();
+        ui.dispatch_event(UiEvent::mouse_move(Point {
+            x: x.into(),
+            y: y.into(),
+        }));
     };
     move_to(&mut ui, export[0] + 8., (export[1] + export[3]) * 0.5);
     let submenu = control(&ui, SemanticRole::Menu, "Export");

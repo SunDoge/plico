@@ -80,8 +80,7 @@ fn heading_links_resolve_formatted_unicode_slugs_without_an_external_effect() {
     let target = ui
         .source
         .semantics()
-        .node_by_role(SemanticRole::Link, "Jump", None)
-        .unwrap()
+        .expect_node(SemanticRole::Link, "Jump")
         .id;
     ui.perform_action(SemanticAction::Click { target });
     assert!(visible(&ui, "Bücher 章_42!"));
@@ -184,9 +183,7 @@ fn jumps_to_a_heading_inside_a_list_in_a_long_quote_before_a_duplicate() {
     assert!(!visible(&ui, "Chapitre 章"));
     assert!(ui.source.take_effect().is_none());
     let snapshot = ui.source.semantics();
-    let heading = snapshot
-        .node_by_role(SemanticRole::Heading, "Chapitre 章!", None)
-        .unwrap();
+    let heading = snapshot.expect_node(SemanticRole::Heading, "Chapitre 章!");
     assert_eq!(heading.states.heading_level, Some(3));
     assert!(
         snapshot

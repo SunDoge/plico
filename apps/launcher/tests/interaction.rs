@@ -39,8 +39,7 @@ fn programmatic_selection_updates_the_immediate_view() {
     assert_eq!(s.view().selected_id(), Some("browser"));
     assert_eq!(
         s.semantics()
-            .node_by_role(SemanticRole::Button, "Browser", None)
-            .unwrap()
+            .expect_node(SemanticRole::Button, "Browser")
             .states
             .selected,
         Some(true)
@@ -72,8 +71,7 @@ fn autofocus_navigation_reveal_and_activation_keep_search_focus() {
     assert_eq!(scroll_id, offset_y);
     let target = s
         .semantics()
-        .node_by_role(SemanticRole::Button, "切换明暗主题", None)
-        .unwrap()
+        .expect_node(SemanticRole::Button, "切换明暗主题")
         .id;
     assert!(s.view().dark());
     s.handle_event(key("Enter"));

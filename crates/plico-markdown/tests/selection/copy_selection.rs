@@ -127,9 +127,7 @@ fn table_header_link_is_named_and_activates_from_its_text_fragment() {
                 .is_some()
         );
     }
-    let link = snapshot
-        .node_by_role(SemanticRole::Link, "Name", None)
-        .unwrap();
+    let link = snapshot.expect_node(SemanticRole::Link, "Name");
     assert_eq!(
         link.relations
             .as_ref()

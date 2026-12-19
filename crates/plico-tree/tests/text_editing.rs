@@ -16,10 +16,7 @@ fn semantic_selection_and_ime_commit_share_the_retained_document() {
     let mut tester = TreeTester::new(Demo("a😀b".into()));
     tester.focus_input("Message");
     let snapshot = tester.semantics();
-    let id = snapshot
-        .node_by_role(SemanticRole::TextInput, "Message", None)
-        .unwrap()
-        .id;
+    let id = snapshot.expect_node(SemanticRole::TextInput, "Message").id;
     let revision = snapshot.input_text[&id].revision;
     let select = SemanticAction::SetTextSelection {
         target: id,
@@ -35,23 +32,15 @@ fn semantic_selection_and_ime_commit_share_the_retained_document() {
     assert_eq!(tester.source.selected_text().as_deref(), Some("😀"));
     assert!(ime.cursor_area[3] > ime.cursor_area[1]);
 
-    tester.source.dispatch(
-        &mut tester.text,
-        UiEvent::Ime(ImeEvent::Preedit {
-            text: "かな".into(),
-            cursor: Some((0, 3)),
-        }),
-    );
-    tester.frame();
+    tester.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
+        text: "かな".into(),
+        cursor: Some((0, 3)),
+    }));
     let ime = tester.source.ime_state().unwrap();
     assert_eq!(ime.marked_range_utf16, Some(1..3));
     assert!(tester.source.primary_selection().unwrap().1.is_empty());
     assert_eq!(tester.view().0, "a😀b");
-    tester.source.dispatch(
-        &mut tester.text,
-        UiEvent::Ime(ImeEvent::Commit("漢".into())),
-    );
-    tester.frame();
+    tester.dispatch_event(UiEvent::Ime(ImeEvent::Commit("漢".into())));
     assert_eq!(tester.view().0, "a漢b");
     assert_eq!(tester.source.ime_state().unwrap().marked_range_utf16, None);
     assert!(!tester.source.handle_semantic_action(select));
@@ -69,59 +58,40 @@ fn ime_can_delete_an_exact_range_away_from_the_selection() {
     let mut tester = TreeTester::new(Demo("ab😀c".into()));
     tester.focus_input("Message");
     let snapshot = tester.semantics();
-    let id = snapshot
-        .node_by_role(SemanticRole::TextInput, "Message", None)
-        .unwrap()
-        .id;
+    let id = snapshot.expect_node(SemanticRole::TextInput, "Message").id;
     tester.perform_action(SemanticAction::SetTextSelection {
         target: id,
         revision: snapshot.input_text[&id].revision,
         selection: [0, 1],
     });
-    tester.source.dispatch(
-        &mut tester.text,
-        UiEvent::Ime(ImeEvent::DeleteRange {
-            offset: 1,
-            length: 4,
-        }),
-    );
-    tester.frame();
+    tester.dispatch_event(UiEvent::Ime(ImeEvent::DeleteRange {
+        offset: 1,
+        length: 4,
+    }));
     assert_eq!(tester.view().0, "abc");
     assert_eq!(tester.semantics().input_text[&id].selection, [0, 1]);
-    tester.source.dispatch(
-        &mut tester.text,
-        UiEvent::Ime(ImeEvent::DeleteRange {
-            offset: -2,
-            length: 1,
-        }),
-    );
-    tester.frame();
+    tester.dispatch_event(UiEvent::Ime(ImeEvent::DeleteRange {
+        offset: -2,
+        length: 1,
+    }));
     assert_eq!(tester.view().0, "abc");
 
-    tester.source.dispatch(
-        &mut tester.text,
-        UiEvent::Ime(ImeEvent::CommitWithSelection {
-            text: "漢".into(),
-            selection: plico::ImeCommitSelection {
-                anchor: 1,
-                caret: 0,
-            },
-        }),
-    );
-    tester.frame();
+    tester.dispatch_event(UiEvent::Ime(ImeEvent::CommitWithSelection {
+        text: "漢".into(),
+        selection: plico::ImeCommitSelection {
+            anchor: 1,
+            caret: 0,
+        },
+    }));
     assert_eq!(tester.view().0, "漢bc");
     assert_eq!(tester.semantics().input_text[&id].selection, [2, 1]);
-    tester.source.dispatch(
-        &mut tester.text,
-        UiEvent::Ime(ImeEvent::CommitWithSelection {
-            text: String::new(),
-            selection: plico::ImeCommitSelection {
-                anchor: 1,
-                caret: 1,
-            },
-        }),
-    );
-    tester.frame();
+    tester.dispatch_event(UiEvent::Ime(ImeEvent::CommitWithSelection {
+        text: String::new(),
+        selection: plico::ImeCommitSelection {
+            anchor: 1,
+            caret: 1,
+        },
+    }));
     assert_eq!(tester.view().0, "漢bc");
     assert_eq!(tester.source.ime_state().unwrap().selection_utf16, 2..2);
 }
@@ -148,8 +118,7 @@ fn idle_time_between_rename_presses_is_measured_without_intermediate_redraws() {
     source.prepare_layout(&mut text, 480, 300).unwrap();
     let bounds = source
         .semantics()
-        .node_by_role(SemanticRole::Label, "Notes.md", None)
-        .unwrap()
+        .expect_node(SemanticRole::Label, "Notes.md")
         .bounds;
     let position = Point {
         x: f64::from((bounds[0] + bounds[2]) * 0.5),
@@ -194,11 +163,7 @@ fn native_menu_uses_its_window_and_ignores_a_reply_for_an_old_document() {
             window_key: window,
             ..Default::default()
         }));
-    let [x0, y0, x1, y1] = tester
-        .semantics()
-        .node_by_role(SemanticRole::TextInput, "Message", None)
-        .unwrap()
-        .bounds;
+    let [x0, y0, x1, y1] = tester.node_bounds(SemanticRole::TextInput, "Message");
     let position = Point {
         x: f64::from((x0 + x1) / 2.),
         y: f64::from((y0 + y1) / 2.),
@@ -253,11 +218,7 @@ fn password_reveal_keeps_platform_text_and_clipboard_protected() {
         reveal: false,
     });
     tester.focus_input("Password");
-    tester.source.dispatch(
-        &mut tester.text,
-        UiEvent::Ime(ImeEvent::Commit("鍵😀".into())),
-    );
-    tester.frame();
+    tester.dispatch_event(UiEvent::Ime(ImeEvent::Commit("鍵😀".into())));
     assert!(tester.view().buffer.with_value(|value| value == "鍵😀"));
     for reveal in [false, true] {
         tester.source.update(|view| {
@@ -309,10 +270,6 @@ fn ime_replacement_and_queries_use_document_utf16_offsets() {
         tester.source.ime_state().unwrap().marked_range_utf16,
         Some(1..3)
     );
-    tester.source.dispatch(
-        &mut tester.text,
-        UiEvent::Ime(ImeEvent::Commit("你".into())),
-    );
-    tester.frame();
+    tester.dispatch_event(UiEvent::Ime(ImeEvent::Commit("你".into())));
     assert_eq!(tester.source.ime_query_text(0..4).unwrap().value, "a你b");
 }

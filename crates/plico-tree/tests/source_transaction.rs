@@ -42,10 +42,7 @@ fn duplicate_keys_preserve_the_published_frame_and_retry_until_repaired() {
     let good_scene = scene.flattened().commands;
     let good_semantics = source.semantics();
     let bounds = |snapshot: &plico_renderer::SemanticSnapshot| {
-        snapshot
-            .node_by_role(SemanticRole::Button, "Box", None)
-            .unwrap()
-            .bounds
+        snapshot.expect_node(SemanticRole::Button, "Box").bounds
     };
     assert_eq!(
         bounds(&good_semantics)[2] - bounds(&good_semantics)[0],
@@ -67,10 +64,7 @@ fn duplicate_keys_preserve_the_published_frame_and_retry_until_repaired() {
     assert_eq!(source.view().calls, 3);
     assert!(source.prepare_layout(&mut text, 400, 300).is_err());
     assert!(source.prepare_for_event(&mut text).is_err());
-    let target = good_semantics
-        .node_by_role(SemanticRole::Button, "Box", None)
-        .unwrap()
-        .id;
+    let target = good_semantics.expect_node(SemanticRole::Button, "Box").id;
     assert!(!source.handle_semantic_action(SemanticAction::Focus { target }));
     assert!(source.take_accessibility_announcements().is_empty());
 

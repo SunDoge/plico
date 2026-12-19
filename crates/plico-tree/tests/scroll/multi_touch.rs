@@ -25,23 +25,19 @@ impl TreeView for Photo {
     }
 }
 fn touch(ui: &mut TreeTester<Photo>, phase: PointerPhase, id: u32, x: f64) {
-    ui.source.dispatch(
-        &mut ui.text,
-        UiEvent::Pointer(PointerEvent {
-            phase,
-            position: Point { x, y: 100. },
-            button: (id == 1).then_some(plico_renderer::PointerButton::Primary),
-            buttons: u32::from(matches!(phase, Down | Move)),
-            modifiers: Default::default(),
-            properties: PointerProperties {
-                id: PointerId { lo: id, hi: 0 },
-                primary: id == 1,
-                pointer_type: PointerType::Touch,
-                ..Default::default()
-            },
-        }),
-    );
-    ui.frame();
+    ui.dispatch_event(UiEvent::Pointer(PointerEvent {
+        phase,
+        position: Point { x, y: 100. },
+        button: (id == 1).then_some(plico_renderer::PointerButton::Primary),
+        buttons: u32::from(matches!(phase, Down | Move)),
+        modifiers: Default::default(),
+        properties: PointerProperties {
+            id: PointerId { lo: id, hi: 0 },
+            primary: id == 1,
+            pointer_type: PointerType::Touch,
+            ..Default::default()
+        },
+    }));
 }
 
 #[test]
@@ -70,8 +66,7 @@ fn focus_loss_cancels_both_contacts() {
     touch(&mut ui, Down, 1, 100.);
     touch(&mut ui, Down, 2, 140.);
     for focused in [false, true] {
-        ui.source.dispatch(&mut ui.text, UiEvent::Focus(focused));
-        ui.frame();
+        ui.dispatch_event(UiEvent::Focus(focused));
     }
     touch(&mut ui, Down, 1, 100.);
     touch(&mut ui, Down, 3, 150.);
@@ -89,14 +84,12 @@ fn native_pinch_reaches_parent_with_explicit_focal_point() {
         delta: 1.,
         phase: plico_renderer::GesturePhase::Changed,
     });
-    ui.source.dispatch(&mut ui.text, pinch.clone());
-    ui.frame();
+    ui.dispatch_event(pinch.clone());
     assert_eq!(ui.view().zoom.scale, 2.);
     assert_eq!(ui.view().zoom.x, -30.);
     touch(&mut ui, Down, 1, 100.);
     touch(&mut ui, Down, 2, 150.);
-    ui.source.dispatch(&mut ui.text, pinch);
-    ui.frame();
+    ui.dispatch_event(pinch);
     assert_eq!(ui.view().zoom.scale, 2.);
 }
 
@@ -124,8 +117,7 @@ fn trackpad_pan_uses_the_original_pane_after_mouse_moves() {
         plico_tree::Size::new(400., 160.),
     );
     let mut dispatch = |event| {
-        ui.source.dispatch(&mut ui.text, event);
-        ui.frame();
+        ui.dispatch_event(event);
     };
     let point = Point { x: 100., y: 70. };
     let mouse = |position| UiEvent::mouse(Move, position, None, 0, Default::default());

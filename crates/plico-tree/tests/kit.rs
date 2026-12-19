@@ -84,11 +84,8 @@ fn kit_controls_interact_end_to_end() {
     assert!(t.view().chip_active);
     t.click("Balanced");
     assert_eq!(t.view().radio_choice, 1);
-    let [left, top, right, bottom] = t
-        .semantics()
-        .node_by_role(plico_renderer::SemanticRole::SpinButton, "Workers", None)
-        .unwrap()
-        .bounds;
+    let [left, top, right, bottom] =
+        t.node_bounds(plico_renderer::SemanticRole::SpinButton, "Workers");
     t.click_point((left + right) * 0.5, top + (bottom - top) * 0.25);
     assert_eq!(t.view().step_value, 1.);
     t.click("Workspace");

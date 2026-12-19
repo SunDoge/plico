@@ -187,8 +187,7 @@ fn ordinary_labels_do_not_select_and_input_keeps_its_own_shortcuts() {
     assert!(s.selected_text().is_none());
     let input = s
         .semantics()
-        .node_by_role(plico_renderer::SemanticRole::TextInput, "Search", None)
-        .unwrap()
+        .expect_node(plico_renderer::SemanticRole::TextInput, "Search")
         .id;
     s.handle_semantic_action(plico_renderer::SemanticAction::Focus { target: input });
     s.handle_event(UiEvent::TextInput("editable".into()));

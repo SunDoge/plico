@@ -42,11 +42,7 @@ fn channel_and_shader_controls_survive_navigation_and_reload() {
     let mut ui = reload(ui);
     assert!(ui.has_text("Preview"));
     ui.click("Motion");
-    let target = ui
-        .semantics()
-        .node_by_role(SemanticRole::Slider, "Exposure", None)
-        .unwrap()
-        .id;
+    let target = ui.node_id(SemanticRole::Slider, "Exposure");
     ui.perform_action(SemanticAction::SetNumericValue { target, value: 0.5 });
     ui.click("Pause shader");
     assert!(ui.has_text("Resume shader"));
@@ -58,8 +54,7 @@ fn channel_and_shader_controls_survive_navigation_and_reload() {
     assert!(ui.has_text("Resume shader"));
     assert_eq!(
         ui.semantics()
-            .node_by_role(SemanticRole::Slider, "Exposure", None)
-            .unwrap()
+            .expect_node(SemanticRole::Slider, "Exposure")
             .numeric_value,
         Some(0.5)
     );
@@ -74,14 +69,12 @@ fn controls_values_and_route_history_survive_reloading_with_a_forward_entry() {
     ui.click_button("Increment");
     let notifications = |ui: &Driver| {
         ui.semantics()
-            .node_by_role(SemanticRole::Switch, "Notifications", None)
-            .unwrap()
+            .expect_node(SemanticRole::Switch, "Notifications")
             .clone()
     };
     let saving = |ui: &Driver| {
         ui.semantics()
-            .node_by_role(SemanticRole::CheckBox, "Save automatically", None)
-            .unwrap()
+            .expect_node(SemanticRole::CheckBox, "Save automatically")
             .clone()
     };
     for target in [notifications(&ui).id, saving(&ui).id] {

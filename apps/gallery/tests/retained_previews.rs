@@ -10,8 +10,7 @@ fn range_thumb_accepts_accessibility_steps_without_stealing_pointer_routing() {
     let thumb = |tester: &TreeTester<_>, name| {
         tester
             .semantics()
-            .node_by_role(SemanticRole::Slider, name, None)
-            .unwrap()
+            .expect_node(SemanticRole::Slider, name)
             .clone()
     };
     let high = thumb(&tester, "Price maximum");

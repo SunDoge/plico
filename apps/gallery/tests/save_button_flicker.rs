@@ -18,12 +18,7 @@ fn workspace(dirty: bool) -> TreeTester<RetainedGallery> {
 
 fn actions(ui: &TreeTester<RetainedGallery>) -> [SemanticNode; 3] {
     let snapshot = ui.semantics();
-    ACTIONS.map(|label| {
-        snapshot
-            .node_by_role(SemanticRole::Button, label, None)
-            .unwrap()
-            .clone()
-    })
+    ACTIONS.map(|label| snapshot.expect_node(SemanticRole::Button, label).clone())
 }
 
 fn move_pointer(ui: &mut TreeTester<RetainedGallery>, position: Point) {

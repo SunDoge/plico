@@ -30,12 +30,8 @@ fn nav_menu_renders_every_route_and_navigates_on_click() {
     s.prepare_layout(&mut tcx, 300, 400).unwrap();
 
     let semantics = s.semantics();
-    let home = semantics
-        .node_by_role(SemanticRole::Button, "Home", None)
-        .unwrap();
-    let settings = semantics
-        .node_by_role(SemanticRole::Button, "Settings", None)
-        .unwrap();
+    let home = semantics.expect_node(SemanticRole::Button, "Home");
+    let settings = semantics.expect_node(SemanticRole::Button, "Settings");
     assert_eq!(home.states.selected, Some(true));
     assert_eq!(settings.states.selected, Some(false));
 
@@ -47,16 +43,14 @@ fn nav_menu_renders_every_route_and_navigates_on_click() {
     let semantics = s.semantics();
     assert_eq!(
         semantics
-            .node_by_role(SemanticRole::Button, "Settings", None)
-            .unwrap()
+            .expect_node(SemanticRole::Button, "Settings")
             .states
             .selected,
         Some(true)
     );
     assert_eq!(
         semantics
-            .node_by_role(SemanticRole::Button, "Home", None)
-            .unwrap()
+            .expect_node(SemanticRole::Button, "Home")
             .states
             .selected,
         Some(false)
@@ -68,8 +62,7 @@ fn nav_menu_renders_every_route_and_navigates_on_click() {
     assert_eq!(s.view().router.current(), Nav::Home);
     assert_eq!(
         s.semantics()
-            .node_by_role(SemanticRole::Button, "Home", None)
-            .unwrap()
+            .expect_node(SemanticRole::Button, "Home")
             .states
             .selected,
         Some(true)

@@ -199,11 +199,7 @@ fn routed_preview_switches_pages_on_the_retained_host_path() {
     let mut router = Router::new(Page::Home);
     router.history.transition = plico::RouterTransition::None;
     let mut ui = TreeTester::with_viewport(RoutedPreview { stream, router }, Size::new(480., 320.));
-    let target = ui
-        .semantics()
-        .node_by_role(SemanticRole::Link, "Guide", None)
-        .unwrap()
-        .id;
+    let target = ui.node_id(SemanticRole::Link, "Guide");
     ui.perform_action(SemanticAction::Click { target });
     assert!(ui.has_text("Guide page"));
     assert!(ui.source.take_effect().is_none());
