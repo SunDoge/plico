@@ -507,10 +507,7 @@ impl ExtensionContext<'_> {
         if node.disabled {
             return false;
         }
-        let position = Point {
-            x: f64::from((node.bounds[0] + node.bounds[2]) * 0.5),
-            y: f64::from((node.bounds[1] + node.bounds[3]) * 0.5),
-        };
+        let position = Point::center_of(node.bounds);
         let click = |phase, buttons| {
             UiEvent::Pointer(PointerEvent {
                 phase,

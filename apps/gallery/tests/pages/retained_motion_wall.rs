@@ -118,11 +118,7 @@ fn publish_requires_a_continuous_hold() {
         view.shell.navigation.collapsed = true;
     });
     test.click_toggle("Play animations");
-    let [left, top, right, bottom] = test.find("Hold to publish").unwrap().bounds;
-    let position = Point {
-        x: f64::from((left + right) * 0.5),
-        y: f64::from((top + bottom) * 0.5),
-    };
+    let position = Point::center_of(test.find("Hold to publish").unwrap().bounds);
     let send = |test: &mut TreeTester<RetainedGallery>, phase| {
         test.dispatch_event(UiEvent::mouse(
             phase,

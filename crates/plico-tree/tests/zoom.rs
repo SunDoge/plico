@@ -53,10 +53,7 @@ fn viewport_semantic_bounds_and_pointer_hits_share_the_zoom_factor() {
     let projected = source.semantic_snapshot().unwrap();
     let button = projected.expect_node(SemanticRole::Button, "Counter");
     assert!((button.bounds[2] - button.bounds[0]) > (bounds[2] - bounds[0]));
-    let point = Point {
-        x: f64::from((button.bounds[0] + button.bounds[2]) * 0.5),
-        y: f64::from((button.bounds[1] + button.bounds[3]) * 0.5),
-    };
+    let point = Point::center_of(button.bounds);
     for phase in [PointerPhase::Down, PointerPhase::Up] {
         source.prepare_for_event(&mut text).unwrap();
         assert!(

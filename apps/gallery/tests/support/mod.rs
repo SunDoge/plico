@@ -14,11 +14,8 @@ pub fn mount(page: Page, width: f32, height: f32) -> TreeTester<RetainedGallery>
     TreeTester::with_viewport(gallery_at(page), Size::new(width, height))
 }
 
-pub fn center([left, top, right, bottom]: [f32; 4]) -> Point {
-    Point {
-        x: f64::from((left + right) * 0.5),
-        y: f64::from((top + bottom) * 0.5),
-    }
+pub fn center(bounds: [f32; 4]) -> Point {
+    Point::center_of(bounds)
 }
 
 #[allow(dead_code, reason = "only the page suite simulates a primary drag")]

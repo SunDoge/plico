@@ -122,12 +122,8 @@ fn wheel_up_releases_follow_and_explicit_resume_returns_to_the_tail() {
         let (bottom, max) = transcript_offset(&test);
         assert!(bottom > 0. && (bottom - max).abs() < 0.1);
 
-        let [left, top, right, bottom_edge] = test.find("Reply").unwrap().bounds;
         let event = UiEvent::scroll(
-            Point {
-                x: f64::from((left + right) * 0.5),
-                y: f64::from((top + bottom_edge) * 0.5),
-            },
+            Point::center_of(test.find("Reply").unwrap().bounds),
             [0., delta],
             WheelDeltaMode::Pixel,
         );
@@ -214,13 +210,7 @@ fn authored_link_preview_is_delayed_and_anchored_at_the_link() {
             .filter(|[left, top, right, bottom]| left < right && top < bottom)
     };
 
-    move_pointer(
-        &mut test,
-        Point {
-            x: link.center().x,
-            y: link.center().y,
-        },
-    );
+    move_pointer(&mut test, Point::from(link.center()));
     test.advance(Duration::from_millis(599));
     assert!(bounds(&test).is_none());
     test.advance(Duration::from_millis(1));

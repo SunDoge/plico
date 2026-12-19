@@ -84,11 +84,8 @@ fn prepare_for_event_commits_updated_geometry_before_pointer_dispatch() {
 #[test]
 fn pointer_cancel_after_press_does_not_activate_on_release() {
     let mut ui = controls(920., false);
-    let [left, top, right, bottom] = ui.node_bounds(SemanticRole::Button, "Increment");
-    let position = plico_renderer::Point {
-        x: f64::from((left + right) * 0.5),
-        y: f64::from((top + bottom) * 0.5),
-    };
+    let position =
+        plico_renderer::Point::center_of(ui.node_bounds(SemanticRole::Button, "Increment"));
     for phase in [PointerPhase::Down, PointerPhase::Cancel, PointerPhase::Up] {
         let event = plico_renderer::UiEvent::mouse(
             phase,

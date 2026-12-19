@@ -281,34 +281,39 @@ impl<V: TreeView> TreeTester<V> {
         self.frame();
     }
 
+    fn click_widget(&mut self, id: Option<crate::NodeId>, kind: &str, label: &str) {
+        let id = id.unwrap_or_else(|| panic!("{kind} `{label}` not found"));
+        let center = self
+            .source
+            .tree
+            .rect_of(id)
+            .expect("laid-out widget")
+            .center();
+        self.click_point(center.x as f32, center.y as f32);
+    }
+
     pub fn click_button(&mut self, label: &str) {
         let id = self
             .source
             .tree
-            .find_widget::<ButtonWidget>(|b| b.label == label)
-            .unwrap_or_else(|| panic!("button `{label}` not found"));
-        let rect = self.source.tree.rect_of(id).expect("laid-out widget");
-        self.click_point(rect.center().x as f32, rect.center().y as f32);
+            .find_widget::<ButtonWidget>(|b| b.label == label);
+        self.click_widget(id, "button", label);
     }
 
     pub fn click_toggle(&mut self, label: &str) {
         let id = self
             .source
             .tree
-            .find_widget::<ToggleWidget>(|t| t.label == label)
-            .unwrap_or_else(|| panic!("toggle `{label}` not found"));
-        let rect = self.source.tree.rect_of(id).expect("laid-out widget");
-        self.click_point(rect.center().x as f32, rect.center().y as f32);
+            .find_widget::<ToggleWidget>(|t| t.label == label);
+        self.click_widget(id, "toggle", label);
     }
 
     pub fn focus_input(&mut self, label: &str) {
         let id = self
             .source
             .tree
-            .find_widget::<TextInputWidget>(|t| t.label == label)
-            .unwrap_or_else(|| panic!("text_input `{label}` not found"));
-        let rect = self.source.tree.rect_of(id).expect("laid-out widget");
-        self.click_point(rect.center().x as f32, rect.center().y as f32);
+            .find_widget::<TextInputWidget>(|t| t.label == label);
+        self.click_widget(id, "text_input", label);
     }
 
     pub fn find(&self, label: &str) -> Option<SemanticNode> {
@@ -411,26 +416,25 @@ impl<V: TreeView> TreeTester<V> {
 
     pub fn click(&mut self, label: &str) {
         let snap = self.semantics();
-        let node = snap
+        let mut matches = snap
             .exposed_nodes()
             .into_iter()
-            .find(|n| {
-                n.label.as_deref() == Some(label)
-                    && matches!(
-                        n.role,
-                        SemanticRole::Button
-                            | SemanticRole::CheckBox
-                            | SemanticRole::Switch
-                            | SemanticRole::TextInput
-                    )
-            })
-            .or_else(|| {
-                snap.exposed_nodes()
-                    .into_iter()
-                    .find(|n| n.label.as_deref() == Some(label))
-            })
-            .cloned()
+            .filter(|node| node.label.as_deref() == Some(label));
+        let first = matches
+            .next()
             .unwrap_or_else(|| panic!("node `{label}` not found"));
+        let node = std::iter::once(first)
+            .chain(matches)
+            .find(|node| {
+                matches!(
+                    node.role,
+                    SemanticRole::Button
+                        | SemanticRole::CheckBox
+                        | SemanticRole::Switch
+                        | SemanticRole::TextInput
+                )
+            })
+            .unwrap_or(first);
         assert!(
             self.source
                 .handle_semantic_action(SemanticAction::Click { target: node.id }),

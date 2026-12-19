@@ -3,9 +3,8 @@
 
 use plico_renderer::{
     EffectCompletion, EffectRequest, EventResponse, FrameSource, FrameSourceError, ImeState,
-    KeyEvent, Modifiers, Point as RendererPoint, PointerButton, PointerEvent, PointerPhase,
-    PointerProperties, Scene, SemanticAction, SemanticSnapshot, TabletPadEvent, TextContext,
-    UiEvent, WakeCallback,
+    KeyEvent, Modifiers, Point as RendererPoint, PointerButton, PointerEvent, PointerPhase, Scene,
+    SemanticAction, SemanticSnapshot, TabletPadEvent, TextContext, UiEvent, WakeCallback,
     platform::{EmbeddedViewFocus, EmbeddedViewPlacement},
 };
 use std::{ops::Range, sync::Arc, time::Duration};
@@ -224,9 +223,7 @@ impl<V: TreeView> TreeSource<V> {
 
     /// Find the interactive node at a position in window-logical coordinates.
     pub fn hit_test(&self, point: plico_renderer::Point) -> Option<NodeId> {
-        self.tree
-            .inner
-            .pointer_target(kurbo::Point::new(point.x, point.y))
+        self.tree.inner.pointer_target(point.into())
     }
 
     /// Current selection of the focused widget, if it exposes clipboard text.
@@ -763,7 +760,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         if self.declaration_failed {
             return None;
         }
-        let point = kurbo::Point::new(position.x, position.y);
+        let point = kurbo::Point::from(position);
         let hit = self.tree.inner.pointer_target(point);
         if button == PointerButton::Secondary
             && let Some(owner) = self.tree.inner.context_at(point)
@@ -820,26 +817,13 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 {
                     return self.focus_accessible_widget(id);
                 }
-                let center = pod.world_rect.center();
-                let make = |phase| {
-                    UiEvent::Pointer(PointerEvent {
-                        phase,
-                        position: RendererPoint {
-                            x: center.x,
-                            y: center.y,
-                        },
-                        button: Some(PointerButton::Primary),
-                        buttons: if phase == PointerPhase::Down { 1 } else { 0 },
-                        modifiers: Modifiers::empty(),
-                        properties: PointerProperties::default(),
-                    })
-                };
+                let [press, release] = UiEvent::click(pod.world_rect.center().into());
                 let previous_tip = self.tree.inner.tooltips.shown_custom();
                 self.tree.inner.tooltips.dismiss(id);
                 self.tree.inner.refresh_tooltips();
                 self.tree.needs_rebuild |= previous_tip != self.tree.inner.tooltips.shown_custom();
-                let down = self.tree.inner.dispatch_to(id, &make(PointerPhase::Down));
-                let up = self.tree.inner.dispatch_to(id, &make(PointerPhase::Up));
+                let down = self.tree.inner.dispatch_to(id, &press);
+                let up = self.tree.inner.dispatch_to(id, &release);
                 if down.request_rebuild || up.request_rebuild {
                     let _ = self.settle_after_input();
                 }
@@ -942,14 +926,13 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         self.tree.inner.set_focus_visible(false);
         let result = self.tree.inner.dispatch_to(
             id,
-            &UiEvent::Pointer(PointerEvent {
-                phase: PointerPhase::Down,
-                button: Some(PointerButton::Auxiliary),
-                buttons: 2,
-                properties: PointerProperties::default(),
+            &UiEvent::mouse(
+                PointerPhase::Down,
                 position,
-                modifiers: Modifiers::empty(),
-            }),
+                Some(PointerButton::Auxiliary),
+                2,
+                Modifiers::empty(),
+            ),
         );
         if !result.handled || self.tree.focused() != Some(id) {
             return false;
@@ -1019,7 +1002,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     fn ime_character_index_for_point(&self, point: RendererPoint) -> Option<usize> {
         let pod = self.tree.inner.focused_widget()?;
         pod.widget.as_deref()?.ime_character_index_for_point({
-            let local = pod.world_to_local(kurbo::Point::new(point.x, point.y));
+            let local = pod.world_to_local(point.into());
             RendererPoint {
                 x: local.x,
                 y: local.y,

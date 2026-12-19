@@ -88,10 +88,9 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
     }
 
     fn pointer_hit_test(&self, point: kurbo::Point) -> bool {
-        self.inner.borrow().pointer_hit_test(plico_renderer::Point {
-            x: point.x,
-            y: point.y,
-        })
+        self.inner
+            .borrow()
+            .pointer_hit_test(plico_renderer::Point::from(point))
     }
 
     fn accepts_wheel(&self) -> bool {

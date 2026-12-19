@@ -522,10 +522,7 @@ fn hosted_editor_focus_routes_key_and_exposes_current_value() {
     ] {
         let response = host.handle_event(UiEvent::Pointer(plico_renderer::PointerEvent {
             phase,
-            position: plico_renderer::Point {
-                x: f64::from((format[0] + format[2]) * 0.5),
-                y: f64::from((format[1] + format[3]) * 0.5),
-            },
+            position: plico_renderer::Point::center_of(format),
             button: Some(plico_renderer::PointerButton::Primary),
             buttons: if phase == plico_renderer::PointerPhase::Down {
                 1

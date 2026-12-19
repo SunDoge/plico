@@ -151,6 +151,31 @@ pub struct Point {
     pub y: f64,
 }
 
+impl Point {
+    /// Center of logical layout bounds, computed at layout precision before widening.
+    pub fn center_of([left, top, right, bottom]: [f32; 4]) -> Self {
+        Self {
+            x: f64::from((left + right) * 0.5),
+            y: f64::from((top + bottom) * 0.5),
+        }
+    }
+}
+
+impl From<kurbo::Point> for Point {
+    fn from(point: kurbo::Point) -> Self {
+        Self {
+            x: point.x,
+            y: point.y,
+        }
+    }
+}
+
+impl From<Point> for kurbo::Point {
+    fn from(point: Point) -> Self {
+        Self::new(point.x, point.y)
+    }
+}
+
 pub use plico::{KeyEvent, KeyLocation, KeyPhase, Modifiers, StandardShortcut};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

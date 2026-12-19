@@ -127,11 +127,7 @@ mod tests {
             .iter()
             .find(|node| node.label.as_deref() == Some(label))
             .unwrap();
-        let [x0, y0, x1, y1] = node.bounds;
-        Point {
-            x: f64::from((x0 + x1) * 0.5),
-            y: f64::from((y0 + y1) * 0.5),
-        }
+        Point::center_of(node.bounds)
     }
 
     #[test]

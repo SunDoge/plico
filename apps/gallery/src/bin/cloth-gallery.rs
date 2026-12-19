@@ -162,10 +162,7 @@ mod tests {
     fn drag_changes_the_cloth_and_pages_across_the_wrapped_edge() {
         let mut tester = TreeTester::new(ClothGallery::default());
         let bounds = tester.find("Swipe or drag the photos").unwrap().bounds;
-        let center = Point {
-            x: ((bounds[0] + bounds[2]) * 0.5).into(),
-            y: ((bounds[1] + bounds[3]) * 0.5).into(),
-        };
+        let center = Point::center_of(bounds);
         assert_eq!(current_photo(&tester).as_deref(), Some("Photo 1"));
 
         let gesture = |phase, offset: f64, buttons| {

@@ -321,10 +321,7 @@ fn grid_slider_and_scroll_without_rebuild() {
     source.dispatch(
         &mut tcx,
         UiEvent::scroll(
-            RendererPoint {
-                x: scroll_rect.center().x,
-                y: scroll_rect.center().y,
-            },
+            RendererPoint::from(scroll_rect.center()),
             [0., 48.],
             WheelDeltaMode::Pixel,
         ),

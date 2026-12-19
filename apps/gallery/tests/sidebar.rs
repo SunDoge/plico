@@ -89,11 +89,7 @@ fn gallery_navigation_matches_a_cold_replay() {
             .nodes
             .iter()
             .map(|node| {
-                let [x0, y0, x1, y1] = node.bounds;
-                let hit = ui.source.hit_test(Point {
-                    x: f64::from((x0 + x1) * 0.5),
-                    y: f64::from((y0 + y1) * 0.5),
-                });
+                let hit = ui.source.hit_test(Point::center_of(node.bounds));
                 let hit_index =
                     hit.and_then(|id| snapshot.nodes.iter().position(|n| n.id == id.raw()));
                 (

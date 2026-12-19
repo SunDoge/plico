@@ -54,13 +54,9 @@ fn raw_secondary_events_reach_widgets_and_secondary_clicks_keep_primary_capture(
         ..Default::default()
     });
     let send = |ui: &mut TreeTester<Demo>, label, phase, button| {
-        let [left, top, right, bottom] = ui.find(label).unwrap().bounds;
         ui.dispatch_event(UiEvent::mouse(
             phase,
-            Point {
-                x: f64::from((left + right) * 0.5),
-                y: f64::from((top + bottom) * 0.5),
-            },
+            Point::center_of(ui.find(label).unwrap().bounds),
             Some(button),
             0,
             Modifiers::empty(),
@@ -96,11 +92,7 @@ fn another_pointer_cannot_release_or_cancel_a_button_press() {
         button_visible: true,
         ..Default::default()
     });
-    let [left, top, right, bottom] = ui.find("Target").unwrap().bounds;
-    let position = Point {
-        x: f64::from((left + right) * 0.5),
-        y: f64::from((top + bottom) * 0.5),
-    };
+    let position = Point::center_of(ui.find("Target").unwrap().bounds);
     let send = |ui: &mut TreeTester<Demo>, phase, button, device| {
         ui.dispatch_event(UiEvent::Pointer(PointerEvent {
             phase,

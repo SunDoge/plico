@@ -1472,12 +1472,9 @@ impl TreeInner {
     ) {
         let pod = self.pod(id);
         let rect = pod.event_rect();
-        let local = pod.event_point(KurboPoint::new(ev.position.x, ev.position.y));
+        let local = pod.event_point(KurboPoint::from(ev.position));
         let ev = PointerEvent {
-            position: plico_renderer::Point {
-                x: local.x,
-                y: local.y,
-            },
+            position: plico_renderer::Point::from(local),
             ..*ev
         };
         let multi_click_settings = self.multi_click_settings;
@@ -1710,13 +1707,8 @@ impl TreeInner {
             return EventResult::IGNORED;
         }
         let normalized = if scale != 1. {
-            let point = |p: plico_renderer::Point| {
-                let local = pod.event_point(KurboPoint::new(p.x, p.y));
-                plico_renderer::Point {
-                    x: local.x,
-                    y: local.y,
-                }
-            };
+            let point =
+                |p: plico_renderer::Point| plico_renderer::Point::from(pod.event_point(p.into()));
             match *event {
                 UiEvent::Pointer(mut ev) => {
                     ev.position = point(ev.position);
@@ -2537,7 +2529,7 @@ impl Tree {
             return false;
         };
         let position = (!matches!(event.phase, PointerPhase::Leave | PointerPhase::Cancel))
-            .then_some(KurboPoint::new(event.position.x, event.position.y));
+            .then_some(KurboPoint::from(event.position));
         if self.inner.pointer_position == position {
             return false;
         }
@@ -2631,7 +2623,7 @@ impl Tree {
         let target = match event {
             UiEvent::Pointer(ev) if ev.phase == PointerPhase::Down => self
                 .inner
-                .tooltip_at(KurboPoint::new(ev.position.x, ev.position.y))
+                .tooltip_at(KurboPoint::from(ev.position))
                 .map(|(id, _)| id)
                 .filter(|&id| {
                     self.inner.containing_menu(id).is_none()
@@ -2675,7 +2667,7 @@ impl Tree {
         {
             return false;
         }
-        let point = KurboPoint::new(pointer.position.x, pointer.position.y);
+        let point = KurboPoint::from(pointer.position);
         let hit = self.inner.overlays.iter().rev().copied().find(|&pane| {
             if self.inner.is_inert(pane) {
                 return false;
@@ -2894,7 +2886,7 @@ impl Tree {
     fn handle_widget_event(&mut self, event: &UiEvent) -> EventResult {
         match event {
             UiEvent::Pointer(ev) => {
-                let pt = KurboPoint::new(ev.position.x, ev.position.y);
+                let pt = KurboPoint::from(ev.position);
                 if ev.button == Some(PointerButton::Secondary) {
                     return self.handle_secondary_pointer(event, ev, pt);
                 }
@@ -3130,7 +3122,7 @@ impl Tree {
                 result
             }
             UiEvent::Wheel(ev) => {
-                let pt = KurboPoint::new(ev.position.x, ev.position.y);
+                let pt = KurboPoint::from(ev.position);
                 let mut boundary = self.inner.root;
                 let mut next = None;
                 for &overlay in self.inner.overlays.iter().rev() {
@@ -3206,10 +3198,7 @@ impl Tree {
                             pressed,
                             &UiEvent::Pointer(PointerEvent {
                                 phase: PointerPhase::Cancel,
-                                position: plico_renderer::Point {
-                                    x: position.x,
-                                    y: position.y,
-                                },
+                                position: plico_renderer::Point::from(position),
                                 button: None,
                                 buttons: 0,
                                 modifiers: plico::Modifiers::empty(),
@@ -3245,9 +3234,7 @@ impl Tree {
                 if pinch && self.inner.gestures.captured {
                     return EventResult::HANDLED;
                 }
-                let position = gesture
-                    .position()
-                    .map(|point| KurboPoint::new(point.x, point.y));
+                let position = gesture.position().map(KurboPoint::from);
                 if let Some(position) = position {
                     return self.inner.pointer_target(position).map_or(
                         EventResult::IGNORED,

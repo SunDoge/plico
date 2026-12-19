@@ -120,10 +120,7 @@ fn idle_time_between_rename_presses_is_measured_without_intermediate_redraws() {
         .semantics()
         .expect_node(SemanticRole::Label, "Notes.md")
         .bounds;
-    let position = Point {
-        x: f64::from((bounds[0] + bounds[2]) * 0.5),
-        y: f64::from((bounds[1] + bounds[3]) * 0.5),
-    };
+    let position = Point::center_of(bounds);
     let click = |source: &mut TreeSource<Filename>| {
         for event in UiEvent::click(position) {
             source.handle_event(event);
