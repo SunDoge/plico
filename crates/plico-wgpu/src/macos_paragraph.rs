@@ -1,25 +1,12 @@
-use crate::{Error, Renderer, Result};
+use crate::Renderer;
 pub use plico_text::MacosTextCacheStats;
-use plico_text::PreparedParagraph;
-use plico_text::{ParagraphRequest, TextSystem};
-use std::sync::Arc;
+use plico_text::TextSystem;
 impl Renderer {
     /// Inspect the native layout and raster cache.
     pub fn macos_text_cache_stats(&self) -> MacosTextCacheStats {
         self.paragraphs
             .as_ref()
             .map_or_else(Default::default, TextSystem::cache_stats)
-    }
-    pub(crate) fn macos_paragraph_images(
-        &mut self,
-        request: Arc<ParagraphRequest>,
-        scale: f64,
-        phase: f64,
-        clip: [f64; 4],
-    ) -> Result<PreparedParagraph> {
-        self.text_system()?
-            .paragraph_images(request, scale, phase, clip)
-            .map_err(|source| Error::Paragraph { source })
     }
 }
 #[cfg(test)]
@@ -28,6 +15,8 @@ mod gpu_tests {
     use plico_renderer::TextContext;
 
     use super::*;
+    use plico_text::ParagraphRequest;
+    use std::sync::Arc;
     fn metal_renderer() -> Renderer {
         let renderer = pollster::block_on(Renderer::new()).unwrap();
         assert_eq!(renderer.adapter_info().backend, wgpu::Backend::Metal);

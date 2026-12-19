@@ -10,6 +10,14 @@ use std::cell::OnceCell;
 mod analytic_clip;
 mod damage_selection;
 pub(crate) mod image_history;
+#[cfg(any(
+    all(target_arch = "wasm32", feature = "web"),
+    all(
+        any(target_os = "windows", target_os = "macos"),
+        feature = "system-text"
+    )
+))]
+mod image_paragraph;
 pub use image_history::RetainedImages;
 mod flat_opacity;
 pub(crate) mod fragments;
@@ -810,25 +818,38 @@ fn mask_clip_bounds(shape: &PaintShape, transform: Affine, storage: Rect) -> Rec
             .intersect(storage)
     })
 }
-fn quad(rect: Rect, radii: [f64; 4], transform: Affine, clip: Rect, index: usize) -> Result<Quad> {
-    let (scale, [tx, ty]) = uniform(transform, index)?;
+fn xywh(rect: Rect) -> [f32; 4] {
+    [
+        rect.x0 as f32,
+        rect.y0 as f32,
+        rect.width() as f32,
+        rect.height() as f32,
+    ]
+}
+
+fn placed_quad(rect: Rect, [sx, sy]: [f64; 2], [tx, ty]: [f64; 2], clip: Rect) -> Quad {
     let mut q = Quad::new(
         [
-            (rect.x0 * scale + tx) as f32,
-            (rect.y0 * scale + ty) as f32,
-            (rect.width() * scale) as f32,
-            (rect.height() * scale) as f32,
+            (rect.x0 * sx + tx) as f32,
+            (rect.y0 * sy + ty) as f32,
+            (rect.width() * sx) as f32,
+            (rect.height() * sy) as f32,
         ],
         [0.; 4],
     );
-    q.radii = radii.map(|radius| (radius * scale) as f32);
     q.clip_antialias = true;
-    q.clip = Some([
-        clip.x0 as f32,
-        clip.y0 as f32,
-        clip.width() as f32,
-        clip.height() as f32,
-    ]);
+    q.clip = Some(xywh(clip));
+    q
+}
+
+fn device_quad(rect: Rect, clip: Rect) -> Quad {
+    placed_quad(rect, [1.; 2], [0.; 2], clip)
+}
+
+fn quad(rect: Rect, radii: [f64; 4], transform: Affine, clip: Rect, index: usize) -> Result<Quad> {
+    let (scale, origin) = uniform(transform, index)?;
+    let mut q = placed_quad(rect, [scale; 2], origin, clip);
+    q.radii = radii.map(|radius| (radius * scale) as f32);
     Ok(q)
 }
 
@@ -865,7 +886,7 @@ fn continuous_box(command: &PaintCommand, clip: Rect, index: usize) -> Result<Op
     Ok(Some(q))
 }
 
-fn oriented_rounded_fill(command: &PaintCommand, clip: Rect, index: usize) -> Result<Option<Quad>> {
+fn oriented_rounded_fill(command: &PaintCommand, clip: Rect) -> Option<Quad> {
     let PaintCommand::Fill {
         shape,
         transform,
@@ -874,17 +895,17 @@ fn oriented_rounded_fill(command: &PaintCommand, clip: Rect, index: usize) -> Re
         ..
     } = command
     else {
-        return Ok(None);
+        return None;
     };
     if shape.snaps_to_pixels() || !transform.is_finite() {
-        return Ok(None);
+        return None;
     }
     let Some(PrimitiveShape::RoundedRect(rounded)) = shape.primitive() else {
-        return Ok(None);
+        return None;
     };
     let [a, b, c, d, _, _] = transform.as_coeffs();
     if b == 0. && c == 0. && a > 0. {
-        return Ok(None);
+        return None;
     }
     let scale = a.hypot(b);
     // An orthonormal basis scaled equally in both directions preserves
@@ -894,11 +915,11 @@ fn oriented_rounded_fill(command: &PaintCommand, clip: Rect, index: usize) -> Re
         || (c + b).abs() > scale * 1e-9
         || (d - a).abs() > scale * 1e-9
     {
-        return Ok(None);
+        return None;
     }
     let rect = rounded.rect();
     if rect.width() <= 0. || rect.height() <= 0. {
-        return Ok(None);
+        return None;
     }
     let corners = rounded.radii();
     let radii = [
@@ -908,13 +929,8 @@ fn oriented_rounded_fill(command: &PaintCommand, clip: Rect, index: usize) -> Re
         corners.bottom_left,
     ];
     let bounds = transform.transform_rect_bbox(rect);
-    let mut result = quad(
-        bounds,
-        radii.map(|radius| radius * scale),
-        Affine::IDENTITY,
-        clip,
-        index,
-    )?;
+    let mut result = device_quad(bounds, clip);
+    result.radii = radii.map(|radius| (radius * scale) as f32);
     result.geometry = QuadGeometry::Rotated([
         (a / scale) as f32,
         (b / scale) as f32,
@@ -922,10 +938,10 @@ fn oriented_rounded_fill(command: &PaintCommand, clip: Rect, index: usize) -> Re
         (rect.height() * scale) as f32,
     ]);
     result.colors = [color.components; 2];
-    Ok(Some(result))
+    Some(result)
 }
 
-fn elliptical_ring(command: &PaintCommand, clip: Rect, index: usize) -> Result<Option<Quad>> {
+fn elliptical_ring(command: &PaintCommand, clip: Rect) -> Option<Quad> {
     let PaintCommand::Stroke {
         shape,
         transform,
@@ -934,7 +950,7 @@ fn elliptical_ring(command: &PaintCommand, clip: Rect, index: usize) -> Result<O
         style,
     } = command
     else {
-        return Ok(None);
+        return None;
     };
     if shape.snaps_to_pixels()
         || !style.dash_pattern.is_empty()
@@ -944,10 +960,10 @@ fn elliptical_ring(command: &PaintCommand, clip: Rect, index: usize) -> Result<O
         || style.miter_limit < 1.
         || !transform.is_finite()
     {
-        return Ok(None);
+        return None;
     }
     let Some(PrimitiveShape::RoundedRect(circle)) = shape.primitive() else {
-        return Ok(None);
+        return None;
     };
     let width = circle.rect().width();
     let radius = width / 2.;
@@ -958,7 +974,7 @@ fn elliptical_ring(command: &PaintCommand, clip: Rect, index: usize) -> Result<O
             .as_single_radius()
             .is_none_or(|r| r < radius * (1. - 1e-12))
     {
-        return Ok(None);
+        return None;
     }
     let [a, b, c, d, _, _] = transform.as_coeffs();
     let x = a.hypot(b);
@@ -966,7 +982,7 @@ fn elliptical_ring(command: &PaintCommand, clip: Rect, index: usize) -> Result<O
     // An orthogonal basis allows independent scales and reflections. Sheared
     // and degenerate transforms retain the general path fallback.
     if x.min(y) < 1e-6 || (a * c + b * d).abs() > x * y * 1e-9 {
-        return Ok(None);
+        return None;
     }
     let (minor, major, axis) = if x <= y {
         (x, y, [a / x, b / x])
@@ -980,12 +996,12 @@ fn elliptical_ring(command: &PaintCommand, clip: Rect, index: usize) -> Result<O
         || !(1e-5..1e6).contains(&(minor * outer))
         || !(1e-5..1e6).contains(&(major * outer))
     {
-        return Ok(None);
+        return None;
     }
     let center = *transform * circle.rect().center();
     let half_size = kurbo::Vec2::new(a.hypot(c) * outer, b.hypot(d) * outer);
     let rect = Rect::from_points(center - half_size, center + half_size);
-    let mut result = quad(rect, [0.; 4], Affine::IDENTITY, clip, index)?;
+    let mut result = device_quad(rect, clip);
     result.geometry = QuadGeometry::EllipticalRing {
         axes: [
             axis[0] as f32,
@@ -996,10 +1012,10 @@ fn elliptical_ring(command: &PaintCommand, clip: Rect, index: usize) -> Result<O
         inner_ratio,
     };
     result.colors = [color.components; 2];
-    Ok(Some(result))
+    Some(result)
 }
 
-fn circular_arc(command: &PaintCommand, clip: Rect, index: usize) -> Result<Option<Quad>> {
+fn circular_arc(command: &PaintCommand, clip: Rect) -> Option<Quad> {
     let PaintCommand::Stroke {
         shape,
         transform,
@@ -1008,10 +1024,10 @@ fn circular_arc(command: &PaintCommand, clip: Rect, index: usize) -> Result<Opti
         style,
     } = command
     else {
-        return Ok(None);
+        return None;
     };
     let Some(PrimitiveShape::CircularArc(arc)) = shape.primitive() else {
-        return Ok(None);
+        return None;
     };
     let half_width = style.width / 2.;
     let sweep = arc.sweep_angle.abs();
@@ -1026,20 +1042,20 @@ fn circular_arc(command: &PaintCommand, clip: Rect, index: usize) -> Result<Opti
         || sweep == 0.
         || !transform.is_finite()
     {
-        return Ok(None);
+        return None;
     }
     let [a, b, c, d, _, _] = transform.as_coeffs();
     let scale = a.hypot(b);
     let outer = (arc.radii.x + half_width) * scale;
     if !(1e-5..1e6).contains(&outer) || (c + b).abs() > scale * 1e-9 || (d - a).abs() > scale * 1e-9
     {
-        return Ok(None);
+        return None;
     }
     let center = *transform * arc.center;
     let start = arc.start_angle + arc.x_rotation + b.atan2(a) + arc.sweep_angle.min(0.);
     // Leave subpixel stroke widths to the area rasterizer.
     if !start.is_finite() || !center.is_finite() || half_width * scale < 0.5 {
-        return Ok(None);
+        return None;
     }
     let (sy, sx) = start.sin_cos();
     let (ey, ex) = (start + sweep).sin_cos();
@@ -1070,7 +1086,7 @@ fn circular_arc(command: &PaintCommand, clip: Rect, index: usize) -> Result<Opti
             bounds = bounds.union_pt(center + dir * outer);
         }
     }
-    let mut result = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
+    let mut result = device_quad(bounds, clip);
     result.geometry = QuadGeometry::CircularArc {
         directions: [sx as f32, sy as f32, ex as f32, ey as f32],
         center: [(center.x - bounds.x0) as f32, (center.y - bounds.y0) as f32],
@@ -1080,7 +1096,7 @@ fn circular_arc(command: &PaintCommand, clip: Rect, index: usize) -> Result<Opti
         long,
     };
     result.colors = [color.components; 2];
-    Ok(Some(result))
+    Some(result)
 }
 
 fn axis_scales(transform: Affine, index: usize) -> Result<([f64; 2], [f64; 2])> {
@@ -1099,24 +1115,8 @@ fn axis_scales(transform: Affine, index: usize) -> Result<([f64; 2], [f64; 2])> 
     Ok(([sx, sy], [tx, ty]))
 }
 fn rectangular_quad(rect: Rect, transform: Affine, clip: Rect, index: usize) -> Result<Quad> {
-    let ([sx, sy], [tx, ty]) = axis_scales(transform, index)?;
-    let mut q = Quad::new(
-        [
-            (rect.x0 * sx + tx) as f32,
-            (rect.y0 * sy + ty) as f32,
-            (rect.width() * sx) as f32,
-            (rect.height() * sy) as f32,
-        ],
-        [0.; 4],
-    );
-    q.clip_antialias = true;
-    q.clip = Some([
-        clip.x0 as f32,
-        clip.y0 as f32,
-        clip.width() as f32,
-        clip.height() as f32,
-    ]);
-    Ok(q)
+    let (scale, origin) = axis_scales(transform, index)?;
+    Ok(placed_quad(rect, scale, origin, clip))
 }
 
 fn snap_quad_rect(q: &mut Quad) {
@@ -1542,7 +1542,7 @@ impl Renderer {
                             self.masks
                                 .intersect(coverage, raster.bounds, parent.as_deref())?;
                         let bounds = mask.bounds();
-                        let q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
+                        let q = device_quad(bounds, clip);
                         *ink_slot = Some(bounds);
                         draws.push(mask_draw(&mut payloads, mask));
                         draws.push(image_draw(
@@ -1612,12 +1612,12 @@ impl Renderer {
             if fallback {
                 let analytic = match command {
                     PaintCommand::Stroke { shape, .. } => match shape.primitive() {
-                        Some(PrimitiveShape::CircularArc(_)) => circular_arc(command, clip, index)?,
-                        _ => elliptical_ring(command, clip, index)?,
+                        Some(PrimitiveShape::CircularArc(_)) => circular_arc(command, clip),
+                        _ => elliptical_ring(command, clip),
                     },
                     _ => match continuous_box(command, clip, index)? {
                         Some(q) => Some(q),
-                        None => oriented_rounded_fill(command, clip, index)?,
+                        None => oriented_rounded_fill(command, clip),
                     },
                 };
                 if let Some(mut q) = analytic {
@@ -1637,7 +1637,7 @@ impl Renderer {
                 };
                 match transformed {
                     TransformedPath::Draw { raster, bounds, uv } => {
-                        let mut q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
+                        let mut q = device_quad(bounds, clip);
                         if let Some(analytic) = *analytic_clips.last().unwrap() {
                             analytic.apply(&mut q);
                         }
@@ -1711,7 +1711,7 @@ impl Renderer {
                     tint: path_tint,
                 }) = raster
                 {
-                    let q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
+                    let q = device_quad(bounds, clip);
                     match image {
                         crate::path::RasterImage::Coverage(image) => {
                             let Some(crate::image::ImageTint::PathCoverage(tint)) = path_tint
@@ -1828,7 +1828,7 @@ impl Renderer {
                                 let mask =
                                     self.masks.intersect(image, bounds, parent.as_deref())?;
                                 let bounds = mask.bounds();
-                                let mut q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
+                                let mut q = device_quad(bounds, clip);
                                 q.colors = colors;
                                 *ink_slot = Some(bounds);
                                 draws.push(mask_draw(&mut payloads, mask));
@@ -2419,7 +2419,7 @@ impl Renderer {
                             let Some(image) = image else {
                                 continue;
                             };
-                            let q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
+                            let q = device_quad(bounds, clip);
                             if crate::raster_atlas::RasterAtlas::accepts(&image)
                                 && q.rect[0].fract() == 0.
                                 && q.rect[1].fract() == 0.
@@ -2520,18 +2520,12 @@ impl Renderer {
                     }
                     PaintCommand::Shader { effect, transform } => {
                         let [w, h] = effect.logical_size();
-                        let mut q = rectangular_quad(
+                        let q = rectangular_quad(
                             Rect::new(0., 0., w as f64, h as f64),
                             *transform,
                             clip,
                             index,
                         )?;
-                        q.clip = Some([
-                            clip.x0 as f32,
-                            clip.y0 as f32,
-                            clip.width() as f32,
-                            clip.height() as f32,
-                        ]);
                         if effect.reads_backdrop() {
                             let sampling = BackdropSampling::new(effect);
                             backdrop_shaders.push(BackdropRead {
@@ -2640,29 +2634,13 @@ impl Renderer {
                     | PaintCommand::MovingParagraph {
                         request, transform, ..
                     } => {
-                        #[cfg(any(
-                            all(target_arch = "wasm32", feature = "web"),
-                            all(
-                                any(
-                                    target_os = "linux",
-                                    target_os = "windows",
-                                    target_os = "macos"
-                                ),
-                                feature = "system-text"
-                            )
-                        ))]
                         let text_offset = match command {
                             PaintCommand::MovingParagraph { offset, .. } => *offset,
                             _ => [0.; 2],
                         };
                         #[cfg(all(target_os = "linux", feature = "system-text"))]
                         {
-                            let clip = [
-                                clip.x0 as f32,
-                                clip.y0 as f32,
-                                clip.width() as f32,
-                                clip.height() as f32,
-                            ];
+                            let clip = xywh(clip);
                             while previous_text.next_if(|text| text.index < index).is_some() {}
                             let retained = previous_text.next_if(|text| text.index == index);
                             let ([scale, sy], origin) = axis_scales(*transform, index)?;
@@ -2720,170 +2698,22 @@ impl Renderer {
                             };
                             draws.push(PreparedDraw::Text(stash(&mut payloads.text, prepared)));
                         }
-                        #[cfg(all(target_os = "windows", feature = "system-text"))]
+                        #[cfg(any(
+                            all(target_arch = "wasm32", feature = "web"),
+                            all(
+                                any(target_os = "windows", target_os = "macos"),
+                                feature = "system-text"
+                            )
+                        ))]
                         {
-                            let ([scale, sy], [x, y]) = axis_scales(*transform, index)?;
-                            let unhinted = request.raster_unhinted;
-                            let (request, density) = paragraph_raster(request, scale, index)?;
-                            let ratio = scale / density;
-                            let ry = sy / density;
-                            let (base_x, phase) = if ratio == 1. && !unhinted {
-                                let (base, phase) =
-                                    crate::text_phase::horizontal(x, text_offset[0]);
-                                (base, f64::from(phase) * 0.25)
-                            } else {
-                                (x, 0.)
-                            };
-                            let base_y = if ry == 1. && !unhinted {
-                                crate::text_phase::vertical(y, text_offset[1])
-                            } else {
-                                y
-                            };
-                            let Some(images) = self.windows_paragraph_images(
-                                request.clone(),
-                                density,
-                                phase,
-                                unhinted,
-                                |[left, top, right, bottom]| {
-                                    // Allow for native coordinate precision,
-                                    // grid fitting and pixel snapping.
-                                    let margin = 2. * scale + 2.;
-                                    let estimate = Rect::new(
-                                        x + f64::from(left) * scale,
-                                        y + f64::from(top) * sy,
-                                        x + f64::from(right) * scale,
-                                        y + f64::from(bottom) * sy,
-                                    )
-                                    .inflate(margin, margin);
-                                    let visible = !estimate.intersect(clip).is_zero_area();
-                                    if !visible {
-                                        *ink_slot = Some(estimate);
-                                    }
-                                    visible
-                                },
-                            )?
-                            else {
-                                continue;
-                            };
-                            let mut bounds: Option<Rect> = None;
-                            for (image, origin) in images.iter() {
-                                let left = base_x + f64::from(origin[0]) * ratio;
-                                let top = base_y + f64::from(origin[1]) * ry;
-                                let rect = Rect::new(
-                                    left,
-                                    top,
-                                    left + f64::from(image.width) * ratio,
-                                    top + f64::from(image.height) * ry,
-                                );
-                                bounds = Some(bounds.map_or(rect, |b| b.union(rect)));
-                                if rect.intersect(clip).is_zero_area() {
-                                    continue;
-                                }
-                                let q = quad(rect, [0.; 4], Affine::IDENTITY, clip, index)?;
-                                draws.push(image_draw(
-                                    &mut payloads,
-                                    crate::image::ImageQuad::new(q, image.clone()),
-                                ));
-                            }
-                            *ink_slot = Some(bounds.unwrap_or(Rect::ZERO));
-                        }
-                        #[cfg(all(target_os = "macos", feature = "system-text"))]
-                        {
-                            let ([scale, sy], [x, y]) = axis_scales(*transform, index)?;
-                            let (request, density) = paragraph_raster(request, scale, index)?;
-                            let ratio = scale / density;
-                            let ry = sy / density;
-                            let (base_x, phase) = if ratio == 1. {
-                                let (base, phase) =
-                                    crate::text_phase::horizontal(x, text_offset[0]);
-                                (base, f64::from(phase) * 0.25)
-                            } else {
-                                (x, 0.)
-                            };
-                            let base_y = if ry == 1. {
-                                crate::text_phase::vertical(y, text_offset[1])
-                            } else {
-                                y
-                            };
-                            let paragraph = self.macos_paragraph_images(
-                                request.clone(),
-                                density,
-                                phase,
-                                [
-                                    (clip.x0 - base_x) / ratio,
-                                    (clip.y0 - base_y) / ry,
-                                    (clip.x1 - base_x) / ratio,
-                                    (clip.y1 - base_y) / ry,
-                                ],
+                            *ink_slot = self.prepare_image_paragraph(
+                                request,
+                                *transform,
+                                text_offset,
+                                clip,
+                                index,
+                                |image| draws.push(image_draw(&mut payloads, image)),
                             )?;
-                            let bounds = paragraph.ink;
-                            let clip = if let Some(height) = paragraph.clip_height {
-                                Rect::new(
-                                    clip.x0,
-                                    clip.y0,
-                                    clip.x1,
-                                    clip.y1.min(base_y + height * ry).max(clip.y0),
-                                )
-                            } else {
-                                clip
-                            };
-                            *ink_slot = Some(if bounds == [0.; 4] {
-                                Rect::ZERO
-                            } else {
-                                Rect::new(
-                                    base_x + phase + bounds[0] * scale,
-                                    base_y + bounds[1] * sy,
-                                    base_x + phase + bounds[2] * scale,
-                                    base_y + bounds[3] * sy,
-                                )
-                                .inflate(3., 3.)
-                            });
-                            for (image, origin) in paragraph.images.iter() {
-                                let rect = Rect::new(
-                                    base_x + f64::from(origin[0]) * ratio,
-                                    base_y + f64::from(origin[1]) * ry,
-                                    base_x
-                                        + (f64::from(origin[0]) + f64::from(image.width)) * ratio,
-                                    base_y + (f64::from(origin[1]) + f64::from(image.height)) * ry,
-                                );
-                                let q = quad(rect, [0.; 4], Affine::IDENTITY, clip, index)?;
-                                draws.push(image_draw(
-                                    &mut payloads,
-                                    crate::image::ImageQuad::new(q, image.clone()),
-                                ));
-                            }
-                        }
-                        #[cfg(all(target_arch = "wasm32", feature = "web"))]
-                        {
-                            let ([scale, sy], [x, y]) = axis_scales(*transform, index)?;
-                            let (request, density) = paragraph_raster(request, scale, index)?;
-                            let ratio = scale / density;
-                            let ry = sy / density;
-                            let (base_x, phase) = if ratio == 1. {
-                                crate::text_phase::horizontal(x, text_offset[0])
-                            } else {
-                                (x, 0)
-                            };
-                            let base_y = if ry == 1. {
-                                crate::text_phase::vertical(y, text_offset[1])
-                            } else {
-                                y
-                            };
-                            if let Some((image, offset)) =
-                                self.web_paragraph_image(request.clone(), density, phase)?
-                            {
-                                let rect = Rect::new(
-                                    base_x + offset[0] * ratio,
-                                    base_y + offset[1] * ry,
-                                    base_x + (offset[0] + f64::from(image.width)) * ratio,
-                                    base_y + (offset[1] + f64::from(image.height)) * ry,
-                                );
-                                let q = quad(rect, [0.; 4], Affine::IDENTITY, clip, index)?;
-                                draws.push(image_draw(
-                                    &mut payloads,
-                                    crate::image::ImageQuad::new(q, image),
-                                ));
-                            }
                         }
                         #[cfg(not(any(
                             all(target_arch = "wasm32", feature = "web"),
@@ -2897,7 +2727,7 @@ impl Renderer {
                             )
                         )))]
                         {
-                            let _ = (request, transform);
+                            let _ = (request, transform, text_offset);
                             return Err(unsupported(
                                 index,
                                 "system paragraph provider unavailable",
