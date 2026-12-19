@@ -3,7 +3,10 @@ mod document_copy;
 mod inline_navigation;
 
 use plico_markdown::{RevealUnit, Stream, ViewOptions};
-use plico_renderer::{Modifiers, Point, PointerButton, PointerPhase, UiEvent};
+use plico_renderer::{
+    ClipboardRequest, FrameSource, Modifiers, Point, PointerButton, PointerPhase, UiEvent,
+    platform::ClipboardContent,
+};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 struct Preview {
@@ -41,7 +44,7 @@ fn preview(markdown: &str) -> TreeTester<Preview> {
     )
 }
 
-fn caret<V: TreeView>(ui: &TreeTester<V>, shown: &str, byte: usize) -> Point {
+pub(super) fn caret<V: TreeView>(ui: &TreeTester<V>, shown: &str, byte: usize) -> Point {
     let rect = ui.text_caret(shown, byte).unwrap();
     Point {
         x: rect.x0 + 0.1,
@@ -70,4 +73,25 @@ fn opened_url(ui: &mut TreeTester<Preview>) -> String {
         .opened
         .pop()
         .expect("expected link activation")
+}
+
+pub(super) fn drag(source: &mut impl FrameSource, from: Point, to: Point) {
+    source.handle_event(pointer(PointerPhase::Down, from));
+    source.handle_event(pointer(PointerPhase::Move, to));
+    source.handle_event(pointer(PointerPhase::Up, to));
+}
+
+pub(super) fn copy_all(source: &mut impl FrameSource) -> ClipboardContent {
+    source.handle_event(key("a", false));
+    copy(source, false)
+}
+
+#[track_caller]
+pub(super) fn copy(source: &mut impl FrameSource, as_markdown: bool) -> ClipboardContent {
+    let Some(ClipboardRequest::WriteContent(content)) =
+        source.handle_event(key("c", as_markdown)).clipboard
+    else {
+        panic!("expected rich clipboard data (as_markdown = {as_markdown})");
+    };
+    *content
 }

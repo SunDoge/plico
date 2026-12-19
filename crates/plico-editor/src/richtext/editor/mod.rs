@@ -11,6 +11,8 @@ mod measurements;
 mod menu;
 mod paint;
 mod selection_paint;
+#[cfg(test)]
+mod test_fixture;
 mod text_positions;
 
 use super::{Document, Text, sequence::Tree};

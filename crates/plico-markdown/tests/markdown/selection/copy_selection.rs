@@ -1,7 +1,5 @@
-use super::{Preview, caret, key, opened_url, pointer, preview};
-use plico_renderer::{
-    ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerPhase, UiEvent,
-};
+use super::{Preview, caret, copy, copy_all, drag, opened_url, pointer, preview};
+use plico_renderer::{FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerPhase, UiEvent};
 use plico_tree::{TreeTester, prelude::*};
 
 #[test]
@@ -56,12 +54,7 @@ fn markdown_table_copy_keeps_tabs_rows_alignment_and_complete_markup() {
     let at = caret(&ui, "Bold", 2);
     ui.source.handle_event(pointer(PointerPhase::Down, at));
     ui.source.handle_event(pointer(PointerPhase::Up, at));
-    ui.source.handle_event(key("a", false));
-    let Some(ClipboardRequest::WriteContent(content)) =
-        ui.source.handle_event(key("c", false)).clipboard
-    else {
-        panic!("expected rich clipboard data");
-    };
+    let content = copy_all(&mut ui.source);
     assert_eq!(
         content.text.as_deref(),
         Some("左\tCentered\tTotal\nBold\t\t2\nBottom\tEnd\t3")
@@ -80,14 +73,8 @@ fn markdown_table_copy_keeps_tabs_rows_alignment_and_complete_markup() {
 
     let a = caret(&ui, "Bold", 0);
     let b = caret(&ui, "Bold", 4);
-    ui.source.handle_event(pointer(PointerPhase::Down, a));
-    ui.source.handle_event(pointer(PointerPhase::Move, b));
-    ui.source.handle_event(pointer(PointerPhase::Up, b));
-    let Some(ClipboardRequest::WriteContent(content)) =
-        ui.source.handle_event(key("c", false)).clipboard
-    else {
-        panic!("expected one-cell clipboard data");
-    };
+    drag(&mut ui.source, a, b);
+    let content = copy(&mut ui.source, false);
     assert_eq!(content.text.as_deref(), Some("Bold"));
     assert_eq!(content.formats["text/markdown"], b"**Bold**");
 }
@@ -180,12 +167,7 @@ fn recursive_copy_preserves_quote_list_and_table_markdown_without_visual_markers
     let at = caret(&ui, "Section", 1);
     ui.source.handle_event(pointer(PointerPhase::Down, at));
     ui.source.handle_event(pointer(PointerPhase::Up, at));
-    ui.source.handle_event(key("a", false));
-    let Some(ClipboardRequest::WriteContent(content)) =
-        ui.source.handle_event(key("c", false)).clipboard
-    else {
-        panic!("the structural selection should have rich clipboard content");
-    };
+    let content = copy_all(&mut ui.source);
     assert_eq!(
         content.text.as_deref(),
         Some("Section\nItem\nTask\nName\tCount\nRow\t3")

@@ -1,9 +1,9 @@
-use super::{caret, key, pointer, stream};
+use super::{caret, copy, drag, key, pointer, stream};
 use plico_editor::richtext::{Document, RichTextEditor};
 use plico_markdown::Stream;
 use plico_renderer::{
-    ClipboardRequest, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton,
-    PointerPhase, UiEvent, Widget, WidgetGeometry, WidgetHarness, platform::EffectResult,
+    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerPhase, UiEvent,
+    Widget, WidgetGeometry, WidgetHarness, platform::EffectResult,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -26,19 +26,13 @@ fn markdown_preview_copies_cross_block_selection_into_rich_text_editor() {
     let shown = "First 中文 guide words, then.";
     let b = caret(&ui, shown, shown.find(" words").unwrap());
     // Reversed dragging exercises ordering by visible document position.
-    ui.source.handle_event(pointer(PointerPhase::Down, b));
-    ui.source.handle_event(pointer(PointerPhase::Move, a));
-    ui.source.handle_event(pointer(PointerPhase::Up, a));
+    drag(&mut ui.source, b, a);
     assert_eq!(
         ui.source.selected_text().as_deref(),
         Some("Title\n\nFirst 中文 guide")
     );
 
-    let Some(ClipboardRequest::WriteContent(content)) =
-        ui.source.handle_event(key("c", false)).clipboard
-    else {
-        panic!("expected rich clipboard data from a Markdown selection");
-    };
+    let content = copy(&mut ui.source, false);
     assert_eq!(content.text.as_deref(), Some("Title\n\nFirst 中文 guide"));
     let expected = "### Title\n\nFirst **中文** [guide](/docs)";
     assert_eq!(content.formats["text/markdown"], expected.as_bytes());
@@ -54,7 +48,7 @@ fn markdown_preview_copies_cross_block_selection_into_rich_text_editor() {
     let request = editor.widget_mut().take_effect().unwrap();
     editor
         .widget_mut()
-        .complete_effect(request.reply(EffectResult::ClipboardContent(*content)));
+        .complete_effect(request.reply(EffectResult::ClipboardContent(content)));
     let pasted = document.text();
     assert_eq!(pasted.to_string(), "Title\nFirst 中文 guide");
     assert_eq!(pasted.paragraph(0).unwrap().style.heading, 3);
@@ -66,11 +60,7 @@ fn markdown_preview_copies_cross_block_selection_into_rich_text_editor() {
         "/docs"
     );
 
-    let Some(ClipboardRequest::WriteContent(markdown)) =
-        ui.source.handle_event(key("c", true)).clipboard
-    else {
-        panic!("expected Markdown source clipboard data");
-    };
+    let markdown = copy(&mut ui.source, true);
     assert_eq!(markdown.text.as_deref(), Some(expected));
     assert!(markdown.html.is_none());
 }
@@ -81,14 +71,8 @@ fn copying_part_of_struck_text_keeps_the_decoration_in_rich_formats() {
     let shown = "Keep first draft here.";
     let from = caret(&ui, shown, 11);
     let to = caret(&ui, shown, 16);
-    ui.source.handle_event(pointer(PointerPhase::Down, from));
-    ui.source.handle_event(pointer(PointerPhase::Move, to));
-    ui.source.handle_event(pointer(PointerPhase::Up, to));
-    let Some(ClipboardRequest::WriteContent(content)) =
-        ui.source.handle_event(key("c", false)).clipboard
-    else {
-        panic!("expected rich clipboard data from struck text");
-    };
+    drag(&mut ui.source, from, to);
+    let content = copy(&mut ui.source, false);
     assert_eq!(content.text.as_deref(), Some("draft"));
     assert_eq!(content.formats["text/markdown"], b"~~draft~~");
     assert!(content.html.unwrap().contains("<del>draft</del>"));
@@ -102,11 +86,7 @@ fn copy_as_markdown_from_a_caret_uses_the_whole_visible_source() {
     ui.source.handle_event(pointer(PointerPhase::Down, point));
     ui.source.handle_event(pointer(PointerPhase::Up, point));
     assert!(ui.source.handle_event(key("c", false)).clipboard.is_none());
-    let Some(ClipboardRequest::WriteContent(content)) =
-        ui.source.handle_event(key("c", true)).clipboard
-    else {
-        panic!("expected whole-source clipboard data from a caret");
-    };
+    let content = copy(&mut ui.source, true);
     assert_eq!(content.text.as_deref(), Some(markdown));
 }
 
@@ -159,15 +139,9 @@ fn markdown_context_menu_reuses_selection_copy_data_and_native_effects() {
     let start = caret(&ui, "Some selected text", 5);
     let end = caret(&ui, "Some selected text", 13);
     let inside = caret(&ui, "Some selected text", 8);
-    ui.source.handle_event(pointer(PointerPhase::Down, start));
-    ui.source.handle_event(pointer(PointerPhase::Move, end));
-    ui.source.handle_event(pointer(PointerPhase::Up, end));
+    drag(&mut ui.source, start, end);
     assert_eq!(ui.source.selected_text().as_deref(), Some("selected"));
-    let Some(ClipboardRequest::WriteContent(keyboard)) =
-        ui.source.handle_event(key("c", false)).clipboard
-    else {
-        panic!("expected keyboard copy");
-    };
+    let keyboard = copy(&mut ui.source, false);
 
     let request = right_click(&mut ui.source, inside);
     let EffectPayload::ContextMenuShow(menu) = &request.payload else {
@@ -192,7 +166,7 @@ fn markdown_context_menu_reuses_selection_copy_data_and_native_effects() {
     assert_eq!(write.scope, request.scope);
     assert_ne!(write.id, request.id);
     assert!(
-        matches!(&write.payload, EffectPayload::ClipboardWriteContent(content) if *content == *keyboard)
+        matches!(&write.payload, EffectPayload::ClipboardWriteContent(content) if *content == keyboard)
     );
     ui.source.complete_effect(write.reply(EffectResult::Unit));
     assert!(ui.source.take_effect().is_none());

@@ -1,5 +1,6 @@
+use crate::selection::{caret, copy_all};
 use plico_markdown::{AlertKind, BlockKind, Document, Stream};
-use plico_renderer::{ClipboardRequest, FrameSource, Modifiers, PaintCommand, Point, UiEvent};
+use plico_renderer::{FrameSource, PaintCommand, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 use std::time::Duration;
 
@@ -106,19 +107,10 @@ fn streamed_marker_previews_alert_until_body_arrives_or_stream_finishes() {
 fn alert_copy_keeps_its_semantics_and_omits_the_generated_title_from_plain_text() {
     let input = "> [!NOTE]\n>\n> Save **first**.\n\n> [!TIP]\n> - Continue\n\nTail.";
     let mut ui = preview(input, true);
-    let rect = ui.text_caret("Save first.", 2).unwrap();
-    for event in UiEvent::click(Point {
-        x: rect.x0 + 0.1,
-        y: rect.center().y,
-    }) {
+    for event in UiEvent::click(caret(&ui, "Save first.", 2)) {
         ui.source.handle_event(event);
     }
-    let primary = Modifiers::PRIMARY;
-    ui.source.handle_event(UiEvent::key_down("a", primary));
-    let response = ui.source.handle_event(UiEvent::key_down("c", primary));
-    let Some(ClipboardRequest::WriteContent(data)) = response.clipboard else {
-        panic!("expected rich alert clipboard formats");
-    };
+    let data = copy_all(&mut ui.source);
     assert_eq!(data.formats["text/markdown"], input.as_bytes());
     assert_eq!(
         data.text.as_deref(),

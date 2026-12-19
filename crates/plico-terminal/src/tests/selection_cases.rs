@@ -1,6 +1,20 @@
 use super::*;
 
+fn terminal_with(bytes: &[u8]) -> TerminalWidget {
+    let mut widget = TerminalWidget::headless(20, 4);
+    widget.feed(bytes);
+    widget
+}
+
 impl TerminalWidget {
+    #[track_caller]
+    fn assert_selection_event(&mut self, text: &str, kind: TerminalSelectionKind) {
+        assert_eq!(
+            self.take_event(),
+            Some(selection_change(Some(text), Some(kind)))
+        );
+    }
+
     fn click_at(&mut self, x: f64, y: f64) {
         for event in UiEvent::click(Point { x, y }) {
             self.handle_event(&event);
@@ -48,8 +62,7 @@ fn selection_change(text: Option<&str>, kind: Option<TerminalSelectionKind>) -> 
 
 #[test]
 fn pointer_drag_selects_terminal_grid_text() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"hello world");
+    let mut widget = terminal_with(b"hello world");
     widget.handle_event(&pointer(PointerPhase::Down, 0.1, 0.1, 1));
     widget.drag_and_release_at(f64::from(DEFAULT_CELL_WIDTH) * 4.75, 0.1);
 
@@ -68,8 +81,7 @@ fn pointer_drag_selects_terminal_grid_text() {
 
 #[test]
 fn selection_changes_are_deduplicated_and_reported_on_commit() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"hello world");
+    let mut widget = terminal_with(b"hello world");
     let cell = f64::from(DEFAULT_CELL_WIDTH);
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, 1.0, 1));
     assert!(widget.take_event().is_none());
@@ -83,13 +95,7 @@ fn selection_changes_are_deduplicated_and_reported_on_commit() {
         "dragging updates paint locally without serializing selection text"
     );
     widget.handle_event(&pointer(PointerPhase::Up, cell * 4.75, 1.0, 0));
-    assert_eq!(
-        widget.take_event(),
-        Some(selection_change(
-            Some("hello"),
-            Some(TerminalSelectionKind::Simple)
-        ))
-    );
+    widget.assert_selection_event("hello", TerminalSelectionKind::Simple);
     assert!(widget.take_event().is_none());
 
     widget.handle_event(&UiEvent::TextInput("x".into()));
@@ -99,8 +105,7 @@ fn selection_changes_are_deduplicated_and_reported_on_commit() {
 
 #[test]
 fn live_pty_output_cannot_publish_an_uncommitted_selection() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"hello world");
+    let mut widget = terminal_with(b"hello world");
     widget.handle_rio_events();
     let cell = f64::from(DEFAULT_CELL_WIDTH);
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, 1.0, 1));
@@ -114,19 +119,12 @@ fn live_pty_output_cannot_publish_an_uncommitted_selection() {
     );
 
     widget.handle_event(&pointer(PointerPhase::Up, cell * 4.75, 1.0, 0));
-    assert_eq!(
-        widget.take_event(),
-        Some(selection_change(
-            Some("hello"),
-            Some(TerminalSelectionKind::Simple)
-        ))
-    );
+    widget.assert_selection_event("hello", TerminalSelectionKind::Simple);
 }
 
 #[test]
 fn selection_event_kind_changes_even_when_text_is_identical() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"hello world");
+    let mut widget = terminal_with(b"hello world");
     let mut simple = Selection::new(
         SelectionType::Simple,
         Pos::new(Line(0), Column(0)),
@@ -135,13 +133,7 @@ fn selection_event_kind_changes_even_when_text_is_identical() {
     simple.update(Pos::new(Line(0), Column(4)), Side::Right);
     widget.terminal.lock().selection = Some(simple);
     widget.sync_selection_change();
-    assert_eq!(
-        widget.take_event(),
-        Some(selection_change(
-            Some("hello"),
-            Some(TerminalSelectionKind::Simple)
-        ))
-    );
+    widget.assert_selection_event("hello", TerminalSelectionKind::Simple);
 
     widget.terminal.lock().selection = Some(Selection::new(
         SelectionType::Semantic,
@@ -149,19 +141,12 @@ fn selection_event_kind_changes_even_when_text_is_identical() {
         Side::Left,
     ));
     widget.sync_selection_change();
-    assert_eq!(
-        widget.take_event(),
-        Some(selection_change(
-            Some("hello"),
-            Some(TerminalSelectionKind::Word)
-        ))
-    );
+    widget.assert_selection_event("hello", TerminalSelectionKind::Word);
 }
 
 #[test]
 fn shift_click_extends_existing_terminal_selection_in_both_directions() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"hello world");
+    let mut widget = terminal_with(b"hello world");
     let cell = f64::from(DEFAULT_CELL_WIDTH);
 
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, 1.0, 1));
@@ -195,8 +180,7 @@ fn triple_click_selects_a_soft_wrapped_logical_line() {
 
 #[test]
 fn reverse_drag_selection_preserves_visual_text_order() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"zero one two");
+    let mut widget = terminal_with(b"zero one two");
     let cell = f64::from(DEFAULT_CELL_WIDTH);
 
     widget.handle_event(&pointer(PointerPhase::Down, cell * 11.75, 1.0, 1));
@@ -266,8 +250,7 @@ fn rectangular_selection_never_copies_half_of_a_wide_glyph() {
 
 #[test]
 fn drag_gesture_does_not_seed_the_double_click_streak() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"hello world");
+    let mut widget = terminal_with(b"hello world");
     let cell = f64::from(DEFAULT_CELL_WIDTH);
 
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, 1.0, 1));
@@ -280,8 +263,7 @@ fn drag_gesture_does_not_seed_the_double_click_streak() {
 
 #[test]
 fn input_and_focus_loss_break_the_terminal_click_streak() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"hello world");
+    let mut widget = terminal_with(b"hello world");
     let x = f64::from(DEFAULT_CELL_WIDTH) * 1.25;
 
     widget.click_at(x, 1.);
@@ -314,8 +296,7 @@ fn input_and_focus_loss_break_the_terminal_click_streak() {
 
 #[test]
 fn local_keyboard_shortcuts_break_the_terminal_click_streak() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"hello world");
+    let mut widget = terminal_with(b"hello world");
     let x = f64::from(DEFAULT_CELL_WIDTH) * 1.25;
     widget.click_at(x, 1.);
     let copy_modifiers = clipboard_modifiers();
@@ -339,8 +320,7 @@ fn local_keyboard_shortcuts_break_the_terminal_click_streak() {
 
 #[test]
 fn cancelled_terminal_click_does_not_seed_word_selection() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"hello world");
+    let mut widget = terminal_with(b"hello world");
     let x = f64::from(DEFAULT_CELL_WIDTH) * 1.25;
 
     widget.handle_event(&pointer(PointerPhase::Down, x, 1.0, 1));
@@ -356,8 +336,7 @@ fn cancelled_terminal_click_does_not_seed_word_selection() {
 
 #[test]
 fn terminal_clipboard_shortcuts_do_not_consume_control_process_input() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"selected text");
+    let mut widget = terminal_with(b"selected text");
     widget.begin_selection(1.0, 1.0, false);
     widget.update_selection(f64::from(DEFAULT_CELL_WIDTH) * 7.75, 1.0);
     let key = |name: &str, modifiers| letter_key(name, name, modifiers);
@@ -410,13 +389,7 @@ fn terminal_select_all_covers_scrollback_and_publishes_a_line_selection() {
         widget.selected_text().as_deref(),
         Some("one\ntwo\nthree\nfour\nfive\n")
     );
-    assert_eq!(
-        widget.take_event(),
-        Some(selection_change(
-            Some("one\ntwo\nthree\nfour\nfive\n"),
-            Some(TerminalSelectionKind::Line)
-        ))
-    );
+    widget.assert_selection_event("one\ntwo\nthree\nfour\nfive\n", TerminalSelectionKind::Line);
 
     if !cfg!(target_os = "macos") {
         let interrupt = letter_key("a", "a", Modifiers::CONTROL);
@@ -428,8 +401,7 @@ fn terminal_select_all_covers_scrollback_and_publishes_a_line_selection() {
 
 #[test]
 fn copy_shortcut_without_selection_never_reaches_the_pty() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b[>3u");
+    let mut widget = terminal_with(b"\x1b[>3u");
     let modifiers = clipboard_modifiers();
     let mut key = KeyEvent {
         code: "KeyC".into(),
@@ -446,8 +418,7 @@ fn copy_shortcut_without_selection_never_reaches_the_pty() {
 
 #[test]
 fn selecting_the_trailing_cell_copies_the_complete_wide_glyph() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed("你a".as_bytes());
+    let mut widget = terminal_with("你a".as_bytes());
     let y = 1.0;
     let left = f64::from(DEFAULT_CELL_WIDTH) * 1.25;
     let right = f64::from(DEFAULT_CELL_WIDTH) * 1.75;
@@ -577,8 +548,7 @@ fn selection_tracks_content_as_new_output_scrolls_the_grid() {
 
 #[test]
 fn selection_survives_vertical_resize_without_reflow() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"one\r\ntwo\r\nthree");
+    let mut widget = terminal_with(b"one\r\ntwo\r\nthree");
     let cell = f64::from(DEFAULT_CELL_WIDTH);
     let row = f64::from(DEFAULT_LINE_HEIGHT) * 1.25;
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, row, 1));
@@ -591,8 +561,7 @@ fn selection_survives_vertical_resize_without_reflow() {
 
 #[test]
 fn scale_aware_paint_tracks_retina_density() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed("🚀".as_bytes());
+    let mut widget = terminal_with("🚀".as_bytes());
     let mut tcx = TextContext::new();
 
     widget.paint_scaled(200.0, 80.0, 2.0, &mut tcx);
@@ -617,8 +586,7 @@ fn cell_backgrounds_share_device_pixel_aligned_edges() {
 
 #[test]
 fn double_click_selects_semantic_word() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"hello world");
+    let mut widget = terminal_with(b"hello world");
     let x = f64::from(DEFAULT_CELL_WIDTH) * 7.25;
 
     for _ in 0..2 {
@@ -630,8 +598,7 @@ fn double_click_selects_semantic_word() {
 
 #[test]
 fn sgr_mouse_mode_reports_to_pty_and_shift_bypasses_it() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b[?1000h\x1b[?1006h\r\nabcdef");
+    let mut widget = terminal_with(b"\x1b[?1000h\x1b[?1006h\r\nabcdef");
     let x = f64::from(DEFAULT_CELL_WIDTH) * 2.25;
     let y = f64::from(DEFAULT_LINE_HEIGHT) * 1.25;
 
@@ -682,8 +649,7 @@ fn remote_mouse_gesture_keeps_ownership_and_button_identity() {
     let down = secondary_down(x, y);
     let cancelled = cancel_at(x, y, Modifiers::SHIFT);
 
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b[?1000h\x1b[?1006h");
+    let mut widget = terminal_with(b"\x1b[?1000h\x1b[?1006h");
     widget.handle_event(&down);
     assert_eq!(widget.remote_mouse_button, Some(PointerButton::Secondary));
     widget.handle_event(&cancelled);
@@ -695,8 +661,7 @@ fn remote_mouse_gesture_keeps_ownership_and_button_identity() {
 
 #[test]
 fn focus_loss_finishes_an_in_progress_selection_gesture() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"abcdef");
+    let mut widget = terminal_with(b"abcdef");
     let cell = f64::from(DEFAULT_CELL_WIDTH);
     widget.handle_event(&pointer(PointerPhase::Down, cell * 0.25, 1.0, 1));
     widget.handle_event(&pointer(PointerPhase::Move, cell * 3.75, 1.0, 1));
@@ -743,8 +708,7 @@ fn active_selection_owns_wheel_input_in_mouse_reporting_mode() {
 
 #[test]
 fn mouse_reporting_sends_wheel_buttons_at_pointer_position() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b[?1000h\x1b[?1006h");
+    let mut widget = terminal_with(b"\x1b[?1000h\x1b[?1006h");
     let position = plico_renderer::Point {
         x: f64::from(DEFAULT_CELL_WIDTH) * 2.25,
         y: f64::from(DEFAULT_LINE_HEIGHT) * 1.25,
@@ -791,8 +755,7 @@ fn utf8_mouse_encodes_large_coordinates_without_legacy_clamping() {
 
 #[test]
 fn focus_and_alternate_scroll_modes_report_to_pty() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b[?1004h");
+    let mut widget = terminal_with(b"\x1b[?1004h");
     widget.focus_changed(true);
     widget.focus_changed(false);
     assert_eq!(widget.take_input(), b"\x1b[I\x1b[O");

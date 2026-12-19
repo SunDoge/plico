@@ -1,8 +1,8 @@
 use plico_markdown::ViewOptions;
 use plico_markdown::{Stream, TaskChange};
 use plico_renderer::{
-    ClipboardRequest, FrameSource, Modifiers, Point, SemanticAction, SemanticNode, SemanticRole,
-    SemanticToggleState, TextContext, UiEvent,
+    FrameSource, Modifiers, Point, SemanticAction, SemanticNode, SemanticRole, SemanticToggleState,
+    TextContext, UiEvent,
 };
 use plico_tree::prelude::*;
 
@@ -168,18 +168,10 @@ fn checked_marker_stays_in_markdown_clipboard_but_out_of_selected_text() {
         .bounds
         .map(f64::from);
     pointer(&mut source, (left + 10.).min(right), (top + bottom) * 0.5);
-    let shortcut = Modifiers::PRIMARY;
-    for key in ["a", "c"] {
-        let response = source.handle_event(UiEvent::key_down(key, shortcut));
-        if key == "c" {
-            let Some(ClipboardRequest::WriteContent(data)) = response.clipboard else {
-                panic!("copy must preserve Markdown formats");
-            };
-            assert_eq!(data.text.as_deref(), Some("Alpha\nBravo"));
-            assert_eq!(
-                data.formats["text/markdown"],
-                b"- [x] Alpha\n- [x] **Bravo**"
-            );
-        }
-    }
+    let data = crate::selection::copy_all(&mut source);
+    assert_eq!(data.text.as_deref(), Some("Alpha\nBravo"));
+    assert_eq!(
+        data.formats["text/markdown"],
+        b"- [x] Alpha\n- [x] **Bravo**"
+    );
 }

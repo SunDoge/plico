@@ -1,3 +1,6 @@
+#[path = "support/highlight.rs"]
+mod highlight;
+
 use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -290,46 +293,11 @@ fn selected_option_and_keyboard_navigation_scroll_into_the_constrained_panel() {
 
 #[test]
 fn keyboard_highlight_paints_the_accent_and_its_contrasting_text() {
-    use kurbo::{Point, Rect, Shape};
-    use peniko::Brush;
-    use plico_renderer::PaintCommand;
-    use plico_tree::style::resolve_color;
-    use std::time::Duration;
-
     let mut ui = TreeTester::with_viewport(ReleaseChannel::default(), Size::new(600., 400.));
     focus_channel(&mut ui);
     ui.press_key("Enter");
     ui.press_key("End");
-    ui.advance(Duration::from_millis(350));
-    let night = ui.node(SemanticRole::Option, "Nightly");
-    let [left, top, right, bottom] = night.bounds.map(f64::from);
-    let row = Rect::new(left, top, right, bottom);
-    let theme = ui.source.tree.theme();
-    let accent = resolve_color(theme, Color::Accent);
-    let ink = resolve_color(theme, Color::OnAccent);
-    assert!(theme.contrast_ratio(Color::Accent, Color::OnAccent) >= 4.5);
-    let scene = ui.scene.flattened();
-    assert!(scene.commands.iter().any(|command| {
-        matches!(command, PaintCommand::Fill { brush: Brush::Solid(color), shape, transform, .. }
-            if *color == accent && transform.transform_rect_bbox(shape.bounding_box()).contains(row.center()))
-    }));
-    assert!(scene.commands.iter().any(|command| match command {
-        PaintCommand::Paragraph { request, .. } => {
-            request.text.as_ref() == "Nightly" && request.color == ink.to_rgba8().to_u8_array()
-        }
-        PaintCommand::GlyphRun {
-            brush: Brush::Solid(color),
-            transform,
-            glyphs,
-            ..
-        } => {
-            *color == ink
-                && glyphs.first().is_some_and(|glyph| {
-                    row.contains(*transform * Point::new(f64::from(glyph.x), f64::from(glyph.y)))
-                })
-        }
-        _ => false,
-    }));
+    highlight::assert_highlight(&mut ui, SemanticRole::Option, "Nightly");
 }
 
 const LONG_OPTION: &str = "An option that extends well beyond the trigger's minimum width";

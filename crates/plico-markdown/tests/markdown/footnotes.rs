@@ -1,9 +1,7 @@
+use crate::selection::{caret, copy, copy_all, drag};
 use plico_markdown::Stream;
 use plico_markdown::ViewOptions;
-use plico_renderer::{
-    ClipboardRequest, FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction,
-    SemanticRole, UiEvent,
-};
+use plico_renderer::{FrameSource, Modifiers, Point, SemanticAction, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 struct Preview(Stream);
@@ -34,10 +32,6 @@ fn y(ui: &TreeTester<Preview>, label: &str) -> f64 {
         .y0
 }
 
-fn key(name: &str, modifiers: Modifiers) -> UiEvent {
-    UiEvent::key_down(name, modifiers)
-}
-
 #[test]
 fn definitions_number_in_source_order_and_move_to_the_footer() {
     let paragraph = "Read [2] then [1].";
@@ -59,13 +53,13 @@ fn definitions_number_in_source_order_and_move_to_the_footer() {
     );
     assert!(
         ui.source
-            .handle_event(key("Tab", Modifiers::empty()))
+            .handle_event(UiEvent::key_down("Tab", Modifiers::empty()))
             .handled
     );
     assert_eq!(ui.source.semantics().focus, Some(reference.id));
     assert!(
         ui.source
-            .handle_event(key("Enter", Modifiers::empty()))
+            .handle_event(UiEvent::key_down("Enter", Modifiers::empty()))
             .handled
     );
     ui.frame();
@@ -133,30 +127,10 @@ fn a_late_definition_turns_an_unresolved_reference_into_a_link() {
 fn copies_follow_display_order_and_supply_referenced_definitions() {
     let input = "[^id]: Note body.\n\n[^id]\n\nAfter.";
     let mut ui = preview(input, true);
-    let from = ui.text_caret("[1]", 0).unwrap();
-    let to = ui.text_caret("[1]", 3).unwrap();
-    for (phase, rect) in [
-        (PointerPhase::Down, from),
-        (PointerPhase::Move, to),
-        (PointerPhase::Up, to),
-    ] {
-        ui.source.handle_event(UiEvent::mouse(
-            phase,
-            Point {
-                x: rect.x0 + 0.1,
-                y: rect.center().y,
-            },
-            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            u32::from(phase != PointerPhase::Up),
-            Modifiers::empty(),
-        ));
-    }
-    let mods = Modifiers::PRIMARY;
-    let Some(ClipboardRequest::WriteContent(data)) =
-        ui.source.handle_event(key("c", mods)).clipboard
-    else {
-        panic!("expected rich footnote selection");
-    };
+    let from = caret(&ui, "[1]", 0);
+    let to = caret(&ui, "[1]", 3);
+    drag(&mut ui.source, from, to);
+    let data = copy(&mut ui.source, false);
     assert_eq!(data.text.as_deref(), Some("[1]"));
     assert_eq!(data.formats["text/markdown"], b"[^id]\n\n[^id]: Note body.");
     assert!(
@@ -166,12 +140,7 @@ fn copies_follow_display_order_and_supply_referenced_definitions() {
             .contains("footnote-definition")
     );
 
-    ui.source.handle_event(key("a", mods));
-    let Some(ClipboardRequest::WriteContent(data)) =
-        ui.source.handle_event(key("c", mods)).clipboard
-    else {
-        panic!("expected rich full-document selection");
-    };
+    let data = copy_all(&mut ui.source);
     assert_eq!(data.text.as_deref(), Some("[1]\n\nAfter.\n\nNote body."));
     assert_eq!(
         data.formats["text/markdown"],

@@ -1,12 +1,12 @@
 use super::*;
 use crate::richtext::editor::layout::shape;
-use crate::richtext::{Attachment, Attributes, Paragraph, Run};
-use plico::{Align, Theme};
+use crate::richtext::editor::test_fixture::centered_sample;
+use crate::richtext::{Attributes, Run};
+use plico::Theme;
 use plico_renderer::TextContext;
 
 fn document(count: usize) -> Text {
-    let mut runs = Vec::new();
-    for index in 0..count {
+    centered_sample(count, [24., 38.], |runs, index, size| {
         let label = match index % 11 {
             0 => "café עברית e\u{301}🙂 日本語 العربية ".repeat(12),
             1 => "硬換行\u{2028}link".to_owned(),
@@ -16,35 +16,14 @@ fn document(count: usize) -> Text {
             label,
             Attributes {
                 link: format!("link-{index}"),
-                size: if index % 7 == 0 { 23. } else { 0. },
+                size,
                 ..Default::default()
             },
         ));
         if index % 2 == 0 {
             runs.push(Run::new(" / ", Attributes::default()));
         }
-        if index % 31 == 0 {
-            runs.push(Run::new(
-                "\u{fffc}",
-                Attributes {
-                    attachment: Some(Attachment {
-                        image: None,
-                        width: 24.,
-                        height: 38.,
-                        name: "inline".into(),
-                        url: "local".into(),
-                    }),
-                    ..Default::default()
-                },
-            ));
-        }
-    }
-    let mut paragraph = Paragraph {
-        runs,
-        ..Default::default()
-    };
-    paragraph.style.align = Align::Center;
-    Text::from_paragraphs([paragraph])
+    })
 }
 
 fn link_rects(paragraph: &Shaped, index: usize) -> Vec<Rect> {

@@ -1,12 +1,12 @@
 use super::*;
 use crate::richtext::editor::layout::{Shaped, shape};
-use crate::richtext::{Attachment, Attributes, Paragraph, Run, Text};
-use plico::{Align, Color, Theme};
+use crate::richtext::editor::test_fixture::centered_sample;
+use crate::richtext::{Attributes, Run, Text};
+use plico::{Color, Theme};
 use plico_renderer::TextContext;
 
 fn sample(count: usize, wrap: bool) -> Text {
-    let mut runs = Vec::new();
-    for index in 0..count {
+    centered_sample(count, [21., 40.], |runs, index, size| {
         let phrase = if wrap {
             "café עברית العربية e\u{301}🙂 "
         } else {
@@ -19,32 +19,11 @@ fn sample(count: usize, wrap: bool) -> Text {
             Attributes {
                 code,
                 background: (!code).then_some(Color::Accent),
-                size: if index % 7 == 0 { 23. } else { 0. },
+                size,
                 ..Default::default()
             },
         ));
-        if index % 31 == 0 {
-            runs.push(Run::new(
-                "\u{fffc}",
-                Attributes {
-                    attachment: Some(Attachment {
-                        image: None,
-                        width: 21.,
-                        height: 40.,
-                        name: "inline".into(),
-                        url: "local".into(),
-                    }),
-                    ..Default::default()
-                },
-            ));
-        }
-    }
-    let mut paragraph = Paragraph {
-        runs,
-        ..Default::default()
-    };
-    paragraph.style.align = Align::Center;
-    Text::from_paragraphs([paragraph])
+    })
 }
 
 fn geometry(
