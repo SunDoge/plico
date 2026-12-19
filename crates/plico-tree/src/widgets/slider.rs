@@ -427,9 +427,7 @@ impl WidgetSpec for Slider<'_> {
                 dirty |= DirtyFlags::LAYOUT;
             }
         }
-        if widget.style != self.style || widget.vertical != self.vertical {
-            widget.style = self.style;
-            widget.vertical = self.vertical;
+        if crate::widget::update_fields!(widget, self, style, vertical) {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         widget.channel_inset = self.channel_inset;

@@ -175,7 +175,7 @@ impl WidgetSpec for IntrinsicTable {
         widget.retain_widths = self.retain_widths;
         (
             if changed {
-                DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS
+                DirtyFlags::ALL
             } else {
                 DirtyFlags::empty()
             },

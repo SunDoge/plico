@@ -293,9 +293,7 @@ impl WidgetSpec for SlideToConfirmSpec<'_> {
             widget.disabled = self.disabled;
             dirty |= DirtyFlags::ACCESS;
         }
-        if widget.width != self.width || widget.height != self.height {
-            widget.width = self.width;
-            widget.height = self.height;
+        if crate::widget::update_fields!(widget, self, width, height) {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         dirty.update(&mut widget.success, self.success, DirtyFlags::PAINT);

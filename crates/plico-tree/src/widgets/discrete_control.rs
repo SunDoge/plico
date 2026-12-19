@@ -257,9 +257,7 @@ impl WidgetSpec for Spec<'_> {
     fn update(mut self, widget: &mut DiscreteControl) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         dirty |= widget.style.update(self.style);
-        if widget.face != self.face || widget.rtl != self.rtl {
-            widget.face = self.face;
-            widget.rtl = self.rtl;
+        if crate::widget::update_fields!(widget, self, face, rtl) {
             widget.hovered = None;
             widget.pressed = None;
             widget.hold = None;

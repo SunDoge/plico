@@ -291,10 +291,7 @@ impl WidgetSpec for WheelSpec {
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if w.label != self.label || w.count != self.count || w.value != self.value {
-            w.label = self.label;
-            w.count = self.count;
-            w.value = self.value;
+        if crate::widget::update_fields!(w, self, label, count, value) {
             dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
         }
         w.physics = self.physics;

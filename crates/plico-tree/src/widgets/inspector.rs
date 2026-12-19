@@ -250,7 +250,7 @@ impl WidgetSpec for InspectorDividerSpec {
         w.leading = self.leading;
         w.requested = self.requested;
         let dirty = if changed {
-            DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS
+            DirtyFlags::ALL
         } else {
             DirtyFlags::empty()
         };

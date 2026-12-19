@@ -158,7 +158,7 @@ pub fn swipe_row(
                 let pres = Presentation::default().translated(shown, 0.);
                 if ui.tree.pod(face_id).presentation != pres {
                     ui.tree.pod_mut(face_id).presentation = pres;
-                    ui.tree.mark_dirty(face_id, DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS);
+                    ui.tree.mark_dirty(face_id, DirtyFlags::ALL);
                 }
                 ui.with_parent(face_id, content);
             });
@@ -226,7 +226,7 @@ impl WidgetSpec for SwipeFaceSpec {
         w.max_x = self.max_x;
         w.snaps = self.snaps;
         let dirty = if moved {
-            DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS
+            DirtyFlags::ALL
         } else {
             DirtyFlags::empty()
         };

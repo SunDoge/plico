@@ -383,7 +383,7 @@ impl WidgetSpec for NumericText<'_> {
         let old = (widget.value.as_ref() != self.value)
             .then(|| std::mem::replace(&mut widget.value, Arc::from(self.value)));
         if old.is_some() {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS;
+            dirty |= DirtyFlags::ALL;
         }
         let slot = widget.replacement.get_mut();
         if let Some((previous, progress)) = self.sampled {
@@ -432,9 +432,7 @@ impl WidgetSpec for NumericText<'_> {
             *slot = None;
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.size != self.size || widget.weight != self.weight {
-            widget.size = self.size;
-            widget.weight = self.weight;
+        if crate::widget::update_fields!(widget, self, size, weight) {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         dirty.update(&mut widget.color, self.color, DirtyFlags::PAINT);

@@ -292,11 +292,7 @@ impl WidgetSpec for DragArea {
         dirty.update(&mut widget.label, self.label, DirtyFlags::ACCESS);
         dirty |= widget.style.update(self.style);
         widget.native = self.native;
-        if widget.activate_on_click != self.activate_on_click
-            || widget.switch_state != self.switch_state
-        {
-            widget.activate_on_click = self.activate_on_click;
-            widget.switch_state = self.switch_state;
+        if crate::widget::update_fields!(widget, self, activate_on_click, switch_state) {
             dirty |= DirtyFlags::ACCESS;
         }
         (
@@ -949,8 +945,5 @@ fn update_spring_drag_presentation(
         widget.presentation = presentation;
     }
     pod.presentation = presentation;
-    ui.tree.mark_dirty(
-        node_id,
-        DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS,
-    );
+    ui.tree.mark_dirty(node_id, DirtyFlags::ALL);
 }

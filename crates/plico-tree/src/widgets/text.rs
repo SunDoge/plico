@@ -805,15 +805,14 @@ impl WidgetSpec for Text<'_> {
             widget.text_align = self.text_align;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.semantic_hidden != self.semantic_hidden
-            || widget.status != self.status
-            || widget.current_page != self.current_page
-            || widget.heading != self.heading
-        {
-            widget.semantic_hidden = self.semantic_hidden;
-            widget.status = self.status;
-            widget.current_page = self.current_page;
-            widget.heading = self.heading;
+        if crate::widget::update_fields!(
+            widget,
+            self,
+            semantic_hidden,
+            status,
+            current_page,
+            heading
+        ) {
             dirty |= DirtyFlags::ACCESS;
         }
         let mut replaced = false;

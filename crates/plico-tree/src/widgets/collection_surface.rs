@@ -54,9 +54,7 @@ impl<C: CollectionNavigation> WidgetSpec for CollectionSurface<C> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = widget.style.update(self.style);
-        if widget.role != self.role || widget.label != self.label {
-            widget.role = self.role;
-            widget.label = self.label;
+        if crate::widget::update_fields!(widget, self, role, label) {
             dirty |= DirtyFlags::ACCESS;
         }
         (dirty, Rc::clone(&widget.controller))

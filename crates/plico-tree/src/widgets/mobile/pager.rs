@@ -98,7 +98,7 @@ pub fn page_view(
                         let pres = Presentation::default().translated(page_left, 0.);
                         if ui.tree.pod(slot_id).presentation != pres {
                             ui.tree.pod_mut(slot_id).presentation = pres;
-                            ui.tree.mark_dirty(slot_id, DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS);
+                            ui.tree.mark_dirty(slot_id, DirtyFlags::ALL);
                         }
                         ui.with_parent(slot_id, |ui| render(ui, i));
                     });

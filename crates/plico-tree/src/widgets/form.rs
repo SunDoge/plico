@@ -224,9 +224,7 @@ impl WidgetSpec for Form {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.row_gap != self.row_gap || widget.col_gap != self.col_gap {
-            widget.row_gap = self.row_gap;
-            widget.col_gap = self.col_gap;
+        if crate::widget::update_fields!(widget, self, row_gap, col_gap) {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         (dirty, ())
@@ -312,7 +310,7 @@ impl WidgetSpec for Field<'_> {
             widget.label.clear();
             widget.label.push_str(&self.label);
             widget.paragraph = ControlLabel::default();
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS;
+            dirty |= DirtyFlags::ALL;
         }
         if widget.description != self.description {
             widget.description = self.description.into_owned();

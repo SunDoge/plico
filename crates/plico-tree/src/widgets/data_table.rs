@@ -301,15 +301,7 @@ impl WidgetSpec for CollectionRowSpec {
         widget.index = self.index;
         widget.selectable = self.selectable;
         widget.controller = self.controller;
-        if widget.role != self.role
-            || widget.label != self.label
-            || widget.selected != self.selected
-            || widget.expanded != self.expanded
-        {
-            widget.role = self.role;
-            widget.label = self.label;
-            widget.selected = self.selected;
-            widget.expanded = self.expanded;
+        if crate::widget::update_fields!(widget, self, role, label, selected, expanded) {
             dirty |= DirtyFlags::ACCESS;
         }
         dirty |= widget.style.update(self.style);

@@ -366,9 +366,7 @@ impl WidgetSpec for Svg<'_> {
                 dirty |= DirtyFlags::LAYOUT;
             }
         }
-        if widget.size != self.size || widget.width_full != self.width_full {
-            widget.size = self.size;
-            widget.width_full = self.width_full;
+        if crate::widget::update_fields!(widget, self, size, width_full) {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         let color = self.color.unwrap_or(Color::Foreground);
@@ -377,9 +375,7 @@ impl WidgetSpec for Svg<'_> {
             widget.icon = self.icon;
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.placement != self.placement || widget.radius != self.radius {
-            widget.placement = self.placement;
-            widget.radius = self.radius;
+        if crate::widget::update_fields!(widget, self, placement, radius) {
             dirty |= DirtyFlags::PAINT;
         }
         dirty |= update_picture_label(&mut widget.label, self.label);

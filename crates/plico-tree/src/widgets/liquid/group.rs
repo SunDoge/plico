@@ -166,9 +166,7 @@ impl WidgetSpec for ButtonGroup {
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let dirty = if widget.style != self.style || widget.direction != self.direction {
-            widget.style = self.style;
-            widget.direction = self.direction;
+        let dirty = if crate::widget::update_fields!(widget, self, style, direction) {
             DirtyFlags::LAYOUT | DirtyFlags::PAINT
         } else {
             DirtyFlags::empty()

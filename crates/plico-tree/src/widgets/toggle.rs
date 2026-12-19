@@ -533,7 +533,7 @@ impl WidgetSpec for Toggle<'_> {
         if widget.kind != self.kind {
             widget.kind = self.kind;
             widget.feedback = Feedback::default();
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS;
+            dirty |= DirtyFlags::ALL;
         } else if widget.state != state {
             widget.feedback.retarget(widget.state, self.now);
         }

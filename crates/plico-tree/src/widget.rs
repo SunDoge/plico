@@ -42,6 +42,20 @@ impl DirtyFlags {
     }
 }
 
+// Compare a group in declaration order. On the first difference replace
+// the whole group, preserving the allocation of every field on a clean frame.
+macro_rules! update_fields {
+    ($current:ident, $next:ident, $($field:ident),+ $(,)?) => {
+        if $($current.$field != $next.$field)||+ {
+            $($current.$field = $next.$field;)+
+            true
+        } else {
+            false
+        }
+    };
+}
+pub(crate) use update_fields;
+
 /// Logical 2D size in DIPs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Size {

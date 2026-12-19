@@ -665,23 +665,18 @@ impl WidgetSpec for Flex {
         let presentation = self.presentation.with_opacity(self.style.opacity);
         widget.style.cursor = style.cursor;
         widget.track_hover = self.track_hover;
-        if widget.direction != self.direction
-            || widget.sticky_header != self.sticky_header
-            || widget.snap_align != self.snap_align
-            || widget.grid_cell != self.grid_cell
-            || widget.grid_area != self.grid_area
-            || widget.grid_column_span != self.grid_column_span
-            || widget.basis != self.basis
-            || widget.align_self != self.align_self
-        {
-            widget.direction = self.direction;
-            widget.sticky_header = self.sticky_header;
-            widget.snap_align = self.snap_align;
-            widget.grid_cell = self.grid_cell;
-            widget.grid_area = self.grid_area;
-            widget.grid_column_span = self.grid_column_span;
-            widget.basis = self.basis;
-            widget.align_self = self.align_self;
+        if crate::widget::update_fields!(
+            widget,
+            self,
+            direction,
+            sticky_header,
+            snap_align,
+            grid_cell,
+            grid_area,
+            grid_column_span,
+            basis,
+            align_self
+        ) {
             dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if !self.animated_placement && widget.style.opacity != style.opacity {

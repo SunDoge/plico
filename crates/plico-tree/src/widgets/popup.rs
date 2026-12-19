@@ -390,9 +390,7 @@ impl WidgetSpec for PopupSpec<'_> {
             widget.role = self.role;
             dirty |= DirtyFlags::ACCESS;
         }
-        if widget.place != self.place || widget.geometry != self.geometry {
-            widget.place = self.place;
-            widget.geometry = self.geometry;
+        if crate::widget::update_fields!(widget, self, place, geometry) {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         let was_interactive = widget.open && !widget.preview;

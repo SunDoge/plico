@@ -310,9 +310,7 @@ impl WidgetSpec for TreeItemSpec<'_> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let (mut dirty, response) = self.button.update(&mut widget.button);
         widget.tree_state = self.tree_state;
-        if widget.selected != self.selected || widget.expanded != self.expanded {
-            widget.selected = self.selected;
-            widget.expanded = self.expanded;
+        if crate::widget::update_fields!(widget, self, selected, expanded) {
             dirty |= DirtyFlags::ACCESS;
         }
         (dirty, response)

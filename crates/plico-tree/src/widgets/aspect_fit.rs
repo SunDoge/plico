@@ -92,9 +92,7 @@ impl WidgetSpec for AspectFit {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.aspect_ratio != self.aspect_ratio || widget.grow != self.grow {
-            widget.aspect_ratio = self.aspect_ratio;
-            widget.grow = self.grow;
+        if crate::widget::update_fields!(widget, self, aspect_ratio, grow) {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         (dirty, ())

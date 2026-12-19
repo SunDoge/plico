@@ -372,7 +372,7 @@ impl WidgetSpec for ActionSheetPanelSpec {
             w.width = self.width;
             w.vh = self.vh;
             w.bottom_inset = self.bottom_inset;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS;
+            dirty |= DirtyFlags::ALL;
         }
         (dirty, ())
     }
