@@ -25,7 +25,7 @@ fn fixture() -> tempfile::TempDir {
     directory
 }
 fn command(directory: &tempfile::TempDir) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_plico"));
+    let mut command = super::plico();
     command.arg("-C").arg(directory.path()).arg("fmt");
     command
 }
@@ -46,11 +46,7 @@ fn check_is_read_only_write_is_idempotent_and_explicit_paths_work() {
         .args(["--width", "80", "src/lib.rs"])
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    super::assert_success(&output);
     let once = fs::read_to_string(&path).unwrap();
     assert!(once.contains("column(cx).gap(8) + |cx| {"));
     assert!(
@@ -87,11 +83,7 @@ fn package_selection_and_rustfmt_configuration_are_respected() {
         .args(["-p", "formatter-fixture"])
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    super::assert_success(&output);
     let source = fs::read_to_string(directory.path().join("src/lib.rs")).unwrap();
     assert!(source.contains("\tlet n = 1;"));
     assert!(
@@ -125,11 +117,7 @@ fn wgsl_is_discovered_with_rust_and_check_is_read_only() {
         .args(["-p", "formatter-fixture"])
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    super::assert_success(&output);
     let once = fs::read_to_string(&path).unwrap();
     assert!(once.contains("// Keep this comment."));
     assert!(once.contains("fn shade(x: f32) -> f32"), "{once}");
@@ -196,11 +184,7 @@ fn draw(ui: &mut plico_tree::Ui<'_>) {
     assert_eq!(format(true).status.code(), Some(1));
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     let output = format(false);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    super::assert_success(&output);
     let formatted = fs::read_to_string(&path).unwrap();
     assert!(formatted.contains("column().gap(8.).show(ui, |content| {"));
     assert!(formatted.contains("        // Apply to the whole row."));

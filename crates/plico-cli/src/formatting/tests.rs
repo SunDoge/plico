@@ -1,6 +1,11 @@
 use super::*;
 
 #[track_caller]
+fn assert_contains(text: &str, expected: &str) {
+    assert!(text.contains(expected), "missing {expected:?} in:\n{text}");
+}
+
+#[track_caller]
 fn stable_format(input: &[u8], width: usize) -> String {
     check_format(input, width, false)
 }
@@ -106,20 +111,18 @@ fn screen(cx: &mut UiContext) {
 }
 "#;
     let output = stable_format(input, 120);
-    assert!(
-            output.contains(
-                "if icon_button(cx, \"Restore projects\", &crate::icons::ARCHIVE_RESTORE, true, false).clicked()"
-            ),
-            "{output}"
-        );
+    assert_contains(
+        &output,
+        "if icon_button(cx, \"Restore projects\", &crate::icons::ARCHIVE_RESTORE, true, false).clicked()",
+    );
 
     // Below the width the same call wraps greedily instead of stacking
     // one argument per line.
     let output = stable_format(input, 72);
-    assert!(
-            output.contains("if icon_button(cx, \"Restore projects\",\n        &crate::icons::ARCHIVE_RESTORE, true, false).clicked()"),
-            "{output}"
-        );
+    assert_contains(
+        &output,
+        "if icon_button(cx, \"Restore projects\",\n        &crate::icons::ARCHIVE_RESTORE, true, false).clicked()",
+    );
 
     // A single argument that cannot fit a line keeps the vertical layout.
     let long = br#"#[component]
@@ -163,8 +166,8 @@ fn counter(cx: &mut UiContext, count: &mut i32) {
     for width in [60, 120] {
         let output = stable_format(input.as_bytes(), width);
         if width == 120 {
-            assert!(output.contains(".ghost().clicked() {"), "{output}");
-            assert!(output.contains(".primary().clicked() {"), "{output}");
+            assert_contains(&output, ".ghost().clicked() {");
+            assert_contains(&output, ".primary().clicked() {");
         }
         assert!(
             output.contains("// keep this comment\n") && !output.contains("if ready {"),
@@ -179,10 +182,7 @@ fn simple_conditionals_pack_only_when_the_line_fits() {
     for width in [60, 80, 120] {
         let output = stable_format(input, width);
         if width >= 80 {
-            assert!(
-                output.contains("if self.over { 0xeee4da } else { 0xedcf72 }"),
-                "{output}"
-            );
+            assert_contains(&output, "if self.over { 0xeee4da } else { 0xedcf72 }");
         }
     }
 }
@@ -213,12 +213,9 @@ string"#);
 "###;
     for width in [60, 80, 120] {
         let text = stable_format(source, width);
-        assert!(
-            text.contains("column(cx).padding(20).gap(8) + |cx| {"),
-            "{text}"
-        );
-        assert!(text.contains("        text(cx, \"literal"), "{text}");
-        assert!(text.contains("raw\n   unchanged\nstring"), "{text}");
+        assert_contains(&text, "column(cx).padding(20).gap(8) + |cx| {");
+        assert_contains(&text, "        text(cx, \"literal");
+        assert_contains(&text, "raw\n   unchanged\nstring");
         assert!(text.contains("/* retain comment */"));
         assert!(text.contains("let bits = 1 << 3;"));
         assert!(text.contains("let padding = 16 + 4;"));
@@ -308,14 +305,11 @@ fn screen(cx: &mut UiContext) {
     });
 }"###;
     let text = stable_format(source, 120);
-    assert!(
-        text.contains("    column(cx).padding(20).children(|inner| {\n        let raw"),
-        "{text}"
+    assert_contains(
+        &text,
+        "    column(cx).padding(20).children(|inner| {\n        let raw",
     );
-    assert!(
-        text.contains("            text(inner, \"nested\");"),
-        "{text}"
-    );
+    assert_contains(&text, "            text(inner, \"nested\");");
     assert!(text.contains("literal\n      keep these spaces\n"));
 }
 
@@ -332,11 +326,8 @@ fn screen(cx: &mut UiContext) {
 }"#;
     for width in [60, 80, 120] {
         let text = rustfmt_stable(source, width);
-        assert!(text.contains("+ |cx|\n    {"), "{text}");
-        assert!(
-            text.contains("column(cx).width(320.).gap(14) + |cx| {"),
-            "{text}"
-        );
+        assert_contains(&text, "+ |cx|\n    {");
+        assert_contains(&text, "column(cx).width(320.).gap(14) + |cx| {");
     }
 }
 
@@ -376,11 +367,11 @@ fn unrelated(f: fn(&mut Ui<'_>), x: &mut CustomUi) {
 }
 "#;
     let text = rustfmt_stable(source, 76);
-    assert!(
-        text.contains("    column().gap(12.).show(ui, |ui| {\n        text(\"Hello\").show(ui);"),
-        "{text}"
+    assert_contains(
+        &text,
+        "    column().gap(12.).show(ui, |ui| {\n        text(\"Hello\").show(ui);",
     );
-    assert!(text.contains("  ordinary(  x  );"), "{text}");
+    assert_contains(&text, "  ordinary(  x  );");
 }
 
 #[test]
@@ -402,18 +393,18 @@ fn show(ui: &mut Ui<'_>) {
 "##;
     for width in [72, 88, 120] {
         let text = rustfmt_stable(source, width);
-        assert!(text.contains("r#\"one\n  two\"#"), "{text}");
+        assert_contains(&text, "r#\"one\n  two\"#");
         assert!(text.contains("// A literal"));
         if width == 72 {
-            assert!(
-                text.contains("        .background(Color::Surface).show(ui, |ui| {\n            if button_base"),
-                "{text}"
+            assert_contains(
+                &text,
+                "        .background(Color::Surface).show(ui, |ui| {\n            if button_base",
             );
-            assert!(
-                text.contains("                .padding(8.).show_children(ui, |ui| {\n                    row().gap(8.)"),
-                "{text}"
+            assert_contains(
+                &text,
+                "                .padding(8.).show_children(ui, |ui| {\n                    row().gap(8.)",
             );
-            assert!(text.contains("                }).clicked()"), "{text}");
+            assert_contains(&text, "                }).clicked()");
         }
     }
 }
@@ -440,11 +431,9 @@ fn draw(ui: &mut Ui<'_>) {
     let mut formatter = Formatter::new(&path, "2024", 72).unwrap();
     let once = formatter.format(source).unwrap();
     let text = std::str::from_utf8(&once).unwrap();
-    assert!(
-        text.contains(
-            ".show::<()>(ui, |ui| {\n            text(\"Inline arguments\").show(ui);\n        });"
-        ),
-        "{text}"
+    assert_contains(
+        text,
+        ".show::<()>(ui, |ui| {\n            text(\"Inline arguments\").show(ui);\n        });",
     );
     assert_eq!(formatter.format(&once).unwrap(), once);
     assert_eq!(formatter.rustfmt(&once).unwrap(), once);
@@ -487,21 +476,18 @@ fn owned_children_collect_nested_indentation_without_moving_opaque_lines() {
 }
 "##;
     let text = aligned_children(source, 88);
-    assert!(
-        text.contains("            row()\n                .show(ui, |ui| {"),
-        "{text}"
+    assert_contains(&text, "            row()\n                .show(ui, |ui| {");
+    assert_contains(
+        &text,
+        "                    consume! {\n  format-sensitive tokens\n            }",
     );
-    assert!(
-        text.contains("                    consume! {\n  format-sensitive tokens\n            }"),
-        "{text}"
+    assert_contains(
+        &text,
+        "                    /* Intentionally aligned\n  in the comment */",
     );
-    assert!(
-        text.contains("                    /* Intentionally aligned\n  in the comment */"),
-        "{text}"
-    );
-    assert!(
-        text.contains("                    text(r#\"first\n  second\"#).show(ui);"),
-        "{text}"
+    assert_contains(
+        &text,
+        "                    text(r#\"first\n  second\"#).show(ui);",
     );
     assert!(
         text.ends_with("                });\n        });\n}\n"),
@@ -541,14 +527,11 @@ fn argument_alignment_preserves_multiline_macro_contents() {
     let mut formatter = Formatter::new(&path, "2024", 88).unwrap();
     let output = formatter.align_arguments(source.to_vec()).unwrap();
     let text = std::str::from_utf8(&output).unwrap();
-    assert!(
-        text.contains("            consume! {\n  keep this source column\n                }"),
-        "{text}"
+    assert_contains(
+        text,
+        "            consume! {\n  keep this source column\n                }",
     );
-    assert!(
-        text.contains("            text(\"Sibling\").show(ui);"),
-        "{text}"
-    );
+    assert_contains(text, "            text(\"Sibling\").show(ui);");
     assert_eq!(formatter.align_arguments(output.clone()).unwrap(), output);
 }
 
@@ -564,7 +547,7 @@ fn draw(ui: &mut Ui<'_>) {
 }
 "##;
     let text = stable_format(source, 100);
-    assert!(text.contains("column().gap(8.).show(ui, |ui| {"), "{text}");
+    assert_contains(&text, "column().gap(8.).show(ui, |ui| {");
     assert!(
         text.as_bytes()
             .windows(MARKER.len())
@@ -591,15 +574,10 @@ fn owned_children_follow_ui_closure_bindings_but_ignore_unrelated_callbacks() {
 }
 "#;
     let text = aligned_children(source, 96);
-    assert!(
-        text.contains(".show(data, |value| {\n        log(value);\n    });"),
-        "{text}"
-    );
-    assert!(
-        text.contains(
-            "                    .show(child, |contents| {\n                        checkbox("
-        ),
-        "{text}"
+    assert_contains(&text, ".show(data, |value| {\n        log(value);\n    });");
+    assert_contains(
+        &text,
+        "                    .show(child, |contents| {\n                        checkbox(",
     );
 }
 
@@ -656,14 +634,11 @@ fn owned_children_respect_local_and_destructured_context_bindings() {
 }
 "#;
     let text = aligned_children(source, 92);
-    assert!(
-        text.contains(".show(ui, |value| {\n            inspect(value);\n        });"),
-        "{text}"
+    assert_contains(
+        &text,
+        ".show(ui, |value| {\n            inspect(value);\n        });",
     );
-    assert!(
-        text.contains(".show(render, |child| {\n            text("),
-        "{text}"
-    );
+    assert_contains(&text, ".show(render, |child| {\n            text(");
 }
 
 #[test]
@@ -799,16 +774,10 @@ fn card(ui: &mut Ui<'_>) {
 }
 "#;
     let text = rustfmt_stable(source, 120);
-    assert!(
-        text.contains("\n        .background(Color::Panel).show(ui, |ui| {"),
-        "{text}"
-    );
-    assert!(
-        text.contains(".disabled(!deck.can_add()).show_children(ui, |ui| {"),
-        "{text}"
-    );
-    assert!(
-        text.contains(".background(Color::Panel)\n        // Keep the boundary.\n        .show("),
-        "{text}"
+    assert_contains(&text, "\n        .background(Color::Panel).show(ui, |ui| {");
+    assert_contains(&text, ".disabled(!deck.can_add()).show_children(ui, |ui| {");
+    assert_contains(
+        &text,
+        ".background(Color::Panel)\n        // Keep the boundary.\n        .show(",
     );
 }

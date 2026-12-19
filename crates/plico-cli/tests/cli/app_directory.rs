@@ -41,7 +41,7 @@ println!("app={} desktop={} extra={} args={:?}", env!("CARGO_PKG_NAME"), cfg!(fe
     root
 }
 fn command(root: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_plico"));
+    let mut command = super::plico();
     command
         .current_dir(root)
         .env("CARGO_TARGET_DIR", root.join("target"));
@@ -54,11 +54,7 @@ fn dev_once_infers_directory_preserves_arguments_and_uses_normal_features() {
         .args(["dev", "apps/one", "--no-watch", "--", "a b"])
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    super::assert_success(&output);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         stdout.contains("app=one desktop=true extra=false"),
@@ -70,11 +66,7 @@ fn dev_once_infers_directory_preserves_arguments_and_uses_normal_features() {
         .args(["dev", "--no-watch"])
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    super::assert_success(&output);
     assert!(String::from_utf8_lossy(&output.stdout).contains("app=one desktop=true extra=false"));
     let output = command(root.path())
         .args([
@@ -86,11 +78,7 @@ fn dev_once_infers_directory_preserves_arguments_and_uses_normal_features() {
         ])
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    super::assert_success(&output);
     assert!(String::from_utf8_lossy(&output.stdout).contains("app=two desktop=false extra=true"));
 }
 #[test]
@@ -103,11 +91,7 @@ fn dev_uses_directory_or_workspace_default_instead_of_gallery() {
             cmd.arg(path);
         }
         let output = cmd.arg("--no-watch").output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        super::assert_success(&output);
         assert!(
             String::from_utf8_lossy(&output.stdout)
                 .contains(&format!("app={selected} desktop=true extra=false"))
@@ -137,11 +121,7 @@ fn dev_runs_normal_binary_without_module_exports() {
         .args(["dev", "apps/one", "--no-watch", "--", "payload"])
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    super::assert_success(&output);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         stdout.contains("app=one desktop=true extra=false"),

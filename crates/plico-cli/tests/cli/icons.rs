@@ -1,10 +1,6 @@
-use std::{
-    fs,
-    path::Path,
-    process::{Command, Output},
-};
+use std::{fs, path::Path, process::Output};
 
-struct SvgAsset(&'static str);
+pub(super) struct SvgAsset(&'static str);
 
 impl SvgAsset {
     const fn new(xml: &'static str) -> Self {
@@ -14,23 +10,16 @@ impl SvgAsset {
 
 #[allow(dead_code)]
 mod fixtures {
-    include!("../../plico/src/icons.rs");
+    include!("../../../plico/src/icons.rs");
 }
 
 fn cli(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_plico"))
+    super::plico()
         .current_dir(dir)
         .env("PLICO_CARGO", "/not-a-cargo-binary")
         .args(args)
         .output()
         .unwrap()
-}
-fn ok(output: Output) {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
 }
 fn source(dir: &Path) {
     fs::create_dir_all(dir.join("source/icons")).unwrap();
@@ -39,7 +28,7 @@ fn source(dir: &Path) {
     }
     fs::write(
         dir.join("source/LICENSE"),
-        include_bytes!("../../plico/assets/lucide/LICENSE"),
+        include_bytes!("../../../plico/assets/lucide/LICENSE"),
     )
     .unwrap();
 }
@@ -59,7 +48,7 @@ fn add_merges_deterministically_and_check_works_without_cargo_or_source_cache() 
         "--rust-crate",
         "plico",
     ];
-    ok(cli(dir.path(), &base));
+    super::assert_success(&cli(dir.path(), &base));
     let output = dir.path().join("my app/icons.rs");
     assert!(
         fs::read_to_string(&output)
@@ -68,7 +57,7 @@ fn add_merges_deterministically_and_check_works_without_cargo_or_source_cache() 
     );
     let mut add = base;
     add[2] = "lucide:x";
-    ok(cli(dir.path(), &add));
+    super::assert_success(&cli(dir.path(), &add));
     let before = fs::read(&output).unwrap();
     let rust = String::from_utf8(before.clone()).unwrap();
     assert!(rust.contains("pub const CHECK: SvgAsset = lucide_svg!("));
@@ -77,7 +66,7 @@ fn add_merges_deterministically_and_check_works_without_cargo_or_source_cache() 
     let manifest = dir.path().join("my app/icons.rs.json");
     let metadata = fs::read(&manifest).unwrap();
     fs::remove_dir_all(dir.path().join("source")).unwrap();
-    ok(cli(
+    super::assert_success(&cli(
         dir.path(),
         &[
             "icons",
@@ -91,7 +80,7 @@ fn add_merges_deterministically_and_check_works_without_cargo_or_source_cache() 
     ));
     assert_eq!(fs::read(&output).unwrap(), before);
     assert_eq!(fs::read(&manifest).unwrap(), metadata);
-    ok(cli(
+    super::assert_success(&cli(
         dir.path(),
         &["icons", "check", "--output", "my app/icons.rs"],
     ));
@@ -153,7 +142,7 @@ fn invalid_names_bad_hash_and_handwritten_output_are_not_written() {
 fn license_and_manifest_tampering_is_detected() {
     let dir = tempfile::tempdir().unwrap();
     source(dir.path());
-    ok(cli(
+    super::assert_success(&cli(
         dir.path(),
         &["icons", "add", "lucide:check", "--source", "source"],
     ));
