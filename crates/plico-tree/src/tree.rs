@@ -2382,18 +2382,7 @@ impl Tree {
         self.inner.semantics_revision += 1;
         let mut nodes = Vec::new();
         let mut root_children = Vec::new();
-        let mut modal_root = None;
-        for &overlay_id in self.inner.overlays.iter().rev() {
-            if self
-                .inner
-                .pod(overlay_id)
-                .as_widget()
-                .is_some_and(Widget::is_modal)
-            {
-                modal_root = Some(overlay_id.raw());
-                break;
-            }
-        }
+        let modal_root = self.inner.active_modal().map(NodeId::raw);
         self.project_semantics(self.inner.root, false, &mut nodes, &mut root_children);
         for &overlay in &self.inner.overlays {
             if self.inner.relocated_popups.contains_key(&overlay) {
@@ -2705,13 +2694,7 @@ impl Tree {
         {
             return None;
         }
-        let modal = self
-            .inner
-            .overlays
-            .iter()
-            .rev()
-            .copied()
-            .find(|&id| self.inner.pod(id).as_widget().is_some_and(Widget::is_modal));
+        let modal = self.inner.active_modal();
         let target = self
             .inner
             .focused
@@ -2821,13 +2804,7 @@ impl Tree {
         let Some(focused) = self.inner.focused.filter(|&id| !self.inner.is_inert(id)) else {
             return false;
         };
-        let modal = self
-            .inner
-            .overlays
-            .iter()
-            .rev()
-            .copied()
-            .find(|&id| self.inner.pod(id).as_widget().is_some_and(Widget::is_modal));
+        let modal = self.inner.active_modal();
         if modal.is_some_and(|id| !self.inner.contains_node(id, focused)) {
             return false;
         }

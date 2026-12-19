@@ -369,23 +369,7 @@ impl<V: TreeView> TreeSource<V> {
         let Some(input) = tree.get_widget::<TextInputWidget>(target.node) else {
             return false;
         };
-        let modal = tree
-            .overlays
-            .iter()
-            .rev()
-            .copied()
-            .find(|&node| self.tree.mounted_widget(node).is_some_and(Widget::is_modal));
-        let allowed = modal.is_none_or(|modal| {
-            let mut current = Some(target.node);
-            while let Some(node) = current {
-                if node == modal {
-                    return true;
-                }
-                current = tree.get_pod(node).and_then(|pod| pod.parent);
-            }
-            false
-        });
-        allowed
+        tree.in_active_modal(target.node)
             && target.epoch == self.effects.epoch
             && tree.focused == Some(target.node)
             && tree.focus_revision == target.focus_revision

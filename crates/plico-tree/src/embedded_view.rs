@@ -40,12 +40,7 @@ impl TreeInner {
                 Point::ZERO,
                 (f64::from(viewport.width), f64::from(viewport.height)),
             );
-            let modal = self
-                .overlays
-                .iter()
-                .rev()
-                .copied()
-                .find(|&id| self.pod(id).as_widget().is_some_and(Widget::is_modal));
+            let modal = self.active_modal();
             let mut regions = Vec::new();
             self.embedded_regions(self.root, viewport, modal, modal.is_none(), &mut regions);
             for &id in &self.overlays {
