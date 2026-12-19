@@ -1,4 +1,6 @@
-use crate::render_fixture::{render_against, render_draws, render_full, render_on_white};
+use crate::render_fixture::{
+    render_against, render_draws, render_full, render_on_white, renderer_pair,
+};
 use crate::scene_fixture::{clip_rect, fill_rect, fill_rgb, fill_rgba};
 use kurbo::{Affine, Rect, RoundedRect};
 use peniko::{Color, Fill};
@@ -34,8 +36,7 @@ fn clipped_scene_at(offset: f64) -> Scene {
 #[plico_test::gpu]
 fn leaf_rounded_clip_matches_direct_geometry_without_a_mask() {
     let scene = clipped_scene();
-    let mut analytic = pollster::block_on(Renderer::new()).unwrap();
-    let mut masked = pollster::block_on(Renderer::new()).unwrap();
+    let (mut analytic, mut masked) = renderer_pair();
     masked.force_no_analytic_clip_reduction(true);
 
     let actual = render_against(&mut analytic, &scene, [1024, 720], [0.03, 0.04, 0.06, 1.]);
@@ -180,8 +181,7 @@ fn translating_a_continuous_border_reuses_its_raster() {
         }
     }
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut reference) = renderer_pair();
     let radii = CornerRadii::uniform(12.);
     for scale in [1.25_f64, 1.5] {
         renderer.trim_raster_cache();
@@ -249,8 +249,7 @@ fn incremental_repaint_preserves_a_fractionally_cropped_continuous_clip() {
 
     let size = [280, 180];
     let background = [0.1, 0.2, 0.3, 1.];
-    let mut incremental = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut incremental, mut full) = renderer_pair();
     let mut partial_frames = 0;
     for x in [12., 27.5, 45.25, 27.5, 12.] {
         let mut scene = Scene::new();

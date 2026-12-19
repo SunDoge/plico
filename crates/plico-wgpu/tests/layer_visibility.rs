@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_incremental, renderer_pair};
+use crate::render_fixture::{assert_replay, render_full, renderer_pair};
 use kurbo::{Affine, Circle, Rect};
 use peniko::{BlendMode, Color};
 use plico_renderer::{
@@ -55,9 +55,7 @@ fn clipped_isolated_layers_skip_children_but_keep_visible_blur_halos() {
             scene.draw_svg(document.clone(), Affine::translate((offset + 14., 16.)));
             scene.pop_layer();
             scene.pop_layer();
-            let actual = render_incremental(&mut partial, &scene, size);
-            let expected = render_full(&mut full, &scene, size);
-            assert_eq!(actual, expected, "masked={masked} frame={frame}");
+            let actual = assert_replay(&mut partial, &mut full, &scene, size, (masked, frame));
             assert_eq!(partial.raster_cache_stats()[1].0, usize::from(frame > 0));
             if frame == 1 {
                 assert_ne!(actual[(24 * 128 + 47) * 4 + 3], 0, "visible halo");

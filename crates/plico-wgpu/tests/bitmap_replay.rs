@@ -1,10 +1,9 @@
 use crate::image_fixture::rgba8_image;
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 
 use kurbo::{Affine, Rect};
 use peniko::{Brush, Color, ImageAlphaType, ImageBrush};
 use plico_renderer::{PaintCommand, PictureSource, Scene};
-use plico_wgpu::Renderer;
 
 fn cover(red: u8) -> ImageBrush {
     let pixels: Vec<_> = (0..192)
@@ -65,8 +64,7 @@ fn bitmap_replay_preserves_pixels_and_observes_replaced_cover() {
             panic!("expected an unfiltered cover");
         };
         *brush = Brush::Image(cover(230));
-        let mut kept = pollster::block_on(Renderer::new()).unwrap();
-        let mut full = pollster::block_on(Renderer::new()).unwrap();
+        let (mut kept, mut full) = renderer_pair();
         let mut pixels_before_replacement = Vec::new();
         for (index, (grid, x, size, prepares)) in [
             (&original, 13., [240, 264], 2),

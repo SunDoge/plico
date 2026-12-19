@@ -1,10 +1,12 @@
-use crate::render_fixture::{render_draws, render_full, render_incremental, renderer_pair};
+use crate::render_fixture::{
+    assert_scroll_clip, render_draws, render_full, render_incremental, renderer_pair,
+};
 
 use kurbo::{Affine, Rect};
 use peniko::Color;
 use plico_renderer::{PictureSource, Scene, SvgDocument, svg::SvgImage};
 use plico_wgpu::{
-    Draw, Renderer,
+    Draw,
     image::{ImageQuad, ImageTint},
 };
 
@@ -36,16 +38,7 @@ fn offscreen_svg_skips_raster_and_reappears_during_scroll() {
             false,
         );
         content.draw_svg(distant.clone(), Affine::translate((125. - scroll, 8.)));
-        let mut scene = Scene::new();
-        scene.push_clip(&Rect::new(0., 0., 32., 36.));
-        scene.append_cached_scene(content.clone(), Affine::IDENTITY);
-        scene.pop_layer();
-        let actual = render_incremental(&mut partial, &scene, [160, 36]);
-        let mut expected = render_full(&mut reference, &content, [160, 36]);
-        for row in expected.as_chunks_mut::<{ 160 * 4 }>().0 {
-            row[32 * 4..].fill(0);
-        }
-        assert_eq!(actual, expected, "scroll={scroll}");
+        let actual = assert_scroll_clip(&mut partial, &mut reference, &content, [160, 36], scroll);
         assert_eq!(partial.raster_cache_stats()[1].0, expected_cache_entries);
         if scroll == 0. {
             assert_ne!(actual[(16 * 160 + 31) * 4 + 3], 0, "rotated footprint");
@@ -63,8 +56,7 @@ fn offscreen_svg_skips_raster_and_reappears_during_scroll() {
 fn tinted_svgs_share_coverage_atlas_without_changing_pixels() {
     let size = [288, 196];
     let icons: Vec<_> = (0..96).map(|_| icon()).collect();
-    let mut packed = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut packed, mut reference) = renderer_pair();
     let mut initial_upload_bytes = 0;
     for (frame, tint) in [
         Color::new([0.137, 0.587, 0.929, 0.633]),
@@ -146,8 +138,7 @@ fn rotating_svg_reuses_vacant_coverage_without_reuploading_static_icons() {
         );
     }
     let rotor = icon();
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut reference) = renderer_pair();
     let mut animated_uploads = Vec::new();
     // These angles alternate directions while keeping the same padded raster size.
     for (i, degrees) in [15, 75, 105, 165, 195, 255, 285, 345]
@@ -202,8 +193,7 @@ fn coverage_atlas_reclaims_space_after_size_changes() {
         tint,
         false,
     );
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut reference) = renderer_pair();
     render_full(&mut renderer, &initial, size);
     assert_eq!(renderer.batch_stats().draw_calls, 1);
     let expected = render_full(&mut reference, &stabilized, size);
@@ -268,8 +258,7 @@ fn grid_frame(grid: &Scene, x: f64, y: f64) -> Scene {
 fn unchanged_svg_grid_replays_with_its_clip_and_preserves_damage_pixels() {
     for clipped in [false, true] {
         let grid = svg_grid(16, 10, clipped);
-        let mut kept = pollster::block_on(Renderer::new()).unwrap();
-        let mut full = pollster::block_on(Renderer::new()).unwrap();
+        let (mut kept, mut full) = renderer_pair();
         for (i, (size, x, y)) in [
             ([384, 240], 10., 10.),
             ([384, 240], 90., 120.25),

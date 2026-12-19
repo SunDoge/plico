@@ -1,8 +1,8 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
 use crate::render_fixture::{
-    assert_pixels_within, backdrop_comparison, render_against, render_full, render_incremental,
-    render_on_white, renderer_pair,
+    assert_pixels_within, assert_replay, backdrop_comparison, render_against, render_full,
+    render_incremental, render_on_white, renderer_pair,
 };
 
 use crate::target_fixture::color_target;
@@ -286,9 +286,7 @@ fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
             );
         }
         fill_rgb(&mut scene, [step * 30, 0, 0], [48., 0., 64., 16.]);
-        let actual = render_incremental(&mut partial, &scene, [64, 16]);
-        let expected = render_full(&mut full, &scene, [64, 16]);
-        assert_eq!(actual, expected, "frame {step}");
+        assert_replay(&mut partial, &mut full, &scene, [64, 16], step);
         assert_eq!(
             partial.effect_cache_stats().0,
             usize::from(step != 3 && step != 5)
@@ -712,8 +710,7 @@ fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
     );
     scene.append_scene(pane, Affine::translate((10., 10.)));
 
-    let mut fast = pollster::block_on(Renderer::new()).unwrap();
-    let mut generic = pollster::block_on(Renderer::new()).unwrap();
+    let (mut fast, mut generic) = renderer_pair();
     generic.force_generic_backdrop(true);
     let fast_pixels = render_full(&mut fast, &scene, [320, 220]);
     let generic_pixels = render_full(&mut generic, &scene, [320, 220]);
@@ -755,8 +752,7 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
     let source = fixed_liquid_glass();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
-    let mut incremental = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut incremental, mut reference) = renderer_pair();
     let size = [192, 160];
     for frame in 0_usize..9 {
         let mut scene = Scene::new();
@@ -795,9 +791,7 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
             incremental.trim_layer_pool();
         }
 
-        let actual = render_incremental(&mut incremental, &scene, size);
-        let expected = render_full(&mut reference, &scene, size);
-        assert_eq!(actual, expected, "stale backdrop at frame {frame}");
+        assert_replay(&mut incremental, &mut reference, &scene, size, frame);
         if frame == 1 {
             let gpu = incremental.external_gpu_context();
             let target = color_target(
@@ -843,8 +837,7 @@ fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
     let source = fixed_liquid_glass();
     let mut text = TextContext::new();
     let ids = [ShaderEffectId::new(), ShaderEffectId::new()];
-    let mut incremental = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut incremental, mut full) = renderer_pair();
     let size = [352, 144];
     let mut initial_entries = 0;
     for (frame, left_width) in [40., 56., 40., 56.].into_iter().enumerate() {
@@ -860,9 +853,7 @@ fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
             paint.draw_shader_effect(id, source.clone(), frame as f32 * 0.1, Vec::new().into());
             scene.append_scene(paint.finish(), Affine::translate((x, 28.)));
         }
-        let actual = render_incremental(&mut incremental, &scene, size);
-        let expected = render_full(&mut full, &scene, size);
-        assert_eq!(actual, expected, "frame {frame}");
+        assert_replay(&mut incremental, &mut full, &scene, size, frame);
         let captures = if frame == 0 { 2 } else { 1 };
         assert_eq!(
             incremental.batch_stats().backdrop_copies,

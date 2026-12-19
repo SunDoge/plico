@@ -14,8 +14,7 @@ fn clipped_positioned_glyphs_submit_only_intersecting_bitmap_draws() {
         22.,
     );
     let glyphs = text.glyph_scene(&layout);
-    let mut clipped = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut clipped, mut reference) = renderer_pair();
     let size = [200, 128];
     let clip = Rect::new(0., 28., 200., 76.);
     for y in [0., -19.5, -38., 0.] {
@@ -120,8 +119,7 @@ fn identical_runs_at_different_baselines_reuse_the_same_raster() {
 fn retained_widget_text_matches_flattened_pixels_when_scrolling() {
     let mut text = TextContext::new();
     let layout = plico_renderer::text::layout_text(&mut text, "Plico עברית\n第二行 café 🙂", 21.);
-    let mut retained = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut retained, mut reference) = renderer_pair();
     let mut previous = None;
     for y in [0., -8.25, -17.5, 0.] {
         let scale = 1.5;

@@ -275,8 +275,7 @@ fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
         }
     }
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut oracle) = renderer_pair();
     for scale in [1., 1.25, 1.5, 2., 1.] {
         let mut text = configured_text(&mut renderer, scale);
         oracle

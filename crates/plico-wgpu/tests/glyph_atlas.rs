@@ -1,6 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-use crate::render_fixture::{render_against, render_draws};
+use crate::render_fixture::{render_against, render_draws, renderer_pair};
 use kurbo::{Affine, Point, Rect, Shape};
 use plico_renderer::{Scene, TextContext, text::layout_text_styled};
 use plico_wgpu::Renderer;
@@ -35,8 +35,7 @@ fn positioned_glyphs_batch_with_the_same_pixels_as_separate_rasters() {
     let size = [250, 92];
     let clip = Rect::new(4.25, 3.5, 229.75, 80.5);
     let background = [0.; 4];
-    let mut batched = pollster::block_on(Renderer::new()).unwrap();
-    let mut general = pollster::block_on(Renderer::new()).unwrap();
+    let (mut batched, mut general) = renderer_pair();
     general.force_general_pipelines(true);
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
     let mut initial_textures = 0;

@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_incremental, renderer_pair};
+use crate::render_fixture::{assert_replay, render_full, render_incremental, renderer_pair};
 use crate::scene_fixture::{backdrop_copy, fill_rect, fill_rgb, fill_rgba, shader_scene};
 use kurbo::{Affine, Rect};
 use peniko::Color;
@@ -114,9 +114,7 @@ fn changing_prior_and_later_ink_matches_full_replay_for_nested_groups(
             },
             [40., 0., 48., 80.],
         );
-        let actual = render_incremental(&mut renderer, &s, [100, 80]);
-        let expected = render_full(&mut full, &s, [100, 80]);
-        assert_eq!(actual, expected, "paint order / partial replay frame {i}");
+        assert_replay(&mut renderer, &mut full, &s, [100, 80], i);
     }
 }
 

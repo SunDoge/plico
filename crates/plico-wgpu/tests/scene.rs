@@ -860,8 +860,7 @@ fn clipping_and_painting_share_identical_path_coverage() {
             scene
         };
 
-        let mut shared = pollster::block_on(Renderer::new()).unwrap();
-        let mut separate = pollster::block_on(Renderer::new()).unwrap();
+        let (mut shared, mut separate) = renderer_pair();
         for mask_first in [true, false] {
             // The circle has the same pixels under both fill rules, but the
             // differing rule keeps the oracle's mask and paint rasters separate.

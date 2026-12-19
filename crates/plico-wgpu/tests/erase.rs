@@ -1,5 +1,5 @@
 use crate::image_fixture::rgba8_image;
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use crate::scene_fixture::{fill_rect, fill_rgba};
 use kurbo::{Affine, Circle, Rect, RoundedRect};
 use peniko::Color;
@@ -14,8 +14,7 @@ fn pixel(frame: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
 #[plico_test::gpu]
 fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
     const SIZE: [u32; 2] = [96, 60];
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut direct = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut direct) = renderer_pair();
     let frame = |offset: f64| {
         let mut scene = Scene::new();
         fill_rgba(&mut scene, [255, 0, 0, 255], [0., 0., 96., 60.]);

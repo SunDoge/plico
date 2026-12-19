@@ -1,6 +1,8 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-use crate::render_fixture::{render_full, render_incremental, render_on_white, renderer_pair};
+use crate::render_fixture::{
+    assert_replay, render_full, render_incremental, render_on_white, renderer_pair,
+};
 
 use crate::image_fixture::rgba8_image;
 
@@ -104,9 +106,7 @@ fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
         );
         fill_rgb(&mut scene, [240, 210, 70], [x, 48.75, x + 24., 69.25]);
         scene.pop_layer();
-        let actual = render_incremental(&mut partial, &scene, size);
-        let expected = render_full(&mut full, &scene, size);
-        assert_eq!(actual, expected, "frame {index}");
+        assert_replay(&mut partial, &mut full, &scene, size, index);
         if index > 0 {
             let coverage = partial.scene_damage_coverage(size);
             assert!(
@@ -299,8 +299,7 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
         scene.pop_layer();
         scene
     };
-    let mut pooled = pollster::block_on(Renderer::new()).unwrap();
-    let mut fresh = pollster::block_on(Renderer::new()).unwrap();
+    let (mut pooled, mut fresh) = renderer_pair();
     let mut last = Vec::new();
     for frame in 0..24 {
         let scene = scene(frame);
@@ -448,9 +447,7 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
                 .unwrap();
             }
             let compilations = partial.pipeline_compilations();
-            let actual = render_incremental(&mut partial, &scene, [64, 32]);
-            let expected = render_full(&mut full, &scene, [64, 32]);
-            assert_eq!(actual, expected, "{compose:?} frame {frame}");
+            let actual = assert_replay(&mut partial, &mut full, &scene, [64, 32], (compose, frame));
             if frame == 2 && compose != peniko::Compose::SrcOver {
                 assert!(
                     partial.scene_damage_coverage([64, 32]) < 1.,

@@ -1,5 +1,7 @@
 use crate::image_fixture::{odd_checkerboard, sample_image};
-use crate::render_fixture::{render_draws, render_full, render_incremental, renderer_pair};
+use crate::render_fixture::{
+    assert_replay, render_draws, render_full, render_incremental, renderer_pair,
+};
 
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{Extend, Fill, ImageAlphaType, ImageBrush, ImageQuality};
@@ -245,9 +247,7 @@ fn moving_dashed_image_strokes_restore_parent_masks_and_match_full_redraw() {
             &Rect::new(35., 25., 45., 35.),
         );
         scene.pop_layer();
-        let actual = render_incremental(&mut partial, &scene, [80, 64]);
-        let expected = render_full(&mut full, &scene, [80, 64]);
-        assert_eq!(actual, expected, "image stroke frame {frame}");
+        let actual = assert_replay(&mut partial, &mut full, &scene, [80, 64], frame);
         assert_eq!(
             &actual[(30 * 80 + 40) * 4..(30 * 80 + 40) * 4 + 4],
             &[191, 0, 191, 191],

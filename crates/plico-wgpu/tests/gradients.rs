@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_incremental, renderer_pair};
+use crate::render_fixture::{assert_replay, render_full, render_incremental, renderer_pair};
 use crate::scene_fixture::fill_rect;
 use kurbo::{Affine, Rect, Shape};
 use peniko::{Color, Fill, Gradient, InterpolationAlphaSpace};
@@ -26,9 +26,7 @@ fn path_gradient_pixels_and_fractional_damage_match_full_render() {
                 &Rect::new(0., 0., 32., 24.).to_path(0.1),
             );
         }
-        let actual = render_incremental(&mut partial, &scene, [64, 32]);
-        let expected = render_full(&mut full, &scene, [64, 32]);
-        assert_eq!(actual, expected, "frame {frame}");
+        let actual = assert_replay(&mut partial, &mut full, &scene, [64, 32], frame);
         if frame == 0 {
             let pixel = &actual[(12 * 64 + 16) * 4..(12 * 64 + 16) * 4 + 4];
             assert_eq!(pixel[0], 0);
@@ -38,9 +36,47 @@ fn path_gradient_pixels_and_fractional_damage_match_full_render() {
     }
 }
 
+/// Replay each quarter-pixel translation and the final empty frame. Compare the
+/// first frame's interior samples in brush space, excluding anti-aliased edges.
+fn check_gradient_frames(
+    [width, height]: [usize; 2],
+    frames: usize,
+    brush_transform: Affine,
+    gradients: &[Gradient],
+    check_pixel: impl Fn(kurbo::Point, &[u8]),
+) -> Renderer {
+    let (mut partial, mut full) = renderer_pair();
+    let size = [80, height as u32 + 8];
+    let rect = Rect::new(0., 0., width as f64, height as f64);
+    for frame in 0..frames {
+        let transform = Affine::translate((frame as f64 * 0.25, 0.));
+        let mut scene = Scene::new();
+        if frame + 1 < frames {
+            scene.fill(
+                Fill::NonZero,
+                transform,
+                &gradients[frame % gradients.len()],
+                Some(brush_transform),
+                &rect,
+            );
+        }
+        let actual = assert_replay(&mut partial, &mut full, &scene, size, frame);
+        if frame == 0 {
+            let inverse = (transform * brush_transform).inverse();
+            for y in 2..height - 2 {
+                for x in 2..width - 2 {
+                    let p = inverse * kurbo::Point::new(x as f64 + 0.5, y as f64 + 0.5);
+                    let offset = (y * size[0] as usize + x) * 4;
+                    check_pixel(p, &actual[offset..offset + 4]);
+                }
+            }
+        }
+    }
+    partial
+}
+
 #[plico_test::gpu]
 fn transformed_multistop_rectangle_gradient_matches_source_coordinates_and_damage() {
-    let (mut partial, mut full) = renderer_pair();
     let gradient = Gradient::new_linear((0., 0.), (20., 0.)).with_stops([
         (0., Color::BLACK),
         (0.5, Color::WHITE),
@@ -48,40 +84,23 @@ fn transformed_multistop_rectangle_gradient_matches_source_coordinates_and_damag
     ]);
     let brush_transform =
         Affine::translate((7., 5.)) * Affine::rotate(0.35) * Affine::scale_non_uniform(1.3, 0.8);
-    for frame in 0..5 {
-        let transform = Affine::translate((frame as f64 * 0.25, 0.));
-        let mut scene = Scene::new();
-        if frame < 4 {
-            scene.fill(
-                Fill::NonZero,
-                transform,
-                &gradient,
-                Some(brush_transform),
-                &Rect::new(0., 0., 64., 40.),
+    let mut partial = check_gradient_frames(
+        [64, 40],
+        5,
+        brush_transform,
+        std::slice::from_ref(&gradient),
+        |p, pixel| {
+            let t = (p.x / 20.).clamp(0., 1.);
+            let shade = ((1. - (2. * t - 1.).abs()) * 255.).round() as u8;
+            assert!(
+                pixel[0].abs_diff(shade) <= 1,
+                "{p:?}: {pixel:?} expected={shade}"
             );
-        }
-        let actual = render_incremental(&mut partial, &scene, [80, 48]);
-        let expected = render_full(&mut full, &scene, [80, 48]);
-        assert_eq!(actual, expected, "frame={frame}");
-        if frame == 0 {
-            let inverse = (transform * brush_transform).inverse();
-            for y in 2..38 {
-                for x in 2..62 {
-                    let p = inverse * kurbo::Point::new(x as f64 + 0.5, y as f64 + 0.5);
-                    let t = (p.x / 20.).clamp(0., 1.);
-                    let shade = ((1. - (2. * t - 1.).abs()) * 255.).round() as u8;
-                    let pixel = &actual[(y * 80 + x) * 4..(y * 80 + x) * 4 + 4];
-                    assert!(
-                        pixel[0].abs_diff(shade) <= 1,
-                        "{x},{y}: {pixel:?} expected={shade}"
-                    );
-                    assert_eq!(pixel[0], pixel[1]);
-                    assert_eq!(pixel[1], pixel[2]);
-                    assert_eq!(pixel[3], 255);
-                }
-            }
-        }
-    }
+            assert_eq!(pixel[0], pixel[1]);
+            assert_eq!(pixel[1], pixel[2]);
+            assert_eq!(pixel[3], 255);
+        },
+    );
     // Singular brush transforms must return an error, retaining prior pixels.
     let mut invalid = Scene::new();
     invalid.fill(
@@ -148,97 +167,49 @@ fn gradient_stroke_and_rounded_rectangle_use_the_same_brush_space_as_paths(mut r
     }
 }
 
-#[plico_test::gpu]
-fn radial_alpha_brush_transform_and_damage_match_reference() {
-    let (mut partial, mut full) = renderer_pair();
-    let gradient = Gradient::new_radial((32., 24.), 20.).with_stops([
+fn alpha_gradient(gradient: Gradient) -> Gradient {
+    gradient.with_stops([
         Color::from_rgba8(255, 0, 0, 0),
         Color::from_rgba8(0, 0, 255, 200),
-    ]);
+    ])
+}
+
+#[track_caller]
+fn assert_blue_alpha(pixel: &[u8], alpha: u8) {
+    assert_eq!(&pixel[..2], &[0, 0]);
+    assert!(pixel[2].abs_diff(alpha) <= 1 && pixel[3].abs_diff(alpha) <= 1);
+}
+
+#[plico_test::gpu]
+fn radial_alpha_brush_transform_and_damage_match_reference() {
+    let gradient = alpha_gradient(Gradient::new_radial((32., 24.), 20.));
     let brush_transform = Affine::translate((3., 1.)) * Affine::scale_non_uniform(1.1, 0.8);
-    for frame in 0..6 {
-        let transform = Affine::translate((frame as f64 * 0.25, 0.));
-        let mut scene = Scene::new();
-        if frame < 5 {
-            scene.fill(
-                Fill::NonZero,
-                transform,
-                &gradient,
-                Some(brush_transform),
-                &Rect::new(0., 0., 72., 48.),
-            );
-        }
-        let actual = render_incremental(&mut partial, &scene, [80, 56]);
-        let expected = render_full(&mut full, &scene, [80, 56]);
-        assert_eq!(actual, expected, "radial damage frame={frame}");
-        if frame == 0 {
-            let inverse = (transform * brush_transform).inverse();
-            for y in 2..46 {
-                for x in 2..70 {
-                    let p = inverse * kurbo::Point::new(x as f64 + 0.5, y as f64 + 0.5);
-                    let alpha = (((p - kurbo::Point::new(32., 24.)).hypot() / 20.).min(1.) * 200.)
-                        .round() as u8;
-                    let pixel = &actual[(y * 80 + x) * 4..(y * 80 + x) * 4 + 4];
-                    assert_eq!(&pixel[..2], &[0, 0]);
-                    assert!(pixel[2].abs_diff(alpha) <= 1 && pixel[3].abs_diff(alpha) <= 1);
-                }
-            }
-        }
-    }
+    check_gradient_frames([72, 48], 6, brush_transform, &[gradient], |p, pixel| {
+        let alpha =
+            (((p - kurbo::Point::new(32., 24.)).hypot() / 20.).min(1.) * 200.).round() as u8;
+        assert_blue_alpha(pixel, alpha);
+    });
 }
 
 #[plico_test::gpu]
 fn sweep_transformed_alpha_pixels_and_partial_updates_match_full() {
-    let (mut partial, mut full) = renderer_pair();
+    use std::f32::consts::TAU;
     let brush_transform = Affine::translate((4., 2.)) * Affine::rotate(0.2);
-    for frame in 0..8 {
-        let gradient = Gradient::new_sweep(
-            (28., 24.),
-            if frame % 2 == 0 {
-                0.
-            } else {
-                std::f32::consts::TAU
-            },
-            if frame % 2 == 0 {
-                std::f32::consts::TAU
-            } else {
-                0.
-            },
-        )
-        .with_stops([
-            Color::from_rgba8(255, 0, 0, 0),
-            Color::from_rgba8(0, 0, 255, 200),
-        ]);
-        let mut scene = Scene::new();
-        let transform = Affine::translate((frame as f64 * 0.25, 0.));
-        if frame < 7 {
-            scene.fill(
-                Fill::NonZero,
-                transform,
-                &gradient,
-                Some(brush_transform),
-                &Rect::new(0., 0., 64., 48.),
-            );
-        }
-        let actual = render_incremental(&mut partial, &scene, [80, 56]);
-        let expected = render_full(&mut full, &scene, [80, 56]);
-        assert_eq!(actual, expected, "sweep frame={frame}");
-        if frame == 0 {
-            let inverse = (transform * brush_transform).inverse();
-            for y in 2..46 {
-                for x in 2..62 {
-                    let p = inverse * kurbo::Point::new(x as f64 + 0.5, y as f64 + 0.5);
-                    let angle = (p.y - 24.)
-                        .atan2(p.x - 28.)
-                        .rem_euclid(std::f64::consts::TAU);
-                    let alpha = (angle / f64::from(std::f32::consts::TAU) * 200.).round() as u8;
-                    let pixel = &actual[(y * 80 + x) * 4..(y * 80 + x) * 4 + 4];
-                    assert_eq!(&pixel[..2], &[0, 0]);
-                    assert!(pixel[2].abs_diff(alpha) <= 1 && pixel[3].abs_diff(alpha) <= 1);
-                }
-            }
-        }
-    }
+    check_gradient_frames(
+        [64, 48],
+        8,
+        brush_transform,
+        &[
+            alpha_gradient(Gradient::new_sweep((28., 24.), 0., TAU)),
+            alpha_gradient(Gradient::new_sweep((28., 24.), TAU, 0.)),
+        ],
+        |p, pixel| {
+            let angle = (p.y - 24.)
+                .atan2(p.x - 28.)
+                .rem_euclid(std::f64::consts::TAU);
+            assert_blue_alpha(pixel, (angle / f64::from(TAU) * 200.).round() as u8);
+        },
+    );
 }
 
 #[plico_test::gpu]

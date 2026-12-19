@@ -196,8 +196,7 @@ fn animated_backdrops_reuse_only_clean_submitted_snapshots() {
     let ids = [ShaderEffectId::new(), ShaderEffectId::new()];
     let mut text = TextContext::new();
     for separate in [false, true] {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        let mut full = pollster::block_on(Renderer::new()).unwrap();
+        let (mut renderer, mut full) = renderer_pair();
         renderer.force_separate_backdrops(separate);
         for frame in 0..5 {
             let mut scene = Scene::new();

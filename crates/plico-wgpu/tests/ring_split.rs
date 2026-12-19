@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_against, render_draws};
+use crate::render_fixture::{render_against, render_draws, renderer_pair};
 use kurbo::{Affine, Rect, RoundedRect, Stroke};
 use peniko::Color;
 use plico_renderer::Scene;
@@ -42,8 +42,7 @@ fn large_border_only_quads_skip_their_transparent_interior_exactly() {
         ring([31.25, 27.5, 901.5, 611.25], 0.),
         ring([31.25, 27.5, 901.5, 611.25], 72.),
     ];
-    let mut split = pollster::block_on(Renderer::new()).unwrap();
-    let mut whole = pollster::block_on(Renderer::new()).unwrap();
+    let (mut split, mut whole) = renderer_pair();
     whole.force_no_ring_splitting(true);
     for quad in &cases {
         let expected = render_draws(
@@ -130,8 +129,7 @@ fn raster_rings_skip_only_proven_transparent_pixels() {
 
     let size = [1024, 720];
     let background = [0.03, 0.04, 0.06, 1.];
-    let mut split = pollster::block_on(Renderer::new()).unwrap();
-    let mut whole = pollster::block_on(Renderer::new()).unwrap();
+    let (mut split, mut whole) = renderer_pair();
     whole.force_no_ring_splitting(true);
     for frame in 0..6 {
         split.force_general_pipelines(frame % 2 == 1);

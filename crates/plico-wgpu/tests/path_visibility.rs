@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_incremental, renderer_pair};
+use crate::render_fixture::{assert_scroll_clip, renderer_pair};
 use kurbo::{Affine, BezPath, Point, Rect, Shape, Stroke};
 use peniko::{Color, Fill, Gradient};
 use plico_renderer::Scene;
@@ -50,16 +50,7 @@ fn clipped_gradients_and_dashes_only_rasterize_when_visible() {
             let transform = Affine::translate((64. + kind as f64 * 64. - scroll, 9.5));
             complex_path(&mut content, kind, path(1.25), transform);
         }
-        let mut scene = Scene::new();
-        scene.push_clip(&Rect::new(0., 0., 32., 40.));
-        scene.append_cached_scene(content.clone(), Affine::IDENTITY);
-        scene.pop_layer();
-        let actual = render_incremental(&mut partial, &scene, size);
-        let mut expected = render_full(&mut full, &content, size);
-        for row in expected.as_chunks_mut::<{ 256 * 4 }>().0 {
-            row[32 * 4..].fill(0);
-        }
-        assert_eq!(actual, expected, "scroll={scroll}");
+        let actual = assert_scroll_clip(&mut partial, &mut full, &content, size, scroll);
         assert_eq!(actual.iter().any(|&pixel| pixel != 0), scroll != 0.);
         assert_eq!(
             partial.raster_cache_stats()[0].0,
@@ -135,16 +126,7 @@ fn offscreen_paths_skip_raster_but_keep_drawing_padded_edges() {
             Color::from_rgb8(90, 140, 66),
             &distant,
         );
-        let mut scene = Scene::new();
-        scene.push_clip(&Rect::new(0., 0., 32., 40.));
-        scene.append_cached_scene(content.clone(), Affine::IDENTITY);
-        scene.pop_layer();
-        let actual = render_incremental(&mut partial, &scene, [112, 40]);
-        let mut expected = render_full(&mut reference, &content, [112, 40]);
-        for row in expected.as_chunks_mut::<{ 112 * 4 }>().0 {
-            row[32 * 4..].fill(0);
-        }
-        assert_eq!(actual, expected, "scroll={scroll}");
+        let actual = assert_scroll_clip(&mut partial, &mut reference, &content, [112, 40], scroll);
         assert_eq!(
             partial.raster_cache_stats()[0].0,
             entries,

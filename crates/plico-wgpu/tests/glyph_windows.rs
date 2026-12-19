@@ -1,6 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-use crate::render_fixture::{render_full, render_incremental};
+use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use kurbo::Affine;
 use plico_renderer::{PaintCommand, PaintContext, Scene, TextContext};
 use plico_wgpu::Renderer;
@@ -10,8 +10,7 @@ use std::sync::Arc;
 fn glyph_windows_preserve_mixed_text_and_fractional_clip_edges() {
     use plico_renderer::text::{TextRun, layout_text_styled_with_spacing};
 
-    let mut windowed = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut windowed, mut reference) = renderer_pair();
     let mut text = TextContext::new();
     let scale = 1.5;
     windowed.configure_text(&mut text, scale).unwrap();

@@ -1,4 +1,4 @@
-use crate::render_fixture::{render_full, render_incremental, renderer_pair};
+use crate::render_fixture::{assert_replay, render_full, render_incremental, renderer_pair};
 use crate::scene_fixture::{BACKDROP_BLUR as BLUR, fill_rect, fill_rgb, shader_scene};
 use kurbo::{Affine, Rect};
 use peniko::Color;
@@ -199,9 +199,7 @@ fn prefiltered_blur_keeps_crop_mapping_parent_mask_and_moving_partial_damage() {
             scene.pop_layer();
             scene.pop_layer();
         }
-        let actual = render_incremental(&mut partial, &scene, [96, 80]);
-        let expected = render_full(&mut full, &scene, [96, 80]);
-        assert_eq!(actual, expected, "frame {n}");
+        let actual = assert_replay(&mut partial, &mut full, &scene, [96, 80], n);
         assert_eq!(&actual[..4], &[40, 80, 160, 255], "ancestor clip");
     }
 }
