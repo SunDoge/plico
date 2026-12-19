@@ -542,6 +542,7 @@ mod tests {
             Modifiers::META
         };
 
+        assert_eq!(Modifiers::PRIMARY, expected);
         assert!(expected.primary_shortcut());
         assert!((expected | Modifiers::SHIFT).primary_shortcut());
         assert!(!other.primary_shortcut());

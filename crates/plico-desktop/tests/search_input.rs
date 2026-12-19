@@ -109,11 +109,7 @@ fn window_key_fallback_does_not_intercept_editing_composition_or_modal_input() {
     assert_eq!(s.view().query, "query");
     assert!(!s.handle_event(key("r", Modifiers::empty())).handled);
     assert_eq!(s.view().fallback, 0);
-    let primary = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let primary = Modifiers::PRIMARY;
     assert!(s.handle_event(key("a", primary)).handled);
     assert_eq!(s.view().fallback, 0);
     s.handle_event(UiEvent::Ime(ImeEvent::Preedit {

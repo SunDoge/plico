@@ -99,7 +99,7 @@ impl std::str::FromStr for Shortcut {
                 "alt" | "option" => Modifiers::ALT,
                 "shift" => Modifiers::SHIFT,
                 "meta" | "super" | "win" | "cmd" | "command" => Modifiers::META,
-                "cmdorctrl" | "commandorcontrol" => Self::primary("").modifiers,
+                "cmdorctrl" | "commandorcontrol" => Modifiers::PRIMARY,
                 _ => return Err(InvalidAccelerator),
             };
             if mods.contains(flag) {

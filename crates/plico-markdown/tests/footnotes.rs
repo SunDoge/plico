@@ -160,11 +160,7 @@ fn copies_follow_display_order_and_supply_referenced_definitions() {
             Modifiers::empty(),
         ));
     }
-    let mods = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let mods = Modifiers::PRIMARY;
     let Some(ClipboardRequest::WriteContent(data)) =
         ui.source.handle_event(key("c", mods)).clipboard
     else {

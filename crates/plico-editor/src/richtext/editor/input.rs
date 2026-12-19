@@ -712,11 +712,7 @@ impl RichTextEditor {
     }
 
     fn format_shortcut(&self, key: &KeyEvent, name: &str) -> Option<bool> {
-        let command = if cfg!(target_os = "macos") {
-            Modifiers::META
-        } else {
-            Modifiers::CONTROL
-        };
+        let command = Modifiers::PRIMARY;
         let document = &self.document;
         let revision = document.revision();
         if key.modifiers == command {

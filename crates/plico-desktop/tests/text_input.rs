@@ -123,11 +123,7 @@ fn native_events_mask_secret_ime_and_clipboard_and_submit_from_enter() {
     }
     assert_eq!(masked_glyphs.len(), masked.chars().count());
     assert!(masked_glyphs.windows(2).all(|pair| pair[0] == pair[1]));
-    let primary = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let primary = Modifiers::PRIMARY;
     s.handle_event(key("a", primary));
     assert!(s.handle_event(key("c", primary)).clipboard.is_none());
     s.handle_event(UiEvent::Paste("替换".into()));

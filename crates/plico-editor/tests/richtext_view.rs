@@ -36,11 +36,7 @@ fn read_only_editor_preserves_selection_clipboard_and_links_without_editing() {
     let text = Text::from_html("<p><a href=\"https://example.com\">Guide</a></p>");
     let document = Document::new(text);
     let mut view = harness(document.clone(), [320., 120.]);
-    let primary = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let primary = Modifiers::PRIMARY;
     document.set_selection(0, 0);
     view.paint();
     let [x, y0, _, y1] = view.widget().ime_cursor_area().unwrap();
@@ -115,11 +111,7 @@ fn switching_to_read_only_discards_pending_paste_and_preedit() {
 
     let document = Document::new(Text::new("Original"));
     let mut view = harness(document.clone(), [320., 120.]);
-    let primary = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let primary = Modifiers::PRIMARY;
     view.event(&key("v", primary));
     let paste = view.widget_mut().take_effect().unwrap();
     view.event(&UiEvent::Ime(ImeEvent::Preedit {
@@ -166,11 +158,7 @@ fn link_shortcut_preserves_selection_and_notifies_the_host_without_changing_text
     let selection = [document.text().len(), 0];
     document.set_selection(selection[0], selection[1]);
     let mut harness = harness(document.clone(), [320., 100.]);
-    let primary = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let primary = Modifiers::PRIMARY;
 
     let calls = Rc::new(Cell::new(0));
     let counter = calls.clone();
@@ -192,11 +180,7 @@ fn link_shortcut_preserves_selection_and_notifies_the_host_without_changing_text
 
 #[test]
 fn link_shortcut_links_selected_urls_by_default_and_keeps_undo() {
-    let primary = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let primary = Modifiers::PRIMARY;
     let document = Document::new(Text::new("https://example.com"));
     let mut view = harness(document.clone(), [320., 100.]);
     document.set_selection(0, document.text().len());
@@ -558,11 +542,7 @@ fn hosted_editor_focus_routes_key_and_exposes_current_value() {
         }));
         assert_eq!(response.text_input, Some(true));
     }
-    let primary = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let primary = Modifiers::PRIMARY;
     assert!(host.handle_event(key("b", primary)).handled);
     assert_eq!(
         document.formatting().inline(InlineFormat::Bold),
@@ -795,11 +775,7 @@ fn hosted_rich_clipboard_dispatch_preserves_html_and_rejects_stale_paste() {
         .unwrap()
         .id;
     assert!(host.handle_semantic_action(SemanticAction::Focus { target: note }));
-    let primary = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let primary = Modifiers::PRIMARY;
     assert!(host.handle_event(key("c", primary)).handled);
     let request = host.take_effect().unwrap();
     let EffectPayload::ClipboardWriteContent(content) = request.payload else {
@@ -859,11 +835,7 @@ fn image_only_clipboard_paste_mounts_a_local_attachment() {
 
     let doc = Document::default();
     let mut view = harness(doc.clone(), [320., 120.]);
-    let primary = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let primary = Modifiers::PRIMARY;
     view.event(&key("v", primary));
     let request = view.widget_mut().take_effect().unwrap();
     view.widget_mut()
@@ -914,11 +886,7 @@ fn native_rtf_and_markdown_clipboard_formats_have_ordered_fallbacks() {
     let styled_rtf = br"{\rtf1\ansi\b rtf}".to_vec();
     let doc = Document::default();
     let mut view = harness(doc.clone(), [320., 120.]);
-    let primary = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let primary = Modifiers::PRIMARY;
 
     for (formats, html, plain, expected, modifiers) in [
         (

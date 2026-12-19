@@ -7,12 +7,9 @@ enum Event {
 
 #[test]
 fn resume_releases_the_old_frame_and_only_the_new_callback_unblocks_rendering() {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (send, events) = mpsc::channel();
     let (sent, receive) = mpsc::channel();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut handle = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
         advertise_compositor(&handle);
         handle.create_global::<SeatServer, WlShm, _>(1, ());
         handle.create_global::<SeatServer, XdgWmBase, _>(6, ());
@@ -45,8 +42,6 @@ fn resume_releases_the_old_frame_and_only_the_new_callback_unblocks_rendering() 
             sent.send(()).unwrap();
         }
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver
         .open(key, WindowOptions::new().decorations(false))

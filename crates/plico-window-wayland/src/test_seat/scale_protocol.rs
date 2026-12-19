@@ -87,12 +87,9 @@ fn older_compositors_get_integer_scaling_from_output_events() {
 fn exercise(extensions: Extensions, steps: &[(Scale, f64)]) {
     let with_viewport = extensions == Extensions::Fractional;
     let legacy_output = extensions == Extensions::OlderCompositor;
-    let (server, socket) = UnixStream::pair().unwrap();
     let (advance, events) = mpsc::channel();
     let (flushed, acknowledgements) = mpsc::channel();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut handle = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
         if legacy_output {
             advertise_shell(&handle);
             handle.create_global::<SeatServer, WlCompositor, _>(4, ());
@@ -146,8 +143,6 @@ fn exercise(extensions: Extensions, steps: &[(Scale, f64)]) {
             state.frame_callbacks.len(),
         )
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     assert!(
         driver

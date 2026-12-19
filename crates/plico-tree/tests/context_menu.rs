@@ -95,11 +95,7 @@ fn pointer_and_keyboard_menu_use_different_attachments_and_restore_focus() {
 #[test]
 fn only_enabled_shortcuts_in_the_focused_target_are_dispatched() {
     let mut ui = TreeTester::with_viewport(Demo::default(), Size::new(500., 360.));
-    let primary = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let primary = Modifiers::PRIMARY;
     ui.press_key("Tab");
     assert_eq!(
         ui.semantics().focus,

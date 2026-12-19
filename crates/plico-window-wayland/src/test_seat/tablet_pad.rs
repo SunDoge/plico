@@ -37,11 +37,8 @@ fn removing_a_window_returns_tablet_pad_cancellation_to_the_retained_view() {
 }
 
 fn run_pad_focus_test(remove_surface: bool) {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, shutdown) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise_compositor(&dh);
         advertise_shell(&dh);
         dh.create_global::<SeatServer, Manager, _>(2, ());
@@ -49,10 +46,7 @@ fn run_pad_focus_test(remove_surface: bool) {
         let client = dh.insert_client(server, Arc::new(())).unwrap();
         let mut state = SeatServer::default();
         let mut sent = false;
-        while let Err(mpsc::RecvTimeoutError::Timeout) =
-            shutdown.recv_timeout(Duration::from_millis(1))
-        {
-            display.dispatch_clients(&mut state).unwrap();
+        dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
             if !sent
                 && let (Some(seat), [first, second]) = (&state.tablet, state.toplevels.as_slice())
             {
@@ -109,11 +103,8 @@ fn run_pad_focus_test(remove_surface: bool) {
                 }
                 sent = true;
             }
-            display.flush_clients().unwrap();
-        }
+        });
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let keys = [0, 1].map(plico_renderer::platform::initial_window_resource_key);
     for key in keys {
         driver.open(key, WindowOptions::new()).unwrap();

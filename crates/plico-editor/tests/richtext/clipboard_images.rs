@@ -19,24 +19,16 @@ fn harness(document: Document, size: [f32; 2]) -> WidgetHarness<RichTextEditor> 
 }
 use plico_renderer::platform::{ClipboardContent, ClipboardImage, EffectPayload, EffectResult};
 
-fn primary() -> Modifiers {
-    if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    }
-}
-
 fn paste(view: &mut WidgetHarness<RichTextEditor>, content: ClipboardContent) {
-    view.event(&key("v", primary()));
+    view.event(&key("v", Modifiers::PRIMARY));
     let request = view.widget_mut().take_effect().unwrap();
     view.widget_mut()
         .complete_effect(request.reply(EffectResult::ClipboardContent(content)));
 }
 
 fn copy(view: &mut WidgetHarness<RichTextEditor>) -> ClipboardContent {
-    view.event(&key("a", primary()));
-    view.event(&key("c", primary()));
+    view.event(&key("a", Modifiers::PRIMARY));
+    view.event(&key("c", Modifiers::PRIMARY));
     let EffectPayload::ClipboardWriteContent(content) =
         view.widget_mut().take_effect().unwrap().payload
     else {

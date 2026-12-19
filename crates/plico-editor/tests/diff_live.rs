@@ -191,11 +191,7 @@ fn host_editor_events_refresh_the_live_diff_on_the_next_frame() {
             text: None,
             text_with_all_modifiers: None,
             location: KeyLocation::Standard,
-            modifiers: if cfg!(target_os = "macos") {
-                Modifiers::META
-            } else {
-                Modifiers::CONTROL
-            },
+            modifiers: Modifiers::PRIMARY,
             repeat: false,
             synthetic: false,
         }),

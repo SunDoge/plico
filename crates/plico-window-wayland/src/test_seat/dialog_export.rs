@@ -42,11 +42,8 @@ requests!(ZxdgExportedV2, |state, req, _init| {
 #[test]
 fn dialog_parent_uses_v1_when_v2_is_unavailable_and_follows_the_surface() {
     for supports_v2 in [false, true] {
-        let (server, socket) = UnixStream::pair().unwrap();
         let (stop, shutdown) = mpsc::channel::<()>();
-        let worker = thread::spawn(move || {
-            let mut display = Display::<SeatServer>::new().unwrap();
-            let mut handle = display.handle();
+        let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
             advertise(&handle);
             advertise_v1(&handle);
             if supports_v2 {
@@ -54,16 +51,9 @@ fn dialog_parent_uses_v1_when_v2_is_unavailable_and_follows_the_surface() {
             }
             handle.insert_client(server, Arc::new(())).unwrap();
             let mut state = SeatServer::default();
-            while let Err(mpsc::RecvTimeoutError::Timeout) =
-                shutdown.recv_timeout(Duration::from_millis(1))
-            {
-                display.dispatch_clients(&mut state).unwrap();
-                display.flush_clients().unwrap();
-            }
+            dispatch_until_stopped(&mut display, &mut state, &shutdown, |_| {});
             state.dialog_exports
         });
-        let mut driver =
-            WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
         let key = plico_renderer::platform::initial_window_resource_key(0);
         let version = if supports_v2 { "v2" } else { "v1" };
         for generation in [0, 2] {

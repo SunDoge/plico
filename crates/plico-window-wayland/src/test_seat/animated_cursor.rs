@@ -1,11 +1,8 @@
 use super::*;
 
 pub(super) fn exercise_mouse() {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, shutdown) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut handle = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
         advertise(&handle);
         handle.create_global::<SeatServer, WlSeat, _>(5, ());
         handle.insert_client(server, Arc::new(())).unwrap();
@@ -15,10 +12,7 @@ pub(super) fn exercise_mouse() {
         };
         let mut entered = false;
         let mut left = false;
-        while let Err(mpsc::RecvTimeoutError::Timeout) =
-            shutdown.recv_timeout(Duration::from_millis(1))
-        {
-            display.dispatch_clients(&mut state).unwrap();
+        dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
             if let (Some(surface), Some(pointer)) = (state.toplevels.first(), &state.pointer) {
                 if !entered {
                     pointer.enter(31, surface, 10., 12.);
@@ -31,12 +25,9 @@ pub(super) fn exercise_mouse() {
                     left = true;
                 }
             }
-            display.flush_clients().unwrap();
-        }
+        });
         state.cursor_buffers
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver.open(key, WindowOptions::new()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);

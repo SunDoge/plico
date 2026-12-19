@@ -172,11 +172,7 @@ fn checked_marker_stays_in_markdown_clipboard_but_out_of_selected_text() {
         .bounds
         .map(f64::from);
     pointer(&mut source, (left + 10.).min(right), (top + bottom) * 0.5);
-    let shortcut = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let shortcut = Modifiers::PRIMARY;
     for key in ["a", "c"] {
         let response = source.handle_event(UiEvent::key_down(key, shortcut));
         if key == "c" {

@@ -11,12 +11,9 @@ fn clicking_the_title_then_releasing_over_close_does_not_close_the_window() {
 }
 
 fn exercise(mouse: bool) {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (probe, requests) = mpsc::channel();
     let (sent, receive) = mpsc::channel();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut handle = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
         advertise(&handle);
         handle.create_global::<SeatServer, WlSeat, _>(5, ());
         handle.insert_client(server, Arc::new(())).unwrap();
@@ -74,8 +71,6 @@ fn exercise(mouse: bool) {
             }
         }
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver
         .open(key, WindowOptions::new().initial_inner_size(300, 210))

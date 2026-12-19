@@ -52,11 +52,8 @@ requests!(Input, |state, request, _init| {
 
 #[test]
 fn text_input_disables_on_surface_removal_and_rejects_old_edits_after_reopen() {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, shutdown) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         advertise_ime(&dh);
         dh.create_global::<SeatServer, WlSeat, _>(5, ());
@@ -66,21 +63,15 @@ fn text_input_disables_on_surface_removal_and_rejects_old_edits_after_reopen() {
             ..Default::default()
         };
         let mut entered = 0;
-        while let Err(mpsc::RecvTimeoutError::Timeout) =
-            shutdown.recv_timeout(Duration::from_millis(1))
-        {
-            display.dispatch_clients(&mut state).unwrap();
+        dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
             if let Some(input) = &state.ime_probe.input
                 && let Some(surface) = state.toplevels.get(entered)
             {
                 input.enter(surface);
                 entered += 1;
             }
-            display.flush_clients().unwrap();
-        }
+        });
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     let open_editor = |driver: &mut WaylandLoop, client_id| {
         driver.open(key, WindowOptions::new()).unwrap();

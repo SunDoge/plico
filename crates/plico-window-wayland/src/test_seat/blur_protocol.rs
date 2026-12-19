@@ -42,12 +42,9 @@ requests!(ExtBackgroundEffectSurfaceV1, |state, request, _init| {
 
 #[test]
 fn standard_blur_follows_compositor_capabilities_for_existing_windows() {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (update, capabilities) = mpsc::channel();
     let (requests, observed) = mpsc::channel();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut handle = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
         advertise(&handle);
         handle.create_global::<SeatServer, Manager, _>(1, ());
         handle.insert_client(server, Arc::new(())).unwrap();
@@ -73,8 +70,6 @@ fn standard_blur_follows_compositor_capabilities_for_existing_windows() {
             }
         }
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver
         .open(

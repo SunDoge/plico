@@ -191,11 +191,7 @@ fn find_shortcut_does_not_resize_or_send_keys_to_the_pty() {
     let terminal = ui.view().panes[&id].terminal.clone();
     let label = format!("Terminal {id}");
     let bounds = ui.find(&label).unwrap().bounds;
-    let primary = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let primary = Modifiers::PRIMARY;
     dispatch(
         &mut ui.source,
         &mut ui.text,

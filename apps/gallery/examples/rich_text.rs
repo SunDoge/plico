@@ -233,11 +233,7 @@ mod desktop {
             assert_eq!(document.selection(), [0, 5]);
             assert_eq!(document.formatting().bold, FormatState::On);
 
-            let primary = if cfg!(target_os = "macos") {
-                Modifiers::META
-            } else {
-                Modifiers::CONTROL
-            };
+            let primary = Modifiers::PRIMARY;
             ui.source
                 .dispatch(&mut ui.text, UiEvent::key_down("k", primary));
             ui.frame();

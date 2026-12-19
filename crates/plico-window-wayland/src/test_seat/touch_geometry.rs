@@ -3,20 +3,14 @@ use plico_renderer::TouchGeometry;
 
 #[test]
 fn touch_geometry_tracks_the_contact_across_frames_and_id_reuse() {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, shutdown) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut handle = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
         advertise(&handle);
         handle.create_global::<SeatServer, WlSeat, _>(6, ());
         handle.insert_client(server, Arc::new(())).unwrap();
         let mut state = SeatServer::default();
         let mut sent = false;
-        while let Err(mpsc::RecvTimeoutError::Timeout) =
-            shutdown.recv_timeout(Duration::from_millis(1))
-        {
-            display.dispatch_clients(&mut state).unwrap();
+        dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
             if !sent
                 && let (Some(surface), Some(touch)) =
                     (state.toplevels.first(), state.touches.first())
@@ -44,11 +38,8 @@ fn touch_geometry_tracks_the_contact_across_frames_and_id_reuse() {
                 touch.cancel();
                 sent = true;
             }
-            display.flush_clients().unwrap();
-        }
+        });
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver.open(key, WindowOptions::new()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);

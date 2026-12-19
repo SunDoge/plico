@@ -45,11 +45,7 @@ fn send<V: TreeView>(test: &mut TreeTester<V>, phase: PointerPhase, point: Point
 }
 
 fn shortcut(test: &mut TreeTester<Example>, key: &str) -> Option<ClipboardRequest> {
-    let modifiers = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let modifiers = Modifiers::PRIMARY;
     test.source
         .dispatch(&mut test.text, UiEvent::key_down(key, modifiers))
         .clipboard

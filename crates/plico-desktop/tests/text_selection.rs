@@ -57,10 +57,8 @@ fn key(value: &str) -> UiEvent {
         value,
         if value == "Escape" {
             Modifiers::empty()
-        } else if cfg!(target_os = "macos") {
-            Modifiers::META
         } else {
-            Modifiers::CONTROL
+            Modifiers::PRIMARY
         },
     )
 }

@@ -60,11 +60,7 @@ fn pointer(phase: PointerPhase, position: Point) -> UiEvent {
 }
 
 fn key(value: &str, shift: bool) -> UiEvent {
-    let mut modifiers = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let mut modifiers = Modifiers::PRIMARY;
     modifiers.set(Modifiers::SHIFT, shift);
     UiEvent::key_down(value, modifiers)
 }

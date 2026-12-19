@@ -127,6 +127,34 @@ globals!(
     XdgWmBase => 4
 );
 globals!(advertise_tablet; Manager => 1);
+/// Keep the server on its own thread so client round trips can block.
+fn spawn_compositor<T: Send + 'static>(
+    serve: impl FnOnce(Display<SeatServer>, DisplayHandle, UnixStream) -> T + Send + 'static,
+) -> (WaylandLoop, thread::JoinHandle<T>) {
+    let (server, socket) = UnixStream::pair().unwrap();
+    let worker = thread::spawn(move || {
+        let display = Display::<SeatServer>::new().unwrap();
+        let handle = display.handle();
+        serve(display, handle, server)
+    });
+    let driver = WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
+    (driver, worker)
+}
+
+fn dispatch_until_stopped(
+    display: &mut Display<SeatServer>,
+    state: &mut SeatServer,
+    shutdown: &mpsc::Receiver<()>,
+    mut step: impl FnMut(&mut SeatServer),
+) {
+    while let Err(mpsc::RecvTimeoutError::Timeout) = shutdown.recv_timeout(Duration::from_millis(1))
+    {
+        display.dispatch_clients(state).unwrap();
+        step(state);
+        display.flush_clients().unwrap();
+    }
+}
+
 fn advertise(handle: &DisplayHandle) {
     advertise_compositor(handle);
     advertise_shell(handle);
@@ -446,12 +474,9 @@ impl Dispatch<XdgActivationTokenV1, ()> for SeatServer {
 
 #[test]
 fn activation_waits_for_mapping_and_releases_each_request() {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, rx) = mpsc::channel::<()>();
     let (events, observed) = mpsc::channel();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         advertise_activation(&dh);
         dh.create_global::<SeatServer, WlSeat, _>(5, ());
@@ -460,13 +485,8 @@ fn activation_waits_for_mapping_and_releases_each_request() {
             activation_events: Some(events),
             ..Default::default()
         };
-        while let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(Duration::from_millis(1)) {
-            display.dispatch_clients(&mut state).unwrap();
-            display.flush_clients().unwrap();
-        }
+        dispatch_until_stopped(&mut display, &mut state, &rx, |_| {});
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let first = plico_renderer::platform::initial_window_resource_key(0);
     let second = plico_renderer::platform::initial_window_resource_key(1);
     let third = plico_renderer::platform::initial_window_resource_key(2);
@@ -697,11 +717,8 @@ fn releasing_a_surface_cancels_a_hold_and_continuous_scroll() {
 
 #[test]
 fn mouse_release_can_open_a_popup_until_pointer_focus_leaves() {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (leave, commands) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         dh.create_global::<SeatServer, WlSeat, _>(5, ());
         dh.insert_client(server, Arc::new(())).unwrap();
@@ -733,8 +750,6 @@ fn mouse_release_can_open_a_popup_until_pointer_focus_leaves() {
             thread::sleep(Duration::from_millis(1));
         }
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver.open(key, WindowOptions::new()).unwrap();
     let mut wait_for = |phase| {
@@ -759,11 +774,8 @@ fn mouse_release_can_open_a_popup_until_pointer_focus_leaves() {
 fn check_hold_cancellation(remove_surface: bool) {
     use plico_renderer::{GestureEvent, GesturePhase, Point};
 
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, rx) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         advertise_gestures(&dh);
         dh.create_global::<SeatServer, WlSeat, _>(5, ());
@@ -774,8 +786,7 @@ fn check_hold_cancellation(remove_surface: bool) {
         };
         let mut sent = false;
         let mut touch_requested = false;
-        while let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(Duration::from_millis(1)) {
-            display.dispatch_clients(&mut state).unwrap();
+        dispatch_until_stopped(&mut display, &mut state, &rx, |state| {
             if remove_surface
                 && !touch_requested
                 && let Some(seat) = state.seats.first()
@@ -815,11 +826,8 @@ fn check_hold_cancellation(remove_surface: bool) {
                 }
                 sent = true;
             }
-            display.flush_clients().unwrap();
-        }
+        });
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver.open(key, WindowOptions::new()).unwrap();
     let until = Instant::now() + Duration::from_secs(2);
@@ -914,11 +922,8 @@ fn check_hold_cancellation(remove_surface: bool) {
 
 #[test]
 fn monitor_mode_tracks_surface_membership_mode_changes_and_hot_unplug() {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (advance, steps) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise_shell(&dh);
         dh.create_global::<SeatServer, WlCompositor, _>(4, ());
         dh.create_global::<SeatServer, WlOutput, _>(3, false);
@@ -988,8 +993,6 @@ fn monitor_mode_tracks_surface_membership_mode_changes_and_hot_unplug() {
             display.flush_clients().unwrap();
         }
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver.open(key, WindowOptions::new()).unwrap();
     for expected in [
@@ -1116,12 +1119,9 @@ fn stationary_mouse_cursor_reloads_after_output_hot_unplug() {
 }
 
 fn mouse_cursor_follows_scale(legacy: bool) {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, rx) = mpsc::channel::<()>();
     let (scaled, result) = mpsc::channel();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         let mut unplug = if legacy {
             advertise_shell(&dh);
             dh.create_global::<SeatServer, WlCompositor, _>(4, ());
@@ -1161,8 +1161,6 @@ fn mouse_cursor_follows_scale(legacy: bool) {
             display.flush_clients().unwrap();
         }
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver.open(key, WindowOptions::new()).unwrap();
     let until = Instant::now() + Duration::from_secs(2);
@@ -1267,11 +1265,8 @@ fn pen_removal_and_touch_cancel(cursor_shape: bool, builtin_cursor: bool) {
     } else {
         (tablet_tool::Type::Pen, plico_renderer::TabletToolKind::Pen)
     };
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, rx) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         if cursor_shape {
             advertise_cursor_shape(&dh);
@@ -1283,8 +1278,7 @@ fn pen_removal_and_touch_cancel(cursor_shape: bool, builtin_cursor: bool) {
             ..Default::default()
         };
         let mut sent = false;
-        while let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(Duration::from_millis(1)) {
-            display.dispatch_clients(&mut server).unwrap();
+        dispatch_until_stopped(&mut display, &mut server, &rx, |server| {
             if !sent
                 && let (Some(surface), Some(tablet), Some(_touch)) =
                     (&server.surface, &server.tablet, server.touches.first())
@@ -1295,11 +1289,8 @@ fn pen_removal_and_touch_cancel(cursor_shape: bool, builtin_cursor: bool) {
                 }
                 sent = true;
             }
-            display.flush_clients().unwrap();
-        }
+        });
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver.open(key, WindowOptions::new()).unwrap();
     let until = Instant::now() + Duration::from_secs(2);
@@ -1490,12 +1481,9 @@ fn pen_removal_and_touch_cancel(cursor_shape: bool, builtin_cursor: bool) {
 
 #[test]
 fn touch_and_pen_resize_without_dispatching_content_clicks() {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (tx, rx) = mpsc::channel();
     let (stop, shutdown) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         dh.create_global::<SeatServer, WlSeat, _>(5, ());
         let client = dh.insert_client(server, Arc::new(())).unwrap();
@@ -1532,8 +1520,6 @@ fn touch_and_pen_resize_without_dispatching_content_clicks() {
         }
         let _ = shutdown.recv();
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver
         .open(
@@ -1572,20 +1558,14 @@ fn losing_capabilities_preserves_the_other_seat() {
     concurrent_touch(false)
 }
 fn concurrent_touch(remove: bool) {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, shutdown) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         let mut first = Some(dh.create_global::<SeatServer, WlSeat, _>(5, ()));
         dh.create_global::<SeatServer, WlSeat, _>(5, ());
         let _client = dh.insert_client(server, Arc::new(())).unwrap();
         let mut state = SeatServer::default();
-        while let Err(mpsc::RecvTimeoutError::Timeout) =
-            shutdown.recv_timeout(Duration::from_millis(1))
-        {
-            display.dispatch_clients(&mut state).unwrap();
+        dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
             if let Some(surface) = &state.surface
                 && let [touch, other] = state.touches.as_slice()
                 && let Some(old) = first.take()
@@ -1605,11 +1585,8 @@ fn concurrent_touch(remove: bool) {
                 other.up(21, 21, 1);
                 other.frame();
             }
-            display.flush_clients().unwrap();
-        }
+        });
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver.open(key, WindowOptions::new()).unwrap();
     let until = Instant::now() + Duration::from_secs(2);
@@ -1706,11 +1683,8 @@ mod keyboard_repeat;
 
 #[test]
 fn keyboard_focus_is_aggregated_but_modifiers_and_text_follow_the_seat() {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, shutdown) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         for _ in 0..2 {
             dh.create_global::<SeatServer, WlSeat, _>(5, ());
@@ -1720,19 +1694,13 @@ fn keyboard_focus_is_aggregated_but_modifiers_and_text_follow_the_seat() {
             keyboard_only: true,
             ..Default::default()
         };
-        while let Err(mpsc::RecvTimeoutError::Timeout) =
-            shutdown.recv_timeout(Duration::from_millis(1))
-        {
-            display.dispatch_clients(&mut state).unwrap();
+        dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
             if state.keyboards.len() == 2 && state.toplevels.len() == 2 {
                 send_keys(&state.keyboards, &state.toplevels);
                 state.keyboards.clear();
             }
-            display.flush_clients().unwrap();
-        }
+        });
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let keys = [0, 1].map(plico_renderer::platform::initial_window_resource_key);
     for k in keys {
         driver.open(k, WindowOptions::new()).unwrap();
@@ -1832,12 +1800,9 @@ fn configure_preserves_floating_size_and_tracks_fixed_window_hints() {
     use plico_renderer::WindowResizeEdges as Sides;
     use sctk::reexports::csd_frame::DecorationsFrame;
     use xdg_toplevel::State::{Activated, Fullscreen, Maximized, TiledLeft, TiledRight};
-    let (server, socket) = UnixStream::pair().unwrap();
     type Configure = ((i32, i32), Option<xdg_toplevel::State>, (i32, i32));
     let (send, recv) = mpsc::channel::<Configure>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         dh.insert_client(server, Arc::new(())).unwrap();
         let mut server = SeatServer::default();
@@ -1868,8 +1833,6 @@ fn configure_preserves_floating_size_and_tracks_fixed_window_hints() {
             server.input_regions,
         )
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver
         .open(
@@ -2080,21 +2043,13 @@ fn configure_preserves_floating_size_and_tracks_fixed_window_hints() {
 
 #[test]
 fn floating_overlay_uses_a_toplevel_when_layer_shell_is_unavailable() {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, rx) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         dh.insert_client(server, Arc::new(())).unwrap();
         let mut server = SeatServer::default();
-        while let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(Duration::from_millis(1)) {
-            display.dispatch_clients(&mut server).unwrap();
-            display.flush_clients().unwrap();
-        }
+        dispatch_until_stopped(&mut display, &mut server, &rx, |_| {});
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver.open(key, WindowOptions::floating_overlay()).unwrap();
     assert!(driver.state.windows[&key].surface.role.window().is_some());

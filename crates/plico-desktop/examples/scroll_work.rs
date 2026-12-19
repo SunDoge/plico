@@ -146,11 +146,7 @@ fn main() {
             .render_frame(&mut scene, &mut text, (600, 400), 1.)
             .unwrap();
         let select_all = || {
-            let shortcut = if cfg!(target_os = "macos") {
-                Modifiers::META
-            } else {
-                Modifiers::CONTROL
-            };
+            let shortcut = Modifiers::PRIMARY;
             UiEvent::key_down("a", shortcut)
         };
         if mode == "select_all" {

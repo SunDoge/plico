@@ -211,15 +211,7 @@ fn picker_shortcut_opens_the_dock_and_selects_live_content_without_activating_it
 
     let mut ui = gallery();
     let open_picker = |ui: &mut GalleryTester| {
-        event_key(
-            ui,
-            "c",
-            Modifiers::SHIFT.union(if cfg!(target_os = "macos") {
-                Modifiers::META
-            } else {
-                Modifiers::CONTROL
-            }),
-        );
+        event_key(ui, "c", Modifiers::SHIFT.union(Modifiers::PRIMARY));
     };
     let picking = |ui: &GalleryTester| ui.find("Pick element").unwrap().states.pressed;
     open_picker(&mut ui);

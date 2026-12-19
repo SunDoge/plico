@@ -80,11 +80,8 @@ impl Host for Editor {
 
 #[test]
 fn multiple_seats_publish_primary_from_the_same_input_batch() {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, shutdown) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut handle = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
         advertise(&handle);
         advertise_primary(&handle);
         for _ in 0..2 {
@@ -95,16 +92,9 @@ fn multiple_seats_publish_primary_from_the_same_input_batch() {
             keyboard_only: true,
             ..Default::default()
         };
-        while let Err(mpsc::RecvTimeoutError::Timeout) =
-            shutdown.recv_timeout(Duration::from_millis(1))
-        {
-            display.dispatch_clients(&mut state).unwrap();
-            display.flush_clients().unwrap();
-        }
+        dispatch_until_stopped(&mut display, &mut state, &shutdown, |_| {});
         state.primary_selections
     });
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver
         .open(key, WindowOptions::new().decorations(false))

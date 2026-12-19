@@ -118,11 +118,7 @@ fn alert_copy_keeps_its_semantics_and_omits_the_generated_title_from_plain_text(
     }) {
         ui.source.handle_event(event);
     }
-    let primary = if cfg!(target_os = "macos") {
-        Modifiers::META
-    } else {
-        Modifiers::CONTROL
-    };
+    let primary = Modifiers::PRIMARY;
     ui.source.handle_event(UiEvent::key_down("a", primary));
     let response = ui.source.handle_event(UiEvent::key_down("c", primary));
     let Some(ClipboardRequest::WriteContent(data)) = response.clipboard else {

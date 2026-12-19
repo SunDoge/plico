@@ -102,12 +102,9 @@ impl Host for Empty {
 
 #[test]
 fn removing_a_window_cancels_drag_sources_and_closes_both_pipe_directions() {
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, shutdown) = mpsc::channel::<()>();
     let (streaming, stream_ready) = mpsc::channel();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut dh = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
         advertise(&dh);
         advertise_drag_manager(&dh);
         dh.create_global::<SeatServer, WlSeat, _>(5, ());
@@ -145,8 +142,6 @@ fn removing_a_window_cancels_drag_sources_and_closes_both_pipe_directions() {
         state.drag_probe
     });
 
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver.open(key, WindowOptions::new()).unwrap();
     let until = Instant::now() + Duration::from_secs(2);
@@ -290,21 +285,15 @@ fn pipe_events(fd: &OwnedFd, interest: PollFlags) -> PollFlags {
 #[test]
 fn outgoing_move_requires_successful_payload_transfer() {
     for fail in [false, true] {
-        let (server, socket) = UnixStream::pair().unwrap();
         let (stop, shutdown) = mpsc::channel::<()>();
-        let worker = thread::spawn(move || {
-            let mut display = Display::<SeatServer>::new().unwrap();
-            let mut handle = display.handle();
+        let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
             advertise(&handle);
             advertise_drag_manager(&handle);
             handle.create_global::<SeatServer, WlSeat, _>(5, ());
             handle.insert_client(server, Arc::new(())).unwrap();
             let mut state = SeatServer::default();
             state.drag_probe.finish_move_on_eof = true;
-            while let Err(mpsc::RecvTimeoutError::Timeout) =
-                shutdown.recv_timeout(Duration::from_millis(1))
-            {
-                display.dispatch_clients(&mut state).unwrap();
+            dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
                 let probe = &mut state.drag_probe;
                 if let Some(read) = probe.outgoing_reads.first()
                     && pipe_events(read, PollFlags::IN).contains(PollFlags::HUP)
@@ -315,11 +304,8 @@ fn outgoing_move_requires_successful_payload_transfer() {
                     source.dnd_drop_performed();
                     source.dnd_finished();
                 }
-                display.flush_clients().unwrap();
-            }
+            });
         });
-        let mut driver =
-            WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
         let key = plico_renderer::platform::initial_window_resource_key(0);
         driver.open(key, WindowOptions::new()).unwrap();
         driver.sync_outputs().unwrap();
@@ -393,21 +379,15 @@ fn new_drag_does_not_destroy_a_drop_waiting_to_be_read() {
     use std::io::Write;
     const LATIN1: &str = "text/PLAIN; charset=\"ISO-8859-1\"";
 
-    let (server, socket) = UnixStream::pair().unwrap();
     let (stop, shutdown) = mpsc::channel::<()>();
-    let worker = thread::spawn(move || {
-        let mut display = Display::<SeatServer>::new().unwrap();
-        let mut handle = display.handle();
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
         advertise(&handle);
         advertise_drag_manager(&handle);
         handle.create_global::<SeatServer, WlSeat, _>(5, ());
         let client = handle.insert_client(server, Arc::new(())).unwrap();
         let mut state = SeatServer::default();
         let mut first = None;
-        while let Err(mpsc::RecvTimeoutError::Timeout) =
-            shutdown.recv_timeout(Duration::from_millis(1))
-        {
-            display.dispatch_clients(&mut state).unwrap();
+        dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
             if first.is_none()
                 && let (Some(device), Some(surface)) =
                     (&state.drag_probe.device, state.toplevels.first())
@@ -437,13 +417,10 @@ fn new_drag_does_not_destroy_a_drop_waiting_to_be_read() {
             if let Some(write) = state.drag_probe.write.take() {
                 std::fs::File::from(write).write_all(b"caf\xe9").unwrap();
             }
-            display.flush_clients().unwrap();
-        }
+        });
         (first, state.drag_probe.finished_offer)
     });
 
-    let mut driver =
-        WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver.open(key, WindowOptions::new()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);

@@ -32,6 +32,14 @@ impl From<ModifierBits> for Modifiers {
 }
 
 impl Modifiers {
+    /// Command on macOS and Control elsewhere. This aliases a physical
+    /// modifier without adding a new bit or changing its serialized name.
+    pub const PRIMARY: Self = if cfg!(target_os = "macos") {
+        Self::META
+    } else {
+        Self::CONTROL
+    };
+
     /// Whether Shift is held.
     pub const fn shift(self) -> bool {
         self.contains(Self::SHIFT)
@@ -219,14 +227,7 @@ impl Shortcut {
     }
     /// Bind Command on macOS and Control elsewhere.
     pub const fn primary(key: &'static str) -> Self {
-        Self::new(
-            key,
-            if cfg!(target_os = "macos") {
-                Modifiers::META
-            } else {
-                Modifiers::CONTROL
-            },
-        )
+        Self::new(key, Modifiers::PRIMARY)
     }
     /// Match a physical keyboard code (for example `"KeyK"`).
     pub const fn physical(code: &'static str, modifiers: Modifiers) -> Self {

@@ -424,11 +424,7 @@ fn run_case<S, V: TreeView>(
                                 event: plico_renderer::KeyEvent::logical(
                                     plico_renderer::KeyPhase::Down,
                                     "a",
-                                    if cfg!(target_os = "macos") {
-                                        plico::Modifiers::META
-                                    } else {
-                                        plico::Modifiers::CONTROL
-                                    },
+                                    plico::Modifiers::PRIMARY,
                                 ),
                             },
                             Command::Key {

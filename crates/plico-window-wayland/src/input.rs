@@ -118,12 +118,16 @@ impl Grab {
     }
 }
 
-impl Input {
-    fn owns_keyboard(&self, keyboard: &WlKeyboard) -> bool {
-        self.keyboard
+fn keyboard_seat<'a>(devices: &'a mut [Devices], keyboard: &WlKeyboard) -> Option<&'a mut Devices> {
+    devices.iter_mut().find(|seat| {
+        seat.input
+            .keyboard
             .as_ref()
             .is_some_and(|(_, current)| current == keyboard)
-    }
+    })
+}
+
+impl Input {
     pub fn remember(&mut self, grab: Grab) {
         self.grab = Some(grab);
     }
@@ -391,24 +395,14 @@ impl KeyboardHandler for State {
         _: &[Keysym],
     ) {
         let target = self.owner(surface);
-        let Some(d) = self
-            .devices
-            .iter_mut()
-            .find(|d| d.input.owns_keyboard(keyboard))
-        else {
-            return;
-        };
-        d.keyboard_enter(&mut self.windows, target, serial);
+        if let Some(d) = keyboard_seat(&mut self.devices, keyboard) {
+            d.keyboard_enter(&mut self.windows, target, serial);
+        }
     }
     fn leave(&mut self, _: &Connection, _: &Queue, keyboard: &WlKeyboard, _: &WlSurface, _: u32) {
-        let Some(d) = self
-            .devices
-            .iter_mut()
-            .find(|d| d.input.owns_keyboard(keyboard))
-        else {
-            return;
-        };
-        d.keyboard_leave(&mut self.windows);
+        if let Some(d) = keyboard_seat(&mut self.devices, keyboard) {
+            d.keyboard_leave(&mut self.windows);
+        }
     }
     fn press_key(
         &mut self,
@@ -418,11 +412,7 @@ impl KeyboardHandler for State {
         serial: u32,
         e: KeyEvent,
     ) {
-        let Some(d) = self
-            .devices
-            .iter_mut()
-            .find(|d| d.input.owns_keyboard(keyboard))
-        else {
+        let Some(d) = keyboard_seat(&mut self.devices, keyboard) else {
             return;
         };
         if let (Some(key), Some((seat, _))) = (d.keyboard_target, &d.input.keyboard) {
@@ -443,14 +433,9 @@ impl KeyboardHandler for State {
         _: u32,
         e: KeyEvent,
     ) {
-        let Some(d) = self
-            .devices
-            .iter_mut()
-            .find(|d| d.input.owns_keyboard(keyboard))
-        else {
-            return;
-        };
-        d.key(&mut self.windows, e, KeyPhase::Down, true);
+        if let Some(d) = keyboard_seat(&mut self.devices, keyboard) {
+            d.key(&mut self.windows, e, KeyPhase::Down, true);
+        }
     }
     fn release_key(
         &mut self,
@@ -460,11 +445,7 @@ impl KeyboardHandler for State {
         _: u32,
         e: KeyEvent,
     ) {
-        let Some(d) = self
-            .devices
-            .iter_mut()
-            .find(|d| d.input.owns_keyboard(keyboard))
-        else {
+        let Some(d) = keyboard_seat(&mut self.devices, keyboard) else {
             return;
         };
         d.input.repeat.release(e.raw_code);
@@ -477,11 +458,7 @@ impl KeyboardHandler for State {
         keyboard: &WlKeyboard,
         map: smithay_client_toolkit::seat::keyboard::Keymap<'_>,
     ) {
-        let Some(d) = self
-            .devices
-            .iter_mut()
-            .find(|d| d.input.owns_keyboard(keyboard))
-        else {
+        let Some(d) = keyboard_seat(&mut self.devices, keyboard) else {
             return;
         };
         d.input.repeat.stop();
@@ -495,11 +472,7 @@ impl KeyboardHandler for State {
         keyboard: &WlKeyboard,
         info: RepeatInfo,
     ) {
-        if let Some(d) = self
-            .devices
-            .iter_mut()
-            .find(|d| d.input.owns_keyboard(keyboard))
-        {
+        if let Some(d) = keyboard_seat(&mut self.devices, keyboard) {
             d.input.repeat.update(info, Instant::now());
         }
     }
@@ -513,11 +486,7 @@ impl KeyboardHandler for State {
         raw: RawModifiers,
         group: u32,
     ) {
-        let Some(d) = self
-            .devices
-            .iter_mut()
-            .find(|d| d.input.owns_keyboard(keyboard))
-        else {
+        let Some(d) = keyboard_seat(&mut self.devices, keyboard) else {
             return;
         };
         d.input.text.update_modifiers(raw, group);

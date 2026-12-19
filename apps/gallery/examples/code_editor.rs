@@ -96,11 +96,7 @@ mod native {
 
         #[test]
         fn hosted_editor_routes_platform_input_and_keeps_toolbar_history() {
-            let primary = if cfg!(target_os = "macos") {
-                Modifiers::META
-            } else {
-                Modifiers::CONTROL
-            };
+            let primary = Modifiers::PRIMARY;
             let mut demo = TreeTester::new(Demo::new("Hello"));
             assert!(demo.source.ime_state().is_none());
 
