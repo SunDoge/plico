@@ -1,4 +1,5 @@
 use plico::ShaderAsset;
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
 use plico_tree::{NodeId, prelude::*};
 use std::time::Duration;
@@ -37,7 +38,7 @@ impl TreeView for Demo {
 
 fn sample(source: &mut TreeSource<Demo>, text: &mut TextContext) -> (f32, [f32; 2], [f64; 6]) {
     let mut scene = Scene::new();
-    source.render_frame(&mut scene, text, (64, 64), 1.).unwrap();
+    draw_frame(source, &mut scene, text, (64, 64), 1.);
     scene
         .flattened()
         .commands
@@ -152,14 +153,10 @@ fn visible_shader_overflow_keeps_its_animation_scheduled() {
     let mut source = TreeSource::with_clock(Overflow, clock.clone());
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, &mut text, (64, 64), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (64, 64), 1.);
     assert!(source.has_anim());
     clock.advance(Duration::from_millis(50)).unwrap();
-    source
-        .render_frame(&mut scene, &mut text, (64, 64), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (64, 64), 1.);
     let time = scene
         .flattened()
         .commands

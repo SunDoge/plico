@@ -7,6 +7,7 @@ use crate::image_fixture::rgba8_image;
 use crate::scene_fixture::{fill_rect, fill_rgb, fill_rgba};
 use kurbo::{Affine, Circle, Rect};
 use peniko::Color as PaintColor;
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{
     PaintCommand, Scene, TextContext, paragraph::request_from_paint, style::Paint,
 };
@@ -567,16 +568,12 @@ fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, &mut text, (800, 600), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (800, 600), 1.);
     render_incremental(&mut renderer, &scene, [800, 600]);
     for step in 0..80 {
         clock.advance(Duration::from_millis(30)).unwrap();
         source.update(|view| view.dark = step % 2 == 0);
-        source
-            .render_frame(&mut scene, &mut text, (800, 600), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (800, 600), 1.);
         render_incremental(&mut renderer, &scene, [800, 600]);
         assert!(source.has_anim());
         assert!(
@@ -586,17 +583,13 @@ fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
         );
     }
     clock.advance(Duration::from_millis(201)).unwrap();
-    source
-        .render_frame(&mut scene, &mut text, (800, 600), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (800, 600), 1.);
     let settled = render_incremental(&mut renderer, &scene, [800, 600]);
     assert!(!source.has_anim());
     let mut direct = TreeSource::new(Demo {
         dark: source.view().dark,
     });
-    direct
-        .render_frame(&mut scene, &mut text, (800, 600), 1.)
-        .unwrap();
+    draw_frame(&mut direct, &mut scene, &mut text, (800, 600), 1.);
     assert_eq!(settled, render_full(&mut renderer, &scene, [800, 600]));
 }
 

@@ -1,6 +1,7 @@
 #![cfg(feature = "wgpu")]
 
 use plico::VirtualClock;
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, PaintCommand, Point, Scene, TextContext, WheelDeltaMode};
 use plico_tree::{TreeSource, prelude::*};
 use std::time::Duration;
@@ -92,9 +93,7 @@ fn cached_sidebar_matches_full_scene_through_scroll_and_invalidation() {
             TreeSource::with_clock(Panes::default(), clock.clone()).with_background(bg);
         let mut text = TextContext::new();
         let mut actual = Scene::new();
-        source
-            .render_frame(&mut actual, &mut text, (440, 240), scale)
-            .unwrap();
+        draw_frame(&mut source, &mut actual, &mut text, (440, 240), scale);
         let sidebar_x = f64::from(source.view().widths[0] + 12.);
         let mut previous_sidebar = sidebar_fragment(&actual, sidebar_x).unwrap().clone();
         for step in 0..7 {
@@ -112,9 +111,7 @@ fn cached_sidebar_matches_full_scene_through_scroll_and_invalidation() {
                     ))
                     .handled
             );
-            source
-                .render_frame(&mut actual, &mut text, (width, 240), scale)
-                .unwrap();
+            draw_frame(&mut source, &mut actual, &mut text, (width, 240), scale);
             let size = [(f64::from(width) * scale) as u32, (240. * scale) as u32];
             let cached = renderer.render_scene(&actual, size, [1.; 4], true).unwrap();
             let full = oracle

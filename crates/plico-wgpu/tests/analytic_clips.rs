@@ -2,7 +2,8 @@ use crate::render_fixture::{render_against, render_draws, render_full, render_on
 use crate::scene_fixture::{clip_rect, fill_rect, fill_rgb, fill_rgba};
 use kurbo::{Affine, Rect, RoundedRect};
 use peniko::{Color, Fill};
-use plico_renderer::{FrameSource, Scene};
+use plico_renderer::Scene;
+use plico_renderer::testing::draw_frame;
 use plico_wgpu::{Quad, Renderer};
 
 const CLIP_RECT: [f32; 4] = [31.25, 27.5, 961.25, 664.75];
@@ -132,9 +133,7 @@ fn translating_a_continuous_clip_reuses_its_raster() {
         let size = [(160. * scale) as u32, (80. * scale) as u32];
         for left in [8., 24., 44., -12.] {
             source.update(|panel| panel.0 = left as f32);
-            source
-                .render_frame(&mut scene, &mut text, (160, 80), scale)
-                .unwrap();
+            draw_frame(&mut source, &mut scene, &mut text, (160, 80), scale);
             let mut original = scene.flattened();
             let PaintCommand::PushClip { transform, clip } = original
                 .commands
@@ -197,9 +196,7 @@ fn translating_a_continuous_border_reuses_its_raster() {
         let width = f64::from((scale.round() / scale) as f32);
         for left in [8., 24., 44., -12.] {
             source.update(|border| border.0 = left as f32);
-            source
-                .render_frame(&mut scene, &mut text, (160, 80), scale)
-                .unwrap();
+            draw_frame(&mut source, &mut scene, &mut text, (160, 80), scale);
             let rect = Rect::new(left, 8., left + 64., 36.);
             let mut ring = corner_shape(rect, radii, 1.).into_bez_path();
             let inner = corner_shape(rect.inset(-width), radii.inset(width as f32), 1.);
@@ -433,9 +430,7 @@ fn changing_panel_sizes_keep_inset_shadows_off_the_raster_cache() {
     let mut text = TextContext::new();
     for width in [256, 288, 320] {
         let mut scene = Scene::new();
-        source
-            .render_frame(&mut scene, &mut text, (width, 160), 1.75)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (width, 160), 1.75);
         let pixels = render_full(&mut renderer, &scene, [width * 7 / 4, 280]);
         assert!(pixels[(4 * width as usize * 7 / 4 + 60) * 4 + 3] > 0);
         assert_eq!(renderer.raster_cache_stats()[0].0, 0);

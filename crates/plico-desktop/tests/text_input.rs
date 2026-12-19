@@ -1,6 +1,7 @@
 #[path = "../../../tests/support/key.rs"]
 mod key_events;
 use plico::TextBuffer;
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{
     FrameSource, ImeEvent, Modifiers, PaintCommand, Scene, SemanticAction, SemanticRole,
     TextContext, UiEvent, WidgetImePurpose,
@@ -51,9 +52,7 @@ fn native_paragraph_geometry_reaches_accessibility_for_wrapped_bidi_text() {
     renderer.configure_text(&mut text, 1.).unwrap();
     let mut source = TreeSource::new(Note("abc שלום alpha beta gamma delta epsilon".into()));
     source.set_semantics_enabled(true);
-    source
-        .render_frame(&mut Scene::new(), &mut text, (300, 200), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut Scene::new(), &mut text, (300, 200), 1.);
     assert!(text.take_native_paragraph_error().is_none());
     let tree = source.semantics();
     let editor = tree.expect_node(SemanticRole::TextInput, "Note");
@@ -87,8 +86,7 @@ fn native_events_mask_secret_ime_and_clipboard_and_submit_from_enter() {
     assert_eq!(s.ime_state().unwrap().purpose, WidgetImePurpose::Password);
     assert_eq!(s.ime_state().unwrap().surrounding_text, "");
     let mut scene = Scene::new();
-    s.render_frame(&mut scene, &mut tcx, (400, 300), 1.)
-        .unwrap();
+    draw_frame(&mut s, &mut scene, &mut tcx, (400, 300), 1.);
     let masked = s.view().secret.as_ref().unwrap().presentation().text;
     assert_eq!(masked, "•".repeat("🌱synthetic-input".chars().count()));
     let semantic = s.semantics();

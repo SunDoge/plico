@@ -2,6 +2,7 @@
 use std::time::Duration;
 
 use plico::{Metrics, VirtualClock};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, PaintCommand, Scene, SemanticRole, TextContext};
 use plico_tree::prelude::*;
 
@@ -40,9 +41,7 @@ impl TreeView for App {
 
 fn frame(source: &mut TreeSource<App>, text: &mut TextContext) -> Scene {
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, text, (400, 300), 1.)
-        .unwrap();
+    draw_frame(source, &mut scene, text, (400, 300), 1.);
     scene
 }
 

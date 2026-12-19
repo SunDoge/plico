@@ -10,8 +10,9 @@ use crate::scene_fixture::{backdrop_copy, clip_rect, fill_rect, fill_rgb, fill_r
 use crate::target_fixture::texture_2d;
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{Color as PaintColor, Fill};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{
-    FrameSource, PaintCommand, Scene, TextContext, paragraph::request_from_paint, style::Paint,
+    PaintCommand, Scene, TextContext, paragraph::request_from_paint, style::Paint,
 };
 use plico_wgpu::{Error, Renderer};
 use std::sync::Arc;
@@ -161,9 +162,7 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
     let mut source =
         plico_tree::TreeSource::with_clock(View { value: 0 }, plico::VirtualClock::default());
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, &mut text, (320, 180), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (320, 180), 1.);
     assert!(text.take_native_paragraph_error().is_none());
     assert_eq!(text.cache_entries(), (0, 0), "Parley fallback was used");
     let flat = scene.flattened();
@@ -184,18 +183,14 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
     assert_eq!(renderer.scene_prepare_stats(), (1, 1));
     let before = render_draws(&mut renderer, &prepared.draws(), [320, 180], [1.; 4]);
     source.update(|v| v.value = 42);
-    source
-        .render_frame(&mut scene, &mut text, (320, 180), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (320, 180), 1.);
     let prepared = renderer.prepare_scene(&scene, [320, 180]).unwrap();
     let after = render_draws(&mut renderer, &prepared.draws(), [320, 180], [1.; 4]);
     assert_ne!(before, after);
     let generation = text.cache_generation();
     renderer.configure_text(&mut text, 1.25).unwrap();
     assert_ne!(generation, text.cache_generation());
-    source
-        .render_frame(&mut scene, &mut text, (320, 180), 1.25)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (320, 180), 1.25);
     assert!(text.take_native_paragraph_error().is_none());
     assert!(
         source.tree.last_layout_runs() > 0,
@@ -1676,9 +1671,7 @@ fn matched_flight_paints_outside_its_parent_clip_and_respects_overlay_order() {
     renderer.configure_text(&mut text, 1.).unwrap();
     let mut scene = Scene::new();
     let mut pixels = |source: &mut tree::TreeSource<Flight>| {
-        source
-            .render_frame(&mut scene, &mut text, size, 1.)
-            .unwrap();
+        draw_frame(source, &mut scene, &mut text, size, 1.);
         render_against(&mut renderer, &scene, [size.0, size.1], [0., 0., 0., 1.])
     };
     let sample = |rgba: &[u8], x: usize| rgba[(55 * size.0 as usize + x) * 4];

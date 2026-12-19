@@ -1,6 +1,7 @@
 use crate::render_fixture::{render_against, render_full};
 use kurbo::Affine;
 use peniko::Color as PaintColor;
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, Scene};
 use plico_wgpu::Renderer;
 
@@ -90,9 +91,7 @@ fn styled_boxes_keep_fractional_translation_after_layout_snapping() {
     let mut scene = Scene::new();
     let mut sample = |offset| {
         source.update(|view| view.0 = offset);
-        source
-            .render_frame(&mut scene, &mut text, (64, 64), 1.25)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (64, 64), 1.25);
         render_full(&mut renderer, &scene, [80, 80])
     };
     let initial = sample(0.);
@@ -266,9 +265,7 @@ fn checkbox_click_preserves_four_edges_and_draws_both_check_strokes() {
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     let mut render = |source: &mut TreeSource<Choice>| {
-        source
-            .render_frame(&mut scene, &mut text, (96, 48), 1.25)
-            .unwrap();
+        draw_frame(source, &mut scene, &mut text, (96, 48), 1.25);
         render_full(&mut renderer, &scene, [120, 60])
     };
     render(&mut source);

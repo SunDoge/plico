@@ -4,6 +4,7 @@ use super::{
 };
 use crate::scene::scroll_damage_tests::{HorizontalCards, ScrollingCards, wheel};
 use kurbo::{Affine, Rect};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, TextContext};
 
 use std::time::Duration;
@@ -58,9 +59,7 @@ fn native_window_scroll_damage_matches_full_pixels() {
         if delta != 0. {
             assert!(source.handle_event(wheel(delta)).handled);
         }
-        source
-            .render_frame(&mut scene, &mut text, (size[0], size[1]), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (size[0], size[1]), 1.);
         assert!(gpu.present(&scene, Color::WHITE).unwrap());
         let (_, pixels) = gpu.read_retained_rgba().unwrap().unwrap();
         submitted.push((delta, scene.clone(), pixels));
@@ -107,9 +106,7 @@ fn verify_diagonal_wheel(gpu: &mut WgpuWindow, size: [u32; 2]) {
                     .handled
             );
         }
-        source
-            .render_frame(&mut scene, &mut text, (size[0], size[1]), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (size[0], size[1]), 1.);
         assert!(gpu.present(&scene, Color::WHITE).unwrap());
         submitted.push((scene.clone(), gpu.read_retained_rgba().unwrap().unwrap().1));
     }

@@ -1,4 +1,5 @@
 #![cfg(feature = "wgpu")]
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, Point, Scene, TextContext, WheelDeltaMode};
 use plico_tree::{NodeId, TreeSource, prelude::*};
 
@@ -51,9 +52,7 @@ fn scrolling_glass_and_shadows_cannot_escape_the_scrollport_at_multiple_scales()
         let mut text = TextContext::new();
         let size = [(200. * scale) as u32, (160. * scale) as u32];
         let mut scene = Scene::new();
-        source
-            .render_frame(&mut scene, &mut text, (200, 160), scale)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (200, 160), scale);
         let baseline = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
         let first = source.view().first.unwrap();
         let initial_y = source.tree.rect_of(first).unwrap().y0;
@@ -65,9 +64,7 @@ fn scrolling_glass_and_shadows_cannot_escape_the_scrollport_at_multiple_scales()
                 [0., delta],
                 WheelDeltaMode::Pixel,
             ));
-            source
-                .render_frame(&mut scene, &mut text, (200, 160), scale)
-                .unwrap();
+            draw_frame(&mut source, &mut scene, &mut text, (200, 160), scale);
             let actual = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
             if delta == 0. {
                 assert_ne!(actual, baseline, "glass was not drawn");

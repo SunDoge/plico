@@ -1,5 +1,6 @@
 use plico_app_host::{TreeServiceApp, TreeServiceView};
 use plico_dev::services::{HostService, Services, Wake};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, Scene, SemanticAction, SemanticRole, TextContext};
 use plico_tree::{TreeSource, TreeTester, prelude::*};
 use std::{
@@ -234,8 +235,6 @@ fn failed_declarations_discard_commands_from_earlier_passes() {
     );
     assert!(source.view().services.commands.is_empty());
     assert!(scene.flattened().commands.is_empty());
-    source
-        .render_frame(&mut scene, &mut text, (400, 300), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (400, 300), 1.);
     assert_eq!(source.view().services.commands, [9]);
 }

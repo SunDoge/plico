@@ -14,6 +14,22 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+/// Render a test frame into the caller's scene, preserving text and scene caches.
+/// Returns the source's node count and build and paint timings.
+///
+/// # Panics
+/// Panics at the test call site if frame construction fails.
+#[track_caller]
+pub fn draw_frame(
+    source: &mut dyn FrameSource,
+    scene: &mut crate::Scene,
+    text: &mut TextContext,
+    size: (u32, u32),
+    scale: f64,
+) -> (usize, f64, f64) {
+    source.render_frame(scene, text, size, scale).unwrap()
+}
+
 impl SemanticSnapshot {
     /// Require exactly one exposed node with this role and label.
     ///

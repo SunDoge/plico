@@ -6,6 +6,7 @@ use crate::render_fixture::{
 };
 use crate::scene_fixture::{clip_rect, fill_rgba};
 use kurbo::{Affine, Circle};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{
     FrameSource, PaintCommand, Scene, TextContext, paragraph::request_from_paint, style::Paint,
 };
@@ -118,9 +119,7 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
             plico_tree::TreeSource::with_clock(Form::default(), plico::VirtualClock::default());
         let mut scene = Scene::new();
         source.prepare_for_event(&mut text).unwrap();
-        source
-            .render_frame(&mut scene, &mut text, (320, 100), scale)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (320, 100), scale);
         let size = [(320. * scale) as u32, (100. * scale) as u32];
         render_on_white(&mut renderer, &scene, size, true);
         let id = source
@@ -131,9 +130,7 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
         let value = "你好🙂 e\u{301} العربية";
         assert!(source.handle_event(UiEvent::Paste(value.into())).handled);
         source.prepare_for_event(&mut text).unwrap();
-        source
-            .render_frame(&mut scene, &mut text, (320, 100), scale)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (320, 100), scale);
         let mut oracle = pollster::block_on(Renderer::new()).unwrap();
         oracle
             .configure_text(&mut TextContext::new(), scale)
@@ -162,9 +159,7 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
             cursor: None,
         }));
         source.prepare_for_event(&mut text).unwrap();
-        source
-            .render_frame(&mut scene, &mut text, (320, 100), scale)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (320, 100), scale);
         assert_eq!(source.view().value, value, "preedit became committed text");
         assert!(scene.flattened().commands.iter().any(
             |c| matches!(c,PaintCommand::Paragraph {request,..} if request.text.ends_with("にほん"))
@@ -172,16 +167,12 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
         render_on_white(&mut renderer, &scene, size, true);
         source.handle_event(UiEvent::Ime(ImeEvent::Commit("日本".into())));
         source.prepare_for_event(&mut text).unwrap();
-        source
-            .render_frame(&mut scene, &mut text, (320, 100), scale)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (320, 100), scale);
         assert_eq!(source.view().value, format!("{value}日本"));
         let key = |value: &str| key_events::press(value, Modifiers::CONTROL);
         source.handle_event(key("a"));
         source.prepare_for_event(&mut text).unwrap();
-        source
-            .render_frame(&mut scene, &mut text, (320, 100), scale)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (320, 100), scale);
         render_on_white(&mut renderer, &scene, size, true);
         assert!(
             matches!(source.handle_event(key("c")).clipboard,Some(plico_renderer::ClipboardRequest::Write(text)) if text==format!("{value}日本"))
@@ -214,9 +205,7 @@ fn native_password_input_shapes_only_masked_presentation() {
         plico::VirtualClock::default(),
     );
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, &mut text, (320, 100), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (320, 100), 1.);
     let id = source
         .semantics()
         .expect_node(SemanticRole::TextInput, "Password")
@@ -227,9 +216,7 @@ fn native_password_input_shapes_only_masked_presentation() {
             .handle_event(UiEvent::Paste("private🙂value".into()))
             .handled
     );
-    source
-        .render_frame(&mut scene, &mut text, (320, 100), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (320, 100), 1.);
     let flat = scene.flattened();
     let paragraphs: Vec<_> = flat
         .commands
@@ -250,9 +237,7 @@ fn native_password_input_shapes_only_masked_presentation() {
     let masked = render_on_white(&mut renderer, &scene, [320, 100], true);
 
     source.update(|view| view.reveal = true);
-    source
-        .render_frame(&mut scene, &mut text, (320, 100), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (320, 100), 1.);
     assert!(scene.flattened().commands.iter().all(|command| {
         !matches!(
             command,
@@ -305,9 +290,7 @@ fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
         let clock = plico::VirtualClock::default();
         let mut source = TreeSource::with_clock(ScrollPage::default(), clock.clone());
         let mut scene = Scene::new();
-        source
-            .render_frame(&mut scene, &mut text, (320, 160), scale)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (320, 160), scale);
         let size = [(320. * scale) as u32, (160. * scale) as u32];
         render_on_white(&mut renderer, &scene, size, true);
         let position = Point { x: 20., y: 20. };
@@ -330,9 +313,7 @@ fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
                 );
             }
             clock.advance(Duration::from_millis(16)).unwrap();
-            source
-                .render_frame(&mut scene, &mut text, (320, 160), scale)
-                .unwrap();
+            draw_frame(&mut source, &mut scene, &mut text, (320, 160), scale);
             max_scroll = max_scroll.max(initial_y - source.tree.rect_of(first).unwrap().y0);
             let expected = render_on_white(&mut oracle, &scene, size, false);
             let actual = render_on_white(&mut renderer, &scene, size, true);
@@ -695,7 +676,7 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
                   renderer: &mut Renderer,
                   scene: &mut Scene,
                   text: &mut TextContext| {
-        source.render_frame(scene, text, logical, scale).unwrap();
+        draw_frame(source, scene, text, logical, scale);
         render_against(renderer, scene, device, [0., 0., 0., 1.])
     };
 

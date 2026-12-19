@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use plico::{Animation, DisplayPreferences, Easing, VirtualClock};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, PaintCommand, Scene, SemanticAction, TextContext};
 use plico_tree::{Size, Tree, TreeTester, prelude::*};
 
@@ -387,9 +388,7 @@ fn old_scene_survives_event_geometry_preparation_and_subsequent_paint() {
     source.set_semantics_enabled(true);
     let mut scene = Scene::new();
     let mut text = TextContext::new();
-    source
-        .render_frame(&mut scene, &mut text, (800, 30_000), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (800, 30_000), 1.);
     let original = scene.clone();
     let flat = original.flattened();
     source.update(|view| {
@@ -406,9 +405,7 @@ fn old_scene_survives_event_geometry_preparation_and_subsequent_paint() {
 
     source.prepare_layout(&mut text, 800, 30_000).unwrap();
     assert_eq!(scene.flattened(), flat);
-    source
-        .render_frame(&mut scene, &mut text, (800, 30_000), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (800, 30_000), 1.);
     assert!(!root(&original).shares_commands_with(root(&scene)));
     assert_ne!(scene.flattened(), flat);
     assert_eq!(original.flattened(), flat);

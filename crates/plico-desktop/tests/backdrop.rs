@@ -1,4 +1,5 @@
 use plico::materials::BackdropBlur;
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
 use plico_tree::prelude::*;
 struct Demo {
@@ -36,9 +37,7 @@ impl TreeView for Demo {
 
 fn scene(source: &mut TreeSource<Demo>, tcx: &mut TextContext, scale: f64) -> Scene {
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, tcx, (200, 140), scale)
-        .unwrap();
+    draw_frame(source, &mut scene, tcx, (200, 140), scale);
     scene
 }
 

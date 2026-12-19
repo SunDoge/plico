@@ -3,6 +3,7 @@ use std::time::Duration;
 use kurbo::{Rect, Shape};
 use peniko::Brush;
 use plico::{Animation, Easing, VirtualClock};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -188,15 +189,11 @@ fn input_after_long_idle_starts_a_new_transition_instead_of_finishing_it() {
     source.set_semantics_enabled(true);
     let mut scene = Scene::new();
     let mut text = TextContext::new();
-    source
-        .render_frame(&mut scene, &mut text, (600, 300), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (600, 300), 1.);
     source.update(|view| view.expanded = true);
     clock.advance(Duration::from_secs(60)).unwrap();
     source.prepare_for_event(&mut text).unwrap();
-    source
-        .render_frame(&mut scene, &mut text, (600, 300), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (600, 300), 1.);
     let width = |source: &mut TreeSource<Demo>| {
         let snapshot = source.semantics();
         let [left, _, right, _] = snapshot
@@ -207,9 +204,7 @@ fn input_after_long_idle_starts_a_new_transition_instead_of_finishing_it() {
     assert_eq!(width(&mut source), 100.);
     assert!(source.has_anim());
     clock.advance(Duration::from_millis(100)).unwrap();
-    source
-        .render_frame(&mut scene, &mut text, (600, 300), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (600, 300), 1.);
     assert_eq!(width(&mut source), 200.);
 }
 

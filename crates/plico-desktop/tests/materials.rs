@@ -2,7 +2,7 @@
 //! Material regressions against a deliberately detailed synthetic backdrop.
 use plico::{BackdropBlur, Elevation, ScrollEdgeSide};
 use plico_desktop::capture;
-use plico_renderer::FrameSource;
+use plico_renderer::testing::draw_frame;
 use plico_tree::{TreeSource, TreeView, prelude::*};
 
 #[derive(Default)]
@@ -57,14 +57,13 @@ fn curved_edges_refract_detailed_background_while_center_and_shadow_contract_rem
         });
         let options = plico_desktop::CaptureOptions::new(320, 240);
         let mut scene = plico_renderer::Scene::new();
-        source
-            .render_frame(
-                &mut scene,
-                &mut plico_renderer::TextContext::new(),
-                (320, 240),
-                1.,
-            )
-            .unwrap();
+        draw_frame(
+            &mut source,
+            &mut scene,
+            &mut plico_renderer::TextContext::new(),
+            (320, 240),
+            1.,
+        );
         let shadows = scene
             .flattened()
             .commands

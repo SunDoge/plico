@@ -1,5 +1,6 @@
 use plico::{DropAction, DropData, DropFormat, NativeDragEvent, NativeDragOffer, NativeDrop};
-use plico_renderer::{FrameSource, Scene, TextContext, UiEvent};
+use plico_renderer::testing::draw_frame;
+use plico_renderer::{Scene, TextContext, UiEvent};
 use plico_tree::prelude::*;
 
 #[derive(Default)]
@@ -60,9 +61,7 @@ fn payload() -> NativeDrop {
 fn negotiates_nested_drop_and_delivers_once_to_the_reserved_target() {
     let mut source = TreeSource::new(App::default());
     let mut text = TextContext::new();
-    source
-        .render_frame(&mut Scene::new(), &mut text, (300, 300), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut Scene::new(), &mut text, (300, 300), 1.);
     let hover = source.dispatch(
         &mut text,
         UiEvent::NativeDrag(NativeDragEvent::Hover(offer())),
@@ -103,9 +102,7 @@ fn negotiates_nested_drop_and_delivers_once_to_the_reserved_target() {
 fn rejects_outside_and_ignores_completion_for_unmounted_target() {
     let mut source = TreeSource::new(App::default());
     let mut text = TextContext::new();
-    source
-        .render_frame(&mut Scene::new(), &mut text, (300, 300), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut Scene::new(), &mut text, (300, 300), 1.);
     let mut away = offer();
     away.position = Some([299., 299.]);
     let response = source.dispatch(&mut text, UiEvent::NativeDrag(NativeDragEvent::Hover(away)));
@@ -143,9 +140,7 @@ fn rejects_outside_and_ignores_completion_for_unmounted_target() {
 fn cancelled_drop_clears_its_reservation_without_disturbing_a_new_hover() {
     let mut source = TreeSource::new(App::default());
     let mut text = TextContext::new();
-    source
-        .render_frame(&mut Scene::new(), &mut text, (300, 300), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut Scene::new(), &mut text, (300, 300), 1.);
     let request = source.dispatch(
         &mut text,
         UiEvent::NativeDrag(NativeDragEvent::RequestDrop(offer())),

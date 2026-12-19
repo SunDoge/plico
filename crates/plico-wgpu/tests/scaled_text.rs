@@ -1,5 +1,6 @@
 use crate::render_fixture::render_full;
-use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
+use plico_renderer::testing::draw_frame;
+use plico_renderer::{PaintCommand, Scene, TextContext};
 use plico_tree::prelude::*;
 use plico_wgpu::Renderer;
 
@@ -31,9 +32,7 @@ fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
         let mut render = |scale, source: &mut TreeSource<Label>| {
             source.update(|view| view.0 = scale);
             let mut scene = Scene::new();
-            source
-                .render_frame(&mut scene, &mut tcx, (140, 100), 1.5)
-                .unwrap();
+            draw_frame(source, &mut scene, &mut tcx, (140, 100), 1.5);
             let mut text = scene.flattened();
             let before = text.commands.iter().find_map(|command| match command {
                 PaintCommand::GlyphRun { hint, .. } if !native => Some(*hint),
@@ -151,9 +150,7 @@ fn native_digits_and_multiline_strikes_survive_style_changes() {
     let mut frame = |digits, strike| {
         source.update(|view| *view = Label(digits, strike));
         let mut scene = Scene::new();
-        source
-            .render_frame(&mut scene, &mut context, (240, 128), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut context, (240, 128), 1.);
         let scene = scene.flattened();
         let mut paragraphs = scene.commands.iter().filter_map(|cmd| match cmd {
             PaintCommand::Paragraph { request, .. } => Some(request),
@@ -224,9 +221,7 @@ fn native_control_labels_use_the_shared_headless_system() {
     context.set_paragraph_engine(Box::new(system.clone()));
     let mut source = TreeSource::new(Labels(false));
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, &mut context, (480, 400), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut context, (480, 400), 1.);
     assert_eq!(context.take_native_paragraph_error(), None);
     let scene = scene.flattened();
     let labels: Vec<_> = scene
@@ -313,9 +308,13 @@ fn rejected_native_layout_falls_back_per_paragraph_and_renders() {
     renderer.configure_text(&mut context, 1.).unwrap();
     context.set_paragraph_engine(Box::new(RejectOne(TextSystem::new().unwrap())));
     let mut scene = Scene::new();
-    TreeSource::new(Mixed)
-        .render_frame(&mut scene, &mut context, (320, 120), 1.)
-        .unwrap();
+    draw_frame(
+        &mut TreeSource::new(Mixed),
+        &mut scene,
+        &mut context,
+        (320, 120),
+        1.,
+    );
     assert!(
         context
             .take_native_paragraph_error()

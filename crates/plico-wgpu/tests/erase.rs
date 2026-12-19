@@ -3,6 +3,7 @@ use crate::scene_fixture::{fill_rect, fill_rgba};
 use kurbo::{Affine, Circle, Rect, RoundedRect};
 use peniko::Color;
 use plico_renderer::Scene;
+use plico_renderer::testing::draw_frame;
 use plico_wgpu::Renderer;
 
 fn pixel(frame: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
@@ -104,9 +105,7 @@ fn mounted_native_underlay_opens_at_the_layout_slot_before_its_badge() {
                   text: &mut TextContext,
                   scene: &mut Scene,
                   renderer: &mut Renderer| {
-        source
-            .render_frame(scene, text, (SIZE[0], SIZE[1]), 1.)
-            .unwrap();
+        draw_frame(source, scene, text, (SIZE[0], SIZE[1]), 1.);
         renderer
             .render_scene(scene, SIZE, source.base_color().components, true)
             .unwrap()

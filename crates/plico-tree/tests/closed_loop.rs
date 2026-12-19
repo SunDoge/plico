@@ -5,6 +5,7 @@
 //! - Single-pass open custom `Widget::layout` (`form`, `aspect_fit`)
 //! - Scoped `ui.provide` / `ui.env` & `ui.local` lifecycle
 
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{
     FrameSource, Modifiers, Point as RendererPoint, PointerButton, PointerPhase, TextContext,
     UiEvent,
@@ -457,16 +458,12 @@ fn portal_modal_escapes_clip_blocks_background_and_exposes_semantics() {
     source.set_semantics_enabled(true);
     source.prepare_for_event(&mut tcx).unwrap();
     let mut scene = plico_renderer::Scene::new();
-    source
-        .render_frame(&mut scene, &mut tcx, (600, 400), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut tcx, (600, 400), 1.);
 
     let modal_root = source.semantic_snapshot().unwrap().modal_root;
     assert!(modal_root.is_some());
 
-    source
-        .render_frame(&mut scene, &mut tcx, (600, 400), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut tcx, (600, 400), 1.);
     assert_eq!(source.tree.last_layout_runs(), 0);
 
     // A cached frame must still expose the same modal and block background input.
@@ -586,37 +583,27 @@ fn shader_surface_reuses_identity_through_pause_and_scale_changes() {
     let mut source = TreeSource::with_clock(ShaderApp { paused: false }, clock.clone());
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, &mut text, (120, 80), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (120, 80), 1.);
     let id = effect(&scene).id();
     assert!(source.has_anim());
 
     clock.set(Duration::from_secs(1)).unwrap();
     source.update(|view| view.paused = true);
-    source
-        .render_frame(&mut scene, &mut text, (120, 80), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (120, 80), 1.);
     assert!(!source.has_anim());
     assert_eq!(effect(&scene).uniform_words()[2], 1.);
 
     clock.set(Duration::from_secs(4)).unwrap();
-    source
-        .render_frame(&mut scene, &mut text, (120, 80), 2.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (120, 80), 2.);
     let paused = effect(&scene);
     assert_eq!(paused.id(), id);
     assert_eq!(paused.uniform_words()[..5], [240., 160., 1., 2., 0.25]);
 
     source.update(|view| view.paused = false);
-    source
-        .render_frame(&mut scene, &mut text, (120, 80), 2.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (120, 80), 2.);
     assert!(source.has_anim());
     clock.set(Duration::from_secs(5)).unwrap();
-    source
-        .render_frame(&mut scene, &mut text, (120, 80), 2.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (120, 80), 2.);
     assert_eq!(effect(&scene).uniform_words()[2], 2.);
 }
 
@@ -741,9 +728,7 @@ fn native_web_view_uses_clipped_geometry_and_directional_tab_stops() {
     source.set_semantics_enabled(true);
     let mut scene = Scene::new();
     let mut text = TextContext::new();
-    source
-        .render_frame(&mut scene, &mut text, (320, 260), 1.5)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (320, 260), 1.5);
     let placements = source.composited_embedded_views();
     let [placement] = placements.as_slice() else {
         panic!("expected one placement")
@@ -795,9 +780,7 @@ fn native_web_view_uses_clipped_geometry_and_directional_tab_stops() {
     );
 
     source.update(|view| view.shown = false);
-    source
-        .render_frame(&mut scene, &mut text, (320, 260), 1.5)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (320, 260), 1.5);
     assert!(source.composited_embedded_views().is_empty());
     assert_eq!(source.embedded_view_for_semantic_focus(semantic.id), None);
 }
@@ -868,18 +851,14 @@ fn frame_scales_scene_roots_and_keeps_layout_and_input_logical() {
     let mut text = TextContext::default();
     let mut scene = Scene::new();
     source.set_semantics_enabled(true);
-    source
-        .render_frame(&mut scene, &mut text, (200, 100), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (200, 100), 1.);
     let face = face_bounds(&scene, 1.);
     let bounds = source
         .semantics()
         .expect_node(SemanticRole::CheckBox, "Include logs")
         .bounds;
 
-    source
-        .render_frame(&mut scene, &mut text, (200, 100), 2.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (200, 100), 2.);
     // The checkbox can carry its internal offset in the path or its transform.
     assert_eq!(face.x0, 12.);
     assert_eq!(

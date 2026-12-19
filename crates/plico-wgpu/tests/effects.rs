@@ -12,6 +12,7 @@ use crate::scene_fixture::{
 };
 use kurbo::{Affine, Rect};
 use plico::{ShaderAsset, VirtualClock};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_tree::prelude::*;
 use plico_wgpu::Renderer;
@@ -97,9 +98,7 @@ fn render(
     scale: f64,
 ) -> [u8; 4] {
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, text, (64, 64), scale)
-        .unwrap();
+    draw_frame(source, &mut scene, text, (64, 64), scale);
     if !source.view().invalid {
         assert_eq!(
             source.tree.shader_diagnostics().count(),
@@ -439,9 +438,7 @@ struct U { size: vec2f, time: f32, progress: f32, color: vec3f, alpha: f32 };
     renderer.configure_text(&mut text, 1.).unwrap();
     let mut draw = |source: &mut TreeSource<Named>| {
         let mut scene = Scene::new();
-        source
-            .render_frame(&mut scene, &mut text, (64, 64), 1.)
-            .unwrap();
+        draw_frame(source, &mut scene, &mut text, (64, 64), 1.);
         let rgba = render_incremental(&mut renderer, &scene, [64, 64]);
         <[u8; 4]>::try_from(&rgba[(8 * 64 + 8) * 4..(8 * 64 + 8) * 4 + 4]).unwrap()
     };
@@ -608,9 +605,7 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
             smoothing,
         });
         let mut pane = Scene::new();
-        source
-            .render_frame(&mut pane, &mut text, viewport, scale)
-            .unwrap();
+        draw_frame(&mut source, &mut pane, &mut text, viewport, scale);
         assert_eq!(source.tree.shader_diagnostics().count(), 0);
         let mut scene = Scene::new();
         if with_backdrop {

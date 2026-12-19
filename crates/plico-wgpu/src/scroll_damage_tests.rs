@@ -1,5 +1,6 @@
 use super::*;
 use crate::render_fixture::{configure_native_text, render_against, render_on_white};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{
     FrameSource, GesturePhase, Modifiers, Point, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
 };
@@ -71,9 +72,7 @@ fn layout_scroll_damage_matches_replay_as_overlay_fades_and_returns() {
         if delta != 0. {
             assert!(source.handle_event(wheel(delta)).handled);
         }
-        source
-            .render_frame(&mut scene, &mut text, (size[0], size[1]), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (size[0], size[1]), 1.);
         let actual = render_on_white(&mut renderer, &scene, size, true);
         let expected = render_on_white(&mut reference, &scene, size, false);
         assert!(
@@ -108,9 +107,7 @@ fn layout_scroll_damage_matches_replay_with_overlay() {
             if delta != 0. {
                 assert!(source.handle_event(wheel(delta)).handled);
             }
-            source
-                .render_frame(&mut scene, &mut text, logical, scale)
-                .unwrap();
+            draw_frame(&mut source, &mut scene, &mut text, logical, scale);
             let actual = renderer
                 .render_scene(&scene, size, background, true)
                 .unwrap();
@@ -151,9 +148,7 @@ fn layout_scroll_damage_matches_replay_beside_static_text_in_an_outer_clip() {
         if delta != 0. {
             source.handle_event(wheel(delta));
         }
-        source
-            .render_frame(&mut scene, &mut text, (320, 208), 1.25)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (320, 208), 1.25);
         let actual = render_on_white(&mut renderer, &scene, size, true);
         let expected = render_on_white(&mut reference, &scene, size, false);
         assert!(actual == expected, "wheel delta {delta}");
@@ -245,9 +240,7 @@ fn check_horizontal_scroll_damage(vertical: bool) {
                     }
                     assert!(source.handle_event(UiEvent::Wheel(event)).handled);
                 }
-                source
-                    .render_frame(&mut scene, &mut text, logical, scale)
-                    .unwrap();
+                draw_frame(&mut source, &mut scene, &mut text, logical, scale);
                 let actual = renderer
                     .render_scene(&scene, size, background, true)
                     .unwrap();

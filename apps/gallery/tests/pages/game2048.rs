@@ -6,6 +6,7 @@ use gallery::{
     retained_gallery::{RetainedGallery, ScenarioState},
 };
 use plico::{Color, VirtualClock, drawing::Shape};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, PaintCommand, Scene, SemanticAction, TextContext};
 use plico_renderer::{Modifiers, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeSource, TreeTester};
@@ -146,15 +147,11 @@ fn scenario_uses_the_injected_key_time_and_keeps_the_serialized_game() {
     source.set_semantics_enabled(true);
     let mut scene = Scene::new();
     let mut text = TextContext::new();
-    source
-        .render_frame(&mut scene, &mut text, (640, 740), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (640, 740), 1.);
     clock.set(Duration::from_secs(10)).unwrap();
     // Deliver the key after ten seconds of idleness, without painting first.
     assert!(source.handle_event(key("ArrowLeft")).handled);
-    source
-        .render_frame(&mut scene, &mut text, (640, 740), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (640, 740), 1.);
     let moved = &source.view().game2048;
     assert_eq!(moved.cells()[0][..2], [4, 4]);
     assert_eq!(moved.score, 4);
@@ -168,9 +165,7 @@ fn scenario_uses_the_injected_key_time_and_keeps_the_serialized_game() {
     let state = encode(moved);
     let mut restored = TreeSource::with_clock(state, clock.clone());
     clock.set(Duration::from_millis(10600)).unwrap();
-    restored
-        .render_frame(&mut scene, &mut text, (640, 740), 1.)
-        .unwrap();
+    draw_frame(&mut restored, &mut scene, &mut text, (640, 740), 1.);
     assert!(!restored.has_anim());
     assert_eq!(restored.view().game2048.cells(), moved.cells());
     assert_eq!(restored.view().game2048.best, moved.best);
@@ -182,18 +177,14 @@ fn scenario_uses_the_injected_key_time_and_keeps_the_serialized_game() {
         .id;
     clock.set(Duration::from_secs(20)).unwrap();
     assert!(restored.handle_semantic_action(SemanticAction::Click { target }));
-    restored
-        .render_frame(&mut scene, &mut text, (640, 740), 1.)
-        .unwrap();
+    draw_frame(&mut restored, &mut scene, &mut text, (640, 740), 1.);
     assert!(
         restored.has_anim(),
         "a button pressed after idle must start a new animation"
     );
 
     assert!(restored.handle_event(key("r")).handled);
-    restored
-        .render_frame(&mut scene, &mut text, (640, 740), 1.)
-        .unwrap();
+    draw_frame(&mut restored, &mut scene, &mut text, (640, 740), 1.);
     assert_eq!(restored.view().game2048.tiles.len(), 2);
     assert_eq!(restored.view().game2048.score, 0);
 }

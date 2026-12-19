@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::{RebuildHandle, Size, Tree, TreeTester, prelude::*};
 
@@ -36,9 +37,7 @@ fn duplicate_local_site_rejects_the_frame_without_overwriting_the_first_slot() {
     let mut source = TreeSource::new(RepeatedLocal::default());
     let mut scene = Scene::new();
     let mut text = TextContext::new();
-    source
-        .render_frame(&mut scene, &mut text, (200, 100), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (200, 100), 1.);
     source.update(|view| view.duplicate = true);
     let error = source
         .render_frame(&mut scene, &mut text, (200, 100), 1.)
@@ -48,9 +47,7 @@ fn duplicate_local_site_rejects_the_frame_without_overwriting_the_first_slot() {
     assert_eq!(source.view().observed, 1);
 
     source.update(|view| view.duplicate = false);
-    source
-        .render_frame(&mut scene, &mut text, (200, 100), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (200, 100), 1.);
     assert_eq!(source.view().observed, 2);
 }
 

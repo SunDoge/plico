@@ -5,6 +5,7 @@ use plico_editor::richtext::{
     Attachment, Attributes, Document, InlineFormat, ListKind, Paragraph, ParagraphStyle,
     RichTextEditor, Run, Text,
 };
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{
     FrameSource, ImeEvent, PaintCommand, Scene, SemanticAction, SemanticRole, TextContext, UiEvent,
     Widget, WidgetGeometry, WidgetHarness, WidgetRasterImage,
@@ -476,7 +477,7 @@ fn hosted_read_only_editor_keeps_focusable_multiline_semantics_and_tab_order() {
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     let size = (400, 260);
-    host.render_frame(&mut scene, &mut text, size, 1.).unwrap();
+    draw_frame(&mut host, &mut scene, &mut text, size, 1.);
     let snapshot = host.semantic_snapshot().unwrap();
     let note = snapshot.expect_node(SemanticRole::TextInput, "Note");
     assert!(note.states.multiline && note.states.read_only);
@@ -488,7 +489,7 @@ fn hosted_read_only_editor_keeps_focusable_multiline_semantics_and_tab_order() {
         host.handle_event(key("Tab", Modifiers::empty())).text_input,
         Some(false)
     );
-    host.render_frame(&mut scene, &mut text, size, 1.).unwrap();
+    draw_frame(&mut host, &mut scene, &mut text, size, 1.);
     let snapshot = host.semantic_snapshot().unwrap();
     let after = snapshot.expect_node(SemanticRole::Button, "After");
     assert_eq!(snapshot.focus, Some(after.id));
@@ -504,7 +505,7 @@ fn hosted_editor_focus_routes_key_and_exposes_current_value() {
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     let size = (400, 200);
-    host.render_frame(&mut scene, &mut text, size, 1.).unwrap();
+    draw_frame(&mut host, &mut scene, &mut text, size, 1.);
     let note = host
         .semantic_snapshot()
         .unwrap()
@@ -543,7 +544,7 @@ fn hosted_editor_focus_routes_key_and_exposes_current_value() {
         plico_editor::richtext::FormatState::On
     );
     assert!(host.handle_event(UiEvent::TextInput("编辑".into())).handled);
-    host.render_frame(&mut scene, &mut text, size, 1.).unwrap();
+    draw_frame(&mut host, &mut scene, &mut text, size, 1.);
     let snapshot = host.semantic_snapshot().unwrap();
     assert_eq!(snapshot.focus, Some(note.id));
     assert_eq!(
@@ -685,7 +686,7 @@ fn tab_follows_window_order_and_list_indentation_stays_in_the_editor() {
     let mut tcx = TextContext::new();
     let size = (400, 260);
     let mut scene = Scene::new();
-    host.render_frame(&mut scene, &mut tcx, size, 1.).unwrap();
+    draw_frame(&mut host, &mut scene, &mut tcx, size, 1.);
     for (label, modifiers, ime) in [
         ("Format", Modifiers::empty(), false),
         ("Note", Modifiers::empty(), true),
@@ -695,7 +696,7 @@ fn tab_follows_window_order_and_list_indentation_stays_in_the_editor() {
         let response = host.handle_event(key("Tab", modifiers));
         assert!(response.handled);
         assert_eq!(response.text_input, Some(ime));
-        host.render_frame(&mut scene, &mut tcx, size, 1.).unwrap();
+        draw_frame(&mut host, &mut scene, &mut tcx, size, 1.);
         let snapshot = host.semantic_snapshot().unwrap();
         let focus = snapshot.focus.unwrap();
         let node = snapshot
@@ -759,8 +760,7 @@ fn hosted_rich_clipboard_dispatch_preserves_html_and_rejects_stale_paste() {
     host.set_semantics_enabled(true);
     let mut scene = Scene::new();
     let mut tcx = TextContext::new();
-    host.render_frame(&mut scene, &mut tcx, (400, 260), 1.)
-        .unwrap();
+    draw_frame(&mut host, &mut scene, &mut tcx, (400, 260), 1.);
     let note = host
         .semantic_snapshot()
         .unwrap()
@@ -997,8 +997,7 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
     host.set_semantics_enabled(true);
     let mut scene = Scene::new();
     let mut text = TextContext::new();
-    host.render_frame(&mut scene, &mut text, (400, 260), 1.)
-        .unwrap();
+    draw_frame(&mut host, &mut scene, &mut text, (400, 260), 1.);
     let target = host
         .semantic_snapshot()
         .unwrap()
@@ -1008,8 +1007,7 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
     let mut caret_position = |host: &mut TreeSource<Host>, offset| {
         document.set_selection(offset, offset);
         host.update(|view| view.revision += 1);
-        host.render_frame(&mut scene, &mut text, (400, 260), 1.)
-            .unwrap();
+        draw_frame(host, &mut scene, &mut text, (400, 260), 1.);
         let [x, y, _, bottom] = host.ime_state().unwrap().cursor_area;
         Point {
             x,
@@ -1166,8 +1164,7 @@ fn hosted_edit_menu_follows_the_slot_catalog_when_the_language_changes() {
         (false, "Copy", "Select All"),
     ] {
         host.update(|view| view.localized = localized);
-        host.render_frame(&mut scene, &mut text, (400, 260), 1.)
-            .unwrap();
+        draw_frame(&mut host, &mut scene, &mut text, (400, 260), 1.);
         let target = host
             .semantic_snapshot()
             .unwrap()
@@ -1287,13 +1284,11 @@ fn hosted_rich_text_uses_event_time_without_requiring_a_new_frame() {
     host.set_semantics_enabled(true);
     let mut scene = Scene::new();
     let mut text = TextContext::new();
-    host.render_frame(&mut scene, &mut text, (400, 250), 1.)
-        .unwrap();
+    draw_frame(&mut host, &mut scene, &mut text, (400, 250), 1.);
     let snapshot = host.semantic_snapshot().unwrap();
     let note = snapshot.expect_node(SemanticRole::TextInput, "Note");
     assert!(host.handle_semantic_action(SemanticAction::Focus { target: note.id }));
-    host.render_frame(&mut scene, &mut text, (400, 250), 1.)
-        .unwrap();
+    draw_frame(&mut host, &mut scene, &mut text, (400, 250), 1.);
     let [x, top, _, bottom] = host.ime_state().unwrap().cursor_area;
     let point = Point {
         x,
@@ -1436,11 +1431,11 @@ fn hosted_rich_text_pages_beyond_the_viewport_with_exact_column_and_shift_anchor
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     let size = (400, 240);
-    host.render_frame(&mut scene, &mut text, size, 1.).unwrap();
+    draw_frame(&mut host, &mut scene, &mut text, size, 1.);
     let snapshot = host.semantic_snapshot().unwrap();
     let note = snapshot.expect_node(SemanticRole::TextInput, "Note");
     assert!(host.handle_semantic_action(SemanticAction::Focus { target: note.id }));
-    host.render_frame(&mut scene, &mut text, size, 1.).unwrap();
+    draw_frame(&mut host, &mut scene, &mut text, size, 1.);
 
     let page_down = key("PageDown", Modifiers::SHIFT);
     host.prepare_for_input(&mut text, &page_down).unwrap();
@@ -1468,8 +1463,7 @@ fn accessible_rich_text_exposes_graphemes_formats_and_revision_checked_selection
     host.set_semantics_enabled(true);
     let mut scene = Scene::new();
     let mut text = TextContext::new();
-    host.render_frame(&mut scene, &mut text, (400, 260), 1.)
-        .unwrap();
+    draw_frame(&mut host, &mut scene, &mut text, (400, 260), 1.);
     let snapshot = host.semantic_snapshot().unwrap();
     let target = snapshot.expect_node(SemanticRole::TextInput, "Note").id;
     let accessible = &snapshot.input_text[&target];

@@ -1,6 +1,7 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 //! Real GPU conformance for the reusable shader studies (not screenshot hashes).
 use plico::{ShaderAsset, VirtualClock};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::prelude::*;
 use plico_wgpu::Renderer;
@@ -56,9 +57,7 @@ fn render(
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, scale).unwrap();
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, &mut text, (320, 240), scale)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (320, 240), scale);
     assert_eq!(source.tree.shader_diagnostics().count(), 0);
     renderer
         .render_scene(

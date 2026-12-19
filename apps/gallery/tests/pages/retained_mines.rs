@@ -3,6 +3,7 @@ use super::support::{center, mount};
 use std::time::Duration;
 
 use gallery::{Page, mines::Status, retained_gallery::RetainedGallery};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{
     FrameSource, Modifiers, PointerButton, PointerPhase, SemanticAction, SemanticRole, UiEvent,
 };
@@ -105,9 +106,7 @@ fn reveal_wave_keeps_tile_identity_and_does_not_run_layout() {
     let mut text = plico_renderer::TextContext::new();
     let mut scene = plico_renderer::Scene::new();
     let mut frame = |source: &mut TreeSource<RetainedGallery>| {
-        source
-            .render_frame(&mut scene, &mut text, (1120, 820), 1.)
-            .unwrap();
+        draw_frame(source, &mut scene, &mut text, (1120, 820), 1.);
     };
     frame(&mut source);
     let before = source

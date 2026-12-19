@@ -3,6 +3,7 @@ use std::time::Duration;
 use peniko::Brush;
 use plico::{Animation, BoxSizing, Easing, Edges, percent};
 use plico_renderer::PaintCommand;
+use plico_renderer::testing::draw_frame;
 use plico_tree::{Length, Size, TreeTester, prelude::*};
 
 struct FlexDemo(fn(&mut Ui<'_>, bool), bool);
@@ -278,8 +279,6 @@ fn nested_grid_and_flex_relayout_after_style_edit_and_resize() {
 
 #[test]
 fn hidpi_normal_layout_still_rounds_to_logical_pixels() {
-    use plico_renderer::FrameSource;
-
     let mut ui = fixture(|ui, _| {
         row().height(44.).align(Align::Center).show(ui, |ui| {
             column()
@@ -291,9 +290,7 @@ fn hidpi_normal_layout_still_rounds_to_logical_pixels() {
     });
     let at_one_x = bounds(&ui, "Centered");
     assert_eq!(at_one_x[1], 14.);
-    ui.source
-        .render_frame(&mut ui.scene, &mut ui.text, (400, 300), 2.)
-        .unwrap();
+    draw_frame(&mut ui.source, &mut ui.scene, &mut ui.text, (400, 300), 2.);
     assert_eq!(bounds(&ui, "Centered"), at_one_x);
 }
 

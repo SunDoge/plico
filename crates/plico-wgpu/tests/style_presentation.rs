@@ -1,5 +1,6 @@
 use crate::render_fixture::render_full;
 use plico::VirtualClock;
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
 use plico_tree::prelude::*;
 use plico_wgpu::Renderer;
@@ -64,9 +65,7 @@ fn retained_style_presentation_matches_fresh_pixels() {
     let mut text = TextContext::new();
     let mut render = |source: &mut TreeSource<Panel>| {
         let mut scene = Scene::new();
-        source
-            .render_frame(&mut scene, &mut text, (96, 64), 1.5)
-            .unwrap();
+        draw_frame(source, &mut scene, &mut text, (96, 64), 1.5);
         let opacity = scene
             .flattened()
             .commands

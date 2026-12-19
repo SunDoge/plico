@@ -1,3 +1,4 @@
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, Scene, SemanticAction, SemanticRole, TextContext};
 use plico_tree::prelude::*;
 
@@ -36,9 +37,7 @@ fn duplicate_keys_preserve_the_published_frame_and_retry_until_repaired() {
     source.set_semantics_enabled(true);
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, &mut text, (400, 300), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (400, 300), 1.);
     let good_scene = scene.flattened().commands;
     let good_semantics = source.semantics();
     let bounds = |snapshot: &plico_renderer::SemanticSnapshot| {
@@ -69,9 +68,7 @@ fn duplicate_keys_preserve_the_published_frame_and_retry_until_repaired() {
     assert!(source.take_accessibility_announcements().is_empty());
 
     source.update(|view| view.invalid = false);
-    source
-        .render_frame(&mut scene, &mut text, (400, 300), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (400, 300), 1.);
     assert!(source.take_effect().is_none());
     let repaired = source.semantics();
     assert_eq!(bounds(&repaired)[2] - bounds(&repaired)[0], 300.);

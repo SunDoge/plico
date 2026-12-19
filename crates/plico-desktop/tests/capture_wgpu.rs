@@ -1,5 +1,6 @@
 #![cfg(all(feature = "wgpu", target_os = "linux"))]
 use plico_desktop::{CaptureOptions, CaptureSession, PreviewScenario, capture};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, TextContext};
 use plico_tree::prelude::{TreeSource, TreeView, Ui, button, column, hosted, text};
 use std::{
@@ -322,22 +323,16 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
             view.picture.borrow_mut().0 = picture(color);
             view.picture_revision += 1;
         });
-        let (nodes, _, _) = retained_source
-            .render_frame(&mut retained, &mut text, size, scale)
-            .unwrap();
+        let (nodes, _, _) = draw_frame(&mut retained_source, &mut retained, &mut text, size, scale);
         retained_source.update(|view| view.selected = selected - 1);
-        retained_source
-            .render_frame(&mut retained, &mut text, size, scale)
-            .unwrap();
+        draw_frame(&mut retained_source, &mut retained, &mut text, size, scale);
         assert_eq!(retained_source.tree.last_layout_runs(), 0);
         assert!(retained_source.tree.last_paint_runs() < nodes);
 
         retained_source.update(|view| view.selected = selected);
         let before = [stripe_y(&retained, 0x29), stripe_y(&retained, 0x41)];
         scroll_pair(&mut retained_source, delta);
-        retained_source
-            .render_frame(&mut retained, &mut text, size, scale)
-            .unwrap();
+        draw_frame(&mut retained_source, &mut retained, &mut text, size, scale);
         assert_eq!(retained_source.tree.last_layout_runs(), 0);
         assert!(retained_source.tree.last_paint_runs() < nodes);
 
@@ -356,9 +351,7 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
             scroll_pair(&mut reference, delta);
         }
         let mut full = Scene::new();
-        reference
-            .render_frame(&mut full, &mut reference_text, size, scale)
-            .unwrap();
+        draw_frame(&mut reference, &mut full, &mut reference_text, size, scale);
 
         let expected = renderer
             .render_scene(&full.flattened(), physical, [0.; 4], false)

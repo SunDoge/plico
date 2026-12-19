@@ -2,6 +2,7 @@
 mod key_events;
 use kurbo::Shape;
 use plico::SvgAsset;
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{
     FrameSource, Modifiers, PaintCommand, Point, PointerButton, PointerPhase, Scene,
     SemanticAction, SemanticRole, TextContext, UiEvent,
@@ -54,8 +55,7 @@ fn clicking_an_svg_child_and_keyboard_activation_target_the_composite_parent() {
     s.set_semantics_enabled(true);
     let mut tcx = TextContext::new();
     let mut scene = Scene::new();
-    s.render_frame(&mut scene, &mut tcx, (320, 200), 1.)
-        .unwrap();
+    draw_frame(&mut s, &mut scene, &mut tcx, (320, 200), 1.);
     let flattened = scene.flattened();
     let transform = flattened
         .commands
@@ -97,8 +97,7 @@ fn headless_button_has_no_implicit_background_or_control_padding() {
     s.set_semantics_enabled(true);
     let mut tcx = TextContext::new();
     let mut scene = Scene::new();
-    s.render_frame(&mut scene, &mut tcx, (320, 200), 1.)
-        .unwrap();
+    draw_frame(&mut s, &mut scene, &mut tcx, (320, 200), 1.);
     let semantics = s.semantics();
     let bounds = |label| {
         let [x0, y0, x1, y1] = semantics.expect_node(SemanticRole::Button, label).bounds;

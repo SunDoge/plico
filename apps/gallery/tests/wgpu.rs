@@ -5,6 +5,7 @@ mod gif;
 
 use gallery::{Page, i18n::Language, retained_gallery::RetainedGallery};
 use plico::{Route, VirtualClock};
+use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::TreeSource;
 use plico_wgpu::Renderer;
@@ -105,9 +106,7 @@ fn zoomed_surface_host_measures_and_paints_text_at_the_same_scale() {
     for zoom in [1., 1.25, 1.5, 2., 1.] {
         assert!(controller.set(zoom));
         let mut scene = Scene::new();
-        source
-            .render_frame(&mut scene, &mut text, (1120, 820), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (1120, 820), 1.);
         assert!(
             !text.set_native_paragraph_scale(zoom),
             "measurement scale was not synchronized"
@@ -130,9 +129,7 @@ fn zoomed_surface_host_measures_and_paints_text_at_the_same_scale() {
             .render_scene(&scene, [1120, 820], [1.; 4], true)
             .unwrap();
         assert_eq!(actual, expected);
-        source
-            .render_frame(&mut scene, &mut text, (1120, 820), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (1120, 820), 1.);
         assert_eq!(
             generation,
             text.cache_generation(),
@@ -163,9 +160,7 @@ fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
         let mut scene = Scene::new();
         let mut frame = |source: &mut TreeSource<RetainedGallery>, partial: &mut Renderer| {
             source.poll_async();
-            source
-                .render_frame(&mut scene, &mut text, (1120, 820), scale)
-                .unwrap();
+            draw_frame(source, &mut scene, &mut text, (1120, 820), scale);
             assert!(text.take_native_paragraph_error().is_none());
             let actual = partial.render_scene(&scene, size, [1.; 4], true).unwrap();
             let expected = full.render_scene(&scene, size, [1.; 4], false).unwrap();
@@ -282,9 +277,7 @@ fn mines_reveal_reuses_positioned_glyphs_and_partial_pixels_match_full() {
     renderer.configure_text(&mut text, 1.).unwrap();
     let mut scene = Scene::new();
     clock.set(Duration::from_millis(300)).unwrap();
-    source
-        .render_frame(&mut scene, &mut text, (1120, 820), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (1120, 820), 1.);
     renderer
         .render_scene(&scene, [1120, 820], [1.; 4], true)
         .unwrap();
@@ -295,9 +288,7 @@ fn mines_reveal_reuses_positioned_glyphs_and_partial_pixels_match_full() {
     );
     for ms in [350, 367, 400, 450, 500, 600] {
         clock.set(Duration::from_millis(ms)).unwrap();
-        source
-            .render_frame(&mut scene, &mut text, (1120, 820), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (1120, 820), 1.);
         let actual = renderer
             .render_scene(&scene, [1120, 820], [1.; 4], true)
             .unwrap();
@@ -369,9 +360,7 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
     // Use the portable text engine to observe the retained glyph allocations.
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, &mut text, (400, 200), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (400, 200), 1.);
     let original = renderer
         .render_scene(&scene, [400, 200], [1.; 4], false)
         .unwrap();
@@ -379,17 +368,13 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
     assert!(!shaped.is_empty(), "fixture must paint positioned glyphs");
 
     source.update(|view| view.scale = 1.2);
-    source
-        .render_frame(&mut scene, &mut text, (400, 200), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (400, 200), 1.);
     assert!(source.has_anim());
     let shows = source.view().shows;
     let mut moving_runs = None;
     for ms in [16, 32, 64, 100, 160, 220] {
         clock.set(Duration::from_millis(ms)).unwrap();
-        source
-            .render_frame(&mut scene, &mut text, (400, 200), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (400, 200), 1.);
         let current = renderer
             .render_scene(&scene, [400, 200], [1.; 4], false)
             .unwrap();
@@ -417,9 +402,7 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
     }
 
     clock.set(Duration::from_millis(260)).unwrap();
-    source
-        .render_frame(&mut scene, &mut text, (400, 200), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (400, 200), 1.);
     let animated = renderer
         .render_scene(&scene, [400, 200], [1.; 4], false)
         .unwrap();
@@ -430,9 +413,7 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
     let mut direct = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    baseline
-        .render_frame(&mut scene, &mut text, (400, 200), 1.)
-        .unwrap();
+    draw_frame(&mut baseline, &mut scene, &mut text, (400, 200), 1.);
     let expected = direct
         .render_scene(&scene, [400, 200], [1.; 4], false)
         .unwrap();
