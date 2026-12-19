@@ -313,12 +313,7 @@ impl<'t> Svg<'t> {
 }
 
 impl WidgetSpec for Svg<'_> {
-    type Widget = SvgWidget;
-    type Response = ();
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(SvgWidget => ());
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         (

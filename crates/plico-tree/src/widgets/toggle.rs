@@ -474,12 +474,7 @@ impl<'t> Toggle<'t> {
 }
 
 impl WidgetSpec for Toggle<'_> {
-    type Widget = ToggleWidget;
-    type Response = Response;
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(ToggleWidget => Response);
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let s = self.label.into_owned();

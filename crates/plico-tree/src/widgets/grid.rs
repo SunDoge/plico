@@ -149,12 +149,7 @@ impl Grid {
 }
 
 impl WidgetSpec for Grid {
-    type Widget = GridWidget;
-    type Response = Response;
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(GridWidget => Response);
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let enabled = !self.style.disabled;

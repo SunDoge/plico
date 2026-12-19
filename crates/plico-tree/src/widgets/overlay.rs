@@ -323,12 +323,7 @@ impl<'t> Modal<'t> {
 }
 
 impl WidgetSpec for Modal<'_> {
-    type Widget = ModalWidget;
-    type Response = ModalStatus;
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(ModalWidget => ModalStatus);
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         (

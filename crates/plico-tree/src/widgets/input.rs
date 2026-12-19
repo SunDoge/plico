@@ -587,12 +587,7 @@ impl Ui<'_> {
 }
 
 impl WidgetSpec for TextInput<'_> {
-    type Widget = TextInputWidget;
-    type Response = TextInputResponse;
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(TextInputWidget => TextInputResponse);
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let buffer = match self.value {

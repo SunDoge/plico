@@ -461,12 +461,7 @@ struct DragSourceSpec<T: Copy + 'static> {
 }
 
 impl<T: Copy + 'static> WidgetSpec for DragSourceSpec<T> {
-    type Widget = DragSourceWidget<T>;
-    type Response = ();
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(DragSourceWidget<T> => ());
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         (

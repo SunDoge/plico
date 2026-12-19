@@ -102,12 +102,7 @@ impl Widget for TickSlot {
 }
 
 impl WidgetSpec for TickSlot {
-    type Widget = Self;
-    type Response = ();
-
-    fn mount(self) -> (Self, ()) {
-        (self, ())
-    }
+    crate::widget::mount_self!();
 
     fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
         if self == *widget {

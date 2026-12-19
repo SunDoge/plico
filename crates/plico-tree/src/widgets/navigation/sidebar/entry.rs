@@ -391,12 +391,7 @@ impl Widget for Entry {
 }
 
 impl WidgetSpec for EntrySpec<'_> {
-    type Widget = Entry;
-    type Response = (Response, Option<bool>, Rc<str>);
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(Entry => (Response, Option<bool>, Rc<str>));
 
     fn mount(self) -> (Entry, Self::Response) {
         let (button, response) = self.button.mount();

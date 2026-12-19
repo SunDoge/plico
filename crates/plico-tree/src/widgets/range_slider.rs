@@ -166,12 +166,7 @@ struct RangeSpec<'a> {
 }
 
 impl WidgetSpec for RangeSpec<'_> {
-    type Widget = RangeWidget;
-    type Response = (NumericRange, Pending, Option<Endpoint>);
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(RangeWidget => (NumericRange, Pending, Option<Endpoint>));
 
     fn mount(self) -> (RangeWidget, Self::Response) {
         let pending = Rc::new(Cell::new(None));

@@ -316,12 +316,7 @@ impl Widget for Swatch {
 }
 
 impl WidgetSpec for Swatch {
-    type Widget = Self;
-    type Response = ();
-
-    fn mount(self) -> (Self, ()) {
-        (self, ())
-    }
+    crate::widget::mount_self!();
 
     fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
         let dirty = if widget.width != self.width || widget.height != self.height {

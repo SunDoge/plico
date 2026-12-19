@@ -710,12 +710,7 @@ impl<'t> Text<'t> {
 }
 
 impl WidgetSpec for Text<'_> {
-    type Widget = TextWidget;
-    type Response = (Option<InlineLinkActivation>, bool);
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(TextWidget => (Option<InlineLinkActivation>, bool));
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let s = self.content.into_owned();

@@ -1028,12 +1028,7 @@ struct AnimateChannelSpec {
 }
 
 impl WidgetSpec for AnimateChannelSpec {
-    type Widget = AnimateChannelWidget;
-    type Response = (f32, bool);
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(AnimateChannelWidget => (f32, bool));
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let mut channel = plico::ValueChannel::new(self.target, self.now);

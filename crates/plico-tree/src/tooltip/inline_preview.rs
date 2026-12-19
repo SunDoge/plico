@@ -134,12 +134,7 @@ impl Widget for InlineLayer {
 }
 
 impl WidgetSpec for InlineLayer {
-    type Widget = Self;
-    type Response = ();
-
-    fn mount(self) -> (Self, ()) {
-        (self, ())
-    }
+    crate::widget::mount_self!();
 
     fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
         let changed = self != *widget;

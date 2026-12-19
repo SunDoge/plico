@@ -1056,15 +1056,10 @@ fn finish_button(
 }
 
 impl WidgetSpec for Button<'_> {
-    type Widget = ButtonWidget;
-    type Response = Response;
+    crate::widget::keyed_spec!(ButtonWidget => Response);
 
     fn style_animation(&self) -> Option<plico::Animation> {
         self.style_animation
-    }
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
     }
 
     fn mount(self) -> (Self::Widget, Self::Response) {

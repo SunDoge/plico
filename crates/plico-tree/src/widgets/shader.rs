@@ -233,12 +233,7 @@ impl<'a> Shader<'a> {
 }
 
 impl WidgetSpec for Shader<'_> {
-    type Widget = ShaderWidget;
-    type Response = Result<(), String>;
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(ShaderWidget => Result<(), String>);
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let mut widget = ShaderWidget {

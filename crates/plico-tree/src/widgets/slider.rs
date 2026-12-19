@@ -360,12 +360,7 @@ impl<'t> Slider<'t> {
 }
 
 impl WidgetSpec for Slider<'_> {
-    type Widget = SliderWidget;
-    type Response = Response;
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(SliderWidget => Response);
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let enabled = !self.style.disabled;

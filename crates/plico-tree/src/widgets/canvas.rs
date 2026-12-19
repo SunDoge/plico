@@ -91,12 +91,7 @@ impl<T: 'static> Widget for Canvas<T> {
 }
 
 impl<T: PartialEq + 'static> WidgetSpec for Canvas<T> {
-    type Widget = Self;
-    type Response = ();
-
-    fn mount(self) -> (Self, ()) {
-        (self, ())
-    }
+    crate::widget::mount_self!();
 
     fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
         let mut dirty = if self.style != widget.style {

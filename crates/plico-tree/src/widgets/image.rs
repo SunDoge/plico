@@ -237,12 +237,7 @@ impl<'a> BitmapView<'a> {
 }
 
 impl WidgetSpec for BitmapView<'_> {
-    type Widget = BitmapWidget;
-    type Response = ();
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(BitmapWidget => ());
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let image_data = make_image_data(self.bitmap);
@@ -402,12 +397,7 @@ impl<'a> ImageView<'a> {
 }
 
 impl WidgetSpec for ImageView<'_> {
-    type Widget = ImageAssetWidget;
-    type Response = ();
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(ImageAssetWidget => ());
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let data = self.asset.data();
@@ -626,12 +616,7 @@ impl<'a> NetImage<'a> {
 }
 
 impl WidgetSpec for NetImage<'_> {
-    type Widget = NetImageWidget;
-    type Response = ();
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(NetImageWidget => ());
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let source_key = self.source.map(|s| {

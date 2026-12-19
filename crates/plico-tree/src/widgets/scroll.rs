@@ -991,12 +991,7 @@ fn observe_scroll_feedback(ui: &mut Ui<'_>, id: crate::NodeId, offset: f32, max:
 }
 
 impl WidgetSpec for Scroll {
-    type Widget = ScrollWidget;
-    type Response = Response;
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(ScrollWidget => Response);
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let enabled = !self.style.disabled;

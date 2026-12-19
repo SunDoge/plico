@@ -1192,6 +1192,33 @@ macro_rules! impl_paint_children {
 
 pub(crate) use {impl_paint_children, impl_taffy_box_style};
 
+/// Common WidgetSpec contract for builders with a stored optional key.
+/// Computed keys and keys delegated to child specs stay explicit.
+macro_rules! keyed_spec {
+    ($widget:ty => $response:ty) => {
+        type Widget = $widget;
+        type Response = $response;
+
+        fn explicit_key(&self) -> Option<$crate::Key> {
+            self.key
+        }
+    };
+}
+pub(crate) use keyed_spec;
+
+/// A spec that already is its retained widget needs only its update policy.
+macro_rules! mount_self {
+    () => {
+        type Widget = Self;
+        type Response = ();
+
+        fn mount(self) -> (Self, ()) {
+            (self, ())
+        }
+    };
+}
+pub(crate) use mount_self;
+
 /// Owned declarative specification that reconciles into a retained [`Widget`].
 ///
 /// Implementing [`WidgetSpec`] makes any custom widget a first-class owned builder

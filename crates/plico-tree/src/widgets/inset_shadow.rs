@@ -67,12 +67,7 @@ impl Widget for InsetShadow {
 }
 
 impl WidgetSpec for InsetShadow {
-    type Widget = Self;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, ()) {
-        (self, ())
-    }
+    crate::widget::mount_self!();
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, ()) {
         let mut dirty = DirtyFlags::empty();

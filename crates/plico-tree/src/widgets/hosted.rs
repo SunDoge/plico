@@ -481,12 +481,7 @@ impl<W: RendererWidget + 'static> Hosted<W> {
 }
 
 impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
-    type Widget = HostedWidget<W>;
-    type Response = Response;
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(HostedWidget<W> => Response);
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         {

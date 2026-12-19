@@ -596,8 +596,7 @@ fn finish_flex(
 }
 
 impl WidgetSpec for Flex {
-    type Widget = FlexWidget;
-    type Response = Response;
+    crate::widget::keyed_spec!(FlexWidget => Response);
 
     fn layout_animation(&self) -> Option<plico::Animation> {
         self.layout_animation
@@ -605,10 +604,6 @@ impl WidgetSpec for Flex {
 
     fn style_animation(&self) -> Option<plico::Animation> {
         self.style_animation
-    }
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
     }
 
     fn mount(self) -> (Self::Widget, Self::Response) {

@@ -141,12 +141,7 @@ impl WebView {
 }
 
 impl WidgetSpec for WebView {
-    type Widget = WebViewWidget;
-    type Response = Response;
-
-    fn explicit_key(&self) -> Option<Key> {
-        self.key
-    }
+    crate::widget::keyed_spec!(WebViewWidget => Response);
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let (flex, response) = self.layout_builder().mount();

@@ -63,12 +63,7 @@ impl Widget for ExternalSurfaceView {
 }
 
 impl WidgetSpec for ExternalSurfaceView {
-    type Widget = Self;
-    type Response = ();
-
-    fn mount(self) -> (Self, ()) {
-        (self, ())
-    }
+    crate::widget::mount_self!();
 
     fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
         let mut dirty = DirtyFlags::empty();

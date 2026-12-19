@@ -279,16 +279,11 @@ struct TableRow {
 }
 
 impl WidgetSpec for TableRow {
-    type Widget = Self;
-    type Response = ();
-
     fn explicit_key(&self) -> Option<Key> {
         Some(self.key)
     }
 
-    fn mount(self) -> (Self, ()) {
-        (self, ())
-    }
+    crate::widget::mount_self!();
 
     fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
         let changed = widget.index != self.index;

@@ -64,12 +64,7 @@ impl Widget for Panel {
 }
 
 impl WidgetSpec for Panel {
-    type Widget = Self;
-    type Response = ();
-
-    fn mount(self) -> (Self, ()) {
-        (self, ())
-    }
+    crate::widget::mount_self!();
 
     fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
         let mut dirty = DirtyFlags::empty();
