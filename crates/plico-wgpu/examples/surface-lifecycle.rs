@@ -3,8 +3,8 @@
 #[path = "surface-lifecycle/memory.rs"]
 mod memory;
 
-use kurbo::{Affine, Rect};
-use peniko::{Color, Fill};
+use kurbo::Rect;
+use peniko::Color;
 use plico_renderer::{Scene, WakeCallback};
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use plico_wgpu::SurfaceHost;
@@ -145,11 +145,8 @@ impl Probe {
         }
         let mut scene = Scene::new();
         let x = 12. + f64::from(self.frame % 48) * 2.;
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(
             Color::from_rgb8(210, 60, 40),
-            None,
             &Rect::new(x, 24., x + 50., 74.),
         );
         let started = Instant::now();

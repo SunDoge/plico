@@ -195,7 +195,7 @@ impl RetainedImages {
 mod tests {
     use super::*;
     use kurbo::{Affine, Rect};
-    use peniko::{Color, Fill};
+    use peniko::Color;
     use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext, widget::PaintContext};
 
     #[test]
@@ -274,11 +274,8 @@ mod tests {
                 _ => {
                     let x = f64::from((step * 13 % 97) as u32);
                     scene = Scene::new();
-                    scene.fill(
-                        Fill::NonZero,
-                        Affine::IDENTITY,
+                    scene.fill_shape(
                         Color::from_rgba8(200, 20, 10, 178),
-                        None,
                         &Rect::new(x, 8., x + 12., 23.),
                     );
                 }

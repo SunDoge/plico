@@ -176,8 +176,7 @@ mod tests {
             .iter()
             .map(|image| Draw::PositionedGlyph(PositionedGlyph(image)))
             .collect();
-        let mut expected = pollster::block_on(Renderer::new()).unwrap();
-        let mut actual = pollster::block_on(Renderer::new()).unwrap();
+        let (mut expected, mut actual) = Renderer::test_pair();
         // Four columns touch their neighbors and the atlas edges. Their
         // different colors reveal any cross-tile sampling.
         let size = [super::WIDTH, super::MAX_HEIGHT + SIDE];

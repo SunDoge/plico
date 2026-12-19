@@ -1,5 +1,4 @@
-use kurbo::{Affine, Rect};
-use peniko::Fill;
+use kurbo::Rect;
 use plico::Color;
 use plico_renderer::{KeyPhase, PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 
@@ -111,11 +110,8 @@ impl<P: PanelOrigin> Widget for ModalOverlayWidget<P> {
         let viewport = self.spec.viewport;
         let scrim = resolve_color(cx.theme(), Color::Literal(0x000000))
             .multiply_alpha(self.spec.scrim_alpha);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(
             scrim,
-            None,
             &Rect::new(
                 0.,
                 0.,

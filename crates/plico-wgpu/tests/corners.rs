@@ -3,7 +3,7 @@
 //! "nonuniform corner radii" rejection.
 use crate::render_fixture::render_full;
 use kurbo::{Affine, RoundedRect};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::Scene;
 use plico_wgpu::{Quad, Renderer};
 
@@ -76,13 +76,7 @@ fn shared_scenes_accept_nonuniform_corner_radii_without_a_cpu_fallback() {
         kurbo::RoundedRectRadii::new(12., 12., 0., 0.),
     );
     let mut scene = Scene::new();
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        Color::from_rgba8(40, 90, 220, 255),
-        None,
-        &sheet,
-    );
+    scene.fill_shape(Color::from_rgba8(40, 90, 220, 255), &sheet);
     let pixels = renderer
         .render_scene(&scene, size, [0.; 4], false)
         .expect("nonuniform corner radii must not be rejected");
@@ -177,17 +171,11 @@ fn continuous_fill_and_content_clip_use_identical_coverage() {
         1.,
     );
     let mut filled = Scene::new();
-    filled.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &shape);
+    filled.fill_shape(Color::WHITE, &shape);
     let expected = render_full(&mut renderer, &filled, size);
     let mut clipped = Scene::new();
     clipped.push_clip_layer(Affine::IDENTITY, &shape);
-    clipped.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        Color::WHITE,
-        None,
-        &kurbo::Rect::new(0., 0., 160., 120.),
-    );
+    clipped.fill_shape(Color::WHITE, &kurbo::Rect::new(0., 0., 160., 120.));
     clipped.pop_layer();
     let actual = render_full(&mut renderer, &clipped, size);
     let maximum = expected

@@ -1,7 +1,7 @@
 use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use crate::scene_fixture::{BACKDROP_BLUR as BLUR, fill_rect, shader_scene};
 use kurbo::{Affine, Rect};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
 
@@ -71,15 +71,12 @@ fn pyramid_removes_sparse_kernel_aliasing_on_fine_stripes_across_scales() {
                 // Physical one-pixel stripes avoid overlapping fractional-AA
                 // fills obscuring the filtering signal at 1.5x.
                 for x in 0..size[0] {
-                    scene.fill(
-                        Fill::NonZero,
-                        Affine::IDENTITY,
+                    scene.fill_shape(
                         if x % 2 == 0 {
                             Color::BLACK
                         } else {
                             Color::WHITE
                         },
-                        None,
                         &Rect::new(f64::from(x), 0., f64::from(x + 1), f64::from(size[1])),
                     );
                 }
@@ -149,11 +146,8 @@ fn explicit_lod_preserves_premultiplied_color_odd_axes_and_releases_removed_surf
                 } else {
                     Color::from_rgba8(0, 0, 255, 128)
                 };
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
+                scene.fill_shape(
                     color,
-                    None,
                     &Rect::new(
                         f64::from(x),
                         f64::from(y),
@@ -205,13 +199,7 @@ fn prefiltered_blur_keeps_crop_mapping_parent_mask_and_moving_partial_damage() {
         );
         fill_rect(&mut scene, Color::WHITE, [42., 0., 43., 80.]);
         if n < 11 {
-            scene.push_layer(
-                peniko::BlendMode::default(),
-                0.8,
-                Affine::IDENTITY,
-                &Rect::new(12., 10., 84., 72.),
-                None,
-            );
+            scene.push_clipped_layer(0.8, &Rect::new(12., 10., 84., 72.));
             scene.push_clip_layer(
                 Affine::IDENTITY,
                 &Rect::new(16., 16., 76., 64.).to_rounded_rect(12.),
@@ -286,15 +274,12 @@ fn progressive_sigma_crosses_mip_boundaries_without_a_pixel_jump() {
         for sigma in [boundary - 0.001, boundary + 0.001] {
             let mut scene = Scene::new();
             for x in 0..127 {
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
+                scene.fill_shape(
                     if x % 6 < 3 {
                         Color::BLACK
                     } else {
                         Color::WHITE
                     },
-                    None,
                     &Rect::new(f64::from(x), 0., f64::from(x + 1), 95.),
                 );
             }

@@ -13,20 +13,14 @@ fn sheet() -> (Scene, Scene) {
     // frame: the fragment path stores a nested command tree, the expanded
     // path stores the same content inline.
     let mut fragment = Scene::new();
-    fragment.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    fragment.fill_shape(
         Color::from_rgba8(220, 60, 40, 255),
-        None,
         &Rect::new(8., 8., 56., 48.).to_rounded_rect(6.),
     );
     let mut nested = Scene::new();
     nested.append_cached_scene(fragment.clone(), Affine::translate((0., 4.)));
-    nested.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    nested.fill_shape(
         Color::from_rgba8(40, 90, 220, 255),
-        None,
         &Rect::new(4., 0., 60., 12.),
     );
     let expanded = nested.flattened();

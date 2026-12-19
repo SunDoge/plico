@@ -700,13 +700,8 @@ impl CodeEditor {
             cx.scene_mut().push_clip_layer(Affine::IDENTITY, &bounds);
             if let Some(preedit) = &line.preedit {
                 let [r, g, b, _] = projection::rgba(line.cell.background);
-                cx.scene_mut().fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
-                    Color::from_rgb8(r, g, b),
-                    None,
-                    &bounds,
-                );
+                cx.scene_mut()
+                    .fill_shape(Color::from_rgb8(r, g, b), &bounds);
                 let mut decorate = |range: std::ops::Range<usize>, style: PreeditStyle| {
                     let start =
                         Cursor::from_byte_index(&line.layout, range.start, Affinity::Downstream);
@@ -750,13 +745,8 @@ impl CodeEditor {
                 }
             }
             if caret_here {
-                cx.scene_mut().fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
-                    accent,
-                    None,
-                    &Rect::new(x0, y0, x1, y1),
-                );
+                cx.scene_mut()
+                    .fill_shape(accent, &Rect::new(x0, y0, x1, y1));
             }
             cx.scene_mut().pop_layer();
         }
@@ -1046,13 +1036,8 @@ impl Widget for CodeEditor {
             return;
         }
         let rect = Rect::new(0., 0., self.size[0] as f64, self.size[1] as f64);
-        cx.scene_mut().fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::from_rgb8(24, 29, 39),
-            None,
-            &rect,
-        );
+        cx.scene_mut()
+            .fill_shape(Color::from_rgb8(24, 29, 39), &rect);
         let state = self.state.clone();
         let d = state.0.lock().unwrap();
         let range = d.range();
@@ -1109,11 +1094,8 @@ impl Widget for CodeEditor {
         }
         if self.focused {
             let [x0, y0, x1, y1] = self.caret;
-            cx.scene_mut().fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            cx.scene_mut().fill_shape(
                 Color::from_rgb8(208, 226, 255),
-                None,
                 &Rect::new(x0 as f64, y0 as f64, x1 as f64, y1 as f64),
             );
         }

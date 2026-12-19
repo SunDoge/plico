@@ -4,7 +4,7 @@ use crate::{
     animated_image::{AnimatedImage, ImagePlayer},
 };
 use kurbo::{Affine, Rect};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico::widgets::{IMAGE_FADE_DURATION, image_fade_opacity};
 use plico::{Clock, SystemClock};
 use std::{
@@ -318,11 +318,8 @@ impl ImageSurface {
         for y in 0..(height / 20.).ceil() as u32 {
             for x in 0..(width / 20.).ceil() as u32 {
                 let shade = if (x + y) % 2 == 0 { 224 } else { 242 };
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
+                scene.fill_shape(
                     Color::from_rgb8(shade, shade, shade),
-                    None,
                     &Rect::new(
                         rect.x0 + f64::from(x * 20),
                         rect.y0 + f64::from(y * 20),

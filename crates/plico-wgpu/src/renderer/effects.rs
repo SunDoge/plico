@@ -433,11 +433,8 @@ mod tests {
                     for index in 0..panes {
                         let x = f64::from(index % columns * spacing + 8);
                         let y = f64::from(index / columns * spacing + 8);
-                        scene.fill(
-                            peniko::Fill::NonZero,
-                            Affine::IDENTITY,
+                        scene.fill_shape(
                             peniko::Color::from_rgb8((index * 73) as u8, (index * 17) as u8, 190),
-                            None,
                             &kurbo::Rect::new(x, y, x + 18., y + 18.),
                         );
                     }

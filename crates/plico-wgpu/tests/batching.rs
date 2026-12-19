@@ -155,13 +155,7 @@ fn layer_local_slot_maps_cannot_alias_parent_bindings() {
     let blue = ImageBrush::new(image([0, 0, 255, 255]));
     let mut scene = Scene::new();
     scene.draw_image((&red).into(), Affine::scale(8.));
-    scene.push_layer(
-        peniko::BlendMode::default(),
-        0.5,
-        Affine::IDENTITY,
-        &Rect::new(8., 0., 16., 8.),
-        None,
-    );
+    scene.push_clipped_layer(0.5, &Rect::new(8., 0., 16., 8.));
     for _ in 0..2 {
         scene.draw_image(
             (&blue).into(),

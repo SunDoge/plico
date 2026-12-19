@@ -24,33 +24,21 @@ fn native_window_scroll_damage_matches_full_pixels() {
     let clip = Rect::new(12., 16., width - 12., height - 14.);
     for row in 0..20 {
         let y = f64::from(row) * 18.;
-        content.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
+        content.fill_shape(
             Color::from_rgba8(16, 69 + row, 154, 210),
-            None,
             &Rect::new(17., y, width - 22., y + 14.).to_rounded_rect(3.),
         );
     }
     for offset in [0.25, 6.25, 9.25, 9.5, 2.5] {
         let mut scene = Scene::new();
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(
             Color::from_rgb8(240, 245, 250),
-            None,
             &Rect::new(0., 0., width, height),
         );
         scene.push_clip_layer(Affine::IDENTITY, &clip);
         scene.append_cached_scene(content.clone(), Affine::translate((0., -offset)));
         scene.pop_layer();
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
-            Color::from_rgb8(15, 20, 30),
-            None,
-            &Rect::new(0., 0., width, 10.),
-        );
+        scene.fill_shape(Color::from_rgb8(15, 20, 30), &Rect::new(0., 0., width, 10.));
         assert!(gpu.present(&scene, Color::WHITE).unwrap());
         let (presented_size, pixels) = gpu.read_retained_rgba().unwrap().unwrap();
         assert_eq!(presented_size, size);
@@ -141,11 +129,8 @@ fn retained_fixture(size: [u32; 2]) -> (Scene, Rect) {
         for row in 0..14 {
             let x = f64::from(column) * 32.;
             let y = f64::from(row) * 24.;
-            scene.fill(
-                peniko::Fill::NonZero,
-                Affine::IDENTITY,
+            scene.fill_shape(
                 Color::from_rgba8(16 + row, 69 + column, 154, 210),
-                None,
                 &Rect::new(x + 4., y + 4., x + 29., y + 21.).to_rounded_rect(4.),
             );
         }

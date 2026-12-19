@@ -95,13 +95,7 @@ fn affine_image_motion_clips_and_mask_restoration_match_full_redraw() {
     let (mut partial, mut full) = renderer_pair();
     for frame in 0..7 {
         let mut scene = Scene::new();
-        scene.push_layer(
-            peniko::BlendMode::default(),
-            0.75,
-            Affine::IDENTITY,
-            &Circle::new((40., 32.), 25.),
-            None,
-        );
+        scene.push_clipped_layer(0.75, &Circle::new((40., 32.), 25.));
         if frame < 6 {
             scene.draw_image(
                 (&brush).into(),
@@ -110,11 +104,8 @@ fn affine_image_motion_clips_and_mask_restoration_match_full_redraw() {
                     * Affine::scale(8.),
             );
         }
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(
             peniko::Color::from_rgb8(0, 255, 0),
-            None,
             &Rect::new(50., 22., 60., 32.),
         );
         scene.pop_layer();
@@ -242,13 +233,7 @@ fn moving_dashed_image_strokes_restore_parent_masks_and_match_full_redraw() {
     let (mut partial, mut full) = renderer_pair();
     for frame in 0..8 {
         let mut scene = Scene::new();
-        scene.push_layer(
-            peniko::BlendMode::default(),
-            0.75,
-            Affine::IDENTITY,
-            &Circle::new((40., 32.), 27.),
-            None,
-        );
+        scene.push_clipped_layer(0.75, &Circle::new((40., 32.), 27.));
         if frame < 7 {
             let style = kurbo::Stroke::new(4.)
                 .with_caps(kurbo::Cap::Round)
@@ -261,11 +246,8 @@ fn moving_dashed_image_strokes_restore_parent_masks_and_match_full_redraw() {
                 &Circle::new((32., 28.), 19.),
             );
         }
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(
             peniko::Color::from_rgb8(255, 0, 255),
-            None,
             &Rect::new(35., 25., 45., 35.),
         );
         scene.pop_layer();

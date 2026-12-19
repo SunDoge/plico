@@ -1,5 +1,5 @@
 use kurbo::{Affine, Rect};
-use peniko::{BrushRef, Fill};
+use peniko::BrushRef;
 use plico_renderer::{
     Scene, ShaderEffectId, ShaderEffectSource, TextContext, widget::PaintContext,
 };
@@ -9,13 +9,7 @@ pub fn fill_rect<'a>(
     brush: impl Into<BrushRef<'a>>,
     [x0, y0, x1, y1]: [f64; 4],
 ) {
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        brush,
-        None,
-        &Rect::new(x0, y0, x1, y1),
-    );
+    scene.fill_shape(brush, &Rect::new(x0, y0, x1, y1));
 }
 
 #[allow(dead_code, reason = "test binaries use only the fixtures they need")]

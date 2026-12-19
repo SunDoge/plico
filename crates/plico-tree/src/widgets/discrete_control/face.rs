@@ -1,7 +1,6 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Stroke};
-use peniko::Fill;
 use plico_renderer::Scene;
 
 use super::DiscreteControl;
@@ -78,7 +77,7 @@ impl Face {
                     };
                     let path = star(f64::from(physical) * (side + gap), side);
                     if index < filled {
-                        scene.fill(Fill::NonZero, Affine::IDENTITY, ink, None, &path);
+                        scene.fill_shape(ink, &path);
                     } else {
                         scene.stroke(&stroke, Affine::IDENTITY, muted, None, &path);
                     }
@@ -149,13 +148,7 @@ fn paint_stepper(cx: &PaintCx<'_>, scene: &mut Scene, control: &DiscreteControl)
             } else {
                 Color::ControlHover
             };
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                resolve_color(cx.theme(), color),
-                None,
-                &part,
-            );
+            scene.fill_shape(resolve_color(cx.theme(), color), &part);
         }
         let center = part.center();
         let d = half * 0.22;

@@ -185,66 +185,13 @@ mod tests {
     mod target {
         include!("../../tests/support/target_fixture.rs");
     }
+    use super::super::replay_fixture::{image, label, layer};
     use super::*;
-    use kurbo::Rect;
-    use peniko::{Blob, Color, Fill, ImageAlphaType, ImageData, ImageFormat};
-    use plico_renderer::paragraph::ParagraphRequest;
-    use std::sync::Arc;
-
-    fn label(value: &str) -> Scene {
-        let mut scene = Scene::new();
-        scene.draw_paragraph(
-            Arc::new(ParagraphRequest::new(value, 14.)),
-            Affine::translate((8., 10.)),
-        );
-        scene
-    }
-
-    fn image(color: [u8; 4]) -> Scene {
-        let mut scene = Scene::new();
-        let image = ImageData {
-            data: Blob::new(Arc::new(color.to_vec())),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width: 1,
-            height: 1,
-        };
-        scene.draw_image(
-            (&image).into(),
-            Affine::translate((16., 12.)) * Affine::scale(36.),
-        );
-        scene
-    }
-
-    fn layer(alpha: f32) -> Scene {
-        let mut scene = Scene::new();
-        scene.push_layer(
-            peniko::BlendMode::default(),
-            alpha,
-            Affine::IDENTITY,
-            &Rect::new(0., 0., 300., 120.),
-            None,
-        );
-        for i in 0..512 {
-            let x = (i % 32) as f64 * 9.;
-            let y = (i / 32) as f64 * 7.;
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                Color::WHITE,
-                None,
-                &Rect::new(x, y, x + 10., y + 5.),
-            );
-        }
-        scene.pop_layer();
-        scene
-    }
 
     #[test]
     #[ignore = "requires a working wgpu adapter"]
     fn overlapping_resources_invalidate_independently() {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+        let (mut renderer, mut oracle) = Renderer::test_pair();
         let size = [320, 160];
         let bg = [0.1, 0.2, 0.3, 1.];
         let surface = target::color_target(

@@ -256,13 +256,7 @@ fn effects_compose_through_nonrectangular_clip_and_isolated_opacity() {
     let mut text = TextContext::new();
     let child = effect_scene(&mut text, source, ShaderEffectId::new(), &[]);
     let mut scene = Scene::new();
-    scene.push_layer(
-        peniko::BlendMode::default(),
-        0.5,
-        Affine::IDENTITY,
-        &Circle::new((12., 12.), 8.),
-        None,
-    );
+    scene.push_clipped_layer(0.5, &Circle::new((12., 12.), 8.));
     scene.append_scene(child, Affine::translate((4., 4.)));
     scene.pop_layer();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -321,11 +315,8 @@ fn frame_preflight_skips_resources_and_shader_failure_recovers() {
     use plico_wgpu::Error;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut good = Scene::new();
-    good.fill(
-        peniko::Fill::NonZero,
-        kurbo::Affine::IDENTITY,
+    good.fill_shape(
         peniko::Color::from_rgba8(255, 0, 0, 255),
-        None,
         &kurbo::Rect::new(0., 0., 16., 16.),
     );
     let baseline = render_incremental(&mut renderer, &good, [16, 16]);
@@ -729,20 +720,17 @@ fn capsule_mask_matches_the_webgl_reference_at_fractional_scale() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
-    use peniko::{Color, Fill};
+    use peniko::Color;
     let source = fixed_liquid_glass();
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     for x in 0..320 {
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(
             if x % 8 < 4 {
                 Color::from_rgb8(255, 80, 20)
             } else {
                 Color::from_rgb8(20, 120, 255)
             },
-            None,
             &Rect::new(f64::from(x), 0., f64::from(x + 1), 220.),
         );
     }
@@ -803,7 +791,7 @@ fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
-    use peniko::{Color, Fill};
+    use peniko::Color;
     let source = fixed_liquid_glass();
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
@@ -813,7 +801,7 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
     for frame in 0_usize..9 {
         let mut scene = Scene::new();
         let mut fill = |rect: Rect, color| {
-            scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+            scene.fill_shape(color, &rect);
         };
         fill(Rect::new(0., 0., 192., 160.), Color::from_rgb8(20, 90, 110));
         fill(
@@ -897,7 +885,7 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
-    use peniko::{Color, Fill};
+    use peniko::Color;
 
     let source = fixed_liquid_glass();
     let mut text = TextContext::new();
@@ -912,7 +900,7 @@ fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
             (Rect::new(0., 0., 352., 144.), Color::from_rgb8(20, 90, 110)),
             (Rect::new(247., 26., 250., 79.), Color::WHITE),
         ] {
-            scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+            scene.fill_shape(color, &rect);
         }
         for ((x, width), id) in [(20., left_width), (224., 56.)].into_iter().zip(ids) {
             let mut paint = plico_renderer::widget::PaintContext::new(width, 56., 1., &mut text);
@@ -1047,7 +1035,7 @@ fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_markers_survive_recursive_opacity_layers() {
-    use peniko::{BlendMode, Color};
+    use peniko::Color;
     let copy = backdrop_copy();
     let blue = ShaderEffectSource::with_backdrop(
         "fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,0.,1.,1.);}",
@@ -1068,13 +1056,7 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
                 Affine::IDENTITY,
             );
         }
-        scene.push_layer(
-            BlendMode::default(),
-            0.5,
-            Affine::IDENTITY,
-            &Rect::new(0., 0., 16., 16.),
-            None,
-        );
+        scene.push_clipped_layer(0.5, &Rect::new(0., 0., 16., 16.));
         if effects {
             scene.append_scene(
                 effect_scene(&mut text, blue.clone(), ShaderEffectId::new(), &[]),
@@ -1165,18 +1147,12 @@ fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
-    use peniko::{BlendMode, Color};
+    use peniko::Color;
     let copy = backdrop_copy();
     let mut text = TextContext::new();
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
     let mut scene = Scene::new();
-    scene.push_layer(
-        BlendMode::default(),
-        0.5,
-        Affine::IDENTITY,
-        &Rect::new(0., 0., 512., 256.),
-        None,
-    );
+    scene.push_clipped_layer(0.5, &Rect::new(0., 0., 512., 256.));
     fill_rect(
         &mut scene,
         Color::from_rgb8(255, 0, 0),
@@ -1198,7 +1174,6 @@ fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
-    use peniko::BlendMode;
     let glass =
         ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true).unwrap();
     let mut text = TextContext::new();
@@ -1209,13 +1184,7 @@ fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
         &[8., 0.42, 0.26, 0., 1.6, 1.12, 0.5, 8., 0.97, 0.98, 1.],
     );
     let mut scene = Scene::new();
-    scene.push_layer(
-        BlendMode::default(),
-        0.45,
-        Affine::IDENTITY,
-        &Rect::new(0., 0., 512., 256.),
-        None,
-    );
+    scene.push_clipped_layer(0.45, &Rect::new(0., 0., 512., 256.));
     scene.append_scene(effect, Affine::translate((320., 128.)));
     scene.pop_layer();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -1232,7 +1201,7 @@ fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
     use kurbo::RoundedRect;
-    use peniko::{BlendMode, Color, Fill};
+    use peniko::{Color, Fill};
     let source = ShaderEffectSource::with_backdrop(
         "fn plico_effect(_uv:vec2f)->vec4f { return vec4f(0.,0.,1.,1.); }",
         true,
@@ -1248,13 +1217,7 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
                     let mut scene = Scene::new();
                     fill_rect(&mut scene, Color::from_rgb8(255, 0, 0), [0., 0., 48., 48.]);
                     if isolated {
-                        scene.push_layer(
-                            BlendMode::default(),
-                            0.75,
-                            Affine::IDENTITY,
-                            &Rect::new(0., 0., 48., 48.),
-                            None,
-                        );
+                        scene.push_clipped_layer(0.75, &Rect::new(0., 0., 48., 48.));
                     }
                     scene.push_clip_layer(
                         Affine::IDENTITY,
@@ -1308,31 +1271,22 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside_target() {
-    use peniko::{BlendMode, Color, Fill};
+    use peniko::Color;
     let copy = backdrop_copy();
     let mut text = TextContext::new();
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
     let make = |with_effect: bool| {
         let mut scene = Scene::new();
         fill_rect(&mut scene, Color::from_rgb8(255, 0, 0), [0., 0., 48., 48.]);
-        scene.push_layer(
-            BlendMode::default(),
-            0.75,
-            Affine::IDENTITY,
-            &Rect::new(0., 0., 48., 48.),
-            None,
-        );
+        scene.push_clipped_layer(0.75, &Rect::new(0., 0., 48., 48.));
         clip_rect(&mut scene, [12., 12., 28., 28.]);
         for x in 8..24 {
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            scene.fill_shape(
                 if x % 2 == 0 {
                     Color::from_rgb8(0, 0, 255)
                 } else {
                     Color::from_rgb8(0, 255, 0)
                 },
-                None,
                 &Rect::new(x as f64, 8., x as f64 + 1., 24.),
             );
         }
@@ -1352,7 +1306,7 @@ fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn fixed_gaussians_batch_only_independent_painter_prefixes() {
-    use peniko::{Color, Fill};
+    use peniko::Color;
 
     let source = fixed_liquid_glass();
     let values = fixed_glass_values();
@@ -1364,7 +1318,7 @@ fn fixed_gaussians_batch_only_independent_painter_prefixes() {
     let mut make_scene = |write_x, time| {
         let mut scene = Scene::new();
         let paint = |scene: &mut Scene, rect, color| {
-            scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+            scene.fill_shape(color, &rect);
         };
         paint(
             &mut scene,

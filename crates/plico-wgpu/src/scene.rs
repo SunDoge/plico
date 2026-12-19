@@ -17,6 +17,8 @@ pub(crate) mod fragments;
 mod nested_replay_tests;
 pub(crate) mod path_gradient;
 mod prepared_cache;
+#[cfg(all(test, feature = "system-text"))]
+mod replay_fixture;
 mod replay_runs;
 mod resources;
 pub(crate) use prepared_cache::PreparedCache;
@@ -3480,24 +3482,15 @@ mod storage_profile {
     #[test]
     #[ignore = "requires a working wgpu adapter"]
     fn direct_viewport_repair_updates_retained_pixels_after_scroll() {
-        use peniko::{Color, Fill};
+        use peniko::Color;
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let size = [200, 100];
         let background = [0.2, 0.3, 0.4, 0.7];
         let scene = |color, x: f64| {
             let mut scene = Scene::new();
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                color,
-                None,
-                &Rect::new(40., 0., 160., 100.),
-            );
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            scene.fill_shape(color, &Rect::new(40., 0., 160., 100.));
+            scene.fill_shape(
                 Color::from_rgba8(0, 255, 0, 128),
-                None,
                 &Rect::new(x, 10., x + 6., 20.),
             );
             scene
@@ -3641,13 +3634,7 @@ mod storage_profile {
         for i in 0..256 {
             let x = f64::from(i % 32);
             let y = f64::from(i / 32);
-            scene.fill(
-                peniko::Fill::NonZero,
-                Affine::IDENTITY,
-                peniko::Color::WHITE,
-                None,
-                &Rect::new(x, y, x + 1., y + 1.),
-            );
+            scene.fill_shape(peniko::Color::WHITE, &Rect::new(x, y, x + 1., y + 1.));
         }
         let source = ShaderEffectSource::with_backdrop(
             "fn plico_effect(uv: vec2f) -> vec4f { return plico_backdrop_at(uv); }",
@@ -3689,13 +3676,7 @@ mod storage_profile {
         let mut base = Scene::new();
         for index in 0..80 {
             let x = f64::from(index);
-            base.fill(
-                peniko::Fill::NonZero,
-                Affine::IDENTITY,
-                peniko::Color::WHITE,
-                None,
-                &Rect::new(x, 0., x + 1., 1.),
-            );
+            base.fill_shape(peniko::Color::WHITE, &Rect::new(x, 0., x + 1., 1.));
         }
         let frame = |offset| {
             let mut scene = base.clone();
@@ -3733,13 +3714,7 @@ mod storage_profile {
             for index in 0..320 {
                 let x = left + f64::from(index % 20) * 2.4;
                 let y = f64::from(index / 20) * 6.;
-                run.fill(
-                    peniko::Fill::NonZero,
-                    Affine::IDENTITY,
-                    color,
-                    None,
-                    &Rect::new(x, y, x + 3., y + 7.),
-                );
+                run.fill_shape(color, &Rect::new(x, y, x + 3., y + 7.));
             }
             if clipped {
                 run.pop_layer();
@@ -3747,8 +3722,7 @@ mod storage_profile {
             run
         };
         for (clipped, with_prefix) in [(false, false), (true, false), (true, true)] {
-            let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-            let mut reference = pollster::block_on(Renderer::new()).unwrap();
+            let (mut renderer, mut reference) = Renderer::test_pair();
             let back = tile_run(1., peniko::Color::from_rgba8(79, 118, 92, 150), clipped);
             let front = tile_run(41., peniko::Color::from_rgba8(96, 107, 153, 146), clipped);
             let frame = |x| {
@@ -3756,11 +3730,8 @@ mod storage_profile {
                 if with_prefix {
                     for i in 0..80 {
                         let x = f64::from(i);
-                        scene.fill(
-                            peniko::Fill::NonZero,
-                            Affine::IDENTITY,
+                        scene.fill_shape(
                             peniko::Color::from_rgba8(35, 68, 91, 180),
-                            None,
                             &Rect::new(x, 14., x + 1., 24.),
                         );
                     }

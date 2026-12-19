@@ -1380,22 +1380,10 @@ mod tracker_tests {
                 }),
             );
             for x in [10., 23.].into_iter().skip(usize::from(!include_first)) {
-                frame.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
-                    Color::WHITE,
-                    None,
-                    &Rect::new(x, 12., x + 4., 16.),
-                );
+                frame.fill_shape(Color::WHITE, &Rect::new(x, 12., x + 4., 16.));
             }
             frame.pop_layer();
-            frame.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                Color::BLACK,
-                None,
-                &Rect::new(65., 0., 100., 100.),
-            );
+            frame.fill_shape(Color::BLACK, &Rect::new(65., 0., 100., 100.));
             frame
         };
         let mut tracker = SceneDamageTracker::default();

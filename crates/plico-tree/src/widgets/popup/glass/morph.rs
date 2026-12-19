@@ -64,13 +64,7 @@ fn paint_trigger_label(
         let panel = cx.rect;
         cx.rect = anchor + kurbo::Vec2::new(0., f64::from(pose.trigger_shift));
         if opacity < 1. {
-            scene.push_layer(
-                BlendMode::default(),
-                opacity,
-                Affine::IDENTITY,
-                &cx.rect(),
-                None,
-            );
+            scene.push_clipped_layer(opacity, &cx.rect());
         }
         trigger.paint_label(cx, scene);
         if opacity < 1. {

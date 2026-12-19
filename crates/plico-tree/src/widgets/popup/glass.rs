@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use kurbo::{Affine, Rect};
-use peniko::BlendMode;
 use plico::{
     Elevation, LiquidGlass,
     materials::{GlassShaderSurface, PopupList, PopupListPose, PopupMorph, liquid_glass_shader},
@@ -184,7 +183,7 @@ impl GlassPopup {
                 if rect.intersect(cx.rect()).is_zero_area() {
                     continue;
                 }
-                scene.push_layer(BlendMode::default(), opacity, Affine::IDENTITY, &rect, None);
+                scene.push_clipped_layer(opacity, &rect);
             }
             cx.tree
                 .paint_node_direct(row, transform, scene, cx.text, cx.theme);

@@ -364,13 +364,7 @@ fn paint_band(scene: &mut Scene, text: &Scene, clip: Rect, offset: (f64, f64), a
     if alpha == 1. {
         scene.push_clip_layer(Affine::IDENTITY, &clip);
     } else {
-        scene.push_layer(
-            peniko::BlendMode::default(),
-            alpha as f32,
-            Affine::IDENTITY,
-            &clip,
-            None,
-        );
+        scene.push_clipped_layer(alpha as f32, &clip);
     }
     scene.append_cached_scene(text.clone(), Affine::translate(offset));
     scene.pop_layer();

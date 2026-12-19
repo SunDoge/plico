@@ -910,7 +910,7 @@ fn solid_path_reuses_coverage_when_color_and_opacity_change() {
         (PaintColor::from_rgba8(0, 255, 0, 128), [0, 128, 0, 128]),
     ] {
         let mut scene = Scene::new();
-        scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &shape);
+        scene.fill_shape(color, &shape);
         let pixels = render_incremental(&mut renderer, &scene, size);
         let center = (24 * 48 + 24) * 4;
         assert_eq!(pixels[center..center + 4], pixel);
@@ -1552,13 +1552,7 @@ fn large_nested_clip_and_isolated_group_use_the_visible_ancestor_extent() {
         } else {
             scene.push_clip_layer(Affine::IDENTITY, &inner);
         }
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            PaintColor::WHITE,
-            None,
-            &root,
-        );
+        scene.fill_shape(PaintColor::WHITE, &root);
         scene.pop_layer();
         scene.pop_layer();
 
@@ -1611,11 +1605,8 @@ fn raster_trim_releases_local_snapshots_and_rebuilds_identical_pixels() {
     let mut scene = Scene::new();
     scene.push_clip_layer(Affine::IDENTITY, &Circle::new((25., 25.), 22.));
     scene.push_clip_layer(Affine::IDENTITY, &Circle::new((30., 25.), 20.));
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    scene.fill_shape(
         PaintColor::from_rgb8(220, 30, 60),
-        None,
         &Circle::new((26., 26.), 18.),
     );
     scene.draw_svg(svg.document().clone(), Affine::translate((12., 12.)));

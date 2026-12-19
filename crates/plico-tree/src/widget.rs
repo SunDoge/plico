@@ -8,7 +8,6 @@ use std::{any::Any, ops::Range};
 
 use bitflags::bitflags;
 use kurbo::{Affine, Rect, Stroke};
-use peniko::Fill;
 use plico_renderer::{
     ClipboardRequest, Scene, SemanticNode, TextContext, UiEvent, WidgetImeState,
     corner_shape::corner_shape, style::CornerRadii,
@@ -578,7 +577,7 @@ impl<'a> PaintCx<'a> {
             let shape = corner_shape(self.rect, radii, style.corner_smoothing);
             if glass.enabled && !self.tree.display_preferences.reduce_transparency {
                 let tint = resolve_color(self.theme, crate::Color::Panel).multiply_alpha(0.68);
-                scene.fill(Fill::NonZero, Affine::IDENTITY, tint, None, &shape);
+                scene.fill_shape(tint, &shape);
                 let rim = peniko::Color::from_rgba8(255, 255, 255, 90);
                 let rim_shape = corner_shape(
                     self.rect.inset(-0.5),
@@ -588,7 +587,7 @@ impl<'a> PaintCx<'a> {
                 scene.stroke(&Stroke::new(1.), Affine::IDENTITY, rim, None, &rim_shape);
             } else {
                 let fallback = resolve_color(self.theme, glass.fallback);
-                scene.fill(Fill::NonZero, Affine::IDENTITY, fallback, None, &shape);
+                scene.fill_shape(fallback, &shape);
             }
         } else {
             if let Some(color) = self.box_background(style) {

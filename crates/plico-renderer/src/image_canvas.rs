@@ -316,13 +316,7 @@ mod tests {
     fn scene_overlay_uses_the_image_transform_and_clears_on_document_change() {
         let (state, mut widget) = fixture();
         let mut overlay = Scene::new();
-        overlay.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::BLACK,
-            None,
-            &Rect::new(2., 4., 32., 44.),
-        );
+        overlay.fill_shape(Color::BLACK, &Rect::new(2., 4., 32., 44.));
         assert!(state.set_scene_overlay(Some(Arc::new(overlay))));
         state.zoom(2.);
         state.pan([15., -5.]);

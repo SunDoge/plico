@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use kurbo::{Affine, Rect, Stroke};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::Scene;
 use plico_renderer::platform::{EffectId, EffectPayload, EffectQueue, EffectResult, WindowCommand};
 use plico_renderer::{

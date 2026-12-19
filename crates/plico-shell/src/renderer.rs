@@ -113,7 +113,6 @@ pub(crate) fn write_png_file(
 mod tests {
     use super::*;
     use kurbo::{Affine, Rect};
-    use peniko::Fill;
 
     use std::sync::Arc;
 
@@ -131,11 +130,8 @@ mod tests {
     #[test]
     fn gpu_renderer_replays_plico_scene() {
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(
             Color::from_rgb8(20, 180, 240),
-            None,
             &Rect::new(8.0, 8.0, 24.0, 24.0),
         );
         let image = render_to_image(&scene, 32, 32, Color::BLACK).unwrap();

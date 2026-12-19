@@ -60,13 +60,7 @@ fn windows_share_one_device_and_keep_independent_frames() {
             &area,
             None,
         );
-        plus_scene.fill(
-            peniko::Fill::NonZero,
-            kurbo::Affine::IDENTITY,
-            Color::WHITE,
-            None,
-            &area,
-        );
+        plus_scene.fill_shape(Color::WHITE, &area);
         plus_scene.pop_layer();
         let blended = first
             .renderer
@@ -236,13 +230,7 @@ fn wayland_private_swapchains_retire_independently() {
         assert!(Rc::ptr_eq(&a.device, &b.device));
         let draw = |gpu: &mut WgpuWindow, x: f64| {
             let mut scene = Scene::new();
-            scene.fill(
-                peniko::Fill::NonZero,
-                Affine::IDENTITY,
-                Color::WHITE,
-                None,
-                &Rect::new(x, 2., x + 12., 14.),
-            );
+            scene.fill_shape(Color::WHITE, &Rect::new(x, 2., x + 12., 14.));
             assert!((0..8).any(|_| gpu.present(&scene, Color::BLACK).unwrap()));
             assert!(gpu.swap.is_some());
             assert!(!gpu.last_present_skipped());

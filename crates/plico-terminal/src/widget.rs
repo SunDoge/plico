@@ -60,8 +60,7 @@ impl RowPaintContext<'_> {
 
     fn flush_background(&mut self) {
         if let Some((rect, color)) = self.span.take() {
-            self.scene
-                .fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+            self.scene.fill_shape(color, &rect);
         }
     }
 }
@@ -100,11 +99,8 @@ fn cell_font_weight(style: Style) -> f32 {
 
 fn terminal_scene(width: f32, height: f32, background: Color) -> Scene {
     let mut scene = Scene::new();
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    scene.fill_shape(
         background,
-        None,
         &Rect::new(0.0, 0.0, width as f64, height as f64),
     );
     scene
@@ -391,13 +387,7 @@ impl TerminalWidget {
             self.theme_background,
         );
         match visual {
-            CursorVisual::Filled(rect) => scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                color.with_alpha(0.43),
-                None,
-                &rect,
-            ),
+            CursorVisual::Filled(rect) => scene.fill_shape(color.with_alpha(0.43), &rect),
             CursorVisual::Hollow(rect) => {
                 scene.stroke(&Stroke::new(1.0), Affine::IDENTITY, color, None, &rect);
             }

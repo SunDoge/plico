@@ -56,13 +56,9 @@ fn static_captures_skip_submissions_and_readbacks_until_their_inputs_change() {
     source.background = Color::WHITE;
     let white = grab(&mut source, options);
     assert_ne!(white, blank);
-    source.scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        Color::BLACK,
-        None,
-        &Rect::new(2., 2., 8., 8.),
-    );
+    source
+        .scene
+        .fill_shape(Color::BLACK, &Rect::new(2., 2., 8., 8.));
     let ink = grab(&mut source, options);
     assert_ne!(ink, white);
     // Neither the physical dimensions nor the background changes at this scale transition.

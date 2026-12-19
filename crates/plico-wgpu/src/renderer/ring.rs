@@ -256,9 +256,7 @@ mod tests {
     #[ignore = "requires a working wgpu adapter"]
     fn opaque_panel_replay_matches_full_frame_at_both_ends_and_interior() {
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        for pipeline in renderer.pipelines.classes.iter() {
-            pipeline.wait();
-        }
+        renderer.wait_for_class_pipelines();
         let size = [640, 480];
         let bg = [0.3, 0.5, 0.8, 0.7];
         for (top, height, calls) in [(4.25, 440., 3), (-5000.25, 156044., 1)] {

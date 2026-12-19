@@ -1,6 +1,6 @@
 use std::{cell::Cell, time::Duration};
 
-use kurbo::{Affine, Rect};
+use kurbo::Rect;
 use plico::{Animated, Easing};
 use plico_renderer::{Scene, corner_shape::corner_shape, style::CornerRadii};
 
@@ -67,11 +67,8 @@ impl Underline {
         let [left, right] = motion.edges.map(|edge| edge.value(now));
         let height = spacing * 0.5;
         let line = Rect::new(left, bottom - height, right, bottom);
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(
             resolve_color(cx.theme(), Color::Accent),
-            None,
             &corner_shape(line, CornerRadii::uniform((height * 0.5) as f32), 0.),
         );
     }

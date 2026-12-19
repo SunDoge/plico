@@ -553,7 +553,7 @@ impl Widget for NetImageWidget {
                 ((rgb >> 8) & 255) as u8,
                 (rgb & 255) as u8,
             );
-            scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, color, None, &shape);
+            scene.fill_shape(color, &shape);
             return;
         };
         let placement = ImagePlacement {
@@ -576,13 +576,7 @@ impl Widget for NetImageWidget {
                 );
                 scene.push_clip_layer(Affine::IDENTITY, &clip);
                 if self.opacity < 1. {
-                    scene.push_layer(
-                        peniko::BlendMode::default(),
-                        self.opacity,
-                        Affine::IDENTITY,
-                        &rect,
-                        None,
-                    );
+                    scene.push_clipped_layer(self.opacity, &rect);
                 }
                 let transform = Affine::translate(content.origin().to_vec2())
                     * Affine::scale_non_uniform(

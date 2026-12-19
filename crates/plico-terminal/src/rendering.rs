@@ -114,11 +114,8 @@ pub(super) fn draw_cell_decorations(
     );
     let x = column as f32 * cell_width;
     let fill = |scene: &mut Scene, color: Color, x0: f32, y0: f32, x1: f32, y1: f32| {
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(
             color,
-            None,
             &Rect::new(x0 as f64, y0 as f64, x1 as f64, y1 as f64),
         );
     };

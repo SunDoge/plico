@@ -1010,6 +1010,18 @@ impl Scene {
         });
     }
 
+    /// Fill in scene coordinates using the nonzero winding rule.
+    #[inline]
+    pub fn fill_shape<'a>(&mut self, brush: impl Into<BrushRef<'a>>, shape: &impl Shape) {
+        self.fill(Fill::NonZero, Affine::IDENTITY, brush, None, shape);
+    }
+
+    /// Composite a group at the given opacity within a scene-space clip.
+    #[inline]
+    pub fn push_clipped_layer(&mut self, alpha: f32, clip: &impl Shape) {
+        self.push_layer(BlendMode::default(), alpha, Affine::IDENTITY, clip, None);
+    }
+
     /// Fill a shape.
     pub fn fill<'a>(
         &mut self,
@@ -1309,7 +1321,7 @@ mod snapshot_tests {
     fn flattening_shared_fragments_preserves_order_and_composes_transforms() {
         let rect = Rect::new(0., 0., 12., 8.);
         let mut leaf = Scene::new();
-        leaf.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &rect);
+        leaf.fill_shape(Color::WHITE, &rect);
 
         let mut group = Scene::new();
         group.append_cached_scene(leaf.clone(), Affine::translate((3., 4.)));

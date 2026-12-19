@@ -1,64 +1,14 @@
 //! Shared window and offscreen fragment replay contracts.
+use super::replay_fixture::{image, label, layer};
 use super::*;
-use peniko::{Blob, Color, Fill, ImageAlphaType, ImageData, ImageFormat};
-use plico_renderer::{ShaderEffectId, ShaderEffectSource, paragraph::ParagraphRequest};
+use peniko::Color;
+use plico_renderer::{ShaderEffectId, ShaderEffectSource};
 use std::rc::Rc;
-use std::sync::Arc;
-
-fn label(value: &str) -> Scene {
-    let mut scene = Scene::new();
-    scene.draw_paragraph(
-        Arc::new(ParagraphRequest::new(value, 14.)),
-        Affine::translate((8., 10.)),
-    );
-    scene
-}
-
-fn image(color: [u8; 4]) -> Scene {
-    let mut scene = Scene::new();
-    let image = ImageData {
-        data: Blob::new(Arc::new(color.to_vec())),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: 1,
-        height: 1,
-    };
-    scene.draw_image(
-        (&image).into(),
-        Affine::translate((16., 12.)) * Affine::scale(36.),
-    );
-    scene
-}
-
-fn layer(alpha: f32) -> Scene {
-    let mut scene = Scene::new();
-    scene.push_layer(
-        peniko::BlendMode::default(),
-        alpha,
-        Affine::IDENTITY,
-        &Rect::new(0., 0., 300., 120.),
-        None,
-    );
-    for i in 0..512 {
-        let x = (i % 32) as f64 * 9.;
-        let y = (i / 32) as f64 * 7.;
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::WHITE,
-            None,
-            &Rect::new(x, y, x + 10., y + 5.),
-        );
-    }
-    scene.pop_layer();
-    scene
-}
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn overlapping_resources_invalidate_independently() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut oracle) = Renderer::test_pair();
     let size = [320, 160];
     let bg = [0.1, 0.2, 0.3, 1.];
 
@@ -96,11 +46,8 @@ fn overlapping_resources_invalidate_independently() {
             );
         }
         let mut root = Scene::new();
-        root.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        root.fill_shape(
             Color::from_rgb8(19 * step, 30, 100),
-            None,
             &Rect::new(3., 3., 15., 15.),
         );
         root.append_cached_scene(group, Affine::translate((2., 2.)));
@@ -138,13 +85,7 @@ fn panel(child: Scene) -> Scene {
     let mut group = Scene::new();
     for i in 0..16 {
         let x = 100. + i as f64;
-        group.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::WHITE,
-            None,
-            &Rect::new(x, 60., x + 1., 62.),
-        );
+        group.fill_shape(Color::WHITE, &Rect::new(x, 60., x + 1., 62.));
     }
     group.append_cached_scene(child, Affine::IDENTITY);
     group

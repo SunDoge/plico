@@ -121,13 +121,7 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
         );
         // Exercise Wayland's idle policy on the real X11 test target.
         let mut marked = Scene::new();
-        marked.fill(
-            peniko::Fill::NonZero,
-            kurbo::Affine::IDENTITY,
-            Color::WHITE,
-            None,
-            &kurbo::Rect::new(10., 10., 30., 30.),
-        );
+        marked.fill_shape(Color::WHITE, &kurbo::Rect::new(10., 10., 30., 30.));
         assert!(gpu.present(&marked, Color::BLACK).unwrap());
         if gpu.config.usage.contains(wgpu::TextureUsages::COPY_DST) {
             assert!(gpu.present(&scene, Color::WHITE).unwrap());
@@ -201,11 +195,8 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
         assert_eq!(gpu.maintenance_deadline(), Some(normal_trim_at));
 
         let mut changed = Scene::new();
-        changed.fill(
-            peniko::Fill::NonZero,
-            kurbo::Affine::IDENTITY,
+        changed.fill_shape(
             Color::from_rgb8(255, 0, 0),
-            None,
             &kurbo::Rect::new(10., 10., 30., 30.),
         );
         assert!(gpu.present(&scene, Color::BLACK).unwrap());
@@ -275,11 +266,8 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
         // Exercise invalidation with a real blocked fetch and GPU
         // command encoder, not just a mock pending-state flag.
         let mut newer = Scene::new();
-        newer.fill(
-            peniko::Fill::NonZero,
-            kurbo::Affine::IDENTITY,
+        newer.fill_shape(
             Color::from_rgb8(0, 255, 0),
-            None,
             &kurbo::Rect::new(50., 10., 80., 40.),
         );
         for operation in [

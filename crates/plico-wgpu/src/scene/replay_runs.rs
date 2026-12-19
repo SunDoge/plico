@@ -105,7 +105,7 @@ mod tests {
     use super::ReplayRunLookup;
     use crate::Renderer;
     use kurbo::{Affine, Rect};
-    use peniko::{Color, Fill};
+    use peniko::Color;
     use plico_renderer::Scene;
     use std::rc::Rc;
 
@@ -114,8 +114,7 @@ mod tests {
     #[test]
     #[ignore = "requires a working wgpu adapter"]
     fn projected_panel_reuses_draws_and_keeps_damage_granular() {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+        let (mut renderer, mut oracle) = Renderer::test_pair();
         let mut panel = fragment(0, Color::BLACK);
         panel.draw_box_shadow(
             Affine::IDENTITY,
@@ -127,25 +126,13 @@ mod tests {
         let mut retained = None;
         for i in 0..7 {
             if i == 6 {
-                panel.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
-                    Color::WHITE,
-                    None,
-                    &Rect::new(0., 0., 24., 24.),
-                );
+                panel.fill_shape(Color::WHITE, &Rect::new(0., 0., 24., 24.));
             }
             let mut scene = Scene::new();
             let x = if i < 4 { 8. } else { 24. };
             scene.append_cached_scene(panel.clone(), Affine::translate((x, 8.)));
             let left = 20. + f64::from(i);
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                Color::WHITE,
-                None,
-                &Rect::new(left, 10., left + 5., 16.),
-            );
+            scene.fill_shape(Color::WHITE, &Rect::new(left, 10., left + 5., 16.));
             let prepared = renderer.prepare_scene(&scene, SIZE).unwrap();
             let actual = renderer.render_scene(&scene, SIZE, [1.; 4], true).unwrap();
             let expected = oracle
@@ -179,13 +166,7 @@ mod tests {
         for offset in 0..128 {
             let x = x + f64::from(offset % 16) * 3.;
             let y = y + f64::from(offset / 16) * 3.;
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                color,
-                None,
-                &Rect::new(x, y, x + 3., y + 3.),
-            );
+            scene.fill_shape(color, &Rect::new(x, y, x + 3., y + 3.));
         }
         scene.pop_layer();
         scene
@@ -196,13 +177,7 @@ mod tests {
         for fragment in fragments {
             scene.append_cached_scene(fragment, Affine::IDENTITY);
         }
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::WHITE,
-            None,
-            &Rect::new(offset, 0., offset + 1., 1.),
-        );
+        scene.fill_shape(Color::WHITE, &Rect::new(offset, 0., offset + 1., 1.));
         scene
     }
 
@@ -272,15 +247,14 @@ mod tests {
     #[test]
     #[ignore = "requires a working wgpu adapter"]
     fn clipped_grid_matches_full_replay_across_pan_zoom_and_reversal() {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+        let (mut renderer, mut oracle) = Renderer::test_pair();
         let mut grid = Scene::new();
         for i in 0..512 {
             let mut item = Scene::new();
             let rect = Rect::new(0., 0., 18., 18.);
             item.draw_box_shadow(Affine::IDENTITY, rect, Color::BLACK, 3., 4.);
             let color = Color::from_rgba8(i as u8, (i / 4) as u8, 210, 255);
-            item.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+            item.fill_shape(color, &rect);
             grid.append_cached_scene(
                 item,
                 Affine::translate((f64::from(i % 32) * 24., f64::from(i / 32) * 24.)),

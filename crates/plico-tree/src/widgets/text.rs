@@ -6,7 +6,6 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use kurbo::{Affine, Rect};
-use peniko::Fill;
 use plico::{InlineLink, InlineLinkActivation};
 use plico_renderer::{
     PointerButton, PointerPhase, Scene, UiEvent,
@@ -454,11 +453,8 @@ impl Widget for TextWidget {
                         x1.into(),
                         f64::from(y1) - inset,
                     ) + origin.to_vec2();
-                    scene.fill(
-                        Fill::NonZero,
-                        Affine::IDENTITY,
+                    scene.fill_shape(
                         fill,
-                        None,
                         &rect.to_rounded_rect(f64::from(highlight.radius.max(0.))),
                     );
                 }
@@ -471,7 +467,7 @@ impl Widget for TextWidget {
                 resolve_color(cx.theme(), Color::Selection).multiply_alpha(self.opacity);
             for [x0, y0, x1, y1] in layout.selection_rects(range) {
                 let rect = Rect::new(x0.into(), y0.into(), x1.into(), y1.into()) + origin.to_vec2();
-                scene.fill(Fill::NonZero, Affine::IDENTITY, highlight, None, &rect);
+                scene.fill_shape(highlight, &rect);
             }
         }
         let world_scale = cx.tree.pod(cx.node_id).world_scale;

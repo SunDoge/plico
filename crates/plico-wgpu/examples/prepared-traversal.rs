@@ -15,11 +15,8 @@ fn main() -> plico_wgpu::Result<()> {
     for i in 0..10_000 {
         let x = f64::from(i % 100);
         let y = f64::from(i / 100);
-        scene.fill(
-            peniko::Fill::NonZero,
-            kurbo::Affine::IDENTITY,
+        scene.fill_shape(
             peniko::Color::WHITE,
-            None,
             &kurbo::Rect::new(x, y, x + 1., y + 1.),
         );
     }

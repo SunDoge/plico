@@ -141,17 +141,11 @@ impl Scene {
 mod tests {
     use super::*;
     use crate::paint::prepared::PreparedCommands;
-    use peniko::{Color, Fill};
+    use peniko::Color;
 
     fn tile() -> Scene {
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::BLACK,
-            None,
-            &Rect::new(0., 0., 10., 10.),
-        );
+        scene.fill_shape(Color::BLACK, &Rect::new(0., 0., 10., 10.));
         scene
     }
 

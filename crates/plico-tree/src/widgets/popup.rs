@@ -2,9 +2,6 @@
 
 use std::time::Duration;
 
-use kurbo::Affine;
-use peniko::BlendMode;
-
 use plico::{AttachmentPoint, Direction, Motion, popup_attachment::place_axis};
 use plico_renderer::{KeyPhase, Scene, SemanticNode, SemanticRole, UiEvent};
 
@@ -289,13 +286,7 @@ impl Widget for PopupWidget {
         }
         if opacity < 1. {
             // Include panel elevation in the group fade.
-            scene.push_layer(
-                BlendMode::default(),
-                opacity,
-                Affine::IDENTITY,
-                &cx.rect().inset(36.),
-                None,
-            );
+            scene.push_clipped_layer(opacity, &cx.rect().inset(36.));
         }
         if let Some(material) = self.material {
             let radius = panel_radius(

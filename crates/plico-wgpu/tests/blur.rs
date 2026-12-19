@@ -82,13 +82,7 @@ fn filter_reads_outside_final_clip_but_composites_only_inside() {
             edge: BlurEdge::Transparent,
         }),
     );
-    s.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        Color::WHITE,
-        None,
-        &Rect::new(8., 8., 16., 56.),
-    );
+    s.fill_shape(Color::WHITE, &Rect::new(8., 8., 16., 56.));
     s.pop_layer();
     let mut r = pollster::block_on(Renderer::new()).unwrap();
     let pixels = render_full(&mut r, &s, [64, 64]);
@@ -171,15 +165,9 @@ fn viewport_cropping_happens_after_filter_sampling() {
                 }),
             );
             if nested {
-                scene.push_layer(
-                    BlendMode::default(),
-                    0.75,
-                    Affine::IDENTITY,
-                    &Rect::new(-32., -32., 64., 64.),
-                    None,
-                );
+                scene.push_clipped_layer(0.75, &Rect::new(-32., -32., 64., 64.));
             }
-            scene.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, source);
+            scene.fill_shape(Color::WHITE, source);
             if nested {
                 scene.pop_layer();
             }

@@ -2,7 +2,7 @@ use crate::image_fixture::rgba8_image;
 use crate::render_fixture::{render_full, render_incremental};
 
 use kurbo::{Affine, Rect};
-use peniko::{Brush, Color, Fill, ImageAlphaType, ImageBrush};
+use peniko::{Brush, Color, ImageAlphaType, ImageBrush};
 use plico_renderer::{PaintCommand, PictureSource, Scene};
 use plico_wgpu::Renderer;
 
@@ -49,11 +49,8 @@ fn grid(columns: u32, rows: u32, clipped: bool) -> Scene {
 fn frame(grid: &Scene, x: f64) -> Scene {
     let mut scene = Scene::new();
     scene.append_cached_scene(grid.clone(), Affine::IDENTITY);
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    scene.fill_shape(
         Color::from_rgba8(240, 44, 97, 178),
-        None,
         &Rect::new(x, 94.25, x + 9., 103.5),
     );
     scene

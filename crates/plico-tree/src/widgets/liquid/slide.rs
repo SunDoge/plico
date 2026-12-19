@@ -104,11 +104,8 @@ impl Widget for SlideToConfirmWidget {
                     rect.height() + progress * travel,
                     rect.height(),
                 ));
-                scene.fill(
-                    peniko::Fill::NonZero,
-                    Affine::IDENTITY,
+                scene.fill_shape(
                     resolve_color(cx.theme(), Color::Selection),
-                    None,
                     &fill.to_rounded_rect(rect.height() * 0.5),
                 );
             }
@@ -152,24 +149,15 @@ impl Widget for SlideToConfirmWidget {
             );
             self.lens.paint_surface(surface, thumb, cx, scene);
         } else {
-            scene.fill(
-                peniko::Fill::NonZero,
-                Affine::IDENTITY,
+            scene.fill_shape(
                 resolve_color(cx.theme(), fill),
-                None,
                 &thumb.to_rounded_rect(radius),
             );
         }
         let center = thumb.center();
         if xl && !self.success {
             let stop = Rect::from_center_size(center, (28., 28.));
-            scene.fill(
-                peniko::Fill::NonZero,
-                Affine::IDENTITY,
-                resolve_color(cx.theme(), ink),
-                None,
-                &stop.to_rounded_rect(6.),
-            );
+            scene.fill_shape(resolve_color(cx.theme(), ink), &stop.to_rounded_rect(6.));
             return;
         }
         let mut arrow = BezPath::new();

@@ -232,7 +232,7 @@ impl TerminalWidget {
                     right as f64 * w,
                     y + f64::from(self.line_height),
                 );
-                scene.fill(Fill::NonZero, Affine::IDENTITY, tint, None, &rect);
+                scene.fill_shape(tint, &rect);
             }
         }
     }

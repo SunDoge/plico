@@ -293,6 +293,23 @@ impl Renderer {
         self.force_general = force;
     }
     #[cfg(test)]
+    #[track_caller]
+    pub(crate) fn test_pair() -> (Self, Self) {
+        (
+            pollster::block_on(Self::new()).unwrap(),
+            pollster::block_on(Self::new()).unwrap(),
+        )
+    }
+
+    #[cfg(test)]
+    #[track_caller]
+    pub(crate) fn layer_test_pair() -> (Self, Self) {
+        let (atlas, mut separate) = Self::test_pair();
+        separate.force_separate_layers = true;
+        (atlas, separate)
+    }
+
+    #[cfg(test)]
     pub(crate) fn wait_for_class_pipelines(&self) {
         for pipeline in self.pipelines.classes.iter() {
             pipeline.wait();

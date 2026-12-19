@@ -156,16 +156,10 @@ impl ThemeTransition {
 mod tests {
     use super::*;
     use kurbo::Rect;
-    use peniko::{Color, Fill};
+    use peniko::Color;
     fn scene(color: Color) -> Scene {
         let mut s = Scene::new();
-        s.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            color,
-            None,
-            &Rect::new(0., 0., 100., 100.),
-        );
+        s.fill_shape(color, &Rect::new(0., 0., 100., 100.));
         s
     }
     #[test]

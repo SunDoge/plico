@@ -200,13 +200,7 @@ mod tests {
     #[test]
     fn linux_csd_wraps_content_in_a_continuous_shadowed_frame() {
         let mut scene = Scene::new();
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
-            Color::from_rgb8(20, 30, 40),
-            None,
-            &Rect::new(0., 0., 72., 52.),
-        );
+        scene.fill_shape(Color::from_rgb8(20, 30, 40), &Rect::new(0., 0., 72., 52.));
         let base =
             decorate_linux_client_scene(&mut scene, [100, 80], 14., 16., 1., Color::BLACK, true);
         assert_eq!(base, Color::TRANSPARENT);
@@ -236,13 +230,7 @@ mod tests {
     fn linux_csd_frame_renders_a_transparent_margin_and_opaque_content() {
         let folder = tempfile::tempdir().unwrap();
         let mut scene = Scene::new();
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
-            Color::from_rgb8(30, 40, 50),
-            None,
-            &Rect::new(0., 0., 72., 52.),
-        );
+        scene.fill_shape(Color::from_rgb8(30, 40, 50), &Rect::new(0., 0., 72., 52.));
         let base =
             decorate_linux_client_scene(&mut scene, [100, 80], 14., 16., 1., Color::BLACK, true);
         let path = folder.path().join("linux-csd.png");
@@ -258,11 +246,8 @@ mod tests {
         for scale in [1, 2] {
             let mut scene = Scene::new();
             let size = [100 * scale, 80 * scale];
-            scene.fill(
-                peniko::Fill::NonZero,
-                Affine::IDENTITY,
+            scene.fill_shape(
                 Color::from_rgb8(30, 40, 50),
-                None,
                 &Rect::new(0., 0., size[0] as f64, size[1] as f64),
             );
             let base = clip_window_frame(&mut scene, size, 12. * scale as f64, Color::BLACK);

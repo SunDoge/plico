@@ -7,7 +7,7 @@ mod target_fixture;
 use target_fixture::color_target;
 
 use kurbo::{Affine, Rect, Shape};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
 use std::time::Instant;
 
@@ -36,13 +36,7 @@ fn panel(scene: &mut Scene, rect: Rect, radius: f64, smoothing: f32) {
         );
     }
     scene.pop_layer();
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        Color::WHITE,
-        None,
-        &contour,
-    );
+    scene.fill_shape(Color::WHITE, &contour);
 }
 fn frame(scale: f64, smoothing: f32, n: usize) -> Scene {
     let mut scene = Scene::new();

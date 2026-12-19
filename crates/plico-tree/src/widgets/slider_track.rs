@@ -1,7 +1,6 @@
 //! Shared slider geometry and painting. Tick layout follows MyGO ui/widgets.go.
 
 use kurbo::{Affine, Circle, Point, Rect, Stroke};
-use peniko::Fill;
 use plico::NumericRange;
 use plico_renderer::{Scene, corner_shape::corner_shape, style::CornerRadii};
 
@@ -89,13 +88,7 @@ impl Track {
         let mut fill = |rect: Rect, color| {
             if rect.width() > 0. && rect.height() > 0. {
                 let shape = corner_shape(rect, CornerRadii::uniform(2.), 0.);
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
-                    resolve_color(cx.theme(), color),
-                    None,
-                    &shape,
-                );
+                scene.fill_shape(resolve_color(cx.theme(), color), &shape);
             }
         };
         fill(span(self.inset, self.length - self.inset), Color::Border);
@@ -127,7 +120,7 @@ impl Track {
                     center.y + end,
                 )
             };
-            scene.fill(Fill::NonZero, Affine::IDENTITY, brush, None, &tick);
+            scene.fill_shape(brush, &tick);
         }
     }
 
@@ -144,11 +137,8 @@ pub(super) fn paint_thumb(
     held: f64,
 ) {
     let thumb = Circle::new(center, radius * (1. + 0.35 * held));
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    scene.fill_shape(
         peniko::Color::WHITE.multiply_alpha((1. - held) as f32),
-        None,
         &thumb,
     );
     let outline = if cx.focus_visible() {

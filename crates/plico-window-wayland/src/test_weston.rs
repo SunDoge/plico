@@ -118,11 +118,8 @@ impl FrameSource for Probe {
             } else {
                 100
             };
-            scene.fill(
-                peniko::Fill::NonZero,
-                kurbo::Affine::IDENTITY,
+            scene.fill_shape(
                 peniko::Color::from_rgb8(red, 0, 0),
-                None,
                 &kurbo::Rect::new(20., 20., 26., 26.),
             );
         }

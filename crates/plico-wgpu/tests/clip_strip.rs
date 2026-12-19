@@ -40,11 +40,8 @@ fn resizing_a_rect_clip_repaints_the_edge_and_keeps_overlap_pixels() {
         };
         fill_rect(&mut scene, color, [2., 2., 254., 190.]);
         clip_rect(&mut scene, [10., 5., 245., 185.]);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(
             Color::from_rgba8(210, 150, 60, 160),
-            None,
             &Circle::new((125.5, 114.25), 79.),
         );
         scene.draw_svg(icon.document().clone(), Affine::translate((112., 160.)));

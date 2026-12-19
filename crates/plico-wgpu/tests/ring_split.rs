@@ -1,5 +1,5 @@
 use kurbo::{Affine, Rect, RoundedRect, Stroke};
-use peniko::{BlendMode, Color};
+use peniko::Color;
 use plico_renderer::Scene;
 use plico_wgpu::{Draw, Quad, Renderer};
 
@@ -92,13 +92,7 @@ fn split_rings_preserve_damage_and_cropped_layer_coordinates() {
     oracle.force_no_ring_splitting(true);
     for frame in 0..6 {
         let mut scene = Scene::new();
-        scene.push_layer(
-            BlendMode::default(),
-            0.8,
-            Affine::IDENTITY,
-            &Rect::new(80., 50., 940., 650.),
-            None,
-        );
+        scene.push_clipped_layer(0.8, &Rect::new(80., 50., 940., 650.));
         scene.stroke(
             &Stroke::new(2.),
             Affine::translate((frame as f64 * 0.375, 0.)),
@@ -148,13 +142,7 @@ fn raster_rings_skip_only_proven_transparent_pixels() {
         split.force_general_pipelines(frame % 2 == 1);
         whole.force_general_pipelines(frame % 2 == 1);
         let mut scene = Scene::new();
-        scene.push_layer(
-            BlendMode::default(),
-            0.8,
-            Affine::IDENTITY,
-            &Rect::new(91., 71., 940., 650.),
-            None,
-        );
+        scene.push_clipped_layer(0.8, &Rect::new(91., 71., 940., 650.));
         let mut path = ring.clone();
         if frame == 3 {
             // An island of ink across the center rules out splitting.

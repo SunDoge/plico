@@ -68,13 +68,8 @@ impl Widget for Native {
         Default::default()
     }
     fn paint(&mut self, cx: &mut PaintContext<'_>) {
-        cx.scene_mut().fill(
-            peniko::Fill::NonZero,
-            kurbo::Affine::IDENTITY,
-            peniko::Color::BLACK,
-            None,
-            &kurbo::Rect::new(0., 0., 10., 10.),
-        );
+        cx.scene_mut()
+            .fill_shape(peniko::Color::BLACK, &kurbo::Rect::new(0., 0., 10., 10.));
     }
     fn handle_event(&mut self, event: &UiEvent) -> WidgetEventResult {
         if let UiEvent::Pointer(p) = event {

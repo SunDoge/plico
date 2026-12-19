@@ -154,7 +154,7 @@ mod tests {
     use super::*;
     use crate::Renderer;
     use kurbo::Affine;
-    use peniko::{Color, Fill};
+    use peniko::Color;
     use plico_renderer::Scene;
 
     #[test]
@@ -177,11 +177,8 @@ mod tests {
                 if distinct_clip {
                     scene.push_clip_layer(Affine::IDENTITY, &Rect::new(x, y, x + 12., y + 11.));
                 }
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
+                scene.fill_shape(
                     Color::from_rgb8(88, 145, 193),
-                    None,
                     &Rect::new(x, y, x + 12., y + 12.),
                 );
                 if distinct_clip {
@@ -225,11 +222,8 @@ mod tests {
             for col in 0..64 {
                 let x = f64::from(col) * 5.;
                 let y = f64::from(row) * 6.5;
-                body.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
+                body.fill_shape(
                     Color::from_rgb8(84, 128, 171),
-                    None,
                     &Rect::new(x, y, x + 3., y + 4.),
                 );
             }
@@ -241,11 +235,8 @@ mod tests {
                 let y = 34. + f64::from(frame % 6) * 31.;
                 let mut scene = Scene::new();
                 scene.append_cached_scene(body.clone(), Affine::IDENTITY);
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
+                scene.fill_shape(
                     Color::from_rgba8(234, 131, 61, 185),
-                    None,
                     &Rect::new(x, y, x + 12., y + 11.),
                 );
                 scene

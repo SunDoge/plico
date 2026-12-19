@@ -3,8 +3,8 @@
 //! isolated groups never hit; the keyed map must serve both.
 
 use crate::render_fixture::render_full;
-use kurbo::{Affine, Rect};
-use peniko::{BlendMode, Color, Fill};
+use kurbo::Rect;
+use peniko::Color;
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
 
@@ -13,33 +13,18 @@ use plico_wgpu::Renderer;
 /// prepares with an inflated root clip distinct from the root scene's.
 fn layered_scene(alpha: f32) -> Scene {
     let mut scene = Scene::new();
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    scene.fill_shape(
         Color::from_rgba8(40, 90, 220, 255),
-        None,
         &Rect::new(0., 0., 16., 16.),
     );
-    scene.push_layer(
-        BlendMode::default(),
-        alpha,
-        Affine::IDENTITY,
-        &Rect::new(4., 4., 12., 12.),
-        None,
-    );
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    scene.push_clipped_layer(alpha, &Rect::new(4., 4., 12., 12.));
+    scene.fill_shape(
         Color::from_rgba8(40, 200, 90, 255),
-        None,
         &Rect::new(4., 4., 12., 12.),
     );
     scene.pop_layer();
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    scene.fill_shape(
         Color::from_rgba8(220, 60, 40, 255),
-        None,
         &Rect::new(12., 12., 20., 20.),
     );
     scene

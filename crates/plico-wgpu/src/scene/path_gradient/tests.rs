@@ -197,13 +197,7 @@ fn sweep_center_on_a_pixel_stays_on_the_cpu() {
             Color::WHITE,
             Color::BLACK,
         ]);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            &gradient,
-            None,
-            &Circle::new(center, 16.),
-        );
+        scene.fill_shape(&gradient, &Circle::new(center, 16.));
         assert_eq!(
             AnimatedGradient::new(&scene.commands[0], viewport).is_some(),
             accelerated

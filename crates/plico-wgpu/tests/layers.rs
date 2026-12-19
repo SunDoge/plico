@@ -6,7 +6,7 @@ use crate::image_fixture::rgba8_image;
 
 use crate::scene_fixture::fill_rect;
 use kurbo::{Affine, Circle, Rect};
-use peniko::{Color as PaintColor, Fill};
+use peniko::Color as PaintColor;
 use plico_renderer::{
     PaintCommand, Scene, TextContext, paragraph::request_from_paint, style::Paint,
 };
@@ -95,13 +95,7 @@ fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
     .enumerate()
     {
         let mut scene = Scene::new();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            PaintColor::from_rgb8(20, 60, 100),
-            None,
-            &viewport,
-        );
+        scene.fill_shape(PaintColor::from_rgb8(20, 60, 100), &viewport);
         let blur = (sigma > 0.).then_some(GaussianBlur {
             sigma,
             edge: BlurEdge::Transparent,
@@ -135,16 +129,9 @@ fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
-    use peniko::BlendMode;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
-    scene.push_layer(
-        BlendMode::default(),
-        0.5,
-        Affine::IDENTITY,
-        &Rect::new(0., 0., 64., 32.),
-        None,
-    );
+    scene.push_clipped_layer(0.5, &Rect::new(0., 0., 64., 32.));
     fill_rect(
         &mut scene,
         PaintColor::from_rgba8(255, 0, 0, 255),
@@ -155,13 +142,7 @@ fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
         PaintColor::from_rgba8(0, 0, 255, 255),
         [16., 0., 40., 32.],
     );
-    scene.push_layer(
-        BlendMode::default(),
-        0.5,
-        Affine::IDENTITY,
-        &Rect::new(40., 0., 64., 32.),
-        None,
-    );
+    scene.push_clipped_layer(0.5, &Rect::new(40., 0., 64., 32.));
     fill_rect(
         &mut scene,
         PaintColor::from_rgba8(0, 255, 0, 255),
@@ -191,7 +172,7 @@ fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn isolated_groups_preserve_native_text_masks_images_and_damage() {
-    use peniko::{BlendMode, ImageAlphaType, ImageBrush};
+    use peniko::{ImageAlphaType, ImageBrush};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut full = pollster::block_on(Renderer::new()).unwrap();
     renderer
@@ -212,12 +193,9 @@ fn isolated_groups_preserve_native_text_masks_images_and_damage() {
             [0., 0., 144., 104.],
         );
         scene.push_clip_layer(Affine::IDENTITY, &Circle::new((60., 48.), 44.));
-        scene.push_layer(
-            BlendMode::default(),
+        scene.push_clipped_layer(
             0.2 + frame as f32 * 0.15,
-            Affine::IDENTITY,
             &Circle::new((52. + frame as f64, 44.), 38.),
-            None,
         );
         scene.draw_image(
             (&image).into(),
@@ -264,17 +242,10 @@ fn isolated_groups_preserve_native_text_masks_images_and_damage() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn layer_depth_limit_rejects_unbounded_recursion_and_recovers() {
-    use peniko::BlendMode;
     let make = |depth| {
         let mut scene = Scene::new();
         for _ in 0..depth {
-            scene.push_layer(
-                BlendMode::default(),
-                1.,
-                Affine::IDENTITY,
-                &Rect::new(0., 0., 1., 1.),
-                None,
-            );
+            scene.push_clipped_layer(1., &Rect::new(0., 0., 1., 1.));
         }
         fill_rect(
             &mut scene,
@@ -302,7 +273,6 @@ fn layer_depth_limit_rejects_unbounded_recursion_and_recovers() {
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot() {
-    use peniko::BlendMode;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     renderer
         .configure_text(&mut TextContext::new(), 1.25)
@@ -328,7 +298,7 @@ fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot(
     direct.pop_layer();
     let expected = render_on_white(&mut renderer, &direct, [128, 96], false);
     let mut group = Scene::new();
-    group.push_layer(BlendMode::default(), 1., Affine::IDENTITY, &clip, None);
+    group.push_clipped_layer(1., &clip);
     group.commands.push(PaintCommand::Paragraph {
         request,
         transform: Affine::translate((24.25, 22.5)) * Affine::scale(1.25),
@@ -346,30 +316,14 @@ fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot(
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
-    use peniko::BlendMode;
     let scene = |frame: usize| {
         let mut scene = Scene::new();
-        scene.push_layer(
-            BlendMode::default(),
-            0.4 + frame as f32 * 0.01,
-            Affine::IDENTITY,
-            &Rect::new(8., 8., 40., 40.),
-            None,
-        );
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        scene.push_clipped_layer(0.4 + frame as f32 * 0.01, &Rect::new(8., 8., 40., 40.));
+        scene.fill_shape(
             PaintColor::from_rgba8(200, 30, 50, 255),
-            None,
             &Rect::new(8., 8., 16. + (frame % 8) as f64, 40.),
         );
-        scene.push_layer(
-            BlendMode::default(),
-            0.6,
-            Affine::IDENTITY,
-            &Rect::new(12., 12., 24., 24.),
-            None,
-        );
+        scene.push_clipped_layer(0.6, &Rect::new(12., 12., 24., 24.));
         fill_rect(
             &mut scene,
             PaintColor::from_rgba8(0, 100, 240, 255),
@@ -378,18 +332,9 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
         scene.pop_layer();
         scene.pop_layer();
         let right = if frame < 12 { 80. } else { 88. };
-        scene.push_layer(
-            BlendMode::default(),
-            0.7 - frame as f32 * 0.01,
-            Affine::IDENTITY,
-            &Rect::new(48., 8., right, 40.),
-            None,
-        );
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        scene.push_clipped_layer(0.7 - frame as f32 * 0.01, &Rect::new(48., 8., right, 40.));
+        scene.fill_shape(
             PaintColor::from_rgba8(30, 200, 80, 255),
-            None,
             &Rect::new(48., 8., right, 20. + (frame % 8) as f64),
         );
         scene.pop_layer();
@@ -436,20 +381,13 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn damage_skips_unaffected_layer_rendering_before_texture_work() {
-    use peniko::BlendMode;
     let make = |alpha, blue| {
         let mut scene = Scene::new();
         for (x, a, color) in [
             (4., 0.5, PaintColor::from_rgba8(200, 0, 0, 255)),
             (64., alpha, PaintColor::from_rgba8(0, 0, blue, 255)),
         ] {
-            scene.push_layer(
-                BlendMode::default(),
-                a,
-                Affine::IDENTITY,
-                &Rect::new(x, 4., x + 24., 28.),
-                None,
-            );
+            scene.push_clipped_layer(a, &Rect::new(x, 4., x + 24., 28.));
             fill_rect(&mut scene, color, [x, 4., x + 24., 28.]);
             scene.pop_layer();
         }
@@ -491,17 +429,13 @@ fn damage_skips_unaffected_layer_rendering_before_texture_work() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn pool_eviction_keeps_current_frame_layers_distinct_and_alive() {
-    use peniko::BlendMode;
     let mut scene = Scene::new();
     // Exceed the combined capacity of the atlas batch and standalone pool.
     for x in 0..204_u32 {
         let rect = Rect::new(x as f64, 0., x as f64 + 1., 1.);
-        scene.push_layer(BlendMode::default(), 0.5, Affine::IDENTITY, &rect, None);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        scene.push_clipped_layer(0.5, &rect);
+        scene.fill_shape(
             PaintColor::from_rgba8(((x % 120) * 2) as u8, 80, 200, 255),
-            None,
             &rect,
         );
         scene.pop_layer();
@@ -552,13 +486,7 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
                     PaintColor::from_rgb8(0, 0, 255),
                     [0., 0., 20., 32.],
                 );
-                scene.push_layer(
-                    peniko::BlendMode::default(),
-                    1.,
-                    Affine::IDENTITY,
-                    &Rect::new(12., 0., 32., 32.),
-                    None,
-                );
+                scene.push_clipped_layer(1., &Rect::new(12., 0., 32., 32.));
                 fill_rect(
                     &mut scene,
                     PaintColor::from_rgb8(0, 0, 255),
@@ -727,7 +655,6 @@ fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn small_opacity_groups_at_retina_resolution_fit_the_unchanged_frame_budget() {
-    use peniko::BlendMode;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let size = [2880, 2000];
     let viewport = Rect::new(0., 0., 2880., 2000.);
@@ -735,22 +662,10 @@ fn small_opacity_groups_at_retina_resolution_fit_the_unchanged_frame_budget() {
     let mut reference = Scene::new();
     for i in 0..16 {
         let rect = Rect::new(24.5, 24.5 + i as f64 * 100., 424.5, 104.5 + i as f64 * 100.);
-        grouped.push_layer(BlendMode::default(), 0.5, Affine::IDENTITY, &viewport, None);
-        grouped.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            PaintColor::from_rgba8(200, 80, 40, 255),
-            None,
-            &rect,
-        );
+        grouped.push_clipped_layer(0.5, &viewport);
+        grouped.fill_shape(PaintColor::from_rgba8(200, 80, 40, 255), &rect);
         grouped.pop_layer();
-        reference.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            PaintColor::from_rgba8(200, 80, 40, 128),
-            None,
-            &rect,
-        );
+        reference.fill_shape(PaintColor::from_rgba8(200, 80, 40, 128), &rect);
     }
     let expected = render_on_white(&mut renderer, &reference, size, false);
     let pixels = render_on_white(&mut renderer, &grouped, size, true);

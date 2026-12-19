@@ -1,5 +1,3 @@
-use kurbo::Affine;
-use peniko::{BlendMode, Fill};
 use plico_renderer::{Scene, SemanticNode, SemanticRole};
 
 use crate::{
@@ -128,13 +126,7 @@ impl Widget for PageWidget {
         }
         let fade = self.pose.opacity < 1.;
         if fade {
-            scene.push_layer(
-                BlendMode::default(),
-                self.pose.opacity,
-                Affine::IDENTITY,
-                &cx.rect(),
-                None,
-            );
+            scene.push_clipped_layer(self.pose.opacity, &cx.rect());
         }
         if self.pose.stacked {
             cx.paint_box(
@@ -158,11 +150,8 @@ impl Widget for PageWidget {
         }
         cx.paint_children(scene);
         if self.pose.dim > 0. {
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            scene.fill_shape(
                 peniko::Color::BLACK.multiply_alpha(self.pose.dim),
-                None,
                 &cx.rect(),
             );
         }

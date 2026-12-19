@@ -16,7 +16,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use kurbo::{Affine, Circle, Rect as KurboRect};
-use peniko::Fill;
 use plico::{Align, Animation, Color, Easing, Justify, Position, SvgAsset};
 use plico_renderer::{KeyPhase, SemanticNode, SemanticRole, UiEvent};
 use taffy::{
@@ -448,11 +447,8 @@ impl Widget for InkWidget {
                     Affine::IDENTITY,
                     &KurboRect::new(0., 0., rect.width(), rect.height()),
                 );
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
+                scene.fill_shape(
                     color,
-                    None,
                     &Circle::new(
                         (f64::from(r.origin[0]), f64::from(r.origin[1])),
                         f64::from(radius),

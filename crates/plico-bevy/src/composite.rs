@@ -181,11 +181,8 @@ mod tests {
                 let target = texture(format);
                 let view = target.create_view(&Default::default());
                 let mut scene = Scene::new();
-                scene.fill(
-                    peniko::Fill::NonZero,
-                    kurbo::Affine::IDENTITY,
+                scene.fill_shape(
                     peniko::Color::from_rgba8(255, 0, 0, 128),
-                    None,
                     &kurbo::Rect::new(0., 0., 4., 4.),
                 );
                 renderer

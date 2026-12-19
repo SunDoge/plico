@@ -24,8 +24,7 @@ fn opacity_only_reuses_layer_with_unchanged_shader_uniforms() {
         scene
     };
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut oracle) = Renderer::test_pair();
     oracle.force_layer_repaint = true;
     for (opacity, time, passes) in [
         (0.5, 0.25, 1),
@@ -49,7 +48,7 @@ fn opacity_only_reuses_layer_with_unchanged_shader_uniforms() {
 #[ignore = "requires a working wgpu adapter"]
 fn idle_layer_sweep_keeps_the_current_panel_and_releases_wide_layers() {
     use kurbo::{Affine, Rect};
-    use peniko::{BlendMode, Color, Fill};
+    use peniko::{BlendMode, Color};
     use plico_renderer::{
         Scene,
         filter::{BlurEdge, GaussianBlur},
@@ -57,13 +56,7 @@ fn idle_layer_sweep_keeps_the_current_panel_and_releases_wide_layers() {
 
     let add_panel = |scene: &mut Scene, bounds: Rect, filter| {
         scene.push_layer(BlendMode::default(), 0.7, Affine::IDENTITY, &bounds, filter);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::from_rgb8(44, 105, 191),
-            None,
-            &bounds.to_rounded_rect(4.),
-        );
+        scene.fill_shape(Color::from_rgb8(44, 105, 191), &bounds.to_rounded_rect(4.));
         scene.pop_layer();
     };
     let mut wide = Scene::new();
@@ -136,8 +129,8 @@ fn idle_layer_sweep_keeps_the_current_panel_and_releases_wide_layers() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn translated_standalone_layers_reserve_later_texture_hits() {
-    use kurbo::{Affine, Rect};
-    use peniko::{BlendMode, Color, Fill};
+    use kurbo::Rect;
+    use peniko::Color;
     use plico_renderer::Scene;
 
     let size = [2240, 128];
@@ -147,28 +140,18 @@ fn translated_standalone_layers_reserve_later_texture_hits() {
         for index in 0..2 {
             let y = 12. + f64::from(index) * 48. + offset;
             let bounds = Rect::new(8., y, 2216., y + 40.);
-            scene.push_layer(BlendMode::default(), 0.75, Affine::IDENTITY, &bounds, None);
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                Color::WHITE,
-                None,
-                &bounds.to_rounded_rect(5.),
-            );
+            scene.push_clipped_layer(0.75, &bounds);
+            scene.fill_shape(Color::WHITE, &bounds.to_rounded_rect(5.));
             let red = if index == 0 && recolor { 210 } else { 40 };
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            scene.fill_shape(
                 Color::from_rgb8(red, 126, 58 + index * 64),
-                None,
                 &Rect::new(2180., y + 7., 2206., y + 30.),
             );
             scene.pop_layer();
         }
         scene
     };
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut oracle) = Renderer::test_pair();
     oracle.force_layer_repaint = true;
     for (offset, recolor, passes, entries) in [
         (0., false, 2, 2),
@@ -209,8 +192,7 @@ fn inserted_layer_preserves_the_later_layers_submitted_texture() {
         filter::{BlurEdge, GaussianBlur},
     };
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut oracle) = Renderer::test_pair();
     oracle.force_layer_repaint = true;
     let size = [128, 64];
     let bg = [0.12, 0.09, 0.06, 1.];
@@ -233,13 +215,7 @@ fn inserted_layer_preserves_the_later_layers_submitted_texture() {
                     &bounds.inset(8.),
                     Some(blur),
                 );
-                scene.fill(
-                    peniko::Fill::NonZero,
-                    Affine::IDENTITY,
-                    color,
-                    None,
-                    &bounds,
-                );
+                scene.fill_shape(color, &bounds);
                 scene.pop_layer();
             }
         }
@@ -266,8 +242,7 @@ fn isolated_layer_reuses_only_submitted_rasters() {
         filter::{BlurEdge, GaussianBlur},
     };
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut oracle) = Renderer::test_pair();
     oracle.force_layer_repaint = true;
     let size = [96, 64];
     let bg = [0.12, 0.09, 0.06, 1.];
@@ -283,11 +258,8 @@ fn isolated_layer_reuses_only_submitted_rasters() {
                 edge: BlurEdge::Transparent,
             }),
         );
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(
             peniko::Color::from_rgb8(205, 72, 16),
-            None,
             &Rect::new(x, 20., x + 29., 43.),
         );
         scene.pop_layer();
@@ -346,8 +318,7 @@ fn prepared_layer_versions_survive_a_busy_frame() {
         filter::{BlurEdge, GaussianBlur},
     };
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut oracle) = Renderer::test_pair();
     oracle.force_layer_repaint = true;
     let size = [256, 64];
     let bg = [0.12, 0.09, 0.06, 1.];
@@ -368,11 +339,8 @@ fn prepared_layer_versions_survive_a_busy_frame() {
                 }),
             );
             let y = if column == 3 { moving } else { 17. };
-            scene.fill(
-                peniko::Fill::NonZero,
-                Affine::IDENTITY,
+            scene.fill_shape(
                 peniko::Color::from_rgb8(205, 72, 16),
-                None,
                 &Rect::new(x + 6., y, x + 23., y + 24.),
             );
             scene.pop_layer();

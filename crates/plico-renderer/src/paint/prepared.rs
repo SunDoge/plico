@@ -686,7 +686,7 @@ mod tests {
         let frame = |panel: &Scene, x, prefix, clipped| {
             let mut scene = Scene::new();
             if prefix {
-                scene.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &rect);
+                scene.fill_shape(Color::WHITE, &rect);
             }
             if clipped {
                 scene.push_clip_layer(Affine::IDENTITY, &rect);
@@ -757,7 +757,7 @@ mod tests {
         let clip = Rect::new(0., 0., 12., 12.);
         let mut balanced = Scene::new();
         balanced.push_layer(peniko::Compose::SrcOver, 0.7, Affine::IDENTITY, &clip, None);
-        balanced.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &clip);
+        balanced.fill_shape(Color::WHITE, &clip);
         balanced.pop_layer();
         let mut premature_close = Scene::new();
         premature_close.pop_layer();

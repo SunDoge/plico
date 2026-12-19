@@ -90,32 +90,17 @@ fn rounded_cover_culls_its_interior_and_keeps_visible_corners() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn hidden_isolated_layer_allocates_no_offscreen_target() {
-    use kurbo::{Affine, Rect};
-    use peniko::{BlendMode, Color, Fill};
+    use kurbo::Rect;
+    use peniko::Color;
 
     let mut scene = Scene::new();
-    scene.push_layer(
-        BlendMode::default(),
-        0.6,
-        Affine::IDENTITY,
-        &Rect::new(20., 20., 140., 110.),
-        None,
-    );
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    scene.push_clipped_layer(0.6, &Rect::new(20., 20., 140., 110.));
+    scene.fill_shape(
         Color::from_rgb8(240, 40, 80),
-        None,
         &Rect::new(20., 20., 140., 110.),
     );
     scene.pop_layer();
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        Color::from_rgb8(20, 30, 50),
-        None,
-        &Rect::new(0., 0., 192., 144.),
-    );
+    scene.fill_shape(Color::from_rgb8(20, 30, 50), &Rect::new(0., 0., 192., 144.));
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let culled = render_full(&mut renderer, &scene, [192, 144]);

@@ -8,7 +8,7 @@ use super::{
 use crate::richtext::{ListKind, ParagraphStyle, Text};
 use kurbo::{Affine, BezPath, Rect, RoundedRect};
 use parley::Affinity;
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::{PaintContext, Point, text::layout_text};
 use std::ops::Range;
 
@@ -380,6 +380,5 @@ fn color(rgb: u32) -> Color {
 }
 
 fn fill(cx: &mut PaintContext<'_>, shape: impl kurbo::Shape, color: Color) {
-    cx.scene_mut()
-        .fill(Fill::NonZero, Affine::IDENTITY, color, None, &shape);
+    cx.scene_mut().fill_shape(color, &shape);
 }

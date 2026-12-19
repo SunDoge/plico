@@ -25,18 +25,9 @@ fn opaque_viewport_fill_folds_into_full_and_partial_clears() {
         (42., 0., translucent, false, false),
     ] {
         let mut scene = Scene::new();
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
-            color,
-            None,
-            &kurbo::Rect::new(left, 0., 96., 80.),
-        );
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(color, &kurbo::Rect::new(left, 0., 96., 80.));
+        scene.fill_shape(
             PaintColor::from_rgba8(244, 123, 255, 110),
-            None,
             &kurbo::Rect::new(x, 20., x + 12., 32.),
         );
         let frame = renderer.render_scene(&scene, size, clear, partial).unwrap();
@@ -199,13 +190,7 @@ fn fractional_rounded_fills_move_between_pixel_boundaries() {
         if fractional {
             scene.fill_fractional_rounded_rect(Affine::IDENTITY, face, PaintColor::WHITE);
         } else {
-            scene.fill(
-                peniko::Fill::NonZero,
-                Affine::IDENTITY,
-                PaintColor::WHITE,
-                None,
-                &face,
-            );
+            scene.fill_shape(PaintColor::WHITE, &face);
         }
         render_full(&mut renderer, &scene, [32, 32])
     };

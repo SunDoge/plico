@@ -6,8 +6,7 @@ use plico_renderer::{
 // Compare damage against full replay with the same shader set. Independent
 // background warmers can otherwise switch shaders between the two draws.
 fn replay_pair() -> (Renderer, Renderer) {
-    let renderer = pollster::block_on(Renderer::new()).unwrap();
-    let reference = pollster::block_on(Renderer::new()).unwrap();
+    let (renderer, reference) = Renderer::test_pair();
     renderer.wait_for_class_pipelines();
     reference.wait_for_class_pipelines();
     (renderer, reference)

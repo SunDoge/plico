@@ -1,7 +1,7 @@
 //! History and direct-outline controls on the persistent production GPU renderer.
 use image::RgbaImage;
 use kurbo::{Affine, Rect};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::{PaintCommand, Scene};
 use plico_shell::renderer;
 use serde_json::{Value, json};
@@ -162,11 +162,8 @@ impl Probe {
             );
         }
         let mut poison = Scene::new();
-        poison.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        poison.fill_shape(
             Color::from_rgb8(255, 0, 255),
-            None,
             &Rect::new(0., 0., width.into(), height.into()),
         );
         let _ = render(&poison, width, height, background);

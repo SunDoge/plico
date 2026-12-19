@@ -4,7 +4,6 @@
 use std::{f64::consts::TAU, ops::RangeInclusive, time::Duration};
 
 use kurbo::{Affine, Arc, Cap, Circle, Line, Rect, RoundedRect, Stroke, Vec2};
-use peniko::Fill;
 use plico_renderer::{Scene, SemanticNode, SemanticRole};
 
 use crate::{
@@ -175,13 +174,7 @@ fn capsule(rect: Rect) -> RoundedRect {
 }
 
 fn fill(cx: &PaintCx<'_>, scene: &mut Scene, shape: &RoundedRect, color: Color) {
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        resolve_color(cx.theme(), color),
-        None,
-        shape,
-    );
+    scene.fill_shape(resolve_color(cx.theme(), color), shape);
 }
 
 fn paint_spinner(cx: &mut PaintCx<'_>, scene: &mut Scene, rect: Rect, color: Color) {

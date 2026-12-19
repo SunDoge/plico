@@ -1,7 +1,6 @@
 //! Checkbox paint geometry follows MyGO ui/feedback.go and ui/widgets.go at
 //! e577a4d76f94326295a74b8d543c10faebe784f0 (third_party/mygo-LICENSE).
 use kurbo::{Affine, BezPath, Cap, Join, Rect, Stroke};
-use peniko::Fill;
 use plico_renderer::{Scene, corner_shape::corner_shape, style::CornerRadii};
 
 use crate::{Color, PaintCx, style::resolve_color};
@@ -69,13 +68,7 @@ pub(super) fn paint(
     if mixed > 0. {
         let mid = bounds.center().y;
         let dash = Rect::new(x + size * 0.25, mid - 1., x + size * 0.75, mid + 1.);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            on_accent.multiply_alpha(mixed),
-            None,
-            &dash,
-        );
+        scene.fill_shape(on_accent.multiply_alpha(mixed), &dash);
     }
     if cx.focus_visible() && !disabled {
         let ring = corner_shape(

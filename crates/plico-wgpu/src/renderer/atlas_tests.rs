@@ -36,13 +36,7 @@ fn child_layer_cannot_recycle_parent_glyph_uvs() {
         request: first,
         transform: origin(&w, 8.),
     });
-    scene.push_layer(
-        peniko::BlendMode::default(),
-        0.5,
-        Affine::IDENTITY,
-        &Rect::new(0., 0., 256., 64.),
-        None,
-    );
+    scene.push_clipped_layer(0.5, &Rect::new(0., 0., 256., 64.));
     scene.commands.push(PaintCommand::Paragraph {
         request: second,
         transform: origin(&z, 64.),

@@ -4,8 +4,8 @@
 //! its terminal cell at every font size and device scale. Keep the geometry in
 //! logical cell coordinates and snap its stroke bounds to physical pixels.
 
-use kurbo::{Affine, Rect};
-use peniko::{Color, Fill};
+use kurbo::Rect;
+use peniko::Color;
 use plico_renderer::Scene;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,7 +44,7 @@ pub(super) fn draw_box_drawing(
     };
 
     for rect in geometry.rects.into_iter().flatten() {
-        scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+        scene.fill_shape(color, &rect);
     }
     true
 }

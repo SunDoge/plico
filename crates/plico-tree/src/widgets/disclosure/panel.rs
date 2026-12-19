@@ -52,13 +52,7 @@ impl Widget for Panel {
             return;
         }
         if self.opacity < 1. {
-            scene.push_layer(
-                peniko::BlendMode::default(),
-                self.opacity,
-                Affine::IDENTITY,
-                &cx.rect(),
-                None,
-            );
+            scene.push_clipped_layer(self.opacity, &cx.rect());
         } else if self.progress < 1. {
             scene.push_clip_layer(Affine::IDENTITY, &cx.rect());
         }

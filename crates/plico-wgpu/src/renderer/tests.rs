@@ -285,9 +285,7 @@ fn joined_plain_glyph_runs_preserve_pixels_and_order() {
     use crate::{Draw, Quad, Renderer};
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    for pipeline in renderer.pipelines.classes.iter() {
-        pipeline.wait();
-    }
+    renderer.wait_for_class_pipelines();
     let layout = renderer.layout_text(&TextRequest::new("abc")).unwrap();
     let mut face = Quad::new([2., 2., 56., 28.], [0.3, 0.1, 0.6, 0.9]);
     face.radii = [5.; 4];
@@ -408,13 +406,7 @@ fn abandoned_prepared_frames_preserve_partial_damage_and_pixels() {
         .render_scene(&baseline, size, background, true)
         .unwrap();
     let mut abandoned = Scene::new();
-    abandoned.fill(
-        peniko::Fill::NonZero,
-        kurbo::Affine::IDENTITY,
-        peniko::Color::WHITE,
-        None,
-        &kurbo::Rect::new(0., 0., 128., 128.),
-    );
+    abandoned.fill_shape(peniko::Color::WHITE, &kurbo::Rect::new(0., 0., 128., 128.));
     drop(
         renderer
             .prepare_scene_frame(&abandoned, size, [1.; 4])
@@ -428,11 +420,8 @@ fn abandoned_prepared_frames_preserve_partial_damage_and_pixels() {
         "a prepared but unplanned frame must not alter retained history/background"
     );
     let mut latest = Scene::new();
-    latest.fill(
-        peniko::Fill::NonZero,
-        kurbo::Affine::IDENTITY,
+    latest.fill_shape(
         peniko::Color::from_rgb8(255, 0, 0),
-        None,
         &kurbo::Rect::new(8., 8., 20., 20.),
     );
     let prepared = renderer
@@ -653,13 +642,7 @@ fn frame_timing_reports_color_backdrop_and_foreground_in_one_sample() {
                 edge: BlurEdge::Transparent,
             }),
         );
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
-            peniko::Color::WHITE,
-            None,
-            &Rect::new(4., 4., 18., 24.),
-        );
+        scene.fill_shape(peniko::Color::WHITE, &Rect::new(4., 4., 18., 24.));
         scene.pop_layer();
     }
     let source = plico_renderer::ShaderEffectSource::with_backdrop(
@@ -736,8 +719,7 @@ fn animated_transparent_blur_reuses_nearby_layer_sizes_without_bleeding() {
         Scene,
         filter::{BlurEdge, GaussianBlur},
     };
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut separate = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut separate) = Renderer::test_pair();
     // Exercise both allocation plans with the same driver and animated clip.
     renderer.in_place_foreground_blur = true;
     renderer.force_layer_repaint = true;
@@ -756,13 +738,7 @@ fn animated_transparent_blur_reuses_nearby_layer_sizes_without_bleeding() {
                 edge: BlurEdge::Transparent,
             }),
         );
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
-            peniko::Color::WHITE,
-            None,
-            &Rect::new(4., 4., 36., 28.),
-        );
+        scene.fill_shape(peniko::Color::WHITE, &Rect::new(4., 4., 36., 28.));
         scene.pop_layer();
         let rgba = renderer
             .render_scene(&scene, [48, 40], [0.; 4], false)
@@ -805,8 +781,7 @@ fn isolated_blur_damage_includes_changes_in_the_sampling_halo() {
         Scene,
         filter::{BlurEdge, GaussianBlur},
     };
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let (mut renderer, mut full) = Renderer::test_pair();
     let size = [128, 96];
     let make = |x: f64, clip: Rect| {
         let mut scene = Scene::new();
@@ -820,13 +795,7 @@ fn isolated_blur_damage_includes_changes_in_the_sampling_halo() {
                 edge: BlurEdge::Transparent,
             }),
         );
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
-            peniko::Color::WHITE,
-            None,
-            &Rect::new(x, 20., x + 4., 40.),
-        );
+        scene.fill_shape(peniko::Color::WHITE, &Rect::new(x, 20., x + 4., 40.));
         scene.pop_layer();
         scene
     };
@@ -874,11 +843,8 @@ fn transparent_blur_bounds_follow_ink_without_clipping_offscreen_samples() {
             &Rect::new(0., 0., 240., 180.),
             Some(GaussianBlur { sigma: 8., edge }),
         );
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(
             peniko::Color::from_rgba8(240, 96, 64, 191),
-            None,
             &Rect::new(-14.5, 53.25, 5.25, 68.75),
         );
         scene.pop_layer();
@@ -917,13 +883,7 @@ fn accepted_material_replacement_invalidates_layers_and_damage_but_rejection_doe
         &kurbo::Rect::new(0., 0., 16., 16.),
         None,
     );
-    scene.fill(
-        peniko::Fill::NonZero,
-        kurbo::Affine::IDENTITY,
-        peniko::Color::WHITE,
-        None,
-        &kurbo::Rect::new(0., 0., 16., 16.),
-    );
+    scene.fill_shape(peniko::Color::WHITE, &kurbo::Rect::new(0., 0., 16., 16.));
     scene.pop_layer();
     let original = renderer
         .render_scene(&scene, [32, 32], [0.; 4], true)
@@ -973,8 +933,7 @@ fn accepted_material_replacement_invalidates_layers_and_damage_but_rejection_doe
 fn cpu_mip_fallback_matches_gpu_for_borrowed_and_converted_uploads() {
     use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
     use std::sync::Arc;
-    let mut gpu = pollster::block_on(Renderer::new()).unwrap();
-    let mut cpu = pollster::block_on(Renderer::new()).unwrap();
+    let (mut gpu, mut cpu) = Renderer::test_pair();
     cpu.images.force_cpu_mips();
     for format in [ImageFormat::Rgba8, ImageFormat::Bgra8] {
         for alpha in [ImageAlphaType::Alpha, ImageAlphaType::AlphaPremultiplied] {
@@ -1291,13 +1250,7 @@ fn geometry_trim_releases_peak_capacity_preserves_pixels_and_keeps_pipelines_hot
     let startup = renderer.instances.clone();
     let mut scene = Scene::new();
     for _ in 0..1024 {
-        scene.fill(
-            peniko::Fill::NonZero,
-            kurbo::Affine::IDENTITY,
-            peniko::Color::WHITE,
-            None,
-            &kurbo::Rect::new(1., 1., 8., 8.),
-        );
+        scene.fill_shape(peniko::Color::WHITE, &kurbo::Rect::new(1., 1., 8., 8.));
     }
     let size = [16, 16];
     let expected = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
@@ -1348,13 +1301,7 @@ fn direct_vertex_upload_does_not_grow_the_copy_destination() {
     let mut scene = plico_renderer::Scene::new();
     for x in 0..=INITIAL_INSTANCE_CAPACITY {
         let x = x as f64;
-        scene.fill(
-            peniko::Fill::NonZero,
-            kurbo::Affine::IDENTITY,
-            peniko::Color::WHITE,
-            None,
-            &kurbo::Rect::new(x, 0., x + 1., 1.),
-        );
+        scene.fill_shape(peniko::Color::WHITE, &kurbo::Rect::new(x, 0., x + 1., 1.));
     }
     let size = [INITIAL_INSTANCE_CAPACITY as u32 + 1, 1];
     let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
@@ -1374,21 +1321,9 @@ fn encoded_layers_release_scene_owners_before_submission_and_after_failure() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
     for alpha in [0.8, 0.7] {
-        scene.push_layer(
-            peniko::BlendMode::default(),
-            alpha,
-            Affine::IDENTITY,
-            &Rect::new(0., 0., 32., 32.),
-            None,
-        );
+        scene.push_clipped_layer(alpha, &Rect::new(0., 0., 32., 32.));
     }
-    scene.fill(
-        peniko::Fill::NonZero,
-        Affine::IDENTITY,
-        peniko::Color::WHITE,
-        None,
-        &Rect::new(4., 4., 20., 20.),
-    );
+    scene.fill_shape(peniko::Color::WHITE, &Rect::new(4., 4., 20., 20.));
     let source = plico_renderer::ShaderEffectSource::with_backdrop(
         "fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_at(uv); }",
         true,
@@ -1565,11 +1500,8 @@ fn encoded_frames_release_temporary_image_owners_on_success_and_failure() {
 fn startup_frame_is_complete_before_exposure_without_readback_allocation() {
     use plico_renderer::Scene;
     let mut scene = Scene::new();
-    scene.fill(
-        peniko::Fill::NonZero,
-        kurbo::Affine::IDENTITY,
+    scene.fill_shape(
         peniko::Color::from_rgba8(55, 120, 190, 210),
-        None,
         &kurbo::Rect::new(3., 2., 41., 28.).to_rounded_rect(7.),
     );
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
@@ -1651,11 +1583,8 @@ fn trimming_idle_target_releases_storage_and_rebuilds_unchanged_scene_pixels() {
     use plico_renderer::Scene;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
-    scene.fill(
-        peniko::Fill::NonZero,
-        kurbo::Affine::IDENTITY,
+    scene.fill_shape(
         peniko::Color::from_rgba8(35, 120, 210, 180),
-        None,
         &kurbo::Rect::new(7., 9., 112., 83.).to_rounded_rect(15.),
     );
     let size = [128, 96];
@@ -1903,11 +1832,8 @@ fn transparent_blur_replays_moving_ink_without_sampling_stale_rows() {
                 edge: BlurEdge::Transparent,
             }),
         );
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
+        scene.fill_shape(
             peniko::Color::from_rgba8(210, 64, 143, 196),
-            None,
             &Rect::new(19.25, y, 29.75, y + 19.75),
         );
         scene.pop_layer();
@@ -2021,21 +1947,13 @@ fn isolated_color_atlas_matches_separate_passes_with_partial_damage() {
     use kurbo::{Affine, Rect};
     use plico_renderer::Scene;
 
-    let mut batched = pollster::block_on(Renderer::new()).unwrap();
-    let mut separate = pollster::block_on(Renderer::new()).unwrap();
-    separate.force_separate_layers = true;
+    let (mut batched, mut separate) = Renderer::layer_test_pair();
 
     let mut fills = Scene::new();
     for index in 0..160 {
         let x = f64::from(index % 120);
         let y = 70. + f64::from(index / 120);
-        fills.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
-            peniko::Color::WHITE,
-            None,
-            &Rect::new(x, y, x + 1., y + 1.),
-        );
+        fills.fill_shape(peniko::Color::WHITE, &Rect::new(x, y, x + 1., y + 1.));
     }
     assert!(fills.is_plain_fill_run());
 
@@ -2054,13 +1972,7 @@ fn isolated_color_atlas_matches_separate_passes_with_partial_damage() {
         }
         for (x, y, color) in layers {
             let clip = Rect::new(x, y, x + 23., y + 31.);
-            scene.push_layer(
-                peniko::BlendMode::default(),
-                if matches!(frame, 1 | 4) { 0.65 } else { 0.71 },
-                Affine::IDENTITY,
-                &clip,
-                None,
-            );
+            scene.push_clipped_layer(if matches!(frame, 1 | 4) { 0.65 } else { 0.71 }, &clip);
             let nudge = if x == 22. {
                 frame.saturating_sub(1).min(2) + u32::from(frame == 7)
             } else {
@@ -2071,31 +1983,19 @@ fn isolated_color_atlas_matches_separate_passes_with_partial_damage() {
                 Rect::new(x - 4., y - 5., x + 13., y + 22.),
                 Rect::new(x + 5. + nudge, y + 8., x + 24., y + 36.),
             ] {
-                scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+                scene.fill_shape(color, &rect);
             }
             scene.pop_layer();
             scene.append_cached_scene(fills.clone(), Affine::IDENTITY);
         }
         if frame == 5 {
             let clip = Rect::new(77., 10., 181., 46.);
-            scene.push_layer(
-                peniko::BlendMode::default(),
-                0.71,
-                Affine::IDENTITY,
-                &clip,
-                None,
-            );
+            scene.push_clipped_layer(0.71, &clip);
             for rect in [
                 Rect::new(77., 10., 151., 36.),
                 Rect::new(108., 24., 181., 46.),
             ] {
-                scene.fill(
-                    peniko::Fill::NonZero,
-                    Affine::IDENTITY,
-                    peniko::Color::from_rgba8(55, 27, 124, 210),
-                    None,
-                    &rect,
-                );
+                scene.fill_shape(peniko::Color::from_rgba8(55, 27, 124, 210), &rect);
             }
             scene.pop_layer();
         }
@@ -2154,9 +2054,7 @@ fn continuous_boxes_match_between_specialized_and_general_pipelines() {
     use plico_renderer::{PaintCommand, Scene, style::CornerRadii};
 
     let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
-    for pipeline in renderer.pipelines.classes.iter() {
-        pipeline.wait();
-    }
+    renderer.wait_for_class_pipelines();
     let mut scene = Scene::new();
     scene.draw_inside_border(
         Affine::IDENTITY,
@@ -2269,9 +2167,7 @@ fn continuous_outer_shadow_excludes_its_face_without_a_mask() {
     use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
 
     let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
-    for pipeline in renderer.pipelines.classes.iter() {
-        pipeline.wait();
-    }
+    renderer.wait_for_class_pipelines();
     let face = Rect::new(14., 12., 154., 116.);
     let shadow = face + kurbo::Vec2::new(0., 4.);
     let color = Color::WHITE;
@@ -2325,7 +2221,7 @@ fn continuous_outer_shadow_excludes_its_face_without_a_mask() {
 #[ignore = "requires a working wgpu adapter"]
 fn continuous_clip_keeps_its_corner_when_a_rectangle_crops_it() {
     use kurbo::{Affine, Rect};
-    use peniko::{Color, Fill};
+    use peniko::Color;
     use plico_renderer::{Scene, style::CornerRadii};
 
     let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
@@ -2340,13 +2236,7 @@ fn continuous_clip_keeps_its_corner_when_a_rectangle_crops_it() {
             1.,
         );
         scene.push_clip_layer(Affine::IDENTITY, &Rect::new(crop_left, 0., 144., 128.));
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::WHITE,
-            None,
-            &Rect::new(0., 0., 144., 128.),
-        );
+        scene.fill_shape(Color::WHITE, &Rect::new(0., 0., 144., 128.));
         scene.pop_layer();
         scene.pop_layer();
         scene

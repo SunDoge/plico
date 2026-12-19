@@ -34,19 +34,13 @@ fn ordered_atlas_placement_finds_the_first_available_pixel() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn prepared_layer_index_matches_linear_traversal() {
-    use kurbo::{Affine, Rect};
+    use kurbo::Rect;
     use plico_renderer::Scene;
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
     let fill = |scene: &mut Scene, rect: &Rect| {
-        scene.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
-            peniko::Color::WHITE,
-            None,
-            rect,
-        );
+        scene.fill_shape(peniko::Color::WHITE, rect);
     };
     for row in 0..4 {
         for i in 0..1024 {
@@ -55,13 +49,7 @@ fn prepared_layer_index_matches_linear_traversal() {
             fill(&mut scene, &Rect::new(x, y, x + 1., y + 1.));
         }
         let clip = Rect::new(40., f64::from(row * 40), 60., f64::from(row * 40 + 32));
-        scene.push_layer(
-            peniko::BlendMode::default(),
-            0.5,
-            Affine::IDENTITY,
-            &clip,
-            None,
-        );
+        scene.push_clipped_layer(0.5, &clip);
         fill(&mut scene, &clip);
         fill(&mut scene, &clip.inset(-2.));
         scene.pop_layer();
@@ -96,21 +84,15 @@ fn card_scene(
     second: Option<&peniko::ImageBrush>,
 ) -> plico_renderer::Scene {
     use kurbo::{Affine, Rect, Stroke};
-    use peniko::{BlendMode, Color, Fill};
+    use peniko::Color;
 
     let mut cards = plico_renderer::Scene::new();
     for i in 0..count {
         let x = (i % 8) as f64 * 24.;
         let y = (i / 8) as f64 * 24.;
         let clip = Rect::new(x, y, x + 20., y + 20.);
-        cards.push_layer(BlendMode::default(), 0.65, Affine::IDENTITY, &clip, None);
-        cards.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::WHITE,
-            None,
-            &clip.to_rounded_rect(4.),
-        );
+        cards.push_clipped_layer(0.65, &clip);
+        cards.fill_shape(Color::WHITE, &clip.to_rounded_rect(4.));
         cards.draw_image(
             cover.into(),
             Affine::translate((x + 3., y + 3.)) * Affine::scale(0.2),
@@ -136,7 +118,7 @@ fn card_scene(
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 fn titled_cards(count: u32, changed: bool) -> plico_renderer::Scene {
     use kurbo::{Affine, Rect};
-    use peniko::{BlendMode, Color, Fill};
+    use peniko::Color;
     use plico_renderer::{PaintCommand, Scene, paragraph::request_from_paint, style::Paint};
     use std::sync::Arc;
 
@@ -145,14 +127,8 @@ fn titled_cards(count: u32, changed: bool) -> plico_renderer::Scene {
         let x = 8. + f64::from(i % 4) * 84.;
         let y = f64::from(i / 4) * 40.;
         let clip = Rect::new(x, y + 5., x + 76., y + 35.);
-        cards.push_layer(BlendMode::default(), 0.75, Affine::IDENTITY, &clip, None);
-        cards.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::WHITE,
-            None,
-            &clip.to_rounded_rect(4.),
-        );
+        cards.push_clipped_layer(0.75, &clip);
+        cards.fill_shape(Color::WHITE, &clip.to_rounded_rect(4.));
         let request = request_from_paint(
             &Paint {
                 text: Some(if changed && i == 0 {
@@ -184,9 +160,7 @@ fn titled_atlas_cards_keep_rasters_for_integer_motion() {
 
     let cards = titled_cards(4, false);
     let changed = titled_cards(4, true);
-    let mut atlas = pollster::block_on(Renderer::new()).unwrap();
-    let mut separate = pollster::block_on(Renderer::new()).unwrap();
-    separate.force_separate_layers = true;
+    let (mut atlas, mut separate) = Renderer::layer_test_pair();
     separate.force_layer_repaint = true;
     for (cards, (x, y), passes) in [
         (&cards, (0., 0.), 1),
@@ -259,8 +233,7 @@ fn retained_title_rasters_survive_glyph_atlas_eviction() {
 
     let cards = titled_cards(4, false);
     let changed = titled_cards(4, true);
-    let mut cached = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let (mut cached, mut reference) = Renderer::test_pair();
     cached.force_separate_layers = true;
     reference.force_separate_layers = true;
     reference.force_layer_repaint = true;
@@ -286,9 +259,7 @@ fn atlas_reuses_integer_scroll_without_reusing_a_different_sampling_phase() {
     use kurbo::Affine;
     use plico_renderer::Scene;
 
-    let mut atlas = pollster::block_on(Renderer::new()).unwrap();
-    let mut separate = pollster::block_on(Renderer::new()).unwrap();
-    separate.force_separate_layers = true;
+    let (mut atlas, mut separate) = Renderer::layer_test_pair();
     let cover = card_cover([101, 53, 113, 211]);
     let alternate = card_cover([41, 112, 199, 230]);
     let cards = card_scene(8, &cover, Some(&alternate));
@@ -313,20 +284,14 @@ fn atlas_reuses_integer_scroll_without_reusing_a_different_sampling_phase() {
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 fn sparse_damage_title_frames(marker_x: f64) -> [plico_renderer::Scene; 2] {
     use kurbo::{Affine, Rect};
-    use peniko::{Color, Fill};
+    use peniko::Color;
     use plico_renderer::Scene;
 
     let cards = titled_cards(96, false);
     [Color::from_rgb8(12, 34, 56), Color::WHITE].map(|color| {
         let mut scene = Scene::new();
         scene.append_cached_scene(cards.clone(), Affine::IDENTITY);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            color,
-            None,
-            &Rect::new(marker_x, 16., marker_x + 3., 19.),
-        );
+        scene.fill_shape(color, &Rect::new(marker_x, 16., marker_x + 3., 19.));
         scene
     })
 }
@@ -384,21 +349,19 @@ fn image_source_walk_skips_text_only_layers() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn disjoint_partial_damage_keeps_untouched_atlas_tiles_available() {
-    use kurbo::{Affine, Rect};
-    use peniko::{BlendMode, Color, Fill};
+    use kurbo::Rect;
+    use peniko::Color;
     use plico_renderer::Scene;
 
     for edited in [0, 7] {
-        let mut atlas = pollster::block_on(Renderer::new()).unwrap();
-        let mut separate = pollster::block_on(Renderer::new()).unwrap();
-        separate.force_separate_layers = true;
+        let (mut atlas, mut separate) = Renderer::layer_test_pair();
         let size = [400, 96];
         for (frame, passes) in [1, 1, 0].into_iter().enumerate() {
             let mut scene = Scene::new();
             for index in 0..8 {
                 let x = 8. + index as f64 * 48.;
                 let clip = Rect::new(x, 16., x + 28., 44.);
-                scene.push_layer(BlendMode::default(), 0.6, Affine::IDENTITY, &clip, None);
+                scene.push_clipped_layer(0.6, &clip);
                 let color = if frame > 0 && index == edited {
                     Color::BLACK
                 } else {
@@ -408,17 +371,14 @@ fn disjoint_partial_damage_keeps_untouched_atlas_tiles_available() {
                     (clip, color),
                     (clip.inset(-4.), Color::from_rgb8(92, 34, 151)),
                 ] {
-                    scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+                    scene.fill_shape(color, &rect);
                 }
                 scene.pop_layer();
             }
             if frame == 2 {
                 let overlay_x = 16. + (7 - edited) as f64 * 48.;
-                scene.fill(
-                    Fill::NonZero,
-                    Affine::IDENTITY,
+                scene.fill_shape(
                     Color::from_rgba8(23, 94, 192, 128),
-                    None,
                     &Rect::new(overlay_x, 22., overlay_x + 4., 26.),
                 );
             }
@@ -442,9 +402,7 @@ fn disjoint_partial_damage_keeps_untouched_atlas_tiles_available() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn layered_cards_keep_order_across_texture_runs_and_partial_repaint() {
-    let mut atlas = pollster::block_on(Renderer::new()).unwrap();
-    let mut separate = pollster::block_on(Renderer::new()).unwrap();
-    separate.force_separate_layers = true;
+    let (mut atlas, mut separate) = Renderer::layer_test_pair();
     let cover = card_cover([101, 53, 113, 211]);
     let first = card_cover([190, 32, 66, 205]);
     let second = card_cover([41, 112, 199, 230]);
@@ -474,8 +432,7 @@ fn atlas_uploads_respect_pass_boundaries_and_retained_tiles() {
     use plico_renderer::Scene;
 
     for count in [8, MAX_TILES] {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        let mut reference = pollster::block_on(Renderer::new()).unwrap();
+        let (mut renderer, mut reference) = Renderer::test_pair();
         reference.force_separate_layers = true;
         renderer.force_layer_repaint = true;
         let build = |different, mixed_geometry, gradients| {
@@ -484,13 +441,7 @@ fn atlas_uploads_respect_pass_boundaries_and_retained_tiles() {
                 let x = (i % 8) as f64 * 24.;
                 let y = (i / 8) as f64 * 24.;
                 let clip = Rect::new(x, y, x + 20., y + 20.);
-                scene.push_layer(
-                    peniko::BlendMode::default(),
-                    0.5,
-                    Affine::IDENTITY,
-                    &clip,
-                    None,
-                );
+                scene.push_clipped_layer(0.5, &clip);
                 let color = if different && i % 2 == 0 {
                     peniko::Color::from_rgb8(88, 42, 31)
                 } else {
@@ -503,35 +454,17 @@ fn atlas_uploads_respect_pass_boundaries_and_retained_tiles() {
                             peniko::Color::from_rgba8(90, 41, 200, 140),
                         ]);
                     for rect in [clip, clip.inset(-3.)] {
-                        scene.fill(
-                            peniko::Fill::NonZero,
-                            Affine::IDENTITY,
-                            &gradient,
-                            None,
-                            &rect,
-                        );
+                        scene.fill_shape(&gradient, &rect);
                     }
                     scene.pop_layer();
                     continue;
                 }
-                scene.fill(
-                    peniko::Fill::NonZero,
-                    Affine::IDENTITY,
-                    peniko::Color::WHITE,
-                    None,
-                    &clip,
-                );
+                scene.fill_shape(peniko::Color::WHITE, &clip);
                 let inner = clip.inset(-3.);
                 if mixed_geometry && i % 2 == 1 {
-                    scene.fill(
-                        peniko::Fill::NonZero,
-                        Affine::IDENTITY,
-                        color,
-                        None,
-                        &inner.to_rounded_rect(3.),
-                    );
+                    scene.fill_shape(color, &inner.to_rounded_rect(3.));
                 } else {
-                    scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, color, None, &inner);
+                    scene.fill_shape(color, &inner);
                 }
                 scene.pop_layer();
             }
@@ -606,12 +539,10 @@ fn atlas_uploads_respect_pass_boundaries_and_retained_tiles() {
 #[ignore = "requires a working wgpu adapter"]
 fn atlas_batches_linear_gradients_and_borders_with_their_original_pipelines() {
     use kurbo::{Affine, Rect, Stroke};
-    use peniko::{BlendMode, Color, Fill, Gradient, InterpolationAlphaSpace};
+    use peniko::{Color, Fill, Gradient, InterpolationAlphaSpace};
     use plico_renderer::Scene;
 
-    let mut atlas = pollster::block_on(Renderer::new()).unwrap();
-    let mut separate = pollster::block_on(Renderer::new()).unwrap();
-    separate.force_separate_layers = true;
+    let (mut atlas, mut separate) = Renderer::layer_test_pair();
     let size = [160, 96];
     for frame in 0..3 {
         let mut scene = Scene::new();
@@ -619,7 +550,7 @@ fn atlas_batches_linear_gradients_and_borders_with_their_original_pipelines() {
             let x = f64::from(index % 5) * 32.;
             let y = f64::from(index / 5) * 32.;
             let clip = Rect::new(x, y, x + 28., y + 28.);
-            scene.push_layer(BlendMode::default(), 0.75, Affine::IDENTITY, &clip, None);
+            scene.push_clipped_layer(0.75, &clip);
             let a = Color::from_rgba8(92, 14 + frame * 11, 210, 139);
             let b = Color::from_rgba8(211, 72, 44, 194);
             let mode = if index % 2 == 0 {
@@ -633,7 +564,7 @@ fn atlas_batches_linear_gradients_and_borders_with_their_original_pipelines() {
             for rect in [clip.inset(-1.), clip.inset(-3.)] {
                 let rounded = rect.to_rounded_rect(4.);
                 match index % 3 {
-                    0 => scene.fill(Fill::NonZero, Affine::IDENTITY, a, None, &rounded),
+                    0 => scene.fill_shape(a, &rounded),
                     1 => scene.fill(Fill::NonZero, Affine::IDENTITY, &gradient, None, &rounded),
                     _ => scene.stroke(&Stroke::new(2.), Affine::IDENTITY, b, None, &rounded),
                 }
@@ -659,7 +590,7 @@ fn atlas_batches_linear_gradients_and_borders_with_their_original_pipelines() {
 #[ignore = "requires a working wgpu adapter"]
 fn plain_tile_batch_preserves_integer_clips_and_fractional_fallback() {
     use kurbo::{Affine, Rect, RoundedRectRadii};
-    use peniko::{BlendMode, Color, Fill};
+    use peniko::Color;
     use plico_renderer::Scene;
 
     let mut tiles = Scene::new();
@@ -670,7 +601,7 @@ fn plain_tile_batch_preserves_integer_clips_and_fractional_fallback() {
         let width = f64::from(18 + index % 7);
         let height = f64::from(17 + index % 9);
         let clip = Rect::new(x + 2., y + 2., x + width + 2., y + height + 2.);
-        tiles.push_layer(BlendMode::default(), 0.6, Affine::IDENTITY, &clip, None);
+        tiles.push_clipped_layer(0.6, &clip);
         if index % 2 == 0 {
             tiles.push_clip_layer(
                 Affine::IDENTITY,
@@ -682,28 +613,20 @@ fn plain_tile_batch_preserves_integer_clips_and_fractional_fallback() {
                 &Rect::new(x, y + 4., x + width - 1., y + height + 3.),
             );
         }
-        tiles.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        tiles.fill_shape(
             Color::from_rgba8(211, 69, 42, 113 + index as u8 % 16),
-            None,
             &Rect::new(x, y, x + width, y + height)
                 .to_rounded_rect(0.75 + f64::from(index) * 0.375),
         );
-        tiles.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
+        tiles.fill_shape(
             Color::from_rgba8(53, 123, 190, 180),
-            None,
             &Rect::new(x + 7., y + 8., x + width + 2., y + height - 4.)
                 .to_rounded_rect(RoundedRectRadii::new(3., 1.25, 4., 0.)),
         );
         tiles.pop_layer();
         tiles.pop_layer();
     }
-    let mut atlas = pollster::block_on(Renderer::new()).unwrap();
-    let mut separate = pollster::block_on(Renderer::new()).unwrap();
-    separate.force_separate_layers = true;
+    let (mut atlas, mut separate) = Renderer::layer_test_pair();
     for (offset, draws) in [(0., 1), (0.25, count as u64)] {
         let mut scene = Scene::new();
         scene.append_cached_scene(tiles.clone(), Affine::translate((offset, 0.)));
@@ -725,7 +648,7 @@ fn plain_tile_batch_preserves_integer_clips_and_fractional_fallback() {
 #[ignore = "requires a working wgpu adapter"]
 fn shared_tile_pass_respects_repeated_and_changing_texture_bindings() {
     use kurbo::{Affine, Rect};
-    use peniko::{Blob, Color, Fill, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+    use peniko::{Blob, Color, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
     use plico_renderer::Scene;
     use std::sync::Arc;
 
@@ -741,9 +664,7 @@ fn shared_tile_pass_respects_repeated_and_changing_texture_bindings() {
     let red = image([212, 58, 22, 214]);
     let blue = image([32, 25, 219, 180]);
     let green = image([33, 201, 41, 190]);
-    let mut atlas = pollster::block_on(Renderer::new()).unwrap();
-    let mut separate = pollster::block_on(Renderer::new()).unwrap();
-    separate.force_separate_layers = true;
+    let (mut atlas, mut separate) = Renderer::layer_test_pair();
     for (frame, images) in [
         [&red, &red, &blue, &blue, &red, &blue],
         [&green, &blue, &blue, &red, &red, &blue],
@@ -758,16 +679,10 @@ fn shared_tile_pass_respects_repeated_and_changing_texture_bindings() {
         for (index, source) in images.into_iter().enumerate() {
             let x = index as f64 * 24. + f64::from(moved);
             let clip = Rect::new(x, 0., x + 20., 20.);
-            scene.push_layer(
-                peniko::BlendMode::default(),
-                0.5,
-                Affine::IDENTITY,
-                &clip,
-                None,
-            );
+            scene.push_clipped_layer(0.5, &clip);
             if matches!(index, 3 | 5) {
                 for rect in [clip, clip.inset(-3.)] {
-                    scene.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &rect);
+                    scene.fill_shape(Color::WHITE, &rect);
                 }
             } else {
                 for offset in [0., 3.] {
@@ -796,12 +711,10 @@ fn shared_tile_pass_respects_repeated_and_changing_texture_bindings() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn indexed_layer_atlas_matches_separate_layers_after_reorder_and_growth() {
-    use kurbo::{Affine, Rect};
+    use kurbo::Rect;
     use plico_renderer::Scene;
 
-    let mut atlas = pollster::block_on(Renderer::new()).unwrap();
-    let mut separate = pollster::block_on(Renderer::new()).unwrap();
-    separate.force_separate_layers = true;
+    let (mut atlas, mut separate) = Renderer::layer_test_pair();
     let size = [192, 320];
     let mut initial_height = None;
     let mut reusable_plan = None;
@@ -827,13 +740,7 @@ fn indexed_layer_atlas_matches_separate_layers_after_reorder_and_growth() {
                 20.
             };
             let clip = Rect::new(x, y, x + 20., y + h);
-            scene.push_layer(
-                peniko::BlendMode::default(),
-                0.5,
-                Affine::IDENTITY,
-                &clip,
-                None,
-            );
+            scene.push_clipped_layer(0.5, &clip);
             for (color, rect) in [
                 (peniko::Color::WHITE, clip),
                 (
@@ -841,7 +748,7 @@ fn indexed_layer_atlas_matches_separate_layers_after_reorder_and_growth() {
                     Rect::new(x + 2., y + 2., x + 18., y + h - 2.),
                 ),
             ] {
-                scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+                scene.fill_shape(color, &rect);
             }
             scene.pop_layer();
         }
@@ -882,8 +789,8 @@ fn indexed_layer_atlas_matches_separate_layers_after_reorder_and_growth() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn atlas_growth_copies_only_the_retained_tile_at_its_existing_origin() {
-    use kurbo::{Affine, Rect};
-    use peniko::{BlendMode, Color, Fill};
+    use kurbo::Rect;
+    use peniko::Color;
     use plico_renderer::Scene;
 
     let first = Rect::new(0., 0., 64., 32.);
@@ -892,22 +799,14 @@ fn atlas_growth_copies_only_the_retained_tile_at_its_existing_origin() {
     let layered = |layers: [(Rect, Color); 2]| {
         let mut scene = Scene::new();
         for (rect, color) in layers {
-            scene.push_layer(BlendMode::default(), 0.5, Affine::IDENTITY, &rect, None);
-            scene.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &rect);
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                color,
-                None,
-                &rect.inset(-3.),
-            );
+            scene.push_clipped_layer(0.5, &rect);
+            scene.fill_shape(Color::WHITE, &rect);
+            scene.fill_shape(color, &rect.inset(-3.));
             scene.pop_layer();
         }
         scene
     };
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut separate = pollster::block_on(Renderer::new()).unwrap();
-    separate.force_separate_layers = true;
+    let (mut renderer, mut separate) = Renderer::layer_test_pair();
     let size = [160, 160];
     let background = [0.1, 0.12, 0.4, 1.];
     let initial = layered([

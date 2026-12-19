@@ -1,7 +1,7 @@
 //! Paint the picker with shared gradients and clip primitives on all hosts.
 
 use kurbo::{Affine, Circle, Rect, Stroke};
-use peniko::{Color as BrushColor, Fill, Gradient};
+use peniko::{Color as BrushColor, Gradient};
 use plico_renderer::{ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
 
 use crate::{Color, PaintCx, Scene, style::resolve_color};
@@ -22,20 +22,14 @@ pub(super) fn saturation(
     let hue = BrushColor::from_rgb8(r, g, b);
     let radius = f32::from(metrics.radius);
     let shape = corner_shape(bounds, CornerRadii::uniform(radius), 1.);
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    scene.fill_shape(
         &Gradient::new_linear((bounds.x0, bounds.y0), (bounds.x1, bounds.y0))
             .with_stops([WHITE, hue]),
-        None,
         &shape,
     );
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    scene.fill_shape(
         &Gradient::new_linear((bounds.x0, bounds.y0), (bounds.x0, bounds.y1))
             .with_stops([BLACK.multiply_alpha(0.), BLACK]),
-        None,
         &shape,
     );
 
@@ -64,7 +58,7 @@ pub(super) fn saturation(
 }
 
 fn checkers(scene: &mut Scene, rect: Rect, step: f64) {
-    scene.fill(Fill::NonZero, Affine::IDENTITY, WHITE, None, &rect);
+    scene.fill_shape(WHITE, &rect);
     let gray = BrushColor::from_rgb8(204, 204, 204);
     let cols = (rect.width() / step).ceil() as usize;
     let rows = (rect.height() / step).ceil() as usize;
@@ -78,7 +72,7 @@ fn checkers(scene: &mut Scene, rect: Rect, step: f64) {
                 (left + step).min(rect.x1),
                 (top + step).min(rect.y1),
             );
-            scene.fill(Fill::NonZero, Affine::IDENTITY, gray, None, &tile);
+            scene.fill_shape(gray, &tile);
         }
     }
 }
@@ -92,13 +86,7 @@ pub(super) fn swatch(cx: &PaintCx<'_>, scene: &mut Scene, rgba: u32, radius: f32
         checkers(scene, rect, cell);
         scene.pop_layer();
     }
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        BrushColor::from_rgba8(r, g, b, alpha),
-        None,
-        &shape,
-    );
+    scene.fill_shape(BrushColor::from_rgba8(r, g, b, alpha), &shape);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,7 +127,7 @@ pub(super) fn channel(
             gradient.with_stops([color.multiply_alpha(0.), color])
         }
     };
-    scene.fill(Fill::NonZero, Affine::IDENTITY, &gradient, None, &shape);
+    scene.fill_shape(&gradient, &shape);
 
     let knob = (spacing * 3.).min(bounds.width());
     let center = (
@@ -160,7 +148,7 @@ pub(super) fn channel(
         },
     );
     let shape = corner_shape(thumb, CornerRadii::uniform(radius as f32), 0.);
-    scene.fill(Fill::NonZero, Affine::IDENTITY, WHITE, None, &shape);
+    scene.fill_shape(WHITE, &shape);
     if cx.focus_visible() {
         scene.stroke(
             &Stroke::new(1.5),

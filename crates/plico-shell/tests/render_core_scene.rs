@@ -1,7 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use kurbo::{Affine, Rect, Stroke};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::{Scene, image::RasterImage, style::CornerRadii};
 
 const FACE: Rect = Rect::new(10., 10., 90., 90.);
@@ -9,7 +9,7 @@ const RED: Color = Color::from_rgba8(255, 0, 0, 255);
 const BLUE: Color = Color::from_rgba8(56, 189, 248, 255);
 
 fn draw_rect(scene: &mut Scene, rect: Rect, color: Color) {
-    scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+    scene.fill_shape(color, &rect);
 }
 
 fn render(scene: &Scene) -> image::RgbaImage {

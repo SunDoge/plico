@@ -510,13 +510,7 @@ fn consecutive_groups_composite_before_the_next_backdrop_capture() {
                 1.,
             );
         }
-        scene.push_layer(
-            peniko::BlendMode::default(),
-            0.5,
-            Affine::IDENTITY,
-            &pane_bounds,
-            None,
-        );
+        scene.push_clipped_layer(0.5, &pane_bounds);
         scene.append_scene(
             pane(&mut text, ShaderEffectId::new(), pane_bounds, 1., 0.),
             Affine::IDENTITY,

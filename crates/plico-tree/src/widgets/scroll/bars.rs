@@ -1,7 +1,6 @@
 //! Shared corner reservation and RTL placement follow MyGO ui/paint.go at
 //! 8c9f7d31ec1cc59c1813dab2a71959ebb1fff30c (MIT, licenses/MyGo-MIT.txt).
-use kurbo::{Affine, Point, Rect};
-use peniko::Fill;
+use kurbo::{Point, Rect};
 use plico_renderer::{Scene, corner_shape::corner_shape, style::CornerRadii};
 
 use super::{ScrollAxis, ScrollWidget};
@@ -108,7 +107,7 @@ impl ScrollWidget {
         {
             let thumb = corner_shape(bar.thumb, CornerRadii::uniform(3.), 0.);
             let color = resolve_color(theme, Color::Muted).multiply_alpha(0.5 * alpha);
-            scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &thumb);
+            scene.fill_shape(color, &thumb);
         }
     }
 }

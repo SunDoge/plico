@@ -1,7 +1,7 @@
 use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 
 use kurbo::{Affine, Rect};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::{PictureSource, Scene, SvgDocument, svg::SvgImage};
 use plico_wgpu::{
     Draw, Renderer,
@@ -236,11 +236,8 @@ fn svg_grid(columns: u32, rows: u32, clipped: bool) -> Scene {
     for row in 0..rows {
         for col in 0..columns {
             let (x, y) = (f64::from(col) * 24., f64::from(row) * 24.);
-            body.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            body.fill_shape(
                 Color::from_rgb8(37, 58, 81),
-                None,
                 &Rect::new(x + 1., y + 1., x + 23., y + 23.).to_rounded_rect(4.),
             );
             let transform = Affine::translate((x + 4., y + 4.));
@@ -265,11 +262,8 @@ fn svg_grid(columns: u32, rows: u32, clipped: bool) -> Scene {
 fn grid_frame(grid: &Scene, x: f64, y: f64) -> Scene {
     let mut scene = Scene::new();
     scene.append_cached_scene(grid.clone(), Affine::IDENTITY);
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
+    scene.fill_shape(
         Color::from_rgba8(237, 58, 86, 175),
-        None,
         &Rect::new(x, y, x + 11., y + 10.),
     );
     scene

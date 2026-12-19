@@ -1,6 +1,6 @@
 //! Isolate post-hint geometric expansion on an integer-aligned one-pixel stem.
-use kurbo::{Affine, Diagonal2, Join, Rect, Shape, expand_path};
-use peniko::{Color, Fill};
+use kurbo::{Diagonal2, Join, Rect, Shape, expand_path};
+use peniko::Color;
 use plico_renderer::Scene;
 
 fn main() {
@@ -41,7 +41,7 @@ fn main() {
             "outline boost={boost} tolerance={tolerance}: {:?}",
             path.elements()
         );
-        scene.fill(Fill::NonZero, Affine::IDENTITY, white, None, &path);
+        scene.fill_shape(white, &path);
         let filename = output.join(format!("boost-{boost}-tolerance-{tolerance}.png"));
         plico_shell::renderer::render_to_png(&scene, 48, 64, black, filename.to_str().unwrap())
             .unwrap();
@@ -59,13 +59,7 @@ fn main() {
             assert!(columns[3] > 0 && columns[3] <= 15);
         }
         let mut rectangle_scene = Scene::new();
-        rectangle_scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            white,
-            None,
-            &path.bounding_box(),
-        );
+        rectangle_scene.fill_shape(white, &path.bounding_box());
         let filename = output.join(format!("rectangle-{boost}-tolerance-{tolerance}.png"));
         plico_shell::renderer::render_to_png(
             &rectangle_scene,

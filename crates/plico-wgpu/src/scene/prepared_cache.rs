@@ -167,8 +167,7 @@ mod tests {
     fn retained_filtered_layer_does_not_expand_unrelated_damage() {
         use plico_renderer::filter::{BlurEdge, GaussianBlur};
 
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+        let (mut renderer, mut oracle) = Renderer::test_pair();
         let size = [140, 96];
         let bg = [0.14, 0.12, 0.1, 1.];
         let clip = Rect::new(8., 8., 32., 32.);
@@ -183,13 +182,7 @@ mod tests {
                 edge: BlurEdge::Transparent,
             }),
         );
-        body.fill(
-            peniko::Fill::NonZero,
-            Affine::IDENTITY,
-            peniko::Color::WHITE,
-            None,
-            &clip.inset(-4.),
-        );
+        body.fill_shape(peniko::Color::WHITE, &clip.inset(-4.));
         body.pop_layer();
         let frame = |x| {
             let mut scene = Scene::new();
@@ -223,21 +216,14 @@ mod tests {
     #[test]
     #[ignore = "requires a working wgpu adapter"]
     fn retained_layer_body_survives_reorder_and_invalidates_after_edit() {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+        let (mut renderer, mut oracle) = Renderer::test_pair();
         let size = [64, 48];
         let bg = [0.14, 0.12, 0.1, 1.];
         let clip = Rect::new(0., 0., 64., 48.);
         let body = |color, x| {
             let mut scene = Scene::new();
             for offset in [0., 4.] {
-                scene.fill(
-                    peniko::Fill::NonZero,
-                    Affine::IDENTITY,
-                    color,
-                    None,
-                    &Rect::new(x + offset, 6., x + offset + 34., 40.),
-                );
+                scene.fill_shape(color, &Rect::new(x + offset, 6., x + offset + 34., 40.));
             }
             scene
         };

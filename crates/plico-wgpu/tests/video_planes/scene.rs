@@ -1,6 +1,6 @@
 use super::{reference, textures::Plane};
 use kurbo::{Affine, Rect, RoundedRect};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::{ExternalSurface, Scene};
 use plico_wgpu::{ChromaSiting, ExternalNv12Texture, ExternalTexture, Renderer, YuvMatrix};
 use std::sync::Arc;
@@ -159,29 +159,11 @@ fn scene_nv12_composites_and_repaints_revised_frames() {
     let compose = |surface| {
         let mut scene = Scene::new();
         let clip = RoundedRect::from_rect(Rect::new(1., 1., 7., 6.), 1.8);
-        scene.push_layer(
-            peniko::BlendMode::default(),
-            0.75,
-            Affine::IDENTITY,
-            &clip,
-            None,
-        );
+        scene.push_clipped_layer(0.75, &clip);
         // Plain geometry adjacent to the video must keep its own shader.
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::WHITE,
-            None,
-            &Rect::new(1., 1., 3., 6.),
-        );
+        scene.fill_shape(Color::WHITE, &Rect::new(1., 1., 3., 6.));
         scene.draw_external_surface(surface, Affine::translate((2., 2.)), 0.65);
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::WHITE,
-            None,
-            &Rect::new(6., 1., 7., 6.),
-        );
+        scene.fill_shape(Color::WHITE, &Rect::new(6., 1., 7., 6.));
         scene.pop_layer();
         scene
     };

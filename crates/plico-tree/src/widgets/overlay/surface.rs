@@ -1,7 +1,6 @@
 //! Window-relative modal geometry and compositing.
 
-use kurbo::{Affine, Rect, Vec2};
-use peniko::Fill;
+use kurbo::{Rect, Vec2};
 
 use crate::{BoxConstraints, LayoutCx, PaintCx, Point, Scene, Size, style::Color};
 
@@ -105,7 +104,7 @@ impl ModalWidget {
             .backdrop_alpha
             .unwrap_or(if self.alert { 102 } else { 110 });
         let backdrop = peniko::Color::from_rgba8(0, 0, 0, alpha).multiply_alpha(progress);
-        scene.fill(Fill::NonZero, Affine::IDENTITY, backdrop, None, &cx.rect());
+        scene.fill_shape(backdrop, &cx.rect());
 
         let mut panel_style = self.style;
         panel_style.background.get_or_insert(Color::Panel);

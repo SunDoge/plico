@@ -10,9 +10,7 @@ fn positioned_glyph_cards_keep_rasters_for_integer_motion() {
     let cards = positioned_glyph_cards(4, "M");
     let changed = positioned_glyph_cards(4, "W");
     let size = [352, 48];
-    let mut atlas = pollster::block_on(Renderer::new()).unwrap();
-    let mut separate = pollster::block_on(Renderer::new()).unwrap();
-    separate.force_separate_layers = true;
+    let (mut atlas, mut separate) = Renderer::layer_test_pair();
     // Exercise the standalone image fallback in the reference renderer.
     separate.positioned_glyph_atlas_height = 1;
     let prepared = atlas.prepare_scene(&cards, size).unwrap();
@@ -52,7 +50,6 @@ fn positioned_glyph_cards_keep_rasters_for_integer_motion() {
 
 fn positioned_glyph_cards(count: u32, label: &str) -> plico_renderer::Scene {
     use kurbo::{Affine, Rect};
-    use peniko::BlendMode;
     use plico_renderer::{Scene, TextContext, text::layout_text};
 
     let mut text = TextContext::new();
@@ -63,7 +60,7 @@ fn positioned_glyph_cards(count: u32, label: &str) -> plico_renderer::Scene {
         let x = 8. + f64::from(i % 4) * 84.;
         let y = f64::from(i / 4) * 40.;
         let clip = Rect::new(x, y + 5., x + 76., y + 35.);
-        cards.push_layer(BlendMode::default(), 0.75, Affine::IDENTITY, &clip, None);
+        cards.push_clipped_layer(0.75, &clip);
         for column in 0..8 {
             cards.append_cached_scene(
                 glyph.as_ref().clone(),

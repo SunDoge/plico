@@ -277,13 +277,7 @@ fn present_hints_cover_old_and_new_pixels_or_fall_back_to_full() {
     for (x, initial) in [(0., true), (81., false)] {
         let mut scene = plico_renderer::Scene::new();
         let rect = kurbo::Rect::new(x, 12.5, x + 10., 18.5);
-        scene.fill(
-            peniko::Fill::NonZero,
-            kurbo::Affine::IDENTITY,
-            peniko::Color::BLACK,
-            None,
-            &rect,
-        );
+        scene.fill_shape(peniko::Color::BLACK, &rect);
         tracker.update(&scene, 100, 40, |_| Some(rect));
         let damage = tracker.damage_rects();
         if initial {

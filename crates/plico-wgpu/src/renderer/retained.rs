@@ -193,23 +193,20 @@ fn stable_stride(scene: &Scene, prepared: &PreparedScene) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kurbo::{Affine, Rect};
-    use peniko::{Color, Fill};
+    use kurbo::Rect;
+    use peniko::Color;
 
     fn boxes(changed: impl Fn(usize) -> bool) -> Scene {
         let mut scene = Scene::new();
         for i in 0..800 {
             let x = (i % 40) as f64 * 8.;
             let y = (i / 40) as f64 * 8.;
-            scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
+            scene.fill_shape(
                 if changed(i) {
                     Color::WHITE
                 } else {
                     Color::BLACK
                 },
-                None,
                 &Rect::new(x, y, x + 6., y + 6.),
             );
         }

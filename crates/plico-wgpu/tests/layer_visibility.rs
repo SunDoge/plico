@@ -1,6 +1,6 @@
 use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use kurbo::{Affine, Circle, Rect};
-use peniko::{BlendMode, Color, Fill};
+use peniko::{BlendMode, Color};
 use plico_renderer::{
     Scene, SvgDocument,
     filter::{BlurEdge, GaussianBlur},
@@ -85,13 +85,7 @@ fn empty_masked_blur_does_not_clip_the_following_draw() {
         }),
     );
     scene.pop_layer();
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        Color::WHITE,
-        None,
-        &Rect::new(28., 8., 44., 24.),
-    );
+    scene.fill_shape(Color::WHITE, &Rect::new(28., 8., 44., 24.));
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let actual = render_full(&mut renderer, &scene, [48, 32]);
     assert_eq!(&actual[(16 * 48 + 36) * 4..][..4], &[255; 4]);

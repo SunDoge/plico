@@ -1,14 +1,14 @@
 use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use crate::scene_fixture::{backdrop_copy, shader_scene};
 use kurbo::{Affine, Rect};
-use peniko::{BlendMode, Color, Fill};
+use peniko::Color;
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
 fn effect(text: &mut TextContext, id: ShaderEffectId) -> Scene {
     shader_scene(text, id, backdrop_copy(), [40., 40.], 1., 0., &[])
 }
 fn fill(scene: &mut Scene, rect: Rect, color: Color) {
-    scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+    scene.fill_shape(color, &rect);
 }
 #[test]
 #[ignore = "requires a working wgpu adapter"]
@@ -24,21 +24,9 @@ fn opacity_groups_sample_prior_context_and_mix_premultiplied_alpha_once() {
             for nested in [false, true] {
                 let mut scene = Scene::new();
                 fill(&mut scene, Rect::new(0., 0., 80., 80.), base);
-                scene.push_layer(
-                    BlendMode::default(),
-                    alpha,
-                    Affine::IDENTITY,
-                    &Rect::new(10., 10., 70., 70.),
-                    None,
-                );
+                scene.push_clipped_layer(alpha, &Rect::new(10., 10., 70., 70.));
                 if nested {
-                    scene.push_layer(
-                        BlendMode::default(),
-                        0.5,
-                        Affine::IDENTITY,
-                        &Rect::new(20., 20., 60., 60.),
-                        None,
-                    );
+                    scene.push_clipped_layer(0.5, &Rect::new(20., 20., 60., 60.));
                 }
                 scene.append_scene(effect(&mut text, id), Affine::translate((20., 20.)));
                 if nested {
@@ -90,13 +78,7 @@ fn grouped_effect_and_foreground_crossfade_together_and_release_contexts() {
     let after = render_full(&mut full, &reference, [80, 80]);
     for alpha in [0.01, 0.1, 0.25, 0.5, 0.75, 0.99, 1.] {
         let mut s = base();
-        s.push_layer(
-            BlendMode::default(),
-            alpha,
-            Affine::IDENTITY,
-            &Rect::new(10., 10., 70., 70.),
-            None,
-        );
+        s.push_clipped_layer(alpha, &Rect::new(10., 10., 70., 70.));
         append(&mut s);
         s.pop_layer();
         let actual = render_incremental(&mut renderer, &s, [80, 80]);
@@ -132,25 +114,13 @@ fn changing_prior_and_later_ink_matches_full_replay_for_nested_groups() {
             Affine::IDENTITY,
             &Rect::new(10., 10., 90., 70.).to_rounded_rect(8.),
         );
-        s.push_layer(
-            BlendMode::default(),
-            0.5,
-            Affine::IDENTITY,
-            &Rect::new(0., 0., 100., 80.),
-            None,
-        );
+        s.push_clipped_layer(0.5, &Rect::new(0., 0., 100., 80.));
         fill(
             &mut s,
             Rect::new(18., 18., 45., 45.),
             Color::from_rgba8(200, 20, 50, 128),
         );
-        s.push_layer(
-            BlendMode::default(),
-            0.4,
-            Affine::IDENTITY,
-            &Rect::new(20., 20., 60., 60.),
-            None,
-        );
+        s.push_clipped_layer(0.4, &Rect::new(20., 20., 60., 60.));
         s.append_scene(effect(&mut text, id), Affine::translate((20., 20.)));
         s.pop_layer();
         s.pop_layer();
@@ -193,13 +163,7 @@ fn small_backdrop_group_replays_its_input_alongside_unrelated_damage() {
             Rect::new(30., 40., 48., 54.),
             if i == 0 { Color::WHITE } else { Color::BLACK },
         );
-        scene.push_layer(
-            BlendMode::default(),
-            0.5,
-            Affine::IDENTITY,
-            &Rect::new(0., 0., 256., 192.),
-            None,
-        );
+        scene.push_clipped_layer(0.5, &Rect::new(0., 0., 256., 192.));
         scene.append_scene(effect.clone(), Affine::translate((24., 32.)));
         scene.pop_layer();
         let x = f64::from(200 + i);
