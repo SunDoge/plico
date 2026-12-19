@@ -7,12 +7,7 @@ fn range_thumb_accepts_accessibility_steps_without_stealing_pointer_routing() {
 
     let preview = ComponentPreview::from_slug("slider--stepped-range").unwrap();
     let mut tester = TreeTester::new(preview.tree_view(Theme::light()));
-    let thumb = |tester: &TreeTester<_>, name| {
-        tester
-            .semantics()
-            .expect_node(SemanticRole::Slider, name)
-            .clone()
-    };
+    let thumb = |tester: &TreeTester<_>, name| tester.node(SemanticRole::Slider, name);
     let high = thumb(&tester, "Price maximum");
     tester.perform_action(SemanticAction::Increment { target: high.id });
     assert_eq!(thumb(&tester, "Price minimum").numeric_value, Some(50.));

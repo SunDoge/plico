@@ -5,8 +5,7 @@ use plico_renderer::{Modifiers, PaintCommand, Point, PointerButton, PointerPhase
 use plico_tree::TreeTester;
 
 fn playground() -> TreeTester<RetainedGallery> {
-    let mut gallery = RetainedGallery::default();
-    gallery.shell.navigation.go(Page::ShaderPlayground);
+    let gallery = super::gallery_at(Page::ShaderPlayground);
     let mut tester = TreeTester::new(gallery);
     tester.resize(1120, 820);
     tester
@@ -128,8 +127,7 @@ fn release_waits_for_the_spring_and_preserves_the_query_when_reattached() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn cursor_lens_follows_the_pointer_and_stays_enabled_across_pages() {
-    let mut gallery = RetainedGallery::default();
-    gallery.shell.navigation.go(Page::BlackHole);
+    let gallery = super::gallery_at(Page::BlackHole);
     let mut tester = TreeTester::new(gallery);
     assert!(tester.has_text("Overlay off"));
     tester.click_toggle("Gravitational lens");

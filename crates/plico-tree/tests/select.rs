@@ -1,7 +1,3 @@
-#[path = "../../../tests/support/semantic.rs"]
-mod semantic;
-use semantic::node;
-
 use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -111,14 +107,14 @@ impl TreeView for ReleaseChannel {
 }
 
 fn focus_channel(ui: &mut TreeTester<ReleaseChannel>) -> u64 {
-    let target = node(ui, SemanticRole::ComboBox, "Release channel").id;
+    let target = ui.node_id(SemanticRole::ComboBox, "Release channel");
     ui.perform_action(SemanticAction::Focus { target });
     target
 }
 
 fn assert_active_channel(ui: &TreeTester<ReleaseChannel>, label: &str) {
-    let trigger = node(ui, SemanticRole::ComboBox, "Release channel");
-    let option = node(ui, SemanticRole::Option, label);
+    let trigger = ui.node(SemanticRole::ComboBox, "Release channel");
+    let option = ui.node(SemanticRole::Option, label);
     assert_eq!(ui.semantics().focus, Some(trigger.id));
     assert_eq!(trigger.active_descendant, Some(option.id));
     assert_eq!(option.states.selected, Some(true));
@@ -137,7 +133,7 @@ fn select_keyboard_skips_disabled_cancels_then_commits_once() {
     let mut ui = TreeTester::with_viewport(ReleaseChannel::default(), Size::new(600., 400.));
     let trigger = focus_channel(&mut ui);
     assert_eq!(
-        node(&ui, SemanticRole::ComboBox, "Release channel")
+        ui.node(SemanticRole::ComboBox, "Release channel")
             .value
             .as_deref(),
         Some("Stable")
@@ -151,7 +147,7 @@ fn select_keyboard_skips_disabled_cancels_then_commits_once() {
         ui.press_key(key);
         assert_active_channel(&ui, label);
     }
-    let nightly = node(&ui, SemanticRole::Option, "Nightly");
+    let nightly = ui.node(SemanticRole::Option, "Nightly");
     assert_eq!(nightly.states.set_position, Some(3));
     assert_eq!(nightly.states.set_size, Some(3));
     ui.press_key("Escape");
@@ -175,11 +171,11 @@ fn option_keys_preserve_focus_across_reorder_and_first_letter_search() {
     ui.press_key("Enter");
     ui.press_key("n");
     assert_active_channel(&ui, "Nightly");
-    let nightly = node(&ui, SemanticRole::Option, "Nightly").id;
+    let nightly = ui.node_id(SemanticRole::Option, "Nightly");
 
     ui.source.update(|view| view.reverse = true);
     ui.frame();
-    assert_eq!(node(&ui, SemanticRole::Option, "Nightly").id, nightly);
+    assert_eq!(ui.node_id(SemanticRole::Option, "Nightly"), nightly);
     assert_active_channel(&ui, "Nightly");
     ui.press_key("Enter");
     assert_eq!((ui.view().value, ui.view().changes), (2, 1));
@@ -193,7 +189,7 @@ fn empty_options_disable_trigger_and_unknown_value_is_preserved() {
         ..Default::default()
     };
     let mut ui = TreeTester::with_viewport(view, Size::new(600., 400.));
-    let target = node(&ui, SemanticRole::ComboBox, "Release channel").id;
+    let target = ui.node_id(SemanticRole::ComboBox, "Release channel");
     assert!(
         !ui.source
             .handle_semantic_action(SemanticAction::Click { target })
@@ -218,7 +214,7 @@ fn tab_closes_select_and_moves_past_the_trigger() {
     assert_channel_closed(&ui);
     assert_eq!(
         ui.semantics().focus,
-        Some(node(&ui, SemanticRole::Button, "After").id)
+        Some(ui.node_id(SemanticRole::Button, "After"))
     );
     assert_eq!(ui.view().changes, 0);
 }
@@ -232,7 +228,7 @@ fn pointer_highlight_can_be_activated_by_keyboard_without_changing_value_on_hove
     focus_channel(&mut ui);
     ui.press_key("Enter");
     ui.advance(Duration::from_millis(350));
-    let [left, top, right, bottom] = node(&ui, SemanticRole::Option, "Nightly").bounds;
+    let [left, top, right, bottom] = ui.node_bounds(SemanticRole::Option, "Nightly");
     let hover = UiEvent::mouse_move(Point {
         x: f64::from((left + right) / 2.),
         y: f64::from((top + bottom) / 2.),
@@ -273,19 +269,19 @@ fn selected_option_and_keyboard_navigation_scroll_into_the_constrained_panel() {
     let mut ui = TreeTester::with_viewport(LongList { value: 110 }, Size::new(400., 900.));
     ui.press_key("Tab");
     ui.press_key("Enter");
-    let panel = node(&ui, SemanticRole::ListBox, "Long list");
+    let panel = ui.node(SemanticRole::ListBox, "Long list");
     assert!(panel.bounds[3] - panel.bounds[1] > 280.);
     assert!(panel.bounds[3] <= 892.);
 
     ui.resize(400, 260);
-    let panel = node(&ui, SemanticRole::ListBox, "Long list");
+    let panel = ui.node(SemanticRole::ListBox, "Long list");
     assert!(panel.bounds[3] <= 252.);
     for (key, label) in [(None, "Option 110"), (Some("Home"), "Option 0")] {
         if let Some(key) = key {
             ui.press_key(key);
         }
-        let option = node(&ui, SemanticRole::Option, label);
-        let trigger = node(&ui, SemanticRole::ComboBox, "Long list");
+        let option = ui.node(SemanticRole::Option, label);
+        let trigger = ui.node(SemanticRole::ComboBox, "Long list");
         assert_eq!(ui.semantics().focus, Some(trigger.id));
         assert_eq!(trigger.active_descendant, Some(option.id));
         assert!(
@@ -312,7 +308,7 @@ fn keyboard_highlight_paints_the_accent_and_its_contrasting_text() {
     ui.press_key("Enter");
     ui.press_key("End");
     ui.advance(Duration::from_millis(350));
-    let night = node(&ui, SemanticRole::Option, "Nightly");
+    let night = ui.node(SemanticRole::Option, "Nightly");
     let [left, top, right, bottom] = night.bounds.map(f64::from);
     let row = Rect::new(left, top, right, bottom);
     let theme = ui.source.tree.theme();
@@ -376,12 +372,12 @@ impl TreeView for SelectSizing {
 fn intrinsic_select_sizes_trigger_to_value_and_fits_popup_to_options() {
     let mut ui = TreeTester::with_viewport(SelectSizing::default(), Size::new(580., 400.));
     let width = |bounds: [f32; 4]| bounds[2] - bounds[0];
-    let trigger = node(&ui, SemanticRole::ComboBox, "Size");
+    let trigger = ui.node(SemanticRole::ComboBox, "Size");
     let minimum = f32::from(ui.source.tree.theme().metrics.spacing) * 35.;
     assert_eq!(width(trigger.bounds), minimum);
     ui.click("Size");
-    let panel = node(&ui, SemanticRole::ListBox, "Size");
-    let option = node(&ui, SemanticRole::Option, LONG_OPTION);
+    let panel = ui.node(SemanticRole::ListBox, "Size");
+    let option = ui.node(SemanticRole::Option, LONG_OPTION);
     assert!(width(panel.bounds) > minimum, "{:?}", panel.bounds);
     assert_eq!(panel.bounds[1] - trigger.bounds[3], 4.);
     assert_eq!(option.bounds[0] - panel.bounds[0], 4.);
@@ -389,23 +385,20 @@ fn intrinsic_select_sizes_trigger_to_value_and_fits_popup_to_options() {
     assert!(panel.bounds[2] <= 572.);
 
     ui.resize(234, 400);
-    let panel = node(&ui, SemanticRole::ListBox, "Size");
+    let panel = ui.node(SemanticRole::ListBox, "Size");
     assert!(panel.bounds[0] >= 8. && panel.bounds[2] <= 226.);
     ui.click(LONG_OPTION);
-    let trigger = node(&ui, SemanticRole::ComboBox, "Size");
+    let trigger = ui.node(SemanticRole::ComboBox, "Size");
     assert_eq!(trigger.value.as_deref(), Some(LONG_OPTION));
     assert!(trigger.bounds[0] >= 16. && trigger.bounds[2] <= 218.);
     ui.resize(580, 400);
-    let trigger = node(&ui, SemanticRole::ComboBox, "Size");
+    let trigger = ui.node(SemanticRole::ComboBox, "Size");
     assert_eq!(trigger.value.as_deref(), Some(LONG_OPTION));
     assert!(width(trigger.bounds) > minimum);
 
     ui.source.update(|view| view.width = Some(180.));
     ui.frame();
     ui.click("Size");
-    assert_eq!(
-        width(node(&ui, SemanticRole::ComboBox, "Size").bounds),
-        180.
-    );
-    assert_eq!(width(node(&ui, SemanticRole::ListBox, "Size").bounds), 180.);
+    assert_eq!(width(ui.node_bounds(SemanticRole::ComboBox, "Size")), 180.);
+    assert_eq!(width(ui.node_bounds(SemanticRole::ListBox, "Size")), 180.);
 }

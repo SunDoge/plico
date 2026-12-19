@@ -1,5 +1,5 @@
 mod support;
-use support::{activate, center, mount, node};
+use support::{center, mount};
 
 use std::time::Duration;
 
@@ -25,9 +25,9 @@ fn large_exhibition_mounts_original_specimens() {
     let mut ui = gallery(Page::LiquidGlass);
     assert!(ui.has_text("Glass that bends the page."));
     assert!(ui.has_text("Istanbul"));
-    activate(&mut ui, SemanticRole::Button, "Play");
+    ui.activate(SemanticRole::Button, "Play");
     assert!(ui.find("Pause").is_some());
-    activate(&mut ui, SemanticRole::Button, "Deploy to production");
+    ui.activate(SemanticRole::Button, "Deploy to production");
     assert!(ui.find("Deploying").is_some());
     ui.advance(Duration::from_millis(1400));
     assert!(ui.find("Deployed").is_some());
@@ -36,13 +36,13 @@ fn large_exhibition_mounts_original_specimens() {
 #[test]
 fn delivery_selection_commits_and_reminder_selection_closes_its_portal() {
     let mut ui = gallery(Page::LiquidGlassShowcase);
-    activate(&mut ui, SemanticRole::ComboBox, "Delivery");
-    activate(&mut ui, SemanticRole::Option, "Express");
+    ui.activate(SemanticRole::ComboBox, "Delivery");
+    ui.activate(SemanticRole::Option, "Express");
     let semantics = ui.semantics();
     let delivery = semantics.expect_node(SemanticRole::ComboBox, "Delivery");
     assert_eq!(delivery.value.as_deref(), Some("Express"));
-    activate(&mut ui, SemanticRole::Button, "Remind me");
-    activate(&mut ui, SemanticRole::Button, "Tonight at 8");
+    ui.activate(SemanticRole::Button, "Remind me");
+    ui.activate(SemanticRole::Button, "Tonight at 8");
     assert!(ui.find("Tonight at 8").is_some());
     assert!(
         ui.semantics()
@@ -98,7 +98,7 @@ fn exhibition() -> TreeTester<RetainedGallery> {
 }
 
 fn bounds(ui: &TreeTester<RetainedGallery>, role: SemanticRole, label: &str) -> [f32; 4] {
-    node(ui, role, label).bounds
+    ui.node_bounds(role, label)
 }
 
 fn tap(ui: &mut TreeTester<RetainedGallery>, bounds: [f32; 4]) {
@@ -217,13 +217,13 @@ fn showcase_renders_centered_morph_and_staggered_rows_through_wgpu() {
             .unwrap()
     };
     let resting = render(&ui);
-    activate(&mut ui, SemanticRole::Button, "Options");
+    ui.activate(SemanticRole::Button, "Options");
     ui.advance(Duration::from_millis(208));
     assert_ne!(render(&ui), resting);
     ui.press_key("Escape");
     ui.advance(Duration::from_millis(750));
 
-    activate(&mut ui, SemanticRole::Button, "Actions");
+    ui.activate(SemanticRole::Button, "Actions");
     ui.advance(Duration::from_millis(395));
     assert_ne!(render(&ui), resting);
 }
@@ -244,7 +244,7 @@ fn liquid_gpu_frame_budget() {
     };
     let report = budget.check(|i| {
         if i == 0 || i == 24 {
-            activate(&mut ui, SemanticRole::Button, "Options");
+            ui.activate(SemanticRole::Button, "Options");
         }
         if i == 6 {
             assert!(morph_face(&ui).is_some(), "menu transition missing");

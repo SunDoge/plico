@@ -1,6 +1,7 @@
 //! Opt-in real application coverage; no display server is needed.
 #![cfg(all(feature = "wgpu", target_os = "linux"))]
-mod support;
+#[path = "support/gif.rs"]
+mod gif;
 
 use gallery::{Page, i18n::Language, retained_gallery::RetainedGallery};
 use plico::{Route, VirtualClock};
@@ -143,7 +144,7 @@ fn zoomed_surface_host_measures_and_paints_text_at_the_same_scale() {
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
-    let resource = support::gif::animated_gif([32, 16], [[255, 0, 0, 255], [0, 0, 255, 255]]);
+    let resource = gif::animated_gif([32, 16], [[255, 0, 0, 255], [0, 0, 255, 255]]);
     assert_eq!(resource.frame_count(), 2);
     let mut partial = pollster::block_on(Renderer::new()).unwrap();
     let mut full = pollster::block_on(Renderer::new()).unwrap();

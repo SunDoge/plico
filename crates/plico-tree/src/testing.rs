@@ -228,6 +228,29 @@ impl<V: TreeView> TreeTester<V> {
             .expect("TreeTester enables semantics")
     }
 
+    /// Snapshot of the unique exposed node matching this role and label.
+    #[track_caller]
+    pub fn node(&self, role: SemanticRole, label: &str) -> SemanticNode {
+        self.semantics().expect_node(role, label).clone()
+    }
+
+    /// Activate a uniquely named control through accessibility, without pointer hit testing.
+    #[track_caller]
+    pub fn activate(&mut self, role: SemanticRole, label: &str) {
+        self.perform_action(SemanticAction::Click {
+            target: self.node_id(role, label),
+        });
+    }
+
+    /// Set a uniquely named slider through the same accessibility path.
+    #[track_caller]
+    pub fn set_slider_value(&mut self, label: &str, value: f64) {
+        self.perform_action(SemanticAction::SetNumericValue {
+            target: self.node_id(SemanticRole::Slider, label),
+            value,
+        });
+    }
+
     /// ID of the unique exposed node matching this role and label.
     #[track_caller]
     pub fn node_id(&self, role: SemanticRole, label: &str) -> u64 {

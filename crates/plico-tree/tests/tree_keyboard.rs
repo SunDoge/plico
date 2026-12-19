@@ -1,7 +1,3 @@
-#[path = "../../../tests/support/semantic.rs"]
-mod semantic;
-use semantic::node;
-
 use std::time::Duration;
 
 use plico::Direction;
@@ -48,11 +44,11 @@ fn tree_is_one_tab_stop_and_arrows_follow_visible_parent_child_order() {
             },
             Size::new(400., 300.),
         );
-        let src = node(&ui, SemanticRole::TreeItem, "src").id;
+        let src = ui.node_id(SemanticRole::TreeItem, "src");
         for target in [
-            node(&ui, SemanticRole::Button, "Before").id,
+            ui.node_id(SemanticRole::Button, "Before"),
             src,
-            node(&ui, SemanticRole::Button, "After").id,
+            ui.node_id(SemanticRole::Button, "After"),
         ] {
             ui.press_key("Tab");
             assert_eq!(ui.semantics().focus, Some(target));
@@ -65,18 +61,18 @@ fn tree_is_one_tab_stop_and_arrows_follow_visible_parent_child_order() {
         ui.press_key(forward);
         assert_eq!(
             ui.semantics().focus,
-            Some(node(&ui, SemanticRole::TreeItem, "main.rs").id)
+            Some(ui.node_id(SemanticRole::TreeItem, "main.rs"))
         );
-        let main = node(&ui, SemanticRole::TreeItem, "main.rs").id;
+        let main = ui.node_id(SemanticRole::TreeItem, "main.rs");
         ui.press_key("Tab");
         assert_eq!(
             ui.semantics().focus,
-            Some(node(&ui, SemanticRole::Button, "After").id)
+            Some(ui.node_id(SemanticRole::Button, "After"))
         );
         ui.press_key("Tab");
         assert_eq!(
             ui.semantics().focus,
-            Some(node(&ui, SemanticRole::Button, "Before").id)
+            Some(ui.node_id(SemanticRole::Button, "Before"))
         );
         ui.press_key("Tab");
         assert_eq!(ui.semantics().focus, Some(main));
@@ -102,7 +98,7 @@ fn tree_navigation_clamps_and_prefix_search_wraps() {
         },
         Size::new(400., 300.),
     );
-    let src = node(&ui, SemanticRole::TreeItem, "src").id;
+    let src = ui.node_id(SemanticRole::TreeItem, "src");
     focus(&mut ui, src);
     for (key, label) in [
         ("ArrowUp", "src"),
@@ -113,7 +109,7 @@ fn tree_navigation_clamps_and_prefix_search_wraps() {
         ui.press_key(key);
         assert_eq!(
             ui.semantics().focus,
-            Some(node(&ui, SemanticRole::TreeItem, label).id)
+            Some(ui.node_id(SemanticRole::TreeItem, label))
         );
     }
     for (key, label) in [("c", "Cargo.toml"), ("l", "lib.rs")] {
@@ -121,13 +117,13 @@ fn tree_navigation_clamps_and_prefix_search_wraps() {
         ui.press_key(key);
         assert_eq!(
             ui.semantics().focus,
-            Some(node(&ui, SemanticRole::TreeItem, label).id)
+            Some(ui.node_id(SemanticRole::TreeItem, label))
         );
     }
     ui.press_key("i");
     assert_eq!(
         ui.semantics().focus,
-        Some(node(&ui, SemanticRole::TreeItem, "lib.rs").id)
+        Some(ui.node_id(SemanticRole::TreeItem, "lib.rs"))
     );
 }
 
@@ -165,13 +161,13 @@ fn sidebar_owns_one_tab_stop_and_exposes_the_active_row() {
         },
         Size::new(400., 300.),
     );
-    let inbox = node(&ui, SemanticRole::TreeItem, "Inbox").id;
-    let archive = node(&ui, SemanticRole::TreeItem, "Archive").id;
-    let owner = node(&ui, SemanticRole::Tree, "Mailbox navigation").id;
+    let inbox = ui.node_id(SemanticRole::TreeItem, "Inbox");
+    let archive = ui.node_id(SemanticRole::TreeItem, "Archive");
+    let owner = ui.node_id(SemanticRole::Tree, "Mailbox navigation");
     for target in [
-        node(&ui, SemanticRole::Button, "Before").id,
+        ui.node_id(SemanticRole::Button, "Before"),
         owner,
-        node(&ui, SemanticRole::Button, "After").id,
+        ui.node_id(SemanticRole::Button, "After"),
     ] {
         ui.press_key("Tab");
         assert_eq!(ui.semantics().focus, Some(target));
@@ -183,7 +179,8 @@ fn sidebar_owns_one_tab_stop_and_exposes_the_active_row() {
         assert_eq!(ui.view().selected, selected);
         assert_eq!(ui.semantics().focus, Some(owner));
         assert_eq!(
-            node(&ui, SemanticRole::Tree, "Mailbox navigation").active_descendant,
+            ui.node(SemanticRole::Tree, "Mailbox navigation")
+                .active_descendant,
             Some(active)
         );
     }
@@ -209,7 +206,7 @@ fn sidebar_selection_follows_its_focus_scope_without_application_focus_state() {
     };
     ui.source.tree.set_display_preferences(prefs);
     ui.frame();
-    let inbox = node(&ui, SemanticRole::TreeItem, "Inbox");
+    let inbox = ui.node(SemanticRole::TreeItem, "Inbox");
     let [left, top, right, bottom] = inbox.bounds.map(f64::from);
     let bounds = Rect::new(left, top, right, bottom);
     let has_face = |ui: &TreeTester<Mailboxes>, token| {
@@ -261,6 +258,6 @@ fn spatial_focus_is_opt_in_and_follows_rows_without_wrapping() {
     ] {
         ui.press_key(arrow);
         let focused = ui.source.focused().unwrap();
-        assert_eq!(focused.raw(), node(&ui, SemanticRole::Button, label).id);
+        assert_eq!(focused.raw(), ui.node_id(SemanticRole::Button, label));
     }
 }

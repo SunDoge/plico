@@ -1,6 +1,3 @@
-#[path = "../../../tests/support/semantic.rs"]
-mod semantic;
-
 use std::time::Duration;
 
 use kurbo::Shape;
@@ -46,7 +43,7 @@ fn knob(test: &TreeTester<Feedback>) -> f64 {
 }
 
 fn click(test: &mut TreeTester<Feedback>) {
-    semantic::activate(test, SemanticRole::Switch, "Toggle");
+    test.activate(SemanticRole::Switch, "Toggle");
 }
 
 #[test]

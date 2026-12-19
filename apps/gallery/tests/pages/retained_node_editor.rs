@@ -1,5 +1,4 @@
-mod support;
-use support::{activate, mount, primary_drag};
+use super::support::{mount, primary_drag};
 
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{PaintCommand, Point, SemanticRole};
@@ -59,9 +58,9 @@ fn ports_connect_and_selection_deletes_incident_edges() {
         1
     );
 
-    activate(&mut ui, SemanticRole::Button, "Move Image source");
+    ui.activate(SemanticRole::Button, "Move Image source");
     assert!(ui.has_text("Selection updated."));
-    activate(&mut ui, SemanticRole::Button, "Delete");
+    ui.activate(SemanticRole::Button, "Delete");
     assert_eq!(ui.view().node_editor.graph.nodes.len(), 2);
     assert_eq!(ui.view().node_editor.graph.edges.len(), 1);
     assert!(ui.has_text("2 nodes · 1 edges"));
@@ -70,7 +69,7 @@ fn ports_connect_and_selection_deletes_incident_edges() {
 #[test]
 fn zoomed_drag_uses_graph_coordinates_and_background_drag_pans() {
     let mut ui = app();
-    activate(&mut ui, SemanticRole::Button, "Zoom out");
+    ui.activate(SemanticRole::Button, "Zoom out");
     let before = ui.view().node_editor.graph.nodes[0].position;
     let zoom = ui.view().node_editor.editor.zoom;
     assert!(zoom < 1.);
@@ -93,7 +92,7 @@ fn zoomed_drag_uses_graph_coordinates_and_background_drag_pans() {
         [before[0] + 24., before[1] + 20.]
     );
     assert_eq!(ui.view().node_editor.graph.nodes[0].position, after);
-    activate(&mut ui, SemanticRole::Button, "Reset");
+    ui.activate(SemanticRole::Button, "Reset");
     assert_eq!(ui.view().node_editor.editor.zoom, 1.);
     assert_eq!(ui.view().node_editor.editor.pan, [28., 28.]);
 }

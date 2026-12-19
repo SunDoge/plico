@@ -11,8 +11,7 @@ fn wall_with(
     viewport: Size,
     setup: impl FnOnce(&mut RetainedGallery),
 ) -> TreeTester<RetainedGallery> {
-    let mut view = RetainedGallery::default();
-    view.shell.navigation.go(Page::MotionWall);
+    let mut view = super::gallery_at(Page::MotionWall);
     setup(&mut view);
     TreeTester::with_viewport(view, viewport)
 }

@@ -1,8 +1,5 @@
 //! Retained frame and input-geometry contracts for the interactive Controls page.
 
-mod support;
-use support::node as named;
-
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
@@ -23,7 +20,7 @@ fn controls(width: f32, large: bool) -> Driver {
 fn clean_frame_reuses_nodes_and_palette_changes_repaint_without_layout() {
     let mut ui = controls(920., false);
     assert!(ui.settle_for(90, Duration::from_millis(16)));
-    let increment = named(&ui, SemanticRole::Button, "Increment").id;
+    let increment = ui.node_id(SemanticRole::Button, "Increment");
     ui.source.request_rebuild();
     ui.frame();
     assert_eq!(ui.source.tree.last_created_nodes(), 0);
@@ -33,7 +30,7 @@ fn clean_frame_reuses_nodes_and_palette_changes_repaint_without_layout() {
     ui.source.update(|view| view.shell.dark = true);
     ui.frame();
     ui.advance(Duration::from_millis(32));
-    assert_eq!(named(&ui, SemanticRole::Button, "Increment").id, increment);
+    assert_eq!(ui.node_id(SemanticRole::Button, "Increment"), increment);
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
     assert!(ui.source.tree.last_paint_runs() > 0);
 }
@@ -56,7 +53,7 @@ fn normal_and_large_controls_fit_at_supported_widths() {
                 (SemanticRole::Switch, "Notifications"),
                 (SemanticRole::CheckBox, "Save automatically"),
             ] {
-                let [left, top, right, bottom] = named(&ui, role, label).bounds;
+                let [left, top, right, bottom] = ui.node_bounds(role, label);
                 assert!(left >= 0. && right <= width && right > left, "{label}");
                 let minimum = f32::from(ui.view().shell.theme().metrics.space(4));
                 assert!(bottom - top >= minimum - 0.1, "{label}: {top}–{bottom}");
@@ -68,26 +65,26 @@ fn normal_and_large_controls_fit_at_supported_widths() {
 #[test]
 fn prepare_for_event_commits_updated_geometry_before_pointer_dispatch() {
     let mut ui = controls(920., false);
-    let disabled = named(&ui, SemanticRole::Button, "Disabled").id;
+    let disabled = ui.node_id(SemanticRole::Button, "Disabled");
     assert!(
         !ui.source
             .handle_semantic_action(SemanticAction::Click { target: disabled })
     );
-    let before = named(&ui, SemanticRole::RadioButton, "Nightly").bounds;
-    let target = named(&ui, SemanticRole::CheckBox, "Large text").id;
+    let before = ui.node_bounds(SemanticRole::RadioButton, "Nightly");
+    let target = ui.node_id(SemanticRole::CheckBox, "Large text");
     assert!(
         ui.source
             .handle_semantic_action(SemanticAction::Click { target })
     );
     ui.source.prepare_for_event(&mut ui.text).unwrap();
-    let after = named(&ui, SemanticRole::RadioButton, "Nightly").bounds;
+    let after = ui.node_bounds(SemanticRole::RadioButton, "Nightly");
     assert!(after[3] - after[1] > before[3] - before[1]);
 }
 
 #[test]
 fn pointer_cancel_after_press_does_not_activate_on_release() {
     let mut ui = controls(920., false);
-    let [left, top, right, bottom] = named(&ui, SemanticRole::Button, "Increment").bounds;
+    let [left, top, right, bottom] = ui.node_bounds(SemanticRole::Button, "Increment");
     let position = plico_renderer::Point {
         x: f64::from((left + right) * 0.5),
         y: f64::from((top + bottom) * 0.5),

@@ -11,8 +11,7 @@ use plico_renderer::{Modifiers, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeSource, TreeTester};
 
 fn game_view(game: Game) -> RetainedGallery {
-    let mut gallery = RetainedGallery::default();
-    gallery.shell.navigation.go(Page::Game2048);
+    let mut gallery = super::gallery_at(Page::Game2048);
     gallery.game2048 = game;
     gallery
 }

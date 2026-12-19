@@ -5,8 +5,9 @@ use std::{
     time::Duration,
 };
 
-mod support;
-use support::gif::animated_gif;
+#[path = "support/gif.rs"]
+mod gif;
+use gif::animated_gif;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{

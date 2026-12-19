@@ -1,30 +1,17 @@
-//! Shared inputs and semantic lookups for Gallery integration tests.
-#![allow(dead_code, reason = "each integration test uses different fixtures")]
-
-#[path = "../../../../tests/support/semantic.rs"]
-mod semantic;
-
-#[cfg(all(feature = "host", not(target_arch = "wasm32")))]
-pub mod gif;
-
-#[allow(
-    unused_imports,
-    reason = "each integration test uses different fixtures"
-)]
-pub use semantic::{activate, node, set_value};
+//! Shared inputs and page setup for Gallery integration tests.
 
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{Modifiers, Point, PointerButton, PointerPhase, UiEvent};
 use plico_tree::{Size, TreeTester, TreeView};
 
-pub fn mount(page: Page, width: f32, height: f32) -> TreeTester<RetainedGallery> {
+pub fn gallery_at(page: Page) -> RetainedGallery {
     let mut view = RetainedGallery::default();
     view.shell.navigation.go(page);
-    TreeTester::with_viewport(view, Size::new(width, height))
+    view
 }
 
-pub fn dispatch_frame<V: TreeView>(ui: &mut TreeTester<V>, event: UiEvent) {
-    ui.dispatch_event(event);
+pub fn mount(page: Page, width: f32, height: f32) -> TreeTester<RetainedGallery> {
+    TreeTester::with_viewport(gallery_at(page), Size::new(width, height))
 }
 
 pub fn center([left, top, right, bottom]: [f32; 4]) -> Point {
@@ -34,21 +21,19 @@ pub fn center([left, top, right, bottom]: [f32; 4]) -> Point {
     }
 }
 
+#[allow(dead_code, reason = "only the page suite simulates a primary drag")]
 pub fn primary_drag<V: TreeView>(ui: &mut TreeTester<V>, from: Point, to: Point) {
     for (phase, position) in [
         (PointerPhase::Down, from),
         (PointerPhase::Move, to),
         (PointerPhase::Up, to),
     ] {
-        dispatch_frame(
-            ui,
-            UiEvent::mouse(
-                phase,
-                position,
-                (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-                u32::from(phase != PointerPhase::Up),
-                Modifiers::empty(),
-            ),
-        );
+        ui.dispatch_event(UiEvent::mouse(
+            phase,
+            position,
+            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+            u32::from(phase != PointerPhase::Up),
+            Modifiers::empty(),
+        ));
     }
 }

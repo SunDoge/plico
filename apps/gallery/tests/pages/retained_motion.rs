@@ -1,18 +1,16 @@
-mod support;
-
 use std::time::Duration;
 
+use super::support::mount;
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{Modifiers, SemanticAction, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester};
-use support::{mount, node};
 
 fn motion() -> TreeTester<RetainedGallery> {
     mount(Page::Motion, 1200., 1450.)
 }
 
 fn geometry(ui: &TreeTester<RetainedGallery>, label: &str) -> (u64, [f32; 4]) {
-    let node = node(ui, SemanticRole::Group, label);
+    let node = ui.node(SemanticRole::Group, label);
     (node.id, node.bounds)
 }
 

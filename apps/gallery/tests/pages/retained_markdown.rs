@@ -1,21 +1,19 @@
-mod support;
-
 use std::time::Duration;
 
+use super::support::mount;
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{
     FrameSource, Modifiers, Point, SemanticAction, SemanticRole, SemanticToggleState, UiEvent,
     WheelDeltaMode,
 };
 use plico_tree::TreeTester;
-use support::{mount, node};
 
 fn chat() -> TreeTester<RetainedGallery> {
     mount(Page::Markdown, 1120., 740.)
 }
 
 fn check(test: &mut TreeTester<RetainedGallery>, label: &str) {
-    let target = node(test, SemanticRole::CheckBox, label).id;
+    let target = test.node_id(SemanticRole::CheckBox, label);
     test.perform_action(SemanticAction::Click { target });
 }
 
@@ -139,10 +137,7 @@ fn wheel_up_releases_follow_and_explicit_resume_returns_to_the_tail() {
         assert!(!test.view().markdown_chat.follow);
         assert!(transcript_offset(&test).0 < bottom);
         check(&mut test, "Follow reply");
-        let checkbox = test
-            .semantics()
-            .expect_node(SemanticRole::CheckBox, "Follow reply")
-            .clone();
+        let checkbox = test.node(SemanticRole::CheckBox, "Follow reply");
         assert_eq!(checkbox.states.checked, Some(SemanticToggleState::On));
         assert!(test.view().markdown_chat.follow);
         let (offset, max) = transcript_offset(&test);

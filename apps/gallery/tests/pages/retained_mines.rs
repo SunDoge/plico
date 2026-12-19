@@ -1,5 +1,4 @@
-mod support;
-use support::{center, dispatch_frame, mount, node};
+use super::support::{center, mount};
 
 use std::time::Duration;
 
@@ -14,20 +13,17 @@ fn page() -> TreeTester<RetainedGallery> {
 }
 
 fn tile(ui: &TreeTester<RetainedGallery>, label: &str) -> plico_renderer::SemanticNode {
-    node(ui, SemanticRole::Button, label)
+    ui.node(SemanticRole::Button, label)
 }
 
 fn right(ui: &mut TreeTester<RetainedGallery>, phase: PointerPhase, bounds: [f32; 4]) {
-    dispatch_frame(
-        ui,
-        UiEvent::mouse(
-            phase,
-            center(bounds),
-            Some(PointerButton::Secondary),
-            if phase == PointerPhase::Down { 2 } else { 0 },
-            Modifiers::empty(),
-        ),
-    );
+    ui.dispatch_event(UiEvent::mouse(
+        phase,
+        center(bounds),
+        Some(PointerButton::Secondary),
+        if phase == PointerPhase::Down { 2 } else { 0 },
+        Modifiers::empty(),
+    ));
 }
 
 #[test]
@@ -103,8 +99,7 @@ fn win_reveals_the_result_and_settles_animation() {
 #[test]
 fn reveal_wave_keeps_tile_identity_and_does_not_run_layout() {
     let clock = plico::VirtualClock::default();
-    let mut view = RetainedGallery::default();
-    view.shell.navigation.go(Page::Mines);
+    let mut view = super::gallery_at(Page::Mines);
     view.mines.configure(30, 16, 99);
     let mut source = plico_tree::TreeSource::with_clock(view, clock.clone());
     let mut text = plico_renderer::TextContext::new();
@@ -146,8 +141,7 @@ fn reveal_wave_keeps_tile_identity_and_does_not_run_layout() {
 #[test]
 fn dense_boards_fit_a_minimum_window() {
     for (columns, rows, mines) in [(9, 9, 10), (30, 16, 99), (64, 64, 100)] {
-        let mut gallery = RetainedGallery::default();
-        gallery.shell.navigation.go(Page::Mines);
+        let mut gallery = super::gallery_at(Page::Mines);
         gallery.shell.navigation.collapsed = true;
         gallery.mines.configure(columns, rows, mines);
         let ui = TreeTester::with_viewport(gallery, Size::new(640., 740.));

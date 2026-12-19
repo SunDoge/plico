@@ -4,6 +4,23 @@
 and native-menu helpers for any `FrameSource`. Use `plico_tree::TreeTester` for
 Tree views with a virtual clock.
 
+## Running a single test module
+
+The Gallery page suite and the CLI integration suite each link once. Filter by
+module name to run one file's tests from the workspace root.
+
+```sh
+bun tests/bun/process.ts -p gallery --test pages retained_node_editor::
+bun tests/bun/process.ts -p plico-cli --test cli formatting::
+```
+
+For a named control, `ui.node_id(role, label)` and `ui.node_bounds(role, label)`
+require a unique match in the exposed semantic tree. Use
+`ui.semantics().node_by_role(role, label, Some(index))` for repeated labels.
+`ui.activate(role, label)` takes the accessibility path. To test hit testing,
+use `ui.click_point(x, y)` or `ui.dispatch_event(event)`. Each dispatch prepares
+input and renders one frame. Use `ui.send_event(event)` for raw host input.
+
 ## Motion trajectories
 
 Use `TreeTester::trace_motion` to observe layout, semantics, or paint at

@@ -55,11 +55,7 @@ pub(super) fn dispatch_pointer(
 fn exhibition_alarm_confirms_on_release_and_resets_on_the_clock() {
     use plico_renderer::PointerPhase::*;
     let mut ui = exhibition();
-    let alarm = |ui: &TreeTester<RetainedGallery>| {
-        ui.semantics()
-            .expect_node(SemanticRole::Button, "Slide to stop")
-            .clone()
-    };
+    let alarm = |ui: &TreeTester<RetainedGallery>| ui.node(SemanticRole::Button, "Slide to stop");
     let initial = alarm(&ui);
     let [left, top, right, bottom] = initial.bounds;
     let (x, y) = (f64::from(left + 42.), f64::from((top + bottom) * 0.5));
@@ -80,11 +76,7 @@ fn exhibition_brightness_preserves_thumb_grab_offset_and_maps_the_track() {
     use plico_renderer::PointerPhase::*;
     let mut ui = exhibition();
     ui.advance(Duration::from_millis(500));
-    let brightness = |ui: &TreeTester<RetainedGallery>| {
-        ui.semantics()
-            .expect_node(SemanticRole::Slider, "Brightness")
-            .clone()
-    };
+    let brightness = |ui: &TreeTester<RetainedGallery>| ui.node(SemanticRole::Slider, "Brightness");
     let [left, top, right, bottom] = brightness(&ui).bounds;
     let width = f64::from(right - left);
     let y = f64::from((top + bottom) * 0.5);
@@ -106,16 +98,16 @@ fn exhibition_brightness_preserves_thumb_grab_offset_and_maps_the_track() {
 fn exhibition_deploy_restarts_its_deadline_after_reset() {
     use plico_renderer::SemanticRole::Button;
     let mut ui = exhibition();
-    activate(&mut ui, Button, "Deploy to production");
+    ui.activate(Button, "Deploy to production");
     ui.advance(Duration::from_millis(700));
-    let pending = ui.semantics().expect_node(Button, "Deploying").clone();
+    let pending = ui.node(Button, "Deploying");
     assert!(pending.disabled);
     assert!(
         !ui.source
             .handle_semantic_action(SemanticAction::Click { target: pending.id })
     );
-    activate(&mut ui, Button, "Start over");
-    activate(&mut ui, Button, "Deploy to production");
+    ui.activate(Button, "Start over");
+    ui.activate(Button, "Deploy to production");
     ui.advance(Duration::from_millis(1399));
     assert!(
         ui.semantics()
@@ -128,7 +120,7 @@ fn exhibition_deploy_restarts_its_deadline_after_reset() {
             .node_by_role(Button, "Deployed", None)
             .is_some()
     );
-    activate(&mut ui, Button, "Start over");
+    ui.activate(Button, "Start over");
     assert!(
         ui.semantics()
             .node_by_role(Button, "Deploy to production", None)
@@ -145,8 +137,7 @@ fn exhibition_toggles_accept_indicator_label_and_keyboard_input() {
         ("Remember this device", SemanticRole::CheckBox),
         ("Circle", SemanticRole::CheckBox),
     ] {
-        let control =
-            |ui: &TreeTester<RetainedGallery>| ui.semantics().expect_node(role, label).clone();
+        let control = |ui: &TreeTester<RetainedGallery>| ui.node(role, label);
         let node = control(&ui);
         let [left, top, right, bottom] = node.bounds;
         let initial = node.states.checked.unwrap();

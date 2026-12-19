@@ -1,10 +1,7 @@
-mod support;
-
 use gallery::retained_gallery::{RetainedGallery, ScenarioState};
 use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
 use plico_tree::{Size, TreeTester};
 use serde_json::json;
-use support::node;
 
 fn workspace() -> TreeTester<RetainedGallery> {
     TreeTester::with_viewport(RetainedGallery::default(), Size::new(920., 820.))
@@ -13,7 +10,7 @@ fn workspace() -> TreeTester<RetainedGallery> {
 #[test]
 fn workspace_preserves_drafts_across_selection_and_commits_or_resets_explicitly() {
     let mut ui = workspace();
-    let id = node(&ui, SemanticRole::Button, "Save changes").id;
+    let id = ui.node_id(SemanticRole::Button, "Save changes");
     assert!(
         !ui.source
             .handle_semantic_action(SemanticAction::Click { target: id })

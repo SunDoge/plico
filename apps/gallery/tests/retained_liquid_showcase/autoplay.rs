@@ -80,8 +80,7 @@ fn showcase_replays_visible_popups_without_exposing_them_or_capturing_focus() {
 #[test]
 fn showcase_autoplay_loops_and_restores_manual_values_and_reduced_motion() {
     let mut ui = showcase(1920, 1080);
-    let brightness =
-        |ui: &TreeTester<RetainedGallery>| ui.semantics().expect_node(Slider, "Brightness").clone();
+    let brightness = |ui: &TreeTester<RetainedGallery>| ui.node(Slider, "Brightness");
     let target = brightness(&ui).id;
     ui.perform_action(SemanticAction::SetNumericValue { target, value: 65. });
     ui.advance(Duration::from_secs(8));

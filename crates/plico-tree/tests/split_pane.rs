@@ -1,7 +1,3 @@
-#[path = "../../../tests/support/semantic.rs"]
-mod semantic;
-use semantic::node;
-
 use plico::Direction;
 use plico_renderer::{
     FrameSource, Point, PointerButton, PointerPhase, SemanticAction, SemanticNode, SemanticRole,
@@ -71,7 +67,7 @@ impl TreeView for Demo {
 }
 
 fn divider(ui: &TreeTester<Demo>) -> SemanticNode {
-    node(ui, SemanticRole::Separator, "Divider")
+    ui.node(SemanticRole::Separator, "Divider")
 }
 
 fn fixture(view: Demo) -> TreeTester<Demo> {
@@ -130,9 +126,9 @@ fn divider_tab_order_keyboard_and_accessibility_follow_the_split_bounds() {
     assert_eq!(handle.bounds[2] - handle.bounds[0], 6.);
     assert_eq!(point(&handle).x, 126.5);
     for id in [
-        node(&ui, SemanticRole::Button, "First").id,
+        ui.node_id(SemanticRole::Button, "First"),
         handle.id,
-        node(&ui, SemanticRole::Button, "Second").id,
+        ui.node_id(SemanticRole::Button, "Second"),
     ] {
         ui.press_key("Tab");
         assert_eq!(ui.semantics().focus, Some(id));
@@ -269,7 +265,7 @@ fn collapsing_split_respects_explicit_limits_but_can_pass_the_drag_minimum() {
     for width in [210., 30., 3.5, 0., 17.] {
         ui.source.update(|view| view.value = width);
         ui.frame();
-        let pane = node(&ui, SemanticRole::Button, "Second");
+        let pane = ui.node(SemanticRole::Button, "Second");
         assert_eq!(pane.bounds[0], 16. + width.min(120.));
     }
 }

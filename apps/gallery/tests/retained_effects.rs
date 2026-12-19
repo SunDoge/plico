@@ -1,6 +1,3 @@
-mod support;
-use support::{activate, dispatch_frame, node, set_value};
-
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
@@ -21,26 +18,23 @@ fn pointer(
     y: f32,
     pressed: bool,
 ) {
-    dispatch_frame(
-        tester,
-        plico_renderer::UiEvent::mouse(
-            phase,
-            Point {
-                x: f64::from(x),
-                y: f64::from(y),
-            },
-            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            u32::from(pressed),
-            Modifiers::empty(),
-        ),
-    );
+    tester.dispatch_event(plico_renderer::UiEvent::mouse(
+        phase,
+        Point {
+            x: f64::from(x),
+            y: f64::from(y),
+        },
+        (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+        u32::from(pressed),
+        Modifiers::empty(),
+    ));
 }
 
 #[test]
 fn material_effects_keep_profiles_prefilter_comparison_and_inset_shadows() {
     let mut tester = viewer();
     for (label, kind) in [("Regular", 1.), ("Clear", 2.), ("Lens", 3.), ("Custom", 0.)] {
-        activate(&mut tester, SemanticRole::Button, label);
+        tester.activate(SemanticRole::Button, label);
         let scene = tester.scene.flattened();
         assert!(
             scene
@@ -52,7 +46,7 @@ fn material_effects_keep_profiles_prefilter_comparison_and_inset_shadows() {
         assert_eq!(tester.view().effects.glass_style, label.to_lowercase());
         assert!(tester.view().effects.paused);
     }
-    set_value(&mut tester, "Pane clarity", 0.8);
+    tester.set_slider_value("Pane clarity", 0.8);
     assert!((tester.view().effects.clarity - 0.8).abs() < 0.001);
 
     let scene = tester.scene.flattened();
@@ -83,10 +77,9 @@ fn material_effects_keep_profiles_prefilter_comparison_and_inset_shadows() {
 #[test]
 fn pointer_press_changes_glass_optics_without_moving_the_hit_target() {
     let mut tester = viewer();
-    activate(&mut tester, SemanticRole::Button, "Regular");
-    let bounds = |tester: &TreeTester<RetainedGallery>| {
-        node(tester, SemanticRole::Button, "Continue").bounds
-    };
+    tester.activate(SemanticRole::Button, "Regular");
+    let bounds =
+        |tester: &TreeTester<RetainedGallery>| tester.node_bounds(SemanticRole::Button, "Continue");
     let resting = bounds(&tester);
     let [left, top, right, bottom] = resting;
     let (x, y) = ((left + right) / 2., (top + bottom) / 2.);
@@ -107,15 +100,15 @@ fn pointer_press_changes_glass_optics_without_moving_the_hit_target() {
 #[test]
 fn glass_controls_keep_guarded_slide_confirmation_and_anchored_choices() {
     let mut tester = viewer();
-    activate(&mut tester, SemanticRole::Tab, "Details");
+    tester.activate(SemanticRole::Tab, "Details");
     assert_eq!(tester.view().effects.controls.tab, 1);
-    activate(&mut tester, SemanticRole::CheckBox, "Show labels");
-    activate(&mut tester, SemanticRole::Switch, "Highlight");
+    tester.activate(SemanticRole::CheckBox, "Show labels");
+    tester.activate(SemanticRole::Switch, "Highlight");
     assert!(tester.view().effects.controls.checked && tester.view().effects.controls.enabled);
-    set_value(&mut tester, "Intensity", 65.);
-    activate(&mut tester, SemanticRole::Button, "Apply");
+    tester.set_slider_value("Intensity", 65.);
+    tester.activate(SemanticRole::Button, "Apply");
     assert!(tester.view().effects.controls.applied);
-    activate(&mut tester, SemanticRole::Button, "Reset action");
+    tester.activate(SemanticRole::Button, "Reset action");
     assert!(!tester.view().effects.controls.applied);
 
     let [left, top, right, bottom] = tester.find("Slide to confirm").unwrap().bounds;
@@ -133,7 +126,7 @@ fn glass_controls_keep_guarded_slide_confirmation_and_anchored_choices() {
         pointer(&mut tester, release, to, y, false);
         assert_eq!(tester.view().effects.controls.confirmed, confirmed);
     }
-    activate(&mut tester, SemanticRole::Button, "Actions");
+    tester.activate(SemanticRole::Button, "Actions");
     tester.advance(Duration::from_millis(45));
     let mut halves = Vec::new();
     for command in &tester.scene.flattened().commands {
@@ -148,10 +141,10 @@ fn glass_controls_keep_guarded_slide_confirmation_and_anchored_choices() {
     halves.sort_by(f32::total_cmp);
     assert_eq!(halves, [-1., 1.]);
     tester.advance(Duration::from_millis(800));
-    activate(&mut tester, SemanticRole::MenuItem, "Reset intensity");
+    tester.activate(SemanticRole::MenuItem, "Reset intensity");
     assert_eq!(tester.view().effects.controls.level, 0.);
     tester.advance(Duration::from_millis(350));
-    activate(&mut tester, SemanticRole::ComboBox, "Mode");
+    tester.activate(SemanticRole::ComboBox, "Mode");
     tester.advance(Duration::from_millis(45));
     assert_eq!(
         tester
@@ -166,7 +159,7 @@ fn glass_controls_keep_guarded_slide_confirmation_and_anchored_choices() {
             .count(),
         2,
     );
-    activate(&mut tester, SemanticRole::Option, "Clear glass");
+    tester.activate(SemanticRole::Option, "Clear glass");
     assert_eq!(tester.view().effects.controls.mode, 1);
 }
 
@@ -186,7 +179,7 @@ fn full_effects_page_renders_through_wgpu() {
     let contents = pixel_at(360, 370);
     let outside = pixel_at(5, 370);
     assert_ne!(pixels[contents..contents + 4], pixels[outside..outside + 4]);
-    activate(&mut tester, SemanticRole::Button, "Actions");
+    tester.activate(SemanticRole::Button, "Actions");
     tester.advance(Duration::from_millis(45));
     assert_ne!(render(&tester), pixels);
 }

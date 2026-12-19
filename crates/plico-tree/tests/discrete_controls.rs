@@ -1,7 +1,3 @@
-#[path = "../../../tests/support/semantic.rs"]
-mod semantic;
-use semantic::node;
-
 use std::time::Duration;
 
 use plico::Direction;
@@ -36,7 +32,7 @@ fn rating_is_one_named_slider_with_pointer_toggle_and_rtl_keyboard_steps() {
         quantity: 2.,
         direction: Direction::Rtl,
     });
-    let rating = node(&tester, SemanticRole::Slider, "Rating");
+    let rating = tester.node(SemanticRole::Slider, "Rating");
     assert_eq!(rating.numeric_value_step, Some(1.));
     assert_eq!(rating.min_numeric_value, Some(0.));
     assert_eq!(rating.max_numeric_value, Some(5.));
@@ -63,7 +59,7 @@ fn stepper_repeats_on_the_frame_clock_and_stops_on_leave_and_at_the_limit() {
         quantity: 2.,
         direction: Direction::Ltr,
     });
-    let stepper = node(&tester, SemanticRole::SpinButton, "Quantity");
+    let stepper = tester.node(SemanticRole::SpinButton, "Quantity");
     let [left, top, right, bottom] = stepper.bounds;
     let pointer = |phase, position| {
         let down = phase == PointerPhase::Down;
@@ -107,9 +103,9 @@ fn rating_and_stepper_each_have_one_tab_stop_with_range_keys() {
         quantity: 2.,
         direction: Direction::Ltr,
     });
-    let rating = node(&tester, SemanticRole::Slider, "Rating");
-    let stepper = node(&tester, SemanticRole::SpinButton, "Quantity");
-    let after = node(&tester, SemanticRole::Button, "After");
+    let rating = tester.node(SemanticRole::Slider, "Rating");
+    let stepper = tester.node(SemanticRole::SpinButton, "Quantity");
+    let after = tester.node(SemanticRole::Button, "After");
     let snapshot = tester.semantics();
     assert_eq!(
         snapshot

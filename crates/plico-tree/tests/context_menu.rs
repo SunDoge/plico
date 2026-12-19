@@ -1,7 +1,3 @@
-#[path = "../../../tests/support/semantic.rs"]
-mod semantic;
-use semantic::node;
-
 use plico::{Modifiers, Shortcut};
 use plico_renderer::{Point, PointerButton, PointerPhase, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
@@ -61,8 +57,8 @@ fn key(ui: &mut TreeTester<Demo>, name: &str, modifiers: Modifiers) -> bool {
 #[test]
 fn pointer_and_keyboard_menu_use_different_attachments_and_restore_focus() {
     let mut ui = TreeTester::with_viewport(Demo::default(), Size::new(500., 360.));
-    let card = node(&ui, SemanticRole::Group, "Card");
-    let child = node(&ui, SemanticRole::Button, "Child");
+    let card = ui.node(SemanticRole::Group, "Card");
+    let child = ui.node(SemanticRole::Button, "Child");
     let point = Point {
         x: f64::from(child.bounds[0] + 5.),
         y: f64::from(child.bounds[1] + 6.),
@@ -74,14 +70,14 @@ fn pointer_and_keyboard_menu_use_different_attachments_and_restore_focus() {
         2,
         Modifiers::empty(),
     ));
-    let menu = node(&ui, SemanticRole::Menu, "Commands");
+    let menu = ui.node(SemanticRole::Menu, "Commands");
     assert!((f64::from(menu.bounds[0]) - point.x).abs() < 0.01);
     assert!((f64::from(menu.bounds[1]) - point.y).abs() < 0.01);
     ui.press_key("Escape");
     assert_eq!(ui.semantics().focus, Some(child.id));
 
     assert!(key(&mut ui, "F10", Modifiers::SHIFT));
-    let menu = node(&ui, SemanticRole::Menu, "Commands");
+    let menu = ui.node(SemanticRole::Menu, "Commands");
     assert!(menu.bounds[1] >= card.bounds[3]);
     ui.click("Duplicate");
     assert_eq!(ui.view().chosen, Some(Action::Duplicate));
@@ -95,7 +91,7 @@ fn only_enabled_shortcuts_in_the_focused_target_are_dispatched() {
     ui.press_key("Tab");
     assert_eq!(
         ui.semantics().focus,
-        Some(node(&ui, SemanticRole::Button, "Before").id)
+        Some(ui.node_id(SemanticRole::Button, "Before"))
     );
     assert!(!key(&mut ui, "ContextMenu", Modifiers::empty()));
     assert!(!key(&mut ui, "d", primary));
@@ -103,7 +99,7 @@ fn only_enabled_shortcuts_in_the_focused_target_are_dispatched() {
     ui.press_key("Tab");
     assert_eq!(
         ui.semantics().focus,
-        Some(node(&ui, SemanticRole::Button, "Child").id)
+        Some(ui.node_id(SemanticRole::Button, "Child"))
     );
     assert!(!key(&mut ui, "x", primary));
     assert_eq!(ui.view().chosen, None);
@@ -111,7 +107,7 @@ fn only_enabled_shortcuts_in_the_focused_target_are_dispatched() {
     assert_eq!(ui.view().chosen, Some(Action::Duplicate));
 
     assert!(key(&mut ui, "ContextMenu", Modifiers::empty()));
-    let child = node(&ui, SemanticRole::Button, "Child").bounds;
+    let child = ui.node_bounds(SemanticRole::Button, "Child");
     ui.click_point((child[0] + child[2]) * 0.5, (child[1] + child[3]) * 0.5);
     assert!(
         ui.semantics()
@@ -123,7 +119,7 @@ fn only_enabled_shortcuts_in_the_focused_target_are_dispatched() {
     ui.press_key("Tab");
     assert_eq!(
         ui.semantics().focus,
-        Some(node(&ui, SemanticRole::Button, "After").id)
+        Some(ui.node_id(SemanticRole::Button, "After"))
     );
     assert!(
         ui.semantics()

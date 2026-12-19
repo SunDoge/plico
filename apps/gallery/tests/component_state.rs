@@ -67,16 +67,8 @@ fn controls_values_and_route_history_survive_reloading_with_a_forward_entry() {
     let mut ui = TreeTester::with_viewport(RetainedGallery::default(), VIEWPORT);
     ui.click("Controls");
     ui.click_button("Increment");
-    let notifications = |ui: &Driver| {
-        ui.semantics()
-            .expect_node(SemanticRole::Switch, "Notifications")
-            .clone()
-    };
-    let saving = |ui: &Driver| {
-        ui.semantics()
-            .expect_node(SemanticRole::CheckBox, "Save automatically")
-            .clone()
-    };
+    let notifications = |ui: &Driver| ui.node(SemanticRole::Switch, "Notifications");
+    let saving = |ui: &Driver| ui.node(SemanticRole::CheckBox, "Save automatically");
     for target in [notifications(&ui).id, saving(&ui).id] {
         ui.perform_action(SemanticAction::Click { target });
     }

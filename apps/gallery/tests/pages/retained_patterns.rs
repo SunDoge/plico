@@ -1,5 +1,4 @@
-mod support;
-use support::{activate, center, mount, primary_drag as drag};
+use super::support::{center, mount, primary_drag as drag};
 
 use std::time::Duration;
 
@@ -7,7 +6,7 @@ use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{
     Modifiers, Point, PointerButton, PointerPhase, SemanticRole, UiEvent, WheelDeltaMode,
 };
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 
 fn patterns() -> TreeTester<RetainedGallery> {
     mount(Page::Patterns, 1420., 3600.)
@@ -23,11 +22,11 @@ fn patterns_uses_retained_controls_and_routes() {
     assert!(test.has_text("Desktop patterns"));
     assert!(test.find("Project files").is_some());
     assert!(test.find("Recent builds").is_some());
-    activate(&mut test, SemanticRole::Tab, "Details");
+    test.activate(SemanticRole::Tab, "Details");
     assert!(test.has_text("Each tab reports its selected state to assistive technology."));
-    activate(&mut test, SemanticRole::Button, "Toast");
+    test.activate(SemanticRole::Button, "Toast");
     assert!(test.has_text("Saved 1 times"));
-    activate(&mut test, SemanticRole::Link, "Open the workspace");
+    test.activate(SemanticRole::Link, "Open the workspace");
     assert_eq!(test.view().shell.navigation.page(), Page::Workspace);
 }
 
@@ -52,9 +51,7 @@ fn patterns_drops_release_notes_and_refreshes_after_a_pull() {
 
 #[test]
 fn horizontal_scroll_snaps_once_after_the_gesture() {
-    let mut view = RetainedGallery::default();
-    view.shell.navigation.go(Page::Patterns);
-    let mut test = TreeTester::with_viewport(view, Size::new(900., 3600.));
+    let mut test = mount(Page::Patterns, 900., 3600.);
     let start = test.text_bounds("Page 2").unwrap().x0;
     let p = point(&test, "Snap pages");
     let response = test.source.dispatch(
@@ -99,9 +96,7 @@ fn patterns_radios_keep_distinct_stable_identity_across_theme_change() {
 
 #[test]
 fn collapsing_patterns_keeps_controls_in_viewport_and_navigation_identity_stable() {
-    let mut view = RetainedGallery::default();
-    view.shell.navigation.go(Page::Patterns);
-    let mut test = TreeTester::with_viewport(view, Size::new(1120., 820.));
+    let mut test = mount(Page::Patterns, 1120., 820.);
     let motion_id =
         |test: &TreeTester<RetainedGallery>| test.node_id(SemanticRole::TreeItem, "Motion");
     let heading =
@@ -109,7 +104,7 @@ fn collapsing_patterns_keeps_controls_in_viewport_and_navigation_identity_stable
     let target = motion_id(&test);
     assert!(test.find("Toast").unwrap().bounds[2] <= 1120.);
     let expanded = heading(&test);
-    activate(&mut test, SemanticRole::Button, "Toggle navigation");
+    test.activate(SemanticRole::Button, "Toggle navigation");
     test.advance(Duration::from_millis(100));
     let intermediate = heading(&test);
     test.advance(Duration::from_millis(250));
@@ -121,9 +116,9 @@ fn collapsing_patterns_keeps_controls_in_viewport_and_navigation_identity_stable
         "{expanded}, {intermediate}, {collapsed}"
     );
     assert_eq!(motion_id(&test), target);
-    activate(&mut test, SemanticRole::TreeItem, "Motion");
+    test.activate(SemanticRole::TreeItem, "Motion");
     assert!(test.has_text("Motion studies"));
-    activate(&mut test, SemanticRole::Button, "Toggle navigation");
+    test.activate(SemanticRole::Button, "Toggle navigation");
     test.advance(Duration::from_millis(400));
     assert_eq!(motion_id(&test), target);
 }

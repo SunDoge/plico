@@ -1,13 +1,9 @@
-mod support;
-use support::{activate, set_value};
-
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::SemanticRole;
 use plico_tree::TreeTester;
 
 fn page(page: Page) -> TreeTester<RetainedGallery> {
-    let mut gallery = RetainedGallery::default();
-    gallery.shell.navigation.go(page);
+    let gallery = super::gallery_at(page);
     let mut tester = TreeTester::new(gallery);
     tester.resize(1600, 1000);
     tester
@@ -16,8 +12,8 @@ fn page(page: Page) -> TreeTester<RetainedGallery> {
 #[test]
 fn component_kit_preserves_both_corner_geometries() {
     let mut tester = page(Page::ComponentKit);
-    activate(&mut tester, SemanticRole::Tab, "Corners");
-    set_value(&mut tester, "Corner smoothing", 0.35);
+    tester.activate(SemanticRole::Tab, "Corners");
+    tester.set_slider_value("Corner smoothing", 0.35);
 
     use plico::drawing::Rect;
     use plico_renderer::{
@@ -64,16 +60,10 @@ fn cui_calendar_uses_a_round_selected_day() {
 #[test]
 fn cui_reselecting_the_active_segment_keeps_layout_and_text_geometry() {
     let mut tester = page(Page::CuiShowcase);
-    let before = tester
-        .semantics()
-        .expect_node(SemanticRole::RadioButton, "Team only")
-        .clone();
+    let before = tester.node(SemanticRole::RadioButton, "Team only");
     assert_eq!(before.states.selected, Some(true));
-    activate(&mut tester, SemanticRole::RadioButton, "Team only");
-    let after = tester
-        .semantics()
-        .expect_node(SemanticRole::RadioButton, "Team only")
-        .clone();
+    tester.activate(SemanticRole::RadioButton, "Team only");
+    let after = tester.node(SemanticRole::RadioButton, "Team only");
     assert_eq!((after.id, after.bounds), (before.id, before.bounds));
     assert_eq!(tester.source.tree.last_layout_runs(), 0);
 }
