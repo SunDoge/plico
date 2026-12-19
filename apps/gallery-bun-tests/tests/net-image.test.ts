@@ -1,10 +1,8 @@
-import { expect, test } from "bun:test";
-import { mountRetainedPreview } from "../generated";
+import { expect } from "bun:test";
 import { widthOf, heightOf } from "../support/geometry";
-import { button, target } from "./fixtures";
+import { button, target, testPreview } from "./fixtures";
 
-test("network image keeps its accessible box and bounds decoded thumbnails", () => {
-  const ui = mountRetainedPreview("net-image");
+testPreview("net-image", "network image keeps its accessible box and bounds decoded thumbnails", (ui) => {
   const photo = target("img", "Coast photograph");
   const thumbnail = target("img", "Coast thumbnail");
   const pending = ui.control(photo);
@@ -23,8 +21,7 @@ test("network image keeps its accessible box and bounds decoded thumbnails", () 
   }
 });
 
-test("network SVG preserves its intrinsic dimensions under a bitmap size limit", () => {
-  const ui = mountRetainedPreview("net-image--vector");
+testPreview("net-image--vector", "network SVG preserves its intrinsic dimensions under a bitmap size limit", (ui) => {
   const logo = target("img", "Plico logo");
   const original = target("img", "Original logo");
   const pending = ui.control(logo);

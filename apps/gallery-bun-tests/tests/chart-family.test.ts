@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { button, radio, target } from "./fixtures";
+import { button, radio, target, testPreview } from "./fixtures";
 
-test("monthly sales retains the selected month through a shuffle", () => {
-  const ui = mountRetainedPreview("chart-sales");
+testPreview("chart-sales", "monthly sales retains the selected month through a shuffle", (ui) => {
   const caption = () => ui.controls("label").find(c => c.label?.startsWith("Jan: $"))?.label;
   ui.click(button("Jan"));
   const original = caption();
@@ -22,8 +21,7 @@ test("monthly sales retains the selected month through a shuffle", () => {
   expect(ui.hasText("Click a bar to choose its month.")).toBe(true);
 });
 
-test("normalized weekly stacks use a percentage axis", () => {
-  const ui = mountRetainedPreview("chart-stacked-area");
+testPreview("chart-stacked-area", "normalized weekly stacks use a percentage axis", (ui) => {
   ui.click(radio("Shares"));
   expect(ui.hasText("100%")).toBe(true);
   ui.click(radio("Values"));
@@ -49,8 +47,7 @@ test("log and symlog controls reposition the same observations", () => {
   expect(y("+0")).toBe(zero);
 });
 
-test("donut hit testing distinguishes the first sector from the hole", () => {
-  const ui = mountRetainedPreview("chart-donut");
+testPreview("chart-donut", "donut hit testing distinguishes the first sector from the hole", (ui) => {
   const { left, top } = ui.control(target("group", "Platform shares")).bounds;
   ui.movePointer(left + 162, top + 90);
   ui.settle();
@@ -61,14 +58,12 @@ test("donut hit testing distinguishes the first sector from the hole", () => {
   expect(ui.hasText("4.2M")).toBe(true);
 });
 
-test("scatter exposes the measurement for each of its 72 points", () => {
-  const ui = mountRetainedPreview("chart-scatter");
+testPreview("chart-scatter", "scatter exposes the measurement for each of its 72 points", (ui) => {
   const measurements = ui.controls("tooltip").filter(c => c.label?.endsWith("L/100 km"));
   expect(measurements).toHaveLength(72);
 });
 
-test("live samples are selectable with the keyboard", () => {
-  const ui = mountRetainedPreview("chart-live");
+testPreview("chart-live", "live samples are selectable with the keyboard", (ui) => {
   ui.focus(target("group", "Live samples"));
   ui.key("ArrowRight");
   const caption = () => ui.controls("label").find(c => c.label?.includes(" s ago"))?.label;

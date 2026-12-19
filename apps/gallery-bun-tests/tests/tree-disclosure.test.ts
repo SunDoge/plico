@@ -1,10 +1,9 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
-import { target } from "./fixtures";
+import { target, testPreview } from "./fixtures";
 
-test("pressing a disclosure focuses its row without selecting it", () => {
-  const ui = mountRetainedPreview("tree");
+testPreview("tree", "pressing a disclosure focuses its row without selecting it", (ui) => {
   const folder = target("treeitem", "src");
   const file = target("treeitem", "lib.rs");
   ui.focus(file);
@@ -22,8 +21,7 @@ test("pressing a disclosure focuses its row without selecting it", () => {
   expect(ui.control(file).focused).toBe(true);
 });
 
-test("the indentation of a tree row selects the item", () => {
-  const ui = mountRetainedPreview("tree");
+testPreview("tree", "the indentation of a tree row selects the item", (ui) => {
   const folder = ui.control(target("treeitem", "src"));
   const file = target("treeitem", "widgets.rs");
   const bounds = ui.control(file).bounds;

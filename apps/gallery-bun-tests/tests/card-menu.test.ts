@@ -1,9 +1,7 @@
-import { expect, test } from "bun:test";
-import { mountRetainedPreview } from "../generated";
-import { button, target } from "./fixtures";
+import { expect } from "bun:test";
+import { button, clickAndSettle, target, testPreview } from "./fixtures";
 
-test("pointer and keyboard card menus share pin, zoom, and command state", () => {
-  const ui = mountRetainedPreview("context-menu--card");
+testPreview("context-menu--card", "pointer and keyboard card menus share pin, zoom, and command state", (ui) => {
   ui.resize(660, 440);
   const card = target("group", "Card");
   const item = (name: string) => target("menuitem", name);
@@ -14,16 +12,14 @@ test("pointer and keyboard card menus share pin, zoom, and command state", () =>
   ui.settle();
   expect(ui.control(pinned).checked).toBe("off");
   ui.click(pinned);
-  ui.click(more);
-  ui.settle();
+  clickAndSettle(ui, more);
   expect(ui.control(pinned).checked).toBe("on");
   expect(ui.control(item("Delete")).disabled).toBe(true);
   ui.key("z");
   ui.key("ArrowRight");
   ui.settle();
   expect(ui.control(zoom("Medium")).checked).toBe("on");
-  ui.click(zoom("Large"));
-  ui.settle();
+  clickAndSettle(ui, zoom("Large"));
   expect(ui.control(more).expanded).toBe(false);
   ui.focus(card);
   ui.key("F10", ["shift"]);
@@ -34,8 +30,7 @@ test("pointer and keyboard card menus share pin, zoom, and command state", () =>
   expect(ui.control(zoom("Large")).checked).toBe("on");
   ui.key("Escape");
   ui.click(pinned);
-  ui.click(more);
-  ui.settle();
+  clickAndSettle(ui, more);
   ui.click(item("Delete"));
   expect(ui.hasText("Deleted")).toBe(true);
   ui.focus(card);
@@ -43,13 +38,11 @@ test("pointer and keyboard card menus share pin, zoom, and command state", () =>
   expect(ui.hasText("Duplicated")).toBe(true);
 });
 
-test("check and icon columns align rows independently at each menu level", () => {
-  const ui = mountRetainedPreview("menu--command-icons");
+testPreview("menu--command-icons", "check and icon columns align rows independently at each menu level", (ui) => {
   ui.resize(800, 640);
   const toggle = (name: string) => ui.click(target("checkbox", name));
   const show = () => {
-    ui.click(button("Actions"));
-    ui.settle();
+    clickAndSettle(ui, button("Actions"));
   };
   const offset = (label: string, role = "menuitem") =>
     ui.placedTextBounds(label).left - ui.control(target(role, label)).bounds.left;

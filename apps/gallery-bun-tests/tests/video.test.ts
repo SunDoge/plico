@@ -1,12 +1,10 @@
-import { expect, test } from "bun:test";
-import { mountRetainedPreview } from "../generated";
-import { button, target } from "./fixtures";
+import { expect } from "bun:test";
+import { button, target, testPreview } from "./fixtures";
 
 const seek = target("slider", "Playback position");
 const frame = target("img", "Moving waves");
 
-test("video presents on schedule, holds its position on pause and seeks with the keyboard", () => {
-  const ui = mountRetainedPreview("video");
+testPreview("video", "video presents on schedule, holds its position on pause and seeks with the keyboard", (ui) => {
   const id = ui.control(frame).id;
   ui.advance(73_000_000);
   expect(ui.control(seek).numericValue).toBeCloseTo(0.05);
@@ -25,8 +23,7 @@ test("video presents on schedule, holds its position on pause and seeks with the
   expect(ui.control(frame).id).toBe(id);
 });
 
-test("the loop switch controls end of playback and Play replays a finished clip", () => {
-  const ui = mountRetainedPreview("video");
+testPreview("video", "the loop switch controls end of playback and Play replays a finished clip", (ui) => {
   ui.click(target("switch", "Loop"));
   ui.setNumericValue(seek.label, 2.35);
   ui.advance(50_000_000);

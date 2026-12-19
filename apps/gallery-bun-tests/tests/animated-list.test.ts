@@ -1,9 +1,7 @@
-import { expect, test } from "bun:test";
-import { mountRetainedPreview } from "../generated";
-import { button, target } from "./fixtures";
+import { expect } from "bun:test";
+import { button, target, testPreview } from "./fixtures";
 
-test("adding and removing animate the surviving rows for 250 ms", () => {
-  const ui = mountRetainedPreview("animated-list");
+testPreview("animated-list", "adding and removing animate the surviving rows for 250 ms", (ui) => {
   const top = (id: number) => ui.control(target("label", "Item " + id)).bounds.top - ui.control(button("Add")).bounds.top;
   const start = top(1);
   ui.click(button("Add"));
@@ -22,8 +20,7 @@ test("adding and removing animate the surviving rows for 250 ms", () => {
   expect(ui.controls("button").some(c => c.label === remove.label)).toBe(false);
 });
 
-test("shuffle always changes the order, sort restores it and empty lists recover", () => {
-  const ui = mountRetainedPreview("animated-list");
+testPreview("animated-list", "shuffle always changes the order, sort restores it and empty lists recover", (ui) => {
   ui.setReducedMotion(true);
   const labels = () => ui.controls("label").filter(c => /^Item /.test(c.label ?? ""))
     .sort((a,b) => a.bounds.top - b.bounds.top).map(c => c.label);

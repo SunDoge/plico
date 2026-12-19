@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { target } from "./fixtures";
+import { target, testPreview } from "./fixtures";
 
 const field = target("textbox", "Project name");
 
-test("keyboard copy, cut and paste use this window's clipboard", () => {
-  const ui = mountRetainedPreview("text-input");
+testPreview("text-input", "keyboard copy, cut and paste use this window's clipboard", (ui) => {
   const other = mountRetainedPreview("text-input");
   ui.focus(field);
   ui.key("a", ["primary"]);
@@ -43,8 +42,7 @@ test("the native input menu copies, cuts and pastes using the same clipboard as 
   expect(ui.control(field).value).toBe("replacement");
 });
 
-test("rich clipboard data is snapshotted and a plain copy replaces all representations", () => {
-  const ui = mountRetainedPreview("text-input");
+testPreview("text-input", "rich clipboard data is snapshotted and a plain copy replaces all representations", (ui) => {
   const bytes = new Uint8Array([0, 255]);
   const data = {
     text: "plain", html: "<b>plain</b>",
@@ -67,8 +65,7 @@ test("rich clipboard data is snapshotted and a plain copy replaces all represent
   expect(ui.clipboardData()).toEqual({text: "plain"});
 });
 
-test("a native paste choice is ignored after the captured text selection changes", () => {
-  const ui = mountRetainedPreview("text-input");
+testPreview("text-input", "a native paste choice is ignored after the captured text selection changes", (ui) => {
   ui.focus(field);
   ui.key("a", ["primary"]);
   ui.setClipboard("replacement");

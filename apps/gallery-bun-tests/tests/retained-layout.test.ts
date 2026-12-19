@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { button, target } from "./fixtures";
+import { button, target, testPreview } from "./fixtures";
 
-test("split divider shares one binding across pointer, keyboard and accessibility", () => {
-  const ui = mountRetainedPreview("split-pane");
+testPreview("split-pane", "split divider shares one binding across pointer, keyboard and accessibility", (ui) => {
   ui.resize(640, 340);
   const handle = target("separator", "Divider");
   expect(ui.control(handle).numericValue).toBe(110);

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { centerOf, widthOf } from "../support/geometry";
-import { target } from "./fixtures";
+import { target, testPreview } from "./fixtures";
 
 const low = target("slider", "Price minimum");
 const high = target("slider", "Price maximum");
@@ -59,8 +59,7 @@ test("a track press away from coincident thumbs moves the nearest endpoint immed
   ui.releaseAt(x - 50, y);
 });
 
-test("range handles reserve arrows and bounds for the focused endpoint", () => {
-  const ui = mountRetainedPreview("slider--range");
+testPreview("slider--range", "range handles reserve arrows and bounds for the focused endpoint", (ui) => {
   ui.key("Tab");
   expect(ui.control(low).focused).toBe(true);
   ui.key("PageUp");

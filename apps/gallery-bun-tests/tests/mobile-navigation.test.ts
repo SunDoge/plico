@@ -2,7 +2,7 @@ import { heightOf, widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import { mountMobileNavigation, mountRetainedPreview } from "../generated";
 import { combinations } from "../support/cases";
-import { button, radio, target } from "./fixtures";
+import { button, clickAndSettle, radio, target, testPreview } from "./fixtures";
 
 for (const [look, height] of [["Cupertino", 49], ["Material", 80]] as const) {
   test(look + " bottom bar shares width and switches destinations by pointer and keyboard", () => {
@@ -22,8 +22,7 @@ for (const [look, height] of [["Cupertino", 49], ["Material", 80]] as const) {
   });
 }
 
-test("the top bar keeps its actions when the title expands", () => {
-  const ui = mountRetainedPreview("mobile-top-bar");
+testPreview("mobile-top-bar", "the top bar keeps its actions when the title expands", (ui) => {
   ui.click(button("Edit"));
   const title = target("heading", "Edit folders");
   const inline = ui.control(title).bounds;
@@ -88,8 +87,7 @@ test.each(combinations({
 
 test("Material ink animates on contact and settles while the finger stays down", () => {
   const ui = mountRetainedPreview("mobile-floating-button");
-  ui.click(radio("Material"));
-  ui.settle();
+  clickAndSettle(ui, radio("Material"));
   const { left, top } = ui.control(button("Add folder")).bounds;
   ui.pressAt(left + 15, top + 20);
   expect(ui.framePending()).toBe(true);
@@ -107,14 +105,12 @@ test("system edges inset normal content while a modal drawer covers the whole cl
   const ui = mountRetainedPreview("mobile-drawer");
   const open = button("Open drawer");
   ui.setSafeArea(31, 17, 24, 9);
-  ui.click(open);
-  ui.settle();
+  clickAndSettle(ui, open);
   const drawer = target("dialog", "Navigation");
   expect(ui.control(drawer).bounds.top).toBeCloseTo(0);
   expect(ui.control(button("Done")).bounds.top).toBeCloseTo(31);
   ui.setSafeArea(12, 0, 0, 0);
   expect(ui.control(button("Done")).bounds.top).toBeCloseTo(12);
-  ui.click(button("Done"));
-  ui.settle();
+  clickAndSettle(ui, button("Done"));
   expect(ui.visible(drawer)).toBe(false);
 });

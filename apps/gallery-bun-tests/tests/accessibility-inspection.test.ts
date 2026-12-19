@@ -1,24 +1,20 @@
 import { expect, test } from "bun:test";
 import { mountRetainedGallery, mountRetainedPreview } from "../generated";
-import { button, target } from "./fixtures";
+import { button, clickAndSettle, target, testPreview } from "./fixtures";
 
-test("bulk inspection follows modal isolation and the order of exposed buttons", () => {
-  const ui = mountRetainedPreview("alert-dialog");
+testPreview("alert-dialog", "bulk inspection follows modal isolation and the order of exposed buttons", (ui) => {
   const buttons = () => ui.controls("button").map(node => node.label);
   expect(buttons()).toEqual(["Archive project"]);
-  ui.click(button("Archive project"));
-  ui.settle();
+  clickAndSettle(ui, button("Archive project"));
   expect(buttons()).toEqual(["Cancel", "Archive"]);
   expect(ui.controls().filter(node => node.role === "button")).toEqual(ui.controls("button"));
   expect(ui.controls("dialog")).toEqual([]);
   expect(() => ui.controls("not-a-role")).toThrow();
-  ui.click(button("Cancel"));
-  ui.settle();
+  clickAndSettle(ui, button("Cancel"));
   expect(buttons()).toEqual(["Archive project"]);
 });
 
-test("an attached announcement channel drains new toast messages once", () => {
-  const ui = mountRetainedPreview("toast");
+testPreview("toast", "an attached announcement channel drains new toast messages once", (ui) => {
   const save = button("Save project");
   ui.click(save);
   expect(ui.takeAnnouncements()).toEqual([]);
@@ -33,8 +29,7 @@ test("an attached announcement channel drains new toast messages once", () => {
   expect(ui.takeAnnouncements()).toEqual([]);
 });
 
-test("an inline alert exposes its full message without moving keyboard focus", () => {
-  const ui = mountRetainedPreview("alert");
+testPreview("alert", "an inline alert exposes its full message without moving keyboard focus", (ui) => {
   const alerts = ui.controls("alert");
   expect(alerts).toHaveLength(1);
   expect(alerts[0]?.label).toBe("Storage is nearly full Free up space to continue uploading.");
@@ -57,8 +52,7 @@ test("sidebar navigation announces the destination once and preserves focus", ()
   expect(ui.takeAnnouncements()).toEqual([]);
 });
 
-test("the live log keeps earlier entries mounted as new messages arrive", () => {
-  const ui = mountRetainedPreview("alert--activity-log");
+testPreview("alert--activity-log", "the live log keeps earlier entries mounted as new messages arrive", (ui) => {
   const log = target("log", "Upload activity");
   const initial = ui.control(log);
   expect(initial.children).toHaveLength(1);
@@ -109,8 +103,7 @@ test("the screen reader separates alert changes from appended log entries across
   expect(ui.takeAlerts()).toEqual([]);
 });
 
-test("the find bar announces each changed match count in navigation order", () => {
-  const ui = mountRetainedPreview("find-bar");
+testPreview("find-bar", "the find bar announces each changed match count in navigation order", (ui) => {
   ui.setAccessibilityEnabled(true);
   expect(ui.takeAnnouncements()).toEqual([]);
   ui.click(button("Next match"));
@@ -133,8 +126,7 @@ test("the find bar announces each changed match count in navigation order", () =
   expect(ui.takeAlerts()).toEqual([]);
 });
 
-test("Inspector switches between the element tree and frame diagnostics", () => {
-  const ui = mountRetainedPreview("inspector");
+testPreview("inspector", "Inspector switches between the element tree and frame diagnostics", (ui) => {
   ui.click(target("tab", "Performance"));
   expect(ui.hasText("Content subtree")).toBe(true);
   expect(ui.hasText("Cached paint fragments")).toBe(true);
@@ -152,8 +144,7 @@ test("Inspector switches between the element tree and frame diagnostics", () => 
   expect(ui.control(picker).pressed).toBe("off");
 });
 
-test("Inspector resizing preserves room for both panes and restores the chosen width", () => {
-  const ui = mountRetainedPreview("inspector");
+testPreview("inspector", "Inspector resizing preserves room for both panes and restores the chosen width", (ui) => {
   ui.resize(900, 600);
   ui.settle();
   const divider = target("separator", "Inspector divider");

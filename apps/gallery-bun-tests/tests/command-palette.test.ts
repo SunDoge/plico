@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { button, target } from "./fixtures";
+import { button, clickAndSettle, target } from "./fixtures";
 
 const opener = button("Open commands");
 const field = target("combobox", "Search");
@@ -8,8 +8,7 @@ const option = (name: string) => target("option", name);
 
 function open() {
   const ui = mountRetainedPreview("command-palette");
-  ui.click(opener);
-  ui.settle();
+  clickAndSettle(ui, opener);
   expect(ui.control(field).focused).toBe(true);
   return ui;
 }
@@ -27,8 +26,7 @@ test.each([
   ui.settle();
   expect(ui.hasText("Executed " + id)).toBe(true);
   expect(ui.control(opener).focused).toBe(true);
-  ui.click(opener);
-  ui.settle();
+  clickAndSettle(ui, opener);
   expect(ui.control(field).value).toBe("");
   expect(ui.control(option("Show Sidebar")).selected).toBe(true);
 });
@@ -47,8 +45,7 @@ test("pages through enabled commands without wrapping and reveals virtual rows",
   expect(ui.control(option("Open file 32")).selected).toBe(true);
   ui.key("PageUp");
   expect(ui.control(option("Open file 24")).selected).toBe(true);
-  ui.click(option("Open file 24"));
-  ui.settle();
+  clickAndSettle(ui, option("Open file 24"));
   expect(ui.hasText("Executed file-24")).toBe(true);
 });
 
@@ -69,8 +66,7 @@ test("empty and disabled results cannot execute and Escape restores the opener",
 test("an arriving command preserves keyboard selection by ID in the localized palette", () => {
   const ui = mountRetainedPreview("command-palette--recent");
   ui.click(target("radio", "简体中文"));
-  ui.click(button("Search recent files"));
-  ui.settle();
+  clickAndSettle(ui, button("Search recent files"));
   const search = target("combobox", "搜索");
   ui.key("ArrowDown");
   const selected = ui.control(search).activeDescendant;
@@ -126,7 +122,6 @@ test("reanchoring clamps at the last command and leaves subsequent scrolling alo
   expect(earlier.bottom).toBeLessThanOrEqual(viewport.bottom);
   ui.key("Escape");
   ui.settle();
-  ui.click(opener);
-  ui.settle();
+  clickAndSettle(ui, opener);
   expect(ui.control(option("Show Sidebar")).bounds.top).toBeCloseTo(ui.control(list).bounds.top, 0);
 });

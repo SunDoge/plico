@@ -1,20 +1,18 @@
 import { widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import {
-  mountRetainedPreview,
   mountToolbarCommands,
   mountToolbarSpacer,
   type TreeSession,
 } from "../generated";
-import { button, target } from "./fixtures";
+import { button, clickAndSettle, target, testPreview } from "./fixtures";
 
 const menu = (label: string) => target("menuitem", label);
 const checkbox = (label: string) => target("menuitemcheckbox", label);
 const pinned = checkbox("Keep pinned");
 const more = button("More");
 const openMore = (ui: TreeSession) => {
-  ui.click(more);
-  ui.settle();
+  clickAndSettle(ui, more);
 };
 
 test("expanding with the overflow open reveals the original toolbar commands", () => {
@@ -58,8 +56,7 @@ test("toolbar forwards overflow actions and restores command identity after resi
   expect(ui.toolbarState()).toMatchObject({ pinned: true, saved: 1 });
   openMore(ui);
   expect(ui.control(pinned).checked).toBe("on");
-  ui.click(exportFormat);
-  ui.settle();
+  clickAndSettle(ui, exportFormat);
   expect(ui.toolbarState().menuOpen).toBe(true);
   const pdf = menu("Export as PDF");
   const bounds = ui.control(pdf).bounds;
@@ -93,14 +90,12 @@ test("toolbar spacer absorbs width and keeps its edge spacing", () => {
   expect(Math.abs(narrow.right - wide.right)).toBeLessThan(1);
 });
 
-test("document toolbar preserves style and view choices through overflow", () => {
-  const ui = mountRetainedPreview("toolbar--document");
+testPreview("toolbar--document", "document toolbar preserves style and view choices through overflow", (ui) => {
   ui.resize(820, 320);
   ui.settle();
   ui.click(button("New"));
   expect(ui.hasText("New document")).toBe(true);
-  ui.click(button("More options"));
-  ui.settle();
+  clickAndSettle(ui, button("More options"));
   ui.click(menu("New Report"));
   expect(ui.hasText("New Report")).toBe(true);
   ui.click(button("Bold"));
@@ -126,11 +121,9 @@ test("document toolbar preserves style and view choices through overflow", () =>
   expect(ui.control(button("Bold")).pressed).toBe("on");
 });
 
-test("split menu searches multiword commands and uses idle Space to activate", () => {
-  const ui = mountRetainedPreview("toolbar--document");
+testPreview("toolbar--document", "split menu searches multiword commands and uses idle Space to activate", (ui) => {
   ui.resize(820, 380);
-  ui.click(button("More options"));
-  ui.settle();
+  clickAndSettle(ui, button("More options"));
   for (const key of ["N", "E", "W"]) ui.key(key, ["shift"]);
   ui.key("Space");
   ui.key("r");
@@ -143,8 +136,7 @@ test("split menu searches multiword commands and uses idle Space to activate", (
   expect(ui.control(button("More options")).expanded).toBe(false);
 });
 
-test("toolbar overflow cycles repeated initials and preserves command modifiers", () => {
-  const ui = mountRetainedPreview("toolbar--document");
+testPreview("toolbar--document", "toolbar overflow cycles repeated initials and preserves command modifiers", (ui) => {
   ui.resize(190, 360);
   ui.settle();
   openMore(ui);
@@ -174,8 +166,7 @@ test("toolbar uses one tab stop and remembers the focused command", () => {
   expect(ui.control(button("Duplicate")).focused).toBe(true);
 });
 
-test("arrow navigation crosses both segments of a split button in the toolbar", () => {
-  const ui = mountRetainedPreview("toolbar--document");
+testPreview("toolbar--document", "arrow navigation crosses both segments of a split button in the toolbar", (ui) => {
   ui.resize(820, 320);
   ui.key("Tab");
   for (const label of ["New", "More options", "Open"]) {

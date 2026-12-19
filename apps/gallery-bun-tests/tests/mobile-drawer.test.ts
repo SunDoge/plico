@@ -3,7 +3,7 @@ import { drag } from "../support/interaction";
 import { mountRetainedPreview } from "../generated";
 import { combinations } from "../support/cases";
 import { widthOf } from "../support/geometry";
-import { button, target } from "./fixtures";
+import { button, clickAndSettle, target, testPreview } from "./fixtures";
 
 test.each(combinations({ end: [false, true], dismiss: ["Escape", "outside", "Done", "swipe"] }))(
   "mobile drawer placement and dismissal (right $end, $dismiss)",
@@ -12,8 +12,7 @@ test.each(combinations({ end: [false, true], dismiss: ["Escape", "outside", "Don
     ui.resize(640, 480);
     if (end) ui.click(target("switch", "Right edge"));
     const panel = target("dialog", "Navigation");
-    ui.click(button("Open drawer"));
-    ui.settle();
+    clickAndSettle(ui, button("Open drawer"));
     const box = ui.control(panel).bounds;
     expect(widthOf(box)).toBeCloseTo(300);
     expect(box.left).toBeCloseTo(end ? 340 : 0);
@@ -33,8 +32,7 @@ test.each(combinations({ end: [false, true], dismiss: ["Escape", "outside", "Don
     else ui.click(button("Done"));
     ui.settle();
     expect(ui.visible(panel)).toBe(false);
-    ui.click(button("Open drawer"));
-    ui.settle();
+    clickAndSettle(ui, button("Open drawer"));
     expect(ui.control(panel).bounds.left).toBeCloseTo(box.left);
   },
 );
@@ -44,8 +42,7 @@ test.each([{ end: false }, { end: true }])("drawer projects flicks, restores can
   ui.resize(640, 480);
   if (end) ui.click(target("switch", "Right edge"));
   const panel = target("dialog", "Navigation");
-  ui.click(button("Open drawer"));
-  ui.settle();
+  clickAndSettle(ui, button("Open drawer"));
   const edge = ui.control(panel).bounds.left;
   const direction = end ? 1 : -1;
   const x = edge + (end ? 60 : 240);
@@ -79,8 +76,7 @@ test.each([{ end: false }, { end: true }])("drawer projects flicks, restores can
   expect(ui.visible(panel)).toBe(false);
 });
 
-test("catching an opening drawer holds its displayed position until release", () => {
-  const ui = mountRetainedPreview("mobile-drawer");
+testPreview("mobile-drawer", "catching an opening drawer holds its displayed position until release", (ui) => {
   ui.resize(640, 480);
   ui.click(button("Open drawer"));
   const panel = target("dialog", "Navigation");

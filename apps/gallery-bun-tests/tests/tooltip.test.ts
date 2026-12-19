@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
-import { button, target } from "./fixtures";
+import { button, clickAndSettle, target, testPreview } from "./fixtures";
 
 test.each([
   { dialog: false, label: "Publish", reason: "Choose a destination to publish." },
@@ -9,8 +9,7 @@ test.each([
 ])("disabled $label explains itself on hover and ignores activation", ({ dialog, label, reason }) => {
   const ui = mountRetainedPreview("tooltip");
   if (dialog) {
-    ui.click(button("Export"));
-    ui.settle();
+    clickAndSettle(ui, button("Export"));
   }
   const control = button(label);
   const tip = target("tooltip", reason);
@@ -49,8 +48,7 @@ test.each([
   }
 });
 
-test("pressing an unavailable menu item keeps its reason and menu open", () => {
-  const ui = mountRetainedPreview("context-menu");
+testPreview("context-menu", "pressing an unavailable menu item keeps its reason and menu open", (ui) => {
   ui.secondaryClick(button("Context menu target"));
   ui.settle();
   const row = target("menuitem", "Unavailable");
@@ -72,8 +70,7 @@ test("pressing an unavailable menu item keeps its reason and menu open", () => {
   expect(ui.visible(row)).toBe(false);
 });
 
-test("tooltip precedence follows anchor changes across keyboard and pointer input", () => {
-  const ui = mountRetainedPreview("tooltip");
+testPreview("tooltip", "tooltip precedence follows anchor changes across keyboard and pointer input", (ui) => {
   const exporter = button("Export");
   const exportTip = target("tooltip", "Exports a copy of the current project.");
   const publishTip = target("tooltip", "Choose a destination to publish.");
@@ -165,8 +162,7 @@ test.each(["cancel", "choose"])("native menu suppresses its keyboard tooltip thr
   expect(ui.visible(tip)).toBe(true);
 });
 
-test("native menu suppresses its pointer tooltip until a new hover after dismissal", () => {
-  const ui = mountRetainedPreview("tooltip--popup");
+testPreview("tooltip--popup", "native menu suppresses its pointer tooltip until a new hover after dismissal", (ui) => {
   const anchor = button("Desktop actions");
   const tip = target("tooltip", "System commands");
   const point = centerOf(ui.control(anchor));
@@ -188,8 +184,7 @@ test("native menu suppresses its pointer tooltip until a new hover after dismiss
   expect(ui.visible(tip)).toBe(true);
 });
 
-test("Tab closes the canvas menu and one outside click opens the adjacent popover", () => {
-  const ui = mountRetainedPreview("tooltip--popup");
+testPreview("tooltip--popup", "Tab closes the canvas menu and one outside click opens the adjacent popover", (ui) => {
   const actions = button("Actions");
   const settings = button("Settings");
   const originalBounds = ui.control(actions).bounds;

@@ -1,10 +1,8 @@
-import { expect, test } from "bun:test";
-import { mountRetainedPreview } from "../generated";
+import { expect } from "bun:test";
 import { keyTo } from "../support/interaction";
-import { target } from "./fixtures";
+import { target, testPreview } from "./fixtures";
 
-test("time input wraps hours, types into segments, and exposes numeric actions", () => {
-  const ui = mountRetainedPreview("time-input");
+testPreview("time-input", "time input wraps hours, types into segments, and exposes numeric actions", (ui) => {
   const hour = target("spinbutton", "Start time hours");
   const minute = target("spinbutton", "Start time minutes");
   keyTo(ui, "Tab", hour);

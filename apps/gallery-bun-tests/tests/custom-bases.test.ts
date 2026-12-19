@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { target } from "./fixtures";
+import { target, testPreview } from "./fixtures";
 
-test("period pills share one tab selection across keyboard and pointer", () => {
-  const ui = mountRetainedPreview("tabs--period");
+testPreview("tabs--period", "period pills share one tab selection across keyboard and pointer", (ui) => {
   const tab = (name: string) => target("tab", name);
   ui.focus(tab("Day"));
   ui.key("ArrowRight");
@@ -13,8 +12,7 @@ test("period pills share one tab selection across keyboard and pointer", () => {
   expect(ui.control(tab("Week")).selected).toBe(false);
 });
 
-test("Starred supports pointer and keyboard activation on the same switch", () => {
-  const ui = mountRetainedPreview("switch--starred");
+testPreview("switch--starred", "Starred supports pointer and keyboard activation on the same switch", (ui) => {
   const pill = target("switch", "Starred");
   const id = ui.control(pill).id;
   expect(ui.control(pill).checked).toBe("off");
@@ -24,8 +22,7 @@ test("Starred supports pointer and keyboard activation on the same switch", () =
   expect(ui.control(pill)).toMatchObject({ id, checked: "off", focused: true });
 });
 
-test("fruit select keeps a provisional choice until committed", () => {
-  const ui = mountRetainedPreview("select--checkmarks");
+testPreview("select--checkmarks", "fruit select keeps a provisional choice until committed", (ui) => {
   const trigger = target("combobox", "Fruit");
   const highlight = (name: string) => {
     expect(ui.control(trigger)).toMatchObject({

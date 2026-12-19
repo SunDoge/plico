@@ -1,9 +1,7 @@
-import { expect, test } from "bun:test";
-import { mountRetainedPreview } from "../generated";
-import { button, target } from "./fixtures";
+import { expect } from "bun:test";
+import { button, target, testPreview } from "./fixtures";
 
-test("the 870 ms intro pauses, plays, reverses and restarts all tracks together", () => {
-  const ui = mountRetainedPreview("timeline");
+testPreview("timeline", "the 870 ms intro pauses, plays, reverses and restarts all tracks together", (ui) => {
   const at = (ms: number) => expect(ui.hasText(`${ms} / 870 ms`)).toBe(true);
   at(0);
   ui.advance(300_000_000);
@@ -23,8 +21,7 @@ test("the 870 ms intro pauses, plays, reverses and restarts all tracks together"
   at(0);
 });
 
-test("holding the scrubber seeks and releasing resumes from that position", () => {
-  const ui = mountRetainedPreview("timeline");
+testPreview("timeline", "holding the scrubber seeks and releasing resumes from that position", (ui) => {
   const seek = target("slider", "Playback position");
   const {left, top, right, bottom} = ui.control(seek).bounds;
   const x = (left + right) / 2, y = (top + bottom) / 2;
@@ -40,8 +37,7 @@ test("holding the scrubber seeks and releasing resumes from that position", () =
   expect(time()).toBeCloseTo(held + 100, 0);
 });
 
-test("rows start 90 ms apart while the card follows the folded landing curve", () => {
-  const ui = mountRetainedPreview("timeline");
+testPreview("timeline", "rows start 90 ms apart while the card follows the folded landing curve", (ui) => {
   const top = (name: string) => ui.control(target("label", name)).bounds.top;
   const pose = () => ["Plan", "Build", "Ship"].map(name => top(name) - top("A timeline"));
   ui.advance(450_000_000);

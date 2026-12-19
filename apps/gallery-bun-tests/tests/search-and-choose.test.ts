@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { keyTo } from "../support/interaction";
-import { button, target } from "./fixtures";
+import { button, target, testPreview } from "./fixtures";
 
 test.each([360, 740])("keyboard editing stays with the active suggestion field at %ipx", width => {
   const ui = mountRetainedPreview("search--choose");
@@ -44,8 +44,7 @@ test.each([360, 740])("keyboard editing stays with the active suggestion field a
   expect(ui.control(city).value).toBe("London");
 });
 
-test("combo popup tracks its editor and pointer choices preserve focus", () => {
-  const ui = mountRetainedPreview("combobox");
+testPreview("combobox", "combo popup tracks its editor and pointer choices preserve focus", (ui) => {
   const font = target("combobox", "Font");
   const arrow = button("Show options");
   const options = () => ui.controls("option").map(item => item.label);
@@ -66,8 +65,7 @@ test("combo popup tracks its editor and pointer choices preserve focus", () => {
   expect(options()).toEqual([]);
 });
 
-test("autocomplete keeps committed text and suppresses suggestions during IME preedit", () => {
-  const ui = mountRetainedPreview("autocomplete");
+testPreview("autocomplete", "autocomplete keeps committed text and suppresses suggestions during IME preedit", (ui) => {
   const city = target("combobox", "City");
   ui.click(city);
   ui.imePreedit("To");

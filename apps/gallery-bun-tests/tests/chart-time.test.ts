@@ -1,9 +1,7 @@
-import { expect, test } from "bun:test";
-import { mountRetainedPreview } from "../generated";
-import { button, target } from "./fixtures";
+import { expect } from "bun:test";
+import { button, target, testPreview } from "./fixtures";
 
-test("calendar rounding extends both ends and keeps reversed time axes in order", () => {
-  const ui = mountRetainedPreview("chart-time");
+testPreview("chart-time", "calendar rounding extends both ends and keeps reversed time axes in order", (ui) => {
   const check = (domain: string, rounded: boolean) => {
     expect(ui.hasText(domain)).toBe(true);
     for (const label of ["14:00", "16:00"]) expect(ui.hasText(label)).toBe(rounded);

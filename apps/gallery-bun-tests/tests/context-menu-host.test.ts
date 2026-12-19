@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { button } from "./fixtures";
+import { button, testPreview } from "./fixtures";
 
 test("the desktop menu driver selects a nested command and preserves the menu on invalid paths", () => {
   const ui = mountRetainedPreview("native-menu");
@@ -24,8 +24,7 @@ test("the desktop menu driver selects a nested command and preserves the menu on
   expect(ui.hasText("Exported as PDF")).toBe(true);
 });
 
-test("the drawn context menu can be inspected and operated through the same driver", () => {
-  const ui = mountRetainedPreview("context-menu");
+testPreview("context-menu", "the drawn context menu can be inspected and operated through the same driver", (ui) => {
   const anchor = button("Context menu target");
   ui.secondaryClick(anchor);
   expect(ui.menu()).toEqual(["Duplicate", "Unavailable"]);

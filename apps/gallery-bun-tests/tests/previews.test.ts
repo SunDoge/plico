@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mountRetainedPreview, previewNames } from "../generated";
 import { checkFrames } from "../support/frames";
 import { centerOf } from "../support/geometry";
-import { target } from "./fixtures";
+import { target, testPreview } from "./fixtures";
 
 const slugs = previewNames();
 // Public slugs and their primary accessible labels form the documentation contract.
@@ -162,8 +162,7 @@ for (const slug of slugs) {
   });
 }
 
-test("the text input preview keeps its 220-pixel editor centered at the default size", () => {
-  const ui = mountRetainedPreview("text-input");
+testPreview("text-input", "the text input preview keeps its 220-pixel editor centered at the default size", (ui) => {
   const { left, top, right, bottom } = ui.control(target("textbox", "Project name")).bounds;
   expect(Math.abs(right - left - 220)).toBeLessThan(1);
   expect(Math.abs(right + left - 800)).toBeLessThan(1);
@@ -171,8 +170,7 @@ test("the text input preview keeps its 220-pixel editor centered at the default 
   expect(bottom - top).toBeLessThan(60);
 });
 
-test("progress advances monotonically with virtual time and completes", () => {
-  const ui = mountRetainedPreview("progress--sakuga-storm");
+testPreview("progress--sakuga-storm", "progress advances monotonically with virtual time and completes", (ui) => {
   const progress = target("slider", "Upload completion");
   ui.click(target("button", "Play"));
   const value = () => ui.control(progress).numericValue ?? NaN;
@@ -190,8 +188,7 @@ test("progress advances monotonically with virtual time and completes", () => {
   expect(ui.visible(target("label", "Complete ✓"))).toBe(true);
 });
 
-test("retained button preview increments, resets, and ignores a disabled button", () => {
-  const ui = mountRetainedPreview("button");
+testPreview("button", "retained button preview increments, resets, and ignores a disabled button", (ui) => {
   const click = (label: string) => {
     ui.clickAt(...centerOf(ui.control(target("button", label))));
   };
@@ -216,8 +213,7 @@ test("one-time code preview completes once a filtered IME commit fills the edito
   expect(ui.hasText("Code complete")).toBe(false);
 });
 
-test("preview card stays interactive while the pointer crosses the anchor gap", () => {
-  const ui = mountRetainedPreview("preview-card");
+testPreview("preview-card", "preview card stays interactive while the pointer crosses the anchor gap", (ui) => {
   ui.movePointer(...centerOf(ui.control(target("button", "Project summary"))));
   ui.advance(500_000_000);
   expect(ui.hasText("Pin project")).toBe(false);
@@ -230,8 +226,7 @@ test("preview card stays interactive while the pointer crosses the anchor gap", 
   expect(ui.hasText("Unpin")).toBe(true);
 });
 
-test("scrubbing a label changes its adjacent value", () => {
-  const ui = mountRetainedPreview("scrub-area");
+testPreview("scrub-area", "scrubbing a label changes its adjacent value", (ui) => {
   const [x, y] = centerOf(ui.control(target("label", "Drag to adjust")));
   ui.pressAt(x, y);
   ui.movePointer(x + 20, y);

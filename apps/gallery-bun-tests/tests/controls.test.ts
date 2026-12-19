@@ -1,17 +1,15 @@
 import { expect, test } from "bun:test";
 import {
-  mountRetainedPreview,
   mountSlider,
   mountSwitch,
   mountTextInput,
   type SliderConfig,
 } from "../generated";
-import { target } from "./fixtures";
+import { target, testPreview } from "./fixtures";
 
 const slider = target("slider", "Volume");
 
-test("slider accepts keys and pointer dragging", () => {
-  const ui = mountRetainedPreview("slider--sakuga-speed");
+testPreview("slider--sakuga-speed", "slider accepts keys and pointer dragging", (ui) => {
   const value = () => ui.control(slider).numericValue;
   expect(value()).toBe(30);
   ui.key("Tab");

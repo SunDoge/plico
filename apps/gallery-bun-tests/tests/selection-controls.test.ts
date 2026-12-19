@@ -6,7 +6,7 @@ import {
   mountSegments,
   mountToggleGroup,
 } from "../generated";
-import { button, radio, target } from "./fixtures";
+import { button, radio, target, testPreview } from "./fixtures";
 
 test("equal segments distribute width and preserve hit targets on resize", () => {
   const ui = mountSegments(true, false);
@@ -148,8 +148,7 @@ test("toggle activates on release and exposes persistent pressed state", () => {
   expect(ui.control(button("Preview")).pressed).toBe("on");
 });
 
-test("retained checkbox group reports mixed selection and toggles all with Space", () => {
-  const ui = mountRetainedPreview("checkbox-group");
+testPreview("checkbox-group", "retained checkbox group reports mixed selection and toggles all with Space", (ui) => {
   const header = target("checkbox", "Notifications");
   const mail = target("checkbox", "Mail");
   const calendar = target("checkbox", "Calendar");

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { drag } from "../support/interaction";
 import { mountRetainedPreview } from "../generated";
 import { centerOf, widthOf } from "../support/geometry";
-import { button, target } from "./fixtures";
+import { button, clickAndSettle, target, testPreview } from "./fixtures";
 
 test.each([
   { action: "Pin", distance: 96, offset: 80 },
@@ -19,14 +19,12 @@ test.each([
   expect(face().left - initial.left).toBeCloseTo(offset);
   expect(ui.hasText("Action: None")).toBe(true);
   expect(widthOf(ui.control(button(action)))).toBeCloseTo(80);
-  ui.click(button(action));
-  ui.settle();
+  clickAndSettle(ui, button(action));
   expect(ui.hasText("Action: " + action)).toBe(true);
   expect(face().left).toBeCloseTo(initial.left);
 });
 
-test("mobile swipe rests after a short drag and honors programmatic close", () => {
-  const ui = mountRetainedPreview("mobile-swipe");
+testPreview("mobile-swipe", "mobile swipe rests after a short drag and honors programmatic close", (ui) => {
   const box = ui.control(target("label", "Project notes")).bounds;
   const [x, y] = centerOf(box);
   for (const [dx, expected] of [[24, 0], [72, 80]]) {
@@ -37,8 +35,7 @@ test("mobile swipe rests after a short drag and honors programmatic close", () =
     ui.settle();
     expect(ui.control(target("label", "Project notes")).bounds.left - box.left).toBeCloseTo(expected);
   }
-  ui.click(button("Close actions"));
-  ui.settle();
+  clickAndSettle(ui, button("Close actions"));
   expect(ui.control(target("label", "Project notes")).bounds.left).toBeCloseTo(box.left);
   expect(ui.hasText("Action: None")).toBe(true);
 });
@@ -52,8 +49,7 @@ test.each([{ pause: false }, { pause: true }])("mobile swipe projects a fresh fl
   expect(ui.control(target("label", "Project notes")).bounds.left - initial.left).toBeCloseTo(pause ? 0 : 80);
 });
 
-test("mobile swipe canceled contact restores the origin without triggering an action", () => {
-  const ui = mountRetainedPreview("mobile-swipe");
+testPreview("mobile-swipe", "mobile swipe canceled contact restores the origin without triggering an action", (ui) => {
   const face = () => ui.control(target("label", "Project notes")).bounds;
   const initial = face();
   const [x, y] = centerOf(initial);
@@ -139,8 +135,7 @@ test.each([{ rtl: false }, { rtl: true }])("scrollable swipe rows preserve row c
   drag(ui, start, [start[0] - 75 * direction, start[1]], { input: "touch", frames: 3 });
   ui.settle();
   expect(actions()).toEqual(["Pin"]);
-  ui.click(button("Pin"));
-  ui.settle();
+  clickAndSettle(ui, button("Pin"));
   expect(ui.hasText("Pin message 2")).toBe(true);
   expect(actions()).toEqual([]);
 });

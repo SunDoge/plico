@@ -3,15 +3,14 @@ import { drag } from "../support/interaction";
 import { mountRetainedPreview } from "../generated";
 import { combinations } from "../support/cases";
 import { centerOf, heightOf } from "../support/geometry";
-import { button, radio, target } from "./fixtures";
+import { button, clickAndSettle, radio, target } from "./fixtures";
 
 test.each(combinations({ locked: [false, true], dismiss: ["Escape", "outside", "drag"] }))(
   "mobile sheet detents, rotation and dismissal (locked $locked, $dismiss)", ({ locked, dismiss }) => {
     const ui = mountRetainedPreview("mobile-sheet");
     ui.resize(400, 800);
     if (locked) ui.click(target("switch", "Require confirmation"));
-    ui.click(button("Open filters"));
-    ui.settle();
+    clickAndSettle(ui, button("Open filters"));
     const panel = target("dialog", "Filters");
     expect(ui.control(panel).bounds.top).toBeCloseTo(400);
     drag(ui, [200, 410], [200, 80], {
@@ -28,12 +27,10 @@ test.each(combinations({ locked: [false, true], dismiss: ["Escape", "outside", "
     ui.settle();
     expect(ui.visible(panel)).toBe(locked);
     if (locked) {
-      ui.click(button("Apply filters"));
-      ui.settle();
+      clickAndSettle(ui, button("Apply filters"));
       expect(ui.visible(panel)).toBe(false);
     }
-    ui.click(button("Open filters"));
-    ui.settle();
+    clickAndSettle(ui, button("Open filters"));
     expect(ui.control(panel).bounds.top).toBeCloseTo(200);
   },
 );
@@ -59,8 +56,7 @@ test.each(["Cupertino", "Material"])("mobile action sheet choices (%s)", look =>
   ui.settle();
   expect(ui.visible(panel)).toBe(false);
   open();
-  ui.click(button("Delete"));
-  ui.settle();
+  clickAndSettle(ui, button("Delete"));
   expect(ui.visible(panel)).toBe(false);
   expect(ui.hasText("Selected: Delete")).toBe(true);
 });
@@ -69,8 +65,7 @@ test.each(["Cupertino", "Material"])("an open %s action sheet keeps actions abov
   const ui = mountRetainedPreview("mobile-sheet-actions");
   ui.resize(400, 800);
   ui.click(radio(look));
-  ui.click(button("Manage photo"));
-  ui.settle();
+  clickAndSettle(ui, button("Manage photo"));
   const panel = target("dialog", "Photo");
   const action = button(look === "Cupertino" ? "Cancel" : "Share");
   const before = ui.control(action).bounds.top;
@@ -80,8 +75,7 @@ test.each(["Cupertino", "Material"])("an open %s action sheet keeps actions abov
   expect(ui.control(panel).bounds.bottom).toBe(800);
   expect(ui.control(panel).bounds.top).toBeCloseTo(top - 38);
   expect(ui.control(action).bounds.top).toBeCloseTo(before - 38);
-  ui.click(button("Share"));
-  ui.settle();
+  clickAndSettle(ui, button("Share"));
   expect(ui.visible(panel)).toBe(false);
   expect(ui.hasText("Selected: Share")).toBe(true);
 });

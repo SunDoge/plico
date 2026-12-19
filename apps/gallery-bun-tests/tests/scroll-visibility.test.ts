@@ -1,9 +1,7 @@
-import { expect, test } from "bun:test";
-import { mountRetainedPreview } from "../generated";
-import { target } from "./fixtures";
+import { expect } from "bun:test";
+import { target, testPreview } from "./fixtures";
 
-test("scrolling reports entry, half and full coverage on both viewport edges", () => {
-  const ui = mountRetainedPreview("scroll--visibility");
+testPreview("scroll--visibility", "scrolling reports entry, half and full coverage on both viewport edges", (ui) => {
   const {left, top} = ui.control(target("group", "Scroll viewport")).bounds;
   const labels = ["Within 32 px", "In view", "Half visible", "Fully visible"];
   const check = (scroll: number, active: number) => {
@@ -22,8 +20,7 @@ test("scrolling reports entry, half and full coverage on both viewport edges", (
   check(-120, 4);
 });
 
-test("Tab, Shift-Tab and accessibility focus reveal the whole focus ring", () => {
-  const ui = mountRetainedPreview("scroll--focus-ring");
+testPreview("scroll--focus-ring", "Tab, Shift-Tab and accessibility focus reveal the whole focus ring", (ui) => {
   const viewport = ui.control(target("group", "Commands")).bounds;
   for (let i = 0; i < 5; i++) ui.key("Tab");
   const rename = ui.control(target("button", "Rename"));
@@ -41,8 +38,7 @@ test("Tab, Shift-Tab and accessibility focus reveal the whole focus ring", () =>
   expect(viewport.bottom - close.bounds.bottom).toBeCloseTo(5, 0);
 });
 
-test("the basic scroll preview moves its two axes independently", () => {
-  const ui = mountRetainedPreview("scroll");
+testPreview("scroll", "the basic scroll preview moves its two axes independently", (ui) => {
   const horizontal = ui.control(target("group", "Horizontal cards")).bounds;
   const vertical = ui.control(target("group", "Vertical items")).bounds;
   const card = () => ui.control(target("label", "Card 2")).bounds;
@@ -64,8 +60,7 @@ test("the basic scroll preview moves its two axes independently", () => {
   expect(card().left).toBeCloseTo(origin.left - 53, 0);
 });
 
-test("dragging the horizontal scrollbar scrolls the cards and clamps at both ends", () => {
-  const ui = mountRetainedPreview("scroll");
+testPreview("scroll", "dragging the horizontal scrollbar scrolls the cards and clamps at both ends", (ui) => {
   const viewport = ui.control(target("group", "Horizontal cards")).bounds;
   const card = () => ui.control(target("label", "Card 1")).bounds;
   const start = card().left;

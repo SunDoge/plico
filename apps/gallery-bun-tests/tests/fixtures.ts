@@ -1,4 +1,16 @@
-import { mountRetainedGallery, type Target } from "../generated";
+import { test } from "bun:test";
+import { mountRetainedGallery, mountRetainedPreview, type Target, type TreeSession } from "../generated";
+
+/** Give each test a fresh preview, mounted only when Bun runs the case. */
+export function testPreview(slug: string, name: string, run: (ui: TreeSession) => void) {
+  test(name, () => run(mountRetainedPreview(slug)));
+}
+
+/** Use when only the final state matters. Keep animation samples on the virtual clock. */
+export function clickAndSettle(ui: Pick<TreeSession, "click" | "settle">, control: Target) {
+  ui.click(control);
+  ui.settle();
+}
 
 export function target(role: string, label: string): Target {
   return { role, label };

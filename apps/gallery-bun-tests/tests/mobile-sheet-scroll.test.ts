@@ -2,22 +2,19 @@ import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { drag } from "../support/interaction";
-import { button, target } from "./fixtures";
+import { button, clickAndSettle, target, testPreview } from "./fixtures";
 
 const panel = target("dialog", "Stops");
 function opened() {
   const ui = mountRetainedPreview("mobile-sheet--nested-scroll");
   ui.resize(400, 800);
-  ui.click(button("Choose a stop"));
-  ui.settle();
+  clickAndSettle(ui, button("Choose a stop"));
   return ui;
 }
 
-test("a sheet takes vertical touch motion on a child button from the original press", () => {
-  const ui = mountRetainedPreview("mobile-sheet");
+testPreview("mobile-sheet", "a sheet takes vertical touch motion on a child button from the original press", (ui) => {
   ui.resize(400, 800);
-  ui.click(button("Open filters"));
-  ui.settle();
+  clickAndSettle(ui, button("Open filters"));
   const filters = target("dialog", "Filters");
   const [x, y] = centerOf(ui.control(button("Apply filters")));
   ui.touchAt("down", x, y);

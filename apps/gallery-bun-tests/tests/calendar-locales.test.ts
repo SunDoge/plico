@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { button, radio, target } from "./fixtures";
+import { button, radio, target, testPreview } from "./fixtures";
 
 test.each([
   ["日本語", "次の月", "2026年12月", "日"],
@@ -15,8 +15,7 @@ test.each([
   expect(ui.visible(target("table", "December 2026"))).toBe(true);
 });
 
-test("changing regional settings reorders the week and keeps the selected month", () => {
-  const ui = mountRetainedPreview("calendar");
+testPreview("calendar", "changing regional settings reorders the week and keeps the selected month", (ui) => {
   const settings = target("checkbox", "Use British regional settings");
   const sunday = button("November 1, 2026");
   const monday = button("November 2, 2026");

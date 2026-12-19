@@ -5,7 +5,7 @@ import {
   mountRetainedPreview,
   type AttachmentConfig,
 } from "../generated";
-import { target } from "./fixtures";
+import { clickAndSettle, target } from "./fixtures";
 
 const trigger = target("button", "Open");
 const panel = target("dialog", "Attached panel");
@@ -132,13 +132,11 @@ for (const slug of ["anchored-popover", "anchored-popover--side"]) {
     const ui = mountRetainedPreview(slug);
     const review = target("button", "Review settings");
     const reminders = target("switch", "Review reminders");
-    ui.click(review);
-    ui.settle();
+    clickAndSettle(ui, review);
     expect(ui.control(reminders).checked).toBe("on");
     ui.click(reminders);
     expect(ui.control(reminders).checked).toBe("off");
-    ui.click(target("button", "Done"));
-    ui.settle();
+    clickAndSettle(ui, target("button", "Done"));
     expect(ui.visible(reminders)).toBe(false);
   });
 }

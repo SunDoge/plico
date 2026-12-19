@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { drag } from "../support/interaction";
-import { radio, target } from "./fixtures";
+import { radio, target, testPreview } from "./fixtures";
 
 test.each(["Smooth", "Snappy", "Bouncy"])("%s card snaps, resists overscroll and returns on cancellation", preset => {
   const ui = mountRetainedPreview("draggable");
@@ -43,8 +43,7 @@ test("spring presets have distinct trajectories at the same virtual time", () =>
   expect(distances[1]!).toBeLessThan(distances[2]!);
 });
 
-test("the card cursor changes only when a mouse drag crosses the threshold", () => {
-  const ui = mountRetainedPreview("draggable");
+testPreview("draggable", "the card cursor changes only when a mouse drag crosses the threshold", (ui) => {
   const [x, y] = centerOf(ui.control(target("group", "Fling card")));
   ui.movePointer(x, y);
   expect(ui.pointerCursor()).toBe("Grab");
@@ -71,8 +70,7 @@ test.each(["touch", "pointer"] as const)("free drag selects a whole snap point w
   expect(position()).toEqual([x + 248, y]);
 });
 
-test("free release preserves both offsets and touch cancellation restores them", () => {
-  const ui = mountRetainedPreview("draggable--free");
+testPreview("draggable--free", "free release preserves both offsets and touch cancellation restores them", (ui) => {
   ui.click(target("checkbox", "Snap to points"));
   const position = () => centerOf(ui.control(target("group", "Free drag handle")));
   const [x, y] = position();

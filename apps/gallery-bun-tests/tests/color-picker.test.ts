@@ -1,13 +1,12 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
-import { button, target } from "./fixtures";
+import { button, target, testPreview } from "./fixtures";
 
 const well = target("colorwell", "Accent color");
 const hex = target("textbox", "Hex");
 const square = target("slider", "Saturation and brightness");
 
-test("hex edits preserve alpha, keep authored text while focused, and normalize on blur", () => {
-  const ui = mountRetainedPreview("color-well");
+testPreview("color-well", "hex edits preserve alpha, keep authored text while focused, and normalize on blur", (ui) => {
   ui.click(well);
   expect(ui.control(square).focused).toBe(true);
   ui.focus(hex);

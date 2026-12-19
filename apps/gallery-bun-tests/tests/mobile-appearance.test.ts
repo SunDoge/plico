@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 import { heightOf } from "../support/geometry";
-import { button, radio, target } from "./fixtures";
+import { button, clickAndSettle, radio, target } from "./fixtures";
 
 test("mobile appearance follows the system, inherits through child declarations and restores the outer look", () => {
   const ui = mountRetainedPreview("mobile-list--appearance");
@@ -15,10 +15,8 @@ test("mobile appearance follows the system, inherits through child declarations 
     expect(height("Privacy")).toBe(expected);
     expect(heightOf(ui.control(target("switch", "Allow notifications")))).toBe(expected === 44 ? 31 : 32);
     expect(heightOf(other.control(button("Privacy")))).toBe(systemHeight);
-    ui.click(button("Privacy"));
-    ui.settle();
+    clickAndSettle(ui, button("Privacy"));
     expect(height("Done")).toBe(expected);
-    ui.click(button("Done"));
-    ui.settle();
+    clickAndSettle(ui, button("Done"));
   }
 });

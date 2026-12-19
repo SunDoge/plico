@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { drag } from "../support/interaction";
 import { mountRetainedPreview } from "../generated";
-import { button, target } from "./fixtures";
+import { button, clickAndSettle, target } from "./fixtures";
 import { centerOf, widthOf } from "../support/geometry";
 
 test.each([320, 600])("mobile pages swipe one at a time and survive a resize at width %d", width => {
@@ -17,8 +17,7 @@ test.each([320, 600])("mobile pages swipe one at a time and survive a resize at 
   drag(ui, [from, y], [to, y], { input: "touch" });
   ui.settle();
   expect(ui.hasText("Page 2 of 5")).toBe(true);
-  ui.click(button("Next"));
-  ui.settle();
+  clickAndSettle(ui, button("Next"));
   expect(ui.hasText("Page 3 of 5")).toBe(true);
   ui.resize(width + 100, 480);
   ui.settle();

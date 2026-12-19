@@ -1,8 +1,8 @@
+import { testPreview } from "./fixtures";
 import { expect, test } from "bun:test";
 import { mountRetainedPreview } from "../generated";
 
-test("a held physical movement key advances in fixed steps, a tap fires once", () => {
-  const ui = mountRetainedPreview("game-view");
+testPreview("game-view", "a held physical movement key advances in fixed steps, a tap fires once", (ui) => {
   expect(ui.hasText("Position +0 · Shots 0")).toBe(true);
   ui.keyDown("d");
   ui.advance(50_000_000);
@@ -14,8 +14,7 @@ test("a held physical movement key advances in fixed steps, a tap fires once", (
   expect(ui.hasText("Position +9 · Shots 1")).toBe(true);
 });
 
-test("physical positions precede the layout and losing window focus releases held keys", () => {
-  const ui = mountRetainedPreview("game-view");
+testPreview("game-view", "physical positions precede the layout and losing window focus releases held keys", (ui) => {
   ui.keyDown("q", [], false, "KeyD");
   ui.advance(50_000_000);
   expect(ui.hasText("Position +9 · Shots 0")).toBe(true);

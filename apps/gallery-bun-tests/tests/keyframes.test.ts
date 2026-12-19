@@ -1,10 +1,8 @@
-import { expect, test } from "bun:test";
-import { mountRetainedPreview } from "../generated";
+import { expect } from "bun:test";
 import { centerOf } from "../support/geometry";
-import { button, target } from "./fixtures";
+import { button, target, testPreview } from "./fixtures";
 
-test("a replay starts at the displayed pose and still reaches all four keyframes", () => {
-  const ui = mountRetainedPreview("keyframes");
+testPreview("keyframes", "a replay starts at the displayed pose and still reaches all four keyframes", (ui) => {
   const x = () => centerOf(ui.control(target("group", "Moving card")))[0];
   const start = x();
   ui.advance(125_000_000);
@@ -20,8 +18,7 @@ test("a replay starts at the displayed pose and still reaches all four keyframes
   expect(x()).toBeCloseTo(start, 1);
 });
 
-test("reduced motion completes a sequence until an explicit replay", () => {
-  const ui = mountRetainedPreview("keyframes");
+testPreview("keyframes", "reduced motion completes a sequence until an explicit replay", (ui) => {
   const x = () => centerOf(ui.control(target("group", "Moving card")))[0];
   const start = x();
   ui.advance(120_000_000);
@@ -36,8 +33,7 @@ test("reduced motion completes a sequence until an explicit replay", () => {
   expect(x()).toBeCloseTo(start + 80, 1);
 });
 
-test("the Wind fade curve leads linear time and lands at the same endpoint", () => {
-  const ui = mountRetainedPreview("keyframes--cubic-bezier");
+testPreview("keyframes--cubic-bezier", "the Wind fade curve leads linear time and lands at the same endpoint", (ui) => {
   const x = (name: string) => centerOf(ui.control(target("group", name)))[0];
   const start = x("Linear");
   ui.advance(500_000_000);

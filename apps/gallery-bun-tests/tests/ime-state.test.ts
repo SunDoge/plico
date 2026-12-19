@@ -1,9 +1,7 @@
-import { expect, test } from "bun:test";
-import { mountRetainedPreview } from "../generated";
-import { target } from "./fixtures";
+import { expect } from "bun:test";
+import { target, testPreview } from "./fixtures";
 
-test("the host sees the IME caret and directed UTF-16 composition ranges", () => {
-  const ui = mountRetainedPreview("text-area");
+testPreview("text-area", "the host sees the IME caret and directed UTF-16 composition ranges", (ui) => {
   const notes = target("textbox", "Notes");
   expect(ui.imeState()).toBeNull();
   ui.focus(notes);

@@ -1,9 +1,7 @@
-import { expect, test } from "bun:test";
-import { mountRetainedPreview } from "../generated";
-import { button } from "./fixtures";
+import { expect } from "bun:test";
+import { button, testPreview } from "./fixtures";
 
-test("an inline notification can be dismissed and restored", () => {
-  const ui = mountRetainedPreview("notification");
+testPreview("notification", "an inline notification can be dismissed and restored", (ui) => {
   expect(ui.hasText("Changes saved")).toBe(true);
   ui.click(button("Dismiss notification"));
   expect(ui.hasText("Changes saved")).toBe(false);
