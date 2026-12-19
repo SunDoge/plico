@@ -14,10 +14,8 @@ fn near(actual: [u8; 4], expected: [u8; 4]) {
 
 /// Explicit hardware test, excluded from routine CI. No software/hardware output
 /// equality assumption: all checks concern interior pixels and specified coverage.
-#[test]
-#[ignore = "requires a working wgpu adapter; run with --ignored"]
-fn quads_alpha_clip_border_resize_and_runtime_material_are_correct() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu("requires a working wgpu adapter; run with --ignored")]
+fn quads_alpha_clip_border_resize_and_runtime_material_are_correct(mut renderer: Renderer) {
     eprintln!("adapter: {:?}", renderer.adapter_info());
     let size = [32, 32];
     let full = Quad::new([0., 0., 32., 32.], [1., 0., 0., 1.]);

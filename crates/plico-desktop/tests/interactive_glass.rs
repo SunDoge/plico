@@ -136,8 +136,7 @@ fn pixel(frame: &CapturedFrame, x: usize, y: usize) -> &[u8] {
     &frame.rgba()[i..i + 4]
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn glass_growth_stays_inside_parent_clip_without_expanding_layout_or_hiding_backdrop() {
     let mut capture = CaptureSession::default();
     let options = CaptureOptions::new(200, 100);

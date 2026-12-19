@@ -33,10 +33,8 @@ fn render_pixels(renderer: &mut Renderer, test: &mut TreeTester<Demo>, scale: f6
     render_on_white(renderer, &test.scene, size, true)
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn tree_word_selection_highlights_and_copies_at_fractional_dpi() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
+fn tree_word_selection_highlights_and_copies_at_fractional_dpi(mut renderer: Renderer) {
     for scale in [1., 1.25, 2.] {
         let viewport = Size::new(VIEWPORT.0 as f32, VIEWPORT.1 as f32);
         let mut test = TreeTester::with_viewport(Demo { shows: 0 }, viewport);

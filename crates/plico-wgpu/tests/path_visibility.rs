@@ -40,8 +40,7 @@ fn complex_path(scene: &mut Scene, kind: usize, shape: BezPath, transform: Affin
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn clipped_gradients_and_dashes_only_rasterize_when_visible() {
     let size = [256, 40];
     let (mut partial, mut full) = renderer_pair();
@@ -70,8 +69,7 @@ fn clipped_gradients_and_dashes_only_rasterize_when_visible() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn hidden_paths_still_validate_gradient_transforms_and_dash_patterns() {
     let shape = path(1.25);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -111,8 +109,7 @@ fn hidden_paths_still_validate_gradient_transforms_and_dash_patterns() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn offscreen_paths_skip_raster_but_keep_drawing_padded_edges() {
     let first = path(1.25);
     let distant = path(2.75);
@@ -159,8 +156,7 @@ fn offscreen_paths_skip_raster_but_keep_drawing_padded_edges() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn only_visible_paths_are_prepared() {
     let mut content = Scene::new();
     for i in 0..96 {
@@ -175,8 +171,7 @@ fn only_visible_paths_are_prepared() {
     assert_path_clip_limits_preparation(&content);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn only_visible_complex_paths_are_prepared() {
     let mut content = Scene::new();
     for i in 0..96 {

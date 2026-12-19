@@ -20,8 +20,7 @@ fn icon() -> SvgDocument {
     .clone()
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn offscreen_svg_skips_raster_and_reappears_during_scroll() {
     let first = icon();
     let rotated = icon();
@@ -60,8 +59,7 @@ fn offscreen_svg_skips_raster_and_reappears_during_scroll() {
     ));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn tinted_svgs_share_coverage_atlas_without_changing_pixels() {
     let size = [288, 196];
     let icons: Vec<_> = (0..96).map(|_| icon()).collect();
@@ -134,8 +132,7 @@ fn tinted_svgs_share_coverage_atlas_without_changing_pixels() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn rotating_svg_reuses_vacant_coverage_without_reuploading_static_icons() {
     let size = [240, 144];
     let tint = Some(Color::from_rgba8(210, 159, 93, 205));
@@ -178,8 +175,7 @@ fn rotating_svg_reuses_vacant_coverage_without_reuploading_static_icons() {
     assert_eq!(animated_uploads, [24 * 24; 7]);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn coverage_atlas_reclaims_space_after_size_changes() {
     let size = [512, 512];
     let tint = Some(Color::from_rgb8(210, 159, 93));
@@ -268,8 +264,7 @@ fn grid_frame(grid: &Scene, x: f64, y: f64) -> Scene {
     scene
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn unchanged_svg_grid_replays_with_its_clip_and_preserves_damage_pixels() {
     for clipped in [false, true] {
         let grid = svg_grid(16, 10, clipped);
@@ -304,8 +299,7 @@ fn unchanged_svg_grid_replays_with_its_clip_and_preserves_damage_pixels() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn spinning_svg_reuses_one_texture_and_tracks_vector_rotation() {
     let icon = SvgImage::parse(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16">

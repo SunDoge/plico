@@ -147,6 +147,17 @@ For repeated local runs, use `bun run build:gpu-tests` once and then rerun
 `bun run test:quick` against those binaries. Rebuild after Rust or feature
 changes or after cleaning the target directory.
 
+## Native GPU fixtures
+
+Use `#[plico_test::gpu]` for tests that require a working wgpu adapter.
+It registers a normal Rust test with an ignore reason, so the existing Bun
+GPU selectors and `--ignored` still apply. A signature such as
+`fn compare(mut partial: Renderer, mut full: Renderer)` creates a fresh
+renderer for each argument in order. Keep setup in the body when timing,
+device configuration, or the order of resource creation matters. Tests
+that need additional capabilities can give a precise reason, for example
+`#[plico_test::gpu("requires a working wgpu adapter and system fonts")]`.
+
 ## Bun component tests
 
 Gallery's test addon exposes `TreeSession`, backed by the renderer-independent

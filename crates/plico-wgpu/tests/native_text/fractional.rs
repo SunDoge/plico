@@ -60,11 +60,9 @@ fn ink_center(pixels: &[u8], side: usize) -> f64 {
     weighted / sum
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn fractional_digit_motion_matches_geometry_and_returns_to_rest() {
+#[plico_test::gpu]
+fn fractional_digit_motion_matches_geometry_and_returns_to_rest(mut renderer: Renderer) {
     use self::Placement::*;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for (scale, width) in [(1., 96.), (1.75, 96.), (1.75, 96.25)] {
         for mode in [Translate, Absolute, Padding, Scroll, Wheel] {
             let mut source =
@@ -111,8 +109,7 @@ fn fractional_digit_motion_matches_geometry_and_returns_to_rest() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn flip_replays_cached_ink_at_subpixel_positions_without_layout() {
     use std::time::Duration;
     struct View(f32);

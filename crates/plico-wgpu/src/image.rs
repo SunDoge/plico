@@ -995,10 +995,8 @@ mod mip_tests {
         assert_eq!(allocation(8192, 4096), (1, TEXTURE_CACHE_BYTES));
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
-    fn equivalent_image_filters_share_device_samplers() {
-        let renderer = pollster::block_on(crate::Renderer::new()).unwrap();
+    #[plico_test::gpu]
+    fn equivalent_image_filters_share_device_samplers(renderer: crate::Renderer) {
         let gpu = renderer.external_gpu_context();
         let cache = ImageSamplers::default();
         for u in [Extend::Pad, Extend::Repeat, Extend::Reflect] {

@@ -66,6 +66,7 @@ name = "diff_editor"
 required-features = ["desktop"]
 
 [dev-dependencies]
+plico-test = { path = "../../tests/plico-test" }
 kurbo.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 peniko.workspace = true

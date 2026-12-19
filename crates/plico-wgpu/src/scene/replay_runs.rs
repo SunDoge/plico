@@ -112,8 +112,7 @@ mod tests {
 
     const SIZE: [u32; 2] = [256, 256];
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn projected_panel_reuses_draws_and_keeps_damage_granular() {
         let (mut renderer, mut oracle) = Renderer::test_pair();
         let mut panel = fragment(0, Color::BLACK);
@@ -180,10 +179,8 @@ mod tests {
         scene
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
-    fn replay_runs_reuse_identity_after_reorder_and_replace_edits() {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    #[plico_test::gpu]
+    fn replay_runs_reuse_identity_after_reorder_and_replace_edits(mut renderer: Renderer) {
         let fragments: Vec<_> = (0..136)
             .map(|index| fragment(index, Color::BLACK))
             .collect();
@@ -241,8 +238,7 @@ mod tests {
         assert_eq!(actual, expected);
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn clipped_grid_matches_full_replay_across_pan_zoom_and_reversal() {
         let (mut renderer, mut oracle) = Renderer::test_pair();
         let mut grid = Scene::new();

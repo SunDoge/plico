@@ -31,8 +31,7 @@ fn clipped_scene_at(offset: f64) -> Scene {
     scene
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn leaf_rounded_clip_matches_direct_geometry_without_a_mask() {
     let scene = clipped_scene();
     let mut analytic = pollster::block_on(Renderer::new()).unwrap();
@@ -79,8 +78,7 @@ fn leaf_rounded_clip_matches_direct_geometry_without_a_mask() {
     assert!(masked.raster_cache_stats()[0].0 > 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn nested_clip_keeps_the_existing_mask_path() {
     let mut scene = Scene::new();
     scene.push_clip(&RoundedRect::from_rect(Rect::new(8., 8., 120., 88.), 18.));
@@ -95,8 +93,7 @@ fn nested_clip_keeps_the_existing_mask_path() {
     assert!(renderer.raster_cache_stats()[0].0 > 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn translating_a_continuous_clip_reuses_its_raster() {
     use plico_renderer::{PaintCommand, TextContext, corner_shape::corner_shape};
     use plico_tree::prelude::*;
@@ -161,8 +158,7 @@ fn translating_a_continuous_clip_reuses_its_raster() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn translating_a_continuous_border_reuses_its_raster() {
     use plico_renderer::{
         PaintCommand, TextContext, corner_shape::corner_shape, style::CornerRadii,
@@ -232,8 +228,7 @@ fn translating_a_continuous_border_reuses_its_raster() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn rounded_clip_never_becomes_a_rectangular_occluder() {
     let mut scene = Scene::new();
     fill_rgb(&mut scene, [220, 30, 40], [0., 0., 96., 72.]);
@@ -248,8 +243,7 @@ fn rounded_clip_never_becomes_a_rectangular_occluder() {
     assert_eq!(renderer.batch_stats().analytic_clip_draws, 1);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn incremental_repaint_preserves_a_fractionally_cropped_continuous_clip() {
     use plico_renderer::style::CornerRadii;
 
@@ -296,8 +290,7 @@ fn incremental_repaint_preserves_a_fractionally_cropped_continuous_clip() {
     assert!(partial_frames >= 3);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn interior_contour_bypasses_and_then_restores_a_rasterized_ancestor() {
     use plico_renderer::style::CornerRadii;
     let size = [480, 320];
@@ -346,11 +339,9 @@ fn interior_contour_bypasses_and_then_restores_a_rasterized_ancestor() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn inset_contours_skip_only_fully_covered_ancestors() {
+#[plico_test::gpu]
+fn inset_contours_skip_only_fully_covered_ancestors(mut renderer: Renderer) {
     use plico_renderer::style::CornerRadii;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let size = [320, 240];
     let outer = Rect::new(5.25, 7.5, 310.25, 230.5);
     for (radius, inset) in [(28., 1.75), (14., 12.)] {
@@ -394,8 +385,7 @@ fn inset_contours_skip_only_fully_covered_ancestors() {
     assert!(renderer.raster_cache_stats()[0].0 > 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn changing_panel_sizes_keep_inset_shadows_off_the_raster_cache() {
     use plico_renderer::TextContext;
     use plico_tree::{prelude::*, widgets::inset_shadow};

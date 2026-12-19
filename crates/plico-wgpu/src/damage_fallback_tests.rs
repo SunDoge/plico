@@ -4,8 +4,7 @@ use kurbo::Rect;
 use peniko::Color;
 use plico_renderer::Scene;
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn full_fallback_preserves_history_for_small_and_unchanged_frames() {
     let (mut partial, mut full) = Renderer::test_pair();
     let mut scene = Scene::new();
@@ -40,8 +39,7 @@ fn full_fallback_preserves_history_for_small_and_unchanged_frames() {
     assert_eq!(partial.batch_stats().draw_calls, 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn broad_viewport_keeps_static_sidebar_pixels() {
     let (mut partial, mut full) = Renderer::test_pair();
     let info = partial.adapter_info();
@@ -67,10 +65,8 @@ fn broad_viewport_keeps_static_sidebar_pixels() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn stacked_backgrounds_clear_once_and_restore_exposed_pixels() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn stacked_backgrounds_clear_once_and_restore_exposed_pixels(mut renderer: Renderer) {
     let size = [96, 48];
     for x in [20., 24.] {
         let mut scene = Scene::new();
@@ -97,10 +93,8 @@ fn stacked_backgrounds_clear_once_and_restore_exposed_pixels() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn moving_dot_on_partial_panel_uses_one_foreground_instance() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn moving_dot_on_partial_panel_uses_one_foreground_instance(mut renderer: Renderer) {
     let size = [128, 64];
     for x in [32, 88] {
         let mut scene = Scene::new();

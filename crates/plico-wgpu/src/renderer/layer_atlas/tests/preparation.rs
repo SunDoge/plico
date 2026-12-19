@@ -1,8 +1,7 @@
 use super::{DrawSource, MAX_TILES, Renderer, card_cover, card_scene};
 use crate::render_fixture::render_full;
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn committed_layer_atlas_reuses_its_placements() {
     use kurbo::Rect;
     use plico_renderer::Scene;
@@ -45,8 +44,7 @@ fn committed_layer_atlas_reuses_its_placements() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn atlas_reuses_a_single_visible_tile_after_initial_packing() {
     let first = card_cover([12, 45, 80, 255]);
     let packed = card_cover([105, 31, 59, 255]);
@@ -65,8 +63,7 @@ fn atlas_reuses_a_single_visible_tile_after_initial_packing() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn atlas_parent_bindings_survive_an_intervening_nested_layer() {
     use kurbo::{Affine, Rect};
 
@@ -96,8 +93,7 @@ fn atlas_parent_bindings_survive_an_intervening_nested_layer() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn wide_layer_grows_the_atlas_without_repainting_narrow_neighbors() {
     use kurbo::{Affine, Rect};
     use peniko::Color;
@@ -141,8 +137,7 @@ fn wide_layer_grows_the_atlas_without_repainting_narrow_neighbors() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn layer_atlas_reuses_returning_sampling_phases_in_existing_space() {
     use kurbo::Affine;
     use plico_renderer::Scene;

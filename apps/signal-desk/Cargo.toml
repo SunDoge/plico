@@ -12,3 +12,6 @@ plico-example-icons.workspace = true
 plico-desktop = { path = "../../crates/plico-desktop", default-features = false, features = ["wgpu"] }
 snafu.workspace = true
 usage-rs.workspace = true
+
+[dev-dependencies]
+plico-test = { path = "../../tests/plico-test" }

@@ -10,8 +10,7 @@ fn pixel(frame: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
     frame[(width * y + x) * 4..][..4].try_into().unwrap()
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
     const SIZE: [u32; 2] = [96, 60];
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -45,10 +44,8 @@ fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
     assert_eq!(pixels, render_full(&mut direct, &moved, SIZE));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn path_erase_respects_rounded_ancestor_clip_and_restores_it() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn path_erase_respects_rounded_ancestor_clip_and_restores_it(mut renderer: Renderer) {
     let mut scene = Scene::new();
     let red = Color::from_rgba8(255, 0, 0, 255);
     let blue = Color::from_rgba8(0, 0, 255, 255);
@@ -65,8 +62,7 @@ fn path_erase_respects_rounded_ancestor_clip_and_restores_it() {
     assert_eq!(pixel(&pixels, 64, 51, 51), [255, 0, 0, 255]);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn mounted_native_underlay_opens_at_the_layout_slot_before_its_badge() {
     use plico_renderer::{FrameSource, TextContext};
     use plico_tree::prelude::*;

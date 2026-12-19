@@ -5,11 +5,11 @@ use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, Scene};
 use plico_wgpu::Renderer;
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn opaque_viewport_fill_folds_into_full_and_partial_clears() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn opaque_viewport_fill_folds_into_full_and_partial_clears(
+    mut renderer: Renderer,
+    mut reference: Renderer,
+) {
     reference.force_general_pipelines(true);
 
     let size = [96, 80];
@@ -47,8 +47,7 @@ fn opaque_viewport_fill_folds_into_full_and_partial_clears() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn styled_boxes_keep_fractional_translation_after_layout_snapping() {
     use plico_tree::prelude::*;
 
@@ -107,8 +106,7 @@ fn styled_boxes_keep_fractional_translation_after_layout_snapping() {
     assert_eq!(sample(0.), initial);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn animated_switch_keeps_its_thumb_off_the_image_pipeline() {
     use plico_tree::prelude::*;
 
@@ -136,8 +134,7 @@ fn animated_switch_keeps_its_thumb_off_the_image_pipeline() {
     assert!(off != moving && moving != on && off != on);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn checkbox_fade_reuses_face_and_rim_without_uploading_new_pixels() {
     use plico_tree::prelude::*;
     use std::time::Duration;
@@ -179,10 +176,8 @@ fn checkbox_fade_reuses_face_and_rim_without_uploading_new_pixels() {
     assert_eq!(renderer.image_upload_bytes(), uploaded);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn fractional_rounded_fills_move_between_pixel_boundaries() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn fractional_rounded_fills_move_between_pixel_boundaries(mut renderer: Renderer) {
     let mut render = |x, fractional| {
         let face = kurbo::RoundedRect::new(x, 7., x + 12., 19., 6.);
         let mut scene = Scene::new();
@@ -197,8 +192,7 @@ fn fractional_rounded_fills_move_between_pixel_boundaries() {
     assert_ne!(render(8.125, true), render(8.375, true));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn fractional_dpi_checkbox_rim_snaps_to_one_physical_pixel() {
     let mut scene = Scene::new();
     scene.stroke(
@@ -229,8 +223,7 @@ fn fractional_dpi_checkbox_rim_snaps_to_one_physical_pixel() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn checkbox_click_preserves_four_edges_and_draws_both_check_strokes() {
     use plico_renderer::{SemanticAction, SemanticRole, TextContext};
     use plico_tree::prelude::*;

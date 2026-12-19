@@ -246,10 +246,8 @@ mod tests {
     }
 
     #[cfg(not(feature = "recording"))]
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
-    fn sparse_view_matches_full_replay_and_resets_after_trim() {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    #[plico_test::gpu]
+    fn sparse_view_matches_full_replay_and_resets_after_trim(mut renderer: Renderer) {
         let size = [320, 160];
         let bg = [0.; 4];
         let base = boxes(|_| false);

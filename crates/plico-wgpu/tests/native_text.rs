@@ -19,10 +19,8 @@ fn configured_text(renderer: &mut Renderer, scale: f64) -> TextContext {
     text
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn static_paragraph_reuses_preparation_when_its_clip_changes() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn static_paragraph_reuses_preparation_when_its_clip_changes(mut renderer: Renderer) {
     let mut text = configured_text(&mut renderer, 1.);
     let request = Arc::new(
         request_from_paint(
@@ -66,10 +64,10 @@ fn static_paragraph_reuses_preparation_when_its_clip_changes() {
     assert_eq!(renderer.paragraph_cache_stats().misses, stats.misses + 1);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn native_text_respects_nonrectangular_clip_without_whole_layout_rasterization() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
+fn native_text_respects_nonrectangular_clip_without_whole_layout_rasterization(
+    mut renderer: Renderer,
+) {
     let text = configured_text(&mut renderer, 1.);
     let mut scene = Scene::new();
     scene.push_clip(&Circle::new((32., 32.), 16.));
@@ -99,8 +97,7 @@ fn native_text_respects_nonrectangular_clip_without_whole_layout_rasterization()
     assert_eq!(text.cache_entries(), (0, 0));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() {
     use plico_renderer::{ImeEvent, Modifiers, SemanticAction, SemanticRole, UiEvent};
     #[derive(Default)]
@@ -180,8 +177,7 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn native_password_input_shapes_only_masked_presentation() {
     use plico_renderer::{SemanticAction, SemanticRole, UiEvent};
     struct Form {
@@ -249,8 +245,7 @@ fn native_password_input_shapes_only_masked_presentation() {
     assert_ne!(masked, revealed);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
     use plico_renderer::{Point, WheelDeltaMode};
     use std::time::Duration;
@@ -339,12 +334,12 @@ fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn rich_paragraph_colors_typography_and_damage_share_native_geometry() {
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
+fn rich_paragraph_colors_typography_and_damage_share_native_geometry(
+    mut renderer: Renderer,
+    mut oracle: Renderer,
+) {
     use plico_renderer::text::TextRun;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
     let paint = Paint {
         text: Some("ABC 日本語 XYZ".into()),
         font_size: 20.,
@@ -447,8 +442,7 @@ fn rich_paragraph_colors_typography_and_damage_share_native_geometry() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn application_font_registered_before_or_after_provider_survives_dpi_changes() {
     use plico_renderer::text::FontAsset;
     let asset = FontAsset::from_static(include_bytes!(
@@ -515,11 +509,11 @@ fn application_font_registered_before_or_after_provider_survives_dpi_changes() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn clipped_native_lines_keep_full_layout_pixels_and_damage_when_limit_changes() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
+fn clipped_native_lines_keep_full_layout_pixels_and_damage_when_limit_changes(
+    mut renderer: Renderer,
+    mut oracle: Renderer,
+) {
     let paint = Paint {
         text: Some("First paragraph with wrapping words 日本語.\n\nSecond paragraph with more content and 中文文字.\nThird paragraph.".into()),
         font_size: 18., ..Paint::default()
@@ -573,8 +567,7 @@ fn clipped_native_lines_keep_full_layout_pixels_and_damage_when_limit_changes() 
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn fractional_text_damage_matches_full_replay_at_phase_and_clip_boundaries() {
     let (mut partial, mut full) = renderer_pair();
     let request = Arc::new(
@@ -627,8 +620,7 @@ fn fractional_text_damage_matches_full_replay_at_phase_and_clip_boundaries() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
     use plico_tree::{TreeSource, prelude::*};
     use std::time::Duration;

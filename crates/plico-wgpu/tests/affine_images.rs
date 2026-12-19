@@ -8,8 +8,7 @@ use peniko::{
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
 use std::sync::Arc;
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn rotated_sheared_and_reflected_images_sample_the_original_source() {
     let (image, pixels) = sample_image();
     let mut brush = ImageBrush::new(image);
@@ -41,8 +40,7 @@ fn rotated_sheared_and_reflected_images_sample_the_original_source() {
         assert!(checked > 100);
     }
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn arbitrary_image_fill_preserves_shape_and_affine_brush_coordinates() {
     let (image, pixels) = sample_image();
     let mut brush = ImageBrush::new(image);
@@ -86,8 +84,7 @@ fn arbitrary_image_fill_preserves_shape_and_affine_brush_coordinates() {
     }
     assert!(checked > 100);
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn affine_image_motion_clips_and_mask_restoration_match_full_redraw() {
     let (image, _) = sample_image();
     let mut brush = ImageBrush::new(image.clone());
@@ -135,8 +132,7 @@ fn affine_image_motion_clips_and_mask_restoration_match_full_redraw() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn image_path_fill_preserves_even_odd_holes() {
     let (image, _) = sample_image();
     let mut brush = ImageBrush::new(image);
@@ -167,8 +163,7 @@ fn image_path_fill_preserves_even_odd_holes() {
     assert!(hole > 4 && filled > 4);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn image_stroke_keeps_ring_coverage_and_independent_brush_coordinates() {
     let (image, pixels) = sample_image();
     let mut brush = ImageBrush::new(image);
@@ -224,8 +219,7 @@ fn image_stroke_keeps_ring_coverage_and_independent_brush_coordinates() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn moving_dashed_image_strokes_restore_parent_masks_and_match_full_redraw() {
     let (image, _) = sample_image();
     let mut brush = ImageBrush::new(image);
@@ -265,8 +259,7 @@ fn moving_dashed_image_strokes_restore_parent_masks_and_match_full_redraw() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn mipmapped_affine_brushes_cross_extension_seams_and_match_partial_redraw() {
     let image = ImageData {
         data: Blob::new(Arc::new(

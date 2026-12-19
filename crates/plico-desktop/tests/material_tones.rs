@@ -3,8 +3,7 @@
 use plico_renderer::FrameSource;
 use plico_tree::{TreeSource, prelude::*};
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn regular_and_clear_glass_follow_mygo_tones_and_preserve_small_control_clarity() {
     use plico_renderer::{Scene, TextContext};
     struct ToneProbe {
@@ -95,8 +94,7 @@ fn regular_and_clear_glass_follow_mygo_tones_and_preserve_small_control_clarity(
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn primary_glass_buttons_keep_default_theme_label_contrast() {
     use plico_renderer::{Scene, TextContext};
     struct Primary(plico::Theme);
@@ -169,8 +167,7 @@ fn primary_glass_buttons_keep_default_theme_label_contrast() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn glass_reflection_tracks_colors_outside_the_pane() {
     use plico_renderer::{Scene, TextContext};
 

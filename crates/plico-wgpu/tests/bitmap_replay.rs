@@ -55,8 +55,7 @@ fn frame(grid: &Scene, x: f64) -> Scene {
     scene
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn bitmap_replay_preserves_pixels_and_observes_replaced_cover() {
     for clipped in [false, true] {
         let original = grid(12, 12, clipped);

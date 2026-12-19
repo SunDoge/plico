@@ -19,8 +19,7 @@ fn icon() -> SvgDocument {
     .clone()
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn clipped_isolated_layers_skip_children_but_keep_visible_blur_halos() {
     let document = icon();
     let size = [128, 48];
@@ -70,8 +69,7 @@ fn clipped_isolated_layers_skip_children_but_keep_visible_blur_halos() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn empty_masked_blur_does_not_clip_the_following_draw() {
     let mut scene = Scene::new();
     scene.push_layer(
@@ -91,8 +89,7 @@ fn empty_masked_blur_does_not_clip_the_following_draw() {
     assert_eq!(&actual[(16 * 48 + 36) * 4..][..4], &[255; 4]);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn only_visible_scroll_layers_prepare_children() {
     let icons: Vec<_> = (0..96).map(|_| icon()).collect();
     let scenes = [4096., 180.].map(|height| {

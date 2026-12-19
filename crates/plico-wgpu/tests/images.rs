@@ -9,10 +9,8 @@ use plico_renderer::Scene;
 use plico_wgpu::Renderer;
 use std::sync::Arc;
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn straight_rgba_and_bgra_uploads_match_premultiplied_rgba() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn straight_rgba_and_bgra_uploads_match_premultiplied_rgba(mut renderer: Renderer) {
     let size = [129, 3];
     let source: Vec<u8> = (0..size[0] * size[1])
         .flat_map(|i| {
@@ -98,8 +96,7 @@ fn mitchell(x: f64) -> f64 {
         0.
     }
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn high_quality_matches_f64_mitchell_reference_and_is_not_bilinear() {
     let (image, source) = sample_image();
     let mut brush = ImageBrush::new(image);
@@ -147,8 +144,7 @@ fn high_quality_matches_f64_mitchell_reference_and_is_not_bilinear() {
         assert_ne!(pixels, render_full(&mut renderer, &linear, [width, height]));
     }
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn cubic_transparent_edges_remain_premultiplied_and_partial_frames_match() {
     let mut brush = ImageBrush::new(rgba8_image(
         [2, 1],
@@ -180,8 +176,7 @@ fn cubic_transparent_edges_remain_premultiplied_and_partial_frames_match() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn cubic_pad_extension_handles_large_finite_uvs() {
     use plico_wgpu::{Draw, Quad, image::ImageQuad};
     let image = rgba8_image(
@@ -207,8 +202,7 @@ fn cubic_pad_extension_handles_large_finite_uvs() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn image_extension_modes_match_cpu_sampling_across_negative_uvs_and_seams() {
     use peniko::Extend;
     use plico_wgpu::{Draw, Quad, image::ImageQuad};
@@ -297,8 +291,7 @@ fn image_extension_modes_match_cpu_sampling_across_negative_uvs_and_seams() {
     assert_eq!(renderer.image_cache_stats().1, 4 * 3 * 4);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn shared_image_brush_preserves_independent_extend_axes() {
     use kurbo::Rect;
     use peniko::Extend;
@@ -330,8 +323,7 @@ fn shared_image_brush_preserves_independent_extend_axes() {
     assert_eq!(renderer.image_cache_stats().2, 1);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn source_eviction_releases_all_bindings_without_corrupting_in_flight_draws() {
     let mut scene = Scene::new();
     let mut first = None;
@@ -376,8 +368,7 @@ fn source_eviction_releases_all_bindings_without_corrupting_in_flight_draws() {
     assert_eq!(renderer.image_binding_stats(), (511, 601));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn live_image_texture_stays_warm_while_temporarily_absent_then_ages_out() {
     let image = rgba8_image(
         [4, 4],
@@ -407,11 +398,11 @@ fn live_image_texture_stays_warm_while_temporarily_absent_then_ages_out() {
     assert_eq!(renderer.image_cache_stats().2, 2);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn trimming_image_gpu_cache_preserves_pixels_and_reuploads_on_next_change() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn trimming_image_gpu_cache_preserves_pixels_and_reuploads_on_next_change(
+    mut renderer: Renderer,
+    mut oracle: Renderer,
+) {
     let image = rgba8_image(
         [4, 4],
         ImageAlphaType::AlphaPremultiplied,
@@ -445,10 +436,10 @@ fn trimming_image_gpu_cache_preserves_pixels_and_reuploads_on_next_change() {
     assert_eq!(renderer.image_cache_stats().0, 1);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn large_minification_prefilters_odd_images_without_transparent_color_bleed() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn large_minification_prefilters_odd_images_without_transparent_color_bleed(
+    mut renderer: Renderer,
+) {
     for transparent in [false, true] {
         let source = ImageData {
             data: Blob::new(Arc::new(

@@ -26,8 +26,7 @@ fn scene(offset: f64, sigma: f32) -> Scene {
     s.pop_layer();
     s
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn gaussian_layer_preserves_premultiplication_alpha_and_damage() {
     let (mut partial, mut full) = renderer_pair();
     for i in 0..5 {
@@ -52,10 +51,8 @@ fn gaussian_layer_preserves_premultiplication_alpha_and_damage() {
         }
     }
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn zero_sigma_is_identity_and_large_sigma_is_rejected_before_submission() {
-    let mut r = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn zero_sigma_is_identity_and_large_sigma_is_rejected_before_submission(mut r: Renderer) {
     let pixels = render_full(&mut r, &scene(0., 0.), [64, 64]);
     // Half opacity can round to either adjacent RGBA8 value.
     assert!((127..=128).contains(&pixels[(32 * 64 + 32) * 4 + 3]));
@@ -66,8 +63,7 @@ fn zero_sigma_is_identity_and_large_sigma_is_rejected_before_submission() {
     ));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn filter_reads_outside_final_clip_but_composites_only_inside() {
     let mut s = Scene::new();
     s.push_layer(
@@ -93,11 +89,11 @@ fn filter_reads_outside_final_clip_but_composites_only_inside() {
     assert_eq!(alpha(32, 32), 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn sibling_filter_workspaces_are_distinct_and_reused_across_frames() {
-    let mut pooled = pollster::block_on(Renderer::new()).unwrap();
-    let mut fresh = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn sibling_filter_workspaces_are_distinct_and_reused_across_frames(
+    mut pooled: Renderer,
+    mut fresh: Renderer,
+) {
     for frame in 0..12 {
         let mut s = Scene::new();
         for sibling in 0..3 {
@@ -139,10 +135,8 @@ fn sibling_filter_workspaces_are_distinct_and_reused_across_frames() {
     assert_eq!(pooled.layer_pool_stats().retained_bytes, 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn viewport_cropping_happens_after_filter_sampling() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn viewport_cropping_happens_after_filter_sampling(mut renderer: Renderer) {
     let sources = [
         Rect::new(-20., -20., 0., 52.),
         Rect::new(32., -20., 52., 52.),

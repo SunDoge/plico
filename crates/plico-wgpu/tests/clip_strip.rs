@@ -6,8 +6,7 @@ use kurbo::{Affine, Circle, Rect};
 use peniko::Color;
 use plico_renderer::{Scene, svg::SvgImage};
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn resizing_a_rect_clip_repaints_the_edge_and_keeps_overlap_pixels() {
     let icon = SvgImage::parse(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">
@@ -62,8 +61,7 @@ fn resizing_a_rect_clip_repaints_the_edge_and_keeps_overlap_pixels() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn disjoint_clip_moves_repaint_both_footprints_and_keep_the_gap() {
     let size = [240, 160];
     let (mut partial, mut full) = renderer_pair();
@@ -94,8 +92,7 @@ fn disjoint_clip_moves_repaint_both_footprints_and_keep_the_gap() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn two_clip_edits_repaint_only_the_changed_edges() {
     let size = [240, 160];
     let (mut partial, mut full) = renderer_pair();
@@ -138,8 +135,7 @@ fn two_clip_edits_repaint_only_the_changed_edges() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn resized_bitmap_clip_preserves_overlap_and_repaints_replaced_pixels() {
     use peniko::{ImageAlphaType, ImageBrush};
     use plico_renderer::PictureSource;

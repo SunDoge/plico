@@ -76,10 +76,8 @@ fn different(a: &[u8], b: &[u8]) -> usize {
         .filter(|(a, b)| a[..3].iter().zip(&b[..3]).any(|(a, b)| a.abs_diff(*b) > 8))
         .count()
 }
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn playground_shaders_render_motion_refraction_and_dpi() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
+fn playground_shaders_render_motion_refraction_and_dpi(mut renderer: Renderer) {
     for asset in [
         plico::effects::voice_wave(),
         plico::effects::fluid_dots(),

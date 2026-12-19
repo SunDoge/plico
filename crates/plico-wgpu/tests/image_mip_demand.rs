@@ -20,14 +20,12 @@ fn photo() -> ImageData {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn fresh_texture_bindings_after_cache_trim() {
     assert_cold_bindings(false);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn binding_pressure_keeps_large_textures_resident() {
     assert_cold_bindings(true);
 }
@@ -133,8 +131,7 @@ fn assert_cold_bindings(at_capacity: bool) {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter with storage mip generation"]
+#[plico_test::gpu("requires a working wgpu adapter with storage mip generation")]
 fn native_size_and_magnification_defer_mips_until_the_same_bitmap_is_minified() {
     let source = photo();
     let draw = |rect| {
@@ -190,8 +187,7 @@ fn native_size_and_magnification_defer_mips_until_the_same_bitmap_is_minified() 
     assert_eq!(one_axis.frame_budget().command_buffers, 2);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter with storage mip generation"]
+#[plico_test::gpu("requires a working wgpu adapter with storage mip generation")]
 fn adjacent_images_keep_independent_sampling_requests() {
     const WIDTH: usize = 192;
     let source = photo();

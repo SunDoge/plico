@@ -199,10 +199,8 @@ mod tests {
     use peniko::Color;
     use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext, widget::PaintContext};
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
-    fn damage_history_reuses_partial_frame_storage() {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    #[plico_test::gpu]
+    fn damage_history_reuses_partial_frame_storage(mut renderer: Renderer) {
         let mut plan = renderer
             .plan_scene_frame(&Scene::new(), [120, 64], [0.; 4], true)
             .unwrap();
@@ -222,11 +220,11 @@ mod tests {
         assert!(history.repair(1, &plan).regions.is_none());
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
-    fn rotating_images_repair_missed_frames_and_recover_after_reset() {
-        let renderer = pollster::block_on(Renderer::new()).unwrap();
-        let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+    #[plico_test::gpu]
+    fn rotating_images_repair_missed_frames_and_recover_after_reset(
+        renderer: Renderer,
+        mut oracle: Renderer,
+    ) {
         let gpu = renderer.external_gpu_context();
         let size = [120, 64];
         let images: Vec<_> = (0..4)

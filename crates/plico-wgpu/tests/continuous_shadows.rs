@@ -61,10 +61,10 @@ fn reference(lines: &[(Point, Point)], p: Point, sigma: f64) -> f64 {
     sum
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn continuous_shadow_pixels_match_cpu_contour_gaussian_across_scales_and_blends() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn continuous_shadow_pixels_match_cpu_contour_gaussian_across_scales_and_blends(
+    mut renderer: Renderer,
+) {
     let mut global_worst = 0_f64;
     for scale in [1., 1.5, 2.] {
         for (w, h, radius) in [
@@ -132,10 +132,8 @@ fn continuous_shadow_pixels_match_cpu_contour_gaussian_across_scales_and_blends(
     eprintln!("max CPU-reference error: {global_worst:.3}/255");
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn zero_blur_continuous_shadow_tracks_fill_and_inset_hole_complements_it() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn zero_blur_continuous_shadow_tracks_fill_and_inset_hole_complements_it(mut renderer: Renderer) {
     for scale in [1., 1.5, 2.] {
         for smoothing in [0., 0.5, 1.] {
             let rect = Rect::new(16., 16., 80., 72.);
@@ -186,8 +184,7 @@ fn zero_blur_continuous_shadow_tracks_fill_and_inset_hole_complements_it() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn continuous_shadows_preserve_partial_damage_and_do_not_allocate_layer_targets() {
     let (mut partial, mut full) = renderer_pair();
     for frame in 0..16 {

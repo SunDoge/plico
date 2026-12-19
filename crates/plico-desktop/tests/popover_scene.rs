@@ -53,8 +53,7 @@ fn shader_sizes(scene: &Scene) -> Vec<[f32; 2]> {
         .collect()
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn retained_glass_popup_matches_flat_scene_through_reversal() {
     let mut ui = TreeTester::with_viewport(GlassMenu::default(), Size::new(360., 260.));
     let mut incremental = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();

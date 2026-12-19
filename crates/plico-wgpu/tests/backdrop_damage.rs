@@ -52,8 +52,7 @@ fn compare(
     assert_pixels_within(&a, &b, 0, format_args!("frame {frame}"));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn removed_ink_reaches_a_shifted_backdrop_without_repainting_the_suffix() {
     let size = [256, 160];
     let mut text = TextContext::new();
@@ -83,8 +82,7 @@ fn removed_ink_reaches_a_shifted_backdrop_without_repainting_the_suffix() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn stable_backdrop_snapshots_reuse_textures_until_the_pool_is_trimmed() {
     for separate in [false, true] {
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -140,8 +138,7 @@ fn stable_backdrop_snapshots_reuse_textures_until_the_pool_is_trimmed() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn unchanged_backdrops_idle_and_unrelated_changes_do_not_resample_them() {
     let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
@@ -183,8 +180,7 @@ fn unchanged_backdrops_idle_and_unrelated_changes_do_not_resample_them() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn animated_backdrops_reuse_only_clean_submitted_snapshots() {
     let size = [256, 144];
     let source = ShaderEffectSource::with_backdrop(
@@ -235,8 +231,7 @@ fn animated_backdrops_reuse_only_clean_submitted_snapshots() {
         }
     }
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn background_and_foreground_edits_restore_the_entire_input_without_feedback_at_multiple_dpi() {
     let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
@@ -288,8 +283,7 @@ fn background_and_foreground_edits_restore_the_entire_input_without_feedback_at_
         }
     }
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn retained_backdrop_replays_only_dirty_foreground_rectangles() {
     let size = [256, 144];
     let (mut partial, mut full) = renderer_pair();
@@ -341,8 +335,7 @@ fn retained_backdrop_replays_only_dirty_foreground_rectangles() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn overlapping_dependency_chains_and_removed_panes_match_full_replay() {
     let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
@@ -380,8 +373,7 @@ fn overlapping_dependency_chains_and_removed_panes_match_full_replay() {
         }
     }
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn masked_cropped_opacity_groups_do_not_read_stale_foreground_outside_the_output_clip() {
     let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
@@ -435,8 +427,7 @@ fn masked_cropped_opacity_groups_do_not_read_stale_foreground_outside_the_output
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn consecutive_groups_composite_before_the_next_backdrop_capture() {
     let mut text = TextContext::new();
     let mut scene = Scene::new();
@@ -482,8 +473,7 @@ fn blur_surface(
         .unwrap();
     place_shader(text, id, source, rect, scale, 0., &[sigma])
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn same_stage_arrays_preserve_private_uv_mips_and_interleaved_foreground_exactly() {
     let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
@@ -548,8 +538,7 @@ fn same_stage_arrays_preserve_private_uv_mips_and_interleaved_foreground_exactly
         }
     }
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn intervening_writes_and_overlaps_split_background_stages_instead_of_reordering() {
     let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
@@ -615,8 +604,7 @@ fn intervening_writes_and_overlaps_split_background_stages_instead_of_reordering
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn grouped_arrays_inside_cropped_opacity_and_distinct_masks_match_separate_snapshots() {
     let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
@@ -676,8 +664,7 @@ fn grouped_arrays_inside_cropped_opacity_and_distinct_masks_match_separate_snaps
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn sparse_damage_can_change_array_members_without_retaining_old_slice_contents() {
     let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();
@@ -737,8 +724,7 @@ fn sparse_damage_can_change_array_members_without_retaining_old_slice_contents()
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn retained_liquid_glass_foreground_reuses_its_snapshot() {
     let size = [1280, 720];
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -794,8 +780,7 @@ fn retained_liquid_glass_foreground_reuses_its_snapshot() {
         .unwrap();
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn batched_capture_never_includes_offscreen_future_members_at_aa_boundaries() {
     let (mut batched, mut reference) = backdrop_comparison();
     let mut text = TextContext::new();

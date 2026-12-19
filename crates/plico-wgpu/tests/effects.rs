@@ -114,8 +114,7 @@ fn render(
     let offset = ((8. * scale) as usize * size as usize + (8. * scale) as usize) * 4;
     pixels[offset..offset + 4].try_into().unwrap()
 }
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn public_effect_api_uses_virtual_time_pause_values_and_last_valid_source() {
     let clock = VirtualClock::default();
     let mut source = TreeSource::with_clock(Demo::default(), clock.clone());
@@ -179,8 +178,7 @@ fn effect_scene(
 ) -> Scene {
     shader_scene(text, id, source, [16., 16.], 1., 0., values)
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn shader_versions_in_one_snapshot_keep_distinct_uniforms_and_premultiplied_outputs() {
     let source = ShaderEffectSource::new(
         "fn plico_effect(_uv:vec2f)->vec4f {return vec4f(plico.values[0].x,0.,0.,0.5);}",
@@ -209,8 +207,7 @@ fn shader_versions_in_one_snapshot_keep_distinct_uniforms_and_premultiplied_outp
     );
     assert_eq!(renderer.effect_cache_stats(), (2, 2 * 16 * 16 * 4, 1));
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn device_pipeline_rejection_is_reported_and_the_next_valid_effect_recovers() {
     let invalid = ShaderEffectSource::new_module(
         r#"
@@ -247,8 +244,7 @@ fn device_pipeline_rejection_is_reported_and_the_next_valid_effect_recovers() {
     ));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn effects_compose_through_nonrectangular_clip_and_isolated_opacity() {
     use kurbo::Circle;
     let source =
@@ -272,8 +268,7 @@ fn effects_compose_through_nonrectangular_clip_and_isolated_opacity() {
     assert_eq!(pixel(4, 4), [255, 255, 255, 255]);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
     let source =
         ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,1.,0.,1.);}")
@@ -305,11 +300,9 @@ fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn frame_preflight_skips_resources_and_shader_failure_recovers() {
+#[plico_test::gpu]
+fn frame_preflight_skips_resources_and_shader_failure_recovers(mut renderer: Renderer) {
     use plico_wgpu::Error;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut good = Scene::new();
     good.fill_shape(
         peniko::Color::from_rgba8(255, 0, 0, 255),
@@ -383,8 +376,7 @@ fn frame_preflight_skips_resources_and_shader_failure_recovers() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn named_public_parameters_pack_vectors_and_recover_transactionally() {
     static MODULE: ShaderAsset = ShaderAsset::module(
         r#"
@@ -475,11 +467,11 @@ struct U { size: vec2f, time: f32, progress: f32, color: vec3f, alpha: f32 };
     assert!(source.tree.shader_diagnostics().next().is_none());
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
+#[plico_test::gpu]
+fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws(
+    mut renderer: Renderer,
+) {
     use peniko::{Color, Gradient};
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
     let gradient = Gradient::new_linear((0., 0.), (0., 16.)).with_stops([
@@ -502,11 +494,9 @@ fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
     assert_pixels_within(&actual, &expected, 1, format_args!("full backdrop copy"));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn backdrop_subregion_uses_local_coordinates() {
+#[plico_test::gpu]
+fn backdrop_subregion_uses_local_coordinates(mut renderer: Renderer) {
     use peniko::{Color, Gradient};
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
     let gradient = Gradient::new_linear((0., 0.), (64., 48.)).with_stops([
@@ -524,10 +514,8 @@ fn backdrop_subregion_uses_local_coordinates() {
     assert_pixels_within(&actual, &expected, 1, format_args!("translated backdrop"));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn builtin_liquid_glass_renders_a_local_pane() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn builtin_liquid_glass_renders_a_local_pane(mut renderer: Renderer) {
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     fill_rgba(&mut scene, [30, 90, 140, 255], [0., 0., 64., 48.]);
@@ -549,8 +537,7 @@ fn builtin_liquid_glass_renders_a_local_pane() {
     assert_eq!(pixels[center + 3], 255);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
     use peniko::Gradient;
 
@@ -667,8 +654,7 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn capsule_mask_matches_the_webgl_reference_at_fractional_scale() {
     let (helpers, _) = plico_renderer::shader::LIQUID_GLASS_WGSL
         .split_once("fn plico_effect(")
@@ -702,8 +688,7 @@ fn capsule_mask_matches_the_webgl_reference_at_fractional_scale() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
     use peniko::Color;
     let source = fixed_liquid_glass();
@@ -769,8 +754,7 @@ fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
     assert!(after_gap.backdrop_reuses > reused.backdrop_reuses);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
     use peniko::Color;
     let source = fixed_liquid_glass();
@@ -859,8 +843,7 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
     use peniko::Color;
 
@@ -906,11 +889,9 @@ fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn liquid_glass_bends_straight_edges_along_their_surface_normal() {
+#[plico_test::gpu]
+fn liquid_glass_bends_straight_edges_along_their_surface_normal(mut renderer: Renderer) {
     use peniko::{Color, Gradient};
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
     let ramp = Gradient::new_linear((0., 0.), (160., 0.)).with_stops([
@@ -952,11 +933,9 @@ fn liquid_glass_bends_straight_edges_along_their_surface_normal() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
+#[plico_test::gpu]
+fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge(mut renderer: Renderer) {
     use peniko::Color;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
     for x in 0..16 {
@@ -1009,8 +988,7 @@ fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
     assert_pixels_within(&unchanged, &expected, 1, format_args!("zero blur"));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn backdrop_markers_survive_recursive_opacity_layers() {
     let copy = backdrop_copy();
     let blue = ShaderEffectSource::with_backdrop(
@@ -1056,8 +1034,7 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
     let copy = backdrop_copy();
     let mut text = TextContext::new();
@@ -1103,8 +1080,7 @@ fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
     let copy = backdrop_copy();
     let mut text = TextContext::new();
@@ -1125,8 +1101,7 @@ fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
     assert!(renderer.layer_frame_bytes() < 4096);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
     let glass =
         ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true).unwrap();
@@ -1151,8 +1126,7 @@ fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
     assert!(pixels[(136 * 512 + 328) * 4 + 3] > 100);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
     use kurbo::RoundedRect;
     use peniko::Color;
@@ -1223,8 +1197,7 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside_target() {
     use peniko::Color;
     let copy = backdrop_copy();
@@ -1258,8 +1231,7 @@ fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside
     assert_pixels_within(&actual, &expected, 1, format_args!("cropped backdrop"));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn fixed_gaussians_batch_only_independent_painter_prefixes() {
     use peniko::Color;
 
@@ -1348,10 +1320,8 @@ fn fixed_gaussians_batch_only_independent_painter_prefixes() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn cropped_opacity_keeps_the_glass_sampling_halo() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn cropped_opacity_keeps_the_glass_sampling_halo(mut renderer: Renderer) {
     let pane = shader_scene(
         &mut TextContext::new(),
         ShaderEffectId::new(),

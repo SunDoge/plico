@@ -145,8 +145,7 @@ mod tests {
     use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat, ImageQuality};
     use std::sync::Arc;
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn positioned_glyph_pressure_keeps_live_tiles_and_reclaims_inactive_page() {
         const SIDE: u32 = 128;
         const LAST: usize = (super::MAX_HEIGHT / SIDE * 4) as usize;

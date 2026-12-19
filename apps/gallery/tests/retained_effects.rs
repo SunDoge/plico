@@ -164,10 +164,8 @@ fn glass_controls_keep_guarded_slide_confirmation_and_anchored_choices() {
 }
 
 #[cfg(all(feature = "wgpu", target_os = "linux"))]
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn full_effects_page_renders_through_wgpu() {
-    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn full_effects_page_renders_through_wgpu(mut renderer: plico_wgpu::Renderer) {
     let mut tester = viewer();
     let mut render = |tester: &TreeTester<RetainedGallery>| {
         renderer

@@ -17,8 +17,7 @@ fn image() -> ImageQuad {
     )
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn opaque_cover_culls_hidden_work_before_resource_preparation_with_identical_pixels() {
     let hidden = Quad::new([24., 24., 120., 80.], [0.2, 0.7, 0.3, 0.5]);
     let hidden_image = image();
@@ -58,10 +57,8 @@ fn opaque_cover_culls_hidden_work_before_resource_preparation_with_identical_pix
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn rounded_cover_culls_its_interior_and_keeps_visible_corners() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn rounded_cover_culls_its_interior_and_keeps_visible_corners(mut renderer: Renderer) {
     let hidden = Quad::new([39.25, 38.75, 75.5, 45.25], [0.2, 0.7, 0.3, 0.5]);
     let corner = Quad::new([2.25, 3.75, 12.5, 13.25], [1., 0., 0., 1.]);
     let mut cover = Quad::new([2.25, 3.75, 160., 120.], [0.1, 0.2, 0.8, 1.]);
@@ -79,8 +76,7 @@ fn rounded_cover_culls_its_interior_and_keeps_visible_corners() {
     assert_eq!(culled, complete);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn hidden_isolated_layer_allocates_no_offscreen_target() {
     use kurbo::Rect;
     use peniko::Color;
@@ -106,8 +102,7 @@ fn hidden_isolated_layer_allocates_no_offscreen_target() {
     assert_eq!(culled, complete);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn opaque_panel_culls_the_stack_inside_its_rounded_edges() {
     let size = [1920, 1080];
     let mut quads = (0..12)

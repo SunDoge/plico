@@ -323,8 +323,7 @@ fn plico_effect(uv:vec2<f32>)->vec4<f32> {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn window_glass_preserves_compositor_alpha_and_opaque_scene_content() {
     struct WindowPane(LiquidGlass);
     impl TreeView for WindowPane {

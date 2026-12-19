@@ -21,10 +21,10 @@ fn damage_selection_reuses_storage_without_retaining_draws() {
     assert!(scratch.selected.capacity() < 262_144);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn group_backdrop_seed_overwrites_covered_pixels_and_clears_exposed_edges() {
-    let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn group_backdrop_seed_overwrites_covered_pixels_and_clears_exposed_edges(
+    mut renderer: super::Renderer,
+) {
     let context = crate::backdrop_context::Context::new(&renderer.device, [6, 5], [10., 20.]);
     let pixel = |x, y| [x as u8 * 30, y as u8 * 40, 11, 255];
     let source: Vec<_> = (0..5)
@@ -66,10 +66,8 @@ fn group_backdrop_seed_overwrites_covered_pixels_and_clears_exposed_edges() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn backdrop_group_composites_each_disjoint_scissor() {
-    let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn backdrop_group_composites_each_disjoint_scissor(mut renderer: super::Renderer) {
     let size = [8, 3];
     renderer.render(&[], size, [1.; 4], 0.).unwrap();
     let make_view = |color: [u8; 4]| {
@@ -194,11 +192,11 @@ fn interior_clip_preserves_edges_masks_and_nonfill_instances() {
     assert_eq!(rounded.clip_params[0], 2.);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
 #[cfg(not(target_arch = "wasm32"))]
-fn unavailable_class_pipelines_fall_back_to_identical_general_pixels() {
-    let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn unavailable_class_pipelines_fall_back_to_identical_general_pixels(
+    mut renderer: super::Renderer,
+) {
     let mut gradient = crate::Quad::new([8., 8., 112., 112.], [1., 0.2, 0.1, 1.]);
     gradient.colors[1] = [0.1, 0.3, 1., 1.];
     let mut shadow = crate::Quad::new([16., 16., 96., 96.], [0., 0., 0., 0.5]);
@@ -281,8 +279,7 @@ fn unavailable_class_pipelines_fall_back_to_identical_general_pixels() {
 }
 
 #[cfg(all(target_os = "linux", feature = "system-text"))]
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn joined_plain_glyph_runs_preserve_pixels_and_order() {
     use crate::text::{TextRequest, TextRun};
     use crate::{Draw, Quad, Renderer};
@@ -311,10 +308,8 @@ fn joined_plain_glyph_runs_preserve_pixels_and_order() {
     assert_eq!(renderer.batch_stats().glyph_draw_calls, 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn interior_clip_matches_reference_pixels() {
-    let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn interior_clip_matches_reference_pixels(mut renderer: super::Renderer) {
     for general in [false, true] {
         renderer.force_general_pipelines(general);
         for (aa, rounded, contour) in [
@@ -372,12 +367,10 @@ fn interior_clip_matches_reference_pixels() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn abandoned_prepared_frames_preserve_partial_damage_and_pixels() {
+#[plico_test::gpu]
+fn abandoned_prepared_frames_preserve_partial_damage_and_pixels(mut renderer: Renderer) {
     use super::*;
     use plico_renderer::Scene;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let size = [128, 128];
     let background = [0., 0., 0., 1.];
     let baseline = Scene::new();
@@ -440,13 +433,11 @@ fn abandoned_prepared_frames_preserve_partial_damage_and_pixels() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn stable_native_raster_windows_preserve_clipped_gpu_pixels() {
+#[plico_test::gpu]
+fn stable_native_raster_windows_preserve_clipped_gpu_pixels(mut renderer: Renderer) {
     use super::*;
     use crate::image::premultiplied_rgba;
     use crate::{Draw, image::ImageQuad, native_raster_window::cache_window};
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let ink = [0., 0., 1024., 64.];
     let visible = [160., 8., 224., 48.];
     let window = cache_window(ink, visible);
@@ -496,12 +487,10 @@ fn stable_native_raster_windows_preserve_clipped_gpu_pixels() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn coverage_masks_use_one_gpu_byte_per_pixel_without_aliasing_rgba_images() {
+#[plico_test::gpu]
+fn coverage_masks_use_one_gpu_byte_per_pixel_without_aliasing_rgba_images(mut renderer: Renderer) {
     use crate::Draw;
     use crate::image::premultiplied_rgba;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let image = premultiplied_rgba([2, 1], vec![10, 20, 30, 40, 50, 60, 70, 80]);
     renderer
         .images
@@ -566,8 +555,7 @@ fn coverage_masks_use_one_gpu_byte_per_pixel_without_aliasing_rgba_images() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn texture_count_pressure_preserves_large_image_uploads() {
     use crate::image::premultiplied_rgba;
 
@@ -700,8 +688,7 @@ fn frame_timing_reports_color_backdrop_and_foreground_in_one_sample() {
     assert_eq!(timed, untimed);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn animated_transparent_blur_reuses_nearby_layer_sizes_without_bleeding() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
@@ -760,8 +747,7 @@ fn animated_transparent_blur_reuses_nearby_layer_sizes_without_bleeding() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn isolated_blur_damage_includes_changes_in_the_sampling_halo() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
@@ -810,8 +796,7 @@ fn isolated_blur_damage_includes_changes_in_the_sampling_halo() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn transparent_blur_bounds_follow_ink_without_clipping_offscreen_samples() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
@@ -849,11 +834,11 @@ fn transparent_blur_bounds_follow_ink_without_clipping_offscreen_samples() {
     assert_eq!(renderer.layer_frame_bytes(), 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn accepted_material_replacement_invalidates_layers_and_damage_but_rejection_does_not() {
+#[plico_test::gpu]
+fn accepted_material_replacement_invalidates_layers_and_damage_but_rejection_does_not(
+    mut renderer: Renderer,
+) {
     use plico_renderer::Scene;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
     scene.push_layer(
         peniko::Compose::Plus,
@@ -905,8 +890,7 @@ fn accepted_material_replacement_invalidates_layers_and_damage_but_rejection_doe
     assert!(renderer.plus_pipeline.is_some());
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn cpu_mip_fallback_matches_gpu_for_borrowed_and_converted_uploads() {
     use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
     use std::sync::Arc;
@@ -953,10 +937,8 @@ fn cpu_mip_fallback_matches_gpu_for_borrowed_and_converted_uploads() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn gpu_mip_levels_match_cpu_area_reference_and_preserve_premultiplication() {
-    let renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn gpu_mip_levels_match_cpu_area_reference_and_preserve_premultiplication(renderer: Renderer) {
     assert!(crate::mipmap::MipGenerator::supported(&renderer.device));
     let generator = crate::mipmap::MipGenerator::new(&renderer.device);
     for size in [[64u32, 64u32], [65, 67], [257, 193], [1, 129], [3, 1]] {
@@ -1070,8 +1052,7 @@ fn gpu_mip_levels_match_cpu_area_reference_and_preserve_premultiplication() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn mip_uploads_remain_retryable_and_join_the_frame_submission() {
     use crate::image::premultiplied_rgba;
     use crate::{Draw, image::ImageQuad};
@@ -1110,8 +1091,7 @@ fn mip_uploads_remain_retryable_and_join_the_frame_submission() {
     assert_eq!(renderer.frame_budget().command_buffers, 2);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn interior_damage_filters_out_nonintersecting_ring_strips_before_upload() {
     let size = [1024, 720];
     let background = [0.03, 0.04, 0.06, 1.];
@@ -1148,10 +1128,8 @@ fn interior_damage_filters_out_nonintersecting_ring_strips_before_upload() {
     assert_eq!(actual, expected);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn readback_trim_preserves_target_and_recreates_only_for_capture() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn readback_trim_preserves_target_and_recreates_only_for_capture(mut renderer: Renderer) {
     assert_eq!(renderer.target_storage_bytes(), (0, 0));
     let quad = Quad::new([0., 0., 17., 19.], [1., 0., 0., 1.]);
     let expected = renderer.render(&[quad], [17, 19], [0.; 4], 0.).unwrap();
@@ -1175,8 +1153,7 @@ fn readback_trim_preserves_target_and_recreates_only_for_capture() {
     assert_eq!(renderer.target_storage_bytes().1, 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn cache_trim_dispatches_completed_work_and_preserves_retained_pixels() {
     use std::sync::{
         Arc,
@@ -1207,11 +1184,11 @@ fn cache_trim_dispatches_completed_work_and_preserves_retained_pixels() {
     assert_eq!(pixels, expected);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn geometry_trim_releases_peak_capacity_preserves_pixels_and_keeps_pipelines_hot() {
+#[plico_test::gpu]
+fn geometry_trim_releases_peak_capacity_preserves_pixels_and_keeps_pipelines_hot(
+    mut renderer: Renderer,
+) {
     use plico_renderer::Scene;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let startup = renderer.instances.clone();
     let mut scene = Scene::new();
     for _ in 0..1024 {
@@ -1259,10 +1236,8 @@ fn geometry_trim_releases_peak_capacity_preserves_pixels_and_keeps_pipelines_hot
     assert_eq!(renderer.pipeline_compilations(), compilations);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn direct_vertex_upload_does_not_grow_the_copy_destination() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn direct_vertex_upload_does_not_grow_the_copy_destination(mut renderer: Renderer) {
     let mut scene = plico_renderer::Scene::new();
     for x in 0..=INITIAL_INSTANCE_CAPACITY {
         let x = x as f64;
@@ -1278,12 +1253,10 @@ fn direct_vertex_upload_does_not_grow_the_copy_destination() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn encoded_layers_release_scene_owners_before_submission_and_after_failure() {
+#[plico_test::gpu]
+fn encoded_layers_release_scene_owners_before_submission_and_after_failure(mut renderer: Renderer) {
     use kurbo::{Affine, Rect};
     use plico_renderer::Scene;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
     for alpha in [0.8, 0.7] {
         scene.push_clipped_layer(alpha, &Rect::new(0., 0., 32., 32.));
@@ -1411,8 +1384,7 @@ fn encoded_layers_release_scene_owners_before_submission_and_after_failure() {
     assert!(renderer.occlusion_scratch.is_empty());
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn encoded_frames_release_temporary_image_owners_on_success_and_failure() {
     use crate::image::premultiplied_rgba;
     use crate::{Draw, image::ImageQuad};
@@ -1454,8 +1426,7 @@ fn encoded_frames_release_temporary_image_owners_on_success_and_failure() {
 }
 
 #[cfg(feature = "surface")]
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn startup_frame_is_complete_before_exposure_without_readback_allocation() {
     use plico_renderer::Scene;
     let mut scene = Scene::new();
@@ -1494,8 +1465,7 @@ fn startup_frame_is_complete_before_exposure_without_readback_allocation() {
     );
 }
 #[cfg(feature = "surface")]
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn failed_acquisition_discards_encoded_work_and_requires_a_fresh_frame() {
     use plico_renderer::Scene;
     let scene = Scene::new();
@@ -1532,11 +1502,11 @@ fn failed_acquisition_discards_encoded_work_and_requires_a_fresh_frame() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn trimming_idle_target_releases_storage_and_rebuilds_unchanged_scene_pixels() {
+#[plico_test::gpu]
+fn trimming_idle_target_releases_storage_and_rebuilds_unchanged_scene_pixels(
+    mut renderer: Renderer,
+) {
     use plico_renderer::Scene;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
     scene.fill_shape(
         peniko::Color::from_rgba8(35, 120, 210, 180),
@@ -1588,11 +1558,9 @@ fn trimming_idle_target_releases_storage_and_rebuilds_unchanged_scene_pixels() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn scene_present_skip_requires_valid_retained_target() {
+#[plico_test::gpu]
+fn scene_present_skip_requires_valid_retained_target(mut renderer: Renderer) {
     use plico_renderer::Scene;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let texture = crate::texture::create_2d(
         &renderer.device,
         None,
@@ -1625,10 +1593,8 @@ fn scene_present_skip_requires_valid_retained_target() {
     assert!(!draw(&mut renderer, [1.; 4]));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn gpu_present_preserves_encoded_pixels_on_unorm_and_srgb_targets() {
-    let first = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn gpu_present_preserves_encoded_pixels_on_unorm_and_srgb_targets(first: Renderer) {
     let second = Renderer::with_pipelines(
         first.adapter.clone(),
         first.device.clone(),
@@ -1754,8 +1720,7 @@ fn gpu_present_preserves_encoded_pixels_on_unorm_and_srgb_targets() {
         buffer.unmap();
     }
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn transparent_blur_replays_moving_ink_without_sampling_stale_rows() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
@@ -1816,8 +1781,7 @@ fn transparent_blur_replays_moving_ink_without_sampling_stale_rows() {
     assert!(renderer.layer_pool_stats().filter_reuses > 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn frame_budget_reports_stages_and_collects_gpu_timestamps() {
     let instance = wgpu::Instance::new(crate::instance_descriptor());
     let mut renderer =
@@ -1855,10 +1819,10 @@ fn frame_budget_reports_stages_and_collects_gpu_timestamps() {
 }
 
 #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn recording_readback_preserves_submitted_frames_and_recycles_staging() {
-    let mut renderer = pollster::block_on(super::Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn recording_readback_preserves_submitted_frames_and_recycles_staging(
+    mut renderer: super::Renderer,
+) {
     let size = [67, 29]; // Rows require padding in the staging buffer.
     let smaller = [37, 19]; // Reuse the old buffer with a different pitch and extent.
     let first = render_draws(&mut renderer, &[], size, [1., 0., 0., 1.]);
@@ -1882,8 +1846,7 @@ fn recording_readback_preserves_submitted_frames_and_recycles_staging() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn isolated_color_atlas_matches_separate_passes_with_partial_damage() {
     use kurbo::{Affine, Rect};
     use plico_renderer::Scene;
@@ -1987,8 +1950,7 @@ fn isolated_color_atlas_matches_separate_passes_with_partial_damage() {
     assert_eq!(batched.layer_pool_stats().entries, 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn continuous_boxes_match_between_specialized_and_general_pipelines() {
     use kurbo::{Affine, Rect, Shape};
     use peniko::{Color, Fill};
@@ -2061,8 +2023,7 @@ fn continuous_boxes_match_between_specialized_and_general_pipelines() {
     assert_eq!(filled, general_fill);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn continuous_boxes_match_fractional_motion_without_path_uploads() {
     use kurbo::{Affine, Rect};
     use peniko::Color;
@@ -2088,8 +2049,7 @@ fn continuous_boxes_match_fractional_motion_without_path_uploads() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn continuous_outer_shadow_excludes_its_face_without_a_mask() {
     use kurbo::{Affine, Rect};
     use peniko::Color;
@@ -2140,8 +2100,7 @@ fn continuous_outer_shadow_excludes_its_face_without_a_mask() {
     assert!(error < 2_000, "total shadow alpha error {error}");
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn continuous_clip_keeps_its_corner_when_a_rectangle_crops_it() {
     use kurbo::{Affine, Rect};
     use peniko::Color;
@@ -2193,10 +2152,8 @@ fn continuous_clip_keeps_its_corner_when_a_rectangle_crops_it() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn direct_viewport_restores_static_strips_and_clears_old_content() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn direct_viewport_restores_static_strips_and_clears_old_content(mut renderer: Renderer) {
     let size = [129, 97];
     let bg = [0.3, 0.55, 0.7, 0.5];
     let edge = Quad::new([0., 0., 129., 97.], [0.4, 0.1, 0.2, 0.4]);
@@ -2234,10 +2191,8 @@ fn direct_viewport_restores_static_strips_and_clears_old_content() {
 }
 
 #[cfg(not(feature = "recording"))]
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn direct_scene_view_discards_stale_retained_pixels() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn direct_scene_view_discards_stale_retained_pixels(mut renderer: Renderer) {
     let size = [64, 48];
     let scene = plico_renderer::Scene::new();
     let old = [1., 0., 0., 1.];

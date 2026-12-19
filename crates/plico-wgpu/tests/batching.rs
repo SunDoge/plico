@@ -9,10 +9,8 @@ fn image(rgba: [u8; 4]) -> ImageData {
     rgba8_image([1, 1], ImageAlphaType::AlphaPremultiplied, rgba.to_vec())
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn ordered_bitmap_bindings_respect_fill_and_texture_batch_boundaries() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn ordered_bitmap_bindings_respect_fill_and_texture_batch_boundaries(mut renderer: Renderer) {
     for interleaved_fills in [false, true] {
         assert_batch_boundaries(&mut renderer, interleaved_fills);
     }
@@ -54,8 +52,7 @@ fn assert_batch_boundaries(renderer: &mut Renderer, interleaved_fills: bool) {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn adjacent_identical_image_bindings_use_one_ordered_draw_call() {
     let brush = ImageBrush::new(image([255, 0, 0, 255]));
     let mut scene = Scene::new();
@@ -80,8 +77,7 @@ fn adjacent_identical_image_bindings_use_one_ordered_draw_call() {
     assert_eq!(pixels, render_full(&mut renderer, &scene, [100, 1]));
     assert_eq!(renderer.batch_stats().draw_calls, 1);
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn batching_never_sorts_transparent_images_or_collapses_instance_blending() {
     let red = ImageQuad::new(
         Quad::new([0., 0., 8., 8.], [1.; 4]),
@@ -117,8 +113,7 @@ fn batching_never_sorts_transparent_images_or_collapses_instance_blending() {
         }
     }
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn plain_geometry_shares_an_image_batch_in_painter_order() {
     let rect = [0., 0., 8., 8.];
     let top = ImageQuad::new(Quad::new(rect, [1.; 4]), image([128, 0, 0, 128]));
@@ -139,8 +134,7 @@ fn plain_geometry_shares_an_image_batch_in_painter_order() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn layer_local_slot_maps_cannot_alias_parent_bindings() {
     use kurbo::{Affine, Rect};
     let red = ImageBrush::new(image([255, 0, 0, 255]));
@@ -192,8 +186,7 @@ fn layer_local_slot_maps_cannot_alias_parent_bindings() {
     assert_eq!(renderer.batch_stats().draw_calls, 5);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn small_masks_share_one_binding_and_keep_independent_coverage() {
     use plico_wgpu::mask::CoverageMask;
     let half = image([128, 128, 128, 128]);
@@ -239,8 +232,7 @@ fn small_masks_share_one_binding_and_keep_independent_coverage() {
     assert_eq!(renderer.image_cache_stats().2, 2);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn transient_masks_do_not_displace_a_reused_clip() {
     use plico_wgpu::mask::CoverageMask;
     let mask = |x: f32, alpha| CoverageMask {
@@ -301,8 +293,7 @@ fn transient_masks_do_not_displace_a_reused_clip() {
     assert_eq!(renderer.image_binding_stats(), (1, 1));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn separate_damage_regions_do_not_replay_unrelated_image_batches() {
     let (mut partial, mut full) = renderer_pair();
     for scale in [1., 1.25, 2.] {

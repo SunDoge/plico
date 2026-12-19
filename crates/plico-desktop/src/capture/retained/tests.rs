@@ -41,8 +41,7 @@ impl FrameSource for Fixture {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn static_captures_skip_submissions_and_readbacks_until_their_inputs_change() {
     let mut session = CaptureSession::default();
     let mut source = Fixture::default();
@@ -85,8 +84,7 @@ fn static_captures_skip_submissions_and_readbacks_until_their_inputs_change() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn reused_and_freshly_drawn_frames_match_after_rebuilds_and_edits() {
     let mut session = CaptureSession::default();
     let mut source = Fixture::default();
@@ -122,8 +120,7 @@ fn reused_and_freshly_drawn_frames_match_after_rebuilds_and_edits() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn nested_external_surface_updates_even_with_an_unchanged_handle_and_revision() {
     let mut session = CaptureSession::default();
     let gpu = session.renderer().unwrap().external_gpu_context();
@@ -169,8 +166,7 @@ fn nested_external_surface_updates_even_with_an_unchanged_handle_and_revision() 
     assert_eq!(session.capture_reuse_stats().draws_and_readbacks, 2);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn equal_shader_commands_are_submitted_each_time() {
     struct Shader;
     impl plico_tree::TreeView for Shader {

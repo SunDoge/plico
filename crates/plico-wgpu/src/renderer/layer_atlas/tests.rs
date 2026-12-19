@@ -34,8 +34,7 @@ fn ordered_atlas_placement_finds_the_first_available_pixel() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn prepared_layer_index_matches_linear_traversal() {
     use kurbo::Rect;
     use plico_renderer::Scene;
@@ -152,9 +151,8 @@ fn titled_cards(count: u32, changed: bool) -> plico_renderer::Scene {
     cards
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
 #[cfg(all(target_os = "linux", feature = "system-text"))]
+#[plico_test::gpu]
 fn titled_atlas_cards_keep_rasters_for_integer_motion() {
     use kurbo::Affine;
     use plico_renderer::Scene;
@@ -192,9 +190,8 @@ fn titled_atlas_cards_keep_rasters_for_integer_motion() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
 #[cfg(all(target_os = "linux", feature = "system-text"))]
+#[plico_test::gpu]
 fn retained_atlas_titles_leave_glyphs_for_a_layer_beyond_tile_limit() {
     let size = [352, 680];
     let mut atlas = pollster::block_on(Renderer::new()).unwrap();
@@ -217,9 +214,8 @@ fn retained_atlas_titles_leave_glyphs_for_a_layer_beyond_tile_limit() {
     assert!(actual == expected);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
 #[cfg(all(target_os = "linux", feature = "system-text"))]
+#[plico_test::gpu]
 fn retained_title_rasters_survive_glyph_atlas_eviction() {
     use kurbo::Affine;
     use plico_renderer::Scene;
@@ -242,8 +238,7 @@ fn retained_title_rasters_survive_glyph_atlas_eviction() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn atlas_reuses_integer_scroll_without_reusing_a_different_sampling_phase() {
     use kurbo::Affine;
     use plico_renderer::Scene;
@@ -281,9 +276,8 @@ fn sparse_damage_title_frames(marker_x: f64) -> [plico_renderer::Scene; 2] {
     })
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
 #[cfg(all(target_os = "linux", feature = "system-text"))]
+#[plico_test::gpu]
 fn sparse_damage_only_reserves_layers_sampled_by_the_frame() {
     let size = [400, 960];
     for (marker_x, reserved) in [(16., 1), (380., 0)] {
@@ -307,9 +301,8 @@ fn sparse_damage_only_reserves_layers_sampled_by_the_frame() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
 #[cfg(all(target_os = "linux", feature = "system-text"))]
+#[plico_test::gpu]
 fn image_source_walk_skips_text_only_layers() {
     use kurbo::Affine;
 
@@ -331,8 +324,7 @@ fn image_source_walk_skips_text_only_layers() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn disjoint_partial_damage_keeps_untouched_atlas_tiles_available() {
     use kurbo::Rect;
     use peniko::Color;
@@ -384,8 +376,7 @@ fn disjoint_partial_damage_keeps_untouched_atlas_tiles_available() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn layered_cards_keep_order_across_texture_runs_and_partial_repaint() {
     let (mut atlas, mut separate) = Renderer::layer_test_pair();
     let cover = card_cover([101, 53, 113, 211]);
@@ -406,8 +397,7 @@ fn layered_cards_keep_order_across_texture_runs_and_partial_repaint() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn atlas_uploads_respect_pass_boundaries_and_retained_tiles() {
     use kurbo::{Affine, Rect};
     use plico_renderer::Scene;
@@ -516,8 +506,7 @@ fn atlas_uploads_respect_pass_boundaries_and_retained_tiles() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn atlas_batches_linear_gradients_and_borders_with_their_original_pipelines() {
     use kurbo::{Rect, Stroke};
     use peniko::{Color, Gradient, InterpolationAlphaSpace};
@@ -567,8 +556,7 @@ fn atlas_batches_linear_gradients_and_borders_with_their_original_pipelines() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn plain_tile_batch_preserves_integer_clips_and_fractional_fallback() {
     use kurbo::{Affine, Rect, RoundedRectRadii};
     use peniko::Color;
@@ -619,8 +607,7 @@ fn plain_tile_batch_preserves_integer_clips_and_fractional_fallback() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn shared_tile_pass_respects_repeated_and_changing_texture_bindings() {
     use kurbo::{Affine, Rect};
     use peniko::{Blob, Color, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
@@ -683,8 +670,7 @@ fn shared_tile_pass_respects_repeated_and_changing_texture_bindings() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn indexed_layer_atlas_matches_separate_layers_after_reorder_and_growth() {
     use kurbo::Rect;
     use plico_renderer::Scene;
@@ -761,8 +747,7 @@ fn indexed_layer_atlas_matches_separate_layers_after_reorder_and_growth() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn atlas_growth_copies_only_the_retained_tile_at_its_existing_origin() {
     use kurbo::Rect;
     use peniko::Color;

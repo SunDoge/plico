@@ -20,8 +20,7 @@ fn translation_alone_does_not_start_gpu_paint() {
     assert!(AnimatedGradient::tracks_recolor(after, before, true));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn radial_recolor_matches_cpu_under_similarity_transforms() {
     let size = [144, 104];
     let mut gpu = pollster::block_on(Renderer::new()).unwrap();
@@ -105,8 +104,7 @@ fn radial_recolor_matches_cpu_under_similarity_transforms() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn sweep_recolor_matches_cpu_at_rotated_and_mirrored_seams() {
     let size = [144, 104];
     let mut gpu = pollster::block_on(Renderer::new()).unwrap();
@@ -200,8 +198,7 @@ fn sweep_center_on_a_pixel_stays_on_the_cpu() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn gpu_path_gradient_matches_cpu_and_reuses_coverage_after_recolor() {
     let size = [144, 104];
     let mut gpu = pollster::block_on(Renderer::new()).unwrap();

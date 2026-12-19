@@ -46,10 +46,8 @@ fn liquid_glass_preview_keeps_a_scene_backed_surface() {
 }
 
 #[cfg(all(feature = "wgpu", target_os = "linux"))]
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn retained_material_previews_render_through_wgpu() {
-    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn retained_material_previews_render_through_wgpu(mut renderer: plico_wgpu::Renderer) {
     for slug in ["image", "shader", "backdrop-blur", "liquid-glass"] {
         let tester = preview(slug);
         let pixels = renderer
@@ -69,8 +67,7 @@ fn retained_material_previews_render_through_wgpu() {
 }
 
 #[cfg(all(feature = "wgpu", target_os = "linux"))]
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn retained_picture_replacements_render_different_pixels_while_in_flight() {
     use std::time::Duration;
 

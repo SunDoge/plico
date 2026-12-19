@@ -49,10 +49,8 @@ impl TreeView for Panel {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn retained_style_presentation_matches_fresh_pixels() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn retained_style_presentation_matches_fresh_pixels(mut renderer: Renderer) {
     let clock = VirtualClock::default();
     let mut source = TreeSource::with_clock(
         Panel {

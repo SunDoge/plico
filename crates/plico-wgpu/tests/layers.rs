@@ -14,8 +14,7 @@ use plico_renderer::{
 use plico_wgpu::{Error, Renderer};
 use std::sync::Arc;
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn subpixel_gaussian_keeps_rgba8_coverage_and_skips_filter_dispatches() {
     use plico_renderer::filter::{BlurEdge, GaussianBlur};
 
@@ -74,8 +73,7 @@ fn subpixel_gaussian_keeps_rgba8_coverage_and_skips_filter_dispatches() {
     assert!(renderer.batch_stats().foreground_filter_samples > 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
     use plico_renderer::filter::{BlurEdge, GaussianBlur};
     let size = [256, 160];
@@ -119,10 +117,8 @@ fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups(mut renderer: Renderer) {
     let mut scene = Scene::new();
     scene.push_clipped_layer(0.5, &Rect::new(0., 0., 64., 32.));
     fill_rgba(&mut scene, [255, 0, 0, 255], [0., 0., 24., 32.]);
@@ -150,12 +146,12 @@ fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn isolated_groups_preserve_native_text_masks_images_and_damage() {
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
+fn isolated_groups_preserve_native_text_masks_images_and_damage(
+    mut renderer: Renderer,
+    mut full: Renderer,
+) {
     use peniko::{ImageAlphaType, ImageBrush};
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
     renderer
         .configure_text(&mut TextContext::new(), 1.)
         .unwrap();
@@ -212,8 +208,7 @@ fn isolated_groups_preserve_native_text_masks_images_and_damage() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn layer_depth_limit_rejects_unbounded_recursion_and_recovers() {
     let make = |depth| {
         let mut scene = Scene::new();
@@ -239,10 +234,10 @@ fn layer_depth_limit_rejects_unbounded_recursion_and_recovers() {
     assert_eq!(render_incremental(&mut renderer, &make(0), [1, 1]), actual);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
+fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot(
+    mut renderer: Renderer,
+) {
     renderer
         .configure_text(&mut TextContext::new(), 1.25)
         .unwrap();
@@ -282,8 +277,7 @@ fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot(
     assert_eq!(renderer.layer_frame_bytes(), 96 * 56 * 4);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
     let scene = |frame: usize| {
         let mut scene = Scene::new();
@@ -343,8 +337,7 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
     assert_eq!(pooled.layer_pool_stats().entries, 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn damage_skips_unaffected_layer_rendering_before_texture_work() {
     let make = |alpha, blue| {
         let mut scene = Scene::new();
@@ -391,8 +384,7 @@ fn damage_skips_unaffected_layer_rendering_before_texture_work() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn pool_eviction_keeps_current_frame_layers_distinct_and_alive() {
     let mut scene = Scene::new();
     // Exceed the combined capacity of the atlas batch and standalone pool.
@@ -422,8 +414,7 @@ fn pool_eviction_keeps_current_frame_layers_distinct_and_alive() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
     let (mut partial, mut full) = renderer_pair();
     for compose in [
@@ -534,8 +525,7 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
     use plico_renderer::{FrameSource, Scene};
     use plico_tree::prelude::*;
@@ -593,10 +583,10 @@ fn rapid_theme_reversal_does_not_accumulate_isolated_layers() {
     assert_eq!(settled, render_full(&mut renderer, &scene, [800, 600]));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn small_opacity_groups_at_retina_resolution_fit_the_unchanged_frame_budget() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn small_opacity_groups_at_retina_resolution_fit_the_unchanged_frame_budget(
+    mut renderer: Renderer,
+) {
     let size = [2880, 2000];
     let viewport = Rect::new(0., 0., 2880., 2000.);
     let mut grouped = Scene::new();

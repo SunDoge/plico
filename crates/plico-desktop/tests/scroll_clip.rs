@@ -42,10 +42,10 @@ impl TreeView for ScrollGlass {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn scrolling_glass_and_shadows_cannot_escape_the_scrollport_at_multiple_scales() {
-    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn scrolling_glass_and_shadows_cannot_escape_the_scrollport_at_multiple_scales(
+    mut renderer: plico_wgpu::Renderer,
+) {
     for scale in [1., 1.5, 2.] {
         let mut source =
             TreeSource::with_clock(ScrollGlass::default(), plico::VirtualClock::default());

@@ -81,11 +81,11 @@ fn sidebar_fragment(scene: &Scene, x_offset: f64) -> Option<&Scene> {
     })
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn cached_sidebar_matches_full_scene_through_scroll_and_invalidation() {
-    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn cached_sidebar_matches_full_scene_through_scroll_and_invalidation(
+    mut renderer: plico_wgpu::Renderer,
+    mut oracle: plico_wgpu::Renderer,
+) {
     for scale in [1., 1.5] {
         let clock = VirtualClock::default();
         let bg = peniko::Color::WHITE;

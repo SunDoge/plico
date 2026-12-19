@@ -1,8 +1,7 @@
 use super::Renderer;
 use crate::render_fixture::render_full;
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn positioned_glyph_cards_keep_rasters_for_integer_motion() {
     use crate::Draw;
     use kurbo::Affine;

@@ -29,10 +29,8 @@ fn effect(
     )
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn blur_reads_declared_sigma_reach_outside_its_output_surface() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn blur_reads_declared_sigma_reach_outside_its_output_surface(mut renderer: Renderer) {
     let mut text = TextContext::new();
     let mut edge = [0_u8; 2];
     for (index, outside) in [false, true].into_iter().enumerate() {
@@ -54,10 +52,8 @@ fn blur_reads_declared_sigma_reach_outside_its_output_surface() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn pyramid_removes_sparse_kernel_aliasing_on_fine_stripes_across_scales() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn pyramid_removes_sparse_kernel_aliasing_on_fine_stripes_across_scales(mut renderer: Renderer) {
     let mut text = TextContext::new();
     for scale in [1., 1.5, 2.] {
         for (width, height) in [(128., 96.), (127., 95.)] {
@@ -132,10 +128,10 @@ fn pyramid_removes_sparse_kernel_aliasing_on_fine_stripes_across_scales() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn explicit_lod_preserves_premultiplied_color_odd_axes_and_releases_removed_surfaces() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn explicit_lod_preserves_premultiplied_color_odd_axes_and_releases_removed_surfaces(
+    mut renderer: Renderer,
+) {
     let mut text = TextContext::new();
     for (width, height) in [(127., 95.), (127., 1.), (1., 95.)] {
         let mut scene = Scene::new();
@@ -185,8 +181,7 @@ fn explicit_lod_preserves_premultiplied_color_odd_axes_and_releases_removed_surf
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn prefiltered_blur_keeps_crop_mapping_parent_mask_and_moving_partial_damage() {
     let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
@@ -211,10 +206,8 @@ fn prefiltered_blur_keeps_crop_mapping_parent_mask_and_moving_partial_damage() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn pyramid_blur_step_response_stays_close_to_a_gaussian() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn pyramid_blur_step_response_stays_close_to_a_gaussian(mut renderer: Renderer) {
     let mut text = TextContext::new();
     for sigma in [4., 12., 32.] {
         let mut rms = [0_f64; 2];
@@ -257,10 +250,8 @@ fn pyramid_blur_step_response_stays_close_to_a_gaussian() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn progressive_sigma_crosses_mip_boundaries_without_a_pixel_jump() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn progressive_sigma_crosses_mip_boundaries_without_a_pixel_jump(mut renderer: Renderer) {
     let mut text = TextContext::new();
     for boundary in [2_f32, 4., 8., 16., 32.] {
         let mut results = Vec::new();

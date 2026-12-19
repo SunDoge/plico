@@ -3943,6 +3943,7 @@ dependencies = [
  "plico-renderer",
  "plico-sf-symbols",
  "plico-shell",
+ "plico-test",
  "plico-tree",
  "plico-video",
  "plico-wgpu",
@@ -8240,6 +8241,7 @@ dependencies = [
  "plico-platform",
  "plico-renderer",
  "plico-shell",
+ "plico-test",
  "plico-tree",
  "plico-wgpu",
  "plico-window-win32",
@@ -8676,6 +8678,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "plico-test"
+version = "0.10.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
+
+[[package]]
 name = "plico-text"
 version = "0.10.0"
 dependencies = [
@@ -8846,6 +8857,7 @@ dependencies = [
  "plico",
  "plico-cache",
  "plico-renderer",
+ "plico-test",
  "plico-text",
  "plico-tree",
  "plico-window",
@@ -10356,6 +10368,7 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-example-icons",
+ "plico-test",
  "plico-tree",
  "snafu",
  "usage-rs",

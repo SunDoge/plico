@@ -3480,11 +3480,9 @@ mod storage_profile {
     use crate::render_fixture::render_against;
 
     #[cfg(feature = "surface")]
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
-    fn direct_viewport_repair_updates_retained_pixels_after_scroll() {
+    #[plico_test::gpu]
+    fn direct_viewport_repair_updates_retained_pixels_after_scroll(mut renderer: Renderer) {
         use peniko::Color;
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let size = [200, 100];
         let background = [0.2, 0.3, 0.4, 0.7];
         let scene = |color, x: f64| {
@@ -3522,10 +3520,8 @@ mod storage_profile {
     }
 
     #[cfg(feature = "surface")]
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
-    fn direct_viewport_requires_valid_static_pixels() {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    #[plico_test::gpu]
+    fn direct_viewport_requires_valid_static_pixels(mut renderer: Renderer) {
         let frame = renderer
             .prepare_scene_frame(&Scene::new(), [200, 100], [0.; 4])
             .unwrap();
@@ -3621,11 +3617,9 @@ mod storage_profile {
         assert_eq!(q.rect, [-7.5, -7.5, 35., 35.]);
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
-    fn retained_backdrop_plan_skips_unchanged_frames() {
+    #[plico_test::gpu]
+    fn retained_backdrop_plan_skips_unchanged_frames(mut renderer: Renderer) {
         use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext};
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let size = [512, 384];
         let mut scene = Scene::new();
         for i in 0..256 {
@@ -3666,10 +3660,8 @@ mod storage_profile {
         assert_eq!(renderer.scene_damage_coverage(size), 0.);
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
-    fn static_root_quads_share_storage_across_changed_frames() {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    #[plico_test::gpu]
+    fn static_root_quads_share_storage_across_changed_frames(mut renderer: Renderer) {
         let mut base = Scene::new();
         for index in 0..80 {
             let x = f64::from(index);
@@ -3693,8 +3685,7 @@ mod storage_profile {
         assert_ne!(first.payloads.quads[80].rect, next.payloads.quads[80].rect);
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn retained_fill_runs_preserve_order_masks_and_moving_damage() {
         let size = [96, 64];
         let bg = [0., 0., 0., 1.];

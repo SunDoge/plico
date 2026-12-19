@@ -206,8 +206,7 @@ fn stretched_face(ui: &TreeTester<RetainedGallery>) -> Option<(f32, f32)> {
 }
 
 #[cfg(all(feature = "wgpu", target_os = "linux"))]
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn showcase_renders_centered_morph_and_staggered_rows_through_wgpu() {
     let mut ui = gallery(Page::LiquidGlassShowcase);
     let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
@@ -263,8 +262,7 @@ fn liquid_gpu_frame_budget() {
     eprintln!("{} {report:?}", renderer.adapter_info().name);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn matched_surface_handoff_keeps_pixels_on_reversal() {
     use plico_tree::prelude::*;
     struct Surface(bool);

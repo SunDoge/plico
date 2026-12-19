@@ -31,8 +31,7 @@ fn bitmap_list(image: &ImageBrush, count: u32, clip: Rect) -> Scene {
     scene
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn hidden_bitmaps_skip_preparation_and_reappear_with_their_original_pixels() {
     let (mut partial, mut full) = renderer_pair();
     let size = [64, 320];
@@ -70,10 +69,8 @@ fn hidden_bitmaps_skip_preparation_and_reappear_with_their_original_pixels() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn hidden_bitmap_sources_are_still_validated() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn hidden_bitmap_sources_are_still_validated(mut renderer: Renderer) {
     let image = image(vec![255; 4]);
     for angle in [0., 0.3] {
         let mut scene = Scene::new();

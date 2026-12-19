@@ -103,10 +103,8 @@ fn warm_image_pipeline(renderer: &mut Renderer, image: &ImageQuad, size: [u32; 2
     panic!("image pipeline warmup did not finish");
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn specialized_image_pipeline_is_pixel_identical_to_general_sampling() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn specialized_image_pipeline_is_pixel_identical_to_general_sampling(mut renderer: Renderer) {
     let image = image_fixture();
     let items = [Draw::Image(&image)];
     let specialized = warm_image_pipeline(&mut renderer, &image, [192, 144]);
@@ -116,10 +114,8 @@ fn specialized_image_pipeline_is_pixel_identical_to_general_sampling() {
     assert_eq!(specialized, general);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn native_pad_sampling_keeps_far_uvs_on_the_edge_texels() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn native_pad_sampling_keeps_far_uvs_on_the_edge_texels(mut renderer: Renderer) {
     let mut image = ImageQuad::new(
         Quad::new([0., 0., 128., 96.], [1.; 4]),
         rgba8_image(
@@ -179,10 +175,8 @@ fn specialized_glyph_pipelines_are_pixel_identical_to_general_sampling() {
     assert_eq!(specialized, general);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn specialized_class_pipelines_are_pixel_identical_to_the_general_shader() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn specialized_class_pipelines_are_pixel_identical_to_the_general_shader(mut renderer: Renderer) {
     let size = [200, 150];
     let quads = fixture();
     let specialized = warm_classes(&mut renderer, &quads, size);
@@ -217,10 +211,8 @@ fn specialized_class_pipelines_are_pixel_identical_to_the_general_shader() {
     assert_eq!(renderer.batch_stats().shadow_draw_calls, 1);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn class_runs_never_reorder_painter_sequence() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn class_runs_never_reorder_painter_sequence(mut renderer: Renderer) {
     let size = [32, 32];
     // Two translucent plain fills overlapping a bordered general fill between
     // them: class splitting must not merge the plain pair across the border.
@@ -260,10 +252,8 @@ fn class_runs_never_reorder_painter_sequence() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn plain_classification_covers_solid_fills_and_masks() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn plain_classification_covers_solid_fills_and_masks(mut renderer: Renderer) {
     let size = [16, 16];
     warm_classes(&mut renderer, &fixture(), [200, 150]);
     // Solid fill only: exactly one plain run and nothing else.

@@ -27,8 +27,7 @@ fn sheet() -> (Scene, Scene) {
     (nested, expanded)
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn retained_fragment_scenes_match_their_expanded_command_stream() {
     let (nested, expanded) = sheet();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -50,8 +49,7 @@ fn retained_fragment_scenes_match_their_expanded_command_stream() {
     assert_eq!(again, nested_pixels);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn instance_staging_reuse_keeps_damage_replays_exact_across_frames() {
     // Repeated frames with moving content exercise the reused staging vector:
     // stale entries must never leak into a shorter or longer frame.

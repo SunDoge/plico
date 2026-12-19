@@ -6,8 +6,7 @@ use plico_renderer::{Scene, TextContext, text::layout_text_styled};
 use plico_wgpu::Renderer;
 use std::sync::Arc;
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn positioned_glyphs_batch_with_the_same_pixels_as_separate_rasters() {
     let mut text = TextContext::new();
     let glyphs = [
@@ -173,8 +172,7 @@ fn positioned_glyphs_batch_with_the_same_pixels_as_separate_rasters() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn native_bitmaps_survive_the_gpu_image_path_without_dark_alpha_fringes() {
     use peniko::{Color, ImageQuality};
     use plico_renderer::image::RasterImage;

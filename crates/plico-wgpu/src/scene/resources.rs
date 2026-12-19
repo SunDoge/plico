@@ -92,10 +92,8 @@ mod tests {
     use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
     use std::{collections::HashMap, sync::Arc};
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
-    fn resource_tables_preserve_sources_when_replay_runs_deduplicate() {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    #[plico_test::gpu]
+    fn resource_tables_preserve_sources_when_replay_runs_deduplicate(mut renderer: Renderer) {
         let image = ImageBrush::new(ImageData {
             data: Blob::new(Arc::new(vec![255; 4])),
             format: ImageFormat::Rgba8,

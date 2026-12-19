@@ -83,6 +83,7 @@ x11rb = {version="0.14",features=["allow-unsafe-code"]}
 swash = "0.2.10"
 
 [dev-dependencies]
+plico-test = { path = "../../tests/plico-test" }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 plico.workspace = true
 plico-tree.workspace = true

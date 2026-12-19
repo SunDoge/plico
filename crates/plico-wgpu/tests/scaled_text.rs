@@ -4,8 +4,7 @@ use plico_renderer::{PaintCommand, Scene, TextContext};
 use plico_tree::prelude::*;
 use plico_wgpu::Renderer;
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
     struct Label(f32);
     impl TreeView for Label {
@@ -80,8 +79,7 @@ fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
     feature = "system-text",
     any(target_os = "linux", target_os = "windows")
 ))]
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn native_paragraph_renderer_honors_the_unhinted_raster_request() {
     use kurbo::Affine;
     use plico_renderer::style::Paint;
@@ -118,8 +116,7 @@ fn native_paragraph_renderer_honors_the_unhinted_raster_request() {
     feature = "system-text",
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn native_digits_and_multiline_strikes_survive_style_changes() {
     struct Label(bool, bool);
     impl TreeView for Label {
@@ -260,8 +257,7 @@ fn native_control_labels_use_the_shared_headless_system() {
     feature = "system-text",
     any(target_os = "linux", target_os = "windows", target_os = "macos")
 ))]
-#[test]
-#[ignore = "requires a working wgpu adapter and fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and fonts")]
 fn rejected_native_layout_falls_back_per_paragraph_and_renders() {
     use plico_text::{
         FontAsset, NativeParagraph, ParagraphEngine, ParagraphError, ParagraphRequest, TextSystem,

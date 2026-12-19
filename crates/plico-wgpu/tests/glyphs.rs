@@ -5,8 +5,7 @@ use kurbo::{Affine, Rect};
 use plico_renderer::{PaintCommand, PaintContext, Scene, TextContext};
 use plico_wgpu::Renderer;
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn clipped_positioned_glyphs_submit_only_intersecting_bitmap_draws() {
     let mut text = TextContext::new();
     let layout = plico_renderer::text::layout_text(
@@ -49,8 +48,7 @@ fn clipped_positioned_glyphs_submit_only_intersecting_bitmap_draws() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn positioned_glyph_viewport_bounds_prepared_draws() {
     let mut text = TextContext::new();
     let lines: String = (0..110)
@@ -74,8 +72,7 @@ fn positioned_glyph_viewport_bounds_prepared_draws() {
     assert!(counts[0] > 10 * counts[1]);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn identical_runs_at_different_baselines_reuse_the_same_raster() {
     let mut text = TextContext::new();
     let layout = plico_renderer::text::layout_text(&mut text, "Clipped café", 18.);
@@ -119,8 +116,7 @@ fn identical_runs_at_different_baselines_reuse_the_same_raster() {
     assert_eq!(renderer.positioned_glyph_cache_stats().2, entries);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn retained_widget_text_matches_flattened_pixels_when_scrolling() {
     let mut text = TextContext::new();
     let layout = plico_renderer::text::layout_text(&mut text, "Plico עברית\n第二行 café 🙂", 21.);
@@ -147,8 +143,7 @@ fn retained_widget_text_matches_flattened_pixels_when_scrolling() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn external_shaped_runs_use_native_raster_and_reuse_integer_motion() {
     let mut text = TextContext::new();
     let layout = plico_renderer::text::layout_text(&mut text, "Editor abc 中文", 18.);
@@ -191,8 +186,7 @@ fn external_shaped_runs_use_native_raster_and_reuse_integer_motion() {
     assert_eq!(first, render_full(&mut renderer, &scene, [240, 48]));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter, Fontconfig and a variable font"]
+#[plico_test::gpu("requires a working wgpu adapter, Fontconfig and a variable font")]
 fn variable_weight_changes_pixels_without_poisoning_prior_instances() {
     use std::sync::Arc;
     let list = std::process::Command::new("fc-list")
@@ -254,8 +248,7 @@ fn variable_weight_changes_pixels_without_poisoning_prior_instances() {
     assert_eq!(rasters, 2);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn per_glyph_skew_updates_cache_and_damage_without_moving_layout() {
     let mut text = TextContext::new();
     let layout = plico_renderer::text::layout_text(&mut text, "A A", 24.);
@@ -295,8 +288,7 @@ fn per_glyph_skew_updates_cache_and_damage_without_moving_layout() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn affine_runs_match_transformed_positions_and_outline_matrices() {
     let mut text = TextContext::new();
     let layout = plico_renderer::text::layout_text(&mut text, "A B", 24.);
@@ -355,8 +347,7 @@ fn affine_runs_match_transformed_positions_and_outline_matrices() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn emboldened_positioned_runs_render_wider_and_darker_than_plain() {
     let mut text = TextContext::new();
     let layout = plico_renderer::text::layout_text(&mut text, "Bold text bold 中文", 20.);

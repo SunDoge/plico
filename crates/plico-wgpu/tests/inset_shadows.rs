@@ -3,10 +3,10 @@ use peniko::Color;
 use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
 use plico_wgpu::Renderer;
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn inset_shadows_blur_the_hole_complement_and_respect_parent_clips_at_all_scales() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn inset_shadows_blur_the_hole_complement_and_respect_parent_clips_at_all_scales(
+    mut renderer: Renderer,
+) {
     for scale in [1., 1.5, 2.] {
         for sigma in [0., 4.] {
             for spread in [-4., 0., 8., 40.] {

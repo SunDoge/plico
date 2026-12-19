@@ -813,8 +813,7 @@ mod tests {
         assert_ne!(traffic(driver.view()), before_pause);
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn glass_preferences_render_during_opening_and_opaque_switching() {
         let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scenarios/preferences.json");
         let scenario = PreviewScenario::<()>::load(script).unwrap();

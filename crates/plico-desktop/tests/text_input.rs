@@ -33,8 +33,7 @@ fn focus(s: &mut TreeSource<Form>, label: &str) {
 }
 
 #[cfg(all(feature = "wgpu", target_os = "linux"))]
-#[test]
-#[ignore = "requires a working wgpu adapter and the Linux system text provider"]
+#[plico_test::gpu("requires a working wgpu adapter and the Linux system text provider")]
 fn native_paragraph_geometry_reaches_accessibility_for_wrapped_bidi_text() {
     struct Note(String);
     impl TreeView for Note {

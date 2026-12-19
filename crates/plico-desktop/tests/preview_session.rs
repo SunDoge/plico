@@ -43,8 +43,7 @@ fn recipe(index: usize) -> PreviewScenario<Fixture> {
         "time_ms": 200
     })).unwrap()
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn shared_renderer_resets_app_input_clock_viewport_and_survives_recipe_errors() {
     let expected: Vec<_> = (0..3)
         .map(|index| recipe(index).render_tree(create).unwrap())
@@ -68,8 +67,7 @@ fn shared_renderer_resets_app_input_clock_viewport_and_survives_recipe_errors() 
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn recording_samples_in_order_and_matches_the_exact_end_snapshot() {
     fn scenario() -> PreviewScenario<Fixture> {
         serde_json::from_value(serde_json::json!({
@@ -145,8 +143,7 @@ fn recording_rejects_a_start_after_the_end_before_initializing_a_renderer() {
     ));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn recording_reuses_identical_frames_without_changing_the_cadence() {
     struct Still;
     impl TreeView for Still {
@@ -178,8 +175,7 @@ fn recording_reuses_identical_frames_without_changing_the_cadence() {
     assert_eq!(session.capture_reuse_stats().reused_frames, 6);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn shutter_samples_straddle_input_and_match_the_premultiplied_pixel_mean() {
     let scenario = |steps: serde_json::Value, tail_ms: u64| {
         serde_json::from_value::<PreviewScenario<Fixture>>(serde_json::json!({

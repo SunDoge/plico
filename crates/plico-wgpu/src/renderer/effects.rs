@@ -159,10 +159,8 @@ mod tests {
     use kurbo::Affine;
     use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
-    fn visible_idle_keeps_glass_pipeline_without_holding_surface_resources() {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    #[plico_test::gpu]
+    fn visible_idle_keeps_glass_pipeline_without_holding_surface_resources(mut renderer: Renderer) {
         let mut text = TextContext::new();
         let mut paint = plico_renderer::widget::PaintContext::new(48., 32., 1., &mut text);
         let source =
@@ -197,8 +195,7 @@ mod tests {
         assert_eq!(renderer.effect_cache_stats(), (0, 0, 0));
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn backdrop_views_keep_their_array_layer_and_mip_range() {
         use crate::backdrop_pool::{Kind, Pool};
 
@@ -223,8 +220,7 @@ mod tests {
         assert_ne!(replacement.sampled_view(0, 3), left);
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn backdrop_pool_never_carries_unsubmitted_captures() {
         use crate::backdrop_gaussian::ReadKey;
         use crate::backdrop_pool::{Kind, Pool, SnapshotKey};
@@ -275,8 +271,7 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn backdrop_uniforms_stay_distinct_across_pages_and_frames() {
         let source = ShaderEffectSource::with_backdrop(
             "fn plico_effect(uv:vec2f)->vec4f {
@@ -317,8 +312,7 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn backdrop_binding_paths_preserve_pixels_and_reuse() {
         check_backdrop_bindings(None, false, 32);
         check_backdrop_bindings(Some(8.), false, 32);
@@ -402,8 +396,7 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn fixed_gaussian_backdrops_match_full_replay() {
         for (clean_inputs, varied_underlay) in [(true, false), (false, false), (false, true)] {
             check_fixed_gaussian_snapshots(clean_inputs, varied_underlay);
@@ -483,10 +476,8 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
-    fn sampled_effect_binding_follows_the_output_texture() {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    #[plico_test::gpu]
+    fn sampled_effect_binding_follows_the_output_texture(mut renderer: Renderer) {
         let mut text = TextContext::new();
         let id = ShaderEffectId::new();
         let source = ShaderEffectSource::new(
@@ -521,8 +512,7 @@ mod tests {
         assert!(!std::rc::Rc::ptr_eq(&original, &resized));
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn offscreen_uniform_pages_render_after_an_abandoned_frame() {
         let source = ShaderEffectSource::new(
             "fn plico_effect(_uv:vec2f)->vec4f {return vec4f(plico.values[0].x,0.,0.,1.);}",
@@ -564,8 +554,7 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn offscreen_effect_binding_reuse_preserves_animated_uniforms() {
         const SIZE: [u32; 2] = [128, 128];
         let mut text = TextContext::new();

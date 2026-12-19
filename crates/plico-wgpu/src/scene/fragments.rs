@@ -190,8 +190,7 @@ mod tests {
     use super::super::replay_fixture::{image, label, layer};
     use super::*;
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn overlapping_resources_invalidate_independently() {
         let (mut renderer, mut oracle) = Renderer::test_pair();
         let size = [320, 160];

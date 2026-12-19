@@ -4,8 +4,7 @@ use kurbo::{Affine, Rect, Shape};
 use peniko::{Color, Fill, Gradient, InterpolationAlphaSpace};
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn path_gradient_pixels_and_fractional_damage_match_full_render() {
     let (mut partial, mut full) = renderer_pair();
     for frame in 0..6 {
@@ -39,8 +38,7 @@ fn path_gradient_pixels_and_fractional_damage_match_full_render() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn transformed_multistop_rectangle_gradient_matches_source_coordinates_and_damage() {
     let (mut partial, mut full) = renderer_pair();
     let gradient = Gradient::new_linear((0., 0.), (20., 0.)).with_stops([
@@ -100,10 +98,8 @@ fn transformed_multistop_rectangle_gradient_matches_source_coordinates_and_damag
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn gradient_stroke_and_rounded_rectangle_use_the_same_brush_space_as_paths() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn gradient_stroke_and_rounded_rectangle_use_the_same_brush_space_as_paths(mut renderer: Renderer) {
     let gradient = Gradient::new_linear((0., 0.), (12., 0.))
         .with_stops([(0., Color::BLACK), (0.4, Color::WHITE), (1., Color::BLACK)])
         .with_extend(peniko::Extend::Reflect);
@@ -152,8 +148,7 @@ fn gradient_stroke_and_rounded_rectangle_use_the_same_brush_space_as_paths() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn radial_alpha_brush_transform_and_damage_match_reference() {
     let (mut partial, mut full) = renderer_pair();
     let gradient = Gradient::new_radial((32., 24.), 20.).with_stops([
@@ -192,8 +187,7 @@ fn radial_alpha_brush_transform_and_damage_match_reference() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn sweep_transformed_alpha_pixels_and_partial_updates_match_full() {
     let (mut partial, mut full) = renderer_pair();
     let brush_transform = Affine::translate((4., 2.)) * Affine::rotate(0.2);
@@ -247,8 +241,7 @@ fn sweep_transformed_alpha_pixels_and_partial_updates_match_full() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn gradient_color_spaces_match_color_library_and_partial_replay() {
     use peniko::color::{ColorSpaceTag as Cs, DynamicColor, HueDirection, Srgb};
     let start: DynamicColor = Color::from_rgba8(255, 0, 0, 64).into();

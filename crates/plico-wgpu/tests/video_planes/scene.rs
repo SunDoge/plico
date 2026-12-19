@@ -100,10 +100,8 @@ fn scene_samples_both_planes_of_one_nv12_texture() {
     compare(&actual, &reference::rgba(size, &y, &uv, 1, false, siting));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn scene_nv12_matches_cpu_reference_on_odd_dimensions() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn scene_nv12_matches_cpu_reference_on_odd_dimensions(mut renderer: Renderer) {
     let gpu = renderer.external_gpu_context();
     let luma = Plane::new(&gpu.device, SIZE, TextureFormat::R8Unorm, 1);
     let chroma = Plane::new(
@@ -141,10 +139,8 @@ fn scene_nv12_matches_cpu_reference_on_odd_dimensions() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn scene_nv12_composites_and_repaints_revised_frames() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn scene_nv12_composites_and_repaints_revised_frames(mut renderer: Renderer) {
     let gpu = renderer.external_gpu_context();
     let luma = Plane::new(&gpu.device, SIZE, TextureFormat::R8Unorm, 1);
     let chroma = Plane::new(&gpu.device, [3, 2], TextureFormat::Rg8Unorm, 2);

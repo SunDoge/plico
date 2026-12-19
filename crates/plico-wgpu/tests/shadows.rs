@@ -21,10 +21,8 @@ fn shadow(x: f64, radius: f64, sigma: f64) -> Scene {
     );
     scene
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn gaussian_edges_round_corners_and_zero_sigma_are_well_defined() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn gaussian_edges_round_corners_and_zero_sigma_are_well_defined(mut renderer: Renderer) {
     let pixels = render_full(&mut renderer, &shadow(0., 0., 4.), [128, 128]);
     let alpha = |x: usize, y: usize| pixels[(y * 128 + x) * 4 + 3];
     // The cast starts at 33 after pixel snapping. Pixel 32 samples at 32.5,
@@ -53,8 +51,7 @@ fn gaussian_edges_round_corners_and_zero_sigma_are_well_defined() {
     assert_eq!(sharp[(64 * 128 + 64) * 4 + 3], 255);
     assert_eq!(sharp[(20 * 128 + 20) * 4 + 3], 0);
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn moving_clipped_shadow_damage_matches_full_redraw_and_removal() {
     let (mut partial, mut full) = renderer_pair();
     for frame in 0..8 {
@@ -93,10 +90,8 @@ fn reference(x: f64, y: f64, r: f64, sigma: f64) -> u8 {
     }
     (sum * step * 0.3989422804014327 / sigma * 255.).round() as u8
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn rounded_shadow_matches_high_resolution_gaussian_convolution() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn rounded_shadow_matches_high_resolution_gaussian_convolution(mut renderer: Renderer) {
     for sigma in [0.3, 1., 4., 16.] {
         for r in [2., 16., 32.] {
             let pixels = render_full(&mut renderer, &shadow(0., r, sigma), [128, 128]);

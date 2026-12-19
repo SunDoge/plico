@@ -79,8 +79,7 @@ mod tests {
     use peniko::Color;
     use plico_renderer::Scene;
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn flat_opacity_matches_isolated_rectangles_and_keeps_overlapping_groups() {
         let (mut renderer, mut isolated) = Renderer::test_pair();
         isolated.force_full_opacity_pass = true;
@@ -111,10 +110,8 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
-    fn overlapping_opacity_group_allocates_only_its_visible_ink() {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    #[plico_test::gpu]
+    fn overlapping_opacity_group_allocates_only_its_visible_ink(mut renderer: Renderer) {
         let size = [400, 320];
         let bg = [0.; 4];
         let mut scene = Scene::new();

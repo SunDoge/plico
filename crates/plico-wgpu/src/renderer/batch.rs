@@ -1356,8 +1356,7 @@ mod occlusion_tests {
         );
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn continuous_panel_culls_its_center_without_hiding_content_near_a_corner() {
         let hidden = Quad::new([36., 36., 20., 20.], [1., 0., 0., 1.]);
         let corner = Quad::new([2., 2., 14., 14.], [0., 1., 0., 1.]);

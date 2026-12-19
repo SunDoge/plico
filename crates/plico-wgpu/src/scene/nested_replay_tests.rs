@@ -6,8 +6,7 @@ use peniko::Color;
 use plico_renderer::{ShaderEffectId, ShaderEffectSource};
 use std::rc::Rc;
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn overlapping_resources_invalidate_independently() {
     let (mut renderer, mut oracle) = Renderer::test_pair();
     let size = [320, 160];

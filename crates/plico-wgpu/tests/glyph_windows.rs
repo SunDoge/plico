@@ -6,8 +6,7 @@ use plico_renderer::{PaintCommand, PaintContext, Scene, TextContext};
 use plico_wgpu::Renderer;
 use std::sync::Arc;
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn glyph_windows_preserve_mixed_text_and_fractional_clip_edges() {
     use plico_renderer::text::{TextRun, layout_text_styled_with_spacing};
 
@@ -89,8 +88,7 @@ fn glyph_count(scene: &Scene) -> usize {
         .count()
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn long_text_expands_only_visible_glyph_runs() {
     use plico_renderer::text::layout_text_styled_with_spacing;
 

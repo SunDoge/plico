@@ -1,8 +1,7 @@
 use super::*;
 use crate::render_fixture::{render_against, render_full};
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn opacity_only_reuses_layer_with_unchanged_shader_uniforms() {
     use kurbo::Affine;
     use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
@@ -41,8 +40,7 @@ fn opacity_only_reuses_layer_with_unchanged_shader_uniforms() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn idle_layer_sweep_keeps_the_current_panel_and_releases_wide_layers() {
     use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color};
@@ -119,8 +117,7 @@ fn idle_layer_sweep_keeps_the_current_panel_and_releases_wide_layers() {
     assert_eq!(renderer.batch_stats().layer_color_passes, 5);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn translated_standalone_layers_reserve_later_texture_hits() {
     use kurbo::Rect;
     use peniko::Color;
@@ -176,8 +173,7 @@ fn translated_standalone_layers_reserve_later_texture_hits() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn inserted_layer_preserves_the_later_layers_submitted_texture() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
@@ -224,8 +220,7 @@ fn inserted_layer_preserves_the_later_layers_submitted_texture() {
     assert_eq!(renderer.layer_pool_stats().entries, 2);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn isolated_layer_reuses_only_submitted_rasters() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
@@ -300,8 +295,7 @@ fn isolated_layer_reuses_only_submitted_rasters() {
     assert_eq!(renderer.batch_stats().layer_color_passes, 1);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn prepared_layer_versions_survive_a_busy_frame() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{

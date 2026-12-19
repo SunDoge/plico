@@ -158,8 +158,7 @@ mod tests {
     use peniko::Color;
     use plico_renderer::Scene;
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn damage_blocks_match_scan_for_shared_and_mixed_clips() {
         for mixed_clips in [false, true] {
             check_damage_blocks(mixed_clips);
@@ -212,8 +211,7 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn retained_damage_index_preserves_pixels_and_reuses_snapshot() {
         let size = [336, 240];
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();

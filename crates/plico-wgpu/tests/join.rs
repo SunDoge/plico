@@ -11,10 +11,8 @@ fn image(rgba: [u8; 4]) -> ImageData {
     rgba8_image([1, 1], ImageAlphaType::AlphaPremultiplied, rgba.to_vec())
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn interleaved_small_classes_join_into_one_call_without_pixel_changes() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn interleaved_small_classes_join_into_one_call_without_pixel_changes(mut renderer: Renderer) {
     let size = [128, 128];
     // shadow-then-fill pairs, a row at a time: the classic interleave mygo
     // joinLast exists for. Without joining this draws two calls per pair.
@@ -41,10 +39,8 @@ fn interleaved_small_classes_join_into_one_call_without_pixel_changes() {
     assert_eq!(pixels, general);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn large_runs_keep_their_class_instead_of_joining() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn large_runs_keep_their_class_instead_of_joining(mut renderer: Renderer) {
     let size = [256, 160];
     // A big plain sheet (above the 128x128 join area), then a small general
     // shadow: the plain run must keep the specialized pipeline, and the
@@ -80,10 +76,8 @@ fn large_runs_keep_their_class_instead_of_joining() {
     assert_eq!(renderer.batch_stats().plain_draw_calls, 1);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn texture_boundaries_never_join() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn texture_boundaries_never_join(mut renderer: Renderer) {
     let size = [128, 64];
     let red = image([255, 0, 0, 255]);
     let blue = image([0, 0, 255, 255]);

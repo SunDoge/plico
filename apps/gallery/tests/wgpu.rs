@@ -11,11 +11,8 @@ use plico_tree::TreeSource;
 use plico_wgpu::Renderer;
 use std::time::Duration;
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn retained_gallery_damage_matches_full_replay() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn retained_gallery_damage_matches_full_replay(mut partial: Renderer, mut full: Renderer) {
     let mut failures = Vec::new();
     for language in [Language::English, Language::Chinese] {
         for &page in Page::ALL {
@@ -65,8 +62,7 @@ fn retained_gallery_damage_matches_full_replay() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn zoomed_surface_host_measures_and_paints_text_at_the_same_scale() {
     use plico_desktop::ZoomSource;
     use plico_renderer::image_surface::ImageSurface;
@@ -138,8 +134,7 @@ fn zoomed_surface_host_measures_and_paints_text_at_the_same_scale() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
     let resource = gif::animated_gif([32, 16], [[255, 0, 0, 255], [0, 0, 255, 255]]);
     assert_eq!(resource.frame_count(), 2);
@@ -260,8 +255,7 @@ fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn mines_reveal_reuses_positioned_glyphs_and_partial_pixels_match_full() {
     let clock = VirtualClock::default();
     let mut game = gallery::mines::Mines::default();
@@ -305,8 +299,7 @@ fn mines_reveal_reuses_positioned_glyphs_and_partial_pixels_match_full() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
     use plico_renderer::{Glyph, PaintCommand};
     use plico_tree::prelude::*;
@@ -424,8 +417,7 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
     assert!(!source.has_anim());
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn liquid_controls_present_while_the_lenses_are_deforming() {
     use plico_renderer::{
         Modifiers, PaintCommand, Point, PointerButton, PointerPhase, SemanticRole, UiEvent,
@@ -588,8 +580,7 @@ fn liquid_controls_present_while_the_lenses_are_deforming() {
     render(&mut renderer, &ui.scene);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn liquid_controls_present_slide_lens_through_drag_and_cancel() {
     use plico_renderer::{Modifiers, PaintCommand, Point, PointerButton, PointerPhase};
     use plico_tree::{Size, TreeTester, prelude::*};

@@ -79,8 +79,7 @@ impl PixelReplay {
 }
 
 #[cfg(feature = "wgpu")]
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn switch_matches_full_replay_through_fractional_scroll() {
     let mut replay = PixelReplay::new();
     for scale in [1., 1.5] {
@@ -110,8 +109,7 @@ fn switch_matches_full_replay_through_fractional_scroll() {
 }
 
 #[cfg(feature = "wgpu")]
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn sliders_keep_ticks_and_pressed_lens_at_scroll_edges() {
     use plico_renderer::{Modifiers, PointerButton, PointerPhase};
 

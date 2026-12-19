@@ -29,8 +29,7 @@ impl TreeView for Card {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn interrupting_style_motion_matches_the_presented_pixels_and_exact_rest_pose() {
     let clock = VirtualClock::default();
     let mut card = TreeSource::with_clock(Card(0), clock.clone());

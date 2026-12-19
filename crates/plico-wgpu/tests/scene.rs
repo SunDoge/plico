@@ -20,10 +20,8 @@ struct View {
     value: i32,
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn external_gpu_surface_participates_in_scene_composition() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn external_gpu_surface_participates_in_scene_composition(mut renderer: Renderer) {
     let gpu = renderer.external_gpu_context();
     let texture = texture_2d(
         &gpu.device,
@@ -83,10 +81,8 @@ fn external_gpu_surface_participates_in_scene_composition() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn copied_external_gpu_surface_participates_in_scene_composition() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn copied_external_gpu_surface_participates_in_scene_composition(mut renderer: Renderer) {
     let gpu = renderer.external_gpu_context();
     let make = |label, usage| {
         texture_2d(
@@ -153,10 +149,10 @@ impl plico_tree::TreeView for View {
             });
     }
 }
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_paint() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
+fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_paint(
+    mut renderer: Renderer,
+) {
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.).unwrap();
     let mut source =
@@ -248,10 +244,8 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
     assert!(text.native_paragraph(request).is_none());
     assert!(text.take_native_paragraph_error().is_some());
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn shared_rect_clip_keeps_fractional_coverage_and_nested_scopes() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn shared_rect_clip_keeps_fractional_coverage_and_nested_scopes(mut renderer: Renderer) {
     let mut scene = Scene::new();
     clip_rect(&mut scene, [8.25, 0., 24., 32.]);
     clip_rect(&mut scene, [0., 0., 16., 32.]);
@@ -267,10 +261,8 @@ fn shared_rect_clip_keeps_fractional_coverage_and_nested_scopes() {
     assert_eq!(pixel(16), [0; 4]);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn shared_gradient_respects_alpha_interpolation_space() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn shared_gradient_respects_alpha_interpolation_space(mut renderer: Renderer) {
     let mut gradient = peniko::Gradient::new_linear((0., 0.), (0., 32.)).with_stops([
         PaintColor::from_rgba8(255, 0, 0, 0),
         PaintColor::from_rgba8(0, 0, 255, 255),
@@ -293,11 +285,9 @@ fn shared_gradient_respects_alpha_interpolation_space() {
     assert!(samples[1][2] < samples[1][3]);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn prepared_damage_covers_move_removal_and_retained_snapshot_mutation() {
+#[plico_test::gpu]
+fn prepared_damage_covers_move_removal_and_retained_snapshot_mutation(mut renderer: Renderer) {
     use plico_renderer::{DamageRegion, damage::SceneDamageTracker};
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut tracker = SceneDamageTracker::default();
     tracker.set_multi_rect_damage(true);
     let size = [256, 128];
@@ -331,11 +321,11 @@ fn prepared_damage_covers_move_removal_and_retained_snapshot_mutation() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn implicit_root_quad_order_preserves_partial_replay() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn implicit_root_quad_order_preserves_partial_replay(
+    mut renderer: Renderer,
+    mut reference: Renderer,
+) {
     let size = [256, 128];
     let background = [0., 0., 0., 1.];
     let grid = |changed: bool| {
@@ -391,8 +381,7 @@ fn implicit_root_quad_order_preserves_partial_replay() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn disjoint_damage_shares_a_draw_without_repainting_the_gap() {
     let size = [180, 92];
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -427,8 +416,7 @@ fn disjoint_damage_shares_a_draw_without_repainting_the_gap() {
     assert!(partial == full, "partial replay differs from full replay");
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
     let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();
@@ -507,12 +495,12 @@ fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn images_preserve_alpha_channels_painter_order_cache_and_damage() {
+#[plico_test::gpu]
+fn images_preserve_alpha_channels_painter_order_cache_and_damage(
+    mut renderer: Renderer,
+    mut oracle: Renderer,
+) {
     use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality};
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
     for (format, alpha_type, red) in [
         (
             ImageFormat::Rgba8,
@@ -591,8 +579,7 @@ fn images_preserve_alpha_channels_painter_order_cache_and_damage() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn svg_fallback_matches_resvg_and_reuses_raster_across_position_changes() {
     use plico_renderer::{SvgDocument, svg::usvg};
     let document = SvgDocument(Arc::new(usvg::Tree::from_str(
@@ -652,11 +639,9 @@ fn svg_fallback_matches_resvg_and_reuses_raster_across_position_changes() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn image_cache_eviction_keeps_in_flight_painter_order_resources_alive() {
+#[plico_test::gpu]
+fn image_cache_eviction_keeps_in_flight_painter_order_resources_alive(mut renderer: Renderer) {
     use peniko::{ImageAlphaType, ImageBrush, ImageQuality};
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
     for x in 0..300_u32 {
         let brush = ImageBrush::new(rgba8_image(
@@ -675,11 +660,9 @@ fn image_cache_eviction_keeps_in_flight_painter_order_resources_alive() {
     assert_eq!((entries, bytes, uploads), (256, 1024, 300));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn image_filtering_is_premultiplied_and_invalid_resources_are_rejected() {
+#[plico_test::gpu]
+fn image_filtering_is_premultiplied_and_invalid_resources_are_rejected(mut renderer: Renderer) {
     use peniko::{ImageAlphaType, ImageBrush, ImageQuality};
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut brush = ImageBrush::new(rgba8_image(
         [2, 1],
         ImageAlphaType::Alpha,
@@ -718,8 +701,7 @@ fn image_filtering_is_premultiplied_and_invalid_resources_are_rejected() {
     assert_eq!(render_incremental(&mut renderer, &scene, [32, 16]), pixels);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn general_path_coverage_matches_tiny_skia_and_reuses_integer_motion() {
     use resvg::tiny_skia as sk;
     let mut shape = kurbo::BezPath::new();
@@ -785,8 +767,7 @@ fn general_path_coverage_matches_tiny_skia_and_reuses_integer_motion() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn small_fallback_paths_share_one_upload_with_identical_pixels() {
     let mut shape = kurbo::BezPath::new();
     shape.move_to((1., 40.));
@@ -837,10 +818,8 @@ fn small_fallback_paths_share_one_upload_with_identical_pixels() {
     assert_eq!(packed.image_binding_stats(), (1, 1));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn solid_path_reuses_coverage_when_color_and_opacity_change() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn solid_path_reuses_coverage_when_color_and_opacity_change(mut renderer: Renderer) {
     let shape = Circle::new((24., 24.), 14.).to_path(0.05);
     let size = [48, 48];
     for (color, pixel) in [
@@ -857,8 +836,7 @@ fn solid_path_reuses_coverage_when_color_and_opacity_change() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn clipping_and_painting_share_identical_path_coverage() {
     let size = [224, 224];
     for radius in [24., 82.] {
@@ -910,8 +888,7 @@ fn clipping_and_painting_share_identical_path_coverage() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn rigid_path_rotates_without_rasterizing_or_uploading_again() {
     let mut path = kurbo::BezPath::new();
     path.move_to((-4., -3.));
@@ -962,8 +939,7 @@ fn rigid_path_rotates_without_rasterizing_or_uploading_again() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn rotating_sweep_gradient_reuses_a_color_texture_and_preserves_damage() {
     use kurbo::{Arc, BezPath, Point};
 
@@ -1029,8 +1005,7 @@ fn rotating_sweep_gradient_reuses_a_color_texture_and_preserves_damage() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn transformed_masks_share_one_atlas_across_rotations() {
     let size = [96, 48];
     let paths = [
@@ -1083,10 +1058,8 @@ fn transformed_masks_share_one_atlas_across_rotations() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn fractional_ring_stays_analytic_and_preserves_its_hole() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn fractional_ring_stays_analytic_and_preserves_its_hole(mut renderer: Renderer) {
     let mut scene = Scene::new();
     scene.stroke_fractional_rounded_rect(
         Affine::translate((23.5, 22.5)),
@@ -1105,8 +1078,7 @@ fn fractional_ring_stays_analytic_and_preserves_its_hole() {
     assert_eq!(renderer.image_cache_stats().2, 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn circular_arc_strokes_preserve_caps_and_damage_without_a_mask() {
     let size = [88, 76];
     let color = PaintColor::from_rgba8(65, 100, 220, 230);
@@ -1167,8 +1139,7 @@ fn circular_arc_strokes_preserve_caps_and_damage_without_a_mask() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn tilted_circular_strokes_keep_elliptical_coverage_without_uploads() {
     let centerline = Rect::new(-19., -19., 19., 19.).to_rounded_rect(19.);
     let mut outline = Circle::new((0., 0.), 20.).to_path(0.005);
@@ -1233,10 +1204,8 @@ fn tilted_circular_strokes_keep_elliptical_coverage_without_uploads() {
     assert!(totals[4] > 0 && totals[4] * 2 < totals[3], "{totals:?}");
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn rotated_capsule_keeps_analytic_coverage_and_updates_damage() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn rotated_capsule_keeps_analytic_coverage_and_updates_damage(mut renderer: Renderer) {
     let capsule = Rect::new(-21., -4., 21., 4.).to_rounded_rect(4.);
     let path = capsule.to_path(0.025);
     let clip = Rect::new(15.25, 14.75, 49.25, 50.25).to_rounded_rect(6.);
@@ -1273,10 +1242,8 @@ fn rotated_capsule_keeps_analytic_coverage_and_updates_damage() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn small_path_set_packs_into_a_narrower_atlas() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn small_path_set_packs_into_a_narrower_atlas(mut renderer: Renderer) {
     let mut scene = Scene::new();
     for i in 0..2 {
         let path = Rect::new(0., 0., 16. + f64::from(i), 17.).to_path(0.05);
@@ -1296,8 +1263,7 @@ fn small_path_set_packs_into_a_narrower_atlas() {
     assert_eq!(renderer.image_cache_stats().2, 1);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn curved_dashed_stroke_matches_cpu_reference_under_rotation() {
     use resvg::tiny_skia as sk;
     let mut shape = kurbo::BezPath::new();
@@ -1346,8 +1312,7 @@ fn curved_dashed_stroke_matches_cpu_reference_under_rotation() {
     assert!(actual.iter().any(|v| *v > 0));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn nested_path_clip_masks_match_cpu_intersection_and_damage() {
     use resvg::tiny_skia as sk;
     let mut outer = kurbo::BezPath::new();
@@ -1445,8 +1410,7 @@ fn nested_path_clip_masks_match_cpu_intersection_and_damage() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn large_nested_clip_and_isolated_group_use_the_visible_ancestor_extent() {
     let root = Rect::new(0., 0., 2400., 1500.);
     let bounds = Rect::new(1000.25, 500.5, 1240.75, 660.25);
@@ -1485,10 +1449,8 @@ fn large_nested_clip_and_isolated_group_use_the_visible_ancestor_extent() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn disjoint_clip_masks_are_empty_and_pop_restores_the_parent() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn disjoint_clip_masks_are_empty_and_pop_restores_the_parent(mut renderer: Renderer) {
     let mut scene = Scene::new();
     scene.push_clip(&Circle::new((16., 16.), 8.));
     scene.push_clip(&Circle::new((70., 16.), 8.));
@@ -1507,10 +1469,8 @@ fn disjoint_clip_masks_are_empty_and_pop_restores_the_parent() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn raster_trim_releases_local_snapshots_and_rebuilds_identical_pixels() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu("requires a working wgpu adapter and system fonts")]
+fn raster_trim_releases_local_snapshots_and_rebuilds_identical_pixels(mut renderer: Renderer) {
     let svg = plico_renderer::svg::SvgImage::parse(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="#2590cc"/></svg>"##,
     ).unwrap();
@@ -1551,8 +1511,7 @@ fn raster_trim_releases_local_snapshots_and_rebuilds_identical_pixels() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn retired_page_image_sources_are_released_after_resize_and_removal() {
     use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1600,8 +1559,7 @@ fn retired_page_image_sources_are_released_after_resize_and_removal() {
     assert_eq!(live.load(Ordering::SeqCst), 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn matched_flight_paints_outside_its_parent_clip_and_respects_overlay_order() {
     use plico_tree::prelude::TreeView;
     use plico_tree::{prelude as tree, widgets::SharedImage};

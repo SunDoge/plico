@@ -7,10 +7,8 @@ use plico_wgpu::Renderer;
 fn effect(text: &mut TextContext, id: ShaderEffectId) -> Scene {
     shader_scene(text, id, backdrop_copy(), [40., 40.], 1., 0., &[])
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn opacity_groups_sample_prior_context_and_mix_premultiplied_alpha_once() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn opacity_groups_sample_prior_context_and_mix_premultiplied_alpha_once(mut renderer: Renderer) {
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     for base in [
@@ -47,11 +45,11 @@ fn opacity_groups_sample_prior_context_and_mix_premultiplied_alpha_once() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn grouped_effect_and_foreground_crossfade_together_and_release_contexts() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn grouped_effect_and_foreground_crossfade_together_and_release_contexts(
+    mut renderer: Renderer,
+    mut full: Renderer,
+) {
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     let source=ShaderEffectSource::with_backdrop("fn plico_effect(uv:vec2f)->vec4f {let c=plico_backdrop_at(uv);return vec4f(c.b,c.r,c.g,c.a);}",true).unwrap();
@@ -89,11 +87,11 @@ fn grouped_effect_and_foreground_crossfade_together_and_release_contexts() {
     assert_eq!(renderer.layer_pool_stats().backdrop_context_bytes, 0);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn changing_prior_and_later_ink_matches_full_replay_for_nested_groups() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut full = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn changing_prior_and_later_ink_matches_full_replay_for_nested_groups(
+    mut renderer: Renderer,
+    mut full: Renderer,
+) {
     let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     for i in 0..12 {
@@ -122,8 +120,7 @@ fn changing_prior_and_later_ink_matches_full_replay_for_nested_groups() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn small_backdrop_group_replays_its_input_alongside_unrelated_damage() {
     let (mut partial, mut full) = renderer_pair();
     let mut text = TextContext::new();

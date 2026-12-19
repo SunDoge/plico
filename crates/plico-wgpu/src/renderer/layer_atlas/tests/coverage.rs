@@ -4,14 +4,12 @@ use kurbo::{Affine, BezPath, Rect, Stroke};
 use peniko::{Brush, Color, Gradient};
 use plico_renderer::Scene;
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn path_atlas_tiles_reuse_coverage_after_integer_motion() {
     verify_path_tiles(false);
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn gradient_atlas_tiles_keep_their_local_paint_on_integer_motion() {
     verify_path_tiles(true);
 }

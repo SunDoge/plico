@@ -73,8 +73,7 @@ impl FrameSource for Empty {
         peniko::Color::from_rgba8(255, 0, 0, 128)
     }
 }
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn wgpu_capture_preserves_premultiplied_pixels_and_writes_straight_alpha_png() {
     let image = capture(
         &mut Empty,
@@ -110,8 +109,7 @@ fn capture_rejects_invalid_size_without_silent_fallback() {
     assert!(session.adapter_name().is_none());
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn capture_session_reuses_resources_across_fractional_scales_and_invalid_input() {
     let mut session = CaptureSession::default();
     let options = CaptureOptions::new(80, 40);
@@ -141,8 +139,7 @@ fn capture_session_reuses_resources_across_fractional_scales_and_invalid_input()
     assert!(session.last_frame_budget().is_some());
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn wgpu_preview_captures_a_hosted_image_canvas_with_the_same_backend() {
     use plico_renderer::{
         image::RasterImage,
@@ -176,8 +173,7 @@ fn wgpu_preview_captures_a_hosted_image_canvas_with_the_same_backend() {
     assert!(image.rgba().as_chunks::<4>().0.contains(&[0, 255, 0, 255]));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn hosted_scene_fragments_match_full_paint_pixels() {
     use plico::{DisplayPreferences, VirtualClock};
     use plico_renderer::{

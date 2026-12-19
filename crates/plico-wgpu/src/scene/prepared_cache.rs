@@ -163,8 +163,7 @@ mod tests {
     use kurbo::{Affine, Rect};
     use plico_renderer::Scene;
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn retained_filtered_layer_does_not_expand_unrelated_damage() {
         use plico_renderer::filter::{BlurEdge, GaussianBlur};
 
@@ -210,8 +209,7 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "requires a working wgpu adapter"]
+    #[plico_test::gpu]
     fn retained_layer_body_survives_reorder_and_invalidates_after_edit() {
         let (mut renderer, mut oracle) = Renderer::test_pair();
         let size = [64, 48];

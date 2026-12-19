@@ -12,11 +12,8 @@ fn ring(rect: [f32; 4], radius: f32) -> Quad {
     quad
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn continuous_inside_borders_match_unsplit_pixels() {
-    let mut split = pollster::block_on(Renderer::new()).unwrap();
-    let mut whole = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn continuous_inside_borders_match_unsplit_pixels(mut split: Renderer, mut whole: Renderer) {
     whole.force_no_ring_splitting(true);
     for (radius, smoothing, width) in [(21., 1., 1.75), (72., 0.5, 8.), (4., 1., 12.)] {
         let mut scene = Scene::new();
@@ -39,8 +36,7 @@ fn continuous_inside_borders_match_unsplit_pixels() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn large_border_only_quads_skip_their_transparent_interior_exactly() {
     let cases = [
         ring([31.25, 27.5, 901.5, 611.25], 0.),
@@ -72,8 +68,7 @@ fn large_border_only_quads_skip_their_transparent_interior_exactly() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn small_and_nontransparent_fills_remain_single_draws() {
     let small = ring([0., 0., 64., 64.], 8.);
     let mut filled = ring([0., 0., 900., 600.], 32.);
@@ -87,11 +82,11 @@ fn small_and_nontransparent_fills_remain_single_draws() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn split_rings_preserve_damage_and_cropped_layer_coordinates() {
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn split_rings_preserve_damage_and_cropped_layer_coordinates(
+    mut partial: Renderer,
+    mut oracle: Renderer,
+) {
     oracle.force_no_ring_splitting(true);
     for frame in 0..6 {
         let mut scene = Scene::new();
@@ -121,8 +116,7 @@ fn split_rings_preserve_damage_and_cropped_layer_coordinates() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn raster_rings_skip_only_proven_transparent_pixels() {
     use kurbo::Shape;
     use plico_renderer::{corner_shape::corner_shape, style::CornerRadii};
@@ -175,8 +169,7 @@ fn raster_rings_skip_only_proven_transparent_pixels() {
     }
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn adjacent_box_fill_and_border_preserve_source_over() {
     use plico_renderer::style::CornerRadii;
 

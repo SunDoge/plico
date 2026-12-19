@@ -11,10 +11,8 @@ fn pixel(image: &[u8], size: [u32; 2], x: u32, y: u32) -> u8 {
     image[((y * size[0] + x) * 4 + 3) as usize]
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn quad_rounds_only_the_corners_with_a_radius() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn quad_rounds_only_the_corners_with_a_radius(mut renderer: Renderer) {
     let size = [32, 32];
     // Top-left rounded, the other three corners stay square.
     let mut sheet = Quad::new([0., 0., 32., 32.], [1., 0., 0., 1.]);
@@ -62,10 +60,8 @@ fn quad_rounds_only_the_corners_with_a_radius() {
     assert_eq!(pixel(&image, size, 16, 16), 0, "transparent interior");
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn shared_scenes_accept_nonuniform_corner_radii_without_a_cpu_fallback() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn shared_scenes_accept_nonuniform_corner_radii_without_a_cpu_fallback(mut renderer: Renderer) {
     let size = [64, 64];
     // A sheet rounded only on top, the pattern real layouts use for popovers.
     let sheet = RoundedRect::new(
@@ -130,10 +126,8 @@ fn shared_scenes_accept_nonuniform_corner_radii_without_a_cpu_fallback() {
     );
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn overlapping_adjacent_corners_shrink_proportionally_instead_of_inverting() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn overlapping_adjacent_corners_shrink_proportionally_instead_of_inverting(mut renderer: Renderer) {
     let size = [32, 32];
     // Two corners of 12 on a 16-pixel edge must shrink to 8 each (16/2).
     // The whole top edge is then arc: the junction stays nearly covered
@@ -157,10 +151,8 @@ fn overlapping_adjacent_corners_shrink_proportionally_instead_of_inverting() {
     assert_eq!(pixel(&image, size, 0, 31), 255, "bottom-left stays square");
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
-fn continuous_fill_and_content_clip_use_identical_coverage() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+#[plico_test::gpu]
+fn continuous_fill_and_content_clip_use_identical_coverage(mut renderer: Renderer) {
     let size = [160, 120];
     let rect = kurbo::Rect::new(8.25, 8.25, 144.25, 108.25);
     let shape = plico_renderer::corner_shape::corner_shape(

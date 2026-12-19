@@ -31,8 +31,7 @@ fn scenario(steps: serde_json::Value, tail: u64) -> PreviewScenario<bool> {
     .unwrap()
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn preview_tree_replays_pointer_and_semantic_commands_at_virtual_time() {
     let mut session = CaptureSession::default();
     let at_90 = scenario(serde_json::json!([]), 90)
@@ -68,8 +67,7 @@ fn preview_tree_replays_pointer_and_semantic_commands_at_virtual_time() {
     assert!(matches!(error, Err(PreviewError::Input { .. })));
 }
 
-#[test]
-#[ignore = "requires a working wgpu adapter"]
+#[plico_test::gpu]
 fn recording_tree_applies_scripted_input_and_matches_final_capture() {
     let recipe = || {
         scenario(
