@@ -8906,6 +8906,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "plico-window-appkit"
+version = "0.10.0"
+dependencies = [
+ "dispatch2",
+ "dpi",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "plico-renderer",
+ "plico-tree",
+ "plico-wgpu",
+ "plico-window",
+ "raw-window-handle",
+ "snafu",
+]
+
+[[package]]
 name = "plico-window-wayland"
 version = "0.10.0"
 dependencies = [

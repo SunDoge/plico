@@ -1,0 +1,29 @@
+[package]
+name = "plico-window-appkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Standalone native AppKit window driver for Plico"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+plico-window = { path = "../plico-window" }
+plico-renderer.workspace = true
+plico-wgpu = { path = "../plico-wgpu", features = ["surface"] }
+raw-window-handle = "0.6"
+dpi = "0.1"
+snafu.workspace = true
+dispatch2 = { version = "0.3", features = ["objc2"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std", "NSObject", "NSString", "NSArray", "NSDate", "NSGeometry", "NSRange",
+    "NSRunLoop", "NSAttributedString", "NSDictionary", "NSNotification",
+] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std", "NSApplication", "NSRunningApplication", "NSWindow", "NSView", "NSResponder",
+    "NSColor", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSScreen", "NSTextInputClient", "NSTextInputContext", "objc2-core-foundation",
+    "NSCursor", "NSPasteboard", "NSTrackingArea",
+] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+plico-tree.workspace = true

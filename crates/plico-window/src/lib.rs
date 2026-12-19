@@ -1,5 +1,5 @@
 //! Shared native window contract. Protocol ownership stays with each driver.
-#![cfg(any(target_os = "linux", target_os = "windows"))]
+#![cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 #[cfg(target_os = "linux")]
 mod dialog_parent;
 #[cfg(target_os = "linux")]
@@ -464,7 +464,7 @@ impl WindowFrame {
         // retained frame is ready. Linux drivers map their own surfaces.
         #[cfg(target_os = "windows")]
         let result = gpu.present_initial(&self.scene, self.base);
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "windows"))]
         let result = gpu.present(&self.scene, self.base);
         let accepted = result.whatever_context("Present native frame")?;
         host.frame_presented(

@@ -45,6 +45,8 @@ GTK 不可用时，Plico 用自己的 Wayland 窗口展示消息框。子窗口�
 独立性能 HUD 在支持 layer-shell 的合成器上使用不透明、鼠标穿透的右上角窗口。扩展也可用 `place_window_top_right` 给这种窗口设置逻辑边距。
 
 `plico-window` 共享宿主、帧调度和 GPU 绘制契约。Linux 上检测到 `WAYLAND_DISPLAY` 或 `WAYLAND_SOCKET` 时使用原生 Wayland，否则使用基于 x11rb 的原生 X11。无需额外 feature。Windows 默认使用原生 Win32 驱动，macOS 仍使用 Winit。
+
+[独立 AppKit 驱动](../crates/plico-window-appkit/README.md) 实现了同一套窗口契约，暂未接入默认桌面宿主。当前只做了双架构交叉检查与文字索引单测，尚未验证 macOS 运行效果。
 X11 支持 XIM 预编辑和提交（行内预编辑取决于输入法设置）、XDND 双向拖放、主题光标、RandR 显示器信息和对话框父窗口。拖出暂不显示拖动预览图。
 `bash scripts/x11-windows-smoke.sh` 验证多窗口生命周期，`bash scripts/x11-input-smoke.sh` 使用隔离的 Xvfb 和 Fcitx5 拼音验证中文输入和窗口间拖放。后者需要 xdotool、dbus-run-session 和可用的 Vulkan 驱动。
 Linux 和 Windows 桌面宿主的正常依赖树不再包含 Winit。wgpu 的 Wayland 交换链回归测试通过直接连接合成器创建测试窗口。
