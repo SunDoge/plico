@@ -29,14 +29,9 @@ pub struct DecimalInput<'a> {
 }
 
 impl<'a> DecimalInput<'a> {
-    pub fn min(mut self, value: &'a str) -> Self {
-        self.min = value;
-        self
-    }
-
-    pub fn max(mut self, value: &'a str) -> Self {
-        self.max = value;
-        self
+    builder_setters! {
+        min(value: &'a str);
+        max(value: &'a str);
     }
 
     /// Return true when the exact numeric value changes.

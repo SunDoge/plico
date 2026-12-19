@@ -462,58 +462,21 @@ enum InputValue<'t> {
 impl<'t> TextInput<'t> {
     impl_box_style_methods!(style);
 
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    /// Reveal only the painted password. Clipboard, IME and accessibility stay protected.
-    pub fn password_visible(mut self, visible: bool) -> Self {
-        self.password_visible = visible;
-        self
-    }
-
-    pub fn placeholder(mut self, text: impl Into<Cow<'t, str>>) -> Self {
-        self.placeholder = text.into();
-        self
-    }
-
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.font_size = Some(size);
-        self
-    }
-
-    /// Set the foreground of the entered and composing text.
-    pub fn color(mut self, color: crate::Color) -> Self {
-        self.color = color;
-        self
-    }
-
-    pub fn autofocus(mut self, autofocus: bool) -> Self {
-        self.autofocus = autofocus;
-        self
-    }
-
-    pub fn request_focus(mut self, request: bool) -> Self {
-        self.request_focus = request;
-        self
-    }
-
-    /// Redeclare on focus changes so custom chrome can consume the response.
-    pub fn rebuild_on_focus(mut self, enabled: bool) -> Self {
-        self.rebuild_on_focus = enabled;
-        self
-    }
-
-    pub fn navigation(mut self, enabled: bool) -> Self {
-        self.navigation = enabled;
-        self
-    }
-
-    /// Expose this input as a search field to the host.
-    pub fn search(mut self, enabled: bool) -> Self {
-        self.search = enabled;
-        self
+    builder_setters! {
+        key(key: impl Hash) => key = Some(Key::of(key));
+        /// Reveal only the painted password. Clipboard, IME and accessibility stay protected.
+        password_visible(visible: bool);
+        placeholder(text: impl Into<Cow<'t, str>>) => placeholder = text.into();
+        font_size(size: f32) => font_size = Some(size);
+        /// Set the foreground of the entered and composing text.
+        color(color: crate::Color);
+        autofocus(autofocus: bool);
+        request_focus(request: bool);
+        /// Redeclare on focus changes so custom chrome can consume the response.
+        rebuild_on_focus(enabled: bool);
+        navigation(enabled: bool);
+        /// Expose this input as a search field to the host.
+        search(enabled: bool);
     }
 
     pub(super) fn find_navigation(mut self) -> Self {

@@ -121,14 +121,9 @@ pub struct WebView {
 impl WebView {
     impl_box_style_methods!(style);
 
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
+    builder_setters! {
+        key(key: impl Hash) => key = Some(Key::of(key));
+        aria_label(label: impl Into<String>) => label = Some(label.into());
     }
 
     pub fn show<R>(

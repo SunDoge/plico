@@ -152,14 +152,9 @@ impl<'a> Shader<'a> {
         self
     }
 
-    pub fn key(mut self, value: impl Hash) -> Self {
-        self.key = Some(Key::of(value));
-        self
-    }
-
-    pub fn values(mut self, values: &'a [f32]) -> Self {
-        self.values = values;
-        self
+    builder_setters! {
+        key(value: impl Hash) => key = Some(Key::of(value));
+        values(values: &'a [f32]);
     }
 
     /// Set a named float or float-vector uniform on a complete WGSL module.
@@ -211,14 +206,9 @@ impl<'a> Shader<'a> {
         self
     }
 
-    pub fn animated(mut self, animated: bool) -> Self {
-        self.animated = animated;
-        self
-    }
-
-    pub fn paused(mut self, paused: bool) -> Self {
-        self.paused = paused;
-        self
+    builder_setters! {
+        animated(animated: bool);
+        paused(paused: bool);
     }
 
     /// Submit the surface, returning a diagnostic if the program is invalid.

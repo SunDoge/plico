@@ -53,14 +53,9 @@ impl<'a> SplitButton<'a> {
         self
     }
 
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    pub fn action_disabled(mut self, disabled: bool) -> Self {
-        self.action_disabled = disabled;
-        self
+    builder_setters! {
+        disabled(disabled: bool);
+        action_disabled(disabled: bool);
     }
 
     pub fn show(self, ui: &mut Ui<'_>, items: &[&str]) -> Option<SplitAction> {

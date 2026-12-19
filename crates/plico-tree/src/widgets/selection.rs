@@ -45,16 +45,11 @@ pub struct Selection<'a> {
 }
 
 impl<'a> Selection<'a> {
-    /// Label this group for assistive technology.
-    pub fn aria_label(mut self, label: &'a str) -> Self {
-        self.aria_label = label;
-        self
-    }
-
-    /// Indices skipped by pointer and keyboard navigation.
-    pub fn disabled_indices(mut self, disabled: &'a [usize]) -> Self {
-        self.disabled = disabled;
-        self
+    builder_setters! {
+        /// Label this group for assistive technology.
+        aria_label(label: &'a str);
+        /// Indices skipped by pointer and keyboard navigation.
+        disabled_indices(disabled: &'a [usize]) => disabled = disabled;
     }
 
     /// Give tabs a continuous pill track and a raised selected item.

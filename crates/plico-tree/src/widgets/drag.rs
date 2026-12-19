@@ -515,14 +515,9 @@ pub fn drag_source<T: Copy + 'static>(payload: T) -> DragSource<T> {
 impl<T: Copy + 'static> DragSource<T> {
     crate::impl_box_style_methods!(style);
 
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    pub fn cursor(mut self, cursor: CursorStyle) -> Self {
-        self.style.cursor = Some(cursor);
-        self
+    builder_setters! {
+        key(key: impl Hash) => key = Some(Key::of(key));
+        cursor(cursor: CursorStyle) => style.cursor = Some(cursor);
     }
 
     pub fn show(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>)) {

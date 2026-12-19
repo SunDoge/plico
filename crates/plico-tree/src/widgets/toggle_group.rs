@@ -58,14 +58,9 @@ pub fn toggle_group(label: impl Into<String>) -> ToggleGroup {
 }
 
 impl ToggleGroup {
-    pub fn width(mut self, width: impl Into<crate::Length>) -> Self {
-        self.width = Some(width.into());
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    builder_setters! {
+        width(width: impl Into<crate::Length>) => width = Some(width.into());
+        disabled(disabled: bool);
     }
 
     /// Share the track width equally between direct button children.

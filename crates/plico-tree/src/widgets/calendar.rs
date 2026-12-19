@@ -70,30 +70,13 @@ impl Cursor {
 }
 
 impl<'a> Calendar<'a> {
-    pub fn locale(mut self, localizer: &'a dyn Localizer) -> Self {
-        self.localizer = Some(localizer);
-        self
-    }
-
-    pub fn week_start(mut self, first_day: WeekStart) -> Self {
-        self.week_start = Some(first_day);
-        self
-    }
-
-    pub fn today(mut self, day: CalendarDate) -> Self {
-        self.today = Some(day);
-        self
-    }
-
-    /// Keep the selected date while navigating. Enter, Space or a click confirms.
-    pub fn browse(mut self, browse: bool) -> Self {
-        self.browse = browse;
-        self
-    }
-
-    pub fn request_focus(mut self, request: bool) -> Self {
-        self.focus = request;
-        self
+    builder_setters! {
+        locale(localizer: &'a dyn Localizer) => localizer = Some(localizer);
+        week_start(first_day: WeekStart) => week_start = Some(first_day);
+        today(day: CalendarDate) => today = Some(day);
+        /// Keep the selected date while navigating. Enter, Space or a click confirms.
+        browse(browse: bool);
+        request_focus(request: bool) => focus = request;
     }
 
     pub(super) fn reset_cursor(mut self, reset: bool) -> Self {

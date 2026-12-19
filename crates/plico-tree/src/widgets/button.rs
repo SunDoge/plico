@@ -742,35 +742,14 @@ impl<'t> Button<'t> {
 
     impl_box_style_methods!(style);
 
-    pub fn cursor(mut self, cursor: crate::CursorStyle) -> Self {
-        self.style.cursor = Some(cursor);
-        self
-    }
-
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    pub fn icon(mut self, asset: &SvgAsset) -> Self {
-        self.icon_source = Some(asset.source());
-        self
-    }
-
-    pub fn icon_size(mut self, size: f32) -> Self {
-        self.icon_size = size;
-        self
-    }
-
-    /// Expose the expanded state of content associated with this control.
-    pub fn aria_expanded(mut self, expanded: bool) -> Self {
-        self.semantics.aria_expanded = Some(expanded);
-        self
-    }
-
-    pub fn aria_label(mut self, label: impl Into<Cow<'t, str>>) -> Self {
-        self.aria_label = Some(label.into());
-        self
+    builder_setters! {
+        cursor(cursor: crate::CursorStyle) => style.cursor = Some(cursor);
+        key(key: impl Hash) => key = Some(Key::of(key));
+        icon(asset: &SvgAsset) => icon_source = Some(asset.source());
+        icon_size(size: f32);
+        /// Expose the expanded state of content associated with this control.
+        aria_expanded(expanded: bool) => semantics.aria_expanded = Some(expanded);
+        aria_label(label: impl Into<Cow<'t, str>>) => aria_label = Some(label.into());
     }
 
     pub(super) fn aria_shortcut(mut self, value: impl Into<Cow<'t, str>>) -> Self {
@@ -936,30 +915,13 @@ impl<'t> Button<'t> {
         self
     }
 
-    /// Space from the control's edge to the inside of the focus ring.
-    pub fn focus_ring_offset(mut self, offset: f32) -> Self {
-        self.focus_ring_offset = offset;
-        self
-    }
-
-    pub fn focus_ring_color(mut self, color: Color) -> Self {
-        self.focus_ring_color = color;
-        self
-    }
-
-    pub fn text_color(mut self, color: Color) -> Self {
-        self.text_color = Some(color);
-        self
-    }
-
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.font_size = Some(size);
-        self
-    }
-
-    pub fn weight(mut self, weight: u16) -> Self {
-        self.weight = weight;
-        self
+    builder_setters! {
+        /// Space from the control's edge to the inside of the focus ring.
+        focus_ring_offset(offset: f32);
+        focus_ring_color(color: Color);
+        text_color(color: Color) => text_color = Some(color);
+        font_size(size: f32) => font_size = Some(size);
+        weight(weight: u16);
     }
 
     fn apply_toggle_group(&mut self, ui: &Ui<'_>) {

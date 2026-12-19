@@ -49,19 +49,10 @@ pub fn editable_text(value: &mut String) -> EditableText<'_> {
 }
 
 impl<'a> EditableText<'a> {
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    pub fn placeholder(mut self, placeholder: &'a str) -> Self {
-        self.placeholder = placeholder;
-        self
-    }
-
-    pub fn disabled(mut self, value: bool) -> Self {
-        self.disabled = value;
-        self
+    builder_setters! {
+        key(key: impl Hash) => key = Some(Key::of(key));
+        placeholder(placeholder: &'a str);
+        disabled(value: bool);
     }
 
     pub fn show(self, ui: &mut Ui<'_>) -> EditableTextResponse {

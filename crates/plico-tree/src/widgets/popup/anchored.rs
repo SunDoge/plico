@@ -86,28 +86,15 @@ impl<'a> AnchoredPopover<'a> {
         self
     }
 
-    /// Supply a standard button with custom styling or an icon for the anchor.
-    pub fn trigger(mut self, trigger: Button<'a>) -> Self {
-        self.opener = Opener::Button(trigger);
-        self
-    }
-
-    /// Paint a preview while closed. Activating the trigger opens the interactive panel.
-    pub fn preview(mut self, visible: bool) -> Self {
-        self.preview = visible;
-        self
-    }
-
-    /// Focus the first editable or enabled control when the panel opens.
-    pub fn focus_on_open(mut self, focus: bool) -> Self {
-        self.focus_on_open = focus;
-        self
-    }
-
-    /// Dismiss on Tab or Shift+Tab and resume traversal next to the anchor.
-    pub fn dismiss_on_tab(mut self, dismiss: bool) -> Self {
-        self.dismiss_on_tab = dismiss;
-        self
+    builder_setters! {
+        /// Supply a standard button with custom styling or an icon for the anchor.
+        trigger(trigger: Button<'a>) => opener = Opener::Button(trigger);
+        /// Paint a preview while closed. Activating the trigger opens the interactive panel.
+        preview(visible: bool);
+        /// Focus the first editable or enabled control when the panel opens.
+        focus_on_open(focus: bool);
+        /// Dismiss on Tab or Shift+Tab and resume traversal next to the anchor.
+        dismiss_on_tab(dismiss: bool);
     }
 
     pub(in crate::widgets) fn stretch_glass(mut self) -> Self {

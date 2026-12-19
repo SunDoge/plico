@@ -423,42 +423,21 @@ pub struct Hosted<W: RendererWidget + 'static> {
 impl<W: RendererWidget + 'static> Hosted<W> {
     impl_box_style_methods!(style);
 
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    /// Override the accessible name supplied by the hosted widget.
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.aria_label = Some(label.into());
-        self
-    }
-
-    /// Bump this revision whenever async updates occur in the hosted widget
-    /// so `plico-tree` invalidates its cached scene fragment.
-    pub fn revision(mut self, revision: u64) -> Self {
-        self.revision = revision;
-        self
-    }
-
-    /// Re-declare surrounding UI when the hosted control gains or loses focus.
-    pub fn rebuild_on_focus(mut self, enabled: bool) -> Self {
-        self.rebuild_on_focus = enabled;
-        self
-    }
-
-    /// Keep the last laid-out dimensions during a parent transition. Use
-    /// a clipping parent to reveal the surface without reflowing its content.
-    /// Explicit min/max constraints still apply.
-    pub fn freeze_size(mut self, freeze: bool) -> Self {
-        self.freeze_size = freeze;
-        self
-    }
-
-    /// Focus the hosted widget once its declaration is reconciled.
-    pub fn request_focus(mut self, request: bool) -> Self {
-        self.request_focus = request;
-        self
+    builder_setters! {
+        key(key: impl Hash) => key = Some(Key::of(key));
+        /// Override the accessible name supplied by the hosted widget.
+        aria_label(label: impl Into<String>) => aria_label = Some(label.into());
+        /// Bump this revision whenever async updates occur in the hosted widget
+        /// so `plico-tree` invalidates its cached scene fragment.
+        revision(revision: u64);
+        /// Re-declare surrounding UI when the hosted control gains or loses focus.
+        rebuild_on_focus(enabled: bool);
+        /// Keep the last laid-out dimensions during a parent transition. Use
+        /// a clipping parent to reveal the surface without reflowing its content.
+        /// Explicit min/max constraints still apply.
+        freeze_size(freeze: bool);
+        /// Focus the hosted widget once its declaration is reconciled.
+        request_focus(request: bool);
     }
 
     /// Update external layout data using the current window-space geometry of retained nodes.

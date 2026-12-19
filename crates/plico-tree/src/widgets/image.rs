@@ -128,14 +128,9 @@ macro_rules! picture_placement_methods {
 
 macro_rules! picture_identity_methods {
     () => {
-        pub fn key(mut self, key: impl std::hash::Hash) -> Self {
-            self.key = Some(Key::of(key));
-            self
-        }
-
-        pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-            self.label = Some(label.into());
-            self
+        builder_setters! {
+            key(key: impl std::hash::Hash) => key = Some(Key::of(key));
+            aria_label(label: impl Into<String>) => label = Some(label.into());
         }
     };
 }

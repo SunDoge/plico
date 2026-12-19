@@ -122,34 +122,17 @@ impl<'a, S: EachSource, F> Each<'a, S, F> {
         self
     }
 
-    /// Use an independent scroll viewport of this height in logical pixels.
-    pub fn height(mut self, height: f32) -> Self {
-        self.window.height = Some(height);
-        self
-    }
-
-    /// Extra rows on either side of the visible range (default 3).
-    pub fn overscan(mut self, rows: usize) -> Self {
-        self.window.overscan = rows;
-        self
-    }
-
-    /// Invalidate measurements after reordering or editing mixed-height rows.
-    pub fn generation(mut self, generation: u64) -> Self {
-        self.options.generation = generation;
-        self
-    }
-
-    /// Bring a row into view on this declaration. Out-of-range indices are ignored.
-    pub fn reveal(mut self, index: Option<usize>) -> Self {
-        self.options.reveal = index;
-        self
-    }
-
-    /// Limit the reveal request to an interval relative to the row's top.
-    pub fn reveal_region(mut self, region: Option<[f32; 2]>) -> Self {
-        self.options.reveal_region = region;
-        self
+    builder_setters! {
+        /// Use an independent scroll viewport of this height in logical pixels.
+        height(height: f32) => window.height = Some(height);
+        /// Extra rows on either side of the visible range (default 3).
+        overscan(rows: usize) => window.overscan = rows;
+        /// Invalidate measurements after reordering or editing mixed-height rows.
+        generation(generation: u64) => options.generation = generation;
+        /// Bring a row into view on this declaration. Out-of-range indices are ignored.
+        reveal(index: Option<usize>) => options.reveal = index;
+        /// Limit the reveal request to an interval relative to the row's top.
+        reveal_region(region: Option<[f32; 2]>) => options.reveal_region = region;
     }
 
     /// Fill the parent as a separate scroll viewport even inside another scroll.

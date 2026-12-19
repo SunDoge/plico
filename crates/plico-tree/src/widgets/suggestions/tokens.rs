@@ -34,19 +34,10 @@ pub fn token_field<'a>(
 }
 
 impl<'a> TokenField<'a> {
-    pub fn query(mut self, value: &'a mut String) -> Self {
-        self.query = Some(value);
-        self
-    }
-
-    pub fn placeholder(mut self, placeholder: impl Into<Cow<'a, str>>) -> Self {
-        self.placeholder = placeholder.into();
-        self
-    }
-
-    pub fn width(mut self, width: impl Into<Length>) -> Self {
-        self.width = width.into();
-        self
+    builder_setters! {
+        query(value: &'a mut String) => query = Some(value);
+        placeholder(placeholder: impl Into<Cow<'a, str>>) => placeholder = placeholder.into();
+        width(width: impl Into<Length>) => width = width.into();
     }
 
     /// Returns whether the token list changed.

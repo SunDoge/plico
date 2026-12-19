@@ -62,31 +62,14 @@ impl State {
 }
 
 impl<'a> DateInput<'a> {
-    /// Display a compact application caption. The control still exposes its full date value.
-    pub fn caption(mut self, value: impl Into<Cow<'a, str>>) -> Self {
-        self.caption = Some(value.into());
-        self
-    }
-
-    pub fn locale(mut self, locale: &'a dyn Localizer) -> Self {
-        self.locale = Some(locale);
-        self
-    }
-
-    pub fn week_start(mut self, week_start: WeekStart) -> Self {
-        self.week_start = Some(week_start);
-        self
-    }
-
-    pub fn width(mut self, width: impl Into<Length>) -> Self {
-        self.width = width.into();
-        self
-    }
-
-    /// Set whether confirming the current value dismisses the calendar.
-    pub fn close_on_same_date(mut self, close: bool) -> Self {
-        self.close_on_same_date = close;
-        self
+    builder_setters! {
+        /// Display a compact application caption. The control still exposes its full date value.
+        caption(value: impl Into<Cow<'a, str>>) => caption = Some(value.into());
+        locale(locale: &'a dyn Localizer) => locale = Some(locale);
+        week_start(week_start: WeekStart) => week_start = Some(week_start);
+        width(width: impl Into<Length>) => width = width.into();
+        /// Set whether confirming the current value dismisses the calendar.
+        close_on_same_date(close: bool);
     }
 
     /// Returns true when the selected date changed.

@@ -34,19 +34,10 @@ pub fn search_field<'a>(label: impl Into<Cow<'a, str>>, query: &'a mut String) -
 }
 
 impl<'a> SearchField<'a> {
-    pub fn placeholder(mut self, value: impl Into<Cow<'a, str>>) -> Self {
-        self.placeholder = value.into();
-        self
-    }
-
-    pub fn width(mut self, width: impl Into<Length>) -> Self {
-        self.width = width.into();
-        self
-    }
-
-    pub fn request_focus(mut self, request: bool) -> Self {
-        self.request_focus = request;
-        self
+    builder_setters! {
+        placeholder(value: impl Into<Cow<'a, str>>) => placeholder = value.into();
+        width(width: impl Into<Length>) => width = width.into();
+        request_focus(request: bool);
     }
 
     pub fn show(self, ui: &mut Ui<'_>) -> TextInputResponse {
@@ -125,14 +116,9 @@ pub fn find_bar(query: &mut String, current: usize, total: usize) -> FindBar<'_>
 }
 
 impl<'a> FindBar<'a> {
-    pub fn request_focus(mut self, request: bool) -> Self {
-        self.request_focus = request;
-        self
-    }
-
-    pub fn placeholder(mut self, placeholder: &'a str) -> Self {
-        self.placeholder = placeholder;
-        self
+    builder_setters! {
+        request_focus(request: bool);
+        placeholder(placeholder: &'a str);
     }
 
     pub fn show(self, ui: &mut Ui<'_>) -> Option<FindAction> {

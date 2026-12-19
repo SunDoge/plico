@@ -573,69 +573,24 @@ impl Widget for TextWidget {
 
 macro_rules! impl_text_style_methods {
     () => {
-        /// Allow soft wrapping at the available width. Explicit newlines still start new lines.
-        pub fn wrap(mut self, wrap: bool) -> Self {
-            self.wrap = wrap;
-            self
-        }
-
-        /// Wrap at grapheme boundaries, including inside words. Does not enable wrapping.
-        pub fn break_all(mut self, enabled: bool) -> Self {
-            self.break_all = enabled;
-            self
-        }
-
-        pub fn key(mut self, key: impl Hash) -> Self {
-            self.key = Some(Key::of(key));
-            self
-        }
-
-        pub fn font_size(mut self, size: f32) -> Self {
-            self.font_size = Some(size);
-            self
-        }
-
-        /// Override the paragraph's font family or fallback list.
-        pub fn font_family(mut self, family: impl Into<Arc<str>>) -> Self {
-            self.font_family = Some(family.into());
-            self
-        }
-
-        /// Request equal-width digits for counters, clocks and aligned values.
-        pub fn tabular_nums(mut self, enabled: bool) -> Self {
-            self.tabular_nums = enabled;
-            self
-        }
-
-        pub fn weight(mut self, weight: u16) -> Self {
-            self.weight = weight;
-            self
-        }
-
-        pub fn color(mut self, color: Color) -> Self {
-            self.color = Some(color);
-            self
-        }
-
-        pub fn grow(mut self, value: f32) -> Self {
-            self.grow = value;
-            self
-        }
-
-        /// Fit the displayed string on one line without changing its accessible text.
-        pub fn ellipsis(mut self, ellipsis: bool) -> Self {
-            self.ellipsis = ellipsis;
-            self
-        }
-
-        pub fn opacity(mut self, value: f32) -> Self {
-            self.opacity = value.clamp(0., 1.);
-            self
-        }
-
-        pub fn aria_heading(mut self, level: u8) -> Self {
-            self.heading = Some(level.clamp(1, 6));
-            self
+        builder_setters! {
+            /// Allow soft wrapping at the available width. Explicit newlines still start new lines.
+            wrap(wrap: bool);
+            /// Wrap at grapheme boundaries, including inside words. Does not enable wrapping.
+            break_all(enabled: bool);
+            key(key: impl Hash) => key = Some(Key::of(key));
+            font_size(size: f32) => font_size = Some(size);
+            /// Override the paragraph's font family or fallback list.
+            font_family(family: impl Into<Arc<str>>) => font_family = Some(family.into());
+            /// Request equal-width digits for counters, clocks and aligned values.
+            tabular_nums(enabled: bool);
+            weight(weight: u16);
+            color(color: Color) => color = Some(color);
+            grow(value: f32);
+            /// Fit the displayed string on one line without changing its accessible text.
+            ellipsis(ellipsis: bool);
+            opacity(value: f32) => opacity = value.clamp(0., 1.);
+            aria_heading(level: u8) => heading = Some(level.clamp(1, 6));
         }
     };
 }
@@ -711,22 +666,13 @@ impl<'t> Text<'t> {
         self
     }
 
-    /// Shape styled byte ranges together as one paragraph. Invalid ranges are ignored.
-    pub fn spans(mut self, spans: &'t [plico::TextSpan]) -> Self {
-        self.spans = spans;
-        self
-    }
-
-    /// Paint backgrounds behind glyph ranges without changing line breaks or size.
-    pub fn highlights(mut self, highlights: &'t [TextHighlight]) -> Self {
-        self.highlights = highlights;
-        self
-    }
-
-    /// Attach link actions to the same glyph positions as the shaped paragraph.
-    pub fn inline_links(mut self, links: &'t [InlineLink]) -> Self {
-        self.links = links;
-        self
+    builder_setters! {
+        /// Shape styled byte ranges together as one paragraph. Invalid ranges are ignored.
+        spans(spans: &'t [plico::TextSpan]);
+        /// Paint backgrounds behind glyph ranges without changing line breaks or size.
+        highlights(highlights: &'t [TextHighlight]);
+        /// Attach link actions to the same glyph positions as the shaped paragraph.
+        inline_links(links: &'t [InlineLink]) => links = links;
     }
 
     pub fn show(self, ui: &mut Ui<'_>) {

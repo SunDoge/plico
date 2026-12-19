@@ -68,44 +68,15 @@ impl<'a, A> MenuItem<'a, A> {
         Self::item("", Entry::Separator)
     }
 
-    pub fn checked(mut self, checked: bool) -> Self {
-        self.mark = Some(Mark::Check(checked));
-        self
-    }
-
-    pub fn radio(mut self, selected: bool) -> Self {
-        self.mark = Some(Mark::Radio(selected));
-        self
-    }
-
-    pub fn icon(mut self, asset: &'a SvgAsset) -> Self {
-        self.icon = Some(asset);
-        self
-    }
-
-    pub fn icon_color(mut self, color: Color) -> Self {
-        self.icon_color = Some(color);
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    pub fn shortcut(mut self, shortcut: Shortcut) -> Self {
-        self.shortcut = Some(shortcut);
-        self
-    }
-
-    pub fn tooltip(mut self, tooltip: &'a str) -> Self {
-        self.tooltip = Some(tooltip);
-        self
-    }
-
-    pub fn destructive(mut self, destructive: bool) -> Self {
-        self.destructive = destructive;
-        self
+    builder_setters! {
+        checked(checked: bool) => mark = Some(Mark::Check(checked));
+        radio(selected: bool) => mark = Some(Mark::Radio(selected));
+        icon(asset: &'a SvgAsset) => icon = Some(asset);
+        icon_color(color: Color) => icon_color = Some(color);
+        disabled(disabled: bool);
+        shortcut(shortcut: Shortcut) => shortcut = Some(shortcut);
+        tooltip(tooltip: &'a str) => tooltip = Some(tooltip);
+        destructive(destructive: bool);
     }
 }
 

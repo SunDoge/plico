@@ -63,25 +63,12 @@ pub struct NumericText<'a> {
 }
 
 impl<'a> NumericText<'a> {
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.size = Some(size);
-        self
-    }
-
-    /// Resolve the given color against the current theme.
-    pub fn color(mut self, color: Color) -> Self {
-        self.color = color;
-        self
-    }
-
-    pub fn weight(mut self, weight: u16) -> Self {
-        self.weight = weight;
-        self
-    }
-
-    pub fn animation(mut self, animation: Animation) -> Self {
-        self.animation = animation;
-        self
+    builder_setters! {
+        font_size(size: f32) => size = Some(size);
+        /// Resolve the given color against the current theme.
+        color(color: Color);
+        weight(weight: u16);
+        animation(animation: Animation);
     }
 
     /// Set the distance traveled by changing characters, as a fraction of line height.

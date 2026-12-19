@@ -919,19 +919,10 @@ pub fn outline() -> Outline {
 }
 
 impl Outline {
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = height.max(32.);
-        self
-    }
-
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.aria_label = label.into();
-        self
-    }
-
-    pub fn generation(mut self, generation: u64) -> Self {
-        self.generation = Some(generation);
-        self
+    builder_setters! {
+        height(height: f32) => height = height.max(32.);
+        aria_label(label: impl Into<String>) => aria_label = label.into();
+        generation(generation: u64) => generation = Some(generation);
     }
 
     #[expect(
@@ -996,19 +987,10 @@ pub fn outline_table() -> OutlineTable {
 }
 
 impl OutlineTable {
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = height.max(32.);
-        self
-    }
-
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.aria_label = label.into();
-        self
-    }
-
-    pub fn generation(mut self, generation: u64) -> Self {
-        self.generation = Some(generation);
-        self
+    builder_setters! {
+        height(height: f32) => height = height.max(32.);
+        aria_label(label: impl Into<String>) => aria_label = label.into();
+        generation(generation: u64) => generation = Some(generation);
     }
 
     #[expect(

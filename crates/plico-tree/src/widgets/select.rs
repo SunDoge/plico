@@ -146,14 +146,9 @@ pub struct Select<'a, T> {
 }
 
 impl<'a, T: PartialEq + Clone> Select<'a, T> {
-    pub fn placeholder(mut self, label: impl Into<Cow<'a, str>>) -> Self {
-        self.placeholder = label.into();
-        self
-    }
-
-    pub fn material(mut self, material: LiquidGlass) -> Self {
-        self.material = Some(material);
-        self
+    builder_setters! {
+        placeholder(label: impl Into<Cow<'a, str>>) => placeholder = label.into();
+        material(material: LiquidGlass) => material = Some(material);
     }
 
     /// Use a refractive list that stretches from the trigger.
@@ -177,30 +172,13 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         self
     }
 
-    pub fn checkmarks(mut self, enabled: bool) -> Self {
-        self.checkmarks = enabled;
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// Add an editable filter to the popup. The caller owns the committed query.
-    pub fn searchable(mut self, query: &'a mut String) -> Self {
-        self.search = Some(query);
-        self
-    }
-
-    pub fn motion(mut self, motion: Motion) -> Self {
-        self.motion = motion;
-        self
-    }
-
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
+    builder_setters! {
+        checkmarks(enabled: bool);
+        disabled(disabled: bool);
+        /// Add an editable filter to the popup. The caller owns the committed query.
+        searchable(query: &'a mut String) => search = Some(query);
+        motion(motion: Motion);
+        key(key: impl Hash) => key = Some(Key::of(key));
     }
 
     pub fn show(self, ui: &mut Ui<'_>) -> bool {

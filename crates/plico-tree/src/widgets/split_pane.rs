@@ -84,22 +84,13 @@ pub fn split_pane(value: &mut f32) -> SplitPane<'_> {
 }
 
 impl<'a> SplitPane<'a> {
-    /// During divider animation, move pane text with the pane instead of
-    /// rasterizing it at a different subpixel phase on every frame.
-    /// The divider is inert until the animation releases its position.
-    pub fn moving(mut self, moving: bool) -> Self {
-        self.options.moving = moving;
-        self
-    }
-
-    pub fn width(mut self, width: impl Into<Length>) -> Self {
-        self.style.width = width.into();
-        self
-    }
-
-    pub fn height(mut self, height: impl Into<Length>) -> Self {
-        self.style.height = height.into();
-        self
+    builder_setters! {
+        /// During divider animation, move pane text with the pane instead of
+        /// rasterizing it at a different subpixel phase on every frame.
+        /// The divider is inert until the animation releases its position.
+        moving(moving: bool) => options.moving = moving;
+        width(width: impl Into<Length>) => style.width = width.into();
+        height(height: impl Into<Length>) => style.height = height.into();
     }
 
     pub fn fill(self) -> Self {
@@ -122,31 +113,14 @@ impl<'a> SplitPane<'a> {
         self
     }
 
-    pub fn direction(mut self, direction: Direction) -> Self {
-        self.options.direction = Some(direction);
-        self
-    }
-
-    pub fn limits(mut self, limits: SplitLimits) -> Self {
-        self.options.limits = limits;
-        self
-    }
-
-    /// Reserve a gap instead of drawing a divider line at rest.
-    pub fn gap(mut self, gap: f32) -> Self {
-        self.options.gap = gap.is_finite().then_some(gap.max(0.));
-        self
-    }
-
-    /// Restore a size or percentage on double click.
-    pub fn reset(mut self, value: f32) -> Self {
-        self.options.reset = value.is_finite().then_some(value.max(0.));
-        self
-    }
-
-    pub fn aria_label(mut self, label: &'a str) -> Self {
-        self.label = label;
-        self
+    builder_setters! {
+        direction(direction: Direction) => options.direction = Some(direction);
+        limits(limits: SplitLimits) => options.limits = limits;
+        /// Reserve a gap instead of drawing a divider line at rest.
+        gap(gap: f32) => options.gap = gap.is_finite().then_some(gap.max(0.));
+        /// Restore a size or percentage on double click.
+        reset(value: f32) => options.reset = value.is_finite().then_some(value.max(0.));
+        aria_label(label: &'a str) => label = label;
     }
 
     /// Returns whether user input changed the binding. Passive layout keeps the requested size.

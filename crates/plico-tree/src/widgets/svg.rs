@@ -272,17 +272,12 @@ impl<'t> Svg<'t> {
         self
     }
 
-    /// Turn clockwise once per period, starting at the angle set by `rotate`.
-    /// Samples the frame clock during paint without rebuilding the view.
-    /// A zero period or reduced motion leaves the artwork at its base angle.
-    pub fn spin(mut self, period: Duration) -> Self {
-        self.spin_period = period;
-        self
-    }
-
-    pub fn color(mut self, color: Color) -> Self {
-        self.color = Some(color);
-        self
+    builder_setters! {
+        /// Turn clockwise once per period, starting at the angle set by `rotate`.
+        /// Samples the frame clock during paint without rebuilding the view.
+        /// A zero period or reduced motion leaves the artwork at its base angle.
+        spin(period: Duration) => spin_period = period;
+        color(color: Color) => color = Some(color);
     }
 
     /// Crossfade replacements. Icons also scale about their center.

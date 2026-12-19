@@ -474,26 +474,13 @@ pub fn one_time_code_input<'a>(label: &'a str, value: &'a mut String) -> OneTime
 }
 
 impl OneTimeCodeInput<'_> {
-    pub fn length(mut self, length: usize) -> Self {
-        self.options.length = length.max(1);
-        self
-    }
-    /// Insert a separator after every group. Zero disables separators.
-    pub fn group_size(mut self, size: usize) -> Self {
-        self.options.group_size = Some(size);
-        self
-    }
-    pub fn alphanumeric(mut self, enabled: bool) -> Self {
-        self.options.letters = enabled;
-        self
-    }
-    pub fn autofocus(mut self, enabled: bool) -> Self {
-        self.autofocus = enabled;
-        self
-    }
-    pub fn feedback(mut self, feedback: CodeFeedback) -> Self {
-        self.feedback = feedback;
-        self
+    builder_setters! {
+        length(length: usize) => options.length = length.max(1);
+        /// Insert a separator after every group. Zero disables separators.
+        group_size(size: usize) => options.group_size = Some(size);
+        alphanumeric(enabled: bool) => options.letters = enabled;
+        autofocus(enabled: bool);
+        feedback(feedback: CodeFeedback);
     }
     pub fn show(self, ui: &mut Ui<'_>) -> CodeResponse {
         let options = self.options;

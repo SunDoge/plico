@@ -342,16 +342,11 @@ impl<'t> Slider<'t> {
         self
     }
 
-    /// Run the track vertically, with larger values toward the top.
-    pub fn vertical(mut self, vertical: bool) -> Self {
-        self.vertical = vertical;
-        self
-    }
-
-    /// Set the pointer channel inset for a custom slider track.
-    pub fn channel_inset(mut self, inset: f32) -> Self {
-        self.channel_inset = Some(inset);
-        self
+    builder_setters! {
+        /// Run the track vertically, with larger values toward the top.
+        vertical(vertical: bool);
+        /// Set the pointer channel inset for a custom slider track.
+        channel_inset(inset: f32) => channel_inset = Some(inset);
     }
 
     /// Enable a custom thumb grab zone and map dragging to the full track.

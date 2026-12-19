@@ -71,13 +71,9 @@ pub fn range_calendar(value: &mut Option<DateRange>, initial: CalendarDate) -> R
 }
 
 impl RangeCalendar<'_> {
-    pub fn months(mut self, months: usize) -> Self {
-        self.months = months.clamp(1, 3);
-        self
-    }
-    pub fn request_focus(mut self, enabled: bool) -> Self {
-        self.focus = enabled;
-        self
+    builder_setters! {
+        months(months: usize) => months = months.clamp(1, 3);
+        request_focus(enabled: bool) => focus = enabled;
     }
 
     /// Return true when the second endpoint is confirmed, even for the same range.

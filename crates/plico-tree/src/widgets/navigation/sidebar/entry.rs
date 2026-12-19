@@ -34,25 +34,12 @@ pub fn sidebar_entry<'a>(label: impl Into<Cow<'a, str>>, selected: bool) -> Side
 }
 
 impl<'a> SidebarEntry<'a> {
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    pub fn icon(mut self, icon: &'a SvgAsset) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// Fade the visual label while retaining the item's accessible name.
-    pub fn label_opacity(mut self, opacity: f32) -> Self {
-        self.label_opacity = opacity.clamp(0., 1.);
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    builder_setters! {
+        key(key: impl Hash) => key = Some(Key::of(key));
+        icon(icon: &'a SvgAsset) => icon = Some(icon);
+        /// Fade the visual label while retaining the item's accessible name.
+        label_opacity(opacity: f32) => label_opacity = opacity.clamp(0., 1.);
+        disabled(disabled: bool);
     }
 
     pub fn show(self, ui: &mut Ui<'_>) -> Response {

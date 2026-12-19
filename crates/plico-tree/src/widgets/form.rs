@@ -197,14 +197,9 @@ pub struct Form {
 }
 
 impl Form {
-    pub fn row_gap(mut self, gap: f32) -> Self {
-        self.row_gap = gap;
-        self
-    }
-
-    pub fn col_gap(mut self, gap: f32) -> Self {
-        self.col_gap = gap;
-        self
+    builder_setters! {
+        row_gap(gap: f32);
+        col_gap(gap: f32);
     }
 
     pub fn show<R>(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>) -> R) -> R {

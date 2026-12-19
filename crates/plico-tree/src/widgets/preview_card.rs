@@ -55,17 +55,10 @@ pub fn preview_card(label: &str, anchor: NodeId) -> PreviewCard<'_> {
 }
 
 impl PreviewCard<'_> {
-    pub fn delay(mut self, value: Duration) -> Self {
-        self.delay = value;
-        self
-    }
-    pub fn close_delay(mut self, value: Duration) -> Self {
-        self.close_delay = value;
-        self
-    }
-    pub fn width(mut self, value: f32) -> Self {
-        self.width = value;
-        self
+    builder_setters! {
+        delay(value: Duration);
+        close_delay(value: Duration);
+        width(value: f32);
     }
 
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> Option<R> {

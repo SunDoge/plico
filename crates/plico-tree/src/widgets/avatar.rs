@@ -25,14 +25,9 @@ pub struct Avatar<'a> {
 }
 
 impl<'a> Avatar<'a> {
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(crate::Key::of(key));
-        self
-    }
-
-    pub fn size(mut self, size: f32) -> Self {
-        self.size = Some(size);
-        self
+    builder_setters! {
+        key(key: impl Hash) => key = Some(crate::Key::of(key));
+        size(size: f32) => size = Some(size);
     }
 
     /// Override the fallback initials and their background.
@@ -42,14 +37,9 @@ impl<'a> Avatar<'a> {
         self
     }
 
-    pub fn image(mut self, asset: &'a ImageAsset) -> Self {
-        self.image = Some(asset);
-        self
-    }
-
-    pub fn tooltip(mut self, message: impl Into<Cow<'a, str>>) -> Self {
-        self.tooltip = Some(message.into());
-        self
+    builder_setters! {
+        image(asset: &'a ImageAsset) => image = Some(asset);
+        tooltip(message: impl Into<Cow<'a, str>>) => tooltip = Some(message.into());
     }
 
     pub fn show(self, ui: &mut Ui<'_>) {

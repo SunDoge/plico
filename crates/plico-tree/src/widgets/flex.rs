@@ -310,17 +310,12 @@ impl Flex {
         self
     }
 
-    /// Mark this container as a resting position on the enclosing scrollport's primary axis.
-    pub fn snap_align(mut self, align: crate::Align) -> Self {
-        self.snap_align = Some(align);
-        self
-    }
-
-    /// Pin this direct scroll child at the top or left edge of its viewport.
-    /// The header remains in the flow and the following header pushes it away.
-    pub fn sticky_header(mut self, inset: f32) -> Self {
-        self.sticky_header = inset.is_finite().then_some(inset.max(0.));
-        self
+    builder_setters! {
+        /// Mark this container as a resting position on the enclosing scrollport's primary axis.
+        snap_align(align: crate::Align) => snap_align = Some(align);
+        /// Pin this direct scroll child at the top or left edge of its viewport.
+        /// The header remains in the flow and the following header pushes it away.
+        sticky_header(inset: f32) => sticky_header = inset.is_finite().then_some(inset.max(0.));
     }
 
     pub(crate) fn with_box_style(mut self, style: BoxStyle) -> Self {
@@ -477,16 +472,11 @@ impl Flex {
         self
     }
 
-    /// Set the inherited foreground for this container's labels and icons.
-    pub fn text_color(mut self, color: Color) -> Self {
-        self.text_color = Some(color);
-        self
-    }
-
-    /// Let users select and copy this container's text across paragraphs.
-    pub fn selectable(mut self, enabled: bool) -> Self {
-        self.selectable = enabled;
-        self
+    builder_setters! {
+        /// Set the inherited foreground for this container's labels and icons.
+        text_color(color: Color) => text_color = Some(color);
+        /// Let users select and copy this container's text across paragraphs.
+        selectable(enabled: bool);
     }
 
     /// Enable text selection and supply rich clipboard formats for this container.
@@ -790,15 +780,10 @@ impl BoxBuilder {
 
     impl_box_style_methods!(style);
 
-    /// Set the cursor without making this container intercept clicks.
-    pub fn cursor(mut self, cursor: crate::CursorStyle) -> Self {
-        self.style.cursor = Some(cursor);
-        self
-    }
-
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
+    builder_setters! {
+        /// Set the cursor without making this container intercept clicks.
+        cursor(cursor: crate::CursorStyle) => style.cursor = Some(cursor);
+        key(key: impl Hash) => key = Some(Key::of(key));
     }
 
     /// Submit an empty box (no `|_| {}` closure needed!).

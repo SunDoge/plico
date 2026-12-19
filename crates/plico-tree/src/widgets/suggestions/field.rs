@@ -64,24 +64,11 @@ pub fn autocomplete<'a>(
 }
 
 impl<'a> SuggestionField<'a> {
-    pub fn placeholder(mut self, placeholder: impl Into<Cow<'a, str>>) -> Self {
-        self.placeholder = placeholder.into();
-        self
-    }
-
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    pub fn autofocus(mut self, enabled: bool) -> Self {
-        self.autofocus = enabled;
-        self
-    }
-
-    pub fn request_focus(mut self, enabled: bool) -> Self {
-        self.request_focus = enabled;
-        self
+    builder_setters! {
+        placeholder(placeholder: impl Into<Cow<'a, str>>) => placeholder = placeholder.into();
+        width(width: f32) => width = Some(width);
+        autofocus(enabled: bool);
+        request_focus(enabled: bool);
     }
 
     pub fn show(self, ui: &mut Ui<'_>) -> SuggestionResponse {

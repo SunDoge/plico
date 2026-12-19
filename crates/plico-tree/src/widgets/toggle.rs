@@ -432,36 +432,15 @@ impl<'t> Toggle<'t> {
         self
     }
 
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.font_size = Some(size);
-        self
-    }
-
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    pub fn direction(mut self, direction: plico::Direction) -> Self {
-        self.direction = Some(direction);
-        self
-    }
-
-    /// Space between the indicator and its label in logical pixels.
-    pub fn gap(mut self, gap: f32) -> Self {
-        self.gap = Some(gap.max(0.));
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// Present a value without allowing activation or taking keyboard focus.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
+    builder_setters! {
+        font_size(size: f32) => font_size = Some(size);
+        key(key: impl Hash) => key = Some(Key::of(key));
+        direction(direction: plico::Direction) => direction = Some(direction);
+        /// Space between the indicator and its label in logical pixels.
+        gap(gap: f32) => gap = Some(gap.max(0.));
+        disabled(disabled: bool);
+        /// Present a value without allowing activation or taking keyboard focus.
+        read_only(read_only: bool);
     }
 
     /// Paint only the control indicator and retain the accessible name.

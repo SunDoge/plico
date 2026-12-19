@@ -269,25 +269,32 @@ impl BoxStyle {
 /// Shared builder style methods implemented on any builder holding a `BoxStyle` field.
 #[macro_export]
 macro_rules! impl_box_style_methods {
+    // Single-field setters share one expansion with the built-in widget builders.
+    (@setters $(
+        $(#[$attr:meta])*
+        $name:ident($arg:ident: $ty:ty) $(=> $($field:ident).+ = $value:expr)?;
+    )*) => {
+        $(
+            $(#[$attr])*
+            pub fn $name(mut self, $arg: $ty) -> Self {
+                $crate::impl_box_style_methods!(@assign self, $name, $arg $(, $($field).+ = $value)?);
+                self
+            }
+        )*
+    };
+    (@assign $this:ident, $name:ident, $arg:ident) => {
+        $this.$name = $arg
+    };
+    (@assign $this:ident, $name:ident, $arg:ident, $($field:ident).+ = $value:expr) => {
+        $this.$($field).+ = $value
+    };
+
     ($field:ident) => {
-        pub fn width(mut self, value: impl Into<$crate::Length>) -> Self {
-            self.$field.width = value.into();
-            self
-        }
-
-        pub fn height(mut self, value: impl Into<$crate::Length>) -> Self {
-            self.$field.height = value.into();
-            self
-        }
-
-        pub fn width_percent(mut self, value: f32) -> Self {
-            self.$field.width = $crate::Length::Percent(value);
-            self
-        }
-
-        pub fn height_percent(mut self, value: f32) -> Self {
-            self.$field.height = $crate::Length::Percent(value);
-            self
+        $crate::impl_box_style_methods! { @setters
+            width(value: impl Into<$crate::Length>) => $field.width = value.into();
+            height(value: impl Into<$crate::Length>) => $field.height = value.into();
+            width_percent(value: f32) => $field.width = $crate::Length::Percent(value);
+            height_percent(value: f32) => $field.height = $crate::Length::Percent(value);
         }
 
         /// Semantic helper: `width: 100%`.
@@ -319,44 +326,16 @@ macro_rules! impl_box_style_methods {
             self
         }
 
-        pub fn min_width(mut self, value: impl Into<$crate::Length>) -> Self {
-            self.$field.min_width = value.into();
-            self
-        }
-
-        pub fn min_height(mut self, value: impl Into<$crate::Length>) -> Self {
-            self.$field.min_height = value.into();
-            self
-        }
-
-        pub fn max_width(mut self, value: impl Into<$crate::Length>) -> Self {
-            self.$field.max_width = value.into();
-            self
-        }
-
-        pub fn max_height(mut self, value: impl Into<$crate::Length>) -> Self {
-            self.$field.max_height = value.into();
-            self
-        }
-
-        pub fn box_sizing(mut self, sizing: plico::BoxSizing) -> Self {
-            self.$field.box_sizing = sizing;
-            self
-        }
-
-        pub fn aspect_ratio(mut self, ratio: f32) -> Self {
-            self.$field.aspect_ratio = (ratio.is_finite() && ratio > 0.).then_some(ratio);
-            self
-        }
-
-        pub fn padding_edges(mut self, padding: $crate::Edges<f32>) -> Self {
-            self.$field.padding = padding;
-            self
-        }
-
-        pub fn padding(mut self, value: f32) -> Self {
-            self.$field.padding = $crate::Edges::all(value);
-            self
+        $crate::impl_box_style_methods! { @setters
+            min_width(value: impl Into<$crate::Length>) => $field.min_width = value.into();
+            min_height(value: impl Into<$crate::Length>) => $field.min_height = value.into();
+            max_width(value: impl Into<$crate::Length>) => $field.max_width = value.into();
+            max_height(value: impl Into<$crate::Length>) => $field.max_height = value.into();
+            box_sizing(sizing: plico::BoxSizing) => $field.box_sizing = sizing;
+            aspect_ratio(ratio: f32) =>
+                $field.aspect_ratio = (ratio.is_finite() && ratio > 0.).then_some(ratio);
+            padding_edges(padding: $crate::Edges<f32>) => $field.padding = padding;
+            padding(value: f32) => $field.padding = $crate::Edges::all(value);
         }
 
         pub fn padding_x(mut self, value: f32) -> Self {
@@ -371,30 +350,13 @@ macro_rules! impl_box_style_methods {
             self
         }
 
-        pub fn padding_top(mut self, value: f32) -> Self {
-            self.$field.padding.top = value;
-            self
-        }
-
-        pub fn padding_bottom(mut self, value: f32) -> Self {
-            self.$field.padding.bottom = value;
-            self
-        }
-
-        pub fn padding_left(mut self, value: f32) -> Self {
-            self.$field.padding.left = value;
-            self
-        }
-
-        pub fn padding_right(mut self, value: f32) -> Self {
-            self.$field.padding.right = value;
-            self
-        }
-
-        pub fn margin(mut self, value: impl Into<$crate::Length>) -> Self {
-            let value = value.into();
-            self.$field.margin = $crate::Edges::all(value);
-            self
+        $crate::impl_box_style_methods! { @setters
+            padding_top(value: f32) => $field.padding.top = value;
+            padding_bottom(value: f32) => $field.padding.bottom = value;
+            padding_left(value: f32) => $field.padding.left = value;
+            padding_right(value: f32) => $field.padding.right = value;
+            margin(value: impl Into<$crate::Length>) =>
+                $field.margin = $crate::Edges::all(value.into());
         }
 
         pub fn margin_x(mut self, value: impl Into<$crate::Length>) -> Self {
@@ -411,57 +373,17 @@ macro_rules! impl_box_style_methods {
             self
         }
 
-        pub fn margin_left(mut self, value: impl Into<$crate::Length>) -> Self {
-            let value = value.into();
-            self.$field.margin.left = value;
-            self
-        }
-
-        pub fn margin_right(mut self, value: impl Into<$crate::Length>) -> Self {
-            self.$field.margin.right = value.into();
-            self
-        }
-
-        pub fn margin_top(mut self, value: impl Into<$crate::Length>) -> Self {
-            let value = value.into();
-            self.$field.margin.top = value;
-            self
-        }
-
-        pub fn margin_bottom(mut self, value: impl Into<$crate::Length>) -> Self {
-            let value = value.into();
-            self.$field.margin.bottom = value;
-            self
-        }
-
-        pub fn gap(mut self, value: f32) -> Self {
-            self.$field.gap = value;
-            self
-        }
-
-        pub fn grow(mut self, value: f32) -> Self {
-            self.$field.grow = value;
-            self
-        }
-
-        pub fn shrink(mut self, value: f32) -> Self {
-            self.$field.shrink = value;
-            self
-        }
-
-        pub fn wrap(mut self, value: bool) -> Self {
-            self.$field.wrap = value;
-            self
-        }
-
-        pub fn align(mut self, value: $crate::Align) -> Self {
-            self.$field.align = Some(value);
-            self
-        }
-
-        pub fn justify(mut self, value: $crate::Justify) -> Self {
-            self.$field.justify = Some(value);
-            self
+        $crate::impl_box_style_methods! { @setters
+            margin_left(value: impl Into<$crate::Length>) => $field.margin.left = value.into();
+            margin_right(value: impl Into<$crate::Length>) => $field.margin.right = value.into();
+            margin_top(value: impl Into<$crate::Length>) => $field.margin.top = value.into();
+            margin_bottom(value: impl Into<$crate::Length>) => $field.margin.bottom = value.into();
+            gap(value: f32) => $field.gap = value;
+            grow(value: f32) => $field.grow = value;
+            shrink(value: f32) => $field.shrink = value;
+            wrap(value: bool) => $field.wrap = value;
+            align(value: $crate::Align) => $field.align = Some(value);
+            justify(value: $crate::Justify) => $field.justify = Some(value);
         }
 
         /// Semantic helper: center both axes.
@@ -471,19 +393,10 @@ macro_rules! impl_box_style_methods {
             self
         }
 
-        pub fn background(mut self, color: $crate::Color) -> Self {
-            self.$field.background = Some(color);
-            self
-        }
-
-        pub fn hover_background(mut self, color: $crate::Color) -> Self {
-            self.$field.hover_background = Some(color);
-            self
-        }
-
-        pub fn pressed_background(mut self, color: $crate::Color) -> Self {
-            self.$field.pressed_background = Some(color);
-            self
+        $crate::impl_box_style_methods! { @setters
+            background(color: $crate::Color) => $field.background = Some(color);
+            hover_background(color: $crate::Color) => $field.hover_background = Some(color);
+            pressed_background(color: $crate::Color) => $field.pressed_background = Some(color);
         }
 
         pub fn border(mut self, width: f32, color: $crate::Color) -> Self {
@@ -492,25 +405,12 @@ macro_rules! impl_box_style_methods {
             self
         }
 
-        pub fn radius(mut self, value: f32) -> Self {
-            self.$field.radius = value;
-            self
-        }
-
-        pub fn corner_smoothing(mut self, value: f32) -> Self {
-            self.$field.corner_smoothing = value.clamp(0., 1.);
-            self
-        }
-
-        /// Set the inline layout direction.
-        pub fn direction(mut self, direction: plico::Direction) -> Self {
-            self.$field.direction = direction;
-            self
-        }
-
-        pub fn position(mut self, value: $crate::Position) -> Self {
-            self.$field.position = value;
-            self
+        $crate::impl_box_style_methods! { @setters
+            radius(value: f32) => $field.radius = value;
+            corner_smoothing(value: f32) => $field.corner_smoothing = value.clamp(0., 1.);
+            /// Set the inline layout direction.
+            direction(direction: plico::Direction) => $field.direction = direction;
+            position(value: $crate::Position) => $field.position = value;
         }
 
         pub fn absolute(
@@ -554,34 +454,13 @@ macro_rules! impl_box_style_methods {
             self
         }
 
-        pub fn elevation(mut self, value: $crate::Elevation) -> Self {
-            self.$field.elevation = Some(value);
-            self
-        }
-
-        pub fn material(mut self, value: $crate::LiquidGlass) -> Self {
-            self.$field.material = Some(value);
-            self
-        }
-
-        pub fn opacity(mut self, value: f32) -> Self {
-            self.$field.opacity = value.clamp(0., 1.);
-            self
-        }
-
-        pub fn selected(mut self, value: bool) -> Self {
-            self.$field.selected = value;
-            self
-        }
-
-        pub fn clip(mut self, value: bool) -> Self {
-            self.$field.clip = value;
-            self
-        }
-
-        pub fn disabled(mut self, value: bool) -> Self {
-            self.$field.disabled = value;
-            self
+        $crate::impl_box_style_methods! { @setters
+            elevation(value: $crate::Elevation) => $field.elevation = Some(value);
+            material(value: $crate::LiquidGlass) => $field.material = Some(value);
+            opacity(value: f32) => $field.opacity = value.clamp(0., 1.);
+            selected(value: bool) => $field.selected = value;
+            clip(value: bool) => $field.clip = value;
+            disabled(value: bool) => $field.disabled = value;
         }
     };
 }

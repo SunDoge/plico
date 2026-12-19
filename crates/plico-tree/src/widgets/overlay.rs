@@ -201,19 +201,10 @@ pub struct Modal<'t> {
 impl<'t> Modal<'t> {
     impl_box_style_methods!(style);
 
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    pub fn dismiss_on_backdrop(mut self, allow: bool) -> Self {
-        self.dismiss_on_backdrop = allow;
-        self
-    }
-
-    pub fn dismiss_on_escape(mut self, allow: bool) -> Self {
-        self.dismiss_on_escape = allow;
-        self
+    builder_setters! {
+        key(key: impl Hash) => key = Some(Key::of(key));
+        dismiss_on_backdrop(allow: bool);
+        dismiss_on_escape(allow: bool);
     }
 
     pub fn motion(mut self, motion: Motion) -> Self {

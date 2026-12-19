@@ -48,21 +48,11 @@ struct Reels {
 }
 
 impl AnimatedNumber {
-    pub fn precision(mut self, digits: usize) -> Self {
-        self.precision = digits.min(16);
-        self
-    }
-    pub fn grouping(mut self, enabled: bool) -> Self {
-        self.grouping = enabled;
-        self
-    }
-    pub fn weight(mut self, weight: u16) -> Self {
-        self.weight = weight;
-        self
-    }
-    pub fn animation(mut self, timing: Animation) -> Self {
-        self.timing = timing;
-        self
+    builder_setters! {
+        precision(digits: usize) => precision = digits.min(16);
+        grouping(enabled: bool);
+        weight(weight: u16);
+        animation(timing: Animation) => timing = timing;
     }
     pub fn font_size(mut self, size: f32) -> Self {
         self.font = size;
