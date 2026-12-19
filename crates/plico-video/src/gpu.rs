@@ -397,11 +397,7 @@ impl Engine {
             gpu.queue.write_texture(
                 texture.as_image_copy(),
                 &vec![0; options.width as usize * options.height as usize * 4],
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(options.width * 4),
-                    rows_per_image: Some(options.height),
-                },
+                plico_wgpu::texture::row_layout(options.width * 4, Some(options.height)),
                 size,
             );
             let initialized = gpu.queue.submit([]).ok_or_else(|| Error::Gpu {
@@ -773,11 +769,7 @@ impl Engine {
             self.gpu.queue.write_texture(
                 self.surface.texture().as_image_copy(),
                 &self.frame_pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * 4),
-                    rows_per_image: Some(height),
-                },
+                plico_wgpu::texture::row_layout(width * 4, Some(height)),
                 plico_wgpu::texture::extent_2d([width, height]),
             );
         }

@@ -43,11 +43,7 @@ fn group_backdrop_seed_overwrites_covered_pixels_and_clears_exposed_edges(
     renderer.queue.write_texture(
         context.texture.as_image_copy(),
         &source,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(6 * 4),
-            rows_per_image: Some(5),
-        },
+        crate::texture::row_layout(6 * 4, Some(5)),
         context.texture.size(),
     );
 
@@ -85,11 +81,7 @@ fn backdrop_group_composites_each_disjoint_scissor(mut renderer: super::Renderer
         renderer.queue.write_texture(
             context.texture.as_image_copy(),
             &color.repeat(24),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(32),
-                rows_per_image: Some(3),
-            },
+            crate::texture::row_layout(32, Some(3)),
             context.texture.size(),
         );
         context.view
@@ -945,11 +937,7 @@ fn gpu_mip_levels_match_cpu_area_reference_and_preserve_premultiplication(render
                 aspect: wgpu::TextureAspect::All,
             },
             &source,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(size[0] * 4),
-                rows_per_image: None,
-            },
+            crate::texture::row_layout(size[0] * 4, None),
             texture.size(),
         );
         let mut mip_encoder = renderer.device.create_command_encoder(&Default::default());
@@ -977,11 +965,7 @@ fn gpu_mip_levels_match_cpu_area_reference_and_preserve_premultiplication(render
                 },
                 wgpu::TexelCopyBufferInfo {
                     buffer: &buffer,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(pitch),
-                        rows_per_image: None,
-                    },
+                    layout: crate::texture::row_layout(pitch, None),
                 },
                 crate::texture::extent_2d(target),
             );
@@ -1632,11 +1616,7 @@ fn gpu_present_preserves_encoded_pixels_on_unorm_and_srgb_targets(first: Rendere
             },
             wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(256),
-                    rows_per_image: Some(size[1]),
-                },
+                layout: crate::texture::row_layout(256, Some(size[1])),
             },
             crate::texture::extent_2d(size),
         );

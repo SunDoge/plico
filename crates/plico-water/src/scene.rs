@@ -345,17 +345,11 @@ fn create_texture_2d(
         let height = level_image.height();
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: &texture,
                 mip_level: level,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
+                ..texture.as_image_copy()
             },
             level_image.as_raw(),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 4),
-                rows_per_image: Some(height),
-            },
+            plico_wgpu::texture::row_layout(width * 4, Some(height)),
             plico_wgpu::texture::extent_2d([width, height]),
         );
         if level + 1 < mip_level_count {
@@ -403,21 +397,15 @@ fn create_sky_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Textu
     for (layer, face) in faces.iter().enumerate() {
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
                 origin: wgpu::Origin3d {
                     x: 0,
                     y: 0,
                     z: layer as u32,
                 },
-                aspect: wgpu::TextureAspect::All,
+                ..texture.as_image_copy()
             },
             face.as_raw(),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 4),
-                rows_per_image: Some(height),
-            },
+            plico_wgpu::texture::row_layout(width * 4, Some(height)),
             plico_wgpu::texture::extent_2d([width, height]),
         );
     }

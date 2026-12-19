@@ -137,11 +137,7 @@ fn nested_external_surface_updates_even_with_an_unchanged_handle_and_revision() 
         gpu.queue.write_texture(
             resource.texture().as_image_copy(),
             &pixel.repeat(16),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(16),
-                rows_per_image: Some(4),
-            },
+            plico_wgpu::texture::row_layout(16, Some(4)),
             resource.texture().size(),
         )
     };

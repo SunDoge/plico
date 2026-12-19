@@ -595,11 +595,7 @@ impl ImageCache {
                     ..texture.as_image_copy()
                 },
                 &pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * if alpha_only { 1 } else { 4 }),
-                    rows_per_image: Some(height),
-                },
+                crate::texture::row_layout(width * if alpha_only { 1 } else { 4 }, Some(height)),
                 extent,
             );
             self.upload_bytes += pixels.len() as u64;

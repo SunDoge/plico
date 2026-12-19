@@ -232,11 +232,7 @@ mod tests {
                     },
                     wgpu::TexelCopyBufferInfo {
                         buffer: &readback,
-                        layout: wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(256),
-                            rows_per_image: Some(4),
-                        },
+                        layout: plico_wgpu_bevy::texture::row_layout(256, Some(4)),
                     },
                     extent,
                 );

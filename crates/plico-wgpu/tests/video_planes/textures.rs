@@ -29,11 +29,7 @@ impl Plane {
         queue.write_texture(
             self.texture.as_image_copy(),
             pixels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(self.row_bytes),
-                rows_per_image: Some(self.texture.height()),
-            },
+            plico_wgpu::texture::row_layout(self.row_bytes, Some(self.texture.height())),
             self.texture.size(),
         );
     }

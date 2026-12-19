@@ -78,11 +78,7 @@ fn scene_samples_both_planes_of_one_nv12_texture() {
                 ..texture.as_image_copy()
             },
             samples,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(4),
-                rows_per_image: Some(height),
-            },
+            plico_wgpu::texture::row_layout(4, Some(height)),
             plico_wgpu::texture::extent_2d([width, height]),
         );
     }

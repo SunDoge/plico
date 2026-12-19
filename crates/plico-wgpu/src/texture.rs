@@ -8,6 +8,19 @@ pub const fn extent_2d([width, height]: [u32; 2]) -> wgpu::Extent3d {
     }
 }
 
+/// Describe a texture transfer starting at byte zero of the supplied buffer or slice.
+/// The byte stride includes row padding. A single image can omit the layer stride.
+pub const fn row_layout(
+    bytes_per_row: u32,
+    rows_per_image: Option<u32>,
+) -> wgpu::TexelCopyBufferLayout {
+    wgpu::TexelCopyBufferLayout {
+        offset: 0,
+        bytes_per_row: Some(bytes_per_row),
+        rows_per_image,
+    }
+}
+
 /// Address a texel or array layer of the base mip.
 pub(crate) fn copy_at(
     texture: &wgpu::Texture,

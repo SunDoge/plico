@@ -494,11 +494,7 @@ impl Engine {
             gpu.queue.write_texture(
                 texture.as_image_copy(),
                 &zeroes,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(SIMULATION_SIZE * 8),
-                    rows_per_image: Some(SIMULATION_SIZE),
-                },
+                plico_wgpu::texture::row_layout(SIMULATION_SIZE * 8, Some(SIMULATION_SIZE)),
                 texture.size(),
             );
         }

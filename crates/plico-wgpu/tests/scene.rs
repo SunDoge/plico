@@ -36,11 +36,7 @@ fn external_gpu_surface_participates_in_scene_composition(mut renderer: Renderer
         gpu.queue.write_texture(
             texture.as_image_copy(),
             &color.repeat(8 * 8),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(8 * 4),
-                rows_per_image: Some(8),
-            },
+            plico_wgpu::texture::row_layout(8 * 4, Some(8)),
             texture.size(),
         );
     };
@@ -107,11 +103,7 @@ fn copied_external_gpu_surface_participates_in_scene_composition(mut renderer: R
     gpu.queue.write_texture(
         source.as_image_copy(),
         &pixel.repeat(640 * 360),
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(640 * 4),
-            rows_per_image: Some(360),
-        },
+        plico_wgpu::texture::row_layout(640 * 4, Some(360)),
         source.size(),
     );
     let mut encoder = gpu.device.create_command_encoder(&Default::default());

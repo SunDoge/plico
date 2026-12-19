@@ -254,11 +254,7 @@ impl Nv12Textures {
             queue.write_texture(
                 texture.as_image_copy(),
                 pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(texture.width() * channels),
-                    rows_per_image: Some(texture.height()),
-                },
+                plico_wgpu::texture::row_layout(texture.width() * channels, Some(texture.height())),
                 texture.size(),
             );
         }
