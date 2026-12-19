@@ -133,12 +133,8 @@ impl<'a, S: EachSource, F> Each<'a, S, F> {
         reveal(index: Option<usize>) => options.reveal = index;
         /// Limit the reveal request to an interval relative to the row's top.
         reveal_region(region: Option<[f32; 2]>) => options.reveal_region = region;
-    }
-
-    /// Fill the parent as a separate scroll viewport even inside another scroll.
-    pub fn standalone(mut self) -> Self {
-        self.standalone = true;
-        self
+        /// Fill the parent as a separate scroll viewport even inside another scroll.
+        standalone() => standalone = true;
     }
 
     /// Snap the independent viewport to row boundaries or selected targets.

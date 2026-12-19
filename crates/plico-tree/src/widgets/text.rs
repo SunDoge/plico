@@ -654,19 +654,11 @@ impl<'t> Text<'t> {
         self
     }
 
-    /// Include this paragraph in its enclosing text selection.
-    pub fn selectable(mut self, selectable: bool) -> Self {
-        self.selectable = selectable;
-        self
-    }
-
-    /// Hide decorative text when its parent already supplies an accessible label.
-    pub fn semantic_hidden(mut self) -> Self {
-        self.semantic_hidden = true;
-        self
-    }
-
     plico::builder_setters! {
+        /// Include this paragraph in its enclosing text selection.
+        selectable(selectable: bool);
+        /// Hide decorative text when its parent already supplies an accessible label.
+        semantic_hidden() => semantic_hidden = true;
         /// Shape styled byte ranges together as one paragraph. Invalid ranges are ignored.
         spans(spans: &'t [plico::TextSpan]);
         /// Paint backgrounds behind glyph ranges without changing line breaks or size.

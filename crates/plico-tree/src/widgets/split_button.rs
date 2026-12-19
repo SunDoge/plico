@@ -43,17 +43,9 @@ pub fn split_button<'a>(label: impl Into<Cow<'a, str>>, open: &'a mut bool) -> S
 }
 
 impl<'a> SplitButton<'a> {
-    pub fn menu_label(mut self, label: impl Into<Cow<'a, str>>) -> Self {
-        self.menu_label = label.into();
-        self
-    }
-
-    pub fn primary(mut self) -> Self {
-        self.primary = true;
-        self
-    }
-
     plico::builder_setters! {
+        menu_label(label: impl Into<Cow<'a, str>>) => menu_label = label.into();
+        primary() => primary = true;
         disabled(disabled: bool);
         action_disabled(disabled: bool);
     }

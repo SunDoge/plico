@@ -244,11 +244,7 @@ impl<'t> Svg<'t> {
         size(width: f32, height: f32) => size = Some([width, height]);
         /// Use this font size when an icon has no explicit dimensions.
         font_size(size: f32) => font_size = (size.is_finite() && size > 0.).then_some(size);
-    }
-
-    pub fn width_full(mut self) -> Self {
-        self.width_full = true;
-        self
+        width_full() => width_full = true;
     }
 
     picture_placement_methods!();
@@ -273,12 +269,8 @@ impl<'t> Svg<'t> {
         /// A zero period or reduced motion leaves the artwork at its base angle.
         spin(period: Duration) => spin_period = period;
         color(color: Color) => color = Some(color);
-    }
-
-    /// Crossfade replacements. Icons also scale about their center.
-    pub fn content_transition(mut self) -> Self {
-        self.animate = true;
-        self
+        /// Crossfade replacements. Icons also scale about their center.
+        content_transition() => animate = true;
     }
 
     fn spin_motion(&self) -> Option<Box<Spin>> {

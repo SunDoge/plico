@@ -61,12 +61,8 @@ impl ToggleGroup {
     plico::builder_setters! {
         width(width: impl Into<crate::Length>) => width = Some(width.into());
         disabled(disabled: bool);
-    }
-
-    /// Share the track width equally between direct button children.
-    pub fn fill_equally(mut self) -> Self {
-        self.equal = true;
-        self
+        /// Share the track width equally between direct button children.
+        fill_equally() => equal = true;
     }
 
     pub fn show<R>(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>) -> R) -> R {

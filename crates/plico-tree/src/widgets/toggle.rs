@@ -441,12 +441,8 @@ impl<'t> Toggle<'t> {
         disabled(disabled: bool);
         /// Present a value without allowing activation or taking keyboard focus.
         read_only(read_only: bool);
-    }
-
-    /// Paint only the control indicator and retain the accessible name.
-    pub fn indicator_only(mut self) -> Self {
-        self.indicator_only = true;
-        self
+        /// Paint only the control indicator and retain the accessible name.
+        indicator_only() => indicator_only = true;
     }
 
     pub fn show(self, ui: &mut Ui<'_>) -> Response {

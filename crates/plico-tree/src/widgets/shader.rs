@@ -169,17 +169,12 @@ impl<'a> Shader<'a> {
         self
     }
 
-    /// Provide the starting shader time, in seconds. Paused surfaces hold that time plus any elapsed time.
-    pub fn time(mut self, seconds: f32) -> Self {
-        self.time = seconds;
-        self
-    }
-
-    /// Prefix the supplied uniforms with the cursor position in surface-local logical pixels.
-    /// The prefix is `[-1., -1.]` when the cursor is outside the window.
-    pub fn pointer_uniforms(mut self) -> Self {
-        self.pointer_uniforms = true;
-        self
+    plico::builder_setters! {
+        /// Provide the starting shader time, in seconds. Paused surfaces hold that time plus any elapsed time.
+        time(seconds: f32);
+        /// Prefix the supplied uniforms with the cursor position in surface-local logical pixels.
+        /// The prefix is `[-1., -1.]` when the cursor is outside the window.
+        pointer_uniforms() => pointer_uniforms = true;
     }
 
     /// Expand shader coverage beyond the widget's layout bounds in DIPs.

@@ -98,22 +98,10 @@ impl<'a> SplitPane<'a> {
             .height(Length::Percent(100.))
     }
 
-    pub fn vertical(mut self) -> Self {
-        self.options.axis = SplitAxis::Vertical;
-        self
-    }
-
-    pub fn percent(mut self) -> Self {
-        self.options.percent = true;
-        self
-    }
-
-    pub fn second(mut self) -> Self {
-        self.options.second = true;
-        self
-    }
-
     plico::builder_setters! {
+        vertical() => options.axis = SplitAxis::Vertical;
+        percent() => options.percent = true;
+        second() => options.second = true;
         direction(direction: Direction) => options.direction = Some(direction);
         limits(limits: SplitLimits) => options.limits = limits;
         /// Reserve a gap instead of drawing a divider line at rest.

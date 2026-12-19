@@ -320,29 +320,13 @@ pub struct Slider<'t> {
 impl<'t> Slider<'t> {
     impl_box_style_methods!(style);
 
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    /// Keep pointer and keyboard input while the caller supplies its own track and thumb.
-    pub fn unstyled(mut self) -> Self {
-        self.unstyled = true;
-        self
-    }
-
-    pub fn step(mut self, step: f64) -> Self {
-        self.step = step.max(0.);
-        self
-    }
-
-    /// Keep the thumb under the pointer while an external value updates.
-    pub fn retain_value_while_pressed(mut self) -> Self {
-        self.retain_value_while_pressed = true;
-        self
-    }
-
     plico::builder_setters! {
+        key(key: impl Hash) => key = Some(Key::of(key));
+        /// Keep pointer and keyboard input while the caller supplies its own track and thumb.
+        unstyled() => unstyled = true;
+        step(step: f64) => step = step.max(0.);
+        /// Keep the thumb under the pointer while an external value updates.
+        retain_value_while_pressed() => retain_value_while_pressed = true;
         /// Run the track vertically, with larger values toward the top.
         vertical(vertical: bool);
         /// Set the pointer channel inset for a custom slider track.

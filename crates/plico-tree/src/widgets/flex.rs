@@ -304,13 +304,9 @@ impl Flex {
         self
     }
 
-    /// Receive hover changes in the declaration pass. The container becomes a pointer target.
-    pub fn track_hover(mut self) -> Self {
-        self.track_hover = true;
-        self
-    }
-
     plico::builder_setters! {
+        /// Receive hover changes in the declaration pass. The container becomes a pointer target.
+        track_hover() => track_hover = true;
         /// Mark this container as a resting position on the enclosing scrollport's primary axis.
         snap_align(align: crate::Align) => snap_align = Some(align);
         /// Pin this direct scroll child at the top or left edge of its viewport.

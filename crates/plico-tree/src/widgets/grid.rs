@@ -89,19 +89,10 @@ pub struct Grid {
 impl Grid {
     impl_box_style_methods!(style);
 
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
-        self
-    }
-
-    pub fn column_gap(mut self, gap: f32) -> Self {
-        self.column_gap = gap.is_finite().then_some(gap.max(0.));
-        self
-    }
-
-    pub fn row_gap(mut self, gap: f32) -> Self {
-        self.row_gap = gap.is_finite().then_some(gap.max(0.));
-        self
+    plico::builder_setters! {
+        key(key: impl Hash) => key = Some(Key::of(key));
+        column_gap(gap: f32) => column_gap = gap.is_finite().then_some(gap.max(0.));
+        row_gap(gap: f32) => row_gap = gap.is_finite().then_some(gap.max(0.));
     }
 
     pub fn grid_columns(mut self, tracks: impl IntoIterator<Item = Track>) -> Self {

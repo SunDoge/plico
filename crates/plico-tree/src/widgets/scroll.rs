@@ -711,17 +711,12 @@ pub struct Scroll {
 impl Scroll {
     impl_box_style_methods!(style);
 
-    /// Change the layout and scrolling axis. The default is vertical.
-    pub fn axis(mut self, axis: ScrollAxis) -> Self {
-        self.axis = axis;
-        self
-    }
-
-    /// Allow overflow to scroll in both directions. The configured axis
-    /// still controls child flow, snapping and the primary offset API.
-    pub fn both_axes(mut self) -> Self {
-        self.both_axes = true;
-        self
+    plico::builder_setters! {
+        /// Change the layout and scrolling axis. The default is vertical.
+        axis(axis: ScrollAxis);
+        /// Allow overflow to scroll in both directions. The configured axis
+        /// still controls child flow, snapping and the primary offset API.
+        both_axes() => both_axes = true;
     }
 
     pub fn aria_label(self, label: impl Into<String>) -> Self {
@@ -748,15 +743,10 @@ impl Scroll {
         self
     }
 
-    pub fn track_offset(mut self) -> Self {
-        self.track_offset = true;
-        self
-    }
-
-    /// Rest at the marked content positions on the primary scrolling axis.
-    pub fn snap(mut self, mode: plico::Snap) -> Self {
-        self.snap_mode = mode;
-        self
+    plico::builder_setters! {
+        track_offset() => track_offset = true;
+        /// Rest at the marked content positions on the primary scrolling axis.
+        snap(mode: plico::Snap) => snap_mode = mode;
     }
 
     pub(super) fn virtual_snap(
@@ -772,21 +762,12 @@ impl Scroll {
         self
     }
 
-    /// Report a click response when a pull from the leading edge passes the threshold and releases.
-    pub fn track_pull_to_refresh(mut self) -> Self {
-        self.pull_to_refresh = true;
-        self
-    }
-
-    pub fn fit_content(mut self) -> Self {
-        self.fit_content = true;
-        self
-    }
-
-    /// Size the viewport to its content perpendicular to the scrolling axis.
-    pub fn fit_cross_axis(mut self) -> Self {
-        self.fit_cross = true;
-        self
+    plico::builder_setters! {
+        /// Report a click response when a pull from the leading edge passes the threshold and releases.
+        track_pull_to_refresh() => pull_to_refresh = true;
+        fit_content() => fit_content = true;
+        /// Size the viewport to its content perpendicular to the scrolling axis.
+        fit_cross_axis() => fit_cross = true;
     }
 
     /// Fit the sole child to the viewport at its width-to-height ratio, then zoom it.

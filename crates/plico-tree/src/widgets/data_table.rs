@@ -580,14 +580,9 @@ pub fn data_table() -> DataTable {
 }
 
 impl DataTable {
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = height.max(32.);
-        self
-    }
-
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.aria_label = label.into();
-        self
+    plico::builder_setters! {
+        height(height: f32) => height = height.max(32.);
+        aria_label(label: impl Into<String>) => aria_label = label.into();
     }
 
     pub fn section_headers(mut self, predicate: impl Fn(usize) -> bool + 'static) -> Self {

@@ -80,13 +80,9 @@ impl<'a> AnchoredPopover<'a> {
         self
     }
 
-    /// Keep the resolved attachment point fixed while scaling the panel.
-    pub fn attached_origin(mut self) -> Self {
-        self.geometry.attached_origin = true;
-        self
-    }
-
     plico::builder_setters! {
+        /// Keep the resolved attachment point fixed while scaling the panel.
+        attached_origin() => geometry.attached_origin = true;
         /// Supply a standard button with custom styling or an icon for the anchor.
         trigger(trigger: Button<'a>) => opener = Opener::Button(trigger);
         /// Paint a preview while closed. Activating the trigger opens the interactive panel.

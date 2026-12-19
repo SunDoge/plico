@@ -762,17 +762,11 @@ impl<'t> Button<'t> {
         self
     }
 
-    /// Attach a delayed, accessible tooltip to this button.
-    /// Request a declaration when the pointer enters or leaves this button.
-    pub fn track_hover(mut self) -> Self {
-        self.semantics.track_hover = true;
-        self
-    }
-
-    /// Request declaration on pointer press and release for custom content feedback.
-    pub fn track_press(mut self) -> Self {
-        self.semantics.track_press = true;
-        self
+    plico::builder_setters! {
+        /// Request a declaration when the pointer enters or leaves this button.
+        track_hover() => semantics.track_hover = true;
+        /// Request declaration on pointer press and release for custom content feedback.
+        track_press() => semantics.track_press = true;
     }
 
     pub(super) fn track_horizontal_drag(mut self) -> Self {
@@ -787,6 +781,7 @@ impl<'t> Button<'t> {
         self
     }
 
+    /// Attach a delayed, accessible tooltip to this button.
     pub fn tooltip(mut self, message: impl Into<Cow<'t, str>>) -> Self {
         self.tooltip = Some(message.into());
         self.tooltip_immediate = false;
@@ -905,17 +900,9 @@ impl<'t> Button<'t> {
         self
     }
 
-    pub fn primary(mut self) -> Self {
-        self.variant = ButtonVariant::Primary;
-        self
-    }
-
-    pub fn ghost(mut self) -> Self {
-        self.variant = ButtonVariant::Ghost;
-        self
-    }
-
     plico::builder_setters! {
+        primary() => variant = ButtonVariant::Primary;
+        ghost() => variant = ButtonVariant::Ghost;
         /// Space from the control's edge to the inside of the focus ring.
         focus_ring_offset(offset: f32);
         focus_ring_color(color: Color);

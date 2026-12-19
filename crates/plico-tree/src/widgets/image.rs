@@ -373,16 +373,11 @@ impl<'a> ImageView<'a> {
 
     raster_placement_methods!();
 
-    /// Crossfade replacements using the window clock.
-    pub fn content_transition(mut self) -> Self {
-        self.animate = true;
-        self
-    }
-
-    /// Draw using the shared picture's window-space presentation.
-    pub fn shared_element(mut self, shared: &SharedImage) -> Self {
-        self.shared = Some(shared.clone());
-        self
+    plico::builder_setters! {
+        /// Crossfade replacements using the window clock.
+        content_transition() => animate = true;
+        /// Draw using the shared picture's window-space presentation.
+        shared_element(shared: &SharedImage) => shared = Some(shared.clone());
     }
 
     pub fn show(self, ui: &mut Ui<'_>) {
