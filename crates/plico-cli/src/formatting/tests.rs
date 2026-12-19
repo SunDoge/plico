@@ -1,5 +1,39 @@
 use super::*;
 
+#[track_caller]
+fn stable_format(input: &[u8], width: usize) -> String {
+    check_format(input, width, false)
+}
+
+#[track_caller]
+fn rustfmt_stable(input: &[u8], width: usize) -> String {
+    check_format(input, width, true)
+}
+
+#[track_caller]
+fn check_format(input: &[u8], width: usize, check_rustfmt: bool) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sample.rs");
+    let mut formatter = Formatter::new(&path, "2024", width).unwrap();
+    let output = formatter.format(input).unwrap();
+    assert_eq!(formatter.format(&output).unwrap(), output);
+    if check_rustfmt {
+        assert_eq!(formatter.rustfmt(&output).unwrap(), output);
+    }
+    String::from_utf8(output).unwrap()
+}
+
+#[track_caller]
+fn aligned_children(input: &[u8], width: usize) -> String {
+    let mut formatter = Formatter::new(Path::new("owned.rs"), "2024", width).unwrap();
+    let output = formatter.align_owned_children(input.to_vec()).unwrap();
+    assert_eq!(
+        formatter.align_owned_children(output.clone()).unwrap(),
+        output
+    );
+    String::from_utf8(output).unwrap()
+}
+
 const SOURCE: &str = r###"use plico::prelude::*;
 fn ordinary( ){let n=1;}
 #[component]
@@ -23,8 +57,6 @@ fn unrelated( ) { let n= 2; }
 
 #[test]
 fn nested_operator_children_with_callback_arguments_are_stable() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nested.rs");
     let input = br#"#[component]
 #[rustfmt::skip]
 fn screen(cx: &mut UiContext) {
@@ -51,16 +83,12 @@ fn screen(cx: &mut UiContext) {
 }
 "#;
     for width in [60, 80, 120] {
-        let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-        let once = formatter.format(input).unwrap();
-        assert_eq!(formatter.format(&once).unwrap(), once);
+        stable_format(input, width);
     }
 }
 
 #[test]
 fn argument_lists_pack_to_one_line_or_wrap_within_the_width() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("arguments.rs");
     let input = br#"#[component]
 #[rustfmt::skip]
 fn screen(cx: &mut UiContext) {
@@ -77,27 +105,21 @@ fn screen(cx: &mut UiContext) {
     }
 }
 "#;
-    let mut formatter = Formatter::new(&path, "2024", 120).unwrap();
-    let once = formatter.format(input).unwrap();
-    let output = String::from_utf8_lossy(&once);
+    let output = stable_format(input, 120);
     assert!(
             output.contains(
                 "if icon_button(cx, \"Restore projects\", &crate::icons::ARCHIVE_RESTORE, true, false).clicked()"
             ),
             "{output}"
         );
-    assert_eq!(formatter.format(&once).unwrap(), once);
 
     // Below the width the same call wraps greedily instead of stacking
     // one argument per line.
-    let mut narrow = Formatter::new(&path, "2024", 72).unwrap();
-    let wrapped = narrow.format(input).unwrap();
-    let output = String::from_utf8_lossy(&wrapped);
+    let output = stable_format(input, 72);
     assert!(
             output.contains("if icon_button(cx, \"Restore projects\",\n        &crate::icons::ARCHIVE_RESTORE, true, false).clicked()"),
             "{output}"
         );
-    assert_eq!(narrow.format(&wrapped).unwrap(), wrapped);
 
     // A single argument that cannot fit a line keeps the vertical layout.
     let long = br#"#[component]
@@ -116,15 +138,11 @@ fn screen(cx: &mut UiContext) {
     }
 }
 "#;
-    let mut tiny = Formatter::new(&path, "2024", 60).unwrap();
-    let kept = tiny.format(long).unwrap();
-    assert_eq!(tiny.format(&kept).unwrap(), kept);
+    stable_format(long, 60);
 }
 
 #[test]
 fn packed_if_conditions_keep_their_brace_on_the_same_line() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("counter.rs");
     let input = r#"#[component]
 #[rustfmt::skip]
 fn counter(cx: &mut UiContext, count: &mut i32) {
@@ -143,9 +161,7 @@ fn counter(cx: &mut UiContext, count: &mut i32) {
 }
 "#;
     for width in [60, 120] {
-        let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-        let once = formatter.format(input.as_bytes()).unwrap();
-        let output = String::from_utf8_lossy(&once);
+        let output = stable_format(input.as_bytes(), width);
         if width == 120 {
             assert!(output.contains(".ghost().clicked() {"), "{output}");
             assert!(output.contains(".primary().clicked() {"), "{output}");
@@ -154,43 +170,31 @@ fn counter(cx: &mut UiContext, count: &mut i32) {
             output.contains("// keep this comment\n") && !output.contains("if ready {"),
             "{output}"
         );
-        assert_eq!(formatter.format(&once).unwrap(), once);
     }
 }
 
 #[test]
 fn simple_conditionals_pack_only_when_the_line_fits() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("conditional.rs");
     let input = b"#[component]\n#[rustfmt::skip]\nfn screen(cx: &mut UiContext) {\n    text(cx, if self.over { 0xeee4da } else { 0xedcf72 });\n    text(cx, if flag { work(); 1 } else { 2 });\n}\n";
     for width in [60, 80, 120] {
-        let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-        let once = formatter.format(input).unwrap();
-        let output = String::from_utf8_lossy(&once);
+        let output = stable_format(input, width);
         if width >= 80 {
             assert!(
                 output.contains("if self.over { 0xeee4da } else { 0xedcf72 }"),
                 "{output}"
             );
         }
-        assert_eq!(formatter.format(&once).unwrap(), once);
     }
 }
 
 #[test]
 fn owned_children_format_idempotently() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("owned_children.rs");
-    let mut formatter = Formatter::new(&path, "2024", 120).unwrap();
     let input = include_bytes!("../../../plico-tree/examples/owned_children.rs");
-    let once = formatter.format(input).unwrap();
-    assert_eq!(formatter.format(&once).unwrap(), once);
+    stable_format(input, 120);
 }
 
 #[test]
 fn native_operator_children_are_flat_and_idempotent() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("operator.rs");
     let source = br###"#[component]
 #[rustfmt::skip]
 fn screen(cx: &mut UiContext) {
@@ -208,10 +212,7 @@ string"#);
 }
 "###;
     for width in [60, 80, 120] {
-        let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-        let formatted = formatter.format(source).unwrap();
-        assert_eq!(formatter.format(&formatted).unwrap(), formatted);
-        let text = String::from_utf8(formatted).unwrap();
+        let text = stable_format(source, width);
         assert!(
             text.contains("column(cx).padding(20).gap(8) + |cx| {"),
             "{text}"
@@ -247,8 +248,6 @@ fn component_operators_comments_and_rustfmt_compose_at_multiple_widths() {
 
 #[test]
 fn native_children_and_namespaced_components_work_inside_impls() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("sample.rs");
     let source = br#"struct Demo;
 impl Demo {
 #[plico::component]
@@ -259,26 +258,15 @@ fn screen(cx: &mut UiContext) {
     });
 }
 }"#;
-    let mut formatter = Formatter::new(&path, "2024", 120).unwrap();
-    let formatted = formatter.format(source).unwrap();
-    assert_eq!(formatter.format(&formatted).unwrap(), formatted);
-    assert!(
-        String::from_utf8_lossy(&formatted)
-            .contains("column(cx).padding(20).gap(8).children(|inner| {")
-    );
     let canonical = String::from_utf8_lossy(source).replace("plico::component", "component");
-    let formatted = formatter.format(canonical.as_bytes()).unwrap();
-    assert_eq!(formatter.format(&formatted).unwrap(), formatted);
-    assert!(
-        String::from_utf8_lossy(&formatted)
-            .contains("column(cx).padding(20).gap(8).children(|inner| {")
-    );
+    for input in [source.as_slice(), canonical.as_bytes()] {
+        let formatted = stable_format(input, 120);
+        assert!(formatted.contains("column(cx).padding(20).gap(8).children(|inner| {"));
+    }
 }
 
 #[test]
 fn long_chains_pack_multiple_methods_on_every_line() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("sample.rs");
     let source = br#"#[component]
 #[rustfmt::skip]
 fn screen(cx: &mut UiContext) {
@@ -287,10 +275,7 @@ fn screen(cx: &mut UiContext) {
     };
 }"#;
     for width in [60, 80, 120] {
-        let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-        let formatted = formatter.format(source).unwrap();
-        assert_eq!(formatter.format(&formatted).unwrap(), formatted);
-        let text = String::from_utf8_lossy(&formatted);
+        let text = stable_format(source, width);
         let continuation: Vec<_> = text
             .lines()
             .filter(|line| line.trim_start().starts_with('.'))
@@ -309,8 +294,6 @@ fn screen(cx: &mut UiContext) {
 
 #[test]
 fn moving_multiline_methods_aligns_contents_without_changing_raw_strings() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("sample.rs");
     let source = br###"#[component]
 #[rustfmt::skip]
 fn screen(cx: &mut UiContext) {
@@ -324,10 +307,7 @@ fn screen(cx: &mut UiContext) {
         });
     });
 }"###;
-    let mut formatter = Formatter::new(&path, "2024", 120).unwrap();
-    let formatted = formatter.format(source).unwrap();
-    assert_eq!(formatter.format(&formatted).unwrap(), formatted);
-    let text = String::from_utf8_lossy(&formatted);
+    let text = stable_format(source, 120);
     assert!(
         text.contains("    column(cx).padding(20).children(|inner| {\n        let raw"),
         "{text}"
@@ -341,8 +321,6 @@ fn screen(cx: &mut UiContext) {
 
 #[test]
 fn multiline_operator_headers_keep_nested_blocks_aligned() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("sample.rs");
     let source = br#"#[component]
 #[rustfmt::skip]
 fn screen(cx: &mut UiContext) {
@@ -353,16 +331,12 @@ fn screen(cx: &mut UiContext) {
     };
 }"#;
     for width in [60, 80, 120] {
-        let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-        let formatted = formatter.format(source).unwrap();
-        let text = String::from_utf8_lossy(&formatted);
+        let text = rustfmt_stable(source, width);
         assert!(text.contains("+ |cx|\n    {"), "{text}");
         assert!(
             text.contains("column(cx).width(320.).gap(14) + |cx| {"),
             "{text}"
         );
-        assert_eq!(formatter.format(&formatted).unwrap(), formatted);
-        assert_eq!(formatter.rustfmt(&formatted).unwrap(), formatted);
     }
 }
 
@@ -401,18 +375,12 @@ fn unrelated(f: fn(&mut Ui<'_>), x: &mut CustomUi) {
   ordinary(  x  );
 }
 "#;
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("owned.rs");
-    let mut formatter = Formatter::new(&path, "2024", 76).unwrap();
-    let output = formatter.format(source).unwrap();
-    let text = std::str::from_utf8(&output).unwrap();
+    let text = rustfmt_stable(source, 76);
     assert!(
         text.contains("    column().gap(12.).show(ui, |ui| {\n        text(\"Hello\").show(ui);"),
         "{text}"
     );
     assert!(text.contains("  ordinary(  x  );"), "{text}");
-    assert_eq!(formatter.format(&output).unwrap(), output);
-    assert_eq!(formatter.rustfmt(&output).unwrap(), output);
 }
 
 #[test]
@@ -432,12 +400,8 @@ fn show(ui: &mut Ui<'_>) {
     });
 }
 "##;
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("owned.rs");
     for width in [72, 88, 120] {
-        let mut formatter = Formatter::new(&path, "2024", width).unwrap();
-        let output = formatter.format(source).unwrap();
-        let text = std::str::from_utf8(&output).unwrap();
+        let text = rustfmt_stable(source, width);
         assert!(text.contains("r#\"one\n  two\"#"), "{text}");
         assert!(text.contains("// A literal"));
         if width == 72 {
@@ -451,8 +415,6 @@ fn show(ui: &mut Ui<'_>) {
             );
             assert!(text.contains("                }).clicked()"), "{text}");
         }
-        assert_eq!(formatter.format(&output).unwrap(), output);
-        assert_eq!(formatter.rustfmt(&output).unwrap(), output);
     }
 }
 
@@ -524,11 +486,7 @@ fn owned_children_collect_nested_indentation_without_moving_opaque_lines() {
     });
 }
 "##;
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("owned.rs");
-    let mut formatter = Formatter::new(&path, "2024", 88).unwrap();
-    let output = formatter.align_owned_children(source.to_vec()).unwrap();
-    let text = std::str::from_utf8(&output).unwrap();
+    let text = aligned_children(source, 88);
     assert!(
         text.contains("            row()\n                .show(ui, |ui| {"),
         "{text}"
@@ -549,10 +507,6 @@ fn owned_children_collect_nested_indentation_without_moving_opaque_lines() {
         text.ends_with("                });\n        });\n}\n"),
         "{text}"
     );
-    assert_eq!(
-        formatter.align_owned_children(output.clone()).unwrap(),
-        output
-    );
 }
 
 #[test]
@@ -564,13 +518,7 @@ fn owned_children_leave_single_argument_callbacks_to_rustfmt() {
     });
 }
 "#;
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("owned.rs");
-    let mut formatter = Formatter::new(&path, "2024", 88).unwrap();
-    assert_eq!(
-        formatter.align_owned_children(source.to_vec()).unwrap(),
-        source
-    );
+    assert_eq!(aligned_children(source, 88).as_bytes(), source);
 }
 
 #[test]
@@ -615,14 +563,13 @@ fn draw(ui: &mut Ui<'_>) {
         });
 }
 "##;
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("owned.rs");
-    let mut formatter = Formatter::new(&path, "2024", 100).unwrap();
-    let output = formatter.format(source).unwrap();
-    let text = std::str::from_utf8(&output).unwrap();
+    let text = stable_format(source, 100);
     assert!(text.contains("column().gap(8.).show(ui, |ui| {"), "{text}");
-    assert!(output.windows(MARKER.len()).any(|window| window == MARKER));
-    assert_eq!(formatter.format(&output).unwrap(), output);
+    assert!(
+        text.as_bytes()
+            .windows(MARKER.len())
+            .any(|window| window == MARKER)
+    );
 }
 
 #[test]
@@ -643,11 +590,7 @@ fn owned_children_follow_ui_closure_bindings_but_ignore_unrelated_callbacks() {
     });
 }
 "#;
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("owned.rs");
-    let mut formatter = Formatter::new(&path, "2024", 96).unwrap();
-    let output = formatter.align_owned_children(source.to_vec()).unwrap();
-    let text = std::str::from_utf8(&output).unwrap();
+    let text = aligned_children(source, 96);
     assert!(
         text.contains(".show(data, |value| {\n        log(value);\n    });"),
         "{text}"
@@ -657,10 +600,6 @@ fn owned_children_follow_ui_closure_bindings_but_ignore_unrelated_callbacks() {
             "                    .show(child, |contents| {\n                        checkbox("
         ),
         "{text}"
-    );
-    assert_eq!(
-        formatter.align_owned_children(output.clone()).unwrap(),
-        output
     );
 }
 
@@ -696,13 +635,7 @@ fn owned_children_keep_the_closure_base_when_it_cannot_move_deeper() {
     });
 }
 "#;
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("width.rs");
-    let mut formatter = Formatter::new(&path, "2024", 54).unwrap();
-    assert_eq!(
-        formatter.align_owned_children(source.to_vec()).unwrap(),
-        source
-    );
+    assert_eq!(aligned_children(source, 54).as_bytes(), source);
 }
 
 #[test]
@@ -722,11 +655,7 @@ fn owned_children_respect_local_and_destructured_context_bindings() {
     });
 }
 "#;
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("owned.rs");
-    let mut formatter = Formatter::new(&path, "2024", 92).unwrap();
-    let output = formatter.align_owned_children(source.to_vec()).unwrap();
-    let text = std::str::from_utf8(&output).unwrap();
+    let text = aligned_children(source, 92);
     assert!(
         text.contains(".show(ui, |value| {\n            inspect(value);\n        });"),
         "{text}"
@@ -734,10 +663,6 @@ fn owned_children_respect_local_and_destructured_context_bindings() {
     assert!(
         text.contains(".show(render, |child| {\n            text("),
         "{text}"
-    );
-    assert_eq!(
-        formatter.align_owned_children(output.clone()).unwrap(),
-        output
     );
 }
 
@@ -785,15 +710,8 @@ fn owned_children_follow_widget_callbacks_with_extra_parameters() {
     });
 }
 "#;
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("owned.rs");
-    let mut formatter = Formatter::new(&path, "2024", 100).unwrap();
-    let output = formatter.align_owned_children(input.to_vec()).unwrap();
-    assert_eq!(std::str::from_utf8(&output), std::str::from_utf8(expected));
-    assert_eq!(
-        formatter.align_owned_children(output.clone()).unwrap(),
-        output
-    );
+    let text = aligned_children(input, 100);
+    assert_eq!(text, std::str::from_utf8(expected).unwrap());
 }
 
 #[test]
@@ -823,15 +741,12 @@ fn owned_children_respect_conditional_bindings_and_the_else_scope() {
     }
 }
 "#;
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("owned.rs");
-    let mut formatter = Formatter::new(&path, "2024", 92).unwrap();
-    let output = formatter.align_owned_children(input.to_vec()).unwrap();
+    let output = aligned_children(input, 92);
     let expected = std::str::from_utf8(input).unwrap().replace(
         ".show(ui, |ui| {\n            text(\"Outer context\").show(ui);\n        });",
         ".show(ui, |ui| {\n                text(\"Outer context\").show(ui);\n            });",
     );
-    assert_eq!(std::str::from_utf8(&output).unwrap(), expected);
+    assert_eq!(output, expected);
 }
 
 #[test]
@@ -855,11 +770,7 @@ fn draw(ui: &mut Ui<'_>, size: &mut f32) {
     );
 }
 "#;
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("owned.rs");
-    let mut formatter = Formatter::new(&path, "2024", 65).unwrap();
-    let output = formatter.format(input).unwrap();
-    let formatted = std::str::from_utf8(&output).unwrap();
+    let formatted = rustfmt_stable(input, 65);
     assert!(
         formatted.contains(".show(contents, |ui| {\n                        text(\"Files\").show(ui);\n                    });"),
         "{formatted}"
@@ -868,14 +779,10 @@ fn draw(ui: &mut Ui<'_>, size: &mut f32) {
         formatted.contains(".show(second, |ui| {\n                    text(\"Editor\").show(ui);\n                });"),
         "{formatted}"
     );
-    assert_eq!(formatter.format(&output).unwrap(), output);
-    assert_eq!(formatter.rustfmt(&output).unwrap(), output);
 }
 
 #[test]
 fn keep_last_setter_with_children_without_splitting_nested_arguments() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("pair.rs");
     let source = br#"#[rustfmt::skip]
 #[component]
 fn card(ui: &mut Ui<'_>) {
@@ -891,9 +798,7 @@ fn card(ui: &mut Ui<'_>) {
         });
 }
 "#;
-    let mut formatter = Formatter::new(&path, "2024", 120).unwrap();
-    let output = formatter.format(source).unwrap();
-    let text = String::from_utf8_lossy(&output);
+    let text = rustfmt_stable(source, 120);
     assert!(
         text.contains("\n        .background(Color::Panel).show(ui, |ui| {"),
         "{text}"
@@ -906,6 +811,4 @@ fn card(ui: &mut Ui<'_>) {
         text.contains(".background(Color::Panel)\n        // Keep the boundary.\n        .show("),
         "{text}"
     );
-    assert_eq!(formatter.format(&output).unwrap(), output);
-    assert_eq!(formatter.rustfmt(&output).unwrap(), output);
 }
