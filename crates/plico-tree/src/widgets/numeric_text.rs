@@ -349,7 +349,7 @@ fn paint_band(scene: &mut Scene, text: &Scene, clip: Rect, offset: (f64, f64), a
         return;
     }
     if alpha == 1. {
-        scene.push_clip_layer(Affine::IDENTITY, &clip);
+        scene.push_clip(&clip);
     } else {
         scene.push_clipped_layer(alpha as f32, &clip);
     }

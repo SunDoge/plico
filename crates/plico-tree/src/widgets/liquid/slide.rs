@@ -170,11 +170,9 @@ impl Widget for SlideToConfirmWidget {
             arrow.line_to((center.x + 3., center.y));
             arrow.line_to((center.x - 2., center.y + 5.));
         }
-        scene.stroke(
+        scene.stroke_shape(
             &Stroke::new(1.6).with_caps(kurbo::Cap::Round),
-            Affine::IDENTITY,
             resolve_color(cx.theme(), ink),
-            None,
             &arrow,
         );
     }

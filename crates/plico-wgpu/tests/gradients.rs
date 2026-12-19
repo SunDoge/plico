@@ -21,11 +21,9 @@ fn path_gradient_pixels_and_fractional_damage_match_full_render() {
             });
         let mut scene = Scene::new();
         if frame < 5 {
-            scene.fill(
-                Fill::NonZero,
+            scene.fill_transformed(
                 Affine::translate((frame as f64 * 0.25, 0.)),
                 &gradient,
-                None,
                 &Rect::new(0., 0., 32., 24.).to_path(0.1),
             );
         }

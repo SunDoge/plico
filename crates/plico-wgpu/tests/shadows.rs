@@ -60,7 +60,7 @@ fn moving_clipped_shadow_damage_matches_full_redraw_and_removal() {
     for frame in 0..8 {
         let mut scene = Scene::new();
         if frame < 7 {
-            scene.push_clip_layer(Affine::IDENTITY, &Rect::new(20., 16., 116., 110.));
+            scene.push_clip(&Rect::new(20., 16., 116., 110.));
             scene.append_scene(shadow(frame as f64 * 0.25, 12., 3.5), Affine::IDENTITY);
             scene.pop_layer();
         }

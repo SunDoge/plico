@@ -3,7 +3,7 @@ use crate::render_fixture::{render_on_white, renderer_pair};
 
 use crate::scene_fixture::{clip_rect, fill_rect};
 use kurbo::{Affine, Circle, Rect};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::{Scene, svg::SvgImage};
 
 #[test]
@@ -32,7 +32,7 @@ fn resizing_a_rect_clip_repaints_the_edge_and_keeps_overlap_pixels() {
     .enumerate()
     {
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &bounds);
+        scene.push_clip(&bounds);
         let color = if i == 8 {
             Color::from_rgb8(50, 130, 220)
         } else {
@@ -82,7 +82,7 @@ fn disjoint_clip_moves_repaint_both_footprints_and_keep_the_gap() {
             Color::from_rgb8(80, 135, 210),
             [92., 56., 150., 102.],
         );
-        scene.push_clip_layer(Affine::IDENTITY, &clip);
+        scene.push_clip(&clip);
         fill_rect(
             &mut scene,
             Color::from_rgba8(220, 125, 30, 160),
@@ -123,7 +123,7 @@ fn two_clip_edits_repaint_only_the_changed_edges() {
             .into_iter()
             .enumerate()
             {
-                scene.push_clip_layer(Affine::IDENTITY, &clip);
+                scene.push_clip(&clip);
                 fill_rect(&mut scene, brush, [3., 3., 239., 159.]);
                 if index != 0 || !nested {
                     scene.pop_layer();
@@ -173,12 +173,10 @@ fn resized_bitmap_clip_preserves_overlap_and_repaints_replaced_pixels() {
     .enumerate()
     {
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &clip);
-        scene.fill(
-            Fill::NonZero,
+        scene.push_clip(&clip);
+        scene.fill_transformed(
             Affine::translate((3., 9.)) * Affine::scale(1.85),
             image,
-            None,
             &Rect::new(0., 0., 128., 96.).to_rounded_rect(8.),
         );
         scene.draw_filtered_picture(

@@ -35,7 +35,7 @@ fn native_window_scroll_damage_matches_full_pixels() {
             Color::from_rgb8(240, 245, 250),
             &Rect::new(0., 0., width, height),
         );
-        scene.push_clip_layer(Affine::IDENTITY, &clip);
+        scene.push_clip(&clip);
         scene.append_cached_scene(content.clone(), Affine::translate((0., -offset)));
         scene.pop_layer();
         scene.fill_shape(Color::from_rgb8(15, 20, 30), &Rect::new(0., 0., width, 10.));
@@ -140,7 +140,7 @@ fn retained_fixture(size: [u32; 2]) -> (Scene, Rect) {
 
 fn moved_scene(body: &Scene, clip: Rect, offset: (f64, f64)) -> Scene {
     let mut scene = Scene::new();
-    scene.push_clip_layer(Affine::IDENTITY, &clip);
+    scene.push_clip(&clip);
     scene.append_cached_scene(body.clone(), Affine::translate(offset));
     scene.pop_layer();
     scene

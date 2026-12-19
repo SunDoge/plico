@@ -192,7 +192,7 @@ fn isolated_groups_preserve_native_text_masks_images_and_damage() {
             PaintColor::from_rgba8(220, 230, 240, 255),
             [0., 0., 144., 104.],
         );
-        scene.push_clip_layer(Affine::IDENTITY, &Circle::new((60., 48.), 44.));
+        scene.push_clip(&Circle::new((60., 48.), 44.));
         scene.push_clipped_layer(
             0.2 + frame as f32 * 0.15,
             &Circle::new((52. + frame as f64, 44.), 38.),
@@ -290,7 +290,7 @@ fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot(
         .unwrap(),
     );
     let mut direct = Scene::new();
-    direct.push_clip_layer(Affine::IDENTITY, &clip);
+    direct.push_clip(&clip);
     direct.commands.push(PaintCommand::Paragraph {
         request: request.clone(),
         transform: Affine::translate((24.25, 22.5)) * Affine::scale(1.25),

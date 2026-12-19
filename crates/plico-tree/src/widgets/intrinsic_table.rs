@@ -2,7 +2,6 @@
 
 use std::hash::Hash;
 
-use kurbo::Affine;
 use plico_renderer::{Scene, SemanticNode, SemanticRole};
 
 use crate::{
@@ -256,7 +255,7 @@ impl Widget for TableWidget {
             plico_renderer::style::CornerRadii::uniform(self.style.radius),
             self.style.corner_smoothing,
         );
-        scene.push_clip_layer(Affine::IDENTITY, &shape);
+        scene.push_clip(&shape);
         cx.paint_children(scene);
         scene.pop_layer();
     }

@@ -4,7 +4,7 @@ use crate::ContextMenuItem;
 use crate::effect::MenuMark;
 use dpi::LogicalPosition;
 use kurbo::{Affine, BezPath, Rect, Stroke};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::GesturePhase;
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "wgpu"))]
@@ -401,11 +401,9 @@ impl Menu {
             let enabled = self.enabled(row);
             let (label, mark_state, submenu, back_row, subtitle, shortcut) = match self.item(row) {
                 Some(ContextMenuItem::Separator) => {
-                    scene.fill(
-                        Fill::NonZero,
+                    scene.fill_transformed(
                         transform,
                         gray(line),
-                        None,
                         &Rect::new(4., center.floor(), width - 4., center.floor() + 1. / scale),
                     );
                     continue;
@@ -432,22 +430,18 @@ impl Menu {
                 None => ("Back".into(), MenuMark::None, false, true, None, None),
             };
             if self.selected == Some(row) {
-                scene.fill(
-                    Fill::NonZero,
+                scene.fill_transformed(
                     transform,
                     gray(plate),
-                    None,
                     &Rect::new(4., top + 2., width - 4., bottom - 2.).to_rounded_rect(4.),
                 );
             }
             let mut mark = BezPath::new();
             let inline = |x| if self.right_to_left { width - x } else { x };
             if mark_state == MenuMark::Radio(true) {
-                scene.fill(
-                    Fill::NonZero,
+                scene.fill_transformed(
                     transform,
                     gray(if enabled { ink } else { muted }),
-                    None,
                     &kurbo::Circle::new((inline(TEXT_INSET + 6.), center), 2.),
                 );
             } else if mark_state.checked() {

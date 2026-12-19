@@ -10,13 +10,7 @@ fn translation_alone_does_not_start_gpu_paint() {
     let gradient =
         Gradient::new_linear((0., 0.), (20., 20.)).with_stops([Color::BLACK, Color::WHITE]);
     for transform in [Affine::IDENTITY, Affine::translate((0.25, 1.))] {
-        scene.fill(
-            Fill::NonZero,
-            transform,
-            &gradient,
-            None,
-            &Circle::new((16., 16.), 10.),
-        );
+        scene.fill_transformed(transform, &gradient, &Circle::new((16., 16.), 10.));
     }
     let [before, after] = &scene.commands[..] else {
         unreachable!("two fills");
@@ -273,7 +267,7 @@ fn gpu_path_gradient_matches_cpu_and_reuses_coverage_after_recolor() {
                 Affine::translate((2.75, -3.25))
             });
             let mut scene = Scene::new();
-            scene.push_clip_layer(Affine::IDENTITY, &Circle::new((74., 53.), 48.));
+            scene.push_clip(&Circle::new((74., 53.), 48.));
             scene.fill(Fill::EvenOdd, transform, &gradient, brush_transform, &shape);
             scene.stroke(
                 &Stroke::new(3.5).with_dashes(0.5, [5., 4.]),

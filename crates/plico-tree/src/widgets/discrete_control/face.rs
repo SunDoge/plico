@@ -1,6 +1,6 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Stroke};
+use kurbo::{BezPath, Cap, Join, Point, Rect, Stroke};
 use plico_renderer::Scene;
 
 use super::DiscreteControl;
@@ -79,7 +79,7 @@ impl Face {
                     if index < filled {
                         scene.fill_shape(ink, &path);
                     } else {
-                        scene.stroke(&stroke, Affine::IDENTITY, muted, None, &path);
+                        scene.stroke_shape(&stroke, muted, &path);
                     }
                 }
             }
@@ -91,11 +91,9 @@ impl Face {
                 plico_renderer::style::CornerRadii::uniform(control.style.radius + 2.),
                 control.style.corner_smoothing,
             );
-            scene.stroke(
+            scene.stroke_shape(
                 &Stroke::new(1.5),
-                Affine::IDENTITY,
                 resolve_color(cx.theme(), Color::Focus),
-                None,
                 &shape,
             );
         }
@@ -133,7 +131,7 @@ fn paint_stepper(cx: &PaintCx<'_>, scene: &mut Scene, control: &DiscreteControl)
         plico_renderer::style::CornerRadii::uniform((control.style.radius - 1.).max(0.)),
         control.style.corner_smoothing,
     );
-    scene.push_clip_layer(Affine::IDENTITY, &inside);
+    scene.push_clip(&inside);
     let half = rect.height() * 0.5;
     let stroke = Stroke::new(1.5)
         .with_caps(Cap::Round)
@@ -164,7 +162,7 @@ fn paint_stepper(cx: &PaintCx<'_>, scene: &mut Scene, control: &DiscreteControl)
         } else {
             resolve_color(cx.theme(), Color::Muted).multiply_alpha(0.5)
         };
-        scene.stroke(&stroke, Affine::IDENTITY, ink, None, &arrow);
+        scene.stroke_shape(&stroke, ink, &arrow);
     }
     scene.pop_layer();
 }

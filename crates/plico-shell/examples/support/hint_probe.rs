@@ -1,6 +1,5 @@
 //! Experimental direct Skrifa outlines; no changes to production hinting defaults.
 use kurbo::{Affine, BezPath, Diagonal2, Join, expand_path};
-use peniko::Fill;
 use plico_renderer::{PaintCommand, Scene};
 use skrifa::{
     FontRef, GlyphId, MetadataProvider,
@@ -112,7 +111,7 @@ pub fn rewrite(scene: &mut Scene, mode: &str, embolden_tolerance: Option<f64>) {
             if hint.is_some() {
                 world[5] = world[5].round();
             }
-            output.fill(Fill::NonZero, Affine::new(world), &brush, None, &pen.0);
+            output.fill_transformed(Affine::new(world), &brush, &pen.0);
         }
     }
     *scene = output;

@@ -91,7 +91,7 @@ fn paint_contents(cx: &mut PaintCx<'_>, scene: &mut Scene, pose: &PopupMorphPose
         return;
     }
     let clip = corner_shape(morph, CornerRadii::uniform(pose.radius), 1.);
-    scene.push_clip_layer(Affine::IDENTITY, &clip);
+    scene.push_clip(&clip);
     let blur = (pose.content_blur > 0.).then_some(GaussianBlur {
         sigma: pose.content_blur,
         edge: BlurEdge::Transparent,

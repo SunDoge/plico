@@ -1,6 +1,6 @@
 //! Shared slider geometry and painting. Tick layout follows MyGO ui/widgets.go.
 
-use kurbo::{Affine, Circle, Point, Rect, Stroke};
+use kurbo::{Circle, Point, Rect, Stroke};
 use plico::NumericRange;
 use plico_renderer::{Scene, corner_shape::corner_shape, style::CornerRadii};
 
@@ -146,11 +146,9 @@ pub(super) fn paint_thumb(
     } else {
         Color::Border
     };
-    scene.stroke(
+    scene.stroke_shape(
         &Stroke::new(THUMB_STROKE),
-        Affine::IDENTITY,
         resolve_color(cx.theme(), outline),
-        None,
         &thumb,
     );
 }

@@ -151,7 +151,7 @@ mod tests {
 
     fn visible(content: &Scene, x: f64) -> PreparedCommands {
         let mut root = Scene::new();
-        root.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 10., 10.));
+        root.push_clip(&Rect::new(0., 0., 10., 10.));
         root.append_cached_scene(content.clone(), Affine::translate((-x, 0.)));
         root.pop_layer();
         PreparedCommands::expand_for_replay(&root, None, true)

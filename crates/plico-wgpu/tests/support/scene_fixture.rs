@@ -1,4 +1,4 @@
-use kurbo::{Affine, Rect};
+use kurbo::Rect;
 use peniko::BrushRef;
 use plico_renderer::{
     Scene, ShaderEffectId, ShaderEffectSource, TextContext, widget::PaintContext,
@@ -14,7 +14,7 @@ pub fn fill_rect<'a>(
 
 #[allow(dead_code, reason = "test binaries use only the fixtures they need")]
 pub fn clip_rect(scene: &mut Scene, [x0, y0, x1, y1]: [f64; 4]) {
-    scene.push_clip_layer(Affine::IDENTITY, &Rect::new(x0, y0, x1, y1));
+    scene.push_clip(&Rect::new(x0, y0, x1, y1));
 }
 
 pub fn backdrop_copy() -> ShaderEffectSource {

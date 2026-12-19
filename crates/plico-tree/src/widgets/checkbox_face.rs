@@ -57,13 +57,7 @@ pub(super) fn paint(
         let stroke = Stroke::new(unit * 0.5)
             .with_caps(Cap::Round)
             .with_join(Join::Round);
-        scene.stroke(
-            &stroke,
-            Affine::IDENTITY,
-            on_accent.multiply_alpha(check),
-            None,
-            &mark,
-        );
+        scene.stroke_shape(&stroke, on_accent.multiply_alpha(check), &mark);
     }
     if mixed > 0. {
         let mid = bounds.center().y;
@@ -77,6 +71,6 @@ pub(super) fn paint(
             1.,
         );
         let focus = resolve_color(theme, Color::Focus);
-        scene.stroke(&Stroke::new(1.5), Affine::IDENTITY, focus, None, &ring);
+        scene.stroke_shape(&Stroke::new(1.5), focus, &ring);
     }
 }

@@ -15,7 +15,7 @@ use std::ops::Range;
 impl RichTextEditor {
     pub(super) fn paint_document(&self, cx: &mut PaintContext<'_>, view: &View) {
         let bounds = Rect::new(0., 0., f64::from(self.size[0]), f64::from(self.size[1]));
-        cx.scene_mut().push_clip_layer(Affine::IDENTITY, &bounds);
+        cx.scene_mut().push_clip(&bounds);
         fill(cx, bounds, color(self.theme.surface));
         let selected = ordered(view.selection);
         // Include AA around the clip and the one-pixel IME underline.
@@ -183,7 +183,7 @@ impl RichTextEditor {
                             &attachment.name,
                             font.min(object.height * 0.65),
                         );
-                        cx.scene_mut().push_clip_layer(Affine::IDENTITY, &rect);
+                        cx.scene_mut().push_clip(&rect);
                         cx.draw_text_layout(
                             &label,
                             [
@@ -285,21 +285,14 @@ impl RichTextEditor {
                     check.move_to((rect.x0 + size * 0.17, rect.y0 + size * 0.46));
                     check.line_to((rect.x0 + size * 0.35, rect.y0 + size * 0.62));
                     check.line_to((rect.x0 + size * 0.69, rect.y0 + size * 0.26));
-                    cx.scene_mut().stroke(
+                    cx.scene_mut().stroke_shape(
                         &kurbo::Stroke::new(1.5),
-                        Affine::IDENTITY,
                         color(self.theme.on_accent),
-                        None,
                         &check,
                     );
                 } else {
-                    cx.scene_mut().stroke(
-                        &kurbo::Stroke::new(1.),
-                        Affine::IDENTITY,
-                        accent,
-                        None,
-                        &outline,
-                    );
+                    cx.scene_mut()
+                        .stroke_shape(&kurbo::Stroke::new(1.), accent, &outline);
                 }
             }
         }

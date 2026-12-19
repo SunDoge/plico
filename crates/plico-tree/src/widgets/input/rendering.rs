@@ -139,10 +139,7 @@ impl TextInputWidget {
             if style.opacity < 1. {
                 scene.push_opacity_layer(style.opacity);
             }
-            scene.push_clip_layer(
-                Affine::IDENTITY,
-                &Rect::new(x0, rect.y0, x0 + inner_width, rect.y1),
-            );
+            scene.push_clip(&Rect::new(x0, rect.y0, x0 + inner_width, rect.y1));
             if focused {
                 let logical = head.min(anchor)..head.max(anchor);
                 let ranges = visual
@@ -150,11 +147,9 @@ impl TextInputWidget {
                     .map_or(std::slice::from_ref(&logical), |(ranges, _)| ranges);
                 for range in ranges.iter().filter(|range| !range.is_empty()) {
                     for [left, top, right, bottom] in layout.selection_rects(range.clone()) {
-                        scene.fill(
-                            peniko::Fill::NonZero,
+                        scene.fill_transformed(
                             Affine::translate((x, y)),
                             resolve_color(cx.theme(), Color::Selection),
-                            None,
                             &Rect::new(left.into(), top.into(), right.into(), bottom.into()),
                         );
                     }
@@ -182,11 +177,9 @@ impl TextInputWidget {
             if focused {
                 let caret_x = caret.x0 + caret_width * 0.5;
                 let caret_line = Line::new((caret_x, caret.y0), (caret_x, caret.y1));
-                scene.stroke(
+                scene.stroke_shape(
                     &Stroke::new(caret_width),
-                    Affine::IDENTITY,
                     resolve_color(cx.theme(), Color::Accent),
-                    None,
                     &caret_line,
                 );
             }

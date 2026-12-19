@@ -7,7 +7,6 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use kurbo::{Affine, Point as KurboPoint, Rect, TranslateScale};
-use peniko::Fill;
 use plico::{CursorStyle, DisplayPreferences, Edges, widgets::PrefixSearch};
 use plico_renderer::{
     KeyPhase, PointerButton, PointerEvent, PointerId, PointerPhase, PointerProperties, PointerType,
@@ -2370,7 +2369,7 @@ impl Tree {
                 f64::from(viewport.width),
                 f64::from(viewport.height),
             );
-            scene.fill(Fill::NonZero, transform, bg, None, &bounds);
+            scene.fill_transformed(transform, bg, &bounds);
         }
         let root = self.inner.root;
         self.inner

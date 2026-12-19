@@ -5,7 +5,7 @@ use crate::{
     WidgetChanges, WidgetEventResult, WidgetGeometry, image::RasterImage,
 };
 use kurbo::{Affine, Rect, Stroke};
-use peniko::{Color, Fill};
+use peniko::Color;
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
@@ -850,11 +850,9 @@ impl Widget for ImageCanvas {
             if selected {
                 for [x, y] in [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]] {
                     let d = 4. / scale;
-                    scene.fill(
-                        Fill::NonZero,
+                    scene.fill_transformed(
                         transform,
                         color,
-                        None,
                         &Rect::new(x - d, y - d, x + d, y + d),
                     );
                 }

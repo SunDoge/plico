@@ -103,11 +103,9 @@ fn card_scene(
                 Affine::translate((x + 7., y + 5.)) * Affine::scale(0.15),
             );
         }
-        cards.stroke(
+        cards.stroke_shape(
             &Stroke::new(2.),
-            Affine::IDENTITY,
             Color::BLACK,
-            None,
             &clip.inset(-2.).to_rounded_rect(3.),
         );
         cards.pop_layer();
@@ -538,8 +536,8 @@ fn atlas_uploads_respect_pass_boundaries_and_retained_tiles() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn atlas_batches_linear_gradients_and_borders_with_their_original_pipelines() {
-    use kurbo::{Affine, Rect, Stroke};
-    use peniko::{Color, Fill, Gradient, InterpolationAlphaSpace};
+    use kurbo::{Rect, Stroke};
+    use peniko::{Color, Gradient, InterpolationAlphaSpace};
     use plico_renderer::Scene;
 
     let (mut atlas, mut separate) = Renderer::layer_test_pair();
@@ -565,8 +563,8 @@ fn atlas_batches_linear_gradients_and_borders_with_their_original_pipelines() {
                 let rounded = rect.to_rounded_rect(4.);
                 match index % 3 {
                     0 => scene.fill_shape(a, &rounded),
-                    1 => scene.fill(Fill::NonZero, Affine::IDENTITY, &gradient, None, &rounded),
-                    _ => scene.stroke(&Stroke::new(2.), Affine::IDENTITY, b, None, &rounded),
+                    1 => scene.fill_shape(&gradient, &rounded),
+                    _ => scene.stroke_shape(&Stroke::new(2.), b, &rounded),
                 }
             }
             scene.pop_layer();
@@ -603,15 +601,11 @@ fn plain_tile_batch_preserves_integer_clips_and_fractional_fallback() {
         let clip = Rect::new(x + 2., y + 2., x + width + 2., y + height + 2.);
         tiles.push_clipped_layer(0.6, &clip);
         if index % 2 == 0 {
-            tiles.push_clip_layer(
-                Affine::IDENTITY,
+            tiles.push_clip(
                 &Rect::new(x + 4., y + 4., x + width - 1., y + height).to_rounded_rect(3.75),
             );
         } else {
-            tiles.push_clip_layer(
-                Affine::IDENTITY,
-                &Rect::new(x, y + 4., x + width - 1., y + height + 3.),
-            );
+            tiles.push_clip(&Rect::new(x, y + 4., x + width - 1., y + height + 3.));
         }
         tiles.fill_shape(
             Color::from_rgba8(211, 69, 42, 113 + index as u8 % 16),

@@ -32,7 +32,7 @@ fn clipped_isolated_layers_skip_children_but_keep_visible_blur_halos() {
         let (mut partial, mut full) = renderer_pair();
         for (frame, offset) in [84., 36., 84.].into_iter().enumerate() {
             let mut scene = Scene::new();
-            scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 48., 48.));
+            scene.push_clip(&Rect::new(0., 0., 48., 48.));
             let transform = Affine::translate((offset, 0.));
             if masked {
                 scene.push_layer(
@@ -97,7 +97,7 @@ fn only_visible_scroll_layers_prepare_children() {
     let icons: Vec<_> = (0..96).map(|_| icon()).collect();
     let scenes = [4096., 180.].map(|height| {
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 64., height));
+        scene.push_clip(&Rect::new(0., 0., 64., height));
         for (i, icon) in icons.iter().enumerate() {
             let y = i as f64 * 40.;
             scene.push_layer(

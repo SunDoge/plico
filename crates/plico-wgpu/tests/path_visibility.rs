@@ -19,11 +19,9 @@ fn complex_path(scene: &mut Scene, kind: usize, shape: BezPath, transform: Affin
         Color::from_rgb8(230, 62, 90),
     ];
     match kind {
-        0 => scene.fill(
-            Fill::NonZero,
+        0 => scene.fill_transformed(
             transform,
             &Gradient::new_linear((1., 2.), (20., 16.)).with_stops(stops),
-            None,
             &shape,
         ),
         1 => scene.fill_reusable_path(
@@ -54,7 +52,7 @@ fn clipped_gradients_and_dashes_only_rasterize_when_visible() {
             complex_path(&mut content, kind, path(1.25), transform);
         }
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 32., 40.));
+        scene.push_clip(&Rect::new(0., 0., 32., 40.));
         scene.append_cached_scene(content.clone(), Affine::IDENTITY);
         scene.pop_layer();
         let actual = render_incremental(&mut partial, &scene, size);
@@ -80,7 +78,7 @@ fn hidden_paths_still_validate_gradient_transforms_and_dash_patterns() {
     let transform = Affine::translate((64., 8.));
     for paint in 0..3 {
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 32., 40.));
+        scene.push_clip(&Rect::new(0., 0., 32., 40.));
         match paint {
             0 => scene.fill(
                 Fill::NonZero,
@@ -135,15 +133,13 @@ fn offscreen_paths_skip_raster_but_keep_drawing_padded_edges() {
             None,
             &stroked,
         );
-        content.fill(
-            Fill::NonZero,
+        content.fill_transformed(
             Affine::translate((109.75 - scroll, 8.25)),
             Color::from_rgb8(90, 140, 66),
-            None,
             &distant,
         );
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 32., 40.));
+        scene.push_clip(&Rect::new(0., 0., 32., 40.));
         scene.append_cached_scene(content.clone(), Affine::IDENTITY);
         scene.pop_layer();
         let actual = render_incremental(&mut partial, &scene, [112, 40]);
@@ -193,7 +189,7 @@ fn only_visible_complex_paths_are_prepared() {
 fn assert_path_clip_limits_preparation(content: &Scene) {
     let scenes = [4096., 180.].map(|height| {
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 64., height));
+        scene.push_clip(&Rect::new(0., 0., 64., height));
         scene.append_cached_scene(content.clone(), Affine::IDENTITY);
         scene.pop_layer();
         scene

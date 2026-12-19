@@ -1033,7 +1033,7 @@ mod tracker_tests {
     use super::*;
     use crate::{PaintCommand, Scene};
     use kurbo::{Affine, Shape};
-    use peniko::{Color, Fill};
+    use peniko::Color;
     fn bounds(command: &PaintCommand) -> Option<Rect> {
         match command {
             PaintCommand::Fill {
@@ -1044,11 +1044,9 @@ mod tracker_tests {
     }
     fn scene(x: f64) -> Scene {
         let mut s = Scene::new();
-        s.fill(
-            Fill::NonZero,
+        s.fill_transformed(
             Affine::translate((x, 0.)),
             Color::BLACK,
-            None,
             &Rect::new(0., 10., 10., 20.),
         );
         s
@@ -1225,11 +1223,9 @@ mod tracker_tests {
             transform: Affine::IDENTITY,
         };
         let mut stroked = Scene::new();
-        stroked.stroke(
+        stroked.stroke_shape(
             &kurbo::Stroke::new(2.),
-            Affine::IDENTITY,
             Color::BLACK,
-            None,
             &Rect::new(0., 0., 60., 60.),
         );
         let stroke = stroked.commands[0].clone();
@@ -1301,7 +1297,7 @@ mod tracker_tests {
     fn projected_panel_preserves_clip_bounds_and_damage_after_the_panel() {
         let mut panel = Scene::new();
         let rect = Rect::new(0., 0., 20., 20.);
-        panel.push_clip_layer(Affine::IDENTITY, &rect);
+        panel.push_clip(&rect);
         for _ in 0..128 {
             panel.draw_box_shadow(Affine::IDENTITY, rect, Color::BLACK, 1., 2.);
         }

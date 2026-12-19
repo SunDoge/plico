@@ -2235,7 +2235,7 @@ fn continuous_clip_keeps_its_corner_when_a_rectangle_crops_it() {
             CornerRadii::uniform(16.),
             1.,
         );
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(crop_left, 0., 144., 128.));
+        scene.push_clip(&Rect::new(crop_left, 0., 144., 128.));
         scene.fill_shape(Color::WHITE, &Rect::new(0., 0., 144., 128.));
         scene.pop_layer();
         scene.pop_layer();

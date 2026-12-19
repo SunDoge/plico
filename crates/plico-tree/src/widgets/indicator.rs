@@ -3,7 +3,7 @@
 
 use std::{f64::consts::TAU, ops::RangeInclusive, time::Duration};
 
-use kurbo::{Affine, Arc, Cap, Circle, Line, Rect, RoundedRect, Stroke, Vec2};
+use kurbo::{Arc, Cap, Circle, Line, Rect, RoundedRect, Stroke, Vec2};
 use plico_renderer::{Scene, SemanticNode, SemanticRole};
 
 use crate::{
@@ -84,7 +84,7 @@ impl Widget for Indicator {
                     (width, rect.x0 - width + (rect.width() + width) * phase)
                 };
                 if width > 0. {
-                    scene.push_clip_layer(Affine::IDENTITY, &track);
+                    scene.push_clip(&track);
                     fill(
                         cx,
                         scene,
@@ -105,16 +105,10 @@ impl Widget for Indicator {
                     .max(stroke.width * 0.5);
                 let center = rect.center();
                 let circle = Circle::new(center, radius);
-                scene.stroke(
-                    &stroke,
-                    Affine::IDENTITY,
-                    resolve_color(cx.theme(), track),
-                    None,
-                    &circle,
-                );
+                scene.stroke_shape(&stroke, resolve_color(cx.theme(), track), &circle);
                 let accent = resolve_color(cx.theme(), fill);
                 if fraction >= 1. {
-                    scene.stroke(&stroke, Affine::IDENTITY, accent, None, &circle);
+                    scene.stroke_shape(&stroke, accent, &circle);
                 } else if fraction > 0. {
                     let arc = Arc::new(
                         center,
@@ -123,7 +117,7 @@ impl Widget for Indicator {
                         TAU * f64::from(fraction),
                         0.,
                     );
-                    scene.stroke(&stroke, Affine::IDENTITY, accent, None, &arc);
+                    scene.stroke_shape(&stroke, accent, &arc);
                 }
             }
             Face::Spinner { color } => paint_spinner(cx, scene, rect, color),
@@ -199,7 +193,7 @@ fn paint_spinner(cx: &mut PaintCx<'_>, scene: &mut Scene, rect: Rect, color: Col
         let line = Line::new(center + ray * side * 0.22, center + ray * side * 0.46);
         let age = (lead + 12 - index) % 12;
         let color = color.multiply_alpha(1. - age as f32 / 12. * 0.85);
-        scene.stroke(&stroke, Affine::IDENTITY, color, None, &line);
+        scene.stroke_shape(&stroke, color, &line);
     }
 }
 

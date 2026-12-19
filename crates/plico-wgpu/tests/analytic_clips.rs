@@ -24,7 +24,7 @@ fn clipped_scene_at(offset: f64) -> Scene {
         ),
         CLIP_RADIUS as f64,
     );
-    scene.push_clip_layer(Affine::IDENTITY, &clip);
+    scene.push_clip(&clip);
     fill_rect(
         &mut scene,
         Color::from_rgba8(35, 110, 225, 220),
@@ -92,10 +92,7 @@ fn leaf_rounded_clip_matches_direct_geometry_without_a_mask() {
 #[ignore = "requires a working wgpu adapter"]
 fn nested_clip_keeps_the_existing_mask_path() {
     let mut scene = Scene::new();
-    scene.push_clip_layer(
-        Affine::IDENTITY,
-        &RoundedRect::from_rect(Rect::new(8., 8., 120., 88.), 18.),
-    );
+    scene.push_clip(&RoundedRect::from_rect(Rect::new(8., 8., 120., 88.), 18.));
     clip_rect(&mut scene, [16., 12., 112., 80.]);
     fill_rect(&mut scene, Color::WHITE, [0., 0., 128., 96.]);
     scene.pop_layer();
@@ -257,10 +254,7 @@ fn rounded_clip_never_becomes_a_rectangular_occluder() {
         Color::from_rgb8(220, 30, 40),
         [0., 0., 96., 72.],
     );
-    scene.push_clip_layer(
-        Affine::IDENTITY,
-        &RoundedRect::from_rect(Rect::new(8., 8., 88., 64.), 24.),
-    );
+    scene.push_clip(&RoundedRect::from_rect(Rect::new(8., 8., 88., 64.), 24.));
     fill_rect(
         &mut scene,
         Color::from_rgb8(20, 80, 230),
@@ -341,7 +335,7 @@ fn interior_contour_bypasses_and_then_restores_a_rasterized_ancestor() {
             1.,
         );
         // This sibling overlaps the outer corner, forcing a raster mask.
-        scene.push_clip_layer(Affine::IDENTITY, &kurbo::Circle::new((24., 24.), 20.));
+        scene.push_clip(&kurbo::Circle::new((24., 24.), 20.));
         fill_rect(scene, Color::WHITE, [0., 0., 60., 60.]);
         scene.pop_layer();
     };

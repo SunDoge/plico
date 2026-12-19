@@ -113,7 +113,7 @@ fn append_transformed_child(scene: &mut Scene, bounds: Rect) {
 fn offscreen_parent_clip_still_applies_to_transformed_descendant() {
     let bounds = Rect::new(-100., 10., -50., 60.);
     let mut scene = Scene::new();
-    scene.push_clip_layer(Affine::IDENTITY, &bounds);
+    scene.push_clip(&bounds);
     append_transformed_child(&mut scene, bounds);
     scene.pop_layer();
 
@@ -140,13 +140,7 @@ fn offscreen_parent_opacity_still_applies_to_transformed_descendant() {
 fn outline_paints_outside_the_border_box_without_changing_geometry() {
     let face = Rect::new(20., 20., 60., 60.);
     let mut scene = Scene::new();
-    scene.stroke(
-        &Stroke::new(2.),
-        Affine::IDENTITY,
-        BLUE,
-        None,
-        &face.inflate(3., 3.),
-    );
+    scene.stroke_shape(&Stroke::new(2.), BLUE, &face.inflate(3., 3.));
     draw_rect(&mut scene, face, Color::WHITE);
 
     let image = render(&scene);

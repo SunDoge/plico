@@ -1,6 +1,6 @@
 use super::*;
 use kurbo::{Affine, Rect};
-use peniko::{Color, Fill};
+use peniko::Color;
 
 struct Fixture {
     scene: Scene,
@@ -92,11 +92,9 @@ fn reused_and_freshly_drawn_frames_match_after_rebuilds_and_edits() {
     let mut source = Fixture::default();
     let options = CaptureOptions::new(32, 24);
     let mut patch = Scene::new();
-    patch.fill(
-        Fill::NonZero,
+    patch.fill_transformed(
         Affine::translate((0.375, 0.625)),
         Color::from_rgba8(27, 96, 214, 160),
-        None,
         &Rect::new(1., 1., 11., 9.),
     );
     let mut paint = |shift| {

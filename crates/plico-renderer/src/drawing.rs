@@ -15,13 +15,12 @@ pub fn paint(scene: &mut Scene, drawing: &Drawing, theme: &Theme) {
     let mut stack = Vec::new();
     for command in drawing.commands() {
         match command {
-            DrawingCommand::Path(path, PathPaint::Fill { color, opacity }) => scene.fill(
-                peniko::Fill::NonZero,
-                transform,
-                resolve(*color, theme).multiply_alpha(*opacity),
-                None,
-                path,
-            ),
+            DrawingCommand::Path(path, PathPaint::Fill { color, opacity }) => scene
+                .fill_transformed(
+                    transform,
+                    resolve(*color, theme).multiply_alpha(*opacity),
+                    path,
+                ),
             DrawingCommand::Path(
                 path,
                 PathPaint::TransformedFill {

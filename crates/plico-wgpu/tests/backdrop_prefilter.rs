@@ -200,10 +200,7 @@ fn prefiltered_blur_keeps_crop_mapping_parent_mask_and_moving_partial_damage() {
         fill_rect(&mut scene, Color::WHITE, [42., 0., 43., 80.]);
         if n < 11 {
             scene.push_clipped_layer(0.8, &Rect::new(12., 10., 84., 72.));
-            scene.push_clip_layer(
-                Affine::IDENTITY,
-                &Rect::new(16., 16., 76., 64.).to_rounded_rect(12.),
-            );
+            scene.push_clip(&Rect::new(16., 16., 76., 64.).to_rounded_rect(12.));
             scene.append_scene(
                 effect(&mut text, 100., 90., 1., BLUR, true, &[8.]),
                 Affine::translate((-4. + f64::from(n) * 0.25, -3.)),

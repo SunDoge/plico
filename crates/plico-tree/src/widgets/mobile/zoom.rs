@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use kurbo::{Affine, Rect as KurboRect};
+use kurbo::Rect as KurboRect;
 use plico::{Animated, SpringOptions};
 use plico_renderer::{
     GestureEvent, GesturePhase, PointerButton, PointerPhase, PointerType, SemanticNode,
@@ -242,10 +242,7 @@ impl Widget for ZoomWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let rect = cx.rect();
-        scene.push_clip_layer(
-            Affine::IDENTITY,
-            &KurboRect::new(0., 0., rect.width(), rect.height()),
-        );
+        scene.push_clip(&KurboRect::new(0., 0., rect.width(), rect.height()));
         cx.paint_children(scene);
         scene.pop_layer();
     }

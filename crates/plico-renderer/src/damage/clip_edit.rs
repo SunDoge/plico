@@ -194,11 +194,11 @@ mod tests {
     fn clip_edit_tracks_several_rectangles_and_rejects_masks() {
         let rect = Rect::new(10., 20., 100., 100.);
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &rect);
-        scene.push_clip_layer(Affine::IDENTITY, &Circle::new((60., 60.), 48.));
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(10., 20., 100., 103.));
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(110., 20., 200., 103.));
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(110., 20., 200., 100.));
+        scene.push_clip(&rect);
+        scene.push_clip(&Circle::new((60., 60.), 48.));
+        scene.push_clip(&Rect::new(10., 20., 100., 103.));
+        scene.push_clip(&Rect::new(110., 20., 200., 103.));
+        scene.push_clip(&Rect::new(110., 20., 200., 100.));
         let mut candidate = ClipEdit::default();
         assert!(candidate.observe(&scene.commands[2], Some(&scene.commands[0])));
         assert!(candidate.observe(&scene.commands[3], Some(&scene.commands[4])));

@@ -208,10 +208,7 @@ impl Widget for PagerWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let rect = cx.rect();
-        scene.push_clip_layer(
-            kurbo::Affine::IDENTITY,
-            &kurbo::Rect::new(0., 0., rect.width(), rect.height()),
-        );
+        scene.push_clip(&kurbo::Rect::new(0., 0., rect.width(), rect.height()));
         cx.paint_children(scene);
         scene.pop_layer();
     }

@@ -70,7 +70,7 @@ fn native_text_respects_nonrectangular_clip_without_whole_layout_rasterization()
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let text = configured_text(&mut renderer, 1.);
     let mut scene = Scene::new();
-    scene.push_clip_layer(Affine::IDENTITY, &Circle::new((32., 32.), 16.));
+    scene.push_clip(&Circle::new((32., 32.), 16.));
     let request = request_from_paint(
         &Paint {
             text: Some("WWWWWWWW".into()),

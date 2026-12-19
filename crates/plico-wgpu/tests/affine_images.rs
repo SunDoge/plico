@@ -293,7 +293,7 @@ fn mipmapped_affine_brushes_cross_extension_seams_and_match_partial_redraw() {
             brush.sampler.x_extend = extend;
             brush.sampler.y_extend = Extend::Reflect;
             let mut scene = Scene::new();
-            scene.push_clip_layer(Affine::IDENTITY, &Circle::new((64., 48.), 40.));
+            scene.push_clip(&Circle::new((64., 48.), 40.));
             scene.fill(
                 Fill::NonZero,
                 Affine::IDENTITY,

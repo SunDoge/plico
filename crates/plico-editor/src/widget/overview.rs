@@ -170,8 +170,7 @@ impl CodeEditor {
 
     pub(super) fn paint_overview(&self, cx: &mut PaintContext<'_>, d: &Document) {
         let fill = |cx: &mut PaintContext<'_>, rect: Rect, color: Color| {
-            cx.scene_mut()
-                .fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect)
+            cx.scene_mut().fill_shape(color, &rect)
         };
         let w = self.size[0] as f64;
         let h = self.size[1] as f64;
@@ -184,10 +183,8 @@ impl CodeEditor {
                 &l.number_layout,
                 [GUTTER as f64 - 12. - l.number_layout.width() as f64, y],
             );
-            cx.scene_mut().push_clip_layer(
-                Affine::IDENTITY,
-                &Rect::new(GUTTER as f64, y, left, rect.y1),
-            );
+            cx.scene_mut()
+                .push_clip(&Rect::new(GUTTER as f64, y, left, rect.y1));
             cx.draw_text_layout(&l.layout, [(GUTTER - self.scroll[0]) as f64, y]);
             cx.scene_mut().pop_layer();
         }

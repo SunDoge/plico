@@ -602,7 +602,7 @@ mod tests {
     use super::*;
 
     use kurbo::Rect;
-    use peniko::{Color, Fill};
+    use peniko::Color;
 
     #[test]
     fn nested_ranges_survive_a_sibling_edit_but_not_a_parent_move() {
@@ -689,7 +689,7 @@ mod tests {
                 scene.fill_shape(Color::WHITE, &rect);
             }
             if clipped {
-                scene.push_clip_layer(Affine::IDENTITY, &rect);
+                scene.push_clip(&rect);
             }
             scene.append_cached_scene(panel.clone(), Affine::translate((x, 0.)));
             if clipped {
@@ -761,7 +761,7 @@ mod tests {
         balanced.pop_layer();
         let mut premature_close = Scene::new();
         premature_close.pop_layer();
-        premature_close.push_clip_layer(Affine::IDENTITY, &clip);
+        premature_close.push_clip(&clip);
 
         for (child, transform, retained) in [
             (&balanced, Affine::IDENTITY, true),
@@ -788,11 +788,9 @@ mod tests {
     #[test]
     fn retained_fills_share_the_expanded_buffer_without_hiding_changes() {
         let fill = |scene: &mut Scene, x| {
-            scene.fill(
-                Fill::NonZero,
+            scene.fill_transformed(
                 Affine::translate((x, 0.)),
                 Color::WHITE,
-                None,
                 &Rect::new(0., 0., 4., 4.),
             );
         };

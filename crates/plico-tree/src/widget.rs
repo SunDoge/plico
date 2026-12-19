@@ -584,7 +584,7 @@ impl<'a> PaintCx<'a> {
                     CornerRadii::uniform((style.radius - 0.5).max(0.)),
                     style.corner_smoothing,
                 );
-                scene.stroke(&Stroke::new(1.), Affine::IDENTITY, rim, None, &rim_shape);
+                scene.stroke_shape(&Stroke::new(1.), rim, &rim_shape);
             } else {
                 let fallback = resolve_color(self.theme, glass.fallback);
                 scene.fill_shape(fallback, &shape);

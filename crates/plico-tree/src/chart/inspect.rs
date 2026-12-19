@@ -1,6 +1,6 @@
 //! Pointer and keyboard inspection for a retained plot area.
 
-use kurbo::{Affine, Stroke};
+use kurbo::Stroke;
 use plico_renderer::{KeyPhase, PointerPhase, SemanticNode, UiEvent};
 
 use crate::{
@@ -45,11 +45,9 @@ impl Widget for Inspector {
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         self.area.paint(cx, scene);
         if self.keyboard && cx.focused() {
-            scene.stroke(
+            scene.stroke_shape(
                 &Stroke::new(1.),
-                Affine::IDENTITY,
                 crate::style::resolve_color(cx.theme(), crate::Color::Accent),
-                None,
                 &cx.rect().inflate(-0.5, -0.5),
             );
         }

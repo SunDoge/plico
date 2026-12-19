@@ -303,7 +303,7 @@ fn image_extension_modes_match_cpu_sampling_across_negative_uvs_and_seams() {
 #[ignore = "requires a working wgpu adapter"]
 fn shared_image_brush_preserves_independent_extend_axes() {
     use kurbo::Rect;
-    use peniko::{Extend, Fill};
+    use peniko::Extend;
     use plico_wgpu::{Draw, Quad, image::ImageQuad};
     let image = rgba8_image(
         [2, 2],
@@ -317,11 +317,9 @@ fn shared_image_brush_preserves_independent_extend_axes() {
     brush.sampler.y_extend = Extend::Reflect;
     brush.sampler.quality = ImageQuality::High;
     let mut scene = Scene::new();
-    scene.fill(
-        Fill::NonZero,
+    scene.fill_transformed(
         Affine::translate((4., 3.)),
         &brush,
-        None,
         &Rect::new(0., 0., 20., 12.),
     );
     let mut quad = ImageQuad::new(Quad::new([4., 3., 20., 12.], [1.; 4]), image);

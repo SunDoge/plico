@@ -127,7 +127,7 @@ impl Widget for ShaderWidget {
                 CornerRadii::uniform(self.style.radius),
                 self.style.corner_smoothing,
             );
-            scene.push_clip_layer(Affine::IDENTITY, &shape);
+            scene.push_clip(&shape);
         }
         paint.draw_shader_effect(
             self.id,

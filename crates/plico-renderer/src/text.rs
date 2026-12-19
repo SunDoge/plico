@@ -763,11 +763,9 @@ impl TextContext {
                             f64::from(top + thickness),
                         );
                         let [r, g, b, a] = strike.brush;
-                        scene.fill(
-                            Fill::NonZero,
+                        scene.fill_transformed(
                             transform * Affine::scale(device_scale),
                             Color::from_rgba8(r, g, b, a),
-                            None,
                             &rect,
                         );
                     }

@@ -54,9 +54,9 @@ fn positioned_glyphs_batch_with_the_same_pixels_as_separate_rasters() {
     {
         let push_clip = |scene: &mut Scene| {
             if rounded {
-                scene.push_clip_layer(Affine::IDENTITY, &clip.to_rounded_rect(14.));
+                scene.push_clip(&clip.to_rounded_rect(14.));
             } else {
-                scene.push_clip_layer(Affine::IDENTITY, &clip);
+                scene.push_clip(&clip);
             }
         };
         let mut scene = Scene::new();

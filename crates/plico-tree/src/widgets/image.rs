@@ -80,7 +80,7 @@ fn paint_image_rects(
             CornerRadii::uniform(style.radius),
             style.corner_smoothing,
         );
-        scene.push_clip_layer(Affine::IDENTITY, &clip);
+        scene.push_clip(&clip);
     }
     let transform = Affine::translate(content.origin().to_vec2())
         * Affine::scale_non_uniform(
@@ -569,7 +569,7 @@ impl Widget for NetImageWidget {
                     CornerRadii::uniform(self.style.radius),
                     self.style.corner_smoothing,
                 );
-                scene.push_clip_layer(Affine::IDENTITY, &clip);
+                scene.push_clip(&clip);
                 if self.opacity < 1. {
                     scene.push_clipped_layer(self.opacity, &rect);
                 }

@@ -22,7 +22,7 @@ fn clipped_positioned_glyphs_submit_only_intersecting_bitmap_draws() {
     for y in [0., -19.5, -38., 0.] {
         let transform = Affine::translate((5.25, y));
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &clip);
+        scene.push_clip(&clip);
         scene.append_cached_scene((*glyphs).clone(), transform);
         scene.pop_layer();
         let draws = clipped
@@ -61,7 +61,7 @@ fn positioned_glyph_viewport_bounds_prepared_draws() {
     let counts = [3600., 160.].map(|height| {
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 320., height));
+        scene.push_clip(&Rect::new(0., 0., 320., height));
         scene.append_cached_scene((*glyphs).clone(), Affine::translate((4.5, 4.)));
         scene.pop_layer();
         renderer

@@ -18,7 +18,7 @@ fn image(pixels: Vec<u8>) -> ImageBrush {
 
 fn bitmap_list(image: &ImageBrush, count: u32, clip: Rect) -> Scene {
     let mut scene = Scene::new();
-    scene.push_clip_layer(Affine::IDENTITY, &clip);
+    scene.push_clip(&clip);
     for row in 0..count {
         let y = f64::from(row) * 40.;
         scene.draw_image(image.into(), Affine::translate((2., y + 4.)));

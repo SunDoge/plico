@@ -189,11 +189,9 @@ mod tests {
             scene.push_layer(peniko::Compose::SrcOver, 0.7, Affine::IDENTITY, &clip, None);
             scene.append_cached_scene(body.clone(), Affine::IDENTITY);
             scene.pop_layer();
-            scene.fill(
-                peniko::Fill::NonZero,
+            scene.fill_transformed(
                 Affine::translate((x, 0.)),
                 peniko::Color::BLACK,
-                None,
                 &Rect::new(0., 16., 12., 28.),
             );
             scene
@@ -291,7 +289,7 @@ mod tests {
         edited.commands.clear();
         edited.append_scene(body(peniko::Color::WHITE, 4.), Affine::IDENTITY);
         let mut rejected = frame([&blue, &edited], 0.5);
-        rejected.push_clip_layer(Affine::IDENTITY, &clip);
+        rejected.push_clip(&clip);
         assert!(renderer.prepare_scene(&rejected, size).is_err());
         assert!(renderer.prepared_cache.staged.is_empty());
         let cached_root = renderer.prepared_cache.previous(prepared.key).unwrap();

@@ -2,7 +2,7 @@
 
 use std::hash::Hash;
 
-use kurbo::{Affine, Stroke};
+use kurbo::Stroke;
 use plico_renderer::{Scene, SemanticRole, corner_shape::corner_shape, style::CornerRadii};
 use taffy::prelude::*;
 
@@ -215,7 +215,7 @@ impl Widget for FlexWidget {
                 style.corner_smoothing,
             );
             let color = crate::style::resolve_color(cx.theme(), Color::Focus);
-            scene.stroke(&Stroke::new(2.), Affine::IDENTITY, color, None, &outline);
+            scene.stroke_shape(&Stroke::new(2.), color, &outline);
         }
     }
 

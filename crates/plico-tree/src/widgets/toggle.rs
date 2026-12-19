@@ -287,7 +287,7 @@ impl Widget for ToggleWidget {
         let needs_clip = f64::from(layout.width()) > label_bounds.width()
             || f64::from(layout.height()) > label_bounds.height();
         if needs_clip {
-            scene.push_clip_layer(Affine::IDENTITY, &label_bounds);
+            scene.push_clip(&label_bounds);
         }
         layout.draw(cx.text(), scene, Affine::translate((x, label_top)));
         if needs_clip {

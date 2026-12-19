@@ -1,5 +1,5 @@
 use kurbo::{Affine, Rect};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
 use plico_wgpu::Renderer;
 
@@ -16,7 +16,7 @@ fn inset_shadows_blur_the_hole_complement_and_respect_parent_clips_at_all_scales
                 let mut scene = Scene::new();
                 // Model a scroll port cutting through the panel at x=70.
                 scene.push_clip_layer(transform, &Rect::new(0., 0., 70., 100.));
-                scene.fill(Fill::NonZero, transform, Color::WHITE, None, &caster);
+                scene.fill_transformed(transform, Color::WHITE, &caster);
                 scene.push_clip_layer(
                     transform,
                     &corner_shape(caster, CornerRadii::uniform(10.), 1.),

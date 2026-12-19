@@ -22,7 +22,7 @@ fn panel(scene: &mut Scene, rect: Rect, radius: f64, smoothing: f32) {
             .iter()
             .copied(),
     );
-    scene.push_clip_layer(Affine::IDENTITY, &outside);
+    scene.push_clip(&outside);
     for (offset, sigma, opacity) in [(1., 1.5, 0.12), (4., 5., 0.14)] {
         scene.draw_box_shadow_profile(
             Affine::translate((0., offset)),

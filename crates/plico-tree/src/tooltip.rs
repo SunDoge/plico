@@ -7,7 +7,6 @@ use std::{
 };
 
 use kurbo::{Affine, Rect, Vec2};
-use peniko::Fill;
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, TextContext, UiEvent,
     corner_shape::corner_shape, style::CornerRadii, text::brush_for_color,
@@ -474,13 +473,7 @@ impl Tooltips {
             radius,
             4.,
         );
-        scene.fill(
-            Fill::NonZero,
-            transform,
-            resolve_color(theme, Color::Foreground),
-            None,
-            &shape,
-        );
+        scene.fill_transformed(transform, resolve_color(theme, Color::Foreground), &shape);
         scene.push_clip_layer(transform, &shape);
         layout.draw(
             text,

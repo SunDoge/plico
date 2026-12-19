@@ -389,7 +389,7 @@ impl TerminalWidget {
         match visual {
             CursorVisual::Filled(rect) => scene.fill_shape(color.with_alpha(0.43), &rect),
             CursorVisual::Hollow(rect) => {
-                scene.stroke(&Stroke::new(1.0), Affine::IDENTITY, color, None, &rect);
+                scene.stroke_shape(&Stroke::new(1.0), color, &rect);
             }
         }
     }

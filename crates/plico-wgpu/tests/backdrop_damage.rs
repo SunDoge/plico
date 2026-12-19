@@ -5,7 +5,7 @@ use crate::scene_fixture::{BACKDROP_BLUR, fixed_liquid_glass, shader_scene};
 use crate::target_fixture::color_target;
 
 use kurbo::{Affine, Rect};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
 
@@ -38,7 +38,7 @@ fn place_shader(
     scene
 }
 fn fill(scene: &mut Scene, rect: Rect, color: Color, scale: f64) {
-    scene.fill(Fill::NonZero, Affine::scale(scale), color, None, &rect);
+    scene.fill_transformed(Affine::scale(scale), color, &rect);
 }
 fn compare(
     partial: &mut Renderer,
@@ -73,7 +73,7 @@ fn removed_ink_reaches_a_shifted_backdrop_without_repainting_the_suffix() {
             Color::from_rgb8(20, 60, 100),
             1.,
         );
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(6., 8., 90., 80.));
+        scene.push_clip(&Rect::new(6., 8., 90., 80.));
         if show_ink {
             fill(
                 &mut scene,

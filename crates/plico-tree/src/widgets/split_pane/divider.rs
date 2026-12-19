@@ -1,6 +1,6 @@
 //! Divider input uses the position from the most recent layout, in leading DIPs.
 
-use kurbo::{Affine, Rect, Stroke};
+use kurbo::{Rect, Stroke};
 use plico::{SplitAxis, widgets::SplitGeometry};
 use plico_renderer::{
     KeyPhase, PointerButton, PointerEvent, PointerPhase, SemanticNode, SemanticRole, UiEvent,
@@ -123,11 +123,9 @@ impl Widget for Divider {
             scene.fill_shape(resolve_color(cx.theme(), color), &line);
         }
         if cx.focus_visible() {
-            scene.stroke(
+            scene.stroke_shape(
                 &Stroke::new(1.5),
-                Affine::IDENTITY,
                 resolve_color(cx.theme(), Color::Focus),
-                None,
                 &rect.inset(-1.),
             );
         }

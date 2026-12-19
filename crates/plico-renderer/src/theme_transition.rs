@@ -141,10 +141,7 @@ impl ThemeTransition {
                     let (x, y) = self.origin;
                     let radius =
                         x.max(width as f64 - x).hypot(y.max(height as f64 - y)) * progress as f64;
-                    scene.push_clip_layer(
-                        Affine::IDENTITY,
-                        &Circle::new((x * scale, y * scale), radius * scale),
-                    );
+                    scene.push_clip(&Circle::new((x * scale, y * scale), radius * scale));
                     scene.append_scene(to.clone(), Affine::IDENTITY);
                     scene.pop_layer();
                 }

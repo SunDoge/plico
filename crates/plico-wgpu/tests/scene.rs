@@ -368,11 +368,9 @@ fn implicit_root_quad_order_preserves_partial_replay() {
             } else {
                 PaintColor::from_rgba8(200, 30, 60, 128)
             };
-            scene.fill(
-                Fill::NonZero,
+            scene.fill_transformed(
                 Affine::translate((x, y)),
                 color,
-                None,
                 &Rect::new(0., 0., 10., 10.),
             );
         }
@@ -389,11 +387,9 @@ fn implicit_root_quad_order_preserves_partial_replay() {
             },
             Affine::translate((1.25, 0.)),
         );
-        scene.fill(
-            Fill::NonZero,
+        scene.fill_transformed(
             Affine::translate((moving, 24.)),
             PaintColor::from_rgba8(70, 100, 200, 170),
-            None,
             &Rect::new(0., 0., 16., 16.),
         );
         scene
@@ -431,11 +427,9 @@ fn disjoint_damage_shares_a_draw_without_repainting_the_gap() {
             Rect::new(42., 24., 53., 36.),
             Rect::new(150., 74., 161., 86.),
         ] {
-            scene.fill(
-                Fill::NonZero,
+            scene.fill_transformed(
                 Affine::translate((offset, 0.)),
                 PaintColor::from_rgba8(40, 120, 240, 140),
-                None,
                 &rect,
             );
         }
@@ -856,19 +850,13 @@ fn small_fallback_paths_share_one_upload_with_identical_pixels() {
             f64::from((index / 6) * 50) + 0.5,
         ));
         let color = PaintColor::from_rgba8(50 + index as u8 * 14, 30, 110, 160);
-        scene.fill(Fill::NonZero, transform, color, None, &shape);
+        scene.fill_transformed(transform, color, &shape);
         let mut single = Scene::new();
-        single.fill(Fill::NonZero, transform, color, None, &shape);
+        single.fill_transformed(transform, color, &shape);
         render_incremental(&mut separate, &single, size);
     }
     let add_alias = |scene: &mut Scene, color| {
-        scene.fill(
-            Fill::NonZero,
-            Affine::translate((12.0625, 11.5)),
-            color,
-            None,
-            &shape,
-        );
+        scene.fill_transformed(Affine::translate((12.0625, 11.5)), color, &shape);
     };
     add_alias(&mut scene, PaintColor::from_rgba8(40, 180, 40, 150));
     let reference = render_incremental(&mut separate, &scene, size);
@@ -886,11 +874,9 @@ fn small_fallback_paths_share_one_upload_with_identical_pixels() {
     assert_eq!(packed.image_cache_stats().2, 1);
     assert_eq!(packed.image_binding_stats(), (1, 1));
 
-    scene.fill(
-        Fill::NonZero,
+    scene.fill_transformed(
         Affine::translate((287.375, 81.25)),
         PaintColor::from_rgba8(20, 200, 140, 160),
-        None,
         &shape,
     );
     let reference = render_full(&mut separate, &scene, size);
@@ -995,7 +981,7 @@ fn rigid_path_rotates_without_rasterizing_or_uploading_again() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let references = poses.map(|(transform, color)| {
         let mut scene = Scene::new();
-        scene.fill(Fill::NonZero, transform, color, None, &path);
+        scene.fill_transformed(transform, color, &path);
         render_full(&mut renderer, &scene, size)
     });
     renderer.trim_raster_cache();
@@ -1199,7 +1185,7 @@ fn circular_arc_strokes_preserve_caps_and_damage_without_a_mask() {
             0.025,
         );
         let mut scene = Scene::new();
-        scene.fill(Fill::NonZero, transform, color, None, &outline);
+        scene.fill_transformed(transform, color, &outline);
         render_full(&mut renderer, &scene, size)
     });
     renderer.trim_raster_cache();
@@ -1256,7 +1242,7 @@ fn tilted_circular_strokes_keep_elliptical_coverage_without_uploads() {
         .iter()
         .map(|transform| {
             let mut scene = Scene::new();
-            scene.fill(Fill::NonZero, *transform, color, None, &outline);
+            scene.fill_transformed(*transform, color, &outline);
             render_full(&mut renderer, &scene, size)
         })
         .collect::<Vec<_>>();
@@ -1312,8 +1298,8 @@ fn rotated_capsule_keeps_analytic_coverage_and_updates_damage() {
         .map(|angle| Affine::translate((31.25, 32.75)) * Affine::rotate(angle));
     let refs = poses.map(|transform| {
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &clip);
-        scene.fill(Fill::NonZero, transform, color, None, &path);
+        scene.push_clip(&clip);
+        scene.fill_transformed(transform, color, &path);
         scene.pop_layer();
         render_full(&mut renderer, &scene, size)
     });
@@ -1323,7 +1309,7 @@ fn rotated_capsule_keeps_analytic_coverage_and_updates_damage() {
     for (index, (transform, reference)) in poses.into_iter().zip(refs).enumerate() {
         renderer.force_general_pipelines(index % 2 == 1);
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &clip);
+        scene.push_clip(&clip);
         scene.fill_fractional_rounded_rect(transform, capsule, color);
         scene.pop_layer();
         let actual = render_incremental(&mut renderer, &scene, size);
@@ -1346,11 +1332,9 @@ fn small_path_set_packs_into_a_narrower_atlas() {
     let mut scene = Scene::new();
     for i in 0..2 {
         let path = Rect::new(0., 0., 16. + f64::from(i), 17.).to_path(0.05);
-        scene.fill(
-            Fill::NonZero,
+        scene.fill_transformed(
             Affine::translate((12. + f64::from(i) * 24., 6.)),
             PaintColor::from_rgba8(20, 100, 250, 255),
-            None,
             &path,
         );
     }
@@ -1540,7 +1524,7 @@ fn large_nested_clip_and_isolated_group_use_the_visible_ancestor_extent() {
     for isolated in [false, true] {
         renderer.trim_raster_cache();
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &bounds);
+        scene.push_clip(&bounds);
         if isolated {
             scene.push_layer(
                 peniko::Compose::SrcOver,
@@ -1550,7 +1534,7 @@ fn large_nested_clip_and_isolated_group_use_the_visible_ancestor_extent() {
                 None,
             );
         } else {
-            scene.push_clip_layer(Affine::IDENTITY, &inner);
+            scene.push_clip(&inner);
         }
         scene.fill_shape(PaintColor::WHITE, &root);
         scene.pop_layer();
@@ -1574,8 +1558,8 @@ fn large_nested_clip_and_isolated_group_use_the_visible_ancestor_extent() {
 fn disjoint_clip_masks_are_empty_and_pop_restores_the_parent() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
-    scene.push_clip_layer(Affine::IDENTITY, &Circle::new((16., 16.), 8.));
-    scene.push_clip_layer(Affine::IDENTITY, &Circle::new((70., 16.), 8.));
+    scene.push_clip(&Circle::new((16., 16.), 8.));
+    scene.push_clip(&Circle::new((70., 16.), 8.));
     fill_rect(&mut scene, PaintColor::WHITE, [0., 0., 96., 32.]);
     scene.pop_layer();
     fill_rect(
@@ -1603,8 +1587,8 @@ fn raster_trim_releases_local_snapshots_and_rebuilds_identical_pixels() {
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="#2590cc"/></svg>"##,
     ).unwrap();
     let mut scene = Scene::new();
-    scene.push_clip_layer(Affine::IDENTITY, &Circle::new((25., 25.), 22.));
-    scene.push_clip_layer(Affine::IDENTITY, &Circle::new((30., 25.), 20.));
+    scene.push_clip(&Circle::new((25., 25.), 22.));
+    scene.push_clip(&Circle::new((30., 25.), 20.));
     scene.fill_shape(
         PaintColor::from_rgb8(220, 30, 60),
         &Circle::new((26., 26.), 18.),

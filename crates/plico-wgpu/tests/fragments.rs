@@ -4,7 +4,7 @@
 //! them; both paths must produce the same pixels.
 use crate::render_fixture::render_full;
 use kurbo::{Affine, Rect};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
 
@@ -62,11 +62,9 @@ fn instance_staging_reuse_keeps_damage_replays_exact_across_frames() {
         // Long frame first, then a shorter one: the reused capacity must not
         // replay anything beyond the current command count.
         for index in 0..(12 - step * 2) {
-            scene.fill(
-                Fill::NonZero,
+            scene.fill_transformed(
                 Affine::translate((f64::from(index) * 5., f64::from(step) * 3.)),
                 Color::from_rgba8(30, 130, 240, 200),
-                None,
                 &Rect::new(0., 0., 6., 6.),
             );
         }

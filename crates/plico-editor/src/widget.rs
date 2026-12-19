@@ -11,7 +11,7 @@ use crate::{
 use floem_editor_core::{buffer::rope_text::RopeText, editor::EditType};
 use kurbo::{Affine, Rect};
 use parley::{Affinity, Cursor, Layout, Selection};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::preedit::{PreeditSpan, PreeditStyle};
 use plico_renderer::{
     ImeEvent, KeyPhase, PaintContext, Point, PointerButton, PointerPhase, TextContext, UiEvent,
@@ -697,7 +697,7 @@ impl CodeEditor {
             }
             let [red, green, blue, _] = projection::rgba(line.cell.accent);
             let accent = Color::from_rgb8(red, green, blue);
-            cx.scene_mut().push_clip_layer(Affine::IDENTITY, &bounds);
+            cx.scene_mut().push_clip(&bounds);
             if let Some(preedit) = &line.preedit {
                 let [r, g, b, _] = projection::rgba(line.cell.background);
                 cx.scene_mut()
@@ -735,11 +735,9 @@ impl CodeEditor {
                     Affinity::Downstream,
                 );
                 for (rect, _) in Selection::new(a, b).geometry(&line.layout) {
-                    cx.scene_mut().fill(
-                        Fill::NonZero,
+                    cx.scene_mut().fill_transformed(
                         Affine::translate((x, y)),
                         Color::from_rgba8(red, green, blue, 64),
-                        None,
                         &Rect::new(rect.x0, rect.y0, rect.x1, rect.y1),
                     );
                 }
@@ -1042,10 +1040,8 @@ impl Widget for CodeEditor {
         let d = state.0.lock().unwrap();
         let range = d.range();
         // Keep code, selections and horizontal scrolling out of the fixed gutter.
-        cx.scene_mut().push_clip_layer(
-            Affine::IDENTITY,
-            &Rect::new(GUTTER as f64, 0., rect.x1, rect.y1),
-        );
+        cx.scene_mut()
+            .push_clip(&Rect::new(GUTTER as f64, 0., rect.x1, rect.y1));
         for line in &self.lines {
             let y = TOP + line.number as f32 * LINE - self.scroll[1];
             let origin = [(GUTTER - self.scroll[0]) as f64, y as f64];
@@ -1057,11 +1053,9 @@ impl Widget for CodeEditor {
                 let b =
                     Cursor::from_byte_index(&line.layout, end - line.start, Affinity::Downstream);
                 for (r, _) in Selection::new(a, b).geometry(&line.layout) {
-                    cx.scene_mut().fill(
-                        Fill::NonZero,
+                    cx.scene_mut().fill_transformed(
                         Affine::translate((origin[0], origin[1])),
                         Color::from_rgb8(53, 74, 108),
-                        None,
                         &Rect::new(r.x0, r.y0, r.x1, r.y1),
                     );
                 }
@@ -1083,11 +1077,9 @@ impl Widget for CodeEditor {
                     Affinity::Downstream,
                 )
                 .geometry(&line.layout, 1.);
-                cx.scene_mut().fill(
-                    Fill::NonZero,
+                cx.scene_mut().fill_transformed(
                     Affine::translate((origin[0], origin[1])),
                     Color::from_rgb8(144, 190, 255),
-                    None,
                     &Rect::new(a.x0, a.y1 - 2., b.x0.max(a.x0 + 1.), a.y1 - 1.),
                 );
             }

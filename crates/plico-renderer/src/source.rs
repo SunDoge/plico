@@ -203,11 +203,9 @@ pub trait FrameSource {
         scene.reset();
         let background = self.base_color();
         if background != Color::TRANSPARENT {
-            scene.fill(
-                peniko::Fill::NonZero,
+            scene.fill_transformed(
                 kurbo::Affine::scale(scale),
                 background,
-                None,
                 &kurbo::Rect::new(0., 0., f64::from(width), f64::from(height)),
             );
         }

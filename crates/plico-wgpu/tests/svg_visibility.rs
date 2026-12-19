@@ -38,7 +38,7 @@ fn offscreen_svg_skips_raster_and_reappears_during_scroll() {
         );
         content.draw_svg(distant.clone(), Affine::translate((125. - scroll, 8.)));
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 32., 36.));
+        scene.push_clip(&Rect::new(0., 0., 32., 36.));
         scene.append_cached_scene(content.clone(), Affine::IDENTITY);
         scene.pop_layer();
         let actual = render_incremental(&mut partial, &scene, [160, 36]);
@@ -222,8 +222,7 @@ fn svg_grid(columns: u32, rows: u32, clipped: bool) -> Scene {
     let svg = icon();
     let mut body = Scene::new();
     if clipped {
-        body.push_clip_layer(
-            Affine::IDENTITY,
+        body.push_clip(
             &Rect::new(
                 4.25,
                 5.5,
@@ -324,7 +323,7 @@ fn spinning_svg_reuses_one_texture_and_tracks_vector_rotation() {
         for angle in [0, 15, 45, 90, 135, 180, 270, 359, 0] {
             let scene = |source| {
                 let mut scene = Scene::new();
-                scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 58., 80.));
+                scene.push_clip(&Rect::new(0., 0., 58., 80.));
                 scene.draw_filtered_picture(source, Affine::translate((36., 32.)), tint, false);
                 scene.pop_layer();
                 scene

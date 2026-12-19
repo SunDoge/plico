@@ -3680,11 +3680,9 @@ mod storage_profile {
         }
         let frame = |offset| {
             let mut scene = base.clone();
-            scene.fill(
-                peniko::Fill::NonZero,
+            scene.fill_transformed(
                 Affine::translate((offset, 0.)),
                 peniko::Color::BLACK,
-                None,
                 &Rect::new(8., 8., 16., 16.),
             );
             scene
@@ -3706,10 +3704,7 @@ mod storage_profile {
         let tile_run = |left: f64, color, clipped| {
             let mut run = Scene::new();
             if clipped {
-                run.push_clip_layer(
-                    Affine::IDENTITY,
-                    &Rect::new(left + 0.25, 5.5, left + 48.75, 47.5).to_rounded_rect(7.),
-                );
+                run.push_clip(&Rect::new(left + 0.25, 5.5, left + 48.75, 47.5).to_rounded_rect(7.));
             }
             for index in 0..320 {
                 let x = left + f64::from(index % 20) * 2.4;
@@ -3737,11 +3732,9 @@ mod storage_profile {
                     }
                 }
                 scene.append_cached_scene(back.clone(), Affine::IDENTITY);
-                scene.fill(
-                    peniko::Fill::NonZero,
+                scene.fill_transformed(
                     Affine::translate((x, 0.)),
                     peniko::Color::from_rgba8(214, 68, 51, 190),
-                    None,
                     &Rect::new(0., 8., 14., 25.),
                 );
                 scene.append_cached_scene(front.clone(), Affine::IDENTITY);

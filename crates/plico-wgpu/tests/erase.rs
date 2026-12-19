@@ -60,7 +60,7 @@ fn path_erase_respects_rounded_ancestor_clip_and_restores_it() {
     let red = Color::from_rgba8(255, 0, 0, 255);
     let blue = Color::from_rgba8(0, 0, 255, 255);
     fill_rect(&mut scene, red, [0., 0., 64., 64.]);
-    scene.push_clip_layer(Affine::IDENTITY, &RoundedRect::new(16., 16., 48., 48., 8.));
+    scene.push_clip(&RoundedRect::new(16., 16., 48., 48., 8.));
     scene.erase(Affine::IDENTITY, &Circle::new((27., 27.), 17.), 1.);
     fill_rect(&mut scene, blue, [39., 39., 52., 52.]);
     scene.pop_layer();

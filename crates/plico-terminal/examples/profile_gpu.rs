@@ -94,7 +94,7 @@ mod native {
             let mut scene = Scene::new();
             if options.rounded_clip {
                 let viewport = Rect::new(0., 0., f64::from(size[0]), f64::from(size[1]));
-                scene.push_clip_layer(Affine::IDENTITY, &viewport.to_rounded_rect(8. * SCALE));
+                scene.push_clip(&viewport.to_rounded_rect(8. * SCALE));
             }
             scene.append_cached_scene(cx.finish(), Affine::scale(SCALE));
             if options.rounded_clip {

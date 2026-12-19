@@ -1,7 +1,5 @@
 //! Measure content at its natural height and clip it to the animated extent.
 
-use kurbo::Affine;
-
 use crate::{
     BoxConstraints, DirtyFlags, LayoutCx, PaintCx, Point, Scene, Size, Widget, WidgetSpec,
 };
@@ -54,7 +52,7 @@ impl Widget for Panel {
         if self.opacity < 1. {
             scene.push_clipped_layer(self.opacity, &cx.rect());
         } else if self.progress < 1. {
-            scene.push_clip_layer(Affine::IDENTITY, &cx.rect());
+            scene.push_clip(&cx.rect());
         }
         cx.paint_children(scene);
         if self.progress < 1. || self.opacity < 1. {

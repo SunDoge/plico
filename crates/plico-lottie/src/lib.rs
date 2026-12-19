@@ -5,7 +5,7 @@ mod property;
 mod shapes;
 
 use kurbo::{Affine, Rect, Shape};
-use peniko::{Color, Fill};
+use peniko::Color;
 use plico_renderer::Scene;
 use property::Transform;
 use serde_json::Value;
@@ -176,13 +176,9 @@ fn draw(layers: &[Layer], scene: &mut Scene, base: Affine, frame: f64, alpha: f6
         }
         match &layer.content {
             Content::Null => {}
-            Content::Solid(rect, color) => scene.fill(
-                Fill::NonZero,
-                Affine::IDENTITY,
-                color.multiply_alpha(a as f32),
-                None,
-                &(m * rect.to_path(0.1)),
-            ),
+            Content::Solid(rect, color) => {
+                scene.fill_shape(color.multiply_alpha(a as f32), &(m * rect.to_path(0.1)))
+            }
             Content::Shapes(group) => group.draw(scene, m, frame, a),
             Content::Composition(children) => draw(
                 children,
@@ -264,10 +260,7 @@ impl Animation {
         let m = Affine::translate(bounds.center().to_vec2())
             * Affine::scale(scale)
             * Affine::translate((-w / 2., -h / 2.));
-        scene.push_clip_layer(
-            Affine::IDENTITY,
-            &m.transform_rect_bbox(Rect::new(0., 0., w, h)),
-        );
+        scene.push_clip(&m.transform_rect_bbox(Rect::new(0., 0., w, h)));
         draw(&self.layers, scene, m, frame, 1.);
         scene.pop_layer();
     }

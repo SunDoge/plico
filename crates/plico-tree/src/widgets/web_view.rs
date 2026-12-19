@@ -88,14 +88,14 @@ impl Widget for WebViewWidget {
                         ..Default::default()
                     },
                 };
-                scene.push_clip_layer(Affine::IDENTITY, &hole);
+                scene.push_clip(&hole);
                 scene.draw_image(brush, transform);
                 scene.pop_layer();
             } else {
                 scene.erase(Affine::IDENTITY, &hole, self.style.opacity);
             }
         }
-        scene.push_clip_layer(Affine::IDENTITY, &shape);
+        scene.push_clip(&shape);
         cx.paint_children(scene);
         scene.pop_layer();
     }

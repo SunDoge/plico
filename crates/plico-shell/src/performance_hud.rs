@@ -9,7 +9,7 @@ use std::{
 };
 
 use kurbo::{Affine, Rect};
-use peniko::{Color, Fill};
+use peniko::Color;
 
 use plico_renderer::source::{FrameSource, FrameSourceError, WindowLevel, WindowOptions};
 use plico_renderer::{FrameStats, Scene, TextContext};
@@ -199,11 +199,9 @@ impl PerformanceHud {
         );
         let device = Affine::scale(scale);
         scene.draw_box_shadow(device, panel, Color::from_rgba8(15, 23, 42, 22), 8.0, 8.0);
-        scene.fill(
-            Fill::NonZero,
+        scene.fill_transformed(
             device,
             Color::from_rgba8(248, 250, 252, if self.translucent { 174 } else { 255 }),
-            None,
             &panel.to_rounded_rect(9.0),
         );
         scene.stroke(
@@ -216,11 +214,9 @@ impl PerformanceHud {
 
         let total = stats.build_frame_ms + stats.scene_ms + stats.present_ms;
         let health = health_color(total);
-        scene.fill(
-            Fill::NonZero,
+        scene.fill_transformed(
             device,
             health,
-            None,
             &Rect::new(left + 14.0, top + 16.0, left + 18.0, top + 35.0).to_rounded_rect(2.0),
         );
 

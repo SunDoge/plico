@@ -894,7 +894,7 @@ impl Scene {
             f64::from(image.image.width),
             f64::from(image.image.height),
         );
-        self.fill(Fill::NonZero, transform, image, None, &bounds);
+        self.fill_transformed(transform, image, &bounds);
     }
 
     /// Record a paragraph for the host-native text provider.
@@ -916,13 +916,7 @@ impl Scene {
     ) {
         request.visit_strikethroughs(layout, &mut |[x0, y0, x1, y1], [r, g, b, a]| {
             let rect = Rect::new(x0.into(), y0.into(), x1.into(), y1.into());
-            self.fill(
-                Fill::NonZero,
-                transform,
-                Color::from_rgba8(r, g, b, a),
-                None,
-                &rect,
-            );
+            self.fill_transformed(transform, Color::from_rgba8(r, g, b, a), &rect);
         });
     }
 
@@ -977,6 +971,12 @@ impl Scene {
         });
     }
 
+    /// Intersect the current clip with a shape in scene coordinates.
+    #[inline]
+    pub fn push_clip(&mut self, clip: &impl Shape) {
+        self.push_clip_layer(Affine::IDENTITY, clip);
+    }
+
     /// Push a clip-only scope.
     pub fn push_clip_layer(&mut self, transform: Affine, clip: &impl Shape) {
         self.push_clip_shape(transform, PaintShape::record(clip, self.tolerance));
@@ -1010,10 +1010,32 @@ impl Scene {
         });
     }
 
+    /// Stroke in scene coordinates, with the brush aligned to the shape.
+    #[inline]
+    pub fn stroke_shape<'a>(
+        &mut self,
+        style: &Stroke,
+        brush: impl Into<BrushRef<'a>>,
+        shape: &impl Shape,
+    ) {
+        self.stroke(style, Affine::IDENTITY, brush, None, shape);
+    }
+
+    /// Transform the shape and brush together, using the nonzero winding rule.
+    #[inline]
+    pub fn fill_transformed<'a>(
+        &mut self,
+        transform: Affine,
+        brush: impl Into<BrushRef<'a>>,
+        shape: &impl Shape,
+    ) {
+        self.fill(Fill::NonZero, transform, brush, None, shape);
+    }
+
     /// Fill in scene coordinates using the nonzero winding rule.
     #[inline]
     pub fn fill_shape<'a>(&mut self, brush: impl Into<BrushRef<'a>>, shape: &impl Shape) {
-        self.fill(Fill::NonZero, Affine::IDENTITY, brush, None, shape);
+        self.fill_transformed(Affine::IDENTITY, brush, shape);
     }
 
     /// Composite a group at the given opacity within a scene-space clip.
@@ -1336,7 +1358,7 @@ mod snapshot_tests {
             Affine::translate((6., 8.)) * Affine::scale(2.),
             Affine::translate((7., 8.)),
         ] {
-            expected.fill(Fill::NonZero, transform, Color::WHITE, None, &rect);
+            expected.fill(peniko::Fill::NonZero, transform, Color::WHITE, None, &rect);
         }
         assert_eq!(scene.flattened(), expected);
         let mut appended = Scene::new();

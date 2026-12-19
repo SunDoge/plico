@@ -2,7 +2,7 @@
 //! and shared scenes, which previously fell back to CPU raster with a
 //! "nonuniform corner radii" rejection.
 use crate::render_fixture::render_full;
-use kurbo::{Affine, RoundedRect};
+use kurbo::RoundedRect;
 use peniko::Color;
 use plico_renderer::Scene;
 use plico_wgpu::{Quad, Renderer};
@@ -88,11 +88,9 @@ fn shared_scenes_accept_nonuniform_corner_radii_without_a_cpu_fallback() {
     // bottom-left) and leaves the other corners sharp. The outer rect grows
     // by half the stroke width on every side.
     let mut scene = Scene::new();
-    scene.stroke(
+    scene.stroke_shape(
         &kurbo::Stroke::new(2.).with_join(kurbo::Join::Miter),
-        Affine::IDENTITY,
         Color::from_rgba8(0, 128, 0, 255),
-        None,
         &RoundedRect::new(
             12.,
             12.,
@@ -174,7 +172,7 @@ fn continuous_fill_and_content_clip_use_identical_coverage() {
     filled.fill_shape(Color::WHITE, &shape);
     let expected = render_full(&mut renderer, &filled, size);
     let mut clipped = Scene::new();
-    clipped.push_clip_layer(Affine::IDENTITY, &shape);
+    clipped.push_clip(&shape);
     clipped.fill_shape(Color::WHITE, &kurbo::Rect::new(0., 0., 160., 120.));
     clipped.pop_layer();
     let actual = render_full(&mut renderer, &clipped, size);

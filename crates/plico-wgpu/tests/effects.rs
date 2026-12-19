@@ -1201,7 +1201,7 @@ fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
 #[ignore = "requires a working wgpu adapter"]
 fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
     use kurbo::RoundedRect;
-    use peniko::{Color, Fill};
+    use peniko::Color;
     let source = ShaderEffectSource::with_backdrop(
         "fn plico_effect(_uv:vec2f)->vec4f { return vec4f(0.,0.,1.,1.); }",
         true,
@@ -1219,19 +1219,20 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
                     if isolated {
                         scene.push_clipped_layer(0.75, &Rect::new(0., 0., 48., 48.));
                     }
-                    scene.push_clip_layer(
-                        Affine::IDENTITY,
-                        &RoundedRect::new(12., 12., 28., 28., if rounded { 6. } else { 0. }),
-                    );
+                    scene.push_clip(&RoundedRect::new(
+                        12.,
+                        12.,
+                        28.,
+                        28.,
+                        if rounded { 6. } else { 0. },
+                    ));
                     let transform = Affine::translate((8., 8. + shift));
                     if shader {
                         scene.append_scene(effect.clone(), transform);
                     } else {
-                        scene.fill(
-                            Fill::NonZero,
+                        scene.fill_transformed(
                             transform,
                             Color::from_rgb8(0, 0, 255),
-                            None,
                             &Rect::new(0., 0., 16., 16.),
                         );
                     }

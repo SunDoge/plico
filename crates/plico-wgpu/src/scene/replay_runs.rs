@@ -162,7 +162,7 @@ mod tests {
         let x = (index % 32) as f64 * 4.;
         let y = (index / 32) as f64 * 4.;
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(x, y, x + 48., y + 24.));
+        scene.push_clip(&Rect::new(x, y, x + 48., y + 24.));
         for offset in 0..128 {
             let x = x + f64::from(offset % 16) * 3.;
             let y = y + f64::from(offset / 16) * 3.;
@@ -268,7 +268,7 @@ mod tests {
             (0., 0., 1.),
         ] {
             let mut frame = Scene::new();
-            frame.push_clip_layer(Affine::IDENTITY, &Rect::new(26., 40., 206., 180.));
+            frame.push_clip(&Rect::new(26., 40., 206., 180.));
             frame.append_cached_scene(
                 grid.clone(),
                 Affine::translate((x, y)) * Affine::scale(scale),

@@ -389,7 +389,7 @@ impl Widget for ButtonWidget {
                 CornerRadii::uniform((style.radius + gap).max(0.)),
                 style.corner_smoothing,
             );
-            scene.stroke(&Stroke::new(2.), Affine::IDENTITY, focus_brush, None, &ring);
+            scene.stroke_shape(&Stroke::new(2.), focus_brush, &ring);
         }
 
         if self.variant == ButtonVariant::CustomBase {

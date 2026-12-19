@@ -104,7 +104,7 @@ mod tests {
             height: 1,
         });
         let mut run = Scene::new();
-        run.push_clip_layer(Affine::IDENTITY, &Circle::new((24., 24.), 21.));
+        run.push_clip(&Circle::new((24., 24.), 21.));
         for i in 0..160 {
             let x = f64::from(i % 16) * 2.5 + 4.;
             let y = f64::from(i / 16) * 4. + 4.;

@@ -15,7 +15,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use kurbo::{Affine, Circle, Rect as KurboRect};
+use kurbo::{Circle, Rect as KurboRect};
 use plico::{Align, Animation, Color, Easing, Justify, Position, SvgAsset};
 use plico_renderer::{KeyPhase, SemanticNode, SemanticRole, UiEvent};
 use taffy::{
@@ -443,10 +443,7 @@ impl Widget for InkWidget {
             if opacity > 0. {
                 let color =
                     resolve_color(cx.theme(), Color::Literal(0x808080)).multiply_alpha(opacity);
-                scene.push_clip_layer(
-                    Affine::IDENTITY,
-                    &KurboRect::new(0., 0., rect.width(), rect.height()),
-                );
+                scene.push_clip(&KurboRect::new(0., 0., rect.width(), rect.height()));
                 scene.fill_shape(
                     color,
                     &Circle::new(

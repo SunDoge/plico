@@ -16,8 +16,7 @@ fn cover(red: u8) -> ImageBrush {
 fn grid(columns: u32, rows: u32, clipped: bool) -> Scene {
     let mut grid = Scene::new();
     if clipped {
-        grid.push_clip_layer(
-            Affine::IDENTITY,
+        grid.push_clip(
             &Rect::new(4.5, 5.5, f64::from(columns) * 20., f64::from(rows) * 22.)
                 .to_rounded_rect(14.),
         );

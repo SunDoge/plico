@@ -158,11 +158,9 @@ fn zero_blur_continuous_shadow_tracks_fill_and_inset_hole_complements_it() {
             let a = render_on_white(&mut renderer, &outer, [size, size], true);
             let b = render_on_white(&mut renderer, &inset, [size, size], true);
             let mut fill = Scene::new();
-            fill.fill(
-                peniko::Fill::NonZero,
+            fill.fill_transformed(
                 Affine::scale(scale),
                 Color::BLACK,
-                None,
                 &corner_shape(rect, CornerRadii::uniform(20.), smoothing),
             );
             let expected = render_on_white(&mut renderer, &fill, [size, size], true);
@@ -195,7 +193,7 @@ fn continuous_shadows_preserve_partial_damage_and_do_not_allocate_layer_targets(
     for frame in 0..16 {
         let mut scene = Scene::new();
         if frame < 15 {
-            scene.push_clip_layer(Affine::IDENTITY, &Rect::new(12., 8., 92., 88.));
+            scene.push_clip(&Rect::new(12., 8., 92., 88.));
             let rect = Rect::new(20., 20., 80., 72.);
             let transform = Affine::translate((f64::from(frame) * 0.25, 0.));
             let profile = ShadowProfile {

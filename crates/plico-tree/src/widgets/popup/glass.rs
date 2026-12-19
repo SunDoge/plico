@@ -163,7 +163,7 @@ impl GlassPopup {
         }
         let count = cx.tree.pod(list).children.len();
         let clip = corner_shape(cx.rect(), CornerRadii::uniform(radius), 0.);
-        scene.push_clip_layer(Affine::IDENTITY, &clip);
+        scene.push_clip(&clip);
         for index in 0..count {
             let row = cx.tree.pod(list).children[index].1;
             let opacity = PopupList::row_opacity(reveal, index, count);

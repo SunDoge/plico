@@ -299,8 +299,7 @@ impl<'a> PaintContext<'a> {
         text: &'a mut TextContext,
     ) -> Self {
         let mut context = Self::new(width, height, device_scale, text);
-        context.scene.push_clip_layer(
-            Affine::IDENTITY,
+        context.scene.push_clip(
             &Rect::new(0.0, 0.0, f64::from(width), f64::from(height))
                 .to_rounded_rect(radii.as_f64_tuple()),
         );

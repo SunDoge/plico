@@ -168,14 +168,14 @@ mod tests {
     fn check_damage_blocks(mixed_clips: bool) {
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let mut scene = Scene::new();
-        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 2048., 4096.));
+        scene.push_clip(&Rect::new(0., 0., 2048., 4096.));
         for row in 0..256 {
             for col in 0..128 {
                 let x = f64::from(col) * 16.;
                 let y = f64::from(row) * 16.;
                 let distinct_clip = mixed_clips && col % 64 == 63;
                 if distinct_clip {
-                    scene.push_clip_layer(Affine::IDENTITY, &Rect::new(x, y, x + 12., y + 11.));
+                    scene.push_clip(&Rect::new(x, y, x + 12., y + 11.));
                 }
                 scene.fill_shape(
                     Color::from_rgb8(88, 145, 193),
@@ -217,7 +217,7 @@ mod tests {
         let size = [336, 240];
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let mut body = Scene::new();
-        body.push_clip_layer(Affine::IDENTITY, &Rect::new(8., 8., 328., 232.));
+        body.push_clip(&Rect::new(8., 8., 328., 232.));
         for row in 0..32 {
             for col in 0..64 {
                 let x = f64::from(col) * 5.;

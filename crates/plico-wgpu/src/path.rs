@@ -1205,13 +1205,7 @@ mod tests {
         let viewport = Rect::new(3.25, 3.5, 100., 90.);
         let oval = kurbo::Ellipse::new((32.3, 48.6), (29.7, 37.1), 0.42);
         scene.fill(Fill::EvenOdd, Affine::IDENTITY, Color::WHITE, None, &oval);
-        scene.stroke(
-            &kurbo::Stroke::new(2.5),
-            Affine::IDENTITY,
-            Color::WHITE,
-            None,
-            &oval,
-        );
+        scene.stroke_shape(&kurbo::Stroke::new(2.5), Color::WHITE, &oval);
         let mut cache = PathCache::default();
         for command in scene.commands.iter() {
             let (color, original_bounds) =

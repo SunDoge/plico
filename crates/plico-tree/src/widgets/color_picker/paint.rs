@@ -38,20 +38,12 @@ pub(super) fn saturation(
         bounds.y1 - brightness * bounds.height(),
     );
     let thumb = Circle::new(center, f64::from(metrics.spacing) * 1.75);
-    scene.stroke(
-        &Stroke::new(4.),
-        Affine::IDENTITY,
-        BLACK.multiply_alpha(0.3),
-        None,
-        &thumb,
-    );
-    scene.stroke(&Stroke::new(2.), Affine::IDENTITY, WHITE, None, &thumb);
+    scene.stroke_shape(&Stroke::new(4.), BLACK.multiply_alpha(0.3), &thumb);
+    scene.stroke_shape(&Stroke::new(2.), WHITE, &thumb);
     if cx.focus_visible() {
-        scene.stroke(
+        scene.stroke_shape(
             &Stroke::new(1.5),
-            Affine::IDENTITY,
             resolve_color(cx.theme(), Color::Focus),
-            None,
             &shape,
         );
     }
@@ -82,7 +74,7 @@ pub(super) fn swatch(cx: &PaintCx<'_>, scene: &mut Scene, rgba: u32, radius: f32
     let shape = corner_shape(rect, CornerRadii::uniform(radius), 1.);
     let [r, g, b, alpha] = rgba.to_be_bytes();
     if alpha != 255 {
-        scene.push_clip_layer(Affine::IDENTITY, &shape);
+        scene.push_clip(&shape);
         checkers(scene, rect, cell);
         scene.pop_layer();
     }
@@ -119,7 +111,7 @@ pub(super) fn channel(
     let gradient = match channel {
         Channel::Hue => gradient.with_stops(HUES),
         Channel::Opacity(rgba) => {
-            scene.push_clip_layer(Affine::IDENTITY, &shape);
+            scene.push_clip(&shape);
             checkers(scene, bar, spacing * 1.5);
             scene.pop_layer();
             let [r, g, b, _] = rgba.to_be_bytes();
@@ -150,11 +142,9 @@ pub(super) fn channel(
     let shape = corner_shape(thumb, CornerRadii::uniform(radius as f32), 0.);
     scene.fill_shape(WHITE, &shape);
     if cx.focus_visible() {
-        scene.stroke(
+        scene.stroke_shape(
             &Stroke::new(1.5),
-            Affine::IDENTITY,
             resolve_color(cx.theme(), Color::Focus),
-            None,
             &shape,
         );
     }

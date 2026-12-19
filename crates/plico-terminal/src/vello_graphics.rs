@@ -107,7 +107,7 @@ impl TerminalGraphics {
         else {
             return;
         };
-        scene.push_clip_layer(Affine::IDENTITY, &destination);
+        scene.push_clip(&destination);
         scene.draw_image((&brush).into(), transform);
         scene.pop_layer();
     }

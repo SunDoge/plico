@@ -1,6 +1,6 @@
 //! Inert tooltip portals, including measured caller content.
 
-use kurbo::{Affine, Rect};
+use kurbo::Rect;
 use plico_renderer::Scene;
 
 use crate::{
@@ -107,7 +107,7 @@ impl Widget for LayerWidget {
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         if cx.size() != Size::ZERO {
             if self.layout.placement == TooltipPlacement::AboveOrBelow {
-                scene.push_clip_layer(Affine::IDENTITY, &cx.rect());
+                scene.push_clip(&cx.rect());
             }
             cx.paint_children(scene);
             if self.layout.placement == TooltipPlacement::AboveOrBelow {

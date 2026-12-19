@@ -110,10 +110,7 @@ fn changing_prior_and_later_ink_matches_full_replay_for_nested_groups() {
             Rect::new(0., 0., 100., 80.),
             Color::from_rgb8(20 + i * 10, 80, 120),
         );
-        s.push_clip_layer(
-            Affine::IDENTITY,
-            &Rect::new(10., 10., 90., 70.).to_rounded_rect(8.),
-        );
+        s.push_clip(&Rect::new(10., 10., 90., 70.).to_rounded_rect(8.));
         s.push_clipped_layer(0.5, &Rect::new(0., 0., 100., 80.));
         fill(
             &mut s,

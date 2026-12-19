@@ -1,6 +1,6 @@
 use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use kurbo::{Affine, Rect};
-use peniko::{BlendMode, Color, Fill};
+use peniko::{BlendMode, Color};
 use plico_renderer::{
     Scene,
     filter::{BlurEdge, GaussianBlur},
@@ -18,11 +18,9 @@ fn scene(offset: f64, sigma: f32) -> Scene {
             edge: BlurEdge::Transparent,
         }),
     );
-    s.fill(
-        Fill::NonZero,
+    s.fill_transformed(
         Affine::translate((offset, 0.)),
         Color::from_rgb8(255, 0, 0),
-        None,
         &Rect::new(16., 16., 48., 48.),
     );
     s.pop_layer();

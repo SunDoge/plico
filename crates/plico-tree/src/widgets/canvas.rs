@@ -2,7 +2,6 @@
 
 use std::time::Duration;
 
-use kurbo::Affine;
 use plico::drawing::Drawing;
 use plico_renderer::{SemanticNode, SemanticRole, corner_shape::corner_shape, style::CornerRadii};
 
@@ -71,7 +70,7 @@ impl<T: 'static> Widget for Canvas<T> {
                 CornerRadii::uniform(self.style.radius),
                 self.style.corner_smoothing,
             );
-            scene.push_clip_layer(Affine::IDENTITY, &shape);
+            scene.push_clip(&shape);
         }
         plico_renderer::drawing::paint(scene, &drawing, cx.theme());
         if self.style.clip {

@@ -1,7 +1,7 @@
 //! Decorations for UTF-8 ranges in text supplied by an input method.
 use crate::Scene;
 use kurbo::{Affine, Rect};
-use peniko::{Color, Fill};
+use peniko::Color;
 use std::ops::Range;
 
 /// A decorated range, measured in bytes from the beginning of the preedit.
@@ -54,6 +54,6 @@ impl PreeditStyle {
             Self::Selection => (rect, accent.multiply_alpha(0.28)),
             Self::Incorrect => (underline(2.), Color::from_rgb8(220, 73, 73)),
         };
-        scene.fill(Fill::NonZero, transform, color, None, &shape);
+        scene.fill_transformed(transform, color, &shape);
     }
 }
