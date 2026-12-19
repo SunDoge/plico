@@ -93,8 +93,7 @@ impl Controls {
                                 .size(44., 44.)
                                 .radius(22.)
                                 .background(GREEN)
-                                .align(Align::Center)
-                                .justify(Justify::Center)
+                                .center()
                                 .show(ui, |ui| {
                                     text("✓")
                                         .font_size(23.)
@@ -148,8 +147,7 @@ impl Controls {
                             column()
                                 .size(24., 24.)
                                 .radius(12.)
-                                .align(Align::Center)
-                                .justify(Justify::Center)
+                                .center()
                                 .background(if checked { GREEN } else { Color::Panel })
                                 .show(ui, |ui| {
                                     text(if checked { "✓" } else { "◌" })
@@ -234,8 +232,7 @@ impl Controls {
                                     .size(17., 17.)
                                     .radius(9.)
                                     .background(GREEN)
-                                    .align(Align::Center)
-                                    .justify(Justify::Center)
+                                    .center()
                                     .show(ui, |ui| {
                                         text("✓")
                                             .font_size(11.)

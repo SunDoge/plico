@@ -2,12 +2,10 @@ use super::*;
 
 pub(super) fn initials(cx: &mut Ui<'_>, label: &str, fill: Color, size: f32) {
     column()
-        .width(size)
-        .height(size)
+        .size(size, size)
         .radius(size * 0.5)
         .background(fill)
-        .align(Align::Center)
-        .justify(Justify::Center)
+        .center()
         .show(cx, |cx| {
             text(label)
                 .font_size(12.)

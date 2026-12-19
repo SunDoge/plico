@@ -397,10 +397,7 @@ impl WidgetSpec for PopupSpec<'_> {
         }
         let was_interactive = widget.open && !widget.preview;
         let interactive = self.open && !self.preview;
-        if widget.preview != self.preview {
-            widget.preview = self.preview;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut widget.preview, self.preview, DirtyFlags::ACCESS);
         widget.dismiss_on_tab = self.dismiss_on_tab;
         let opened = self.open && !widget.open;
         let closed = !self.open && widget.open;

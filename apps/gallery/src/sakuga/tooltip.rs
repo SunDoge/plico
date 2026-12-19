@@ -142,8 +142,7 @@ fn speech_bubble(ui: &mut Ui<'_>, anchor: plico_tree::NodeId, motion: &mut Bubbl
                     column().absolute(
                         (label.x - WIDTH / 2.) as f32,
                         (label.y - HEIGHT / 2.) as f32,
-                    ).size(WIDTH as f32, HEIGHT as f32).scale(scale as f32).align(Align::Center)
-                        .justify(Justify::Center).show(ui, |ui| {
+                    ).size(WIDTH as f32, HEIGHT as f32).scale(scale as f32).center().show(ui, |ui| {
                         text(TIP).wrap(false).font_size(16.).weight(800).color(INK).semantic_hidden().show(ui);
                     });
                 }

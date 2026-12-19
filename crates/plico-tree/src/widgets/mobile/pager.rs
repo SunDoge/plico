@@ -162,10 +162,7 @@ impl WidgetSpec for PagerSpec {
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if w.label != self.label {
-            w.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut w.label, self.label, DirtyFlags::ACCESS);
         w.count = self.count;
         w.physics = self.physics;
         (dirty, ())

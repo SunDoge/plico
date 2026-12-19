@@ -719,10 +719,11 @@ impl WidgetSpec for Flex {
         {
             dirty |= DirtyFlags::PLACEMENT;
         }
-        if widget.inert != self.inert {
-            widget.inert = self.inert;
-            dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
-        }
+        dirty.update(
+            &mut widget.inert,
+            self.inert,
+            DirtyFlags::PAINT | DirtyFlags::ACCESS,
+        );
         widget.animated_placement = self.animated_placement;
         widget.presentation = presentation;
         match (self.toggle_group_equal, &mut widget.toggle_group) {
@@ -734,10 +735,7 @@ impl WidgetSpec for Flex {
             }
             (None, group) => *group = None,
         }
-        if widget.semantics != self.semantics {
-            widget.semantics = self.semantics;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut widget.semantics, self.semantics, DirtyFlags::ACCESS);
         match (
             self.context_focusable.filter(|_| !self.style.disabled),
             &mut widget.context_menu,

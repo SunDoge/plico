@@ -171,20 +171,21 @@ impl Showcase {
             };
             scroll().width_full().height(0.).min_height(0.).grow(1.).gap(GAP).show(ui, |ui| {
                 if !wall {
-                    column().width_full().height(190.).gap(12.).align(Align::Center)
-                        .justify(Justify::Center).show(ui, |ui| {
-                            text("Glass that bends the page.").font_size(if columns == 2 { 48. } else { 30. })
-                                .weight(650).show(ui);
-                            text("Liquid Glass components for Plico").color(Color::Muted).show(ui);
-                        });
+                    column().width_full().height(190.).gap(12.).center().show(ui, |ui| {
+                        text("Glass that bends the page.").font_size(if columns == 2 { 48. } else { 30. })
+                            .weight(650).show(ui);
+                        text("Liquid Glass components for Plico").color(Color::Muted).show(ui);
+                    });
                     column().width_full().height(if columns == 2 { 520. } else { 360. }).radius(28.)
                         .background(stage).clip(true).show(ui, |ui| {
                             column().grow(1.).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                                column().size(width.min(520.), 280.).align(Align::Center)
-                                    .justify(Justify::Center).show(ui, |ui| {
+                                column().size(width.min(520.), 280.).center().show(
+                                    ui,
+                                    |ui| {
                                         grid_backdrop(ui, dark);
                                         play(ui, demo, None);
-                                    });
+                                    },
+                                );
                             });
                             column().padding_x(28.).padding_bottom(24.).gap(4.).show(
                                 ui,

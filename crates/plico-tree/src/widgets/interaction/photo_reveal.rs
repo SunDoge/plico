@@ -3,7 +3,7 @@
 use plico::{ImageAsset, ImageFit};
 
 use crate::{
-    Align, Color, Justify, Length, Ui, component,
+    Color, Length, Ui, component,
     widgets::{column, image},
 };
 
@@ -42,8 +42,7 @@ pub fn photo_reveal(
     }
     column()
         .size_full()
-        .align(Align::Center)
-        .justify(Justify::Center)
+        .center()
         .background(matte)
         .show(ui, |ui| {
             image(photo)

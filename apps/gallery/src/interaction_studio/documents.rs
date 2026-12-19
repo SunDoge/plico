@@ -138,10 +138,9 @@ impl Documents {
                         .borderless().padding_zero().background(Color::rgba(0, 0, 0, 0)).font_size(11.).show(ui)
                         .submitted;
                     row().width_full().gap(5.).align(Align::Center).show(ui, |ui| {
-                        column().size(27., 27.).radius(9.).background(Color::Surface).align(Align::Center)
-                            .justify(Justify::Center).show(ui, |ui| {
-                                icon(&crate::icons::PLUS).size(13., 13.).show(ui);
-                            });
+                        column().size(27., 27.).radius(9.).background(Color::Surface).center().show(ui, |ui| {
+                            icon(&crate::icons::PLUS).size(13., 13.).show(ui);
+                        });
                         column().height(27.).padding_x(10.).radius(14.).border(1., Color::Border)
                             .justify(Justify::Center).show(ui, |ui| {
                                 text("◎  Search").font_size(11.).show(ui);

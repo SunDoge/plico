@@ -161,10 +161,7 @@ impl WidgetSpec for TreeSpec {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         dirty |= widget.style.update(self.style);
-        if widget.label != self.label {
-            widget.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut widget.label, self.label, DirtyFlags::ACCESS);
         (dirty, Rc::clone(&widget.state))
     }
 }
@@ -423,11 +420,7 @@ pub fn tree_item(
             );
             toggled_by_arrow = toggled;
         } else {
-            column()
-                .width(icon_size)
-                .height(1.)
-                .shrink(0.)
-                .show(ui, |_| {});
+            column().size(icon_size, 1.).shrink(0.).show(ui, |_| {});
         }
         text(label)
             .font_size(f32::from(m.font_size))

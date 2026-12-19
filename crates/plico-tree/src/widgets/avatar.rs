@@ -8,7 +8,7 @@ use plico::{
 };
 
 use crate::{
-    style::{Align, Color, Justify},
+    style::Color,
     ui::Ui,
     widgets::{column, image, text},
 };
@@ -53,8 +53,7 @@ impl<'a> Avatar<'a> {
             .radius(size * 0.5)
             .clip(true)
             .shrink(0.)
-            .align(Align::Center)
-            .justify(Justify::Center)
+            .center()
             .image_label(self.name.as_ref());
         if let Some(key) = self.key {
             frame = frame.with_key(key);

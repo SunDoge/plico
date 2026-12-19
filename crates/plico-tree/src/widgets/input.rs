@@ -660,15 +660,9 @@ impl WidgetSpec for TextInput<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.color != self.color {
-            widget.color = self.color;
-            dirty |= DirtyFlags::PAINT;
-        }
+        dirty.update(&mut widget.color, self.color, DirtyFlags::PAINT);
         widget.now = self.now;
-        if widget.code != self.code {
-            widget.code = self.code;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut widget.code, self.code, DirtyFlags::ALL);
         widget.rebuild_on_focus = self.rebuild_on_focus;
         widget.localizer = self.localizer;
         widget.numeric = self.numeric;

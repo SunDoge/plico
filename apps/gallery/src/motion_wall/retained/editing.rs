@@ -147,8 +147,7 @@ pub(super) fn level(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Motio
             .clamp(0., 1.);
         column()
             .absolute(0., 38.)
-            .width(width)
-            .height(4.)
+            .size(width, 4.)
             .radius(2.)
             .background(frame.look.soft)
             .show(cx, |_| {});
@@ -168,8 +167,7 @@ pub(super) fn level(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Motio
         column()
             .absolute(0., 34.)
             .translate(marker - 6., 0.)
-            .width(12.)
-            .height(12.)
+            .size(12., 12.)
             .radius(6.)
             .background(frame.look.ink)
             .show(cx, |_| {});
@@ -180,13 +178,11 @@ pub(super) fn level(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Motio
                     (marker - 17.).clamp(0., (width - 34.).max(0.)),
                     10. * (1. - lift),
                 )
-                .width(34.)
-                .height(25.)
+                .size(34., 25.)
                 .radius(12.5)
                 .background(frame.look.ink)
                 .opacity(lift)
-                .align(Align::Center)
-                .justify(Justify::Center)
+                .center()
                 .show(cx, |cx| {
                     text_fmt(format_args!("{value:.0}"))
                         .font_size(12.)
@@ -237,8 +233,7 @@ pub(super) fn access(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Moti
     column().width(w).height(36.).show(cx, |cx| {
         if phase.is_some() && merge < 0.99 {
             row()
-                .width(w)
-                .height(36.)
+                .size(w, 36.)
                 .gap(4.)
                 .opacity(1. - merge)
                 .show(cx, |cx| {
@@ -259,8 +254,7 @@ pub(super) fn access(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Moti
                             } else {
                                 frame.look.card
                             })
-                            .align(Align::Center)
-                            .justify(Justify::Center)
+                            .center()
                             .show(cx, |cx| {
                                 let marker =
                                     digit.unwrap_or(if i == value.len() { '│' } else { '·' });
@@ -280,13 +274,11 @@ pub(super) fn access(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Moti
             let badge_width = w * (0.58 + 0.42 * merge);
             column()
                 .absolute((w - badge_width) * 0.5, 0.)
-                .width(badge_width)
-                .height(36.)
+                .size(badge_width, 36.)
                 .radius(10.)
                 .background(frame.look.accent)
                 .opacity(merge)
-                .align(Align::Center)
-                .justify(Justify::Center)
+                .center()
                 .show(cx, |cx| {
                     text("Access verified")
                         .font_size(13.)

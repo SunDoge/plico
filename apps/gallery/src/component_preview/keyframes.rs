@@ -30,8 +30,8 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                         },
                     );
                     row().absolute(40., 80.).width(160.).height(55.).translate(80. * value, 0.)
-                        .scale(1. + 0.08 * value).background(Color::Accent).radius(8.).align(Align::Center)
-                        .justify(Justify::Center).group("Moving card").show(ui, |ui| {
+                        .scale(1. + 0.08 * value).background(Color::Accent).radius(8.).center()
+                        .group("Moving card").show(ui, |ui| {
                             text("Four timed keyframes").font_size(12.).weight(700).color(Color::OnAccent)
                                 .show(ui);
                         });

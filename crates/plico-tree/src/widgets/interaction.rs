@@ -207,7 +207,7 @@ fn render_code_slots(
     presence: Option<&[f32]>,
 ) {
     use crate::{
-        Align, Color, Justify,
+        Color,
         widgets::{box_, row, text},
     };
     let mut digits = value.chars();
@@ -237,11 +237,9 @@ fn render_code_slots(
                 if group != 0 && slot > 0 && slot.is_multiple_of(group) {
                     column()
                         .key(("separator", slot))
-                        .width(style.separator)
-                        .height(style.height)
+                        .size(style.separator, style.height)
                         .clip(true)
-                        .align(Align::Center)
-                        .justify(Justify::Center)
+                        .center()
                         .show(ui, |ui| {
                             text("–")
                                 .selectable(false)
@@ -269,8 +267,7 @@ fn render_code_slots(
                     .grow(1.)
                     .height(style.height)
                     .radius(style.radius)
-                    .align(Align::Center)
-                    .justify(Justify::Center)
+                    .center()
                     .background(if (style.selection.0..style.selection.1).contains(&slot) {
                         Color::Selection
                     } else if digit.is_some() {
@@ -312,11 +309,7 @@ fn render_code_slots(
                                         .show(ui);
                                 });
                         } else if active == Some(slot) {
-                            box_()
-                                .width(1.)
-                                .height(21.)
-                                .background(Color::Foreground)
-                                .show(ui);
+                            box_().size(1., 21.).background(Color::Foreground).show(ui);
                         }
                     });
             }
@@ -340,7 +333,7 @@ pub fn code_result(
     success_rgb: u32,
     pose: CodeResultPose,
 ) {
-    use crate::{Align, Color, Justify, Length, Position, widgets::text};
+    use crate::{Color, Length, Position, widgets::text};
     let gather = pose.gather.clamp(0., 1.);
     let height = 66. - 10. * gather;
     let seam = ((gather - 0.32) / 0.45).clamp(0., 1.);
@@ -390,8 +383,7 @@ pub fn code_result(
                             .absolute(0., 0.)
                             .size_full()
                             .opacity(pose.label)
-                            .align(Align::Center)
-                            .justify(Justify::Center)
+                            .center()
                             .show(ui, |ui| {
                                 text(label)
                                     .font_size(15.)

@@ -159,8 +159,7 @@ impl Folders {
                                 } else {
                                     0.
                                 }).align(Align::Center).gap(gap).show(ui, |ui| {
-                                    column().size(tile, tile).radius(radius).align(Align::Center)
-                                        .justify(Justify::Center)
+                                    column().size(tile, tile).radius(radius).center()
                                         .background(Color::Literal(tint)).show(ui, |ui| {
                                             if matches!(
                                         page,

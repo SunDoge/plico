@@ -60,8 +60,7 @@ pub(super) fn release(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Mot
                 // copy of the label aligned with the base label.
                 column()
                     .absolute(0., 0.)
-                    .width(width)
-                    .height(40.)
+                    .size(width, 40.)
                     .translate(-hidden, 0.)
                     .clip(true)
                     .background(if complete {
@@ -72,11 +71,9 @@ pub(super) fn release(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Mot
                     .show(cx, |cx| {
                         column()
                             .absolute(0., 0.)
-                            .width(width)
-                            .height(40.)
+                            .size(width, 40.)
                             .translate(hidden, 0.)
-                            .align(Align::Center)
-                            .justify(Justify::Center)
+                            .center()
                             .show(cx, |cx| {
                                 text(label)
                                     .font_size(14.)

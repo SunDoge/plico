@@ -245,8 +245,7 @@ pub(crate) fn donut(ui: &mut Ui<'_>, hover: &mut Option<usize>) {
             let ring = column()
                 .size(180., 180.)
                 .shrink(0.)
-                .align(Align::Center)
-                .justify(Justify::Center)
+                .center()
                 .group("Platform shares");
             inspect(ui, ring, false, None, |ui, event| {
                 if let Some(event) = event {

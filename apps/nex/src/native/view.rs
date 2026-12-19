@@ -290,8 +290,7 @@ impl Screen<'_> {
                         .border(1., Color::Border)
                         .shrink(0.)
                         .background(Color::Panel)
-                        .align(Align::Center)
-                        .justify(Justify::Center)
+                        .center()
                         .show(ui, |ui| {
                             svg(&TERMINAL).size(13., 13.).color(GREEN).show(ui);
                         });

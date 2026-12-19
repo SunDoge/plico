@@ -375,10 +375,7 @@ impl WidgetSpec for ActionSheetPanelSpec {
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if w.label != self.label {
-            w.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut w.label, self.label, DirtyFlags::ACCESS);
         if (w.width - self.width).abs() > 0.5
             || (w.vh - self.vh).abs() > 0.5
             || (w.bottom_inset - self.bottom_inset).abs() > 0.5

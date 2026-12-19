@@ -525,10 +525,11 @@ impl WidgetSpec for Toggle<'_> {
         if self.disabled || self.read_only {
             widget.checkbox_press = false;
         }
-        if widget.read_only != self.read_only {
-            widget.read_only = self.read_only;
-            dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
-        }
+        dirty.update(
+            &mut widget.read_only,
+            self.read_only,
+            DirtyFlags::PAINT | DirtyFlags::ACCESS,
+        );
         if widget.kind != self.kind {
             widget.kind = self.kind;
             widget.feedback = Feedback::default();

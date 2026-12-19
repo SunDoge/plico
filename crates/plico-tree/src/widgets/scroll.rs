@@ -1069,10 +1069,7 @@ impl WidgetSpec for Scroll {
             widget.zoomed_content = self.zoomed_content;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.semantics != self.semantics {
-            widget.semantics = self.semantics;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut widget.semantics, self.semantics, DirtyFlags::ACCESS);
         widget.declared_window = None;
         widget.track_offset = self.track_offset;
         match (self.track_cross_scroll, &mut widget.cross_scroll) {

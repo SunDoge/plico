@@ -25,47 +25,41 @@ impl TreeView for Counter {
 
     #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        column()
-            .size_full()
-            .align(Align::Center)
-            .justify(Justify::Center)
-            .gap(20.)
-            .show(ui, |ui| {
-                column()
-                    .absolute(0., 64.)
-                    .width_full()
-                    .align(Align::Center)
-                    .show(ui, |ui| {
-                        text_input("Name", &mut self.name)
-                            .placeholder("Name")
-                            .width(220.)
-                            .show(ui);
+        column().size_full().center().gap(20.).show(ui, |ui| {
+            column()
+                .absolute(0., 64.)
+                .width_full()
+                .align(Align::Center)
+                .show(ui, |ui| {
+                    text_input("Name", &mut self.name)
+                        .placeholder("Name")
+                        .width(220.)
+                        .show(ui);
+                });
+            text(if self.name.is_empty() {
+                "Plico"
+            } else {
+                self.name.as_str()
+            })
+            .font_size(32.)
+            .show(ui);
+            fmt!("Count  {}", self.count).font_size(24.).show(ui);
+            if button("Increment")
+                .primary()
+                .size(220., 60.)
+                .show(ui)
+                .clicked()
+            {
+                self.count += 1;
+                self.effects
+                    .push(plico_renderer::platform::EffectPayload::Haptic {
+                        feedback: plico_renderer::platform::effect::HapticFeedback::Selection,
                     });
-                text(if self.name.is_empty() {
-                    "Plico"
-                } else {
-                    self.name.as_str()
-                })
-                .font_size(32.)
-                .show(ui);
-                fmt!("Count  {}", self.count).font_size(24.).show(ui);
-                if button("Increment")
-                    .primary()
-                    .width(220.)
-                    .height(60.)
-                    .show(ui)
-                    .clicked()
-                {
-                    self.count += 1;
-                    self.effects
-                        .push(plico_renderer::platform::EffectPayload::Haptic {
-                            feedback: plico_renderer::platform::effect::HapticFeedback::Selection,
-                        });
-                }
-                if button("Reset").width(220.).height(48.).show(ui).clicked() {
-                    self.count = 0;
-                }
-            });
+            }
+            if button("Reset").width(220.).height(48.).show(ui).clicked() {
+                self.count = 0;
+            }
+        });
     }
 }
 

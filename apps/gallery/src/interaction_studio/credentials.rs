@@ -119,8 +119,8 @@ impl Credentials {
                                                     ui.request_rebuild();
                                                 }
                                             } else if pose.actions > 0.005 && (copied || expanded) {
-                                                column().width(110.).height(29.).radius(9.).justify(Justify::Center)
-                                                    .align(Align::Center).opacity(pose.actions)
+                                                column().width(110.).height(29.).radius(9.).center()
+                                                    .opacity(pose.actions)
                                                     .background(Color::Literal(0x1c1d1b)).show(ui, |ui| {
                                                         text(if copied { "✓ Copied" } else { "Copy" }).font_size(13.)
                                                             .color(Color::Literal(0xffffff)).semantic_hidden().show(ui);
@@ -273,8 +273,7 @@ fn mask_segment(ui: &mut Ui<'_>, glyphs: &str, progress: f32, right: bool) {
     const NATURAL_WIDTH: f32 = 76.;
     let width = NATURAL_WIDTH * (1. - progress);
     column()
-        .width(width)
-        .height(22.)
+        .size(width, 22.)
         .position(Position::Relative)
         .clip(true)
         .show(ui, |ui| {

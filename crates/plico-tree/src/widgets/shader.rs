@@ -310,14 +310,12 @@ impl WidgetSpec for Shader<'_> {
                     widget.values = Arc::from(values.as_ref());
                     dirty |= DirtyFlags::PAINT;
                 }
-                if widget.time != self.time {
-                    widget.time = self.time;
-                    dirty |= DirtyFlags::PAINT;
-                }
-                if widget.pointer_uniforms != self.pointer_uniforms {
-                    widget.pointer_uniforms = self.pointer_uniforms;
-                    dirty |= DirtyFlags::PAINT;
-                }
+                dirty.update(&mut widget.time, self.time, DirtyFlags::PAINT);
+                dirty.update(
+                    &mut widget.pointer_uniforms,
+                    self.pointer_uniforms,
+                    DirtyFlags::PAINT,
+                );
                 widget.diagnostic = None;
                 Ok(())
             }
@@ -339,10 +337,7 @@ impl WidgetSpec for Shader<'_> {
         ) {
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.outset != self.outset {
-            widget.outset = self.outset;
-            dirty |= DirtyFlags::PAINT;
-        }
+        dirty.update(&mut widget.outset, self.outset, DirtyFlags::PAINT);
         (dirty, response)
     }
 }

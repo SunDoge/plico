@@ -251,10 +251,7 @@ impl WidgetSpec for BottomBarListSpec {
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if w.label != self.label {
-            w.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut w.label, self.label, DirtyFlags::ACCESS);
         if (w.bottom - self.bottom).abs() > f32::EPSILON {
             w.bottom = self.bottom;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;

@@ -269,10 +269,7 @@ impl WidgetSpec for BitmapView<'_> {
             dirty |= DirtyFlags::PAINT;
         }
         dirty |= update_raster_style(&mut widget.label, self.label, &mut widget.style, self.style);
-        if widget.placement != self.placement {
-            widget.placement = self.placement;
-            dirty |= DirtyFlags::PAINT;
-        }
+        dirty.update(&mut widget.placement, self.placement, DirtyFlags::PAINT);
         (dirty, ())
     }
 }
@@ -449,10 +446,7 @@ impl WidgetSpec for ImageView<'_> {
             dirty |= DirtyFlags::PAINT;
         }
         dirty |= update_raster_style(&mut widget.label, self.label, &mut widget.style, self.style);
-        if widget.placement != self.placement {
-            widget.placement = self.placement;
-            dirty |= DirtyFlags::PAINT;
-        }
+        dirty.update(&mut widget.placement, self.placement, DirtyFlags::PAINT);
         (dirty, ())
     }
 }

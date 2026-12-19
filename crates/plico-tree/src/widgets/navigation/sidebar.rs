@@ -209,14 +209,8 @@ impl WidgetSpec for Sidebar {
 
     fn update(self, widget: &mut SidebarWidget) -> (DirtyFlags, ()) {
         let mut dirty = DirtyFlags::empty();
-        if widget.label != self.label {
-            widget.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut widget.label, self.label, DirtyFlags::ACCESS);
+        dirty.update(&mut widget.style, self.style, DirtyFlags::ALL);
         (dirty, ())
     }
 }

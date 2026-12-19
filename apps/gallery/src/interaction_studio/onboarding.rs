@@ -306,8 +306,7 @@ fn check_mark(ui: &mut Ui<'_>, diameter: f32, font_size: f32) {
         .size(diameter, diameter)
         .radius(diameter / 2.)
         .background(GREEN)
-        .align(Align::Center)
-        .justify(Justify::Center)
+        .center()
         .show(ui, |ui| {
             text("✓")
                 .font_size(font_size)

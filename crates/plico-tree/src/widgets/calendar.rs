@@ -329,10 +329,7 @@ impl WidgetSpec for TableSpec {
 
     fn update(self, widget: &mut Table) -> (DirtyFlags, Self::Response) {
         let (mut dirty, _) = self.layout.update(&mut widget.layout);
-        if widget.label != self.label {
-            widget.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut widget.label, self.label, DirtyFlags::ACCESS);
         (dirty, widget.action.take())
     }
 }

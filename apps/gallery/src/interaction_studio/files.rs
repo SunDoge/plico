@@ -264,18 +264,16 @@ fn file_row(
         if interactive {
             changed = checkbox(name, &mut checked).indicator_only().show(ui).changed();
         } else {
-            column().size(20., 20.).radius(5.).border(1., Color::Border).align(Align::Center)
-                .justify(Justify::Center)
+            column().size(20., 20.).radius(5.).border(1., Color::Border).center()
                 .background(if checked { Color::Foreground } else { Color::Panel }).show(ui, |ui| {
                     if checked {
                         text("✓").font_size(11.).color(Color::Panel).semantic_hidden().show(ui);
                     }
                 });
         }
-        column().size(32., 30.).radius(7.).background(Color::Literal(color)).align(Align::Center)
-            .justify(Justify::Center).show(ui, |ui| {
-                text(kind).font_size(9.).weight(650).color(Color::Literal(0x30333d)).show(ui);
-            });
+        column().size(32., 30.).radius(7.).background(Color::Literal(color)).center().show(ui, |ui| {
+            text(kind).font_size(9.).weight(650).color(Color::Literal(0x30333d)).show(ui);
+        });
         column().grow(1.).gap(2.).show(ui, |ui| {
             text(name).font_size(13.).weight(600).show(ui);
             caption(detail).font_size(11.).show(ui);

@@ -81,10 +81,9 @@ pub(super) fn overlay(ui: &mut Ui<'_>, frame: PathFrame) {
     let keep_path = 1. - squeeze;
 
     row().absolute(0., 6.).height(28.).gap(7.).align(Align::Center).show(ui, |ui| {
-        column().size(20., 20.).radius(6.).background(Color::Foreground).align(Align::Center)
-            .justify(Justify::Center).show(ui, |ui| {
-                text("F").font_size(11.).weight(700).color(Color::Panel).show(ui);
-            });
+        column().size(20., 20.).radius(6.).background(Color::Foreground).center().show(ui, |ui| {
+            text("F").font_size(11.).weight(700).color(Color::Panel).show(ui);
+        });
         caption("Fieldwork").font_size(15.).show(ui);
         caption("›").opacity(old_path.max(frame.motion(CLIENTS_AT + 0.24, 0.12))).show(ui);
     });

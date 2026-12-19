@@ -541,9 +541,9 @@ impl Library {
                     let position = assets.iter().position(|asset| asset.id == active).unwrap_or_default();
                     let start = position.saturating_sub(limit / 2).min(assets.len().saturating_sub(limit));
                     for asset in assets.into_iter().skip(start).take(limit) {
-                        if button_base(asset.title.as_str()).key(asset.id).selected(active == asset.id).width(58.)
-                            .height(42.).shrink(0.).radius(7.).clip(true).align(Align::Center)
-                            .justify(Justify::Center).border(if active == asset.id { 2. } else { 1. },
+                        if button_base(asset.title.as_str()).key(asset.id).selected(active == asset.id)
+                            .size(58., 42.).shrink(0.).radius(7.).clip(true).center().border(
+                                if active == asset.id { 2. } else { 1. },
                                 if active == asset.id { GOLD } else { EDGE }).show_children(ui, |ui| {
                                     image(&asset.thumbnail).width(52.).height(33.).show(ui);
                                 }).clicked()
@@ -732,8 +732,8 @@ fn asset_card(ui: &mut Ui<'_>, asset: &Asset, width: f32) -> (bool, bool) {
     column().key(asset.id).width(width).shrink(0.).radius(RADIUS).clip(true).border(1., EDGE)
         .background(PANEL).show(ui, |ui| {
             let height = ((width - 2.) * 0.625).round();
-            result.0 = button_base(asset.title.as_str()).width_full().height(height).justify(Justify::Center)
-                .align(Align::Center).background(VIEWPORT).show_children(ui, |ui| {
+            result.0 = button_base(asset.title.as_str()).width_full().height(height).center()
+                .background(VIEWPORT).show_children(ui, |ui| {
                     image(&asset.thumbnail).width(width - 2.).height(height).cover(true).show(ui);
                 }).clicked();
             row().height(59.).width_full().padding_x(10.).align(Align::Center).gap(7.).show(ui, |ui| {
@@ -766,8 +766,8 @@ fn icon_button(ui: &mut Ui<'_>, label: &str, icon_asset: &SvgAsset, disabled: bo
 #[rustfmt::skip]
 fn star_button(ui: &mut Ui<'_>, selected: bool) -> bool {
     let label = if selected { "Remove from favorites" } else { "Add to favorites" };
-    button_base(label).selected(selected).width(35.).height(35.).radius(8.).align(Align::Center)
-        .justify(Justify::Center).hover_background(ACTIVE).show_children(ui, |ui| {
+    button_base(label).selected(selected).width(35.).height(35.).radius(8.).center()
+        .hover_background(ACTIVE).show_children(ui, |ui| {
             svg(&STAR).size(17., 17.).color(if selected { GOLD } else { SUB }).show(ui);
         }).clicked()
 }

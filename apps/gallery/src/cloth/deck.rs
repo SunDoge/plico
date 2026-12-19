@@ -130,25 +130,23 @@ impl Deck {
 
     #[rustfmt::skip]
     fn page_dots(&mut self, ui: &mut Ui<'_>) {
-        row().height(24.).padding_x(5.).radius(12.).background(Color::Literal(0x161618)).align(Align::Center)
-            .justify(Justify::Center).show(ui, |ui| {
-                for index in 0..self.carousel.item_count() {
-                    let Some(target) = self.carousel.nearest_slot(index) else {
-                        continue;
-                    };
-                    let opacity = 0.30
-                        + 0.70 * (1. - (self.carousel.position() - target as f32).abs()).max(0.);
-                    if button_base(format!("Photo {}", index + 1)).key(index).size(17., 24.)
-                        .selected(self.carousel.selected_index() == Some(index)).align(Align::Center)
-                        .justify(Justify::Center).show_children(ui, |ui| {
-                            box_().size(8., 8.).radius(4.).opacity(opacity).background(Color::Literal(0xffffff))
-                                .show(ui);
-                        }).clicked()
-                    {
-                        self.carousel.select(index);
-                        ui.request_animation_frame();
-                    }
+        row().height(24.).padding_x(5.).radius(12.).background(Color::Literal(0x161618)).center().show(ui, |ui| {
+            for index in 0..self.carousel.item_count() {
+                let Some(target) = self.carousel.nearest_slot(index) else {
+                    continue;
+                };
+                let opacity = 0.30
+                    + 0.70 * (1. - (self.carousel.position() - target as f32).abs()).max(0.);
+                if button_base(format!("Photo {}", index + 1)).key(index).size(17., 24.)
+                    .selected(self.carousel.selected_index() == Some(index)).center().show_children(ui, |ui| {
+                        box_().size(8., 8.).radius(4.).opacity(opacity).background(Color::Literal(0xffffff))
+                            .show(ui);
+                    }).clicked()
+                {
+                    self.carousel.select(index);
+                    ui.request_animation_frame();
                 }
-            });
+            }
+        });
     }
 }

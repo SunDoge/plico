@@ -188,8 +188,7 @@ fn cell(
         .grow(1.)
         .height(height)
         .padding(0.)
-        .align(Align::Center)
-        .justify(Justify::Center)
+        .center()
         .radius(if in_range { 0. } else { radius })
         .hover_background(if selected {
             Color::Accent

@@ -172,10 +172,9 @@ impl Verification {
         };
         let remaining = reading.as_ref().map_or(self.remaining, |cue| cue.remaining);
         interaction_card(442.).height(330.).padding(29.).gap(16.).radius(27.).show(ui, |ui| {
-            column().size(48., 48.).radius(14.).background(Color::Surface).align(Align::Center)
-                .justify(Justify::Center).show(ui, |ui| {
-                    svg(&crate::icons::MAIL_OPEN).size(20., 20.).show(ui);
-                });
+            column().size(48., 48.).radius(14.).background(Color::Surface).center().show(ui, |ui| {
+                svg(&crate::icons::MAIL_OPEN).size(20., 20.).show(ui);
+            });
             column().gap(6.).show(ui, |ui| {
                 heading(if accepted.is_some() { "Welcome back, Maya" } else { "Check your email" }).font_size(21.)
                     .show(ui);

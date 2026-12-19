@@ -55,8 +55,7 @@ pub(crate) fn preview(ui: &mut Ui<'_>) {
         }
 
         column()
-            .width(WIDTH)
-            .height(HEIGHT)
+            .size(WIDTH, HEIGHT)
             .radius(14.)
             .background(PAPER)
             .show(ui, |ui| {

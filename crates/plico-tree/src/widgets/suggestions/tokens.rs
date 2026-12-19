@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::HashMap};
 use crate::widgets::{
     InputNavigation, button_base, field_frame::field_row, icon, row, text, text_input,
 };
-use crate::{Align, Color, Justify, Length, Ui};
+use crate::{Align, Color, Length, Ui};
 
 use super::{Suggestions, ranked_matches};
 
@@ -151,8 +151,7 @@ fn chips(ui: &mut Ui<'_>, tokens: &[String], gap: f32) -> Option<usize> {
                     .padding(0.)
                     .radius(gap)
                     .hover_background(Color::ControlHover)
-                    .align(Align::Center)
-                    .justify(Justify::Center)
+                    .center()
                     .show_children(ui, |ui| {
                         icon(&plico::icons::X)
                             .size(gap * 2., gap * 2.)

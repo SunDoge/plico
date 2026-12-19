@@ -193,8 +193,7 @@ fn calendar(ui: &mut Ui<'_>, position: f32) {
                 let active = (highlight - i as f32).abs() < 0.5;
                 let past = i as f32 + 0.55 < highlight;
                 column().key(i).width(0.).grow(1.).height_full().radius(8.).gap(4.).background(Color::Surface)
-                    .opacity(if past { 0.45 } else { 1. }).justify(Justify::Center)
-                    .align(Align::Center).show(ui, |ui| {
+                    .opacity(if past { 0.45 } else { 1. }).center().show(ui, |ui| {
                         text(month).font_size(13.).color(if active { GREEN } else { Color::Foreground }).show(ui);
                         text("$12").font_size(11.).color(if active { GREEN } else { Color::Muted }).show(ui);
                     });

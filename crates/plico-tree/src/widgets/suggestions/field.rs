@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use crate::widgets::{InputNavigation, button_base, field_frame::field_row, icon, text_input};
-use crate::{Align, Color, Justify, Length, Ui};
+use crate::{Color, Length, Ui};
 
 use super::{Suggestions, ranked_matches, select_editor_text};
 
@@ -116,8 +116,7 @@ impl<'a> SuggestionField<'a> {
                         .width(arrow_width)
                         .height_full()
                         .padding(0.)
-                        .align(Align::Center)
-                        .justify(Justify::Center);
+                        .center();
                     let arrow = if rtl {
                         arrow.absolute(0., 0.)
                     } else {

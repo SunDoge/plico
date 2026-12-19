@@ -216,9 +216,7 @@ impl<'a> Selection<'a> {
                 let index = display_index(slot);
                 let label = self.labels[index];
                 let active = selected == Some(index);
-                let item = button_base(label)
-                    .align(Align::Center)
-                    .justify(Justify::Center);
+                let item = button_base(label).center();
                 let mut item = style_item(item, active)
                     .key(index)
                     .choice(item_role)
@@ -340,8 +338,7 @@ fn themed_item(
 fn themed_label(ui: &mut Ui<'_>, label: &str, appearance: Appearance, active: bool, spacing: f32) {
     if matches!(appearance, Appearance::Radio { .. }) {
         let diameter = spacing * 4.;
-        let dot = box_().size(diameter, diameter).radius(diameter * 0.5).shrink(0.).align(Align::Center)
-            .justify(Justify::Center);
+        let dot = box_().size(diameter, diameter).radius(diameter * 0.5).shrink(0.).center();
         let dot = if active {
             dot.background(Color::Accent)
         } else {

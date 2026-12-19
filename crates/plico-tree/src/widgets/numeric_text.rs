@@ -437,10 +437,7 @@ impl WidgetSpec for NumericText<'_> {
             widget.weight = self.weight;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.color != self.color {
-            widget.color = self.color;
-            dirty |= DirtyFlags::PAINT;
-        }
+        dirty.update(&mut widget.color, self.color, DirtyFlags::PAINT);
         (dirty, ())
     }
 }

@@ -54,8 +54,7 @@ pub(super) fn icon_button(
         .background(Color::Rgba(0))
         .track_hover()
         .track_press()
-        .align(Align::Center)
-        .justify(Justify::Center);
+        .center();
     if !disabled {
         button = button.tooltip(label);
     }

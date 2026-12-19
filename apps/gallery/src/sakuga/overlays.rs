@@ -74,10 +74,9 @@ pub(crate) fn preview(ui: &mut Ui<'_>) {
                     .opacity(shrink).show(ui, |ui| {
                         text("✓").font_size(18.).weight(800).color(PINK).show(ui);
                         text("Saved successfully!").font_size(13.).weight(750).grow(1.).color(INK).show(ui);
-                        if button_base("Dismiss toast").size(43., 44.).align(Align::Center)
-                            .justify(Justify::Center).show_children(ui, |ui| {
-                                text("×").font_size(20.).color(VIOLET).semantic_hidden().show(ui);
-                            }).clicked()
+                        if button_base("Dismiss toast").size(43., 44.).center().show_children(ui, |ui| {
+                            text("×").font_size(20.).color(VIOLET).semantic_hidden().show(ui);
+                        }).clicked()
                         {
                             toast.closing = Some(now);
                             ui.request_rebuild();

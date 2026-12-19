@@ -1111,20 +1111,22 @@ impl WidgetSpec for Button<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.semantics != self.semantics {
-            widget.semantics = self.semantics;
-            dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
-        }
+        dirty.update(
+            &mut widget.semantics,
+            self.semantics,
+            DirtyFlags::PAINT | DirtyFlags::ACCESS,
+        );
         if self.semantics.track_horizontal_drag && !self.style.disabled {
             widget.horizontal_drag.get_or_insert_with(Box::default);
         } else {
             widget.horizontal_drag = None;
         }
         widget.style.cursor = self.style.cursor;
-        if widget.style.selected != self.style.selected {
-            widget.style.selected = self.style.selected;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(
+            &mut widget.style.selected,
+            self.style.selected,
+            DirtyFlags::ACCESS,
+        );
         if self.focus_ring_offset != widget.focus_ring_offset
             || self.focus_ring_color != widget.focus_ring_color
         {
@@ -1132,10 +1134,7 @@ impl WidgetSpec for Button<'_> {
             widget.focus_ring_color = self.focus_ring_color;
             dirty |= DirtyFlags::PAINT;
         }
-        if self.text_color != widget.text_color {
-            widget.text_color = self.text_color;
-            dirty |= DirtyFlags::PAINT;
-        }
+        dirty.update(&mut widget.text_color, self.text_color, DirtyFlags::PAINT);
         let font_size = self.font_size.unwrap_or(14.);
         if widget.label.as_str() != self.label.as_ref() {
             widget.label.clear();

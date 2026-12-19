@@ -90,23 +90,22 @@ impl ImagesPage {
                 ui.request_rebuild();
             }
         });
-        column().width_full().height(340.).clip(true).radius(14.).background(Color::Panel).align(Align::Center)
-            .justify(Justify::Center).show(ui, |ui| {
-                match &status {
-                    ImageLoadStatus::Loading => {
-                        text(l.text("downloading-and-decoding", "Downloading and decoding…")).color(Color::Muted)
-                            .show(ui);
-                    }
-                    ImageLoadStatus::Failed(error) => {
-                        text(l.text("could-not-load-the-image", "Could not load the image")).weight(600).show(ui);
-                        text(error.as_str()).color(Color::Muted).show(ui);
-                    }
-                    _ => {}
+        column().width_full().height(340.).clip(true).radius(14.).background(Color::Panel).center().show(ui, |ui| {
+            match &status {
+                ImageLoadStatus::Loading => {
+                    text(l.text("downloading-and-decoding", "Downloading and decoding…")).color(Color::Muted)
+                        .show(ui);
                 }
-                if ready {
-                    animated_image(&images.surface).size_full().show(ui);
+                ImageLoadStatus::Failed(error) => {
+                    text(l.text("could-not-load-the-image", "Could not load the image")).weight(600).show(ui);
+                    text(error.as_str()).color(Color::Muted).show(ui);
                 }
-            });
+                _ => {}
+            }
+            if ready {
+                animated_image(&images.surface).size_full().show(ui);
+            }
+        });
         match status {
             ImageLoadStatus::Ready {
                 size,

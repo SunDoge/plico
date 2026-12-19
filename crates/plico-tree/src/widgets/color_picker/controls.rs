@@ -273,10 +273,7 @@ impl WidgetSpec for ChannelSpec<'_> {
 
     fn update(self, widget: &mut ChannelWidget) -> (DirtyFlags, Response) {
         let (mut dirty, response) = self.slider.update(&mut widget.slider);
-        if widget.track != self.track {
-            widget.track = self.track;
-            dirty |= DirtyFlags::PAINT;
-        }
+        dirty.update(&mut widget.track, self.track, DirtyFlags::PAINT);
         (dirty, response)
     }
 }

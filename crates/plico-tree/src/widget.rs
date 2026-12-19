@@ -31,6 +31,17 @@ bitflags! {
     }
 }
 
+impl DirtyFlags {
+    /// Retain the old value on equality, including any allocation it owns.
+    #[inline]
+    pub(crate) fn update<T: PartialEq>(&mut self, current: &mut T, next: T, flags: Self) {
+        if *current != next {
+            *current = next;
+            *self |= flags;
+        }
+    }
+}
+
 /// Logical 2D size in DIPs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Size {

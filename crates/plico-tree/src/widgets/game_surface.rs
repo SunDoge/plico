@@ -69,10 +69,7 @@ impl WidgetSpec for GameSurfaceSpec {
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::PAINT;
-        if w.label != self.label {
-            w.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut w.label, self.label, DirtyFlags::ACCESS);
         if (w.width - self.width).abs() > f32::EPSILON
             || (w.height - self.height).abs() > f32::EPSILON
         {

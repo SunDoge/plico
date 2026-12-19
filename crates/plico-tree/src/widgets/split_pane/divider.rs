@@ -278,10 +278,11 @@ impl WidgetSpec for DividerSpec<'_> {
 
     fn update(self, divider: &mut Divider) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if divider.options != self.options {
-            divider.options = self.options;
-            dirty |= DirtyFlags::PAINT | DirtyFlags::ACCESS;
-        }
+        dirty.update(
+            &mut divider.options,
+            self.options,
+            DirtyFlags::PAINT | DirtyFlags::ACCESS,
+        );
         if divider.label != self.label {
             self.label.clone_into(&mut divider.label);
             dirty |= DirtyFlags::ACCESS;

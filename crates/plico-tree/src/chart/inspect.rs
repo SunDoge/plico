@@ -155,14 +155,12 @@ impl WidgetSpec for Spec {
 
     fn update(self, widget: &mut Inspector) -> (DirtyFlags, Self::Response) {
         let (mut dirty, _) = self.area.update(&mut widget.area);
-        if widget.keyboard != self.keyboard {
-            widget.keyboard = self.keyboard;
-            dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
-        }
-        if widget.value != self.value {
-            widget.value = self.value;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(
+            &mut widget.keyboard,
+            self.keyboard,
+            DirtyFlags::PAINT | DirtyFlags::ACCESS,
+        );
+        dirty.update(&mut widget.value, self.value, DirtyFlags::ACCESS);
         (dirty, widget.event.take())
     }
 }

@@ -15,10 +15,9 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             .position(Position::Relative).show_children(ui, |ui| {
                 let surface = ClothSurface::new(STAGE, CARD, Color::Surface).radius(14.);
                 let _ = cloth_surface(ui, surface, motion, |ui| {
-                    column().width(CARD[0]).height(CARD[1]).background(Color::Accent).align(Align::Center)
-                        .justify(Justify::Center).show(ui, |ui| {
-                            text("Drag the cloth").color(Color::OnAccent).show(ui);
-                        });
+                    column().width(CARD[0]).height(CARD[1]).background(Color::Accent).center().show(ui, |ui| {
+                        text("Drag the cloth").color(Color::OnAccent).show(ui);
+                    });
                 });
             }).response;
         if resp.pressed() {

@@ -102,11 +102,7 @@ pub fn group_separator(ui: &mut Ui<'_>, vertical: bool) {
             .background(Color::Border)
             .show(ui);
     } else {
-        box_()
-            .width(1.)
-            .height(18.)
-            .background(Color::Border)
-            .show(ui);
+        box_().size(1., 18.).background(Color::Border).show(ui);
     }
 }
 
@@ -127,8 +123,7 @@ pub fn badge_with_material(
             .height(28.)
             .padding_x(12.)
             .radius(14.)
-            .align(Align::Center)
-            .justify(Justify::Center)
+            .center()
             .material(material)
             .show(ui, |ui| {
                 text(label).font_size(13.).weight(600).show(ui);

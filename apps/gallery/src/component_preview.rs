@@ -58,8 +58,7 @@ impl ComponentPreview {
         column()
             .size_full()
             .padding(16.)
-            .align(Align::Center)
-            .justify(Justify::Center)
+            .center()
             .background(Color::Surface)
             .show(ui, PREVIEWS[self.0].1);
     }

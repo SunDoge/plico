@@ -309,10 +309,7 @@ impl WidgetSpec for SlideToConfirmSpec<'_> {
             widget.height = self.height;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.success != self.success {
-            widget.success = self.success;
-            dirty |= DirtyFlags::PAINT;
-        }
+        dirty.update(&mut widget.success, self.success, DirtyFlags::PAINT);
         let confirmed = std::mem::take(&mut widget.confirmed);
         (dirty, confirmed)
     }

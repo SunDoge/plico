@@ -150,10 +150,9 @@ fn graph(ui: &mut Ui<'_>, time: f32, minutes: u32, hour: &mut f64, pointer: bool
         column().absolute(
             Length::Percent((center * 100. - 9.3).clamp(0., 81.4)),
             (marker - 37.).max(0.),
-        ).width(62.).height(24.).radius(12.).background(Color::Rgba(0x10162391)).align(Align::Center)
-            .justify(Justify::Center).show(ui, |ui| {
-                fmt!("{:02}:{:02}", minutes / 60, minutes % 60).font_size(13.).weight(640).color(WHITE).show(ui);
-            });
+        ).width(62.).height(24.).radius(12.).background(Color::Rgba(0x10162391)).center().show(ui, |ui| {
+            fmt!("{:02}:{:02}", minutes / 60, minutes % 60).font_size(13.).weight(640).color(WHITE).show(ui);
+        });
         row().absolute(0., GRAPH_HEIGHT - 6.).width_full().justify(Justify::SpaceBetween).show(ui, |ui| {
             for label in ["00", "06", "12", "18", "24"] {
                 text(label).key(label).font_size(12.).color(WHITE).opacity(0.62).show(ui);

@@ -346,14 +346,8 @@ impl WidgetSpec for Toolbar {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, ()) {
         let mut dirty = DirtyFlags::empty();
-        if widget.style != self.style {
-            widget.style = self.style;
-            dirty |= DirtyFlags::ALL;
-        }
-        if widget.label != self.label {
-            widget.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut widget.style, self.style, DirtyFlags::ALL);
+        dirty.update(&mut widget.label, self.label, DirtyFlags::ACCESS);
         (dirty, ())
     }
 }

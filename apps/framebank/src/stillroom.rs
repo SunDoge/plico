@@ -232,33 +232,32 @@ impl Library {
         let limit = ((width - 110.) / 59.).floor().max(1.) as usize;
         let position = assets.iter().position(|asset| asset.id == active).unwrap_or_default();
         let start = position.saturating_sub(limit / 2).min(assets.len().saturating_sub(limit));
-        row().height(50.).width_full().shrink(0.).padding_x(6.).gap(4.).align(Align::Center)
-            .justify(Justify::Center).show(ui, |ui| {
-                let _ = glass_surface(ui, glass(0.75), RADIUS, 1.);
-                if component_view(|ui| {
-                    icon_button(ui, "Previous asset", &CHEVRON_LEFT, position == 0)
-                }).show(ui)
+        row().height(50.).width_full().shrink(0.).padding_x(6.).gap(4.).center().show(ui, |ui| {
+            let _ = glass_surface(ui, glass(0.75), RADIUS, 1.);
+            if component_view(|ui| {
+                icon_button(ui, "Previous asset", &CHEVRON_LEFT, position == 0)
+            }).show(ui)
+            {
+                advance = Some(false);
+            }
+            for asset in assets.iter().skip(start).take(limit) {
+                let selected = asset.id == active;
+                if button_base(asset.title.as_str()).key(asset.id).selected(selected).width(55.).height(39.)
+                    .shrink(0.).radius(8.).clip(true)
+                    .border(2., if selected { Color::Accent } else { LINE }).show_children(ui, |ui| {
+                        image(&asset.thumbnail).size_full().cover(true).show(ui)
+                    }).clicked()
                 {
-                    advance = Some(false);
+                    target = Some(asset.id);
                 }
-                for asset in assets.iter().skip(start).take(limit) {
-                    let selected = asset.id == active;
-                    if button_base(asset.title.as_str()).key(asset.id).selected(selected).width(55.).height(39.)
-                        .shrink(0.).radius(8.).clip(true)
-                        .border(2., if selected { Color::Accent } else { LINE }).show_children(ui, |ui| {
-                            image(&asset.thumbnail).size_full().cover(true).show(ui)
-                        }).clicked()
-                    {
-                        target = Some(asset.id);
-                    }
-                }
-                if component_view(|ui| {
-                    icon_button(ui, "Next asset", &CHEVRON_RIGHT, position + 1 >= assets.len())
-                }).show(ui)
-                {
-                    advance = Some(true);
-                }
-            });
+            }
+            if component_view(|ui| {
+                icon_button(ui, "Next asset", &CHEVRON_RIGHT, position + 1 >= assets.len())
+            }).show(ui)
+            {
+                advance = Some(true);
+            }
+        });
         if let Some(advance) = advance {
             self.move_selection(advance);
         }

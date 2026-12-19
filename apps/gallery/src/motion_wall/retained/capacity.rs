@@ -58,8 +58,7 @@ pub(super) fn storage(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Mot
                     .disabled(label != "Builds")
                     .show_children(cx, |cx| {
                         column()
-                            .width(7.)
-                            .height(7.)
+                            .size(7., 7.)
                             .radius(3.5)
                             .background(color)
                             .show(cx, |_| {});
@@ -339,14 +338,12 @@ pub(super) fn photo(cx: &mut Ui<'_>, index: usize, width: f32, height: f32, offs
         .key(index)
         .absolute(0., 0.)
         .translate(offset, 0.)
-        .width(width)
-        .height(height)
+        .size(width, height)
         .clip(true)
         .show(cx, |cx| {
             column()
                 .absolute((width - w) * 0.5, (height - h) * 0.5)
-                .width(w)
-                .height(h)
+                .size(w, h)
                 .show(cx, |cx| {
                     image(&PHOTOS[index]).size(w, h).show(cx);
                 });

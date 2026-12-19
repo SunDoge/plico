@@ -289,10 +289,7 @@ impl WidgetSpec for DragArea {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.label != self.label {
-            widget.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut widget.label, self.label, DirtyFlags::ACCESS);
         dirty |= widget.style.update(self.style);
         widget.native = self.native;
         if widget.activate_on_click != self.activate_on_click
@@ -735,15 +732,9 @@ impl WidgetSpec for SpringDragSpec {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.label != self.label {
-            widget.label = self.label;
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut widget.label, self.label, DirtyFlags::ACCESS);
         dirty |= widget.style.update(self.style);
-        if widget.presentation != self.presentation {
-            widget.presentation = self.presentation;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT | DirtyFlags::ACCESS;
-        }
+        dirty.update(&mut widget.presentation, self.presentation, DirtyFlags::ALL);
         let status = SpringDragStatus {
             pressed: widget.pressed,
             dragged: widget.dragged,
