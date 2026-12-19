@@ -11,6 +11,7 @@ pub struct DialogParent(Arc<Mutex<ParentState>>);
 
 #[derive(Default)]
 struct ParentState {
+    xid: Option<u32>,
     export: Export,
     exported: Waiters,
     closed: Waiters,
@@ -53,6 +54,18 @@ impl Waiters {
 }
 
 impl DialogParent {
+    /// X11 window identifiers are available before mapping. They aren't xdg-foreign tokens.
+    pub fn x11(xid: u32) -> Self {
+        Self(Arc::new(Mutex::new(ParentState {
+            xid: Some(xid),
+            export: Export::Unexported,
+            ..Default::default()
+        })))
+    }
+    pub fn xid(&self) -> Option<u32> {
+        self.0.lock().unwrap().xid
+    }
+
     /// An open parent window on a compositor without an export handle.
     pub fn unexported() -> Self {
         Self(Arc::new(Mutex::new(ParentState {

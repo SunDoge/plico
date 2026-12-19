@@ -1,14 +1,18 @@
 //! Native client-area clipping, independent of platform window decorations.
 use kurbo::{Affine, Rect};
 use peniko::Color;
-use plico_renderer::{PaintCommand, Scene, style::CornerRadii};
+#[cfg(any(test, not(target_os = "linux")))]
+use plico_renderer::style::CornerRadii;
+use plico_renderer::{PaintCommand, Scene};
 
 /// Logical room reserved around Linux application content for the client-side
 /// resize target and compositor-style shadow.
+#[cfg(not(target_os = "linux"))]
 pub(crate) const LINUX_CSD_INSET: f64 = 14.;
 
 /// Linux CSD and Windows DWM own their outer contours. MyGO likewise avoids a
 /// second client clip there: it would disagree with the native border/shadow.
+#[cfg(any(test, not(target_os = "linux")))]
 pub(crate) fn client_corner_radius(requested: u32, decorations: bool) -> u32 {
     if cfg!(any(target_os = "linux", target_os = "windows")) {
         0
@@ -57,6 +61,7 @@ pub fn clip_window_frame(scene: &mut Scene, size: [u32; 2], radius: f64, base: C
 /// Wrap a completed physical-pixel application scene in Plico's pure-Rust
 /// Linux client-side frame. The outer surface stays transparent; content,
 /// semantics and input use coordinates relative to the inset rectangle.
+#[cfg(any(test, not(target_os = "linux")))]
 pub(crate) fn decorate_linux_client_scene(
     scene: &mut Scene,
     surface_size: [u32; 2],
@@ -124,45 +129,32 @@ mod tests {
     #[test]
     #[ignore = "requires an X11 display and working wgpu adapter; Xvfb is sufficient"]
     fn native_linux_decorations_do_not_clip_the_client_area_twice() {
-        use std::sync::{
-            Arc,
-            atomic::{AtomicBool, Ordering},
-        };
-        use winit::platform::x11::EventLoopBuilderExtX11;
-        use winit::{
-            application::ApplicationHandler,
-            event::WindowEvent,
-            event_loop::{ActiveEventLoop, EventLoop},
-            window::WindowId,
-        };
-        struct Probe(Arc<AtomicBool>);
-        impl ApplicationHandler for Probe {
-            fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
-                // Xvfb may expose only opaque surfaces. This test deliberately
-                // exercises the decorated path: a requested radius must not
-                // force an alpha swapchain or client-area clipping.
-                let options = plico_renderer::WindowOptions::new()
+        use plico_window::Driver;
+        let mut driver = plico_window_x11::X11Loop::connect().unwrap();
+        let key = crate::initial_window_resource_key(0);
+        driver
+            .open(
+                key,
+                plico_renderer::WindowOptions::new()
                     .decorations(true)
                     .corner_radius(16)
-                    .initial_inner_size(160, 120);
-                let mut shell = crate::shell::Shell::create(event_loop, &options).unwrap();
-                assert!(shell.window().is_decorated());
-                assert_eq!(shell.prepare_window_frame(Color::BLACK), Color::BLACK);
-                assert!(shell.scene.commands.is_empty());
-                self.0.store(true, Ordering::SeqCst);
-                event_loop.exit();
-            }
-            fn window_event(&mut self, _: &dyn ActiveEventLoop, _: WindowId, _: WindowEvent) {}
-        }
-        let checked = Arc::new(AtomicBool::new(false));
-        let mut builder = EventLoop::builder();
-        builder.with_x11().with_any_thread(true);
-        builder
-            .build()
-            .unwrap()
-            .run_app(Probe(checked.clone()))
+                    .initial_inner_size(160, 120),
+            )
             .unwrap();
-        assert!(checked.load(Ordering::SeqCst));
+        struct White;
+        impl plico_renderer::FrameSource for White {
+            fn base_color(&self) -> Color {
+                Color::WHITE
+            }
+        }
+        driver
+            .tick(
+                key,
+                &mut (&mut White as &mut dyn plico_renderer::FrameSource),
+            )
+            .unwrap();
+        let (_, rgba) = driver.capture(key).unwrap();
+        assert_eq!(&rgba[..4], &[255; 4]);
     }
     #[test]
     fn native_desktop_windows_delegate_the_outer_contour() {

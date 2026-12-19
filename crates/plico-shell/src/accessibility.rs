@@ -15,8 +15,11 @@ use accesskit::{
 };
 use accesskit_xplat::{Adapter, EventHandler, WindowEvent as AccessKitEvent};
 use plico_renderer::platform::accessibility::{LiveAnnouncements, LiveRegions, TextReplacement};
+#[cfg(not(target_os = "linux"))]
 use raw_window_handle::HasWindowHandle;
+#[cfg(not(target_os = "linux"))]
 use winit::event::WindowEvent;
+#[cfg(not(target_os = "linux"))]
 use winit::window::Window;
 
 use crate::{
@@ -679,6 +682,7 @@ pub struct AccessibilityState {
 
 impl AccessibilityState {
     /// Attach an AccessKit adapter to `window` without publishing a tree yet.
+    #[cfg(not(target_os = "linux"))]
     pub fn new(window: Arc<dyn Window>, title: String) -> Self {
         let raw = window
             .window_handle()
@@ -723,6 +727,7 @@ impl AccessibilityState {
     }
 
     /// Forward window focus, movement, and resize changes to AccessKit.
+    #[cfg(not(target_os = "linux"))]
     pub fn process_window_event(&mut self, window: &dyn Window, event: &WindowEvent) {
         match event {
             WindowEvent::Focused(focused) => self.set_focus(*focused),
@@ -858,6 +863,7 @@ impl AccessibilityState {
     }
 
     /// Publish changes to the last active snapshot, including focus-only updates.
+    #[cfg(not(target_os = "linux"))]
     pub fn publish_root(&mut self, window: &dyn Window) {
         self.update_window_bounds(window);
         self.publish_geometry(window.surface_size().cast::<f64>(), window.scale_factor());
@@ -865,7 +871,7 @@ impl AccessibilityState {
 
     #[cfg(all(target_os = "linux", feature = "wgpu"))]
     pub(crate) fn publish_linux(&mut self, metrics: plico_renderer::WindowMetrics) {
-        let size = winit::dpi::PhysicalSize::new(
+        let size = dpi::PhysicalSize::new(
             f64::from(metrics.physical_width),
             f64::from(metrics.physical_height),
         );
@@ -876,7 +882,7 @@ impl AccessibilityState {
         self.publish_geometry(size, metrics.scale_factor);
     }
 
-    fn publish_geometry(&mut self, size: winit::dpi::PhysicalSize<f64>, scale: f64) {
+    fn publish_geometry(&mut self, size: dpi::PhysicalSize<f64>, scale: f64) {
         let Some(adapter) = self.adapter.as_mut().filter(|_| self.active) else {
             return;
         };
@@ -954,6 +960,7 @@ impl AccessibilityState {
         });
     }
 
+    #[cfg(not(target_os = "linux"))]
     fn update_window_bounds(&mut self, window: &dyn Window) {
         let Some(adapter) = &mut self.adapter else {
             return;

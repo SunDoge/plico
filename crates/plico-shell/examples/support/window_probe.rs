@@ -1,74 +1,42 @@
 use peniko::Color;
-use plico_renderer::{Scene, WindowOptions};
-use plico_shell::Shell;
-use winit::{
-    application::ApplicationHandler,
-    event::WindowEvent,
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    window::WindowId,
-};
-
+use plico_renderer::{FrameSource, Scene, TextContext, WindowOptions};
 struct Probe {
-    scene: Option<Scene>,
-    shell: Option<Shell>,
-    width: u32,
-    height: u32,
+    scene: Scene,
     scale: f64,
     background: Color,
+    size: (u32, u32),
 }
-
-impl ApplicationHandler for Probe {
-    fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
-        let options = WindowOptions {
-            title: "Plico text surface probe".into(),
-            initial_inner_size: (self.width, self.height),
-            decorations: false,
-            resizable: false,
-            ..Default::default()
-        };
-        let mut shell = Shell::create(event_loop, &options).expect("create probe window");
-        assert_eq!(
-            shell.scale_factor(),
-            self.scale,
-            "fixture and window DPI must match"
-        );
-        assert_eq!(
-            shell.size(),
-            (
-                (self.width as f64 * self.scale).round() as u32,
-                (self.height as f64 * self.scale).round() as u32
-            )
-        );
-        shell.scene = self.scene.take().expect("single probe surface");
-        shell.window.request_redraw();
-        self.shell = Some(shell);
+impl FrameSource for Probe {
+    fn base_color(&self) -> Color {
+        self.background
     }
-
-    fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::RedrawRequested => {
-                if let Some(shell) = &mut self.shell {
-                    shell.present(self.background);
-                    println!("probe-presented");
-                }
-            }
-            _ => {}
-        }
+    fn paint_scene(
+        &mut self,
+        scene: &mut Scene,
+        _: &mut TextContext,
+        size: (u32, u32),
+        scale: f64,
+    ) {
+        assert_eq!(self.scale, scale, "fixture and window DPI must match");
+        assert_eq!(self.size, size);
+        scene.clone_from(&self.scene);
+        println!("probe-painted");
     }
 }
-
 pub fn show(scene: Scene, width: u32, height: u32, scale: f64, background: Color) {
-    let event_loop = EventLoop::new().expect("probe event loop");
-    event_loop.set_control_flow(ControlFlow::Wait);
-    event_loop
-        .run_app(Probe {
-            scene: Some(scene),
-            shell: None,
-            width,
-            height,
+    let options = WindowOptions::new()
+        .title("Plico text surface probe")
+        .initial_inner_size(width, height)
+        .decorations(false)
+        .resizable(false);
+    plico_shell::run_window(
+        Probe {
+            scene,
             scale,
             background,
-        })
-        .expect("run probe window");
+            size: (width, height),
+        },
+        options,
+    )
+    .expect("run probe window");
 }

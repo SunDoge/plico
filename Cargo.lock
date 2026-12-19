@@ -195,6 +195,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a15f179cd60c4584b8a8c596927aadc462e27f2ca70c04e0071964a73ba7a75"
 dependencies = [
  "cfg-if",
+ "const-random",
  "getrandom 0.3.4",
  "once_cell",
  "version_check",
@@ -1805,7 +1806,7 @@ dependencies = [
  "regex",
  "rustc-hash 2.1.3",
  "shlex",
- "syn 2.0.119",
+ "syn 3.0.9",
 ]
 
 [[package]]
@@ -2420,6 +2421,25 @@ name = "const-oid"
 version = "0.9.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
+
+[[package]]
+name = "const-random"
+version = "0.1.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d38d4bb3e79c716fd0330d8da84171b0135e59e01076e99f22b75a64c56e952c"
+dependencies = [
+ "const-random-macro",
+]
+
+[[package]]
+name = "const-random-macro"
+version = "0.1.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d66bb491e9fc48cb3fed9d57df886880a751d540d645ebc86b6d9d35b8fa8457"
+dependencies = [
+ "getrandom 0.4.3",
+ "tiny-keccak",
+]
 
 [[package]]
 name = "const_panic"
@@ -8562,6 +8582,7 @@ dependencies = [
  "cap-primitives",
  "clipboard-rs",
  "clipboard-win",
+ "dpi",
  "futures-lite",
  "futures-util",
  "gdkx11",
@@ -8605,8 +8626,6 @@ dependencies = [
  "tray-icon",
  "url",
  "usage-rs",
- "wayland-client",
- "wayland-protocols-plasma",
  "webkit2gtk",
  "webview2-com",
  "wgpu 31.0.1",
@@ -8840,6 +8859,7 @@ dependencies = [
  "wgpu-dmabuf",
  "windows 0.62.2",
  "winit 0.31.0-beta.4",
+ "x11rb 0.14.0",
 ]
 
 [[package]]
@@ -8910,13 +8930,15 @@ name = "plico-window-x11"
 version = "0.10.0"
 dependencies = [
  "dpi",
+ "peniko",
  "plico-renderer",
  "plico-wgpu",
  "plico-window",
  "raw-window-handle",
  "rustix 1.1.5",
  "snafu",
- "x11rb 0.13.2",
+ "x11rb 0.14.0",
+ "xim",
  "xkbcommon",
 ]
 
@@ -11213,6 +11235,15 @@ checksum = "7e689342a48d2ea927c87ea50cabf8594854bf940e9310208848d680d668ed85"
 dependencies = [
  "num-conv",
  "time-core",
+]
+
+[[package]]
+name = "tiny-keccak"
+version = "2.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2c9d3793400a45f954c52e73d068316d76b6f4e36977e3fcebb13a2721e80237"
+dependencies = [
+ "crunchy",
 ]
 
 [[package]]
@@ -13655,7 +13686,6 @@ dependencies = [
  "winit-uikit",
  "winit-web",
  "winit-win32",
- "winit-x11",
 ]
 
 [[package]]
@@ -13711,7 +13741,6 @@ dependencies = [
  "smol_str 0.3.7",
  "tracing",
  "winit-core",
- "x11-dl",
  "xkbcommon-dl",
 ]
 
@@ -13808,30 +13837,6 @@ dependencies = [
  "windows-sys 0.61.2",
  "winit-common",
  "winit-core",
-]
-
-[[package]]
-name = "winit-x11"
-version = "0.31.0-beta.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eee2be0a6dce77b889b6f9040a349e8c2cea6c0c4257f0b61591d7e0d9a6dfaf"
-dependencies = [
- "bitflags 2.13.2",
- "bytemuck",
- "calloop 0.14.5",
- "cursor-icon",
- "dpi",
- "libc",
- "percent-encoding",
- "raw-window-handle",
- "rustix 1.1.5",
- "smol_str 0.3.7",
- "tracing",
- "winit-common",
- "winit-core",
- "x11-dl",
- "x11rb 0.14.0",
- "xkbcommon-dl",
 ]
 
 [[package]]
@@ -13969,8 +13974,6 @@ dependencies = [
  "as-raw-xcb-connection",
  "gethostname",
  "libc",
- "libloading 0.9.1",
- "once_cell",
  "rustix 1.1.5",
  "x11rb-protocol 0.14.0",
  "xcursor",
@@ -13993,6 +13996,38 @@ name = "xcursor"
 version = "0.3.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "163b33ed8786455e2fa5d72f554057ce3f3182425434f756cd39c99839d88e23"
+
+[[package]]
+name = "xim"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28eeca625387ebe77f391175dfd5cbdfa1dd1b25eb66820b5c9b19d64a2296b0"
+dependencies = [
+ "ahash",
+ "hashbrown 0.17.1",
+ "log",
+ "x11rb 0.14.0",
+ "xim-ctext",
+ "xim-parser",
+]
+
+[[package]]
+name = "xim-ctext"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a03809e227dbf1b07d1457f22f1492249e8fdb52c89a19fbbbf4db100a06d9e3"
+dependencies = [
+ "encoding_rs",
+]
+
+[[package]]
+name = "xim-parser"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bb506ad59e78bbf0237fc5b906b8bbd550c38f7f23dd0bdc7f94e5391c031257"
+dependencies = [
+ "bitflags 2.13.2",
+]
 
 [[package]]
 name = "xkbcommon"

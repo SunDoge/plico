@@ -1,9 +1,8 @@
-use std::sync::{
-    Weak as WindowWeak,
-    atomic::{AtomicU32, Ordering},
-};
-
 use plico_renderer::platform::{EmbeddedViewKey, EmbeddedViewPlacement};
+#[cfg(not(target_os = "linux"))]
+use std::sync::Weak as WindowWeak;
+use std::sync::atomic::{AtomicU32, Ordering};
+#[cfg(not(target_os = "linux"))]
 use winit::window::Window;
 
 pub(super) fn next_key() -> Option<EmbeddedViewKey> {
@@ -20,6 +19,7 @@ pub(super) fn is_placed(placements: &[EmbeddedViewPlacement], key: EmbeddedViewK
     placements.iter().any(|placement| placement.key == key)
 }
 
+#[cfg(not(target_os = "linux"))]
 pub(super) fn request_redraw(window: &WindowWeak<dyn Window>) {
     if let Some(window) = window.upgrade() {
         window.request_redraw();

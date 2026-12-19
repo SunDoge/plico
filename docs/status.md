@@ -44,10 +44,10 @@ GTK 不可用时，Plico 用自己的 Wayland 窗口展示消息框。子窗口�
 支持 layer-shell v2 时，这类浮窗可以在运行时切换置顶和置底。窗口隐藏后重新显示时会恢复请求的层级。普通 xdg-shell 窗口的堆叠仍由合成器管理。
 独立性能 HUD 在支持 layer-shell 的合成器上使用不透明、鼠标穿透的右上角窗口。扩展也可用 `place_window_top_right` 给这种窗口设置逻辑边距。
 
-`plico-window` 共享宿主、帧调度和 GPU 绘制契约。X11 默认保留 Winit，
-在没有 Wayland 环境变量的 X11 会话下可用 `--features plico-desktop/native-x11`
-试用 x11rb 后端。该后端尚未对齐 XIM、XDND 和自定义光标。Windows 和 macOS 保持原路径。
-Linux 工作区不再构建 `winit-wayland`。wgpu 的 Wayland 交换链回归测试通过直接连接合成器创建测试窗口。
+`plico-window` 共享宿主、帧调度和 GPU 绘制契约。Linux 上检测到 `WAYLAND_DISPLAY` 或 `WAYLAND_SOCKET` 时使用原生 Wayland，否则使用基于 x11rb 的原生 X11。无需额外 feature。Windows 和 macOS 保持 Winit 路径。
+X11 支持 XIM 预编辑和提交（行内预编辑取决于输入法设置）、XDND 双向拖放、主题光标、RandR 显示器信息和对话框父窗口。拖出暂不显示拖动预览图。
+`bash scripts/x11-windows-smoke.sh` 验证多窗口生命周期，`bash scripts/x11-input-smoke.sh` 使用隔离的 Xvfb 和 Fcitx5 拼音验证中文输入和窗口间拖放。后者需要 xdotool、dbus-run-session 和可用的 Vulkan 驱动。
+Linux 桌面宿主的正常依赖树不再包含 Winit。wgpu 的 Wayland 交换链回归测试通过直接连接合成器创建测试窗口。
 独立构建的 `plico-window-wayland` 也启用 wgpu 的 Wayland 呈现反馈与 Vulkan 交换链支持，无需引入 Winit。
 
 `bash scripts/wayland-webview-smoke.sh 1.5` 在不设置 DISPLAY 的独立会话验证网页输入、Tab、点击、滚动、隐藏恢复和缩放，需要 Fakeland、WebKitGTK 4.1 和 Tesseract 英文模型。
@@ -401,7 +401,7 @@ clear probe passes, while its normal window renderer remains unchanged. See
 inside borders, hard rectangular clips and runtime-loaded WGSL materials. The
 headless example compares identical quad inputs against Vello at four scales.
 It also supports Linux Pango/Cairo text, ordered shape/text draws, bounded glyph
-cache recycling and a GPU-only winit window demo. It supports analytical shared paint and an optional `plico-desktop/wgpu` host path.
+cache recycling and a GPU-only window demo. It supports analytical shared paint and an optional `plico-desktop/wgpu` host path.
 Default shared-scene damage replay (`PLICO_WGPU_DAMAGE=0` disables it) preserves its color
 target and skips unchanged presentation; local GPU pixel-oracle tests and an Xvfb
 window exercise pass. A controlled [Linux damage benchmark](experiments/wgpu-damage.md) now records local GPU gains and a scrolling CPU regression; broader application performance and physical-display verification remain pending.

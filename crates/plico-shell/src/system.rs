@@ -5,7 +5,13 @@ use std::future::Future;
 use std::path::Path;
 
 use rfd::{AsyncFileDialog, AsyncMessageDialog, MessageButtons, MessageDialogResult, MessageLevel};
-use winit::window::Window;
+#[cfg(not(target_os = "linux"))]
+pub(crate) use winit::window::Window;
+#[cfg(target_os = "linux")]
+pub(crate) trait Window:
+    raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
+{
+}
 
 use crate::{
     DialogFilter, MessageDialogButtons, MessageDialogLevel, MessageDialogRequest,

@@ -8,6 +8,15 @@ pub(crate) async fn show_file(
     request: FileDialog,
     fallback: impl FnOnce(FileDialog) -> tokio::sync::oneshot::Receiver<EffectResult>,
 ) -> EffectResult {
+    if parent.xid().is_some() {
+        if parent.is_closed() {
+            return EffectResult::DialogPaths(None);
+        }
+        return match select(Box::pin(fallback(request)), Box::pin(parent.closed())).await {
+            Either::Left((Ok(result), _)) => result,
+            _ => EffectResult::DialogPaths(None),
+        };
+    }
     let handle = parent.handle().await;
     if parent.is_closed() {
         return EffectResult::DialogPaths(None);

@@ -22,7 +22,6 @@ fn failure(error: snafu::Whatever) -> crate::Error {
     }
 }
 fn connect() -> Result<Box<dyn plico_window::Driver>, snafu::Whatever> {
-    #[cfg(feature = "native-x11")]
     if !super::wayland_session() {
         return Ok(Box::new(plico_window_x11::X11Loop::connect()?));
     }
@@ -125,9 +124,7 @@ impl Desktop {
         self.apps.insert(key, app);
     }
     fn context(&mut self) -> ExtensionContext<'_> {
-        ExtensionContext {
-            host: ContextHost::Linux(self),
-        }
+        ExtensionContext { host: self }
     }
     pub(in crate::app) fn primary(&mut self) -> Option<&mut App> {
         let key = crate::initial_window_resource_key(0);

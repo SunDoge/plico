@@ -41,7 +41,7 @@ impl MultiWindowApp {
         event_loop: &'a dyn ActiveEventLoop,
     ) -> ExtensionContext<'a> {
         ExtensionContext {
-            host: ContextHost::Winit {
+            host: ContextHost {
                 windows,
                 hidden_windows,
                 event_loop,

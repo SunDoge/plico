@@ -13,5 +13,9 @@ dpi = "0.1"
 raw-window-handle = "0.6"
 rustix = {version="1", features=["event","pipe"]}
 snafu.workspace = true
-x11rb = { version = "0.13", features = ["shape","allow-unsafe-code"] }
+x11rb = { version = "0.14", features = ["cursor","randr","xfixes","shape","allow-unsafe-code"] }
 xkbcommon = { version="0.8",features=["x11"] }
+xim = { version = "0.6", features = ["x11rb-client","x11rb-xcb"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+peniko.workspace = true

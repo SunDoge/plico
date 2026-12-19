@@ -29,6 +29,7 @@ pub enum Error {
         /// Protocol or presentation failure including the source chain.
         message: String,
     },
+    #[cfg(not(target_os = "linux"))]
     /// Native window creation failed.
     #[snafu(display("failed to create window: {source}"))]
     CreateWindow {
@@ -74,6 +75,7 @@ pub enum Error {
         source: std::io::Error,
     },
 
+    #[cfg(not(target_os = "linux"))]
     /// Winit event-loop construction failed.
     #[snafu(display("failed to create event loop: {source}"))]
     CreateEventLoop {
@@ -81,6 +83,7 @@ pub enum Error {
         source: winit::error::EventLoopError,
     },
 
+    #[cfg(not(target_os = "linux"))]
     /// Winit event-loop execution failed.
     #[snafu(display("event loop failed: {source}"))]
     RunEventLoop {

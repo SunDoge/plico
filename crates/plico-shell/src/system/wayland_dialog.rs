@@ -22,10 +22,14 @@ impl FileDialog {
         parent: plico_window::DialogParent,
         fallback: impl FnOnce(Self) -> tokio::sync::oneshot::Receiver<EffectResult>,
     ) -> EffectResult {
-        let identifier = parent
-            .handle()
-            .await
-            .map(WindowIdentifier::from_xdg_foreign_exported);
+        let identifier = if let Some(xid) = parent.xid() {
+            Some(WindowIdentifier::from_xid(xid.into()))
+        } else {
+            parent
+                .handle()
+                .await
+                .map(WindowIdentifier::from_xdg_foreign_exported)
+        };
         if parent.is_closed() {
             return EffectResult::DialogPaths(None);
         }

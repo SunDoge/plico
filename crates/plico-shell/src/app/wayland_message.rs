@@ -263,6 +263,15 @@ pub(super) async fn show(
     request: MessageDialogRequest,
     fallback: super::linux::dialog::Queue,
 ) -> EffectResult {
+    if parent.xid().is_some() {
+        if parent.is_closed() {
+            return cancelled();
+        }
+        return match select(Box::pin(fallback.show(request)), Box::pin(parent.closed())).await {
+            Either::Left((Ok(result), _)) => result,
+            _ => cancelled(),
+        };
+    }
     let handle = parent.handle().await;
     if parent.is_closed() {
         return cancelled();

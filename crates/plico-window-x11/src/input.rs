@@ -66,6 +66,14 @@ impl X11Loop {
     }
     pub fn event(&mut self, event: Event) {
         match event {
+            Event::RandrScreenChangeNotify(_) | Event::RandrNotify(_) => {
+                self.monitors = monitor::query(&self.conn, self.screen);
+            }
+            Event::MappingNotify(_) => {
+                if let Ok(keyboard) = keyboard(&self.conn) {
+                    self.keyboard = keyboard;
+                }
+            }
             Event::Expose(e) => {
                 if let Some(w) = self.client(e.window) {
                     w.dirty = true;
@@ -94,6 +102,9 @@ impl X11Loop {
                     m.logical_width = (f64::from(e.width) / m.scale_factor).round().max(1.) as u32;
                     m.logical_height =
                         (f64::from(e.height) / m.scale_factor).round().max(1.) as u32;
+                    if !m.maximized && !m.fullscreen {
+                        w.windowed = (m.logical_width, m.logical_height);
+                    }
                     *w.surface.extent.lock().unwrap() = [m.physical_width, m.physical_height];
                     w.dirty = true;
                 }
@@ -172,10 +183,19 @@ impl X11Loop {
                 }
             }
             Event::ButtonPress(e) | Event::ButtonRelease(e) => {
+                let root = self.screen().root;
+                let moveresize = self.atoms._NET_WM_MOVERESIZE;
                 if let Some(w) = self.client(e.event) {
                     let down = e.response_type & 127 == BUTTON_PRESS_EVENT;
                     let position = w.point(e.event_x, e.event_y);
                     w.pointer = [e.root_x.into(), e.root_y.into()];
+                    if down
+                        && e.detail == 1
+                        && let Some(edge) = w.resize_edge(e.event_x, e.event_y)
+                    {
+                        w.moveresize(root, moveresize, edge);
+                        return;
+                    }
                     let (button, bit) = match e.detail {
                         1 => (PointerButton::Primary, 1),
                         2 => (PointerButton::Auxiliary, 2),
@@ -213,6 +233,9 @@ impl X11Loop {
             Event::MotionNotify(e) => {
                 if let Some(w) = self.client(e.event) {
                     w.pointer = [e.root_x.into(), e.root_y.into()];
+                    if w.buttons == 0 {
+                        w.edge = w.resize_edge(e.event_x, e.event_y);
+                    }
                     w.pointer(
                         PointerPhase::Move,
                         w.point(e.event_x, e.event_y),
@@ -227,6 +250,11 @@ impl X11Loop {
                         PointerPhase::Enter
                     } else {
                         PointerPhase::Leave
+                    };
+                    w.edge = if phase == PointerPhase::Enter {
+                        w.resize_edge(e.event_x, e.event_y)
+                    } else {
+                        None
                     };
                     w.pointer(phase, w.point(e.event_x, e.event_y), e.state, None);
                 }

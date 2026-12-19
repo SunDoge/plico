@@ -5,34 +5,23 @@ mod support {
     pub mod text_page;
 }
 #[cfg(all(target_os = "linux", feature = "system-text"))]
+use plico_wgpu::SurfaceHost;
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[path = "surface-lifecycle/x11.rs"]
+pub mod x11;
+#[cfg(all(target_os = "linux", feature = "system-text"))]
 mod app {
     use super::support::text_page::Page;
+    use super::{SurfaceHost, x11::Drawable};
     use plico_wgpu::Renderer;
-    use raw_window_handle::{
-        DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
-    };
     use std::{sync::Arc, time::Instant};
-    use winit::{
-        application::ApplicationHandler,
-        dpi::LogicalSize,
-        event::{ElementState, MouseScrollDelta, WindowEvent},
-        event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-        keyboard::{Key, NamedKey},
-        window::{Window, WindowAttributes, WindowId},
+    use x11rb::{
+        connection::Connection,
+        protocol::{Event, xproto::*},
+        wrapper::ConnectionExt as _,
     };
-    struct SharedWindow(Arc<dyn Window>);
-    impl HasWindowHandle for SharedWindow {
-        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-            self.0.window_handle()
-        }
-    }
-    impl HasDisplayHandle for SharedWindow {
-        fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
-            self.0.display_handle()
-        }
-    }
     struct State {
-        window: Arc<dyn Window>,
+        window: Arc<Drawable>,
         renderer: Renderer,
         surface: wgpu::Surface<'static>,
         config: wgpu::SurfaceConfiguration,
@@ -46,19 +35,12 @@ mod app {
         frames: usize,
     }
     impl State {
-        fn new(event_loop: &dyn ActiveEventLoop) -> Result<Self, Box<dyn std::error::Error>> {
-            let window: Arc<dyn Window> = event_loop
-                .create_window(
-                    WindowAttributes::default()
-                        .with_title("Plico wgpu — system text")
-                        .with_surface_size(LogicalSize::new(840., 660.))
-                        .with_min_surface_size(LogicalSize::new(500., 400.)),
-                )?
-                .into();
+        fn new() -> Result<Self, Box<dyn std::error::Error>> {
+            let window = Drawable::open(840, 660);
             let instance = wgpu::Instance::new(
                 wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
             );
-            let surface = instance.create_surface(SharedWindow(window.clone()))?;
+            let surface = instance.create_surface(window.clone())?;
             let mut renderer = pollster::block_on(Renderer::new_for_surface(&instance, &surface))?;
             let caps = renderer.surface_capabilities(&surface);
             let format = caps
@@ -112,7 +94,7 @@ mod app {
                 "rebuilt text: scale={} dark={} continuous={}",
                 self.scale, self.dark, self.continuous
             );
-            self.window.request_redraw();
+
             Ok(())
         }
         fn draw(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -130,7 +112,7 @@ mod app {
                 | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
                 wgpu::CurrentSurfaceTexture::Outdated => {
                     self.renderer.configure_surface(&self.surface, &self.config);
-                    self.window.request_redraw();
+
                     return Ok(());
                 }
                 wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
@@ -166,105 +148,81 @@ mod app {
                     self.renderer.text_stats()
                 );
             }
-            if self.animate {
-                self.window.request_redraw();
-            }
+
             Ok(())
         }
     }
-    #[derive(Default)]
-    struct App {
-        state: Option<State>,
-    }
-    impl ApplicationHandler for App {
-        fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
-            if self.state.is_some() {
-                return;
-            }
-            match State::new(event_loop) {
-                Ok(state) => {
-                    state.window.request_redraw();
-                    self.state = Some(state);
-                }
-                Err(e) => {
-                    eprintln!("window initialization failed: {e}");
-                    event_loop.exit();
-                }
-            }
-        }
-        fn destroy_surfaces(&mut self, _: &dyn ActiveEventLoop) {
-            self.state = None;
-        }
-        fn window_event(
-            &mut self,
-            event_loop: &dyn ActiveEventLoop,
-            _: WindowId,
-            event: WindowEvent,
-        ) {
-            let Some(state) = &mut self.state else {
-                return;
-            };
-            let result = match event {
-                WindowEvent::CloseRequested => {
-                    event_loop.exit();
-                    return;
-                }
-                WindowEvent::RedrawRequested => state.draw(),
-                WindowEvent::SurfaceResized(_) => {
-                    state.window.request_redraw();
-                    Ok(())
-                }
-                WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                    state.scale = scale_factor;
-                    state.rebuild()
-                }
-                WindowEvent::MouseWheel { delta, .. } => {
-                    state.scroll += match delta {
-                        MouseScrollDelta::LineDelta(_, y) => -f64::from(y) * 24.,
-                        MouseScrollDelta::PixelDelta(p) => -p.y / state.scale,
-                        _ => 0.,
-                    };
-                    state.window.request_redraw();
-                    Ok(())
-                }
-                WindowEvent::KeyboardInput { event, .. }
-                    if event.state == ElementState::Pressed =>
-                {
-                    match event.logical_key {
-                        Key::Named(NamedKey::Escape) => event_loop.exit(),
-                        Key::Character(key) => match key.as_str() {
-                            " " => {
-                                state.animate = !state.animate;
-                                state.window.request_redraw();
-                            }
-                            "d" | "D" => {
-                                state.dark = !state.dark;
-                            }
-                            "c" | "C" => {
-                                state.continuous = !state.continuous;
-                            }
-                            "1" => state.scale = state.window.scale_factor(),
-                            "2" => state.scale = state.window.scale_factor() * 1.25,
-                            "3" => state.scale = state.window.scale_factor() * 1.5,
-                            "4" => state.scale = state.window.scale_factor() * 2.,
-                            _ => {}
-                        },
-                        _ => {}
-                    }
-                    state.rebuild()
-                }
-                _ => Ok(()),
-            };
-            if let Err(e) = result {
-                eprintln!("window rendering failed: {e}");
-                event_loop.exit();
-            }
-        }
-    }
+
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
-        let event_loop = EventLoop::new()?;
-        event_loop.set_control_flow(ControlFlow::Wait);
-        event_loop.run_app(App::default())?;
+        let mut state = State::new()?;
+        let window = state.window.clone();
+        let c = &window.conn;
+        let id = window.id.get();
+        let protocols = c.intern_atom(false, b"WM_PROTOCOLS")?.reply()?.atom;
+        let close = c.intern_atom(false, b"WM_DELETE_WINDOW")?.reply()?.atom;
+        c.change_property32(PropMode::REPLACE, id, protocols, AtomEnum::ATOM, &[close])?;
+        c.change_property8(
+            PropMode::REPLACE,
+            id,
+            AtomEnum::WM_NAME,
+            AtomEnum::STRING,
+            b"Plico wgpu - system text",
+        )?;
+        let mut hints = x11rb::properties::WmSizeHints::new();
+        hints.min_size = Some((500, 400));
+        hints.set_normal_hints(c, id)?;
+        c.change_window_attributes(
+            id,
+            &ChangeWindowAttributesAux::new().event_mask(
+                EventMask::EXPOSURE
+                    | EventMask::STRUCTURE_NOTIFY
+                    | EventMask::KEY_PRESS
+                    | EventMask::BUTTON_PRESS,
+            ),
+        )?;
+        window.show();
+        loop {
+            let next = if state.animate {
+                c.poll_for_event()?
+            } else {
+                Some(c.wait_for_event()?)
+            };
+            match next {
+                Some(Event::ClientMessage(e))
+                    if e.type_ == protocols && e.data.as_data32()[0] == close =>
+                {
+                    break;
+                }
+                Some(Event::DestroyNotify(_)) => break,
+                Some(Event::KeyPress(e)) => {
+                    let key = c.get_keyboard_mapping(e.detail, 1)?.reply()?.keysyms[0];
+                    if key == 0xff1b {
+                        break;
+                    }
+                    match char::from_u32(key) {
+                        Some(' ') => state.animate = !state.animate,
+                        Some('d') => state.dark = !state.dark,
+                        Some('c') => state.continuous = !state.continuous,
+                        Some('1'..='4') => {
+                            state.scale =
+                                window.scale_factor() * [1., 1.25, 1.5, 2.][key as usize - 49]
+                        }
+                        _ => continue,
+                    }
+                    state.rebuild()?;
+                }
+                Some(Event::ButtonPress(e)) => {
+                    state.scroll += match e.detail {
+                        4 => -24.,
+                        5 => 24.,
+                        _ => continue,
+                    }
+                }
+                Some(Event::Expose(_) | Event::ConfigureNotify(_)) | None => {}
+                _ => continue,
+            }
+            state.draw()?;
+        }
         Ok(())
     }
 }

@@ -583,10 +583,7 @@ impl WebViews {
             RawWindowHandle::Wayland(_) => {
                 use std::sync::atomic::{AtomicU32, Ordering};
                 static NEXT: AtomicU32 = AtomicU32::new(1);
-                let dialog_parent = match &context.host {
-                    super::ContextHost::Linux(d) => d.driver.dialog_parent(key),
-                    super::ContextHost::Winit { .. } => None,
-                };
+                let dialog_parent = context.host.driver.dialog_parent(key);
                 (
                     NEXT.fetch_add(1, Ordering::Relaxed),
                     Some(wayland::Frames::new(dialog_parent)),
@@ -596,17 +593,7 @@ impl WebViews {
             RawWindowHandle::Xcb(h) => (h.window.get(), None),
             _ => return Err(WebViewError::WindowUnavailable),
         };
-        let wake: WakeCallback = match &context.host {
-            super::ContextHost::Linux(d) => d.driver.wake(),
-            super::ContextHost::Winit { .. } => {
-                let window = context
-                    .visible_shell(key)
-                    .ok_or(WebViewError::Closed)?
-                    .window();
-                let weak = Arc::downgrade(window);
-                Arc::new(move || webview_host::request_redraw(&weak))
-            }
-        };
+        let wake = context.host.driver.wake();
         let (tab_out, tab_exits) = mpsc::channel();
         let state = Rc::new(State {
             thread: BrowserThread::start()?,

@@ -9,9 +9,12 @@ impl App {
         op: crate::EffectOp,
         run: F,
     ) where
-        F: FnOnce(Option<&dyn winit::window::Window>) -> T,
+        F: FnOnce(Option<&dyn crate::system::Window>) -> T,
         T: Future<Output = crate::EffectResult> + 'static,
     {
+        #[cfg(target_os = "linux")]
+        let parent = None;
+        #[cfg(not(target_os = "linux"))]
         let parent = self.state.as_ref().map(|shell| &**shell.window());
         let future = run(parent);
         self.pending_modal_effects.push(Box::pin(async move {
@@ -238,6 +241,7 @@ impl App {
             op: crate::effect::builtin::CONTEXT_MENU_SHOW,
             result,
         });
+        #[cfg(not(target_os = "linux"))]
         if let Some(shell) = &self.state {
             shell.window().request_redraw();
         }
@@ -268,6 +272,7 @@ impl App {
         changed
     }
 
+    #[cfg(not(target_os = "linux"))]
     pub(super) fn fail_initial_frame(&mut self, error: crate::Error) {
         *self
             .startup_error

@@ -1,8 +1,4 @@
-//! plico-shell: render a UI tree with Winit, Taffy, Parley, and a GPU renderer.
-//!
-//! The shell is a reusable host: a [`plico_renderer::source::FrameSource`] produces a flattened
-//! layout list each frame; [`shell::Shell`] owns the window and selected
-//! GPU backend (wgpu by default). Plico supplies its immediate UI source through this boundary.
+//! Desktop window hosts for Plico frame sources.
 
 #![warn(missing_docs)]
 
@@ -10,14 +6,14 @@ extern crate self as plico_shell;
 
 // Shell implementation vocabulary. Keep this private: applications consume
 // these contracts from plico-renderer instead of a second facade.
-#[cfg(all(test, target_os = "linux", feature = "wgpu"))]
-use plico_renderer::ScreenshotRequest;
-use plico_renderer::{
-    ColorScheme, ImeState, SemanticAction, SemanticCurrent, SemanticNode, SemanticPopup,
-    SemanticRole, SemanticSnapshot, SemanticSortDirection, SemanticToggleState, WHEEL_LINE_DELTA,
-};
+#[cfg(not(target_os = "linux"))]
+use plico_renderer::{ColorScheme, ImeState, WHEEL_LINE_DELTA};
 #[cfg(test)]
 use plico_renderer::{PaintContext, SemanticStates};
+use plico_renderer::{
+    SemanticAction, SemanticCurrent, SemanticNode, SemanticPopup, SemanticRole, SemanticSnapshot,
+    SemanticSortDirection, SemanticToggleState,
+};
 
 #[cfg(all(feature = "profiling", not(target_arch = "wasm32")))]
 mod frame_recorder;
@@ -55,6 +51,7 @@ mod performance_hud;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod renderer;
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_os = "linux"))]
 pub mod shell;
 #[cfg(not(target_arch = "wasm32"))]
 mod single_instance;
@@ -67,10 +64,12 @@ mod wake_queue;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod watch;
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_os = "linux"))]
 mod window_backdrop;
 #[cfg(all(not(target_arch = "wasm32"), feature = "recording"))]
 mod window_recording;
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_os = "linux"))]
 mod window_renderer;
 #[cfg(not(target_arch = "wasm32"))]
 mod window_state;
@@ -100,11 +99,12 @@ pub use effect::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use error::{Error, Result};
 #[cfg(not(target_arch = "wasm32"))]
+pub use raw_window_handle;
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_os = "linux"))]
 pub use shell::Shell;
 #[cfg(not(target_arch = "wasm32"))]
 pub use window_state::WindowStatePersistence;
-#[cfg(not(target_arch = "wasm32"))]
-pub use winit::raw_window_handle;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod window_frame;

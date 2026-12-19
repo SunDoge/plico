@@ -7,9 +7,6 @@ use super::*;
 pub(super) use desktop::{Desktop, run};
 use plico_window::Host;
 
-pub(super) fn eligible() -> bool {
-    wayland_session() || (cfg!(feature = "native-x11") && std::env::var_os("DISPLAY").is_some())
-}
 pub(super) fn wayland_session() -> bool {
     let set = |key: &str| std::env::var_os(key).is_some_and(|v| !v.is_empty());
     set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET")
@@ -29,7 +26,7 @@ pub(super) struct Services {
     sequence: u64,
 }
 impl Services {
-    fn attach(driver: &dyn plico_window::Driver, app: &App) -> Box<Self> {
+    pub(super) fn attach(driver: &dyn plico_window::Driver, app: &App) -> Box<Self> {
         let handle = driver
             .raw_handle(app.window_key)
             .expect("mounted Linux surface");
@@ -192,7 +189,7 @@ impl App {
                         .pending_window_drag
                         .is_some_and(|(id, _)| id == p.properties.id)
                         && (p.phase != PointerPhase::Up
-                            || p.buttons & button_mask(PointerButton::Primary) == 0)
+                            || p.buttons & PointerButton::Primary.mask() == 0)
                     {
                         self.pending_window_drag = None;
                     }

@@ -19,7 +19,7 @@ use windows_composition::Composition;
 #[cfg(target_os = "windows")]
 pub use windows_composition::WindowsUnderlay;
 
-#[cfg(feature = "window")]
+#[cfg(all(feature = "window", not(target_os = "linux")))]
 use winit::window::Window;
 // Partial redraw is the normal policy; retain an explicit full-redraw escape hatch.
 fn damage_enabled(value: Option<&str>) -> bool {
@@ -148,7 +148,7 @@ pub trait SurfaceHost: HasDisplayHandle + HasWindowHandle + Send + Sync {
     }
 }
 
-#[cfg(feature = "window")]
+#[cfg(all(feature = "window", not(target_os = "linux")))]
 impl SurfaceHost for Arc<dyn Window> {
     fn surface_size(&self) -> dpi::PhysicalSize<u32> {
         self.as_ref().surface_size()
@@ -261,16 +261,9 @@ impl WgpuWindow {
         WindowGpuPool::with_factory(factory, run)
     }
 
-    #[cfg(feature = "window")]
+    #[cfg(all(feature = "window", not(target_os = "linux")))]
     pub fn new(window: Arc<dyn Window>, transparent: bool) -> Result<Self> {
         Self::from_host(Arc::new(window), transparent)
-    }
-
-    /// Use Wayland frame callbacks to pace continuous redraws. The host
-    /// requests another redraw after presenting each animation frame.
-    #[cfg(all(target_os = "linux", feature = "window"))]
-    pub fn new_with_wayland_clock(window: Arc<dyn Window>, transparent: bool) -> Result<Self> {
-        Self::from_host_with_clock(Arc::new(window), transparent, true)
     }
 
     pub fn from_host(window: Arc<dyn SurfaceHost>, transparent: bool) -> Result<Self> {

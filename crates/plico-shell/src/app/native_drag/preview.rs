@@ -1,7 +1,10 @@
 //! Construct the native drag image at the window's display density.
+#[cfg(not(target_os = "linux"))]
 use super::*;
+#[cfg(not(target_os = "linux"))]
 use winit::icon::{Icon, RgbaIcon};
 
+#[cfg(not(target_os = "linux"))]
 pub(in crate::app) fn image_icon(bytes: &[u8], hotspot: [i32; 2], scale: f64) -> Option<DragIcon> {
     image_pixels(bytes, hotspot, scale).and_then(rgba_icon)
 }
@@ -44,6 +47,7 @@ pub(in crate::app) struct Pixels {
     pub offset: [i32; 2],
 }
 
+#[cfg(not(target_os = "linux"))]
 fn rgba_icon(
     Pixels {
         image: pixels,
@@ -62,6 +66,7 @@ fn rgba_icon(
 }
 
 #[cfg(feature = "wgpu")]
+#[cfg(not(target_os = "linux"))]
 pub(in crate::app) fn drag_icon(
     image: &image::RgbaImage,
     preview: plico_renderer::NativeDragPreview,
@@ -116,13 +121,13 @@ mod tests {
         let mut png = std::io::Cursor::new(Vec::new());
         pixels.write_to(&mut png, image::ImageFormat::Png).unwrap();
         for (scale, width, height, offset) in [(1., 2, 1, -1), (1.5, 3, 2, -2), (2., 4, 2, -2)] {
-            let icon = image_icon(png.get_ref(), [1, 0], scale).unwrap();
-            assert_eq!([icon.offset_x, icon.offset_y], [offset, 0]);
-            let rgba = icon.icon.cast_ref::<RgbaIcon>().unwrap();
+            let icon = image_pixels(png.get_ref(), [1, 0], scale).unwrap();
+            assert_eq!(icon.offset, [offset, 0]);
+            let rgba = icon.image;
             assert_eq!([rgba.width(), rgba.height()], [width, height]);
-            assert_eq!(rgba.buffer().first_chunk::<4>().unwrap(), &[0, 10, 20, 111]);
-            assert_eq!(rgba.buffer().last_chunk::<4>().unwrap(), &[30, 40, 50, 255]);
+            assert_eq!(rgba.as_raw().first_chunk::<4>().unwrap(), &[0, 10, 20, 111]);
+            assert_eq!(rgba.as_raw().last_chunk::<4>().unwrap(), &[30, 40, 50, 255]);
         }
-        assert!(image_icon(b"invalid", [0, 0], 1.).is_none());
+        assert!(image_pixels(b"invalid", [0, 0], 1.).is_none());
     }
 }

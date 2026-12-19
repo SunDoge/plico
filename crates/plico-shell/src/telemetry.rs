@@ -274,6 +274,7 @@ impl Span<'_> {
             .unwrap_or(0)
     }
     // Share the two existing frame spans, each limited to eight attributes.
+    #[cfg(any(test, not(target_os = "linux")))]
     pub(crate) fn text_routes(&mut self, stats: plico_renderer::text::TextFrameStats) {
         self.attribute("text_explicit", stats.explicit.into());
         self.attribute("text_unavailable", stats.unavailable.into());
@@ -282,6 +283,7 @@ impl Span<'_> {
         self.attribute("text_rejected", stats.rejected.into());
     }
 
+    #[cfg(any(test, not(target_os = "linux")))]
     pub(crate) fn text_sample(&mut self, stats: plico_renderer::text::TextFrameStats) {
         self.attribute("text_native", stats.native.into());
         self.attribute("text_fallback", stats.fallbacks().into());
@@ -551,6 +553,7 @@ mod contracts {
 }
 
 /// Preserve renderer diagnostics even when an application installs no subscriber.
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn report_error(context: &'static str, error: &impl std::fmt::Display) {
     if tracing::dispatcher::has_been_set() {
         tracing::error!(%error,context);

@@ -41,18 +41,7 @@ impl MenuSource {
         });
     }
     fn navigate(&mut self, key: &plico_renderer::KeyEvent) {
-        let logical = match key.key.as_str() {
-            "Escape" => Key::Named(NamedKey::Escape),
-            "ArrowUp" => Key::Named(NamedKey::ArrowUp),
-            "ArrowDown" => Key::Named(NamedKey::ArrowDown),
-            "ArrowRight" => Key::Named(NamedKey::ArrowRight),
-            "ArrowLeft" => Key::Named(NamedKey::ArrowLeft),
-            "Home" => Key::Named(NamedKey::Home),
-            "End" => Key::Named(NamedKey::End),
-            "Enter" | " " => Key::Named(NamedKey::Enter),
-            _ => return,
-        };
-        match self.model.key(&logical, key.repeat) {
+        match self.model.key(&key.key, key.repeat) {
             PopupKeyResult::Dismiss => self.dismiss(None),
             PopupKeyResult::Select(value) => self.dismiss(Some(value)),
             PopupKeyResult::KeepOpen => {}

@@ -6,6 +6,8 @@ mod memory;
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
 use plico_renderer::{Scene, WakeCallback};
+#[cfg(target_os = "linux")]
+use plico_wgpu::SurfaceHost;
 use plico_wgpu::WgpuWindow;
 use raw_window_handle::HasWindowHandle;
 use snafu::Snafu;
@@ -13,6 +15,10 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+#[cfg(target_os = "linux")]
+#[path = "surface-lifecycle/x11.rs"]
+mod x11;
+#[cfg(not(target_os = "linux"))]
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
@@ -57,15 +63,28 @@ impl Phase {
     }
 }
 struct Native {
+    #[cfg(not(target_os = "linux"))]
     window: Arc<dyn Window>,
+    #[cfg(target_os = "linux")]
+    window: Arc<x11::Drawable>,
     gpu: WgpuWindow,
 }
 impl Native {
+    fn request_redraw(&self) {
+        #[cfg(not(target_os = "linux"))]
+        self.window.request_redraw();
+    }
     fn request_resize(&self, width: f64, height: f64) {
         let before = self.window.surface_size();
+        #[cfg(not(target_os = "linux"))]
         let result = self
             .window
             .request_surface_size(LogicalSize::new(width, height).into());
+        #[cfg(target_os = "linux")]
+        let result = {
+            self.window.resize([width as u32, height as u32]);
+            self.window.surface_size()
+        };
         eprintln!(
             "surface-resize: requested {width}x{height} logical, previous={}x{} physical, reported={result:?}",
             before.width, before.height
@@ -89,12 +108,11 @@ struct Probe {
     old_extent: [u32; 2],
 }
 impl Probe {
-    fn fail(&mut self, event_loop: &dyn ActiveEventLoop, failure: CheckError) {
+    fn fail(&mut self, failure: CheckError) {
         *self.outcome.lock().unwrap() = Some(Err(failure));
         self.phase = Phase::Done;
-        event_loop.exit();
     }
-    fn draw(&mut self, event_loop: &dyn ActiveEventLoop) -> Result<(), CheckError> {
+    fn draw(&mut self) -> Result<(), CheckError> {
         if !self.phase.draws() {
             return Ok(());
         }
@@ -148,13 +166,14 @@ impl Probe {
                 memory::report("initial")?;
                 self.phase = Phase::Warmup;
                 self.warmup_start = Some(Instant::now());
+                #[cfg(not(target_os = "linux"))]
                 native.window.focus_window();
-                native.window.request_redraw();
+                native.request_redraw();
             }
             Phase::Warmup => {
                 self.samples.push(elapsed);
                 if self.samples.len() < 60 {
-                    native.window.request_redraw();
+                    native.request_redraw();
                 } else {
                     self.warmup_elapsed = self.warmup_start.unwrap().elapsed();
                     memory::report("warmup")?;
@@ -163,7 +182,7 @@ impl Probe {
                     for size in [(520., 350.), (580., 360.), (540., 340.)] {
                         native.request_resize(size.0, size.1);
                     }
-                    native.window.request_redraw();
+                    native.request_redraw();
                 }
             }
             Phase::Resize => {
@@ -172,7 +191,7 @@ impl Probe {
                 self.old_extent = [extent.width, extent.height];
                 self.phase = Phase::ResizeAfterSync;
                 native.request_resize(560., 350.);
-                native.window.request_redraw();
+                native.request_redraw();
             }
             Phase::ResizeAfterSync => {
                 memory::report("resized")?;
@@ -210,7 +229,10 @@ impl Probe {
                 }
                 self.phase = Phase::Hidden;
                 native.gpu.prepare_hide();
+                #[cfg(not(target_os = "linux"))]
                 native.window.set_visible(false);
+                #[cfg(target_os = "linux")]
+                native.window.hide();
                 native.gpu.trim_gpu_cache();
                 self.deadline = Some(Instant::now() + Duration::from_millis(250));
             }
@@ -281,13 +303,13 @@ impl Probe {
                 *self.outcome.lock().unwrap() = Some(Ok(summary));
                 self.phase = Phase::Done;
                 native.gpu.trim_gpu_cache();
-                event_loop.exit();
             }
             _ => {}
         }
         Ok(())
     }
 }
+#[cfg(not(target_os = "linux"))]
 impl ApplicationHandler for Probe {
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         if self.native.is_some() || self.phase == Phase::Done {
@@ -331,10 +353,10 @@ impl ApplicationHandler for Probe {
         })();
         match created {
             Ok(native) => {
-                native.window.request_redraw();
+                native.request_redraw();
                 self.native = Some(native);
             }
-            Err(error) => self.fail(event_loop, error),
+            Err(error) => self.fail(error),
         }
     }
     fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, _: WindowId, event: WindowEvent) {
@@ -343,21 +365,19 @@ impl ApplicationHandler for Probe {
         }
         match event {
             WindowEvent::RedrawRequested => {
-                if let Err(error) = self.draw(event_loop) {
-                    self.fail(event_loop, error);
+                if let Err(error) = self.draw() {
+                    self.fail(error);
                 }
             }
             WindowEvent::SurfaceResized(size) => {
                 if let Some(native) = &mut self.native {
                     native.gpu.resize(size.width, size.height);
                     if self.phase.draws() {
-                        native.window.request_redraw();
+                        native.request_redraw();
                     }
                 }
             }
-            WindowEvent::CloseRequested => {
-                self.fail(event_loop, error("window closed before completion"))
-            }
+            WindowEvent::CloseRequested => self.fail(error("window closed before completion")),
             _ => {}
         }
     }
@@ -366,25 +386,36 @@ impl ApplicationHandler for Probe {
             && native.gpu.take_surface_ready()
         {
             if self.phase.draws() {
-                native.window.request_redraw();
+                native.request_redraw();
             } else {
                 self.idle_ready += 1;
             }
         }
     }
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.service_deadline();
+        if self.phase == Phase::Done {
+            event_loop.exit();
+            return;
+        }
+        event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_wake()));
+    }
+}
+impl Probe {
+    fn next_wake(&self) -> Instant {
+        self.deadline
+            .map_or(self.watchdog, |t| t.min(self.watchdog))
+    }
+    fn service_deadline(&mut self) {
         if self.phase == Phase::Done {
             return;
         }
         let now = Instant::now();
         if now >= self.watchdog && self.phase != Phase::Done {
-            self.fail(
-                event_loop,
-                error(format!(
-                    "event-loop progress exceeded 20s in {:?}",
-                    self.phase
-                )),
-            );
+            self.fail(error(format!(
+                "event-loop progress exceeded 20s in {:?}",
+                self.phase
+            )));
             return;
         }
         if self.deadline.is_some_and(|deadline| deadline <= now) {
@@ -402,17 +433,14 @@ impl ApplicationHandler for Probe {
                                 || !matches!(after[3].checked_sub(before[3]), Some(0 | 1))
                                 || !matches!(after[1].checked_sub(before[1]), Some(0 | 1))
                             {
-                                self.fail(
-                                    event_loop,
-                                    error("presentation observer continued while idle"),
-                                );
+                                self.fail(error("presentation observer continued while idle"));
                                 return;
                             }
                         }
                         native.gpu.maintain(now);
                         if let Some(next) = native.gpu.maintenance_deadline() {
                             if next <= now {
-                                self.fail(event_loop, error("idle maintenance did not advance"));
+                                self.fail(error("idle maintenance did not advance"));
                                 return;
                             }
                             self.deadline = Some(next);
@@ -420,35 +448,38 @@ impl ApplicationHandler for Probe {
                             if let Err(failure) =
                                 check_trimmed_target(&mut native.gpu, "idle-trimmed")
                             {
-                                self.fail(event_loop, failure);
+                                self.fail(failure);
                                 return;
                             }
                             self.phase = Phase::AfterIdle;
-                            native.window.request_redraw();
+                            native.request_redraw();
                         }
                     }
                     Phase::Hidden => {
                         if let Err(failure) =
                             check_trimmed_target(&mut native.gpu, "hidden-trimmed")
                         {
-                            self.fail(event_loop, failure);
+                            self.fail(failure);
                             return;
                         }
                         self.phase = Phase::AfterHide;
                         native.gpu.invalidate_presentation();
+                        #[cfg(not(target_os = "linux"))]
                         native.window.set_visible(true);
+                        #[cfg(target_os = "linux")]
+                        native.window.show();
+                        #[cfg(not(target_os = "linux"))]
                         native.window.focus_window();
-                        native.window.request_redraw();
+                        native.request_redraw();
                     }
-                    _ if self.phase.draws() => native.window.request_redraw(),
-                    _ => {}
+                    _ => {
+                        if self.phase.draws() {
+                            native.request_redraw();
+                        }
+                    }
                 }
             }
         }
-        event_loop.set_control_flow(ControlFlow::WaitUntil(
-            self.deadline
-                .map_or(self.watchdog, |deadline| deadline.min(self.watchdog)),
-        ));
     }
 }
 
@@ -461,33 +492,75 @@ fn check_trimmed_target(gpu: &mut WgpuWindow, phase: &str) -> Result<(), CheckEr
 
 fn main() -> Result<(), CheckError> {
     memory::report("startup")?;
-    // Use the same backend selection as applications, including native Wayland.
+    #[cfg(not(target_os = "linux"))]
     let event_loop = EventLoop::builder().build().map_err(error)?;
+    #[cfg(not(target_os = "linux"))]
     let proxy = event_loop.create_proxy();
+    #[cfg(target_os = "linux")]
+    let thread = std::thread::current();
     let outcome = Arc::new(Mutex::new(None));
-    event_loop
-        .run_app(Probe {
-            native: None,
-            wake: Arc::new(move || proxy.wake_up()),
-            outcome: outcome.clone(),
-            phase: Phase::Initial,
-            frame: 0,
-            deadline: None,
-            watchdog: Instant::now() + Duration::from_secs(20),
-            warmup_start: None,
-            warmup_elapsed: Duration::ZERO,
-            samples: Vec::new(),
-            pending: 0,
-            idle_ready: 0,
-            idle_pass_stats: None,
-            old_extent: [0; 2],
-        })
-        .map_err(error)?;
+    let probe = Probe {
+        native: None,
+        #[cfg(not(target_os = "linux"))]
+        wake: Arc::new(move || proxy.wake_up()),
+        #[cfg(target_os = "linux")]
+        wake: Arc::new(move || thread.unpark()),
+        outcome: outcome.clone(),
+        phase: Phase::Initial,
+        frame: 0,
+        deadline: None,
+        watchdog: Instant::now() + Duration::from_secs(20),
+        warmup_start: None,
+        warmup_elapsed: Duration::ZERO,
+        samples: Vec::new(),
+        pending: 0,
+        idle_ready: 0,
+        idle_pass_stats: None,
+        old_extent: [0; 2],
+    };
+    #[cfg(not(target_os = "linux"))]
+    event_loop.run_app(probe).map_err(error)?;
+    #[cfg(target_os = "linux")]
+    run_x11(probe)?;
     let result = outcome
         .lock()
         .unwrap()
         .take()
         .ok_or_else(|| error("event loop ended without a completed check"))?;
     println!("{}", result?);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn run_x11(mut probe: Probe) -> Result<(), CheckError> {
+    let window = x11::Drawable::open(640, 420);
+    let mut gpu = WgpuWindow::from_host(window.clone(), false).map_err(error)?;
+    gpu.set_surface_wake(probe.wake.clone());
+    let mut size = window.surface_size();
+    probe.native = Some(Native {
+        window: window.clone(),
+        gpu,
+    });
+    while probe.phase != Phase::Done {
+        probe.service_deadline();
+        let native = probe.native.as_mut().unwrap();
+        let extent = window.surface_size();
+        if size != extent {
+            native.gpu.resize(extent.width, extent.height);
+            size = extent;
+        }
+        let ready = native.gpu.take_surface_ready();
+        if probe.phase.draws()
+            && probe.deadline.is_none()
+            && (ready || !native.gpu.surface_acquire_pending())
+        {
+            probe.draw()?;
+        } else if probe.phase != Phase::Done {
+            if ready {
+                probe.idle_ready += 1;
+            }
+            std::thread::park_timeout(probe.next_wake().saturating_duration_since(Instant::now()));
+        }
+    }
     Ok(())
 }

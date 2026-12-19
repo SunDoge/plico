@@ -169,6 +169,7 @@ pub trait EmbeddedViewHost {
     /// Forward events arriving at the window to a native underlay.
     /// Return true to consume the event before Plico's own input handlers.
     #[cfg(all(target_os = "windows", feature = "wgpu"))]
+    #[cfg(not(target_os = "linux"))]
     fn window_event(
         &mut self,
         _event: &winit::event::WindowEvent,
@@ -180,6 +181,7 @@ pub trait EmbeddedViewHost {
 
     /// Cursor requested by the native view under the mouse, if any.
     #[cfg(all(target_os = "windows", feature = "wgpu"))]
+    #[cfg(not(target_os = "linux"))]
     fn cursor(&self) -> Option<winit::cursor::CursorIcon> {
         None
     }
@@ -318,6 +320,7 @@ impl EmbeddedViews {
     }
 
     #[cfg(all(target_os = "windows", feature = "wgpu"))]
+    #[cfg(not(target_os = "linux"))]
     pub(super) fn window_event(
         &mut self,
         event: &winit::event::WindowEvent,
@@ -328,6 +331,7 @@ impl EmbeddedViews {
     }
 
     #[cfg(all(target_os = "windows", feature = "wgpu"))]
+    #[cfg(not(target_os = "linux"))]
     pub(super) fn cursor(&self) -> Option<winit::cursor::CursorIcon> {
         self.host.cursor()
     }

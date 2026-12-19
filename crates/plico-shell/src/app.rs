@@ -4,41 +4,69 @@
 
 use futures_util::stream::{FuturesUnordered, Stream};
 use slotmap::{Key as SlotMapKey, KeyData, SlotMap};
+#[cfg(not(target_os = "linux"))]
 use snafu::ResultExt;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::Arc;
+#[cfg(any(test, not(target_os = "linux")))]
+use std::sync::Mutex;
+#[cfg(not(target_os = "linux"))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::Instant;
+#[cfg(not(target_os = "linux"))]
 use winit::application::ApplicationHandler;
+#[cfg(not(target_os = "linux"))]
 use winit::cursor::{Cursor, CursorIcon};
+#[cfg(not(target_os = "linux"))]
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
+#[cfg(not(target_os = "linux"))]
 use winit::event::{ButtonSource, ElementState, MouseScrollDelta, TouchPhase, WindowEvent};
+#[cfg(not(target_os = "linux"))]
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+#[cfg(not(target_os = "linux"))]
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+#[cfg(not(target_os = "linux"))]
 use winit::window::{
     ImeCapabilities, ImeEnableRequest, ImeRequest, ImeRequestData, ImeSurroundingText,
     ResizeDirection, UserAttentionType, WindowId,
 };
 
+#[cfg(target_os = "linux")]
+use plico_renderer::platform::allowed_external_url;
+#[cfg(target_os = "linux")]
+use raw_window_handle::RawWindowHandle;
+#[cfg(target_os = "linux")]
+mod native_drag {
+    pub(super) mod preview;
+}
 use crate::WindowResourceKey;
 use crate::performance_hud::{HudMetrics, HudSource, PerformanceHud};
+#[cfg(not(target_os = "linux"))]
 use crate::shell::Shell;
+use plico_renderer::NativeDragRequest;
 use plico_renderer::platform::window_lifecycle::{
-    WindowCapabilities, WindowEffect, WindowIntent, WindowLifecycle, WindowPresence,
+    WindowCapabilities, WindowIntent, WindowLifecycle, WindowPresence,
 };
+#[cfg(any(not(target_os = "linux"), test))]
+use plico_renderer::source::ImeEvent;
 use plico_renderer::source::{
-    AppLifecycleEvent, ClipboardRequest, EventResponse, FrameSource, FrameStats, GestureEvent,
-    ImeEvent, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerId,
-    PointerPhase, PointerProperties, SemanticAction, SemanticRole, UiEvent, WakeCallback,
-    WheelDeltaMode, WheelEvent, WindowCommand, WindowMetrics, WindowOptions,
+    AppLifecycleEvent, ClipboardRequest, EventResponse, FrameSource, FrameStats, Modifiers, Point,
+    PointerButton, PointerEvent, PointerId, PointerPhase, PointerProperties, SemanticAction,
+    SemanticRole, UiEvent, WakeCallback, WheelDeltaMode, WindowCommand, WindowMetrics,
+    WindowOptions,
 };
-use plico_renderer::{NativeDragRequest, style::CursorStyle};
+#[cfg(not(target_os = "linux"))]
+use plico_renderer::{
+    platform::window_lifecycle::WindowEffect,
+    source::{GestureEvent, KeyEvent, KeyPhase, WheelEvent},
+    style::CursorStyle,
+};
 
 #[cfg(target_os = "macos")]
 mod appkit_menu;
@@ -46,7 +74,9 @@ mod clipboard;
 mod effects;
 mod embedded_views;
 mod event;
+#[cfg(not(target_os = "linux"))]
 mod event_translate;
+#[cfg(not(target_os = "linux"))]
 mod gpu_recovery;
 #[cfg(all(
     target_os = "linux",
@@ -60,6 +90,7 @@ pub mod x11_clipboard;
 pub use embedded_views::EmbeddedViewHost;
 mod extension_context;
 mod extensions;
+#[cfg(not(target_os = "linux"))]
 mod ime;
 mod input;
 mod lifecycle;
@@ -69,10 +100,13 @@ mod linux;
 pub mod linux_webview;
 #[cfg(target_os = "macos")]
 pub mod macos_webview;
+#[cfg(not(target_os = "linux"))]
 mod multi_window;
+#[cfg(not(target_os = "linux"))]
 mod native_drag;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod popup_window;
+#[cfg(not(target_os = "linux"))]
 mod redraw;
 #[cfg(any(
     target_os = "macos",
@@ -80,12 +114,14 @@ mod redraw;
     all(target_os = "windows", feature = "wgpu")
 ))]
 mod webview_host;
+#[cfg(not(target_os = "linux"))]
 mod window_event;
 #[cfg(all(target_os = "windows", feature = "wgpu"))]
 pub mod windows_webview;
 
 pub use extensions::ShellExtension;
 
+#[cfg(not(target_os = "linux"))]
 use event_translate::{
     CUSTOM_DECORATION_RESIZE_BORDER, FrameWake, WakeSchedule, WindowWake, allowed_external_url,
     button_mask, button_source_properties, committed_key_text, display_wait_wake, gesture_phase,
@@ -120,13 +156,12 @@ impl Wake for CallbackWaker {
     }
 }
 
-/// The winit application. Owns a [`FrameSource`] (the frame producer) and a
-/// lazily-created [`Shell`] (window + GPU surface + renderer). Created in
-/// `can_create_surfaces` once the event loop is ready.
+/// Application state shared by the native desktop hosts.
 pub struct App {
     window_key: WindowResourceKey,
     source: Box<dyn FrameSource>,
     embedded_views: Option<embedded_views::EmbeddedViews>,
+    #[cfg(not(target_os = "linux"))]
     state: Option<Shell>,
     window_options: WindowOptions,
     window_title: Option<String>,
@@ -137,19 +172,28 @@ pub struct App {
     pointer_buttons: u32,
     pointer_position: Point,
     pointer_states: HashMap<PointerId, (Point, u32, PointerProperties)>,
+    #[cfg(not(target_os = "linux"))]
     ime_requested: bool,
+    #[cfg(not(target_os = "linux"))]
     ime_enabled: bool,
+    #[cfg(not(target_os = "linux"))]
     outgoing_drag: Option<native_drag::OutgoingDrag>,
+    #[cfg(not(target_os = "linux"))]
     incoming_drags: HashMap<winit::data_transfer::DataTransferId, native_drag::IncomingDrag>,
+    #[cfg(not(target_os = "linux"))]
     ime_composing: bool,
+    #[cfg(not(target_os = "linux"))]
     ime_state: Option<crate::ImeState>,
+    #[cfg(not(target_os = "linux"))]
     startup_error: Arc<Mutex<Option<crate::Error>>>,
     /// EMA per-frame stage timings, reported to the source for a perf overlay.
     frame_stats: FrameStats,
     /// A configure can make the first acquire transiently fail. Static apps do
     /// not otherwise produce another frame, so allow exactly one recovery
     /// redraw without spinning forever while a window is occluded.
+    #[cfg(not(target_os = "linux"))]
     present_retry_pending: bool,
+    #[cfg(not(target_os = "linux"))]
     gpu_recovery: gpu_recovery::GpuRecovery,
     clipboard: Option<arboard::Clipboard>,
     clipboard_formats: Option<clipboard_rs::ClipboardContext>,
@@ -169,10 +213,11 @@ pub struct App {
     application_relaunch_requested: bool,
     lifecycle: WindowLifecycle,
     force_semantics: bool,
+    #[cfg(not(target_os = "linux"))]
     scheduled_frame_deadline: Option<Instant>,
+    #[cfg(not(target_os = "linux"))]
     skipped_present_deadline: Option<Instant>,
-    #[cfg(target_os = "linux")]
-    wayland_lead: event_translate::WaylandLead,
+    #[cfg(not(target_os = "linux"))]
     multi_click_settings: Option<plico_renderer::source::MultiClickSettings>,
     hud_metrics: Option<Rc<RefCell<HudMetrics>>>,
     inline_hud: Option<PerformanceHud>,
@@ -180,6 +225,7 @@ pub struct App {
     recording: crate::window_recording::WindowRecording,
 }
 
+#[cfg(not(target_os = "linux"))]
 impl ApplicationHandler for App {
     fn resumed(&mut self, _event_loop: &dyn ActiveEventLoop) {
         self.skipped_present_deadline = None;
@@ -267,6 +313,7 @@ impl ApplicationHandler for App {
 
 /// One winit event loop routing events to independent native windows.
 /// Each window owns its own frame source, input state, surface and renderer.
+#[cfg(not(target_os = "linux"))]
 struct MultiWindowApp {
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     popup: Option<popup_window::Popup>,
@@ -291,25 +338,26 @@ struct MultiWindowApp {
 
 /// Event-loop services exposed to optional shell extensions.
 ///
-/// The API intentionally deals in typed Wabou window keys rather than winit
-/// window handles or unbranded integers, keeping platform integration crates
-/// independent of Wabou's window backend.
+/// Typed window keys keep platform extensions independent of the backend.
 pub struct ExtensionContext<'a> {
+    #[cfg(not(target_os = "linux"))]
     host: ContextHost<'a>,
-}
-enum ContextHost<'a> {
-    Winit {
-        windows: &'a mut HashMap<WindowId, App>,
-        hidden_windows: &'a mut HashMap<WindowResourceKey, App>,
-        event_loop: &'a dyn ActiveEventLoop,
-    },
     #[cfg(all(target_os = "linux", feature = "wgpu"))]
-    Linux(&'a mut linux::Desktop),
+    host: &'a mut linux::Desktop,
+    #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+    host: &'a mut std::convert::Infallible,
+}
+#[cfg(not(target_os = "linux"))]
+struct ContextHost<'a> {
+    windows: &'a mut HashMap<WindowId, App>,
+    hidden_windows: &'a mut HashMap<WindowResourceKey, App>,
+    event_loop: &'a dyn ActiveEventLoop,
 }
 /// Factory used to create a frame source for dynamically requested windows.
 pub type FrameSourceFactory =
     Rc<dyn Fn(WindowResourceKey, &WindowOptions) -> Result<Box<dyn FrameSource>, String>>;
 
+#[cfg(any(test, not(target_os = "linux")))]
 fn find_window_by_key<'a>(
     windows: impl Iterator<Item = &'a mut App>,
     window_key: WindowResourceKey,
@@ -334,22 +382,32 @@ fn apply_window_command(app: &mut App, command: WindowCommand) {
     ) {
         app.sync_native_accessibility_title();
     }
-    let Some(shell) = app.state.as_mut() else {
-        if app.lifecycle.presence() == WindowPresence::SurfaceReleased {
-            match command {
-                WindowCommand::SetMaximized(value) => app.window_options.maximized = value,
-                WindowCommand::ToggleMaximized => {
-                    app.window_options.maximized = !app.window_options.maximized;
-                }
-                WindowCommand::SetFullscreen(value) => app.window_options.fullscreen = value,
-                WindowCommand::ToggleFullscreen => {
-                    app.window_options.fullscreen = !app.window_options.fullscreen;
-                }
-                _ => {}
-            }
-        }
+    #[cfg(not(target_os = "linux"))]
+    if let Some(shell) = app.state.as_mut() {
+        apply_surface_command(shell, &app.window_title, &app.window_options, command);
         return;
-    };
+    }
+    if app.lifecycle.presence() == WindowPresence::SurfaceReleased {
+        match command {
+            WindowCommand::SetMaximized(value) => app.window_options.maximized = value,
+            WindowCommand::ToggleMaximized => {
+                app.window_options.maximized = !app.window_options.maximized;
+            }
+            WindowCommand::SetFullscreen(value) => app.window_options.fullscreen = value,
+            WindowCommand::ToggleFullscreen => {
+                app.window_options.fullscreen = !app.window_options.fullscreen;
+            }
+            _ => {}
+        }
+    }
+}
+#[cfg(not(target_os = "linux"))]
+fn apply_surface_command(
+    shell: &mut Shell,
+    title: &Option<String>,
+    options: &WindowOptions,
+    command: WindowCommand,
+) {
     match command {
         WindowCommand::Minimize => {
             shell.prepare_hide();
@@ -363,22 +421,16 @@ fn apply_window_command(app: &mut App, command: WindowCommand) {
             shell.set_fullscreen(shell.window().fullscreen().is_none())
         }
         WindowCommand::SetTitle(_) | WindowCommand::RestoreTitle => {
-            let title = app
-                .window_title
-                .as_deref()
-                .unwrap_or(&app.window_options.title);
+            let title = title.as_deref().unwrap_or(&options.title);
             shell.set_title(title);
         }
         WindowCommand::RequestAttention => shell
             .window()
             .request_user_attention(Some(UserAttentionType::Informational)),
         WindowCommand::SetDecorations(decorations) => {
-            shell.set_decorations(decorations, app.window_options.corner_radius);
+            shell.set_decorations(decorations, options.corner_radius);
         }
         WindowCommand::StartDragging => {
-            #[cfg(target_os = "linux")]
-            app.arm_window_drag();
-            #[cfg(not(target_os = "linux"))]
             shell.start_window_drag();
         }
         // MultiWindowApp owns transitions that change native surface presence.
@@ -442,9 +494,26 @@ pub fn run_windows(
     let _frame_recorder = crate::frame_recorder::start();
     let _telemetry_export = crate::telemetry::ExportOnDrop;
     #[cfg(all(target_os = "linux", feature = "wgpu"))]
-    if linux::eligible() {
-        return linux::run(windows, options);
+    {
+        linux::run(windows, options)
     }
+    #[cfg(all(target_os = "linux", not(feature = "wgpu")))]
+    {
+        let _ = options;
+        Err(crate::Error::Renderer {
+            message: "Linux windows require the wgpu feature".into(),
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        run_winit(windows, options)
+    }
+}
+#[cfg(not(target_os = "linux"))]
+fn run_winit(
+    windows: Vec<(Box<dyn FrameSource>, WindowOptions)>,
+    options: EventLoopOptions,
+) -> crate::Result<RunOutcome> {
     let event_loop: EventLoop = {
         let _span =
             tracing::trace_span!(target: "plico::perf::startup", "startup.event_loop").entered();

@@ -3,9 +3,10 @@ mod icon;
 use super::*;
 use data_device::{Device as DataDevice, Offer};
 use plico_renderer::{
-    DropAcceptance, DropAction, DropData, DropFormat, NativeDragEvent as Event, NativeDragOffer,
+    DropAcceptance, DropAction, DropData, NativeDragEvent as Event, NativeDragOffer,
     NativeDragOutcome as Outcome, NativeDragRequest, NativeDrop, transfer,
 };
+use plico_window::drag::{decode, format};
 use sctk::data_device_manager::{
     DataDeviceManagerState, WritePipe,
     data_source::{DataSourceHandler, DragSource},
@@ -164,20 +165,6 @@ impl Outgoing {
         }
     }
 }
-fn format(mime: &str) -> Option<DropFormat> {
-    if let Some((kind, _)) = text_offer(mime) {
-        return Some(if kind == transfer::TEXT {
-            DropFormat::Text
-        } else {
-            DropFormat::Html
-        });
-    }
-    match mime.split(';').next()? {
-        transfer::URI_LIST => Some(DropFormat::UriList),
-        transfer::PNG => Some(DropFormat::Png),
-        _ => None,
-    }
-}
 fn action(a: Action) -> Option<DropAction> {
     match a {
         Action::Copy => Some(DropAction::Copy),
@@ -199,24 +186,6 @@ fn actions(a: &[DropAction]) -> (Action, Action) {
         }
     }
     (allowed, preferred)
-}
-fn decode(f: DropFormat, mime: &str, bytes: Vec<u8>) -> Option<DropData> {
-    if f == DropFormat::Png {
-        return Some(DropData::Png(bytes.into()));
-    }
-    Some(match f {
-        DropFormat::Text => DropData::Text(text_offer(mime)?.1.decode(bytes)?.into()),
-        DropFormat::Html => DropData::Html(text_offer(mime)?.1.decode(bytes)?.into()),
-        DropFormat::UriList => DropData::Uris(
-            String::from_utf8(bytes)
-                .ok()?
-                .lines()
-                .filter(|l| !l.is_empty() && !l.starts_with('#'))
-                .map(String::from)
-                .collect(),
-        ),
-        _ => return None,
-    })
 }
 // Offer serials need only be unique within their seat.
 fn offer_id(seat: u32, serial: u32) -> i64 {
@@ -744,6 +713,7 @@ pub(super) fn begin(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plico_renderer::DropFormat;
     #[test]
     fn all_negotiated_formats_must_arrive_before_acknowledging_a_drop() {
         let text = decode(DropFormat::Text, transfer::TEXT, b"hello".to_vec());

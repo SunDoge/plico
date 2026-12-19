@@ -1,6 +1,7 @@
 //! Shared native window contract. Protocol ownership stays with each driver.
 #![cfg(target_os = "linux")]
 mod dialog_parent;
+pub mod drag;
 pub mod keycode;
 pub use dialog_parent::DialogParent;
 
@@ -21,6 +22,8 @@ pub enum InputStamp {
     PointerPress(u32),
     /// Local text-input session in which the compositor queued this edit.
     Ime(u32),
+    /// XIM edit tied to the editor owning the input context.
+    ImeClient(u64),
     /// A disabled input session can only clear the editor it belonged to.
     ImeDisabled(u64),
 }

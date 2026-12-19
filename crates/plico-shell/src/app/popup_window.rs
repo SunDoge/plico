@@ -2,18 +2,17 @@
 use super::*;
 use crate::ContextMenuItem;
 use crate::effect::MenuMark;
+use dpi::LogicalPosition;
 use kurbo::{Affine, BezPath, Rect, Stroke};
 use peniko::{Color, Fill};
 use plico_renderer::GesturePhase;
 
+#[cfg(not(target_os = "linux"))]
 use std::time::Duration;
-use winit::{
-    dpi::LogicalPosition,
-    keyboard::{Key, NamedKey},
-    window::{
-        Window, WindowAnchor, WindowConstraintAdjustment as Adjust, WindowGravity,
-        WindowPositioner, WindowType,
-    },
+#[cfg(not(target_os = "linux"))]
+use winit::window::{
+    Window, WindowAnchor, WindowConstraintAdjustment as Adjust, WindowGravity, WindowPositioner,
+    WindowType,
 };
 
 #[cfg(all(target_os = "linux", feature = "wgpu"))]
@@ -30,10 +29,9 @@ const TEXT_INSET: f64 = 15.;
 const MARK_COLUMN: f64 = 28.;
 const LIMIT: usize = 16;
 
+#[cfg(not(target_os = "linux"))]
 pub(super) struct Popup {
     shell: Shell,
-    #[cfg(target_os = "linux")]
-    x11_shape: Option<x11_shape::PopupShape>,
     owner: Arc<dyn Window>,
     requester: WindowResourceKey,
     id: crate::EffectId,
@@ -47,6 +45,7 @@ pub(super) struct Menu {
     levels: Vec<Vec<ContextMenuItem>>,
     parent_cursors: Vec<(usize, usize)>,
     semantic_level: u32,
+    #[cfg(not(target_os = "linux"))]
     semantic_snapshot: Option<Arc<crate::SemanticSnapshot>>,
     selected: Option<usize>,
     pointer_selection: bool,
@@ -153,14 +152,7 @@ fn dimensions(
     ((width.ceil() as u32).clamp(160, 560), height)
 }
 
-#[cfg(target_os = "linux")]
-fn fit_axis(anchor: i32, size: i32, start: i32, end: i32) -> i32 {
-    if anchor.saturating_add(size) <= end {
-        anchor
-    } else {
-        anchor.saturating_sub(size).max(start)
-    }
-}
+#[cfg(not(target_os = "linux"))]
 impl Popup {
     pub(super) fn owner_id(&self) -> WindowId {
         self.owner.id()
@@ -185,57 +177,7 @@ impl Popup {
             .centered(false)
             .resizable(false)
             .corner_radius(PANEL_RADIUS);
-        // Wayland composes the submitted alpha channel. X11 uses a bounding
-        // shape, which also works on desktops without a compositor.
-        #[cfg(target_os = "linux")]
-        let options = if matches!(raw, RawWindowHandle::Wayland(_)) {
-            options.background(plico_renderer::platform::WindowBackground::Transparent)
-        } else {
-            options
-        };
         let mut shell = Shell::create_with_attributes(events, &options, |attrs| {
-            #[cfg(target_os = "linux")]
-            if matches!(raw, RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)) {
-                use winit::platform::x11::{WindowAttributesX11, WindowType as XType};
-                let origin = owner.outer_position().unwrap_or_default();
-                let inset = owner.surface_position();
-                let scale = owner.scale_factor();
-                let mut position = PhysicalPosition::new(
-                    origin.x + inset.x + (x * scale) as i32,
-                    origin.y + inset.y + (y * scale) as i32,
-                );
-                for monitor in owner.available_monitors() {
-                    let (Some(origin), Some(mode)) =
-                        (monitor.position(), monitor.current_video_mode())
-                    else {
-                        continue;
-                    };
-                    let right = origin.x + mode.size().width as i32;
-                    let bottom = origin.y + mode.size().height as i32;
-                    if (origin.x..right).contains(&position.x)
-                        && (origin.y..bottom).contains(&position.y)
-                    {
-                        let menu_width = (f64::from(width) * scale).ceil() as i32;
-                        position.x = if menu.right_to_left {
-                            position.x.saturating_sub(menu_width).max(origin.x)
-                        } else {
-                            fit_axis(position.x, menu_width, origin.x, right)
-                        };
-                        position.y = fit_axis(
-                            position.y,
-                            (f64::from(height) * scale).ceil() as i32,
-                            origin.y,
-                            bottom,
-                        );
-                        break;
-                    }
-                }
-                return attrs
-                    .with_position(position)
-                    .with_platform_attributes(Box::new(
-                        WindowAttributesX11::default().with_x11_window_type(vec![XType::PopupMenu]),
-                    ));
-            }
             let positioner = WindowPositioner::new(
                 WindowAnchor::TopLeft,
                 (
@@ -257,8 +199,6 @@ impl Popup {
         })
         .map_err(|e| e.to_string())?;
 
-        #[cfg(target_os = "linux")]
-        let x11_shape = x11_shape::PopupShape::new(shell.window().as_ref())?;
         let has_keyboard = owner.has_focus() || shell.window().has_focus();
         if has_keyboard {
             parent.accessibility.set_focus(false);
@@ -267,8 +207,6 @@ impl Popup {
         shell.window().request_redraw();
         Ok(Self {
             shell,
-            #[cfg(target_os = "linux")]
-            x11_shape,
             owner,
             requester,
             id,
@@ -283,12 +221,14 @@ impl Popup {
             .point(position.to_logical(self.shell.scale_factor()));
     }
 }
+#[cfg(not(target_os = "linux"))]
 impl std::ops::Deref for Popup {
     type Target = Menu;
     fn deref(&self) -> &Menu {
         &self.model
     }
 }
+#[cfg(not(target_os = "linux"))]
 impl std::ops::DerefMut for Popup {
     fn deref_mut(&mut self) -> &mut Menu {
         &mut self.model
@@ -300,6 +240,7 @@ impl Menu {
             levels: vec![menu.items.clone()],
             parent_cursors: Vec::new(),
             semantic_level: 1,
+            #[cfg(not(target_os = "linux"))]
             semantic_snapshot: None,
             selected: None,
             pointer_selection: false,
@@ -488,23 +429,23 @@ impl Menu {
         None
     }
 
-    fn key(&mut self, key: &Key, repeat: bool) -> PopupKeyResult {
+    fn key(&mut self, key: &str, repeat: bool) -> PopupKeyResult {
         self.scroll_remainder = 0.;
         match key {
-            Key::Named(NamedKey::Escape) if !repeat => {
+            "Escape" if !repeat => {
                 if self.back() == 0 {
                     return PopupKeyResult::Dismiss;
                 }
                 self.ascend();
             }
-            Key::Named(NamedKey::ArrowUp) => self.step(false),
-            Key::Named(NamedKey::ArrowDown) => self.step(true),
-            Key::Named(edge @ (NamedKey::Home | NamedKey::End)) => {
+            "ArrowUp" => self.step(false),
+            "ArrowDown" => self.step(true),
+            edge @ ("Home" | "End") => {
                 self.selected = None;
-                self.step(*edge == NamedKey::Home);
+                self.step(edge == "Home");
             }
-            Key::Named(horizontal @ (NamedKey::ArrowRight | NamedKey::ArrowLeft)) if !repeat => {
-                let inward = (*horizontal == NamedKey::ArrowRight) != self.right_to_left;
+            horizontal @ ("ArrowRight" | "ArrowLeft") if !repeat => {
+                let inward = (horizontal == "ArrowRight") != self.right_to_left;
                 if inward {
                     if self.selected.is_some_and(|i| {
                         matches!(self.item(i), Some(ContextMenuItem::Submenu { .. }))
@@ -515,10 +456,7 @@ impl Menu {
                     self.ascend();
                 }
             }
-            key if !repeat
-                && (key == &Key::Named(NamedKey::Enter)
-                    || matches!(key, Key::Character(value) if value.as_str() == " ")) =>
-            {
+            "Enter" | " " if !repeat => {
                 if let Some(command) = self.activate(true) {
                     return PopupKeyResult::Select(command);
                 }
@@ -687,16 +625,13 @@ impl Menu {
         gray(back)
     }
 }
+#[cfg(not(target_os = "linux"))]
 impl Popup {
     fn paint(&mut self) {
         self.shell.sync_surface_size();
         self.shell.scene_mut().reset();
         let scale = self.shell.scale_factor();
 
-        #[cfg(target_os = "linux")]
-        if let Some(shape) = &mut self.x11_shape {
-            shape.update(self.shell.window().surface_size(), scale);
-        }
         let dark = self.owner.theme() == Some(winit::window::Theme::Dark);
         let size = self.shell.window().surface_size();
         let logical = size.to_logical::<u32>(scale);
@@ -709,18 +644,6 @@ impl Popup {
             height,
             dark,
         );
-        #[cfg(target_os = "linux")]
-        let clear = if self.x11_shape.is_none() {
-            crate::window_frame::clip_window_frame(
-                self.shell.scene_mut(),
-                [size.width, size.height],
-                f64::from(PANEL_RADIUS) * scale,
-                back,
-            )
-        } else {
-            back
-        };
-        #[cfg(target_os = "windows")]
         let clear = self.shell.prepare_window_frame(back);
         self.shell.present(clear);
         if std::mem::take(&mut self.first_frame) {
@@ -735,6 +658,7 @@ enum PopupKeyResult {
     Dismiss,
 }
 
+#[cfg(not(target_os = "linux"))]
 impl MultiWindowApp {
     pub(super) fn poll_popup_focus(&mut self, now: Instant) -> Option<Instant> {
         let popup = self.popup.as_mut()?;
@@ -794,7 +718,7 @@ impl MultiWindowApp {
                     ..
                 } => {
                     if event.state == ElementState::Pressed && !is_synthetic {
-                        match p.key(&event.logical_key, event.repeat) {
+                        match p.key(&logical_key_name(&event.logical_key), event.repeat) {
                             PopupKeyResult::Dismiss => self.dismiss_popup(None, true),
                             PopupKeyResult::Select(value) => self.dismiss_popup(Some(value), true),
                             _ => p.shell.window().request_redraw(),
@@ -991,7 +915,7 @@ mod tests {
         assert_eq!(menu.visible_rows(), 2..3);
         menu.point(LogicalPosition::new(30., 40.));
         assert_eq!(menu.selected, None, "incomplete rows have no hit target");
-        menu.key(&Key::Named(NamedKey::End), false);
+        menu.key("End", false);
         assert_eq!(menu.selected, Some(3));
         assert_eq!(menu.visible_rows(), 3..4);
         let snapshot = menu.snapshot([160., 48.]);
@@ -1006,94 +930,8 @@ mod tests {
         assert_eq!(bounds("Second"), [0.; 4]);
         assert_ne!(bounds("Last"), [0.; 4]);
         assert!(matches!(
-            menu.key(&Key::Named(NamedKey::Enter), false),
+            menu.key("Enter", false),
             PopupKeyResult::Select(id) if id == "Last"
         ));
-    }
-}
-
-#[cfg(target_os = "linux")]
-mod x11_shape {
-    use super::*;
-    use x11rb::{
-        protocol::{
-            shape::{ConnectionExt, SK, SO},
-            xproto::{ClipOrdering, Rectangle},
-        },
-        rust_connection::RustConnection,
-    };
-
-    pub(super) struct PopupShape {
-        connection: RustConnection,
-        window: u32,
-        applied: Option<(PhysicalSize<u32>, u32)>,
-    }
-    impl PopupShape {
-        pub(super) fn new(window: &dyn Window) -> Result<Option<Self>, String> {
-            let id = match window.window_handle().map_err(|e| e.to_string())?.as_raw() {
-                RawWindowHandle::Xlib(h) => h.window as u32,
-                RawWindowHandle::Xcb(h) => h.window.get(),
-                _ => return Ok(None),
-            };
-            let (connection, _) = x11rb::connect(None).map_err(|e| e.to_string())?;
-            let mut shape = Self {
-                connection,
-                window: id,
-                applied: None,
-            };
-            shape.update(window.surface_size(), window.scale_factor());
-            Ok(Some(shape))
-        }
-        pub(super) fn update(&mut self, size: PhysicalSize<u32>, scale: f64) {
-            let radius = (f64::from(PANEL_RADIUS) * scale).round() as u32;
-            if self.applied == Some((size, radius)) {
-                return;
-            }
-            let rects = rounded_region(size, radius);
-            match self.connection.shape_rectangles(
-                SO::SET,
-                SK::BOUNDING,
-                ClipOrdering::Y_SORTED,
-                self.window,
-                0,
-                0,
-                &rects,
-            ) {
-                Ok(cookie) => match cookie.check() {
-                    Ok(()) => self.applied = Some((size, radius)),
-                    Err(e) => tracing::warn!("could not set popup bounds: {e}"),
-                },
-                Err(e) => tracing::warn!("could not send popup bounds: {e}"),
-            }
-        }
-    }
-    fn rounded_region(size: PhysicalSize<u32>, radius: u32) -> Vec<Rectangle> {
-        let w = size.width.min(i16::MAX as u32) as u16;
-        let h = size.height.min(i16::MAX as u32) as u16;
-        let r = radius.min(u32::from(w.min(h) / 2)) as u16;
-        let mut bands = Vec::<Rectangle>::new();
-        for y in 0..h {
-            let edge = y.min(h - 1 - y);
-            let inset = if edge < r {
-                let r = f64::from(r);
-                let dy = r - f64::from(edge) - 0.5;
-                (r - (r * r - dy * dy).sqrt()).round() as u16
-            } else {
-                0
-            };
-            if let Some(last) = bands.last_mut()
-                && last.x == inset as i16
-            {
-                last.height += 1;
-            } else {
-                bands.push(Rectangle {
-                    x: inset as i16,
-                    y: y as i16,
-                    width: w - 2 * inset,
-                    height: 1,
-                });
-            }
-        }
-        bands
     }
 }

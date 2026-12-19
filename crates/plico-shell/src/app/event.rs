@@ -13,7 +13,9 @@ impl App {
         {
             c.cancel_paste();
         }
+        #[cfg(not(target_os = "linux"))]
         self.observe_ime_event(&event);
+        #[cfg(not(target_os = "linux"))]
         if let Some(shell) = self.state.as_mut()
             && let Err(source) = self.source.prepare_for_input(&mut shell.tcx, &event)
         {
@@ -67,6 +69,7 @@ impl App {
             self.drain_effects() | self.poll_modal_effects() | self.poll_effect_completions();
         response.handled |= effect;
         response.request_redraw |= effect;
+        #[cfg(not(target_os = "linux"))]
         if let Some(allowed) = response.text_input {
             self.ime_requested = allowed;
             if allowed {
@@ -86,6 +89,7 @@ impl App {
         {
             views.enter_view(focus);
         }
+        #[cfg(not(target_os = "linux"))]
         if response.request_redraw
             && let Some(shell) = self.state.as_ref()
         {

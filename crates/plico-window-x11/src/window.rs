@@ -4,10 +4,12 @@ use plico_renderer::{WindowInputMode, platform::WindowLevel};
 use x11rb::{properties::WmSizeHints, protocol::shape};
 x11rb::atom_manager! {
     pub Atoms:AtomCookies {
-        WM_PROTOCOLS,WM_DELETE_WINDOW,WM_CHANGE_STATE,UTF8_STRING,
+        XdndAware, XdndEnter, XdndLeave, XdndPosition, XdndStatus, XdndDrop, XdndFinished,
+        XdndTypeList, XdndSelection, XdndActionCopy, XdndActionMove, XdndActionLink, XdndActionList,
+        TARGETS, INCR, _PLICO_DROP, WM_PROTOCOLS,WM_DELETE_WINDOW,WM_CHANGE_STATE,UTF8_STRING,
         _NET_WM_NAME,_NET_WM_ICON,_NET_WM_PID,_MOTIF_WM_HINTS,_NET_WM_STATE,_NET_ACTIVE_WINDOW,
         _NET_WM_STATE_MAXIMIZED_VERT,_NET_WM_STATE_MAXIMIZED_HORZ,_NET_WM_STATE_FULLSCREEN,
-        _NET_WM_STATE_ABOVE,_NET_WM_STATE_BELOW,_NET_WM_MOVERESIZE,_NET_WM_WINDOW_TYPE,_NET_WM_WINDOW_TYPE_POPUP_MENU,
+        _NET_WM_STATE_MODAL,_NET_WM_WINDOW_TYPE_DIALOG,_NET_WM_STATE_DEMANDS_ATTENTION,_NET_WM_STATE_ABOVE,_NET_WM_STATE_BELOW,_NET_WM_MOVERESIZE,_NET_WM_WINDOW_TYPE,_NET_WM_WINDOW_TYPE_POPUP_MENU,
     }
 }
 impl X11Loop {
@@ -16,6 +18,7 @@ impl X11Loop {
         key: Key,
         options: WindowOptions,
         popup: Option<(Key, [i32; 2], bool)>,
+        modal: Option<Window>,
     ) -> Result<(), Whatever> {
         if self.windows.contains_key(&key) {
             snafu::whatever!("Duplicate X11 window key");
@@ -24,11 +27,7 @@ impl X11Loop {
         let screen = self.screen();
         let c = self.conn.as_ref();
         let a = &self.atoms;
-        let scale = std::env::var("GDK_SCALE")
-            .ok()
-            .and_then(|v| v.parse::<f64>().ok())
-            .filter(|v| (1.0..=8.0).contains(v))
-            .unwrap_or(1.);
+        let scale = self.scale;
         let px = |n: u32| (f64::from(n) * scale).round().clamp(1., 65535.) as u16;
         let (width, height) = opts.initial_inner_size;
         let (w, h) = (px(width), px(height));
@@ -178,6 +177,29 @@ impl X11Loop {
                     .whatever_context("Set window icon")?;
             }
         }
+        let class = opts.app_id.as_deref().unwrap_or("plico").replace('\0', "");
+        c.change_property8(
+            PropMode::REPLACE,
+            id,
+            AtomEnum::WM_CLASS,
+            AtomEnum::STRING,
+            format!("{class}\0{class}\0").as_bytes(),
+        )
+        .whatever_context("Set X11 application class")?;
+        if let Some(owner) = modal {
+            for (name, kind, value) in [
+                (AtomEnum::WM_TRANSIENT_FOR.into(), AtomEnum::WINDOW, owner),
+                (a._NET_WM_STATE, AtomEnum::ATOM, a._NET_WM_STATE_MODAL),
+                (
+                    a._NET_WM_WINDOW_TYPE,
+                    AtomEnum::ATOM,
+                    a._NET_WM_WINDOW_TYPE_DIALOG,
+                ),
+            ] {
+                c.change_property32(PropMode::REPLACE, id, name, kind, &[value])
+                    .whatever_context("Set modal dialog hints")?;
+            }
+        }
         if popup.is_some() {
             c.change_property32(
                 PropMode::REPLACE,
@@ -208,8 +230,13 @@ impl X11Loop {
             previous: None,
             close: false,
             dirty: true,
+            parent: plico_window::DialogParent::x11(id),
+            windowed: (width, height),
             popup: popup.is_some(),
+            cursor: None,
+            edge: None,
             buttons: 0,
+            incoming: None,
             pointer: [0; 2],
             next: None,
             metrics: WindowMetrics {
@@ -229,6 +256,8 @@ impl X11Loop {
             screen.root,
             a,
         );
+        c.change_property32(PropMode::REPLACE, id, a.XdndAware, AtomEnum::ATOM, &[5])
+            .whatever_context("Enable XDND")?;
         c.map_window(id).whatever_context("Map X11 window")?;
         if client.opts.maximized {
             client.command(WindowCommand::SetMaximized(true), screen.root, a);
@@ -264,12 +293,9 @@ impl Client {
         let state = |op, first, second| send(a._NET_WM_STATE, [op, first, second, 1, 0]);
         match cmd {
             Close => self.close = true,
-            Show | RequestAttention => send(a._NET_ACTIVE_WINDOW, [1, 0, 0, 0, 0]),
-            StartDragging => {
-                let [x, y] = self.pointer;
-                let _ = c.ungrab_pointer(0u32);
-                send(a._NET_WM_MOVERESIZE, [x as u32, y as u32, 8, 1, 1]);
-            }
+            RequestAttention => state(1, a._NET_WM_STATE_DEMANDS_ATTENTION, 0),
+            Show => send(a._NET_ACTIVE_WINDOW, [1, 0, 0, 0, 0]),
+            StartDragging => self.moveresize(root, a._NET_WM_MOVERESIZE, 8),
             Minimize => send(a.WM_CHANGE_STATE, [3, 0, 0, 0, 0]),
             SetMaximized(_) | ToggleMaximized => state(
                 if let SetMaximized(v) = cmd {

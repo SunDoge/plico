@@ -1,36 +1,20 @@
 use super::*;
 use crate::WgpuWindow;
-use crate::window::native_tests::run_on_x11;
+use crate::window::native_tests::Drawable;
 use peniko::Color;
 use plico_renderer::Scene;
 use std::time::{Duration, Instant};
-use winit::{
-    event_loop::ActiveEventLoop,
-    window::{Window, WindowAttributes},
-};
 
 #[cfg(not(feature = "recording"))]
 #[path = "tests/wayland_fixture.rs"]
 mod wayland_fixture;
 
-fn create_window(event_loop: &dyn ActiveEventLoop) -> Arc<dyn Window> {
-    Arc::from(
-        event_loop
-            .create_window(
-                WindowAttributes::default()
-                    .with_visible(false)
-                    .with_surface_size(winit::dpi::PhysicalSize::new(96, 64)),
-            )
-            .unwrap(),
-    )
-}
-
 #[test]
 #[ignore = "requires X11 and a wgpu adapter; run separately from other event-loop tests"]
 fn windows_share_one_device_and_keep_independent_frames() {
-    run_on_x11(|event_loop| {
-        let mut first = WgpuWindow::new(create_window(event_loop), false).unwrap();
-        let mut second = WgpuWindow::new(create_window(event_loop), false).unwrap();
+    {
+        let mut first = WgpuWindow::from_host(Drawable::open(96, 64), false).unwrap();
+        let mut second = WgpuWindow::from_host(Drawable::open(96, 64), false).unwrap();
         assert!(Rc::ptr_eq(&first.device, &second.device));
         assert!(!Arc::ptr_eq(&first.surface, &second.surface));
         assert_eq!(first.renderer.pipeline_compilations(), 1);
@@ -158,7 +142,7 @@ fn windows_share_one_device_and_keep_independent_frames() {
         first.configure_text(&mut text).unwrap();
         let prior_text = text.cache_generation();
         second.device.device.destroy();
-        let mut third = WgpuWindow::new(create_window(event_loop), false).unwrap();
+        let mut third = WgpuWindow::from_host(Drawable::open(96, 64), false).unwrap();
         assert!(first.device_lost());
         assert!(second.device_lost());
         assert!(first_wakes.load(Ordering::Relaxed) >= 1);
@@ -204,15 +188,15 @@ fn windows_share_one_device_and_keep_independent_frames() {
         drop(third);
         assert!(last_device.upgrade().is_none());
         assert!(last_pool.upgrade().is_none());
-    });
+    }
 }
 
 #[cfg(not(feature = "recording"))]
 #[test]
 #[ignore = "requires X11 and a wgpu adapter; run separately from other event-loop tests"]
 fn private_windows_never_export_the_shared_queue() {
-    run_on_x11(|event_loop| {
-        let open = || WgpuWindow::new(create_window(event_loop), false).unwrap();
+    {
+        let open = || WgpuWindow::from_host(Drawable::open(96, 64), false).unwrap();
         let public = open();
         let private = crate::with_private_gpu_queue(|| {
             let mut a = open();
@@ -228,7 +212,7 @@ fn private_windows_never_export_the_shared_queue() {
         let next = open();
         assert!(next.gpu_context().is_some());
         assert!(Rc::ptr_eq(&next.device, &public.device));
-    });
+    }
 }
 
 #[cfg(not(feature = "recording"))]

@@ -31,8 +31,7 @@ url = { workspace = true }
 x11-clipboard = ["dep:gtk", "dep:gdkx11"]
 linux-webview = ["wgpu", "dep:gtk", "dep:gdkx11", "dep:webkit2gtk"]
 default = ["wgpu"]
-native-x11 = ["wgpu","dep:plico-window-x11"]
-wgpu = ["dep:ashpd", "dep:libloading", "dep:tokio", "dep:plico-window","dep:plico-window-wayland", "dep:plico-tree", "dep:plico-wgpu", "dep:pollster", "dep:webview2-com", "dep:windows", "dep:windows-numerics"]
+wgpu = ["dep:ashpd", "dep:libloading", "dep:tokio", "dep:plico-window","dep:plico-window-x11","dep:plico-window-wayland", "dep:plico-tree", "dep:plico-wgpu", "dep:pollster", "dep:webview2-com", "dep:windows", "dep:windows-numerics"]
 recording = ["wgpu", "plico-wgpu/recording"]
 desktop-integration = ["dep:tray-icon", "dep:windows"]
 global-hotkeys = ["dep:plico-native", "plico-native/global-hotkeys"]
@@ -51,9 +50,12 @@ notify-rust = { workspace = true }
 tray-icon = { version = "=0.26.1", default-features = false, features = ["ksni"], optional = true }
 open = { workspace = true }
 rfd = { workspace = true }
-winit = { workspace = true }
+dpi = "0.1"
 
 plico-native = { path = "../plico-native", optional = true }
+
+[target.'cfg(not(any(target_os = "linux", target_arch = "wasm32")))'.dependencies]
+winit.workspace = true
 
 [dev-dependencies]
 parley.workspace = true
@@ -88,8 +90,6 @@ plico-window = {path="../plico-window",optional=true}
 plico-window-x11 = {path="../plico-window-x11",optional=true}
 plico-window-wayland = { path = "../plico-window-wayland", optional = true }
 plico-tree = { workspace = true, optional = true }
-wayland-client = { version = "0.31", features = ["system", "dlopen"] }
-wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 gtk = { version = "0.18", optional = true }
 gdkx11 = { version = "0.18", optional = true }
 webkit2gtk = { version = "2.0", features = ["v2_28"], optional = true }

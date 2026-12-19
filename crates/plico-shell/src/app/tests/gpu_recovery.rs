@@ -1,7 +1,7 @@
 use super::*;
 use plico_renderer::source::GpuContext;
 use plico_wgpu::ExternalGpuContext;
-use winit::platform::x11::EventLoopBuilderExtX11;
+use plico_window::Driver;
 
 #[test]
 #[ignore = "requires X11 and a working wgpu adapter; run separately from other event-loop tests"]
@@ -45,55 +45,28 @@ fn redraw_republishes_gpu_context_before_building_the_recovered_frame() {
         }
     }
 
-    struct Probe(Arc<Mutex<Seen>>);
-
-    impl ApplicationHandler for Probe {
-        fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
-            let mut app = App::with_size(Box::new(Source(self.0.clone())), 96, 64);
-            app.set_wake_callback(Arc::new(|| {}));
-            app.create_surface(event_loop).unwrap();
-            app.redraw();
-            let shell = app.state.as_mut().unwrap();
-            assert!(shell.renderer.read_retained_rgba().is_some());
-            let window_id = shell.window().id();
-
-            let old = self.0.lock().unwrap().contexts[0].clone();
-            old.destroy();
-            old.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-            assert!(app.drain_proxy_wake_up());
-            assert!(!app.drain_proxy_wake_up());
-            assert_eq!(self.0.lock().unwrap().async_polls, 0);
-
-            let failed_at = Instant::now();
-            let retry_at = failed_at + std::time::Duration::from_secs(1);
-            app.gpu_recovery.failed(failed_at);
-            assert_eq!(
-                app.service_frame_wake(event_loop, failed_at).frame,
-                FrameWake::Deadline(retry_at),
-            );
-            app.redraw();
-            assert_eq!(self.0.lock().unwrap().frames.len(), 1);
-            assert!(app.recover_gpu(retry_at));
-            app.redraw();
-            let shell = app.state.as_mut().unwrap();
-            assert_eq!(shell.window().id(), window_id);
-            assert!(shell.renderer.read_retained_rgba().is_some());
-            let seen = self.0.lock().unwrap();
-            assert_eq!(seen.contexts.len(), 2);
-            assert_ne!(seen.contexts[1], old);
-            assert_eq!(seen.frames, seen.contexts);
-            event_loop.exit();
-        }
-        fn window_event(&mut self, _: &dyn ActiveEventLoop, _: WindowId, _: WindowEvent) {}
-    }
-
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let mut builder = EventLoop::builder();
-    builder.with_x11().with_any_thread(true);
-    builder
-        .build()
-        .unwrap()
-        .run_app(Probe(seen.clone()))
+    let mut source = Source(seen.clone());
+    let mut driver = plico_window_x11::X11Loop::connect().unwrap();
+    let key = crate::initial_window_resource_key(0);
+    driver
+        .open(key, WindowOptions::new().initial_inner_size(96, 64))
         .unwrap();
-    assert_eq!(seen.lock().unwrap().frames.len(), 2);
+    let id = driver.raw_handle(key);
+    driver
+        .tick(key, &mut (&mut source as &mut dyn FrameSource))
+        .unwrap();
+    assert!(driver.capture(key).is_ok());
+    let old = seen.lock().unwrap().contexts[0].clone();
+    old.destroy();
+    old.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    driver
+        .tick(key, &mut (&mut source as &mut dyn FrameSource))
+        .unwrap();
+    assert_eq!(driver.raw_handle(key), id);
+    assert!(driver.capture(key).is_ok());
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.contexts.len(), 2);
+    assert_ne!(seen.contexts[1], old);
+    assert_eq!(seen.frames, seen.contexts);
 }

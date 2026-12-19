@@ -57,11 +57,15 @@ async fn hold(parent: DialogParent, stop: oneshot::Receiver<()>) -> zbus::Result
         let _ = select(stop, Box::pin(parent.closed())).await;
     });
     let open = Box::pin(async {
-        let window = parent
-            .handle()
-            .await
-            .map(|handle| format!("wayland:{handle}"))
-            .unwrap_or_default();
+        let window = if let Some(xid) = parent.xid() {
+            format!("x11:{xid:x}")
+        } else {
+            parent
+                .handle()
+                .await
+                .map(|handle| format!("wayland:{handle}"))
+                .unwrap_or_default()
+        };
         let connection = zbus::Connection::session().await?;
         Ok::<_, zbus::Error>((window, connection))
     });

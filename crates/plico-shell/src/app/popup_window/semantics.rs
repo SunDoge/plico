@@ -126,6 +126,7 @@ fn snapshot(
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 impl Popup {
     pub(super) fn accessibility_actions(&mut self) -> Option<String> {
         self.shell.accessibility.prepare_frame();
