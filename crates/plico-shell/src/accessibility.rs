@@ -77,67 +77,40 @@ fn accesskit_node(
     accesskit_node_with_offset(semantic, scale, [0., 0.], exposed)
 }
 
+fn accesskit_role(semantic: &SemanticNode) -> Role {
+    // Keep the mapping exhaustive so a new semantic role requires a native decision.
+    macro_rules! roles {
+        ($($same:ident),+ $(,)?) => {
+            match semantic.role {
+                SemanticRole::Generic => Role::GenericContainer,
+                SemanticRole::Option => Role::ListBoxOption,
+                SemanticRole::Separator => Role::Splitter,
+                SemanticRole::ProgressBar => Role::ProgressIndicator,
+                SemanticRole::TextInput if semantic.states.search => Role::SearchInput,
+                SemanticRole::TextInput if semantic.states.multiline => Role::MultilineTextInput,
+                SemanticRole::ComboBox if semantic.states.text_editable => Role::EditableComboBox,
+                $(SemanticRole::$same => Role::$same,)+
+            }
+        };
+    }
+    roles! {
+        Group, Label, Heading, Button, TextInput, Image, RadioGroup, Region, Link,
+        List, ListItem, Dialog, AlertDialog, Alert, Status, Log, Tooltip,
+        CheckBox, RadioButton, Switch, ComboBox, ListBox,
+        Menu, MenuBar, MenuItem, MenuItemCheckBox, MenuItemRadio,
+        Tree, TreeItem, Toolbar, Table, Row, Cell, ColumnHeader, RowHeader,
+        Slider, SpinButton, TabList, Tab, TabPanel, Grid, GridCell,
+        Navigation, Meter, ColorWell, WebView,
+    }
+}
+
 fn accesskit_node_with_offset(
     semantic: &SemanticNode,
     scale: f64,
     offset: [f64; 2],
     exposed: Option<&std::collections::HashSet<u64>>,
 ) -> Node {
-    let role = match semantic.role {
-        SemanticRole::Generic => Role::GenericContainer,
-        SemanticRole::Group => Role::Group,
-        SemanticRole::Label => Role::Label,
-        SemanticRole::Heading => Role::Heading,
-        SemanticRole::Button => Role::Button,
-        SemanticRole::TextInput if semantic.states.search => Role::SearchInput,
-        SemanticRole::TextInput if semantic.states.multiline => Role::MultilineTextInput,
-        SemanticRole::TextInput => Role::TextInput,
-        SemanticRole::Image => Role::Image,
-        SemanticRole::RadioGroup => Role::RadioGroup,
-        SemanticRole::Region => Role::Region,
-        SemanticRole::Link => Role::Link,
-        SemanticRole::List => Role::List,
-        SemanticRole::ListItem => Role::ListItem,
-        SemanticRole::Dialog => Role::Dialog,
-        SemanticRole::AlertDialog => Role::AlertDialog,
-        SemanticRole::Alert => Role::Alert,
-        SemanticRole::Status => Role::Status,
-        SemanticRole::Log => Role::Log,
-        SemanticRole::Tooltip => Role::Tooltip,
-        SemanticRole::CheckBox => Role::CheckBox,
-        SemanticRole::RadioButton => Role::RadioButton,
-        SemanticRole::Switch => Role::Switch,
-        SemanticRole::ComboBox if semantic.states.text_editable => Role::EditableComboBox,
-        SemanticRole::ComboBox => Role::ComboBox,
-        SemanticRole::ListBox => Role::ListBox,
-        SemanticRole::Option => Role::ListBoxOption,
-        SemanticRole::Menu => Role::Menu,
-        SemanticRole::MenuBar => Role::MenuBar,
-        SemanticRole::MenuItem => Role::MenuItem,
-        SemanticRole::MenuItemCheckBox => Role::MenuItemCheckBox,
-        SemanticRole::MenuItemRadio => Role::MenuItemRadio,
-        SemanticRole::Tree => Role::Tree,
-        SemanticRole::TreeItem => Role::TreeItem,
-        SemanticRole::Toolbar => Role::Toolbar,
-        SemanticRole::Table => Role::Table,
-        SemanticRole::Row => Role::Row,
-        SemanticRole::Cell => Role::Cell,
-        SemanticRole::ColumnHeader => Role::ColumnHeader,
-        SemanticRole::RowHeader => Role::RowHeader,
-        SemanticRole::Separator => Role::Splitter,
-        SemanticRole::Slider => Role::Slider,
-        SemanticRole::SpinButton => Role::SpinButton,
-        SemanticRole::ProgressBar => Role::ProgressIndicator,
-        SemanticRole::TabList => Role::TabList,
-        SemanticRole::Tab => Role::Tab,
-        SemanticRole::TabPanel => Role::TabPanel,
-        SemanticRole::Grid => Role::Grid,
-        SemanticRole::GridCell => Role::GridCell,
-        SemanticRole::Navigation => Role::Navigation,
-        SemanticRole::Meter => Role::Meter,
-        SemanticRole::ColorWell => Role::ColorWell,
-        SemanticRole::WebView => Role::WebView,
-    };
+    let role = accesskit_role(semantic);
     let mut node = Node::new(role);
     if role == Role::EditableComboBox {
         node.set_auto_complete(accesskit::AutoComplete::List);

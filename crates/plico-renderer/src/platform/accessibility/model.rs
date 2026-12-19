@@ -140,84 +140,73 @@ semantic_roles! {
     WebView => "webview",
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// State of a checkable or pressable semantic control.
-pub enum SemanticToggleState {
-    /// The control is unchecked or unpressed.
-    Off,
-    /// The control is checked or pressed.
-    On,
-    /// A checkbox represents a mixture of checked and unchecked values.
-    Mixed,
+macro_rules! semantic_state {
+    (
+        $(#[$doc:meta])*
+        $ty:ident {
+            $( $(#[$item:meta])* $variant:ident => $name:literal ),+ $(,)?
+        }
+    ) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        $(#[$doc])*
+        pub enum $ty {
+            $($(#[$item])* $variant,)+
+        }
+
+        impl $ty {
+            /// Canonical value used by the JS semantic contract and diagnostics.
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name,)+
+                }
+            }
+        }
+    };
 }
 
-impl SemanticToggleState {
-    /// Canonical value used by the JS semantic contract and diagnostics.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Off => "false",
-            Self::On => "true",
-            Self::Mixed => "mixed",
-        }
+semantic_state! {
+    /// State of a checkable or pressable semantic control.
+    SemanticToggleState {
+        /// The control is unchecked or unpressed.
+        Off => "false",
+        /// The control is checked or pressed.
+        On => "true",
+        /// A checkbox represents a mixture of checked and unchecked values.
+        Mixed => "mixed",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Meaning of the item currently active within a related set.
-pub enum SemanticCurrent {
-    /// Current item without a more specific category.
-    True,
-    /// Current page.
-    Page,
-    /// Current step in a process.
-    Step,
-    /// Current location.
-    Location,
-    /// Current date.
-    Date,
-    /// Current time.
-    Time,
-}
-
-impl SemanticCurrent {
-    /// Canonical value used by `aria-current` and diagnostics.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::True => "true",
-            Self::Page => "page",
-            Self::Step => "step",
-            Self::Location => "location",
-            Self::Date => "date",
-            Self::Time => "time",
-        }
+semantic_state! {
+    /// Meaning of the item currently active within a related set. Used by aria-current.
+    SemanticCurrent {
+        /// Current item without a more specific category.
+        True => "true",
+        /// Current page.
+        Page => "page",
+        /// Current step in a process.
+        Step => "step",
+        /// Current location.
+        Location => "location",
+        /// Current date.
+        Date => "date",
+        /// Current time.
+        Time => "time",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Kind of popup opened by a semantic control.
-pub enum SemanticPopup {
-    /// Command menu.
-    Menu,
-    /// List of selectable options.
-    ListBox,
-    /// Hierarchical tree.
-    Tree,
-    /// Interactive grid.
-    Grid,
-    /// Dialog surface.
-    Dialog,
-}
-
-impl SemanticPopup {
-    /// Canonical value used by `aria-haspopup` and diagnostics.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Menu => "menu",
-            Self::ListBox => "listbox",
-            Self::Tree => "tree",
-            Self::Grid => "grid",
-            Self::Dialog => "dialog",
-        }
+semantic_state! {
+    /// Kind of popup opened by a semantic control. Used by aria-haspopup.
+    SemanticPopup {
+        /// Command menu.
+        Menu => "menu",
+        /// List of selectable options.
+        ListBox => "listbox",
+        /// Hierarchical tree.
+        Tree => "tree",
+        /// Interactive grid.
+        Grid => "grid",
+        /// Dialog surface.
+        Dialog => "dialog",
     }
 }
 
