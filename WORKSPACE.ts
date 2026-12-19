@@ -7,5 +7,5 @@ git.repository({
   name: "tyle",
   url: "https://github.com/SunDoge/tyle.git",
   pushUrl: "ssh://git@github.com/SunDoge/tyle.git",
-  branch: "feature/plico",
+  branch: "main",
 });

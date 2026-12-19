@@ -81,7 +81,7 @@ impl ToggleBuilder {
     fn font_size(self, value: f32) -> ToggleBuilder { return ToggleBuilder { spec: with_property(self.spec, UiProperty::FontSize(value)) }; }
 }
 
-fn builder(kind: UiKind) -> UiBuilder { return UiBuilder { kind: kind, properties: Array<UiProperty>() }; }
+fn builder(kind: UiKind) -> UiBuilder { return UiBuilder { kind: kind, properties: Vec<UiProperty>() }; }
 fn with_property(spec: UiBuilder, property: UiProperty) -> UiBuilder {
     return UiBuilder { kind: spec.kind, properties: spec.properties.push(property) };
 }

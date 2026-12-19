@@ -2,8 +2,8 @@
   "sources": {
     "tyle": {
       "url": "https://github.com/SunDoge/tyle.git",
-      "reference": "refs/heads/feature/plico",
-      "commit": "f04a92c9547380267ce71d90e554846076c6dd34"
+      "reference": "refs/heads/main",
+      "commit": "e5de8f467aa35286ba9a364b166aacd81ba44b18"
     }
   },
   "format": 1,

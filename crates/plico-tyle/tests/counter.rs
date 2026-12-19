@@ -89,9 +89,9 @@ fn call_sites_stay_stable_across_conditional_declarations_and_helper_reuse() {
 #[test]
 fn keyed_list_retains_identity_when_reordered() {
     let source = r#"
-        fn order(state: Counter) -> Array<i64> {
-            if state.count == 0 { return Array<i64>(1, 2, 3); }
-            return Array<i64>(3, 2, 1);
+        fn order(state: Counter) -> Vec<i64> {
+            if state.count == 0 { return Vec<i64>(1, 2, 3); }
+            return Vec<i64>(3, 2, 1);
         }
         pub fn view(state: Counter) -> void {
             column().show() {
