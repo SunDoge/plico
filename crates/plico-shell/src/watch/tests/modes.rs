@@ -66,30 +66,25 @@ fn forced_poll_detects_recursive_changes_and_close_interrupts_wait() {
         )
         .unwrap();
     fs::write(dir.join("sub/a"), "hello").unwrap();
-    assert_eq!(
-        receive(&poll).unwrap(),
-        [change("sub/a", Operation::Create, false)]
-    );
+    expect_change(&poll, "sub/a", Operation::Create, false);
     let start = Instant::now();
     slow.close();
     slow.close();
     assert!(start.elapsed() < Duration::from_secs(2));
     assert!(slow.next().is_none());
     fs::rename(dir.join("sub/a"), dir.join("sub/b")).unwrap();
-    assert_eq!(
-        receive(&poll).unwrap(),
-        [change("sub/b", Operation::Rename("sub/a".into()), false)]
-    );
+    expect_change(&poll, "sub/b", Operation::Rename("sub/a".into()), false);
     fs::write(dir.join("sub/b"), "modified").unwrap();
-    assert_eq!(
-        receive(&poll).unwrap(),
-        [change("sub/b", Operation::Write, false)]
-    );
+    expect_change(&poll, "sub/b", Operation::Write, false);
     fs::remove_file(dir.join("sub/b")).unwrap();
-    assert_eq!(
-        receive(&poll).unwrap(),
-        [change("sub/b", Operation::Remove, false)]
-    );
+    expect_change(&poll, "sub/b", Operation::Remove, false);
+}
+
+#[track_caller]
+fn watch_hints(service: &Service, client: ClientId, request: Request) -> Subscription {
+    service
+        .watch_with_mode(client, request, WatchMode::HintsOnly)
+        .unwrap()
 }
 
 #[test]
@@ -114,22 +109,14 @@ fn hints_bound_directories_and_report_only_covering_paths() {
     let mut opts = options(spec);
     opts.max_entries = 4;
     let service = Service::new(opts).unwrap();
-    let mut watch = service
-        .watch_with_mode(1, request(".", true), WatchMode::HintsOnly)
-        .unwrap();
+    let mut watch = watch_hints(&service, 1, request(".", true));
     fs::write(dir.join("ignored/nested/private"), "no").unwrap();
     fs::write(dir.join("a/b/3"), "yes").unwrap();
-    assert_eq!(
-        receive(&watch).unwrap(),
-        [change("a/b", Operation::Hint, true)]
-    );
+    expect_change(&watch, "a/b", Operation::Hint, true);
     assert_eq!(files_visited.load(Ordering::Relaxed), 0);
     fs::create_dir(dir.join("x/over")).unwrap();
     if cfg!(any(target_os = "windows", target_os = "macos")) {
-        assert_eq!(
-            receive(&watch).unwrap(),
-            [change("x", Operation::Hint, true)]
-        );
+        expect_change(&watch, "x", Operation::Hint, true);
     } else {
         assert_eq!(receive(&watch), Err(WatchError::Limit));
         assert!(watch.next().is_none());
@@ -142,40 +129,21 @@ fn dynamic_enrollment_file_scope_and_independent_precise_subscription() {
     let dir = storage.path();
     fs::write(dir.join("file"), "0").unwrap();
     let service = Service::new(options(root(dir, true))).unwrap();
-    let mut tree = service
-        .watch_with_mode(1, request(".", true), WatchMode::HintsOnly)
-        .unwrap();
-    let mut file = service
-        .watch_with_mode(2, request("file", false), WatchMode::HintsOnly)
-        .unwrap();
+    let mut tree = watch_hints(&service, 1, request(".", true));
+    let mut file = watch_hints(&service, 2, request("file", false));
     let precise = service.watch(3, request("file", false)).unwrap();
     fs::create_dir_all(dir.join("new/deeper")).unwrap();
-    assert_eq!(
-        receive(&tree).unwrap(),
-        [change(".", Operation::Hint, true)]
-    );
+    expect_change(&tree, ".", Operation::Hint, true);
     fs::write(dir.join("new/deeper/name"), "x").unwrap();
-    assert_eq!(
-        receive(&tree).unwrap(),
-        [change("new/deeper", Operation::Hint, true)]
-    );
+    expect_change(&tree, "new/deeper", Operation::Hint, true);
     assert!(matches!(file.try_recv(), Err(TryRecvError::Empty)));
     fs::write(dir.join("file"), "1").unwrap();
-    assert_eq!(
-        receive(&file).unwrap(),
-        [change(".", Operation::Hint, false)]
-    );
-    assert_eq!(
-        receive(&precise).unwrap(),
-        [change(".", Operation::Write, false)]
-    );
+    expect_change(&file, ".", Operation::Hint, false);
+    expect_change(&precise, ".", Operation::Write, false);
     file.close();
     tree.close();
     fs::remove_file(dir.join("file")).unwrap();
-    assert_eq!(
-        receive(&precise).unwrap(),
-        [change(".", Operation::Remove, false)]
-    );
+    expect_change(&precise, ".", Operation::Remove, false);
 }
 
 #[test]
@@ -226,24 +194,16 @@ fn hints_never_follow_a_replaced_directory_and_finish_on_root_loss() {
             Some(WatchError::Denied)
         );
     }
-    let mut watch = service
-        .watch_with_mode(1, request(".", true), WatchMode::HintsOnly)
-        .unwrap();
+    let mut watch = watch_hints(&service, 1, request(".", true));
     fs::rename(dir.join("child"), external.path().join("old")).unwrap();
     symlink(external.path(), dir.join("child")).unwrap();
-    assert_eq!(
-        receive(&watch).unwrap(),
-        [change(".", Operation::Hint, true)]
-    );
+    expect_change(&watch, ".", Operation::Hint, true);
     fs::write(external.path().join("old/private"), "hidden").unwrap();
     fs::write(external.path().join("other"), "hidden").unwrap();
     std::thread::sleep(Duration::from_millis(120));
     assert_eq!(watch.try_recv(), Err(TryRecvError::Empty));
     fs::rename(&dir, holder.path().join("gone")).unwrap();
-    assert_eq!(
-        receive(&watch).unwrap(),
-        [change(".", Operation::Remove, true)]
-    );
+    expect_change(&watch, ".", Operation::Remove, true);
     assert!(watch.next().is_none());
 }
 

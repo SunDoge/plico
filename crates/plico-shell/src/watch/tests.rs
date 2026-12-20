@@ -48,6 +48,17 @@ fn change(path: &str, operation: Operation, is_dir: bool) -> Change {
     }
 }
 
+#[track_caller]
+fn expect_change(sub: &Subscription, path: &str, operation: Operation, is_dir: bool) {
+    assert_eq!(receive(sub).unwrap(), [change(path, operation, is_dir)]);
+}
+
+#[track_caller]
+fn expect_error(service: &Service, client: ClientId, request: Request, expected: WatchError) {
+    let result = service.watch(client, request.clone());
+    assert_eq!(result.err(), Some(expected), "client {client}, {request:?}");
+}
+
 #[test]
 fn validates_aliases_paths_recursion_and_independent_quotas() {
     let temp = tempfile::tempdir().unwrap();
@@ -62,58 +73,33 @@ fn validates_aliases_paths_recursion_and_independent_quotas() {
     }));
     let service = Service::new(opts).unwrap();
     for bad in ["..", "/abs", "a/..", "a/./b", "a//b", "a/", "a\\b", "sub"] {
-        assert_eq!(
-            service.watch(1, request(bad, false)).err(),
-            Some(WatchError::Denied),
-            "{bad}"
-        );
+        expect_error(&service, 1, request(bad, false), WatchError::Denied);
     }
-    assert_eq!(
-        service.watch(7, request(".", false)).err(),
-        Some(WatchError::Denied)
+    expect_error(&service, 7, request(".", false), WatchError::Denied);
+    expect_error(&service, 1, request("note", true), WatchError::Denied);
+    expect_error(&service, 1, request("missing", false), WatchError::NotFound);
+    expect_error(
+        &service,
+        1,
+        Request {
+            root: "other".into(),
+            ..request(".", false)
+        },
+        WatchError::Denied,
     );
-    assert_eq!(
-        service.watch(1, request("note", true)).err(),
-        Some(WatchError::Denied)
-    );
-    assert_eq!(
-        service.watch(1, request("missing", false)).err(),
-        Some(WatchError::NotFound)
-    );
-    assert_eq!(
-        service
-            .watch(
-                1,
-                Request {
-                    root: "other".into(),
-                    ..request(".", false)
-                }
-            )
-            .err(),
-        Some(WatchError::Denied)
-    );
-    assert_eq!(
-        service
-            .watch(
-                1,
-                Request {
-                    debounce: Some(Duration::from_secs(61)),
-                    ..request(".", false)
-                }
-            )
-            .err(),
-        Some(WatchError::Limit)
+    expect_error(
+        &service,
+        1,
+        Request {
+            debounce: Some(Duration::from_secs(61)),
+            ..request(".", false)
+        },
+        WatchError::Limit,
     );
     let mut first = service.watch(1, request("", false)).unwrap();
-    assert_eq!(
-        service.watch(1, request(".", false)).err(),
-        Some(WatchError::Limit)
-    );
+    expect_error(&service, 1, request(".", false), WatchError::Limit);
     let second = service.watch(2, request("note", false)).unwrap();
-    assert_eq!(
-        service.watch(3, request(".", false)).err(),
-        Some(WatchError::Limit)
-    );
+    expect_error(&service, 3, request(".", false), WatchError::Limit);
     first.close();
     first.close();
     assert!(first.next().is_none());
@@ -136,20 +122,11 @@ fn filters_configured_root_relative_paths_and_coalesces_recursive_changes() {
     fs::remove_file(sub.join("temp")).unwrap();
     fs::write(sub.join("one/deep/file"), "first").unwrap();
     fs::write(sub.join("one/deep/file"), "second").unwrap();
-    assert_eq!(
-        receive(&watch).unwrap(),
-        [change("one/deep/file", Operation::Create, false)]
-    );
+    expect_change(&watch, "one/deep/file", Operation::Create, false);
     fs::rename(sub.join("one"), sub.join("two")).unwrap();
-    assert_eq!(
-        receive(&watch).unwrap(),
-        [change("two", Operation::Rename("one".into()), true)]
-    );
+    expect_change(&watch, "two", Operation::Rename("one".into()), true);
     fs::write(sub.join("two/deep/file"), "after move").unwrap();
-    assert_eq!(
-        receive(&watch).unwrap(),
-        [change("two/deep/file", Operation::Write, false)]
-    );
+    expect_change(&watch, "two/deep/file", Operation::Write, false);
 }
 
 #[test]
@@ -162,20 +139,11 @@ fn file_watch_survives_atomic_save_removal_and_recreation() {
     let replacement = temp.path().join("tmp");
     fs::write(&replacement, "b").unwrap();
     fs::rename(&replacement, &path).unwrap();
-    assert_eq!(
-        receive(&watch).unwrap(),
-        [change(".", Operation::Write, false)]
-    );
+    expect_change(&watch, ".", Operation::Write, false);
     fs::remove_file(&path).unwrap();
-    assert_eq!(
-        receive(&watch).unwrap(),
-        [change(".", Operation::Remove, false)]
-    );
+    expect_change(&watch, ".", Operation::Remove, false);
     fs::write(&path, "restored").unwrap();
-    assert_eq!(
-        receive(&watch).unwrap(),
-        [change(".", Operation::Create, false)]
-    );
+    expect_change(&watch, ".", Operation::Create, false);
 }
 
 #[test]
@@ -188,15 +156,9 @@ fn directory_replacement_closes_stream_and_cannot_reopen_pinned_grant() {
     fs::rename(&path, temp.path().join("old")).unwrap();
     fs::create_dir(&path).unwrap();
     fs::write(path.join("private"), "replacement").unwrap();
-    assert_eq!(
-        receive(&watch).unwrap(),
-        [change(".", Operation::Remove, true)]
-    );
+    expect_change(&watch, ".", Operation::Remove, true);
     assert!(watch.next().is_none());
-    assert_eq!(
-        service.watch(1, request(".", false)).err(),
-        Some(WatchError::Io)
-    );
+    expect_error(&service, 1, request(".", false), WatchError::Io);
 }
 
 #[test]
@@ -212,18 +174,12 @@ fn dynamic_roots_are_per_client_and_quota_is_released_after_limit() {
         ..Default::default()
     })
     .unwrap();
-    assert_eq!(
-        service.watch(2, request(".", false)).err(),
-        Some(WatchError::Denied)
-    );
+    expect_error(&service, 2, request(".", false), WatchError::Denied);
     let mut watch = service.watch(1, request(".", false)).unwrap();
     fs::write(temp.path().join("over-limit"), "x").unwrap();
     assert_eq!(receive(&watch), Err(WatchError::Limit));
     assert!(watch.next().is_none());
-    assert_eq!(
-        service.watch(1, request(".", false)).err(),
-        Some(WatchError::Limit)
-    );
+    expect_error(&service, 1, request(".", false), WatchError::Limit);
     fs::remove_file(temp.path().join("over-limit")).unwrap();
     assert!(service.watch(1, request(".", false)).is_ok());
 }
@@ -237,21 +193,17 @@ fn symlinks_do_not_traverse_another_root_and_invalid_utf8_is_explicit() {
     symlink(external.path(), temp.path().join("escape")).unwrap();
     fs::write(external.path().join("secret"), "secret").unwrap();
     let service = Service::new(options(root(temp.path(), true))).unwrap();
-    assert_eq!(
-        service.watch(1, request("escape", true)).err(),
-        Some(WatchError::Denied)
-    );
-    assert_eq!(
-        service.watch(1, request("escape/secret", false)).err(),
-        Some(WatchError::Denied)
+    expect_error(&service, 1, request("escape", true), WatchError::Denied);
+    expect_error(
+        &service,
+        1,
+        request("escape/secret", false),
+        WatchError::Denied,
     );
     let watch = service.watch(1, request(".", true)).unwrap();
     fs::write(external.path().join("new"), "private").unwrap();
     fs::write(temp.path().join("ok"), "public").unwrap();
-    assert_eq!(
-        receive(&watch).unwrap(),
-        [change("ok", Operation::Create, false)]
-    );
+    expect_change(&watch, "ok", Operation::Create, false);
     fs::write(
         temp.path().join(std::ffi::OsString::from_vec(vec![255])),
         "bad",
@@ -276,10 +228,7 @@ fn a_native_write_with_the_original_size_and_timestamp_is_still_a_write() {
         .unwrap()
         .set_modified(original)
         .unwrap();
-    assert_eq!(
-        receive(&watch).unwrap(),
-        [change(".", Operation::Write, false)]
-    );
+    expect_change(&watch, ".", Operation::Write, false);
 }
 
 #[test]
@@ -306,10 +255,7 @@ fn closing_discards_backlogged_changes_and_releases_the_slot() {
     closed.recv_timeout(Duration::from_secs(3)).unwrap();
     let next = service.watch(1, request(".", false)).unwrap();
     fs::write(dir.join("after"), "new").unwrap();
-    assert_eq!(
-        receive(&next).unwrap(),
-        [change("after", Operation::Create, false)]
-    );
+    expect_change(&next, "after", Operation::Create, false);
 }
 
 #[test]
@@ -321,8 +267,5 @@ fn a_shallow_subscription_reports_directory_entries_only() {
     fs::write(temp.path().join("old/invisible"), "contents").unwrap();
     fs::create_dir(temp.path().join("new")).unwrap();
     fs::write(temp.path().join("new/invisible"), "contents").unwrap();
-    assert_eq!(
-        receive(&watch).unwrap(),
-        [change("new", Operation::Create, true)]
-    );
+    expect_change(&watch, "new", Operation::Create, true);
 }

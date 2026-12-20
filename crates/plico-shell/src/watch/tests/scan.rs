@@ -164,10 +164,7 @@ fn native_writes_are_delivered_with_zero_debounce() {
     for value in [b"0001", b"0002", b"0003"] {
         file.rewind().unwrap();
         file.write_all(value).unwrap();
-        assert_eq!(
-            receive(&watch).unwrap(),
-            [change(key, Operation::Write, false)]
-        );
+        expect_change(&watch, key, Operation::Write, false);
     }
 }
 
@@ -180,20 +177,11 @@ fn overlapping_subscriptions_keep_separate_baselines_and_lifetimes() {
     let mut outer = service.watch(1, request(".", true)).unwrap();
     let inner = service.watch(2, request("sub", true)).unwrap();
     fs::write(base.join("sub/note"), "created").unwrap();
-    assert_eq!(
-        receive(&outer).unwrap(),
-        [change("sub/note", Operation::Create, false)]
-    );
-    assert_eq!(
-        receive(&inner).unwrap(),
-        [change("note", Operation::Create, false)]
-    );
+    expect_change(&outer, "sub/note", Operation::Create, false);
+    expect_change(&inner, "note", Operation::Create, false);
     outer.close();
     fs::write(base.join("sub/note"), "updated").unwrap();
-    assert_eq!(
-        receive(&inner).unwrap(),
-        [change("note", Operation::Write, false)]
-    );
+    expect_change(&inner, "note", Operation::Write, false);
 }
 
 #[test]
