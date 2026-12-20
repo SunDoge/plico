@@ -281,8 +281,7 @@ fn parser_damage_wakes_the_host_once_and_is_drained() {
 
 #[test]
 fn paint_consumes_damage_and_reuses_visible_row_storage() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"first");
+    let mut widget = terminal_with(b"first");
     assert!(widget.terminal.lock().peek_damage_event().is_some());
     let mut tcx = TextContext::new();
 
@@ -322,8 +321,7 @@ fn paint_consumes_damage_and_reuses_visible_row_storage() {
 
 #[test]
 fn kitty_graphic_updates_flow_from_vt_parser_into_renderer_cache() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b_Ga=T,f=32,s=1,v=1,i=42,p=9;/wAA/w==\x1b\\");
+    let mut widget = terminal_with(b"\x1b_Ga=T,f=32,s=1,v=1,i=42,p=9;/wAA/w==\x1b\\");
 
     assert!(widget.poll_async());
     assert!(widget.graphics.contains(rio_graphics::kitty_image_key(42)));
@@ -333,8 +331,7 @@ fn kitty_graphic_updates_flow_from_vt_parser_into_renderer_cache() {
 
 #[test]
 fn osc_titles_are_node_scoped_while_clipboard_store_remains_a_host_action() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b]0;project shell\x07\x1b]52;c;aGVsbG8=\x07");
+    let mut widget = terminal_with(b"\x1b]0;project shell\x07\x1b]52;c;aGVsbG8=\x07");
 
     assert!(widget.poll_async());
     assert_eq!(
@@ -442,8 +439,7 @@ fn terminal_subtitle_and_title_reset_remain_scoped_to_the_widget_node() {
 
 #[test]
 fn osc_current_directory_is_scoped_and_deduplicated() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b]7;file://localhost/tmp/project%20dir\x07");
+    let mut widget = terminal_with(b"\x1b]7;file://localhost/tmp/project%20dir\x07");
     widget.poll_async();
 
     let cwd = widget.take_event().expect("cwd event");
@@ -521,8 +517,7 @@ fn terminal_lifecycle_reports_are_exposed_as_node_events() {
 
 #[test]
 fn exited_terminal_is_read_only_but_remains_selectable_and_copyable() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"abcdef\x1b[?1000h\x1b[?1006h\x1b[?1004h");
+    let mut widget = terminal_with(b"abcdef\x1b[?1000h\x1b[?1006h\x1b[?1004h");
     widget.report_exit_once();
     let cell = f64::from(DEFAULT_CELL_WIDTH);
 
@@ -707,8 +702,7 @@ fn cursor_blink_override_can_keep_live_terminals_stable() {
 fn cursor_blink_frames_retain_terminal_background_and_text() {
     use plico_renderer::PaintCommand as RenderCommand;
 
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"steady text\x1b[1 q");
+    let mut widget = terminal_with(b"steady text\x1b[1 q");
     widget.focus_changed(true);
     let mut tcx = TextContext::new();
     let visible = widget.paint(

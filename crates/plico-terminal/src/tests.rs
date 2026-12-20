@@ -6,6 +6,12 @@ use plico_renderer::{ClipboardRequest, KeyEvent, KeyLocation, Modifiers, Point};
 mod key_events;
 use key_events::press as key;
 
+fn terminal_with(bytes: &[u8]) -> TerminalWidget {
+    let mut widget = TerminalWidget::headless(20, 4);
+    widget.feed(bytes);
+    widget
+}
+
 fn clipboard_modifiers() -> Modifiers {
     if cfg!(target_os = "macos") {
         Modifiers::META

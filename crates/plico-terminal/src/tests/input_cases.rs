@@ -2,8 +2,7 @@ use super::*;
 
 #[test]
 fn rio_parser_preserves_text_and_sgr_cells() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b[31mred\x1b[0m plain\r\n\x1b[3;4;9mstyled\x1b[0m");
+    let widget = terminal_with(b"\x1b[31mred\x1b[0m plain\r\n\x1b[3;4;9mstyled\x1b[0m");
     assert!(widget.visible_line(0).starts_with("red plain"));
 
     let terminal = widget.terminal.lock();
@@ -18,8 +17,7 @@ fn rio_parser_preserves_text_and_sgr_cells() {
 
 #[test]
 fn backend_neutral_frame_resolves_terminal_cell_styles() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b[1;3;4;9;31mred\x1b[0m");
+    let mut widget = terminal_with(b"\x1b[1;3;4;9;31mred\x1b[0m");
 
     let frame = widget.snapshot_frame(168.0, 72.0, 1.0);
     assert_eq!(frame.lines[0], "red");
@@ -35,8 +33,7 @@ fn backend_neutral_frame_resolves_terminal_cell_styles() {
 
 #[test]
 fn renderer_preserves_combining_grapheme_extras() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed("e\u{301}".as_bytes());
+    let widget = terminal_with("e\u{301}".as_bytes());
 
     let terminal = widget.terminal.lock();
     let rows = terminal.visible_rows();
@@ -55,8 +52,7 @@ fn renderer_preserves_combining_grapheme_extras() {
 
 #[test]
 fn primary_click_on_osc8_link_opens_only_after_a_committed_click() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b]8;;https://example.com/docs\x1b\\link\x1b]8;;\x1b\\");
+    let mut widget = terminal_with(b"\x1b]8;;https://example.com/docs\x1b\\link\x1b]8;;\x1b\\");
 
     let down = pointer_with_modifiers(PointerPhase::Down, 1.0, 1.0, 1, Modifiers::CONTROL);
     assert_eq!(widget.handle_event(&down), WidgetEventResult::HANDLED);
@@ -73,8 +69,7 @@ fn primary_click_on_osc8_link_opens_only_after_a_committed_click() {
 
 #[test]
 fn dragging_or_cancelling_an_osc8_link_does_not_open_it() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b]8;;https://example.com/docs\x1b\\link\x1b]8;;\x1b\\");
+    let mut widget = terminal_with(b"\x1b]8;;https://example.com/docs\x1b\\link\x1b]8;;\x1b\\");
 
     for terminal_phase in [PointerPhase::Up, PointerPhase::Cancel] {
         for (phase, x, buttons) in [
@@ -308,8 +303,7 @@ fn headless_input_uses_terminal_escape_sequences() {
 
 #[test]
 fn key_encoding_honors_terminal_modes_and_modifiers() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b[?1h");
+    let mut widget = terminal_with(b"\x1b[?1h");
     widget.handle_event(&key("ArrowUp", Modifiers::default()));
     widget.handle_event(&key("ArrowRight", Modifiers::SHIFT));
     let alt = widget.handle_event(&key("x", Modifiers::ALT));
@@ -409,8 +403,7 @@ fn application_keypad_mode_encodes_physical_numpad_keys() {
 
 #[test]
 fn negotiated_kitty_keyboard_reports_press_and_release_without_double_text() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b[>31u");
+    let mut widget = terminal_with(b"\x1b[>31u");
     let mut key = KeyEvent {
         code: "KeyX".into(),
         text: Some("x".into()),
@@ -429,8 +422,7 @@ fn negotiated_kitty_keyboard_reports_press_and_release_without_double_text() {
 
 #[test]
 fn kitty_disambiguation_does_not_repeat_key_on_release() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b[>1u");
+    let mut widget = terminal_with(b"\x1b[>1u");
     let mut key = KeyEvent {
         code: "Backspace".into(),
         ..KeyEvent::logical(KeyPhase::Down, "Backspace", Modifiers::empty())
@@ -506,8 +498,7 @@ fn scrollback_shortcuts_are_local_and_typing_returns_to_bottom() {
 
 #[test]
 fn paste_honors_bracketed_paste_mode() {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(b"\x1b[?2004h");
+    let mut widget = terminal_with(b"\x1b[?2004h");
 
     widget.handle_event(&UiEvent::Paste(
         "hello\n世界\tworld\x1b[201~unsafe\x03\0\u{7f}still pasted".into(),

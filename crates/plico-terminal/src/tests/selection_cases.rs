@@ -1,11 +1,5 @@
 use super::*;
 
-fn terminal_with(bytes: &[u8]) -> TerminalWidget {
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.feed(bytes);
-    widget
-}
-
 impl TerminalWidget {
     #[track_caller]
     fn assert_selection_event(&mut self, text: &str, kind: TerminalSelectionKind) {
@@ -19,6 +13,26 @@ impl TerminalWidget {
         for event in UiEvent::click(Point { x, y }) {
             self.handle_event(&event);
         }
+    }
+
+    #[track_caller]
+    fn expect_single_click(&mut self, x: f64, reason: &str) {
+        self.click_at(x, 1.);
+        assert_eq!(
+            self.terminal.lock().selection.as_ref().unwrap().ty,
+            SelectionType::Simple,
+            "{reason}"
+        );
+    }
+
+    fn primary_down(&mut self, x: f64, y: f64, modifiers: Modifiers) {
+        self.handle_event(&pointer_with_modifiers(
+            PointerPhase::Down,
+            x,
+            y,
+            1,
+            modifiers,
+        ));
     }
 
     fn shift_click_at(&mut self, x: f64, y: f64) {
@@ -210,42 +224,25 @@ fn selection_dragged_past_horizontal_edges_includes_boundary_cells() {
     );
 }
 
-#[test]
-fn alt_drag_keeps_rectangular_selection_after_modifier_release() {
+#[track_caller]
+fn check_rectangular_drag(input: &[u8], start_column: f64, expected: &str) {
     let mut widget = TerminalWidget::headless(10, 3);
-    widget.feed(b"abcdef\r\nuvwxyz");
+    widget.feed(input);
     let cell = f64::from(DEFAULT_CELL_WIDTH);
     let line = f64::from(DEFAULT_LINE_HEIGHT);
-
-    widget.handle_event(&pointer_with_modifiers(
-        PointerPhase::Down,
-        cell * 1.25,
-        line * 0.25,
-        1,
-        Modifiers::ALT,
-    ));
+    widget.primary_down(cell * start_column, line * 0.25, Modifiers::ALT);
     widget.drag_and_release_at(cell * 3.75, line * 1.25);
+    assert_eq!(widget.selected_text().as_deref(), Some(expected));
+}
 
-    assert_eq!(widget.selected_text().as_deref(), Some("bcd\nvwx"));
+#[test]
+fn alt_drag_keeps_rectangular_selection_after_modifier_release() {
+    check_rectangular_drag(b"abcdef\r\nuvwxyz", 1.25, "bcd\nvwx");
 }
 
 #[test]
 fn rectangular_selection_never_copies_half_of_a_wide_glyph() {
-    let mut widget = TerminalWidget::headless(10, 3);
-    widget.feed("a你bc\r\n12345".as_bytes());
-    let cell = f64::from(DEFAULT_CELL_WIDTH);
-    let line = f64::from(DEFAULT_LINE_HEIGHT);
-
-    widget.handle_event(&pointer_with_modifiers(
-        PointerPhase::Down,
-        cell * 2.25,
-        line * 0.25,
-        1,
-        Modifiers::ALT,
-    ));
-    widget.drag_and_release_at(cell * 3.75, line * 1.25);
-
-    assert_eq!(widget.selected_text().as_deref(), Some("你b\n34"));
+    check_rectangular_drag("a你bc\r\n12345".as_bytes(), 2.25, "你b\n34");
 }
 
 #[test]
@@ -268,29 +265,22 @@ fn input_and_focus_loss_break_the_terminal_click_streak() {
 
     widget.click_at(x, 1.);
     widget.handle_event(&UiEvent::TextInput("x".into()));
-    widget.click_at(x, 1.);
-    assert_eq!(
-        widget.terminal.lock().selection.as_ref().unwrap().ty,
-        SelectionType::Simple,
-        "keyboard input must terminate a pending multi-click sequence"
+    widget.expect_single_click(
+        x,
+        "keyboard input must terminate a pending multi-click sequence",
     );
 
     widget.focus_changed(false);
     widget.focus_changed(true);
-    widget.click_at(x, 1.);
-    assert_eq!(
-        widget.terminal.lock().selection.as_ref().unwrap().ty,
-        SelectionType::Simple,
-        "window focus sessions must not share a multi-click sequence"
+    widget.expect_single_click(
+        x,
+        "window focus sessions must not share a multi-click sequence",
     );
 
-    let secondary = secondary_down(x, 1.0);
-    widget.handle_event(&secondary);
-    widget.click_at(x, 1.);
-    assert_eq!(
-        widget.terminal.lock().selection.as_ref().unwrap().ty,
-        SelectionType::Simple,
-        "another pointer button must break the primary click sequence"
+    widget.handle_event(&secondary_down(x, 1.0));
+    widget.expect_single_click(
+        x,
+        "another pointer button must break the primary click sequence",
     );
 }
 
@@ -299,22 +289,14 @@ fn local_keyboard_shortcuts_break_the_terminal_click_streak() {
     let mut widget = terminal_with(b"hello world");
     let x = f64::from(DEFAULT_CELL_WIDTH) * 1.25;
     widget.click_at(x, 1.);
-    let copy_modifiers = clipboard_modifiers();
-    widget.handle_event(&key("c", copy_modifiers));
-    widget.click_at(x, 1.);
-    assert_eq!(
-        widget.terminal.lock().selection.as_ref().unwrap().ty,
-        SelectionType::Simple,
-        "a local clipboard shortcut must separate click gestures"
-    );
+    widget.handle_event(&key("c", clipboard_modifiers()));
+    widget.expect_single_click(x, "a local clipboard shortcut must separate click gestures");
 
     widget.click_at(x, 1.);
     widget.handle_event(&key("PageUp", Modifiers::SHIFT));
-    widget.click_at(x, 1.);
-    assert_eq!(
-        widget.terminal.lock().selection.as_ref().unwrap().ty,
-        SelectionType::Simple,
-        "a local scrollback shortcut must separate click gestures"
+    widget.expect_single_click(
+        x,
+        "a local scrollback shortcut must separate click gestures",
     );
 }
 
@@ -605,13 +587,7 @@ fn sgr_mouse_mode_reports_to_pty_and_shift_bypasses_it() {
     widget.click_at(x, y);
     assert_eq!(widget.take_input(), b"\x1b[<0;3;2M\x1b[<0;3;2m");
 
-    widget.handle_event(&pointer_with_modifiers(
-        PointerPhase::Down,
-        x,
-        y,
-        1,
-        Modifiers::SHIFT,
-    ));
+    widget.primary_down(x, y, Modifiers::SHIFT);
     assert!(widget.take_input().is_empty());
     assert!(widget.selecting);
 
@@ -687,13 +663,7 @@ fn active_selection_owns_wheel_input_in_mouse_reporting_mode() {
         x: f64::from(DEFAULT_CELL_WIDTH) * 3.75,
         y: f64::from(DEFAULT_LINE_HEIGHT) * 1.25,
     };
-    widget.handle_event(&pointer_with_modifiers(
-        PointerPhase::Down,
-        position.x,
-        position.y,
-        1,
-        Modifiers::SHIFT,
-    ));
+    widget.primary_down(position.x, position.y, Modifiers::SHIFT);
     assert!(widget.selecting);
 
     widget.handle_event(&pixel_scroll(position, 40.0));
