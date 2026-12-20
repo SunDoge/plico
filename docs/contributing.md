@@ -28,6 +28,29 @@ Git hook 本身不会随 clone 自动安装，`hk.pkl` 中的共享配置会提�
 批量格式化时，Plico 会尝试解析 rustup 或 mise 代理指向的 rustfmt，核对版本后直接调用。
 显式设置的 `RUSTFMT` 优先，子目录有独立工具链配置时仍从对应目录启动代理。
 
+## 可选的 Forge 开发构建
+
+Linux 上可选用 [Rust Forge](https://github.com/0xtlt/forge) 加速冷编译。
+使用官方安装包并完成 `forge setup`，默认位置为 `~/.forge`，也可设置
+`FORGE_HOME`。本地验证版本为 Forge v0.2.3 和 Rust 1.100.1。
+
+```sh
+mise run fast-build
+mise run fast-build -- -p gallery --bin gallery
+target/forge/debug/gallery
+```
+
+任务单独使用 `target/forge`，清空本次调用的 Rust 编译器包装器设置，复用
+Forge 自己的缓存。常规 Cargo、CI 与发布配置不变。热编辑和冷编译的收益
+可能不同。对比本机修改文案和布局后的重编译中位数，可在依赖下载齐全后运行
+
+```sh
+PLICO_BENCH_GROUP=forge PLICO_BENCH_OUTPUT=reports/forge-$(date +%s) python3 scripts/bench-build-performance.py
+```
+
+脚本在副本中交替修改 Gallery 文案与间距，恢复源码后比对控件页与工作区截图。
+两种编译器使用独立 target。Forge 可命中已有缓存，预热时间不能当作冷编译耗时。
+
 ## UI 代码格式
 
 在声明新版控件的函数上使用 `#[rustfmt::skip]`，并以 `&mut Ui<'_>` 声明 UI 上下文。
