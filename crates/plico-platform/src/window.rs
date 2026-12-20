@@ -147,8 +147,9 @@ pub struct WindowOptions {
     /// resize margin when native decorations are disabled. Ignored elsewhere.
     #[serde(default)]
     pub linux_csd: bool,
-    /// Extend app content into the transparent macOS titlebar while retaining
-    /// native traffic lights. Ignored on other platforms or without decorations.
+    /// Extend app content into a transparent macOS titlebar, retaining the
+    /// system window shadow. With decorations disabled the app supplies the
+    /// window buttons too. Ignored on other platforms.
     #[serde(default)]
     pub titlebar_overlay: bool,
     /// Client-area corner radius in logical pixels. macOS uses native continuous

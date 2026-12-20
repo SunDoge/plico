@@ -33,6 +33,11 @@ pub(super) struct Menu {
     height: u32,
     right_to_left: bool,
 }
+fn panel_color(dark: bool) -> Color {
+    let v = if dark { 44 } else { 249 };
+    Color::from_rgb8(v, v, v)
+}
+
 fn height_of(item: Option<&ContextMenuItem>) -> u32 {
     if matches!(item, Some(ContextMenuItem::Separator)) {
         SEPARATOR
@@ -370,10 +375,10 @@ impl Menu {
         let transform = Affine::scale(scale);
         // MyGO internal/windows/menudraw.go, fluentPalette and MenuFlyoutItem metrics.
 
-        let (back, plate, ink, muted, line, border) = if dark {
-            (44, 56, 255, 120, 61, 65)
+        let (plate, ink, muted, line, border) = if dark {
+            (56, 255, 120, 61, 65)
         } else {
-            (249, 240, 26, 159, 234, 224)
+            (240, 26, 159, 234, 224)
         };
         let gray = |v| Color::from_rgb8(v, v, v);
         let width = f64::from(self.width);
@@ -510,7 +515,7 @@ impl Menu {
                 scene.append_scene((*glyphs).clone(), transform * Affine::translate((x, y)));
             }
         }
-        gray(back)
+        panel_color(dark)
     }
 }
 

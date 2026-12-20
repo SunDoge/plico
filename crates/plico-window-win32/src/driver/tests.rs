@@ -271,3 +271,26 @@ fn frameless_maximize_respects_taskbar_and_restores() {
     assert_eq!(bounds(hwnd), [work.left, work.top, work.right, work.bottom]);
     driver.remove(k);
 }
+
+#[test]
+#[ignore = "requires a Windows desktop"]
+fn centered_window_fits_the_work_area() {
+    let mut driver = Win32Loop::connect().unwrap();
+    let k = key(0);
+    driver
+        .open(
+            k,
+            WindowOptions::new()
+                .decorations(false)
+                .centered(true)
+                .initial_inner_size(640, 16000),
+        )
+        .unwrap();
+    let window = &driver.windows[&k];
+    let work = window.monitor().unwrap().monitorInfo.rcWork;
+    let mut actual = RECT::default();
+    // SAFETY: the test owns the window and passes a writable rectangle.
+    assert_ne!(unsafe { GetWindowRect(window.hwnd(), &mut actual) }, 0);
+    assert_eq!((actual.top, actual.bottom), (work.top, work.bottom));
+    assert!((actual.left - work.left - (work.right - actual.right)).abs() <= 1);
+}

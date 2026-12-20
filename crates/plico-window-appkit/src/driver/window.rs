@@ -18,6 +18,14 @@ define_class!(
         // AppKit otherwise excludes borderless windows from keyboard input.
         #[unsafe(method(canBecomeKeyWindow))]
         fn can_become_key(&self) -> bool { true }
+
+        // Like MyGO internal/darwin/window.go, allow a borderless document
+        // window to own the active shadow. A popup may take keyboard focus
+        // without taking main-window status away from its owner.
+        #[unsafe(method(canBecomeMainWindow))]
+        fn can_become_main(&self) -> bool {
+            !self.isSheet() && self.parentWindow().is_none() && !self.ignoresMouseEvents()
+        }
     }
 );
 
@@ -90,7 +98,7 @@ pub(super) struct Window {
 
 fn mask(o: &WindowOptions) -> NSWindowStyleMask {
     let mut style = NSWindowStyleMask::empty();
-    if o.decorations {
+    if o.decorations || o.titlebar_overlay {
         style |= NSWindowStyleMask::Titled
             | NSWindowStyleMask::Closable
             | NSWindowStyleMask::Miniaturizable;
@@ -102,6 +110,25 @@ fn mask(o: &WindowOptions) -> NSWindowStyleMask {
         style |= NSWindowStyleMask::Resizable;
     }
     style
+}
+
+// AppKit gives plain borderless windows a small, inactive-looking shadow.
+// Full-size content keeps the system window frame even for custom controls.
+fn configure_titlebar(window: &NSWindow, options: &WindowOptions) {
+    window.setTitlebarAppearsTransparent(options.titlebar_overlay);
+    if !options.titlebar_overlay {
+        return;
+    }
+    window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+    for kind in [
+        NSWindowButton::CloseButton,
+        NSWindowButton::MiniaturizeButton,
+        NSWindowButton::ZoomButton,
+    ] {
+        if let Some(button) = window.standardWindowButton(kind) {
+            button.setHidden(!options.decorations);
+        }
+    }
 }
 
 fn size((x, y): (u32, u32)) -> NSSize {
@@ -140,10 +167,7 @@ impl Window {
         native.setLevel(level(options.window_level));
         native.setHasShadow(options.has_shadow);
         native.setIgnoresMouseEvents(options.input_mode == WindowInputMode::Passthrough);
-        native.setTitlebarAppearsTransparent(options.titlebar_overlay);
-        if options.titlebar_overlay {
-            native.setTitleVisibility(NSWindowTitleVisibility::Hidden);
-        }
+        configure_titlebar(&native, &options);
         native.setAcceptsMouseMovedEvents(true);
         if let Some(min) = options.min_inner_size {
             native.setContentMinSize(size(min));
@@ -279,6 +303,7 @@ impl Window {
             SetDecorations(value) => {
                 self.options.decorations = value;
                 w.setStyleMask(mask(&self.options));
+                configure_titlebar(w, &self.options);
             }
             SetWindowLevel(value) => w.setLevel(level(value)),
             StartDragging => {
@@ -489,5 +514,19 @@ impl Drop for Window {
             parent.removeChildWindow(&self.native);
         }
         self.native.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_titlebar_keeps_the_native_frame_only_when_requested() {
+        let options = WindowOptions::new().decorations(false);
+        let overlay = NSWindowStyleMask::Titled | NSWindowStyleMask::FullSizeContentView;
+        assert!(!mask(&options).intersects(overlay));
+        assert!(mask(&options.titlebar_overlay(true)).contains(overlay));
+        assert!(!mask(&WindowOptions::new()).contains(NSWindowStyleMask::FullSizeContentView));
     }
 }

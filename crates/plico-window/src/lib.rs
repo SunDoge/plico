@@ -216,6 +216,10 @@ pub trait Driver {
     ) -> Result<(), Whatever> {
         snafu::whatever!("Modal toplevels are unavailable on this backend")
     }
+    /// Whether popup surfaces can rely on desktop alpha compositing.
+    fn transparent_popups(&self) -> bool {
+        true
+    }
     /// Return the seat ID used to request a native popup grab, if any.
     fn popup(
         &mut self,

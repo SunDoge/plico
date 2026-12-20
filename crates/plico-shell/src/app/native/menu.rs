@@ -77,9 +77,10 @@ impl Desktop {
                 [app.pointer_position.x as i32, app.pointer_position.y as i32],
                 |p| [p.x, p.y],
             );
+            let transparent = self.driver.transparent_popups();
             let text = self.driver.text(owner).ok_or("missing popup surface")?;
             let dark = app.window_metrics.color_scheme == Some(plico_renderer::ColorScheme::Dark);
-            let (source, opts) = MenuSource::new(text, menu, result.clone(), dark);
+            let (source, opts) = MenuSource::new(text, menu, result.clone(), dark, transparent);
             let key = self.reserve();
             let grab_seat =
                 match self
