@@ -22,7 +22,7 @@ pub(in crate::component_preview) fn preview(ui: &mut Ui<'_>) {
             let (player, looping) = match result {
                 Ok(state) => state,
                 Err(error) => {
-                    text_fmt(format_args!("{error}")).show(ui);
+                    fmt!("{error}").show(ui);
                     return;
                 }
             };
@@ -53,7 +53,7 @@ pub(in crate::component_preview) fn preview(ui: &mut Ui<'_>) {
                     if switch("Loop", looping).show(ui).changed() {
                         player.set_loop(*looping);
                     }
-                    text_fmt(format_args!("{:.2} s", snapshot.position.as_secs_f64())).show(ui);
+                    fmt!("{:.2} s", snapshot.position.as_secs_f64()).show(ui);
                 });
                 if let Some(error) = snapshot.error {
                     text(error).show(ui);

@@ -40,8 +40,7 @@ impl CalendarPage {
                     &catalog.text("pick-a-day-for-your-next-event", "Pick a day for your next event."));
                 calendar(&mut self.single).locale(catalog).week_start(WeekStart::Sunday).today(date(25)).show(ui);
                 column().gap(4.).padding_x(2.).show(ui, |ui| {
-                    text(catalog.text("selected-date", "Selected date")).font_size(12.).color(Color::Muted)
-                        .show(ui);
+                    crate::page::caption(catalog.text("selected-date", "Selected date")).show(ui);
                     if let Some(day) = self.single.selected() {
                         text(catalog.date(day)).font_size(14.).weight(500).show(ui);
                     } else {
@@ -55,13 +54,11 @@ impl CalendarPage {
                     &catalog.text("choose-a-start-and-an-end-date", "Choose a start and an end date."));
                 calendar(&mut self.range).locale(catalog).week_start(WeekStart::Monday).today(date(25)).show(ui);
                 column().gap(4.).padding_x(2.).show(ui, |ui| {
-                    text(catalog.text("selected-range", "Selected range")).font_size(12.).color(Color::Muted)
-                        .show(ui);
+                    crate::page::caption(catalog.text("selected-range", "Selected range")).show(ui);
                     if let Some((start, end)) = self.range.selected_range() {
                         let end = end.map_or_else(|| catalog.text("pick-an-end", "Pick an end date").into_owned(),
                             |day| catalog.date(day));
-                        text_fmt(format_args!("{} — {end}", catalog.date(start))).font_size(14.).weight(500)
-                            .show(ui);
+                        fmt!("{} — {end}", catalog.date(start)).font_size(14.).weight(500).show(ui);
                     } else {
                         text(catalog.text("choose-two-dates", "Choose two dates")).font_size(14.)
                             .color(Color::Muted).show(ui);

@@ -14,7 +14,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 segmented(style, &["Cupertino", "Material"]).aria_label("Appearance").show(ui);
                 let look = if *style == 0 { Look::Cupertino } else { Look::Material };
                 wheel_date_picker(ui, day, look);
-                text_fmt(format_args!("{}", day)).show(ui);
+                fmt!("{}", day).show(ui);
             });
         },
     );

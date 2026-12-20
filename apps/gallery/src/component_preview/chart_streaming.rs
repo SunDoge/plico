@@ -98,11 +98,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                             canvas(sample, paint).absolute(0., 0.).size_full().show(ui);
                         });
                 });
-                text_fmt(format_args!(
-                    "1 kHz per channel · {:.3} s",
-                    elapsed.as_secs_f64()
-                ))
-                .show(ui);
+                fmt!("1 kHz per channel · {:.3} s", elapsed.as_secs_f64()).show(ui);
             });
         },
     );

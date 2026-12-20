@@ -184,7 +184,7 @@ pub(super) fn level(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Motio
                 .opacity(lift)
                 .center()
                 .show(cx, |cx| {
-                    text_fmt(format_args!("{value:.0}"))
+                    fmt!("{value:.0}")
                         .font_size(12.)
                         .weight(650)
                         .color(frame.look.card)
@@ -259,7 +259,7 @@ pub(super) fn access(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Moti
                                 let marker =
                                     digit.unwrap_or(if i == value.len() { '│' } else { '·' });
                                 column().translate(0., -4. * (1. - show)).show(cx, |cx| {
-                                    text_fmt(format_args!("{marker}"))
+                                    fmt!("{marker}")
                                         .font_family(MONO.clone())
                                         .font_size(17.)
                                         .weight(650)

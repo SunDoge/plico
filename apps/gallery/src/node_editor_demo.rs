@@ -56,7 +56,7 @@ impl NodeEditorDemo {
     #[rustfmt::skip]
     pub(crate) fn show_retained(&mut self, ui: &mut plico_tree::Ui<'_>) {
         use plico_tree::prelude::*;
-        text("Node editor").font_size(28.).weight(700).show(ui);
+        crate::page::title("Node editor").show(ui);
         text("Reusable Rust graph state with ordinary Plico nodes and one batched Bézier edge layer.")
             .color(Color::Muted).show(ui);
         column().height(0.).grow(1.).padding_right(24.).gap(10.).show(ui, |ui| {
@@ -71,12 +71,12 @@ impl NodeEditorDemo {
             );
             self.update_status(response);
             row().justify(Justify::SpaceBetween).gap(12.).show(ui, |ui| {
-                text(&self.status).font_size(12.).color(Color::Muted).show(ui);
-                text_fmt(format_args!(
+                crate::page::caption(&self.status).show(ui);
+                fmt!(
                     "{} nodes · {} edges",
                     self.graph.nodes.len(),
                     self.graph.edges.len()
-                )).font_size(12.).color(Color::Muted).show(ui);
+                ).font_size(12.).color(Color::Muted).show(ui);
             });
         });
     }

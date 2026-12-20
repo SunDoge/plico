@@ -40,7 +40,7 @@ impl RetainedCloth {
         self.anchor = Some(id);
         row().gap(8.).align(Align::Center).show(ui, |ui| {
             let previous = button("Previous").show(ui).clicked();
-            text_fmt(format_args!("{} / 3", self.index + 1)).color(Color::Muted).show(ui);
+            fmt!("{} / 3", self.index + 1).color(Color::Muted).show(ui);
             let next = button("Next").show(ui).clicked();
             if previous || next {
                 self.index = (self.index + if previous { 2 } else { 1 }) % 3;

@@ -13,7 +13,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             let mut next = *selected;
             column().gap(14.).align(Align::Center).show(ui, |ui| {
                 next = button_appearances(ui, false).unwrap_or(next);
-                text_fmt(format_args!("Last pressed: {next}")).color(Color::Muted).show(ui);
+                fmt!("Last pressed: {next}").color(Color::Muted).show(ui);
             });
             if next != *selected {
                 *selected = next;

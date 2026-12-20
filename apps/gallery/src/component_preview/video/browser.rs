@@ -30,7 +30,7 @@ pub(in crate::component_preview) fn preview(ui: &mut Ui<'_>) {
             let video = match video {
                 Ok(video) => video,
                 Err(error) => {
-                    text_fmt(format_args!("{error}")).show(ui);
+                    fmt!("{error}").show(ui);
                     return;
                 }
             };

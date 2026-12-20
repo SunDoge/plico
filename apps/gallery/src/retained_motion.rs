@@ -29,7 +29,7 @@ impl MotionPage {
     #[rustfmt::skip]
     pub(crate) fn show(&mut self, ui: &mut Ui<'_>, language: i18n::Language) {
         let l = i18n::catalog(language);
-        text(l.text("motion-studies", "Motion studies")).font_size(28.).weight(700).show(ui);
+        crate::page::title(l.text("motion-studies", "Motion studies")).show(ui);
         text(l.text(
             "motion-description",
             "One state change. Dimensions, spacing, color and opacity move together.",
@@ -105,11 +105,11 @@ impl MotionPage {
                         });
                     });
             });
-            text(if self.expanded {
+            crate::page::caption(if self.expanded {
                 l.text("expanded-tween", "Expanded / 240 ms")
             } else {
                 l.text("compact-tween", "Compact / 240 ms")
-            }).font_size(12.).color(Color::Muted).show(ui);
+            }).show(ui);
         });
     }
 
@@ -146,8 +146,11 @@ impl MotionPage {
                             .color(Color::OnAccent).show(ui);
                     });
             });
-            text(if self.sprung { l.text("spring-out", "Sprung / out") } else { l.text("spring-in", "Sprung / in") })
-                .font_size(12.).color(Color::Muted).show(ui);
+            crate::page::caption(if self.sprung {
+                l.text("spring-out", "Sprung / out")
+            } else {
+                l.text("spring-in", "Sprung / in")
+            }).show(ui);
         });
     }
 
@@ -156,7 +159,7 @@ impl MotionPage {
         column().padding(16.).gap(10.).radius(12.).background(Color::Panel).show(ui, |ui| {
             row().gap(8.).align(Align::Center).wrap(true).show(ui, |ui| {
                 text(l.text("custom-shader", "Custom shader")).font_size(17.).weight(650).grow(1.).show(ui);
-                text(l.text("exposure", "Exposure")).font_size(12.).color(Color::Muted).show(ui);
+                crate::page::caption(l.text("exposure", "Exposure")).show(ui);
                 slider("Exposure", &mut self.shader_settings.exposure, -1.0..=1.0).step(0.05).width(120.)
                     .show(ui);
                 let label = if self.shader_settings.paused {
@@ -171,10 +174,8 @@ impl MotionPage {
             });
             shader(&AURORA).width_full().height(110.).values(&[(0.8 + self.shader_settings.exposure * 0.7) as f32])
                 .animated(true).paused(self.shader_settings.paused).show(ui).expect("valid aurora shader");
-            text(l.text(
-                "native-gpu-surface-injected-clock-retained-resources",
-                "Native GPU surface · injected clock · retained resources",
-            )).font_size(11.).color(Color::Muted).show(ui);
+            crate::page::fine_print(l.text("native-gpu-surface-injected-clock-retained-resources",
+                "Native GPU surface · injected clock · retained resources")).show(ui);
         });
     }
 }

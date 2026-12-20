@@ -29,7 +29,7 @@ impl TreePage {
                 "Explore a workspace and customize how each row is presented.",
             )).color(Color::Muted).show(ui);
         });
-        scroll().width_full().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
+        crate::page::scroll().show(ui, |ui| {
             column().width_full().padding_right(24.).gap(20.).show(ui, |ui| {
                 row().width_full().gap(20.).wrap(true).align(Align::Start).show(ui, |ui| {
                     card(360.).show(ui, |ui| {

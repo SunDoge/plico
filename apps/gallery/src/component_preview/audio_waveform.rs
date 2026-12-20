@@ -40,11 +40,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                             .background(Color::Panel)
                             .show(ui);
                     });
-                text_fmt(format_args!(
-                    "Stereo · 2 s · {} peak groups",
-                    peaks(*index).len()
-                ))
-                .show(ui);
+                fmt!("Stereo · 2 s · {} peak groups", peaks(*index).len()).show(ui);
             });
         },
     );

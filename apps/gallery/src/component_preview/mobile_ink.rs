@@ -18,7 +18,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             {
                 *presses += 1;
             }
-            text_fmt(format_args!("Presses: {presses}")).show(ui);
+            fmt!("Presses: {presses}").show(ui);
         },
     );
 }

@@ -150,8 +150,7 @@ impl Mines {
                     .hover_background(Color::Literal(0xffffff)).pressed_background(HIDDEN).border(1., LINE)
                     .elevation(elevation(2., 8., 0.08)).show_children(ui, |ui| {
                         text(label).font_size(14. * scale).weight(600).color(INK).semantic_hidden().show(ui);
-                        text_fmt(format_args!("{columns} × {rows} · {mines} mines")).font_size(11. * scale).color(MUTED)
-                            .show(ui);
+                        fmt!("{columns} × {rows} · {mines} mines").font_size(11. * scale).color(MUTED).show(ui);
                     }).clicked()
                 {
                     self.custom_mines = false;

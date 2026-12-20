@@ -163,8 +163,8 @@ impl Mines {
                             } else if cell.mine {
                                 svg(&MINE).size(board.tile * 0.6, board.tile * 0.6).show(ui);
                             } else {
-                                text_fmt(format_args!("{}", cell.adjacent)).font_size((board.tile * 0.47).max(8.))
-                                    .weight(650).color(Color::Literal(INKS[cell.adjacent.min(8) as usize])).show(ui);
+                                fmt!("{}", cell.adjacent).font_size((board.tile * 0.47).max(8.)).weight(650)
+                                    .color(Color::Literal(INKS[cell.adjacent.min(8) as usize])).show(ui);
                             }
                             if self.status == Status::Lost && cell.flagged && !cell.mine {
                                 text("×").font_size(board.tile * 0.7).color(INK).show(ui);
@@ -225,15 +225,15 @@ impl Mines {
             .border(1., LINE).elevation(elevation(12., 48., 0.15)).align(Align::Center).justify(Justify::Center)
             .gap(12.).show(ui, |ui| {
                 svg(if self.status == Status::Won { &FLAG } else { &MINE }).size(44., 44.).show(ui);
-                text(if self.status == Status::Won { "Field cleared" } else { "Boom." }).font_size(28.).weight(700)
-                    .color(INK).show(ui);
-                text_fmt(format_args!(
+                crate::page::title(if self.status == Status::Won { "Field cleared" } else { "Boom." }).color(INK)
+                    .show(ui);
+                fmt!(
                 "{} · {} × {} · {} mines",
                 stamp(self.elapsed().as_secs()),
                 self.columns,
                 self.rows,
                 self.mine_count
-            )).font_size(12.).color(MUTED).show(ui);
+            ).font_size(12.).color(MUTED).show(ui);
                 row().gap(10.).show(ui, |ui| {
                     if component_view(|ui| {
                         action(ui, "Change size", (card_width - 50.) / 2., 40., false)

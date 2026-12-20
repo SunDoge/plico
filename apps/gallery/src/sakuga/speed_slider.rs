@@ -164,7 +164,7 @@ pub(crate) fn preview(ui: &mut Ui<'_>) {
 
                 column().absolute(-24., 68.).translate(x as f32, 0.).size(48., 25.).radius(9.).background(PAPER)
                     .border(2.4, if response.focused() { PINK } else { INK }).center().show(ui, |ui| {
-                        text_fmt(format_args!("{:.0}%", *value)).font_size(13.).weight(800).color(INK).show(ui);
+                        fmt!("{:.0}%", *value).font_size(13.).weight(800).color(INK).show(ui);
                     });
                 if let Some(swipe) = trail.swipe {
                     let age = now.saturating_sub(swipe.start).as_secs_f64();

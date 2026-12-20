@@ -35,7 +35,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             if let Some(action) = selected {
                 state.last = action_label(action);
             }
-            text_fmt(format_args!("Action: {}", state.last)).show(ui);
+            fmt!("Action: {}", state.last).show(ui);
         });
     });
 }

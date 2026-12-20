@@ -47,7 +47,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                     }
                 },
             );
-            text_fmt(format_args!("Selected: {}", state.selected)).show(ui);
+            fmt!("Selected: {}", state.selected).show(ui);
         });
     });
 }

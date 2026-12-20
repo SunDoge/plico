@@ -28,7 +28,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                     });
                 });
                 page_dots(ui, *page, names.len());
-                text_fmt(format_args!("Page {} of {}", *page + 1, names.len())).show(ui);
+                fmt!("Page {} of {}", *page + 1, names.len()).show(ui);
             });
         },
     );

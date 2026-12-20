@@ -66,7 +66,7 @@ pub(super) fn share(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionSta
                     }
                 }
             });
-            text_fmt(format_args!("{count} people"))
+            fmt!("{count} people")
                 .font_size(13.)
                 .color(frame.look.muted)
                 .show(cx);
@@ -182,7 +182,7 @@ pub(super) fn post(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionStat
             color,
             frame.look.soft,
         );
-        text_fmt(format_args!("{}", LIMIT as i32 - used as i32))
+        fmt!("{}", LIMIT as i32 - used as i32)
             .font_size(12.)
             .color(frame.look.muted)
             .grow(1.)

@@ -18,10 +18,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             if wheel(ui, "Size", &mut state.index, &sizes) {
                 state.changes += 1;
             }
-            text_fmt(format_args!(
-                "Size: {} ({})",
-                sizes[state.index], state.changes
-            )).show(ui);
+            fmt!("Size: {} ({})", sizes[state.index], state.changes).show(ui);
         });
     });
 }

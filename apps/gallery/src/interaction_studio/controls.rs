@@ -239,7 +239,7 @@ impl Controls {
                                             .color(Color::Literal(0xffffff))
                                             .show(ui);
                                     });
-                                caption(task).show(ui);
+                                caption(*task).show(ui);
                             });
                     }
                 }

@@ -22,8 +22,8 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 if editable_text(subtitle).show(ui).clicked {
                     *singles += 1;
                 }
-                text_fmt(format_args!("Card selections: {}", *cards)).show(ui);
-                text_fmt(format_args!("Standalone clicks: {}", *singles)).show(ui);
+                fmt!("Card selections: {}", *cards).show(ui);
+                fmt!("Standalone clicks: {}", *singles).show(ui);
             });
         },
     );

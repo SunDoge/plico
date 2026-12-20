@@ -8,21 +8,21 @@ use super::{BLUR_DETAIL, Effects, GlassControls, ORB, STRIPES, WIND};
 impl Effects {
     #[rustfmt::skip]
     pub(crate) fn show_retained(&mut self, ui: &mut Ui<'_>) {
-        text("WGSL effects").font_size(28.).weight(700).show(ui);
+        crate::page::title("WGSL effects").show(ui);
         text("Three MyGO-inspired GPU surfaces: frosted glass, an assistant orb and a flowing wind field.")
             .color(Color::Muted).show(ui);
         scroll().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
             column().width_full().padding_right(24.).gap(14.).show(ui, |ui| {
                 self.parameters(ui);
                 self.material_preview(ui);
-                text("LIQUID GLASS · framework material: curved-edge refraction, frost and rim lighting").font_size(11.)
-                    .color(Color::Muted).show(ui);
+                crate::page::fine_print("LIQUID GLASS · framework material: curved-edge refraction, frost and rim lighting")
+                    .show(ui);
                 shadow_examples(ui);
                 blur_examples(ui);
                 self.shader_studies(ui);
                 self.controls.show_retained(ui, self.paused);
-                text("WGSL · injected clock · read_backdrop for the pane · MyGO liquid-glass, chat-glow and wind")
-                    .font_size(11.).color(Color::Muted).show(ui);
+                crate::page::fine_print("WGSL · injected clock · read_backdrop for the pane · MyGO liquid-glass, chat-glow and wind")
+                    .show(ui);
             });
         });
     }
@@ -34,11 +34,11 @@ impl Effects {
                 self.paused = !self.paused;
                 ui.request_rebuild();
             }
-            text("Frost").font_size(12.).color(Color::Muted).show(ui);
+            crate::page::caption("Frost").show(ui);
             slider("Glass frost", &mut self.frost, 0.0..=1.0).step(0.05).width(110.).show(ui);
-            text("Bend").font_size(12.).color(Color::Muted).show(ui);
+            crate::page::caption("Bend").show(ui);
             slider("Glass bend", &mut self.bend, 0.0..=40.0).step(1.).width(110.).show(ui);
-            text("Sheen").font_size(12.).color(Color::Muted).show(ui);
+            crate::page::caption("Sheen").show(ui);
             slider("Glass sheen", &mut self.sheen, 0.0..=1.0).step(0.05).width(110.).show(ui);
         });
         row().gap(10.).wrap(true).align(Align::Center).show(ui, |ui| {
@@ -56,7 +56,7 @@ impl Effects {
                     }
                 });
             }
-            text("Pane clarity").font_size(12.).color(Color::Muted).show(ui);
+            crate::page::caption("Pane clarity").show(ui);
             slider("Pane clarity", &mut self.clarity, 0.0..=1.0).step(0.05).width(140.).show(ui);
         });
     }
@@ -170,7 +170,7 @@ fn blur_examples(ui: &mut Ui<'_>) {
             ("Prefiltered blur · preserved average", 8.),
         ] {
             column().key(label).width(0.).grow(1.).gap(6.).show(ui, |ui| {
-                text(label).font_size(12.).color(Color::Muted).show(ui);
+                crate::page::caption(label).show(ui);
                 column().width_full().height(64.).radius(12.).clip(true).show(ui, |ui| {
                     shader(&STRIPES).absolute(0., 0.).size_full().show(ui).expect("valid stripes shader");
                     let blur = BLUR_DETAIL.prefilter_backdrop(sigma);
@@ -270,7 +270,7 @@ impl GlassControls {
                             ui.request_rebuild();
                         }
                         liquid::popover(ui, "Selection details", &mut open[1], |ui| {
-                            text_fmt(format_args!("Intensity: {:.0}%", self.level)).show(ui);
+                            fmt!("Intensity: {:.0}%", self.level).show(ui);
                         });
                     });
                 },

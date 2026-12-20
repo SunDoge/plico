@@ -16,7 +16,7 @@ pub(super) fn storage(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Mot
         continue_progress(cx, *started, Duration::from_millis(1400));
     }
     row().align(Align::Baseline).gap(6.).show(cx, |cx| {
-        text_fmt(format_args!("{amount:.1}"))
+        fmt!("{amount:.1}")
             .font_family(MONO.clone())
             .font_size(36.)
             .weight(650)
@@ -67,7 +67,7 @@ pub(super) fn storage(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Mot
                             .grow(1.)
                             .color(frame.look.ink)
                             .show(cx);
-                        text_fmt(format_args!("{value:.1} GB"))
+                        fmt!("{value:.1} GB")
                             .font_size(12.)
                             .color(frame.look.muted)
                             .show(cx);

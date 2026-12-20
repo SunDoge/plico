@@ -9,14 +9,14 @@ impl ComponentKit {
     #[rustfmt::skip]
     #[plico_tree::component]
     pub(crate) fn show_retained(&mut self, ui: &mut Ui<'_>) {
-        text("Component kit").font_size(28.).weight(700).show(ui);
+        crate::page::title("Component kit").show(ui);
         text("Feedback, navigation and loading states, built from reusable components.").color(Color::Muted).show(ui);
         tabs(&mut self.section, &["Surfaces & feedback", "Corners"]).show(ui);
         if self.section == 1 {
             corners(ui, &mut self.smoothing);
             return;
         }
-        scroll().width_full().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
+        crate::page::scroll().show(ui, |ui| {
             column().width_full().padding_right(24.).gap(16.).show(ui, |ui| {
                 row().gap(12.).align(Align::Center).show(ui, |ui| {
                     if button("Reset examples").ghost().show(ui).clicked() {
@@ -27,23 +27,22 @@ impl ComponentKit {
                 });
                 row().width_full().gap(16.).wrap(true).align(Align::Start).show(ui, |ui| {
                     column().width(0.).grow(1.).min_width(320.).gap(16.).show(ui, |ui| self.feedback(ui));
-                    column().width(0.).grow(1.).min_width(320.).gap(16.).show(
-                        ui,
-                        |ui| {
-                            panel(Some("Empty state"), None, |ui| {
-                                if self.cleared {
-                                    text("Filters cleared").color(Color::Success).show(ui);
-                                } else if empty_state("No matching items",
-                                    "Change the search or clear the current filters.",
-                                    Some("Clear filters")).show(ui)
-                                {
-                                    self.cleared = true;
-                                    ui.request_rebuild();
-                                }
-                            }).show(ui);
-                            scroll_example(ui);
-                        },
-                    );
+                    column().width(0.).grow(1.).min_width(320.).gap(16.).show(ui, |ui| {
+                        panel(Some("Empty state"), None, |ui| {
+                            if self.cleared {
+                                text("Filters cleared").color(Color::Success).show(ui);
+                            } else if empty_state(
+                                "No matching items",
+                                "Change the search or clear the current filters.",
+                                Some("Clear filters"),
+                            ).show(ui)
+                            {
+                                self.cleared = true;
+                                ui.request_rebuild();
+                            }
+                        }).show(ui);
+                        scroll_example(ui);
+                    });
                 });
             });
         });
@@ -81,7 +80,7 @@ impl ComponentKit {
                 if pagination(ui, &mut self.page, 1_000_000_000) {
                     ui.request_rebuild();
                 }
-                text_fmt(format_args!("Page {} of 1,000,000,000", self.page)).color(Color::Muted).show(ui);
+                fmt!("Page {} of 1,000,000,000", self.page).color(Color::Muted).show(ui);
             },
         ).show(ui);
     }
@@ -97,8 +96,7 @@ fn scroll_example(ui: &mut Ui<'_>) {
                         column().key(item).width_full().height(48.).padding(12.).radius(10.)
                             .background(Color::Literal(if item % 2 == 0 { 0xc4def0 } else { 0xf3d9bd }))
                             .show(ui, |ui| {
-                                text_fmt(format_args!("Scroll item {}", item + 1)).color(Color::Literal(0x243443))
-                                    .show(ui);
+                                fmt!("Scroll item {}", item + 1).color(Color::Literal(0x243443)).show(ui);
                             });
                     }
                 });
@@ -120,14 +118,14 @@ fn scroll_example(ui: &mut Ui<'_>) {
 #[rustfmt::skip]
 #[plico_tree::component]
 fn corners(ui: &mut Ui<'_>, smoothing: &mut f64) {
-    scroll().width_full().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
+    crate::page::scroll().show(ui, |ui| {
         column().width_full().padding_right(24.).show(ui, |ui| {
             panel(
                 Some("Continuous corners"),
                 Some("The same radius, with a gentler transition into straight edges."),
                 |ui| {
                     slider("Corner smoothing", smoothing, 0.0..=1.0).width(260.).show(ui);
-                    text_fmt(format_args!("Smoothing: {:.2}", *smoothing)).color(Color::Muted).show(ui);
+                    fmt!("Smoothing: {:.2}", *smoothing).color(Color::Muted).show(ui);
                     for example in ["Filled surface", "Border outline", "Clipped artwork"] {
                         ui.keyed(example, |ui| {
                             text(example).weight(650).show(ui);
@@ -137,7 +135,7 @@ fn corners(ui: &mut Ui<'_>, smoothing: &mut f64) {
                                 {
                                     column().key(name).gap(10.).shrink(0.).show(ui, |ui| {
                                         corner_sample(ui, example, amount);
-                                        text_fmt(format_args!("{name} · radius 28")).color(Color::Muted).show(ui);
+                                        fmt!("{name} · radius 28").color(Color::Muted).show(ui);
                                     });
                                 }
                             });

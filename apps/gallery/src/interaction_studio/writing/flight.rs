@@ -6,8 +6,7 @@ use std::{ops::Range, sync::OnceLock};
 use plico_tree::{NodeId, prelude::*};
 
 use super::{
-    ANNOTATIONS, BODY_FONT, BODY_LINE, DRAFT, DRAFT_FACTS, GOLD, PAPER, ReviewPose, SHORTENED,
-    beat, caption,
+    ANNOTATIONS, BODY_FONT, BODY_LINE, DRAFT, DRAFT_FACTS, GOLD, PAPER, ReviewPose, SHORTENED, beat,
 };
 
 type Match = (Range<usize>, Range<usize>);
@@ -78,7 +77,8 @@ pub(super) fn review_layers(ui: &mut Ui<'_>, draft: NodeId, revision: NodeId, po
 fn annotation_cards(ui: &mut Ui<'_>, pose: ReviewPose) -> [NodeId; 3] {
     column().absolute(Length::Percent(71.5), 0.).width(Length::Percent(28.5)).gap(5.).show(ui, |ui| {
         let shown = pose.cards.iter().filter(|value| **value > 0.54).count().max(1);
-        caption(&format!("Facts removed   {shown}")).font_size(11.).opacity(beat(pose.cards[0], 0.2, 0.4)).show(ui);
+        fmt!("Facts removed   {shown}").font_size(11.).color(Color::Muted).opacity(beat(pose.cards[0], 0.2, 0.4))
+            .show(ui);
         std::array::from_fn(|index| {
             let t = pose.cards[index];
             row().key(index).width_full().padding(7.).gap(5.).radius(8.).background(PAPER)

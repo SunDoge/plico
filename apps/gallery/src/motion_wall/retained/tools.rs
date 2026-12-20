@@ -121,7 +121,7 @@ pub(super) fn reaction(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut Motion
                     .color(color)
                     .show(cx);
             });
-            text_fmt(format_args!("{}", if on { "1,285" } else { "1,284" }))
+            fmt!("{}", if on { "1,285" } else { "1,284" })
                 .font_size(17.)
                 .weight(600)
                 .color(frame.look.ink)
@@ -146,7 +146,7 @@ pub(super) fn seats(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionSta
             update_state(cx, count, value - 1);
         }
         column().width(18.).show(cx, |cx| {
-            text_fmt(format_args!("{value}"))
+            fmt!("{value}")
                 .font_size(20.)
                 .weight(700)
                 .color(frame.look.ink)

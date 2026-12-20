@@ -19,6 +19,7 @@ mod weather;
 mod weather_timing;
 mod writing;
 
+use crate::page::caption;
 use std::time::Duration;
 
 use plico_tree::{prelude::*, widgets::interaction::InteractionCue};
@@ -319,10 +320,6 @@ impl Studio {
 
 fn heading(title: &str) -> plico_tree::widgets::Text<'_> {
     text(title).font_size(19.).weight(650)
-}
-
-fn caption(value: &str) -> plico_tree::widgets::Text<'_> {
-    text(value).font_size(12.).color(Color::Muted)
 }
 
 fn action(label: &str) -> plico_tree::widgets::Button<'_> {

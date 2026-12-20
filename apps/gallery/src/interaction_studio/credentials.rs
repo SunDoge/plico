@@ -134,8 +134,7 @@ impl Credentials {
                                                     column().height(24.).padding_x(8.).radius(6.)
                                                         .border(1., Color::Border).background(Color::Panel)
                                                         .justify(Justify::Center).opacity(hover).show(ui, |ui| {
-                                                            text("Revoke").font_size(12.).color(Color::Muted)
-                                                                .semantic_hidden().show(ui);
+                                                            crate::page::caption("Revoke").semantic_hidden().show(ui);
                                                         });
                                                 }
                                             }

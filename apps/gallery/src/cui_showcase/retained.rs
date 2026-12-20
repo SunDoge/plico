@@ -11,7 +11,7 @@ impl CuiShowcase {
         scroll().size_full().show(ui, |ui| {
             column().width_full().padding_right(24.).gap(16.).show(ui, |ui| {
                 column().gap(5.).show(ui, |ui| {
-                    text("Release workspace").font_size(28.).weight(700).show(ui);
+                    crate::page::title("Release workspace").show(ui);
                     text("A dense, interactive composition of Plico controls based on CUI's component showcase.")
                         .color(Color::Muted).show(ui);
                 });
@@ -40,8 +40,8 @@ impl CuiShowcase {
                         matrix_card(ui, &mut self.matrix);
                     });
                 });
-                text("Composition adapted from CUI · MIT license · public Plico widgets only").font_size(11.)
-                    .color(Color::Muted).show(ui);
+                crate::page::fine_print("Composition adapted from CUI · MIT license · public Plico widgets only")
+                    .show(ui);
             });
         });
     }
@@ -90,7 +90,7 @@ fn setting_toggle(ui: &mut Ui<'_>, title: &str, subtitle: &str, value: &mut bool
         row().width_full().gap(12.).align(Align::Center).show(ui, |ui| {
             column().gap(2.).grow(1.).min_width(0.).show(ui, |ui| {
                 text(title).weight(550).show(ui);
-                text(subtitle).font_size(12.).color(Color::Muted).show(ui);
+                crate::page::caption(subtitle).show(ui);
             });
             switch(title, value).indicator_only().show(ui);
         });
@@ -155,7 +155,7 @@ fn schedule_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
             grid().width(210.).grid_columns([fr(1.); 7]).column_gap(3.).row_gap(4.).show(ui, |ui| {
                 for label in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
                     row().key(label).justify(Justify::Center).show(ui, |ui| {
-                        text(label).font_size(11.).color(Color::Muted).show(ui);
+                        crate::page::fine_print(label).show(ui);
                     });
                 }
                 let days = (26..=31).chain(1..=29);
@@ -183,7 +183,7 @@ fn schedule_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
             });
             column().width(150.).grow(1.).min_width(140.).gap(8.).show(ui, |ui| {
                 text("Release 2.4").weight(650).show(ui);
-                text("Pick a window while the on-call team is in.").font_size(12.).color(Color::Muted).show(ui);
+                crate::page::caption("Pick a window while the on-call team is in.").show(ui);
                 for (index, slot) in
                     ["09:00", "11:30", "14:00", "16:30"].into_iter().enumerate()
                 {
@@ -228,7 +228,7 @@ fn build_chart(ui: &mut Ui<'_>) {
                             box_().width(0.).grow(1.).height(windows).radius(4.).background(Color::Warning)
                                 .show(ui);
                         });
-                        text(day).font_size(11.).color(Color::Muted).show(ui);
+                        crate::page::fine_print(day).show(ui);
                     });
                 }
             });
@@ -240,7 +240,7 @@ fn build_chart(ui: &mut Ui<'_>) {
 fn legend(ui: &mut Ui<'_>, label: &str, color: Color) {
     row().key(label).gap(6.).align(Align::Center).show(ui, |ui| {
         box_().size(8., 8.).radius(2.).background(color).show(ui);
-        text(label).font_size(12.).color(Color::Muted).show(ui);
+        crate::page::caption(label).show(ui);
     });
 }
 
@@ -257,7 +257,7 @@ fn reviewers_card(ui: &mut Ui<'_>) {
                 avatar(name).size(34.).show(ui);
                 column().gap(1.).grow(1.).min_width(0.).show(ui, |ui| {
                     text(name).weight(600).ellipsis(true).show(ui);
-                    text(email).font_size(11.).color(Color::Muted).ellipsis(true).show(ui);
+                    crate::page::fine_print(email).ellipsis(true).show(ui);
                 });
                 button(role).show(ui);
             });
@@ -292,12 +292,12 @@ fn coverage_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
             });
             column().gap(3.).show(ui, |ui| {
                 text("Line coverage").weight(650).show(ui);
-                text("76.3% on main, 3,912 of 5,127 lines.").font_size(11.).color(Color::Muted).show(ui);
+                crate::page::fine_print("76.3% on main, 3,912 of 5,127 lines.").show(ui);
             });
         });
         row().width_full().justify(Justify::SpaceBetween).show(ui, |ui| {
             text("Fail below").weight(550).show(ui);
-            text_fmt(format_args!("{:.0}%", state.coverage_floor)).color(Color::Muted).show(ui);
+            fmt!("{:.0}%", state.coverage_floor).color(Color::Muted).show(ui);
         });
         if slider("Fail below", &mut state.coverage_floor, 0.0..=100.0).width_full().show(ui).changed() {
             ui.request_rebuild();

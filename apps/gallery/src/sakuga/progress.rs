@@ -115,8 +115,7 @@ pub(crate) fn storm_progress(ui: &mut Ui<'_>) {
                 if state.value == 1. {
                     text("Complete ✓").font_size(14.).weight(760).color(INK).show(ui);
                 } else {
-                    text_fmt(format_args!("{:.0}%", state.value * 100.)).font_size(14.).weight(760).color(INK)
-                        .show(ui);
+                    fmt!("{:.0}%", state.value * 100.).font_size(14.).weight(760).color(INK).show(ui);
                 }
             });
             let range = NumericRange {

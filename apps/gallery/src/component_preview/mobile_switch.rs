@@ -24,7 +24,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                     state.changes += 1;
                 }
             });
-            text_fmt(format_args!("Changes: {}", state.changes)).show(ui);
+            fmt!("Changes: {}", state.changes).show(ui);
         });
     });
 }

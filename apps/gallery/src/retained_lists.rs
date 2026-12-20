@@ -38,7 +38,7 @@ impl ListsPage {
                 let records = each(0..10_000).key(record).item_height(36.).height(216.);
                 records.animate_moves(Animation::SMOOTH).show(ui, |ui, index| {
                     row().height(36.).padding(8.).align(Align::Center).show(ui, |ui| {
-                        text_fmt(format_args!("Record {:05}", record(index) + 1)).show(ui);
+                        fmt!("Record {:05}", record(index) + 1).show(ui);
                     });
                 });
             },

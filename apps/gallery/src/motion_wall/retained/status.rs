@@ -139,7 +139,7 @@ pub(super) fn status_island(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &m
                             .font_size(12.)
                             .color(frame.look.ink)
                             .show(cx);
-                        text_fmt(format_args!("{:.0}%", within * 100.))
+                        fmt!("{:.0}%", within * 100.)
                             .font_size(12.)
                             .color(frame.look.accent)
                             .show(cx);
@@ -149,7 +149,7 @@ pub(super) fn status_island(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &m
                             .font_size(12.)
                             .color(frame.look.ink)
                             .show(cx);
-                        text_fmt(format_args!("04:{:02}", 59 - (within * 10.) as u32))
+                        fmt!("04:{:02}", 59 - (within * 10.) as u32)
                             .font_size(12.)
                             .color(frame.look.accent)
                             .show(cx);

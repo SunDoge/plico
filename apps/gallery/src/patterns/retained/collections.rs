@@ -39,9 +39,7 @@ pub(super) fn show(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) 
             |ui, id, column| match column {
                 0 => text(project_label(id)).ellipsis(true).show(ui),
                 1 => text(if project_children(id).is_some() { "Folder" } else { "File" }).show(ui),
-                _ if project_children(id).is_none() => {
-                    text_fmt(format_args!("{} KB", id * 3)).show(ui)
-                }
+                _ if project_children(id).is_none() => fmt!("{} KB", id * 3).show(ui),
                 _ => {}
             },
         );
@@ -121,7 +119,7 @@ fn project_grid(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
             ui.request_rebuild();
         }
         if let Some(id) = state.grid_opened {
-            text_fmt(format_args!("Opened {}", name(id))).color(Color::Muted).show(ui);
+            fmt!("Opened {}", name(id)).color(Color::Muted).show(ui);
         }
     });
 }
@@ -192,11 +190,11 @@ fn builds(ui: &mut Ui<'_>, state: &mut Patterns) {
                                     state.build_names.insert(id, label);
                                 }
                             }
-                            1 => text_fmt(format_args!("{} ms", time(id))).show(ui),
+                            1 => fmt!("{} ms", time(id)).show(ui),
                             _ => text(if id % 7 == 0 { "Queued" } else { "Ready" }).show(ui),
                         }
                     } else {
-                        text_fmt(format_args!("Batch {}", index / 13 + 1)).show(ui);
+                        fmt!("Batch {}", index / 13 + 1).show(ui);
                     }
                 },
             );

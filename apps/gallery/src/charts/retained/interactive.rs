@@ -106,10 +106,7 @@ pub(crate) fn sales(ui: &mut Ui<'_>, state: &mut Sales) {
                     && let Some(tag) = anchor(x.at(i), top)
                 {
                     tag.key((i, "label")).margin_bottom(4.).show(ui, |ui| {
-                        text_fmt(format_args!("{value:.0}"))
-                            .font_size(11.)
-                            .weight(650)
-                            .show(ui);
+                        fmt!("{value:.0}").font_size(11.).weight(650).show(ui);
                     });
                 }
             }
@@ -266,10 +263,7 @@ pub(crate) fn donut(ui: &mut Ui<'_>, hover: &mut Option<usize>) {
                 let count =
                     hover.map_or_else(|| "4.2M".to_owned(), |i| format!("{:.0}%", SHARES[i]));
                 text(count).font_size(24.).weight(650).show(ui);
-                text(hover.map_or("users", |i| PLATFORMS[i]))
-                    .font_size(12.)
-                    .color(Color::Muted)
-                    .show(ui);
+                crate::page::caption(hover.map_or("users", |i| PLATFORMS[i])).show(ui);
             });
             column().gap(8.).show(ui, |ui| {
                 for (i, &name) in PLATFORMS.iter().enumerate() {
@@ -282,7 +276,7 @@ pub(crate) fn donut(ui: &mut Ui<'_>, hover: &mut Option<usize>) {
                         column().width(70.).show(ui, |ui| {
                             text(name).font_size(13.).show(ui);
                         });
-                        text_fmt(format_args!("{:.0}%", SHARES[i]))
+                        fmt!("{:.0}%", SHARES[i])
                             .font_size(13.)
                             .color(Color::Muted)
                             .show(ui);

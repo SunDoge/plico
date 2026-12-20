@@ -31,7 +31,7 @@ impl LocalizationPage {
                 "Messages, plurals, numbers and dates follow the selected language.",
             )).color(Color::Muted).show(ui);
         });
-        scroll().width_full().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
+        crate::page::scroll().show(ui, |ui| {
             column().width_full().gap(16.).padding_right(24.).show(ui, |ui| {
                 panel(None, None, |ui| {
                     let mut args = FluentArgs::new();

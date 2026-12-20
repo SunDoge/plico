@@ -19,10 +19,8 @@ pub(super) fn controls(
             column().gap(32.).align(Align::Center).show(ui, |ui| {
                 column().gap(8.).align(Align::Center).show(ui, |ui| {
                     distance(ui, tab);
-                    text_fmt(format_args!(
-                        "Distance this {}",
-                        ["day", "week", "month", "year"][tab]
-                    )).wrap(false).font_size(14.).color(Color::Muted).show(ui);
+                    fmt!("Distance this {}", ["day", "week", "month", "year"][tab]).wrap(false).font_size(14.)
+                        .color(Color::Muted).show(ui);
                 });
                 liquid::tabs(ui, &mut demo.tab, &["Day", "Week", "Month", "Year"],
                     ((width - 52.) / 4.).clamp(32., 68.));
@@ -118,8 +116,7 @@ fn alarm(ui: &mut Ui<'_>, demo: &mut Showcase, width: f32, compact: bool) {
                 text("Time to wake up").font_size(if compact { 15. } else { 18. }).color(Color::Muted).show(ui);
             });
             let (hour, minute, _) = demo.clock_readout.unwrap_or((7, 0, 10));
-            text_fmt(format_args!("{hour:02}:{minute:02}")).font_size(if compact { 32. } else { 60. })
-                .weight(600).show(ui);
+            fmt!("{hour:02}:{minute:02}").font_size(if compact { 32. } else { 60. }).weight(600).show(ui);
         });
         let track = (width - 48.).clamp(132., 288.);
         let height = if compact { 48. } else { 96. };
@@ -142,7 +139,7 @@ fn brightness(ui: &mut Ui<'_>, demo: &mut Showcase, width: f32) {
     column().width(width).gap(8.).show(ui, |ui| {
         row().width_full().padding_x(4.).justify(Justify::SpaceBetween).show(ui, |ui| {
             text("Brightness").font_size(13.).weight(500).show(ui);
-            text_fmt(format_args!("{:.0}", demo.brightness)).font_size(13.).color(Color::Muted).show(ui);
+            fmt!("{:.0}", demo.brightness).font_size(13.).color(Color::Muted).show(ui);
         });
         row().gap(16.).align(Align::Center).show(ui, |ui| {
             svg(&crate::icons::MOON).size(16., 16.).color(Color::Muted).show(ui);

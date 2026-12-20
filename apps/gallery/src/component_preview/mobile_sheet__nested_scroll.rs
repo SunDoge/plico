@@ -60,10 +60,10 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                             }
                         });
                     });
-                    text_fmt(format_args!("{} route", state.route_name)).show(ui);
+                    fmt!("{} route", state.route_name).show(ui);
                     slider("Map scale", &mut state.zoom, 0.0..=4.0).show(ui);
                     if let Some(i) = state.selected {
-                        text_fmt(format_args!("Selected stop {i}")).show(ui);
+                        fmt!("Selected stop {i}").show(ui);
                     }
                 },
             );

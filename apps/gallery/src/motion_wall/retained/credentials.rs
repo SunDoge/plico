@@ -91,13 +91,10 @@ pub(super) fn search(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionSt
             .background(frame.look.soft)
             .justify(Justify::Center)
             .show(cx, |cx| {
-                text_fmt(format_args!(
-                    "⌕  {}",
-                    if value.is_empty() { "Search" } else { &value }
-                ))
-                .font_size(14.)
-                .color(frame.look.ink)
-                .show(cx);
+                fmt!("⌕  {}", if value.is_empty() { "Search" } else { &value })
+                    .font_size(14.)
+                    .color(frame.look.ink)
+                    .show(cx);
             });
     } else {
         let _ = text_input("Search projects", &mut value)

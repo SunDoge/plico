@@ -64,11 +64,11 @@ impl Intro {
                     self.seek = seek;
                     ui.request_rebuild();
                 }
-                text_fmt(format_args!(
+                fmt!(
                     "{} / {} ms",
                     timeline.time().as_millis(),
                     timeline.duration().as_millis()
-                )).font_size(12.).color(Color::Muted).show(ui);
+                ).font_size(12.).color(Color::Muted).show(ui);
             });
         });
     }

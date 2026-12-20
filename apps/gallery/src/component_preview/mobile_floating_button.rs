@@ -19,7 +19,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             if floating_button(ui, "Add folder", Some(&crate::icons::PLUS), look) {
                 state.count += 1;
             }
-            text_fmt(format_args!("Folders: {}", state.count)).show(ui);
+            fmt!("Folders: {}", state.count).show(ui);
         });
     });
 }

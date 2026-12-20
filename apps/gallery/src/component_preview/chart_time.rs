@@ -45,11 +45,11 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                     Time::new(start, end)
                 };
                 let scale = if range.rounded { scale.nice(5) } else { scale };
-                text_fmt(format_args!(
+                fmt!(
                     "{} – {} UTC",
                     scale.from.format("%H:%M"),
                     scale.to.format("%H:%M")
-                ))
+                )
                 .show(ui);
                 let ticks = scale.ticks(5);
                 let samples = [(0, 0.18), (19, 0.48), (42, 0.39), (73, 0.84), (106, 0.68)]

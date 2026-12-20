@@ -35,22 +35,23 @@ pub(super) fn show(
     }).show(ui);
     panel(Some("Date input"), None, |ui| {
         date_input("Birthday", &mut state.birthday).show(ui);
-        text_fmt(format_args!(
+        fmt!(
             "Chosen {}-{:02}-{:02}",
             state.birthday.year(),
             state.birthday.month(),
             state.birthday.day()
-        )).color(Color::Muted).show(ui);
+        ).color(Color::Muted).show(ui);
     }).show(ui);
     find(ui, state);
     panel(Some("Alert dialog"), None, |ui| {
         if button("Delete notes…").ghost().show(ui).clicked() {
             view.alert = true;
         }
-        text_fmt(format_args!(
+        fmt!(
             "Deleted {} times; dismissed {} times",
-            state.deleted, state.dismissed
-        )).color(Color::Muted).show(ui);
+            state.deleted,
+            state.dismissed
+        ).color(Color::Muted).show(ui);
     }).show(ui);
     panel(Some("Accordion"), None, |ui| {
         accordion().show(ui, |ui| {
@@ -67,7 +68,7 @@ pub(super) fn show(
         Some("Use Left and Right to select a segment, Up and Down to step it, or type digits."),
         |ui| {
             time_input("Meeting", &mut state.meeting).show(ui);
-            text_fmt(format_args!("Meeting at {}", state.meeting)).color(Color::Muted).show(ui);
+            fmt!("Meeting at {}", state.meeting).color(Color::Muted).show(ui);
         },
     ).show(ui);
     shader_panel(ui, view);
@@ -93,8 +94,8 @@ fn source_list(ui: &mut Ui<'_>, state: &mut Patterns) {
             });
             column().gap(8.).grow(1.).show(ui, |ui| {
                 search_field("Search mail", &mut state.query).placeholder("Search mail").show(ui);
-                text_fmt(format_args!("Query: {}", state.query)).color(Color::Muted).show(ui);
-                text_fmt(format_args!("Mailbox: {}", state.mailbox)).color(Color::Muted).show(ui);
+                fmt!("Query: {}", state.query).color(Color::Muted).show(ui);
+                fmt!("Mailbox: {}", state.mailbox).color(Color::Muted).show(ui);
             });
         });
     }).show(ui);
@@ -126,7 +127,7 @@ fn source_list(ui: &mut Ui<'_>, state: &mut Patterns) {
                 ui.request_rebuild();
             }
         });
-        text_fmt(format_args!("Selected: {}", state.file)).color(Color::Muted).show(ui);
+        fmt!("Selected: {}", state.file).color(Color::Muted).show(ui);
     }).show(ui);
 }
 
@@ -142,7 +143,7 @@ fn form_fields(ui: &mut Ui<'_>, state: &mut Patterns) {
                     color_picker(&mut state.tint).show(ui);
                 });
                 column().gap(8.).grow(1.).show(ui, |ui| {
-                    text("Preview").font_size(12.).color(Color::Muted).show(ui);
+                    crate::page::caption("Preview").show(ui);
                     color_well("Tint", &mut state.tint).show(ui);
                     box_().size(140., 80.).radius(8.).background(state.tint).border(1., Color::Border).show(ui);
                 });
@@ -238,12 +239,9 @@ fn find(ui: &mut Ui<'_>, state: &mut Patterns) {
                 ui.request_rebuild();
             }
         }
-        text_fmt(format_args!("Sample: {SAMPLE}")).color(Color::Muted).show(ui);
+        fmt!("Sample: {SAMPLE}").color(Color::Muted).show(ui);
         if matches > 0 {
-            text_fmt(format_args!(
-                "Match {} of {matches}",
-                state.find_current + 1
-            )).color(Color::Muted).show(ui);
+            fmt!("Match {} of {matches}", state.find_current + 1).color(Color::Muted).show(ui);
         }
     }).show(ui);
 }
@@ -253,7 +251,7 @@ fn find(ui: &mut Ui<'_>, state: &mut Patterns) {
 fn shader_panel(ui: &mut Ui<'_>, view: &mut ViewState) {
     panel(Some("Custom shader"), None, |ui| {
         row().gap(8.).align(Align::Center).wrap(true).show(ui, |ui| {
-            text("Exposure").font_size(12.).color(Color::Muted).show(ui);
+            crate::page::caption("Exposure").show(ui);
             slider("Exposure", &mut view.exposure, -1.0..=1.).step(0.05).width(120.).show(ui);
             if button(if view.shader_paused { "Resume shader" } else { "Pause shader" }).ghost().show(ui).clicked() {
                 view.shader_paused = !view.shader_paused;

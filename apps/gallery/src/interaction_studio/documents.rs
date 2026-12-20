@@ -201,9 +201,8 @@ fn sources(ui: &mut Ui<'_>, age: f32, reduced: bool) -> plico_tree::NodeId {
                 }
             }
         });
-        text("◎").font_size(11.).color(Color::Muted).opacity(if reduced { 1. } else { beat(age, 1.13, 0.45) })
-            .show(ui);
-        text("Kept 6 of 9 pages").font_size(11.).color(Color::Muted).show(ui);
+        crate::page::fine_print("◎").opacity(if reduced { 1. } else { beat(age, 1.13, 0.45) }).show(ui);
+        crate::page::fine_print("Kept 6 of 9 pages").show(ui);
     }).0
 }
 

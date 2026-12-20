@@ -21,7 +21,7 @@ impl Game {
         if elapsed < 0.6 {
             ui.request_animation_frame();
         }
-        scroll().width_full().height(0.).min_height(0.).grow(1.).background(PAPER).radius(10.).show(ui, |ui| {
+        crate::page::scroll().background(PAPER).radius(10.).show(ui, |ui| {
             column().width_full().padding(18.).padding_right(24.).align(Align::Center).show(ui, |ui| {
                 column().width(size).gap(14.).show(ui, |ui| {
                     row().justify(Justify::SpaceBetween).align(Align::Center).show(ui, |ui| {
@@ -116,7 +116,7 @@ fn tile_view(ui: &mut Ui<'_>, tile: &Tile, cell: f32, gap: f32, elapsed: f32, gh
     column().key(("tile", tile.id)).absolute(x, y).size(cell, cell).radius(3.).clip(true)
         .translate(left - inset - x, top - inset - y).scale(frame.scale.max(0.001)).background(frame.background)
         .justify(Justify::Center).align(Align::Center).show(ui, |ui| {
-            text_fmt(format_args!("{}", tile.value)).font_size(frame.font.max(1.)).weight(750)
+            fmt!("{}", tile.value).font_size(frame.font.max(1.)).weight(750)
                 .color(if tile.value <= 4 { INK } else { LIGHT }).show(ui);
         });
 }
@@ -125,12 +125,12 @@ fn tile_view(ui: &mut Ui<'_>, tile: &Tile, cell: f32, gap: f32, elapsed: f32, gh
 fn score(ui: &mut Ui<'_>, label: &str, value: u64, scale: f32, gained: u64, elapsed: f32) {
     column().width(82. * scale).padding(8.).radius(3.).background(BOARD).align(Align::Center).gap(2.).show(ui, |ui| {
         text(label).font_size(10.).weight(700).color(LIGHT).show(ui);
-        text_fmt(format_args!("{value}")).font_size(22.).weight(750).color(LIGHT).show(ui);
+        fmt!("{value}").font_size(22.).weight(750).color(LIGHT).show(ui);
         if gained > 0 && elapsed < 0.6 {
             column().absolute(0., 18.).translate(0., -elapsed / 0.6 * 50.).width(82. * scale)
                 .align(Align::Center).show(ui, |ui| {
-                    text_fmt(format_args!("+{gained}")).font_size(22.).weight(750).color(INK)
-                        .opacity((1. - elapsed / 0.6).max(0.)).show(ui);
+                    fmt!("+{gained}").font_size(22.).weight(750).color(INK).opacity((1. - elapsed / 0.6).max(0.))
+                        .show(ui);
                 });
         }
     });

@@ -43,10 +43,7 @@ pub(crate) fn paint_line(state: &LinePlot, frame: CanvasFrame, drawing: &mut Dra
 
 pub(crate) fn latency(ui: &mut Ui<'_>, log: &mut bool) {
     checkbox("Logarithmic scale", &mut *log).show(ui);
-    text("Same samples and domain, in milliseconds.")
-        .font_size(12.)
-        .color(Color::Muted)
-        .show(ui);
+    crate::page::caption("Same samples and domain, in milliseconds.").show(ui);
     let labels = ["Local", "Cache", "Read", "API", "Job", "Batch"];
     let values = [0.02, 0.2, 2., 20., 200., 800.];
     let x = Band::new(&labels).padding(0.2, 0.1);
@@ -87,10 +84,7 @@ pub(crate) fn signed(ui: &mut Ui<'_>, mode: &mut usize) {
     segmented(mode, &["c=1", "c=10", "c=100"])
         .aria_label("Linear region")
         .show(ui);
-    text("c sets the width of the linear region around zero.")
-        .font_size(12.)
-        .color(Color::Muted)
-        .show(ui);
+    crate::page::caption("c sets the width of the linear region around zero.").show(ui);
     let y = SymLog {
         constant: [1., 10., 100.][*mode],
         ..SymLog::new(-1000., 1000.)
@@ -216,7 +210,7 @@ fn legend(ui: &mut Ui<'_>, labels: &[&str]) {
                         .radius(3.)
                         .background(COLORS[index])
                         .show(ui);
-                    text(label).font_size(12.).color(Color::Muted).show(ui);
+                    crate::page::caption(label).show(ui);
                 });
         }
     });

@@ -23,6 +23,7 @@ pub mod markdown_chat;
 pub mod mines;
 mod motion_wall;
 mod node_editor_demo;
+mod page;
 mod patterns;
 pub mod retained_browser;
 pub mod retained_controls;

@@ -15,7 +15,7 @@ impl TableState {
                 "Filter, sort and select the projects you want to work on.",
             )).color(Color::Muted).show(ui);
         });
-        scroll().width_full().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
+        crate::page::scroll().show(ui, |ui| {
             column().width_full().gap(16.).padding_right(24.).show(ui, |ui| {
                 column().width_full().radius(12.).clip(true).background(Color::Panel)
                     .border(1., Color::Border).show(ui, |ui| {
@@ -27,9 +27,10 @@ impl TableState {
                         divider().show(ui);
                         self.show_selection(ui, l, &rows);
                     });
-                text(l.text("table-selection-hint",
-                    "Selections stay with each project when you sort, filter or switch pages.")).font_size(14.)
-                    .color(Color::Muted).show(ui);
+                text(l.text(
+                    "table-selection-hint",
+                    "Selections stay with each project when you sort, filter or switch pages.",
+                )).font_size(14.).color(Color::Muted).show(ui);
             });
         });
     }
@@ -48,11 +49,8 @@ impl TableState {
                 ui.request_rebuild();
             }
             spacer().show(ui);
-            text_fmt(format_args!(
-                "{} / {}",
-                self.visible_localized(l).len(),
-                PROJECTS.len()
-            )).font_size(14.).color(Color::Muted).show(ui);
+            fmt!("{} / {}", self.visible_localized(l).len(), PROJECTS.len()).font_size(14.).color(Color::Muted)
+                .show(ui);
         });
     }
 
@@ -131,7 +129,7 @@ impl TableState {
                             text(project.status.label(l)).font_size(13.).ellipsis(true).show(ui);
                         });
                 });
-                text_fmt(format_args!("{}", project.score)).font_size(14.).weight(600).show(ui);
+                fmt!("{}", project.score).font_size(14.).weight(600).show(ui);
             });
     }
 
@@ -146,11 +144,11 @@ impl TableState {
                 ui.request_rebuild();
             }
             spacer().show(ui);
-            text_fmt(format_args!(
+            fmt!(
                 "{} {}",
                 self.selected.len(),
                 l.text("table-selected", "selected")
-            )).font_size(14.).color(Color::Muted).show(ui);
+            ).font_size(14.).color(Color::Muted).show(ui);
             if button(l.text("table-clear-selection", "Clear selection")).ghost().disabled(self.selected.is_empty())
                 .show(ui).clicked()
             {

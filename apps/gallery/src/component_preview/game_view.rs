@@ -105,9 +105,6 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
         game_surface(ui, "Flight deck", 320., 172., move |ev| input_rc.borrow_mut().handle(ev),
             move |drawing, viewport| flight_rc.borrow_mut().draw(drawing, viewport, alpha));
         let world = session.flight.borrow();
-        text_fmt(format_args!(
-            "Position {:+.0} · Shots {}",
-            world.x, world.fired
-        )).show(ui);
+        fmt!("Position {:+.0} · Shots {}", world.x, world.fired).show(ui);
     });
 }

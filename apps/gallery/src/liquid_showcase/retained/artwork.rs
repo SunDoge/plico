@@ -88,7 +88,7 @@ fn calendar(ui: &mut Ui<'_>, demo: &mut Showcase) {
                     box_().size(4., 32.).radius(2.).background(Color::Literal(accent)).show(ui);
                     column().show(ui, |ui| {
                         text(title).font_size(13.).weight(600).show(ui);
-                        text(note).font_size(11.).color(Color::Muted).show(ui);
+                        crate::page::fine_print(note).show(ui);
                     });
                 }).clicked();
                 if clicked {

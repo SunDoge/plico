@@ -26,10 +26,10 @@ impl Glass {
         row().gap(12.).wrap(true).align(Align::Center).show(ui, |ui| {
             checkbox(l.text("blur-background", "Blur background"), &mut self.enabled).show(ui);
             checkbox(l.text("move-background", "Move background"), &mut self.moving).show(ui);
-            text("Blur").font_size(12.).color(Color::Muted).show(ui);
+            crate::page::caption("Blur").show(ui);
             slider("Backdrop blur", &mut self.blur, 0. ..=32.).width(100.).step(1.).show(ui);
-            text_fmt(format_args!("{:.0} px", self.blur)).font_size(12.).show(ui);
-            text("Tint").font_size(12.).color(Color::Muted).show(ui);
+            fmt!("{:.0} px", self.blur).font_size(12.).show(ui);
+            crate::page::caption("Tint").show(ui);
             slider("Glass tint", &mut self.tint, 0.05..=0.85).width(100.).step(0.05).show(ui);
         });
         let drift = (self.elapsed * 0.6).sin() as f32 * 110.;

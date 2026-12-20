@@ -14,7 +14,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 segmented(region, &["English (US)", "Chinese (China)"]).aria_label("Region").show(ui);
                 let use_12_hour = *region == 0;
                 wheel_time_picker(ui, time, use_12_hour);
-                text_fmt(format_args!("{}", time)).show(ui);
+                fmt!("{}", time).show(ui);
             });
         },
     );

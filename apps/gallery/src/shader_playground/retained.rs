@@ -22,7 +22,7 @@ impl PlaygroundPage {
 
     #[rustfmt::skip]
     pub(crate) fn show(&mut self, ui: &mut Ui<'_>) {
-        text("Shader playground").font_size(28.).weight(700).show(ui);
+        crate::page::title("Shader playground").show(ui);
         text("Light, glass and liquid motion · adapted from aaaa-zhen/glsl-playground").color(Color::Muted).show(ui);
         row().gap(8.).wrap(true).show(ui, |ui| {
             for (id, label) in STUDIES {

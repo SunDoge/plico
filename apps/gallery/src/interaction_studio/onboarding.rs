@@ -242,7 +242,7 @@ pub(super) fn playback(ui: &mut Ui<'_>, phase: f32) {
                 row().key(index).width_full().height(34.).padding_x(17.).gap(18.).align(Align::Center)
                     .opacity(opacity).translate(0., 4. * (1. - opacity)).show(ui, |ui| {
                         check_mark(ui, 20., 12.);
-                        caption(name).font_size(16.).show(ui);
+                        caption(*name).font_size(16.).show(ui);
                     });
             }
         });

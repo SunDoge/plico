@@ -169,32 +169,26 @@ impl Showcase {
             } else {
                 (&mut *self, &mut state.manual, None)
             };
-            scroll().width_full().height(0.).min_height(0.).grow(1.).gap(GAP).show(ui, |ui| {
+            crate::page::scroll().gap(GAP).show(ui, |ui| {
                 if !wall {
                     column().width_full().height(190.).gap(12.).center().show(ui, |ui| {
                         text("Glass that bends the page.").font_size(if columns == 2 { 48. } else { 30. })
                             .weight(650).show(ui);
                         text("Liquid Glass components for Plico").color(Color::Muted).show(ui);
                     });
-                    column().width_full().height(if columns == 2 { 520. } else { 360. }).radius(28.)
-                        .background(stage).clip(true).show(ui, |ui| {
+                    column().width_full().height(if columns == 2 { 520. } else { 360. }).radius(28.).background(stage)
+                        .clip(true).show(ui, |ui| {
                             column().grow(1.).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                                column().size(width.min(520.), 280.).center().show(
-                                    ui,
-                                    |ui| {
-                                        grid_backdrop(ui, dark);
-                                        play(ui, demo, None);
-                                    },
-                                );
+                                column().size(width.min(520.), 280.).center().show(ui, |ui| {
+                                    grid_backdrop(ui, dark);
+                                    play(ui, demo, None);
+                                });
                             });
-                            column().padding_x(28.).padding_bottom(24.).gap(4.).show(
-                                ui,
-                                |ui| {
-                                    text("Button").font_size(19.).weight(600).show(ui);
-                                    text("Swells under the pointer, bends the page behind it.").color(Color::Muted)
-                                        .show(ui);
-                                },
-                            );
+                            column().padding_x(28.).padding_bottom(24.).gap(4.).show(ui, |ui| {
+                                text("Button").font_size(19.).weight(600).show(ui);
+                                text("Swells under the pointer, bends the page behind it.").color(Color::Muted)
+                                    .show(ui);
+                            });
                         });
                 }
                 let tiles = if wall { &PANELS[..] } else { &TILES[..] };
@@ -231,13 +225,10 @@ impl Showcase {
                                                 "Glass Reflection" => {
                                                     reflection(ui, &mut panels.palette)
                                                 }
-                                                "Cloth Photo" => {
-                                                    panels.cloth.show(ui, stage)
-                                                }
-                                                "Card" => weather(ui, tile_width,
-                                                    if wall { 220. } else { 288. }, demo),
-                                                _ => controls(ui, title, demo, panels, preview, tile_width,
-                                                    wall),
+                                                "Cloth Photo" => panels.cloth.show(ui, stage),
+                                                "Card" => weather(ui, tile_width, if wall { 220. } else { 288. },
+                                                    demo),
+                                                _ => controls(ui, title, demo, panels, preview, tile_width, wall),
                                             }
                                         });
                                     column().width_full().padding_x(if wall { 20. } else { 28. })

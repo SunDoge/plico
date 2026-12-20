@@ -77,7 +77,7 @@ pub(in crate::component_preview) fn preview(ui: &mut Ui<'_>) {
                 if switch("Loop", &mut looping).show(ui).changed() {
                     player.set_loop(looping);
                 }
-                text_fmt(format_args!("{position:.2} / {duration:.2} s")).show(ui);
+                fmt!("{position:.2} / {duration:.2} s").show(ui);
             });
         });
     });

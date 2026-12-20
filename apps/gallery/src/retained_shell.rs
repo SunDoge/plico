@@ -39,9 +39,9 @@ impl Shell {
             column().width(0.).min_width(0.).grow(1.).padding_left(space * 6.).padding_y(space * 6.)
                 .gap(space * 4.).show(ui, |ui| {
                     row().justify(Justify::SpaceBetween).wrap(true).gap(8.).padding_right(space * 6.).show(ui, |ui| {
-                        text(
+                        crate::page::caption(
                             catalog.text("workspace-gallery", "Workspace / Gallery").as_ref(),
-                        ).font_size(12.).color(Color::Muted).grow(1.).show(ui);
+                        ).grow(1.).show(ui);
                         switch(catalog.text("dark-theme", "Dark theme"), &mut self.dark).show(ui);
                         checkbox(catalog.text("large-text", "Large text"), &mut self.large).show(ui);
                     });

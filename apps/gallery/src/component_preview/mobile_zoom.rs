@@ -17,10 +17,12 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                     image(&SHORE).size(280., 180.).cover(true).show(ui);
                 });
             });
-            text_fmt(format_args!(
+            fmt!(
                 "Scale {:.2} · X {:.1} · Y {:.1}",
-                view.scale, view.x, view.y
-            )).show(ui);
+                view.scale,
+                view.x,
+                view.y
+            ).show(ui);
         });
     });
 }

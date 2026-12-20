@@ -45,7 +45,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 });
             });
             if let Some((i, action)) = state.result {
-                text_fmt(format_args!("{action} message {i}")).show(ui);
+                fmt!("{action} message {i}").show(ui);
             }
         });
     });

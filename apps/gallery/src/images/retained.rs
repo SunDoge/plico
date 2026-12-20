@@ -59,7 +59,7 @@ impl ImagesPage {
         let ready = matches!(status, ImageLoadStatus::Ready { .. });
 
         column().gap(6.).show(ui, |ui| {
-            text(l.text("animated-images", "Animated images")).font_size(28.).weight(700).show(ui);
+            crate::page::title(l.text("animated-images", "Animated images")).show(ui);
             text(l.text(
                 "real-webp-and-gif-loaded-from-the-network",
                 "Real WebP and GIF, loaded from the network.",
@@ -112,13 +112,13 @@ impl ImagesPage {
                 frames,
                 bytes,
             } => {
-                text_fmt(format_args!(
+                fmt!(
                     "{} × {} px · {} frames · {:.1} MiB decoded",
                     size[0],
                     size[1],
                     frames,
                     bytes as f64 / 1048576.
-                )).weight(600).show(ui);
+                ).weight(600).show(ui);
             }
             ImageLoadStatus::Failed(_) if button("Retry").show(ui).clicked() => {
                 images.request(format, true);
@@ -126,11 +126,9 @@ impl ImagesPage {
             }
             _ => {}
         }
-        text(format.url()).font_size(12.).color(Color::Muted).show(ui);
-        text(l.text(
-            "google-webp-animation-comparison-sample-local-disk-cache-original-aspect-ratio",
-            "Google WebP animation comparison sample · local disk cache · original aspect ratio",
-        )).font_size(12.).color(Color::Muted).show(ui);
+        crate::page::caption(format.url()).show(ui);
+        crate::page::caption(l.text("google-webp-animation-comparison-sample-local-disk-cache-original-aspect-ratio",
+            "Google WebP animation comparison sample · local disk cache · original aspect ratio")).show(ui);
     }
 }
 

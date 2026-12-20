@@ -266,7 +266,7 @@ fn recorded_footer(ui: &mut Ui<'_>, mail: f32, resend_in: u32) {
             row().absolute(0., 0.).height_full().padding_x(9.).radius(13.).background(Color::Surface)
                 .align(Align::Center).gap(5.).opacity(mail).show(ui, |ui| {
                     svg(&crate::icons::MAIL_OPEN).size(13., 13.).color(Color::Muted).show(ui);
-                    text("From Mail").font_size(12.).color(Color::Muted).show(ui);
+                    crate::page::caption("From Mail").show(ui);
                     text("204 816").font_size(13.).weight(670).show(ui);
                 });
         }

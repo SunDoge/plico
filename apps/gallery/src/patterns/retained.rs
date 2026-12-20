@@ -40,7 +40,7 @@ impl Patterns {
                     .show(ui);
                 actions(ui, self, view);
                 tabs(&mut self.tab, &["Overview", "Details", "Activity"]).show(ui);
-                scroll().width_full().height(0.).min_height(0.).grow(1.).gap(16.).padding_right(24.).show(ui, |ui| {
+                crate::page::scroll().gap(16.).padding_right(24.).show(ui, |ui| {
                     overview(ui, self);
                     collections::show(ui, self, view);
                     native_transfer(ui, self);
@@ -95,7 +95,7 @@ fn actions(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
             state.toasts.add(Toast::message("Still here until closed").sticky());
         }
         spacer().show(ui);
-        text_fmt(format_args!("{} in flight", state.toasts.len())).color(Color::Muted).show(ui);
+        fmt!("{} in flight", state.toasts.len()).color(Color::Muted).show(ui);
     });
     row().gap(8.).align(Align::Center).show(ui, |ui| {
         row().width(124.).show(ui, |ui| {
@@ -193,7 +193,7 @@ fn indicators(ui: &mut Ui<'_>, state: &mut Patterns) {
             state.crumb = chosen;
             ui.request_rebuild();
         }
-        text_fmt(format_args!("Chosen: {}", state.crumb)).color(Color::Muted).show(ui);
+        fmt!("Chosen: {}", state.crumb).color(Color::Muted).show(ui);
         divider().show(ui);
         meter(
             ui,
@@ -209,10 +209,7 @@ fn indicators(ui: &mut Ui<'_>, state: &mut Patterns) {
             ui.request_rebuild();
         }
         range_slider("Price", &mut state.price_low, &mut state.price_high, 0.0..=1000.).show(ui);
-        text_fmt(format_args!(
-            "${:.0} – ${:.0}",
-            state.price_low, state.price_high
-        )).color(Color::Muted).show(ui);
+        fmt!("${:.0} – ${:.0}", state.price_low, state.price_high).color(Color::Muted).show(ui);
         row().gap(8.).align(Align::Center).show(ui, |ui| {
             spinner(ui, 16.);
             text("Loading messages…").color(Color::Muted).show(ui);
@@ -220,10 +217,10 @@ fn indicators(ui: &mut Ui<'_>, state: &mut Patterns) {
         let mut stars = usize::from(state.stars);
         rating(ui, "Rating", &mut stars, 5);
         state.stars = stars as u8;
-        text_fmt(format_args!("{stars} of 5 stars")).color(Color::Muted).show(ui);
+        fmt!("{stars} of 5 stars").color(Color::Muted).show(ui);
         row().gap(8.).align(Align::Center).show(ui, |ui| {
             stepper(ui, "Copies", &mut state.copies, 1.0..=99., 1.);
-            text_fmt(format_args!("{:.0} copies", state.copies)).show(ui);
+            fmt!("{:.0} copies", state.copies).show(ui);
         });
     }).show(ui);
 }
@@ -239,7 +236,7 @@ fn scrolling(ui: &mut Ui<'_>, state: &mut Patterns) {
             scroll().width_full().height(122.).show(ui, |ui| {
                 for index in 0..12 {
                     row().key(index).width_full().height(26.).padding_x(8.).align(Align::Center).show(ui, |ui| {
-                        text_fmt(format_args!("Scrollable row {}", index + 1)).show(ui);
+                        fmt!("Scrollable row {}", index + 1).show(ui);
                     });
                 }
             });
@@ -251,7 +248,7 @@ fn scrolling(ui: &mut Ui<'_>, state: &mut Patterns) {
             for page in 0..6 {
                 column().key(page).size(200., 80.).padding(12.).radius(8.).background(Color::Control)
                     .snap_align(Align::Start).show(ui, |ui| {
-                    text_fmt(format_args!("Page {}", page + 1)).weight(650).show(ui);
+                    fmt!("Page {}", page + 1).weight(650).show(ui);
                 });
             }
         });
@@ -265,7 +262,7 @@ fn scrolling(ui: &mut Ui<'_>, state: &mut Patterns) {
             let response = scroll().width_full().height(200.).track_pull_to_refresh().show(ui, |ui| {
                 for index in 0..8 {
                     row().key(index).height(28.).padding_x(8.).align(Align::Center).show(ui, |ui| {
-                        text_fmt(format_args!("Item {}", index + 1)).show(ui);
+                        fmt!("Item {}", index + 1).show(ui);
                     });
                 }
             });

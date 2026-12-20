@@ -25,7 +25,7 @@ impl LayoutPage {
         });
         text(locale.text("tracks-constraints-and-alignment-with-real-layout",
             "Tracks, constraints and alignment — with real layout.")).font_size(13.).color(Color::Muted).show(ui);
-        scroll().width_full().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
+        crate::page::scroll().show(ui, |ui| {
             column().width_full().padding_right(24.).gap(16.).show(ui, |ui| {
                 grid_card(ui, locale, self.expanded);
                 flex_card(ui, locale, self.expanded);
@@ -34,7 +34,7 @@ impl LayoutPage {
                     None,
                     |ui| {
                         row().gap(14.).align(Align::Baseline).show(ui, |ui| {
-                            text("Small").font_size(12.).color(Color::Muted).show(ui);
+                            crate::page::caption("Small").show(ui);
                             text("Baseline").font_size(30.).weight(700).show(ui);
                             text("aligned").font_size(18.).color(Color::Accent).show(ui);
                         });
@@ -58,21 +58,20 @@ fn grid_card(ui: &mut Ui<'_>, l: &dyn Localizer, expanded: bool) {
                         icon(&icons::LAYOUT_GRID).size(15., 15.).show(ui);
                         text(l.text("project-atlas", "Project atlas")).font_size(13.).weight(650).show(ui);
                         spacer().show(ui);
-                        text("header / spans both columns").font_size(11.).color(Color::Muted).show(ui);
+                        crate::page::fine_print("header / spans both columns").show(ui);
                     });
                 column().grid_cell(1, 2).padding(12.).gap(10.).radius(8.).background(Color::Control).show(ui, |ui| {
                     text(l.text("library", "LIBRARY")).font_size(10.).weight(700).color(Color::Muted).show(ui);
                     text(l.text("overview", "Overview")).font_size(12.).color(Color::Accent).show(ui);
                     text(l.text("collections", "Collections")).font_size(12.).show(ui);
-                    text_fmt(format_args!("{nav:.0} px")).font_size(11.).color(Color::Muted).show(ui);
+                    fmt!("{nav:.0} px").font_size(11.).color(Color::Muted).show(ui);
                 });
                 column().grid_cell(2, 2).padding_x(16.).padding_y(12.).gap(10.).radius(8.)
                     .background(Color::Surface).show(ui, |ui| {
                         text(l.text("the-remaining-space", "The remaining space")).font_size(17.).weight(650).show(ui);
-                        text(l.text(
+                        crate::page::caption(l.text(
                             "one-fractional-track-absorbs-changes-in-the-sidebar-and-window-width",
-                            "One fractional track absorbs changes in the sidebar and window width.",
-                        )).font_size(12.).color(Color::Muted).show(ui);
+                            "One fractional track absorbs changes in the sidebar and window width.")).show(ui);
                         spacer().show(ui);
                         grid().grid_columns([fr(1.), fr(2.), fr(1.)]).column_gap(6.).height(32.).show(ui, |ui| {
                             for (index, label) in ["1fr", "2fr", "1fr"].into_iter().enumerate()
@@ -86,7 +85,7 @@ fn grid_card(ui: &mut Ui<'_>, l: &dyn Localizer, expanded: bool) {
                     });
                 row().grid_cell_span(1, 3, 2, 1).padding_x(10.).justify(Justify::SpaceBetween).align(Align::Center)
                     .radius(6.).background(Color::Control).show(ui, |ui| {
-                        text(l.text("ready", "Ready")).font_size(11.).color(Color::Muted).show(ui);
+                        crate::page::fine_print(l.text("ready", "Ready")).show(ui);
                         text("grid spans · independent row / column gaps").font_size(10.).color(Color::Muted).show(ui);
                     });
             });
@@ -111,10 +110,8 @@ fn flex_card(ui: &mut Ui<'_>, l: &dyn Localizer, expanded: bool) {
                         text("auto margin").font_size(11.).color(Color::Accent).show(ui);
                     });
             });
-        text(l.text(
-            "the-leading-item-animates-its-basis-the-trailing-item-stays-at-the-far-edge",
-            "The leading item animates its basis; the trailing item stays at the far edge.",
-        )).font_size(12.).color(Color::Muted).show(ui);
+        crate::page::caption(l.text("the-leading-item-animates-its-basis-the-trailing-item-stays-at-the-far-edge",
+            "The leading item animates its basis; the trailing item stays at the far edge.")).show(ui);
     }).show(ui);
 }
 

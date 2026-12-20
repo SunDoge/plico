@@ -51,7 +51,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 state.selected = actions[i].label;
             }
             if !state.selected.is_empty() {
-                text_fmt(format_args!("Selected: {}", state.selected)).show(ui);
+                fmt!("Selected: {}", state.selected).show(ui);
             }
         });
     });

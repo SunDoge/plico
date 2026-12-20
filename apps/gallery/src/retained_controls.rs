@@ -39,7 +39,7 @@ impl ControlsPage {
             text(locale.text("small-interactions-shared-state-leave-the-page-and-your-values-stay",
                 "Small interactions, shared state. Leave the page and your values stay.")).color(Color::Muted).show(ui);
         });
-        scroll().width_full().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
+        crate::page::scroll().show(ui, |ui| {
             column().width_full().gap(space * 4.).padding_top(space * 3.).padding_right(space * 6.).show(ui, |ui| {
                 component_view(|ui| self.activation_panel(ui, locale, language)).show(ui);
                 component_view(|ui| self.counter_panel(ui, locale, language)).show(ui);
@@ -68,7 +68,7 @@ impl ControlsPage {
                 if response.clicked() {
                     self.activations = self.activations.saturating_add(1);
                 }
-                text(hint).font_size(12.).color(Color::Muted).show(ui);
+                crate::page::caption(hint).show(ui);
                 text(i18n::count_message(language, "activated-count", self.activations.into())).weight(600).show(ui);
             },
         ).show(ui);
@@ -174,7 +174,7 @@ impl ControlsPage {
                     _ => (1., "Tested releases for everyday projects."),
                 };
                 progress(ui, &l.text("validation-coverage", "Validation coverage"), coverage);
-                text(description).font_size(12.).color(Color::Muted).show(ui);
+                crate::page::caption(description).show(ui);
             });
         }).show(ui);
         if self.channel != before {
