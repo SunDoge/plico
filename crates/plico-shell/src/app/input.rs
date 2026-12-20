@@ -24,6 +24,47 @@ impl App {
         }
     }
 
+    // Only a press armed by StartDragging that never crossed the drag
+    // threshold can be a title-bar click. Other releases break the sequence.
+    #[cfg(all(target_os = "windows", feature = "wgpu"))]
+    pub(super) fn finish_titlebar_click(&mut self, event: &PointerEvent) {
+        use windows::Win32::UI::{
+            Input::KeyboardAndMouse::GetDoubleClickTime,
+            WindowsAndMessaging::{GetSystemMetrics, SM_CXDOUBLECLK, SM_CYDOUBLECLK},
+        };
+        let previous = self.last_titlebar_click.take();
+        let Some((id, origin)) = self.pending_window_drag else {
+            return;
+        };
+        if event.phase != PointerPhase::Up
+            || event.button != Some(PointerButton::Primary)
+            || event.properties.pointer_type != plico_renderer::platform::event::PointerType::Mouse
+            || id != event.properties.id
+            || !self.window_options.resizable
+            || self.window_metrics.fullscreen
+        {
+            return;
+        }
+        let now = Instant::now();
+        if let Some((at, point)) = previous {
+            let scale = self.window_metrics.scale_factor.max(1.);
+            // SAFETY: Win32 reads the current user's double-click preferences.
+            let matches = unsafe {
+                now.duration_since(at).as_millis() <= u128::from(GetDoubleClickTime())
+                    && (point.x - origin.x).abs() * scale * 2.
+                        <= f64::from(GetSystemMetrics(SM_CXDOUBLECLK))
+                    && (point.y - origin.y).abs() * scale * 2.
+                        <= f64::from(GetSystemMetrics(SM_CYDOUBLECLK))
+            };
+            if matches {
+                self.pending_window_commands
+                    .push((self.window_key, WindowCommand::ToggleMaximized));
+                return;
+            }
+        }
+        self.last_titlebar_click = Some((now, origin));
+    }
+
     // A pressed response can be observed by multiple rebuilds. Only arm once
     // per gesture, preserving the origin across those repeated commands.
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]

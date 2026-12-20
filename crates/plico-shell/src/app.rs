@@ -179,6 +179,8 @@ pub struct App {
     modifiers: Modifiers,
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     pending_window_drag: Option<(PointerId, Point)>,
+    #[cfg(all(target_os = "windows", feature = "wgpu"))]
+    last_titlebar_click: Option<(Instant, Point)>,
     pointer_buttons: u32,
     pointer_position: Point,
     pointer_states: HashMap<PointerId, (Point, u32, PointerProperties)>,

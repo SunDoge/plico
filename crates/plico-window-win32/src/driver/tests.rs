@@ -224,3 +224,50 @@ fn system_tracking_ticks_only_inside_modal_loop() {
     assert_eq!(slot.gate(true), FrameGate::Hidden);
     driver.remove(key(0));
 }
+
+#[test]
+#[ignore = "requires a Windows desktop"]
+fn frameless_maximize_respects_taskbar_and_restores() {
+    let mut driver = Win32Loop::connect().unwrap();
+    let k = key(0);
+    driver
+        .open(
+            k,
+            WindowOptions::new()
+                .decorations(false)
+                .initial_inner_size(480, 320),
+        )
+        .unwrap();
+    let hwnd = driver.windows[&k].hwnd();
+    let bounds = |hwnd| {
+        let mut r = RECT::default();
+        // SAFETY: this driver owns the live HWND on the calling thread.
+        assert_ne!(unsafe { GetWindowRect(hwnd, &mut r) }, 0);
+        [r.left, r.top, r.right, r.bottom]
+    };
+    // SAFETY: show the test window without requiring GPU presentation.
+    unsafe {
+        ShowWindow(hwnd, SW_SHOW);
+    }
+    let initial = bounds(hwnd);
+    let monitor = driver.windows[&k].monitor().unwrap().monitorInfo;
+    let work = monitor.rcWork;
+    let full = monitor.rcMonitor;
+    driver.command(k, WindowCommand::ToggleMaximized);
+    assert_eq!(bounds(hwnd), [work.left, work.top, work.right, work.bottom]);
+    driver.command(k, WindowCommand::ToggleMaximized);
+    assert_eq!(bounds(hwnd), initial);
+    driver.command(k, WindowCommand::SetFullscreen(true));
+    assert_eq!(bounds(hwnd), [full.left, full.top, full.right, full.bottom]);
+    driver.command(k, WindowCommand::SetFullscreen(false));
+    assert_eq!(bounds(hwnd), initial);
+    driver.remove(k);
+
+    driver
+        .open(k, WindowOptions::new().decorations(false).maximized(true))
+        .unwrap();
+    let hwnd = driver.windows[&k].hwnd();
+    let work = driver.windows[&k].monitor().unwrap().monitorInfo.rcWork;
+    assert_eq!(bounds(hwnd), [work.left, work.top, work.right, work.bottom]);
+    driver.remove(k);
+}

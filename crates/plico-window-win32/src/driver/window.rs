@@ -69,6 +69,13 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     // SAFETY: Windows invokes this on the creating thread. Copy the inbox
     // reference before calling back into Win32, which may re-enter this proc.
     unsafe {
+        // Initial maximization can precede inbox registration.
+        if msg == WM_WINDOWPOSCHANGING && lp != 0 && IsZoomed(hwnd) != 0 {
+            let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+            if style & (WS_POPUP | WS_MAXIMIZEBOX) == WS_POPUP | WS_MAXIMIZEBOX {
+                fit_maximized(&mut *(lp as *mut WINDOWPOS));
+            }
+        }
         if let Some(i) = inbox {
             match msg {
                 WM_DROPFILES => {
@@ -204,9 +211,50 @@ fn outer((width, height): (u32, u32), style: u32, dpi: u32) -> POINT {
         y: r.bottom - r.top,
     }
 }
+// Like MyGO's maximizeInWorkArea, use the proposed screen coordinates:
+// WM_GETMINMAXINFO describes the primary monitor even for secondary displays.
+fn fit_maximized(pos: &mut WINDOWPOS) {
+    if pos.flags & (SWP_NOMOVE | SWP_NOSIZE) != 0 {
+        return;
+    }
+    let rect = RECT {
+        left: pos.x,
+        top: pos.y,
+        right: pos.x + pos.cx,
+        bottom: pos.y + pos.cy,
+    };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: both rectangles are stack-owned and the monitor is queried synchronously.
+    unsafe {
+        let monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONULL);
+        if monitor.is_null() || GetMonitorInfoW(monitor, &mut info) == 0 {
+            return;
+        }
+    }
+    let screen = info.rcMonitor;
+    if rect.left <= screen.left
+        && rect.top <= screen.top
+        && rect.right >= screen.right
+        && rect.bottom >= screen.bottom
+    {
+        let work = info.rcWork;
+        pos.x = work.left;
+        pos.y = work.top;
+        pos.cx = work.right - work.left;
+        pos.cy = work.bottom - work.top;
+    }
+}
+
 fn style(o: &WindowOptions, popup: bool) -> u32 {
-    if popup || !o.decorations {
+    if popup {
         WS_POPUP
+    } else if !o.decorations {
+        // Preserve the native maximize capability without drawing a caption.
+        // Fullscreen windows and transient popups never have WS_MAXIMIZEBOX.
+        WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | if o.resizable { WS_MAXIMIZEBOX } else { 0 }
     } else if o.resizable {
         WS_OVERLAPPEDWINDOW
     } else {

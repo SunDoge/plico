@@ -54,6 +54,10 @@ impl App {
             {
                 self.pending_window_drag = None;
             }
+            #[cfg(all(target_os = "windows", feature = "wgpu"))]
+            {
+                self.last_titlebar_click = None;
+            }
             let active = self
                 .pointer_states
                 .drain()
@@ -115,6 +119,8 @@ impl App {
             modifiers: Modifiers::default(),
             #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
             pending_window_drag: None,
+            #[cfg(all(target_os = "windows", feature = "wgpu"))]
+            last_titlebar_click: None,
             pointer_buttons: 0,
             pointer_position: Point { x: 0.0, y: 0.0 },
             pointer_states: HashMap::new(),

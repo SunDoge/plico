@@ -502,3 +502,86 @@ mod winit_tests;
 #[cfg(target_os = "linux")]
 #[cfg(feature = "wgpu")]
 mod x11;
+
+#[cfg(all(target_os = "windows", feature = "wgpu"))]
+#[test]
+fn titlebar_double_click_only_toggles_for_two_armed_clicks() {
+    use plico_window::Host;
+    let mut app = App::new(Box::new(EventRecordingSource(Arc::new(Mutex::new(
+        Vec::new(),
+    )))));
+    let click = |app: &mut App, x, title: bool| {
+        let point = Point { x, y: 8. };
+        app.dispatch(UiEvent::mouse_drag(
+            PointerPhase::Down,
+            point,
+            Modifiers::empty(),
+        ));
+        if title {
+            assert!(app.arm_window_drag());
+        }
+        app.dispatch(UiEvent::mouse_drag(
+            PointerPhase::Up,
+            point,
+            Modifiers::empty(),
+        ));
+    };
+    click(&mut app, 12., true);
+    click(&mut app, 120., true);
+    click(&mut app, 120., false);
+    click(&mut app, 120., true);
+    assert!(app.pending_window_commands.is_empty());
+    click(&mut app, 120., true);
+    assert_eq!(
+        app.pending_window_commands,
+        [(app.window_key, WindowCommand::ToggleMaximized)]
+    );
+    app.window_metrics.fullscreen = true;
+    click(&mut app, 120., true);
+    click(&mut app, 120., true);
+    assert_eq!(app.pending_window_commands.len(), 1);
+}
+
+#[cfg(all(target_os = "windows", feature = "wgpu"))]
+#[test]
+#[ignore = "requires a Windows desktop"]
+fn titlebar_press_effect_can_arrive_during_release_preparation() {
+    use plico_window::{Driver, Host};
+    let mut driver = plico_window_win32::Win32Loop::connect().unwrap();
+    let mut app = App::with_options(
+        Box::new(EventRecordingSource(Arc::new(Mutex::new(Vec::new())))),
+        WindowOptions::new().decorations(false),
+    );
+    driver
+        .open(app.window_key, app.window_options.clone())
+        .unwrap();
+    app.native_host = Some(native::Services::attach(&driver, &app));
+    let point = Point { x: 100., y: 10. };
+    for _ in 0..2 {
+        app.dispatch(UiEvent::mouse_drag(
+            PointerPhase::Down,
+            point,
+            Modifiers::empty(),
+        ));
+        let mut effects = crate::EffectQueue::default();
+        effects.push(crate::EffectPayload::window(WindowCommand::StartDragging));
+        app.source = Box::new(EventActionSource {
+            effects,
+            drained: Default::default(),
+        });
+        app.dispatch(UiEvent::mouse_drag(
+            PointerPhase::Up,
+            point,
+            Modifiers::empty(),
+        ));
+    }
+    assert_eq!(
+        app.pending_window_commands
+            .iter()
+            .filter(|(_, cmd)| *cmd == WindowCommand::ToggleMaximized)
+            .count(),
+        1
+    );
+    app.native_host = None;
+    driver.remove(app.window_key);
+}

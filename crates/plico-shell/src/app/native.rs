@@ -223,8 +223,24 @@ impl App {
         if let UiEvent::WindowMetrics(metrics) = &event {
             self.window_metrics = *metrics;
         }
+        // A fast press and release can land in one Win32 pump. Preparing
+        // geometry for Up may have just emitted StartDragging for Down.
+        // Consume it while the primary press still has a live origin.
+        #[cfg(target_os = "windows")]
+        let flushed_press = matches!(&event, UiEvent::Pointer(p)
+            if p.phase == PointerPhase::Up && p.button == Some(PointerButton::Primary))
+            && self.drain_effects();
         if let UiEvent::Pointer(p) = &event {
             self.update_pointer_state(p.position, p.buttons, p.properties);
+            #[cfg(target_os = "windows")]
+            if p.properties.primary
+                && matches!(
+                    p.phase,
+                    PointerPhase::Up | PointerPhase::Cancel | PointerPhase::Leave
+                )
+            {
+                self.finish_titlebar_click(p);
+            }
             match p.phase {
                 PointerPhase::Move
                     if self.take_window_drag(p.properties.id, p.position)
@@ -252,7 +268,16 @@ impl App {
         if let UiEvent::ModifiersChanged(mods) = &event {
             self.modifiers = *mods;
         }
-        self.dispatch_event(event)
+        let response = self.dispatch_event(event);
+        #[cfg(target_os = "windows")]
+        if flushed_press {
+            return EventResponse {
+                handled: true,
+                request_redraw: true,
+                ..response
+            };
+        }
+        response
     }
 }
 impl Host for App {
