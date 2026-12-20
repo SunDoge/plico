@@ -7,6 +7,106 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1](https://github.com/SunDoge/plico/compare/v0.10.0...v0.10.1) - 2026-12-20
+
+### Added
+
+- *(window)* run the macOS desktop host on AppKit and unify native frame scheduling
+- *(window)* ship native Wayland window backend
+- *(tree)* animate resolved layout bounds and keyed positions with FLIP
+- *(nex)* add Rio terminal workspace and optimize animated surfaces
+- *(windows)* replace Winit with the native Win32 desktop driver
+- *(windows)* add opt-in native Win32 window backend
+- *(linux)* use native X11 and Wayland window drivers without Winit
+- *(shell)* pace Wayland frames using presentation feedback and GPU completion
+- *(desktop)* blend WGSL glass with native window backdrops
+- *(tree)* let text inputs opt out of IME composition
+- animate matched surfaces, arbitrate multitouch and check GPU frame budgets
+- *(tree)* add retained transitions, motion budgets and drag arbitration
+- *(tree)* expose asynchronous native dialogs on Ui
+- *(mobile)* replace Winit with native Android and UIKit hosts
+- *(terminal)* add incremental search, optimize row rendering and persist Nex glass settings
+- *(video)* add bounded deadline-based live frame playout
+
+### Fixed
+
+- preserve subpixel text motion during placement and scrolling
+- *(tree)* restore liquid lens feedback for slide to confirm
+- *(tree)* align positioned children with rounded parent edges
+- *(tree)* stabilize text layout during Liquid Glass animations
+- *(ci)* test native shells and synchronize scroll replay shader readiness
+
+### Other
+
+- *(cli)* share command assertions and icon workspace setup
+- *(cli)* link one integration suite and share command diagnostics
+- *(cli)* share formatter idempotence and rustfmt checks
+- *(cli)* resolve rustfmt once per batch and improve UI chain wrapping
+- *(input)* share synthetic primary mouse drag phases across harnesses
+- *(input)* share synthetic IME preedit and commit events across harnesses
+- share clipboard gestures, rich text samples and selection assertions
+- *(editor)* split rich text scenarios and share host frames and clipboard fixtures
+- distinguish missing and ambiguous controls and share GPU setup
+- *(input)* share coordinate conversions and semantic clicks
+- *(input)* centralize event responses, IME snapshots and semantic leaf construction
+- *(builders)* share typed field setters across host and widget crates
+- *(renderer)* share frame drawing and report failures at the call site
+- *(tree)* centralize strict semantic queries and layout-aware input steps
+- *(input)* unify primary modifiers, Wayland seat lookup and compositor fixtures
+- *(platform)* derive effect replies from their request
+- *(renderer)* share scene transforms and color pipeline setup
+- *(input)* share synthetic event constructors across tests and examples
+- *(renderer)* share scene-space drawing defaults and GPU replay fixtures
+- *(markdown)* share stream defaults and link a single integration suite
+- *(testing)* share TreeTester event, semantic action and motion steps
+- *(native)* share Linux hotkey symbols between X11 and the desktop portal
+- *(gallery)* share touch input, timed clicks and presence checks
+- *(accessibility)* centralize state names and native role mapping
+- *(text)* shape portable paragraphs and ellipsis candidates from one style key
+- *(wgpu)* reuse nested fragment ranges during shared scene preparation
+- *(renderer)* reuse symmetric contours and stabilize text density during popup scaling
+- *(shell)* share file watch change and subscription failure assertions
+- *(shell)* unify file chooser options and parented dialog cancellation
+- *(shell)* remove unreachable desktop decoration and display waits from the fallback host
+- *(shell)* remove unreachable desktop branches from fallback host
+- *(window)* share standalone desktop loop and host selection
+- *(desktop)* record frame stages and avoid Wayland pipeline churn
+- *(shell)* pipeline one animation frame on high-refresh Wayland outputs
+- *(tree)* declare fixed widget capabilities and standard casts together
+- *(tree)* declare fixed widget capabilities without repeating trait methods
+- *(tree)* reuse modal resolution across focus, accessibility and embedded views
+- *(tree)* encapsulate widget storage and callback handoff
+- *(tree)* centralize typed widget lookup on retained nodes
+- *(tree)* share a stateless view type across desktop and tree fixtures
+- *(tree)* reuse builder setters for parameterless flags and variants
+- *(tree)* share optional keyed specs and self-mounting widgets
+- *(tree)* compare and update retained field groups from a single field list
+- *(mobile)* share drag tracking, snap selection and wheel spring integration
+- *(tree)* share anchored picker and menu placement defaults
+- *(gallery)* link page contracts once and use shared TreeTester actions
+- *(tree)* share retained field updates and reuse size and alignment builders
+- *(tree)* share typed single-field setters across widget builders
+- *(tree)* reuse measured paragraphs and unify byte cache eviction
+- *(wgpu)* share checked pixel reads, solid uploads and renderer fixtures
+- *(wgpu)* share ordered batching across passes and atlas tiles
+- *(wgpu)* share incremental replay, clip references and gradient sampling
+- *(wgpu)* share paragraph placement and device quad construction across render paths
+- *(wgpu)* share upload and readback row layouts across hosts
+- *(wgpu)* share RGBA fixtures and odd-sized mip patterns
+- *(gpu)* share adapter requirements and isolated renderer fixtures
+- *(wgpu)* share quad instance geometry and shader defaults
+- *(text)* share font registration and simplify native paragraph dispatch
+- *(wgpu)* share scene and draw readback helpers across GPU suites
+- *(wgpu)* share RGB and RGBA rectangle fixtures across replay tests
+- *(wgpu)* share 2D texture allocation across integrations and probes
+- *(wgpu)* track retained fragment damage independently on view redraws
+- *(wgpu)* reuse sparse box instance ranges on direct view redraws
+- *(wgpu)* draw full RGBA8 scenes directly into matching views
+- *(wgpu)* skip small occluders and share straight contour distances
+- *(wgpu)* fuse adjacent box fills and borders and specialize continuous corners
+- *(terminal)* reuse headless input and selection gesture fixtures
+- *(terminal)* share click, drag and cancellation sequences
+
 ## [0.10.0](https://github.com/SunDoge/plico/compare/v0.9.2...v0.10.0) - 2026-12-15
 
 ### Added
