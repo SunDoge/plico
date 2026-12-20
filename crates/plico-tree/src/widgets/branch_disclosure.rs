@@ -50,7 +50,7 @@ impl Widget for DisclosureWidget {
 
     crate::widget::impl_paint_children!();
 
-    crate::widget::flags!(interactive = true);
+    crate::widget::capabilities!(interactive = true);
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let UiEvent::Pointer(pointer) = event else {
@@ -100,8 +100,6 @@ impl Widget for DisclosureWidget {
         node.role = SemanticRole::Button;
         node.label = Some(self.spec.label.into());
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for Disclosure {

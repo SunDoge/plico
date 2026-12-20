@@ -153,7 +153,7 @@ impl Widget for SidebarWidget {
         self.style.disabled
     }
 
-    crate::widget::flags!(rebuild_on_focus = true);
+    crate::widget::capabilities!(rebuild_on_focus = true);
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         if let UiEvent::Key(key) = event
@@ -175,8 +175,6 @@ impl Widget for SidebarWidget {
         node.states.focusable_collection = true;
         node.disabled = self.style.disabled;
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for Sidebar {

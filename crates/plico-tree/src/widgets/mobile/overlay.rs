@@ -72,7 +72,7 @@ impl<P: PanelOrigin> WidgetSpec for ModalOverlay<P> {
 }
 
 impl<P: PanelOrigin> Widget for ModalOverlayWidget<P> {
-    crate::widget::flags!(
+    crate::widget::capabilities!(
         is_overlay = true,
         is_modal = true,
         wants_window_keys = true,
@@ -130,6 +130,4 @@ impl<P: PanelOrigin> Widget for ModalOverlayWidget<P> {
     fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = SemanticRole::Group;
     }
-
-    crate::impl_widget_any!();
 }

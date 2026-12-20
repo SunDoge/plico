@@ -168,7 +168,7 @@ impl Widget for PageWidget {
         self.pose.active
     }
 
-    crate::widget::flags!(tab_stop = false);
+    crate::widget::capabilities!(tab_stop = false);
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         if let Some(title) = &self.title {
@@ -177,8 +177,6 @@ impl Widget for PageWidget {
             node.states.focus_target = self.pose.active;
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for Page<'_> {

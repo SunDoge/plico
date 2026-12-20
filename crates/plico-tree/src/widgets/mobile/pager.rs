@@ -197,7 +197,7 @@ impl Widget for PagerWidget {
         scene.pop_layer();
     }
 
-    crate::widget::flags!(interactive = true);
+    crate::widget::capabilities!(interactive = true);
 
     fn gesture_axis(&self, _down: &plico_renderer::PointerEvent) -> Option<crate::GestureAxis> {
         Some(crate::GestureAxis::Horizontal)
@@ -245,8 +245,6 @@ impl Widget for PagerWidget {
         node.role = SemanticRole::Group;
         node.label = Some(self.label.clone());
     }
-
-    crate::impl_widget_any!();
 }
 
 struct PagerPageSpec {

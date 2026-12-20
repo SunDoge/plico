@@ -141,7 +141,7 @@ impl SliderWidget {
 }
 
 impl Widget for SliderWidget {
-    crate::widget::flags!(focus_only_on_semantic_click = true);
+    crate::widget::capabilities!(focus_only_on_semantic_click = true);
 
     crate::widget::impl_taffy_box_style!(Row);
 
@@ -294,8 +294,6 @@ impl Widget for SliderWidget {
         node.states.slider_vertical = Some(self.vertical);
         node.disabled = self.style.disabled;
     }
-
-    crate::impl_widget_any!();
 }
 
 /// Owned controlled slider builder.

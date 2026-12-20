@@ -244,7 +244,7 @@ impl Widget for ZoomWidget {
         scene.pop_layer();
     }
 
-    crate::widget::flags!(
+    crate::widget::capabilities!(
         accepts_multi_touch = true,
         interactive = true,
         clips_children = true
@@ -399,6 +399,4 @@ impl Widget for ZoomWidget {
         node.role = SemanticRole::Image;
         node.label = Some(self.label.clone());
     }
-
-    crate::impl_widget_any!();
 }

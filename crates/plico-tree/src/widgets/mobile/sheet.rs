@@ -393,12 +393,10 @@ impl Widget for ActionSheetPanelWidget {
 
     crate::widget::impl_paint_children!();
 
-    crate::widget::flags!(interactive = true);
+    crate::widget::capabilities!(interactive = true);
 
     fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = SemanticRole::Dialog;
         node.label = Some(self.label.clone());
     }
-
-    crate::impl_widget_any!();
 }

@@ -277,7 +277,7 @@ impl Widget for BottomBarListWidget {
         cx.paint_children(scene);
     }
 
-    crate::widget::flags!(wants_window_keys = true);
+    crate::widget::capabilities!(wants_window_keys = true);
 
     fn on_event(&mut self, _cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let UiEvent::Key(ev) = event else {
@@ -301,8 +301,6 @@ impl Widget for BottomBarListWidget {
         node.role = SemanticRole::TabList;
         node.label = self.label.clone();
     }
-
-    crate::impl_widget_any!();
 }
 
 /// A 56-point floating action with platform-specific shape and touch feedback.
@@ -375,7 +373,7 @@ impl WidgetSpec for InkSpec {
 }
 
 impl Widget for InkWidget {
-    crate::widget::flags!(observes_parent_press = true);
+    crate::widget::capabilities!(observes_parent_press = true);
 
     fn taffy_style(&self) -> TaffyStyle {
         TaffyStyle {
@@ -454,8 +452,6 @@ impl Widget for InkWidget {
         }
         self.ripple.set(ripple);
     }
-
-    crate::impl_widget_any!();
 }
 
 /// Platform-sized switch with an animated track and thumb. Returns `true` on value change.

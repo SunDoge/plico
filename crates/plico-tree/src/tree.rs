@@ -58,17 +58,9 @@ impl Widget for RootWidget {
         viewport
     }
 
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!();
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Transparent wrapper for explicit scopes and memoized subtrees.
@@ -106,17 +98,9 @@ impl Widget for PassThroughWidget {
         constraints.constrain(Size::new(max_w, max_h))
     }
 
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_children!();
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Retained slot for one mounted [`Widget`] node.

@@ -425,7 +425,7 @@ impl Widget for TextWidget {
             .map_or([None; 2], |layout| layout.geometry().baselines)
     }
 
-    crate::widget::flags!(tracks_glyph_hinting = true);
+    crate::widget::capabilities!(tracks_glyph_hinting = true);
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         if self.opacity <= 0.001 {
@@ -565,8 +565,6 @@ impl Widget for TextWidget {
             node.states.current = Some(plico_renderer::SemanticCurrent::Page);
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 macro_rules! impl_text_style_methods {

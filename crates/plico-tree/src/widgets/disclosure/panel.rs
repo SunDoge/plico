@@ -26,7 +26,7 @@ impl Widget for Panel {
         !self.open
     }
 
-    crate::widget::flags!(clips_children = true);
+    crate::widget::capabilities!(clips_children = true);
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let Some(&child) = cx.children().first() else {
@@ -57,8 +57,6 @@ impl Widget for Panel {
             scene.pop_layer();
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for Panel {

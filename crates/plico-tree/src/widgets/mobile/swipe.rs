@@ -254,7 +254,7 @@ impl Widget for SwipeFaceWidget {
         cx.paint_children(scene);
     }
 
-    crate::widget::flags!(interactive = true);
+    crate::widget::capabilities!(interactive = true);
 
     fn gesture_axis(&self, _down: &plico_renderer::PointerEvent) -> Option<crate::GestureAxis> {
         Some(crate::GestureAxis::Horizontal)
@@ -294,6 +294,4 @@ impl Widget for SwipeFaceWidget {
         }
         EventResult::REBUILD
     }
-
-    crate::impl_widget_any!();
 }

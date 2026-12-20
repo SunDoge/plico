@@ -56,7 +56,7 @@ impl Widget for SquareWidget {
         paint::saturation(cx, scene, self.props.hue, s, v);
     }
 
-    crate::widget::flags!(interactive = true, focusable = true);
+    crate::widget::capabilities!(interactive = true, focusable = true);
     fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
         Some(crate::CursorStyle::Crosshair)
     }
@@ -122,8 +122,6 @@ impl Widget for SquareWidget {
         node.numeric_value = Some((self.props.value[0] * 100.).round());
         node.numeric_value_step = Some(1.);
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for Square {

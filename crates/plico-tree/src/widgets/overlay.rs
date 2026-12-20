@@ -54,7 +54,13 @@ impl ModalWidget {
 }
 
 impl Widget for ModalWidget {
-    crate::widget::flags!(is_overlay = true);
+    crate::widget::capabilities!(
+        is_overlay = true,
+        focusable = true,
+        focus_only_on_semantic_click = true,
+        tab_stop = false,
+        focus_on_pointer = false
+    );
 
     fn overlay_present(&self) -> bool {
         self.open || self.presence.exit_at.is_some()
@@ -67,13 +73,6 @@ impl Widget for ModalWidget {
     fn is_modal(&self) -> bool {
         self.open
     }
-
-    crate::widget::flags!(
-        focusable = true,
-        focus_only_on_semantic_click = true,
-        tab_stop = false,
-        focus_on_pointer = false
-    );
 
     fn retains_focus_on_pointer(&self, _bounds: Rect, point: kurbo::Point) -> bool {
         self.open && !self.panel_rect.contains(point)
@@ -145,8 +144,6 @@ impl Widget for ModalWidget {
         ];
         node.described_by.extend(self.description.map(NodeId::raw));
     }
-
-    crate::impl_widget_any!();
 }
 
 /// Result returned by [`Modal::show`].

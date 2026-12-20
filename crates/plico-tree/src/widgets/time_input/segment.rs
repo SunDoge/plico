@@ -81,7 +81,7 @@ impl Widget for SegmentWidget {
         self.visual.taffy_style()
     }
 
-    crate::widget::flags!(focusable = true, interactive = true);
+    crate::widget::capabilities!(focusable = true, interactive = true);
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let action = match event {
@@ -140,8 +140,6 @@ impl Widget for SegmentWidget {
         node.numeric_value_step = Some(1.);
         node.value.clone_from(&self.model.day_period);
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for SegmentSpec<'_> {

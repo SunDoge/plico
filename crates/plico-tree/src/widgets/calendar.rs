@@ -251,7 +251,7 @@ impl Widget for Table {
         self.layout.paint(cx, scene);
     }
 
-    crate::widget::flags!(focusable = true, interactive = true);
+    crate::widget::capabilities!(focusable = true, interactive = true);
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let UiEvent::Key(key) = event else {
@@ -285,8 +285,6 @@ impl Widget for Table {
         node.active_descendant = self.active.map(NodeId::raw);
         node.states.focusable_collection = true;
     }
-
-    crate::impl_widget_any!();
 }
 
 struct TableSpec {

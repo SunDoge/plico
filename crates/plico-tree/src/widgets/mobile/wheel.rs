@@ -316,7 +316,7 @@ impl Widget for WheelWidget {
 
     crate::widget::impl_paint_children!();
 
-    crate::widget::flags!(focusable = true, interactive = true);
+    crate::widget::capabilities!(focusable = true, interactive = true);
 
     fn set_numeric_value(&mut self, value: f64) -> EventResult {
         if !value.is_finite() || self.count == 0 {
@@ -402,6 +402,4 @@ impl Widget for WheelWidget {
         node.max_numeric_value = Some((self.count.saturating_sub(1)) as f64);
         node.numeric_value_step = Some(1.);
     }
-
-    crate::impl_widget_any!();
 }

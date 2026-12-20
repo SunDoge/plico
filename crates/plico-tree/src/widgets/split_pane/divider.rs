@@ -135,7 +135,7 @@ impl Widget for Divider {
         self.options.moving
     }
 
-    crate::widget::flags!(focusable = true, interactive = true);
+    crate::widget::capabilities!(focusable = true, interactive = true);
 
     fn pointer_cursor(&self) -> Option<CursorStyle> {
         Some(self.cursor())
@@ -238,8 +238,6 @@ impl Widget for Divider {
         node.numeric_value_step = Some(f64::from(self.step));
         node.states.slider_vertical = Some(self.options.axis == SplitAxis::Vertical);
     }
-
-    crate::impl_widget_any!();
 }
 
 pub(super) struct DividerSpec<'a> {

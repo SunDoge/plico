@@ -57,7 +57,7 @@ impl Widget for WebViewWidget {
         self.flex.taffy_style()
     }
 
-    crate::widget::flags!(clips_children = true);
+    crate::widget::capabilities!(clips_children = true);
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         self.flex.layout(cx, constraints)
@@ -104,8 +104,6 @@ impl Widget for WebViewWidget {
         node.disabled = self.style.disabled;
         node.states.embedded_view = Some(self.view);
     }
-
-    crate::impl_widget_any!();
 }
 
 #[must_use = "call .show(ui, |ui| { ... }) to render"]

@@ -132,7 +132,7 @@ impl Widget for SlidePanelWidget {
         cx.paint_children(scene);
     }
 
-    crate::widget::flags!(interactive = true);
+    crate::widget::capabilities!(interactive = true);
 
     fn gesture_slop(&self, _down: &PointerEvent) -> f64 {
         match self.panel.kind {
@@ -170,8 +170,6 @@ impl Widget for SlidePanelWidget {
         node.role = SemanticRole::Dialog;
         node.label = Some(self.panel.label.clone());
     }
-
-    crate::impl_widget_any!();
 }
 
 /// Motion along the closing axis of a drawer or sheet.

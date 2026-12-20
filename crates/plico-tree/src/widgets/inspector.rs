@@ -284,7 +284,7 @@ impl Widget for InspectorDividerWidget {
 
     fn paint(&self, _cx: &mut PaintCx<'_>, _scene: &mut Scene) {}
 
-    crate::widget::flags!(interactive = true);
+    crate::widget::capabilities!(interactive = true);
 
     fn pointer_cursor(&self) -> Option<CursorStyle> {
         Some(CursorStyle::EwResize)
@@ -336,6 +336,4 @@ impl Widget for InspectorDividerWidget {
         node.min_numeric_value = Some(f64::from(MIN_CONTENT));
         node.max_numeric_value = Some(f64::from(max_leading));
     }
-
-    crate::impl_widget_any!();
 }

@@ -129,7 +129,11 @@ fn panel_radius(metrics: crate::Metrics, role: SemanticRole, stretch: bool, cent
 }
 
 impl Widget for PopupWidget {
-    crate::widget::flags!(is_overlay = true);
+    crate::widget::capabilities!(
+        is_overlay = true,
+        interactive = true,
+        focus_on_pointer = false
+    );
 
     fn overlay_present(&self) -> bool {
         self.open || self.presence.exit_at.is_some()
@@ -173,8 +177,6 @@ impl Widget for PopupWidget {
             ..taffy::Style::DEFAULT
         }
     }
-
-    crate::widget::flags!(interactive = true, focus_on_pointer = false);
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let children = cx.children();
@@ -317,8 +319,6 @@ impl Widget for PopupWidget {
         }
         node.label = Some(self.label.clone());
     }
-
-    crate::impl_widget_any!();
 }
 
 struct PopupSpec<'a> {

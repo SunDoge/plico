@@ -394,7 +394,7 @@ impl<T: Copy + 'static> Widget for DragSourceWidget<T> {
 
     crate::widget::impl_paint_children!(style);
 
-    crate::widget::flags!(focusable = true, interactive = true);
+    crate::widget::capabilities!(focusable = true, interactive = true);
 
     fn pointer_cursor(&self) -> Option<CursorStyle> {
         Some(self.style.cursor.unwrap_or(CursorStyle::Pointer))
@@ -443,8 +443,6 @@ impl<T: Copy + 'static> Widget for DragSourceWidget<T> {
             _ => EventResult::IGNORED,
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 struct DragSourceSpec<T: Copy + 'static> {
@@ -584,7 +582,7 @@ impl Widget for SpringDragWidget {
         self.presentation
     }
 
-    crate::widget::flags!(interactive = true);
+    crate::widget::capabilities!(interactive = true);
 
     fn pointer_cursor(&self) -> Option<CursorStyle> {
         Some(if self.dragged {
@@ -666,8 +664,6 @@ impl Widget for SpringDragWidget {
         node.role = SemanticRole::Group;
         node.label = Some(self.label.clone());
     }
-
-    crate::impl_widget_any!();
 }
 
 struct SpringDragStatus {

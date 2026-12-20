@@ -75,7 +75,7 @@ struct InlineLayer {
 }
 
 impl Widget for InlineLayer {
-    crate::widget::flags!(is_overlay = true, is_inert = true);
+    crate::widget::capabilities!(is_overlay = true, is_inert = true);
 
     fn overlay_anchor(&self) -> Option<NodeId> {
         Some(self.anchor)
@@ -123,8 +123,6 @@ impl Widget for InlineLayer {
             cx.paint_children(scene);
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for InlineLayer {

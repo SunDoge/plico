@@ -1154,13 +1154,15 @@ macro_rules! impl_widget_any {
     };
 }
 
-/// Fixed Widget capabilities. State-dependent methods stay explicit in the impl.
-macro_rules! flags {
+/// Standard downcasts and fixed capabilities for built-in widgets.
+/// State-dependent methods stay explicit in the impl.
+macro_rules! capabilities {
     ($($name:ident = $value:literal),+ $(,)?) => {
+        $crate::impl_widget_any!();
         $(fn $name(&self) -> bool { $value })+
     };
 }
-pub(crate) use flags;
+pub(crate) use capabilities;
 
 /// Delegate a BoxStyle-backed widget's Taffy style and optional children layout.
 macro_rules! impl_taffy_box_style {

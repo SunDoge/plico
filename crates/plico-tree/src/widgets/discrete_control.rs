@@ -141,7 +141,7 @@ impl DiscreteControl {
 impl Widget for DiscreteControl {
     crate::widget::impl_taffy_box_style!(Row);
 
-    crate::widget::flags!(focusable = true);
+    crate::widget::capabilities!(focusable = true, interactive = true);
 
     fn focus_changed(&mut self, focused: bool) -> DirtyFlags {
         if !focused {
@@ -150,8 +150,6 @@ impl Widget for DiscreteControl {
         }
         DirtyFlags::PAINT
     }
-
-    crate::widget::flags!(interactive = true);
 
     fn focus_ring_outset(&self) -> f64 {
         2.75
@@ -213,8 +211,6 @@ impl Widget for DiscreteControl {
     fn step_numeric_value(&mut self, increase: bool) -> EventResult {
         self.step(increase)
     }
-
-    crate::impl_widget_any!();
 }
 
 struct Spec<'a> {

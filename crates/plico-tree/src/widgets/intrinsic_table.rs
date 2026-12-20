@@ -258,15 +258,13 @@ impl Widget for TableWidget {
         scene.pop_layer();
     }
 
-    crate::widget::flags!(clips_children = true);
+    crate::widget::capabilities!(clips_children = true);
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = SemanticRole::Table;
         node.states.row_count = Some(self.row_count);
         node.states.column_count = Some(self.columns);
     }
-
-    crate::impl_widget_any!();
 }
 
 struct TableRow {

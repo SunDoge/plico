@@ -41,7 +41,7 @@ pub(crate) struct LayerWidget {
 }
 
 impl Widget for LayerWidget {
-    crate::widget::flags!(is_overlay = true, is_inert = true);
+    crate::widget::capabilities!(is_overlay = true, is_inert = true);
     fn overlay_anchor(&self) -> Option<NodeId> {
         Some(self.layout.anchor)
     }
@@ -110,8 +110,6 @@ impl Widget for LayerWidget {
             }
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for TooltipLayer {

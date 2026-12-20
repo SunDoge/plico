@@ -95,7 +95,7 @@ impl Widget for GameSurfaceWidget {
         plico_renderer::drawing::paint(scene, &drawing, cx.theme());
     }
 
-    crate::widget::flags!(
+    crate::widget::capabilities!(
         focusable = true,
         interactive = true,
         wants_window_keys = true
@@ -161,6 +161,4 @@ impl Widget for GameSurfaceWidget {
         node.role = SemanticRole::Group;
         node.label = Some(self.label.clone());
     }
-
-    crate::impl_widget_any!();
 }

@@ -67,7 +67,7 @@ impl Widget for Inspector {
         self.keyboard
     }
 
-    crate::widget::flags!(interactive = true);
+    crate::widget::capabilities!(interactive = true);
 
     fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
         None
@@ -119,8 +119,6 @@ impl Widget for Inspector {
         self.event = Some(inspection);
         EventResult::REBUILD
     }
-
-    crate::impl_widget_any!();
 }
 
 struct Spec {
