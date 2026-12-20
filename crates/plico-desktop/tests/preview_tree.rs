@@ -9,6 +9,8 @@ struct View {
 
 impl TreeView for View {
     fn show(&mut self, ui: &mut Ui<'_>) {
+        // Reading the virtual clock alone does not invalidate a retained view.
+        ui.request_animation_frame();
         let color = if self.clicked && ui.now().as_millis() == 90 {
             Color::Literal(0x1565aa)
         } else {
@@ -31,6 +33,17 @@ fn scenario(steps: serde_json::Value, tail: u64) -> PreviewScenario<bool> {
     .unwrap()
 }
 
+fn toggle(action: &str) -> PreviewScenario<bool> {
+    scenario(
+        serde_json::json!([{"after_ms": 40, "command": {
+            "action": action,
+            "role": "button",
+            "label": "Toggle"
+        }}]),
+        50,
+    )
+}
+
 #[plico_test::gpu]
 fn preview_tree_replays_pointer_and_semantic_commands_at_virtual_time() {
     let mut session = CaptureSession::default();
@@ -43,16 +56,9 @@ fn preview_tree_replays_pointer_and_semantic_commands_at_virtual_time() {
         [21, 101, 170, 255]
     );
     for action in ["click", "pointer_click"] {
-        let frame = scenario(
-            serde_json::json!([{"after_ms": 40, "command": {
-                "action": action,
-                "role": "button",
-                "label": "Toggle"
-            }}]),
-            50,
-        )
-        .render_tree_in(&mut session, |_| View { clicked: false })
-        .unwrap();
+        let frame = toggle(action)
+            .render_tree_in(&mut session, |_| View { clicked: false })
+            .unwrap();
         assert_eq!(
             frame.rgba().as_chunks::<4>().0.last(),
             at_90.rgba().as_chunks::<4>().0.last(),
@@ -69,16 +75,7 @@ fn preview_tree_replays_pointer_and_semantic_commands_at_virtual_time() {
 
 #[plico_test::gpu]
 fn recording_tree_applies_scripted_input_and_matches_final_capture() {
-    let recipe = || {
-        scenario(
-            serde_json::json!([{"after_ms": 40, "command": {
-                "action": "click",
-                "role": "button",
-                "label": "Toggle"
-            }}]),
-            50,
-        )
-    };
+    let recipe = || toggle("click");
     let mut frames = Vec::new();
     recipe()
         .record_tree_frames(
