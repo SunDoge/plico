@@ -81,7 +81,8 @@ impl<'a> Selection<'a> {
 
     /// Render the themed group and report a committed change.
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
-        let metrics = ui.theme().metrics;
+        let theme = *ui.theme();
+        let metrics = theme.metrics;
         let spacing = f32::from(metrics.spacing);
         let radius = f32::from(metrics.radius);
         let appearance = self.appearance;
@@ -93,7 +94,11 @@ impl<'a> Selection<'a> {
                 .gap(spacing * 0.5)
                 .padding(spacing * 0.5)
                 .radius(radius)
-                .background(Color::Selection),
+                .background(if metrics.desktop_chrome && theme.is_dark() {
+                    Color::Panel
+                } else {
+                    Color::Selection
+                }),
             Appearance::Radio { horizontal: true } => row().gap(spacing * 2.),
             Appearance::Radio { horizontal: false } => column().gap(spacing * 2.),
         };
@@ -130,7 +135,7 @@ impl<'a> Selection<'a> {
                             .radius(20.)
                             .track_horizontal_drag()
                     } else {
-                        themed_item(item, appearance, active, metrics, direction)
+                        themed_item(item, appearance, active, theme, direction)
                     }
                 },
                 &mut |ui, label, active| {
@@ -298,9 +303,10 @@ fn themed_item(
     item: Button<'_>,
     appearance: Appearance,
     active: bool,
-    metrics: plico::Metrics,
+    theme: plico::Theme,
     direction: Direction,
 ) -> Button<'_> {
+    let metrics = theme.metrics;
     let spacing = f32::from(metrics.spacing);
     let inset = match appearance {
         Appearance::Segment => spacing * 0.5,
@@ -332,10 +338,15 @@ fn themed_item(
             }
         }
         Appearance::Segment => {
-            let item = item.padding_y(padding(spacing)).padding_x(spacing * 3.);
+            let inset = if metrics.desktop_chrome { 1.5 } else { 3. };
+            let item = item.padding_y(padding(spacing)).padding_x(spacing * inset);
             if active {
-                item.background(Color::Panel)
-                    .elevation(selection_shadow(0.12))
+                let face = if metrics.desktop_chrome && theme.is_dark() {
+                    theme.blend(Color::Panel, Color::Foreground, 0.26)
+                } else {
+                    Color::Panel
+                };
+                item.background(face).elevation(selection_shadow(0.12))
             } else {
                 item.hover_background(Color::ControlHover)
             }

@@ -1,5 +1,8 @@
 //! Drawn command menus following MyGO ui/popovermenu.go at e577a4d7 (MIT).
 
+mod native;
+pub(super) use native::{native_choice, native_items};
+
 use std::{borrow::Cow, hash::Hash, time::Duration};
 
 use kurbo::{Point, Rect};

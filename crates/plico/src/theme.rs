@@ -30,6 +30,8 @@ impl Tone {
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Metrics {
+    /// Use the desktop control proportions and raised faces from plico-ui.
+    pub desktop_chrome: bool,
     pub spacing: u16,
     pub radius: u16,
     pub font_size: u16,
@@ -57,6 +59,7 @@ impl Default for Metrics {
 }
 impl Metrics {
     const STANDARD: Self = Self {
+        desktop_chrome: false,
         spacing: 4,
         radius: 10,
         font_size: 13,

@@ -327,6 +327,22 @@ impl Widget for ButtonWidget {
                 style.pressed_background.get_or_insert(Color::AccentPressed);
             }
             ButtonVariant::Standard => {
+                let theme = cx.theme();
+                if theme.metrics.desktop_chrome
+                    && style.material.is_none()
+                    && style.background.is_none()
+                {
+                    style.background = Some(if theme.is_dark() {
+                        theme.blend(Color::Panel, Color::Foreground, 0.22)
+                    } else {
+                        Color::Panel
+                    });
+                    if !cx.pressed() {
+                        style
+                            .elevation
+                            .get_or_insert_with(|| super::selection::selection_shadow(0.12));
+                    }
+                }
                 style.background.get_or_insert(Color::Control);
                 style.hover_background.get_or_insert(Color::ControlHover);
                 style

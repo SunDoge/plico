@@ -16,6 +16,7 @@ use crate::{
 pub(crate) struct NativeMenuRequest {
     pub(crate) anchor: NodeId,
     pub(crate) position_anchor: NodeId,
+    pub(crate) pointer: Option<kurbo::Point>,
     pub(crate) keyboard: Option<plico::MenuKeyboardFocus>,
     pub(crate) rtl: bool,
     pub(crate) items: Vec<ContextMenuItem>,
@@ -73,6 +74,7 @@ impl<'a> NativeMenuButton<'a> {
                 ui.tree.native_menus.requests.push_back(NativeMenuRequest {
                     anchor,
                     position_anchor,
+                    pointer: None,
                     keyboard: response.keyboard_activation,
                     rtl,
                     items,

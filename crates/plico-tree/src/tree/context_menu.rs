@@ -16,7 +16,7 @@ impl TreeInner {
         self.hit_at(point, |id, _, _| self.context_target(id).map(|_| id))
     }
 
-    pub(super) fn context_target(&self, id: NodeId) -> Option<&ContextTarget> {
+    pub(crate) fn context_target(&self, id: NodeId) -> Option<&ContextTarget> {
         self.get_widget::<FlexWidget>(id)?.context_menu.as_deref()
     }
 

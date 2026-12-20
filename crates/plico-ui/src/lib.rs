@@ -33,12 +33,12 @@ fn theme_for(dark: bool, control: ControlSize, sidebar: SidebarSize) -> Theme {
         Theme {
             foreground: 0xf4f4f6,
             muted: 0xa9a9b2,
-            surface: 0x17171a,
-            panel: 0x232326,
-            control: 0x2b2b2f,
-            control_hover: 0x35353a,
+            surface: 0x262628,
+            panel: 0x333335,
+            control: 0x3b3b3e,
+            control_hover: 0x48484c,
             control_pressed: 0x414147,
-            border: 0x39393e,
+            border: 0x49494e,
             selection: 0x414147,
             accent: 0x80b1ff,
             on_accent: 0x071c3a,
@@ -67,6 +67,7 @@ fn theme_for(dark: bool, control: ControlSize, sidebar: SidebarSize) -> Theme {
         }
     };
     theme.metrics = Metrics {
+        desktop_chrome: true,
         font_size: control.font() as u16,
         label_size: TextRole::Callout.style().size.min(control.font()) as u16,
         title_size: TextRole::Title1.style().size as u16,

@@ -41,6 +41,7 @@ impl ContextTarget {
 pub struct ContextMenu<'a> {
     label: &'a str,
     width: f32,
+    native: Option<bool>,
     focusable: bool,
 }
 
@@ -48,11 +49,20 @@ pub fn context_menu(label: &str) -> ContextMenu<'_> {
     ContextMenu {
         label,
         width: 220.,
+        native: None,
         focusable: true,
     }
 }
 
 impl ContextMenu<'_> {
+    /// Prefer the host menu. The desktop theme defaults to NSMenu on macOS.
+    /// The host controls width and styling. Unsupported items retain the
+    /// in-tree menu.
+    pub fn native(mut self, enabled: bool) -> Self {
+        self.native = Some(enabled);
+        self
+    }
+
     pub fn width(mut self, width: f32) -> Self {
         if width.is_finite() {
             self.width = width.max(0.);
@@ -74,6 +84,10 @@ impl ContextMenu<'_> {
         items: &[MenuItem<'_, A>],
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> (R, Option<A>) {
+        let native = !cfg!(target_arch = "wasm32")
+            && self
+                .native
+                .unwrap_or(cfg!(target_os = "macos") && ui.theme().metrics.desktop_chrome);
         ui.local(
             || (false, None),
             |(open, placement), ui| {
@@ -107,6 +121,38 @@ impl ContextMenu<'_> {
                     *open = false;
                 }
                 let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+                let menus = &mut ui.tree.native_menus;
+                let selected = menus.selections.remove(&anchor);
+                if native {
+                    if let Some(command) = selected {
+                        return (content.inner, super::menu::native_choice(items, &command));
+                    }
+                    if *open
+                        && !menus.open.contains(&anchor)
+                        && let Some(commands) = super::menu::native_items(items)
+                        && !commands.is_empty()
+                    {
+                        *open = false;
+                        menus.open.insert(anchor);
+                        menus
+                            .requests
+                            .push_back(super::native_menu::NativeMenuRequest {
+                                anchor,
+                                position_anchor: anchor,
+                                pointer: *placement,
+                                keyboard: placement
+                                    .is_none()
+                                    .then_some(plico::MenuKeyboardFocus::First),
+                                rtl: direction == Direction::Rtl,
+                                items: commands,
+                            });
+                        ui.tree.tooltips.popup_opened(anchor);
+                    }
+                    if menus.open.contains(&anchor) {
+                        *open = false;
+                        return (content.inner, None);
+                    }
+                }
                 let mut popup = Portal::below(
                     self.label,
                     SemanticRole::Menu,

@@ -43,6 +43,18 @@ impl TextInputWidget {
         let visible = style.opacity > 0.;
         if visible {
             cx.paint_box(scene, &style);
+            if self.ring_width > 0. && cx.focused() {
+                let width = self.ring_width;
+                let outset = f64::from(width);
+                scene.draw_inside_border(
+                    Affine::IDENTITY,
+                    cx.rect().inflate(outset, outset),
+                    plico_renderer::style::CornerRadii::uniform(style.radius + width),
+                    style.corner_smoothing,
+                    width,
+                    resolve_color(cx.theme(), Color::Focus).multiply_alpha(0.6 * style.opacity),
+                );
+            }
         }
 
         let secret = self.buffer.is_secret();

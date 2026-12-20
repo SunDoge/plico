@@ -165,3 +165,67 @@ fn table_and_outline_share_the_collection_pitch() {
         }
     }
 }
+
+#[test]
+fn desktop_indicators_and_clear_button_preserve_hit_targets() {
+    struct Indicators(String);
+    impl TreeView for Indicators {
+        fn theme(&self) -> Theme {
+            plico_ui::desktop_theme(false)
+        }
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().align(Align::Start).show(ui, |ui| {
+                checkbox("Check", &mut false).indicator_only().show(ui);
+                switch("Switch", &mut true).indicator_only().show(ui);
+                search_field("Search", &mut self.0).show(ui);
+            });
+        }
+    }
+    let mut tree = TreeTester::new(Indicators("密码".into()));
+    for (label, w, h) in [
+        ("Check", 14., 24.),
+        ("Switch", 38., 24.),
+        ("Clear search", 20., 20.),
+    ] {
+        let [x, y, r, b] = tree.find(label).unwrap_or_else(|| panic!("{label}")).bounds;
+        assert_eq!((r - x, b - y), (w, h), "{label}");
+    }
+    tree.click("Clear search");
+    assert!(tree.view().0.is_empty());
+}
+
+#[test]
+fn desktop_context_menu_uses_appkit_only_on_macos() {
+    use plico_renderer::{FrameSource, Modifiers, Point, PointerButton, PointerPhase, UiEvent};
+    struct Target;
+    impl TreeView for Target {
+        fn theme(&self) -> Theme {
+            plico_ui::desktop_theme(false)
+        }
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            context_menu("Actions").focusable(false).show(
+                ui,
+                row().size_full(),
+                &[MenuItem::new(1, "Open")],
+                |ui| {
+                    text("Item").show(ui);
+                },
+            );
+        }
+    }
+    let mut tree = TreeTester::new(Target);
+    tree.dispatch_event(UiEvent::mouse(
+        PointerPhase::Down,
+        Point { x: 5., y: 5. },
+        Some(PointerButton::Secondary),
+        2,
+        Modifiers::empty(),
+    ));
+    assert_eq!(
+        tree.source.take_effect().is_some(),
+        cfg!(target_os = "macos")
+    );
+    assert_eq!(tree.find("Open").is_some(), !cfg!(target_os = "macos"));
+}
