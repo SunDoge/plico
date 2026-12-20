@@ -712,7 +712,6 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 name = "backend-settings"
 version = "0.10.0"
 dependencies = [
- "libc",
  "plico",
  "plico-desktop",
  "plico-example-icons",
@@ -720,7 +719,6 @@ dependencies = [
  "plico-shell",
  "plico-tree",
  "snafu",
- "tracing",
  "tracing-subscriber",
 ]
 
