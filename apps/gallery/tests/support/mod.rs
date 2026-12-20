@@ -1,7 +1,7 @@
 //! Shared inputs and page setup for Gallery integration tests.
 
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{Modifiers, Point, PointerButton, PointerPhase, UiEvent};
+use plico_renderer::{Modifiers, Point, PointerPhase, UiEvent};
 use plico_tree::{Size, TreeTester, TreeView};
 
 pub fn gallery_at(page: Page) -> RetainedGallery {
@@ -25,12 +25,6 @@ pub fn primary_drag<V: TreeView>(ui: &mut TreeTester<V>, from: Point, to: Point)
         (PointerPhase::Move, to),
         (PointerPhase::Up, to),
     ] {
-        ui.dispatch_event(UiEvent::mouse(
-            phase,
-            position,
-            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            u32::from(phase != PointerPhase::Up),
-            Modifiers::empty(),
-        ));
+        ui.dispatch_event(UiEvent::mouse_drag(phase, position, Modifiers::empty()));
     }
 }

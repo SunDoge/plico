@@ -4,7 +4,7 @@ mod inline_navigation;
 
 use plico_markdown::{RevealUnit, Stream, ViewOptions};
 use plico_renderer::{
-    ClipboardRequest, FrameSource, Modifiers, Point, PointerButton, PointerPhase, UiEvent,
+    ClipboardRequest, FrameSource, Modifiers, Point, PointerPhase, UiEvent,
     platform::ClipboardContent,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
@@ -53,13 +53,7 @@ pub(super) fn caret<V: TreeView>(ui: &TreeTester<V>, shown: &str, byte: usize) -
 }
 
 fn pointer(phase: PointerPhase, position: Point) -> UiEvent {
-    UiEvent::mouse(
-        phase,
-        position,
-        (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-        u32::from(phase != PointerPhase::Up),
-        Modifiers::empty(),
-    )
+    UiEvent::mouse_drag(phase, position, Modifiers::empty())
 }
 
 fn key(value: &str, shift: bool) -> UiEvent {

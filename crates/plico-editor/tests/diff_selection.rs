@@ -4,9 +4,7 @@ use plico::Modifiers;
 use plico_editor::{
     DiffDocument, DiffLayout, DiffLineRange, DiffSide, DiffState, retained_diff::diff_view,
 };
-use plico_renderer::{
-    GesturePhase, Point, PointerButton, PointerPhase, UiEvent, WheelDeltaMode, WheelEvent,
-};
+use plico_renderer::{GesturePhase, Point, PointerPhase, UiEvent, WheelDeltaMode, WheelEvent};
 use plico_tree::{Size, TreeTester, prelude::*};
 
 struct SelectionView {
@@ -76,13 +74,7 @@ fn send_pointer(
 ) {
     ui.source.dispatch(
         &mut ui.text,
-        UiEvent::mouse(
-            phase,
-            position,
-            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            u32::from(phase != PointerPhase::Up),
-            modifiers,
-        ),
+        UiEvent::mouse_drag(phase, position, modifiers),
     );
 }
 

@@ -4,14 +4,7 @@ fn selection_pointer(
     position: plico_renderer::Point,
     phase: plico_renderer::PointerPhase,
 ) -> UiEvent {
-    use plico_renderer::{PointerButton, PointerPhase};
-    UiEvent::mouse(
-        phase,
-        position,
-        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
-        u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
-        Modifiers::empty(),
-    )
+    UiEvent::mouse_drag(phase, position, Modifiers::empty())
 }
 
 #[test]

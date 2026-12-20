@@ -4,8 +4,8 @@ use kurbo::Shape;
 use plico::SvgAsset;
 use plico_renderer::testing::draw_frame;
 use plico_renderer::{
-    FrameSource, Modifiers, PaintCommand, Point, PointerButton, PointerPhase, Scene,
-    SemanticAction, SemanticRole, TextContext, UiEvent,
+    FrameSource, Modifiers, PaintCommand, Point, Scene, SemanticAction, SemanticRole, TextContext,
+    UiEvent,
 };
 use plico_tree::prelude::*;
 static ICON: SvgAsset = SvgAsset::new(
@@ -37,15 +37,6 @@ impl TreeView for Demo {
         });
     }
 }
-fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
-    UiEvent::mouse(
-        phase,
-        Point { x, y },
-        Some(PointerButton::Primary),
-        if phase == PointerPhase::Down { 1 } else { 0 },
-        Modifiers::empty(),
-    )
-}
 fn key(value: &str) -> UiEvent {
     key_events::press(value, Modifiers::empty())
 }
@@ -66,8 +57,9 @@ fn clicking_an_svg_child_and_keyboard_activation_target_the_composite_parent() {
         })
         .unwrap();
     let kurbo::Point { x, y } = transform * kurbo::Point::new(9., 9.);
-    s.handle_event(pointer(PointerPhase::Down, x, y));
-    s.handle_event(pointer(PointerPhase::Up, x, y));
+    for event in UiEvent::click(Point { x, y }) {
+        s.handle_event(event);
+    }
     s.prepare_layout(&mut tcx, 320, 200).unwrap();
     assert_eq!(s.view().count, 1);
     let save = s.semantics().expect_node(SemanticRole::Button, "Save").id;

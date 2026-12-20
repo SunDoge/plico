@@ -108,7 +108,6 @@ fn trackpad_pan_uses_the_original_pane_after_mouse_moves() {
         ui.dispatch_event(event);
     };
     let point = Point { x: 100., y: 70. };
-    let mouse = |position| UiEvent::mouse(Move, position, None, 0, Default::default());
     let pan = |phase, delta_x| {
         UiEvent::Gesture(plico_renderer::GestureEvent::Pan {
             position: Some(point),
@@ -118,9 +117,9 @@ fn trackpad_pan_uses_the_original_pane_after_mouse_moves() {
         })
     };
     use plico_renderer::GesturePhase::{Changed, Ended, Started};
-    dispatch(mouse(point));
+    dispatch(UiEvent::mouse_move(point));
     dispatch(pan(Started, 0.));
-    dispatch(mouse(Point { x: 300., y: 70. }));
+    dispatch(UiEvent::mouse_move(Point { x: 300., y: 70. }));
     dispatch(pan(Changed, 20.));
     dispatch(pan(Ended, 0.));
     assert_eq!(ui.view().0.map(|pane| pane.x), [20., 0.]);

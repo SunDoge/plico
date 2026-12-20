@@ -715,18 +715,24 @@ impl UiEvent {
         Self::mouse(PointerPhase::Move, position, None, 0, Modifiers::empty())
     }
 
+    /// One phase of a primary mouse drag. Moves keep the button held,
+    /// while cancellation and window exit report no active buttons.
+    pub fn mouse_drag(phase: PointerPhase, position: Point, modifiers: Modifiers) -> Self {
+        use PointerPhase::{Down, Move, Up};
+        Self::mouse(
+            phase,
+            position,
+            matches!(phase, Down | Up).then_some(PointerButton::Primary),
+            u32::from(matches!(phase, Down | Move)),
+            modifiers,
+        )
+    }
+
     /// Primary button down and up at the same point, without modifiers.
     /// Dispatch each separately so the host can flush input between phases.
     pub fn click(position: Point) -> [Self; 2] {
-        [PointerPhase::Down, PointerPhase::Up].map(|phase| {
-            Self::mouse(
-                phase,
-                position,
-                Some(PointerButton::Primary),
-                u32::from(phase == PointerPhase::Down),
-                Modifiers::empty(),
-            )
-        })
+        [PointerPhase::Down, PointerPhase::Up]
+            .map(|phase| Self::mouse_drag(phase, position, Modifiers::empty()))
     }
 
     /// A scroll update without modifiers. Both deltas are in logical pixels.

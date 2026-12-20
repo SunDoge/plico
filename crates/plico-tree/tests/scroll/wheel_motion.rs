@@ -3,8 +3,8 @@ use plico_tree::testing::TestView;
 use std::time::Duration;
 
 use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, PointerButton, PointerPhase, SemanticAction,
-    SemanticRole, UiEvent, WheelDeltaMode,
+    FrameSource, GesturePhase, Modifiers, Point, PointerPhase, SemanticAction, SemanticRole,
+    UiEvent, WheelDeltaMode,
 };
 use plico_tree::{
     Size, TreeTester,
@@ -229,15 +229,8 @@ fn grabbing_thumb_interrupts_animation_and_dragging_is_direct() {
         .unwrap()
         .0
         .center();
-    let pointer = |phase, y| {
-        UiEvent::mouse(
-            phase,
-            Point { x: position.x, y },
-            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            u32::from(phase != PointerPhase::Up),
-            Modifiers::empty(),
-        )
-    };
+    let pointer =
+        |phase, y| UiEvent::mouse_drag(phase, Point { x: position.x, y }, Modifiers::empty());
     assert!(send(&mut ui, pointer(PointerPhase::Down, position.y)));
     ui.frame();
     assert_eq!(offset(&ui), 3500.);

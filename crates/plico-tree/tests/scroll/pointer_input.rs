@@ -1,6 +1,5 @@
 use plico_renderer::{
-    Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole, UiEvent,
-    WheelDeltaMode,
+    Modifiers, Point, PointerPhase, SemanticAction, SemanticRole, UiEvent, WheelDeltaMode,
 };
 use plico_tree::testing::TestView;
 use plico_tree::{
@@ -50,13 +49,7 @@ fn wheel_moves_without_relayout_and_keyboard_focus_reveals_clipped_items() {
         (PointerPhase::Move, thumb.y + 20.),
         (PointerPhase::Up, thumb.y + 20.),
     ] {
-        let event = UiEvent::mouse(
-            phase,
-            Point { x: thumb.x, y },
-            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            u32::from(phase != PointerPhase::Up),
-            Modifiers::empty(),
-        );
+        let event = UiEvent::mouse_drag(phase, Point { x: thumb.x, y }, Modifiers::empty());
         assert!(ui.source.dispatch(&mut ui.text, event).handled);
         ui.frame();
     }

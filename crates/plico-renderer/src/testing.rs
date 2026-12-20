@@ -268,20 +268,10 @@ fn pointer_click(
         clipboard::route_event(
             source,
             clipboard,
-            mouse_event(phase, position, button, buttons, modifiers),
+            UiEvent::mouse(phase, position, button, buttons, modifiers),
         );
     }
     Ok(())
-}
-
-fn mouse_event(
-    phase: PointerPhase,
-    position: Point,
-    button: Option<PointerButton>,
-    buttons: u32,
-    modifiers: Modifiers,
-) -> UiEvent {
-    UiEvent::mouse(phase, position, button, buttons, modifiers)
 }
 
 /// Apply a shared command to an existing source, including the development host.
@@ -335,11 +325,11 @@ fn dispatch_with_pointer_modifiers(
                 }
                 _ => (PointerPhase::Up, Some(PointerButton::Primary), 0),
             };
-            let event = mouse_event(phase, Point { x: *x, y: *y }, button, buttons, modifiers);
+            let event = UiEvent::mouse(phase, Point { x: *x, y: *y }, button, buttons, modifiers);
             clipboard::route_event(source, clipboard, event);
         }
         Command::PointerLeave => {
-            let event = mouse_event(
+            let event = UiEvent::mouse(
                 PointerPhase::Leave,
                 Point { x: 0., y: 0. },
                 None,

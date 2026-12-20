@@ -419,9 +419,7 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn liquid_controls_present_while_the_lenses_are_deforming() {
-    use plico_renderer::{
-        Modifiers, PaintCommand, Point, PointerButton, PointerPhase, SemanticRole, UiEvent,
-    };
+    use plico_renderer::{Modifiers, PaintCommand, Point, PointerPhase, SemanticRole, UiEvent};
     use plico_tree::{Size, TreeTester, prelude::*};
 
     struct Controls {
@@ -505,11 +503,9 @@ fn liquid_controls_present_while_the_lenses_are_deforming() {
     let y = f64::from((top + bottom) * 0.5);
     let grab = left + width * 0.4 + 14.;
     let pointer = |ui: &mut TreeTester<Controls>, phase: PointerPhase, x| {
-        ui.dispatch_event(UiEvent::mouse(
+        ui.dispatch_event(UiEvent::mouse_drag(
             phase,
             Point { x, y },
-            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            if phase == PointerPhase::Up { 0 } else { 1 },
             Modifiers::empty(),
         ));
     };

@@ -101,19 +101,10 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plico_renderer::{
-        FrameSource, Modifiers, Point, PointerButton, PointerPhase, Scene, TextContext, UiEvent,
-    };
+    use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent};
 
     fn click(source: &mut ZoomSource, text: &mut TextContext, point: Point) {
-        for phase in [PointerPhase::Down, PointerPhase::Up] {
-            let event = UiEvent::mouse(
-                phase,
-                point,
-                Some(PointerButton::Primary),
-                if phase == PointerPhase::Down { 1 } else { 0 },
-                Modifiers::empty(),
-            );
+        for event in UiEvent::click(point) {
             source.prepare_for_input(text, &event).unwrap();
             source.handle_event(event);
         }

@@ -31,13 +31,7 @@ impl TreeView for Example {
 }
 
 fn send<V: TreeView>(test: &mut TreeTester<V>, phase: PointerPhase, point: Point) {
-    test.dispatch_event(UiEvent::mouse(
-        phase,
-        point,
-        (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-        u32::from(phase != PointerPhase::Up),
-        Modifiers::empty(),
-    ));
+    test.dispatch_event(UiEvent::mouse_drag(phase, point, Modifiers::empty()));
 }
 
 fn shortcut(test: &mut TreeTester<Example>, key: &str) -> Option<ClipboardRequest> {
