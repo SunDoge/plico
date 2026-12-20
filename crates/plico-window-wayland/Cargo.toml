@@ -6,11 +6,16 @@ license.workspace = true
 publish = false
 description = "Native Wayland window host for Plico"
 
+[features]
+# Only the standalone run(view) convenience entry point requires the UI tree.
+default = ["tree"]
+tree = ["dep:plico-tree"]
+
 [target.'cfg(target_os = "linux")'.dependencies]
 dpi = "0.1"
 plico.workspace = true
 plico-renderer.workspace = true
-plico-tree.workspace = true
+plico-tree = { workspace = true, optional = true }
 plico-wgpu = { path = "../plico-wgpu", features = ["wayland-presentation"] }
 raw-window-handle = "0.6"
 smithay-client-toolkit = "0.21.1"
@@ -27,6 +32,11 @@ plico-window = { path = "../plico-window" }
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+plico-tree.workspace = true
 tempfile.workspace = true
 wayland-server = "0.31"
 wayland-protocols = { version = "0.32", features = ["server"] }
+
+[[example]]
+name = "wayland-counter"
+required-features = ["tree"]

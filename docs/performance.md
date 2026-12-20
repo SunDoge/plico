@@ -2598,3 +2598,22 @@ Wayland 首次附加缓冲区的中位数分别为 218.2 ms 和 221.3 ms。
 `rfd` 仍会引入部分 Wayland 协议依赖。仅编译 Wayland 驱动时，原生剪贴板
 不需要 `arboard`、`clipboard-rs` 或 `x11rb`。可用
 `python3 scripts/check-desktop-services.py` 检查独立应用的依赖和链接结果。
+
+### 默认双驱动构建的依赖复用
+
+保留两个窗口驱动、Vulkan、Linux 桌面总线和系统文字。Wayland 使用窗口自身的
+剪贴板通道，X11 备用库不再启用各自的 Wayland 支持。桌面宿主直接使用驱动，
+无需启用独立 Wayland 程序的 `run(view)` 适配器。独立使用该驱动时仍默认提供适配器。
+
+沿用上述独立应用和空 target 的方法，每组两轮。依赖数量按 Cargo 的包 ID 去重。
+
+| 配置 | 包数 | 冷编译耗时 | strip 后体积 |
+| --- | ---: | ---: | ---: |
+| 优化前 | 381 | 40.83 / 39.46 s | 15.26 MiB |
+| 去重剪贴板 | 373 | 38.93 / 39.97 s | 15.24 MiB |
+| 再解除驱动对 UI 树的依赖 | 373 | 40.88 / 39.96 s | 15.24 MiB |
+
+这些样本未显示稳定的冷编译提速。最后一组在已有 target 上更新时间戳
+`touch crates/plico-tree/src/lib.rs` 后重建，Cargo 报告 `plico-tree` 重新编译，
+`plico-window-wayland`、`plico-window-x11` 和 `plico-window` 均为 fresh。
+该结论针对独立桌面应用。工作区同时构建独立 Wayland 示例时，Cargo 可能合并功能。

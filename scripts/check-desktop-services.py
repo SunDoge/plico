@@ -99,9 +99,21 @@ static ICON: plico::SvgAsset = plico::SvgAsset::new(
             cwd=project, text=True,
         )
         packages = {line.split()[0] for line in tree.splitlines() if line}
+        if "wl-clipboard-rs" in packages:
+            raise SystemExit(f"Redundant Wayland clipboard implementation for {args}")
         found = packages & (dbus | turbo | both)
         if found != expected:
             raise SystemExit(f"Unexpected optional dependencies for {args}: {found} != {expected}")
+
+    # A desktop host supplies its own frame source. Don't serialize the Linux
+    # window driver builds behind the standalone Tree convenience adapter.
+    consumers = subprocess.check_output(
+        ["cargo", "tree", "-e", "normal", "-i", "plico-tree", "--depth", "1", "--prefix", "none"],
+        cwd=project, text=True,
+    )
+    for line in consumers.splitlines():
+        if line.startswith("plico-window-"):
+            raise SystemExit(f"Window driver depends on the UI tree: {line}")
 
     def build(*extra):
         subprocess.run(
