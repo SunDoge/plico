@@ -57,12 +57,6 @@ pub const IMAGE: SvgAsset = lucide_svg!(
   <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
 "#
 );
-pub const INFO: SvgAsset = lucide_svg!(
-    r#"  <circle cx="12" cy="12" r="10" />
-  <path d="M12 16v-4" />
-  <path d="M12 8h.01" />
-"#
-);
 pub const MAXIMIZE: SvgAsset = lucide_svg!(
     r#"  <path d="M8 3H5a2 2 0 0 0-2 2v3" />
   <path d="M21 8V5a2 2 0 0 0-2-2h-3" />

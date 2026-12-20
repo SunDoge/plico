@@ -44,10 +44,6 @@ pub const CALENDAR: SvgAsset = lucide_svg!(
   <path d="M3 9h18" />
 "#
 );
-pub const COMMAND: SvgAsset = lucide_svg!(
-    r#"  <path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" />
-"#
-);
 pub const CORNER_DOWN_LEFT: SvgAsset = lucide_svg!(
     r#"  <path d="M20 4v7a4 4 0 0 1-4 4H4" />
   <path d="m9 10-5 5 5 5" />

@@ -6610,6 +6610,7 @@ version = "0.10.0"
 dependencies = [
  "plico",
  "plico-desktop",
+ "plico-example-icons",
  "plico-terminal",
  "plico-tree",
  "serde",

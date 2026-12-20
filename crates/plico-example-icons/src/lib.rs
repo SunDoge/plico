@@ -58,6 +58,10 @@ pub const CODE: SvgAsset = lucide_svg!(
   <path d="m8 6-6 6 6 6" />
 "#
 );
+pub const COMMAND: SvgAsset = lucide_svg!(
+    r#"  <path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" />
+"#
+);
 pub const COPY: SvgAsset = lucide_svg!(
     r#"  <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
   <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
