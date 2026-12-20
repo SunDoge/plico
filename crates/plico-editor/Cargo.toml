@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-plico-text.workspace = true
+plico-text-core.workspace = true
 peniko.workspace = true
 kurbo.workspace = true
 floem-editor-core = { git = "https://github.com/lapce/floem", rev = "1351ffb162faeb8be983f1301d718a0d5fb59c27" }

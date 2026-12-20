@@ -13,7 +13,7 @@ use plico_renderer::{
     style::TextAlign,
     text::{TextRun, brush_for_color, runs_for_spans},
 };
-use plico_text::ParagraphRequest;
+use plico_text_core::ParagraphRequest;
 
 use crate::{
     key::Key,
@@ -78,9 +78,9 @@ struct MeasuredParagraph {
 // alternating flex min/max-content passes cannot evict one another.
 #[derive(Default)]
 struct TextProbes {
-    min: Option<plico_text::ParagraphGeometry>,
-    max: Option<plico_text::ParagraphGeometry>,
-    finite: Option<(f32, plico_text::ParagraphGeometry)>,
+    min: Option<plico_text_core::ParagraphGeometry>,
+    max: Option<plico_text_core::ParagraphGeometry>,
+    finite: Option<(f32, plico_text_core::ParagraphGeometry)>,
 }
 
 struct TextLinks {

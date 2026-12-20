@@ -63,7 +63,7 @@ pub fn brush_for_color(color: Color) -> [u8; 4] {
     color.to_rgba8().to_u8_array()
 }
 
-pub use plico_text::{FontAsset, TextRun};
+pub use plico_text_core::{FontAsset, TextRun};
 
 /// Convert declared styled spans into runs for the shared text shaper.
 pub fn runs_for_spans<'a>(
@@ -150,7 +150,7 @@ pub struct TextContext {
     profile: TextProfile,
     native: Option<Box<dyn crate::paragraph::ParagraphEngine>>,
     native_error: Option<String>,
-    fallback: Option<fn(&mut Self, plico_text::ParagraphRequest) -> ShapedParagraph>,
+    fallback: Option<fn(&mut Self, plico_text_core::ParagraphRequest) -> ShapedParagraph>,
     font_assets: Vec<FontAsset>,
     default_font_family: Option<Arc<str>>,
     paragraph_revision: u64,

@@ -26,7 +26,7 @@ use plico_renderer::{
     WidgetAccessibility, WidgetChanges, WidgetEventResult, WidgetGeometry, WidgetImeState,
     WidgetRasterImage,
 };
-use plico_text::ParagraphHeights;
+use plico_text_core::ParagraphHeights;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap},

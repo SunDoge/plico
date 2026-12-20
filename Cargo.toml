@@ -61,6 +61,7 @@ plico-tree = { path = "crates/plico-tree" }
 plico-ui = { path = "crates/plico-ui" }
 plico-cache = { path = "crates/plico-cache" }
 plico-text = { path = "crates/plico-text" }
+plico-text-core = { path = "crates/plico-text-core" }
 plico-example-icons = { path = "crates/plico-example-icons" }
 plico-renderer = { path = "crates/plico-renderer", default-features = false }
 plico-shell = { path = "crates/plico-shell", default-features = false }

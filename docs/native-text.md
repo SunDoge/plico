@@ -1,7 +1,10 @@
 # Optional native text
 
-[`plico-text`](../crates/plico-text) owns portable paragraph contracts and optional
-desktop text services. Its `system` feature selects Pango/Cairo on Linux, CoreText
+[`plico-text-core`](../crates/plico-text-core) owns portable paragraph contracts,
+font identities, geometry and the deterministic text engine. Tree, Renderer and
+Editor depend only on this layer so native bindings can compile in parallel.
+Applications continue to use [`plico-text`](../crates/plico-text), which re-exports
+the same types. Its `system` feature selects Pango/Cairo on Linux, CoreText
 on macOS and DirectWrite on Windows. No GPU or window is needed for these services.
 
 ## Run

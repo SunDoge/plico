@@ -2,7 +2,7 @@
 use super::{TextContext, clamp, overflow, text_layout_key};
 use crate::{Scene, paragraph::ParagraphLayout};
 use kurbo::Affine;
-use plico_text::ParagraphRequest;
+use plico_text_core::ParagraphRequest;
 use std::sync::Arc;
 
 /// An editable paragraph with a resolved paint backend.
@@ -220,7 +220,7 @@ mod tests {
     #[test]
     fn native_window_rejects_unsupported_layout_without_silently_shaping_it() {
         let mut text = TextContext::for_native_window();
-        text.set_paragraph_engine(Box::new(plico_text::FixedTextEngine));
+        text.set_paragraph_engine(Box::new(plico_text_core::FixedTextEngine));
         let label = text.layout_label("Native".into(), 14., 400., [0; 4], None, false);
         assert!(matches!(label.layout(), ParagraphLayout::Native(_)));
         assert!(text.take_native_paragraph_error().is_none());

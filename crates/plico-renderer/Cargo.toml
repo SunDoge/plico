@@ -13,7 +13,7 @@ profiling = []
 svg-raster = ["dep:resvg"]
 jpeg-thumbnails = ["dep:libjpeg-turbo-rs"]
 [dependencies]
-plico-text.workspace = true
+plico-text-core.workspace = true
 plico-platform = { path = "../plico-platform" }
 peniko.workspace = true
 kurbo.workspace = true
