@@ -30,6 +30,11 @@ enum Face {
         fraction: Option<f32>,
         options: ProgressOptions,
     },
+    Segments {
+        count: u8,
+        filled: u8,
+        options: ProgressOptions,
+    },
     Ring {
         fraction: f32,
         stroke: f32,
@@ -92,6 +97,26 @@ impl Widget for Indicator {
                         options.fill,
                     );
                     scene.pop_layer();
+                }
+            }
+            Face::Segments {
+                count,
+                filled,
+                options,
+            } => {
+                let pitch = rect.width() / f64::from(count);
+                let gap = 2_f64.min(pitch * 0.25);
+                for i in 0..count {
+                    let slot = if options.reverse { count - 1 - i } else { i };
+                    let left = rect.x0 + f64::from(slot) * pitch;
+                    let cell =
+                        Rect::new(left + gap * 0.5, rect.y0, left + pitch - gap * 0.5, rect.y1);
+                    let ink = if i < filled {
+                        options.fill
+                    } else {
+                        options.track
+                    };
+                    fill(cx, scene, &RoundedRect::from_rect(cell, 1.5), ink);
                 }
             }
             Face::Ring {
@@ -377,32 +402,95 @@ pub fn meter_with(
     levels: MeterLevels,
     options: MeterOptions,
 ) {
-    let (min, max) = (*range.start(), *range.end());
-    let range = (min.is_finite() && max.is_finite() && max > min && value.is_finite())
-        .then(|| [min, max, value.clamp(min, max)]);
-    let fraction = Some(range.map_or(0., |[min, max, value]| {
-        let span = max - min;
-        let ratio = if span.is_finite() {
-            (value - min) / span
-        } else {
-            (value * 0.5 - min * 0.5) / (max * 0.5 - min * 0.5)
-        };
-        ratio as f32
-    }));
-    let presentation = ProgressOptions {
-        fill: levels.color(value, options),
-        track: options.track,
-        reverse: false,
-    };
-    bar(
-        ui,
+    Gauge {
         label,
-        Face::Bar {
-            fraction,
-            options: presentation,
-        },
-        SemanticRole::Meter,
+        value,
         range,
-        options.show_heading.then_some(fraction),
-    );
+        levels,
+        options,
+        segments: 0,
+    }
+    .show(ui);
+}
+
+/// A read-only level indicator. Thresholds and accessibility use the original
+/// units even when the visible fill is quantized into a few discrete steps.
+#[must_use]
+pub struct Gauge<'a> {
+    label: &'a str,
+    value: f64,
+    range: RangeInclusive<f64>,
+    levels: MeterLevels,
+    options: MeterOptions,
+    segments: u8,
+}
+
+pub fn gauge(label: &str, value: f64, range: RangeInclusive<f64>) -> Gauge<'_> {
+    Gauge {
+        label,
+        value,
+        range,
+        levels: MeterLevels::default(),
+        options: MeterOptions {
+            show_heading: true,
+            ..Default::default()
+        },
+        segments: 0,
+    }
+}
+
+impl Gauge<'_> {
+    plico::builder_setters! {
+        levels(levels: MeterLevels);
+        options(options: MeterOptions);
+        /// Use a continuous track for fewer than two segments.
+        segments(segments: u8);
+    }
+    pub fn show(self, ui: &mut Ui<'_>) {
+        let Self {
+            label,
+            value,
+            range,
+            levels,
+            options,
+            segments,
+        } = self;
+        let (min, max) = (*range.start(), *range.end());
+        let range = (min.is_finite() && max.is_finite() && max > min && value.is_finite())
+            .then(|| [min, max, value.clamp(min, max)]);
+        let fraction = range.map_or(0., |[min, max, value]| {
+            let span = max - min;
+            let ratio = if span.is_finite() {
+                (value - min) / span
+            } else {
+                (value * 0.5 - min * 0.5) / (max * 0.5 - min * 0.5)
+            };
+            ratio as f32
+        });
+        let presentation = ProgressOptions {
+            fill: levels.color(value, options),
+            track: options.track,
+            reverse: ui.env::<plico::Direction>() == Some(&plico::Direction::Rtl),
+        };
+        let face = if segments >= 2 {
+            Face::Segments {
+                count: segments,
+                filled: (fraction * f32::from(segments)).round() as u8,
+                options: presentation,
+            }
+        } else {
+            Face::Bar {
+                fraction: Some(fraction),
+                options: presentation,
+            }
+        };
+        bar(
+            ui,
+            label,
+            face,
+            SemanticRole::Meter,
+            range,
+            options.show_heading.then_some(Some(fraction)),
+        );
+    }
 }

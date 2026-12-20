@@ -97,10 +97,14 @@ impl<'a> SuggestionField<'a> {
                     .suggestions(true)
                     .navigation(true)
                     .embedded()
+                    .height(metrics.control_interior(1.))
                     .width_full()
                     .min_width(0.);
                 let editor = if self.restricted {
-                    let editor = editor.padding(0.).padding_y(6.).padding_x(10.);
+                    let editor = editor
+                        .padding(0.)
+                        .padding_y(metrics.control_inset(6.))
+                        .padding_x(10.);
                     if rtl {
                         editor.padding_left(arrow_width)
                     } else {

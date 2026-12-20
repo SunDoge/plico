@@ -1,6 +1,6 @@
 //! Shared Gallery window chrome for retained pages.
 
-use plico::{Localizer, Metrics};
+use plico::Localizer;
 use plico_tree::prelude::*;
 
 use crate::{Page, i18n, retained_sidebar::Navigation};
@@ -14,14 +14,11 @@ pub struct Shell {
 
 impl Shell {
     pub fn theme(&self) -> Theme {
-        let mut theme = if self.dark {
-            Theme::dark()
+        let mut theme = if self.navigation.compact {
+            plico_ui::compact_theme(self.dark)
         } else {
-            Theme::light()
+            plico_ui::desktop_theme(self.dark)
         };
-        if self.navigation.compact {
-            theme.metrics = Metrics::compact();
-        }
         if self.large {
             theme.metrics.font_size = theme.metrics.font_size.saturating_add(2);
         }

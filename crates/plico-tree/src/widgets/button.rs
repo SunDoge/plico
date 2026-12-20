@@ -956,8 +956,12 @@ impl<'t> Button<'t> {
             self.variant = ButtonVariant::Ghost;
             if self.style.padding == Edges::all(0.) {
                 let spacing = f32::from(m.spacing);
-                self.style.padding =
-                    Edges::new(spacing * 1.5, spacing * 2.5, spacing * 1.5, spacing * 2.5);
+                self.style.padding = Edges::new(
+                    m.control_inset(spacing * 1.5),
+                    spacing * 2.5,
+                    m.control_inset(spacing * 1.5),
+                    spacing * 2.5,
+                );
             }
         }
         self.font_size.get_or_insert(ui.label_style.font_size);
@@ -968,7 +972,7 @@ impl<'t> Button<'t> {
             self.style.radius = f32::from(m.radius);
         }
         if self.style.padding == Edges::all(0.) {
-            self.style.padding = Edges::new(6., 12., 6., 12.);
+            self.style.padding = Edges::new(m.control_inset(6.), 12., m.control_inset(6.), 12.);
         }
         let tooltip = self.tooltip.take();
         let immediate = self.tooltip_immediate;

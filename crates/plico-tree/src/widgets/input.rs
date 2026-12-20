@@ -553,7 +553,12 @@ impl<'t> TextInput<'t> {
             self.style.border_width = 1.;
         }
         if !self.explicit_padding && self.style.padding == Edges::all(0.) {
-            self.style.padding = Edges::new(6., 10., 6., 10.);
+            let y = if self.multiline {
+                6.
+            } else {
+                m.control_inset(6.)
+            };
+            self.style.padding = Edges::new(y, 10., y, 10.);
         }
         if let Some(field) = ui.env::<super::form::FieldLabel>() {
             if self.label.is_empty() {

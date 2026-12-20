@@ -163,13 +163,14 @@ impl<'a> AnchoredPopover<'a> {
     }
 
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> Option<R> {
-        self.show_popup(ui, SemanticPopup::Dialog, |ui| (body(ui), false))
+        self.show_popup(ui, SemanticPopup::Dialog, None, |ui| (body(ui), false))
     }
 
     pub(in crate::widgets) fn show_popup<R>(
         self,
         ui: &mut Ui<'_>,
         kind: SemanticPopup,
+        content: Option<&mut dyn FnMut(&mut Ui)>,
         body: impl FnOnce(&mut Ui<'_>) -> (R, bool),
     ) -> Option<R> {
         ui.scope(|ui| {
@@ -179,7 +180,13 @@ impl<'a> AnchoredPopover<'a> {
                     if disabled {
                         *self.open = false;
                     }
-                    trigger.popup(kind, *self.open).show_id(ui)
+                    let button = trigger.popup(kind, *self.open);
+                    if let Some(content) = content {
+                        let (id, out) = button.show_children_id(ui, content);
+                        (id, out.response)
+                    } else {
+                        button.show_id(ui)
+                    }
                 }
                 Opener::Node(anchor) => (anchor, crate::Response::default()),
             };

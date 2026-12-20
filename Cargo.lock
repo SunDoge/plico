@@ -3943,6 +3943,7 @@ dependencies = [
  "plico-shell",
  "plico-test",
  "plico-tree",
+ "plico-ui",
  "plico-video",
  "plico-wgpu",
  "pollster 1.0.1",
@@ -8758,6 +8759,15 @@ dependencies = [
  "snafu",
  "tempfile",
  "tyle",
+]
+
+[[package]]
+name = "plico-ui"
+version = "0.10.1"
+dependencies = [
+ "plico",
+ "plico-renderer",
+ "plico-tree",
 ]
 
 [[package]]

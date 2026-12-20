@@ -6,6 +6,10 @@ use plico_renderer::{Scene, corner_shape::corner_shape, style::CornerRadii};
 use super::{ScrollAxis, ScrollWidget};
 use crate::style::{Color, resolve_color};
 
+// MyGO ui/scrollbar.go leaves three points of grab area on each side.
+const THUMB_WIDTH: f64 = 6.;
+const TRACK_WIDTH: f64 = THUMB_WIDTH + 6.;
+
 pub(super) struct ScrollbarGeometry {
     pub(super) track: Rect,
     pub(super) thumb: Rect,
@@ -26,8 +30,6 @@ impl ScrollWidget {
             return None;
         }
 
-        const TRACK_WIDTH: f64 = 12.;
-        const THUMB_WIDTH: f64 = 6.;
         let rect = axis.rect(rect);
         let rtl = self.rtl();
         let corner = if self
@@ -105,7 +107,7 @@ impl ScrollWidget {
         if alpha > 0.
             && let Some(bar) = self.scrollbar(axis, rect)
         {
-            let thumb = corner_shape(bar.thumb, CornerRadii::uniform(3.), 0.);
+            let thumb = corner_shape(bar.thumb, CornerRadii::uniform(THUMB_WIDTH as f32 / 2.), 0.);
             let color = resolve_color(theme, Color::Muted).multiply_alpha(0.5 * alpha);
             scene.fill_shape(color, &thumb);
         }

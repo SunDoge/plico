@@ -67,7 +67,6 @@ impl Sidebar {
                         .direction(direction)
                         .width_full()
                         .padding(spacing * 2.5)
-                        .gap(spacing * 0.5)
                         .show(ui, |ui| ui.provide(Scope { owner, level: 1 }, children))
                         .inner
                 })

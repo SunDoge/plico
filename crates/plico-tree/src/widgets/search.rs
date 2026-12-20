@@ -41,7 +41,8 @@ impl<'a> SearchField<'a> {
     }
 
     pub fn show(self, ui: &mut Ui<'_>) -> TextInputResponse {
-        field_row(ui.theme().metrics)
+        let metrics = ui.theme().metrics;
+        field_row(metrics)
             .width(self.width)
             .max_width(Length::Percent(100.))
             .padding_x(8.)
@@ -55,16 +56,18 @@ impl<'a> SearchField<'a> {
                     .grow(1.)
                     .min_width(0.)
                     .padding_zero()
+                    .height(metrics.control_interior(1.))
                     .embedded()
                     .search(true)
                     .navigation(true)
                     .show_id(ui);
                 if !self.query.is_empty() {
                     let label = ui.tr("search-clear", "Clear search").into_owned();
+                    let side = metrics.control_interior(1.).min(20.);
                     let clicked = button_base(label)
                         .keep_focus()
-                        .size(20., 20.)
-                        .radius(10.)
+                        .size(side, side)
+                        .radius(side * 0.5)
                         .background(Color::ControlHover)
                         .align(Align::Center)
                         .justify(crate::Justify::Center)

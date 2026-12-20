@@ -33,13 +33,14 @@ impl ToggleButton<'_> {
 
     #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
+        let metrics = ui.theme().metrics;
         let standalone_active = *self.active && super::toggle_group::parent_group(ui).is_none();
         let response = button_base(self.label).toggle_state(*self.active).selected(*self.active).disabled(self.disabled)
-            .padding_x(12.).padding_y(6.).radius(6.)
-            .background(if *self.active { Color::Accent } else { Color::Control })
+            .min_height(f32::from(metrics.control_height)).center().padding_x(12.).padding_y(metrics.control_inset(6.))
+            .radius(f32::from(metrics.radius)).background(if *self.active { Color::Accent } else { Color::Control })
             .hover_background(if *self.active { Color::AccentHover } else { Color::ControlHover }).border(1.,
                 if *self.active { Color::Accent } else { Color::Border }).show_children(ui, |ui| {
-                    text(self.label).font_size(13.).weight(if *self.active { 600 } else { 500 })
+                    text(self.label).font_size(f32::from(metrics.font_size)).weight(500)
                         .color(if standalone_active { Color::OnAccent } else { Color::Foreground }).ellipsis(true)
                         .semantic_hidden().show(ui);
                 });
@@ -114,9 +115,9 @@ fn show_toast_viewport(ui: &mut Ui<'_>, host: &mut plico::widgets::ToastHost) ->
         column().position(crate::Position::Absolute).gap(8.).padding(16.).align(Align::End)
             .justify(crate::Justify::End).show(ui, |ui| {
                 for frame in &frames {
-                    let card_resp = column().key(frame.key).gap(4.).padding_y(10.).padding_x(14.).radius(10.)
-                        .background(Color::Panel).border(1., Color::Border).width_full().max_width(360.)
-                        .opacity(frame.value).show(ui, |ui| {
+                    let card_resp = column().key(frame.key).gap(4.).padding_y(10.).padding_x(14.)
+                        .radius(f32::from(metrics.panel_radius())).background(Color::Panel).border(1., Color::Border)
+                        .width_full().max_width(360.).opacity(frame.value).show(ui, |ui| {
                             row().gap(8.).align(Align::Center).show(ui, |ui| {
                                 column().width(3.).height(if frame.description.is_some() { 32. } else { 16. })
                                     .background(frame.accent).show(ui, |_| {});
@@ -134,7 +135,7 @@ fn show_toast_viewport(ui: &mut Ui<'_>, host: &mut plico::widgets::ToastHost) ->
                                 {
                                     action_ids.push(frame.id.clone());
                                 }
-                                if button_base("Close toast").width(22.).height(22.).radius(6.)
+                                if button_base("Close toast").size(24., 24.).center().radius(f32::from(metrics.radius))
                                     .hover_background(Color::Control).show_children(ui, |ui| {
                                         text("×").font_size(14.).color(Color::Muted).semantic_hidden().show(ui);
                                     }).clicked()

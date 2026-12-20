@@ -22,13 +22,13 @@ pub fn panel<'a, R: 'a>(
     body: impl FnOnce(&mut Ui<'_>) -> R + 'a,
 ) -> impl Component<Response = R> + 'a {
     component_view(move |ui| {
-        column().width_full().padding(16.).gap(12.).radius(10.).background(Color::Panel).border(1., Color::Border)
+        column().width_full().padding(16.).gap(12.).radius(f32::from(ui.theme().metrics.panel_radius())).background(Color::Panel).border(1., Color::Border)
             .show(ui, |ui| {
                 if let Some(title) = title {
-                    text(title).font_size(16.).weight(650).show(ui);
+                    text(title).font_size(f32::from(ui.theme().metrics.font_size) + 2.).weight(600).show(ui);
                 }
                 if let Some(desc) = description {
-                    text(desc).font_size(13.).color(Color::Muted).show(ui);
+                    text(desc).color(Color::Muted).show(ui);
                 }
                 body(ui)
             }).inner
@@ -39,11 +39,11 @@ pub fn panel<'a, R: 'a>(
 #[rustfmt::skip]
 pub fn stat<'a>(label: &'a str, value: &'a str, note: Option<&'a str>) -> impl Component<Response = ()> + 'a {
     component_view(move |ui| {
-        column().padding(16.).gap(6.).radius(10.).background(Color::Panel).border(1., Color::Border).show(ui, |ui| {
-            text(label).font_size(11.).weight(650).color(Color::Muted).show(ui);
-            text(value).font_size(26.).weight(750).show(ui);
+        column().padding(16.).gap(6.).radius(f32::from(ui.theme().metrics.panel_radius())).background(Color::Panel).border(1., Color::Border).show(ui, |ui| {
+            text(label).font_size(f32::from(ui.theme().metrics.label_size)).weight(600).color(Color::Muted).show(ui);
+            text(value).font_size(f32::from(ui.theme().metrics.title_size)).weight(700).show(ui);
             if let Some(note) = note {
-                text(note).font_size(12.).color(Color::Muted).show(ui);
+                text(note).font_size(f32::from(ui.theme().metrics.label_size)).color(Color::Muted).show(ui);
             }
         });
     })

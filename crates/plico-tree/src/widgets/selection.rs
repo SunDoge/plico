@@ -93,8 +93,7 @@ impl<'a> Selection<'a> {
                 .gap(spacing * 0.5)
                 .padding(spacing * 0.5)
                 .radius(radius)
-                .border(1., Color::Border)
-                .background(Color::Surface),
+                .background(Color::Selection),
             Appearance::Radio { horizontal: true } => row().gap(spacing * 2.),
             Appearance::Radio { horizontal: false } => column().gap(spacing * 2.),
         };
@@ -131,7 +130,7 @@ impl<'a> Selection<'a> {
                             .radius(20.)
                             .track_horizontal_drag()
                     } else {
-                        themed_item(item, appearance, active, spacing, radius, direction)
+                        themed_item(item, appearance, active, metrics, direction)
                     }
                 },
                 &mut |ui, label, active| {
@@ -299,22 +298,32 @@ fn themed_item(
     item: Button<'_>,
     appearance: Appearance,
     active: bool,
-    spacing: f32,
-    radius: f32,
+    metrics: plico::Metrics,
     direction: Direction,
 ) -> Button<'_> {
-    let item = item.radius(radius);
+    let spacing = f32::from(metrics.spacing);
+    let inset = match appearance {
+        Appearance::Segment => spacing * 0.5,
+        Appearance::Pill => 3.,
+        _ => 0.,
+    };
+    let item = item
+        .radius((f32::from(metrics.radius) - inset).max(0.))
+        .min_height(metrics.control_interior(inset));
+    let padding = |preferred| metrics.nested_control_inset(preferred, inset);
     match appearance {
         Appearance::Radio { .. } => item
             .direction(direction)
             .justify(Justify::Start)
             .gap(spacing * 2.)
             .padding_x(spacing)
-            .padding_y(spacing)
+            .padding_y(padding(spacing))
             .hover_background(Color::ControlHover),
-        Appearance::Underline => item.padding_y(spacing * 2.).padding_x(spacing * 3.),
+        Appearance::Underline => item
+            .padding_y(padding(spacing * 2.))
+            .padding_x(spacing * 3.),
         Appearance::Pill => {
-            let item = item.padding_y(5.).padding_x(14.).radius(999.);
+            let item = item.padding_y(padding(5.)).padding_x(14.).radius(999.);
             if active {
                 item.background(Color::Surface)
                     .elevation(selection_shadow(0.15))
@@ -323,9 +332,9 @@ fn themed_item(
             }
         }
         Appearance::Segment => {
-            let item = item.padding_y(spacing * 1.5).padding_x(spacing * 3.);
+            let item = item.padding_y(padding(spacing)).padding_x(spacing * 3.);
             if active {
-                item.background(Color::ControlPressed)
+                item.background(Color::Panel)
                     .elevation(selection_shadow(0.12))
             } else {
                 item.hover_background(Color::ControlHover)
@@ -351,10 +360,9 @@ fn themed_label(ui: &mut Ui<'_>, label: &str, appearance: Appearance, active: bo
             }
         });
     }
-    let label = text(label).ellipsis(true).semantic_hidden();
+    let label = text(label).line_height(f32::from(ui.theme().metrics.font_size) + 3.).ellipsis(true).semantic_hidden();
     if matches!(appearance, Appearance::Underline) {
-        label.weight(if active { 600 } else { 400 }).color(if active { Color::Foreground } else { Color::Muted })
-            .show(ui);
+        label.weight(500).color(if active { Color::Foreground } else { Color::Muted }).show(ui);
     } else {
         label.show(ui);
     }

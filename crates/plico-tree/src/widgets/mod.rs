@@ -148,8 +148,8 @@ pub use image::{
 };
 pub use image_flight::SharedImage;
 pub use indicator::{
-    MeterLevels, MeterOptions, ProgressOptions, meter, meter_with, progress, progress_bar,
-    progress_ring, progress_ring_sized, progress_with, spinner, spinner_with,
+    Gauge, MeterLevels, MeterOptions, ProgressOptions, gauge, meter, meter_with, progress,
+    progress_bar, progress_ring, progress_ring_sized, progress_with, spinner, spinner_with,
 };
 pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, password_input, text_area,
@@ -184,7 +184,7 @@ pub use search::{FindAction, FindBar, SearchField, find_bar, search_field};
 pub use select::{Select, SelectOption, select};
 pub use selection::{Selection, radio_group, segmented, tabs};
 pub use shader::{Shader, ShaderWidget, shader};
-pub use slider::{Slider, SliderWidget, slider};
+pub use slider::{PageControl, Slider, SliderWidget, page_control, slider};
 pub use split_button::{SplitAction, SplitButton, split_button};
 pub use split_pane::{SplitLimits, SplitPane, split_pane};
 pub use suggestions::{

@@ -245,7 +245,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             .clip(true)
             .disabled(disabled);
         if self.checkmarks {
-            visual = visual.padding_x(10.).padding_y(6.);
+            visual = visual.padding_x(10.).padding_y(metrics.control_inset(6.));
         }
         if let Some(material) = self.material {
             visual = visual.material(material);
@@ -416,7 +416,7 @@ fn options_panel<T: PartialEq>(
 ) -> (Option<NodeId>, Option<Key>) {
     let mut rows = OptionRows::new();
     let (list, _) = column().width_full().show_id(ui, |ui| {
-        let radius = f32::from(ui.theme().metrics.radius);
+        let metrics = ui.theme().metrics;
         for index in 0..options.len() {
             let option = options.get(index);
             ui.keyed(option.key, |ui| {
@@ -426,11 +426,8 @@ fn options_panel<T: PartialEq>(
                 } else {
                     Color::Foreground
                 };
-                let button = option_button(option.label, index, options.len(), active)
+                let button = option_button(option.label, index, options.len(), active, metrics)
                     .disabled(option.disabled)
-                    .padding_x(10.)
-                    .padding_y(6.)
-                    .radius(radius)
                     .background(if active {
                         Color::Accent
                     } else {

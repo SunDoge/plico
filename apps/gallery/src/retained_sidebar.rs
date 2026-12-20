@@ -129,8 +129,9 @@ impl Navigation {
                     .min_height(0.).grow(1.).background(Color::Panel).show(ui, |ui| {
                         for &(section, title, routes) in SECTIONS {
                             ui.keyed(section, |ui| {
-                                column().gap(2.).show(ui, |ui| {
-                                    text(catalog.text(section, title).as_ref()).font_size(12.).weight(600)
+                                column().show(ui, |ui| {
+                                    text(catalog.text(section, title).as_ref())
+                                        .font_size(f32::from(ui.theme().metrics.label_size)).weight(600)
                                         .color(Color::Muted).opacity(reveal).show(ui);
                                     for &page in routes {
                                         let name = catalog.text(page.id(), page.label());

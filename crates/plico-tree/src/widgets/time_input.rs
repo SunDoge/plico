@@ -126,7 +126,7 @@ impl<'a> TimeInput<'a> {
         field_row(metrics)
             .group(self.label.as_ref())
             .padding_x(spacing * 2.)
-            .padding_y(spacing * 1.5)
+            .padding_y(metrics.control_inset(spacing * 1.5))
             .border(1., input_border(focused))
             .shrink(0.)
             .show(ui, |ui| {

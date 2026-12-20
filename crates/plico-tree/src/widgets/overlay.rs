@@ -221,13 +221,13 @@ impl<'t> Modal<'t> {
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> ModalResponse<R> {
         if self.style.radius == 0. {
-            self.style.radius = 14.;
+            self.style.radius = f32::from(ui.theme().metrics.surface_radius());
         }
         if self.style.padding == Edges::all(0.) {
-            self.style.padding = Edges::all(20.);
+            self.style.padding = Edges::all(f32::from(ui.theme().metrics.space(5)));
         }
         if self.style.gap == 0. {
-            self.style.gap = 12.;
+            self.style.gap = f32::from(ui.theme().metrics.space(3));
         }
         self.now = ui.now();
         if ui.display_preferences().reduce_motion

@@ -53,8 +53,9 @@ impl<'a> SidebarEntry<'a> {
         let owner = scope.map(|scope| scope.owner);
         let focused = owner.is_some_and(|owner| ui.is_focused(owner)) && ui.tree.window_focused;
         let active = self.selected && focused;
-        let spacing = f32::from(ui.theme().metrics.spacing);
-        let radius = f32::from(ui.theme().metrics.radius);
+        let metrics = ui.theme().metrics;
+        let spacing = f32::from(metrics.spacing);
+        let radius = f32::from(metrics.radius);
         let color = if active {
             Color::OnAccent
         } else {
@@ -63,14 +64,15 @@ impl<'a> SidebarEntry<'a> {
         let selected_face = if active {
             Color::Accent
         } else {
-            Color::ControlPressed
+            Color::Selection
         };
         let mut button = button_base(self.label.as_ref())
             .width_full()
             .min_width(0.)
             .shrink(0.)
             .padding_x(spacing * 2.)
-            .padding_y(spacing * 1.5)
+            .min_height(f32::from(metrics.collection_row_height))
+            .padding_y(0.)
             .gap(spacing * 2.)
             .radius(radius)
             .align(Align::Center)
@@ -213,7 +215,6 @@ impl<'a> SidebarSection<'a> {
         column()
             .margin_top(margin)
             .width_full()
-            .gap(spacing * 0.5)
             .shrink(0.)
             .group(self.title.as_ref())
             .show(ui, |ui| {
@@ -223,7 +224,8 @@ impl<'a> SidebarSection<'a> {
                     .align(Align::Center)
                     .direction(direction)
                     .padding_x(spacing * 2.)
-                    .padding_y(spacing)
+                    .min_height(18.)
+                    .padding_y(0.)
                     .radius(f32::from(metrics.radius));
                 let button = if scope.is_some() {
                     button.keep_focus()
@@ -243,7 +245,7 @@ impl<'a> SidebarSection<'a> {
                         text(self.title.as_ref())
                             .grow(1.)
                             .ellipsis(true)
-                            .font_size(f32::from(metrics.font_size.saturating_sub(1)))
+                            .font_size(f32::from(metrics.label_size))
                             .weight(600)
                             .color(Color::Muted)
                             .semantic_hidden()

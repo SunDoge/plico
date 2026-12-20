@@ -1,11 +1,28 @@
 use super::{Button, Text, button_base, text};
 use crate::{Color, NodeId, Response, Ui};
 
-pub(super) fn option_button(label: &str, index: usize, count: usize, active: bool) -> Button<'_> {
+/// Command menus, select options and suggestions share one row geometry.
+/// The glass popup overrides the height and radius with its animated face.
+pub(super) fn popup_row(label: &str, metrics: plico::Metrics) -> Button<'_> {
     button_base(label)
+        .width_full()
+        .align(crate::Align::Center)
+        .min_height(24.)
+        .padding_x(f32::from(metrics.space(2)))
+        .padding_y(metrics.nested_control_inset(4., 0.))
+        .radius(f32::from(metrics.radius.saturating_sub(1)))
+}
+
+pub(super) fn option_button(
+    label: &str,
+    index: usize,
+    count: usize,
+    active: bool,
+    metrics: plico::Metrics,
+) -> Button<'_> {
+    popup_row(label, metrics)
         .select_option(index, count)
         .selected(active)
-        .width_full()
 }
 
 pub(super) fn option_label(label: &str, color: Color) -> Text<'_> {

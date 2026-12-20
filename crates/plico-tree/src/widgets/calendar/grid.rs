@@ -56,10 +56,12 @@ fn nav<'a>(
     component_view(move |ui| {
         let radius = f32::from(ui.theme().metrics.radius);
         let response = button_base(label)
+            .min_height(f32::from(ui.theme().metrics.control_height))
+            .center()
             .keep_focus()
             .disabled(target.is_none())
             .padding_x(spacing * 2.5)
-            .padding_y(spacing)
+            .padding_y(ui.theme().metrics.control_inset(spacing))
             .radius(radius)
             .background(Color::Control)
             .hover_background(Color::ControlHover)
