@@ -1,58 +1,17 @@
 #![cfg(target_os = "macos")]
 use plico::Color;
-use plico_render::{Codec, Composition, Encoder, Sound, VideoOptions, video};
+use plico_render::{Codec, Composition, Encoder, VideoOptions, video};
 use plico_tree::widgets::column;
-use std::{path::Path, process::Command, sync::Arc};
-
-fn run(tool: &str, args: &[&str], path: &Path, rest: &[&str]) -> Vec<u8> {
-    let output = Command::new(tool)
-        .args(args)
-        .arg(path)
-        .args(rest)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{tool}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    output.stdout
-}
-fn probe(path: &Path, stream: &str, entries: &str) -> String {
-    String::from_utf8(run(
-        "ffprobe",
-        &[
-            "-v",
-            "error",
-            "-select_streams",
-            stream,
-            "-show_entries",
-            entries,
-            "-of",
-            "default=nk=1:nw=1",
-        ],
-        path,
-        &[],
-    ))
-    .unwrap()
-}
+mod media;
+#[path = "media/system.rs"]
+mod system;
+use system::peak;
 
 #[test]
 #[ignore = "requires macOS Metal/AVFoundation and independent ffprobe/ffmpeg decoding"]
 fn system_exports_h264_hevc_prores_hq_and_prores4444_with_frame_timing_and_audio() {
     let dir = tempfile::tempdir().unwrap();
-    let tone = Arc::new(
-        Sound::new(
-            48_000,
-            1,
-            (0..48000)
-                .map(|i| {
-                    ((f64::from(i) * 440. * std::f64::consts::TAU / 48000.).sin() * 0.4) as f32
-                })
-                .collect(),
-        )
-        .unwrap(),
-    );
+    let tone = system::tone();
     for (codec, tag, ext, alpha, audio) in [
         (Codec::H264, "avc1", "mp4", false, true),
         (Codec::Hevc, "hvc1", "mov", false, false),
@@ -89,9 +48,17 @@ fn system_exports_h264_hevc_prores_hq_and_prores4444_with_frame_timing_and_audio
             },
         )
         .unwrap();
-        assert_eq!(probe(&path, "v:0", "stream=codec_tag_string").trim(), tag);
+        let probe = |stream: &str, entries: &str| {
+            media::probe(
+                &path,
+                &["-select_streams", stream],
+                entries,
+                "default=nk=1:nw=1",
+            )
+        };
+        assert_eq!(probe("v:0", "stream=codec_tag_string").trim(), tag);
         let time = |i: u32| f64::from(i) * 1001. / 30000.;
-        let pts = probe(&path, "v:0", "frame=best_effort_timestamp_time")
+        let pts = probe("v:0", "frame=best_effort_timestamp_time")
             .lines()
             .filter_map(|s| s.parse::<f64>().ok())
             .collect::<Vec<_>>();
@@ -104,18 +71,14 @@ fn system_exports_h264_hevc_prores_hq_and_prores4444_with_frame_timing_and_audio
         for (actual, index) in pts.iter().zip(expected) {
             assert!((actual - time(index)).abs() < 0.00002, "{tag} pts {pts:?}");
         }
-        let duration: f64 = probe(&path, "v:0", "stream=duration")
-            .trim()
-            .parse()
-            .unwrap();
+        let duration: f64 = probe("v:0", "stream=duration").trim().parse().unwrap();
         assert!(
             (duration - time(12)).abs() < 0.0001,
             "{tag} duration {duration}"
         );
-        let pix = run(
-            "ffmpeg",
-            &["-v", "error", "-i"],
+        let pix = media::decode(
             &path,
+            &[],
             &[
                 "-map",
                 "0:v:0",
@@ -135,27 +98,18 @@ fn system_exports_h264_hevc_prores_hq_and_prores4444_with_frame_timing_and_audio
             assert!(pix[3].abs_diff(128) < 5, "alpha {}", pix[3]);
         }
         if audio {
-            assert_eq!(probe(&path, "a:0", "stream=codec_name").trim(), "aac");
-            let pcm = run(
-                "ffmpeg",
-                &["-v", "error", "-i"],
+            assert_eq!(probe("a:0", "stream=codec_name").trim(), "aac");
+            let pcm = media::decode(
                 &path,
+                &[],
                 &[
                     "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "f32le", "-",
                 ],
             );
-            let peak = |a: usize, b: usize| {
-                pcm[4 * a..4 * b]
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|v| f32::from_le_bytes(*v).abs())
-                    .fold(0., f32::max)
-            };
-            assert!(peak(512, 6000) < 0.02);
-            assert!(peak(11500, 17000) > 0.18);
+            assert!(peak(&pcm, 512..6000) < 0.02);
+            assert!(peak(&pcm, 11500..17000) > 0.18);
         } else {
-            assert!(probe(&path, "a:0", "stream=codec_name").trim().is_empty());
+            assert!(probe("a:0", "stream=codec_name").trim().is_empty());
         }
     }
 }

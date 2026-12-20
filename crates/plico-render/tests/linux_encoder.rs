@@ -1,40 +1,18 @@
 #![cfg(all(target_os = "linux", feature = "linux-gstreamer"))]
 
-use plico_render::{Codec, Composition, Encoder, Error, Sound, VideoOptions, video};
+use plico_render::{Codec, Composition, Encoder, Error, VideoOptions, video};
 use plico_tree::{Color, widgets::column};
-use std::{path::Path, process::Command, sync::Arc};
-
-fn run(program: &str, args: &[&str], path: &Path, rest: &[&str]) -> Vec<u8> {
-    let out = Command::new(program)
-        .args(args)
-        .arg(path)
-        .args(rest)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{program}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    out.stdout
-}
+use std::process::Command;
+mod media;
+#[path = "media/system.rs"]
+mod system;
+use system::peak;
 
 #[test]
 #[ignore = "requires wgpu, system GStreamer codecs and FFmpeg for independent decoding"]
 fn system_encoders_write_real_video_and_audio_without_launching_ffmpeg() {
     let dir = tempfile::tempdir().unwrap();
-    let sound = Arc::new(
-        Sound::new(
-            48_000,
-            1,
-            (0..48_000)
-                .map(|i| {
-                    (0.4 * (f64::from(i) * 440. * std::f64::consts::TAU / 48000.).sin()) as f32
-                })
-                .collect(),
-        )
-        .unwrap(),
-    );
+    let sound = system::tone();
     for (codec, ext, width, has_audio, name) in [
         (Codec::H264, "mp4", 64, true, "h264"),
         (Codec::Hevc, "mov", 80, false, "hevc"),
@@ -68,21 +46,12 @@ fn system_encoders_write_real_video_and_audio_without_launching_ffmpeg() {
             },
         )
         .unwrap();
-        let probe = String::from_utf8(run(
-            "ffprobe",
-            &[
-                "-v",
-                "error",
-                "-count_frames",
-                "-show_entries",
-                "stream=codec_name,nb_read_frames,avg_frame_rate,sample_rate,channels",
-                "-of",
-                "default=nw=1",
-            ],
+        let probe = media::probe(
             &path,
-            &[],
-        ))
-        .unwrap();
+            &["-count_frames"],
+            "stream=codec_name,nb_read_frames,avg_frame_rate,sample_rate,channels",
+            "default=nw=1",
+        );
         for property in [
             format!("codec_name={name}"),
             "nb_read_frames=6".into(),
@@ -90,10 +59,9 @@ fn system_encoders_write_real_video_and_audio_without_launching_ffmpeg() {
         ] {
             assert!(probe.contains(&property), "{probe}");
         }
-        let rgb = run(
-            "ffmpeg",
-            &["-v", "error", "-i"],
+        let rgb = media::decode(
             &path,
+            &[],
             &[
                 "-map", "0:v", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
             ],
@@ -114,23 +82,9 @@ fn system_encoders_write_real_video_and_audio_without_launching_ffmpeg() {
             ] {
                 assert!(probe.contains(property), "{probe}");
             }
-            let pcm = run(
-                "ffmpeg",
-                &["-v", "error", "-i"],
-                &path,
-                &["-map", "0:a:0", "-f", "f32le", "-"],
-            );
-            let pcm: Vec<_> = pcm
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|p| f32::from_le_bytes(*p))
-                .collect();
-            let peak = |range: std::ops::Range<usize>| {
-                pcm[range].iter().copied().map(f32::abs).fold(0., f32::max)
-            };
-            assert!(peak(1200..3000) < 0.008);
-            assert!(peak(11000..13000) > 0.23);
+            let pcm = media::decode(&path, &[], &["-map", "0:a:0", "-f", "f32le", "-"]);
+            assert!(peak(&pcm, 1200..3000) < 0.008);
+            assert!(peak(&pcm, 11000..13000) > 0.23);
         } else {
             assert!(!probe.contains("channels="));
         }
@@ -243,22 +197,12 @@ fn held_frames_preserve_real_presentation_times_and_trailing_duration() {
             )
             .unwrap();
             let probe = |entries: &str| {
-                String::from_utf8(run(
-                    "ffprobe",
-                    &[
-                        "-v",
-                        "error",
-                        "-select_streams",
-                        "v:0",
-                        "-show_entries",
-                        entries,
-                        "-of",
-                        "default=nw=1:nk=1",
-                    ],
+                media::probe(
                     &path,
-                    &[],
-                ))
-                .unwrap()
+                    &["-select_streams", "v:0"],
+                    entries,
+                    "default=nw=1:nk=1",
+                )
             };
             let pts: Vec<f64> = probe("frame=best_effort_timestamp_time")
                 .lines()

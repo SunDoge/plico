@@ -1,7 +1,7 @@
 //! Exercise the public encoder using the real container and decoded picture.
 use plico_render::{Codec, Composition, VideoOptions, video};
 use plico_tree::{Color, widgets::column};
-use std::process::Command;
+mod media;
 
 #[test]
 fn invalid_codec_container_pairs_and_subsampled_dimensions_fail_before_drawing() {
@@ -60,35 +60,22 @@ fn exports_the_codec_matrix_and_preserves_straight_alpha() {
             },
         )
         .unwrap();
-        let meta = Command::new("ffprobe")
-            .args([
-                "-v",
-                "error",
-                "-select_streams",
-                "v:0",
-                "-show_entries",
-                "stream=codec_name",
-                "-of",
-                "csv=p=0",
-            ])
-            .arg(&path)
-            .output()
-            .unwrap();
-        assert!(meta.status.success());
-        assert_eq!(
-            String::from_utf8(meta.stdout).unwrap().trim(),
-            expected,
-            "{name}"
+        let meta = media::probe(
+            &path,
+            &["-select_streams", "v:0"],
+            "stream=codec_name",
+            "csv=p=0",
         );
-        let mut decoder = Command::new("ffmpeg");
-        decoder.args(["-loglevel", "error"]);
-        if expected == "vp9" {
-            decoder.args(["-c:v", "libvpx-vp9"]);
-        }
-        let output = decoder
-            .arg("-i")
-            .arg(&path)
-            .args([
+        assert_eq!(meta.trim(), expected, "{name}");
+        let decoder: &[&str] = if expected == "vp9" {
+            &["-c:v", "libvpx-vp9"]
+        } else {
+            &[]
+        };
+        let pixels = media::decode(
+            &path,
+            decoder,
+            &[
                 "-frames:v",
                 "1",
                 "-f",
@@ -96,16 +83,10 @@ fn exports_the_codec_matrix_and_preserves_straight_alpha() {
                 "-pix_fmt",
                 "rgba",
                 "pipe:1",
-            ])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
+            ],
         );
-        assert_eq!(output.stdout.len(), width * 64 * 4);
-        let sample = |x: usize| &output.stdout[(32 * width + x) * 4..(32 * width + x) * 4 + 4];
+        assert_eq!(pixels.len(), width * 64 * 4);
+        let sample = |x: usize| &pixels[(32 * width + x) * 4..(32 * width + x) * 4 + 4];
         let solid = sample(16);
         let clear = sample(48);
         if alpha {

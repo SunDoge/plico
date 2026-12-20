@@ -1,29 +1,17 @@
 use plico_render::{
     AudioOptions, Codec, Composition, FrameOptions, MotionBlur, Sound, VideoOptions, video,
 };
-use std::{f64::consts::TAU, path::Path, process::Command, sync::Arc, time::Duration};
+use std::{f64::consts::TAU, path::Path, sync::Arc, time::Duration};
+
+mod media;
 
 fn probe(path: &Path) -> String {
-    let output = Command::new("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-select_streams",
-            "a:0",
-            "-show_entries",
-            "stream=codec_name,sample_rate,channels",
-            "-of",
-            "default=nw=1",
-        ])
-        .arg(path)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap()
+    media::probe(
+        path,
+        &["-select_streams", "a:0"],
+        "stream=codec_name,sample_rate,channels",
+        "default=nw=1",
+    )
 }
 
 #[test]
@@ -92,15 +80,8 @@ fn exports_aac_and_opus_with_sequence_local_audio_and_sample_timed_silence() {
         ] {
             assert!(metadata.contains(&property), "{metadata}");
         }
-        let decoded = Command::new("ffmpeg")
-            .args(["-v", "error", "-i"])
-            .arg(path)
-            .args(["-map", "0:a:0", "-f", "f32le", "pipe:1"])
-            .output()
-            .unwrap();
-        assert!(decoded.status.success());
+        let decoded = media::decode(&path, &[], &["-map", "0:a:0", "-f", "f32le", "pipe:1"]);
         let samples: Vec<_> = decoded
-            .stdout
             .as_chunks::<4>()
             .0
             .iter()
