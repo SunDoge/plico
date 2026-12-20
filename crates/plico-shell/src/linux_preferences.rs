@@ -119,6 +119,15 @@ impl Subscription {
         }
     }
 }
+// Keep the D-Bus connection and its destructor behind the registration boundary.
+trait PreferenceSource: Send + Sync {
+    fn values(&self) -> &Mutex<Values>;
+}
+impl PreferenceSource for Service {
+    fn values(&self) -> &Mutex<Values> {
+        &self.values
+    }
+}
 struct Service {
     values: Mutex<Values>,
     listeners: Mutex<Vec<Weak<Subscription>>>,
@@ -379,7 +388,7 @@ pub(crate) struct NativePreferences {
     pub scheme: Option<plico_renderer::ColorScheme>,
     value: DisplayPreferences,
     subscription: Option<Arc<Subscription>>,
-    service: Option<Arc<Service>>,
+    service: Option<Arc<dyn PreferenceSource>>,
 }
 impl NativePreferences {
     pub fn snapshot(&self) -> DisplayPreferences {
@@ -402,7 +411,7 @@ impl NativePreferences {
         if !subscription.dirty.swap(false, Ordering::AcqRel) {
             return false;
         }
-        let values = self.service.as_ref().unwrap().values.lock().unwrap();
+        let values = self.service.as_ref().unwrap().values().lock().unwrap();
         let next = values.snapshot();
         let changed = self.value != next
             || self.scheme != values.scheme

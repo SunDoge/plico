@@ -144,7 +144,7 @@ impl SvgCache {
             scratch.clear();
             scratch.resize(bytes * 4, 0);
             let mut pixmap = PixmapMut::from_bytes(scratch, cw, ch).ok_or_else(allocation_error)?;
-            resvg::render(&document.0, transform, &mut pixmap);
+            document.render(transform, &mut pixmap);
             let pixels = crate::coverage_pixels::extract_alpha(scratch);
             (
                 RasterImage::Coverage(CoveragePixels::new(pixels, cw, ch)),
@@ -152,7 +152,7 @@ impl SvgCache {
             )
         } else {
             let mut pixmap = Pixmap::new(cw, ch).ok_or_else(allocation_error)?;
-            resvg::render(&document.0, transform, &mut pixmap.as_mut());
+            document.render(transform, &mut pixmap.as_mut());
             (
                 RasterImage::Color(premultiplied_rgba([cw, ch], pixmap.take())),
                 bytes * 4,

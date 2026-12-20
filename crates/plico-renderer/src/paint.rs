@@ -97,9 +97,38 @@ pub struct Glyph {
     pub y: f32,
 }
 
-/// Parsed SVG content retained independently of the viewport-specific Vello GPU scene.
+/// Parsed SVG content retained independently of the viewport.
 #[derive(Clone)]
-pub struct SvgDocument(pub Arc<crate::svg::usvg::Tree>);
+pub struct SvgDocument(
+    pub Arc<usvg::Tree>,
+    #[cfg(feature = "svg-raster")] SvgRasterizer,
+);
+
+#[cfg(feature = "svg-raster")]
+type SvgRasterizer =
+    fn(&usvg::Tree, resvg::tiny_skia::Transform, &mut resvg::tiny_skia::PixmapMut<'_>);
+
+impl SvgDocument {
+    /// Bind rasterization at document creation so replaying a generic scene
+    /// does not link SVG filters and embedded image decoders by itself.
+    pub fn new(tree: Arc<usvg::Tree>) -> Self {
+        Self(
+            tree,
+            #[cfg(feature = "svg-raster")]
+            resvg::render,
+        )
+    }
+
+    /// Rasterize a cache miss into the backend's destination.
+    #[cfg(feature = "svg-raster")]
+    pub fn render(
+        &self,
+        transform: resvg::tiny_skia::Transform,
+        pixels: &mut resvg::tiny_skia::PixmapMut<'_>,
+    ) {
+        (self.1)(&self.0, transform, pixels);
+    }
+}
 
 impl std::fmt::Debug for SvgDocument {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

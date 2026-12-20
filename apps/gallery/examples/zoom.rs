@@ -90,7 +90,7 @@ impl TreeView for Demo {
 fn main() -> Result<(), plico_desktop::DesktopError> {
     let zoom = ZoomController::default();
     let source = TreeSource::with_clock(Demo::new(zoom.clone()), plico::SystemClock::default());
-    plico_desktop::run_source(
+    plico_desktop::DesktopServices::interactive().run_source(
         ZoomSource::with_controller(Box::new(source), zoom),
         WindowOptions::new()
             .title("Plico gallery · Window zoom")

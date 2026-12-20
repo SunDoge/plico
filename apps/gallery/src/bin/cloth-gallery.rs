@@ -130,12 +130,13 @@ fn main() -> Result<(), Error> {
             .record_tree_mp4(output, options.fps, |()| ClothGallery::default())
             .context(RenderSnafu);
     }
-    plico_desktop::run_tree(
+    plico_desktop::run_tree_with_services(
         ClothGallery::default(),
         WindowOptions::new()
             .title("Cloth Gallery")
             .initial_inner_size(900, 900)
             .min_inner_size(340, 535),
+        plico_desktop::DesktopServices::interactive(),
     )
     .context(WindowSnafu)
 }

@@ -150,6 +150,7 @@ pub struct TextContext {
     profile: TextProfile,
     native: Option<Box<dyn crate::paragraph::ParagraphEngine>>,
     native_error: Option<String>,
+    fallback: Option<fn(&mut Self, plico_text::ParagraphRequest) -> ShapedParagraph>,
     font_assets: Vec<FontAsset>,
     default_font_family: Option<Arc<str>>,
     paragraph_revision: u64,
@@ -269,6 +270,14 @@ impl TextContext {
 
     /// Discover portable fonts only when an application font or Parley layout needs them.
     pub fn new() -> Self {
+        let mut text = Self::for_native_window();
+        text.enable_portable_fallback();
+        text
+    }
+
+    /// Create a window context before the host installs its paragraph engine.
+    /// Without automatic fallback the host must check native errors before presenting.
+    pub fn for_native_window() -> Self {
         Self {
             #[cfg(feature = "profiling")]
             profile: {
@@ -282,6 +291,7 @@ impl TextContext {
             stats: TextFrameStats::default(),
             native: None,
             native_error: None,
+            fallback: None,
             font_assets: Vec::new(),
             default_font_family: None,
             paragraph_revision: 0,
@@ -298,6 +308,22 @@ impl TextContext {
             glyph_windows: LruCache::new(NonZeroUsize::new(4).unwrap()),
             positioned_ink: None,
         }
+    }
+
+    /// Register the portable shaper at construction time, keeping it out of
+    /// programs that only use native paragraphs.
+    pub fn enable_portable_fallback(&mut self) {
+        if self.fallback.is_none() {
+            self.fallback = Some(Self::shape_portable);
+            if self.native_error.is_some() {
+                self.clear_caches();
+            }
+        }
+    }
+
+    /// Whether an unsupported native request can be retried with Parley.
+    pub fn has_portable_fallback(&self) -> bool {
+        self.fallback.is_some()
     }
 
     /// Set the fallback used when a widget supplies no explicit family.
@@ -409,8 +435,8 @@ impl TextContext {
                 Some(paragraph)
             }
             Err(error) => {
-                tracing::warn!(%error,"native layout rejected; using portable text");
-                self.native_error = Some(error.to_string());
+                tracing::warn!(%error, "native paragraph layout rejected");
+                self.native_error.get_or_insert_with(|| error.to_string());
                 None
             }
         }

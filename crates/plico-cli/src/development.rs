@@ -799,7 +799,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {{
         }}
     }} else {{
         let window = WindowOptions::new().title("{name}");
-        plico_desktop::run_tree(Application::default(), window)?;
+        plico_desktop::run_tree_with_services(
+            Application::default(),
+            window,
+            plico_desktop::DesktopServices::interactive(),
+        )?;
     }}
     Ok(())
 }}

@@ -721,12 +721,13 @@ fn main() -> Result<(), Error> {
         .context(CaptureSnafu);
     }
 
-    plico_desktop::run_tree(
+    plico_desktop::run_tree_with_services(
         Monitor::with_seed(RandomState::new().hash_one("signal-desk")),
         WindowOptions::new()
             .title("Signal Desk")
             .initial_inner_size(DEFAULT_WINDOW.0, DEFAULT_WINDOW.1)
             .min_inner_size(760, 560),
+        plico_desktop::DesktopServices::interactive(),
     )
     .context(WindowSnafu)
 }

@@ -2511,3 +2511,90 @@ FROM frames WHERE presented GROUP BY resized;
 例如 `submit_ms` 包含命令结束和队列提交，不能直接当作 GPU 执行时间。
 若提交耗时高而 GPU 时间低，可另跑一次系统调用跟踪或采样分析，
 不要把跟踪期间的耗时当作性能基线。
+
+## Linux 桌面宿主体积与着色器预编译实验
+
+运行 `python3 scripts/check-desktop-services.py`。这个独立应用只显示一行文字，
+使用 Cargo release、关闭跨 crate LTO，最后由 GNU strip 去掉符号。Linux x86_64
+上，精简宿主 15.27 MiB，额外启用 `portable-dictionaries` 后为 18.90 MiB。
+体积差主要来自只读数据。词典影响的引擎和 opt-in 方式见 [native-text.md](native-text.md)。
+同时启用系统偏好和无障碍时为 19.95 MiB。服务间存在共享依赖，增量不能直接相加。
+
+Linux 桌面默认仅编译 Vulkan。需要 GL 的应用启用 `plico-desktop/gles`，
+直接使用渲染器则启用 `plico-wgpu/gles`，之后可用 `WGPU_BACKEND=gl` 选择。
+`plico-video/mpv-wgpu-gl` 自动启用该功能。若其他依赖启用 wgpu 的默认功能，
+Cargo 仍会合并 GLES 后端。审计中加入 GLES 后精简宿主为 15.94 MiB。
+本机 GL 离屏测试通过，嵌套 KWin 和 Xvfb 上新旧 GL 构建都无法匹配窗口表面。
+
+在保留 GLES 的对照中，将光栅函数绑定到 `SvgDocument::new` 后，纯文字窗口由 16.57 降到 15.94 MiB。
+审计脚本在纯文字和 SVG 两个程序中分别检查 `resvg::render` 的缺席与存在。
+直接构造文档时用 `SvgDocument::new(tree)`，通常使用的 `SvgImage::parse` 和
+`svg(&ICON)` 无需更改。实际使用 SVG 的程序仍支持内嵌图片和滤镜。
+
+### Linux 最终链接实验
+
+在独立的单二进制应用目录下运行以下命令，每次链接后对输出执行相同的 strip。
+这些选项只应用到最终产物，未加入工作区配置。
+
+```sh
+cargo rustc --release -- -Clink-arg=-fuse-ld=bfd
+cargo rustc --release -- -Clink-arg=-fuse-ld=bfd -Clink-arg=-Wl,-z,pack-relative-relocs
+```
+
+实测 GNU ld.bfd 2.44 将上述纯文字样例默认 Vulkan 构建压到 13.99 MiB，其中
+`.gcc_except_table` 从 1,833,576 降至 393,196 字节。额外压缩相对重定位后为
+13.41 MiB。默认构建和重定位压缩版本在嵌套 KWin 上的截图均与基线一致。后者的 ELF 版本需求
+包含 `GLIBC_ABI_DT_RELR`，发布前需验证目标系统加载器支持。
+
+另一次独立实验在进程启动时记录 Hello World 使用的 12 个 WGSL 模块，使用 Naga 31
+离线验证并生成 SPIR-V，通过 wgpu 31.0.1 的 Vulkan passthrough 接口加载。
+该实验只覆盖固定材质和这组入口，不支持任意自定义着色器，未进入默认渲染器。
+在相同的精简文字配置下，普通版 17,354,200 字节，预编译版 17,853,112 字节。
+在嵌套 KWin 和 Lavapipe 下交替启动，每组预热两次再测 15 次，从进程创建到
+Wayland 首次附加缓冲区的中位数分别为 218.2 ms 和 221.3 ms。
+这个区间含进程、窗口和设备初始化开销，不代表单纯的编译耗时或实际显示时间。
+
+本次预编译仍保留 Naga。wgpu 的原生依赖直接启用 wgpu-core 的 WGSL 支持，
+间接绘制、间接计算调度校验与时间戳归一化也会引用 WGSL 解析器。Plico 自定义
+效果还有自己的校验入口。只替换内置模块的加载方式无法消除这些依赖。
+
+### 系统排版与自动回退的链接成本
+
+同一 Linux x86_64 纯文字窗口，默认构建 15.27 MiB，
+使用 `DesktopServices::new().native_text_only()` 后为 14.15 MiB。
+叠加 GNU ld.bfd 与相对重定位压缩后，分别为 13.41 和 12.32 MiB。
+上述链接选项仍只用于实验。Hello World 和窄窗口中日泰阿拉伯文混排的截图
+在嵌套 KWin 上均与默认版一致。链接审计检查默认和密码框样例保留
+`plico_renderer::text::shape`，只有系统排版的普通标签样例移除该入口。
+保留字体发现，以便注册应用字体。这个选项的限制见[文字服务](native-text.md#requiring-native-layout-for-desktop-windows)。
+
+### Linux 桌面依赖的冷编译成本
+
+在 Core Ultra 9 285K、Linux x86_64、Rust 1.100.1 上，用独立 Cargo 包依赖
+`plico-tree` 与 `plico-desktop`，仅调用 `run_tree` 显示一个文本节点。
+每组使用不同的空 target 目录，直接运行工具链 Cargo 和 rustc，禁用编译包装器与增量编译。
+依赖已下载，串行执行三组 `cargo build --release --offline -j24 --timings --message-format=json`。
+按 compiler-artifact 中的 package_id 去重，三组均无 fresh 命中。每组只测一次。
+
+| plico-desktop 功能 | 包数（含应用和构建依赖） | 墙钟时间 | strip 后体积 |
+| --- | ---: | ---: | ---: |
+| 仅 wgpu-core | 332 | 32.80 s | 14.44 MiB |
+| 默认 wgpu | 381 | 41.02 s | 15.26 MiB |
+| 默认 wgpu 加 jpeg-thumbnails | 382 | 41.96 s | 15.28 MiB |
+
+默认配置去掉 Turbo 后，单次差距不足一秒，和不同轮次的波动相近。
+精简配置减少了 49 个包，但也移除了 Linux 桌面服务，适用范围见[宿主服务](host-services.md#按需编译依赖)。
+
+另外一轮使用相同方法，保留 Vulkan 和 Linux 桌面总线，仅改变窗口驱动。
+每种配置各测一次，三组均使用空 target，未命中编译缓存。
+
+| plico-desktop 功能（关闭默认功能后显式指定） | 包数 | 墙钟时间 | strip 后体积 |
+| --- | ---: | ---: | ---: |
+| wgpu（双驱动） | 381 | 40.83 s | 15.26 MiB |
+| wayland, linux-dbus | 351 | 38.00 s | 14.39 MiB |
+| x11, linux-dbus | 357 | 37.96 s | 12.64 MiB |
+
+单驱动主要适合部署环境固定的应用。仅编译 X11 驱动时，文件对话框库
+`rfd` 仍会引入部分 Wayland 协议依赖。仅编译 Wayland 驱动时，原生剪贴板
+不需要 `arboard`、`clipboard-rs` 或 `x11rb`。可用
+`python3 scripts/check-desktop-services.py` 检查独立应用的依赖和链接结果。

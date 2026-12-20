@@ -106,7 +106,7 @@ mod native {
 
     pub fn run() -> Result<(), Error> {
         let terminal = Args::parse().into_terminal()?;
-        plico_desktop::run_tree(
+        plico_desktop::run_tree_with_services(
             TerminalApp {
                 terminal: Rc::new(RefCell::new(terminal)),
                 terminal_rev: 0,
@@ -118,6 +118,9 @@ mod native {
                 .title("Plico Terminal")
                 .initial_inner_size(1000, 680)
                 .min_inner_size(640, 400),
+            plico_desktop::DesktopServices::interactive()
+                .clipboard()
+                .open_url(),
         )
         .context(WindowSnafu)
     }

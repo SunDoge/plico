@@ -1,4 +1,4 @@
-use super::{DecodeLimits, jpeg_thumbnail, png_thumbnail, thumbnail_box, thumbnail_dimensions};
+use super::{DecodeLimits, png_thumbnail, thumbnail_box, thumbnail_dimensions};
 
 pub(super) fn pixels(
     bytes: &[u8],
@@ -13,9 +13,10 @@ pub(super) fn pixels(
     {
         return Ok((image, opaque));
     }
+    #[cfg(feature = "jpeg-thumbnails")]
     if format == image::ImageFormat::Jpeg
         && max_side > 0
-        && let Some(image) = jpeg_thumbnail::decode(bytes, limits, max_side)?
+        && let Some(image) = super::jpeg_thumbnail::decode(bytes, limits, max_side)?
     {
         return Ok((image, true));
     }

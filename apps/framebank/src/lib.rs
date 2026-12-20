@@ -346,5 +346,10 @@ pub fn run(design: Design) -> Result<(), Error> {
         .centered(true);
     let mut desktop = Desktop::new(Library::new(assets, cfg!(feature = "video"), design));
     desktop.import(args.files);
-    plico_desktop::run_tree(desktop, options).map_err(|source| Error::Window { source })
+    plico_desktop::run_tree_with_services(
+        desktop,
+        options,
+        plico_desktop::DesktopServices::interactive().clipboard(),
+    )
+    .map_err(|source| Error::Window { source })
 }

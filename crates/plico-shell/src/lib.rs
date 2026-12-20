@@ -2,6 +2,13 @@
 
 #![warn(missing_docs)]
 
+#[cfg(all(
+    target_os = "linux",
+    feature = "wgpu",
+    not(any(feature = "x11", feature = "wayland"))
+))]
+compile_error!("enable the x11 or wayland feature to select a Linux window driver");
+
 extern crate self as plico_shell;
 
 // Shell implementation vocabulary. Keep this private: applications consume
@@ -11,15 +18,19 @@ use plico_renderer::{ColorScheme, ImeState, WHEEL_LINE_DELTA};
 #[cfg(test)]
 use plico_renderer::{PaintContext, SemanticStates};
 use plico_renderer::{
-    SemanticAction, SemanticCurrent, SemanticNode, SemanticPopup, SemanticRole, SemanticSnapshot,
-    SemanticSortDirection, SemanticToggleState,
+    SemanticAction, SemanticNode, SemanticPopup, SemanticRole, SemanticSnapshot,
+    SemanticToggleState,
 };
+
+#[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+use plico_renderer::{SemanticCurrent, SemanticSortDirection};
 
 #[cfg(all(feature = "profiling", not(target_arch = "wasm32")))]
 mod frame_recorder;
 pub mod telemetry;
 
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
 pub mod accessibility;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod app;
@@ -34,7 +45,7 @@ mod persisted_state;
 pub use persisted_state::PersistedStatePersistence;
 #[cfg(not(target_arch = "wasm32"))]
 mod file_watch;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "linux-dbus"))]
 mod linux_preferences;
 #[cfg(all(target_os = "macos", feature = "wgpu"))]
 mod macos_input;
@@ -78,8 +89,8 @@ pub use single_instance::{
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use app::{
-    EmbeddedViewHost, EventLoopOptions, ExtensionContext, FrameSourceFactory, RunOutcome,
-    ShellExtension, run_window, run_windows,
+    DesktopServices, EmbeddedViewHost, EventLoopOptions, ExtensionContext, FrameSourceFactory,
+    RunOutcome, ShellExtension, run_window, run_windows,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use app_dirs::{AppDirectories, AppDirectoryConfig};

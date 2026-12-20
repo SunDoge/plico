@@ -27,7 +27,7 @@ edition = "2024"
 license = "Apache-2.0"
 
 [workspace.dependencies]
-arboard = { version = "3.6.1", default-features = false, features = ["image-data", "wayland-data-control"] }
+arboard = { version = "3.6.1", default-features = false, features = ["image-data"] }
 bitflags = "2.13.2"
 bytemuck = "1.25.2"
 directories = "6.0.0"
@@ -38,7 +38,7 @@ kurbo = "0.13.1"
 naga = { version = "31", features = ["wgsl-in"] }
 notify-rust = "=4.18.2"
 open = "5.4.4"
-parley = { version = "0.12", default-features = false, features = ["bytemuck", "complex-scripts"] }
+parley = { version = "0.12", default-features = false, features = ["bytemuck"] }
 peniko = "0.6.1"
 plico-node-editor = { path = "crates/plico-node-editor" }
 rfd = "0.17.2"
@@ -53,7 +53,7 @@ taffy = { version = "0.16.1", default-features = false, features = ["block_layou
 tracing = "0.1"
 url = "2.5.8"
 usvg = { version = "0.48.1", default-features = false, features = ["text"] }
-wgpu = "31.0.1"
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "dx12", "metal", "vulkan", "wgsl", "webgpu"] }
 winit = { version = "=0.31.0-beta.4", default-features = false }
 
 plico = { path = "crates/plico" }
@@ -62,7 +62,7 @@ plico-ui = { path = "crates/plico-ui" }
 plico-cache = { path = "crates/plico-cache" }
 plico-text = { path = "crates/plico-text" }
 plico-example-icons = { path = "crates/plico-example-icons" }
-plico-renderer = { path = "crates/plico-renderer" }
+plico-renderer = { path = "crates/plico-renderer", default-features = false }
 plico-shell = { path = "crates/plico-shell", default-features = false }
 
 cargo_metadata = "0.23"

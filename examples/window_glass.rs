@@ -31,7 +31,7 @@ impl TreeView for Mixer {
 }
 
 fn main() -> Result<(), plico_desktop::DesktopError> {
-    plico_desktop::run_tree(
+    plico_desktop::run_tree_with_services(
         Mixer {
             level: 60.,
             opaque: false,
@@ -41,5 +41,6 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
             .initial_inner_size(480, 300)
             .min_inner_size(380, 220)
             .background(WindowBackground::Blurred),
+        plico_desktop::DesktopServices::interactive(),
     )
 }

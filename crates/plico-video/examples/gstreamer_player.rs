@@ -68,16 +68,18 @@ mod app {
         let surface = player
             .surface()
             .with_progress_interval(Duration::from_millis(100));
-        plico_desktop::run_source(
-            TreeSource::new(PlayerView {
-                player,
-                surface: Rc::new(RefCell::new(surface)),
-                muted: options.muted,
-            }),
-            WindowOptions::new()
-                .title("Plico · GStreamer")
-                .initial_inner_size(960, 640),
-        )?;
+        plico_desktop::DesktopServices::interactive()
+            .display_idle()
+            .run_source(
+                TreeSource::new(PlayerView {
+                    player,
+                    surface: Rc::new(RefCell::new(surface)),
+                    muted: options.muted,
+                }),
+                WindowOptions::new()
+                    .title("Plico · GStreamer")
+                    .initial_inner_size(960, 640),
+            )?;
         Ok(())
     }
 }

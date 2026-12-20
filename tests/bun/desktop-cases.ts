@@ -32,7 +32,7 @@ export const desktopCases: Selection[] = [
     title: "named filesystem subscriptions, clipboard, native menus, and AccessKit tree updates",
     package: "plico-shell",
     targets: ["lib"],
-    args: ["watch::", "app::clipboard", "app::native::menu", "accessibility::tests"],
+    args: ["watch::", "app::clipboard", "app::tests::services", "app::native::menu", "accessibility::tests"],
   },
   ...(process.platform === "linux" ? [
     {

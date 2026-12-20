@@ -708,7 +708,7 @@ impl WgpuWindow {
             {
                 match self.renderer.configure_text(text, scale) {
                     Ok(()) => {}
-                    Err(Error::Paragraph { source }) => {
+                    Err(Error::Paragraph { source }) if text.has_portable_fallback() => {
                         tracing::warn!(%source, "native fonts unavailable, using portable text");
                         text.use_portable_paragraphs();
                     }

@@ -37,13 +37,23 @@ image = { workspace = true, optional = true, features = ["png"] }
 plico-window-win32 = { path = "../plico-window-win32", optional = true }
 
 [features]
+# System paragraphs already use the OS line breaker. Opt in for portable fallback.
+portable-dictionaries = ["plico-renderer/portable-dictionaries"]
+jpeg-thumbnails = ["plico-renderer/jpeg-thumbnails"]
 x11-clipboard = ["plico-shell/x11-clipboard"]
 linux-webview = ["wgpu", "plico-shell/linux-webview"]
 desktop-integration = ["plico-shell/desktop-integration"]
-wgpu = ["dep:plico-window-win32", "plico-shell/wgpu", "dep:plico-wgpu", "dep:pollster", "dep:image", "dep:tempfile"]
+# Keep explicit wgpu consumers on the full desktop backend.
+wgpu = ["wgpu-core", "linux-dbus"]
+linux-dbus = ["plico-shell/linux-dbus"]
+wgpu-core = ["wayland", "x11"]
+wayland = ["gpu-host", "plico-shell/wayland"]
+x11 = ["gpu-host", "plico-shell/x11"]
+gpu-host = ["dep:plico-window-win32", "plico-shell/wgpu", "dep:plico-wgpu", "dep:pollster", "dep:image", "dep:tempfile"]
 recording = ["wgpu", "plico-shell/recording"]
 linux-bundled-freetype = ["wgpu", "plico-wgpu/linux-bundled-freetype"]
 default = ["wgpu"]
+gles = ["wgpu", "plico-wgpu/gles"]
 profiling = [
     "plico-renderer/profiling",
     "plico-shell/profiling",

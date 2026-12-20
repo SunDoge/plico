@@ -316,12 +316,18 @@ mod desktop {
     }
 
     pub fn run() -> Result<(), plico_desktop::DesktopError> {
-        plico_desktop::run_source(
-            TreeSource::with_clock(Notes::new(sample_document()), plico::SystemClock::default()),
-            WindowOptions::new()
-                .title("Plico · Rich text")
-                .initial_inner_size(720, 520),
-        )
+        plico_desktop::DesktopServices::interactive()
+            .clipboard()
+            .open_url()
+            .run_source(
+                TreeSource::with_clock(
+                    Notes::new(sample_document()),
+                    plico::SystemClock::default(),
+                ),
+                WindowOptions::new()
+                    .title("Plico · Rich text")
+                    .initial_inner_size(720, 520),
+            )
     }
     fn paragraph(style: ParagraphStyle, runs: Vec<Run>) -> Paragraph {
         Paragraph {

@@ -8548,6 +8548,7 @@ dependencies = [
  "plico-text",
  "png 0.18.1",
  "portable-atomic",
+ "resvg 0.48.1",
  "rustc-hash 2.1.3",
  "serde",
  "snafu",

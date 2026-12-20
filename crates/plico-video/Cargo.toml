@@ -15,6 +15,7 @@ gstreamer-player = ["ui", "gstreamer-wgpu", "dep:plico-desktop"]
 mpv = ["dep:libmpv2", "dep:libmpv2-sys", "dep:plico-renderer"]
 desktop-player = ["ui", "mpv", "dep:plico-desktop"]
 mpv-wgpu-gl = [
+    "plico-wgpu/gles",
     "mpv",
     "dep:glow",
     "dep:libloading",

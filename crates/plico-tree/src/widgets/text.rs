@@ -507,7 +507,7 @@ impl Widget for TextWidget {
             scene.draw_strikethroughs(&request, layout.as_ref(), transform);
             scene.draw_measured_paragraph(Arc::new(request), layout.as_ref(), transform);
         } else {
-            text.portable_paragraph(request)
+            text.repaint_fallback(request)
                 .draw_with_hinting(text, scene, transform, hint);
         }
         if self.links.is_some() {

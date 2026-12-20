@@ -27,7 +27,7 @@ impl SvgImage {
     fn from_tree(tree: usvg::Tree) -> Self {
         let size = tree.size();
         Self {
-            document: SvgDocument(Arc::new(tree)),
+            document: SvgDocument::new(Arc::new(tree)),
             size: [size.width(), size.height()],
         }
     }

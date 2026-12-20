@@ -131,7 +131,8 @@ impl X11Clipboard {
 
 impl ShellExtension for Extension {
     fn initialize(&mut self, wake: WakeCallback) -> Result<(), String> {
-        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        #[cfg(feature = "wayland")]
+        if super::native::wayland_session() {
             return Err("X11 clipboard requires an X11 session".into());
         }
         gtk_thread::call(|| ())?;

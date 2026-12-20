@@ -395,7 +395,11 @@ fn delayed_paste_is_discarded_even_when_keyboard_focus_returns() {
 
     let editor = Editor::default();
     let pastes = editor.pastes.clone();
-    let mut app = App::new(Box::new(editor));
+    let mut app = App::with_services(
+        Box::new(editor),
+        Default::default(),
+        crate::DesktopServices::new().clipboard(),
+    );
     let transport = Rc::new(DelayedClipboard::default());
     app.selection = Some(Client::new(transport.clone()));
     let key = |key| UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, Default::default()));

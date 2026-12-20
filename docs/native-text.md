@@ -745,3 +745,43 @@ lines, bitmap bounds and intrinsic reuse. An ignored macOS GPU test compares a
 fractional-height limited paragraph against explicitly clipped visible-only text.
 These only cross-compile here; actual macOS execution is pending. Ellipsis and
 rich-span truncation remain explicitly unsupported.
+
+## Portable segmentation dictionaries
+
+Desktop windows normally use the system paragraph engine. The default
+`plico-desktop` build on Linux, Windows and macOS leaves Parley's large ICU
+word and line breaking dictionaries out of the fallback path. System text
+still uses the same platform APIs, including for CJK and Thai text.
+
+Use `plico-desktop/portable-dictionaries` when depending on dictionary-based
+segmentation in portable paragraphs. Examples include apps that explicitly
+switch engines or have to support machines without working native fonts.
+Without the dictionaries, the portable engine can choose different word
+boundaries in Chinese and Japanese and different line breaks in Thai, Lao,
+Khmer and Burmese. Text shaping and font fallback remain enabled.
+
+The standalone `plico-renderer` default features, `plico-editor` and targets
+without desktop text engines retain the dictionaries. Cargo unifies features
+across dependencies. For a direct renderer dependency in a system-text app,
+set `default-features = false` if portable dictionaries are unnecessary.
+Use `cargo tree -e normal,features -i parley_engine` in the app to check which
+dependencies enable `complex-scripts`. The Linux link audit in
+`scripts/check-desktop-services.py` compares the same standalone application
+with and without `portable-dictionaries`.
+
+## Requiring native layout for desktop windows
+
+On Linux, macOS and Windows, `DesktopServices::new().native_text_only()`
+disables automatic Parley fallback for ordinary paragraphs. Use it only for
+content you have tested on every target. A missing system engine, rejected
+layout or unsupported request such as multiline ellipsis can end the window
+loop with an error. The default `run_tree` and `TextContext::new()` paths keep
+automatic fallback. Prefer the default for applications displaying arbitrary
+text, especially when it can contain line breaks or rich spans.
+
+The choice applies to windows on that event loop. Explicit portable callers
+still link the shaper, including password reveal and rich text editing.
+Revealed passwords never pass through the system paragraph provider.
+Application fonts still register through the same font database. Headless
+capture, custom text contexts and other libraries in the same binary can also
+retain Parley. This changes reachability at link time, not Cargo dependencies.

@@ -30,40 +30,10 @@ impl App {
         if let Some(selection) = &mut self.selection {
             selection.retain_pastes_for(|| self.source.ime_state().map(|state| state.client_id));
         }
-        if let Some(request) = response.clipboard.take() {
-            match request {
-                ClipboardRequest::Write(text) => {
-                    self.write_clipboard_content(crate::ClipboardContent {
-                        text: Some(text),
-                        ..Default::default()
-                    });
-                }
-                ClipboardRequest::WriteContent(content) => {
-                    if let crate::EffectResult::Error { message: error, .. } =
-                        self.write_clipboard_content(*content)
-                    {
-                        tracing::warn!(%error, "cannot write selection to clipboard");
-                    }
-                }
-                #[cfg(all(target_os = "linux", feature = "wgpu"))]
-                ClipboardRequest::Read | ClipboardRequest::ReadIncludingEmpty
-                    if self.selection.is_some() =>
-                {
-                    let client = self.source.ime_state().map(|s| s.client_id);
-                    if let Some(c) = &mut self.selection {
-                        c.paste(client, request == ClipboardRequest::ReadIncludingEmpty);
-                    }
-                }
-                ClipboardRequest::Read | ClipboardRequest::ReadIncludingEmpty => {
-                    let text = self.read_clipboard_text().unwrap_or_default();
-                    if !text.is_empty() || request == ClipboardRequest::ReadIncludingEmpty {
-                        let pasted = self.route_event(UiEvent::Paste(text));
-                        response.handled |= pasted.handled;
-                        response.request_redraw |= pasted.request_redraw;
-                        response.consume_key_text |= pasted.consume_key_text;
-                    }
-                }
-            }
+        if let Some(request) = response.clipboard.take()
+            && let Some(service) = self.services.clipboard
+        {
+            (service.input)(self, request, &mut response);
         }
         let effect =
             self.drain_effects() | self.poll_modal_effects() | self.poll_effect_completions();
@@ -96,5 +66,49 @@ impl App {
             shell.window().request_redraw();
         }
         response
+    }
+    pub(super) fn clipboard_input(
+        &mut self,
+        request: ClipboardRequest,
+        response: &mut EventResponse,
+    ) {
+        #[cfg(all(target_os = "linux", not(feature = "system-clipboard")))]
+        let _ = response;
+        match request {
+            ClipboardRequest::Write(text) => {
+                self.write_clipboard_content(crate::ClipboardContent {
+                    text: Some(text),
+                    ..Default::default()
+                });
+            }
+            ClipboardRequest::WriteContent(content) => {
+                if let crate::EffectResult::Error { message: error, .. } =
+                    self.write_clipboard_content(*content)
+                {
+                    tracing::warn!(%error, "cannot write selection to clipboard");
+                }
+            }
+            #[cfg(all(target_os = "linux", feature = "wgpu"))]
+            ClipboardRequest::Read | ClipboardRequest::ReadIncludingEmpty
+                if self.selection.is_some() =>
+            {
+                let client = self.source.ime_state().map(|s| s.client_id);
+                if let Some(c) = &mut self.selection {
+                    c.paste(client, request == ClipboardRequest::ReadIncludingEmpty);
+                }
+            }
+            #[cfg(all(target_os = "linux", not(feature = "system-clipboard")))]
+            ClipboardRequest::Read | ClipboardRequest::ReadIncludingEmpty => {}
+            #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+            ClipboardRequest::Read | ClipboardRequest::ReadIncludingEmpty => {
+                let text = self.read_clipboard_text().unwrap_or_default();
+                if !text.is_empty() || request == ClipboardRequest::ReadIncludingEmpty {
+                    let pasted = self.route_event(UiEvent::Paste(text));
+                    response.handled |= pasted.handled;
+                    response.request_redraw |= pasted.request_redraw;
+                    response.consume_key_text |= pasted.consume_key_text;
+                }
+            }
+        }
     }
 }

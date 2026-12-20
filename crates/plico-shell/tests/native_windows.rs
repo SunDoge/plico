@@ -182,7 +182,8 @@ fn accessibility_window_title_probe() {
         }
     }
     let reopen = Rc::new(Cell::new(false));
-    plico_shell::run_windows(
+    let services = plico_shell::DesktopServices::interactive().context_menus();
+    let outcome = services.run_windows(
         vec![(
             Box::new(Source {
                 effects: EffectQueue::default(),
@@ -196,8 +197,8 @@ fn accessibility_window_title_probe() {
             extensions: vec![Box::new(Reopen(reopen))],
             ..Default::default()
         },
-    )
-    .unwrap();
+    );
+    outcome.unwrap();
 }
 impl Driver {
     fn set_decorations(&self, enabled: bool) {
@@ -366,35 +367,35 @@ fn shared_loop_manages_window_generations() {
         retries: 0,
         wake: None,
     };
-    plico_shell::run_windows(
-        vec![
-            (
-                Box::new(probe.clone()),
-                WindowOptions::new()
-                    .title("primary")
-                    .icon(plico_renderer::WindowIcon::Rgba {
-                        size: 1,
-                        pixels: vec![0xf0, 0x40, 0x20, 0x80],
-                    })
-                    .linux_csd(true)
-                    .has_shadow(false)
-                    .corner_radius(24),
-            ),
-            (
-                Box::new(Probe::default()),
-                WindowOptions::new()
-                    .title("secondary")
-                    .icon(plico_renderer::WindowIcon::Named(
-                        "utilities-terminal".into(),
-                    )),
-            ),
-        ],
-        EventLoopOptions {
-            extensions: vec![Box::new(driver)],
-            factory: Some(Rc::new(|_, _| Ok(Box::new(Probe::default())))),
-        },
-    )
-    .unwrap();
+    let services = plico_shell::DesktopServices::interactive().context_menus();
+    let outcome =
+        services.run_windows(
+            vec![
+                (
+                    Box::new(probe.clone()),
+                    WindowOptions::new()
+                        .title("primary")
+                        .icon(plico_renderer::WindowIcon::Rgba {
+                            size: 1,
+                            pixels: vec![0xf0, 0x40, 0x20, 0x80],
+                        })
+                        .linux_csd(true)
+                        .has_shadow(false)
+                        .corner_radius(24),
+                ),
+                (
+                    Box::new(Probe::default()),
+                    WindowOptions::new().title("secondary").icon(
+                        plico_renderer::WindowIcon::Named("utilities-terminal".into()),
+                    ),
+                ),
+            ],
+            EventLoopOptions {
+                extensions: vec![Box::new(driver)],
+                factory: Some(Rc::new(|_, _| Ok(Box::new(Probe::default())))),
+            },
+        );
+    outcome.unwrap();
     assert_eq!(probe.done.get(), 9);
 }
 
@@ -455,7 +456,8 @@ fn surface_released_windows_accept_self_addressed_controls() {
         }
     }
     let probe = Probe::default();
-    plico_shell::run_windows(
+    let services = plico_shell::DesktopServices::interactive().context_menus();
+    let outcome = services.run_windows(
         vec![(
             Box::new(probe.clone()),
             WindowOptions::new()
@@ -469,8 +471,8 @@ fn surface_released_windows_accept_self_addressed_controls() {
             })],
             ..Default::default()
         },
-    )
-    .unwrap();
+    );
+    outcome.unwrap();
     assert_eq!(probe.done.get(), 3);
 }
 
@@ -604,7 +606,8 @@ fn ungrabbed_menu_closes_after_keyboard_focus_leaves() {
         }
     }
     let probe = Probe::default();
-    plico_shell::run_windows(
+    let services = plico_shell::DesktopServices::interactive().context_menus();
+    let outcome = services.run_windows(
         vec![
             (
                 Box::new(probe.clone()),
@@ -626,8 +629,8 @@ fn ungrabbed_menu_closes_after_keyboard_focus_leaves() {
             })],
             ..Default::default()
         },
-    )
-    .unwrap();
+    );
+    outcome.unwrap();
     assert!(probe.dismissed.get());
 }
 
@@ -852,7 +855,8 @@ fn check_passthrough_window(layer: bool) {
             .decorations(true)
             .input_mode(plico_renderer::WindowInputMode::Passthrough)
     };
-    plico_shell::run_windows(
+    let services = plico_shell::DesktopServices::interactive().context_menus();
+    let outcome = services.run_windows(
         vec![
             (
                 Box::new(SurfaceProbe {
@@ -884,7 +888,7 @@ fn check_passthrough_window(layer: bool) {
             })],
             ..Default::default()
         },
-    )
-    .unwrap();
+    );
+    outcome.unwrap();
     assert!(underlay_pressed.get());
 }

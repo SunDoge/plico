@@ -138,7 +138,8 @@ fn run(titles: &[&str]) {
             .unwrap()
             .starts_with("plico-smoke-")
     );
-    plico_shell::run_windows(
+    let services = plico_shell::DesktopServices::new().clipboard();
+    let outcome = services.run_windows(
         titles
             .iter()
             .map(|title| {
@@ -149,8 +150,8 @@ fn run(titles: &[&str]) {
             })
             .collect(),
         Default::default(),
-    )
-    .unwrap();
+    );
+    outcome.unwrap();
 }
 #[test]
 #[ignore = "requires an isolated compositor"]

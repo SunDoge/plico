@@ -1,6 +1,4 @@
 use super::*;
-#[cfg(target_os = "linux")]
-use plico_window_wayland::WaylandLoop;
 use std::{
     cell::Cell,
     sync::atomic::{AtomicBool, Ordering},
@@ -8,6 +6,7 @@ use std::{
 type Key = WindowResourceKey;
 
 pub(in crate::app) struct Desktop {
+    pub(super) services: DesktopServices,
     pub(in crate::app) driver: Box<dyn plico_window::Driver>,
     pub(in crate::app) apps: HashMap<Key, App>,
     pub(in crate::app) hidden: HashMap<Key, App>,
@@ -29,10 +28,14 @@ fn failure(error: snafu::Whatever) -> crate::Error {
 }
 #[cfg(target_os = "linux")]
 fn connect() -> Result<Box<dyn plico_window::Driver>, snafu::Whatever> {
-    if !super::wayland_session() {
-        return Ok(Box::new(plico_window_x11::X11Loop::connect()?));
+    #[cfg(feature = "wayland")]
+    if super::wayland_session() {
+        return Ok(Box::new(plico_window_wayland::WaylandLoop::connect()?));
     }
-    Ok(Box::new(WaylandLoop::connect()?))
+    #[cfg(feature = "x11")]
+    return Ok(Box::new(plico_window_x11::X11Loop::connect()?));
+    #[cfg(not(feature = "x11"))]
+    snafu::whatever!("no supported display available (X11 driver not compiled)")
 }
 #[cfg(target_os = "windows")]
 fn connect() -> Result<Box<dyn plico_window::Driver>, snafu::Whatever> {
@@ -45,8 +48,10 @@ fn connect() -> Result<Box<dyn plico_window::Driver>, snafu::Whatever> {
 pub(in crate::app) fn run(
     windows: Vec<(Box<dyn FrameSource>, WindowOptions)>,
     mut options: EventLoopOptions,
+    services: DesktopServices,
 ) -> crate::Result<RunOutcome> {
     let mut d = Desktop {
+        services,
         driver: connect().map_err(failure)?,
         apps: HashMap::new(),
         hidden: HashMap::new(),
@@ -102,7 +107,9 @@ pub(in crate::app) fn run(
         d.drive(&mut options.extensions, &global)
     })();
     #[cfg(not(target_os = "macos"))]
-    d.dismiss_popup();
+    if let Some(menu) = d.services.native.menu {
+        (menu.dismiss)(&mut d);
+    }
     for ext in options.extensions[..initialized].iter_mut().rev() {
         ext.shutdown(&mut d.context());
     }
@@ -140,17 +147,10 @@ impl Desktop {
         Ok(())
     }
     pub(super) fn attach(&mut self, key: Key, source: Box<dyn FrameSource>, opts: WindowOptions) {
-        let mut app = App::with_options(source, opts);
+        let mut app = App::with_services(source, opts, self.services);
         app.window_key = key;
         app.window_metrics.window_key = key;
-        #[cfg(target_os = "linux")]
-        {
-            app.selection = self
-                .driver
-                .clipboard(key)
-                .map(clipboard::native::Client::new);
-        }
-        app.native_host = Some(Services::attach(self.driver.as_ref(), &app));
+        app.native_host = Some(Services::attach(self.driver.as_ref(), &mut app));
         app.force_semantics = self.semantics;
         app.source.set_semantics_enabled(self.semantics);
         #[cfg(target_os = "macos")]
@@ -188,13 +188,22 @@ impl Desktop {
     }
     pub(in crate::app) fn hide(&mut self, key: Key) -> bool {
         #[cfg(target_os = "linux")]
-        if self.close_dialog_window(key) {
+        if self
+            .services
+            .native
+            .dialogs
+            .is_some_and(|dialogs| (dialogs.close)(self, key))
+        {
             return true;
         }
         #[cfg(target_os = "linux")]
-        self.finish_dialog(key, None);
+        if let Some(dialogs) = self.services.native.dialogs {
+            (dialogs.cancel)(self, key);
+        }
         #[cfg(not(target_os = "macos"))]
-        self.dismiss_related(key);
+        if let Some(menu) = self.services.native.menu {
+            (menu.dismiss_related)(self, key);
+        }
         let Some(mut app) = self.apps.remove(&key) else {
             return self.hidden.contains_key(&key);
         };
@@ -263,14 +272,7 @@ impl Desktop {
         if let Some(views) = &mut app.embedded_views {
             views.set_dialog_parent(self.driver.dialog_parent(key));
         }
-        #[cfg(target_os = "linux")]
-        {
-            app.selection = self
-                .driver
-                .clipboard(key)
-                .map(clipboard::native::Client::new);
-        }
-        app.native_host = Some(Services::attach(self.driver.as_ref(), &app));
+        app.native_host = Some(Services::attach(self.driver.as_ref(), &mut app));
         if !token.is_some_and(|token| self.driver.activate_with_token(key, token))
             && app.window_options.activate_on_show
         {
@@ -287,12 +289,19 @@ impl Desktop {
     }
     fn close(&mut self, key: Key, extensions: &mut [Box<dyn ShellExtension>]) {
         #[cfg(target_os = "linux")]
-        if self.close_dialog_window(key) {
+        if self
+            .services
+            .native
+            .dialogs
+            .is_some_and(|dialogs| (dialogs.close)(self, key))
+        {
             return;
         }
         #[cfg(not(target_os = "macos"))]
-        if self.popup.as_ref().is_some_and(|p| p.key == key) {
-            self.dismiss_popup();
+        if let Some(menu) = self.services.native.menu
+            && self.popup.as_ref().is_some_and(|p| p.key == key)
+        {
+            (menu.dismiss)(self);
             return;
         }
         if self
@@ -308,9 +317,13 @@ impl Desktop {
             return;
         }
         #[cfg(not(target_os = "macos"))]
-        self.dismiss_related(key);
+        if let Some(menu) = self.services.native.menu {
+            (menu.dismiss_related)(self, key);
+        }
         #[cfg(target_os = "linux")]
-        self.finish_dialog(key, None);
+        if let Some(dialogs) = self.services.native.dialogs {
+            (dialogs.cancel)(self, key);
+        }
         if let Some(mut app) = self.apps.remove(&key).or_else(|| self.hidden.remove(&key)) {
             if let Some(mut views) = app.embedded_views.take() {
                 views.hide();
@@ -356,7 +369,9 @@ impl Desktop {
                 .filter_map(|(&k, a)| self.driver.timeout(k, a.source.as_ref()))
                 .min();
             #[cfg(not(target_os = "macos"))]
-            if let Some(delay) = self.poll_menu_focus(Instant::now()) {
+            if let Some(menu) = self.services.native.menu
+                && let Some(delay) = (menu.poll)(self, Instant::now())
+            {
                 wait = Some(wait.map_or(delay, |w| w.min(delay)));
             }
             if let Some((owner, hud)) = self.hud
@@ -404,7 +419,9 @@ impl Desktop {
                 ext.poll(&mut self.context());
             }
             #[cfg(not(target_os = "macos"))]
-            self.route_menu_input();
+            if let Some(menu) = self.services.native.menu {
+                (menu.input)(self);
+            }
             // Ignore idle siblings, including high-frequency display wakes
             // belonging to another window. Global integrations can still
             // request explicit redraws through the extension context.
@@ -420,7 +437,7 @@ impl Desktop {
                         .apps
                         .get(&key)
                         .and_then(|app| app.native_host.as_ref())
-                        .is_some_and(|s| s.modal_child)
+                        .is_some_and(|s| s.modal_filter.is_some())
                 {
                     self.observe_input(key, extensions);
                 }
@@ -443,7 +460,9 @@ impl Desktop {
                 app.poll_background_work();
             }
             #[cfg(target_os = "linux")]
-            self.poll_dialogs();
+            if let Some(dialogs) = self.services.native.dialogs {
+                (dialogs.poll)(self);
+            }
             for app in self.apps.values_mut().chain(self.hidden.values_mut()) {
                 let key = app.window_key;
                 commands.append(&mut app.pending_window_commands);
@@ -463,8 +482,10 @@ impl Desktop {
                     .iter_mut()
                     .any(|e| e.submit_effect(&request, &mut self.context()))
                 {
-                    if let crate::EffectPayload::ContextMenuShow(menu) = &request.payload {
-                        self.open_popup(key, request.id, menu);
+                    if let crate::EffectPayload::ContextMenuShow(menu) = &request.payload
+                        && let Some(hooks) = self.services.native.menu
+                    {
+                        (hooks.open)(self, key, request.id, menu);
                         continue;
                     }
                     self.complete(

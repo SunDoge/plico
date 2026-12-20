@@ -4,12 +4,12 @@ pub use plico_app_host::{TreeServiceApp, TreeServiceView, tasks};
 pub use plico_renderer::testing;
 #[cfg(not(target_arch = "wasm32"))]
 pub use plico_renderer::zoom::{ZoomController, ZoomSource};
-#[cfg(all(target_os = "linux", feature = "wgpu"))]
+#[cfg(all(target_os = "linux", feature = "wayland"))]
 pub use plico_wgpu::with_private_gpu_queue;
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "gpu-host"))]
 mod capture;
-#[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "gpu-host"))]
 pub use capture::{
     CaptureError, CaptureOptions, CaptureProfile, CaptureReuseStats, CaptureSession,
     CaptureViewport, CapturedFrame, GoldenError, GoldenTolerance, PixelDiff, capture,
@@ -24,14 +24,14 @@ pub use plico_platform::{
 pub use plico_shell::app::linux_webview;
 #[cfg(target_os = "macos")]
 pub use plico_shell::app::macos_webview;
-#[cfg(all(target_os = "windows", feature = "wgpu"))]
+#[cfg(all(target_os = "windows", feature = "gpu-host"))]
 pub use plico_shell::app::windows_webview;
 #[cfg(all(target_os = "linux", feature = "x11-clipboard"))]
 pub use plico_shell::app::x11_clipboard::{WriteError as X11ClipboardWriteError, X11Clipboard};
 #[cfg(not(target_arch = "wasm32"))]
 pub use plico_shell::{EmbeddedViewHost, Error as DesktopError};
 /// Low-level access to the native driver used by the default Windows host.
-#[cfg(all(target_os = "windows", feature = "wgpu"))]
+#[cfg(all(target_os = "windows", feature = "gpu-host"))]
 pub use plico_window_win32 as win32;
 
 pub use plico_renderer::platform::{
@@ -45,29 +45,42 @@ pub use plico_renderer::{
     WindowOptions, WindowResizeEdges,
 };
 
-/// Launch a live tree with a system clock. Non-opaque window backgrounds
-/// leave the frame clear wherever the view does not paint its own content.
+/// Launch a live tree with a system clock and no optional desktop services.
+/// Use [run_tree_with_services] for accessibility, clipboard or other integrations.
+/// Non-opaque window backgrounds leave the frame clear wherever the view
+/// does not paint its own content.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run_tree<V: plico_tree::TreeView + 'static>(
     view: V,
     options: WindowOptions,
 ) -> Result<(), DesktopError> {
+    run_tree_with_services(view, options, DesktopServices::new())
+}
+
+/// Launch a tree with explicit host capabilities. Use DesktopServices::full()
+/// when the application needs the entire desktop integration surface.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run_tree_with_services<V: plico_tree::TreeView + 'static>(
+    view: V,
+    options: WindowOptions,
+    services: DesktopServices,
+) -> Result<(), DesktopError> {
     let mut source = plico_tree::TreeSource::with_clock(view, plico::SystemClock::default());
     if options.background.requires_alpha() {
         source = source.with_transparent_background();
     }
-    run_source(source, options)
+    services.run_source(source, options)
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "gpu-host"))]
 mod preview;
-#[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "gpu-host"))]
 pub use preview::{
     MotionBlur, PreviewError, PreviewScenario, PreviewSource, PreviewStep, PreviewViewport,
 };
 
 /// Versioned recipe plans with assertions, fixture events and checkpoint captures.
-#[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "gpu-host"))]
 pub mod recipe;
 
 /// Optional tray, native-menu and actionable-notification services.
@@ -77,7 +90,7 @@ pub use plico_shell::desktop;
 pub use plico_shell::watch;
 #[cfg(not(target_arch = "wasm32"))]
 pub use plico_shell::{
-    AppActivation, FileWatchError, FileWatchEvent, FileWatchKind, FileWatcher,
+    AppActivation, DesktopServices, FileWatchError, FileWatchEvent, FileWatchKind, FileWatcher,
     PersistedStatePersistence, SingleInstance, SingleInstanceError, SingleInstanceOutcome,
     WindowStatePersistence,
 };
