@@ -8,6 +8,8 @@ use std::{
     rc::Rc,
     sync::{Arc, mpsc},
 };
+#[cfg(target_os = "linux")]
+mod linux_key;
 mod native;
 #[cfg(target_os = "linux")]
 mod portal;

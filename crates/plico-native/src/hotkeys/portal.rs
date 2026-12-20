@@ -67,7 +67,7 @@ impl Portal {
     }
 }
 fn preferred(hotkey: HotKey) -> Result<String, Error> {
-    use global_hotkey::hotkey::{Code, Modifiers};
+    use global_hotkey::hotkey::Modifiers;
     let mut trigger = String::new();
     for (modifier, name) in [
         (Modifiers::CONTROL, "CTRL+"),
@@ -79,28 +79,17 @@ fn preferred(hotkey: HotKey) -> Result<String, Error> {
             trigger.push_str(name);
         }
     }
-    let code = hotkey.key.to_string();
-    let key = match hotkey.key {
-        Code::Space => "space",
-        Code::Enter => "Return",
-        Code::Escape => "Escape",
-        Code::Backspace => "BackSpace",
-        Code::Tab => "Tab",
-        Code::ArrowUp => "Up",
-        Code::ArrowDown => "Down",
-        Code::ArrowLeft => "Left",
-        Code::ArrowRight => "Right",
-        Code::Delete => "Delete",
-        Code::Home => "Home",
-        Code::End => "End",
-        Code::PageUp => "Prior",
-        Code::PageDown => "Next",
-        _ if code.starts_with("Key") => &code[3..],
-        _ if code.starts_with("Digit") => &code[5..],
-        _ if code.starts_with('F') && code[1..].parse::<u8>().is_ok() => &code,
-        _ => return Err(Error::new(format!("no portal trigger mapping for {code}"))),
-    };
-    trigger.push_str(key);
+    if let Some((_, name)) = linux_key::symbol(hotkey.key) {
+        trigger.push_str(name);
+    } else {
+        // Keep the portal's prefix handling for extended keyboard codes.
+        let code = hotkey.key.to_string();
+        let name = code
+            .strip_prefix("Key")
+            .or_else(|| code.strip_prefix("Digit"))
+            .ok_or_else(|| Error::new(format!("no portal trigger mapping for {code}")))?;
+        trigger.push_str(name);
+    }
     Ok(trigger)
 }
 async fn run(
