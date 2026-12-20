@@ -129,21 +129,10 @@ impl<S> PreviewScenario<S> {
         let (first_frame, last_frame, end) = self.recording_bounds(fps)?;
         let viewport = self.viewport;
         let options = viewport.capture_options();
-        let capture_viewport = options
-            .try_into()
-            .map_err(|source| PreviewError::Capture { source })?;
+        let capture_viewport = crate::CaptureViewport::try_from(options)?;
         let clock = VirtualClock::default();
         let mut source = create(self.state, clock.clone());
-        source.set_semantics_enabled(!self.steps.is_empty());
-        let mut text = TextContext::new();
-        let renderer = session
-            .renderer()
-            .map_err(|source| PreviewError::Capture { source })?;
-        crate::capture::configure_text(renderer, &mut text, viewport.scale)
-            .map_err(|source| PreviewError::Capture { source })?;
-        if !self.steps.is_empty() {
-            paint_timeline_state(&mut source, &mut text, viewport)?;
-        }
+        let (_, mut text) = viewport.start(session, &mut source, !self.steps.is_empty())?;
         let mut steps = self.steps.into_iter().peekable();
         let mut step_time_ms = 0;
         let mut advance = |source: &mut F, text: &mut TextContext, time| {
@@ -173,8 +162,7 @@ impl<S> PreviewScenario<S> {
                     .chain(std::iter::once(timestamp));
                 for time in samples {
                     advance(&mut source, &mut text, time)?;
-                    crate::capture::prepare_with_text(&mut source, &mut text, capture_viewport)
-                        .map_err(|source| PreviewError::Capture { source })?;
+                    crate::capture::prepare_with_text(&mut source, &mut text, capture_viewport)?;
                 }
                 continue;
             }
@@ -184,7 +172,7 @@ impl<S> PreviewScenario<S> {
                     advance(&mut source, &mut text, time)?;
                     session
                         .render_retained_with_text(&mut source, &mut text, capture_viewport)
-                        .map_err(|source| PreviewError::Capture { source })
+                        .map_err(Into::into)
                 })?;
             emit(timestamp.min(end), image)?;
         }
@@ -246,7 +234,7 @@ impl<S> PreviewScenario<S> {
         let temporary = tempfile::Builder::new()
             .suffix(".mp4")
             .tempfile_in(directory)
-            .map_err(recording_io)?;
+            .context(RecordingIoSnafu)?;
         let mut encoder = Process::new("ffmpeg")
             .args([
                 "-hide_banner",
@@ -282,13 +270,13 @@ impl<S> PreviewScenario<S> {
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .spawn()
-            .map_err(recording_io)?;
+            .context(RecordingIoSnafu)?;
         let mut stdin = encoder.stdin.take().expect("FFmpeg has piped stdin");
         let result = self.record_source_frames_in(
             &mut CaptureSession::default(),
             fps,
             create,
-            |_, frame| stdin.write_all(frame.rgba()).map_err(recording_io),
+            |_, frame| stdin.write_all(frame.rgba()).context(RecordingIoSnafu),
         );
         drop(stdin);
         if let Err(error) = result {
@@ -296,13 +284,14 @@ impl<S> PreviewScenario<S> {
             let _ = encoder.wait();
             return Err(error);
         }
-        let status = encoder.wait().map_err(recording_io)?;
+        let status = encoder.wait().context(RecordingIoSnafu)?;
         if !status.success() {
             return Err(PreviewError::Encoder { status });
         }
         temporary
             .persist(output)
-            .map_err(|error| recording_io(error.error))?;
+            .map_err(|error| error.error)
+            .context(RecordingIoSnafu)?;
         Ok(())
     }
 }

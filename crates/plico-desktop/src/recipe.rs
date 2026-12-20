@@ -21,11 +21,11 @@ pub enum RecipeError {
     Invalid { message: String },
     #[snafu(display("recipe failed: {message}"))]
     Failed { message: String },
-    #[snafu(display("recipe I/O: {source}"))]
+    #[snafu(context(false), display("recipe I/O: {source}"))]
     Io { source: std::io::Error },
-    #[snafu(display("recipe capture: {source}"))]
+    #[snafu(context(false), display("recipe capture: {source}"))]
     Capture { source: CaptureError },
-    #[snafu(display("recipe input: {source}"))]
+    #[snafu(context(false), display("recipe input: {source}"))]
     Input {
         source: plico_renderer::testing::Error,
     },
@@ -215,14 +215,7 @@ impl<S> RecipePlan<S> {
                 )));
             }
             let v = case.viewport;
-            if v.width == 0
-                || v.height == 0
-                || !v.scale.is_finite()
-                || v.scale <= 0.
-                || v.scale > 8.
-                || v.width as f64 * v.scale > 8192.
-                || v.height as f64 * v.scale > 8192.
-            {
+            if !v.valid_extent() || v.scale > 8. {
                 return Err(invalid(format!("invalid viewport in {}", case.name)));
             }
             let mut captures = HashSet::new();
@@ -270,11 +263,11 @@ impl<S> RecipePlan<S> {
         mut event: impl FnMut(&mut V, &serde_json::Value) -> Result<(), String>,
     ) -> Result<Vec<RecipeResult>, RecipeError> {
         self.validate()?;
-        std::fs::create_dir_all(output).map_err(|source| RecipeError::Io { source })?;
+        std::fs::create_dir_all(output)?;
         let mut results = Vec::new();
         for case in self.cases {
             let directory = output.join(&case.name);
-            std::fs::create_dir_all(&directory).map_err(|source| RecipeError::Io { source })?;
+            std::fs::create_dir_all(&directory)?;
             // Remove only artifacts owned by this invocation, never arbitrary directory contents.
             for name in std::iter::once("_failure").chain(case.steps.iter().filter_map(|step| {
                 match &step.operation {
@@ -284,7 +277,7 @@ impl<S> RecipePlan<S> {
             })) {
                 let path = directory.join(format!("{name}.png"));
                 if path.exists() {
-                    std::fs::remove_file(path).map_err(|source| RecipeError::Io { source })?;
+                    std::fs::remove_file(path)?;
                 }
             }
             results.push(run_case(
@@ -356,7 +349,7 @@ fn capture<V: TreeView>(
     viewport: PreviewViewport,
 ) -> Result<(CapturedFrame, CaptureProfile), RecipeError> {
     crate::capture::render_with_text(source, renderer, text, viewport.capture_options())
-        .map_err(|source| RecipeError::Capture { source })
+        .map_err(Into::into)
 }
 fn run_case<S, V: TreeView>(
     case: RecipeCase<S>,
@@ -385,21 +378,12 @@ fn run_case<S, V: TreeView>(
     source.set_semantics_enabled(true);
     let mut text = TextContext::new();
     let execute = (|| -> Result<(), RecipeError> {
-        crate::capture::dimensions(v.width, v.height, v.scale)
-            .map_err(|source| RecipeError::Capture { source })?;
+        crate::capture::dimensions(v.width, v.height, v.scale)?;
         let mut renderer = if mode == RecipeMode::Visual {
-            Some(
-                session
-                    .renderer()
-                    .map_err(|source| RecipeError::Capture { source })?,
-            )
+            Some(session.configured_renderer(&mut text, v.scale)?)
         } else {
             None
         };
-        if let Some(renderer) = renderer.as_deref_mut() {
-            crate::capture::configure_text(renderer, &mut text, v.scale)
-                .map_err(|source| RecipeError::Capture { source })?;
-        }
         frame(&mut source, &mut text, v)?;
         for (index, step) in case.steps.into_iter().enumerate() {
             let started = Instant::now();
@@ -407,8 +391,7 @@ fn run_case<S, V: TreeView>(
             let mut frame_profile = None;
             let operation = (|| -> Result<(), RecipeError> {
                 match step.operation {
-                    Operation::Command { command } => dispatch(&mut source, &mut text, &command)
-                        .map_err(|source| RecipeError::Input { source })?,
+                    Operation::Command { command } => dispatch(&mut source, &mut text, &command)?,
                     Operation::Fill {
                         label,
                         text: value,
@@ -433,8 +416,7 @@ fn run_case<S, V: TreeView>(
                             Command::Text { text: value },
                         ];
                         for command in commands {
-                            dispatch(&mut source, &mut text, &command)
-                                .map_err(|source| RecipeError::Input { source })?;
+                            dispatch(&mut source, &mut text, &command)?;
                             frame(&mut source, &mut text, v)?;
                         }
                     }
@@ -469,9 +451,7 @@ fn run_case<S, V: TreeView>(
                         if let Some(renderer) = renderer.as_deref_mut() {
                             let (image, profile) = capture(&mut source, &mut text, renderer, v)?;
                             frame_profile = Some(profile);
-                            image
-                                .write_png(directory.join(format!("{name}.png")))
-                                .map_err(|source| RecipeError::Capture { source })?;
+                            image.write_png(directory.join(format!("{name}.png")))?;
                             screenshot = Some(format!("{}/{name}.png", result.name));
                             result.last_screenshot.clone_from(&screenshot);
                         }
@@ -496,7 +476,7 @@ fn run_case<S, V: TreeView>(
                 match capture(&mut source, &mut text, renderer, v).and_then(|(image, _)| {
                     image
                         .write_png(directory.join("_failure.png"))
-                        .map_err(|source| RecipeError::Capture { source })
+                        .map_err(Into::into)
                 }) {
                     Ok(()) => {
                         result.failure_screenshot = Some(format!("{}/_failure.png", result.name))

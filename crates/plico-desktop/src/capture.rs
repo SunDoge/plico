@@ -67,8 +67,7 @@ impl AsRef<[u8]> for CapturedFrame {
 impl CapturedFrame {
     /// PNG files use straight alpha; captured pixels remain premultiplied.
     pub fn write_png(&self, path: impl AsRef<Path>) -> Result<(), CaptureError> {
-        self.write_png_path(path.as_ref())
-            .map_err(|source| CaptureError::Image { source })
+        self.write_png_path(path.as_ref()).map_err(Into::into)
     }
 
     fn write_png_path(&self, path: &Path) -> image::ImageResult<()> {
@@ -136,26 +135,20 @@ impl CapturedFrame {
 pub enum CaptureError {
     #[snafu(display("capture dimensions must be nonzero and scale must be finite and positive"))]
     InvalidOptions,
-    #[snafu(display("PNG encoding failed: {source}"))]
+    #[snafu(context(false), display("PNG encoding failed: {source}"))]
     Image { source: image::ImageError },
     #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     #[snafu(display("wgpu capture is unavailable on this platform"))]
     UnsupportedPlatform,
-    #[snafu(display("capture frame failed: {source}"))]
+    #[snafu(context(false), display("capture frame failed: {source}"))]
     Frame {
         source: plico_renderer::FrameSourceError,
     },
-    #[snafu(display("wgpu capture failed: {source}"))]
+    #[snafu(context(false), display("wgpu capture failed: {source}"))]
     Wgpu { source: plico_wgpu::Error },
 }
 
-impl From<plico_wgpu::Error> for CaptureError {
-    fn from(source: plico_wgpu::Error) -> Self {
-        Self::Wgpu { source }
-    }
-}
-
-pub(crate) fn configure_text(
+fn configure_text(
     renderer: &mut plico_wgpu::Renderer,
     text: &mut TextContext,
     scale: f64,
@@ -282,7 +275,7 @@ impl CaptureSession {
             .as_ref()
             .map(|renderer| renderer.adapter_info().name.as_str())
     }
-    pub(crate) fn renderer(&mut self) -> Result<&mut plico_wgpu::Renderer, CaptureError> {
+    fn renderer(&mut self) -> Result<&mut plico_wgpu::Renderer, CaptureError> {
         if self.renderer.is_none() {
             let mut renderer = Box::new(pollster::block_on(plico_wgpu::Renderer::new())?);
             renderer.force_general_pipelines(self.force_general_pipelines);
@@ -292,6 +285,17 @@ impl CaptureSession {
         }
         Ok(self.renderer.as_deref_mut().unwrap())
     }
+
+    pub(crate) fn configured_renderer(
+        &mut self,
+        text: &mut TextContext,
+        scale: f64,
+    ) -> Result<&mut plico_wgpu::Renderer, CaptureError> {
+        let renderer = self.renderer()?;
+        configure_text(renderer, text, scale)?;
+        Ok(renderer)
+    }
+
     pub fn render(
         &mut self,
         source: &mut dyn FrameSource,
@@ -425,9 +429,8 @@ fn build_scene(
 ) -> Result<PreparedScene, CaptureError> {
     for pass in 0..=options.settle_passes {
         let mut scene = Scene::new();
-        let (node_count, build_frame_ms, scene_ms) = source
-            .render_logical_frame(&mut scene, text, options.logical, options.scale)
-            .map_err(|source| CaptureError::Frame { source })?;
+        let (node_count, build_frame_ms, scene_ms) =
+            source.render_logical_frame(&mut scene, text, options.logical, options.scale)?;
         if pass == options.settle_passes || !source.poll_async() {
             return Ok(PreparedScene {
                 scene,

@@ -6,22 +6,25 @@ use plico_renderer::testing::{Command, dispatch};
 use plico_renderer::{FrameSource, Scene, TextContext};
 pub use recording::MotionBlur;
 use serde::{Deserialize, Serialize};
-use snafu::Snafu;
+use snafu::{ResultExt, Snafu};
 use std::{path::Path, time::Duration};
 
 #[derive(Debug, Snafu)]
 pub enum PreviewError {
     #[snafu(display("cannot read preview scenario: {source}"))]
     Io { source: std::io::Error },
-    #[snafu(display("invalid preview scenario: {source}"))]
+    #[snafu(context(false), display("invalid preview scenario: {source}"))]
     Json { source: serde_json::Error },
     #[snafu(display("unsupported preview scenario version {version}"))]
     Version { version: u32 },
-    #[snafu(display("preview input or declaration failed: {source}"))]
+    #[snafu(
+        context(false),
+        display("preview input or declaration failed: {source}")
+    )]
     Input {
         source: plico_renderer::testing::Error,
     },
-    #[snafu(display("preview capture failed: {source}"))]
+    #[snafu(context(false), display("preview capture failed: {source}"))]
     Capture { source: crate::CaptureError },
     #[snafu(display("recording FPS must be between 1 and 120, got {fps}"))]
     RecordingFps { fps: u32 },
@@ -89,6 +92,32 @@ pub struct PreviewViewport {
     pub scale: f64,
 }
 impl PreviewViewport {
+    // Check the preview cap before rounding to physical pixels. Recipes
+    // additionally limit scale, independently of their target dimensions.
+    pub(crate) fn valid_extent(self) -> bool {
+        self.width > 0
+            && self.height > 0
+            && self.scale.is_finite()
+            && self.scale > 0.
+            && f64::from(self.width) * self.scale <= 8192.
+            && f64::from(self.height) * self.scale <= 8192.
+    }
+
+    fn start<'a>(
+        self,
+        session: &'a mut CaptureSession,
+        source: &mut dyn FrameSource,
+        has_steps: bool,
+    ) -> Result<(&'a mut plico_wgpu::Renderer, TextContext), PreviewError> {
+        source.set_semantics_enabled(has_steps);
+        let mut text = TextContext::new();
+        let renderer = session.configured_renderer(&mut text, self.scale)?;
+        if has_steps {
+            paint_timeline_state(source, &mut text, self)?;
+        }
+        Ok((renderer, text))
+    }
+
     pub(crate) fn capture_options(self) -> CaptureOptions {
         CaptureOptions {
             scale: self.scale,
@@ -117,8 +146,8 @@ impl<S: serde::de::DeserializeOwned + Default> PreviewScenario<S> {
     /// Fixture asset paths are interpreted by the application's factory. The
     /// factory chooses whether they are project-relative or scenario-relative.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, PreviewError> {
-        let bytes = std::fs::read(path).map_err(|source| PreviewError::Io { source })?;
-        serde_json::from_slice(&bytes).map_err(|source| PreviewError::Json { source })
+        let bytes = std::fs::read(path).context(IoSnafu)?;
+        serde_json::from_slice(&bytes).map_err(Into::into)
     }
 }
 /// A frame source that supports deterministic preview input.
@@ -141,7 +170,7 @@ pub trait PreviewSource: FrameSource {
     where
         Self: Sized,
     {
-        dispatch(self, text, command).map_err(|source| PreviewError::Input { source })
+        dispatch(self, text, command).map_err(Into::into)
     }
 }
 
@@ -186,16 +215,7 @@ impl<S> PreviewScenario<S> {
         let v = self.viewport;
         let clock = VirtualClock::default();
         let mut source = create(self.state, clock.clone());
-        source.set_semantics_enabled(!self.steps.is_empty());
-        let mut text = TextContext::new();
-        let renderer = session
-            .renderer()
-            .map_err(|source| PreviewError::Capture { source })?;
-        crate::capture::configure_text(renderer, &mut text, v.scale)
-            .map_err(|source| PreviewError::Capture { source })?;
-        if !self.steps.is_empty() {
-            paint_timeline_state(&mut source, &mut text, v)?;
-        }
+        let (renderer, mut text) = v.start(session, &mut source, !self.steps.is_empty())?;
         for step in self.steps {
             clock
                 .advance(Duration::from_millis(step.after_ms))
@@ -207,7 +227,7 @@ impl<S> PreviewScenario<S> {
             .map_err(clock_error)?;
         crate::capture::render_with_text(&mut source, renderer, &mut text, v.capture_options())
             .map(|(image, _)| image)
-            .map_err(|source| PreviewError::Capture { source })
+            .map_err(Into::into)
     }
     fn physical_size(&self) -> Result<(u32, u32), PreviewError> {
         if self.version != 1 {
@@ -216,19 +236,10 @@ impl<S> PreviewScenario<S> {
             });
         }
         let v = self.viewport;
-        if v.width == 0
-            || v.height == 0
-            || !v.scale.is_finite()
-            || v.scale <= 0.
-            || v.width as f64 * v.scale > 8192.
-            || v.height as f64 * v.scale > 8192.
-        {
-            return Err(PreviewError::Capture {
-                source: crate::CaptureError::InvalidOptions,
-            });
+        if !v.valid_extent() {
+            return Err(crate::CaptureError::InvalidOptions.into());
         }
-        crate::capture::dimensions(v.width, v.height, v.scale)
-            .map_err(|source| PreviewError::Capture { source })
+        crate::capture::dimensions(v.width, v.height, v.scale).map_err(Into::into)
     }
 }
 
@@ -237,10 +248,6 @@ fn validate_fps(fps: u32) -> Result<(), PreviewError> {
         return Err(PreviewError::RecordingFps { fps });
     }
     Ok(())
-}
-
-fn recording_io(source: std::io::Error) -> PreviewError {
-    PreviewError::RecordingIo { source }
 }
 
 fn clock_error(_: ClockError) -> PreviewError {
