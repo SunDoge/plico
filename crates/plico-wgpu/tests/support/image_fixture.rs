@@ -45,3 +45,9 @@ pub fn odd_checkerboard(alpha: ImageAlphaType, even: [u8; 4], odd: [u8; 4]) -> I
         .collect();
     rgba8_image([width, height], alpha, pixels)
 }
+
+pub fn pixel_at(frame: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
+    assert!(x < width, "pixel column {x} outside width {width}");
+    let start = (y as usize * width as usize + x as usize) * 4;
+    frame[start..start + 4].try_into().unwrap()
+}

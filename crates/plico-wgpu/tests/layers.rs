@@ -1,5 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
+use crate::image_fixture::pixel_at;
 use crate::render_fixture::{
     assert_replay, render_full, render_incremental, render_on_white, renderer_pair,
 };
@@ -128,7 +129,7 @@ fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups(mut re
     scene.pop_layer();
     scene.pop_layer();
     let pixels = render_incremental(&mut renderer, &scene, [64, 32]);
-    let pixel = |x: usize| &pixels[(16 * 64 + x) * 4..(16 * 64 + x) * 4 + 4];
+    let pixel = |x| pixel_at(&pixels, 64, x, 16);
     let red = pixel(4);
     assert!((127..=128).contains(&red[3]));
     assert_eq!(red, [red[3], 0, 0, red[3]]);

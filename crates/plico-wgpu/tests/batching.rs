@@ -114,11 +114,10 @@ fn batching_never_sorts_transparent_images_or_collapses_instance_blending() {
     }
 }
 #[plico_test::gpu]
-fn plain_geometry_shares_an_image_batch_in_painter_order() {
+fn plain_geometry_shares_an_image_batch_in_painter_order(mut renderer: Renderer) {
     let rect = [0., 0., 8., 8.];
     let top = ImageQuad::new(Quad::new(rect, [1.; 4]), solid_pixel([128, 0, 0, 128]));
     let bottom = Quad::new(rect, [0., 0., 1., 0.5]);
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let pixels = render_draws(
         &mut renderer,
         &[Draw::Image(&top), Draw::Quad(&bottom), Draw::Image(&top)],

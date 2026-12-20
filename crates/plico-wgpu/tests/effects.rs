@@ -1,5 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
+use crate::image_fixture::pixel_at;
 use crate::render_fixture::{
     assert_pixels_within, assert_replay, backdrop_comparison, render_against, render_full,
     render_incremental, render_on_white, renderer_pair,
@@ -112,14 +113,13 @@ fn render(
     let pixels = renderer
         .render_scene(&scene, [size, size], source.base_color().components, true)
         .unwrap();
-    let offset = ((8. * scale) as usize * size as usize + (8. * scale) as usize) * 4;
-    pixels[offset..offset + 4].try_into().unwrap()
+    let point = (8. * scale) as u32;
+    pixel_at(&pixels, size, point, point)
 }
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
-fn public_effect_api_uses_virtual_time_pause_values_and_last_valid_source() {
+fn public_effect_api_uses_virtual_time_pause_values_and_last_valid_source(mut renderer: Renderer) {
     let clock = VirtualClock::default();
     let mut source = TreeSource::with_clock(Demo::default(), clock.clone());
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.).unwrap();
     assert_eq!(
@@ -259,7 +259,7 @@ fn effects_compose_through_nonrectangular_clip_and_isolated_opacity() {
     scene.pop_layer();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let pixels = render_on_white(&mut renderer, &scene, [32, 32], true);
-    let pixel = |x: usize, y: usize| &pixels[(y * 32 + x) * 4..(y * 32 + x) * 4 + 4];
+    let pixel = |x, y| pixel_at(&pixels, 32, x, y);
     assert!(
         pixel(12, 12)
             .iter()
@@ -1017,11 +1017,10 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
 }
 
 #[plico_test::gpu]
-fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
+fn repeated_backdrop_draws_need_no_intermediate_effect_targets(mut renderer: Renderer) {
     let copy = backdrop_copy();
     let mut text = TextContext::new();
     let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for frame in 0..96 {
         let mut scene = Scene::new();
         fill_rgb(&mut scene, [frame, 0, 0], [0., 0., 16., 16.]);
@@ -1074,12 +1073,11 @@ fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
     scene.pop_layer();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let pixels = render_full(&mut renderer, &scene, [512, 256]);
-    let offset = (136 * 512 + 328) * 4;
-    let pixel = &pixels[offset..offset + 4];
+    let pixel = pixel_at(&pixels, 512, 328, 136);
     // Half opacity is between two RGBA8 values. Keep the source color and
     // premultiplication checks exact across drivers that round either way.
     assert!((127..=128).contains(&pixel[3]), "pixel: {pixel:?}");
-    assert_eq!(pixel, &[pixel[3], 0, 0, pixel[3]]);
+    assert_eq!(pixel, [pixel[3], 0, 0, pixel[3]]);
     assert!(renderer.layer_frame_bytes() < 4096);
 }
 

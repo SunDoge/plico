@@ -61,9 +61,8 @@ fn clipped_gradients_and_dashes_only_rasterize_when_visible() {
 }
 
 #[plico_test::gpu]
-fn hidden_paths_still_validate_gradient_transforms_and_dash_patterns() {
+fn hidden_paths_still_validate_gradient_transforms_and_dash_patterns(mut renderer: Renderer) {
     let shape = path(1.25);
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let transform = Affine::translate((64., 8.));
     for paint in 0..3 {
         let mut scene = Scene::new();

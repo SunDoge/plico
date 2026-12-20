@@ -28,9 +28,8 @@ fn sheet() -> (Scene, Scene) {
 }
 
 #[plico_test::gpu]
-fn retained_fragment_scenes_match_their_expanded_command_stream() {
+fn retained_fragment_scenes_match_their_expanded_command_stream(mut renderer: Renderer) {
     let (nested, expanded) = sheet();
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let nested_pixels = renderer
         .render_scene(&nested, [64, 64], [0.; 4], false)
         .expect("fragment scenes must prepare");

@@ -97,10 +97,9 @@ fn mitchell(x: f64) -> f64 {
     }
 }
 #[plico_test::gpu]
-fn high_quality_matches_f64_mitchell_reference_and_is_not_bilinear() {
+fn high_quality_matches_f64_mitchell_reference_and_is_not_bilinear(mut renderer: Renderer) {
     let (image, source) = sample_image();
     let mut brush = ImageBrush::new(image);
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for [width, height] in [[28, 20], [3, 2]] {
         brush.sampler.quality = ImageQuality::High;
         let mut scene = Scene::new();

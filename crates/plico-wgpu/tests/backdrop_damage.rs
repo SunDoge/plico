@@ -724,9 +724,8 @@ fn sparse_damage_can_change_array_members_without_retaining_old_slice_contents()
 }
 
 #[plico_test::gpu]
-fn retained_liquid_glass_foreground_reuses_its_snapshot() {
+fn retained_liquid_glass_foreground_reuses_its_snapshot(mut renderer: Renderer) {
     let size = [1280, 720];
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let gpu = renderer.external_gpu_context();
     let target = color_target(
         &gpu.device,

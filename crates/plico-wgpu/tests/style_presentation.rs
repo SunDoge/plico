@@ -1,3 +1,4 @@
+use crate::image_fixture::pixel_at;
 use crate::render_fixture::render_full;
 use plico::VirtualClock;
 use plico_renderer::testing::draw_frame;
@@ -79,10 +80,7 @@ fn retained_style_presentation_matches_fresh_pixels(mut renderer: Renderer) {
     };
     let (rest, resting_alpha) = render(&mut source);
     assert_eq!(resting_alpha, None);
-    let pixel = |x: usize, y: usize| {
-        let offset: usize = (y * 144 + x) * 4;
-        &rest[offset..offset + 4]
-    };
+    let pixel = |x, y| pixel_at(&rest, 144, x, y);
     assert_ne!(pixel(85, 14), pixel(85, 40), "overflowing child is visible");
     source.update(|panel| {
         panel.x = 25.;

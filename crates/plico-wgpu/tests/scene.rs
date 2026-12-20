@@ -1,10 +1,9 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
+use crate::image_fixture::{pixel_at, rgba8_image};
 use crate::render_fixture::{
     render_against, render_draws, render_full, render_incremental, render_on_white, renderer_pair,
 };
-
-use crate::image_fixture::rgba8_image;
 
 use crate::scene_fixture::{backdrop_copy, clip_rect, fill_rect, fill_rgb, fill_rgba};
 use crate::target_fixture::texture_2d;
@@ -16,6 +15,17 @@ use plico_renderer::{
 };
 use plico_wgpu::{Error, Renderer};
 use std::sync::Arc;
+
+fn upload_color(queue: &wgpu::Queue, texture: &wgpu::Texture, color: [u8; 4]) {
+    let (width, height) = (texture.width(), texture.height());
+    queue.write_texture(
+        texture.as_image_copy(),
+        &color.repeat((width * height) as usize),
+        plico_wgpu::texture::row_layout(width * 4, Some(height)),
+        texture.size(),
+    );
+}
+
 struct View {
     value: i32,
 }
@@ -31,15 +41,7 @@ fn external_gpu_surface_participates_in_scene_composition(mut renderer: Renderer
         wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
     );
     let resource = Arc::new(plico_wgpu::ExternalTexture::new(texture, [8, 8]));
-    let upload = |color: [u8; 4]| {
-        let texture = resource.texture();
-        gpu.queue.write_texture(
-            texture.as_image_copy(),
-            &color.repeat(8 * 8),
-            plico_wgpu::texture::row_layout(8 * 4, Some(8)),
-            texture.size(),
-        );
-    };
+    let upload = |color| upload_color(&gpu.queue, resource.texture(), color);
     let external_scene = |revision| {
         let mut scene = Scene::new();
         scene.draw_external_surface(
@@ -56,8 +58,7 @@ fn external_gpu_surface_participates_in_scene_composition(mut renderer: Renderer
         [32, 32],
         [0., 0., 0., 1.],
     );
-    let center = (16 * 32 + 16) * 4;
-    assert_eq!(&pixels[center..center + 4], &[255, 255, 255, 255]);
+    assert_eq!(pixel_at(&pixels, 32, 16, 16), [255, 255, 255, 255]);
 
     let id = plico_renderer::ShaderEffectId::new();
     let source = backdrop_copy();
@@ -72,7 +73,7 @@ fn external_gpu_surface_participates_in_scene_composition(mut renderer: Renderer
         let pixels = renderer
             .render_scene(&frame, [32, 32], [0., 0., 0., 1.], true)
             .unwrap();
-        assert_eq!(&pixels[center..center + 4], &color);
+        assert_eq!(pixel_at(&pixels, 32, 16, 16), color);
         assert_eq!(renderer.batch_stats().backdrop_copies, 1);
     }
 }
@@ -100,12 +101,7 @@ fn copied_external_gpu_surface_participates_in_scene_composition(mut renderer: R
             | wgpu::TextureUsages::TEXTURE_BINDING,
     );
     let pixel = [78, 78, 253, 255];
-    gpu.queue.write_texture(
-        source.as_image_copy(),
-        &pixel.repeat(640 * 360),
-        plico_wgpu::texture::row_layout(640 * 4, Some(360)),
-        source.size(),
-    );
+    upload_color(&gpu.queue, &source, pixel);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     encoder.copy_texture_to_texture(
         source.as_image_copy(),
@@ -120,8 +116,7 @@ fn copied_external_gpu_surface_participates_in_scene_composition(mut renderer: R
     paint.draw_external_surface_in(surface, [0., 0., 640., 360.]);
     let scene = paint.finish();
     let pixels = render_against(&mut renderer, &scene, [640, 360], [0., 0., 0., 1.]);
-    let center = (180 * 640 + 320) * 4;
-    assert_eq!(&pixels[center..center + 4], &pixel);
+    assert_eq!(pixel_at(&pixels, 640, 320, 180), pixel);
 }
 impl plico_tree::TreeView for View {
     fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
@@ -246,7 +241,7 @@ fn shared_rect_clip_keeps_fractional_coverage_and_nested_scopes(mut renderer: Re
     scene.pop_layer();
     let prepared = renderer.prepare_scene(&scene, [32, 32]).unwrap();
     let pixels = render_draws(&mut renderer, &prepared.draws(), [32, 32], [0.; 4]);
-    let pixel = |x: usize| &pixels[(10 * 32 + x) * 4..(10 * 32 + x) * 4 + 4];
+    let pixel = |x| pixel_at(&pixels, 32, x, 10);
     assert_eq!(pixel(7), [0; 4]);
     assert!(pixel(8)[3].abs_diff(191) <= 1);
     assert_eq!(pixel(10), [255, 0, 0, 255]);
@@ -374,9 +369,8 @@ fn implicit_root_quad_order_preserves_partial_replay(
 }
 
 #[plico_test::gpu]
-fn disjoint_damage_shares_a_draw_without_repainting_the_gap() {
+fn disjoint_damage_shares_a_draw_without_repainting_the_gap(mut renderer: Renderer) {
     let size = [180, 92];
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let stage = |offset| {
         let mut scene = Scene::new();
         for rect in [
@@ -444,9 +438,12 @@ fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
         // Unchanged translucent foreground still contributes over moved content.
         fill_rgba(&mut scene, [30, 200, 100, 80], [20., 20., 180., 90.]);
         let expected = render_against(&mut full, &scene, size, background);
-        let actual = partial
-            .render_scene(&scene, size, background, true)
-            .unwrap();
+        let replay = |renderer: &mut Renderer| {
+            renderer
+                .render_scene(&scene, size, background, true)
+                .unwrap()
+        };
+        let actual = replay(&mut partial);
         assert_eq!(actual, expected, "partial mismatch at frame {frame}");
         if ![0, 7, 9].contains(&frame) {
             assert!(
@@ -455,9 +452,7 @@ fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
             );
         }
         assert_eq!(
-            partial
-                .render_scene(&scene, size, background, true)
-                .unwrap(),
+            replay(&mut partial),
             expected,
             "unchanged frame changed pixels"
         );
@@ -466,23 +461,13 @@ fn partial_replay_matches_full_for_transparency_text_motion_clips_and_resize() {
             // A screenshot/raw API may replace the same persistent target.
             // Its next scene frame must be full, even when commands are equal.
             render_draws(&mut partial, &[], size, [1., 0., 1., 1.]);
-            assert_eq!(
-                partial
-                    .render_scene(&scene, size, background, true)
-                    .unwrap(),
-                expected
-            );
+            assert_eq!(replay(&mut partial), expected);
             assert!(
                 partial
                     .render_scene(&scene, size, [f32::NAN; 4], true)
                     .is_err()
             );
-            assert_eq!(
-                partial
-                    .render_scene(&scene, size, background, true)
-                    .unwrap(),
-                expected
-            );
+            assert_eq!(replay(&mut partial), expected);
         }
     }
 }
@@ -541,10 +526,10 @@ fn images_preserve_alpha_channels_painter_order_cache_and_damage(
             let actual = render_incremental(&mut renderer, &scene, [64, 32]);
             let expected = render_full(&mut oracle, &scene, [64, 32]);
             assert_eq!(actual, expected);
-            let pixel = |px: usize, py: usize| &actual[(py * 64 + px) * 4..(py * 64 + px) * 4 + 4];
-            assert_eq!(pixel(x as usize + 2, 2), [100, 0, 0, 128]);
-            assert_eq!(pixel(x as usize + 6, 6), [0, 0, 255, 255]);
-            assert_eq!(pixel(x as usize + 9, 9), [0, 255, 0, 255]);
+            let pixel = |px, py| pixel_at(&actual, 64, px, py);
+            assert_eq!(pixel(x as u32 + 2, 2), [100, 0, 0, 128]);
+            assert_eq!(pixel(x as u32 + 6, 6), [0, 0, 255, 255]);
+            assert_eq!(pixel(x as u32 + 9, 9), [0, 255, 0, 255]);
             let (_, _, uploads, _) = renderer.image_cache_stats();
             if frame > 0 {
                 assert_eq!(uploads, previous_uploads, "unchanged resources reuploaded");
@@ -664,7 +649,7 @@ fn image_filtering_is_premultiplied_and_invalid_resources_are_rejected(mut rende
     let mut scene = Scene::new();
     scene.draw_image((&brush).into(), Affine::scale(16.));
     let pixels = render_full(&mut renderer, &scene, [32, 16]);
-    let pixel = |x: usize| &pixels[(8 * 32 + x) * 4..(8 * 32 + x) * 4 + 4];
+    let pixel = |x| pixel_at(&pixels, 32, x, 8);
     assert_eq!(pixel(2), [50, 0, 0, 64]);
     assert_eq!(
         pixel(15)[1],
@@ -821,8 +806,7 @@ fn solid_path_reuses_coverage_when_color_and_opacity_change(mut renderer: Render
         let mut scene = Scene::new();
         scene.fill_shape(color, &shape);
         let pixels = render_incremental(&mut renderer, &scene, size);
-        let center = (24 * 48 + 24) * 4;
-        assert_eq!(pixels[center..center + 4], pixel);
+        assert_eq!(pixel_at(&pixels, 48, 24, 24), pixel);
         assert_eq!(renderer.raster_cache_stats()[0], (1, 32 * 32));
         assert_eq!(renderer.image_cache_stats().2, 1);
     }
@@ -1070,10 +1054,9 @@ fn fractional_ring_stays_analytic_and_preserves_its_hole(mut renderer: Renderer)
 }
 
 #[plico_test::gpu]
-fn circular_arc_strokes_preserve_caps_and_damage_without_a_mask() {
+fn circular_arc_strokes_preserve_caps_and_damage_without_a_mask(mut renderer: Renderer) {
     let size = [88, 76];
     let color = PaintColor::from_rgba8(65, 100, 220, 230);
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let cases = [
         (0.29, 0.35, 1.0, kurbo::Cap::Butt),
         (0.31, 1.45, 1.25, kurbo::Cap::Butt),
@@ -1247,8 +1230,10 @@ fn small_path_set_packs_into_a_narrower_atlas(mut renderer: Renderer) {
     let size = [112, 32];
     let pixels = render_full(&mut renderer, &scene, size);
     for i in 0..2 {
-        let at = (10 * size[0] as usize + 16 + i * 24) * 4;
-        assert_eq!(&pixels[at..at + 4], &[20, 100, 250, 255]);
+        assert_eq!(
+            pixel_at(&pixels, size[0], 16 + i * 24, 10),
+            [20, 100, 250, 255]
+        );
     }
     assert_eq!(renderer.raster_cache_stats()[0].0, 2);
     assert_eq!(renderer.image_cache_stats().2, 1);
@@ -1402,11 +1387,10 @@ fn nested_path_clip_masks_match_cpu_intersection_and_damage() {
 }
 
 #[plico_test::gpu]
-fn large_nested_clip_and_isolated_group_use_the_visible_ancestor_extent() {
+fn large_nested_clip_and_isolated_group_use_the_visible_ancestor_extent(mut renderer: Renderer) {
     let root = Rect::new(0., 0., 2400., 1500.);
     let bounds = Rect::new(1000.25, 500.5, 1240.75, 660.25);
     let inner = kurbo::Ellipse::new((2100., 580.), (1040., 710.), 0.1);
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let size = [2400, 1500];
     for isolated in [false, true] {
         renderer.trim_raster_cache();

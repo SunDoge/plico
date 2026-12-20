@@ -1,3 +1,4 @@
+use crate::image_fixture::pixel_at;
 use kurbo::{Affine, Rect};
 use peniko::Color;
 use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
@@ -39,8 +40,7 @@ fn inset_shadows_blur_the_hole_complement_and_respect_parent_clips_at_all_scales
                     .render_scene(&scene, [size, size], [0.2, 0.4, 0.8, 1.], true)
                     .unwrap();
                 let pixel = |x: f64, y: f64| {
-                    let i = (((y * scale) as u32 * size + (x * scale) as u32) * 4) as usize;
-                    <[u8; 4]>::try_from(&pixels[i..i + 4]).unwrap()
+                    pixel_at(&pixels, size, (x * scale) as u32, (y * scale) as u32)
                 };
                 assert_eq!(
                     pixel(75., 50.),

@@ -1,3 +1,4 @@
+use crate::image_fixture::pixel_at as pixel;
 use crate::image_fixture::rgba8_image;
 use crate::render_fixture::{render_full, render_incremental, renderer_pair};
 use crate::scene_fixture::{fill_rect, fill_rgba};
@@ -6,10 +7,6 @@ use peniko::Color;
 use plico_renderer::Scene;
 use plico_renderer::testing::draw_frame;
 use plico_wgpu::Renderer;
-
-fn pixel(frame: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
-    frame[(width * y + x) * 4..][..4].try_into().unwrap()
-}
 
 #[plico_test::gpu]
 fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
