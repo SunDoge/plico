@@ -503,7 +503,7 @@ mod winit_tests;
 #[cfg(feature = "wgpu")]
 mod x11;
 
-#[cfg(all(target_os = "windows", feature = "wgpu"))]
+#[cfg(all(any(target_os = "windows", target_os = "linux"), feature = "wgpu"))]
 #[test]
 fn titlebar_double_click_only_toggles_for_two_armed_clicks() {
     use plico_window::Host;

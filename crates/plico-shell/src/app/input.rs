@@ -26,8 +26,9 @@ impl App {
 
     // Only a press armed by StartDragging that never crossed the drag
     // threshold can be a title-bar click. Other releases break the sequence.
-    #[cfg(all(target_os = "windows", feature = "wgpu"))]
+    #[cfg(all(any(target_os = "windows", target_os = "linux"), feature = "wgpu"))]
     pub(super) fn finish_titlebar_click(&mut self, event: &PointerEvent) {
+        #[cfg(target_os = "windows")]
         use windows::Win32::UI::{
             Input::KeyboardAndMouse::GetDoubleClickTime,
             WindowsAndMessaging::{GetSystemMetrics, SM_CXDOUBLECLK, SM_CYDOUBLECLK},
@@ -47,7 +48,13 @@ impl App {
         }
         let now = Instant::now();
         if let Some((at, point)) = previous {
+            #[cfg(target_os = "linux")]
+            let matches = now.duration_since(at).as_millis() <= 400
+                && (point.x - origin.x).abs() <= 5.
+                && (point.y - origin.y).abs() <= 5.;
+            #[cfg(target_os = "windows")]
             let scale = self.window_metrics.scale_factor.max(1.);
+            #[cfg(target_os = "windows")]
             // SAFETY: Win32 reads the current user's double-click preferences.
             let matches = unsafe {
                 now.duration_since(at).as_millis() <= u128::from(GetDoubleClickTime())
