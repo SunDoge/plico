@@ -257,3 +257,53 @@ fn ime_replacement_and_queries_use_document_utf16_offsets() {
     tester.dispatch_event(UiEvent::ime_commit("你"));
     assert_eq!(tester.source.ime_query_text(0..4).unwrap().value, "a你b");
 }
+
+#[test]
+fn disabling_ime_cancels_composition_without_disabling_text_or_paste() {
+    struct Field {
+        ime: bool,
+        text: String,
+    }
+
+    impl TreeView for Field {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            text_input("Message", &mut self.text)
+                .ime_enabled(self.ime)
+                .show(ui);
+        }
+    }
+
+    let mut tester = TreeTester::new(Field {
+        ime: true,
+        text: "A".into(),
+    });
+    tester.focus_input("Message");
+    tester.dispatch_event(UiEvent::ime_preedit("zhong", None));
+    let ime = tester.source.ime_state().unwrap();
+    assert!(ime.marked_range_utf16.is_some());
+    tester.source.update(|view| view.ime = false);
+    tester.frame();
+    assert!(tester.source.ime_state().is_none());
+    assert!(tester.source.ime_query_text(0..1).is_none());
+    assert!(tester.source.ime_query_bounds(0..1).is_none());
+    assert!(
+        tester
+            .source
+            .ime_character_index_for_point(plico_renderer::Point { x: 1., y: 1. })
+            .is_none()
+    );
+    tester.dispatch_event(UiEvent::ime_preedit("late", None));
+    tester.dispatch_event(UiEvent::ime_commit("中"));
+    assert_eq!(tester.view().text, "A");
+    tester.press_key("End");
+    tester.dispatch_event(UiEvent::TextInput("B".into()));
+    tester.dispatch_event(UiEvent::Paste("全".into()));
+    assert_eq!(tester.view().text, "AB全");
+    tester.source.update(|view| view.ime = true);
+    tester.frame();
+    let restored = tester.source.ime_state().unwrap();
+    assert_eq!(restored.client_id, ime.client_id);
+    assert!(restored.marked_range_utf16.is_none());
+    tester.dispatch_event(UiEvent::ime_commit("中"));
+    assert_eq!(tester.view().text, "AB全中");
+}

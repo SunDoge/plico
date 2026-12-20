@@ -95,6 +95,7 @@ pub struct TextInputWidget {
     buffer: TextBuffer,
     preedit_spans: Vec<plico_renderer::preedit::PreeditSpan>,
     password_visible: bool,
+    ime_enabled: bool,
     password_caret: std::cell::Cell<Option<[f32; 4]>>,
     password_revision: Option<u64>,
     hit_layout: RefCell<Option<rendering::InputLayout>>,
@@ -174,6 +175,18 @@ impl TextInputWidget {
         DirtyFlags::PAINT
     }
 
+    fn accepts_ime(&self) -> bool {
+        self.ime_enabled && !self.style.disabled
+    }
+
+    fn cancel_composition(&mut self) {
+        self.buffer.end_pointer_composition();
+        self.preedit_spans.clear();
+        if self.is_composing() {
+            self.buffer.edit(InputEdit::ClearPreedit);
+        }
+    }
+
     pub fn is_composing(&self) -> bool {
         self.buffer.is_composing()
     }
@@ -197,7 +210,7 @@ impl Widget for TextInputWidget {
     }
 
     fn ime_text(&self) -> Option<&str> {
-        (!self.style.disabled && !self.buffer.is_secret()).then_some(self.value.as_str())
+        (self.accepts_ime() && !self.buffer.is_secret()).then_some(self.value.as_str())
     }
 
     fn accepts_text_input(&self) -> bool {
@@ -241,7 +254,7 @@ impl Widget for TextInputWidget {
     }
 
     fn ime_state(&self) -> Option<WidgetImeState> {
-        if self.style.disabled {
+        if !self.accepts_ime() {
             return None;
         }
         let secret = self.buffer.is_secret();
@@ -280,6 +293,9 @@ impl Widget for TextInputWidget {
         &self,
         range: std::ops::Range<usize>,
     ) -> Option<plico::ImeRangeResult<String>> {
+        if !self.accepts_ime() {
+            return None;
+        }
         self.buffer.ime_query_text(range)
     }
 
@@ -287,13 +303,13 @@ impl Widget for TextInputWidget {
         &self,
         range: std::ops::Range<usize>,
     ) -> Option<plico::ImeRangeResult<[f32; 4]>> {
-        if self.buffer.is_secret() {
+        if !self.accepts_ime() || self.buffer.is_secret() {
             return None;
         }
         self.hit_layout.borrow().as_ref()?.bounds_for_range(range)
     }
     fn ime_character_index_for_point(&self, p: plico_renderer::Point) -> Option<usize> {
-        if self.buffer.is_secret() {
+        if !self.accepts_ime() || self.buffer.is_secret() {
             return None;
         }
         self.hit_layout.borrow().as_ref()?.units_at(p)
@@ -326,10 +342,7 @@ impl Widget for TextInputWidget {
         if !focused {
             self.drag_selection = None;
             self.clicks.clear();
-            self.buffer.end_pointer_composition();
-            if self.is_composing() {
-                self.buffer.edit(InputEdit::ClearPreedit);
-            }
+            self.cancel_composition();
         }
         DirtyFlags::PAINT
     }
@@ -360,7 +373,7 @@ impl Widget for TextInputWidget {
         self.now = cx.now();
         match event {
             UiEvent::Pointer(event) => self.pointer_edit(cx, event),
-            UiEvent::Ime(ime) if cx.focused() => self.ime_edit(ime),
+            UiEvent::Ime(ime) if self.ime_enabled && cx.focused() => self.ime_edit(ime),
             UiEvent::TextInput(text) if cx.focused() && !self.is_composing() => {
                 self.apply_edit(InputEdit::Type(text.clone().into()))
             }
@@ -422,6 +435,7 @@ pub struct TextInput<'t> {
     label: Cow<'t, str>,
     value: InputValue<'t>,
     password_visible: bool,
+    ime_enabled: bool,
     placeholder: Cow<'t, str>,
     style: BoxStyle,
     font_size: Option<f32>,
@@ -456,6 +470,10 @@ impl<'t> TextInput<'t> {
         key(key: impl Hash) => key = Some(Key::of(key));
         /// Reveal only the painted password. Clipboard, IME and accessibility stay protected.
         password_visible(visible: bool);
+        /// Enable platform input method composition (on by default). Turning it off
+        /// cancels pending composition but still accepts direct text and paste.
+        /// This does not restrict the character set or change the system IME.
+        ime_enabled(enabled: bool);
         placeholder(text: impl Into<Cow<'t, str>>) => placeholder = text.into();
         font_size(size: f32) => font_size = Some(size);
         /// Set the foreground of the entered and composing text.
@@ -618,6 +636,7 @@ impl WidgetSpec for TextInput<'_> {
                 multiline: self.multiline,
                 buffer,
                 password_visible: self.password_visible,
+                ime_enabled: self.ime_enabled,
                 password_caret: Default::default(),
                 password_revision,
                 hit_layout: RefCell::new(None),
@@ -645,6 +664,13 @@ impl WidgetSpec for TextInput<'_> {
         let mut dirty = DirtyFlags::empty();
         dirty.update(&mut widget.color, self.color, DirtyFlags::PAINT);
         widget.now = self.now;
+        if widget.ime_enabled != self.ime_enabled {
+            widget.ime_enabled = self.ime_enabled;
+            if !self.ime_enabled {
+                widget.cancel_composition();
+            }
+            dirty |= DirtyFlags::PAINT | DirtyFlags::ACCESS;
+        }
         dirty.update(&mut widget.code, self.code, DirtyFlags::ALL);
         widget.rebuild_on_focus = self.rebuild_on_focus;
         widget.localizer = self.localizer;
@@ -797,6 +823,7 @@ fn input<'t>(label: Cow<'t, str>, value: InputValue<'t>) -> TextInput<'t> {
         label,
         value,
         password_visible: false,
+        ime_enabled: true,
         placeholder: Cow::Borrowed(""),
         style: BoxStyle::default(),
         font_size: None,
