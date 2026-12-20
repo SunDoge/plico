@@ -93,6 +93,7 @@ pub use plico_platform::effect::HapticFeedback;
 #[doc(hidden)]
 pub use plico_platform::embedded_view::EmbeddedViewKey;
 pub use plico_platform::transfer;
+pub use plico_platform::window::WindowCommand;
 pub use plico_platform::window_lifecycle::AppLifecycleEvent;
 pub use selection::{ClipboardContent, SelectedText, SelectionCopyMode};
 #[doc(hidden)]

@@ -3,6 +3,7 @@
 //! Theme presets require no wrapper nodes. Composite controls manage their own layout.
 mod actions;
 mod controls;
+mod header_bar;
 mod navigation;
 mod sizing;
 mod surface;
@@ -10,6 +11,7 @@ mod typography;
 
 pub use actions::*;
 pub use controls::*;
+pub use header_bar::*;
 pub use navigation::*;
 pub use sizing::{ControlSize, SidebarSize};
 pub use surface::*;

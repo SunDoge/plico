@@ -116,10 +116,11 @@ fn mask(o: &WindowOptions) -> NSWindowStyleMask {
 // Full-size content keeps the system window frame even for custom controls.
 fn configure_titlebar(window: &NSWindow, options: &WindowOptions) {
     window.setTitlebarAppearsTransparent(options.titlebar_overlay);
-    if !options.titlebar_overlay {
-        return;
-    }
-    window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+    window.setTitleVisibility(if options.titlebar_overlay {
+        NSWindowTitleVisibility::Hidden
+    } else {
+        NSWindowTitleVisibility::Visible
+    });
     for kind in [
         NSWindowButton::CloseButton,
         NSWindowButton::MiniaturizeButton,
@@ -299,6 +300,11 @@ impl Window {
             RestoreTitle => w.setTitle(&NSString::from_str(&self.options.title)),
             RequestAttention => {
                 app.requestUserAttention(NSRequestUserAttentionType::InformationalRequest);
+            }
+            SetTitlebarOverlay(enabled) => {
+                self.options.titlebar_overlay = enabled;
+                w.setStyleMask(mask(&self.options));
+                configure_titlebar(w, &self.options);
             }
             SetDecorations(value) => {
                 self.options.decorations = value;

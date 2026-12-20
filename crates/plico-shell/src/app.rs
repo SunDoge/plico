@@ -390,6 +390,7 @@ fn apply_window_command(app: &mut App, command: WindowCommand) {
     match &command {
         WindowCommand::Close => app.close_requested = true,
         WindowCommand::SetWindowLevel(level) => app.window_options.window_level = *level,
+        WindowCommand::SetTitlebarOverlay(value) => app.window_options.titlebar_overlay = *value,
         WindowCommand::SetDecorations(decorations) => app.window_options.decorations = *decorations,
         WindowCommand::SetTitle(title) => app.window_title = Some(title.clone()),
         WindowCommand::RestoreTitle => app.window_title = None,
@@ -457,7 +458,7 @@ fn apply_surface_command(
             shell.start_window_drag();
         }
         // MultiWindowApp owns transitions that change native surface presence.
-        WindowCommand::Close | WindowCommand::Show => {}
+        WindowCommand::Close | WindowCommand::Show | WindowCommand::SetTitlebarOverlay(_) => {}
     }
 }
 

@@ -865,7 +865,8 @@ impl<'t> Button<'t> {
         self.style.disabled
     }
 
-    pub(super) fn keep_focus(mut self) -> Self {
+    /// Preserve existing keyboard focus and skip this pointer-only control during Tab navigation.
+    pub fn keep_focus(mut self) -> Self {
         self.semantics.keep_focus = true;
         self
     }
