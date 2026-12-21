@@ -462,6 +462,48 @@ fn constrained_button_keeps_icon_size_one_line_and_accessible_name() {
 }
 
 #[test]
+fn retained_button_binds_replaces_and_removes_its_icon() {
+    const SMALL: SvgAsset = SvgAsset::new(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><circle cx="4" cy="4" r="3"/></svg>"#,
+    );
+    let mut tree = plico_tree::Tree::new();
+    let mut context = TextContext::new();
+    let size = Size::new(200., 80.);
+    for (frame, (asset, expected)) in [
+        (None, None),
+        (Some(&ICON), Some(24.)),
+        (Some(&SMALL), Some(8.)),
+        (None, None),
+        (Some(&ICON), Some(24.)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        tree.declare(|ui| {
+            let action = button("Save").key("save");
+            let action = if let Some(asset) = asset {
+                action.icon(asset)
+            } else {
+                action
+            };
+            action.show(ui);
+        });
+        if frame > 0 {
+            assert_eq!(tree.last_created_nodes(), 0);
+        }
+        tree.layout(&mut context, size);
+        let mut scene = plico_renderer::Scene::new();
+        tree.paint(&mut scene, &mut context, size);
+        let scene = scene.flattened();
+        let icons = scene.commands.iter().filter_map(|cmd| match cmd {
+            PaintCommand::Svg { document, .. } => Some(document.0.size().width()),
+            _ => None,
+        });
+        assert!(icons.eq(expected), "frame {frame}");
+    }
+}
+
+#[test]
 fn buttons_share_parsed_icons_and_refresh_paint_only_tints() {
     const SYMBOL: SvgAsset = SvgAsset::new(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3" fill="currentColor"/></svg>"#,

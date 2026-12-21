@@ -1,6 +1,6 @@
 use crate::{Palette, Type};
 use plico::{BoxShadow, SvgAsset};
-use plico_tree::prelude::*;
+use plico_tree::{prelude::*, widgets::BoundIcon};
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -72,7 +72,7 @@ pub struct Button<'a> {
     label: &'a str,
     variant: ButtonVariant,
     size: ButtonSize,
-    icon: Option<&'a SvgAsset>,
+    icon: Option<BoundIcon>,
     icon_only: bool,
     square: bool,
     floating: bool,
@@ -106,7 +106,7 @@ impl<'a> Button<'a> {
         size(size: ButtonSize);
         square() => square = true;
         variant(variant: ButtonVariant);
-        icon(asset: &'a SvgAsset) => icon = Some(asset);
+        icon(asset: &'a SvgAsset) => icon = Some(BoundIcon::new(asset));
     }
 }
 
@@ -183,14 +183,14 @@ pub(crate) fn action_content(
     ui: &mut Ui,
     base: plico_tree::widgets::Button<'_>,
     ink: Color,
-    leading: Option<(&SvgAsset, f32)>,
+    leading: Option<(BoundIcon, f32)>,
     caption: Option<(&str, Type)>,
 ) -> Response {
     base.clip(true)
         .show_children(ui, |ui| {
             crate::ripple(ui);
-            if let Some((asset, size)) = leading {
-                icon(asset).size(size, size).color(ink).show(ui);
+            if let Some((icon, size)) = leading {
+                icon.show(ui, size, ink);
             }
             if let Some((label, role)) = caption {
                 role.control_label(label, ink).show(ui);

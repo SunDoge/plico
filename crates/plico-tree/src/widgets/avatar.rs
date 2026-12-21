@@ -13,11 +13,14 @@ use crate::{
     widgets::{column, image, text},
 };
 
+// Keep the image decoder reachable only through Avatar::image.
+type DrawPhoto = fn(&mut Ui<'_>, &ImageAsset, f32);
+
 #[must_use = "call .show(ui) to render"]
 pub struct Avatar<'a> {
     key: Option<crate::Key>,
     name: Cow<'a, str>,
-    image: Option<&'a ImageAsset>,
+    image: Option<(&'a ImageAsset, DrawPhoto)>,
     tooltip: Option<Cow<'a, str>>,
     size: Option<f32>,
     background: Option<Color>,
@@ -38,7 +41,9 @@ impl<'a> Avatar<'a> {
     }
 
     plico::builder_setters! {
-        image(asset: &'a ImageAsset) => image = Some(asset);
+        image(asset: &'a ImageAsset) => image = Some((asset, |ui, asset, size| {
+            image(asset).cover(true).size(size, size).show(ui);
+        }));
         tooltip(message: impl Into<Cow<'a, str>>) => tooltip = Some(message.into());
     }
 
@@ -63,8 +68,8 @@ impl<'a> Avatar<'a> {
             frame = frame.background(self.background.unwrap_or_else(|| avatar_color(&self.name)));
         }
         frame.show(ui, |ui| {
-            if let Some(asset) = self.image {
-                image(asset).cover(true).size(size, size).show(ui);
+            if let Some((asset, draw)) = self.image {
+                draw(ui, asset, size);
             } else {
                 text(avatar_initials(&self.name))
                     .font_size(size * 0.4)

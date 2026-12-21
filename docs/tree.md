@@ -23,6 +23,34 @@
    - `web_view(resource).show(ui, children)` places a native browser from the retained layout, including ancestor clipping, overlay coverage, and directional Tab handoff. The window host owns the browser and keeps its page state when the slot is hidden.
 5. **Compile-Time Discipline**
    - Core reconciliation (`prepare_slot`, `commit_new_slot`, `enter_parent`, `leave_parent`) and Taffy layout (`TaffyLayout`) are non-generic to avoid monomorphization bloat.
+6. **On-demand binding**
+   - Keep optional decoders, editors and platform integrations reachable only from the constructors or setters that opt in. See [On-demand binding](#on-demand-binding).
+
+## On-demand binding
+
+A plain `tag("Ready")` should link a label and its container. Calling
+`.removable()` also binds the localized close button and its SVG icon.
+Keep the callback and its data together. A boolean checked in a shared
+`show`, `update` or `paint` method can leave both branches reachable by the
+linker even if no caller enables the option.
+
+- For optional icon children, bind `plico_tree::widgets::BoundIcon::new(asset)`
+  in the setter and call its `show` method at the original child position.
+  For other operations, prefer a typed function pointer or an existing
+  service interface. Keep the binding local to the component.
+- Bind by capability, independently of transient state. A checkbox needs its
+  check mark even when initially unchecked. A switch never needs that mark.
+  On a retained node, update the binding and invalidate stale caches when
+  the source changes or disappears.
+- Preserve dynamic behavior such as toolbar overflow and image format detection.
+  Use Cargo features for optional dependencies or backends shared by a product.
+  Link-time pruning alone does not remove dependencies from Cargo's build graph.
+
+On Linux, run `python3 scripts/check-widget-linkage.py` with GNU `nm` available.
+It links separate release probes so enabled controls cannot mask dependencies
+of plain controls. Add a lightweight case and a positive control when introducing
+a new expensive capability. Check behavior separately with the widget tests.
+A full Gallery build intentionally links all showcased capabilities.
 
 ## Component identity
 

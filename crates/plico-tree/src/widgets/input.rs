@@ -114,10 +114,6 @@ pub struct TextInputWidget {
 }
 
 impl TextInputWidget {
-    pub(crate) fn allows_primary_selection(&self) -> bool {
-        !self.buffer.is_secret() && self.code.is_none() && !self.is_composing()
-    }
-
     fn caret_box(&self) -> Option<[f32; 4]> {
         if let Some(code) = self.code {
             let x = code.center(
@@ -135,19 +131,6 @@ impl TextInputWidget {
 
     pub fn is_multiline(&self) -> bool {
         self.multiline
-    }
-
-    pub(crate) fn handles_find_shortcut(&self) -> bool {
-        self.find_navigation && !self.style.disabled
-    }
-
-    pub(crate) fn navigate_find(&mut self, previous: bool) -> EventResult {
-        self.pending_nav = Some(if previous {
-            InputNavigation::Previous
-        } else {
-            InputNavigation::Next
-        });
-        EventResult::REBUILD.consuming_key_text()
     }
 
     pub(super) fn set_suggestion_popup(
@@ -208,6 +191,14 @@ impl Widget for TextInputWidget {
 
     fn interactive(&self) -> bool {
         !self.style.disabled
+    }
+
+    fn text_edit_client(&self) -> Option<&dyn crate::widget::TextEditClient> {
+        Some(self)
+    }
+
+    fn text_edit_client_mut(&mut self) -> Option<&mut dyn crate::widget::TextEditClient> {
+        Some(self)
     }
 
     fn ime_text(&self) -> Option<&str> {

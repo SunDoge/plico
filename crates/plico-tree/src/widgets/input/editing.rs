@@ -8,6 +8,7 @@ use plico_renderer::{
 };
 
 use super::{InputNavigation, TextInputWidget};
+use crate::widget::TextEditClient;
 use crate::{AccessCx, Color, EventCx, EventResult, style::resolve_color};
 
 pub(super) fn new_buffer(value: &str, multiline: bool) -> TextBuffer {

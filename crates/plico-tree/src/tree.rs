@@ -2662,7 +2662,6 @@ impl Tree {
     }
 
     fn handle_find_shortcut(&mut self, key: &plico_renderer::KeyEvent) -> Option<EventResult> {
-        use crate::widgets::TextInputWidget;
         let modifiers = key.modifiers - plico::Modifiers::SHIFT;
         let matches = if cfg!(target_os = "macos") {
             modifiers == plico::Modifiers::META
@@ -2673,12 +2672,12 @@ impl Tree {
         if !matches || key.phase != KeyPhase::Down || key.repeat {
             return None;
         }
-        let text_input = |id| self.inner.pod(id).widget_ref::<TextInputWidget>();
+        let text_input = |id| self.inner.mounted_widget(id)?.text_edit_client();
         if self
             .inner
             .focused
             .and_then(text_input)
-            .is_some_and(TextInputWidget::is_composing)
+            .is_some_and(|input| input.ime_composing())
         {
             return None;
         }
@@ -2689,7 +2688,7 @@ impl Tree {
             .into_iter()
             .chain(self.inner.pods.iter().flatten().map(|pod| pod.id))
             .find(|&id| {
-                text_input(id).is_some_and(TextInputWidget::handles_find_shortcut)
+                text_input(id).is_some_and(|input| input.handles_find_shortcut())
                     && modal.is_none_or(|modal| self.inner.contains_node(modal, id))
                     && !self.inner.is_inert(id)
             })?;
@@ -2697,7 +2696,8 @@ impl Tree {
         Some(
             self.inner
                 .pod_mut(target)
-                .widget_mut::<TextInputWidget>()?
+                .as_widget_mut()?
+                .text_edit_client_mut()?
                 .navigate_find(key.modifiers.shift()),
         )
     }

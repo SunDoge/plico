@@ -9,7 +9,7 @@ use super::{Choice, Scope, sidebar_widget};
 use crate::{
     AccessCx, Align, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, Key, LayoutCx,
     PaintCx, Response, Scene, Size, Ui, Widget, WidgetSpec,
-    widgets::{Button, ButtonWidget, button_base, column, icon, text},
+    widgets::{BoundIcon, Button, ButtonWidget, button_base, column, icon, text},
 };
 
 #[must_use = "call .show(ui) to render"]
@@ -18,7 +18,7 @@ pub struct SidebarEntry<'a> {
     selected: bool,
     disabled: bool,
     key: Option<Key>,
-    icon: Option<&'a SvgAsset>,
+    icon: Option<BoundIcon>,
     label_opacity: f32,
 }
 
@@ -36,7 +36,7 @@ pub fn sidebar_entry<'a>(label: impl Into<Cow<'a, str>>, selected: bool) -> Side
 impl<'a> SidebarEntry<'a> {
     plico::builder_setters! {
         key(key: impl Hash) => key = Some(Key::of(key));
-        icon(icon: &'a SvgAsset) => icon = Some(icon);
+        icon(icon: &'a SvgAsset) => icon = Some(BoundIcon::new(icon));
         /// Fade the visual label while retaining the item's accessible name.
         label_opacity(opacity: f32) => label_opacity = opacity.clamp(0., 1.);
         disabled(disabled: bool);
@@ -97,15 +97,13 @@ impl<'a> SidebarEntry<'a> {
                 label: self.label.as_ref(),
             },
             |ui| {
-                if let Some(asset) = self.icon {
-                    icon(asset)
-                        .size(16., 16.)
-                        .color(if active {
-                            Color::OnAccent
-                        } else {
-                            Color::Accent
-                        })
-                        .show(ui);
+                if let Some(icon) = self.icon {
+                    let color = if active {
+                        Color::OnAccent
+                    } else {
+                        Color::Accent
+                    };
+                    icon.show(ui, 16., color);
                 }
                 text(self.label.as_ref())
                     .ellipsis(true)

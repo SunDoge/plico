@@ -193,7 +193,7 @@ pub use split_pane::{SplitLimits, SplitPane, split_pane};
 pub use suggestions::{
     SuggestionField, SuggestionResponse, TokenField, autocomplete, combobox, token_field,
 };
-pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
+pub use svg::{BoundIcon, Svg, SvgWidget, icon, svg, svg_source};
 pub use text::{FormattedText, Text, TextHighlight, TextWidget, text, text_fmt};
 pub use time_input::{TimeInput, time_input};
 pub use toggle::{CheckboxValue, Toggle, ToggleWidget, checkbox, switch};

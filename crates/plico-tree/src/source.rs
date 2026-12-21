@@ -881,9 +881,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         let id = self.tree.focused()?;
         let widget = self.tree.inner.focused_widget()?.as_widget()?;
         if widget.accepts_text_input() {
-            let input = widget
-                .as_any()
-                .downcast_ref::<crate::widgets::TextInputWidget>()?;
+            let input = widget.text_edit_client()?;
             let text = input
                 .allows_primary_selection()
                 .then(|| widget.selected_text())
@@ -904,7 +902,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         (inner.window_focused
             && inner.in_active_modal(id)
             && !inner.is_inert(id)
-            && widget.as_any().is::<crate::widgets::TextInputWidget>()
+            && widget.text_edit_client().is_some()
             && widget.accepts_text_input()
             && !widget.ime_composing())
         .then_some(id.raw())

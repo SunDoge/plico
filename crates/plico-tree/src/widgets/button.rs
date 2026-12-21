@@ -90,6 +90,15 @@ mod horizontal_drag;
 pub(super) use horizontal_drag::DragPosition;
 use horizontal_drag::HorizontalDrag;
 
+// Only Button::icon binds the SVG parser. Referencing it from paint would
+// retain the entire decoder stack even in text-only applications.
+type ResolveIcon = fn(
+    &super::svg::RetainedSvg,
+    &mut plico_renderer::svg::SvgCache,
+    &str,
+    Option<u32>,
+) -> Option<plico_renderer::svg::SvgImage>;
+
 pub struct ButtonWidget {
     pub label: String,
     pub aria_label: Option<String>,
@@ -110,6 +119,7 @@ pub struct ButtonWidget {
     pending_secondary: bool,
     semantics: ButtonSemantics,
     paragraph: ControlLabel,
+    resolve_icon: Option<ResolveIcon>,
     icon: super::svg::RetainedSvg,
     face_motion: Option<Box<FaceMotion>>,
     glass_motion: Option<Box<GlassMotion>>,
@@ -142,8 +152,7 @@ impl ButtonWidget {
         let rect = cx.rect();
         let icon = self.icon_source.and_then(|source| {
             let color = cx.theme().resolve(fg);
-            self.icon
-                .resolve(&mut cx.tree.svg_cache, source, Some(color))
+            (self.resolve_icon?)(&self.icon, &mut cx.tree.svg_cache, source, Some(color))
         });
         let icon_w = if icon.is_some() {
             f64::from(self.icon_size)
@@ -732,7 +741,7 @@ pub struct Button<'t> {
     tooltip_immediate: bool,
     tooltip_bounds: Option<kurbo::Rect>,
     semantics: ButtonSemantics,
-    icon_source: Option<&'static str>,
+    icon: Option<(&'static str, ResolveIcon)>,
     icon_size: f32,
     variant: ButtonVariant,
     style: BoxStyle,
@@ -761,7 +770,7 @@ impl<'t> Button<'t> {
     plico::builder_setters! {
         cursor(cursor: crate::CursorStyle) => style.cursor = Some(cursor);
         key(key: impl Hash) => key = Some(Key::of(key));
-        icon(asset: &SvgAsset) => icon_source = Some(asset.source());
+        icon(asset: &SvgAsset) => icon = Some((asset.source(), super::svg::RetainedSvg::resolve));
         icon_size(size: f32);
         /// Expose the expanded state of content associated with this control.
         aria_expanded(expanded: bool) => semantics.aria_expanded = Some(expanded);
@@ -1071,6 +1080,7 @@ impl WidgetSpec for Button<'_> {
     }
 
     fn mount(self) -> (Self::Widget, Self::Response) {
+        let (icon_source, resolve_icon) = self.icon.unzip();
         let s = self.label.into_owned();
         let enabled = !self.style.disabled;
         (
@@ -1079,7 +1089,8 @@ impl WidgetSpec for Button<'_> {
                 aria_label: self.aria_label.map(Cow::into_owned),
                 aria_value: self.aria_value.map(Cow::into_owned),
                 aria_shortcut: self.aria_shortcut.map(Cow::into_owned),
-                icon_source: self.icon_source,
+                icon_source,
+                resolve_icon,
                 icon_size: self.icon_size,
                 variant: self.variant,
                 style: self.style,
@@ -1153,10 +1164,12 @@ impl WidgetSpec for Button<'_> {
         if widget.aria_label.as_deref() != self.aria_label.as_deref() {
             widget.aria_label = self.aria_label.map(Cow::into_owned);
         }
-        if widget.icon_source != self.icon_source || widget.icon_size != self.icon_size {
-            if widget.icon_source != self.icon_source {
+        let (icon_source, resolve_icon) = self.icon.unzip();
+        if widget.icon_source != icon_source || widget.icon_size != self.icon_size {
+            if widget.icon_source != icon_source {
                 widget.icon = Default::default();
-                widget.icon_source = self.icon_source;
+                widget.icon_source = icon_source;
+                widget.resolve_icon = resolve_icon;
             }
             widget.icon_size = self.icon_size;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
@@ -1245,7 +1258,7 @@ fn new_button(label: Cow<'_, str>, variant: ButtonVariant) -> Button<'_> {
         tooltip_immediate: false,
         tooltip_bounds: None,
         semantics: ButtonSemantics::default(),
-        icon_source: None,
+        icon: None,
         icon_size: 15.,
         variant,
         style: BoxStyle::default(),
