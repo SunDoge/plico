@@ -245,6 +245,16 @@ pub trait Driver {
     }
     fn request_redraw(&mut self, key: Key);
     fn command(&mut self, key: Key, cmd: WindowCommand);
+    /// Lend hosts while a native command synchronously changes window geometry.
+    fn command_with_hosts(
+        &mut self,
+        key: Key,
+        cmd: WindowCommand,
+        _hosts: &mut dyn nested::Hosts,
+    ) -> Result<(), Whatever> {
+        self.command(key, cmd);
+        Ok(())
+    }
     fn timeout(&self, key: Key, source: &dyn FrameSource) -> Option<Duration>;
     fn tick(&mut self, key: Key, host: &mut dyn Host) -> Result<bool, Whatever>;
     #[cfg(target_os = "linux")]

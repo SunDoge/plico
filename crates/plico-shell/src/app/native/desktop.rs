@@ -517,7 +517,9 @@ impl Desktop {
                         {
                             apply_window_command(app, cmd.clone());
                         }
-                        self.driver.command(key, cmd);
+                        self.driver
+                            .command_with_hosts(key, cmd, &mut self.apps)
+                            .map_err(failure)?;
                     }
                 }
             }

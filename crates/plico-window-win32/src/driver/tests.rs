@@ -160,6 +160,38 @@ fn tree_presents_interacts_and_resizes() {
 }
 
 #[test]
+#[ignore = "requires Windows 11 with DirectComposition"]
+fn custom_caption_resize_presents_before_command_returns() {
+    let mut driver = Win32Loop::connect().unwrap();
+    let k = key(0);
+    driver
+        .open(
+            k,
+            WindowOptions::new()
+                .decorations(false)
+                .background(plico_renderer::platform::WindowBackground::Blurred)
+                .initial_inner_size(480, 320),
+        )
+        .unwrap();
+    let mut view = TreeSource::new(View::default());
+    let mut source = &mut view as &mut dyn FrameSource;
+    assert!(!driver.tick(k, &mut source).unwrap());
+    let initial = driver.capture(k).unwrap().0;
+    for maximized in [true, false, true, false] {
+        driver
+            .command_with_hosts(k, WindowCommand::ToggleMaximized, &mut (k, &mut source))
+            .unwrap();
+        // No intervening dispatch or tick to repair a stale presentation.
+        let window = &driver.windows[&k];
+        assert_eq!(window.previous.unwrap().maximized, maximized);
+        let client = window.surface.size();
+        assert_eq!(driver.capture(k).unwrap().0, client);
+        assert_eq!(client != initial, maximized);
+    }
+    driver.remove(k);
+}
+
+#[test]
 #[ignore = "requires a Windows 11 22H2+ desktop with DWM"]
 fn native_acrylic_accepts_a_direct_composition_window() {
     let mut driver = Win32Loop::connect().unwrap();
@@ -187,7 +219,7 @@ fn native_acrylic_accepts_a_direct_composition_window() {
 
 #[test]
 #[ignore = "requires a Windows desktop"]
-fn system_tracking_ticks_only_inside_modal_loop() {
+fn resize_ticks_cover_tracking_and_maximize_transitions() {
     let mut driver = Win32Loop::connect().unwrap();
     driver.open(key(0), WindowOptions::new()).unwrap();
     let hwnd = driver.windows[&key(0)].hwnd();
@@ -204,11 +236,14 @@ fn system_tracking_ticks_only_inside_modal_loop() {
                 SendMessageW(hwnd, WM_TIMER, window::TRACK_TIMER, 0);
                 SendMessageW(hwnd, WM_SIZE, 0, 0);
                 SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
+                SendMessageW(hwnd, WM_SIZE, SIZE_MAXIMIZED as usize, 0);
+                SendMessageW(hwnd, WM_SIZE, SIZE_MAXIMIZED as usize, 0);
+                SendMessageW(hwnd, WM_SIZE, SIZE_RESTORED as usize, 0);
                 SendMessageW(hwnd, WM_TIMER, window::TRACK_TIMER, 0);
             }
         },
     );
-    assert_eq!(count, 2);
+    assert_eq!(count, 4);
     let mut clock = clock::Clock::default();
     let mut slot = clock::Subscription::default();
     let (tx, rx) = std::sync::mpsc::channel();
