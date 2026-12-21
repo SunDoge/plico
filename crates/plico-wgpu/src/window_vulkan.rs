@@ -65,7 +65,7 @@ impl Drop for Swap {
 }
 
 impl Swap {
-    #[cfg(all(test, not(feature = "recording")))]
+    #[cfg(all(test, feature = "window", not(feature = "recording")))]
     pub(super) fn cached_views(&self) -> impl Iterator<Item = &wgpu::TextureView> {
         self.images.iter().filter_map(|image| image.view.as_ref())
     }
