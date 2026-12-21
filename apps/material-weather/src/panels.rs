@@ -31,24 +31,16 @@ impl Weather {
         m3::app_bar(
             title,
             |ui| {
-                if m3::icon_button("Open navigation", &MENU)
+                m3::icon_button("Open navigation", &MENU)
                     .variant(m3::ButtonVariant::Text)
                     .show(ui)
-                    .clicked()
-                {
-                    panels.drawer = true;
-                    ui.request_rebuild();
-                }
+                    .on_click(ui, || panels.drawer = true);
             },
             |ui| {
-                if m3::icon_button("Toggle theme", if self.dark { &SUN } else { &MOON })
+                m3::icon_button("Toggle theme", if self.dark { &SUN } else { &MOON })
                     .variant(m3::ButtonVariant::Tonal)
                     .show(ui)
-                    .clicked()
-                {
-                    self.dark = !self.dark;
-                    ui.request_rebuild();
-                }
+                    .toggle_on_click(ui, &mut self.dark);
                 let items = [
                     m3::MenuItem::new(Action::Details, "Weather details"),
                     m3::MenuItem::new(Action::Date, "Trip date"),
@@ -72,45 +64,17 @@ impl Weather {
     #[component]
     pub(super) fn overlays(&mut self, ui: &mut Ui, p: Palette) {
         let state = &mut self.panels;
-        if self.page == 1 && !state.snackbar.is_visible(ui.now()) {
-            row().absolute_bottom_right(20., 96.).show(ui, |ui| {
-                if m3::extended_fab("Trip date", &CALENDAR_DAYS)
-                    .show(ui)
-                    .clicked()
-                {
-                    state.calendar = true;
-                    ui.request_rebuild();
+        state
+            .snackbar
+            .show_with_fab(ui, m3::NAVIGATION_HEIGHT, Some("Dismiss"), |ui| {
+                if self.page == 1 {
+                    m3::extended_fab("Trip date", &CALENDAR_DAYS)
+                        .show(ui)
+                        .on_click(ui, || state.calendar = true);
                 }
             });
-        }
         m3::drawer("Plico Weather", &mut state.drawer, |ui| {
-            for (i, (name, asset)) in PAGES.iter().enumerate() {
-                if button_base(*name)
-                    .key(name)
-                    .width_full()
-                    .capsule(56.)
-                    .clip(true)
-                    .gap(12.)
-                    .align(Align::Center)
-                    .padding_x(16.)
-                    .selected(i == self.page)
-                    .background(if i == self.page {
-                        p.secondary_container
-                    } else {
-                        Color::Rgba(0)
-                    })
-                    .show_children(ui, |ui| {
-                        m3::ripple(ui);
-                        icon(asset).size(24., 24.).color(p.on_surface).show(ui);
-                        LabelLarge.text(*name).color(p.on_surface).show(ui);
-                    })
-                    .clicked()
-                {
-                    self.page = i;
-                    m3::close_panel(ui);
-                    ui.request_rebuild();
-                }
-            }
+            m3::drawer_items(&mut self.page, &PAGES).show(ui);
         })
         .show(ui);
         m3::bottom_sheet("Weather details", &mut state.details, &[0.55, 0.9], |ui| {
@@ -163,6 +127,5 @@ impl Weather {
                 ),
             );
         }
-        state.snackbar.show(ui, 92., Some("Dismiss"));
     }
 }

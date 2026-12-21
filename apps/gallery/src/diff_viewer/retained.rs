@@ -46,10 +46,7 @@ impl DiffViewer {
                         .radius(6.).show(ui, |ui| {
                             if note.side == DiffSide::New {
                                 text("Review the route checks before changing the timeout.").show(ui);
-                                if button("Resolve note").ghost().show(ui).clicked() {
-                                    self.note_resolved = true;
-                                    ui.request_rebuild();
-                                }
+                                button("Resolve note").ghost().show(ui).on_click(ui, || self.note_resolved = true);
                             } else {
                                 text("This route remains unchanged.").color(Color::Muted).show(ui);
                             }

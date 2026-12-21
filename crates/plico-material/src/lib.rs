@@ -12,7 +12,7 @@ pub use actions::{
     Button, ButtonSize, ButtonVariant, Card, button, card, extended_fab, fab, icon_button,
 };
 pub use fields::{search_bar, text_field};
-pub use navigation::{app_bar, navigation_bar, tabs};
+pub use navigation::{NAVIGATION_HEIGHT, app_bar, drawer_items, list_item, navigation_bar, tabs};
 pub use plico_tree::widgets::mobile::ink as ripple;
 pub use progress::{circular_progress, linear_progress};
 pub use selection::{Toggle, checkbox, filter_chip, radio_group, switch};

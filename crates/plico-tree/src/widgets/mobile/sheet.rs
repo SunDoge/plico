@@ -5,13 +5,13 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use plico::{Align, Color, Justify};
-use plico_renderer::{PointerPhase, SemanticNode, SemanticRole, UiEvent};
+use plico_renderer::{SemanticNode, SemanticRole, UiEvent};
 
 pub use plico::widgets::mobile::{ActionSheetOptions, SheetAction, SheetOptions};
 
 use super::overlay::{ModalOverlay, PanelOrigin};
 use super::slide_panel::{SlidePanel, SlidePanelKind, SlideState};
-use super::spring::{DragSpring, nearest_stop, primary_or_touch};
+use super::spring::{DragMode, DragSpring, DragStep, nearest_stop};
 use super::{CloseModalFlag, is_cupertino, resolve_look, with_look};
 use crate::style::FlexDirection;
 use crate::widgets::{button_base, column, text};
@@ -263,64 +263,29 @@ impl SheetPanel {
         cx: &mut EventCx<'_>,
         event: &plico_renderer::PointerEvent,
     ) {
-        let mut physics = self.physics.borrow_mut();
-        if !physics.slide.drag.dragging {
-            physics
-                .slide
-                .begin_drag(event, cx.now(), event.position.y as f32, false);
-        }
+        let slide = &mut self.physics.borrow_mut().slide;
+        slide
+            .drag
+            .observe_down(event, cx.now(), &mut slide.spring, DragMode::Sheet);
     }
 
     pub(super) fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let UiEvent::Pointer(ev) = event else {
             return EventResult::IGNORED;
         };
-        let now = cx.now();
-        let min_top = self.tops.iter().copied().fold(self.vh, f32::min);
         let mut phys = self.physics.borrow_mut();
-        match ev.phase {
-            PointerPhase::Down if primary_or_touch(ev) => {
-                phys.slide.begin_drag(ev, now, ev.position.y as f32, true);
-                EventResult::HANDLED
+        let slide = &mut phys.slide;
+        match slide
+            .drag
+            .pointer_step(ev, cx.now(), &mut slide.spring, 1., DragMode::Sheet)
+        {
+            DragStep::Respond(reply) => return reply,
+            DragStep::Tap => return EventResult::IGNORED,
+            DragStep::Move(offset) => {
+                let min_top = self.tops.iter().copied().fold(self.vh, f32::min);
+                slide.spring.position = offset.clamp(min_top, self.vh);
             }
-            PointerPhase::Move if phys.slide.drag.pointer == Some(ev.properties.id) => {
-                let x = ev.position.x as f32;
-                let y = ev.position.y as f32;
-                let dx = x - phys.slide.drag.start[0];
-                let dy = y - phys.slide.drag.start[1];
-                if !phys.slide.drag.locked {
-                    if dx.abs() > DRAG_THRESHOLD && dx.abs() > dy.abs() {
-                        phys.slide.drag.pointer = None;
-                        phys.slide.drag.dragging = false;
-                        return EventResult::IGNORED;
-                    }
-                    if dy.abs() > DRAG_THRESHOLD {
-                        phys.slide.drag.locked = true;
-                        phys.slide.drag.dragging = true;
-                    } else {
-                        return if phys.slide.drag.dragging {
-                            EventResult::HANDLED
-                        } else {
-                            EventResult::IGNORED
-                        };
-                    }
-                }
-                if let Some(velocity) = phys.slide.drag.sample(now, y, 1.) {
-                    phys.slide.spring.velocity = velocity;
-                }
-                phys.slide.spring.position =
-                    (phys.slide.drag.start_position + dy).clamp(min_top, self.vh);
-                EventResult::REBUILD
-            }
-            PointerPhase::Up if phys.slide.drag.pointer == Some(ev.properties.id) => {
-                let was_locked = phys.slide.drag.end();
-                if !was_locked {
-                    return EventResult::IGNORED;
-                }
-                let v = phys
-                    .slide
-                    .drag
-                    .release_velocity(now, phys.slide.spring.velocity);
+            DragStep::Release(v) => {
                 let projected = phys.slide.spring.position + v * 0.25;
                 let lowest_detent = self.tops.iter().copied().fold(0.0_f32, f32::max);
                 if !self.no_dismiss && projected > (lowest_detent + self.vh) * 0.5 {
@@ -331,18 +296,13 @@ impl SheetPanel {
                     phys.detent_index = best_i;
                     phys.slide.target = self.tops[best_i];
                 }
-                phys.slide.spring.start_settle(now, v);
-                EventResult::REBUILD
             }
-            PointerPhase::Cancel if phys.slide.drag.pointer == Some(ev.properties.id) => {
-                phys.slide.drag.end();
+            DragStep::Cancel => {
                 let idx = phys.detent_index.min(self.tops.len() - 1);
                 phys.slide.target = self.tops[idx];
-                phys.slide.spring.start_settle(now, 0.);
-                EventResult::REBUILD
             }
-            _ => EventResult::IGNORED,
         }
+        EventResult::REBUILD
     }
 }
 

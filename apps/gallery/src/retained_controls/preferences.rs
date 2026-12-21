@@ -52,10 +52,8 @@ impl Preferences {
             divider().show(ui);
             let cancel = row().gap(8.).justify(Justify::End).wrap(true).show(ui, |ui| {
                 let cancel = button(l.text("cancel", "Cancel")).ghost().show(ui).clicked();
-                if button(l.text("save-preferences", "Save preferences")).primary().show(ui).clicked() {
-                    self.confirming = true;
-                    ui.request_rebuild();
-                }
+                button(l.text("save-preferences", "Save preferences")).primary().show(ui)
+                    .on_click(ui, || self.confirming = true);
                 cancel
             }).inner;
             let applied = self.confirm(ui, l);

@@ -29,40 +29,37 @@ impl TreePage {
                 "Explore a workspace and customize how each row is presented.",
             )).color(Color::Muted).show(ui);
         });
-        crate::page::scroll().show(ui, |ui| {
-            column().width_full().padding_right(24.).gap(20.).show(ui, |ui| {
-                row().width_full().gap(20.).wrap(true).align(Align::Start).show(ui, |ui| {
-                    card(360.).show(ui, |ui| {
-                        text(l.text("tree-workspace", "Workspace navigation")).font_size(18.).weight(600).show(ui);
-                        row().gap(8.).wrap(true).show(ui, |ui| {
-                            if button(l.text("tree-expand-all", "Expand all")).ghost().font_size(13.).show(ui)
-                                .clicked() {
-                                self.files.expand_all(WORKSPACE);
-                            }
-                            if button(l.text("tree-collapse-all", "Collapse all")).ghost().font_size(13.).show(ui)
-                                .clicked() {
-                                self.files.expanded.clear();
-                            }
-                        });
-                        divider().show(ui);
-                        show_tree(ui, WORKSPACE, &mut self.files, l, false);
-                        divider().show(ui);
-                        selection(ui, WORKSPACE, &self.files, l);
+        crate::page::scroll().show_content(ui, crate::page::body(20.), |ui| {
+            row().width_full().gap(20.).wrap(true).align(Align::Start).show(ui, |ui| {
+                card(360.).show(ui, |ui| {
+                    text(l.text("tree-workspace", "Workspace navigation")).font_size(18.).weight(600).show(ui);
+                    row().gap(8.).wrap(true).show(ui, |ui| {
+                        if button(l.text("tree-expand-all", "Expand all")).ghost().font_size(13.).show(ui).clicked() {
+                            self.files.expand_all(WORKSPACE);
+                        }
+                        if button(l.text("tree-collapse-all", "Collapse all")).ghost().font_size(13.).show(ui)
+                            .clicked() {
+                            self.files.expanded.clear();
+                        }
                     });
-                    card(320.).show(ui, |ui| {
-                        text(l.text("tree-custom", "Application-rendered rows")).font_size(18.).weight(600).show(ui);
-                        text(l.text("tree-custom-description", "The same navigation, with service labels and badges."))
-                            .font_size(14.).color(Color::Muted).show(ui);
-                        divider().show(ui);
-                        show_tree(ui, DEPLOYMENTS, &mut self.deployments, l, true);
-                        divider().show(ui);
-                        selection(ui, DEPLOYMENTS, &self.deployments, l);
-                    });
+                    divider().show(ui);
+                    show_tree(ui, WORKSPACE, &mut self.files, l, false);
+                    divider().show(ui);
+                    selection(ui, WORKSPACE, &self.files, l);
                 });
-                text(l.text("tree-hint",
-                    "Use Tab to move between controls and Enter or Space to activate. Collapsing a folder keeps its selection."))
-                    .font_size(14.).color(Color::Muted).show(ui);
+                card(320.).show(ui, |ui| {
+                    text(l.text("tree-custom", "Application-rendered rows")).font_size(18.).weight(600).show(ui);
+                    text(l.text("tree-custom-description", "The same navigation, with service labels and badges."))
+                        .font_size(14.).color(Color::Muted).show(ui);
+                    divider().show(ui);
+                    show_tree(ui, DEPLOYMENTS, &mut self.deployments, l, true);
+                    divider().show(ui);
+                    selection(ui, DEPLOYMENTS, &self.deployments, l);
+                });
             });
+            text(l.text("tree-hint",
+                "Use Tab to move between controls and Enter or Space to activate. Collapsing a folder keeps its selection."))
+                .font_size(14.).color(Color::Muted).show(ui);
         });
     }
 }

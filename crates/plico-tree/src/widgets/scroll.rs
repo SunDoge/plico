@@ -813,6 +813,17 @@ impl Scroll {
         InnerResponse { inner, response }
     }
 
+    /// Mount a single layout inside this viewport. Its padding and spacing
+    /// scroll with the content, while the viewport and its scrollbar stay put.
+    pub fn show_content<R>(
+        self,
+        ui: &mut Ui<'_>,
+        layout: super::Flex,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> InnerResponse<R> {
+        self.show(ui, |ui| layout.show(ui, children).inner)
+    }
+
     /// Declare content and return the last laid-out primary offset.
     /// Use `.track_offset()` when the declaration depends on this value.
     pub fn show_with_offset<R>(

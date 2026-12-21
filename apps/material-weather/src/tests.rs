@@ -45,6 +45,18 @@ fn panels_stay_hidden_on_resize_and_release_focus_on_dismiss() {
 }
 
 #[test]
+fn drawer_navigates_and_dismisses() {
+    let mut ui = TreeTester::new(Weather::default());
+    ui.click("Open navigation");
+    settle(&mut ui);
+    ui.click_button("Places");
+    settle(&mut ui);
+    assert_eq!(ui.view().page, 1);
+    assert!(ui.find("Plico Weather").is_none());
+    assert!(ui.find("Search cities").is_some());
+}
+
+#[test]
 fn city_search_filters_and_clears() {
     let mut ui = TreeTester::new(Weather::default());
     ui.click("Places");
@@ -70,6 +82,7 @@ fn calendar_edits_commit_only_on_ok_and_snackbar_expires() {
         ui.click(if confirm { "OK" } else { "Cancel" });
         settle(&mut ui);
         assert_eq!(ui.find("Dismiss").is_some(), confirm);
+        assert_eq!(ui.find("Trip date").is_none(), confirm);
     }
     ui.advance(Duration::from_secs(6));
     assert!(ui.find("Dismiss").is_none());

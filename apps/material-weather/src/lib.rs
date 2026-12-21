@@ -122,11 +122,7 @@ impl Weather {
                     ("8 PM", -3, &CLOUD_MOON),
                 ] {
                     let now = time == "Now";
-                    let fg = if now {
-                        p.on_primary_container
-                    } else {
-                        p.on_surface
-                    };
+                    let (bg, fg) = p.container_colors(now);
                     column()
                         .key(time)
                         .width(0.)
@@ -135,11 +131,7 @@ impl Weather {
                         .padding_y(14.)
                         .gap(9.)
                         .radius(28.)
-                        .background(if now {
-                            p.primary_container
-                        } else {
-                            p.surface_container
-                        })
+                        .background(bg)
                         .show(ui, |ui| {
                             LabelMedium.text(time).color(fg).show(ui);
                             icon(asset).size(24., 24.).color(fg).show(ui);
@@ -147,15 +139,11 @@ impl Weather {
                         });
                 }
             });
-            if m3::button("Weather details")
+            m3::button("Weather details")
                 .variant(m3::ButtonVariant::Tonal)
                 .icon(&WIND)
                 .show(ui)
-                .clicked()
-            {
-                self.panels.details = true;
-                ui.request_rebuild();
-            }
+                .on_click(ui, || self.panels.details = true);
             return;
         }
         column()
@@ -205,41 +193,13 @@ impl Weather {
             }
             matches += 1;
             let selected = i == self.city;
-            let bg = if selected {
-                p.primary_container
-            } else {
-                p.surface_container
-            };
-            let fg = if selected {
-                p.on_primary_container
-            } else {
-                p.on_surface
-            };
-            if button_base(name)
-                .key(name)
-                .selected(selected)
-                .width_full()
-                .height(92.)
-                .padding_x(20.)
-                .gap(16.)
-                .align(Align::Center)
-                .radius(24.)
-                .background(bg)
-                .pressed_background(p.surface_highest)
-                .show_children(ui, |ui| {
-                    icon(asset).size(32., 32.).color(fg).show(ui);
-                    column().gap(4.).show(ui, |ui| {
-                        TitleMedium.text(name).color(fg).show(ui);
-                        BodyMedium.text(condition).color(fg).show(ui);
-                    });
-                    spacer().show(ui);
-                    if selected {
-                        icon(&CHECK).size(18., 18.).color(fg).show(ui);
-                    }
-                    HeadlineMedium.text(self.temp(temp)).color(fg).show(ui);
-                })
-                .clicked()
-            {
+            let city = m3::list_item(name, asset, Some(condition), selected, |ui, fg| {
+                if selected {
+                    icon(&CHECK).size(18., 18.).color(fg).show(ui);
+                }
+                HeadlineMedium.text(self.temp(temp)).color(fg).show(ui);
+            });
+            if ui.keyed(name, |ui| city.show(ui)).clicked() {
                 self.filter.clear();
                 self.city = i;
                 self.page = 0;
@@ -273,14 +233,10 @@ impl Weather {
             )
             .show(ui);
         });
-        if m3::button("Reset preferences")
+        m3::button("Reset preferences")
             .variant(m3::ButtonVariant::Outlined)
             .show(ui)
-            .clicked()
-        {
-            self.panels.reset = true;
-            ui.request_rebuild();
-        }
+            .on_click(ui, || self.panels.reset = true);
         BodyMedium
             .text("Plico Weather · Offline sample data")
             .color(p.on_surface_variant)
@@ -312,22 +268,20 @@ impl TreeView for Weather {
         p.provide(ui, |ui| {
             column().size_full().background(p.surface).show(ui, |ui| {
                 self.header(ui);
+                let body = column()
+                    .width_full()
+                    .padding_x(16.)
+                    .padding_bottom(20.)
+                    .gap(16.);
                 scroll()
                     .key(self.page)
                     .width_full()
                     .grow(1.)
                     .min_height(0.)
-                    .show(ui, |ui| {
-                        column()
-                            .width_full()
-                            .padding_x(16.)
-                            .padding_bottom(20.)
-                            .gap(16.)
-                            .show(ui, |ui| match self.page {
-                                0 => self.today(ui, p),
-                                1 => self.places(ui, p),
-                                _ => self.settings(ui, p),
-                            });
+                    .show_content(ui, body, |ui| match self.page {
+                        0 => self.today(ui, p),
+                        1 => self.places(ui, p),
+                        _ => self.settings(ui, p),
                     });
                 m3::navigation_bar(&mut self.page, &PAGES).show(ui);
                 self.overlays(ui, p);

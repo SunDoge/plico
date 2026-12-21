@@ -75,6 +75,7 @@ pub struct Button<'a> {
     icon: Option<&'a SvgAsset>,
     icon_only: bool,
     square: bool,
+    floating: bool,
     disabled: bool,
 }
 
@@ -86,6 +87,7 @@ pub fn button(label: &str) -> Button<'_> {
         icon: None,
         icon_only: false,
         square: false,
+        floating: false,
         disabled: false,
     }
 }
@@ -114,8 +116,14 @@ impl Component for Button<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         use ButtonVariant::*;
         let p = Palette::of(ui);
-        let m = self.size.metrics();
+        let mut m = self.size.metrics();
+        if self.floating {
+            m.padding = 20.;
+            m.gap = 12.;
+            m.label = Type::LabelLarge;
+        }
         let (mut bg, mut fg) = match self.variant {
+            Filled if self.floating => (p.primary_container, p.on_primary_container),
             Filled => (p.primary, p.on_primary),
             Tonal => (p.secondary_container, p.on_secondary_container),
             Elevated => (p.surface_low, p.primary),
@@ -152,30 +160,43 @@ impl Component for Button<'_> {
                 p.outline
             };
             base = base.border(m.border, stroke);
-        } else if self.variant == Elevated && !self.disabled {
+        } else if (self.floating || self.variant == Elevated) && !self.disabled {
             base = base.elevation(raised());
         }
-        base.clip(true)
-            .show_children(ui, |ui| {
-                crate::ripple(ui);
-                if let Some(asset) = self.icon {
-                    let size = if self.icon_only && matches!(self.size, ButtonSize::Small) {
-                        24.
-                    } else {
-                        m.icon
-                    };
-                    icon(asset).size(size, size).color(fg).show(ui);
-                }
-                if !self.icon_only {
-                    m.label
-                        .text(self.label)
-                        .color(fg)
-                        .semantic_hidden()
-                        .show(ui);
-                }
-            })
-            .response
+        let size = if self.icon_only && matches!(self.size, ButtonSize::Small) {
+            24.
+        } else {
+            m.icon
+        };
+        action_content(
+            ui,
+            base,
+            fg,
+            self.icon.map(|asset| (asset, size)),
+            (!self.icon_only).then_some((self.label, m.label)),
+        )
     }
+}
+
+/// Keep ripple clipping and the accessible name identical across icon actions.
+pub(crate) fn action_content(
+    ui: &mut Ui,
+    base: plico_tree::widgets::Button<'_>,
+    ink: Color,
+    leading: Option<(&SvgAsset, f32)>,
+    caption: Option<(&str, Type)>,
+) -> Response {
+    base.clip(true)
+        .show_children(ui, |ui| {
+            crate::ripple(ui);
+            if let Some((asset, size)) = leading {
+                icon(asset).size(size, size).color(ink).show(ui);
+            }
+            if let Some((label, role)) = caption {
+                role.control_label(label, ink).show(ui);
+            }
+        })
+        .response
 }
 
 #[derive(Default, Clone, Copy)]
@@ -210,56 +231,19 @@ impl Card {
 
 /// Floating action button. Place in an overlay row to float above scrollable content.
 pub fn fab<'a>(label: &'a str, asset: &'a SvgAsset) -> impl Component<Response = Response> + 'a {
-    floating_action(label, asset, false)
+    floating_action(icon_button(label, asset))
 }
 
 pub fn extended_fab<'a>(
     label: &'a str,
     asset: &'a SvgAsset,
 ) -> impl Component<Response = Response> + 'a {
-    floating_action(label, asset, true)
+    floating_action(button(label).icon(asset))
 }
 
-fn floating_action<'a>(
-    label: &'a str,
-    asset: &'a SvgAsset,
-    extended: bool,
-) -> impl Component<Response = Response> + 'a {
-    component_view(move |ui| {
-        let p = Palette::of(ui);
-        let base = crate::ACTION_LAYER
-            .apply(
-                button_base(label),
-                &p.theme,
-                p.primary_container,
-                p.on_primary_container,
-            )
-            .height(56.)
-            .radius(16.)
-            .center()
-            .gap(12.)
-            .shrink(0.)
-            .clip(true)
-            .elevation(raised());
-        let base = if extended {
-            base.padding_x(20.)
-        } else {
-            base.width(56.)
-        };
-        base.show_children(ui, |ui| {
-            crate::ripple(ui);
-            icon(asset)
-                .size(24., 24.)
-                .color(p.on_primary_container)
-                .show(ui);
-            if extended {
-                Type::LabelLarge
-                    .text(label)
-                    .color(p.on_primary_container)
-                    .semantic_hidden()
-                    .show(ui);
-            }
-        })
-        .response
-    })
+fn floating_action(base: Button<'_>) -> Button<'_> {
+    Button {
+        floating: true,
+        ..base.size(ButtonSize::Medium).square()
+    }
 }

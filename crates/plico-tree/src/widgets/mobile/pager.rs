@@ -8,7 +8,7 @@ use std::time::Duration;
 use plico::{Align, Color, Justify, Position};
 use plico_renderer::{SemanticNode, SemanticRole, UiEvent};
 
-use super::spring::{AxisDrag, DragSpring, DragStart, DragStep, elastic};
+use super::spring::{AxisDrag, DragMode, DragSpring, DragStep, elastic};
 use crate::style::FlexDirection;
 use crate::widgets::{column, row};
 use crate::{
@@ -206,7 +206,7 @@ impl Widget for PagerWidget {
     fn observe_pointer_down(&mut self, cx: &mut EventCx<'_>, ev: &plico_renderer::PointerEvent) {
         let phys = &mut *self.physics.borrow_mut();
         phys.drag
-            .observe_horizontal(ev, cx.now(), &mut phys.spring, DragStart::Immediate);
+            .observe_down(ev, cx.now(), &mut phys.spring, DragMode::Horizontal);
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -219,7 +219,7 @@ impl Widget for PagerWidget {
         let min_offset = -((self.count.saturating_sub(1)) as f32) * width;
         match phys
             .drag
-            .horizontal(ev, now, &mut phys.spring, 1., DragStart::Immediate)
+            .pointer_step(ev, now, &mut phys.spring, 1., DragMode::Horizontal)
         {
             DragStep::Respond(reply) => return reply,
             DragStep::Tap => return EventResult::IGNORED,

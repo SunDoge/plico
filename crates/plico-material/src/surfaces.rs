@@ -195,6 +195,21 @@ impl Snackbar {
         ui.request_rebuild();
     }
 
+    /// Reserve one floating slot above the bottom bar. While a message is
+    /// visible the FAB is unmounted so it cannot intercept input behind it.
+    pub fn show_with_fab(
+        &mut self,
+        ui: &mut Ui,
+        bottom: f32,
+        action: Option<&str>,
+        fab: impl FnOnce(&mut Ui),
+    ) -> bool {
+        if !self.is_visible(ui.now()) {
+            row().absolute_bottom_right(20., bottom + 16.).show(ui, fab);
+        }
+        self.show(ui, bottom + 12., action)
+    }
+
     /// Bottom inset leaves room for navigation. Returns true on action.
     pub fn show(&mut self, ui: &mut Ui, bottom: f32, action: Option<&str>) -> bool {
         let Some((message, deadline)) = &self.pending else {
@@ -234,11 +249,7 @@ impl Snackbar {
                                 .height(44.)
                                 .center()
                                 .show_children(ui, |ui| {
-                                    LabelLarge
-                                        .text(label)
-                                        .color(p.surface)
-                                        .semantic_hidden()
-                                        .show(ui);
+                                    LabelLarge.control_label(label, p.surface).show(ui);
                                 })
                                 .clicked();
                         }

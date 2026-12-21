@@ -109,6 +109,15 @@ impl Palette {
         }
     }
 
+    /// Background and foreground for selectable cards.
+    pub fn container_colors(&self, selected: bool) -> (Color, Color) {
+        if selected {
+            (self.primary_container, self.on_primary_container)
+        } else {
+            (self.surface_container, self.on_surface)
+        }
+    }
+
     pub fn provide<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         ui.provide(self, body)
     }

@@ -183,8 +183,5 @@ fn checkbox(ui: &mut Ui<'_>, label: &str, checked: &mut bool, radius: f32) {
                 });
             text(label).font_size(13.).weight(500).semantic_hidden().show(ui);
         });
-    if response.clicked() {
-        *checked = !*checked;
-        ui.request_rebuild();
-    }
+    response.response.toggle_on_click(ui, checked);
 }

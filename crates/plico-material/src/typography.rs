@@ -22,6 +22,11 @@ pub enum Type {
 }
 
 impl Type {
+    /// The parent control already exposes the label to assistive technology.
+    pub(crate) fn control_label(self, label: &str, ink: plico_tree::Color) -> Text<'_> {
+        self.text(label).color(ink).semantic_hidden()
+    }
+
     pub fn text<'a>(self, label: impl Into<Cow<'a, str>>) -> Text<'a> {
         let (size, line, weight) = match self {
             Self::DisplayLarge => (57.0, 64.0, 400),

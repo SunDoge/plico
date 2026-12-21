@@ -104,10 +104,8 @@ impl Documents {
         interaction_card(486.).height(486.).padding(14.).padding_top(9.).gap(13.).radius(17.).show(ui, |ui| {
             row().width_full().height(24.).padding_x(6.).align(Align::Center).show(ui, |ui| {
                 text("Kyoto trip").font_size(12.).weight(580).grow(1.).show(ui);
-                if action("+ New chat").height(23.).font_size(11.).text_color(Color::Muted).show(ui).clicked() {
-                    *self = Self::default();
-                    ui.request_rebuild();
-                }
+                action("+ New chat").height(23.).font_size(11.).text_color(Color::Muted).show(ui)
+                    .on_click(ui, || *self = Self::default());
             });
             divider().show(ui);
             row().width_full().height(53.).margin_top(8.).justify(Justify::End).show(ui, |ui| {

@@ -11,29 +11,25 @@ impl Effects {
         crate::page::title("WGSL effects").show(ui);
         text("Three MyGO-inspired GPU surfaces: frosted glass, an assistant orb and a flowing wind field.")
             .color(Color::Muted).show(ui);
-        scroll().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
-            column().width_full().padding_right(24.).gap(14.).show(ui, |ui| {
-                self.parameters(ui);
-                self.material_preview(ui);
-                crate::page::fine_print("LIQUID GLASS · framework material: curved-edge refraction, frost and rim lighting")
-                    .show(ui);
-                shadow_examples(ui);
-                blur_examples(ui);
-                self.shader_studies(ui);
-                self.controls.show_retained(ui, self.paused);
-                crate::page::fine_print("WGSL · injected clock · read_backdrop for the pane · MyGO liquid-glass, chat-glow and wind")
-                    .show(ui);
-            });
+        scroll().height(0.).min_height(0.).grow(1.).show_content(ui, crate::page::body(14.), |ui| {
+            self.parameters(ui);
+            self.material_preview(ui);
+            crate::page::fine_print("LIQUID GLASS · framework material: curved-edge refraction, frost and rim lighting")
+                .show(ui);
+            shadow_examples(ui);
+            blur_examples(ui);
+            self.shader_studies(ui);
+            self.controls.show_retained(ui, self.paused);
+            crate::page::fine_print("WGSL · injected clock · read_backdrop for the pane · MyGO liquid-glass, chat-glow and wind")
+                .show(ui);
         });
     }
 
     #[rustfmt::skip]
     fn parameters(&mut self, ui: &mut Ui<'_>) {
         row().gap(12.).wrap(true).align(Align::Center).show(ui, |ui| {
-            if button(if self.paused { "Resume" } else { "Pause" }).ghost().show(ui).clicked() {
-                self.paused = !self.paused;
-                ui.request_rebuild();
-            }
+            button(if self.paused { "Resume" } else { "Pause" }).ghost().show(ui)
+                .toggle_on_click(ui, &mut self.paused);
             crate::page::caption("Frost").show(ui);
             slider("Glass frost", &mut self.frost, 0.0..=1.0).step(0.05).width(110.).show(ui);
             crate::page::caption("Bend").show(ui);

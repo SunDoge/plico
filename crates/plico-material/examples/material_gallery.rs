@@ -113,15 +113,11 @@ impl Gallery {
                     });
                 }
                 m3::button("Disabled").disabled(true).show(ui);
-                if m3::icon_button("Reset count", &icons::X)
+                m3::icon_button("Reset count", &icons::X)
                     .variant(Tonal)
                     .square()
                     .show(ui)
-                    .clicked()
-                {
-                    self.presses = 0;
-                    ui.request_rebuild();
-                }
+                    .on_click(ui, || self.presses = 0);
             });
         });
     }
@@ -204,21 +200,17 @@ impl TreeView for Gallery {
                 .gap(16.)
                 .show(ui, |ui| {
                     self.header(ui, p);
+                    let body = column()
+                        .width_full()
+                        .background(p.surface_lowest)
+                        .padding(24.)
+                        .gap(16.)
+                        .radius(28.);
                     scroll()
                         .width_full()
                         .grow(1.)
                         .min_height(0.)
-                        .show(ui, |ui| {
-                            column()
-                                .width_full()
-                                .background(p.surface_lowest)
-                                .padding(24.)
-                                .gap(16.)
-                                .radius(28.)
-                                .show(ui, |ui| {
-                                    self.content(ui, p);
-                                });
-                        });
+                        .show_content(ui, body, |ui| self.content(ui, p));
                 });
         });
     }

@@ -3352,9 +3352,16 @@ impl Tree {
 
     /// Look up the first retained widget of type `W` (useful in deterministic tests).
     pub fn find_widget<W: Widget>(&self, pred: impl Fn(&W) -> bool) -> Option<NodeId> {
+        self.find_widget_by(|_, widget| pred(widget))
+    }
+
+    pub(crate) fn find_widget_by<W: Widget>(
+        &self,
+        pred: impl Fn(NodeId, &W) -> bool,
+    ) -> Option<NodeId> {
         for pod in self.inner.pods.iter().flatten() {
             if let Some(w) = pod.widget_ref::<W>()
-                && pred(w)
+                && pred(pod.id, w)
             {
                 return Some(pod.id);
             }

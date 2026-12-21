@@ -88,8 +88,7 @@ impl Component for Toggle<'_> {
         } else {
             base.min_height(40.).radius(20.).track_hover().track_press()
         };
-        let changed = base
-            .disabled(self.disabled)
+        base.disabled(self.disabled)
             .align(Align::Center)
             .focus_ring_color(p.primary)
             .show_children(ui, |ui| {
@@ -99,14 +98,10 @@ impl Component for Toggle<'_> {
                     Kind::Chip if on => icon(&icons::CHECK).size(18., 18.).color(ink).show(ui),
                     Kind::Chip => {}
                 }
-                role.text(self.label).color(ink).semantic_hidden().show(ui);
+                role.control_label(self.label, ink).show(ui);
             })
-            .clicked();
-        if changed {
-            *self.value = !on;
-            ui.request_rebuild();
-        }
-        changed
+            .response
+            .toggle_on_click(ui, self.value)
     }
 }
 
@@ -218,11 +213,7 @@ pub fn radio_group<'a>(
                             }
                         });
                     });
-                    Type::BodyLarge
-                        .text(name)
-                        .color(p.on_surface)
-                        .semantic_hidden()
-                        .show(ui);
+                    Type::BodyLarge.control_label(name, p.on_surface).show(ui);
                 },
             )
     })

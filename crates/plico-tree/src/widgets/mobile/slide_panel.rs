@@ -3,7 +3,7 @@ use std::time::Duration;
 use plico::{Color, Position};
 use plico_renderer::{PointerEvent, SemanticNode, SemanticRole, UiEvent};
 
-use super::spring::{AxisDrag, DragSpring, primary_or_touch};
+use super::spring::{AxisDrag, DragSpring};
 use super::{drawer::DrawerPanel, sheet::SheetPanel};
 use crate::style::FlexDirection;
 use crate::{
@@ -157,11 +157,7 @@ impl Widget for SlidePanelWidget {
     fn observe_pointer_down(&mut self, cx: &mut EventCx<'_>, event: &PointerEvent) {
         match &mut self.panel.kind {
             SlidePanelKind::Drawer(drawer) => drawer.observe_pointer_down(cx, event),
-            SlidePanelKind::Sheet(sheet) => {
-                if primary_or_touch(event) {
-                    sheet.observe_pointer_down(cx, event);
-                }
-            }
+            SlidePanelKind::Sheet(sheet) => sheet.observe_pointer_down(cx, event),
         }
     }
 
@@ -237,17 +233,6 @@ impl SlideState {
     fn retarget(&mut self, now: Duration, target: f32) {
         self.target = target;
         self.spring.last_time = Some(now);
-    }
-
-    pub(super) fn begin_drag(
-        &mut self,
-        event: &PointerEvent,
-        now: Duration,
-        along: f32,
-        dragging: bool,
-    ) {
-        self.drag
-            .begin(event, now, &mut self.spring, along, dragging);
     }
 
     pub(super) fn step(&mut self, spring: [f32; 2], now: Duration, reduce_motion: bool) -> bool {

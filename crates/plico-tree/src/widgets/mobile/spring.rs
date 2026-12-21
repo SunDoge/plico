@@ -81,10 +81,23 @@ pub(super) struct AxisDrag {
     last_move: Option<Duration>,
 }
 
-pub(super) enum DragStart {
-    Immediate,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum DragMode {
+    Horizontal,
     /// Leave taps to the row content until horizontal motion wins.
-    OnLock,
+    SwipeRow,
+    /// A vertical sheet yields to its children until it crosses the grab threshold.
+    Sheet,
+}
+
+impl DragMode {
+    fn along(self, event: &PointerEvent) -> f32 {
+        if self == Self::Sheet {
+            event.position.y as f32
+        } else {
+            event.position.x as f32
+        }
+    }
 }
 
 pub(super) enum DragStep {
@@ -121,36 +134,36 @@ impl AxisDrag {
         spring.velocity = 0.;
     }
 
-    pub(super) fn observe_horizontal(
+    pub(super) fn observe_down(
         &mut self,
         event: &PointerEvent,
         now: Duration,
         spring: &mut DragSpring,
-        start: DragStart,
+        mode: DragMode,
     ) {
-        let busy = match start {
-            DragStart::Immediate => self.dragging,
-            DragStart::OnLock => self.pointer.is_some(),
+        let busy = match mode {
+            DragMode::Horizontal | DragMode::Sheet => self.dragging,
+            DragMode::SwipeRow => self.pointer.is_some(),
         };
         if !busy && primary_or_touch(event) {
-            self.begin(event, now, spring, event.position.x as f32, false);
+            self.begin(event, now, spring, mode.along(event), false);
         }
     }
 
-    pub(super) fn horizontal(
+    pub(super) fn pointer_step(
         &mut self,
         event: &PointerEvent,
         now: Duration,
         spring: &mut DragSpring,
         sign: f32,
-        start: DragStart,
+        mode: DragMode,
     ) -> DragStep {
         if event.phase == PointerPhase::Down {
-            let immediate = matches!(start, DragStart::Immediate);
+            let immediate = mode != DragMode::SwipeRow;
             if (!immediate && self.pointer.is_some()) || !primary_or_touch(event) {
                 return DragStep::Respond(EventResult::IGNORED);
             }
-            self.begin(event, now, spring, event.position.x as f32, immediate);
+            self.begin(event, now, spring, mode.along(event), immediate);
             return DragStep::Respond(EventResult::HANDLED);
         }
         if self.pointer != Some(event.properties.id) {
@@ -158,22 +171,26 @@ impl AxisDrag {
         }
         match event.phase {
             PointerPhase::Move => {
-                let x = event.position.x as f32;
-                let dx = x - self.start[0];
+                let dx = event.position.x as f32 - self.start[0];
                 let dy = event.position.y as f32 - self.start[1];
+                let (along, cross) = if mode == DragMode::Sheet {
+                    (dy, dx)
+                } else {
+                    (dx, dy)
+                };
                 let touch = event.properties.pointer_type == PointerType::Touch;
-                if let Some(result) = self.wait_for_horizontal(dx, dy, touch) {
+                if let Some(result) = self.wait_for_lock(along.abs(), cross.abs(), touch, mode) {
                     return DragStep::Respond(result);
                 }
-                if let Some(velocity) = self.sample(now, x, sign) {
+                if let Some(velocity) = self.sample(now, mode.along(event), sign) {
                     spring.velocity = velocity;
                 }
-                DragStep::Move(self.start_position + dx * sign)
+                DragStep::Move(self.start_position + along * sign)
             }
             PointerPhase::Up => {
-                let moved = match start {
-                    DragStart::Immediate => self.locked,
-                    DragStart::OnLock => self.dragging,
+                let moved = match mode {
+                    DragMode::Horizontal | DragMode::Sheet => self.locked,
+                    DragMode::SwipeRow => self.dragging,
                 };
                 self.end();
                 if !moved {
@@ -200,22 +217,38 @@ impl AxisDrag {
         was_locked
     }
 
-    /// Yield to vertical scrolling until this gesture locks to the horizontal axis.
-    fn wait_for_horizontal(&mut self, dx: f32, dy: f32, touch: bool) -> Option<EventResult> {
-        const THRESHOLD: f32 = 6.;
+    /// Keep axis arbitration independent of each control's bounds and snap targets.
+    fn wait_for_lock(
+        &mut self,
+        along: f32,
+        cross: f32,
+        touch: bool,
+        mode: DragMode,
+    ) -> Option<EventResult> {
         if self.locked {
             return None;
         }
-        let dx = dx.abs();
-        let dy = dy.abs();
-        if dy > THRESHOLD && dy > dx {
+        let sheet = mode == DragMode::Sheet;
+        let threshold = if sheet {
+            super::sheet::DRAG_THRESHOLD
+        } else {
+            6.
+        };
+        if cross > threshold && cross > along {
             self.end();
             return Some(EventResult::IGNORED);
         }
-        if dx >= THRESHOLD || (touch && dx > dy && dx > 2.) {
+        let lock = if sheet {
+            along > threshold
+        } else {
+            along >= threshold || (touch && along > cross && along > 2.)
+        };
+        if lock {
             self.locked = true;
             self.dragging = true;
             None
+        } else if sheet && !self.dragging {
+            Some(EventResult::IGNORED)
         } else {
             Some(EventResult::HANDLED)
         }

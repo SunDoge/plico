@@ -14,9 +14,7 @@ pub fn text_field<'a>(
             .gap(4.)
             .show(ui, |ui| {
                 Type::BodySmall
-                    .text(label)
-                    .semantic_hidden()
-                    .color(p.on_surface_variant)
+                    .control_label(label, p.on_surface_variant)
                     .show(ui);
                 text_input(label, value)
                     .width_full()

@@ -178,10 +178,8 @@ fn save_actions(
         };
         text(status).font_size(size).color(if dirty { Color::Accent } else { Color::Muted }).grow(1.).show(ui);
         row().gap(space * 2.).wrap(true).show(ui, |ui| {
-            if button(locale.text("reset-changes", "Reset changes")).ghost().disabled(!dirty).show(ui).clicked() {
-                project.draft = project.saved;
-                ui.request_rebuild();
-            }
+            button(locale.text("reset-changes", "Reset changes")).ghost().disabled(!dirty).show(ui)
+                .on_click(ui, || project.draft = project.saved);
             if action(locale.text("save-changes", "Save changes"), &icons::SAVE).primary().disabled(!dirty).show(ui)
                 .clicked()
             {

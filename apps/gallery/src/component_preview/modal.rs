@@ -8,10 +8,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(
         || false,
         |open, ui| {
-            if button("Open dialog").show(ui).clicked() {
-                *open = true;
-                ui.request_rebuild();
-            }
+            button("Open dialog").show(ui).on_click(ui, || *open = true);
             let dialog = modal("Workspace", *open).width(320.).show(ui, |ui| {
                 text("Workspace").font_size(18.).weight(650).show(ui);
                 text("Changes are saved locally.").show(ui);
