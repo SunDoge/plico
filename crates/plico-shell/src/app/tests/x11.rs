@@ -156,7 +156,7 @@ fn native_underlays_follow_acceptance_skips_and_surface_teardown() {
     let window = app.window_key;
     let mut driver = X11Loop::connect().unwrap();
     driver.open(window, app.window_options.clone()).unwrap();
-    app.native_host = Some(native::Services::attach(&driver, &app));
+    app.native_host = Some(native::Services::attach(&driver, &mut app));
     let updates = Rc::new(RefCell::new(Vec::new()));
     app.embedded_views = Some(embedded_views::EmbeddedViews::new(Box::new(
         RecordingHost {

@@ -431,7 +431,7 @@ impl Tooltips {
             return;
         }
         let unit = f64::from(theme.metrics.spacing);
-        let (pad_x, pad_y) = (2. * unit, 1.25 * unit);
+        let (pad_x, pad_y) = (2. * unit, unit);
         let max_w = f64::from(viewport.width);
         let max_h = f64::from(viewport.height);
         let width = (unit * 80.).min(max_w - 2. * (unit + pad_x));
@@ -441,7 +441,7 @@ impl Tooltips {
         }
         let layout = text.layout_label(
             tip.message.clone(),
-            f32::from(theme.metrics.font_size.saturating_sub(1)),
+            f32::from(theme.metrics.label_size),
             400.,
             brush_for_color(resolve_color(theme, Color::Surface)),
             Some(width as f32),

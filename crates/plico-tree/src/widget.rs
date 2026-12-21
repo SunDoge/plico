@@ -208,6 +208,21 @@ impl Response {
         self.clicked
     }
 
+    /// Apply an immediate state change on activation and schedule a rebuild.
+    /// The closure is never stored. Use clicked() for actions that need no rebuild.
+    pub fn on_click(self, ui: &mut crate::Ui<'_>, update: impl FnOnce()) -> bool {
+        if self.clicked {
+            update();
+            ui.request_rebuild();
+        }
+        self.clicked
+    }
+
+    /// Flip a controlled checkbox, switch or other boolean on activation.
+    pub fn toggle_on_click(self, ui: &mut crate::Ui<'_>, value: &mut bool) -> bool {
+        self.on_click(ui, || *value = !*value)
+    }
+
     /// Whether the secondary pointer button activated this widget.
     #[inline]
     pub const fn secondary_clicked(self) -> bool {

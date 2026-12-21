@@ -18,7 +18,8 @@ fn unsupported(message: &str) -> EffectResult {
 }
 
 pub(crate) fn clear() -> EffectResult {
-    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+    #[cfg(feature = "wayland")]
+    if super::super::native::wayland_session() {
         return unsupported("conditional clipboard clear requires an X11 session");
     }
     clear_x11().unwrap_or_else(|error| EffectResult::Error {

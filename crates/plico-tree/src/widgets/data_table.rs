@@ -497,12 +497,10 @@ fn process_collection_actions<K: Clone + Eq + Hash>(
     changed
 }
 
-const TABLE_HEADER_HEIGHT: f32 = 28.;
-
 fn table_header(ui: &mut Ui<'_>, columns: &[TableColumnSpec<'_>]) {
     row()
         .width_full()
-        .height(TABLE_HEADER_HEIGHT)
+        .height(f32::from(ui.theme().metrics.collection_row_height))
         .padding_x(8.)
         .gap(8.)
         .align(Align::Center)
@@ -621,7 +619,7 @@ impl DataTable {
             if process_collection_actions(
                 &mut ctrl,
                 count,
-                30.,
+                f32::from(ui.theme().metrics.collection_row_height),
                 &mut state.selected,
                 &mut state.selection,
                 is_selectable,
@@ -648,13 +646,15 @@ impl DataTable {
                 let key = key_fn(i);
                 let header = is_header(i);
                 let is_selected = !header && row_selected(&state.selected, &state.selection, &key);
-                let row_style = collection_row_style(
+                let mut row_style = collection_row_style(
                     Length::Auto,
                     Edges::new(4., 8., 4., 8.),
                     8.,
                     is_selected,
                     header,
                 );
+                row_style.min_height =
+                    Length::Px(f32::from(ui.theme().metrics.collection_row_height));
                 let (row_id, (), ()) = ui.container(
                     CollectionRowSpec {
                         key: Key::of(key),
@@ -682,8 +682,6 @@ impl DataTable {
     }
 }
 
-const OUTLINE_ROW_HEIGHT: f32 = 28.;
-
 fn outline_actions<K: Clone, S: Clone + Eq + Hash>(
     ui: &mut Ui<'_>,
     controller: &mut CollectionController,
@@ -697,7 +695,7 @@ fn outline_actions<K: Clone, S: Clone + Eq + Hash>(
     if process_collection_actions(
         controller,
         items.len(),
-        OUTLINE_ROW_HEIGHT,
+        f32::from(ui.theme().metrics.collection_row_height),
         selected,
         selection,
         |_| true,
@@ -786,7 +784,7 @@ impl<'a> CollectionBody<'a> {
             BoxStyle {
                 width: Length::Percent(100.),
                 height: Length::Px(height),
-                radius: 8.,
+                radius: f32::from(ui.theme().metrics.panel_radius()),
                 border_width: 1.,
                 border_color: Some(Color::Border),
                 background: Some(Color::Panel),
@@ -794,7 +792,9 @@ impl<'a> CollectionBody<'a> {
                 ..BoxStyle::default()
             },
         ));
-        let height = columns.map_or(height, |_| (height - TABLE_HEADER_HEIGHT).max(32.));
+        let height = columns.map_or(height, |_| {
+            (height - f32::from(ui.theme().metrics.collection_row_height)).max(32.)
+        });
         Self {
             owner,
             controller,
@@ -856,7 +856,7 @@ impl<'a> CollectionBody<'a> {
                         expanded: is_open,
                         controller: Rc::clone(controller),
                         style: collection_row_style(
-                            Length::Px(OUTLINE_ROW_HEIGHT),
+                            Length::Px(f32::from(ui.theme().metrics.collection_row_height)),
                             Edges::new(0., 8., 0., left),
                             gap,
                             selected,

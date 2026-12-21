@@ -8,41 +8,36 @@ impl CuiShowcase {
     #[rustfmt::skip]
     #[plico_tree::component]
     pub(crate) fn show_retained(&mut self, ui: &mut Ui<'_>) {
-        scroll().size_full().show(ui, |ui| {
-            column().width_full().padding_right(24.).gap(16.).show(ui, |ui| {
-                column().gap(5.).show(ui, |ui| {
-                    crate::page::title("Release workspace").show(ui);
-                    text("A dense, interactive composition of Plico controls based on CUI's component showcase.")
-                        .color(Color::Muted).show(ui);
-                });
-                row().width_full().gap(16.).wrap(true).align(Align::Start).show(ui, |ui| {
-                    column().width(300.).grow(1.).min_width(280.).gap(16.).show(ui, |ui| {
-                        runner_card(ui, self);
-                        panel(Some("Email me when"), None, |ui| {
-                            setting_toggle(ui, "A build fails", "Only for branches you pushed to", &mut self
-                                .build_fails);
-                            setting_toggle(ui, "A build recovers", "After at least one failure", &mut self
-                                .build_recovers);
-                            setting_toggle(ui, "The nightly report is ready", "Every weekday at 07:00", &mut self
-                                .nightly_report);
-                        }).show(ui);
-                        cache_card(ui);
-                    });
-                    column().width(420.).grow(1.35).min_width(360.).gap(16.).show(ui, |ui| {
-                        metric_cards(ui);
-                        schedule_card(ui, self);
-                        build_chart(ui);
-                    });
-                    column().width(320.).grow(1.).min_width(300.).gap(16.).show(ui, |ui| {
-                        reviewers_card(ui);
-                        release_card(ui, self);
-                        coverage_card(ui, self);
-                        matrix_card(ui, &mut self.matrix);
-                    });
-                });
-                crate::page::fine_print("Composition adapted from CUI · MIT license · public Plico widgets only")
-                    .show(ui);
+        scroll().size_full().show_content(ui, crate::page::body(16.), |ui| {
+            column().gap(5.).show(ui, |ui| {
+                crate::page::title("Release workspace").show(ui);
+                text("A dense, interactive composition of Plico controls based on CUI's component showcase.")
+                    .color(Color::Muted).show(ui);
             });
+            row().width_full().gap(16.).wrap(true).align(Align::Start).show(ui, |ui| {
+                column().width(300.).grow(1.).min_width(280.).gap(16.).show(ui, |ui| {
+                    runner_card(ui, self);
+                    panel(Some("Email me when"), None, |ui| {
+                        setting_toggle(ui, "A build fails", "Only for branches you pushed to", &mut self.build_fails);
+                        setting_toggle(ui, "A build recovers", "After at least one failure", &mut self.build_recovers);
+                        setting_toggle(ui, "The nightly report is ready", "Every weekday at 07:00", &mut self
+                            .nightly_report);
+                    }).show(ui);
+                    cache_card(ui);
+                });
+                column().width(420.).grow(1.35).min_width(360.).gap(16.).show(ui, |ui| {
+                    metric_cards(ui);
+                    schedule_card(ui, self);
+                    build_chart(ui);
+                });
+                column().width(320.).grow(1.).min_width(300.).gap(16.).show(ui, |ui| {
+                    reviewers_card(ui);
+                    release_card(ui, self);
+                    coverage_card(ui, self);
+                    matrix_card(ui, &mut self.matrix);
+                });
+            });
+            crate::page::fine_print("Composition adapted from CUI · MIT license · public Plico widgets only").show(ui);
         });
     }
 }
@@ -189,10 +184,7 @@ fn schedule_card(ui: &mut Ui<'_>, state: &mut CuiShowcase) {
                 {
                     let item = button(slot).key(slot).width_full().selected(state.selected_slot == index);
                     let item = if state.selected_slot == index { item.primary() } else { item };
-                    if item.show(ui).clicked() {
-                        state.selected_slot = index;
-                        ui.request_rebuild();
-                    }
+                    item.show(ui).on_click(ui, || state.selected_slot = index);
                 }
             });
         });

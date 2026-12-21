@@ -327,6 +327,22 @@ impl Widget for ButtonWidget {
                 style.pressed_background.get_or_insert(Color::AccentPressed);
             }
             ButtonVariant::Standard => {
+                let theme = cx.theme();
+                if theme.metrics.desktop_chrome
+                    && style.material.is_none()
+                    && style.background.is_none()
+                {
+                    style.background = Some(if theme.is_dark() {
+                        theme.blend(Color::Panel, Color::Foreground, 0.22)
+                    } else {
+                        Color::Panel
+                    });
+                    if !cx.pressed() {
+                        style
+                            .elevation
+                            .get_or_insert_with(|| super::selection::selection_shadow(0.12));
+                    }
+                }
                 style.background.get_or_insert(Color::Control);
                 style.hover_background.get_or_insert(Color::ControlHover);
                 style
@@ -849,7 +865,8 @@ impl<'t> Button<'t> {
         self.style.disabled
     }
 
-    pub(super) fn keep_focus(mut self) -> Self {
+    /// Preserve existing keyboard focus and skip this pointer-only control during Tab navigation.
+    pub fn keep_focus(mut self) -> Self {
         self.semantics.keep_focus = true;
         self
     }
@@ -956,8 +973,12 @@ impl<'t> Button<'t> {
             self.variant = ButtonVariant::Ghost;
             if self.style.padding == Edges::all(0.) {
                 let spacing = f32::from(m.spacing);
-                self.style.padding =
-                    Edges::new(spacing * 1.5, spacing * 2.5, spacing * 1.5, spacing * 2.5);
+                self.style.padding = Edges::new(
+                    m.control_inset(spacing * 1.5),
+                    spacing * 2.5,
+                    m.control_inset(spacing * 1.5),
+                    spacing * 2.5,
+                );
             }
         }
         self.font_size.get_or_insert(ui.label_style.font_size);
@@ -968,7 +989,7 @@ impl<'t> Button<'t> {
             self.style.radius = f32::from(m.radius);
         }
         if self.style.padding == Edges::all(0.) {
-            self.style.padding = Edges::new(6., 12., 6., 12.);
+            self.style.padding = Edges::new(m.control_inset(6.), 12., m.control_inset(6.), 12.);
         }
         let tooltip = self.tooltip.take();
         let immediate = self.tooltip_immediate;

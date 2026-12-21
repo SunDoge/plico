@@ -7,6 +7,7 @@ pub(in crate::app) struct MenuSource {
     selection: Rc<Cell<Option<String>>>,
     effects: crate::EffectQueue,
     dark: bool,
+    transparent: bool,
 }
 
 impl MenuSource {
@@ -15,6 +16,7 @@ impl MenuSource {
         menu: &crate::ContextMenuRequest,
         selection: Rc<Cell<Option<String>>>,
         dark: bool,
+        transparent: bool,
     ) -> (Self, WindowOptions) {
         let (width, height) = dimensions(text, &menu.items, false);
         let options = WindowOptions::new()
@@ -22,13 +24,18 @@ impl MenuSource {
             .initial_inner_size(width, height)
             .decorations(false)
             .resizable(false)
-            .background(plico_renderer::platform::WindowBackground::Transparent);
+            .background(if transparent {
+                plico_renderer::platform::WindowBackground::Transparent
+            } else {
+                plico_renderer::platform::WindowBackground::Opaque
+            });
         (
             Self {
                 model: Menu::new(menu, width, height),
                 selection,
                 effects: Default::default(),
                 dark,
+                transparent,
             },
             options,
         )
@@ -50,7 +57,11 @@ impl MenuSource {
 }
 impl FrameSource for MenuSource {
     fn base_color(&self) -> Color {
-        Color::TRANSPARENT
+        if self.transparent {
+            Color::TRANSPARENT
+        } else {
+            panel_color(self.dark)
+        }
     }
     fn take_effect(&mut self) -> Option<crate::EffectRequest> {
         self.effects.pop()
@@ -111,6 +122,9 @@ impl FrameSource for MenuSource {
         let back = self
             .model
             .draw(scene, text, scale, f64::from(height), self.dark);
+        if !self.transparent {
+            return;
+        }
         crate::window_frame::clip_window_frame(
             scene,
             [
@@ -120,5 +134,42 @@ impl FrameSource for MenuSource {
             f64::from(PANEL_RADIUS) * scale,
             back,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_surface_and_clear_color_agree_without_a_compositor() {
+        let request = crate::ContextMenuRequest {
+            window_id: crate::initial_window_resource_key(0),
+            position: None,
+            right_to_left: false,
+            keyboard_focus: None,
+            items: vec![ContextMenuItem::Item {
+                label: "Copy".into(),
+                id: "copy".into(),
+                enabled: true,
+                checked: false,
+            }],
+        };
+        let mut text = plico_renderer::TextContext::new();
+        for transparent in [false, true] {
+            for dark in [false, true] {
+                let (menu, opts) =
+                    MenuSource::new(&mut text, &request, Rc::default(), dark, transparent);
+                assert_eq!(opts.background.requires_alpha(), transparent);
+                assert_eq!(
+                    menu.base_color(),
+                    if transparent {
+                        Color::TRANSPARENT
+                    } else {
+                        panel_color(dark)
+                    }
+                );
+            }
+        }
     }
 }

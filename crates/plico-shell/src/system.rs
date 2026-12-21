@@ -1,5 +1,16 @@
-#[cfg(all(target_os = "linux", feature = "wgpu"))]
+#[cfg(all(target_os = "linux", feature = "wgpu", feature = "linux-dbus"))]
 pub(crate) mod wayland_dialog;
+
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
+pub(crate) fn failed(error: impl std::fmt::Display) -> crate::EffectResult {
+    crate::EffectResult::Error {
+        code: crate::EffectErrorCode::PlatformFailure,
+        message: error.to_string(),
+    }
+}
+
+#[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+use crate::NotificationRequest;
 
 use std::future::Future;
 use std::path::Path;
@@ -15,7 +26,7 @@ pub(crate) trait Window:
 
 use crate::{
     DialogFilter, MessageDialogButtons, MessageDialogLevel, MessageDialogRequest,
-    NotificationRequest, OpenDialogRequest, PickDirectoryRequest, SaveDialogRequest,
+    OpenDialogRequest, PickDirectoryRequest, SaveDialogRequest,
 };
 
 #[cfg(all(any(target_os = "windows", target_os = "macos"), feature = "wgpu"))]
@@ -175,6 +186,7 @@ pub(crate) fn message_dialog(
     }
 }
 
+#[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
 pub(crate) fn show_notification(
     app_name: &str,
     request: NotificationRequest,
@@ -185,6 +197,7 @@ pub(crate) fn show_notification(
         .map_err(|error| error.to_string())
 }
 
+#[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
 pub(crate) fn notification_builder(
     app_name: &str,
     request: &NotificationRequest,
@@ -246,6 +259,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
     fn empty_notification_titles_are_rejected_without_contacting_the_os() {
         let result = show_notification(
             "Wabou Test",

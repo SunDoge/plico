@@ -51,22 +51,11 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                                 }
                             });
                             row().gap(8.).wrap(true).show(ui, |ui| {
-                                if button("Restart").primary().show(ui).clicked() {
-                                    *run = run.wrapping_add(1);
-                                    ui.request_rebuild();
-                                }
-                                if button("Pause").disabled(*paused).show(ui).clicked() {
-                                    *paused = true;
-                                    ui.request_rebuild();
-                                }
-                                if button("Play").disabled(!*paused).show(ui).clicked() {
-                                    *paused = false;
-                                    ui.request_rebuild();
-                                }
-                                if button("Reverse").show(ui).clicked() {
-                                    *reverse = !*reverse;
-                                    ui.request_rebuild();
-                                }
+                                button("Restart").primary().show(ui)
+                                    .on_click(ui, || *run = run.wrapping_add(1));
+                                button("Pause").disabled(*paused).show(ui).on_click(ui, || *paused = true);
+                                button("Play").disabled(!*paused).show(ui).on_click(ui, || *paused = false);
+                                button("Reverse").show(ui).toggle_on_click(ui, reverse);
                             });
                             row().width_full().max_width(400.).gap(10.).align(Align::Center).show(ui, |ui| {
                                 let mut value = f64::from(progress);

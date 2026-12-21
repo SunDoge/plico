@@ -213,12 +213,12 @@ fn sidebar_selection_follows_its_focus_scope_without_application_focus_state() {
                 if *fill == color && transform.transform_rect_bbox(shape.bounding_box()).contains(bounds.center()))
         })
     };
-    assert!(has_face(&ui, Color::ControlPressed));
+    assert!(has_face(&ui, Color::Selection));
     focus(&mut ui, inbox.id);
     assert!(has_face(&ui, Color::Accent));
     ui.perform_action(SemanticAction::Blur { target: inbox.id });
     assert_eq!(ui.semantics().focus, None);
-    assert!(has_face(&ui, Color::ControlPressed));
+    assert!(has_face(&ui, Color::Selection));
     assert_eq!(ui.view().selected, "inbox");
 }
 

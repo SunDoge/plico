@@ -381,6 +381,8 @@ pub(crate) struct TreeInner {
     pub(crate) tooltips: crate::tooltip::Tooltips,
     pub(crate) text_selection: crate::selection::Selection,
     pub(crate) display_preferences: DisplayPreferences,
+    pub(crate) window_maximized: bool,
+    pub(crate) window_fullscreen: bool,
     pub(crate) window_occluded: bool,
     pub(crate) rebuild_inbox: std::sync::Arc<crate::rebuild::RebuildInbox>,
     pub(crate) safe_area: Edges<f32>,
@@ -493,6 +495,8 @@ impl TreeInner {
             tooltips: Default::default(),
             text_selection: Default::default(),
             display_preferences: DisplayPreferences::default(),
+            window_maximized: false,
+            window_fullscreen: false,
             window_occluded: false,
             rebuild_inbox: Default::default(),
             safe_area: Edges::all(0.),
@@ -3348,9 +3352,16 @@ impl Tree {
 
     /// Look up the first retained widget of type `W` (useful in deterministic tests).
     pub fn find_widget<W: Widget>(&self, pred: impl Fn(&W) -> bool) -> Option<NodeId> {
+        self.find_widget_by(|_, widget| pred(widget))
+    }
+
+    pub(crate) fn find_widget_by<W: Widget>(
+        &self,
+        pred: impl Fn(NodeId, &W) -> bool,
+    ) -> Option<NodeId> {
         for pod in self.inner.pods.iter().flatten() {
             if let Some(w) = pod.widget_ref::<W>()
-                && pred(w)
+                && pred(pod.id, w)
             {
                 return Some(pod.id);
             }

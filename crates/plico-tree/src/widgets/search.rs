@@ -41,7 +41,14 @@ impl<'a> SearchField<'a> {
     }
 
     pub fn show(self, ui: &mut Ui<'_>) -> TextInputResponse {
-        field_row(ui.theme().metrics)
+        let metrics = ui.theme().metrics;
+        let field = field_row(metrics);
+        let field = if metrics.desktop_chrome {
+            field.background(Color::Panel)
+        } else {
+            field
+        };
+        field
             .width(self.width)
             .max_width(Length::Percent(100.))
             .padding_x(8.)
@@ -55,24 +62,35 @@ impl<'a> SearchField<'a> {
                     .grow(1.)
                     .min_width(0.)
                     .padding_zero()
+                    .height(metrics.control_interior(1.))
                     .embedded()
                     .search(true)
                     .navigation(true)
                     .show_id(ui);
                 if !self.query.is_empty() {
                     let label = ui.tr("search-clear", "Clear search").into_owned();
-                    let clicked = button_base(label)
+                    let side = metrics.control_interior(1.).min(20.);
+                    let clear = button_base(label)
                         .keep_focus()
-                        .size(20., 20.)
-                        .radius(10.)
-                        .background(Color::ControlHover)
+                        .size(side, side)
+                        .radius(side * 0.5)
                         .align(Align::Center)
-                        .justify(crate::Justify::Center)
+                        .justify(crate::Justify::Center);
+                    let clear = if metrics.desktop_chrome {
+                        clear
+                    } else {
+                        clear.background(Color::ControlHover)
+                    };
+                    let clicked = clear
                         .show_children(ui, |ui| {
-                            icon(&plico::icons::X)
-                                .size(12., 12.)
-                                .color(Color::Muted)
-                                .show(ui);
+                            if metrics.desktop_chrome {
+                                canvas((), draw_clear).size(14., 14.).show(ui);
+                            } else {
+                                icon(&plico::icons::X)
+                                    .size(12., 12.)
+                                    .color(Color::Muted)
+                                    .show(ui);
+                            }
                         })
                         .clicked();
                     if clicked || response.navigation() == Some(InputNavigation::Cancel) {
@@ -201,6 +219,19 @@ fn magnifier(ui: &mut Ui<'_>) {
         .size(16., 16.)
         .shrink(0.)
         .show(ui);
+}
+
+// Keep the full button hit area around the smaller desktop glyph.
+fn draw_clear(_: &(), _: CanvasFrame, drawing: &mut Drawing) -> bool {
+    use plico::drawing::Shape;
+    drawing.fill(Circle::new((7., 7.), 6.5).to_path(0.05), Color::Foreground);
+    let mut cross = BezPath::new();
+    cross.move_to((4.5, 4.5));
+    cross.line_to((9.5, 9.5));
+    cross.move_to((9.5, 4.5));
+    cross.line_to((4.5, 9.5));
+    drawing.stroke(cross, Color::Panel, 1.);
+    false
 }
 
 fn draw_magnifier(_: &(), _: CanvasFrame, drawing: &mut Drawing) -> bool {

@@ -16,33 +16,25 @@ impl ComponentKit {
             corners(ui, &mut self.smoothing);
             return;
         }
-        crate::page::scroll().show(ui, |ui| {
-            column().width_full().padding_right(24.).gap(16.).show(ui, |ui| {
-                row().gap(12.).align(Align::Center).show(ui, |ui| {
-                    if button("Reset examples").ghost().show(ui).clicked() {
-                        *self = Self::default();
-                        ui.request_rebuild();
-                    }
-                    switch("Animate placeholders", &mut self.animated).show(ui);
-                });
-                row().width_full().gap(16.).wrap(true).align(Align::Start).show(ui, |ui| {
-                    column().width(0.).grow(1.).min_width(320.).gap(16.).show(ui, |ui| self.feedback(ui));
-                    column().width(0.).grow(1.).min_width(320.).gap(16.).show(ui, |ui| {
-                        panel(Some("Empty state"), None, |ui| {
-                            if self.cleared {
-                                text("Filters cleared").color(Color::Success).show(ui);
-                            } else if empty_state(
-                                "No matching items",
-                                "Change the search or clear the current filters.",
-                                Some("Clear filters"),
-                            ).show(ui)
-                            {
-                                self.cleared = true;
-                                ui.request_rebuild();
-                            }
-                        }).show(ui);
-                        scroll_example(ui);
-                    });
+        crate::page::scroll().show_content(ui, crate::page::body(16.), |ui| {
+            row().gap(12.).align(Align::Center).show(ui, |ui| {
+                button("Reset examples").ghost().show(ui).on_click(ui, || *self = Self::default());
+                switch("Animate placeholders", &mut self.animated).show(ui);
+            });
+            row().width_full().gap(16.).wrap(true).align(Align::Start).show(ui, |ui| {
+                column().width(0.).grow(1.).min_width(320.).gap(16.).show(ui, |ui| self.feedback(ui));
+                column().width(0.).grow(1.).min_width(320.).gap(16.).show(ui, |ui| {
+                    panel(Some("Empty state"), None, |ui| {
+                        if self.cleared {
+                            text("Filters cleared").color(Color::Success).show(ui);
+                        } else if empty_state("No matching items",
+                            "Change the search or clear the current filters.", Some("Clear filters")).show(ui)
+                        {
+                            self.cleared = true;
+                            ui.request_rebuild();
+                        }
+                    }).show(ui);
+                    scroll_example(ui);
                 });
             });
         });

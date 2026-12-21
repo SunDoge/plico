@@ -15,10 +15,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                     icon(&crate::icons::STAR).size(16., 16.).color(ink).show(ui);
                     text("Starred").color(ink).semantic_hidden().show(ui);
                 });
-            if pill.clicked() {
-                *on = !*on;
-                ui.request_rebuild();
-            }
+            pill.response.toggle_on_click(ui, on);
         },
     );
 }

@@ -35,13 +35,15 @@ impl Compositor {
         let shader = crate::pipeline::shader_module(
             device,
             "clipped backdrop composite",
-            concat!(
+            [
+                plico_renderer::shader::CAPSULE_WGSL,
                 include_str!("shape_coverage.wgsl"),
                 include_str!("clip_mask.wgsl"),
                 include_str!("backdrop_coverage.wgsl"),
                 include_str!("fullscreen_vertex.wgsl"),
-                include_str!("backdrop_composite.wgsl")
-            )
+                include_str!("backdrop_composite.wgsl"),
+            ]
+            .concat()
             .into(),
         );
         let pipeline_layout =

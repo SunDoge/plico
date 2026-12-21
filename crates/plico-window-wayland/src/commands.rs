@@ -85,6 +85,7 @@ impl Toplevel {
                 }
                 window.set_title(title.clone());
             }
+            SetTitlebarOverlay(_) => {}
             SetDecorations(enabled) if enabled == self.options.decorations => {}
             SetDecorations(enabled) => {
                 self.frame = None;

@@ -62,10 +62,10 @@ pub fn alert_dialog(
     let default = actions.iter().rposition(|button| !button.destructive);
     ui.scope(|ui| {
         let response = modal(title, *open).alert().padding(inset).gap(f32::from(metrics.space(3)))
-            .radius(f32::from(metrics.spacing) * 2.5).background(Color::Surface)
+            .radius(f32::from(metrics.surface_radius())).background(Color::Surface)
             .elevation(ALERT_ELEVATION).show(ui, |ui| {
                 let description = scroll().fit_content().gap(f32::from(metrics.space(3))).show(ui, |ui| {
-                    text(title).font_size(f32::from(metrics.font_size) + 1.).weight(700).show(ui);
+                    text(title).font_size(f32::from(metrics.font_size) + 2.).weight(600).show(ui);
                     (!message.is_empty()).then(|| text(message).color(Color::Muted).show_id(ui))
                 }).inner;
                 let (choice, focus) = row().padding_top(gap).gap(gap).justify(Justify::End).wrap(true).show(ui, |ui| {

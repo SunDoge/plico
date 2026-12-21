@@ -77,7 +77,10 @@ fn theme_density_changes_shared_widget_geometry_and_stabilizes() {
     };
     let initial = height(&ui);
     ui.click("Compact");
-    assert_eq!(ui.source.tree.theme().metrics, plico::Metrics::compact());
+    assert_eq!(
+        ui.source.tree.theme().metrics,
+        plico_ui::compact_theme(false).metrics
+    );
     assert!(height(&ui) < initial);
     ui.frame();
     assert_eq!(ui.source.tree.last_layout_runs(), 0);

@@ -178,6 +178,27 @@ impl Driver for X11Loop {
             ],
         )
     }
+    fn transparent_popups(&self) -> bool {
+        // A depth-32 visual alone does not imply a compositing manager.
+        // Its selection can change while the application is running.
+        let screen = &self.conn.setup().roots[self.screen];
+        if !screen
+            .allowed_depths
+            .iter()
+            .any(|d| d.depth == 32 && d.visuals.iter().any(|v| v.class == VisualClass::TRUE_COLOR))
+        {
+            return false;
+        }
+        let name = format!("_NET_WM_CM_S{}", self.screen);
+        self.conn
+            .intern_atom(true, name.as_bytes())
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .filter(|atom| atom.atom != x11rb::NONE)
+            .and_then(|atom| self.conn.get_selection_owner(atom.atom).ok())
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|selection| selection.owner != x11rb::NONE)
+    }
     fn popup(
         &mut self,
         key: Key,

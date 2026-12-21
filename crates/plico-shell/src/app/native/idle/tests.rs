@@ -203,7 +203,8 @@ fn weston_window_uses_the_idle_portal_across_pause_hide_and_restore() {
     let (_server, events, wake) = mock_portal();
     let playback = Rc::new(Cell::new(true));
     let phase = Rc::new(Cell::new(0));
-    crate::run_windows(
+    let services = crate::DesktopServices::new().display_idle();
+    let outcome = services.run_windows(
         vec![(
             Box::new(Playback(playback.clone())),
             WindowOptions::new()
@@ -219,7 +220,7 @@ fn weston_window_uses_the_idle_portal_across_pause_hide_and_restore() {
             })],
             ..Default::default()
         },
-    )
-    .unwrap();
+    );
+    outcome.unwrap();
     assert_eq!(phase.get(), 6);
 }

@@ -2,11 +2,15 @@ use super::*;
 use crate::bindings;
 use std::{cell::OnceCell, sync::OnceLock};
 
-const QUAD_WGSL: &str = concat!(
-    include_str!("../shape_coverage.wgsl"),
-    include_str!("../clip_mask.wgsl"),
-    include_str!("../quad.wgsl")
-);
+static QUAD_WGSL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    [
+        plico_renderer::shader::CAPSULE_WGSL,
+        include_str!("../shape_coverage.wgsl"),
+        include_str!("../clip_mask.wgsl"),
+        include_str!("../quad.wgsl"),
+    ]
+    .concat()
+});
 
 type ClassPipelines = [OnceLock<wgpu::RenderPipeline>; PipelineClass::COUNT];
 
@@ -189,7 +193,7 @@ impl DevicePipelines {
         classes: &ClassPipelines,
         cancelled: impl Fn() -> bool,
     ) {
-        let source = QUAD_WGSL;
+        let source = QUAD_WGSL.as_str();
         let common = &source[..source
             .rfind("@fragment")
             .expect("the quad shader defines one fragment entry point")];

@@ -36,24 +36,24 @@ impl PlaygroundPage {
                 }
             }
         });
-        scroll().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
-            column().width_full().gap(16.).padding_right(24.).show(ui, |ui| {
+        scroll().height(0.).min_height(0.).grow(1.).show_content(
+            ui,
+            crate::page::body(16.),
+            |ui| {
                 self.controls(ui);
                 column().position(Position::Relative).width_full().height(400.).shrink(0.).radius(24.).clip(true)
                     .background(Color::Literal(0x050609)).show(ui, |ui| self.study(ui));
                 text(description(&self.settings.study)).color(Color::Muted).font_size(13.).show(ui);
-            });
-        });
+            },
+        );
     }
 
     #[rustfmt::skip]
     fn controls(&mut self, ui: &mut Ui<'_>) {
         let settings = &mut self.settings;
         row().gap(12.).wrap(true).align(Align::Center).show(ui, |ui| {
-            if button(if settings.paused { "Play" } else { "Pause" }).show(ui).clicked() {
-                settings.paused = !settings.paused;
-                ui.request_rebuild();
-            }
+            button(if settings.paused { "Play" } else { "Pause" }).show(ui)
+                .toggle_on_click(ui, &mut settings.paused);
             if matches!(settings.study.as_str(), "wave" | "edge") {
                 text("Intensity").color(Color::Muted).show(ui);
                 slider("Effect intensity", &mut settings.energy, 0.0..=1.0).width(160.).show(ui);
@@ -69,10 +69,9 @@ impl PlaygroundPage {
                 });
             }
             if settings.study == "search" {
-                if button(if settings.drop < 0.5 { "Release drop" } else { "Attach drop" }).show(ui).clicked() {
-                    settings.drop = if settings.drop < 0.5 { 1. } else { 0. };
-                    ui.request_rebuild();
-                }
+                button(if settings.drop < 0.5 { "Release drop" } else { "Attach drop" }).show(ui).on_click(ui, || {
+                    settings.drop = if settings.drop < 0.5 { 1. } else { 0. }
+                });
                 slider("Drop progress", &mut settings.drop, 0.0..=1.0).width(130.).show(ui);
             }
         });

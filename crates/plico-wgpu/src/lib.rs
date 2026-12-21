@@ -366,7 +366,7 @@ pub enum Draw<'a> {
 
 // Prefer native primary APIs. Creating an unused EGL backend in a headless,
 // multithreaded process can bind a thread-owned context and fail with BadAccess.
-// WGPU_BACKEND still permits an explicit legacy-GL override for experiments.
+// On Linux, enable the gles feature to allow WGPU_BACKEND=gl.
 pub(crate) fn instance_descriptor() -> wgpu::InstanceDescriptor {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     #[cfg(not(target_arch = "wasm32"))]

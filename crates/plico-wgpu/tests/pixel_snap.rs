@@ -316,3 +316,56 @@ fn checkbox_click_preserves_four_edges_and_draws_both_check_strokes() {
     clock.advance(Duration::from_millis(250)).unwrap();
     assert!(render(&mut source) == off, "unchecking left stale pixels");
 }
+
+#[plico_test::gpu]
+fn capsule_edges_match_pixel_area_at_rest_and_in_motion(mut renderer: Renderer) {
+    // Compare the rendered alpha with a dense subpixel reference, including
+    // the joins, both orientations, and a circle (zero-length segment).
+    let size = [88, 88];
+    let mut worst = 0;
+    for (width, height, offset) in [(68., 40., 0.), (18., 61., 0.25), (24., 24., 0.375)] {
+        let origin = 4. + offset;
+        let rect = kurbo::Rect::new(origin, origin, origin + width, origin + height);
+        let r = width.min(height) * 0.5;
+        let mut scene = Scene::new();
+        scene.fill_fractional_rounded_rect(
+            Affine::IDENTITY,
+            rect.to_rounded_rect(r),
+            PaintColor::WHITE,
+        );
+        let pixels = render_full(&mut renderer, &scene, size);
+        let inside = |x: f64, y: f64| {
+            let dx = (x - x.clamp(rect.x0 + r, rect.x1 - r)).abs();
+            let dy = (y - y.clamp(rect.y0 + r, rect.y1 - r)).abs();
+            dx * dx + dy * dy <= r * r
+        };
+        for y in 0..size[1] {
+            for x in 0..size[0] {
+                let alpha = pixels[((y * size[0] + x) * 4 + 3) as usize];
+                let (x, y) = (f64::from(x), f64::from(y));
+                let corners = [
+                    inside(x, y),
+                    inside(x + 1., y),
+                    inside(x, y + 1.),
+                    inside(x + 1., y + 1.),
+                ];
+                if corners.iter().all(|&v| v == corners[0]) {
+                    assert_eq!(alpha, if corners[0] { 255 } else { 0 });
+                    continue;
+                }
+                let mut count = 0;
+                for i in 0..64 {
+                    for j in 0..64 {
+                        count += i32::from(inside(
+                            x + (i as f64 + 0.5) / 64.,
+                            y + (j as f64 + 0.5) / 64.,
+                        ));
+                    }
+                }
+                let reference = ((count * 255 + 2048) / 4096) as u8;
+                worst = worst.max(alpha.abs_diff(reference));
+            }
+        }
+    }
+    assert!(worst <= 4, "maximum capsule alpha error: {worst}/255");
+}

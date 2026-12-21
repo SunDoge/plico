@@ -1,6 +1,6 @@
 mod service;
 fn main() -> Result<(), plico_desktop::DesktopError> {
-    plico_desktop::run_tree(
+    plico_desktop::run_tree_with_services(
         plico_desktop::TreeServiceView::new(
             services_demo::Application::default(),
             service::TaskService::new(),
@@ -9,5 +9,6 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
             .title("Plico · Task workspace")
             .initial_inner_size(620, 520)
             .min_inner_size(520, 480),
+        plico_desktop::DesktopServices::interactive(),
     )
 }

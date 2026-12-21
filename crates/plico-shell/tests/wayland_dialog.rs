@@ -195,7 +195,8 @@ fn dialogs_use_their_wayland_parent() {
     }));
     let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
     let fallback = std::env::var("WAYLAND_DIALOG_EXPECT_GTK").as_deref() == Ok("none");
-    plico_shell::run_windows(
+    let services = plico_shell::DesktopServices::new().dialogs();
+    let outcome = services.run_windows(
         vec![(
             Box::new(Probe {
                 queue,
@@ -217,8 +218,8 @@ fn dialogs_use_their_wayland_parent() {
             })],
             ..Default::default()
         },
-    )
-    .unwrap();
+    );
+    outcome.unwrap();
     if let Ok(expected) = std::env::var("WAYLAND_DIALOG_EXPECT_GTK") {
         let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
         if expected == "none" {
@@ -320,7 +321,8 @@ fn file_chooser_falls_back_without_portal() {
         }],
         multiple: true,
     }));
-    plico_shell::run_windows(
+    let services = plico_shell::DesktopServices::new().dialogs();
+    let outcome = services.run_windows(
         vec![(
             Box::new(FileFallback {
                 queue,
@@ -337,8 +339,8 @@ fn file_chooser_falls_back_without_portal() {
             })],
             ..Default::default()
         },
-    )
-    .unwrap();
+    );
+    outcome.unwrap();
     if builtin {
         let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
         assert!(!maps.contains("/libgtk-3.so."));

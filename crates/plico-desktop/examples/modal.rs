@@ -47,7 +47,11 @@ impl TreeView for Demo {
 }
 
 fn main() -> Result<(), plico_desktop::DesktopError> {
-    plico_desktop::run_tree(Demo::default(), WindowOptions::new().title("Plico · Modal"))
+    plico_desktop::run_tree_with_services(
+        Demo::default(),
+        WindowOptions::new().title("Plico · Modal"),
+        plico_desktop::DesktopServices::interactive(),
+    )
 }
 
 #[cfg(test)]

@@ -4,6 +4,30 @@ Rust layout/widget builders and backend-neutral renderer paint default to
 `.corner_smoothing(1.)`. Values must be finite and in `0..=1`; an explicit zero
 selects circular arcs. Native platform controls are not automatically restyled.
 
+## Capsules and circles
+
+Use `.capsule(32.)` on a Tree box or button for a 32 DIP high pill with
+content-driven width. Set `.width(52.)` for a fixed track. Use `.circle(24.)`
+for a circular thumb that cannot shrink inside a flex row. These helpers set
+circular corners. Existing fully rounded rectangles also get the same edge
+coverage automatically.
+
+The wgpu renderer samples four strips inside pixels near curved caps. It
+blends to the ordinary rounded-rectangle mask over the last physical pixel
+of radius so animated corners don't switch abruptly. The built-in glass
+material shares the cap calculation except for its web-specific masks.
+
+Custom effects declared with `ShaderEffectSource::new` can reuse the same
+mask in physical pixels. The output uses premultiplied color.
+
+```wgsl
+fn plico_effect(uv: vec2f) -> vec4f {
+    let size = plico.resolution_time_scale.xy;
+    let coverage = plico_capsule_coverage(uv * size, size);
+    return vec4f(0.2, 0.4, 0.8, 1.) * coverage;
+}
+```
+
 ## Geometry
 
 `plico_renderer::corner_shape::corner_shape` is the shared geometry constructor

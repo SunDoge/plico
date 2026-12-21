@@ -559,7 +559,7 @@ fn images_preserve_alpha_channels_painter_order_cache_and_damage(
 #[plico_test::gpu]
 fn svg_fallback_matches_resvg_and_reuses_raster_across_position_changes() {
     use plico_renderer::{SvgDocument, svg::usvg};
-    let document = SvgDocument(Arc::new(usvg::Tree::from_str(
+    let document = SvgDocument::new(Arc::new(usvg::Tree::from_str(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">
         <defs><linearGradient id="g"><stop stop-color="#fc0"/><stop offset="1" stop-color="#08f"/></linearGradient>
         <mask id="m"><rect width="32" height="32" fill="white"/><circle cx="16" cy="16" r="4" fill="black"/></mask></defs>

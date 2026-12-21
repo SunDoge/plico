@@ -343,7 +343,7 @@ pub fn tree_item(
     let mut btn = button_base(label)
         .direction(direction)
         .width_full()
-        .height(f32::from(m.space(7)))
+        .height(f32::from(m.collection_row_height))
         .min_width(0.)
         .padding_top(0.)
         .padding_bottom(0.)

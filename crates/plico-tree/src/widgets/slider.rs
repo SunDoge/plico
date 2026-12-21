@@ -1,5 +1,7 @@
 //! Owned `slider(...)` controlled numeric widget with pointer drag & keyboard stepping.
 
+mod pages;
+pub use pages::{PageControl, page_control};
 use std::hash::Hash;
 use std::ops::RangeInclusive;
 use std::{borrow::Cow, cell::RefCell, time::Duration};
@@ -32,6 +34,7 @@ pub struct SliderWidget {
     channel_inset: Option<f32>,
     grab_width: Option<f32>,
     unstyled: bool,
+    pages: Option<pages::Dots>,
     dragging: bool,
     drag_anchor: Option<DragAnchor>,
     touch_pending: Option<(f64, f64)>,
@@ -92,6 +95,9 @@ impl SliderWidget {
     }
 
     fn pointer_value(&self, rect: Rect, position: plico_renderer::Point) -> f64 {
+        if let Some(dots) = self.pages {
+            return dots.value_at(rect, position.x, self.value);
+        }
         if let Some(anchor) = &self.drag_anchor {
             let delta = self.pointer_axis(position) - anchor.origin;
             return self.clamp_and_step(
@@ -168,6 +174,10 @@ impl Widget for SliderWidget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        if let Some(dots) = self.pages {
+            dots.paint(cx, scene, self.value);
+            return;
+        }
         if self.unstyled {
             return;
         }
@@ -266,6 +276,9 @@ impl Widget for SliderWidget {
                 let page = ((self.max - self.min) * 0.1).max(self.range().increment());
                 let current = self.pending_value.unwrap_or(self.value);
                 let next = match ev.key.as_str() {
+                    "ArrowRight" | "ArrowLeft" if self.pages.is_some_and(|p| p.rtl) => {
+                        return self.step_numeric_value(ev.key == "ArrowLeft");
+                    }
                     "ArrowRight" | "ArrowUp" => return self.step_numeric_value(true),
                     "ArrowLeft" | "ArrowDown" => return self.step_numeric_value(false),
                     "PageUp" => Some(self.clamp_and_step(current + page)),
@@ -310,6 +323,7 @@ pub struct Slider<'t> {
     channel_inset: Option<f32>,
     grab_width: Option<f32>,
     unstyled: bool,
+    pages: Option<pages::Dots>,
     retain_value_while_pressed: bool,
 }
 
@@ -356,6 +370,7 @@ impl WidgetSpec for Slider<'_> {
                 channel_inset: self.channel_inset,
                 grab_width: self.grab_width,
                 unstyled: self.unstyled,
+                pages: self.pages,
                 dragging: false,
                 drag_anchor: None,
                 touch_pending: None,
@@ -407,6 +422,9 @@ impl WidgetSpec for Slider<'_> {
         }
         widget.channel_inset = self.channel_inset;
         widget.grab_width = self.grab_width;
+        if crate::widget::update_fields!(widget, self, pages) {
+            dirty |= DirtyFlags::PAINT;
+        }
         if widget.unstyled != self.unstyled {
             widget.unstyled = self.unstyled;
             *widget.press_motion.get_mut() = None;
@@ -449,6 +467,7 @@ pub fn slider<'t>(
         channel_inset: None,
         grab_width: None,
         unstyled: false,
+        pages: None,
         retain_value_while_pressed: false,
         style: BoxStyle::default(),
     }

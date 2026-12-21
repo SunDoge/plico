@@ -119,6 +119,8 @@ impl ToggleWidget {
     fn indicator_dimensions(&self, theme: &crate::Theme) -> (f32, f32) {
         let unit = f32::from(theme.metrics.space(1));
         match self.kind {
+            ToggleKind::Switch if theme.metrics.desktop_chrome => (unit * 9.5, unit * 5.5),
+            ToggleKind::Checkbox if theme.metrics.desktop_chrome => (unit * 3.5, unit * 3.5),
             ToggleKind::Switch => (unit * 9., unit * 5.),
             ToggleKind::Checkbox => (unit * 4., unit * 4.),
         }
@@ -246,7 +248,11 @@ impl Widget for ToggleWidget {
                 );
                 let position = f64::from(if rtl { 1. - position } else { position });
                 let knob_x = indicator_x + height * 0.5 + position * (width - height);
-                let knob_radius = height * 0.4;
+                let knob_radius = if cx.theme().metrics.desktop_chrome {
+                    (height * 0.5 - 1.).max(0.)
+                } else {
+                    height * 0.4
+                };
                 let knob = Rect::from_center_size(
                     (knob_x, y + height * 0.5),
                     (2. * knob_radius, 2. * knob_radius),

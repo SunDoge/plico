@@ -80,27 +80,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("usage: player <file-or-url>")?;
     let player = Player::open(path, 1280, 720, false)?;
     let surface = player.surface();
-    plico_desktop::run_source(
-        TreeSource::with_clock(
-            Demo {
-                player,
-                surface: Rc::new(RefCell::new(surface)),
-                paused: false,
-                status_key: (0, false, false),
-                started: None,
-                close: false,
-                effects: EffectQueue::default(),
-                limit: std::env::var("PLICO_VIDEO_PROBE_SECONDS")
-                    .ok()
-                    .and_then(|s| s.parse().ok())
-                    .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok()),
-            },
-            plico::SystemClock::default(),
-        ),
-        WindowOptions::new()
-            .title("Plico video experiment")
-            .initial_inner_size(1000, 700)
-            .min_inner_size(640, 420),
-    )?;
+    plico_desktop::DesktopServices::interactive()
+        .display_idle()
+        .run_source(
+            TreeSource::with_clock(
+                Demo {
+                    player,
+                    surface: Rc::new(RefCell::new(surface)),
+                    paused: false,
+                    status_key: (0, false, false),
+                    started: None,
+                    close: false,
+                    effects: EffectQueue::default(),
+                    limit: std::env::var("PLICO_VIDEO_PROBE_SECONDS")
+                        .ok()
+                        .and_then(|s| s.parse().ok())
+                        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok()),
+                },
+                plico::SystemClock::default(),
+            ),
+            WindowOptions::new()
+                .title("Plico video experiment")
+                .initial_inner_size(1000, 700)
+                .min_inner_size(640, 420),
+        )?;
     Ok(())
 }

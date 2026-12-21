@@ -30,12 +30,16 @@ impl Tone {
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Metrics {
+    /// Use the desktop control proportions and raised faces from plico-ui.
+    pub desktop_chrome: bool,
     pub spacing: u16,
     pub radius: u16,
     pub font_size: u16,
     pub label_size: u16,
     pub title_size: u16,
     pub control_height: u16,
+    /// Shared header, outline and minimum data-row pitch, in logical points.
+    pub collection_row_height: u16,
     pub interaction_ms: u16,
     /// Hover delay in milliseconds. Zero uses 600 ms, negative shows immediately.
     pub tooltip_delay_ms: i32,
@@ -55,12 +59,14 @@ impl Default for Metrics {
 }
 impl Metrics {
     const STANDARD: Self = Self {
+        desktop_chrome: false,
         spacing: 4,
         radius: 10,
         font_size: 13,
         label_size: 12,
         title_size: 28,
         control_height: 36,
+        collection_row_height: 28,
         interaction_ms: 140,
         tooltip_delay_ms: 0,
         focus_ring_width: 2.,
@@ -98,6 +104,25 @@ impl Metrics {
             ..Self::STANDARD
         }
     }
+    /// Limit implicit vertical insets when the theme requests dense controls.
+    /// Keep room for a native line box and borders. Explicit padding wins.
+    pub fn control_inset(self, preferred: f32) -> f32 {
+        self.nested_control_inset(preferred, 1.)
+    }
+
+    /// The track, border and label share a single vertical budget. Reserve
+    /// six points above the nominal type size for ascent and descent.
+    /// A taller measured label is still free to grow the row.
+    pub fn nested_control_inset(self, preferred: f32, outer: f32) -> f32 {
+        let line = self.font_size.saturating_add(6);
+        let available = f32::from(self.control_height.saturating_sub(line)) * 0.5;
+        preferred.min((available - outer).max(0.))
+    }
+
+    /// Room inside a control after its frame or track has been applied.
+    pub fn control_interior(self, inset: f32) -> f32 {
+        (f32::from(self.control_height) - inset * 2.).max(0.)
+    }
     pub const fn space(self, units: u16) -> u16 {
         self.spacing.saturating_mul(units)
     }
@@ -115,13 +140,15 @@ impl Metrics {
     }
     /// Small, medium and large controls form the 30/36/44 default scale.
     pub const fn control_small(self) -> u16 {
-        self.control_height.saturating_sub(6)
+        self.control_height
+            .saturating_sub(if self.control_height <= 28 { 4 } else { 6 })
     }
     pub const fn control_medium(self) -> u16 {
         self.control_height
     }
     pub const fn control_large(self) -> u16 {
-        self.control_height.saturating_add(8)
+        self.control_height
+            .saturating_add(if self.control_height <= 24 { 4 } else { 8 })
     }
 
     /// Even icon sizes stay aligned to physical-pixel grids at common scales.

@@ -328,6 +328,7 @@ impl Client {
                     0,
                 );
             }
+            SetTitlebarOverlay(_) => {}
             SetDecorations(v) => {
                 self.dirty |= self.opts.decorations != v;
                 self.opts.decorations = v;

@@ -42,6 +42,7 @@ wayland_client::delegate_noop!(State: OrgKdeKwinBlurManager);
 wayland_client::delegate_noop!(State: OrgKdeKwinBlur);
 
 use plico_renderer::{FrameSource, TextContext, UiEvent, WindowMetrics, WindowOptions};
+#[cfg(feature = "tree")]
 use plico_tree::{TreeSource, TreeView};
 
 use sctk::{
@@ -145,6 +146,7 @@ struct Toplevel {
 }
 
 /// Run a Tree view on the calling thread until the compositor requests close.
+#[cfg(feature = "tree")]
 pub fn run(options: WindowOptions, view: impl TreeView) -> Result<(), Whatever> {
     let mut source = TreeSource::with_clock(view, plico::SystemClock::default());
     if options.background.requires_alpha() {

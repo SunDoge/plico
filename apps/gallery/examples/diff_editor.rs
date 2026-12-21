@@ -48,12 +48,14 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
         },
         plico::SystemClock::default(),
     );
-    plico_desktop::run_source(
-        source,
-        WindowOptions::new()
-            .title("Plico · Editable diff")
-            .initial_inner_size(1000, 600),
-    )
+    plico_desktop::DesktopServices::interactive()
+        .clipboard()
+        .run_source(
+            source,
+            WindowOptions::new()
+                .title("Plico · Editable diff")
+                .initial_inner_size(1000, 600),
+        )
 }
 
 #[cfg(target_arch = "wasm32")]

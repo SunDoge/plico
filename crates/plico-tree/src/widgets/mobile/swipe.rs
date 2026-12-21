@@ -9,7 +9,7 @@ use plico_renderer::UiEvent;
 
 pub use plico::widgets::mobile::{SwipeAction, SwipeOptions, SwipeSelection};
 
-use super::spring::{AxisDrag, DragSpring, DragStart, DragStep, elastic, nearest_stop};
+use super::spring::{AxisDrag, DragMode, DragSpring, DragStep, elastic, nearest_stop};
 use crate::style::FlexDirection;
 use crate::widgets::{button_base, column, row, text};
 use crate::{
@@ -263,7 +263,7 @@ impl Widget for SwipeFaceWidget {
     fn observe_pointer_down(&mut self, cx: &mut EventCx<'_>, ev: &plico_renderer::PointerEvent) {
         let phys = &mut *self.physics.borrow_mut();
         phys.drag
-            .observe_horizontal(ev, cx.now(), &mut phys.spring, DragStart::OnLock);
+            .observe_down(ev, cx.now(), &mut phys.spring, DragMode::SwipeRow);
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -274,7 +274,7 @@ impl Widget for SwipeFaceWidget {
         let phys = &mut *self.physics.borrow_mut();
         match phys
             .drag
-            .horizontal(ev, now, &mut phys.spring, 1., DragStart::OnLock)
+            .pointer_step(ev, now, &mut phys.spring, 1., DragMode::SwipeRow)
         {
             DragStep::Respond(reply) => return reply,
             DragStep::Tap => return EventResult::IGNORED,

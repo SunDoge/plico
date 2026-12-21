@@ -25,7 +25,7 @@ plico-cache = { path = "../../plico-cache" }
 plico-text = { path = "../../plico-text" }
 web-time = "1.1"
 resvg = { version = "0.48.1", default-features = false, features = ["raster-images"] }
-plico-renderer = { path = "../../plico-renderer" }
+plico-renderer = { path = "../../plico-renderer", features = ["svg-raster"] }
 kurbo = "0.13.1"
 peniko = "0.6.1"
 wgpu = "30.0.2"

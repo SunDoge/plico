@@ -10,7 +10,7 @@ pub use plico::widgets::mobile::DrawerOptions;
 use super::CloseModalFlag;
 use super::overlay::{ModalOverlay, PanelOrigin};
 use super::slide_panel::{SlidePanel, SlidePanelKind, SlidePanelWidget, SlideState};
-use super::spring::{DragSpring, DragStart, DragStep};
+use super::spring::{DragMode, DragSpring, DragStep};
 use crate::widgets::column;
 use crate::{EventCx, EventResult, Size, Ui, Widget};
 
@@ -116,7 +116,7 @@ impl DrawerPanel {
     ) {
         let phys = &mut *self.physics.borrow_mut();
         phys.drag
-            .observe_horizontal(event, cx.now(), &mut phys.spring, DragStart::Immediate);
+            .observe_down(event, cx.now(), &mut phys.spring, DragMode::Horizontal);
     }
 
     pub(super) fn on_event(
@@ -133,7 +133,7 @@ impl DrawerPanel {
         let phys = &mut *self.physics.borrow_mut();
         match phys
             .drag
-            .horizontal(ev, now, &mut phys.spring, sign, DragStart::Immediate)
+            .pointer_step(ev, now, &mut phys.spring, sign, DragMode::Horizontal)
         {
             DragStep::Respond(reply) => return reply,
             DragStep::Tap => {

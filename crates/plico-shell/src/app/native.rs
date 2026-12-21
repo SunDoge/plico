@@ -1,8 +1,10 @@
 //! Native desktop adapter and application services.
 mod desktop;
+mod hooks;
+pub(super) use hooks::Hooks;
 #[cfg(target_os = "linux")]
 pub(super) mod dialog;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "linux-dbus"))]
 mod idle;
 #[cfg(not(target_os = "macos"))]
 mod menu;
@@ -13,17 +15,17 @@ use plico_window::Host;
 #[cfg(target_os = "linux")]
 pub(super) fn wayland_session() -> bool {
     let set = |key: &str| std::env::var_os(key).is_some_and(|v| !v.is_empty());
-    set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET")
+    cfg!(feature = "wayland") && (set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET"))
 }
 pub(super) struct Services {
     #[cfg(target_os = "linux")]
     pub(super) dialog_parent: Option<plico_window::DialogParent>,
     #[cfg(target_os = "linux")]
     pub(super) dialogs: dialog::Queue,
-    pub(super) modal_child: bool,
-    #[cfg(target_os = "linux")]
+    pub(super) modal_filter: Option<fn(UiEvent) -> Option<UiEvent>>,
+    #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
     idle: Option<idle::PortalInhibit>,
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
     preferences: crate::linux_preferences::NativePreferences,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub(super) dialog_parent: Option<Arc<dyn plico_wgpu::SurfaceHost>>,
@@ -37,7 +39,7 @@ pub(super) struct Services {
     _backdrop: crate::window_backdrop::WindowBackdrop,
     #[cfg(target_os = "macos")]
     pub(super) input: crate::macos_input::NativeInput,
-    access: crate::accessibility::AccessibilityState,
+    access: Option<Box<dyn hooks::Access>>,
     nominal_refresh: Option<u32>,
     refresh_changed_at: Instant,
     #[cfg(feature = "profiling")]
@@ -46,22 +48,29 @@ pub(super) struct Services {
     sequence: u64,
 }
 impl Services {
-    pub(super) fn attach(driver: &dyn plico_window::Driver, app: &App) -> Box<Self> {
-        let handle = driver
-            .raw_handle(app.window_key)
-            .expect("mounted native surface");
+    pub(super) fn attach(driver: &dyn plico_window::Driver, app: &mut App) -> Box<Self> {
         #[cfg(target_os = "linux")]
+        if app.services.clipboard.is_some() {
+            app.selection = driver
+                .clipboard(app.window_key)
+                .map(clipboard::native::Client::new);
+        }
+        #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
         let mut preferences = crate::linux_preferences::NativePreferences::default();
         #[cfg(target_os = "macos")]
         let mut preferences = crate::macos_preferences::NativePreferences::default();
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        preferences.observe(driver.window_wake(app.window_key));
+        #[cfg(any(all(target_os = "linux", feature = "linux-dbus"), target_os = "macos"))]
+        if let Some(observe) = app.services.native.preferences {
+            observe(&mut preferences, driver.window_wake(app.window_key));
+        }
         #[cfg(target_os = "linux")]
         let dialog_parent = driver.dialog_parent(app.window_key);
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
         let idle = dialog_parent
             .clone()
-            .filter(|_| !driver.supports_display_idle_inhibition())
+            .filter(|_| {
+                app.services.native.idle.is_some() && !driver.supports_display_idle_inhibition()
+            })
             .map(idle::PortalInhibit::new);
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         let dialog_parent = driver.surface_parent(app.window_key);
@@ -70,10 +79,10 @@ impl Services {
             dialog_parent,
             #[cfg(target_os = "linux")]
             dialogs: Default::default(),
-            modal_child: false,
-            #[cfg(target_os = "linux")]
+            modal_filter: None,
+            #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
             idle,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(any(all(target_os = "linux", feature = "linux-dbus"), target_os = "macos"))]
             preferences,
             #[cfg(target_os = "macos")]
             frame: Default::default(),
@@ -88,14 +97,7 @@ impl Services {
             dialog_parent,
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             redraw: Rc::default(),
-            access: crate::accessibility::AccessibilityState::attach(
-                handle,
-                app.window_title
-                    .as_deref()
-                    .unwrap_or(&app.window_options.title)
-                    .to_owned(),
-                driver.window_wake(app.window_key),
-            ),
+            access: app.services.native.access.map(|attach| attach(driver, app)),
             nominal_refresh: driver.monitor_refresh_millihertz(app.window_key),
             refresh_changed_at: Instant::now(),
             #[cfg(feature = "profiling")]
@@ -135,13 +137,13 @@ impl App {
     }
 
     pub(super) fn sync_native_accessibility_title(&mut self) {
-        if let Some(native) = &mut self.native_host {
-            native.access.set_title(
+        if let Some(access) = self.native_host.as_mut().and_then(|s| s.access.as_mut()) {
+            access.title(
                 self.window_title
                     .as_deref()
                     .unwrap_or(&self.window_options.title),
+                self.window_metrics,
             );
-            native.access.publish_native(self.window_metrics);
         }
     }
 
@@ -152,8 +154,8 @@ impl App {
         ime_client: Option<u64>,
     ) -> EventResponse {
         #[cfg(target_os = "linux")]
-        let event = if self.native_host.as_ref().is_some_and(|s| s.modal_child) {
-            let Some(event) = dialog::filter_parent_event(event) else {
+        let event = if let Some(filter) = self.native_host.as_ref().and_then(|s| s.modal_filter) {
+            let Some(event) = filter(event) else {
                 return EventResponse {
                     handled: true,
                     consume_key_text: true,
@@ -213,7 +215,9 @@ impl App {
         if let UiEvent::Focus(focused) = &event
             && let Some(s) = &mut self.native_host
         {
-            s.access.set_focus(*focused);
+            if let Some(access) = &mut s.access {
+                access.focus(*focused);
+            }
             self.dispatch_focus_change(*focused);
             return EventResponse {
                 request_redraw: true,
@@ -223,16 +227,16 @@ impl App {
         if let UiEvent::WindowMetrics(metrics) = &event {
             self.window_metrics = *metrics;
         }
-        // A fast press and release can land in one Win32 pump. Preparing
+        // A fast press and release can land in one event batch. Preparing
         // geometry for Up may have just emitted StartDragging for Down.
         // Consume it while the primary press still has a live origin.
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         let flushed_press = matches!(&event, UiEvent::Pointer(p)
             if p.phase == PointerPhase::Up && p.button == Some(PointerButton::Primary))
             && self.drain_effects();
         if let UiEvent::Pointer(p) = &event {
             self.update_pointer_state(p.position, p.buttons, p.properties);
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             if p.properties.primary
                 && matches!(
                     p.phase,
@@ -269,7 +273,7 @@ impl App {
             self.modifiers = *mods;
         }
         let response = self.dispatch_event(event);
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         if flushed_press {
             return EventResponse {
                 handled: true,
@@ -281,14 +285,26 @@ impl App {
     }
 }
 impl Host for App {
+    fn configure_text_fallback(&self, text: &mut plico_renderer::TextContext) {
+        if let Some(enable) = self.services.text_fallback {
+            enable(text);
+        }
+    }
+
     fn refresh_millihertz(&self) -> Option<u32> {
         self.native_host.as_ref()?.nominal_refresh
     }
     #[cfg(target_os = "linux")]
     fn primary_paste_enabled(&self) -> bool {
-        self.native_host
+        #[cfg(feature = "linux-dbus")]
+        if self
+            .native_host
             .as_ref()
-            .is_none_or(|s| !s.preferences.disable_primary_paste)
+            .is_some_and(|s| s.preferences.disable_primary_paste)
+        {
+            return false;
+        }
+        self.services.clipboard.is_some()
     }
 
     #[cfg(all(target_os = "linux", feature = "linux-webview"))]
@@ -358,8 +374,11 @@ impl Host for App {
         self.dispatch_native_input(UiEvent::Ime(event), &mut |_| false, Some(client))
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(all(target_os = "linux", feature = "linux-dbus"), target_os = "macos"))]
     fn update_metrics(&mut self, m: &mut WindowMetrics) {
+        if self.services.native.preferences.is_none() {
+            return;
+        }
         let prefs = &mut self.native_host.as_mut().unwrap().preferences;
         prefs.refresh();
         let p = prefs.snapshot();
@@ -376,22 +395,7 @@ impl Host for App {
         gpu: &mut plico_wgpu::WgpuWindow,
         req: &NativeDragRequest,
     ) -> Option<plico_window::DragPixels> {
-        use native_drag::preview;
-        let icon = req
-            .image
-            .as_ref()
-            .and_then(|i| preview::image_pixels(i.image.data(), i.hotspot, 1.))
-            .or_else(|| {
-                let crop = req.preview?;
-                let (size, pixels) = gpu.read_retained_rgba().ok()??;
-                let image = desktop::rgba(size, pixels).ok()?;
-                preview::drag_pixels(&image, crop, self.window_metrics.scale_factor, [0., 0.])
-            })?;
-        Some(plico_window::DragPixels {
-            size: [icon.image.width(), icon.image.height()],
-            offset: icon.offset,
-            bytes: icon.image.into_raw(),
-        })
+        (self.services.native.preview?)(self, gpu, req)
     }
     fn before_frame(
         &mut self,
@@ -431,11 +435,15 @@ impl Host for App {
                 ],
             );
         }
-        let active = s.access.prepare_frame();
+        let (active, actions) = s
+            .access
+            .as_mut()
+            .map(|access| access.prepare())
+            .unwrap_or_default();
         self.source
             .set_semantics_enabled(self.force_semantics || active);
-        for action in s.access.take_actions() {
-            if s.modal_child {
+        for action in actions {
+            if s.modal_filter.is_some() {
                 continue;
             }
             if let Err(e) = self.source.prepare_for_event(text) {
@@ -457,10 +465,9 @@ impl Host for App {
         gpu: &mut plico_wgpu::WgpuWindow,
     ) -> peniko::Color {
         self.frame_stats.text = text.take_text_stats();
-        let access = &mut self.native_host.as_mut().unwrap().access;
-        access.set_snapshot(self.source.semantic_snapshot());
-        access.queue_announcements(self.source.take_accessibility_announcements());
-        access.publish_native(metrics);
+        if let Some(access) = &mut self.native_host.as_mut().unwrap().access {
+            access.publish(self.source.as_mut(), metrics, true);
+        }
         if let Some(hud) = &self.inline_hud {
             hud.paint(
                 scene,
@@ -496,13 +503,13 @@ impl Host for App {
     fn frame_presented(&mut self, gpu: &mut plico_wgpu::WgpuWindow, f: plico_window::FrameSample) {
         let now = Instant::now();
         let native = self.native_host.as_ref().unwrap();
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", feature = "wayland"))]
         let feedback = gpu
             .uses_wayland_clock()
             .then(|| gpu.wayland_presentation())
             .flatten()
             .filter(|(time, interval)| *time >= native.refresh_changed_at && !interval.is_zero());
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        #[cfg(not(all(target_os = "linux", feature = "wayland")))]
         let feedback: Option<(Instant, std::time::Duration)> = None;
         self.frame_stats.display_refresh_hz = feedback
             .map(|(_, interval)| 1. / interval.as_secs_f64())
@@ -521,14 +528,14 @@ impl Host for App {
             if views.occludes_parent_drawable() {
                 gpu.invalidate_presentation();
             }
-            if views.sync_tab_stops(self.source.as_mut()) {
-                let access = &mut self.native_host.as_mut().unwrap().access;
-                access.set_snapshot(self.source.semantic_snapshot());
-                access.publish_native(self.window_metrics);
+            if views.sync_tab_stops(self.source.as_mut())
+                && let Some(access) = &mut self.native_host.as_mut().unwrap().access
+            {
+                access.publish(self.source.as_mut(), self.window_metrics, false);
             }
         }
         let presented = f.accepted && !gpu.last_present_skipped();
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
         if presented && let Some(idle) = self.native_host.as_mut().and_then(|s| s.idle.as_mut()) {
             idle.presented();
         }
@@ -590,15 +597,49 @@ impl Host for App {
             self.poll_background_work() | self.native_host.as_ref().unwrap().redraw.replace(false);
         self.drain_embedded_view_tab_exits();
         #[cfg(target_os = "linux")]
-        let changed = self.deliver_pastes() | self.poll_background_work();
-        #[cfg(target_os = "linux")]
-        if let Some(idle) = self.native_host.as_mut().and_then(|s| s.idle.as_mut()) {
-            idle.sync(!self.window_metrics.occluded && self.source.inhibit_display_idle());
+        let changed = self
+            .services
+            .clipboard
+            .is_some_and(|clipboard| (clipboard.poll)(self))
+            | self.poll_background_work();
+        #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
+        if let Some(sync) = self.services.native.idle
+            && let Some(idle) = self.native_host.as_mut().and_then(|s| s.idle.as_mut())
+        {
+            sync(
+                idle,
+                !self.window_metrics.occluded && self.source.inhibit_display_idle(),
+            );
         }
         #[cfg(all(target_os = "linux", feature = "linux-webview"))]
         if let Some(v) = self.embedded_views.as_mut() {
             return changed | v.poll_frames(self.source.as_mut());
         }
         changed
+    }
+}
+
+impl App {
+    fn drag_preview(
+        &mut self,
+        gpu: &mut plico_wgpu::WgpuWindow,
+        req: &NativeDragRequest,
+    ) -> Option<plico_window::DragPixels> {
+        use native_drag::preview;
+        let icon = req
+            .image
+            .as_ref()
+            .and_then(|i| preview::image_pixels(i.image.data(), i.hotspot, 1.))
+            .or_else(|| {
+                let crop = req.preview?;
+                let (size, pixels) = gpu.read_retained_rgba().ok()??;
+                let image = desktop::rgba(size, pixels).ok()?;
+                preview::drag_pixels(&image, crop, self.window_metrics.scale_factor, [0., 0.])
+            })?;
+        Some(plico_window::DragPixels {
+            size: [icon.image.width(), icon.image.height()],
+            offset: icon.offset,
+            bytes: icon.image.into_raw(),
+        })
     }
 }

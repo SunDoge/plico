@@ -1,6 +1,8 @@
+#[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
 mod clipboard;
-#[cfg(all(target_os = "linux", feature = "wgpu"))]
+#[cfg(all(target_os = "linux", feature = "x11"))]
 mod gpu_recovery;
+mod services;
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use super::event_translate::{
     FrameWake, allowed_external_url, content_pointer_position, frame_wake, namespaced_pointer_id,
@@ -13,7 +15,7 @@ use peniko::Color;
 use plico_renderer::PointerType;
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use plico_renderer::source::KeyLocation;
-#[cfg(all(target_os = "linux", feature = "wgpu"))]
+#[cfg(all(target_os = "linux", feature = "x11"))]
 use plico_renderer::text::TextContext;
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use std::ptr::NonNull;
@@ -500,10 +502,10 @@ fn native_window_drag_keeps_pointer_input_if_the_driver_refuses() {
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod winit_tests;
 #[cfg(target_os = "linux")]
-#[cfg(feature = "wgpu")]
+#[cfg(feature = "x11")]
 mod x11;
 
-#[cfg(all(target_os = "windows", feature = "wgpu"))]
+#[cfg(all(any(target_os = "windows", target_os = "linux"), feature = "wgpu"))]
 #[test]
 fn titlebar_double_click_only_toggles_for_two_armed_clicks() {
     use plico_window::Host;
@@ -555,7 +557,7 @@ fn titlebar_press_effect_can_arrive_during_release_preparation() {
     driver
         .open(app.window_key, app.window_options.clone())
         .unwrap();
-    app.native_host = Some(native::Services::attach(&driver, &app));
+    app.native_host = Some(native::Services::attach(&driver, &mut app));
     let point = Point { x: 100., y: 10. };
     for _ in 0..2 {
         app.dispatch(UiEvent::mouse_drag(

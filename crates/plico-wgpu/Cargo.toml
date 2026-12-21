@@ -13,6 +13,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(plico_wgpu_30)'] }
 [features]
 profiling = []
 default = ["system-text"]
+gles = ["wgpu/gles"]
 system-text = ["plico-text/system"]
 linux-bundled-freetype = ["system-text", "plico-text/linux-bundled-freetype"]
 vulkan-dmabuf = ["dep:wgpu-dmabuf"]
@@ -48,7 +49,7 @@ web-time = "1.1"
 dpi = { version = "0.1", optional = true }
 resvg = { version = "0.48.1", default-features = false, features = ["raster-images"] }
 raw-window-handle = {version="0.6",optional=true}
-plico-renderer.workspace = true
+plico-renderer = { workspace = true, features = ["svg-raster"] }
 kurbo.workspace = true
 peniko.workspace = true
 wgpu.workspace = true
@@ -64,6 +65,7 @@ rustc-hash = "2"
 fearless_simd = "1.3"
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
+wgpu = { workspace = true, features = ["gles"] }
 swash = "0.2.10"
 
 [target.'cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))'.dependencies]
@@ -88,7 +90,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 plico.workspace = true
 plico-tree.workspace = true
 raw-window-handle = "0.6"
-plico-renderer.workspace = true
 kurbo.workspace = true
 peniko.workspace = true
 image = { workspace = true, features = ["png"] }

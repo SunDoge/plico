@@ -159,8 +159,11 @@ impl<V: TreeView> TreeSource<V> {
                 EffectPayload::ContextMenuShow(ContextMenuRequest {
                     window_id: self.effects.window,
                     position: Some(MenuPosition {
-                        x: if request.rtl { rect.x1 } else { rect.x0 }.round() as i32,
-                        y: rect.y1.round() as i32,
+                        x: request
+                            .pointer
+                            .map_or(if request.rtl { rect.x1 } else { rect.x0 }, |p| p.x)
+                            .round() as i32,
+                        y: request.pointer.map_or(rect.y1, |p| p.y).round() as i32,
                     }),
                     right_to_left: request.rtl,
                     keyboard_focus: request.keyboard,
@@ -271,11 +274,12 @@ impl<V: TreeView> TreeSource<V> {
                     if let EffectResult::ContextMenuSelection(Some(command)) = result
                         && enabled.contains(&command)
                         && !self.tree.inner.is_inert(position_anchor)
-                        && self
-                            .tree
-                            .inner
-                            .mounted_widget(anchor)
-                            .is_some_and(Widget::interactive)
+                        && (self.tree.inner.context_target(anchor).is_some()
+                            || self
+                                .tree
+                                .inner
+                                .mounted_widget(anchor)
+                                .is_some_and(Widget::interactive))
                     {
                         self.tree
                             .inner

@@ -8,10 +8,9 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
         || false,
         |removed, ui| {
             if *removed {
-                if button("Restore tag").show(ui).clicked() {
-                    *removed = false;
-                    ui.request_rebuild();
-                }
+                button("Restore tag")
+                    .show(ui)
+                    .on_click(ui, || *removed = false);
             } else if tag("Rust").removable().show(ui) {
                 *removed = true;
                 ui.request_rebuild();

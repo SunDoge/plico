@@ -28,6 +28,24 @@ public class PlicoActivity extends NativeActivity {
         permissions.result(code);
     }
 
+    /** Keep transparent system bars legible when the app changes its surface color. */
+    public void plicoSystemBarIcons(boolean dark) {
+        runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.view.WindowInsetsController controller = getWindow().getInsetsController();
+                if (controller == null) return;
+                int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                         | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(dark ? mask : 0, mask);
+            } else {
+                View decor = getWindow().getDecorView();
+                int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                int flags = decor.getSystemUiVisibility();
+                decor.setSystemUiVisibility(dark ? flags | mask : flags & ~mask);
+            }
+        });
+    }
+
     private long activityToken;
     private Runnable removeBack;
     private ContentObserver motionObserver;

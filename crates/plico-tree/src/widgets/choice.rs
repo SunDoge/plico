@@ -27,7 +27,7 @@ impl<T: PartialEq> Choice<'_, T> {
         let selected = *self.selected == self.value;
         let response = button_base(self.label).selected(selected).min_height(f32::from(metrics.control_height))
             .radius(f32::from(metrics.radius)).padding_x(f32::from(metrics.space(3)))
-            .padding_y(f32::from(metrics.spacing)).align(Align::Center).justify(Justify::Center)
+            .padding_y(metrics.control_inset(f32::from(metrics.spacing))).align(Align::Center).justify(Justify::Center)
             .background(if selected { Color::Selection } else { Color::Control })
             .hover_background(if selected { Color::Selection } else { Color::ControlHover }).show_children(ui, |ui| {
                 text(self.label).semantic_hidden().weight(if selected { 600 } else { 400 })

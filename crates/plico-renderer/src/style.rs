@@ -2,7 +2,7 @@
 
 #![warn(missing_docs)]
 
-pub use plico_text::TextAlign;
+pub use plico_text_core::TextAlign;
 
 mod paint;
 pub use paint::*;

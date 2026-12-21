@@ -149,7 +149,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             plico::SystemClock::default(),
         ))
     };
-    plico_desktop::run_source(
+    plico_desktop::DesktopServices::full().run_source(
         plico_desktop::ZoomSource::new(source),
         plico_desktop::WindowOptions::new()
             .title("Plico gallery")

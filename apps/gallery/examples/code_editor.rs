@@ -152,11 +152,12 @@ mod native {
             "    println!(\"{greeting}\");\n",
             "}\n",
         ));
-        plico_desktop::run_tree(
+        plico_desktop::run_tree_with_services(
             demo,
             WindowOptions::new()
                 .title("Plico · Code editor")
                 .initial_inner_size(1000, 700),
+            plico_desktop::DesktopServices::interactive().clipboard(),
         )
     }
 }

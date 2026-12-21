@@ -137,6 +137,10 @@ pub trait Host {
     ) -> Option<DragPixels> {
         None
     }
+    /// Install optional fallback before input or surface setup. Must be idempotent.
+    fn configure_text_fallback(&self, text: &mut TextContext) {
+        text.enable_portable_fallback();
+    }
     fn before_frame(&mut self, _text: &mut TextContext, _gpu: &mut WgpuWindow) {}
     fn frame_presented(&mut self, _gpu: &mut WgpuWindow, _sample: FrameSample) {}
     fn finish_scene(
@@ -215,6 +219,10 @@ pub trait Driver {
         _options: WindowOptions,
     ) -> Result<(), Whatever> {
         snafu::whatever!("Modal toplevels are unavailable on this backend")
+    }
+    /// Whether popup surfaces can rely on desktop alpha compositing.
+    fn transparent_popups(&self) -> bool {
+        true
     }
     /// Return the seat ID used to request a native popup grab, if any.
     fn popup(
@@ -353,7 +361,7 @@ impl Default for WindowFrame {
     fn default() -> Self {
         Self {
             gpu: None,
-            text: TextContext::new(),
+            text: TextContext::for_native_window(),
             scene: Scene::new(),
             base: peniko::Color::TRANSPARENT,
             scheduler: WindowScheduler::default(),
@@ -416,6 +424,8 @@ impl WindowFrame {
         self.notified
             .swap(false, std::sync::atomic::Ordering::AcqRel);
         let Some(gpu) = &mut self.gpu else {
+            // Pending input may need layout before a surface is available.
+            host.configure_text_fallback(&mut self.text);
             return Ok(false);
         };
         gpu.maintain(Instant::now());
@@ -457,6 +467,11 @@ impl WindowFrame {
             )
             .whatever_context("Build native frame")?;
         self.base = host.finish_scene(&mut self.scene, m, &mut self.text, gpu);
+        if !self.text.has_portable_fallback()
+            && let Some(error) = self.text.take_native_paragraph_error()
+        {
+            snafu::whatever!("Native paragraph layout failed: {error}");
+        }
         Ok((nodes, build_ms, scene_ms))
     }
 
@@ -495,6 +510,7 @@ impl WindowFrame {
                 true,
             )
             .whatever_context("Create native GPU surface")?;
+            host.configure_text_fallback(&mut self.text);
             gpu.configure_text(&mut self.text)
                 .whatever_context("Configure text")?;
             gpu.set_surface_wake(self.signal(wake.clone()));

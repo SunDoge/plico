@@ -1,0 +1,13 @@
+[package]
+name = "plico-text-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Platform-independent paragraph contracts and geometry for Plico"
+
+[dependencies]
+linebender_resource_handle = "0.1.1"
+rustc-hash = "2"
+snafu.workspace = true
+unicode-segmentation = "1.13"

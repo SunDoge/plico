@@ -1,7 +1,7 @@
 //! Bridge native and portable layouts to the retained scene.
 mod visual;
 use crate::style::Paint;
-pub use plico_text::{
+pub use plico_text_core::{
     NativeParagraph, ParagraphEngine, ParagraphError, ParagraphGeometry, ParagraphMetrics,
     ParagraphRequest,
 };

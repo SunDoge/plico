@@ -81,6 +81,7 @@ pub struct TextInputWidget {
     pub placeholder: String,
     pub style: BoxStyle,
     font_size: f32,
+    ring_width: f32,
     color: crate::Color,
     navigation: bool,
     search: bool,
@@ -238,6 +239,10 @@ impl Widget for TextInputWidget {
         let size = self.style.resolve_size(constraints, default_w, default_h);
         self.code_width = size.width;
         size
+    }
+
+    fn focus_ring_outset(&self) -> f64 {
+        f64::from(self.ring_width)
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -439,6 +444,7 @@ pub struct TextInput<'t> {
     placeholder: Cow<'t, str>,
     style: BoxStyle,
     font_size: Option<f32>,
+    ring_width: f32,
     color: crate::Color,
     autofocus: bool,
     request_focus: bool,
@@ -552,8 +558,21 @@ impl<'t> TextInput<'t> {
         if !self.explicit_border && self.style.border_width == 0. {
             self.style.border_width = 1.;
         }
+        if m.desktop_chrome
+            && self.style.border_width > 0.
+            && self.style.border_color.is_none()
+            && self.validation_error.is_empty()
+            && !self.style.disabled
+        {
+            self.ring_width = m.resolved_focus_ring_width();
+        }
         if !self.explicit_padding && self.style.padding == Edges::all(0.) {
-            self.style.padding = Edges::new(6., 10., 6., 10.);
+            let y = if self.multiline {
+                6.
+            } else {
+                m.control_inset(6.)
+            };
+            self.style.padding = Edges::new(y, 10., y, 10.);
         }
         if let Some(field) = ui.env::<super::form::FieldLabel>() {
             if self.label.is_empty() {
@@ -623,6 +642,7 @@ impl WidgetSpec for TextInput<'_> {
                 placeholder: self.placeholder.into_owned(),
                 style: self.style,
                 font_size: self.font_size.unwrap_or(14.),
+                ring_width: self.ring_width,
                 color: self.color,
                 navigation: self.navigation,
                 search: self.search,
@@ -663,6 +683,7 @@ impl WidgetSpec for TextInput<'_> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         dirty.update(&mut widget.color, self.color, DirtyFlags::PAINT);
+        dirty.update(&mut widget.ring_width, self.ring_width, DirtyFlags::PAINT);
         widget.now = self.now;
         if widget.ime_enabled != self.ime_enabled {
             widget.ime_enabled = self.ime_enabled;
@@ -827,6 +848,7 @@ fn input<'t>(label: Cow<'t, str>, value: InputValue<'t>) -> TextInput<'t> {
         placeholder: Cow::Borrowed(""),
         style: BoxStyle::default(),
         font_size: None,
+        ring_width: 0.,
         color: crate::Color::Foreground,
         autofocus: false,
         request_focus: false,

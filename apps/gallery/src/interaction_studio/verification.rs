@@ -216,10 +216,8 @@ impl Verification {
             if accepted.is_some() {
                 row().gap(3.).align(Align::Center).show(ui, |ui| {
                     caption("Not you?").font_size(13.).show(ui);
-                    if action("Switch account").height(25.).padding_x(2.).font_size(13.).show(ui).clicked() {
-                        *self = Self::default();
-                        ui.request_rebuild();
-                    }
+                    action("Switch account").height(25.).padding_x(2.).font_size(13.).show(ui)
+                        .on_click(ui, || *self = Self::default());
                 });
             } else if let Some(cue) = &reading {
                 component_view(|ui| recorded_footer(ui, cue.mail, cue.resend_in)).show(ui);

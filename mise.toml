@@ -6,3 +6,8 @@ release-plz = "0.4.0"
 "github:bnjbvr/cargo-machete" = "latest"
 "github:SunDoge/anvix" = "latest"
 "github:wgsl-analyzer/wgsl-analyzer" = "latest"
+
+[tasks.fast-build]
+description = "Build with Rust Forge in a separate development target directory"
+env = { CARGO_TARGET_DIR = "target/forge", RUSTC_WRAPPER = "", RUSTC_WORKSPACE_WRAPPER = "" }
+run = '"${FORGE_HOME:-$HOME/.forge}/bin/forge" build --locked'

@@ -5,24 +5,26 @@ fn plico_clip_corner_radius(p: vec2f, size: vec2f, radii: vec4f) -> f32 {
     let bottom = select(radii.w, radii.z, p.x >= size.x * 0.5);
     return select(bottom, top, p.y < size.y * 0.5);
 }
-fn plico_clip_round_rect_distance(p: vec2f, size: vec2f, radii: vec4f) -> f32 {
-    // Most controls share one radius; skip the per-corner quadrant selects
-    // and only evaluate them for explicitly asymmetric boxes.
-    var radius = radii.x;
-    if any(radii != vec4f(radii.x)) {
-        radius = plico_clip_corner_radius(p, size, radii);
-    }
-    let r = clamp(radius, 0., min(size.x, size.y) * 0.5);
-    let q = abs(p - size * 0.5) - size * 0.5 + r;
-    return length(max(q, vec2f(0))) + min(max(q.x, q.y), 0.) - r;
-}
 fn plico_shape_coverage(p: vec2f, size: vec2f, radii: vec4f) -> f32 {
     if all(radii <= vec4f(0.)) {
         // Exact pixel-area coverage for an axis-aligned rectangle, including corners.
         let c = clamp(min(size, p + 0.5) - max(vec2f(0), p - 0.5), vec2f(0), vec2f(1));
         return c.x * c.y;
     }
-    return clamp(0.5 - plico_clip_round_rect_distance(p, size, radii), 0., 1.);
+    let half_size = size * 0.5;
+    let limit = min(half_size.x, half_size.y);
+    let uniform_radius = all(radii == vec4f(radii.x));
+    var radius = radii.x;
+    if !uniform_radius {
+        radius = plico_clip_corner_radius(p, size, radii);
+    }
+    let r = clamp(radius, 0., limit);
+    let q = abs(p - half_size) - half_size + r;
+    let d = length(max(q, vec2f(0))) + min(max(q.x, q.y), 0.) - r;
+    if uniform_radius && limit - r < 1. {
+        return mix(plico_cap_coverage(q, r, d), clamp(0.5 - d, 0., 1.), smoothstep(0., 1., limit - r));
+    }
+    return clamp(0.5 - d, 0., 1.);
 }
 
 // Continuous-corner field and Illinois inverse adapted from MyGO

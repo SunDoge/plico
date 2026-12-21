@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Benchmark Gallery edits in a copied checkout. Configure with PLICO_BENCH_* env vars.
 
-PLICO_BENCH_GROUP: stable (default), nightly, or all.
+PLICO_BENCH_GROUP: stable (default), nightly, all, or forge (compare Cargo and Forge dev builds).
 PLICO_BENCH_OUTPUT: fresh ignored output directory (default reports/build-performance).
 PLICO_BENCH_SAMPLES: unique edits per workload (default 5).
 PLICO_BENCH_VARIANTS: optional comma-separated variant names to run.
@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = Path(os.environ.get('PLICO_BENCH_OUTPUT', ROOT / 'reports/build-performance')).resolve()
 SAMPLES = int(os.environ.get('PLICO_BENCH_SAMPLES', '5'))
 GROUP = os.environ.get('PLICO_BENCH_GROUP', 'stable')
-assert GROUP in ('stable', 'nightly', 'all')
+assert GROUP in ('stable', 'nightly', 'all', 'forge')
 assert SAMPLES >= 3
 OUT.mkdir(parents=True, exist_ok=True)
 SOURCE = OUT / 'source'
@@ -75,7 +75,13 @@ def snapshot():
                 if actual != expected:
                     raise RuntimeError(f'copied build input changed: {relative}; use a fresh output directory')
         return
+    # The Anvix checkout is ignored by Git but required for Cargo metadata.
+    tyle = ROOT / 'repos/tyle'
+    if not (tyle / 'crates/tyle/Cargo.toml').is_file():
+        raise RuntimeError('run anvix repo edit tyle before measuring')
     SOURCE.mkdir()
+    (SOURCE / 'repos').mkdir()
+    (SOURCE / 'repos/tyle').symlink_to(tyle, target_is_directory=True)
     files = subprocess.check_output(
         ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=ROOT
     ).decode().split('\0')
@@ -149,14 +155,15 @@ NIGHTLY = [
 
 
 def run_group(group, variants):
-    env = env_for(group)
-    cargo = subprocess.check_output(['rustup', 'which', '--toolchain', group, 'cargo'], text=True).strip()
+    toolchain = 'stable' if group == 'forge' else group
+    env = env_for(toolchain)
+    cargo = subprocess.check_output(['rustup', 'which', '--toolchain', toolchain, 'cargo'], text=True).strip()
     metadata = subprocess.check_output([env['RUSTC'], '-Vv'], env=env, text=True)
     (OUT / f'{group}-toolchain.txt').write_text(metadata)
-    path = SOURCE / 'apps/gallery/src/workspace.rs'
+    path = SOURCE / 'apps/gallery/src/workspace/retained.rs'
     original = path.read_bytes()
     label = b'Project workspace'
-    layout = b'column(ui).gap(m.space(2)) + |ui| {'
+    layout = b'column().gap(space * 2.).shrink(0.)'
     assert original.count(label) == 1 and original.count(layout) == 1
     completed = next((r for r in ROWS if r['group'] == group
                       and len(r.get('captures', {})) == 2
@@ -167,6 +174,14 @@ def run_group(group, variants):
         for spec in variants:
             name = spec['name']
             base = [cargo]
+            if group == 'forge':
+                env['CARGO_TARGET_DIR'] = str(OUT / ('target-' + name))
+                env['PATH'] = str(Path(cargo).parent) + os.pathsep + os.environ['PATH']
+                if name == 'forge-dev':
+                    home = Path(env.get('FORGE_HOME', Path.home() / '.forge'))
+                    base = [str(home / 'bin/forge')]
+                    metadata = subprocess.check_output(base + ['--forge-version'], env=env, text=True)
+                    (OUT / 'forge-version.txt').write_text(metadata)
             for flag in spec['unstable']:
                 base += ['-Z', flag]
             base += ['build', '--locked', '--offline', '-j', '6', '-p', 'gallery', '--bin', 'gallery',
@@ -205,7 +220,7 @@ def run_group(group, variants):
                         else:
                             # Unique spacing values avoid compiler/action cache replay.
                             gap = 2.01 + (time.time_ns() % 10000000) / 1000000000
-                            edited = original.replace(layout, f'column(ui).gap(plico::Length::Px(m.space(2) as f32 + {gap:.9f})) + |ui| {{'.encode(), 1)
+                            edited = original.replace(layout, f'column().gap(space * {gap:.9f}).shrink(0.)'.encode(), 1)
                         path.write_bytes(edited)
                         log = OUT / f'{group}-{name}-{workload}-{i}.log'
                         seconds = command(base, env, log)
@@ -298,6 +313,9 @@ if __name__ == '__main__':
     if os.environ.get('PLICO_BENCH_RUNTIME_ONLY') == '1':
         run_runtime()
         raise SystemExit(0)
+    if GROUP == 'forge':
+        run_group('forge', [dict(name=name, configs=[], unstable=[])
+                            for name in ('cargo-dev', 'forge-dev')])
     if GROUP in ('stable', 'all'):
         run_group('stable', [v for v in STABLE if not selected or v['name'] in selected])
     if GROUP in ('nightly', 'all'):

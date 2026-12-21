@@ -13,6 +13,10 @@ pub(super) fn scroll() -> Scroll {
         .grow(1.)
 }
 
+pub(super) fn body(gap: f32) -> plico_tree::widgets::Flex {
+    column().width_full().padding_right(24.).gap(gap)
+}
+
 pub(super) fn title<'a>(value: impl Into<Cow<'a, str>>) -> Text<'a> {
     text(value).font_size(28.).weight(700)
 }

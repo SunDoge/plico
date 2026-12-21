@@ -35,12 +35,13 @@ pub fn alert(ui: &mut Ui<'_>, tone: Tone, title: &str, message: &str) {
         _ => format!("{title} {message}"),
     };
     ui.scope(|ui| {
-        row().aria_alert(label).width_full().shrink(0.).gap(12.).padding(14.).radius(8.).background(Color::Control)
-            .border(1., Color::Border).align(Align::Start).show(ui, |ui| {
+        let metrics = ui.theme().metrics;
+        row().aria_alert(label).width_full().shrink(0.).gap(12.).padding(14.).radius(f32::from(metrics.panel_radius()))
+            .background(Color::Control).border(1., Color::Border).align(Align::Start).show(ui, |ui| {
                 icon(&plico::icons::INFO).size(20., 20.).color(tone.color()).show(ui);
                 column().width(0.).grow(1.).min_width(0.).gap(5.).show(ui, |ui| {
                     if !title.is_empty() {
-                        text(title).weight(650).show(ui);
+                        text(title).weight(600).show(ui);
                     }
                     if !message.is_empty() {
                         text(message).color(Color::Muted).show(ui);
@@ -56,13 +57,14 @@ pub fn notification(ui: &mut Ui<'_>, message: &str, visible: &mut bool, tone: To
     if !*visible {
         return false;
     }
+    let metrics = ui.theme().metrics;
     let dismissed = ui.scope(|ui| {
-        row().width_full().shrink(0.).padding(12.).gap(12.).radius(8.).background(Color::Control)
-            .border(1., Color::Border).align(Align::Center).show(ui, |ui| {
+        row().width_full().shrink(0.).padding(12.).gap(12.).radius(f32::from(metrics.panel_radius()))
+            .background(Color::Control).border(1., Color::Border).align(Align::Center).show(ui, |ui| {
                 column().width(0.).grow(1.).min_width(0.).show(ui, |ui| {
                     text(message).color(tone.color()).show(ui);
                 });
-                button_base("Dismiss notification").width(28.).height(28.).shrink(0.).padding(6.).radius(5.)
+                button_base("Dismiss notification").size(24., 24.).shrink(0.).center().radius(f32::from(metrics.radius))
                     .hover_background(Color::ControlHover).show_children(ui, |ui| {
                         icon(&plico::icons::X).size(14., 14.).color(Color::Muted).show(ui);
                     }).clicked()

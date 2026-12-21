@@ -164,6 +164,7 @@ impl Driver for AppKitLoop {
         }
         let parent = parent.native.clone();
         options.decorations = false;
+        options.titlebar_overlay = false;
         options.activate_on_show = false;
         self.open(key, options)?;
         let child = &self.windows[&key].native;

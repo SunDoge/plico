@@ -292,39 +292,28 @@ impl<V: TreeView> TreeTester<V> {
         self.frame();
     }
 
-    fn click_widget(&mut self, id: Option<crate::NodeId>, kind: &str, label: &str) {
-        let id = id.unwrap_or_else(|| panic!("{kind} `{label}` not found"));
-        let center = self
-            .source
-            .tree
-            .rect_of(id)
-            .expect("laid-out widget")
-            .center();
+    fn click_widget<W: crate::Widget>(&mut self, label: &str, matches: impl Fn(&W) -> bool) {
+        let tree = &self.source.tree;
+        // A modal can repeat an action from the page underneath it.
+        let id = tree
+            .find_widget_by(|id, widget| {
+                matches(widget) && tree.inner.in_active_modal(id) && !tree.inner.is_inert(id)
+            })
+            .unwrap_or_else(|| panic!("no active {} for `{label}`", std::any::type_name::<W>()));
+        let center = tree.rect_of(id).expect("laid-out widget").center();
         self.click_point(center.x as f32, center.y as f32);
     }
 
     pub fn click_button(&mut self, label: &str) {
-        let id = self
-            .source
-            .tree
-            .find_widget::<ButtonWidget>(|b| b.label == label);
-        self.click_widget(id, "button", label);
+        self.click_widget::<ButtonWidget>(label, |b| b.label == label);
     }
 
     pub fn click_toggle(&mut self, label: &str) {
-        let id = self
-            .source
-            .tree
-            .find_widget::<ToggleWidget>(|t| t.label == label);
-        self.click_widget(id, "toggle", label);
+        self.click_widget::<ToggleWidget>(label, |t| t.label == label);
     }
 
     pub fn focus_input(&mut self, label: &str) {
-        let id = self
-            .source
-            .tree
-            .find_widget::<TextInputWidget>(|t| t.label == label);
-        self.click_widget(id, "text_input", label);
+        self.click_widget::<TextInputWidget>(label, |t| t.label == label);
     }
 
     pub fn find(&self, label: &str) -> Option<SemanticNode> {

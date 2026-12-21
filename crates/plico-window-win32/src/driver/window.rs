@@ -319,7 +319,8 @@ impl Window {
             } else {
                 GetDpiForWindow(owner)
             };
-            let extent = outer(size, s, dpi);
+            let requested = outer(size, s, dpi);
+            let mut extent = requested;
             let scale = |v: i32| (v as f64 * dpi as f64 / 96.).round() as i32;
             let (x, y) = if let Some(([x, y], rtl)) = anchor {
                 let mut p = POINT {
@@ -349,10 +350,33 @@ impl Window {
             } else if let Some((x, y)) = options.initial_position {
                 (scale(x), scale(y))
             } else if options.centered || modal {
-                (
-                    (GetSystemMetrics(SM_CXSCREEN) - extent.x) / 2,
-                    (GetSystemMetrics(SM_CYSCREEN) - extent.y) / 2,
-                )
+                // As in MyGO placeInitially, center in the work area. A tall
+                // client must leave both its titlebar and footer accessible.
+                let monitor = if owner.is_null() {
+                    MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY)
+                } else {
+                    MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST)
+                };
+                let mut info = MONITORINFO {
+                    cbSize: size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                if GetMonitorInfoW(monitor, &mut info) == 0 {
+                    (CW_USEDEFAULT, CW_USEDEFAULT)
+                } else {
+                    let work = info.rcWork;
+                    let width = work.right - work.left;
+                    let height = work.bottom - work.top;
+                    if options.resizable && !options.fullscreen {
+                        let min = outer(options.min_inner_size.unwrap_or((1, 1)), s, dpi);
+                        extent.x = extent.x.min(width.max(min.x));
+                        extent.y = extent.y.min(height.max(min.y));
+                    }
+                    (
+                        work.left + (width - extent.x).max(0) / 2,
+                        work.top + (height - extent.y).max(0) / 2,
+                    )
+                }
             } else if s & WS_POPUP != 0 {
                 (0, 0)
             } else {
@@ -435,7 +459,9 @@ impl Window {
                 restore: None,
             };
             w.inbox.preferences.set(true);
-            if !maximized {
+            // Recompute with the actual monitor DPI unless creation already
+            // constrained the frame to the available work area.
+            if !maximized && extent.x == requested.x && extent.y == requested.y {
                 w.resize(size.0, size.1);
             }
             w.reframe();
@@ -652,6 +678,7 @@ impl Window {
                 RequestAttention => {
                     FlashWindow(h, 1);
                 }
+                SetTitlebarOverlay(_) => {}
                 SetDecorations(v) => {
                     self.options.decorations = v;
                     self.reframe();

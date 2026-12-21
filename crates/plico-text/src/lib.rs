@@ -15,10 +15,7 @@ mod engine;
     all(target_os = "windows", feature = "windows-text"),
 ))]
 pub use engine::*;
-mod fixed;
-pub use fixed::FixedTextEngine;
-mod font;
-mod heights;
+pub use plico_text_core::*;
 #[cfg(all(target_os = "linux", feature = "linux-text"))]
 mod linux_paragraph;
 #[cfg(all(target_os = "macos", feature = "macos-text"))]
@@ -26,12 +23,8 @@ mod macos_paragraph;
 /// Stable raster windows for compositors clipping long lines.
 #[doc(hidden)]
 pub mod native_raster_window;
-mod paragraph;
 #[cfg(all(target_os = "windows", feature = "windows-text"))]
 mod windows_paragraph;
-pub use font::FontAsset;
-pub use heights::ParagraphHeights;
-pub use paragraph::*;
 
 #[cfg(all(target_os = "linux", feature = "linux-glyphs"))]
 pub mod text;

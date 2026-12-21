@@ -61,7 +61,12 @@ fn validate_float_uniform(
     Ok(())
 }
 
-const SHADER_PREFIX: &str = r#"
+/// Shared by the effect prelude and backends drawing analytic primitives.
+pub const CAPSULE_WGSL: &str = include_str!("capsule.wgsl");
+
+const SHADER_PREFIX: &str = concat!(
+    include_str!("capsule.wgsl"),
+    r#"
 struct PlicoShaderUniforms {
     // x/y: physical output size, z: elapsed seconds, w: device scale.
     resolution_time_scale: vec4<f32>,
@@ -89,7 +94,8 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> PlicoVertexOutput {
     output.uv = position * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5, 0.5);
     return output;
 }
-"#;
+"#
+);
 
 /// Additional prelude for effects that declared `read_backdrop`: the host
 /// binds the region's already-painted content as a texture at group 1.
@@ -293,6 +299,8 @@ impl ShaderEffectSource {
         Ok(self)
     }
     /// Validate and retain a custom WGSL effect function.
+    /// `plico_capsule_coverage(p, size)` returns pixel coverage in 0..1.
+    /// Both arguments are vec2f in physical pixels, measured from the top left.
     pub fn new(source: &str) -> Result<Self, String> {
         Self::with_backdrop(source, false)
     }

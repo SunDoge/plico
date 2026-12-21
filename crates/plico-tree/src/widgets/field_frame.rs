@@ -7,6 +7,7 @@ use crate::{Align, Color, Length, Ui};
 
 pub(super) fn field_row(metrics: Metrics) -> Flex {
     row()
+        .min_height(f32::from(metrics.control_height))
         .align(Align::Center)
         .radius(f32::from(metrics.radius))
         .background(Color::Surface)
@@ -16,9 +17,10 @@ pub(super) fn field_row(metrics: Metrics) -> Flex {
 pub(super) fn choice_trigger(label: &str, metrics: Metrics) -> Button<'_> {
     let spacing = f32::from(metrics.spacing);
     button_base(label)
+        .min_height(f32::from(metrics.control_height))
         .max_width(Length::Percent(100.))
         .padding_x(spacing * 2.5)
-        .padding_y(spacing * 1.5)
+        .padding_y(metrics.control_inset(spacing * 1.5))
         .align(Align::Center)
         .radius(f32::from(metrics.radius))
         .background(Color::Control)
@@ -54,8 +56,8 @@ pub(super) fn stepped_input(
         for (symbol, action, delta, disabled) in
             [("−", "Decrease", -1, at_min), ("+", "Increase", 1, at_max)]
         {
-            if button(symbol).aria_label(format!("{action} {label}")).padding_y(space(1)).padding_x(space(2))
-                .disabled(disabled).key(action).show(ui).clicked()
+            if button(symbol).aria_label(format!("{action} {label}")).padding_y(metrics.control_inset(space(1)))
+                .padding_x(space(2)).disabled(disabled).key(action).show(ui).clicked()
             {
                 direction = delta;
             }

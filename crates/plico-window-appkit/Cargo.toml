@@ -21,7 +21,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "NSURL", "NSValue", "NSData", "NSRunLoop", "NSAttributedString", "NSDictionary", "NSNotification",
 ] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
-    "std", "NSApplication","NSWorkspace", "NSRunningApplication", "NSWindow", "NSView", "NSResponder",
+    "std", "NSApplication","NSWorkspace", "NSRunningApplication", "NSWindow", "NSButton", "NSControl", "NSView", "NSResponder",
     "NSColor", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSScreen", "NSTextInputClient", "NSTextInputContext", "objc2-core-foundation",
     "block2", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSPasteboardItem", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSAppearance", "objc2-quartz-core", "NSCursor", "NSPasteboard", "NSTrackingArea",
 ] }

@@ -63,168 +63,242 @@ impl App {
         }
     }
 
+    fn submit_service(
+        &mut self,
+        handler: Option<services::Submit>,
+        request: crate::EffectRequest,
+    ) -> Option<EffectResult> {
+        match handler {
+            Some(submit) => submit(self, request),
+            None => Some(EffectResult::Error {
+                code: EffectErrorCode::Unsupported,
+                message: format!(
+                    "No desktop service registered for {:?}",
+                    request.payload.op()
+                ),
+            }),
+        }
+    }
+
+    pub(super) fn clipboard_effect(
+        &mut self,
+        request: crate::EffectRequest,
+    ) -> Option<EffectResult> {
+        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        if self.defer_clipboard_read(&request) {
+            return None;
+        }
+
+        Some(match request.payload {
+            #[cfg(all(target_os = "linux", not(feature = "system-clipboard")))]
+            EffectPayload::ClipboardRead
+            | EffectPayload::ClipboardReadContent
+            | EffectPayload::ClipboardReadFormats { .. } => Self::clipboard_unavailable(),
+            EffectPayload::ClipboardClearIfOwned => self.clear_owned_clipboard(),
+            EffectPayload::ClipboardListFormats => match self.available_clipboard_formats() {
+                Ok(formats) => EffectResult::ClipboardFormats(formats),
+                Err(message) => EffectResult::Error {
+                    code: EffectErrorCode::PlatformFailure,
+                    message,
+                },
+            },
+            #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+            EffectPayload::ClipboardRead => EffectResult::ClipboardText(self.read_clipboard_text()),
+            EffectPayload::ClipboardWrite { text } => {
+                self.write_clipboard_content(crate::ClipboardContent {
+                    text: Some(text),
+                    ..Default::default()
+                })
+            }
+            #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+            EffectPayload::ClipboardReadContent => {
+                EffectResult::ClipboardContent(self.read_clipboard_content(&[]))
+            }
+            #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+            EffectPayload::ClipboardReadFormats { formats } => {
+                EffectResult::ClipboardContent(self.read_clipboard_content(&formats))
+            }
+            EffectPayload::ClipboardWriteContent(content) => self.write_clipboard_content(content),
+            _ => unreachable!("mismatched clipboard effect"),
+        })
+    }
+
+    pub(super) fn url_effect(&mut self, request: crate::EffectRequest) -> Option<EffectResult> {
+        Some(match request.payload {
+            EffectPayload::OpenUrl { url } => match allowed_external_url(&url) {
+                Some(url) => match open::that_detached(url.as_str()) {
+                    Ok(()) => EffectResult::Unit,
+                    Err(error) => EffectResult::Error {
+                        code: EffectErrorCode::PlatformFailure,
+                        message: error.to_string(),
+                    },
+                },
+                None => EffectResult::Error {
+                    code: EffectErrorCode::InvalidRequest,
+                    message: "refused unsafe external URL".into(),
+                },
+            },
+            _ => unreachable!("mismatched url effect"),
+        })
+    }
+
+    pub(super) fn dialog_effect(&mut self, request: crate::EffectRequest) -> Option<EffectResult> {
+        let id = request.id;
+        let op = request.payload.op();
+
+        let dialog = match request.payload {
+            EffectPayload::DialogOpen(r) => Dialog::Files(FileDialog::open(r)),
+            EffectPayload::DialogSave(r) => Dialog::Files(FileDialog::save(r)),
+            EffectPayload::DialogPickDirectory(r) => Dialog::Files(FileDialog::directory(r)),
+            EffectPayload::DialogMessage(r) => Dialog::Message(r),
+            _ => unreachable!("mismatched dialog effect"),
+        };
+        self.push_dialog(id, op, dialog);
+        None
+    }
+
+    #[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+    pub(super) fn notification_effect(
+        &mut self,
+        request: crate::EffectRequest,
+    ) -> Option<EffectResult> {
+        let id = request.id;
+        let op = request.payload.op();
+
+        Some(match request.payload {
+            EffectPayload::NotificationShow(request) if request.title.trim().is_empty() => {
+                EffectResult::Error {
+                    code: EffectErrorCode::InvalidRequest,
+                    message: "notification title must not be empty".into(),
+                }
+            }
+            EffectPayload::NotificationShow(request) => {
+                let app_name = self.window_options.title.clone();
+                let completion_tx = self.effect_completion_tx.clone();
+                let wake = self.wake_callback.clone();
+                std::thread::spawn(move || {
+                    let result = match crate::system::show_notification(&app_name, request) {
+                        Ok(()) => EffectResult::Unit,
+                        Err(message) => EffectResult::Error {
+                            code: EffectErrorCode::PlatformFailure,
+                            message,
+                        },
+                    };
+                    if completion_tx
+                        .send(crate::EffectCompletion { id, op, result })
+                        .is_ok()
+                        && let Some(wake) = wake
+                    {
+                        wake();
+                    }
+                });
+                return None;
+            }
+            _ => unreachable!("mismatched notification effect"),
+        })
+    }
+
     pub(super) fn drain_effects(&mut self) -> bool {
         let mut handled = false;
         while let Some(request) = self.source.take_effect() {
             handled = true;
             let id = request.id;
             let op = request.payload.op();
-            #[cfg(all(target_os = "linux", feature = "wgpu"))]
-            if self.defer_clipboard_read(&request) {
-                continue;
+            if let Some(result) = self.dispatch_effect(request) {
+                self.source
+                    .complete_effect(crate::EffectCompletion { id, op, result });
             }
-            let result = match request.payload {
-                EffectPayload::Haptic { .. } => EffectResult::Unit,
-                EffectPayload::ClipboardClearIfOwned => self.clear_owned_clipboard(),
-                EffectPayload::ClipboardListFormats => match self.available_clipboard_formats() {
-                    Ok(formats) => EffectResult::ClipboardFormats(formats),
-                    Err(message) => EffectResult::Error {
-                        code: EffectErrorCode::PlatformFailure,
-                        message,
-                    },
-                },
-                EffectPayload::ClipboardRead => {
-                    EffectResult::ClipboardText(self.read_clipboard_text())
-                }
-                EffectPayload::ClipboardWrite { text } => {
-                    self.write_clipboard_content(crate::ClipboardContent {
-                        text: Some(text),
-                        ..Default::default()
-                    })
-                }
-                EffectPayload::ClipboardReadContent => {
-                    EffectResult::ClipboardContent(self.read_clipboard_content(&[]))
-                }
-                EffectPayload::ClipboardReadFormats { formats } => {
-                    EffectResult::ClipboardContent(self.read_clipboard_content(&formats))
-                }
-                EffectPayload::ClipboardWriteContent(content) => {
-                    self.write_clipboard_content(content)
-                }
-                EffectPayload::WindowCreate(request) => {
-                    self.pending_windows.push(PendingWindowEffect {
-                        id,
-                        op,
-                        options: request.options,
-                    });
-                    continue;
-                }
-                EffectPayload::WindowControl { window_id, command } => {
-                    match window_id {
-                        #[cfg(all(
-                            any(target_os = "linux", target_os = "windows", target_os = "macos"),
-                            feature = "wgpu"
-                        ))]
-                        id if self.native_host.is_some()
-                            && id.unwrap_or(self.window_key) == self.window_key
-                            && command == WindowCommand::StartDragging =>
-                        {
-                            self.arm_window_drag();
-                        }
-                        Some(window_id) => self.pending_window_commands.push((window_id, command)),
-                        #[cfg(all(
-                            any(target_os = "linux", target_os = "windows", target_os = "macos"),
-                            feature = "wgpu"
-                        ))]
-                        None if self.native_host.is_some()
-                            || self.lifecycle.presence() == WindowPresence::SurfaceReleased =>
-                        {
-                            self.pending_window_commands
-                                .push((self.window_key, command))
-                        }
-                        None if command == WindowCommand::Show => {
-                            self.pending_window_commands
-                                .push((self.window_key, command));
-                        }
-                        None => apply_window_command(self, command),
-                    }
-                    EffectResult::Unit
-                }
-                EffectPayload::OpenUrl { url } => match allowed_external_url(&url) {
-                    Some(url) => match open::that_detached(url.as_str()) {
-                        Ok(()) => EffectResult::Unit,
-                        Err(error) => EffectResult::Error {
-                            code: EffectErrorCode::PlatformFailure,
-                            message: error.to_string(),
-                        },
-                    },
-                    None => EffectResult::Error {
-                        code: EffectErrorCode::InvalidRequest,
-                        message: "refused unsafe external URL".into(),
-                    },
-                },
-                EffectPayload::AppDirsResolve(directories) => {
-                    EffectResult::AppDirectories(directories)
-                }
-                EffectPayload::DialogOpen(r) => {
-                    self.push_dialog(id, op, Dialog::Files(FileDialog::open(r)));
-                    continue;
-                }
-                EffectPayload::DialogSave(r) => {
-                    self.push_dialog(id, op, Dialog::Files(FileDialog::save(r)));
-                    continue;
-                }
-                EffectPayload::DialogPickDirectory(r) => {
-                    self.push_dialog(id, op, Dialog::Files(FileDialog::directory(r)));
-                    continue;
-                }
-                EffectPayload::DialogMessage(r) => {
-                    self.push_dialog(id, op, Dialog::Message(r));
-                    continue;
-                }
-                EffectPayload::NotificationShow(request) if request.title.trim().is_empty() => {
-                    EffectResult::Error {
-                        code: EffectErrorCode::InvalidRequest,
-                        message: "notification title must not be empty".into(),
-                    }
-                }
-                EffectPayload::NotificationShow(request) => {
-                    let app_name = self.window_options.title.clone();
-                    let completion_tx = self.effect_completion_tx.clone();
-                    let wake = self.wake_callback.clone();
-                    std::thread::spawn(move || {
-                        let result = match crate::system::show_notification(&app_name, request) {
-                            Ok(()) => EffectResult::Unit,
-                            Err(message) => EffectResult::Error {
-                                code: EffectErrorCode::PlatformFailure,
-                                message,
-                            },
-                        };
-                        if completion_tx
-                            .send(crate::EffectCompletion { id, op, result })
-                            .is_ok()
-                            && let Some(wake) = wake
-                        {
-                            wake();
-                        }
-                    });
-                    continue;
-                }
-                EffectPayload::ApplicationExit => {
-                    self.application_exit_requested = true;
-                    EffectResult::Unit
-                }
-                EffectPayload::ApplicationRelaunch => {
-                    self.application_relaunch_requested = true;
-                    EffectResult::Unit
-                }
-                payload @ (EffectPayload::ContextMenuShow(_) | EffectPayload::Extension { .. }) => {
-                    self.pending_extension_effects.push(crate::EffectRequest {
-                        id,
-                        scope: request.scope,
-                        payload,
-                    });
-                    continue;
-                }
-                EffectPayload::Invalid { message, .. } => EffectResult::Error {
-                    code: EffectErrorCode::InvalidRequest,
-                    message,
-                },
-            };
-            self.source
-                .complete_effect(crate::EffectCompletion { id, op, result });
         }
         handled
+    }
+
+    fn dispatch_effect(&mut self, request: crate::EffectRequest) -> Option<EffectResult> {
+        let id = request.id;
+        let op = request.payload.op();
+        Some(match request.payload {
+            EffectPayload::Haptic { .. } => EffectResult::Unit,
+            EffectPayload::ClipboardClearIfOwned
+            | EffectPayload::ClipboardListFormats
+            | EffectPayload::ClipboardRead
+            | EffectPayload::ClipboardWrite { .. }
+            | EffectPayload::ClipboardReadContent
+            | EffectPayload::ClipboardReadFormats { .. }
+            | EffectPayload::ClipboardWriteContent(_) => {
+                return self.submit_service(self.services.clipboard.map(|c| c.submit), request);
+            }
+            EffectPayload::WindowCreate(request) => {
+                self.pending_windows.push(PendingWindowEffect {
+                    id,
+                    op,
+                    options: request.options,
+                });
+                return None;
+            }
+            EffectPayload::WindowControl { window_id, command } => {
+                match window_id {
+                    #[cfg(all(
+                        any(target_os = "linux", target_os = "windows", target_os = "macos"),
+                        feature = "wgpu"
+                    ))]
+                    id if self.native_host.is_some()
+                        && id.unwrap_or(self.window_key) == self.window_key
+                        && command == WindowCommand::StartDragging =>
+                    {
+                        self.arm_window_drag();
+                    }
+                    Some(window_id) => self.pending_window_commands.push((window_id, command)),
+                    #[cfg(all(
+                        any(target_os = "linux", target_os = "windows", target_os = "macos"),
+                        feature = "wgpu"
+                    ))]
+                    None if self.native_host.is_some()
+                        || self.lifecycle.presence() == WindowPresence::SurfaceReleased =>
+                    {
+                        self.pending_window_commands
+                            .push((self.window_key, command))
+                    }
+                    None if command == WindowCommand::Show => {
+                        self.pending_window_commands
+                            .push((self.window_key, command));
+                    }
+                    None => apply_window_command(self, command),
+                }
+                EffectResult::Unit
+            }
+            EffectPayload::OpenUrl { .. } => {
+                return self.submit_service(self.services.open_url, request);
+            }
+            EffectPayload::AppDirsResolve(directories) => EffectResult::AppDirectories(directories),
+            EffectPayload::DialogOpen(_)
+            | EffectPayload::DialogSave(_)
+            | EffectPayload::DialogPickDirectory(_)
+            | EffectPayload::DialogMessage(_) => {
+                return self.submit_service(self.services.dialogs, request);
+            }
+            EffectPayload::NotificationShow(_) => {
+                return self.submit_service(self.services.notifications, request);
+            }
+            EffectPayload::ApplicationExit => {
+                self.application_exit_requested = true;
+                EffectResult::Unit
+            }
+            EffectPayload::ApplicationRelaunch => {
+                self.application_relaunch_requested = true;
+                EffectResult::Unit
+            }
+            payload @ (EffectPayload::ContextMenuShow(_) | EffectPayload::Extension { .. }) => {
+                self.pending_extension_effects.push(crate::EffectRequest {
+                    id,
+                    scope: request.scope,
+                    payload,
+                });
+                return None;
+            }
+            EffectPayload::Invalid { message, .. } => EffectResult::Error {
+                code: EffectErrorCode::InvalidRequest,
+                message,
+            },
+        })
     }
 
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]

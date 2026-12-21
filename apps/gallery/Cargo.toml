@@ -27,6 +27,7 @@ plico-markdown = { path = "../../crates/plico-markdown" }
 plico-node-editor.workspace = true
 plico-dev.workspace = true
 plico-tree.workspace = true
+plico-ui.workspace = true
 plico-wgpu = { path = "../../crates/plico-wgpu", optional = true }
 pollster = { version = "1.0", optional = true }
 serde = { workspace = true, features = ["derive"] }

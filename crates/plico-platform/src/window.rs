@@ -147,8 +147,9 @@ pub struct WindowOptions {
     /// resize margin when native decorations are disabled. Ignored elsewhere.
     #[serde(default)]
     pub linux_csd: bool,
-    /// Extend app content into the transparent macOS titlebar while retaining
-    /// native traffic lights. Ignored on other platforms or without decorations.
+    /// Extend app content into a transparent macOS titlebar, retaining the
+    /// system window shadow. With decorations disabled the app supplies the
+    /// window buttons too. Ignored on other platforms.
     #[serde(default)]
     pub titlebar_overlay: bool,
     /// Client-area corner radius in logical pixels. macOS uses native continuous
@@ -209,6 +210,13 @@ impl Default for WindowOptions {
 }
 
 impl WindowOptions {
+    /// Extend application content into the desktop header. AppKit retains
+    /// its native traffic lights. Linux and Windows use client controls.
+    pub fn custom_header_bar(self, enabled: bool) -> Self {
+        self.decorations(!enabled || cfg!(target_os = "macos"))
+            .titlebar_overlay(enabled && cfg!(target_os = "macos"))
+    }
+
     /// Construct options with platform-friendly defaults.
     pub fn new() -> Self {
         Self::default()
@@ -349,6 +357,8 @@ pub enum WindowCommand {
     RequestAttention,
     /// Enable or disable native window-manager decorations at runtime.
     SetDecorations(bool),
+    /// Toggle full-size titlebar content on macOS without removing standard buttons.
+    SetTitlebarOverlay(bool),
     /// Request a stacking level, subject to window manager support.
     SetWindowLevel(WindowLevel),
     /// Begin an OS-managed window drag from the current pointer gesture.
@@ -356,6 +366,17 @@ pub enum WindowCommand {
     StartDragging,
     /// Restore a hidden or surface-released logical window.
     Show,
+}
+
+impl WindowCommand {
+    /// Runtime counterpart of [WindowOptions::custom_header_bar].
+    pub fn custom_header_bar(enabled: bool) -> Self {
+        if cfg!(target_os = "macos") {
+            Self::SetTitlebarOverlay(enabled)
+        } else {
+            Self::SetDecorations(!enabled)
+        }
+    }
 }
 
 #[cfg(test)]

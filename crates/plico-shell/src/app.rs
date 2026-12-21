@@ -81,6 +81,8 @@ mod clipboard;
 mod effects;
 mod embedded_views;
 mod event;
+mod services;
+pub use services::DesktopServices;
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod event_translate;
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
@@ -168,6 +170,7 @@ impl Wake for CallbackWaker {
 
 /// Application state shared by the native desktop hosts.
 pub struct App {
+    services: DesktopServices,
     window_key: WindowResourceKey,
     source: Box<dyn FrameSource>,
     embedded_views: Option<embedded_views::EmbeddedViews>,
@@ -179,7 +182,7 @@ pub struct App {
     modifiers: Modifiers,
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     pending_window_drag: Option<(PointerId, Point)>,
-    #[cfg(all(target_os = "windows", feature = "wgpu"))]
+    #[cfg(all(any(target_os = "windows", target_os = "linux"), feature = "wgpu"))]
     last_titlebar_click: Option<(Instant, Point)>,
     pointer_buttons: u32,
     pointer_position: Point,
@@ -207,8 +210,8 @@ pub struct App {
     present_retry_pending: bool,
     #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     gpu_recovery: gpu_recovery::GpuRecovery,
-    clipboard: Option<arboard::Clipboard>,
-    clipboard_formats: Option<clipboard_rs::ClipboardContext>,
+    #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+    clipboard: Option<Box<dyn clipboard::Backend>>,
     #[cfg(all(target_os = "linux", feature = "wgpu"))]
     selection: Option<clipboard::native::Client>,
     pending_windows: Vec<PendingWindowEffect>,
@@ -328,6 +331,7 @@ impl ApplicationHandler for App {
 /// Each window owns its own frame source, input state, surface and renderer.
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 struct MultiWindowApp {
+    services: DesktopServices,
     pending: Vec<App>,
     windows: HashMap<WindowId, App>,
     /// Windows intentionally closed to the tray on platforms such as Wayland,
@@ -390,6 +394,7 @@ fn apply_window_command(app: &mut App, command: WindowCommand) {
     match &command {
         WindowCommand::Close => app.close_requested = true,
         WindowCommand::SetWindowLevel(level) => app.window_options.window_level = *level,
+        WindowCommand::SetTitlebarOverlay(value) => app.window_options.titlebar_overlay = *value,
         WindowCommand::SetDecorations(decorations) => app.window_options.decorations = *decorations,
         WindowCommand::SetTitle(title) => app.window_title = Some(title.clone()),
         WindowCommand::RestoreTitle => app.window_title = None,
@@ -457,7 +462,7 @@ fn apply_surface_command(
             shell.start_window_drag();
         }
         // MultiWindowApp owns transitions that change native surface presence.
-        WindowCommand::Close | WindowCommand::Show => {}
+        WindowCommand::Close | WindowCommand::Show | WindowCommand::SetTitlebarOverlay(_) => {}
     }
 }
 
@@ -494,7 +499,7 @@ impl EventLoopOptions {
     }
 }
 
-/// Run one frame source with explicit native window options.
+/// Run one frame source with the core host. Use [DesktopServices::run_source] for optional services.
 pub fn run_window(source: impl FrameSource + 'static, options: WindowOptions) -> crate::Result<()> {
     run_windows(
         vec![(Box::new(source), options)],
@@ -505,43 +510,69 @@ pub fn run_window(source: impl FrameSource + 'static, options: WindowOptions) ->
 
 /// Run independent windows on one native event loop. The factory and
 /// extensions in `options` share that loop with the initial windows.
+/// Use [DesktopServices::run_windows] to install optional services on every window.
 pub fn run_windows(
     windows: Vec<(Box<dyn FrameSource>, WindowOptions)>,
     options: EventLoopOptions,
 ) -> crate::Result<RunOutcome> {
-    if windows.is_empty() {
-        return Ok(RunOutcome::Exit);
+    DesktopServices::new().run_windows(windows, options)
+}
+
+impl DesktopServices {
+    /// Launch one frame source with this service set.
+    pub fn run_source(
+        self,
+        source: impl FrameSource + 'static,
+        options: WindowOptions,
+    ) -> crate::Result<()> {
+        self.run_windows(
+            vec![(Box::new(source), options)],
+            EventLoopOptions::default(),
+        )
+        .map(|_| ())
     }
-    let _tracing = crate::telemetry::init_tracing();
-    #[cfg(feature = "profiling")]
-    let _frame_recorder = crate::frame_recorder::start();
-    let _telemetry_export = crate::telemetry::ExportOnDrop;
-    #[cfg(all(
-        any(target_os = "linux", target_os = "windows", target_os = "macos"),
-        feature = "wgpu"
-    ))]
-    {
-        native::run(windows, options)
-    }
-    #[cfg(all(
-        any(target_os = "linux", target_os = "windows", target_os = "macos"),
-        not(feature = "wgpu")
-    ))]
-    {
-        let _ = options;
-        Err(crate::Error::Renderer {
-            message: "Native windows require the wgpu feature".into(),
-        })
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-    {
-        run_winit(windows, options)
+
+    /// Launch frame sources with only the registered shell services.
+    pub fn run_windows(
+        self,
+        windows: Vec<(Box<dyn FrameSource>, WindowOptions)>,
+        options: EventLoopOptions,
+    ) -> crate::Result<RunOutcome> {
+        if windows.is_empty() {
+            return Ok(RunOutcome::Exit);
+        }
+        let _tracing = crate::telemetry::init_tracing();
+        #[cfg(feature = "profiling")]
+        let _frame_recorder = crate::frame_recorder::start();
+        let _telemetry_export = crate::telemetry::ExportOnDrop;
+        #[cfg(all(
+            any(target_os = "linux", target_os = "windows", target_os = "macos"),
+            feature = "wgpu"
+        ))]
+        {
+            native::run(windows, options, self)
+        }
+        #[cfg(all(
+            any(target_os = "linux", target_os = "windows", target_os = "macos"),
+            not(feature = "wgpu")
+        ))]
+        {
+            let _ = options;
+            Err(crate::Error::Renderer {
+                message: "Native windows require the wgpu feature".into(),
+            })
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        {
+            run_winit(windows, options, self)
+        }
     }
 }
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 fn run_winit(
     windows: Vec<(Box<dyn FrameSource>, WindowOptions)>,
     options: EventLoopOptions,
+    services: DesktopServices,
 ) -> crate::Result<RunOutcome> {
     let event_loop: EventLoop = {
         let _span =
@@ -554,7 +585,7 @@ fn run_winit(
     let apps = windows
         .into_iter()
         .map(|(source, options)| {
-            let mut app = App::with_options(source, options);
+            let mut app = App::with_services(source, options, services);
             app.set_wake_callback(wake.clone());
             app
         })

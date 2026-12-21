@@ -3,7 +3,7 @@ use std::time::Duration;
 use plico::{Color, Position};
 use plico_renderer::{PointerEvent, SemanticNode, SemanticRole, UiEvent};
 
-use super::spring::{AxisDrag, DragSpring, primary_or_touch};
+use super::spring::{AxisDrag, DragSpring};
 use super::{drawer::DrawerPanel, sheet::SheetPanel};
 use crate::style::FlexDirection;
 use crate::{
@@ -45,7 +45,10 @@ impl SlidePanel {
         BoxStyle {
             width: Length::Px(self.size.width),
             height: Length::Px(self.size.height),
-            background: Some(Color::Surface),
+            background: Some(match &self.kind {
+                SlidePanelKind::Sheet(sheet) => sheet.background,
+                SlidePanelKind::Drawer(_) => Color::Surface,
+            }),
             radius: match self.kind {
                 SlidePanelKind::Drawer(_) => 0.,
                 SlidePanelKind::Sheet(_) => 16.,
@@ -92,6 +95,9 @@ impl WidgetSpec for SlidePanel {
                 (new.base_left - old.base_left).abs() > 0.5 || new.end != old.end
             }
             (SlidePanelKind::Sheet(new), SlidePanelKind::Sheet(old)) => {
+                if new.background != old.background {
+                    dirty |= DirtyFlags::PAINT;
+                }
                 (new.vh - old.vh).abs() > 0.5
             }
             _ => true,
@@ -151,11 +157,7 @@ impl Widget for SlidePanelWidget {
     fn observe_pointer_down(&mut self, cx: &mut EventCx<'_>, event: &PointerEvent) {
         match &mut self.panel.kind {
             SlidePanelKind::Drawer(drawer) => drawer.observe_pointer_down(cx, event),
-            SlidePanelKind::Sheet(sheet) => {
-                if primary_or_touch(event) {
-                    sheet.observe_pointer_down(cx, event);
-                }
-            }
+            SlidePanelKind::Sheet(sheet) => sheet.observe_pointer_down(cx, event),
         }
     }
 
@@ -207,6 +209,11 @@ impl SlideState {
             self.dismiss_requested = false;
         } else if !*open && self.was_open {
             self.retarget(now, closed);
+        } else if !*open && self.target != closed {
+            // A hidden panel must follow the viewport edge even before its
+            // first opening. Preserve the visible extent during dismissal.
+            self.spring.position += closed - self.target;
+            self.target = closed;
         }
         self.was_open = *open;
 
@@ -226,17 +233,6 @@ impl SlideState {
     fn retarget(&mut self, now: Duration, target: f32) {
         self.target = target;
         self.spring.last_time = Some(now);
-    }
-
-    pub(super) fn begin_drag(
-        &mut self,
-        event: &PointerEvent,
-        now: Duration,
-        along: f32,
-        dragging: bool,
-    ) {
-        self.drag
-            .begin(event, now, &mut self.spring, along, dragging);
     }
 
     pub(super) fn step(&mut self, spring: [f32; 2], now: Duration, reduce_motion: bool) -> bool {

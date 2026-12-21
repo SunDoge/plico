@@ -34,8 +34,10 @@ impl MotionPage {
             "motion-description",
             "One state change. Dimensions, spacing, color and opacity move together.",
         )).color(Color::Muted).show(ui);
-        scroll().height(0.).min_height(0.).grow(1.).show(ui, |ui| {
-            column().width_full().padding_right(24.).gap(20.).show(ui, |ui| {
+        scroll().height(0.).min_height(0.).grow(1.).show_content(
+            ui,
+            crate::page::body(20.),
+            |ui| {
                 self.shared_element(ui, l);
                 self.layout_tween(ui, l);
                 self.spring(ui, l);
@@ -43,8 +45,8 @@ impl MotionPage {
                     text("Timeline").font_size(17.).weight(650).show(ui);
                     self.timeline.show(ui);
                 });
-            });
-        });
+            },
+        );
         self.shader_demo(ui, l);
     }
 
@@ -55,10 +57,7 @@ impl MotionPage {
                 ui,
                 l.text("shared-element", "Shared element").as_ref(),
                 |ui| {
-                    if button(l.text("move-shared-element", "Move element")).show(ui).clicked() {
-                        self.moved = !self.moved;
-                        ui.request_rebuild();
-                    }
+                    button(l.text("move-shared-element", "Move element")).show(ui).toggle_on_click(ui, &mut self.moved);
                 },
             );
             let progress = ui.animate_to(f32::from(self.moved), Animation::SNAPPY);
@@ -84,10 +83,7 @@ impl MotionPage {
     fn layout_tween(&mut self, ui: &mut Ui<'_>, l: &dyn Localizer) {
         study_card(20.).show(ui, |ui| {
             study_header(ui, "Layout + style", |ui| {
-                if button("Animate layout").primary().font_size(12.).show(ui).clicked() {
-                    self.expanded = !self.expanded;
-                    ui.request_rebuild();
-                }
+                button("Animate layout").primary().font_size(12.).show(ui).toggle_on_click(ui, &mut self.expanded);
             });
             let (width, height, padding, radius, background, opacity) = if self.expanded {
                 (320., 110., 22., 24., Color::Literal(0x2259c9), 1.)
@@ -120,10 +116,8 @@ impl MotionPage {
                 ui,
                 l.text("spring-physics", "Spring physics").as_ref(),
                 |ui| {
-                    if button(l.text("animate-spring", "Animate spring")).primary().font_size(12.).show(ui).clicked() {
-                        self.sprung = !self.sprung;
-                        ui.request_rebuild();
-                    }
+                    button(l.text("animate-spring", "Animate spring")).primary().font_size(12.).show(ui)
+                        .toggle_on_click(ui, &mut self.sprung);
                 },
             );
             let width = ui.animate_to(
@@ -167,10 +161,8 @@ impl MotionPage {
                 } else {
                     l.text("pause-shader", "Pause shader")
                 };
-                if button(label).ghost().font_size(12.).show(ui).clicked() {
-                    self.shader_settings.paused = !self.shader_settings.paused;
-                    ui.request_rebuild();
-                }
+                button(label).ghost().font_size(12.).show(ui)
+                    .toggle_on_click(ui, &mut self.shader_settings.paused);
             });
             shader(&AURORA).width_full().height(110.).values(&[(0.8 + self.shader_settings.exposure * 0.7) as f32])
                 .animated(true).paused(self.shader_settings.paused).show(ui).expect("valid aurora shader");

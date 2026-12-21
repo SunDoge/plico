@@ -346,3 +346,29 @@ fn rejected_native_layout_falls_back_per_paragraph_and_renders() {
     let pixels = render_full(&mut renderer, &scene, [320, 120]);
     assert!(pixels.as_chunks::<4>().0.iter().any(|px| px[3] != 0));
 }
+
+#[cfg(all(
+    feature = "system-text",
+    any(target_os = "linux", target_os = "windows", target_os = "macos")
+))]
+#[test]
+fn native_only_context_keeps_application_font_registration() {
+    use plico_renderer::paragraph::ParagraphLayout;
+    use plico_text::{FontAsset, TextSystem};
+
+    let font = FontAsset::from_static(include_bytes!(
+        "../../../backend/examples/web-preview/public/DejaVuSans.ttf"
+    ))
+    .with_family("Plico strict font");
+    let mut text = TextContext::for_native_window();
+    assert!(text.register_font(&font));
+    text.set_paragraph_engine(Box::new(TextSystem::new().unwrap()));
+    assert!(!text.register_font(&font));
+    let mut request = text.text_request("Custom font".into(), 18.);
+    request.family = font.family().unwrap().into();
+    let layout = text.shape_paragraph(request);
+    assert!(matches!(layout.layout(), ParagraphLayout::Native(_)));
+    assert!(layout.width() > 0.);
+    assert_eq!(text.text_stats().parley_misses, 0);
+    assert!(text.take_native_paragraph_error().is_none());
+}

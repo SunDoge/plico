@@ -15,23 +15,21 @@ impl TableState {
                 "Filter, sort and select the projects you want to work on.",
             )).color(Color::Muted).show(ui);
         });
-        crate::page::scroll().show(ui, |ui| {
-            column().width_full().gap(16.).padding_right(24.).show(ui, |ui| {
-                column().width_full().radius(12.).clip(true).background(Color::Panel)
-                    .border(1., Color::Border).show(ui, |ui| {
-                        self.show_filter(ui, l);
-                        divider().show(ui);
-                        self.show_header(ui, l);
-                        let rows = self.visible_localized(l);
-                        self.show_rows(ui, l, &rows);
-                        divider().show(ui);
-                        self.show_selection(ui, l, &rows);
-                    });
-                text(l.text(
-                    "table-selection-hint",
-                    "Selections stay with each project when you sort, filter or switch pages.",
-                )).font_size(14.).color(Color::Muted).show(ui);
-            });
+        crate::page::scroll().show_content(ui, crate::page::body(16.), |ui| {
+            column().width_full().radius(12.).clip(true).background(Color::Panel)
+                .border(1., Color::Border).show(ui, |ui| {
+                    self.show_filter(ui, l);
+                    divider().show(ui);
+                    self.show_header(ui, l);
+                    let rows = self.visible_localized(l);
+                    self.show_rows(ui, l, &rows);
+                    divider().show(ui);
+                    self.show_selection(ui, l, &rows);
+                });
+            text(l.text(
+                "table-selection-hint",
+                "Selections stay with each project when you sort, filter or switch pages.",
+            )).font_size(14.).color(Color::Muted).show(ui);
         });
     }
 

@@ -102,7 +102,7 @@ impl Desktop {
             .iter()
             .filter_map(|(&owner, app)| {
                 let services = app.native_host.as_ref()?;
-                if services.modal_child {
+                if services.modal_filter.is_some() {
                     return None;
                 }
                 services
@@ -168,13 +168,15 @@ impl Desktop {
             });
             return;
         }
-        self.dismiss_related(owner);
+        if let Some(menu) = self.services.native.menu {
+            (menu.dismiss_related)(self, owner);
+        }
         let owner_services = self
             .apps
             .get_mut(&owner)
             .and_then(|app| app.native_host.as_mut());
         if let Some(services) = owner_services {
-            services.modal_child = true;
+            services.modal_filter = Some(filter_parent_event);
         }
         self.attach(key, source, options);
         self.dialogs.insert(
@@ -216,7 +218,7 @@ impl Desktop {
             .get_mut(&owner)
             .and_then(|app| app.native_host.as_mut())
         {
-            services.modal_child = false;
+            services.modal_filter = None;
         }
         let _ = active.reply.send(answer.unwrap_or_else(|| {
             if active.dismiss_message.is_some() {

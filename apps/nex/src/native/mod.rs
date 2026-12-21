@@ -63,7 +63,7 @@ pub fn run() -> Result<(), Error> {
             app.load_glass_preferences();
         }
     }
-    plico_desktop::run_tree(
+    plico_desktop::run_tree_with_services(
         app,
         WindowOptions::new()
             .title("Nex · Plico")
@@ -73,6 +73,9 @@ pub fn run() -> Result<(), Error> {
             .decorations(false)
             .linux_csd(cfg!(target_os = "linux"))
             .corner_radius(16),
+        plico_desktop::DesktopServices::interactive()
+            .clipboard()
+            .open_url(),
     )
     .context(DesktopSnafu)?;
     Ok(())

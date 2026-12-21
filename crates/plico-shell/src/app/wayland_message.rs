@@ -8,7 +8,7 @@ use super::native::dialog::Queue;
 use crate::system::Dialog as Content;
 use crate::{
     EffectResult, MessageDialogButtons as Buttons, MessageDialogLevel, MessageDialogRequest,
-    system::wayland_dialog::failed,
+    system::failed,
 };
 use futures_util::future::{Either, select};
 use std::{
@@ -267,8 +267,9 @@ pub(super) async fn show(
 ) -> EffectResult {
     let cancel: fn() -> EffectResult = match &request {
         Content::Message(_) => cancelled,
-        Content::Files(files) => {
-            if let Some(result) = files.try_portal(&parent).await {
+        Content::Files(_files) => {
+            #[cfg(feature = "linux-dbus")]
+            if let Some(result) = _files.try_portal(&parent).await {
                 return result;
             }
             || EffectResult::DialogPaths(None)

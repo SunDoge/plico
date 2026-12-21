@@ -14,10 +14,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             let response = modal("Export project", *dialog).show(ui, |ui| {
                 column().gap(8.).align(Align::Start).show(ui, |ui| {
                     button("Print").tooltip("Connect a printer first.").disabled(true).show(ui);
-                    if button("Done").show(ui).clicked() {
-                        *dialog = false;
-                        ui.request_rebuild();
-                    }
+                    button("Done").show(ui).on_click(ui, || *dialog = false);
                 });
             });
             if response.dismissed() {

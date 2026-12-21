@@ -1,5 +1,5 @@
 use super::*;
-use crate::{EffectErrorCode, EffectResult};
+use crate::EffectResult;
 use ashpd::{
     WindowIdentifier,
     desktop::{
@@ -156,13 +156,6 @@ fn filters(options: &[DialogFilter]) -> impl Iterator<Item = FileFilter> {
                 }
             })
     })
-}
-
-pub(crate) fn failed(error: impl std::fmt::Display) -> EffectResult {
-    EffectResult::Error {
-        code: EffectErrorCode::PlatformFailure,
-        message: error.to_string(),
-    }
 }
 
 pub(crate) fn portal_runtime() -> Result<&'static tokio::runtime::Runtime, &'static std::io::Error>

@@ -1,5 +1,5 @@
 fn main() -> Result<(), plico_desktop::DesktopError> {
-    plico_desktop::run_tree(
+    plico_desktop::run_tree_with_services(
         launcher::Launcher::default(),
         plico_desktop::WindowOptions::new()
             .title("Plico launcher")
@@ -10,5 +10,6 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
             .resizable(false)
             .centered(true)
             .window_level(plico_desktop::WindowLevel::AlwaysOnTop),
+        plico_desktop::DesktopServices::interactive().clipboard(),
     )
 }

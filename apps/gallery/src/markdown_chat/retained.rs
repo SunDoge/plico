@@ -87,14 +87,9 @@ impl Chat {
     #[rustfmt::skip]
     fn arrival_controls(&mut self, ui: &mut Ui<'_>, l: &dyn Localizer) {
         row().gap(8.).wrap(true).align(Align::Center).show(ui, |ui| {
-            if button(l.text("replay", "Replay")).primary().show(ui).clicked() {
-                *self = Self::default();
-                ui.request_rebuild();
-            }
-            if button(if self.paused { "Resume" } else { "Pause arrival" }).show(ui).clicked() {
-                self.paused = !self.paused;
-                ui.request_rebuild();
-            }
+            button(l.text("replay", "Replay")).primary().show(ui).on_click(ui, || *self = Self::default());
+            button(if self.paused { "Resume" } else { "Pause arrival" }).show(ui)
+                .toggle_on_click(ui, &mut self.paused);
             if button(l.text("send-remaining", "Send remaining")).disabled(self.sent == REPLY.len()).show(ui)
                 .clicked()
             {

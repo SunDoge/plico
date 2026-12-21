@@ -217,10 +217,8 @@ fn form_fields(ui: &mut Ui<'_>, state: &mut Patterns) {
 fn find(ui: &mut Ui<'_>, state: &mut Patterns) {
     const SAMPLE: &str = "the quick brown fox jumps over the lazy dog; the fox naps";
     panel(Some("Find bar"), None, |ui| {
-        if button(if state.finding { "Close find bar" } else { "Open find bar" }).ghost().show(ui).clicked() {
-            state.finding = !state.finding;
-            ui.request_rebuild();
-        }
+        button(if state.finding { "Close find bar" } else { "Open find bar" }).ghost().show(ui)
+            .toggle_on_click(ui, &mut state.finding);
         let matches = if state.find_query.is_empty() { 0 } else { SAMPLE.matches(state.find_query.as_str()).count() };
         if state.finding {
             state.find_current = state.find_current.min(matches.saturating_sub(1));
@@ -253,10 +251,8 @@ fn shader_panel(ui: &mut Ui<'_>, view: &mut ViewState) {
         row().gap(8.).align(Align::Center).wrap(true).show(ui, |ui| {
             crate::page::caption("Exposure").show(ui);
             slider("Exposure", &mut view.exposure, -1.0..=1.).step(0.05).width(120.).show(ui);
-            if button(if view.shader_paused { "Resume shader" } else { "Pause shader" }).ghost().show(ui).clicked() {
-                view.shader_paused = !view.shader_paused;
-                ui.request_rebuild();
-            }
+            button(if view.shader_paused { "Resume shader" } else { "Pause shader" }).ghost().show(ui)
+                .toggle_on_click(ui, &mut view.shader_paused);
         });
         let _ = shader(&crate::AURORA).width_full().height(110.).values(&[view.exposure as f32])
             .animated(!view.shader_paused).show(ui);

@@ -64,10 +64,12 @@ impl FrameSource for Demo {
     }
 }
 fn main() -> plico_shell::Result<()> {
-    plico_shell::run_window(
-        Demo::default(),
-        WindowOptions::new()
-            .title("Plico · Right-click for menu")
-            .initial_inner_size(360, 200),
-    )
+    plico_shell::DesktopServices::interactive()
+        .context_menus()
+        .run_source(
+            Demo::default(),
+            WindowOptions::new()
+                .title("Plico · Right-click for menu")
+                .initial_inner_size(360, 200),
+        )
 }

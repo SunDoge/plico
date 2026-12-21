@@ -1,5 +1,8 @@
 //! Drawn command menus following MyGO ui/popovermenu.go at e577a4d7 (MIT).
 
+mod native;
+pub(super) use native::{native_choice, native_items};
+
 use std::{borrow::Cow, hash::Hash, time::Duration};
 
 use kurbo::{Point, Rect};
@@ -8,9 +11,7 @@ use plico_renderer::{SemanticPopup, SemanticRole};
 
 use crate::{Align, Color, LiquidGlass, NodeId, Ui};
 
-use super::{
-    AnchoredPopover, anchored_popover, box_, button_base, column, icon, popup::Portal, text,
-};
+use super::{AnchoredPopover, anchored_popover, box_, column, icon, popup::Portal, text};
 
 #[derive(Clone, Copy)]
 enum Mark {
@@ -81,10 +82,12 @@ impl<'a, A> MenuItem<'a, A> {
 #[must_use = "call .show(ui, items) to render"]
 pub struct Menu<'a> {
     popup: AnchoredPopover<'a>,
+    row_height: Option<f32>,
 }
 
 pub fn menu<'a>(label: &'a str, open: &'a mut bool) -> Menu<'a> {
     Menu {
+        row_height: None,
         popup: anchored_popover(label, open)
             .attachment(AttachmentPoint::BottomStart, AttachmentPoint::TopStart)
             .width(220.),
@@ -92,6 +95,12 @@ pub fn menu<'a>(label: &'a str, open: &'a mut bool) -> Menu<'a> {
 }
 
 impl<'a> Menu<'a> {
+    /// Minimum target height, including nested menu items.
+    pub fn row_height(mut self, height: f32) -> Self {
+        self.row_height = Some(height.max(24.));
+        self
+    }
+
     pub fn width(mut self, width: f32) -> Self {
         self.popup = self.popup.width(width);
         self
@@ -140,6 +149,12 @@ impl<'a> Menu<'a> {
         self
     }
 
+    /// Use a styled label or icon while preserving menu focus and popup semantics.
+    pub fn trigger(mut self, trigger: super::Button<'a>) -> Self {
+        self.popup = self.popup.trigger(trigger);
+        self
+    }
+
     pub fn icon_trigger(mut self, asset: &SvgAsset) -> Self {
         self.popup = self.popup.icon_trigger(asset);
         self
@@ -147,13 +162,33 @@ impl<'a> Menu<'a> {
 
     /// Returns the original command ID, including commands inside submenus.
     pub fn show<A: Copy + Hash>(self, ui: &mut Ui<'_>, items: &[MenuItem<'_, A>]) -> Option<A> {
+        self.render(ui, items, None)
+    }
+
+    /// Compose the button contents without losing its menu keyboard or focus semantics.
+    pub fn show_with_trigger<A: Copy + Hash>(
+        self,
+        ui: &mut Ui,
+        items: &[MenuItem<'_, A>],
+        mut content: impl FnMut(&mut Ui),
+    ) -> Option<A> {
+        self.render(ui, items, Some(&mut content))
+    }
+
+    fn render<A: Copy + Hash>(
+        self,
+        ui: &mut Ui,
+        items: &[MenuItem<'_, A>],
+        content: Option<&mut dyn FnMut(&mut Ui)>,
+    ) -> Option<A> {
         let layout = MenuLayout {
             direction: ui.env::<Direction>().copied().unwrap_or(Direction::Ltr),
             width: self.popup.preferred_width(),
             glass: self.popup.has_glass_motion(),
+            row_height: self.row_height,
         };
         self.popup
-            .show_popup(ui, SemanticPopup::Menu, |ui| {
+            .show_popup(ui, SemanticPopup::Menu, content, |ui| {
                 let chosen = show_level(ui, layout, items);
                 (chosen, chosen.is_some())
             })
@@ -166,6 +201,7 @@ pub(super) struct MenuLayout {
     pub(super) direction: Direction,
     pub(super) width: f32,
     pub(super) glass: bool,
+    pub(super) row_height: Option<f32>,
 }
 
 #[derive(Default)]
@@ -234,7 +270,6 @@ struct Columns {
     slot: f32,
     space: f32,
     font: f32,
-    radius: f32,
 }
 
 #[rustfmt::skip]
@@ -251,7 +286,6 @@ pub(super) fn show_level<A: Copy + Hash>(
         slot: space * 4.,
         space,
         font: f32::from(metrics.font_size),
-        radius: f32::from(metrics.radius),
     };
     ui.local(Level::default, |level, ui| {
         let previous_hover = level.hover.take();
@@ -304,11 +338,11 @@ fn show_item<A: Copy + Hash>(
     } else if item.destructive { Color::Danger } else { Color::Foreground };
     let is_submenu = matches!(item.entry, Entry::Submenu(..));
     let old_open = level.submenu;
-    let builder = button_base(item.label).track_menu_hover().width_full().direction(direction).align(Align::Center)
-        .gap(columns.space * 2.).padding_x(columns.space * 2.).padding_y(columns.space * 1.5).radius(columns.radius)
-        .shrink(0.).hover_background(Color::ControlHover).pressed_background(Color::ControlPressed)
-        .disabled(item.disabled);
+    let builder = super::option_rows::popup_row(item.label, theme.metrics).track_menu_hover().direction(direction)
+        .gap(columns.space * 2.).shrink(0.).hover_background(Color::ControlHover)
+        .pressed_background(Color::ControlPressed).disabled(item.disabled);
     let builder = if layout.glass { builder.height(40.).padding_y(0.).radius(18.) } else { builder };
+    let builder = if let Some(h) = layout.row_height { builder.min_height(h) } else { builder };
     let builder = if highlighted {
         builder.background(Color::Accent).hover_background(Color::Accent).pressed_background(Color::Accent)
     } else {

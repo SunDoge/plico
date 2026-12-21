@@ -54,7 +54,7 @@ impl App {
             {
                 self.pending_window_drag = None;
             }
-            #[cfg(all(target_os = "windows", feature = "wgpu"))]
+            #[cfg(all(any(target_os = "windows", target_os = "linux"), feature = "wgpu"))]
             {
                 self.last_titlebar_click = None;
             }
@@ -105,9 +105,19 @@ impl App {
 
     /// Construct a single-window application with explicit native options.
     pub fn with_options(source: Box<dyn FrameSource>, window_options: WindowOptions) -> Self {
+        Self::with_services(source, window_options, DesktopServices::new())
+    }
+
+    /// Install only the selected services on this window.
+    pub fn with_services(
+        source: Box<dyn FrameSource>,
+        window_options: WindowOptions,
+        services: DesktopServices,
+    ) -> Self {
         let window_options = window_options.normalized();
         let (effect_completion_tx, effect_completion_rx) = std::sync::mpsc::channel();
         Self {
+            services,
             window_key: crate::initial_window_resource_key(0),
             source,
             embedded_views: None,
@@ -119,7 +129,7 @@ impl App {
             modifiers: Modifiers::default(),
             #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
             pending_window_drag: None,
-            #[cfg(all(target_os = "windows", feature = "wgpu"))]
+            #[cfg(all(any(target_os = "windows", target_os = "linux"), feature = "wgpu"))]
             last_titlebar_click: None,
             pointer_buttons: 0,
             pointer_position: Point { x: 0.0, y: 0.0 },
@@ -143,8 +153,8 @@ impl App {
             present_retry_pending: false,
             #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
             gpu_recovery: Default::default(),
+            #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
             clipboard: None,
-            clipboard_formats: None,
             #[cfg(all(target_os = "linux", feature = "wgpu"))]
             selection: None,
             pending_windows: Vec::new(),

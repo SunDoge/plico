@@ -44,7 +44,7 @@ fn counter<'a>(title: &'a str, count: &'a mut i32) -> impl Component<Response = 
 }
 
 fn main() -> Result<(), plico_desktop::DesktopError> {
-    plico_desktop::run_source(
+    plico_desktop::DesktopServices::interactive().run_source(
         TreeSource::new(Application::default()),
         plico_desktop::WindowOptions::new()
             .title("Local and global counters")

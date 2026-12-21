@@ -94,6 +94,16 @@ impl<'t> Ui<'t> {
         self.tree.display_preferences
     }
 
+    /// Native window state, independent of application zoom.
+    pub fn window_maximized(&self) -> bool {
+        self.tree.window_maximized
+    }
+
+    /// True while the native window is in full-screen mode.
+    pub fn window_fullscreen(&self) -> bool {
+        self.tree.window_fullscreen
+    }
+
     /// Whether the host has hidden or occluded the current window.
     pub fn window_occluded(&self) -> bool {
         self.tree.window_occluded

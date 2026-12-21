@@ -56,10 +56,12 @@ fn nav<'a>(
     component_view(move |ui| {
         let radius = f32::from(ui.theme().metrics.radius);
         let response = button_base(label)
+            .min_height(f32::from(ui.theme().metrics.control_height))
+            .center()
             .keep_focus()
             .disabled(target.is_none())
             .padding_x(spacing * 2.5)
-            .padding_y(spacing)
+            .padding_y(ui.theme().metrics.control_inset(spacing))
             .radius(radius)
             .background(Color::Control)
             .hover_background(Color::ControlHover)
@@ -110,6 +112,7 @@ pub(super) struct Month<'a> {
     pub(super) cursor: CalendarDate,
     pub(super) week_start: WeekStart,
     pub(super) today: Option<CalendarDate>,
+    pub(super) day_size: Option<f32>,
     pub(super) direction: Direction,
 }
 
@@ -117,8 +120,10 @@ pub(super) fn days(ui: &mut Ui<'_>, month: Month<'_>) -> (Option<CalendarDate>, 
     let first = month.state.month();
     let offset = (usize::from(first.weekday()) + 8 - month.week_start.sunday_index()) % 7;
     let metrics = ui.theme().metrics;
-    let height = f32::from(metrics.space(7));
-    let radius = f32::from(metrics.radius);
+    let height = month.day_size.unwrap_or(f32::from(metrics.space(7)));
+    let radius = month
+        .day_size
+        .map_or(f32::from(metrics.radius), |size| size * 0.5);
     let mut chosen = None;
     let mut active = None;
     for week in 0..6 {

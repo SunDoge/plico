@@ -375,10 +375,13 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
     if action {
         distance = action_contour(p, pane_size, separation);
     }
-    // The standard MyGO materials use their original linear mask.
+    // Preserve the WebGL reference mask for web lenses and morphing actions.
     var coverage = clamp(0.5 - distance * scale, 0., 1.);
     if material < 0.5 || use_web_direction {
         coverage = web_glass_coverage(distance);
+    } else if corner_weight < 1. {
+        let cap = plico_cap_coverage((vec2f(radius) - nearest) * scale, radius * scale, distance * scale);
+        coverage = mix(cap, coverage, corner_weight);
     }
     if coverage == 0. {
         if material > 2.5 && material <= 3.5 && action {

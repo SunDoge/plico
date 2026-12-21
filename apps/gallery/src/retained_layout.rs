@@ -18,29 +18,25 @@ impl LayoutPage {
         row().gap(12.).align(Align::Center).wrap(true).show(ui, |ui| {
             text(locale.text("layout-playground", "Layout playground")).font_size(28.).weight(750).grow(1.)
                 .show(ui);
-            if button(locale.text("animate-layout", "Animate layout")).primary().show(ui).clicked() {
-                self.expanded = !self.expanded;
-                ui.request_rebuild();
-            }
+            button(locale.text("animate-layout", "Animate layout")).primary().show(ui)
+                .toggle_on_click(ui, &mut self.expanded);
         });
         text(locale.text("tracks-constraints-and-alignment-with-real-layout",
             "Tracks, constraints and alignment — with real layout.")).font_size(13.).color(Color::Muted).show(ui);
-        crate::page::scroll().show(ui, |ui| {
-            column().width_full().padding_right(24.).gap(16.).show(ui, |ui| {
-                grid_card(ui, locale, self.expanded);
-                flex_card(ui, locale, self.expanded);
-                panel(
-                    Some(&locale.text("one-typographic-baseline", "One typographic baseline")),
-                    None,
-                    |ui| {
-                        row().gap(14.).align(Align::Baseline).show(ui, |ui| {
-                            crate::page::caption("Small").show(ui);
-                            text("Baseline").font_size(30.).weight(700).show(ui);
-                            text("aligned").font_size(18.).color(Color::Accent).show(ui);
-                        });
-                    },
-                ).show(ui);
-            });
+        crate::page::scroll().show_content(ui, crate::page::body(16.), |ui| {
+            grid_card(ui, locale, self.expanded);
+            flex_card(ui, locale, self.expanded);
+            panel(
+                Some(&locale.text("one-typographic-baseline", "One typographic baseline")),
+                None,
+                |ui| {
+                    row().gap(14.).align(Align::Baseline).show(ui, |ui| {
+                        crate::page::caption("Small").show(ui);
+                        text("Baseline").font_size(30.).weight(700).show(ui);
+                        text("aligned").font_size(18.).color(Color::Accent).show(ui);
+                    });
+                },
+            ).show(ui);
         });
     }
 }

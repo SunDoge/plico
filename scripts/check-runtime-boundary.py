@@ -17,6 +17,8 @@ packages = subprocess.check_output(
 )
 host_packages = {"gallery", "plico-desktop", "plico-shell", "plico-wgpu", "wgpu", "winit"}
 resolved = {line.split()[0] for line in packages.splitlines() if line.strip()}
+if "plico-text" in resolved:
+    violations.append("Tree must use plico-text-core so native shaping can compile in parallel")
 for name in sorted(host_packages & resolved):
     violations.append(f"plico-tree production code depends on {name}; keep the host outside the runtime")
 

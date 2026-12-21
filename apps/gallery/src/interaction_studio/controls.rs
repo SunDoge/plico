@@ -57,10 +57,9 @@ impl Controls {
             interaction_card(448.).show(ui, |ui| {
                 heading("Store dashboard").show(ui);
                 caption("Your store is live").show(ui);
-                if action("Back to setup").show(ui).clicked() {
-                    self.dashboard_open = false;
-                    ui.request_rebuild();
-                }
+                action("Back to setup")
+                    .show(ui)
+                    .on_click(ui, || self.dashboard_open = false);
             });
             return;
         }

@@ -23,6 +23,7 @@ impl MultiWindowApp {
         }
         let startup_errors = apps.iter().map(|app| app.startup_error.clone()).collect();
         Self {
+            services: apps.first().map(|app| app.services).unwrap_or_default(),
             pending: apps,
             windows: HashMap::new(),
             hidden_windows: HashMap::new(),
@@ -100,9 +101,10 @@ impl MultiWindowApp {
             return;
         };
         let metrics = Rc::new(RefCell::new(metrics));
-        let mut hud = App::with_options(
+        let mut hud = App::with_services(
             Box::new(HudSource(metrics.clone())),
             HudSource::window_options(),
+            self.services,
         );
         hud.set_wake_callback(self.wake.clone());
         let hud_id = match hud.create_surface(event_loop) {
@@ -273,7 +275,7 @@ impl MultiWindowApp {
             let window_key = self.reserve_window_resource();
             let result = match factory(window_key, &request.options) {
                 Ok(source) => {
-                    let mut app = App::with_options(source, request.options);
+                    let mut app = App::with_services(source, request.options, self.services);
                     app.force_semantics = self.force_semantics;
                     app.set_wake_callback(self.wake.clone());
                     app.window_key = window_key;

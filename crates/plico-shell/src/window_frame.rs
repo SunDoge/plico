@@ -68,7 +68,7 @@ pub(crate) fn clip_linux_client(
 mod tests {
     use super::*;
 
-    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    #[cfg(all(target_os = "linux", feature = "x11"))]
     #[test]
     #[ignore = "requires an X11 display and working wgpu adapter; Xvfb is sufficient"]
     fn native_host_decorations_do_not_clip_the_client_area_twice() {

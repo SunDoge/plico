@@ -136,14 +136,10 @@ impl MediaPicker {
                         }
                     });
                     row().width_full().justify(Justify::End).gap(4.).show(ui, |ui| {
-                        if action("Cancel").height(24.).font_size(10.).show(ui).clicked() {
-                            *self = Self::default();
-                            ui.request_rebuild();
-                        }
-                        if primary("Save").height(24.).font_size(10.).disabled(importing).show(ui).clicked() {
-                            self.saved = true;
-                            ui.request_rebuild();
-                        }
+                        action("Cancel").height(24.).font_size(10.).show(ui)
+                            .on_click(ui, || *self = Self::default());
+                        primary("Save").height(24.).font_size(10.).disabled(importing).show(ui)
+                            .on_click(ui, || self.saved = true);
                     });
                 });
             });

@@ -2,7 +2,7 @@
 use super::{TextContext, clamp, overflow, text_layout_key};
 use crate::{Scene, paragraph::ParagraphLayout};
 use kurbo::Affine;
-use plico_text::ParagraphRequest;
+use plico_text_core::ParagraphRequest;
 use std::sync::Arc;
 
 /// An editable paragraph with a resolved paint backend.
@@ -70,10 +70,31 @@ impl TextContext {
                     };
                 }
                 self.stats.rejected += 1;
-                return self.shape_portable(Arc::unwrap_or_clone(request));
+                return self.fallback_paragraph(Arc::unwrap_or_clone(request));
             }
         }
-        self.shape_portable(request)
+        self.fallback_paragraph(request)
+    }
+
+    // Frame construction is infallible at the widget level. Preserve the first
+    // failure for the window and provide empty geometry until it rejects the frame.
+    fn fallback_paragraph(&mut self, request: ParagraphRequest) -> ShapedParagraph {
+        if let Some(shape) = self.fallback {
+            return shape(self, request);
+        }
+        self.native_error.get_or_insert_with(|| {
+            "paragraph requires portable text fallback, disabled by the host".into()
+        });
+        ShapedParagraph {
+            layout: ParagraphLayout::Parley(Arc::new(parley::Layout::new())),
+            request: None,
+        }
+    }
+
+    /// Reapply paint to an already measured fallback layout without changing engines.
+    pub fn repaint_fallback(&mut self, request: ParagraphRequest) -> ShapedParagraph {
+        self.stats.explicit += 1;
+        self.fallback_paragraph(request)
     }
 
     /// Shape without sending content to the host, including explicitly revealed passwords.
@@ -82,7 +103,7 @@ impl TextContext {
         self.shape_portable(request)
     }
 
-    fn shape_portable(&mut self, request: ParagraphRequest) -> ShapedParagraph {
+    pub(super) fn shape_portable(&mut self, request: ParagraphRequest) -> ShapedParagraph {
         let width = if request.wrap || request.ellipsis {
             request.width
         } else {
@@ -189,5 +210,41 @@ impl ShapedParagraph {
         let mut scene = Scene::new();
         self.draw(text, &mut scene, Affine::IDENTITY);
         Arc::new(scene)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_window_rejects_unsupported_layout_without_silently_shaping_it() {
+        let mut text = TextContext::for_native_window();
+        text.set_paragraph_engine(Box::new(plico_text_core::FixedTextEngine));
+        let label = text.layout_label("Native".into(), 14., 400., [0; 4], None, false);
+        assert!(matches!(label.layout(), ParagraphLayout::Native(_)));
+        assert!(text.take_native_paragraph_error().is_none());
+
+        let multiline = |text: &mut TextContext| {
+            text.layout_label("one\ntwo".into(), 14., 400., [0; 4], Some(100.), true)
+        };
+        let rejected = multiline(&mut text);
+        assert_eq!(rejected.width(), 0.);
+        assert_eq!(text.text_stats().parley_misses, 0);
+        assert!(
+            text.take_native_paragraph_error()
+                .unwrap()
+                .contains("fallback")
+        );
+
+        // Explicit portable requests must never be forwarded to the system.
+        let private = text.portable_paragraph(text.text_request("private".into(), 14.));
+        assert!(matches!(private.layout(), ParagraphLayout::Parley(_)));
+        assert_eq!(text.text_stats().native, 1);
+        assert!(!text.has_portable_fallback());
+
+        text.enable_portable_fallback();
+        assert!(multiline(&mut text).width() > 0.);
+        assert!(text.take_native_paragraph_error().is_none());
     }
 }

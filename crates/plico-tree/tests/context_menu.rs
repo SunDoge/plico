@@ -10,13 +10,17 @@ enum Action {
 
 #[derive(Default)]
 struct Demo {
+    native: bool,
+    unavailable: bool,
     chosen: Option<Action>,
 }
 
 impl TreeView for Demo {
     fn show(&mut self, ui: &mut Ui<'_>) {
         let commands = [
-            MenuItem::new(Action::Duplicate, "Duplicate").shortcut(Shortcut::primary("d")),
+            MenuItem::new(Action::Duplicate, "Duplicate")
+                .disabled(self.unavailable)
+                .shortcut(Shortcut::primary("d")),
             MenuItem::new(Action::Delete, "Delete")
                 .shortcut(Shortcut::primary("x"))
                 .disabled(true),
@@ -28,15 +32,14 @@ impl TreeView for Demo {
             .show(ui, |ui| {
                 button("Before").show(ui);
                 let target = row().group("Card").gap(12.).padding(8.);
-                let (_, chosen) = context_menu("Commands").width(160.).focusable(false).show(
-                    ui,
-                    target,
-                    &commands,
-                    |ui| {
+                let (_, chosen) = context_menu("Commands")
+                    .native(self.native)
+                    .width(160.)
+                    .focusable(false)
+                    .show(ui, target, &commands, |ui| {
                         button("Child").show(ui);
                         text("Surface").show(ui);
-                    },
-                );
+                    });
                 if chosen.is_some() {
                     self.chosen = chosen;
                 }
@@ -118,4 +121,51 @@ fn only_enabled_shortcuts_in_the_focused_target_are_dispatched() {
         Some(ui.node_id(SemanticRole::Button, "After"))
     );
     ui.semantics().expect_absent(SemanticRole::Menu, "Commands");
+}
+
+#[test]
+fn host_menu_tracks_the_pointer_and_revalidates_actions_on_completion() {
+    use plico_renderer::{
+        FrameSource,
+        platform::{EffectPayload, EffectResult},
+    };
+    let mut ui = TreeTester::new(Demo {
+        native: true,
+        ..Demo::default()
+    });
+    let child = ui.node(SemanticRole::Button, "Child");
+    let point = Point {
+        x: f64::from(child.bounds[0] + 5.),
+        y: f64::from(child.bounds[1] + 6.),
+    };
+    for unavailable in [true, false] {
+        ui.view_mut().unavailable = false;
+        ui.frame();
+        ui.dispatch_event(UiEvent::mouse(
+            PointerPhase::Down,
+            point,
+            Some(PointerButton::Secondary),
+            2,
+            Modifiers::empty(),
+        ));
+        let request = ui.source.take_effect().unwrap();
+        let EffectPayload::ContextMenuShow(menu) = &request.payload else {
+            panic!("menu")
+        };
+        let p = menu.position.as_ref().unwrap();
+        assert_eq!((p.x, p.y), (point.x.round() as i32, point.y.round() as i32));
+        let first = menu.items[0].as_command().unwrap();
+        assert!(first.details.unwrap().shortcut.is_some());
+        assert!(!menu.items[1].as_command().unwrap().enabled);
+        ui.view_mut().unavailable = unavailable;
+        ui.frame();
+        ui.source.complete_effect(
+            request.reply(EffectResult::ContextMenuSelection(Some(first.id.into()))),
+        );
+        assert_eq!(
+            ui.view().chosen,
+            (!unavailable).then_some(Action::Duplicate)
+        );
+        assert!(ui.source.take_effect().is_none());
+    }
 }

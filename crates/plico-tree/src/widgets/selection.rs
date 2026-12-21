@@ -42,6 +42,7 @@ pub struct Selection<'a> {
     appearance: Appearance,
     equal: bool,
     glass_width: Option<f32>,
+    custom_underline: bool,
 }
 
 impl<'a> Selection<'a> {
@@ -73,6 +74,12 @@ impl<'a> Selection<'a> {
         self
     }
 
+    /// Keep the shared, paint-only sliding indicator with custom tab content.
+    pub fn with_underline(mut self) -> Self {
+        self.custom_underline = true;
+        self
+    }
+
     /// Share the available width equally, truncating long labels.
     pub fn fill_equally(mut self) -> Self {
         self.equal = true;
@@ -81,20 +88,15 @@ impl<'a> Selection<'a> {
 
     /// Render the themed group and report a committed change.
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
-        let metrics = ui.theme().metrics;
+        let theme = *ui.theme();
+        let metrics = theme.metrics;
         let spacing = f32::from(metrics.spacing);
-        let radius = f32::from(metrics.radius);
         let appearance = self.appearance;
         let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
         let track = match appearance {
             Appearance::Underline => row().gap(spacing),
             Appearance::Pill => row().padding(3.).radius(999.).background(Color::Panel),
-            Appearance::Segment => row()
-                .gap(spacing * 0.5)
-                .padding(spacing * 0.5)
-                .radius(radius)
-                .border(1., Color::Border)
-                .background(Color::Surface),
+            Appearance::Segment => segment_track(theme),
             Appearance::Radio { horizontal: true } => row().gap(spacing * 2.),
             Appearance::Radio { horizontal: false } => column().gap(spacing * 2.),
         };
@@ -131,7 +133,7 @@ impl<'a> Selection<'a> {
                             .radius(20.)
                             .track_horizontal_drag()
                     } else {
-                        themed_item(item, appearance, active, spacing, radius, direction)
+                        themed_item(item, appearance, active, theme, direction)
                     }
                 },
                 &mut |ui, label, active| {
@@ -166,7 +168,8 @@ impl<'a> Selection<'a> {
         mut item: impl FnMut(Button<'a>, bool) -> Button<'a>,
         mut content: impl FnMut(&mut Ui<'_>, &'a str, bool),
     ) -> bool {
-        ui.scope(|ui| self.declare(ui, track, &mut item, &mut content, false))
+        let underline = self.custom_underline;
+        ui.scope(|ui| self.declare(ui, track, &mut item, &mut content, underline))
     }
 
     fn declare(
@@ -295,26 +298,76 @@ impl<'a> Selection<'a> {
     }
 }
 
+/// The standard segmented surface for custom, value-keyed groups.
+pub fn segment_track(theme: plico::Theme) -> Flex {
+    let metrics = theme.metrics;
+    let inset = f32::from(metrics.spacing) * 0.5;
+    row()
+        .gap(inset)
+        .padding(inset)
+        .radius(f32::from(metrics.radius))
+        .background(if metrics.desktop_chrome && theme.is_dark() {
+            Color::Panel
+        } else {
+            Color::Selection
+        })
+}
+
+/// Style a button inside a segment track without changing its semantic role.
+pub fn segment_button(item: Button<'_>, active: bool, theme: plico::Theme) -> Button<'_> {
+    let metrics = theme.metrics;
+    let spacing = f32::from(metrics.spacing);
+    let inset = spacing * 0.5;
+    let item = item
+        .selected(active)
+        .center()
+        .radius((f32::from(metrics.radius) - inset).max(0.))
+        .min_height(metrics.control_interior(inset))
+        .padding_y(metrics.nested_control_inset(spacing, inset))
+        .padding_x(spacing * if metrics.desktop_chrome { 1.5 } else { 3. })
+        .pressed_background(Color::ControlPressed);
+    if active {
+        let face = if metrics.desktop_chrome && theme.is_dark() {
+            theme.blend(Color::Panel, Color::Foreground, 0.26)
+        } else {
+            Color::Panel
+        };
+        item.background(face).elevation(selection_shadow(0.12))
+    } else {
+        item.hover_background(Color::ControlHover)
+    }
+}
+
 fn themed_item(
     item: Button<'_>,
     appearance: Appearance,
     active: bool,
-    spacing: f32,
-    radius: f32,
+    theme: plico::Theme,
     direction: Direction,
 ) -> Button<'_> {
-    let item = item.radius(radius);
+    let metrics = theme.metrics;
+    let spacing = f32::from(metrics.spacing);
+    let inset = match appearance {
+        Appearance::Pill => 3.,
+        _ => 0.,
+    };
+    let item = item
+        .radius((f32::from(metrics.radius) - inset).max(0.))
+        .min_height(metrics.control_interior(inset));
+    let padding = |preferred| metrics.nested_control_inset(preferred, inset);
     match appearance {
         Appearance::Radio { .. } => item
             .direction(direction)
             .justify(Justify::Start)
             .gap(spacing * 2.)
             .padding_x(spacing)
-            .padding_y(spacing)
+            .padding_y(padding(spacing))
             .hover_background(Color::ControlHover),
-        Appearance::Underline => item.padding_y(spacing * 2.).padding_x(spacing * 3.),
+        Appearance::Underline => item
+            .padding_y(padding(spacing * 2.))
+            .padding_x(spacing * 3.),
         Appearance::Pill => {
-            let item = item.padding_y(5.).padding_x(14.).radius(999.);
+            let item = item.padding_y(padding(5.)).padding_x(14.).radius(999.);
             if active {
                 item.background(Color::Surface)
                     .elevation(selection_shadow(0.15))
@@ -322,15 +375,7 @@ fn themed_item(
                 item.hover_background(Color::ControlHover)
             }
         }
-        Appearance::Segment => {
-            let item = item.padding_y(spacing * 1.5).padding_x(spacing * 3.);
-            if active {
-                item.background(Color::ControlPressed)
-                    .elevation(selection_shadow(0.12))
-            } else {
-                item.hover_background(Color::ControlHover)
-            }
-        }
+        Appearance::Segment => segment_button(item, active, theme),
     }
 }
 
@@ -338,7 +383,7 @@ fn themed_item(
 fn themed_label(ui: &mut Ui<'_>, label: &str, appearance: Appearance, active: bool, spacing: f32) {
     if matches!(appearance, Appearance::Radio { .. }) {
         let diameter = spacing * 4.;
-        let dot = box_().size(diameter, diameter).radius(diameter * 0.5).shrink(0.).center();
+        let dot = box_().circle(diameter).center();
         let dot = if active {
             dot.background(Color::Accent)
         } else {
@@ -347,14 +392,13 @@ fn themed_label(ui: &mut Ui<'_>, label: &str, appearance: Appearance, active: bo
         dot.with(ui, |ui| {
             if active {
                 let mark = spacing * 1.5;
-                box_().size(mark, mark).radius(mark * 0.5).background(Color::OnAccent).show(ui);
+                box_().circle(mark).background(Color::OnAccent).show(ui);
             }
         });
     }
-    let label = text(label).ellipsis(true).semantic_hidden();
+    let label = text(label).line_height(f32::from(ui.theme().metrics.font_size) + 3.).ellipsis(true).semantic_hidden();
     if matches!(appearance, Appearance::Underline) {
-        label.weight(if active { 600 } else { 400 }).color(if active { Color::Foreground } else { Color::Muted })
-            .show(ui);
+        label.weight(500).color(if active { Color::Foreground } else { Color::Muted }).show(ui);
     } else {
         label.show(ui);
     }
@@ -383,6 +427,7 @@ pub fn tabs<'a>(value: &'a mut usize, labels: &'a [&'a str]) -> Selection<'a> {
         disabled: &[],
         equal: false,
         glass_width: None,
+        custom_underline: false,
     }
 }
 

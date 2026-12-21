@@ -643,7 +643,7 @@ impl EffectPayload {
                 ..
             } => builtin::WINDOW_SET_TITLE,
             Self::WindowControl {
-                command: WindowCommand::SetDecorations(_),
+                command: WindowCommand::SetDecorations(_) | WindowCommand::SetTitlebarOverlay(_),
                 ..
             } => builtin::WINDOW_SET_DECORATIONS,
             Self::WindowControl {

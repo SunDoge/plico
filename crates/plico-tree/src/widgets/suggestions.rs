@@ -96,11 +96,8 @@ impl Suggestions {
                 let mut rows = OptionRows::new();
                 for (rank, &(index, label)) in options.iter().enumerate() {
                     let active = self.active == Some(rank);
-                    let (id, response) = option_button(label, rank, options.len(), active)
+                    let (id, response) = option_button(label, rank, options.len(), active, metrics)
                         .key(index)
-                        .padding_x(spacing * 2.5)
-                        .padding_y(spacing * 1.5)
-                        .radius(f32::from(metrics.radius))
                         .background(if active { Color::Accent } else { Color::Panel })
                         .show_children_id(ui, |ui| {
                             let foreground = if active {
