@@ -1332,3 +1332,42 @@ fn cropped_opacity_keeps_the_glass_sampling_halo(mut renderer: Renderer) {
         }
     }
 }
+
+#[plico_test::gpu]
+fn custom_capsule_mask_matches_solid_coverage(mut renderer: Renderer) {
+    let source = ShaderEffectSource::new(
+        "fn plico_effect(uv: vec2f) -> vec4f {
+            let size = plico.resolution_time_scale.xy;
+            return vec4f(plico_capsule_coverage(uv * size, size));
+        }",
+    )
+    .unwrap();
+    let mut text = TextContext::new();
+    for size in [[64, 32], [24, 51], [35, 35]] {
+        let dimensions = size.map(|n| n as f32);
+        let scene = shader_scene(
+            &mut text,
+            ShaderEffectId::new(),
+            source.clone(),
+            dimensions,
+            1.,
+            0.,
+            &[],
+        );
+        let mut solid = Scene::new();
+        let [w, h] = size.map(f64::from);
+        solid.fill_fractional_rounded_rect(
+            Affine::IDENTITY,
+            Rect::new(0., 0., w, h).to_rounded_rect(w.min(h) / 2.),
+            Color::WHITE,
+        );
+        let actual = render_full(&mut renderer, &scene, size);
+        let expected = render_full(&mut renderer, &solid, size);
+        assert_pixels_within(
+            &actual,
+            &expected,
+            1,
+            format_args!("custom capsule {size:?}"),
+        );
+    }
+}
